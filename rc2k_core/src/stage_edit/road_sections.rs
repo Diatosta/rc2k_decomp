@@ -16,6 +16,7 @@
 use super::look::Look;
 use super::road_line::Road;
 use super::road_looks::PictureTurns;
+use super::road_over::{DEFAULT_KERB_ANGLE, Fades};
 use serde::{Deserialize, Serialize};
 
 /// Millimetres in a metre.
@@ -30,6 +31,9 @@ pub const KERB_KIND: u32 = 0x21e4;
 pub const SIDEWALK_KIND: u32 = 0x21e8;
 /// A game stage that has both (its table's textures 82 and 81), where they are brought from.
 pub const PICTURES_FROM: (u32, usize, usize) = (21, 82, 81);
+/// The picture the same town lays over its sidewalks and verges (grass), as the stage's table's slot
+/// in the same game stage.
+pub const OVER_FROM: usize = 39;
 /// The widths the flat ground beside the verge may have, in millimetres, and what a road has unless
 /// a section says otherwise.
 pub const GROUNDS: std::ops::RangeInclusive<i32> = 0..=48_000;
@@ -70,19 +74,27 @@ impl Sides {
     }
 }
 
-/// The sidewalks of a section: where, how high the kerb is, how wide the sidewalk is (millimetres)
-/// and what it looks like (its top, and the kerb's face if it is not the same).
+/// The sidewalks of a section: where, how high the kerb is, how much its face leans out (the angle
+/// in degrees between the road and the kerb's face), how wide the sidewalk is (millimetres) and what
+/// it looks like (its top, and the kerb's face if it is not the same).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Sidewalks {
     pub sides: Sides,
     pub kerb: i32,
+    /// The angle between the road's surface and the kerb's face, in degrees (`KERB_ANGLES`).
+    #[serde(default = "default_kerb_angle")]
+    pub kerb_angle: i32,
     pub width: i32,
     /// The sidewalk's top.
     pub look: Look,
     /// The kerb's upright face: the sidewalk's own picture until one is chosen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kerb_look: Option<Look>,
+}
+
+fn default_kerb_angle() -> i32 {
+    DEFAULT_KERB_ANGLE
 }
 
 impl Sidewalks {
@@ -97,6 +109,7 @@ impl Default for Sidewalks {
         Self {
             sides: Sides::None,
             kerb: 150,
+            kerb_angle: DEFAULT_KERB_ANGLE,
             width: 2000,
             look: Look::default(),
             kerb_look: None,
@@ -123,6 +136,9 @@ pub struct RoadSection {
     /// here on.
     #[serde(default, skip_serializing_if = "PictureTurns::is_default")]
     pub turns: PictureTurns,
+    /// How the pictures over the road, the verge, the sidewalk's top and the ground fade.
+    #[serde(default, skip_serializing_if = "Fades::is_default")]
+    pub fades: Fades,
 }
 
 fn default_ground() -> i32 {
@@ -141,6 +157,7 @@ impl RoadSection {
             ground_right: DEFAULT_GROUND,
             ground_left: DEFAULT_GROUND,
             turns: road.turns,
+            fades: road.fades,
         }
     }
 
@@ -192,6 +209,14 @@ impl RoadSection {
                     KERBS.end()
                 ));
             }
+            if !super::road_over::KERB_ANGLES.contains(&walks.kerb_angle) {
+                return Some(format!(
+                    "{label}: the kerb's angle is {} degrees, it must be {} to {}",
+                    walks.kerb_angle,
+                    super::road_over::KERB_ANGLES.start(),
+                    super::road_over::KERB_ANGLES.end()
+                ));
+            }
             if !SIDEWALKS.contains(&walks.width) {
                 return Some(format!(
                     "{label}: the sidewalk is {} mm wide, it must be {} to {}",
@@ -211,6 +236,8 @@ impl RoadSection {
 pub struct SideCross {
     pub present: bool,
     pub kerb: f64,
+    /// The angle between the road's surface and the kerb's face, in degrees.
+    pub angle: i32,
     pub width: f64,
     /// The sidewalk's top and the kerb's face.
     pub look: Look,
@@ -230,6 +257,8 @@ pub struct Cross {
     pub sides: [SideCross; 2],
     /// How the pictures beside the road are turned against it.
     pub turns: PictureTurns,
+    /// How the pictures over the road's strips fade.
+    pub fades: Fades,
 }
 
 /// A section's place along the road and how far its ease runs.
@@ -364,6 +393,7 @@ impl Along {
             SideCross {
                 present: has_b || (easing && has_a),
                 kerb: mix(ka, kb, t),
+                angle: if has_b { b.kerb_angle } else { a.kerb_angle },
                 width: mix(wa, wb, t),
                 look: if has_b { b.look } else { a.look },
                 kerb_look: if has_b { b.kerb_face() } else { a.kerb_face() },
@@ -396,6 +426,7 @@ impl Along {
             ],
             sides: [side(0), side(1)],
             turns: now.turns,
+            fades: now.fades,
         }
     }
 }
@@ -422,6 +453,7 @@ mod tests {
             split_every: 240_000,
             main: true,
             turns: PictureTurns::default(),
+            fades: Fades::default(),
         }
     }
 
@@ -434,6 +466,7 @@ mod tests {
             sidewalks: Sidewalks {
                 sides: Sides::Both,
                 kerb: 150,
+                kerb_angle: 90,
                 width: 2000,
                 look: look(12),
                 kerb_look: None,
@@ -441,6 +474,7 @@ mod tests {
             ground_right: DEFAULT_GROUND,
             ground_left: DEFAULT_GROUND,
             turns: PictureTurns::default(),
+            fades: Fades::default(),
         }
     }
 

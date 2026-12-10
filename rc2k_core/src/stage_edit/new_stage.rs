@@ -215,6 +215,53 @@ pub fn looks_of_three(image: &CourseImage) -> Option<(Look, Look, Look)> {
     Some((road, verge, ground))
 }
 
+/// The picture a stage lays over the verge beside its road, and its fade, as the faces of the
+/// verge `verge` (the look `looks_of_three` found, without its picture over) that touch the road
+/// have it: the commonest picture over with the opacity at the corners on the road (`inner`) and at
+/// the corners away from it (`outer`). `None` when no such face has a picture over it shown.
+pub fn verge_over_of(image: &CourseImage, verge: Look) -> Option<(u16, super::road_over::Fade)> {
+    let mut on_route = std::collections::HashSet::new();
+    let mut road_points: std::collections::HashMap<u32, [f64; 2]> =
+        std::collections::HashMap::new();
+    for (n, tangent) in route_faces(image) {
+        on_route.insert(n);
+        for p in super::look::corner_points(&image.faces[n]) {
+            road_points.entry(p).or_insert(tangent);
+        }
+    }
+    let mut counts: std::collections::BTreeMap<(u16, u8, u8), usize> =
+        std::collections::BTreeMap::new();
+    for (n, face) in image.faces.iter().enumerate() {
+        if !driven_ground(image, face) || on_route.contains(&n) {
+            continue;
+        }
+        let corners = super::look::corner_points(face);
+        let Some(tangent) = corners.iter().find_map(|p| road_points.get(p).copied()) else {
+            continue;
+        };
+        let look = road_look(image, face, Some(tangent));
+        if look.second_texture == 0 || look.without_second() != verge.without_second() {
+            continue;
+        }
+        let opacity = super::over::opacity_of(face);
+        let at = |near: bool| {
+            (0..4)
+                .filter(|&k| road_points.contains_key(&corners[k]) == near)
+                .map(|k| opacity[k])
+                .max()
+        };
+        if let (Some(inner), Some(outer)) = (at(true), at(false)) {
+            *counts
+                .entry((look.second_texture, inner, outer))
+                .or_default() += 1;
+        }
+    }
+    counts
+        .into_iter()
+        .max_by_key(|&(_, n)| n)
+        .map(|((texture, inner, outer), _)| (texture, super::road_over::Fade { inner, outer }))
+}
+
 /// Whether `face` is ground a car drives on: drawn, with a texture, not a wall or a face the car
 /// does not drive on, and lying about flat (a fence's planks stand upright, and so do the faces a
 /// fence or pole line makes), so that the looks taken from a stage are never a wall's picture.

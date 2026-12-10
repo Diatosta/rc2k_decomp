@@ -241,24 +241,37 @@ impl Textures<'_> {
         (at + BYTE_TEXTURES) as u16
     }
 
-    /// `look` with its picture laid by the face's corners if it is laid from the world's x and z.
+    /// `look` with its pictures (its own and the one over it) laid by the face's corners if they are
+    /// laid from the world's x and z.
     pub fn turned_look(&mut self, look: Look) -> Look {
-        let texture = look.texture;
+        let texture = self.turned_texture(look.texture);
+        let second_texture = if look.second_texture == 0 {
+            0
+        } else {
+            self.turned_texture(look.second_texture)
+        };
+        Look {
+            texture,
+            second_texture,
+            ..look
+        }
+    }
+
+    /// `texture`, or the stage's own copy of it laid by the face's corners if it is laid from the
+    /// world's x and z.
+    fn turned_texture(&mut self, texture: u16) -> u16 {
         let Some(record) = self
             .record(texture)
             .filter(|_| world_mapped(self.records, texture))
         else {
-            return look;
+            return texture;
         };
         let mut record = Box::new(*record);
         record[MAPPING_AT] = 0;
         let Some(kind) = self.kind(usize::from(texture)) else {
-            return look;
+            return texture;
         };
-        Look {
-            texture: self.own(kind, record),
-            ..look
-        }
+        self.own(kind, record)
     }
 
     /// `road` with the pictures of its road, verge and ground that are laid from the world's x and z
