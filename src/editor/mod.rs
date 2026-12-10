@@ -61,6 +61,8 @@ mod lines_tie_ui;
 mod list;
 pub mod load;
 #[cfg(debug_ui)]
+mod menu_picture;
+#[cfg(debug_ui)]
 mod mod_overlays;
 #[cfg(debug_ui)]
 mod mod_panel;
@@ -245,6 +247,7 @@ pub fn feed_thumbnails(context: &mut crate::platform::ffi::imgui::ui::Context) {
     thumbs::feed(context);
     reference_images::feed(context);
     overview_map::feed(context);
+    menu_picture::feed(context);
 }
 /// The thumbnails and reference pictures forgotten when the debug UI's context is made again.
 #[cfg(debug_ui)]
@@ -252,6 +255,7 @@ pub fn forget_thumbnail_pages() {
     thumbs::forget_pages();
     reference_images::forget_pages();
     overview_map::forget();
+    menu_picture::forget();
 }
 
 /// The program's window was closed: while the editor is open it asks to close (about unsaved edits

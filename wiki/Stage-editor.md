@@ -1275,6 +1275,24 @@ what an earlier one's does is refused, with the reason on the mods page. The rul
 mod's `mod.toml` that the editor makes, and what it writes where, are in
 [What the stage editor writes into a mod](Mod-stages#what-the-stage-editor-writes-into-a-mod).
 
+## The stage's map
+
+The **Make the map** button at the foot of the Stage details window (for a stage saved in a mod) draws the stage from above as
+the game's own maps are drawn, once, and writes it into the stage's folder in the mod in the two ways the game keeps its maps, so it
+travels with the mod:
+
+- the race's minimap, `map.sq`, in the map's own scale (the places the route's markers carry stay, so the car is where it
+  was; it needs a stage made from a road line, whose route carries them);
+- the stage page's picture, `menu.png` ([Mod stages](Mod-stages#menupng-the-stages-picture-on-the-stage-page)): the same map fitted to
+  the page's room (turned a little where that makes it larger), the land fading softly into the page at its edge, the page's own two flags
+  at the route's ends.
+
+The map is the paper land of the game's maps (water where the stage has water faces, a paler green where it has rough ground),
+the road lines' side roads in yellow with a black casing, and the route over them in red with a yellow glow.
+The window shows the picture first. "Save it in the mod" writes both files; when the stage already has either the window says so and the
+button reads "Replace them", and "Leave it" (or Escape) changes nothing. The stage must be saved first. Nothing is drawn unless
+the button is pressed, and the game never makes either file at the menu or in a race.
+
 ## New stages
 
 A new stage is a **stage of a mod**: the folder `stages/<name>/` of the mod holds its `stage.toml`, its course

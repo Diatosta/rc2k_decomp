@@ -68,6 +68,8 @@ pub enum Request {
     /// The map window opened (`Some(true)`) or closed, and what it holds: where its picture lies
     /// on the window (pixels), the view, the camera's place on it.
     Map(Option<bool>),
+    /// A picture made as its button does, and written at once when asked.
+    MakePicture(bool),
     /// The camera put behind a checkpoint of the route, looking along the route, for the sections'
     /// preview; the answer is where the checkpoint is (metres).
     Checkpoint(u32),
@@ -206,6 +208,7 @@ pub fn parse(words: &[&str]) -> Result<Request, String> {
             Some("close") => Ok(Request::Map(Some(false))),
             Some(other) => Err(format!("map: open or close expected, not {other}")),
         },
+        Some("makepicture") => Ok(Request::MakePicture(words.get(1) == Some(&"save"))),
         Some("checkpoint") => words
             .get(1)
             .and_then(|w| w.parse().ok())
@@ -715,6 +718,7 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
             )
         }
         Request::Map(open) => super::overview_map::ask(editor, *open),
+        Request::MakePicture(save) => super::menu_picture::remote(o.race, editor, *save),
         Request::Info => {
             let c = editor.camera;
             let tool = match editor.tool {

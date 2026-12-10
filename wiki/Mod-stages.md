@@ -31,6 +31,7 @@ mods/my_stages/
       cdat00c           needed: the course
       localdat          optional: the stage's settings over the base stage's
       map.sq            optional: the stage's own route map
+      menu.png          optional: the stage's own picture for the stage page
       sections.toml     optional: the stage cut into sections
       night.look        optional: a section's look (any number, any names)
       tx0902.pcx        optional: the stage's own pictures (even numbers 0902 .. 0988)
@@ -54,6 +55,7 @@ is the stage's own, and what the files below lay over the base.
 | `cdat00c` | yes | The course, in the game's own file format. |
 | `localdat` | no | Settings laid over the base stage's. |
 | `map.sq` | no | The stage's own route map. |
+| `menu.png` | no | The stage's own picture for the stage page. |
 | `sections.toml` | no | The sections. |
 | `<name>.look` | no | A look a section names. |
 | `tx0902.pcx` .. `tx0988.pcx` | no | The stage's own pictures. |
@@ -61,7 +63,7 @@ is the stage's own, and what the files below lay over the base.
 Any other file inside `stages/<id>/` refuses the whole mod. The words:
 
 - A file that is none of the above:
-  ``stages/x/y.txt is not a file of a stage (a stage has stage.toml, cdat00c, localdat, map.sq, sections.toml, looks `name.look` and pictures tx0902.pcx, tx0904.pcx ... tx0988.pcx)``
+  ``stages/x/y.txt is not a file of a stage (a stage has stage.toml, cdat00c, localdat, map.sq, menu.png, sections.toml, looks `name.look` and pictures tx0902.pcx, tx0904.pcx ... tx0988.pcx)``
 - A file directly in `stages/`:
   `stages/y.txt is not inside a stage's folder (stages/<name>/...)`
 - The folder has no manifest:
@@ -214,7 +216,15 @@ shorter than 8300 bytes sets only the fields it reaches. The stage editor does n
 green, red; [the layout](Map-files)). While the stage is selected the game reads it in place of the base stage's map.
 Where the car is on the map comes from the places the course's route markers carry, so a map is right only for the
 course it was made for. A file the game cannot read shows no map. The stage editor writes one for a stage made around
-a road line.
+a road line, and "Make the map" in its Stage details window draws it fuller: paper land, the water and woods of the stage's faces, the side roads yellow with a black casing, and the route red with a yellow glow, as the game's own maps draw theirs ([Stage editor](Stage-editor#the-stages-map)).
+
+## `menu.png`: the stage's picture on the stage page
+
+`stages/<id>/menu.png` is optional: a PNG of exactly 401 x 502 pixels with alpha. The stage page (where the stage is
+chosen) lays it over its picture of the country, at the top left where the game's own stage maps go, in place of the
+base stage's map; a pixel is mixed in by its alpha, so the picture's edge can fade into the page. Without the file the
+page shows the base stage's picture, as before. A file that is not such a PNG is left out (the page shows the
+base's) and the reason is in `rc2k.log`. The two flags that mark the stage's start and finish on the page are put where a text chunk of the PNG named `rc2k-markers` says (four whole numbers, `x y x y`: the top left corner of each flag's picture, in the picture's pixels); a file without the chunk gets the base stage's flags. The game never makes the file by itself: the stage editor's "Make the map" button draws it from the stage (the same map as the minimap, fitted to the page) and writes it, after showing it and, when the stage already has one, asking.
 
 ## The stage's own pictures
 
