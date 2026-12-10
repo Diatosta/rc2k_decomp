@@ -260,6 +260,11 @@ pub fn best_scores_caption(
 /// there (the editor's stages); 0 while the screen shows the replays.
 static LIST_PAGES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
+/// Whether the replays' screen shows a list of the program's own.
+pub fn list_shown() -> bool {
+    LIST_PAGES.load(std::sync::atomic::Ordering::Relaxed) != 0
+}
+
 /// Makes the replays' screen a list of `pages` pages (none: the replays' five ranges again).
 #[cfg(debug_ui)]
 pub fn set_list_pages(pages: Option<u32>) {
