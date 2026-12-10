@@ -8,7 +8,8 @@
 //!   both go on the earlier one continues (the road that continues is the host, the other the arm);
 //! - the host is cut across at the places the arm's edges meet its own, so that the road faces of the
 //!   two share their corner points; the arm's heights are made level at the host's there, and
-//!   the kerbs of both come down to nothing over the junction (`Plan`);
+//!   the kerbs of both come down to nothing over the junction (`Plan`), except at a junction laid as a
+//!   hub (`road_hub`), which carries the kerb and the sidewalk round its corners;
 //! - the faces of the two strips are then put together by claim: road over verge (and sidewalk) over
 //!   ground, and the host over the arm where both are of one kind; a face is cut to what no
 //!   claim of another road covers, so no place has two faces of different roads over it
@@ -978,7 +979,20 @@ fn leg_spec(
         forward,
         tangent,
         half: cross.half,
-        reach: [0, 1].map(|n| [v, v + cross.ground[n] / 2.0, v + cross.ground[n]]),
+        reach: [0, 1].map(|n| {
+            // The kerb and the sidewalk are laid round a junction's corner with the rest of what
+            // lies beyond the road's edge.
+            let walk = if cross.sides[n].present {
+                cross.sides[n].width
+            } else {
+                0.0
+            };
+            [
+                walk + v,
+                walk + v + cross.ground[n] / 2.0,
+                walk + v + cross.ground[n],
+            ]
+        }),
         kerb,
         arm,
         room: if arm {
@@ -1555,26 +1569,6 @@ fn hubs_once(
                 .map(|(_, z)| z.far)
                 .fold(0.0, f64::max);
             out.plans[road].mouths.push((way, reach));
-            if preps[road].sections.has_sidewalks() {
-                let reach = hub
-                    .legs
-                    .iter()
-                    .zip(&hub.zones)
-                    .filter(|(l, _)| l.road == road)
-                    .map(|(_, z)| z.far)
-                    .fold(0.0, f64::max);
-                let way = hub
-                    .legs
-                    .iter()
-                    .find(|l| l.road == road)
-                    .map_or(0.0, |l| l.way);
-                out.plans[road].fades.push(Fade {
-                    middle: way,
-                    half: reach,
-                    ramp: FADE,
-                    sides: [true, true],
-                });
-            }
         }
         for &fi in &g.arms {
             if hub.legs.iter().any(|l| l.road == found[fi].arm && l.arm) {
@@ -3382,29 +3376,89 @@ mod tests {
         assert_eq!(cracks(&built, Band::Road), 0);
     }
 
+    /// The height of a kerb face (its top over its foot), in metres.
+    fn kerb_height(face: &[[f64; 3]]) -> f64 {
+        let (lo, hi) = face.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| {
+            (lo.min(p[1]), hi.max(p[1]))
+        });
+        hi - lo
+    }
+
     #[test]
-    fn the_kerbs_of_both_roads_come_down_at_the_junction() {
+    fn the_kerbs_of_both_roads_keep_their_height_and_turn_the_corner_at_the_junction() {
         let roads = [
             with_sidewalks(main_road()),
             with_sidewalks(line(2, &[(300, 150), (300, 2)], false)),
         ];
         let built = stage(&roads).unwrap();
         assert_eq!(course_problem(&built.image.pack()), None);
-        // A kerb standing on the main road's edge at the side road's mouth is not there.
         let kerbs = band_faces(&built, Band::Kerb);
+        // The mouth of the side road (x from 296 to 304 at the main road's edge) is open.
         assert!(
             kerbs.iter().all(|k| !k
                 .iter()
-                .all(|p| (p[0] - 300.0).abs() < 6.0 && (p[2] - 4.0).abs() < 0.2)),
+                .all(|p| p[0] > 296.5 && p[0] < 303.5 && (p[2] - 4.0).abs() < 0.2)),
             "a kerb stands in the junction's mouth"
         );
-        // Far away the kerb is there, the whole height.
+        // The main road's kerb goes round the corner into the side road's: it stands along the
+        // side road's edge next to the mouth.
         assert!(kerbs.iter().any(|k| {
             k.iter()
-                .all(|p| (p[0] - 100.0).abs() < 10.0 && (p[2] - 4.0).abs() < 0.2)
-                && k.iter().any(|p| p[1] - 10.0 > 0.14)
+                .all(|p| (p[0] - 304.0).abs() < 0.2 && p[2] > 4.0 && p[2] < 40.0)
         }));
+        // Every kerb face is the whole height, round the corner and everywhere else.
+        for k in &kerbs {
+            assert!((kerb_height(k) - 0.15).abs() < 1.0e-3, "{k:?}");
+        }
         assert_eq!(cracks(&built, Band::Road), 0);
+    }
+
+    #[test]
+    fn a_kerb_with_a_radius_runs_round_the_arc_at_full_height_with_the_sidewalk() {
+        let mut side = with_sidewalks(line(2, &[(300, 2), (300, 150)], false));
+        side.0.points[0].corner = Some(6000);
+        let built = stage(&[with_sidewalks(main_road()), side]).unwrap();
+        assert_eq!(course_problem(&built.image.pack()), None);
+        let kerbs = band_faces(&built, Band::Kerb);
+        // The arc: its centre is 6 m beyond the two edges, at (310, 10).
+        let on_arc = |p: &[f64; 3]| {
+            (((p[0] - 310.0).powi(2) + (p[2] - 10.0).powi(2)).sqrt() - 6.0).abs() < 0.05
+        };
+        // (A kerb leans a little: its foot is on the arc, its top a little in.)
+        let on_foot = |k: &&Vec<[f64; 3]>| {
+            let low = k.iter().map(|p| p[1]).fold(f64::MAX, f64::min);
+            k.iter().filter(|p| p[1] < low + 1.0e-6).count() >= 2
+                && k.iter().filter(|p| p[1] < low + 1.0e-6).all(on_arc)
+        };
+        let arc: Vec<_> = kerbs.iter().filter(on_foot).collect();
+        assert!(arc.len() >= 4, "{} kerb faces on the arc", arc.len());
+        for k in &arc {
+            assert!((kerb_height(k) - 0.15).abs() < 1.0e-3, "{k:?}");
+        }
+        let walk = band_faces(&built, Band::Sidewalk);
+        assert!(walk.iter().any(|f| f.iter().any(|p| {
+            let d = ((p[0] - 310.0).powi(2) + (p[2] - 10.0).powi(2)).sqrt();
+            d < 5.0 && d > 3.0
+        })));
+        assert_eq!(cracks(&built, Band::Road), 0);
+    }
+
+    #[test]
+    fn a_side_road_with_no_sidewalk_takes_the_kerb_down_round_the_corner() {
+        let built = stage(&[
+            with_sidewalks(main_road()),
+            line(2, &[(300, 150), (300, 2)], false),
+        ])
+        .unwrap();
+        assert_eq!(course_problem(&built.image.pack()), None);
+        let kerbs = band_faces(&built, Band::Kerb);
+        // Far up the main road the kerb is whole; round the corner it comes down to nothing.
+        assert!(kerbs.iter().any(|k| (kerb_height(k) - 0.15).abs() < 1.0e-3));
+        let low = kerbs
+            .iter()
+            .filter(|k| k.iter().all(|p| p[0] > 303.5 && p[0] < 304.5 && p[2] > 4.0))
+            .count();
+        assert_eq!(low, 0, "no kerb stands along a side road with no sidewalk");
     }
 
     #[test]
@@ -3569,7 +3623,8 @@ mod tests {
     }
 
     #[test]
-    fn a_secondary_roads_own_sections_and_sidewalks_are_laid_and_come_down_at_the_junction() {
+    fn a_secondary_roads_own_sections_and_sidewalks_are_laid_and_join_the_main_roads_at_the_junction()
+     {
         let mut side = with_sidewalks(line(2, &[(300, 150), (300, 2)], false));
         side.0.points[0].section.as_mut().unwrap().half_width = 5000;
         let built = stage(&[main_road(), side]).unwrap();
@@ -3578,15 +3633,26 @@ mod tests {
         assert_eq!(covering(&built, Band::Road, 304.7, 100.3), 1);
         assert_eq!(covering(&built, Band::Road, 305.3, 100.3), 0);
         assert!(covering(&built, Band::Sidewalk, 306.0, 100.3) >= 1);
-        // At the main road it has no kerb.
-        let kerb_near_mouth = band_faces(&built, Band::Kerb)
+        // The main road has no sidewalk: the side road's kerb is whole along it and comes down
+        // to nothing where it meets the main road's edge.
+        let kerbs = band_faces(&built, Band::Kerb);
+        let along: Vec<_> = kerbs
             .iter()
-            .filter(|k| {
-                k.iter()
-                    .all(|p| p[2] > 4.0 && p[2] < 8.0 && (p[0] - 300.0).abs() < 8.0)
-            })
-            .count();
-        assert_eq!(kerb_near_mouth, 0);
+            .filter(|k| k.iter().all(|p| (p[0] - 305.0).abs() < 0.2 && p[2] > 4.0))
+            .collect();
+        assert!(!along.is_empty());
+        assert!(
+            along
+                .iter()
+                .filter(|k| k.iter().all(|p| p[2] > 40.0))
+                .all(|k| (kerb_height(k) - 0.15).abs() < 1.0e-3)
+        );
+        assert!(
+            kerbs
+                .iter()
+                .filter(|k| k.iter().all(|p| p[2] < 4.5 && (p[0] - 300.0).abs() < 9.0))
+                .all(|k| kerb_height(k) < 0.15 + 1.0e-3)
+        );
     }
 
     #[test]
@@ -3669,5 +3735,110 @@ mod tests {
         let hits = crossings(&a, &b);
         assert_eq!(hits.len(), 1);
         assert!((hits[0].0 - 5.0).abs() < 1.0e-9 && (hits[0].1 - 5.0).abs() < 1.0e-9);
+    }
+
+    /// The x of the kerb faces standing on a road edge `z` metres off the line z = 0, sorted.
+    fn kerb_xs(built: &Built, z: f64) -> Vec<f64> {
+        let mut xs: Vec<f64> = band_faces(built, Band::Kerb)
+            .iter()
+            .filter(|k| k.iter().all(|p| (p[2] - z).abs() < 0.3))
+            .map(|k| k.iter().map(|p| p[0]).sum::<f64>() / k.len() as f64)
+            .collect();
+        xs.sort_by(f64::total_cmp);
+        xs
+    }
+
+    /// The longest gap between neighbours of `xs` inside `from..to`, and the ends it lies between.
+    fn widest_gap(xs: &[f64], from: f64, to: f64) -> (f64, f64, f64) {
+        let mut best = (0.0, from, from);
+        let mut prev = from;
+        for &x in xs.iter().filter(|&&x| x >= from && x <= to).chain([&to]) {
+            if x - prev > best.0 {
+                best = (x - prev, prev, x);
+            }
+            prev = x;
+        }
+        best
+    }
+
+    #[test]
+    fn a_sidewalk_runs_to_a_side_roads_mouth_on_its_side_only_and_through_on_the_far_side() {
+        let roads = [
+            with_sidewalks(main_road()),
+            with_sidewalks(line(2, &[(300, 150), (300, 2)], false)),
+        ];
+        let built = stage(&roads).unwrap();
+        // The side road is on the positive z side: the far edge (z = -4) is kerbed all along.
+        let far = kerb_xs(&built, -4.0);
+        let (gap, a, b) = widest_gap(&far, 20.0, 580.0);
+        assert!(
+            gap < 15.0,
+            "the far side has a gap of {gap:.0} m, {a:.0} to {b:.0}"
+        );
+        // The near edge (z = +4) is kerbed up to the mouth and from it on: the only gap is the
+        // mouth itself (the side road's 8 m).
+        let near = kerb_xs(&built, 4.0);
+        let (gap, a, b) = widest_gap(&near, 20.0, 580.0);
+        assert!(
+            gap < 8.0 + 9.0,
+            "the near side has a gap of {gap:.0} m, {a:.0} to {b:.0}"
+        );
+    }
+
+    #[test]
+    fn a_sidewalk_follows_a_road_round_a_bend_of_its_radius() {
+        // A road on its own turning a quarter circle of 30 m about (330, 130).
+        let mut bent = with_sidewalks(line(2, &[(300, 300), (300, 100), (500, 100)], false));
+        bent.0.points[1].radius = Some(30_000);
+        let built = stage(&[main_road(), bent]).unwrap();
+        let kerbs = band_faces(&built, Band::Kerb);
+        let centres: Vec<[f64; 2]> = kerbs
+            .iter()
+            .map(|k| {
+                [
+                    k.iter().map(|p| p[0]).sum::<f64>() / k.len() as f64,
+                    k.iter().map(|p| p[2]).sum::<f64>() / k.len() as f64,
+                ]
+            })
+            .collect();
+        for radius in [26.0, 34.0] {
+            for step in 0..=18 {
+                let a = (step as f64 * 5.0).to_radians();
+                let at = [
+                    330.0 - radius * portable::cos(a),
+                    130.0 - radius * portable::sin(a),
+                ];
+                let near = centres
+                    .iter()
+                    .map(|c| ((c[0] - at[0]).powi(2) + (c[1] - at[1]).powi(2)).sqrt())
+                    .fold(f64::MAX, f64::min);
+                assert!(
+                    near < 5.0,
+                    "no kerb {near:.1} m from the bend at radius {radius}, {step}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_hub_at_a_square_corner_with_a_side_road_lays_the_kerbs_of_every_corner() {
+        // The main road turns a square corner at (300, 0); a side road leaves it from the corner's
+        // point at an angle that makes sharp and rounded corners meet at one hub.
+        for (corner, mouth) in [(0, 0), (3000, 3000), (3000, 0), (0, 3000)] {
+            let mut main = with_sidewalks(line(1, &[(0, 0), (300, 0), (300, 300)], true));
+            main.0.points[1].corner = Some(corner);
+            let mut side = with_sidewalks(line(2, &[(300, 0), (450, -110), (600, -110)], false));
+            side.0.points[0].corner = Some(mouth);
+            let built = stage(&[main, side])
+                .unwrap_or_else(|e| panic!("corner {corner} mouth {mouth}: {e}"));
+            assert_eq!(course_problem(&built.image.pack()), None);
+            assert_eq!(cracks(&built, Band::Road), 0);
+            assert_eq!(cracks(&built, Band::Sidewalk), 0);
+            // Every kerb face of the stage keeps the kerb's height or comes down along a corner
+            // whose other road has none: none is taller than the kerb.
+            for k in band_faces(&built, Band::Kerb) {
+                assert!(kerb_height(&k) < 0.15 + 1.0e-3, "{k:?}");
+            }
+        }
     }
 }
