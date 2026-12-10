@@ -15,6 +15,16 @@ Each entry says:
 
 ---
 
+## A section's "Pick..." gave the texture to the line's own look
+
+*Found: 2026-12-10, in the stage editor's Lines tool.*
+
+A road line's Verge "Pick..." and a section's Verge "Pick..." (likewise Road) had the same name inside the editor, so the
+texture clicked in the browser went to the line's look and the section's stayed as it was; as the section governs the
+road from its point, Apply then made the same road. Every "Pick..." button now has its own target, and the browser says
+which one it waits for ("Click a texture for the section's verge"). The Item panel also warns when a section's verge
+has the picture of its sidewalks' top (it then looks like a second sidewalk).
+
 ## The stage editor picked faces that were taken away
 
 *Found: 2026-12-09, in the stage editor and the connected rally's join editor.*

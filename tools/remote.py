@@ -59,6 +59,7 @@
     remote.py editorsections             the sections the editor holds, the checkpoint the camera is at, and whether the look shown is the preview's
     remote.py editorobject KIND          the New object tool up with the object of that kind chosen (as a click on its picture)
     remote.py editorline N               the Lines tool up with line N the one being edited (Return then applies it)
+    remote.py editorline point N | button section | button sidewalks-both | pick TARGET | give N   a point of the line chosen / the chosen point's section started / a Pick... button pressed (line-road, section-verge, ...)
     remote.py editorobjects [KIND|all [COUNT]]     the objects on the course (face, kind, turn, place, window pixels), the nearest the camera first
     remote.py editorslot N               the scene's object slot N: the kind loaded into it and how many faces its model has
     remote.py editornewscene on|off      the next second phases of a mod's program shown by a new scene whatever they did (the fallback path), or not

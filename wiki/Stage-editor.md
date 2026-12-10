@@ -1115,9 +1115,9 @@ picked face's two textures and, while the picture over a face is the target, the
 while the New object or Sculpt tool is up and while only objects are selected (the Lines tool uses it for a line's pictures: see "Pick..." below).
 
 **"Pick..." buttons.** Where a line has a picture to choose (a wall's Sides, Top and layers, the road's, verge's, ground's, sidewalk's and kerb's pictures, a ford's water) its
-button "Pick..." arms the browser: the button lights, the browser says "Click a texture for: Verge (Escape gives up)", and the next texture
+button "Pick..." arms the browser: the button lights, the browser says "Click a texture for the section's verge (Escape gives up)" (the line's verge and the section's are two buttons, each with its own target), and the next texture
 clicked there goes to that picture and nothing else changes (the faces selected and the texture new faces get are left alone). Escape, the same button
-again or another tool gives the picking up. A texture the stage's table lacks is added first, as for a face. The number field stays.
+again or another tool gives the picking up. A texture the stage's table lacks is added first, as for a face. The number field stays. When a section's verge has the same picture as its sidewalks' top, the panel says so (the verge then looks like a second sidewalk) and suggests another picture for the verge.
 
 - **The picked face's textures.** The picture of the face's texture (and of the second one over it, if it has one), with the
   texture's number in the stage's table, its picture and place on the sheet, its kind and its surfaces.
