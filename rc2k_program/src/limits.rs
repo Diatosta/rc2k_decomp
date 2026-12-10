@@ -42,6 +42,10 @@ pub const MAX_QUERY_BYTES_PER_CALL: usize = 256 << 10;
 pub const MAX_QUERIES_PER_INIT: u32 = 64;
 pub const MAX_QUERY_BYTES_PER_INIT: usize = 4 << 20;
 
+/// The most stages a course builder is asked to build one course from (a stage may be among them
+/// more than once).
+pub const MAX_COURSE_STAGES: usize = 64;
+
 /// The most bytes a course builder's report text may be.
 pub const MAX_COURSE_REPORT_BYTES: usize = 64 << 10;
 

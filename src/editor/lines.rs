@@ -17,7 +17,10 @@ use rc2k_core::stage_edit::lines::{
     Ground, Line, LinePoint, MOST_POINTS, Made, Poles, RoadMade, Spec, Wall, WallPreset,
     build_poles, build_wall, nearest_segment, resample, runs, wall_follow,
 };
-use rc2k_core::stage_edit::lines_follow::{CornerGraph, LEAST_REACH, MOST_REACH};
+use rc2k_core::stage_edit::lines_follow::CornerGraph;
+use rc2k_core::stage_edit::lines_limits::{
+    clamp_band_height, clamp_height, clamp_offset, clamp_reach, clamp_spacing, clamp_thickness,
+};
 use rc2k_core::stage_edit::lines_tie::retie;
 use rc2k_core::stage_edit::look::Look;
 use rc2k_core::stage_edit::new_stage::{self, HEIGHT};
@@ -2016,7 +2019,7 @@ fn wall_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Wall) {
     if let Some(mm) = metres_field(ui, "Height (m)##fenceh", fence.height) {
         edit(editor, |l, _| {
             l.spec = Spec::Wall(Wall {
-                height: mm,
+                height: clamp_height(mm),
                 ..fence
             });
         });
@@ -2026,7 +2029,7 @@ fn wall_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Wall) {
     if let Some(mm) = metres_field(ui, "Post spacing (m)##fences", fence.spacing) {
         edit(editor, |l, _| {
             l.spec = Spec::Wall(Wall {
-                spacing: mm,
+                spacing: clamp_spacing(mm),
                 ..fence
             });
         });
@@ -2034,7 +2037,7 @@ fn wall_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Wall) {
     if let Some(mm) = metres_field(ui, "Thickness (m)##fencet", fence.thickness) {
         edit(editor, |l, _| {
             l.spec = Spec::Wall(Wall {
-                thickness: mm.max(0),
+                thickness: clamp_thickness(mm),
                 ..fence
             });
         });
@@ -2071,7 +2074,7 @@ fn wall_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Wall) {
     {
         edit(editor, |l, _| {
             l.spec = Spec::Wall(Wall {
-                reach: mm.clamp(LEAST_REACH, MOST_REACH),
+                reach: clamp_reach(mm),
                 ..fence
             });
         });
@@ -2261,7 +2264,7 @@ fn pole_options(ui: &Ui, editor: &mut Editor, line: &Line, poles: Poles) {
     if let Some(mm) = metres_field(ui, "Spacing (m)##polesp", poles.spacing) {
         edit(editor, |l, _| {
             l.spec = Spec::Poles(Poles {
-                spacing: mm,
+                spacing: clamp_spacing(mm),
                 ..poles
             });
         });
@@ -2269,7 +2272,7 @@ fn pole_options(ui: &Ui, editor: &mut Editor, line: &Line, poles: Poles) {
     if let Some(mm) = metres_field(ui, "Offset to the left (m)##poleso", poles.offset) {
         edit(editor, |l, _| {
             l.spec = Spec::Poles(Poles {
-                offset: mm,
+                offset: clamp_offset(mm),
                 ..poles
             });
         });
@@ -3072,7 +3075,7 @@ fn fence_bands(ui: &Ui, editor: &mut Editor, fence: Wall) {
         if let Some(mm) = metres_field(ui, "high (m)", band.height) {
             edit(editor, |l, _| {
                 let mut now = fence;
-                now.more[k].height = mm.max(1);
+                now.more[k].height = clamp_band_height(mm);
                 l.spec = Spec::Wall(now);
             });
         }

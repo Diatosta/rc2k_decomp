@@ -23,6 +23,7 @@ pub mod lines;
 pub mod lines_cut;
 pub mod lines_file;
 pub mod lines_follow;
+pub mod lines_limits;
 pub mod lines_snap;
 pub mod lines_tie;
 pub mod list;

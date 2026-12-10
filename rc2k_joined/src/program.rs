@@ -18,7 +18,7 @@ use rc2k_program::built::{
     self, ExtraPicture, Map, MapPlace, Origins, Parts, TextureEntry, TimedPlace,
 };
 use rc2k_program::editor::build_in::{EditorBuildIn, EntryIn, RacePlan, plan_asked};
-use rc2k_program::limits::MAX_COURSE_REPORT_BYTES;
+use rc2k_program::limits::{MAX_COURSE_REPORT_BYTES, MAX_COURSE_STAGES};
 use rc2k_program::tags::course_builder as tag;
 
 /// The build revision this builder answers: the game asks for one, and a builder of another
@@ -56,7 +56,7 @@ pub struct Request {
 
 impl Request {
     /// The request an input block makes. Refused: a block that is not one, another revision, fewer
-    /// than two stages, a place that is no course number, or stages that do not all go one way.
+    /// than two stages or more than `MAX_COURSE_STAGES`, a place that is no course number, or stages that do not all go one way.
     pub fn parse(input: &[u8]) -> Result<Request, String> {
         let block = Block::parse(input).map_err(|e| format!("the input is not a block: {e}"))?;
         let revision = block
@@ -73,6 +73,11 @@ impl Request {
         let mut places = Vec::new();
         let mut backwards = Vec::new();
         for data in block.all(tag::IN_STAGE) {
+            if places.len() == MAX_COURSE_STAGES {
+                return Err(format!(
+                    "a rally of more than {MAX_COURSE_STAGES} stages (a stage may be in it more than once)"
+                ));
+            }
             let mut f = Fields::new(data);
             let (Some(place), Some(way)) = (f.u32(), f.u8()) else {
                 return Err("a stage of the input is cut short".into());
@@ -1065,6 +1070,18 @@ mod tests {
         assert_eq!(request.direction, Direction::Backward);
         let two = Request::parse(&input(&[(41, 0), (42, 0)], REVISION)).unwrap();
         assert_eq!(two.direction, Direction::Forward);
+    }
+
+    #[test]
+    fn a_rally_may_repeat_a_stage_up_to_the_most_stages() {
+        let many: Vec<(u32, u8)> = (0..MAX_COURSE_STAGES).map(|_| (41, 0)).collect();
+        let request = Request::parse(&input(&many, REVISION)).unwrap();
+        assert_eq!(request.places.len(), MAX_COURSE_STAGES);
+        let one_more: Vec<(u32, u8)> = (0..=MAX_COURSE_STAGES)
+            .map(|n| (41 + n as u32 % 6, 0))
+            .collect();
+        let why = Request::parse(&input(&one_more, REVISION)).unwrap_err();
+        assert!(why.contains("more than 64 stages"), "{why}");
     }
 
     #[test]

@@ -15,6 +15,7 @@ use crate::race::faces::BYTE_TEXTURES;
 use crate::race::stage_files::PREFS_SIZE;
 use rc2k_program::block::{Block, BlockError, BlockWriter, Fields};
 use rc2k_program::built;
+use rc2k_program::limits::MAX_COURSE_STAGES;
 use rc2k_program::tags::course_builder as tag;
 
 /// The most pictures a course loads beyond the stage's lists (the game's extra picture kinds).
@@ -121,6 +122,12 @@ fn input_block(
     editor: Option<&EditorInput<'_>>,
     plan: bool,
 ) -> Result<Vec<u8>, Refusal> {
+    if stages.len() > MAX_COURSE_STAGES {
+        return Err(Refusal::new(format!(
+            "is a course of {} stages; a course is built from at most {MAX_COURSE_STAGES}",
+            stages.len()
+        )));
+    }
     let mut block = BlockWriter::new();
     block.record_u32(tag::IN_REVISION, revision);
     for stage in stages {
@@ -670,6 +677,19 @@ fn check_sheets(parts: &built::Parts) -> Result<(), Refusal> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_course_of_more_stages_than_the_most_is_not_asked_for() {
+        let stage = StageInput {
+            place: 41,
+            backwards: false,
+        };
+        let most = vec![stage; MAX_COURSE_STAGES];
+        assert!(course_builder_input(1, &most, &[]).is_ok());
+        let more = vec![stage; MAX_COURSE_STAGES + 1];
+        let why = course_builder_input(1, &more, &[]).unwrap_err();
+        assert!(why.0.contains("at most 64"), "{}", why.0);
+    }
+
     use super::*;
     use crate::programs::course::tests::good_course;
 

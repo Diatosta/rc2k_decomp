@@ -13,7 +13,7 @@ the interfaces this one uses are on [Course builders](Program-course-builders) a
 `tools/programs/connected_builder/` is the road builder of the connected rally (`rc2k_joined`) as a course builder
 program: the input names a rally's stages (the game's course numbers) and the way they are driven, the program reads
 their files, the texture info, the object models and the joins file of its mod (`programs/joins.toml`) through `read`,
-and answers with one course in which the stages are joined by generated road. It is the same code the game
+and answers with one course in which the stages are joined by generated road. A course is built from at most 64 stages, and a stage may be among them more than once; the game refuses to ask for more, and the program refuses an input with more. It is the same code the game
 ran natively: the golden test (`src/programs/connected_golden.rs`) builds all six rallies, both ways, natively and in
 the program, and the two output blocks are the same bytes. A build takes 10 to 35 s in the interpreter (up to 191 000
 million instructions) and

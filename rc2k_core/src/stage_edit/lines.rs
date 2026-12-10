@@ -613,7 +613,7 @@ impl Line {
                 if p.kind == 0 {
                     return Some(format!("{}: choose the object first", self.label()));
                 }
-                if p.offset.abs() > MOST_OFFSET {
+                if p.offset.unsigned_abs() > MOST_OFFSET.unsigned_abs() {
                     return Some(format!(
                         "{}: the offset is over {MOST_OFFSET} mm",
                         self.label()
@@ -2034,22 +2034,11 @@ impl LineText {
 }
 
 impl Line {
-    /// Why the line's numbers are past what a line may have, if any is, among the limits the
-    /// editor's panel never lets a value past (so only a file written by other hands has them):
-    /// the reach of a wall that snaps to the ground's corners. Checked when a file is read,
-    /// because the reach is used on every frame once the line is chosen. (What the panel lets
-    /// be typed freely, and a line not finished yet, is told by `problem` before Apply.)
+    /// Why the line's numbers are past what a line may have, if any is. The editor's panel clamps
+    /// to the same limits (`lines_limits`), so only a file written by other hands has them; checked
+    /// when a file is read.
     pub fn beyond_limits(&self) -> Option<String> {
-        match self.spec {
-            Spec::Wall(wall) if wall.snap && !(LEAST_REACH..=MOST_REACH).contains(&wall.reach) => {
-                Some(format!(
-                    "{}: the snap reach is {} mm, it must be {LEAST_REACH} to {MOST_REACH}",
-                    self.label(),
-                    wall.reach
-                ))
-            }
-            _ => None,
-        }
+        super::lines_limits::beyond(self)
     }
 }
 

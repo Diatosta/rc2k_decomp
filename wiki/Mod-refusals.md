@@ -268,6 +268,8 @@ a rally. A rally has exactly six stages. All the messages begin `rallies/<id>.to
 | `stage <n>: the stage <mod>:<name> is not in a mod in force` | The rally names a stage of another mod, which is not in force (off, refused, or not installed). Switch it on, or add it to `depends`. |
 | `` a rally has either `[[drive]]`s or its own `[[stage]]`s (with `[course]` and `description`), not both `` | A rally of drives has no stages of its own. |
 | `` a rally of drives has 6 `[[drive]]`s; this one has <n> `` | Six drives. |
+| `is a course of <n> stages; a course is built from at most 64` | The game's refusal of a build of a course program asked for more than 64 stages. A stage may be in the course more than once; the limit is the number of stages. |
+| `a rally of more than 64 stages (a stage may be in it more than once)` | The connected builder's refusal of the same, if it is given such an input. |
 | `drive <n>: stage <k>: a drive joins stages of the game's own` | A drive's stages are the game's, not a mod's. |
 | `` drive <n>: stage <k>: a stage of a drive has no `direction`: the stage set decides the way `` | Remove `direction` from a drive's stage. |
 | `` `description` is for a rally with a course program (the others show their stages' own) `` | `description` is only for a rally with `[course]`. Also `` `description` is empty `` and `` `description` is longer than 400 characters ``. |
