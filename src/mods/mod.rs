@@ -36,6 +36,8 @@ use rc2k_core::mods::setting_values::{self, Resolved, Saved};
 use rc2k_core::mods::settings::ModList;
 use rc2k_core::mods::stage::StageDef;
 use rc2k_core::mods::switch::{Reloads, changed_areas, room_for_cars, room_for_rallies};
+use rc2k_core::programs::edits::StageEdits;
+use rc2k_core::programs::key::Digest;
 use rc2k_core::stage_edit::edits::EditList;
 use rc2k_core::stage_edit::merge::{ModLists, merge_with};
 use std::collections::BTreeMap;
@@ -126,6 +128,8 @@ struct State {
     menus: Vec<String>,
     /// The stages' edit lists of the mods in force, put together.
     edits: BTreeMap<u32, EditList>,
+    /// The ids of the mods whose lists make each stage's edit list, in the mods' order.
+    edit_sources: BTreeMap<u32, Vec<String>>,
     /// The models and pictures the mods in force add, with the numbers the game gives them now.
     assets: Arc<Assets>,
     /// What a network game's set of mods set aside, while one is in force (`online`).
@@ -150,6 +154,7 @@ struct Chosen {
     ids: Vec<String>,
     left_out: Vec<(String, String)>,
     edits: BTreeMap<u32, EditList>,
+    edit_sources: BTreeMap<u32, Vec<String>>,
     assets: Arc<Assets>,
 }
 
@@ -165,8 +170,19 @@ fn state() -> std::sync::MutexGuard<'static, Option<State>> {
 /// options is refused later by the options' own load, with its own message.
 fn saved_list() -> ModList {
     let path = crate::files::host_path(b"var\\rc2k.toml");
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return ModList::default();
+    let text = match crate::files::capped_read::read_text_capped(
+        &path,
+        crate::files::capped_read::MOST_SETTINGS_BYTES,
+    ) {
+        Ok(text) => text,
+        Err(e) => {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                log(&format!(
+                    "var/rc2k.toml is not read for the mod list ({e}); no mods are listed from it"
+                ));
+            }
+            return ModList::default();
+        }
     };
     match rc2k_core::options::toml_file::read(&text, &rc2k_core::options::Options::default()) {
         Ok(Some(read)) => read.options.mods,
@@ -178,8 +194,20 @@ fn saved_list() -> ModList {
 /// that is not values is put aside as `.bad` (the next change writes a new one) and said in the log.
 fn read_saved() -> Saved {
     let path = crate::files::host_path(setting_values::FILE.as_bytes());
-    let Ok(text) = std::fs::read_to_string(&path) else {
-        return Saved::default();
+    let text = match crate::files::capped_read::read_text_capped(
+        &path,
+        crate::files::capped_read::MOST_SETTINGS_BYTES,
+    ) {
+        Ok(text) => text,
+        Err(e) => {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                log(&format!(
+                    "{} is not read ({e}); every setting has its default",
+                    setting_values::FILE
+                ));
+            }
+            return Saved::default();
+        }
     };
     Saved::parse(&text).unwrap_or_else(|why| {
         let bad = path.with_extension("toml.bad");
@@ -321,7 +349,7 @@ fn choose<'a>(
                     (
                         f.id.clone(),
                         format!(
-                            "rallies/{}.toml: stage {place}: the stage {named} is not in a mod in force",
+                            "rallies/{}.toml: {place}: the stage {named} is not in a mod in force",
                             rally.id
                         ),
                     )
@@ -371,6 +399,14 @@ fn choose<'a>(
             ids,
             left_out,
             edits: merged.stages,
+            edit_sources: merged
+                .sources
+                .iter()
+                .map(|(stage, at)| {
+                    let ids = at.iter().map(|p| kept[places[*p]].id.clone()).collect();
+                    (*stage, ids)
+                })
+                .collect(),
             assets: Arc::new(assets),
         };
     }
@@ -602,6 +638,7 @@ pub fn start() {
         aside: None,
         playing: false,
         edits: chosen.edits,
+        edit_sources: chosen.edit_sources,
         assets: chosen.assets,
         session: None,
     });
@@ -1351,6 +1388,36 @@ pub fn edit_list(stage: u32) -> Option<EditList> {
     state().as_ref()?.edits.get(&stage).cloned()
 }
 
+/// What the mods in force change in each game stage (ascending): the mods that make its edit list,
+/// by name, and a hash of the list put together. What a course builder's reads of the stages
+/// include (`rc2k_core::programs::edits`).
+pub fn stage_edits() -> Vec<StageEdits> {
+    let guard = state();
+    let Some(s) = guard.as_ref() else {
+        return Vec::new();
+    };
+    s.edits
+        .iter()
+        .filter_map(|(stage, list)| {
+            let ids = s.edit_sources.get(stage)?;
+            let text = list.to_text_with(&s.assets).ok()?;
+            let mods = ids
+                .iter()
+                .filter_map(|id| {
+                    let place = s.in_force.iter().position(|held| held == id)?;
+                    let accepted = accepted_of(&s.folders, id)?;
+                    Some((place, accepted.manifest.name.clone()))
+                })
+                .collect();
+            Some(StageEdits {
+                stage: *stage,
+                mods,
+                digest: Digest::of(text.as_bytes()).prefix(16),
+            })
+        })
+        .collect()
+}
+
 /// How a stage of a rally is driven: the game's stage it is (a stage of a mod: its base), which
 /// way, and the stage of a mod it stands for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1371,8 +1438,35 @@ pub struct ModRally {
     /// under.
     pub fingerprint: Fingerprint,
     pub rally: rc2k_core::mods::rally::Rally,
-    /// Each stage as it is driven.
+    /// Each stage as it is driven (the six the menus list).
     pub stages: [RallyStage; STAGES],
+    /// For a rally whose courses a program builds: each course's stages as they are driven, a
+    /// rally of drives' drives in order, a rally with a course program's one course. Empty for any
+    /// other rally.
+    pub course_stages: Vec<Vec<RallyStage>>,
+}
+
+impl ModRally {
+    /// The stages the program that builds the rally's course `drive` is given: each stage of the
+    /// course with its way (`backwards_all` for a drive of a rally of drives, whose stage set
+    /// decides the way; a rally with a course program goes the ways its stages say).
+    pub fn stage_inputs(
+        &self,
+        drive: usize,
+        backwards_all: bool,
+    ) -> Vec<rc2k_core::programs::output::StageInput> {
+        let follows_set = self.rally.follows_set();
+        self.course_stages
+            .get(drive)
+            .into_iter()
+            .flatten()
+            .map(|stage| rc2k_core::programs::output::StageInput {
+                place: rc2k_core::mods::rally::COURSES[stage.track as usize],
+                backwards: backwards_all || (!follows_set && stage.direction == Direction::Reverse),
+                mod_stage: stage.mod_stage.as_ref().map(|found| found.def.id.clone()),
+            })
+            .collect()
+    }
 }
 
 /// The rallies of the mods in force in the menus, in the mods' order and each mod's rallies by name: the
@@ -1383,6 +1477,37 @@ pub fn rallies() -> Vec<ModRally> {
         return Vec::new();
     };
     rallies_of(&s.folders, &s.menus, &s.menu_values)
+}
+
+/// A document of a drive of a rally in force.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DriveDocumentOf {
+    /// The rally the drive is of.
+    pub rally: ModRally,
+    pub document: rc2k_core::mods::drive_documents::DriveDocument,
+}
+
+/// The documents of the drives of the rallies in force in the menus whose course the course
+/// builder of mod `program_mod` builds, in the rallies' order. The one source of what a mode of the
+/// mod can be opened on.
+pub fn drive_documents(program_mod: &str) -> Vec<DriveDocumentOf> {
+    let Ok(program_mod) = rc2k_core::mods::id::ModId::new(program_mod) else {
+        return Vec::new();
+    };
+    rallies()
+        .into_iter()
+        .flat_map(|rally| {
+            rally
+                .rally
+                .drive_documents(&rally.id.mod_id, &program_mod)
+                .into_iter()
+                .map(|document| DriveDocumentOf {
+                    rally: rally.clone(),
+                    document,
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect()
 }
 
 /// Whether the mod changes how the game's own stages and cars play (`play_set`).
@@ -1431,15 +1556,8 @@ fn rallies_of(folders: &[Folder], ids: &[String], values: &Values) -> Vec<ModRal
         .filter_map(|id| accepted_of(folders, id))
         .flat_map(|accepted| {
             let (stages, set) = (&stages, &set);
-            accepted.rallies.iter().map(move |rally| ModRally {
-                id: rally.content_id(&accepted.manifest.id),
-                fingerprint: set.rally_fingerprint(
-                    &accepted.manifest.id,
-                    race_fingerprint_in(accepted, values),
-                ),
-                rally: rally.clone(),
-                stages: std::array::from_fn(|n| {
-                    let stage = &rally.stages[n];
+            accepted.rallies.iter().map(move |rally| {
+                let resolve = |stage: &rc2k_core::mods::rally::Stage| {
                     let (track, mod_stage) = match &stage.place {
                         Place::Game { track, .. } => (*track, None),
                         Place::Mod(named) => {
@@ -1455,7 +1573,28 @@ fn rallies_of(folders: &[Folder], ids: &[String], values: &Values) -> Vec<ModRal
                         direction: stage.direction,
                         mod_stage,
                     }
-                }),
+                };
+                // The menus' six stages: a rally with a course program of fewer stages repeats
+                // its last (only its first is shown).
+                let last = rally.stages.len() - 1;
+                ModRally {
+                    id: rally.content_id(&accepted.manifest.id),
+                    fingerprint: set.rally_fingerprint(
+                        &accepted.manifest.id,
+                        race_fingerprint_in(accepted, values),
+                    ),
+                    rally: rally.clone(),
+                    stages: std::array::from_fn(|n| resolve(&rally.stages[n.min(last)])),
+                    course_stages: if rally.drives.is_empty() && rally.course.is_none() {
+                        Vec::new()
+                    } else {
+                        rally
+                            .stage_lists()
+                            .into_iter()
+                            .map(|(_, list)| list.iter().map(&resolve).collect())
+                            .collect()
+                    },
+                }
             })
         })
         .collect()
@@ -2171,6 +2310,7 @@ fn put_in_force(reach: Reach, chosen: Chosen, content: Changed) -> Result<(), Re
         s.in_force = chosen.ids;
         s.left_out = chosen.left_out;
         s.edits = chosen.edits;
+        s.edit_sources = chosen.edit_sources;
         s.assets = chosen.assets;
         // A stage of a mod that is not in force any more cannot be the one selected; one that is
         // is selected again, with the pictures its mod's settings give it now.
@@ -2234,6 +2374,7 @@ pub(crate) fn set_state_for_test(
         aside: None,
         playing: false,
         edits: chosen.edits,
+        edit_sources: chosen.edit_sources,
         assets: chosen.assets,
         session: None,
     });
@@ -2520,6 +2661,9 @@ pub(crate) mod tests {
             alone.edits[&41].removed.keys().copied().collect::<Vec<_>>(),
             [2, 3]
         );
+        // The mods whose lists make a stage's are known, for the line that names them.
+        assert_eq!(chosen.edit_sources[&41], ["a"]);
+        assert_eq!(alone.edit_sources[&41], ["b"]);
     }
 
     #[test]

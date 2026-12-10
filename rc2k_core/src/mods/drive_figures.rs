@@ -47,17 +47,31 @@ pub const DESCRIPTION_LINES: usize = 5;
 /// `DESCRIPTION_WIDTH` characters broken at spaces, at most `DESCRIPTION_LINES` of them (the last
 /// ends in `..` when the text is cut), joined by line breaks.
 pub fn description_text(text: &[u8]) -> Vec<u8> {
+    description_with_note(text, None)
+}
+
+/// The most lines a note after the description may have; the description keeps the rest.
+const NOTE_LINES: usize = 2;
+
+/// `description_text` with a `note` on the lines after the description (the mods whose edits the
+/// drive's course is built with): the note keeps its own lines (at most `NOTE_LINES`) and the
+/// description is cut to what is left of the page's lines.
+pub fn description_with_note(text: &[u8], note: Option<&str>) -> Vec<u8> {
+    let wrap = |plain: &str, most: usize| -> Vec<Vec<u8>> {
+        crate::options::advanced::wrap_note(plain, DESCRIPTION_WIDTH, most)
+            .iter()
+            .map(|line| {
+                line.chars()
+                    .map(|c| u8::try_from(c).unwrap_or(b'?'))
+                    .collect()
+            })
+            .collect()
+    };
+    let note_lines = note.map(|n| wrap(n, NOTE_LINES)).unwrap_or_default();
     let plain: String = text.iter().map(|&b| char::from(b)).collect();
-    let lines = crate::options::advanced::wrap_note(&plain, DESCRIPTION_WIDTH, DESCRIPTION_LINES);
-    lines
-        .iter()
-        .map(|line| {
-            line.chars()
-                .map(|c| u8::try_from(c).unwrap_or(b'?'))
-                .collect::<Vec<u8>>()
-        })
-        .collect::<Vec<_>>()
-        .join(&b'\n')
+    let mut lines = wrap(&plain, DESCRIPTION_LINES - note_lines.len());
+    lines.extend(note_lines);
+    lines.join(&b'\n')
 }
 
 /// The four surfaces weighted by length (equally when no stage has a length), the shares whole
@@ -143,6 +157,26 @@ mod tests {
         assert_eq!(description_text(b"short"), b"short");
         // Single-byte characters above the ASCII keep their byte.
         assert_eq!(description_text(&[b'a', 0xE9]), [b'a', 0xE9]);
+    }
+
+    #[test]
+    fn a_note_keeps_its_lines_and_the_description_gives_way() {
+        let note = "Built with the edits of: Some Mod (stages 41, 43)";
+        let short = description_with_note(b"Six stages.", Some(note));
+        let lines: Vec<&[u8]> = short.split(|&b| b == b'\n').collect();
+        assert_eq!(lines[0], b"Six stages.");
+        assert_eq!(lines[1], note.as_bytes());
+        let long = "word ".repeat(80);
+        let both = description_with_note(long.as_bytes(), Some(note));
+        let lines: Vec<&[u8]> = both.split(|&b| b == b'\n').collect();
+        assert_eq!(lines.len(), DESCRIPTION_LINES);
+        assert_eq!(*lines.last().unwrap(), note.as_bytes());
+        assert!(lines[DESCRIPTION_LINES - 2].ends_with(b".."));
+        // No note: the description as it was.
+        assert_eq!(
+            description_with_note(long.as_bytes(), None),
+            description_text(long.as_bytes())
+        );
     }
 
     #[test]

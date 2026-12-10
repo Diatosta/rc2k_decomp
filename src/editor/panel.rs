@@ -12,16 +12,18 @@ use super::state::{
     Boxing, Drag, Editor, Grab, MOST_WIRE, Mode, SPEEDS, StageTarget, Target, Tool,
 };
 use crate::owners::Owners;
-use crate::platform::ffi::imgui::ui::{MouseButton, Ui};
+use crate::platform::ffi::imgui::ui::{MouseButton, TreeNodeFlags, Ui, WindowFlags};
 use rc2k_core::stage_edit::build::{self, Corner, Plan};
 use rc2k_core::stage_edit::check::texture_problem;
+use rc2k_core::stage_edit::dropper::{Parts, Taken};
 use rc2k_core::stage_edit::handle::{self, Axis};
 use rc2k_core::stage_edit::image::{FaceBytes, Point, UNIT, is_drawn};
 use rc2k_core::stage_edit::look::Look;
 use rc2k_core::stage_edit::objects;
-use rc2k_core::stage_edit::pick::{Ray, pick};
+use rc2k_core::stage_edit::pick::{Hit, Ray, pick};
 use rc2k_core::stage_edit::selection::Combine;
 use rc2k_core::stage_edit::session::Changed;
+use rc2k_core::stage_edit::timeline::Owner;
 use rc2k_core::stage_edit::view::Projection;
 use rc2k_core::stage_edit::weld::{MergeKind, Place, merge_rungs, pair_picks, strip_places};
 use rc2k_program::editor::calls::HostEditIn;
@@ -59,6 +61,8 @@ const AXIS_COLOURS: [[f32; 4]; 3] = [
     [0.35, 0.55, 1.0, 1.0],
 ];
 const STATUS: [f32; 4] = [0.75, 0.95, 0.8, 1.0];
+/// The dark plate behind the view's name and the picking mode.
+const MARK_PLATE: [f32; 4] = [0.05, 0.07, 0.09, 0.78];
 const CORNER: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 pub(super) const CORNER_CHOSEN: [f32; 4] = [1.0, 0.9, 0.1, 1.0];
 const NEW: [f32; 4] = [0.4, 1.0, 0.5, 0.9];
@@ -87,8 +91,8 @@ pub(super) fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
             editor.scene_stale = true;
             editor.course_changed();
             editor.message = format!(
-                "{} face(s) {}",
-                faces.len(),
+                "{} {}",
+                super::words::count(faces.len(), "face"),
                 if removed { "taken away" } else { "put back" }
             );
         }
@@ -97,9 +101,9 @@ pub(super) fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
             editor.course_changed();
             editor.touched.extend(points.iter().copied());
             editor.message = format!(
-                "{} point(s) moved ({} other face(s) follow)",
-                points.len(),
-                editor.followers().len()
+                "{} moved ({} follow)",
+                super::words::count(points.len(), "point"),
+                super::words::count(editor.followers().len(), "other face")
             );
         }
         Some(change @ (Changed::Structure | Changed::Reshaped(_))) => {
@@ -173,6 +177,52 @@ pub(super) fn toggle_removed(editor: &mut Editor) {
     said(editor, did, nothing);
 }
 
+/// The most faces taken away the shelf's list shows.
+const MOST_LISTED: usize = 200;
+
+/// The list of the faces taken away, under the view's tick: a click on one picks it (a click in the
+/// picture never does), and Put back (Del) then brings it back.
+pub(super) fn taken_away_list(ui: &Ui, editor: &mut Editor) {
+    let listed = rc2k_core::stage_edit::pick::taken_away_listed(
+        editor.session.list().removed.keys().copied(),
+        editor.image.faces.len(),
+    );
+    if listed.is_empty() {
+        return;
+    }
+    if !ui.collapsing_header(
+        format!("Taken away ({})###taken_away", listed.len()),
+        TreeNodeFlags::empty(),
+    ) {
+        return;
+    }
+    ui.text_disabled(if editor.mode_takes(HostEdits::HIDE) {
+        "Click one to pick it (the mode's entries took it: delete the entry to bring it back)"
+    } else {
+        "Click one to pick it, then Put back (Del)"
+    });
+    for &face in listed.iter().take(MOST_LISTED) {
+        let on = editor.selected.contains(&face);
+        if ui
+            .selectable_config(format!("face {face}"))
+            .selected(on)
+            .build()
+        {
+            editor.hits = vec![Hit {
+                face,
+                distance: 0.0,
+            }];
+            editor.picked = 0;
+            editor.selected = std::iter::once(face).collect();
+            editor.sync_corners();
+            editor.message = format!("face {face}: taken away");
+        }
+    }
+    if listed.len() > MOST_LISTED {
+        ui.text_disabled(format!("... {} more", listed.len() - MOST_LISTED));
+    }
+}
+
 /// The faces an edit of the picked faces acts on: the selection, or the face picked when the
 /// selection is empty.
 pub(super) fn faces_to_act_on(editor: &Editor) -> Vec<u32> {
@@ -183,43 +233,106 @@ pub(super) fn faces_to_act_on(editor: &Editor) -> Vec<u32> {
     faces
 }
 
-/// Undo: the step made last, of the stage's edits or of an open mode's document.
-pub(super) fn undo(editor: &mut Editor) {
-    editor.sculpt.give_up();
-    if super::kind_props::undo_props(editor, false) {
-        return;
-    }
-    if super::sections_ui::undo_sections(editor, false) {
-        return;
-    }
-    if super::mod_ui::undo_document(editor) {
-        return;
-    }
-    let did = editor.session.undo(&mut editor.image);
-    editor.modes.stage_steps = editor.session.steps();
-    if did.is_none() && super::lines::undo_apply(editor) {
-        return;
-    }
-    said(editor, did, "nothing to undo");
+/// Notes the steps each history has made since the last look, so that the timeline has them in
+/// the order they were made (looked at each frame and before every undo and redo).
+pub(super) fn sync_timeline(editor: &mut Editor) {
+    let timeline = &mut editor.modes.timeline;
+    timeline.see(Owner::Stage, editor.session.steps());
+    timeline.see(Owner::Sections, editor.sections.doc.steps());
+    timeline.see(Owner::Props, editor.kind_props.depth());
 }
 
+/// Undo: the step made last of any kind (the stage's edits, the sections, the object properties,
+/// an open mode's document, the road line's Apply), whatever window has the focus.
+pub(super) fn undo(editor: &mut Editor) {
+    step_back_or_forward(editor, false);
+}
+
+/// Redo: the step taken back last, of any kind.
 pub(super) fn redo(editor: &mut Editor) {
+    step_back_or_forward(editor, true);
+}
+
+fn step_back_or_forward(editor: &mut Editor, redo: bool) {
     editor.sculpt.give_up();
-    if super::kind_props::undo_props(editor, true) {
-        return;
+    sync_timeline(editor);
+    loop {
+        let next = if redo {
+            editor.modes.timeline.next_redo()
+        } else {
+            editor.modes.timeline.next_undo()
+        };
+        let Some(owner) = next else {
+            editor.message = if redo {
+                "nothing to redo".to_owned()
+            } else {
+                "nothing to undo".to_owned()
+            };
+            return;
+        };
+        let moved = if redo {
+            editor.modes.timeline.redo()
+        } else {
+            editor.modes.timeline.undo()
+        };
+        debug_assert_eq!(moved, Some(owner));
+        let did = match owner {
+            Owner::Stage => step_stage(editor, redo),
+            Owner::Document => super::mod_ui::step_document(editor, redo),
+            Owner::Sections => super::sections_ui::undo_sections(editor, redo),
+            Owner::Props => super::kind_props::undo_props(editor, redo),
+            Owner::Apply => {
+                let did = if redo {
+                    super::lines::redo_apply(editor)
+                } else {
+                    super::lines::undo_apply(editor)
+                };
+                if !did && editor.rebase.is_some() {
+                    // The stage is still being made again: the step stays for the next press.
+                    if redo {
+                        editor.modes.timeline.undo();
+                    } else {
+                        editor.modes.timeline.redo();
+                    }
+                    return;
+                }
+                did
+            }
+        };
+        settle_timeline(editor);
+        if did {
+            return;
+        }
+        // The history had no such step (it was started again): the entry is dropped, the next one
+        // is tried.
     }
-    if super::sections_ui::undo_sections(editor, true) {
-        return;
+}
+
+/// The depths the histories have after one of them stepped on its own.
+fn settle_timeline(editor: &mut Editor) {
+    let timeline = &mut editor.modes.timeline;
+    timeline.settle(Owner::Stage, editor.session.steps());
+    timeline.settle(Owner::Sections, editor.sections.doc.steps());
+    timeline.settle(Owner::Props, editor.kind_props.depth());
+}
+
+/// The stage's newest edit taken back (or done again), said in a line. False: there was none.
+fn step_stage(editor: &mut Editor, redo: bool) -> bool {
+    let did = if redo {
+        editor.session.redo(&mut editor.image)
+    } else {
+        editor.session.undo(&mut editor.image)
+    };
+    let did_any = did.is_some();
+    said(editor, did, "nothing to undo");
+    if did_any {
+        editor.message = format!(
+            "{}: {}",
+            if redo { "done again" } else { "undone" },
+            editor.message
+        );
     }
-    if super::mod_ui::redo_document(editor) {
-        return;
-    }
-    let did = editor.session.redo(&mut editor.image);
-    editor.modes.stage_steps = editor.session.steps();
-    if did.is_none() && super::lines::redo_apply(editor) {
-        return;
-    }
-    said(editor, did, "nothing to redo");
+    did_any
 }
 
 /// The edits saved into the mod named in the panel: the edit list of a stage of the game, or the
@@ -550,15 +663,15 @@ pub(super) fn pick_at(editor: &mut Editor, projection: &Projection, game: [f64; 
         editor.refuse("not picked: the view cannot be turned back into a place on the ground");
         return;
     };
-    let mut hits = pick(&editor.image, &ray, |f| !editor.view_hidden.contains(&f));
+    let mut hits = pick(&editor.image, &ray, |f| editor.pickable(f));
     hits.truncate(MOST_HITS);
     editor.picked = 0;
     editor.message = if hits.is_empty() {
         "nothing there".to_owned()
     } else {
         format!(
-            "{} face(s) under the cursor (Alt+click again for the next)",
-            hits.len()
+            "{} under the cursor (Alt+click again for the next)",
+            super::words::count(hits.len(), "face")
         )
     };
     editor.hits = hits;
@@ -628,12 +741,28 @@ pub(super) fn outline(
     face: &FaceBytes,
     colour: [f32; 4],
 ) {
+    outline_of_width(ui, screen, editor, face, colour, OUTLINE_WIDTH);
+}
+
+/// The width of the picked faces' outlines, in pixels; the faces that follow a move are thinner.
+const OUTLINE_WIDTH: f32 = 2.0;
+const FOLLOWER_WIDTH: f32 = 1.0;
+
+/// `outline` with a line `width` pixels wide.
+fn outline_of_width(
+    ui: &Ui,
+    screen: &Screen,
+    editor: &Editor,
+    face: &FaceBytes,
+    colour: [f32; 4],
+    width: f32,
+) {
     let list = ui.get_background_draw_list();
     if face[0] < 0x10 {
         let corners = editor.shown_corners(face);
         for (a, b) in closed_segments(&corners) {
             if let Some((a, b)) = screen.segment(a, b) {
-                list.add_line(a, b, colour).thickness(2.0).build();
+                list.add_line(a, b, colour).thickness(width).build();
             }
         }
         return;
@@ -647,10 +776,10 @@ pub(super) fn outline(
     };
     let r = ui.current_font_size() * 0.6;
     list.add_line([at[0] - r, at[1]], [at[0] + r, at[1]], colour)
-        .thickness(2.0)
+        .thickness(width)
         .build();
     list.add_line([at[0], at[1] - r], [at[0], at[1] + r], colour)
-        .thickness(2.0)
+        .thickness(width)
         .build();
 }
 
@@ -807,7 +936,7 @@ pub(super) fn overlay(ui: &Ui, screen: &Screen, editor: &Editor) {
     }
     for face in editor.followers() {
         if let Some(bytes) = editor.image.faces.get(face as usize) {
-            outline(ui, screen, editor, bytes, FOLLOWS);
+            outline_of_width(ui, screen, editor, bytes, FOLLOWS, FOLLOWER_WIDTH);
         }
     }
     let chosen: Vec<u32> = match editor.mode {
@@ -1142,11 +1271,14 @@ fn hide_faces(editor: &mut Editor, hide: bool) {
         editor.picked = 0;
         editor.sync_corners();
         editor.message = format!(
-            "{} face(s) hidden from view (Alt+H shows them)",
-            faces.len()
+            "{} hidden from view (Alt+H shows them)",
+            super::words::count(faces.len(), "face")
         );
     } else {
-        editor.message = format!("{} face(s) shown again", editor.view_hidden.len());
+        editor.message = format!(
+            "{} shown again",
+            super::words::count(editor.view_hidden.len(), "face")
+        );
         editor.view_hidden.clear();
     }
     editor.scene_stale = true;
@@ -1316,20 +1448,48 @@ pub(super) fn picking_marks(ui: &Ui, screen: &Screen, editor: &Editor) {
     let list = ui.get_background_draw_list();
     let size = ui.current_font_size();
     let [w, _] = ui.io().display_size();
-    list.add_text(
-        [size * 0.8, size * 0.5],
-        STATUS,
-        editor.views.name(&editor.camera),
-    );
-    list.add_text(
-        [w - size * 28.0, size * 0.5],
-        STATUS,
-        match (editor.placing, editor.mode) {
-            (true, _) => "Placing the car: click the ground (P or Esc leaves)",
-            (false, Mode::Faces) => "Picking: faces (Tab for corners)",
-            (false, Mode::Corner) => "Picking: corners (Tab for faces)",
-        },
-    );
+    // Each on a dark plate: the sky and the ground behind are often as pale as the text.
+    let plated = |at: [f32; 2], text: String| {
+        let wide = ui.calc_text_size(&text)[0];
+        let pad = size * 0.3;
+        list.add_rect(
+            [at[0] - pad, at[1] - pad * 0.5],
+            [at[0] + wide + pad, at[1] + size + pad * 0.5],
+            MARK_PLATE,
+        )
+        .filled(true)
+        .rounding(pad)
+        .build();
+        list.add_text(at, STATUS, text);
+    };
+    plated([size * 0.8, size * 0.5], editor.views.name(&editor.camera));
+    let doing = if editor.placing {
+        "Placing the car: click the ground (P or Esc leaves)".to_owned()
+    } else {
+        match editor.tool {
+            Tool::Move => match editor.mode {
+                Mode::Faces => "Picking: faces (Tab for corners)".to_owned(),
+                Mode::Corner => "Picking: corners (Tab for faces)".to_owned(),
+            },
+            Tool::Face => format!(
+                "New face: {}",
+                super::words::count(editor.new_corners.len(), "corner")
+            ),
+            Tool::Object => "New object: click the ground".to_owned(),
+            Tool::Sculpt => "Sculpt the ground".to_owned(),
+            Tool::Line => match super::lines::current(editor) {
+                Some(line) => format!(
+                    "Lines: {}, {}",
+                    line.label(),
+                    super::words::count(line.points.len(), "point")
+                ),
+                None => "Lines: click the ground to start a line".to_owned(),
+            },
+            Tool::Mod => super::mod_ui::tool_name(editor),
+        }
+    };
+    let wide = ui.calc_text_size(&doing)[0];
+    plated([(w - size * 28.0).max(w - wide - size), size * 0.5], doing);
     for pair in &editor.preview {
         if let [Some(a), Some(b)] = pair.map(|p| screen.on_window(p)) {
             list.add_line(a, b, CORNER_CHOSEN).thickness(3.0).build();
@@ -1870,7 +2030,7 @@ fn put_object(editor: &mut Editor, at: Point, ground: u32) {
 fn new_look(editor: &mut Editor) -> Option<Look> {
     if editor.new_look.texture == 0 {
         editor.refuse(
-            "not made: choose a texture for what is new first (the Textures list, or \"Copy the picked face's look\")",
+            "not made: choose a texture for what is new first (the Textures window, or \"Copy the picked face's look\")",
         );
         return None;
     }
@@ -1972,6 +2132,18 @@ pub(super) fn looks_to_change(editor: &Editor) -> Vec<u32> {
         .collect()
 }
 
+/// The faces of `faces` that a look can be changed on (drawn, there).
+pub(super) fn looks_to_change_in(editor: &Editor, faces: &[u32]) -> Vec<u32> {
+    faces
+        .iter()
+        .copied()
+        .filter(|&f| {
+            !editor.session.is_removed(f)
+                && editor.image.faces.get(f as usize).is_some_and(is_drawn)
+        })
+        .collect()
+}
+
 /// The switches `set` put on the selected faces and `clear` taken off them.
 pub(super) fn switch_selected(editor: &mut Editor, set: u16, clear: u16) {
     let faces = looks_to_change(editor);
@@ -2044,13 +2216,7 @@ pub(super) fn copy_picture(editor: &mut Editor) {
         .into_iter()
         .filter(|&f| f != source)
         .collect();
-    let Some(texture) = editor
-        .image
-        .faces
-        .get(source as usize)
-        .filter(|f| is_drawn(f))
-        .map(rc2k_core::race::faces::texture_of)
-    else {
+    let Some(taken) = editor.image.faces.get(source as usize).and_then(Taken::of) else {
         editor.refuse("not changed: the picked face is not a drawn face");
         return;
     };
@@ -2060,28 +2226,11 @@ pub(super) fn copy_picture(editor: &mut Editor) {
                 .to_owned();
         return;
     }
-    if editor.mode_takes(HostEdits::TEXTURE) {
-        let Some(kind) = editor.texture_kind(usize::from(texture)) else {
-            editor.refuse(format!("not changed: the course has no texture {texture}"));
-            return;
-        };
-        editor.ask_mode(HostEditIn::Texture {
-            texture,
-            kind,
-            faces,
-        });
-        return;
-    }
-    if editor.program_looks_refused("a picture cannot be given to faces in this course") {
-        return;
-    }
-    match editor
-        .session
-        .change_looks(&mut editor.image, &faces, |l| l.with_first_texture(texture))
-    {
-        Ok(changed) => said(editor, Some(changed), ""),
-        Err(why) => editor.message = format!("not changed: {why}"),
-    }
+    super::give::give(
+        editor,
+        &faces,
+        super::give::Gift::Look(taken, Parts::PICTURE_ONLY),
+    );
 }
 
 /// The light of the corners picked (the points the move tool would move) set or stepped, in every
@@ -2128,6 +2277,45 @@ pub(super) fn units_text(p: Point) -> String {
     format!("{:.3}, {:.3}, {:.3}", u(p[0]), u(p[1]), u(p[2]))
 }
 
+/// What is not saved and where it goes, for the question asked before the editor closes.
+fn unsaved_words(editor: &Editor) -> String {
+    use super::words::count;
+    let list = editor.session.list();
+    let edits = list.removed.len()
+        + list.moved.len()
+        + list.added_faces.len()
+        + list.added_points.len()
+        + list.changed.len()
+        + list.lit.len();
+    let mut parts = Vec::new();
+    if editor.session.changed() {
+        parts.push(count(edits, "stage edit"));
+    }
+    if editor.modes.document_dirty() {
+        parts.push("the mod mode's document".to_owned());
+    }
+    if editor.refs.dirty {
+        parts.push("the reference pictures".to_owned());
+    }
+    if editor.sections.unsaved() {
+        parts.push("the sections".to_owned());
+    }
+    if editor.kind_props.unsaved() {
+        parts.push("object properties".to_owned());
+    }
+    let what = if parts.is_empty() {
+        "edits".to_owned()
+    } else {
+        parts.join(", ")
+    };
+    let into = if editor.mod_id.trim().is_empty() {
+        String::new()
+    } else {
+        format!(" (into the mod {})", editor.mod_id.trim())
+    };
+    format!("Stage {}: {what} not saved{into}.", editor.stage)
+}
+
 /// The question asked when a way out is taken with edits unsaved: Save (then close), Don't save
 /// (close) or Cancel (stay; Escape is Cancel too).
 pub(super) fn close_question(ui: &Ui, editor: &mut Editor) {
@@ -2138,13 +2326,16 @@ pub(super) fn close_question(ui: &Ui, editor: &mut Editor) {
     }
     let mut answer = None;
     let asked = editor.confirm_close;
-    ui.modal_popup(TITLE, || {
+    let unsaved = unsaved_words(editor);
+    // Not remembered from a session ago: it opens in the middle of the window.
+    let flags = WindowFlags::NO_SAVED_SETTINGS | WindowFlags::ALWAYS_AUTO_RESIZE;
+    if let Some(_open) = ui.begin_modal_popup_config(TITLE).flags(flags).begin() {
         if !asked {
             // Escape answered it (Cancel) elsewhere: the popup goes.
             ui.close_current_popup();
             return;
         }
-        ui.text("The stage has edits that are not saved.");
+        ui.text(unsaved);
         if ui.button("Save") {
             answer = Some(Answer::Save);
         }
@@ -2159,7 +2350,7 @@ pub(super) fn close_question(ui: &Ui, editor: &mut Editor) {
         if answer.is_some() {
             ui.close_current_popup();
         }
-    });
+    }
     if editor.confirm_close && answer.is_none() && !ui.is_popup_open(TITLE) {
         // Closed by the popup's own Escape.
         answer = Some(Answer::Cancel);

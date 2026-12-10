@@ -8,7 +8,10 @@ use super::output::StageInput;
 use crate::mods::rally::{Damage, ResolvedRules};
 
 /// The record's own version: a later one only appends fields.
-const VERSION: u16 = 2;
+const VERSION: u16 = 3;
+/// The version before stages of mods and documents (a stage was its number and way alone): what a
+/// record of a course made of the game's stages alone with no document is still written as.
+const VERSION_OF_GAME_STAGES: u16 = 2;
 
 /// The longest text the record holds (a mod id, a rally's id, a setting's name).
 const MAX_TEXT: usize = 255;
@@ -32,6 +35,10 @@ pub struct ProgramRecord {
     pub args: Vec<(String, i64)>,
     /// The stages, in the order driven.
     pub stages: Vec<StageInput>,
+    /// The document the drive's hand work was read from (its key, the way included), when the
+    /// race was driven on a drive that has one. A record from before documents were named by
+    /// drives has none: the program names it from the stages as it did.
+    pub document: Option<String>,
     /// The hash of the program's output block: the course the race was made on.
     pub course: Digest,
     /// The rules of play the race was driven under (they change the wear and the tyres).
@@ -47,7 +54,13 @@ fn put_text(out: &mut Vec<u8>, text: &str) {
 impl ProgramRecord {
     /// The record as a file keeps it.
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut out = VERSION.to_le_bytes().to_vec();
+        let names = self.stages.iter().any(|s| s.mod_stage.is_some()) || self.document.is_some();
+        let version = if names {
+            VERSION
+        } else {
+            VERSION_OF_GAME_STAGES
+        };
+        let mut out = version.to_le_bytes().to_vec();
         put_text(&mut out, &self.mod_id);
         put_text(&mut out, &self.rally);
         out.extend(self.module.0);
@@ -62,6 +75,9 @@ impl ProgramRecord {
         for stage in &self.stages {
             out.extend(stage.place.to_le_bytes());
             out.push(u8::from(stage.backwards));
+            if names {
+                put_text(&mut out, stage.mod_stage.as_deref().unwrap_or(""));
+            }
         }
         out.extend(self.course.0);
         out.push(match self.rules.damage {
@@ -71,13 +87,17 @@ impl ProgramRecord {
             Damage::Half => 3,
         });
         out.push(u8::from(self.rules.tyres));
+        if names {
+            put_text(&mut out, self.document.as_deref().unwrap_or(""));
+        }
         out
     }
 
     /// The record in `bytes`; none when they are not a record this game reads.
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
         let mut at = Reader(bytes);
-        if at.u16()? != VERSION {
+        let version = at.u16()?;
+        if version != VERSION && version != VERSION_OF_GAME_STAGES {
             return None;
         }
         let mod_id = at.text()?;
@@ -103,7 +123,16 @@ impl ProgramRecord {
         for _ in 0..count {
             let place = at.u32()?;
             let backwards = at.take(1)?[0] != 0;
-            stages.push(StageInput { place, backwards });
+            let mod_stage = if version == VERSION {
+                Some(at.text()?).filter(|name| !name.is_empty())
+            } else {
+                None
+            };
+            stages.push(StageInput {
+                place,
+                backwards,
+                mod_stage,
+            });
         }
         let course = at.digest()?;
         let damage = match at.take(1)?[0] {
@@ -118,6 +147,11 @@ impl ProgramRecord {
             1 => true,
             _ => return None,
         };
+        let document = if version == VERSION {
+            Some(at.text()?).filter(|name| !name.is_empty())
+        } else {
+            None
+        };
         Some(Self {
             mod_id,
             rally,
@@ -126,6 +160,7 @@ impl ProgramRecord {
             host_revision,
             args,
             stages,
+            document,
             course,
             rules: ResolvedRules { damage, tyres },
         })
@@ -227,16 +262,8 @@ mod tests {
             api: 1,
             host_revision: HOST_REVISION,
             args: vec![("gates".into(), -3), ("seed".into(), 1 << 40)],
-            stages: vec![
-                StageInput {
-                    place: 41,
-                    backwards: false,
-                },
-                StageInput {
-                    place: 42,
-                    backwards: true,
-                },
-            ],
+            stages: vec![StageInput::game(41, false), StageInput::game(42, true)],
+            document: None,
             course: Digest::of(b"course"),
             rules: ResolvedRules {
                 damage: Damage::Full,
@@ -251,6 +278,30 @@ mod tests {
             ProgramRecord::from_bytes(&record().to_bytes()),
             Some(record())
         );
+    }
+
+    /// A course of the game's stages is written as it always was (version 2); one with a stage of a
+    /// mod is version 3, and both are read back.
+    #[test]
+    fn stages_of_mods_are_kept_and_game_stages_keep_the_old_form() {
+        assert_eq!(
+            &record().to_bytes()[..2],
+            &VERSION_OF_GAME_STAGES.to_le_bytes()
+        );
+        let mut mixed = record();
+        mixed.stages.push(StageInput {
+            place: 44,
+            backwards: false,
+            mod_stage: Some("flat".into()),
+        });
+        let bytes = mixed.to_bytes();
+        assert_eq!(&bytes[..2], &VERSION.to_le_bytes());
+        assert_eq!(ProgramRecord::from_bytes(&bytes), Some(mixed));
+        let mut documented = record();
+        documented.document = Some("wales_fwd".into());
+        let bytes = documented.to_bytes();
+        assert_eq!(&bytes[..2], &VERSION.to_le_bytes());
+        assert_eq!(ProgramRecord::from_bytes(&bytes), Some(documented));
     }
 
     #[test]
@@ -275,7 +326,7 @@ mod tests {
             assert_eq!(ProgramRecord::from_bytes(&bytes[..cut]), None, "cut {cut}");
         }
         let mut other = bytes.clone();
-        other[0] = VERSION as u8 + 1;
+        other[0] = VERSION as u8 + 2;
         assert_eq!(ProgramRecord::from_bytes(&other), None);
     }
 

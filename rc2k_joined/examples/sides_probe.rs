@@ -39,12 +39,12 @@ fn main() {
         programs: a[1].clone(),
     };
     let only = a.get(2).filter(|t| !t.is_empty());
-    for target in doc_entries::targets() {
+    for target in doc_entries::legacy_targets() {
         if only.is_some_and(|t| *t != target) {
             continue;
         }
-        let (places, direction) = doc_entries::stages_of(&target).unwrap();
-        let built = program::build(&mut files, &Request { places, direction }, "").unwrap();
+        let (places, direction) = doc_entries::legacy_stages_of(&target).unwrap();
+        let built = program::build(&mut files, &Request::game(places, direction), "").unwrap();
         let image = CourseImage::parse(&built.course.file()).unwrap();
         // [made, stage] x [upright, flat] -> (faces, two-sided)
         let mut count = [[(0usize, 0usize); 2]; 2];

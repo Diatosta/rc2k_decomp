@@ -235,16 +235,25 @@ pub fn save_stage(
     let course_file = stage_folder.join(stage::COURSE);
     write_atomic(&course_file, course).map_err(|e| format!("{}: {e}", course_file.display()))?;
     WROTE.store(true, Ordering::Relaxed);
-    Ok(format!(
-        "saved the stage {id}:{name} (made from stage {base}) in mods/{id}, {} bytes{}{}",
+    // The sizes are for the log; the line tells the player what was kept.
+    crate::program_log::log(&format!(
+        "editor: stage {id}:{name} saved: course {} bytes, lines {} bytes, map {} bytes",
         course.len(),
-        lines.map_or_else(String::new, |l| format!(
-            ", with its lines kept ({} bytes beside it)",
-            l.base.len() + l.list.len()
-        )) + &map.map_or_else(String::new, |m| format!(
-            ", and its route map ({} bytes)",
-            m.len()
-        )),
+        lines.map_or(0, |l| l.base.len() + l.list.len()),
+        map.map_or(0, <[u8]>::len)
+    ));
+    Ok(format!(
+        "saved the stage {id}:{name} (made from stage {base}) in mods/{id}{}{}{}",
+        if lines.is_some() {
+            ", with its lines kept"
+        } else {
+            ""
+        },
+        if map.is_some() {
+            ", and its route map"
+        } else {
+            ""
+        },
         seen_note(made)
     ))
 }

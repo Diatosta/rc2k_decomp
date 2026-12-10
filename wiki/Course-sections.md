@@ -19,9 +19,9 @@ What the game does with a sectioned course:
 - **The sky follows each view.** In a split screen each player's view draws the sky of its own car's place; inside
   a blend the old sky is drawn whole and the new one over it, more and more solid. (The rest of the look, the
   light, fog and weather, follows the first player: the scene's light tables are made once for the screen.)
-- **The progress bar has a part for each section**, as long as the section is on the course, and coloured as the
-  parts of a stage's bar are once the car has crossed the end of the section (the car's place in the field there, and
-  not reached before). Up to 64 sections.
+- **The progress bar is not cut at the sections.** Its parts are divided at the timed gates, as on every course: the
+  start, the splits and the finish, one part between each two, coloured as the game's own stages' bars are when the
+  car crosses a gate (a stage of the game keeps exactly the bar it has). A course can have up to 64 sections.
 - **The time at the end of each section** is kept for every car (a section ends at the next one's first
   checkpoint, the last one at the finish), beside the sixteen splits the car holds; a car that goes back behind an end
   keeps its first time. They are named in the log (`race::sections: car 0 finished Clear at 1523`).
@@ -99,7 +99,8 @@ blend = [40, 70]          # optional: the look changes from the previous section
   (`localdat`, exactly 8300 bytes: [the layout](Course-files#the-stages-settings-localdat)). Only the fields
   below are read from it; everything else in it is ignored and the stage's own is used.
 - `sky` names an object slot of the stage's table of objects, 1 to 63; left out, 1, the stage's own sky. Two sections
-  with the same sky and a different sky turn also cross-fade (the sky turns into the other).
+  with the same sky and a different sky turn also cross-fade (the sky turns into the other). A sky of a mod's own:
+  [Adding models and pictures](Adding-models-and-pictures#a-sky-of-your-own).
 - The sections' file and every look file are among the mod's data files, so they are part of the mod's
   fingerprint: a replay or a saved game made on the stage plays back only with the same sections. The file is checked
   when the mod is read: a file that is not right (a first section that does not begin at 0, a look that is missing or not
@@ -141,9 +142,9 @@ the first section at checkpoint 0, increasing starts, blends in order.
 
 ## Where it is in the code
 
-`rc2k_core/src/race/sections.rs` (the table, the look at a checkpoint, the ledger of crossings, the bar's parts),
+`rc2k_core/src/race/sections.rs` (the table, the look at a checkpoint, the ledger of crossings),
 `rc2k_core/src/race/look.rs` (the look and how two looks mix), `rc2k_core/src/mods/sections.rs` (the file),
-`src/race/sections.rs` (the race: the look written before each tick, the table's set-up, the bar's parts and colours).
+`src/race/sections.rs` (the race: the look written before each tick, the table's set-up).
 For a course of several stages: `rc2k_core/src/race/course_rules.rs` and `src/race/course_rules.rs` (the wear share,
 the stand-still rule, the tyres by stage), `src/race/course_splits.rs` (the places past the car's own room, the
 record of what each car crossed, the highest split), `rc2k_core/src/race/route_reference.rs` and

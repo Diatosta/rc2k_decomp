@@ -224,6 +224,10 @@ fn sources(_: &str) -> Result<Arc<Sources>, String> {
     )))
 }
 
+/// The time editor calls get in the tests: far more than their allowances of milliseconds, so a busy
+/// machine never decides a test (the instruction allowance still does).
+const EDITOR_TEST_TIME: Duration = Duration::from_secs(120);
+
 fn host(id: &str, wasm: Vec<u8>) -> InterfaceHost {
     let mut host = InterfaceHost::new(Arc::new(Interpreter::new()));
     host.reload(vec![spec(id, wasm)]);
@@ -449,14 +453,75 @@ fn a_hud_frame_over_its_allowance_is_skipped_and_the_third_in_a_window_stops_the
         host.call("slow", &hud_call(), &mut sources),
         CallResult::Skipped
     );
-    assert_eq!(host.status("slow"), Some(Status::Running));
+    // Waiting: the instance of an abandoned call is thrown away and made again at the next call.
+    assert_eq!(host.status("slow"), Some(Status::Waiting));
     assert_eq!(
         host.call("slow", &hud_call(), &mut sources),
         CallResult::Off
     );
     let why = stopped(&host, "slow");
     assert!(why.contains("3 of its last 120"), "{why}");
-    assert_eq!(host.take_notices().len(), 1);
+    // The restart after the first abandoned call (told once) and the stop.
+    let notices = host.take_notices();
+    assert_eq!(notices.len(), 2, "{notices:?}");
+    assert!(notices[0].contains("restarted"), "{notices:?}");
+}
+
+#[test]
+fn a_call_abandoned_mid_function_gets_a_fresh_instance_and_the_player_is_told_once() {
+    // The program marks its memory and runs on forever in a call that finds no mark; a call that
+    // finds the mark answers. An instance used again after an abandoned call would answer.
+    let reply = draw_list();
+    let answer = format!(
+        "(i32.store (local.get $out) (i32.const {REPLY_AT}))
+         (i32.store offset=4 (local.get $out) (i32.const {}))",
+        reply.len()
+    );
+    let wasm = module(
+        &hud_registered(),
+        &reply,
+        "",
+        &format!(
+            "(if (i32.load (i32.const 60000)) (then {answer} (return (i32.const 0))))
+             (i32.store (i32.const 60000) (i32.const 1))
+             (loop $l (br $l))
+             (i32.const 0)"
+        ),
+    );
+    let mut host = host("fresh", wasm);
+    for _ in 0..2 {
+        assert_eq!(
+            host.call("fresh", &hud_call(), &mut sources),
+            CallResult::Skipped
+        );
+        assert_eq!(host.status("fresh"), Some(Status::Waiting));
+    }
+    let notices = host.take_notices();
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert!(notices[0].contains("restarted") && notices[0].contains("lost what it held"));
+}
+
+#[test]
+fn the_restart_after_an_abandoned_call_keeps_the_policys_count() {
+    let wasm = module(
+        &hud_registered(),
+        &draw_list(),
+        "",
+        "(loop $l (br $l)) (i32.const 0)",
+    );
+    let mut host = host("slow", wasm);
+    // The third bad frame in a window stops the program though every call had a new instance.
+    for _ in 0..2 {
+        assert_eq!(
+            host.call("slow", &hud_call(), &mut sources),
+            CallResult::Skipped
+        );
+    }
+    assert_eq!(
+        host.call("slow", &hud_call(), &mut sources),
+        CallResult::Off
+    );
+    assert!(stopped(&host, "slow").contains("3 of its last 120"));
 }
 
 #[test]
@@ -878,6 +943,7 @@ fn a_menu_program_is_told_the_place_and_answers_entries_and_a_pick_with_a_verb()
     let input = EntriesIn {
         place: Place::ModsPages,
         base: Vec::new(),
+        drive_documents: Vec::new(),
         state: MenuState {
             page: 0,
             entry: String::new(),
@@ -1125,7 +1191,9 @@ mod editor_overlay {
     }
 
     fn host_of(wasm: Vec<u8>) -> InterfaceHost {
-        host("ovl", wasm)
+        let mut host = host("ovl", wasm);
+        host.set_editor_time_floor(EDITOR_TEST_TIME);
+        host
     }
 
     fn call(host: &mut InterfaceHost, snap: EditorSnapshot) -> OverlayResult {
@@ -1249,15 +1317,16 @@ mod editor_overlay {
         let body = "(loop $l (br $l)) (i32.const 0)";
         let template = overlay_reply(&[]).unwrap();
         let mut host = host_of(module_with(&init_block(&m), &template, None, "", body));
-        // Out of its instructions; or, on a slow build or a busy machine, out of its time first
-        // (the overlay's wall-time limit is short): either way the call fails and the program
+        // Out of its instructions (the host gives the test a long time, so the overlay's short
+        // wall-time limit does not decide it on a busy machine): the call fails and the program
         // runs on.
         match call(&mut host, snapshot([0; 3])) {
             OverlayResult::Refused(why) => assert!(why.contains("instructions"), "{why}"),
-            OverlayResult::Skipped(why) => assert!(why.contains("too long"), "{why}"),
-            _ => panic!("refused or skipped"),
+            _ => panic!("refused"),
         }
-        assert_eq!(host.status("ovl"), Some(Status::Running));
+        // The abandoned call's instance is thrown away: the program is made again at its next
+        // call, not stopped.
+        assert_eq!(host.status("ovl"), Some(Status::Waiting));
     }
 
     #[test]
@@ -1661,6 +1730,7 @@ mod editor_markers {
         fn new() -> Rig {
             let wasm = super::super::tests::built_program("markers");
             let mut host = host("markers", wasm);
+            host.set_editor_time_floor(EDITOR_TEST_TIME);
             let mode = host
                 .editor_modes("markers", &mut sources)
                 .pop()

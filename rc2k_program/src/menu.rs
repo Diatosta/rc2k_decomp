@@ -5,7 +5,7 @@
 //! mods manageable out of reach (`is_protected`).
 
 use crate::block::{Block, BlockError, BlockWriter, Fields};
-use crate::limits::MAX_ENTRIES_PER_PLACE;
+use crate::limits::{MAX_DRIVE_DOCUMENTS, MAX_ENTRIES_PER_PLACE};
 use crate::query::MenuState;
 use crate::tags::interface as tag;
 use crate::wire::{Out, Rec};
@@ -247,13 +247,38 @@ impl Pick {
     }
 }
 
+/// A document of a drive of a rally in force whose course the program's mod builds: what an editor
+/// mode of the mod can be opened on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DriveDocument {
+    /// The document's key, which is the editor target (`a-z 0-9 _ -`).
+    pub target: String,
+    /// What a list calls it.
+    pub title: String,
+}
+
+impl DriveDocument {
+    pub fn write(&self, out: &mut Out) {
+        out.text(&self.target).text(&self.title);
+    }
+
+    pub fn read(f: &mut Fields<'_>) -> Option<DriveDocument> {
+        Some(DriveDocument {
+            target: String::from(f.text()?),
+            title: String::from(f.text()?),
+        })
+    }
+}
+
 /// What `menu.entries` is called with: the place, the rows it already has (the game's own, with
-/// the labels the player sees) and where the menus are.
+/// the labels the player sees), where the menus are and the documents of the drives the mod's
+/// course builder builds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EntriesIn {
     pub place: Place,
     pub base: Vec<BaseEntry>,
     pub state: MenuState,
+    pub drive_documents: Vec<DriveDocument>,
 }
 
 impl EntriesIn {
@@ -274,6 +299,14 @@ impl EntriesIn {
         let mut state = Out::new(1);
         self.state.write(&mut state);
         block.record(tag::IN_MENU_STATE, &state.finish()?)?;
+        if self.drive_documents.len() > MAX_DRIVE_DOCUMENTS {
+            return Err(BlockError::TooLong);
+        }
+        for document in &self.drive_documents {
+            let mut out = Out::new(1);
+            document.write(&mut out);
+            block.record(tag::IN_DRIVE_DOCUMENT, &out.finish()?)?;
+        }
         Ok(block.finish())
     }
 
@@ -292,7 +325,19 @@ impl EntriesIn {
         }
         let state =
             MenuState::read(&mut Rec::open(block.required(tag::IN_MENU_STATE).ok()?)?.fields)?;
-        Some(EntriesIn { place, base, state })
+        let mut drive_documents = Vec::new();
+        for record in block.all(tag::IN_DRIVE_DOCUMENT) {
+            if drive_documents.len() == MAX_DRIVE_DOCUMENTS {
+                return None;
+            }
+            drive_documents.push(DriveDocument::read(&mut Rec::open(record)?.fields)?);
+        }
+        Some(EntriesIn {
+            place,
+            base,
+            state,
+            drive_documents,
+        })
     }
 }
 
@@ -402,6 +447,10 @@ mod tests {
                 label: "A".into()
             }],
             state: state(),
+            drive_documents: alloc::vec![DriveDocument {
+                target: "wales_fwd".into(),
+                title: "Wales, forwards".into(),
+            }],
         };
         let bytes = entries.block().unwrap();
         assert_eq!(EntriesIn::parse(&bytes), Some(entries.clone()));

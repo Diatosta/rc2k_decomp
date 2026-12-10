@@ -163,8 +163,12 @@ impl TextureSets {
         if text.len() > MOST_BYTES {
             return Err(EditError::new("the texture sets file is too large"));
         }
-        let file: FileText = toml::from_str(text)
-            .map_err(|e| EditError::new(format!("the texture sets file: {e}")))?;
+        let file: FileText = toml::from_str(text).map_err(|e| {
+            EditError::new(format!(
+                "the texture sets file: {}",
+                crate::mods::toml_error::located(&e, text)
+            ))
+        })?;
         if file.format != FORMAT {
             return Err(EditError::new(format!(
                 "the texture sets file is of format {}, this program reads format {FORMAT}",

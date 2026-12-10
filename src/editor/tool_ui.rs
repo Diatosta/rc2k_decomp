@@ -6,8 +6,6 @@ use super::panel::{make_new, units_text};
 use super::state::{Editor, Tool};
 use crate::platform::ffi::imgui::ui::{MouseButton, Ui};
 use rc2k_core::stage_edit::build::Corner;
-use rc2k_core::stage_edit::image::is_drawn;
-use rc2k_core::stage_edit::look::Look;
 use rc2k_core::stage_edit::thick_wall::Stands;
 
 /// The smallest step or height an input may be set to.
@@ -33,7 +31,7 @@ fn new_look_summary(ui: &Ui, editor: &Editor) {
     if look.texture == 0 {
         ui.text_colored(
             WARNING,
-            "New faces: no texture chosen yet (click a texture in the Textures section, or copy the picked face's look)",
+            "New faces: no texture chosen yet (click a texture in the Textures window, or copy the picked face's look)",
         );
     } else {
         ui.text(format!(
@@ -51,8 +49,8 @@ fn new_look_copy(ui: &Ui, editor: &mut Editor) {
     let picked = editor
         .picked_face()
         .and_then(|f| editor.image.faces.get(f as usize))
-        .filter(|f| is_drawn(f))
-        .map(Look::of);
+        .and_then(rc2k_core::stage_edit::dropper::Taken::of)
+        .map(|taken| taken.look);
     let _off = ui.begin_disabled_with_cond(picked.is_none());
     if ui.button("Copy the picked face's look")
         && let Some(l) = picked
@@ -65,8 +63,10 @@ fn new_look_copy(ui: &Ui, editor: &mut Editor) {
 fn face_tool(ui: &Ui, editor: &mut Editor) {
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_disabled(
-            "1. Choose a texture (below). 2. Click the ground for each corner in turn, round the edge. 3. Click the \
+        super::hint::note(
+            ui,
+            "Choose a texture, click the corners, close the face (Enter).",
+            "1. Choose a texture (in the Textures window). 2. Click the ground for each corner in turn, round the edge. 3. Click the \
              first corner again to close the face (three corners make a triangle), or press Enter or Make the face. A corner \
              within a unit of a point the stage has joins it; the first face selected lends its lights.",
         );
@@ -78,22 +78,29 @@ fn face_tool(ui: &Ui, editor: &mut Editor) {
             Corner::New(p) => format!("corner {}: new, at {}", k + 1, units_text(*p)),
         });
     }
+}
+
+/// The new-face tool's action row, pinned at the top of the Item panel.
+pub(super) fn face_actions(ui: &Ui, editor: &mut Editor) {
     let count = editor.new_corners.len();
     if ui.button("Make the face (Enter)") {
         make_new(editor);
     }
-    {
-        let _off = ui.begin_disabled_with_cond(count == 0);
-        if ui.button("Take the last corner back") {
-            editor.new_corners.pop();
-            editor.refusal = None;
-            editor.message = format!("{} corner(s) picked", editor.new_corners.len());
-        }
-        if ui.button("Clear the corners") {
-            editor.new_corners.clear();
-            editor.refusal = None;
-            editor.message = "the corners are cleared".to_owned();
-        }
+    let _off = ui.begin_disabled_with_cond(count == 0);
+    ui.same_line();
+    if ui.button("Last corner back") {
+        editor.new_corners.pop();
+        editor.refusal = None;
+        editor.message = format!(
+            "{} picked",
+            super::words::count(editor.new_corners.len(), "corner")
+        );
+    }
+    ui.same_line();
+    if ui.button("Clear") {
+        editor.new_corners.clear();
+        editor.refusal = None;
+        editor.message = "the corners are cleared".to_owned();
     }
 }
 
@@ -111,7 +118,9 @@ fn object_tool(ui: &Ui, editor: &mut Editor) {
     use super::objects::{DEGREES_PER_NOTCH, kinds_here};
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_disabled(
+        super::hint::note(
+            ui,
+            "Choose an object, turn it, click the ground.",
             "1. Choose an object below (any stage's). 2. Turn it: the slider, R and the mouse (Enter or a click keeps \
              it, Esc gives it back, type degrees), or Shift and the wheel. 3. Click the ground: the object stands \
              on the face under the click. Ctrl+Z takes it back.",
@@ -149,6 +158,10 @@ fn object_tool(ui: &Ui, editor: &mut Editor) {
     ui.set_next_item_width(ui.current_font_size() * 8.0);
     if ui.slider("Turn (degrees)", 0, 359, &mut degrees) {
         editor.objects.degrees = degrees.clamp(0, 359) as f32;
+    }
+    ui.same_line();
+    if ui.small_button("-15") {
+        editor.objects.turn_by(-DEGREES_PER_NOTCH);
     }
     ui.same_line();
     if ui.small_button("+15") {
@@ -277,16 +290,20 @@ pub(super) fn object_grid(ui: &Ui, editor: &mut Editor) {
     }
     let unreadable = &editor.objects.catalogue.unreadable;
     if !unreadable.is_empty() {
-        let _wrap = ui.push_text_wrap_pos(0.0);
+        // One line; the list is what hovering it shows.
         ui.text_colored(
             WARNING,
             format!(
-                "{} object(s) of the game could not be read (see rc2k.log):",
-                unreadable.len()
+                "{} of the game could not be read (hover; rc2k.log)",
+                super::words::count(unreadable.len(), "object")
             ),
         );
-        for line in unreadable {
-            ui.text_disabled(line);
+        if ui.is_item_hovered() {
+            ui.tooltip(|| {
+                for line in unreadable {
+                    ui.text_disabled(line);
+                }
+            });
         }
     }
 }
@@ -345,7 +362,9 @@ fn move_tool(ui: &Ui, editor: &mut Editor) {
         editor.step = editor.step.max(SMALLEST_STEP);
     }
     ui.checkbox("Snap drags to the step", &mut editor.snap);
-    ui.text_disabled(
+    super::hint::note(
+        ui,
+        "Tab: faces / corners; arrows nudge.",
         "Tab: faces / corners. Arrows and Page Up / Down nudge by the step (Shift: ten).",
     );
 }
@@ -379,7 +398,8 @@ pub(super) fn stands_ui(ui: &Ui, now: Stands, automatic: bool) -> Option<Stands>
         }
     });
     if ui.is_item_hovered() {
-        ui.tooltip_text(
+        super::hint::tip(
+            ui,
             "As the line is walked from its first point (the arrow): to its left or its right, or centred on it.",
         );
     }

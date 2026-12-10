@@ -49,9 +49,9 @@ course = 46
 
 - `program` names the mod that holds the builder. That mod must be in force when the race starts, so a
   rally that uses another mod's builder lists that mod in its own `depends`.
-- The six stages are the game's own, all driven the same way.
+- The 2 to 64 stages are stages of the game (each once) or of mods, all driven the same way.
 - The menus show the rally as **one drive**: one stage in the stage choice, one race in the arcade.
-- A rally may instead have six `[[drive]]`s, each a course a builder makes from six stages.
+- A rally may instead have six `[[drive]]`s, each a course a builder makes from 2 to 64 stages.
 
 The mod of the builder declares the module:
 
@@ -88,9 +88,10 @@ The input block (tags of `rc2k_program::tags::course_builder`):
 | Record | Tag | Times | Holds |
 | --- | --- | --- | --- |
 | `IN_REVISION` | `0x0101` | once | `u32`: the build revision the game asks for. |
-| `IN_STAGE` | `0x0102` | once for each stage, in order | `u32` the stage's number (the game's course number), `u8` the way (0 forwards, 1 backwards). |
+| `IN_STAGE` | `0x0102` | once for each stage, in order (2 to 64) | `u32` the stage's number (the game's course number; for a stage of a mod, the game's stage it is driven as), `u8` the way (0 forwards, 1 backwards), and for a stage of a mod `u8` the length of its folder's name and the name: the builder reads its files as `stages/<name>/cdat00c`, `localdat` and `map.sq`. |
 | `IN_SETTING` | `0x0103` | once for each argument | `u8` the name's length, the name, `u8` the kind (0 switch, 1 number, 2 choice), `i64` the value. |
 | `IN_TARGET`, `IN_HANDLER`, `IN_ENTRY`, `IN_EDIT_BASE`, `IN_EDIT_PACK`, `IN_RACE_PLAN` | `0x0104` .. `0x0109` | | The editor's records: [Editor modes](Program-editor-modes). A builder with no editor mode never sees them. |
+| `IN_DOCUMENT` | `0x010A` | once, in a race's input, when the drive has one | The key (`a-z 0-9 _ -`, up to 48) of the document the rally keeps the drive's hand work in, the way included (`wales_fwd`): the rally file names it (`document`) or the game makes it from the mod, rally and drive ([Rallies and cars](Mod-rallies-and-cars#course-a-course-a-program-builds)). The editor's records of a build opened on a target carry the target as before; the stages are in `IN_STAGE` there too. |
 
 The rally's `[course.args]` arrive as `IN_SETTING` records: at most 16, each a name of `a-z`, `0-9` and
 `_` up to 64 characters, with a whole number or a switch.
@@ -98,6 +99,32 @@ The rally's `[course.args]` arrive as `IN_SETTING` records: at most 16, each a n
 The builder reads what it needs with `read`: the stages' courses and settings, the maps, the texture info,
 the object models, and the files of its own mod under `programs/`
 ([what a program may read](Program-API#what-a-program-may-read)).
+
+### The stages as they will be raced
+
+A builder's `read` of a game stage's course (`srclvls/level<NN>/cdat00c`) gives the course **as it will be raced**: with
+the edit lists of the mods in force applied ([The edit list](Mod-stages#the-edit-list)), in the mods' order and under
+the rules a race applies them. With no mod's list for the stage the course is the game's, byte for byte. A list that
+does not fit the course makes the read fail (`not found`) and the reason is in `rc2k.log`, as the same list refuses the
+stage's own load. The stage's `localdat`, a mod's own stage (`stages/<id>/cdat00c`) and every other file are read as
+they are; only the game's stages have edit lists.
+
+The player is told which mods' edits a build includes, never left to guess:
+
+- The **stage page** of the rally has a line under the description, `Built with the edits of: <mod name> (stages 41,
+  43)`, naming each mod (in the mods' order) with the stages of the rally it edits; nothing when none does. The panel
+  that says the route is being built carries the same line.
+- The stage editor's **Item panel** (under the stage line) and its **status line** after a build or a rebuild say the
+  same for the course a mode opened.
+- The race's log has it too (`race::program_course: <rally>: Built with the edits of: ...`).
+
+Turning such a mod on or off, or changing its edit list, builds the course again: the kept build holds the course
+file as read (edits in), so the key changes ([The kept build](#the-kept-build)), and the stage page's map is made
+again. The records of a mod's rally follow as well: an edit list is a file that decides play, so it is in the
+race fingerprint the rally's records are kept under ([Mods in play](Mods-in-play#a-mods-rallies)). In a network game
+the host's mods that change play are the players' set, edit lists included, so everyone builds the same course
+([Mods in play](Mods-in-play#network-games)). A program of the interface kind (HUD pieces, menus) reads the stages
+as they are.
 
 ## What the builder answers
 
@@ -108,7 +135,7 @@ tables.
 | Record | Tag | Holds |
 | --- | --- | --- |
 | `OUT_COURSE` | `0x0181` | The course: a [course file](Course-files), plain or [extended](Course-files#the-extended-course-format). Up to 64 MB. |
-| `OUT_BANK` | `0x0182` | Once for each bank, in the bank's number: a `u32` sky slot, then stage preferences (a `localdat`, its exact size). A bank is a look. |
+| `OUT_BANK` | `0x0182` | Once for each bank, in the bank's number: a `u32` sky slot (1 to 255, an object slot of the stage's table: slot 0 is refused), then stage preferences (a `localdat`, its exact size). A bank is a look. |
 | `OUT_SECTIONS` | `0x0183` | A `u32` count, then for each section three `u32`: first checkpoint, last checkpoint, bank. |
 | `OUT_PLACES` | `0x0184` | The timed places: a `u32` count, then for each a `u8` role (0 start, 1 split, 2 finish) and a `u32` checkpoint. |
 | `OUT_REPORT` | `0x0185` | The report: UTF-8 text, lines ended by a newline, no other control character, up to 64 KB. |
@@ -130,7 +157,8 @@ What the needed records hold, to the byte:
   ([the route](Course-files#checkpoints-the-route)). A course meant to be driven backwards is answered with
   that way as its forwards chain.
 - **`OUT_BANK`**: the sky slot is an object slot of the stage's table of objects, as `sky` of a section is
-  ([Course sections](Course-sections)): 1 is the stage's own sky. Slot 0 is not refused, and the race then has no sky of the stage's. The
+  ([Course sections](Course-sections)): 1 is the stage's own sky. Any slot from 1 to 255 may be named (a builder may put
+  another stage's sky in a slot past 63, as the connected rally does); slot 0, no object, is refused. The
   preferences are exactly `0x206C` (8300) bytes: a `localdat` of the game's that is shorter (a few stop at
   `0x2038`) is filled up with zeros.
 - **`OUT_SECTIONS`**: the sections follow each other (each begins after the one before ends), each from its
@@ -151,8 +179,8 @@ What the game makes of a good result:
 - The race is a **single stage** on the built course. Its best times are the rally's own.
 - The sections go to [Course sections](Course-sections): each stretch has its bank's look, which holds for
   three quarters of the stretch and changes into the next one's over the rest.
-- The timed places are the stage's start, splits and finish, up to 256. The progress bar has a part for
-  each section, not for each place: a result of one section has a bar of one part.
+- The timed places are the stage's start, splits and finish, up to 256. The progress bar has a part
+  between every two (its sections do not cut it), as far as its 64 parts reach: [Mods in play](Mods-in-play).
 - The stage page shows the route's map when the result has one.
 - The course may be longer than a course file's room: it is held in memory, up to 64 MB.
 
@@ -181,7 +209,8 @@ second start of the same rally reads it instead of running the program.
 | `<build key>.bin` | The program's output block. | The inputs key and every file read with its hash. |
 
 - A start finds the list by the inputs key, hashes the files again, and takes the result only if each is
-  what it was. Change a stage, a model, the mod's own data or the program, and the kept build is not used.
+  what it was. Change a stage, a mod's edit list of a stage the program reads, a model, the mod's own data or the
+  program, and the kept build is not used.
 - A kept result is checked as a fresh one is.
 - Each file ends in its own hash and names its key. A short, altered, other-version or misnamed file is a
   miss, with the reason in `rc2k.log`: never a crash, never used.

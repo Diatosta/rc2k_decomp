@@ -40,9 +40,10 @@ pub const MOST_HEIGHT: i32 = 20_000;
 pub const MOST_OFFSET: i32 = 100_000;
 /// The most samples (posts, poles) a line may make.
 pub const MOST_SAMPLES: usize = 60_000;
-/// The furthest a point of a line may lie from the stage's origin on either axis, in millimetres
-/// (the stages are a few kilometres across; a file's point further away is a mistake or an attack).
-pub const MOST_DISTANCE: i32 = 50_000_000;
+/// The furthest a point of a line may lie from the stage's origin on either axis, in millimetres:
+/// the stage's world box. The course holds a place in 32 bits of 1/65536 metre, so the box is a
+/// little under 32 km a side half (the rest is room for what is built beside a line).
+pub const MOST_DISTANCE: i32 = 32_000_000;
 /// The most samples the curve makes along one segment or arc (a longer one is sampled more coarsely).
 const MOST_SEGMENT_STEPS: usize = 4096;
 /// How far apart the curve is first sampled, in metres.
@@ -561,7 +562,7 @@ impl Line {
         }
         if let Some(p) = self.points.iter().find(|p| out_of_reach(p)) {
             return Some(format!(
-                "{}: the point at {} mm, {} mm is further than {MOST_DISTANCE} mm from the origin",
+                "{}: the point at {} mm, {} mm is outside the stage's world box ({MOST_DISTANCE} mm from the origin at the most, on either axis)",
                 self.label(),
                 p.x,
                 p.z
@@ -590,7 +591,7 @@ impl Line {
             Spec::Wall(f) => {
                 if f.texture == 0 {
                     return Some(format!(
-                        "{}: it has no picture (take the layers from a picked wall, or use a chosen texture)",
+                        "{}: it has no picture (take the layers from a picked wall, or pick a texture for it)",
                         self.label()
                     ));
                 }
@@ -784,6 +785,12 @@ fn catmull(p: [[f64; 2]; 4], s: f64) -> [f64; 2] {
     let b1 = mix(a1, a2, (t2 - t) / (t2 - t0), (t - t0) / (t2 - t0));
     let b2 = mix(a2, a3, (t3 - t) / (t3 - t1), (t - t1) / (t3 - t1));
     mix(b1, b2, (t2 - t) / (t2 - t1), (t - t1) / (t2 - t1))
+}
+
+/// A coordinate of a line's point, in millimetres, kept inside the stage's world box (what the
+/// editor's panel does with a place a click or a drag gives).
+pub fn in_world_box(mm: i32) -> i32 {
+    mm.clamp(-MOST_DISTANCE, MOST_DISTANCE)
 }
 
 /// Whether a point lies further from the origin than `MOST_DISTANCE`.
@@ -1480,28 +1487,10 @@ pub fn wall_follow(
     graph.follow(&points, f64::from(fence.reach) / MM)
 }
 
-/// The posts of a followed line: its places (the ground's corners it runs over, and a point no
-/// corner was within reach of) and, along the stretches that do not run on an edge, where the
-/// ground bends under them (`follow_ground`); none for a spacing.
+/// The posts of a followed line: the ground's corners it runs over, one post at each (none for a
+/// spacing, and the foot is always on an edge between two of them).
 pub fn follow_posts(followed: &super::lines_follow::Followed) -> Vec<[f64; 2]> {
     followed.places.iter().map(|p| p.1).collect()
-}
-
-/// The feet of a followed line: `follow_posts` with the ground's bends under the straight stretches.
-pub fn follow_straights(
-    ground: &Ground,
-    followed: &super::lines_follow::Followed,
-) -> Vec<[f64; 2]> {
-    let places = follow_posts(followed);
-    let mut out: Vec<[f64; 2]> = places.first().copied().into_iter().collect();
-    for (k, pair) in places.windows(2).enumerate() {
-        if followed.on_edge[k + 1] {
-            out.push(pair[1]);
-        } else {
-            out.extend(follow_ground(ground, pair).into_iter().skip(1));
-        }
-    }
-    out
 }
 
 /// The faces of a fence line: for each piece between two posts an upright two-sided face (the
@@ -1520,13 +1509,23 @@ fn build_wall_run(
     if let Some(why) = line.problem() {
         return Err(EditError::new(why));
     }
-    let followed = fence.snap.then(|| {
-        wall_follow(
-            line,
-            fence,
-            &CornerGraph::new(image, &image.point_users(), cuttable),
-        )
-    });
+    let followed = fence
+        .snap
+        .then(|| wall_follow(line, fence, &CornerGraph::new(image, cuttable)));
+    if let Some(f) = &followed
+        && !f.refused.is_empty()
+    {
+        let why: Vec<String> = f
+            .refused
+            .iter()
+            .map(super::lines_follow::Refused::message)
+            .collect();
+        return Err(EditError::new(format!(
+            "{}: {}",
+            line.label(),
+            why.join("; ")
+        )));
+    }
     let path = match &followed {
         Some(f) => follow_posts(f),
         None => line.path(f64::from(fence.spacing) / MM),
@@ -1542,11 +1541,10 @@ fn build_wall_run(
         point_height(line, ground, p)?;
     }
     // A foot that stands on the ground (no point gives a height) follows its bends between posts.
-    // A snapped line's posts are the ground's corners it runs over, and where it runs straight
-    // the places the ground bends under it (no post for the spacing).
+    // A snapped line's posts are the ground's corners it runs over (no post for the spacing).
     let path = match &followed {
         _ if line.points.iter().any(|p| p.height.is_some()) => path,
-        Some(f) => follow_straights(ground, f),
+        Some(_) => path,
         None => follow_ground(ground, &path),
     };
     if path.len() > MOST_SAMPLES {
@@ -1686,22 +1684,15 @@ fn build_wall_run(
             first,
             &mut made,
         );
-        if let Some(f) = followed.as_ref().filter(|f| f.loose > 0) {
-            made.notes.push(format!(
-                "{}: {} point(s) have no corner of the ground within {:.1} m or no edges to the next, the fence cuts the ground there",
-                line.label(),
-                f.loose,
-                f64::from(fence.reach) / MM
-            ));
-        }
         if cut.faces == 0 {
             made.notes.push(format!(
                 "{} crosses no ground face it may cut, so it is not solid",
                 line.label()
             ));
-        } else if cut.named > 0 {
+        }
+        if cut.faces > 0 && cut.named > 0 {
             made.notes.push(format!(
-                "{} face(s) cut for the wall are named by {} marker(s) as the ground they stand on; those name face 0 now",
+                "{} face(s) made again for the wall are named by {} marker(s) as the ground they stand on; those name face 0 now",
                 cut.faces, cut.named
             ));
         }
@@ -2012,7 +2003,7 @@ impl LineText {
         }
         if self.points.iter().any(out_of_reach) {
             return Err(EditError::new(format!(
-                "the edit list's line {} has a point further than {MOST_DISTANCE} mm from the origin",
+                "the edit list's line {} has a point outside the stage's world box ({MOST_DISTANCE} mm from the origin at the most)",
                 self.id
             )));
         }
@@ -2061,9 +2052,20 @@ mod tests {
     }
 
     #[test]
+    fn a_coordinate_is_kept_inside_the_world_box() {
+        assert_eq!(in_world_box(i32::MAX), MOST_DISTANCE);
+        assert_eq!(in_world_box(i32::MIN), -MOST_DISTANCE);
+        assert_eq!(in_world_box(-5), -5);
+        let edge = line(&[(0, 0), (MOST_DISTANCE, -MOST_DISTANCE)]);
+        assert!(edge.problem().is_none());
+        let past = line(&[(0, 0), (MOST_DISTANCE + 1, 0)]);
+        assert!(past.problem().unwrap().contains("world box"));
+    }
+
+    #[test]
     fn a_far_point_is_refused_and_a_long_segment_samples_coarsely() {
         let far = line(&[(0, 0), (i32::MAX, i32::MAX)]);
-        assert!(far.problem().unwrap().contains("further"));
+        assert!(far.problem().unwrap().contains("world box"));
         let mut ok = line(&[(0, 0), (MOST_DISTANCE, MOST_DISTANCE)]);
         assert!(ok.problem().is_none());
         // 70 km at a step of 0.25 m would be 280 000 samples; the segment is capped.
@@ -2420,6 +2422,7 @@ mod tests {
         let Spec::Wall(f) = l.spec else {
             unreachable!()
         };
+        let f = Wall { snap: false, ..f };
         let none = std::collections::HashSet::new();
         let thin = build_wall(&l, &f, &ground, &image, &all, &none).unwrap();
         let thick = Wall {
@@ -2508,7 +2511,7 @@ mod tests {
             .sum();
         assert!((pieces - cut).abs() < 1.0e-3, "{pieces} against {cut}");
         // Off the ground it is refused with the place.
-        let off = line(&[(40_000_000, 0), (40_008_000, 0)]);
+        let off = line(&[(31_000_000, 0), (31_008_000, 0)]);
         assert!(
             build_wall(&off, &f, &ground, &image, &all, &none)
                 .unwrap_err()
@@ -2520,6 +2523,52 @@ mod tests {
         l.spec = Spec::Wall(plain);
         let made = build_wall(&l, &plain, &ground, &image, &all, &none).unwrap();
         assert!(made.replaces.is_empty());
+    }
+
+    #[test]
+    fn a_snapped_solid_wall_never_cuts_the_ground_whatever_the_reach() {
+        let image = ridge_ground(0.0);
+        let ground = Ground::new(&image, |_| true);
+        let none = std::collections::HashSet::new();
+        let Spec::Wall(base) = line(&[(0, 0)]).spec else {
+            unreachable!()
+        };
+        let wall = Wall {
+            snap: true,
+            solid: true,
+            ..base
+        };
+        // Corner to corner across the faces with no edge near (Reach 0.1 m): the corridor is
+        // widened until edges lie in it, the wall follows them and nothing is cut: the faces made
+        // again are the ones beside the edges, the same but for the wall bits.
+        let narrow = Wall { reach: 100, ..wall };
+        let mut across = line(&[(0, -5000), (20_000, 5000)]);
+        across.spec = Spec::Wall(narrow);
+        let made = build_wall(&across, &narrow, &ground, &image, &all, &none).unwrap();
+        let laid = made.faces.iter().filter(|f| f.look.kind & 8 == 0).count();
+        assert_eq!(laid, made.replaces.len(), "{made:?}");
+        // The same with Snap off cuts the ground.
+        let loose = Wall {
+            snap: false,
+            ..wall
+        };
+        across.spec = Spec::Wall(loose);
+        let made = build_wall(&across, &loose, &ground, &image, &all, &none).unwrap();
+        assert!(!made.replaces.is_empty());
+        // Along the edge two faces share: they are made again the same, with the wall bits only.
+        let mut along = line(&[(10_000, -4000), (10_000, 4000)]);
+        along.spec = Spec::Wall(wall);
+        let made = build_wall(&along, &wall, &ground, &image, &all, &none).unwrap();
+        assert_eq!(made.replaces.len(), 2);
+        for &old in &made.replaces {
+            let corners: [u32; 4] = std::array::from_fn(|k| {
+                super::super::image::dword(&image.faces[old as usize], 4 + 4 * k)
+            });
+            assert!(
+                made.faces.iter().any(|f| f.points == corners),
+                "face {old} is not laid again with its own points"
+            );
+        }
     }
 
     /// The switches of the face of the ground made by `made` over `image` that has the place

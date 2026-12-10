@@ -3,6 +3,7 @@
 //! system it runs on (`resolve_path`) and offers the ways the game reads a file: whole, packed
 //! (`read_packed_file`), or through a small buffered stream.
 
+pub(crate) mod capped_read;
 pub(crate) mod close_stream;
 pub(crate) mod copy_file;
 pub(crate) mod damaged_data;

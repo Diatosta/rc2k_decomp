@@ -46,12 +46,12 @@ fn main() {
         programs: a[1].clone(),
     };
     let only = a.get(2).filter(|t| !t.is_empty());
-    for target in doc_entries::targets() {
+    for target in doc_entries::legacy_targets() {
         if only.is_some_and(|t| *t != target) {
             continue;
         }
-        let (places, direction) = doc_entries::stages_of(&target).unwrap();
-        let request = Request { places, direction };
+        let (places, direction) = doc_entries::legacy_stages_of(&target).unwrap();
+        let request = Request::game(places, direction);
         let built = program::build(&mut files, &request, "").unwrap();
         let first = program::output(&built).unwrap();
         let (_, frame) = program::course_of(&mut files, &first, &request).unwrap();

@@ -16,17 +16,25 @@ mod file_choice;
 #[cfg(debug_ui)]
 mod float;
 #[cfg(debug_ui)]
+mod flow;
+#[cfg(debug_ui)]
 mod foreign_mod;
 #[cfg(debug_ui)]
 mod ghost;
+#[cfg(debug_ui)]
+mod give;
 #[cfg(debug_ui)]
 mod greyed;
 #[cfg(debug_ui)]
 mod help;
 #[cfg(debug_ui)]
+mod hint;
+#[cfg(debug_ui)]
 mod host_edits;
 #[cfg(debug_ui)]
 mod hover;
+#[cfg(debug_ui)]
+mod interface;
 #[cfg(debug_ui)]
 mod item_panel;
 #[cfg(debug_ui)]
@@ -59,11 +67,19 @@ mod overlaps;
 #[cfg(debug_ui)]
 mod overview;
 #[cfg(debug_ui)]
+mod overview_map;
+#[cfg(debug_ui)]
+mod paint;
+#[cfg(debug_ui)]
 mod panel;
 #[cfg(debug_ui)]
 mod picture_ui;
 #[cfg(debug_ui)]
 mod place_car;
+#[cfg(debug_ui)]
+mod point_box;
+#[cfg(debug_ui)]
+mod road_job;
 #[cfg(debug_ui)]
 mod road_preview;
 // Only the remote test driver asks the editor questions.
@@ -73,6 +89,7 @@ mod probe;
 mod program;
 #[cfg(debug_ui)]
 mod reference_images;
+pub mod reference_move;
 #[cfg(debug_ui)]
 mod reference_scene;
 #[cfg(debug_ui)]
@@ -90,6 +107,10 @@ mod stage_ui;
 #[cfg(debug_ui)]
 mod state;
 #[cfg(debug_ui)]
+mod status;
+#[cfg(debug_ui)]
+mod texture_pick;
+#[cfg(debug_ui)]
 mod thumbs;
 #[cfg(debug_ui)]
 mod tool_ui;
@@ -97,11 +118,36 @@ mod tool_ui;
 mod views;
 #[cfg(debug_ui)]
 mod wall_presets;
+#[cfg(debug_ui)]
+mod words;
+#[cfg(debug_ui)]
+mod workspace_ui;
 
 #[cfg(debug_ui)]
 pub use layout::build as build_panel;
 #[cfg(debug_ui)]
 pub use run::{ProgramRequest, ask, serve};
+/// The ImGui font scale for a window of height `height` while the editor is open: the editor's own
+/// interface settings decide it. `None`: the editor is not open, the debug UI's own size stands.
+#[cfg_attr(
+    not(debug_ui),
+    allow(
+        dead_code,
+        reason = "only the debug UI's own frame asks, and a build without it has none"
+    )
+)]
+pub fn font_scale(height: f32) -> Option<f32> {
+    #[cfg(debug_ui)]
+    {
+        state::active().then(|| interface::font_scale(height))
+    }
+    #[cfg(not(debug_ui))]
+    {
+        let _ = height;
+        None
+    }
+}
+
 /// Whether the editor is open (never, in a build without it).
 pub fn active() -> bool {
     #[cfg(debug_ui)]
@@ -159,12 +205,14 @@ fn main_view(
 pub fn feed_thumbnails(context: &mut crate::platform::ffi::imgui::ui::Context) {
     thumbs::feed(context);
     reference_images::feed(context);
+    overview_map::feed(context);
 }
 /// The thumbnails and reference pictures forgotten when the debug UI's context is made again.
 #[cfg(debug_ui)]
 pub fn forget_thumbnail_pages() {
     thumbs::forget_pages();
     reference_images::forget_pages();
+    overview_map::forget();
 }
 
 /// The program's window was closed: while the editor is open it asks to close (about unsaved edits

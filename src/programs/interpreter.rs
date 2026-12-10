@@ -23,7 +23,7 @@ use rc2k_core::programs::limits::{
 };
 use rc2k_program::api::{
     self, EXPORT_ALLOC, EXPORT_API, EXPORT_CALL, EXPORT_FREE, EXPORT_INIT, EXPORT_MEMORY,
-    IMPORT_MODULE, Import, STATUS_OK, Value,
+    HostError, IMPORT_MODULE, Import, STATUS_OK, Value,
 };
 use rc2k_program::block::{Block, Fields};
 use rc2k_program::kind::Kind;
@@ -126,6 +126,17 @@ struct State {
     host: Host,
     limits: StoreLimits,
     memory: Option<Memory>,
+    /// When the call that runs must have ended (none before the first call).
+    deadline: Option<Instant>,
+}
+
+impl State {
+    /// Whether the call that runs is over already: cancelled by the player, or past its time. The
+    /// clock is otherwise only looked at between slices of fuel, and a module can ask for a great
+    /// deal of the game's work (thousands of files loaded and hashed) within one slice.
+    fn call_is_over(&self) -> bool {
+        self.host.control().is_cancelled() || self.deadline.is_some_and(|end| Instant::now() >= end)
+    }
 }
 
 impl ProgramRuntime for Interpreter {
@@ -159,6 +170,7 @@ impl ProgramRuntime for Interpreter {
                     .trap_on_grow_failure(false)
                     .build(),
                 memory: None,
+                deadline: None,
             },
         );
         store.limiter(|state| &mut state.limits);
@@ -272,14 +284,26 @@ fn check_memory(module: &Module, limits: Limits) -> Result<(), ProgramError> {
     Ok(())
 }
 
+/// What a host function ends the program's call with when the call is over already.
+#[derive(Debug)]
+struct CallOver;
+
+impl std::fmt::Display for CallOver {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the call is over")
+    }
+}
+
+impl wasmi::errors::HostError for CallOver {}
+
 /// The program's memory and the host together, from inside a host function.
 fn with_host<T>(
     caller: &mut Caller<'_, State>,
-    fallback: T,
+    no_memory: T,
     f: impl FnOnce(&mut Host, &mut [u8]) -> T,
 ) -> T {
     let Some(memory) = caller.data().memory else {
-        return fallback;
+        return no_memory;
     };
     let (bytes, state) = memory.data_and_store_mut(&mut *caller);
     f(&mut state.host, bytes)
@@ -297,9 +321,24 @@ fn unless_unreadable<T>(caller: &Caller<'_, State>, answer: T) -> Result<T, Erro
     Ok(answer)
 }
 
+/// `with_host` for the functions that load the game's files, the one heavy thing the game does
+/// for a program: a call that is over (cancelled, or past its time) ends here instead. The
+/// functions that only take a few bytes (the log, a reason, a query within its budget) stay
+/// answered to the call's end, so a call that was merely slow is not cut off in its middle.
+fn with_files<T>(
+    caller: &mut Caller<'_, State>,
+    no_memory: T,
+    f: impl FnOnce(&mut Host, &mut [u8]) -> T,
+) -> Result<T, Error> {
+    if caller.data().call_is_over() {
+        return Err(Error::host(CallOver));
+    }
+    Ok(with_host(caller, no_memory, f))
+}
+
 fn define_imports(linker: &mut Linker<State>) -> Result<(), ProgramError> {
     let bad = |e: wasmi::errors::LinkerError| ProgramError::Internal(e.to_string());
-    let no_memory = rc2k_program::api::HostError::BadRange.code();
+    let no_memory = HostError::BadRange.code();
     linker
         .func_wrap(
             IMPORT_MODULE,
@@ -311,9 +350,9 @@ fn define_imports(linker: &mut Linker<State>) -> Result<(), ProgramError> {
                   dst: u32,
                   dst_len: u32|
                   -> Result<i32, Error> {
-                let answer = with_host(&mut caller, no_memory, |host, memory| {
+                let answer = with_files(&mut caller, no_memory, |host, memory| {
                     host.read(memory, (path, path_len), offset, (dst, dst_len))
-                });
+                })?;
                 unless_unreadable(&caller, answer)
             },
         )
@@ -323,9 +362,9 @@ fn define_imports(linker: &mut Linker<State>) -> Result<(), ProgramError> {
             IMPORT_MODULE,
             api::SIZE,
             move |mut caller: Caller<'_, State>, path: u32, path_len: u32| -> Result<i64, Error> {
-                let answer = with_host(&mut caller, i64::from(no_memory), |host, memory| {
+                let answer = with_files(&mut caller, i64::from(no_memory), |host, memory| {
                     host.size(memory, (path, path_len))
-                });
+                })?;
                 unless_unreadable(&caller, answer)
             },
         )
@@ -419,8 +458,10 @@ fn map_error(e: &Error) -> ProgramError {
 impl Running {
     /// A call starts: its fuel and its clock are the limits'.
     fn begin(&mut self) {
+        let now = Instant::now();
+        self.store.data_mut().deadline = now.checked_add(self.limits.time);
         self.budget = Budget {
-            started: Some(Instant::now()),
+            started: Some(now),
             left: self.limits.fuel,
             slice: 0,
             used: 0,
@@ -496,13 +537,18 @@ impl Running {
                         .resume(&mut self.store)
                         .map_err(|e| self.stopped(&e))?;
                 }
+                // A host function ends the call for an unreadable file or a call that is over.
                 TypedResumableCall::HostTrap(_) => {
-                    // The one thing a host function ends a call for is a file it could not read.
-                    return Err(self.unreadable().unwrap_or_else(|| {
-                        ProgramError::Internal(
-                            "a host function ended the call without a reason".into(),
-                        )
-                    }));
+                    // A host function ends a call for a file it could not read, or because the
+                    // call is over already (cancelled, or past its time).
+                    if let Some(unreadable) = self.unreadable() {
+                        return Err(unreadable);
+                    }
+                    return Err(if self.store.data().host.control().is_cancelled() {
+                        ProgramError::Cancelled
+                    } else {
+                        ProgramError::TookTooLong(self.limits.time)
+                    });
                 }
             }
         }

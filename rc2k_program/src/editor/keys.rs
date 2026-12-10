@@ -89,11 +89,14 @@ impl Key {
     }
 }
 
-/// The function keys the game's own windows use.
-const RESERVED_FUNCTION_KEYS: [u8; 5] = [1, 9, 10, 11, 12];
+/// The function keys the game's own windows use, and F2, which the editor puts the cursor in the
+/// chosen road point's box with.
+const RESERVED_FUNCTION_KEYS: [u8; 6] = [1, 2, 9, 10, 11, 12];
+/// The function keys the editor's workspaces take (`rc2k_core::stage_edit::workspaces::KEYS`).
+const WORKSPACE_FUNCTION_KEYS: [u8; 4] = [5, 6, 7, 8];
 /// The letters the editor's own keys are (select, move, camera, grab and its axes, hide, the
 /// gaps, the overlaps and the overlays shown, ...), with no modifier but Shift.
-pub const RESERVED_LETTERS: &[u8] = b"WASDQECMRTNGHXYZVBO";
+pub const RESERVED_LETTERS: &[u8] = b"WASDQECMRTNGHXYZVBOI";
 /// The digits of the editor's own tool keys (Move, Face, Object, Lines, Sculpt).
 pub const RESERVED_DIGITS: &[u8] = b"12345";
 /// The Ctrl combinations the editor keeps (save, undo, redo, close, find, copy a picture).
@@ -103,9 +106,14 @@ pub const RESERVED_CTRL_LETTERS: &[u8] = b"SZYWFT";
 /// Who keeps the key, if the editor does: a mod's tool or command may not take it.
 pub fn reserved_by(key: &Key) -> Option<&'static str> {
     match key.code {
-        KeyCode::Function(n) => RESERVED_FUNCTION_KEYS
-            .contains(&n)
-            .then_some("the game's windows"),
+        KeyCode::Function(n) if WORKSPACE_FUNCTION_KEYS.contains(&n) => {
+            Some("the editor's workspaces")
+        }
+        KeyCode::Function(n) => RESERVED_FUNCTION_KEYS.contains(&n).then_some(if n == 2 {
+            "the editor's point box"
+        } else {
+            "the game's windows"
+        }),
         KeyCode::Char(c) => {
             let ctrl = key.modifiers & CTRL != 0;
             let alt = key.modifiers & ALT != 0;
@@ -162,11 +170,14 @@ mod tests {
         assert!(reserved_by(&Key::with(KeyCode::Char(b'S'), CTRL)).is_some());
         assert!(reserved_by(&Key::with(KeyCode::Char(b'H'), ALT)).is_some());
         assert!(reserved_by(&Key::plain(b'2')).is_some());
+        assert!(reserved_by(&Key::plain(b'I')).is_some());
         assert!(reserved_by(&Key::with(KeyCode::Function(1), 0)).is_some());
+        assert!(reserved_by(&Key::with(KeyCode::Function(2), 0)).is_some());
+        assert!(reserved_by(&Key::with(KeyCode::Function(3), 0)).is_none());
         assert!(reserved_by(&Key::with(KeyCode::Char(b'J'), CTRL)).is_none());
         assert!(reserved_by(&Key::plain(b'J')).is_none());
         // The Lines and Sculpt tools, the gaps, the overlaps, the overlays, Copy picture.
-        for taken in [b'4', b'5', b'V', b'B', b'O'] {
+        for taken in *b"45VBO" {
             assert!(reserved_by(&Key::plain(taken)).is_some(), "{taken}");
         }
         assert!(reserved_by(&Key::with(KeyCode::Char(b'T'), CTRL)).is_some());
@@ -174,6 +185,13 @@ mod tests {
         assert!(reserved_by(&Key::plain(b'P')).is_none());
         assert!(reserved_by(&Key::with(KeyCode::Char(b'G'), CTRL)).is_none());
         assert!(reserved_by(&Key::with(KeyCode::Function(4), 0)).is_none());
+        // F5 to F8 put workspaces on.
+        for n in 5..=8 {
+            assert_eq!(
+                reserved_by(&Key::with(KeyCode::Function(n), 0)),
+                Some("the editor's workspaces")
+            );
+        }
         assert_eq!(
             Key::with(KeyCode::Char(b'J'), CTRL | SHIFT).name(),
             "Ctrl+Shift+J"

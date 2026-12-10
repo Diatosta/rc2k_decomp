@@ -21,6 +21,9 @@ pub const MAX_REGISTRATIONS: usize = 256;
 pub const MAX_ENTRIES_PER_CALL: usize = 64;
 /// The most entries a place holds from one mod.
 pub const MAX_ENTRIES_PER_PLACE: usize = 512;
+/// The most documents of drives a menu call is given (a rally of drives has two for each of its
+/// six drives).
+pub const MAX_DRIVE_DOCUMENTS: usize = 512;
 
 /// The most widgets a page has.
 pub const MAX_PAGE_WIDGETS: usize = 64;
@@ -41,10 +44,6 @@ pub const MAX_QUERY_BYTES_PER_CALL: usize = 256 << 10;
 /// The most queries the start-up call makes, and the most bytes they return together.
 pub const MAX_QUERIES_PER_INIT: u32 = 64;
 pub const MAX_QUERY_BYTES_PER_INIT: usize = 4 << 20;
-
-/// The most stages a course builder is asked to build one course from (a stage may be among them
-/// more than once).
-pub const MAX_COURSE_STAGES: usize = 64;
 
 /// The most bytes a course builder's report text may be.
 pub const MAX_COURSE_REPORT_BYTES: usize = 64 << 10;
@@ -171,11 +170,10 @@ pub const EDITOR_FUEL_OVERLAY: u64 = 40_000_000;
 pub const EDITOR_MILLIS_OVERLAY: u32 = 20;
 pub const EDITOR_FUEL_CODEC: u64 = 400_000_000;
 pub const EDITOR_MILLIS_CODEC: u32 = 2000;
-/// The most queries and bytes of answers one editor call, and one open session, may have.
+/// The most queries and bytes of answers one editor call may have (the allowance starts again with
+/// every call; there is none over a whole session).
 pub const MAX_EDITOR_QUERIES_PER_CALL: u32 = 64;
 pub const MAX_EDITOR_QUERY_BYTES_PER_CALL: usize = 1 << 20;
-pub const MAX_EDITOR_QUERIES_PER_OPEN: u32 = 4096;
-pub const MAX_EDITOR_QUERY_BYTES_PER_OPEN: usize = 64 << 20;
 /// A handler that fails this many of its last `EDITOR_FAILURE_WINDOW` calls is switched off.
 pub const EDITOR_FAILURES_TO_STOP: u32 = 3;
 pub const EDITOR_FAILURE_WINDOW: u32 = 20;
@@ -190,8 +188,9 @@ pub const MAX_EDITOR_QUERY_GAPS: usize = 4096;
 pub const MAX_EDITOR_GAP_RADIUS_MM: i64 = 200_000;
 /// The most entries one `EditorDocument` answer has (a document is read in chunks).
 pub const MAX_EDITOR_QUERY_ENTRIES: usize = 512;
-/// The most sources (labels of where faces come from) the course names.
-pub const MAX_EDITOR_SOURCES: usize = 64;
+/// The most sources (labels of where faces come from) the course names: the builder's own, a course
+/// of the most stages a rally file gives (64), and the faces an editor entry adds.
+pub const MAX_EDITOR_SOURCES: usize = 66;
 
 // ---- The editor's world overlays (`editor::overlay3`). ----
 

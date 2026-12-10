@@ -17,8 +17,10 @@ pub mod course_builder {
     /// Input, once: `u32` the build revision the game asks for (a program that was written for an
     /// older one may refuse).
     pub const IN_REVISION: u16 = 0x0101;
-    /// Input, once per stage of the rally in its order: `u32` place (the game's course number or
-    /// the mod stage's number), `u8` direction (0 forwards, 1 backwards).
+    /// Input, once per stage of the course in its order: `u32` place (the game's course number; for
+    /// a stage of a mod, the game's stage it is driven as), `u8` direction (0 forwards, 1
+    /// backwards), and for a stage of a mod after them `u8` the length of the stage's folder name
+    /// and the name (the stage is the files `stages/<name>/...`).
     pub const IN_STAGE: u16 = 0x0102;
     /// Input, once per setting the program asked for: `u8` name length, the name (text), `u8`
     /// kind (see `SETTING_*`), `i64` value (a bool is 0 or 1, a choice its number).
@@ -45,6 +47,10 @@ pub mod course_builder {
     /// program answers with `OUT_PLAN_TARGET` and `OUT_PLAN_ENTRY` records (or, a program that does
     /// not know it, with the whole course). Empty.
     pub const IN_RACE_PLAN: u16 = 0x0109;
+    /// Input, optional, once, in a race's input (no `IN_TARGET`): the key of the document (text of
+    /// `a-z 0-9 _ -`) the rally keeps this drive's hand work in, when the drive has one. A build
+    /// told none has no document.
+    pub const IN_DOCUMENT: u16 = 0x010A;
 
     /// An `IN_SETTING`'s kinds.
     pub const SETTING_BOOL: u8 = 0;
@@ -144,6 +150,9 @@ pub mod interface {
     /// Input of `editor.translate`, once: one of the editor's own edits of faces
     /// (`editor::calls::TranslateIn`).
     pub const IN_EDITOR_TRANSLATE: u16 = 0x0216;
+    /// Input of `menu.entries`, once per document of a drive whose course this mod's course
+    /// builder builds (`menu::DriveDocument`).
+    pub const IN_DRIVE_DOCUMENT: u16 = 0x0217;
     /// Input of the race events, once: the race's results.
     pub const IN_RESULTS: u16 = 0x020A;
     /// Input of `race.started`, once: the token the program gave the race.
@@ -292,6 +301,7 @@ mod tests {
             IN_HANDLER,
             IN_EDIT_BASE,
             IN_ENTRY,
+            IN_DOCUMENT,
         ] {
             assert_eq!(tag >> 8, kind);
             assert!(tag & 0xFF < 0x80);
@@ -330,6 +340,7 @@ mod tests {
             IN_PLACE,
             IN_BASE_ENTRY,
             IN_MENU_STATE,
+            IN_DRIVE_DOCUMENT,
             IN_PICK,
             IN_PAGE_BUILD,
             IN_PAGE_EVENT,

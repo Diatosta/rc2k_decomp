@@ -11,8 +11,11 @@
 pub mod added;
 pub mod assess;
 pub mod depends;
+pub mod drive_documents;
 pub mod drive_figures;
 pub mod fingerprint;
+#[cfg(test)]
+mod hostile_tests;
 pub mod id;
 pub mod install;
 pub mod looks;
@@ -38,6 +41,12 @@ pub const MOST_MANIFEST_BYTES: usize = 64 << 10;
 pub const MOST_TEXT_BYTES: usize = 1 << 20;
 /// The most bytes of a stage's edit list or lines file, which hold many entries.
 pub const MOST_EDIT_TEXT_BYTES: usize = 32 << 20;
+/// How deep a mod's folders go (a mod's tree is a few levels), in a folder, an archive and a mod
+/// sent by a host alike.
+pub const MOST_FOLDER_DEPTH: usize = 16;
+/// The longest path of a file from its mod's root that a host may send: longer than any the
+/// game's own path buffer takes.
+pub const MOST_SENT_PATH_BYTES: usize = 260;
 /// The most characters of a mod's own text a message quotes.
 const MOST_QUOTED: usize = 64;
 

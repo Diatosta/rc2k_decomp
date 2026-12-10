@@ -36,13 +36,14 @@ pub const PREFS: &str = "localdat";
 /// (NN the base stage's number) while the stage is selected.
 pub const MAP: &str = "map.sq";
 
-/// The reference pictures the stage editor keeps for a stage inside its folder (the game never
-/// reads it).
+/// The reference pictures the stage editor kept for a stage inside its folder (the game never read
+/// it). They are no longer kept in a mod (`stage_edit::reference_store`): a mod that holds the file
+/// is refused, and the editor moves it out.
 pub const VIEWS: &str = "views.toml";
 
 /// The files a stage's folder may hold besides its pictures (`picture_number`) and its sections'
 /// looks (`super::sections::is_look_file`).
-const FILES: [&str; 6] = [MANIFEST, COURSE, PREFS, MAP, VIEWS, super::sections::FILE];
+const FILES: [&str; 5] = [MANIFEST, COURSE, PREFS, MAP, super::sections::FILE];
 
 /// The first and the last picture number a stage's own pictures may have: numbers of the game's
 /// first picture folder that the game has no picture for (and that a picture's alpha partner,
@@ -233,6 +234,9 @@ pub fn split_key(key: &str) -> Option<(&str, &str)> {
 pub fn files_problem<'a>(keys: impl IntoIterator<Item = &'a str>) -> Option<String> {
     let mut stages: Vec<(&str, [bool; 2])> = Vec::new();
     for k in keys {
+        if super::fingerprint::is_reference_list(k) {
+            return Some(crate::stage_edit::reference_store::refusal(k));
+        }
         if !k.starts_with(FOLDER) {
             continue;
         }
@@ -511,15 +515,15 @@ mod tests {
         let why =
             files_problem(["stages/a/stage.toml", "stages/a/cdat00c", "stages/a/cdat00"]).unwrap();
         assert!(why.contains("not a file of a stage"), "{why}");
-        // The editor's reference pictures of a stage are a file of its folder.
-        assert_eq!(
-            files_problem([
-                "stages/a/stage.toml",
-                "stages/a/cdat00c",
-                "stages/a/views.toml"
-            ]),
-            None
-        );
+        // The editor's reference pictures are kept on the player's machine, not in a mod.
+        for key in [
+            "stages/a/views.toml",
+            "srclvls/level41/cdat00c.views.toml",
+            "editor/joins/wales.views.toml",
+        ] {
+            let why = files_problem(["stages/a/stage.toml", "stages/a/cdat00c", key]).unwrap();
+            assert!(why.contains("var/editor/reference"), "{why}");
+        }
         let why = files_problem(["stages/loose.txt"]).unwrap();
         assert!(why.contains("not inside a stage's folder"), "{why}");
     }

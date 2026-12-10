@@ -44,8 +44,8 @@ fn main() {
         programs: a[1].clone(),
     };
     let target = &a[2];
-    let (places, direction) = doc_entries::stages_of(target).unwrap();
-    let request = Request { places, direction };
+    let (places, direction) = doc_entries::legacy_stages_of(target).unwrap();
+    let request = Request::game(places, direction);
     let backward = direction == rc2k_joined::Direction::Backward;
     let entries: Vec<DocEntry> = if a[3] == "-" {
         Vec::new()
@@ -53,11 +53,18 @@ fn main() {
         doc_entries::parse_document(&std::fs::read_to_string(&a[3]).unwrap()).unwrap()
     };
     let numbers: Vec<u32> = (0..entries.len() as u32).collect();
-    let before = doc_entries::joins_text(&entries, backward, |k| !doc_entries::is_after_build(k));
+    let before = doc_entries::joins_text(&entries, &request.places, backward, |k| {
+        !doc_entries::is_after_build(k)
+    });
     let built = program::build(&mut files, &request, &before).unwrap();
     let first = program::output(&built).unwrap();
-    let after =
-        doc_entries::joins_text_numbered(&entries, &numbers, backward, doc_entries::is_after_build);
+    let after = doc_entries::joins_text_numbered(
+        &entries,
+        &numbers,
+        &request.places,
+        backward,
+        doc_entries::is_after_build,
+    );
     println!(
         "{} entries, {} after the build",
         entries.len(),

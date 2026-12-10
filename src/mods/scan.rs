@@ -4,6 +4,7 @@
 //! (`Source`). Nothing here keeps a file open or in memory afterwards, except the directory
 //! of an archive, which the program keeps to read its files out of it.
 
+use rc2k_core::mods::MOST_FOLDER_DEPTH as MOST_DEPTH;
 use rc2k_core::mods::assess::{Accepted, Found, assess, is_clutter};
 use rc2k_core::mods::fingerprint::Area;
 use rc2k_core::mods::install::{BYTES_MOST, FILES_MOST};
@@ -16,8 +17,6 @@ use std::path::{Path, PathBuf};
 
 /// The manifest's name inside a mod's folder.
 const MANIFEST: &str = "mod.toml";
-/// How deep a mod's folders go (a mod's tree is a few levels; this stops a runaway).
-const MOST_DEPTH: usize = 16;
 
 /// A folder or an archive of `mods` and what became of it.
 pub struct Folder {
@@ -45,7 +44,7 @@ impl Archive {
     /// The directory of the archive at `path`.
     fn open(path: &Path) -> Result<Archive, String> {
         let io = |e: std::io::Error| format!("{} cannot be read: {e}", path.display());
-        let mut file = std::fs::File::open(path).map_err(io)?;
+        let mut file = open_regular(path)?;
         let len = file.metadata().map_err(io)?.len();
         let tail_len = len.min(zip::MOST_END_SEARCH as u64);
         let mut tail = vec![0; tail_len as usize];
@@ -57,6 +56,10 @@ impl Archive {
         file.read_exact(&mut directory).map_err(io)?;
         let mut entries = HashMap::new();
         for entry in zip::directory(&directory, &end)? {
+            // As deep as a folder's files may be: a mod sent to another machine is written out.
+            if entry.name.split('/').count() > MOST_DEPTH + 1 {
+                return Err(format!("folders more than {MOST_DEPTH} deep"));
+            }
             let Some(k) = key(entry.name.as_bytes()) else {
                 // Litter is left out; any other name the game could not ask for refuses the
                 // archive, as it refuses a folder holding such a file.
@@ -65,6 +68,8 @@ impl Archive {
                 }
                 return Err(rc2k_core::mods::overlay::BadPath::Character(entry.name).to_string());
             };
+            // The local header says what the directory says, or the archive is not one.
+            check_local(&mut file, &entry, &io)?;
             if entries.insert(k, entry.clone()).is_some() {
                 return Err(format!(
                     "the files {} and another differ only in case",
@@ -106,12 +111,8 @@ impl Archive {
             .and_then(|k| self.entries.get(&k))
             .ok_or_else(|| format!("{} {NO_SUCH_FILE}", self.path.display()))?;
         let io = |e: std::io::Error| format!("{} cannot be read: {e}", self.path.display());
-        let mut file = std::fs::File::open(&self.path).map_err(io)?;
-        file.seek(SeekFrom::Start(entry.header_at)).map_err(io)?;
-        let mut header = [0; zip::LOCAL_LEN];
-        file.read_exact(&mut header).map_err(io)?;
-        let skip = zip::data_offset(&header)? - zip::LOCAL_LEN as u64;
-        file.seek(SeekFrom::Current(skip as i64)).map_err(io)?;
+        let mut file = open_regular(&self.path)?;
+        check_local(&mut file, entry, &io)?;
         let mut packed = vec![0; entry.packed_len as usize];
         file.read_exact(&mut packed).map_err(io)?;
         match head {
@@ -119,6 +120,48 @@ impl Archive {
             None => zip::unpack(entry, &packed),
         }
     }
+}
+
+/// Opens the archive at `path`, which must be a regular file: a pipe, a device or a socket (that
+/// would block or never end) and a link are refused before anything is opened.
+fn open_regular(path: &Path) -> Result<std::fs::File, String> {
+    let kind = std::fs::symlink_metadata(path)
+        .map_err(|e| format!("{} cannot be read: {e}", path.display()))?
+        .file_type();
+    if !kind.is_file() {
+        let what = if kind.is_symlink() {
+            "a link"
+        } else if kind.is_dir() {
+            "a folder"
+        } else {
+            "not a regular file (a pipe, a device or a socket)"
+        };
+        return Err(format!(
+            "{} is {what}: only a regular .zip file is read",
+            path.display()
+        ));
+    }
+    std::fs::File::open(path).map_err(|e| format!("{} cannot be read: {e}", path.display()))
+}
+
+/// Leaves `file` where the data of `entry` begins, after its local header was compared with the
+/// directory's entry (`zip::data_offset`).
+fn check_local(
+    file: &mut std::fs::File,
+    entry: &zip::Entry,
+    io: &dyn Fn(std::io::Error) -> String,
+) -> Result<(), String> {
+    file.seek(SeekFrom::Start(entry.header_at)).map_err(io)?;
+    let mut header = [0; zip::LOCAL_LEN];
+    file.read_exact(&mut header).map_err(io)?;
+    let skip = zip::data_offset(&header, entry)? - zip::LOCAL_LEN as u64;
+    let mut name = vec![0; entry.name.len()];
+    file.read_exact(&mut name).map_err(io)?;
+    zip::check_local_name(&name, entry)?;
+    // The rest of the name field's room is the extra field.
+    let extra = skip - name.len() as u64;
+    file.seek(SeekFrom::Current(extra as i64)).map_err(io)?;
+    Ok(())
 }
 
 /// Where a mod's files are.
@@ -148,7 +191,17 @@ impl Source {
     fn read(&self, path: &str, head: Option<usize>) -> Result<Vec<u8>, String> {
         match self {
             Source::Folder(dir) => {
-                let file = std::fs::File::open(dir.join(path)).map_err(|e| e.to_string())?;
+                let place = dir.join(path);
+                // Only a file of the folder itself is opened: a link could lead anywhere, and a
+                // pipe or a device would never end.
+                let kind = std::fs::symlink_metadata(&place).map_err(|e| e.to_string())?;
+                if !kind.is_file() {
+                    return Err(format!(
+                        "{} is a link or another special file, which a mod cannot hold",
+                        place.display()
+                    ));
+                }
+                let file = std::fs::File::open(place).map_err(|e| e.to_string())?;
                 let mut bytes = Vec::new();
                 file.take(head.map_or(u64::MAX, |n| n as u64))
                     .read_to_end(&mut bytes)
@@ -433,7 +486,8 @@ pub fn scan(root: &Path, base_len: usize) -> Result<Vec<Folder>, String> {
             continue;
         }
         let path = entry.path();
-        // A link to a folder or a file is followed here: the player's own way of keeping a mod elsewhere.
+        // A link to a folder is followed here: the player's own way of keeping a mod elsewhere. A link
+        // to an archive is not (`Archive::open` refuses it with its reason).
         if path.is_dir() {
             found.entry(name).or_default().0 = Some(path);
         } else if let Some(stem) = name
@@ -460,6 +514,9 @@ pub fn scan(root: &Path, base_len: usize) -> Result<Vec<Folder>, String> {
                 edit_lists: Vec::new(),
             },
             (Some(dir), None) => {
+                // A list of reference pictures an older version kept in the mod is moved out of it
+                // first: a mod may not hold one, and the editor could not open its stage to do it.
+                crate::editor::reference_move::move_lists_out(&dir, &name);
                 let source = Source::Folder(dir);
                 let result = one(&source, &name, base_len);
                 Folder {
@@ -497,28 +554,31 @@ pub fn scan(root: &Path, base_len: usize) -> Result<Vec<Folder>, String> {
 }
 
 #[cfg(test)]
+mod hostile_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
-    fn scratch(name: &str) -> PathBuf {
+    pub(super) fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("rc2k_mods_{name}_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
 
-    fn manifest(id: &str) -> String {
+    pub(super) fn manifest(id: &str) -> String {
         format!("id = \"{id}\"\nname = \"N\"\nversion = \"1.0.0\"\nauthor = \"A\"\n")
     }
 
     /// The head of a PCX picture the game can take.
-    fn pcx_head() -> Vec<u8> {
+    pub(super) fn pcx_head() -> Vec<u8> {
         let mut head = vec![0u8; 0x80];
         (head[0], head[3], head[0x41]) = (0x0A, 8, 1);
         head
     }
 
-    fn write(path: &Path, text: &[u8]) {
+    pub(super) fn write(path: &Path, text: &[u8]) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     }
@@ -547,7 +607,7 @@ mod tests {
     }
 
     /// A zip of `files` stored whole, as an archiver would write it.
-    fn zip_of(files: &[(&str, &[u8])]) -> Vec<u8> {
+    pub(super) fn zip_of(files: &[(&str, &[u8])]) -> Vec<u8> {
         let (mut out, mut directory) = (Vec::new(), Vec::new());
         for (name, data) in files {
             let at = out.len() as u32;

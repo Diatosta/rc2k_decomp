@@ -116,7 +116,7 @@ Ids are names of letters, digits, `_` and `-`, at most 32 bytes.
 - `OverlayValidity`: `Static`, `UntilChange(mask)` with the bits `CHANGE_DOCUMENT` (1), `CHANGE_SELECTION` (2) and
   `CHANGE_COURSE` (4), `Camera(metres)` (while the camera is within that distance of where it was), or `Every`.
 - Keys: `Key::plain(b'K')`, `Key::with(KeyCode::Char(b'K'), CTRL)` or a function key. The game keeps these: function
-  keys F1, F9 to F12; the letters W A S D Q E C M R T N G H X Y Z V B O with no modifier but Shift; the digits 1 to 5;
+  keys F1, F2 and F9 to F12, and F5 to F8 (the editor's workspaces); the letters W A S D Q E C M R T N G H X Y Z V B O with no modifier but Shift; the digits 1 to 5;
   Ctrl+S, Z, Y, W, F and T; Alt+H. (P and Ctrl+J are the editor's too, but a mode with a command on one of them has
   it while the mode is open.) A key on one of them, or on two specs of one mode, refuses the program.
 
@@ -223,8 +223,7 @@ room)` and reads the answer with `read_answer`. Outside a call of an editor even
 
 | Quota | Value |
 | --- | --- |
-| Queries and bytes of one call | 64, 1 MB |
-| Queries and bytes of one open editor | 4096, 64 MB |
+| Queries and bytes of one call | 64, 1 MB (the allowance starts again with every call; nothing is counted over a whole session) |
 
 Time the game spends answering counts toward the call's time.
 
@@ -389,7 +388,7 @@ What the game does with the second phase's result:
 | Status line, selection | 128 characters, 8192 |
 | Popup items | 16 |
 | Output of an editor call | 256 KB |
-| Queries and bytes of a call, of an open editor | 64 and 1 MB, 4096 and 64 MB |
+| Queries and bytes of a call | 64 and 1 MB |
 | Faces, points of a query | 2048, 4096 |
 | Entries of a `Document` query, pick hits, gaps | 512, 16, 4096 |
 | Radius of `FacesNear`, of `Gaps` | 400 m, 200 m |

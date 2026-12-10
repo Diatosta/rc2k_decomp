@@ -469,7 +469,8 @@ mod tests {
             #[serde(default)]
             settings: Vec<RawSetting>,
         }
-        let file: File = toml::from_str(text).map_err(|e| e.to_string())?;
+        let file: File =
+            toml::from_str(text).map_err(|e| crate::mods::toml_error::first_line(&e))?;
         defs_of(file.settings)
     }
 

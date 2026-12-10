@@ -15,8 +15,12 @@ use crate::race::faces::BYTE_TEXTURES;
 use crate::race::stage_files::PREFS_SIZE;
 use rc2k_program::block::{Block, BlockError, BlockWriter, Fields};
 use rc2k_program::built;
-use rc2k_program::limits::MAX_COURSE_STAGES;
 use rc2k_program::tags::course_builder as tag;
+
+/// The object slots a bank's sky may name: any slot of a stage's table of objects but 0 (no object:
+/// the menu's backdrop). A builder may put another stage's sky in a slot of its own, past the
+/// stage's first 63 (the connected rally does).
+const BANK_SKY_SLOTS: std::ops::RangeInclusive<u32> = 1..=0xFF;
 
 /// The most pictures a course loads beyond the stage's lists (the game's extra picture kinds).
 const MOST_EXTRA_PICTURES: usize = 0xC0;
@@ -39,11 +43,38 @@ const MOST_OBJECT_SLOTS: u32 = 256;
 const MOST_OBJECT_KIND: u32 = 9999;
 
 /// A stage of the rally the program is asked to build.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StageInput {
-    /// The game's course number, or the mod stage's number.
+    /// The game's course number; for a stage of a mod, the game's stage it is driven as.
     pub place: u32,
     pub backwards: bool,
+    /// The folder name of the stage, for a stage of a mod (`stages/<name>/`).
+    pub mod_stage: Option<String>,
+}
+
+impl StageInput {
+    /// A stage of the game.
+    pub fn game(place: u32, backwards: bool) -> Self {
+        Self {
+            place,
+            backwards,
+            mod_stage: None,
+        }
+    }
+
+    /// The record `IN_STAGE` holds for it (also what a replay's record keeps).
+    pub fn write(&self, into: &mut Vec<u8>) -> Result<(), Refusal> {
+        into.extend_from_slice(&self.place.to_le_bytes());
+        into.push(u8::from(self.backwards));
+        if let Some(name) = &self.mod_stage {
+            let len = u8::try_from(name.len()).map_err(|_| {
+                Refusal::new(format!("has a stage named {name:?}, which is too long"))
+            })?;
+            into.push(len);
+            into.extend_from_slice(name.as_bytes());
+        }
+        Ok(())
+    }
 }
 
 /// A setting's value as the program is given it (only those it declared).
@@ -102,7 +133,19 @@ pub fn course_builder_input_for(
     settings: &[SettingInput],
     editor: Option<&EditorInput<'_>>,
 ) -> Result<Vec<u8>, Refusal> {
-    input_block(revision, stages, settings, editor, false)
+    input_block(revision, stages, settings, None, editor, false)
+}
+
+/// `course_builder_input_for` for a race on a drive that keeps its hand work in the document
+/// `document` (`tags::course_builder::IN_DOCUMENT`).
+pub fn course_builder_input_documented(
+    revision: u32,
+    stages: &[StageInput],
+    settings: &[SettingInput],
+    document: Option<&str>,
+    editor: Option<&EditorInput<'_>>,
+) -> Result<Vec<u8>, Refusal> {
+    input_block(revision, stages, settings, document, editor, false)
 }
 
 /// A race's input block that asks the program for the plan of its build instead of the course (the
@@ -111,29 +154,31 @@ pub fn course_builder_plan_input(
     revision: u32,
     stages: &[StageInput],
     settings: &[SettingInput],
+    document: Option<&str>,
 ) -> Result<Vec<u8>, Refusal> {
-    input_block(revision, stages, settings, None, true)
+    input_block(revision, stages, settings, document, None, true)
 }
 
 fn input_block(
     revision: u32,
     stages: &[StageInput],
     settings: &[SettingInput],
+    document: Option<&str>,
     editor: Option<&EditorInput<'_>>,
     plan: bool,
 ) -> Result<Vec<u8>, Refusal> {
-    if stages.len() > MAX_COURSE_STAGES {
-        return Err(Refusal::new(format!(
-            "is a course of {} stages; a course is built from at most {MAX_COURSE_STAGES}",
-            stages.len()
-        )));
-    }
     let mut block = BlockWriter::new();
     block.record_u32(tag::IN_REVISION, revision);
     for stage in stages {
-        let mut data = stage.place.to_le_bytes().to_vec();
-        data.push(u8::from(stage.backwards));
+        let mut data = Vec::new();
+        stage.write(&mut data)?;
         block.record(tag::IN_STAGE, &data).map_err(too_long)?;
+    }
+    if let Some(document) = document {
+        super::editor::registration::check_target(document)?;
+        block
+            .record(tag::IN_DOCUMENT, document.as_bytes())
+            .map_err(too_long)?;
     }
     for setting in settings {
         if setting.name.len() > MAX_SETTING_NAME || !setting.name.is_ascii() {
@@ -245,8 +290,6 @@ pub struct Place {
 #[derive(Clone, Copy, Debug)]
 pub struct ResultContext<'a> {
     pub course: CourseContext<'a>,
-    /// How many sky slots a bank may name (below this).
-    pub sky_slots: u32,
 }
 
 /// A course builder's result, checked.
@@ -355,9 +398,11 @@ pub fn decode_course_result(
                     "has a bank of more than its {PREFS_SIZE} bytes of preferences"
                 )));
             }
-            if sky_slot >= context.sky_slots {
+            if !BANK_SKY_SLOTS.contains(&sky_slot) {
                 return Err(bad(format!(
-                    "has a bank with sky {sky_slot}, which the game has not"
+                    "has a bank with sky {sky_slot}: an object slot from {} to {}",
+                    BANK_SKY_SLOTS.start(),
+                    BANK_SKY_SLOTS.end()
                 )));
             }
             Ok(Bank {
@@ -677,25 +722,11 @@ fn check_sheets(parts: &built::Parts) -> Result<(), Refusal> {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn a_course_of_more_stages_than_the_most_is_not_asked_for() {
-        let stage = StageInput {
-            place: 41,
-            backwards: false,
-        };
-        let most = vec![stage; MAX_COURSE_STAGES];
-        assert!(course_builder_input(1, &most, &[]).is_ok());
-        let more = vec![stage; MAX_COURSE_STAGES + 1];
-        let why = course_builder_input(1, &more, &[]).unwrap_err();
-        assert!(why.0.contains("at most 64"), "{}", why.0);
-    }
-
     use super::*;
     use crate::programs::course::tests::good_course;
 
     const CONTEXT: ResultContext<'static> = ResultContext {
         course: CourseContext::GAME,
-        sky_slots: 4,
     };
 
     /// What a result is made of, each part replaceable.
@@ -731,7 +762,7 @@ mod tests {
     fn good() -> Parts {
         Parts {
             course: Some(good_course(6)),
-            banks: vec![bank(0, PREFS_SIZE), bank(3, PREFS_SIZE)],
+            banks: vec![bank(1, PREFS_SIZE), bank(3, PREFS_SIZE)],
             sections: Some(sections(&[[0, 2, 0], [3, 5, 1]])),
             places: Some(places(&[(0, 0), (1, 2), (2, 5)])),
             report: Some(b"built\nfine\n".to_vec()),
@@ -830,7 +861,7 @@ mod tests {
         assert!(refused(|p| p.sections = None).contains("sections"));
         assert!(refused(|p| p.places = None).contains("places"));
         assert!(refused(|p| p.banks.clear()).contains("0 banks"));
-        assert!(refused(|p| p.banks = vec![bank(0, PREFS_SIZE); MOST_BANKS + 1]).contains("banks"));
+        assert!(refused(|p| p.banks = vec![bank(1, PREFS_SIZE); MOST_BANKS + 1]).contains("banks"));
         let mut bytes = block(&good());
         let mut w = BlockWriter::new();
         w.record(tag::OUT_REPORT, b"x").unwrap();
@@ -851,10 +882,14 @@ mod tests {
 
     #[test]
     fn a_bank_must_be_exact_and_use_a_sky_the_game_has() {
-        assert!(refused(|p| p.banks[0] = bank(0, PREFS_SIZE - 1)).contains("bank"));
-        assert!(refused(|p| p.banks[0] = bank(0, PREFS_SIZE + 1)).contains("more than"));
+        assert!(refused(|p| p.banks[0] = bank(1, PREFS_SIZE - 1)).contains("bank"));
+        assert!(refused(|p| p.banks[0] = bank(1, PREFS_SIZE + 1)).contains("more than"));
         assert!(refused(|p| p.banks[0] = vec![1, 2]).contains("sky"));
-        assert!(refused(|p| p.banks[0] = bank(4, PREFS_SIZE)).contains("sky 4"));
+        assert!(refused(|p| p.banks[0] = bank(256, PREFS_SIZE)).contains("sky 256"));
+        let mut far_sky = good();
+        far_sky.banks[0] = bank(77, PREFS_SIZE);
+        assert!(decode_course_result(&block(&far_sky), &CONTEXT).is_ok());
+        assert!(refused(|p| p.banks[0] = bank(0, PREFS_SIZE)).contains("sky 0"));
     }
 
     #[test]
@@ -881,10 +916,7 @@ mod tests {
     #[test]
     fn the_editors_records_are_written_and_read_back_by_the_programs_side() {
         use rc2k_program::editor::build_in::{EditorBuildIn, EntryIn};
-        let stages = [StageInput {
-            place: 41,
-            backwards: false,
-        }];
+        let stages = [StageInput::game(41, false)];
         let entries = [EntryInput {
             phase: 1,
             kind: 3,
@@ -987,16 +1019,7 @@ mod tests {
 
     #[test]
     fn the_input_block_holds_the_stages_and_settings() {
-        let stages = [
-            StageInput {
-                place: 41,
-                backwards: false,
-            },
-            StageInput {
-                place: 7,
-                backwards: true,
-            },
-        ];
+        let stages = [StageInput::game(41, false), StageInput::game(7, true)];
         let settings = [SettingInput {
             name: "tyres".into(),
             kind: tag::SETTING_CHOICE,
@@ -1030,13 +1053,7 @@ mod tests {
         assert!(course_builder_input(1, &[], &[setting("é", 0)]).is_err());
         assert!(course_builder_input(1, &[], &[setting("a", 3)]).is_err());
         assert!(course_builder_input(1, &[], &[setting(&"n".repeat(255), 1)]).is_ok());
-        let many = vec![
-            StageInput {
-                place: 1,
-                backwards: false
-            };
-            MAX_INPUT_BYTES / 11 + 1
-        ];
+        let many = vec![StageInput::game(1, false); MAX_INPUT_BYTES / 11 + 1];
         assert!(
             course_builder_input(1, &many, &[])
                 .unwrap_err()
@@ -1289,10 +1306,7 @@ mod tests {
         std::fs::write(format!("{dir}/result"), block(&good())).unwrap();
         let input = course_builder_input(
             1,
-            &[StageInput {
-                place: 41,
-                backwards: false,
-            }],
+            &[StageInput::game(41, false)],
             &[SettingInput {
                 name: "tyres".into(),
                 kind: 2,

@@ -23,6 +23,47 @@ pub enum Choice {
     Mod(usize),
     /// A new stage of a mod.
     New,
+    /// A target of a mod's editor mode (`mode_targets`), by its place in that list.
+    Mode(usize),
+}
+
+/// A target a mod's editor mode can be opened on: the document of a drive of a rally in force.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModeTarget {
+    pub mod_id: String,
+    pub mode: String,
+    pub target: String,
+    /// What the list shows.
+    pub label: String,
+}
+
+/// The targets of the mods' modes that build a course of their own: the documents of the drives
+/// of the rallies in force whose course the mode's mod builds (`mods::drive_documents`), whether
+/// the player has saved anything in them yet or not.
+pub fn mode_targets(o: Owners<'static>) -> Vec<ModeTarget> {
+    let mut found = Vec::new();
+    for (mod_id, spec) in crate::programs::session::editor_modes(o) {
+        if spec.course_handler == 0 {
+            continue;
+        }
+        for drive in crate::mods::drive_documents(&mod_id) {
+            let target = drive.document.target;
+            // A name the document path takes for a target.
+            let fits = spec.documents.first().is_none_or(|d| {
+                rc2k_core::programs::editor::registration::document_path(&d.template, &target)
+                    .is_ok()
+            });
+            if fits {
+                found.push(ModeTarget {
+                    label: format!("{} - {}", drive.document.title, spec.label),
+                    mod_id: mod_id.clone(),
+                    mode: spec.id.clone(),
+                    target,
+                });
+            }
+        }
+    }
+    found
 }
 
 /// What the list shows for the stage the player took last: its page.
@@ -56,19 +97,24 @@ pub(super) fn game_name(o: Owners<'static>, course: u32) -> Result<Vec<u8>, BadI
 }
 
 /// The list, in order: the game's stages the program found, the mods' stages, a new one.
-fn choices(present: impl Fn(u32) -> bool) -> Vec<Choice> {
+fn choices(present: impl Fn(u32) -> bool, targets: usize) -> Vec<Choice> {
     COURSES
         .iter()
         .copied()
         .filter(|&course| present(course))
         .map(Choice::Game)
         .chain((0..crate::mods::stages().len()).map(Choice::Mod))
+        .chain((0..targets).map(Choice::Mode))
         .chain(std::iter::once(Choice::New))
         .collect()
 }
 
 /// The slot names of `all`.
-fn names(o: Owners<'static>, all: &[Choice]) -> Result<Vec<Vec<u8>>, BadInput> {
+fn names(
+    o: Owners<'static>,
+    all: &[Choice],
+    targets: &[ModeTarget],
+) -> Result<Vec<Vec<u8>>, BadInput> {
     let mods = crate::mods::stages();
     all.iter()
         .map(|&choice| {
@@ -83,6 +129,12 @@ fn names(o: Owners<'static>, all: &[Choice]) -> Result<Vec<Vec<u8>>, BadInput> {
                         &crate::files::ansi_bytes(&stage.content_id.mod_id.to_string()),
                     )
                 }
+                Choice::Mode(k) => {
+                    let target = targets
+                        .get(k)
+                        .ok_or(BadInput("a mode's target that has gone from the list"))?;
+                    crate::files::ansi_bytes(&target.label)
+                }
                 Choice::New => own_text(o.strings, id::STAGE_LIST_NEW),
             })
         })
@@ -96,11 +148,12 @@ pub fn pick(
     present: impl Fn(u32) -> bool,
     last: Choice,
 ) -> Result<Option<Choice>, Refused> {
-    let all = choices(present);
+    let targets = mode_targets(o);
+    let all = choices(present, targets.len());
     if all.len() > SLOTS {
         return Err(BadInput("more stages than the list has slots").into());
     }
-    let shown = names(o, &all)?;
+    let shown = names(o, &all, &targets)?;
     let replays = o.race.shared.replays();
     let labels = &o.menus.tables.menus.labels.load_replay_labels;
     let pages = &o.menus.tables.pages;

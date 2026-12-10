@@ -16,7 +16,7 @@ use rc2k_program::tags::course_builder::OUT_REPORT;
 use std::sync::Arc;
 use std::time::Duration;
 
-const LEVEL: &str = "files/levels/level41/localdat";
+pub(super) const LEVEL: &str = "files/levels/level41/localdat";
 const LEVEL_BYTES: &[u8] = b"the stage's own settings";
 
 /// A game with one file.
@@ -44,16 +44,16 @@ impl Files for NoLeave {
 }
 
 /// The handlers' list a program registers: the course builder, as the block `rc2k_init` answers.
-const HANDLERS: &str =
+pub(super) const HANDLERS: &str =
     r#"(data (i32.const 2048) "RC2P\01\00\00\00\81\00\04\00\00\00\01\00\00\00")"#;
 
 /// A module with the API's imports and exports, a bump allocator and the given `init` and `call`
 /// bodies (`$in`, `$len`, `$out`; `call` also has `$handler`). `extra` is more of the module.
-fn module(init: &str, call: &str, extra: &str) -> Vec<u8> {
+pub(super) fn module(init: &str, call: &str, extra: &str) -> Vec<u8> {
     module_with(1, "(memory (export \"memory\") 2)", init, call, extra)
 }
 
-fn module_with(api: u32, memory: &str, init: &str, call: &str, extra: &str) -> Vec<u8> {
+pub(super) fn module_with(api: u32, memory: &str, init: &str, call: &str, extra: &str) -> Vec<u8> {
     let text = format!(
         r#"(module
   (import "rc2k" "read" (func $read (param i32 i32 i64 i32 i32) (result i32)))
@@ -82,31 +82,34 @@ fn module_with(api: u32, memory: &str, init: &str, call: &str, extra: &str) -> V
 }
 
 /// The set-up that registers the course builder.
-const INIT_OK: &str = "(i32.store (local.get $out) (i32.const 2048))
+pub(super) const INIT_OK: &str = "(i32.store (local.get $out) (i32.const 2048))
     (i32.store offset=4 (local.get $out) (i32.const 18))
     (i32.const 0)";
 
 /// A call that answers with the handlers' block again (any bytes would do).
-const CALL_OK: &str = "(i32.store (local.get $out) (i32.const 2048))
+pub(super) const CALL_OK: &str = "(i32.store (local.get $out) (i32.const 2048))
     (i32.store offset=4 (local.get $out) (i32.const 18))
     (i32.const 0)";
 
-fn host_with(control: Arc<Control>) -> Host {
+pub(super) fn host_with(control: Arc<Control>) -> Host {
     Host::new(Box::new(OneFile), control)
 }
 
-fn instance(wasm: &[u8], limits: Limits) -> Result<Box<dyn ProgramInstance>, ProgramError> {
+pub(super) fn instance(
+    wasm: &[u8],
+    limits: Limits,
+) -> Result<Box<dyn ProgramInstance>, ProgramError> {
     Interpreter::new().instantiate(wasm, 1, host_with(Arc::new(Control::new())), limits)
 }
 
 /// A module's first call as the course builder, set-up included.
-fn run(wasm: &[u8], input: &[u8], limits: Limits) -> Result<CallOutput, ProgramError> {
+pub(super) fn run(wasm: &[u8], input: &[u8], limits: Limits) -> Result<CallOutput, ProgramError> {
     let mut instance = instance(wasm, limits)?;
     instance.init()?;
     instance.call(Kind::CourseBuilder, input)
 }
 
-fn quick() -> Limits {
+pub(super) fn quick() -> Limits {
     Limits {
         fuel: 400_000_000,
         time: Duration::from_secs(20),
@@ -579,7 +582,11 @@ fn the_player_cancels_a_program_that_asks_for_it_by_the_progress_call() {
            (br_if $l (i32.eqz (call $progress (i32.const 1) (i32.const 4)))))
          (i32.const -9)",
     );
-    std::thread::sleep(Duration::from_millis(100));
+    // Wait for the first report instead of a fixed time: a busy machine may start the program late.
+    let deadline = std::time::Instant::now() + Duration::from_secs(50);
+    while running.progress() == 0.0 && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
     assert!(!running.is_finished());
     assert_eq!(running.progress(), 0.25);
     running.cancel();

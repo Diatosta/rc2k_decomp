@@ -217,7 +217,10 @@ pub struct Camera {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Facts {
     pub face: u32,
+    /// What the face is, in words.
     pub lines: Vec<String>,
+    /// The bytes behind it (type, textures, switches), for a second, dim line.
+    pub details: Vec<String>,
 }
 
 /// What the editor's edits are saved as.
@@ -293,6 +296,16 @@ pub struct ApplySnapshot {
     pub lines: Option<rc2k_core::stage_edit::line_sidecar::Sidecar>,
 }
 
+impl rc2k_core::stage_edit::apply_history::Weigh for ApplySnapshot {
+    fn bytes(&self) -> usize {
+        self.file.len()
+            + self
+                .lines
+                .as_ref()
+                .map_or(0, |side| side.base.len() + side.list.len())
+    }
+}
+
 /// The stage being edited.
 pub struct Editor {
     /// The game's stage the scene is of: for a stage of a mod, its base stage.
@@ -318,10 +331,9 @@ pub struct Editor {
     pub rebase_lines: Option<rc2k_core::stage_edit::line_sidecar::Sidecar>,
     /// Lines to apply again once the stage rebuilt by the road line is the editor's course.
     pub reapply_lines: Vec<u32>,
-    /// The stage as it was before each road line Apply that is still to be undone (last last), and
-    /// as it was after the ones undone (to redo).
-    pub apply_undo: Vec<ApplySnapshot>,
-    pub apply_redo: Vec<ApplySnapshot>,
+    /// The stage as it was before each road line Apply that is still to be undone, and as it was
+    /// after the ones undone (to redo), within a budget of bytes: the oldest are let go, and said.
+    pub apply_history: rc2k_core::stage_edit::apply_history::History<ApplySnapshot>,
     /// Edits of the stage the last road line Apply could not place in the new stage.
     pub carry_notes: Vec<String>,
     /// Objects a step moved that the course does not show moved yet: (where the course shows it,
@@ -348,6 +360,9 @@ pub struct Editor {
     /// How the mirrored repeat stands over the selected faces' pictures, across and up/down (kept by
     /// each frame, which has the race to read the textures' records from, for the Picture section).
     pub picture_mirror: [super::item_panel::Stand; 2],
+    /// The Picture section's buttons that cannot work on the selected faces, each with the reason
+    /// (made by each frame, as `picture_mirror` is).
+    pub picture_why: Vec<(super::picture_ui::Op, String)>,
     /// A texture a mod's mode was asked to add to the course's table (its kind, and whether it is put
     /// on the selected faces): chosen when the course built again has it.
     pub choose_after_build: Option<(u32, bool)>,
@@ -451,6 +466,8 @@ pub struct Editor {
     pub hover: super::hover::Hover,
     /// The Sculpt tool: its settings and the stroke in progress.
     pub sculpt: super::sculpt::SculptTool,
+    /// Paint mode and the eyedropper.
+    pub paint: super::paint::PaintTool,
     /// The stage's settings as the editor opened it: its table of objects and picture lists before
     /// the session's own edits are laid on them.
     pub prefs_bytes: Vec<u8>,
@@ -471,6 +488,8 @@ pub struct Editor {
     pub textures: Vec<TextureEntry>,
     /// The texture chosen in the list.
     pub chosen_texture: Option<u16>,
+    /// The "Pick..." button that waits for the next texture clicked in the browser.
+    pub texture_pick: super::texture_pick::TexturePick,
     /// The texture to add to the stage's table (a stage of the game, and the number of the texture
     /// in its table) as the panel's inputs have it.
     pub add_from: (i32, i32),
@@ -487,6 +506,8 @@ pub struct Editor {
     pub map: Option<super::overview::Map>,
     /// What the whole-stage view draws, kept while the course does not change.
     pub map_cache: Option<super::overview::Cache>,
+    /// The map window (Shift+M): the whole stage from above beside the 3D view.
+    pub overview_map: super::overview_map::State,
     /// A grab (G) in progress.
     pub grab: Option<Grab>,
     /// A move a mod's program is still making the course of.
@@ -518,6 +539,8 @@ pub struct Editor {
     /// Why the last attempt to make a new face or wall (or to pick for one) was refused; shown
     /// beside the buttons until something else is done.
     pub refusal: Option<String>,
+    /// The history of what was said and the refusal on show beside the mouse.
+    pub(super) status: super::status::Status,
     /// The wireframe (Z) is drawn round the camera.
     pub wireframe: bool,
     /// The gaps (V) are drawn in red round the camera.
@@ -562,19 +585,23 @@ pub struct Editor {
 pub struct Panels {
     /// The right panel (N): the selection, the face, the tool's options, the textures.
     pub item: bool,
+    /// The texture browser's window (K).
+    pub browser: bool,
     /// The left tool shelf (T).
     pub shelf: bool,
     /// The help window (F1).
     pub help: bool,
     /// The topic the help window shows (its place in the list: the editor's, then the modes').
     pub help_topic: usize,
-    /// The display's size when the windows were last placed.
+    /// The display's size and the text's size when the windows were last placed.
     pub placed_for: [f32; 2],
+    pub placed_em: f32,
     /// The display changed: all are put back at their first places.
     pub refit: bool,
     /// The windows' places, kept on the display.
     pub shelf_at: super::float::Float,
     pub item_at: super::float::Float,
+    pub browser_at: super::float::Float,
     pub help_at: super::float::Float,
     pub sections_at: super::float::Float,
     pub details_at: super::float::Float,
@@ -584,13 +611,16 @@ impl Default for Panels {
     fn default() -> Self {
         Self {
             item: true,
+            browser: true,
             shelf: true,
             help: false,
             help_topic: 0,
             placed_for: [0.0; 2],
+            placed_em: 0.0,
             refit: false,
             shelf_at: Default::default(),
             item_at: Default::default(),
+            browser_at: Default::default(),
             help_at: Default::default(),
             sections_at: Default::default(),
             details_at: Default::default(),
@@ -794,6 +824,7 @@ impl Editor {
     pub fn refuse(&mut self, why: impl Into<String>) {
         let why = why.into();
         self.message = why.clone();
+        self.status.refused(&why);
         self.refusal = Some(why);
     }
 
@@ -904,6 +935,52 @@ impl Editor {
         }
     }
 
+    /// Whether a click, a box or a row pick may take the face: not one taken away, not one hidden
+    /// from the view.
+    pub fn pickable(&self, face: u32) -> bool {
+        rc2k_core::stage_edit::pick::pickable(
+            self.session.is_removed(face),
+            self.view_hidden.contains(&face),
+        )
+    }
+
+    /// The picks let go that a rebuild took away or dropped (`was_away`: the faces that were taken
+    /// away before it), so that no outline or panel is left of a face that is no more.
+    pub fn drop_lost_picks(&mut self, was_away: &BTreeSet<u32>) {
+        let count = self.image.faces.len();
+        let keeps = |face: u32| {
+            rc2k_core::stage_edit::pick::pick_survives(
+                face,
+                count,
+                was_away.contains(&face),
+                self.session.is_removed(face),
+            )
+        };
+        let picked = self.picked_face();
+        let selected: BTreeSet<u32> = self
+            .selected
+            .iter()
+            .copied()
+            .filter(|&f| keeps(f))
+            .collect();
+        let hits: Vec<_> = self
+            .hits
+            .iter()
+            .copied()
+            .filter(|h| keeps(h.face))
+            .collect();
+        let lost = picked.is_some_and(|f| !keeps(f));
+        self.selected = selected;
+        self.hits = hits;
+        if lost {
+            self.picked = 0;
+            self.facts = None;
+            self.sync_corners();
+        } else if let Some(face) = picked {
+            self.picked = self.hits.iter().position(|h| h.face == face).unwrap_or(0);
+        }
+    }
+
     /// The face picked, if any.
     pub fn picked_face(&self) -> Option<u32> {
         self.hits.get(self.picked).map(|h| h.face)
@@ -996,6 +1073,19 @@ impl Editor {
         ) == 1;
         self.sync_corners();
         added
+    }
+
+    /// Whether anything is picked: faces, corners or the face under the cursor.
+    pub fn has_selection(&self) -> bool {
+        !self.selected.is_empty() || !self.merge_picks.is_empty() || self.picked_face().is_some()
+    }
+
+    /// Lets go of everything picked: the faces, the corners and the face under the cursor.
+    pub fn let_go_selection(&mut self) {
+        self.selected.clear();
+        self.hits.clear();
+        self.picked = 0;
+        self.drop_picks();
     }
 
     /// Nothing picked.

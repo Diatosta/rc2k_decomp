@@ -634,16 +634,18 @@ fn rallies_of(
             }
             // A stage of this mod must be one it has; another mod's is looked for when the mods
             // are put together.
-            for (n, s) in rally.stages.iter().enumerate() {
-                if let Place::Mod(named) = &s.place
-                    && named.mod_id == *mod_id
-                    && !stages.iter().any(|d| d.id == named.name())
-                {
-                    return Err(format!(
-                        "rallies/{id}.toml: stage {}: the mod has no stage `{}`",
-                        n + 1,
-                        named.name()
-                    ));
+            for (scope, list) in rally.stage_lists() {
+                for (n, s) in list.iter().enumerate() {
+                    if let Place::Mod(named) = &s.place
+                        && named.mod_id == *mod_id
+                        && !stages.iter().any(|d| d.id == named.name())
+                    {
+                        return Err(format!(
+                            "rallies/{id}.toml: {scope}stage {}: the mod has no stage `{}`",
+                            n + 1,
+                            named.name()
+                        ));
+                    }
                 }
             }
             Ok(rally)

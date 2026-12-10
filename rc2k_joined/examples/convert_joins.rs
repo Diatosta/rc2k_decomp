@@ -31,7 +31,7 @@ fn main() -> Result<(), String> {
     std::fs::create_dir_all(format!("{out}/joins")).map_err(|e| e.to_string())?;
     std::fs::write(format!("{out}/joins.toml"), kept).map_err(|e| e.to_string())?;
     let mut count = 0;
-    for target in doc_entries::targets() {
+    for target in doc_entries::legacy_targets() {
         let entries = doc_entries::from_joins(document.joins(), &target)?;
         count += entries.len();
         let path = format!("{out}/joins/{target}.toml");

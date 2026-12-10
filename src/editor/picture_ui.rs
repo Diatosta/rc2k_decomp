@@ -22,7 +22,7 @@ use rc2k_program::editor::mode::HostEdits;
 use std::collections::BTreeMap;
 
 /// How far Shift moves the picture's window: this share of the window's width or height.
-const SHIFT_SHARE: f64 = 0.25;
+pub(super) const SHIFT_SHARE: f64 = 0.25;
 
 /// What the Picture section asks for, made by the frame that has the race at hand.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -47,23 +47,29 @@ pub enum Op {
 /// The section's buttons.
 pub(super) fn section(ui: &Ui, editor: &mut Editor) {
     let faces = looks_to_change(editor);
-    let reason = if faces.is_empty() {
-        Some("select a drawn face first")
-    } else {
-        None
-    };
+    let no_faces = faces.is_empty().then_some("select a drawn face first");
+    let refused = editor.picture_why.clone();
     let _wrap = ui.push_text_wrap_pos(0.0);
-    ui.text_disabled(
+    super::hint::note(
+        ui,
+        "How the picture lies on the selected faces.",
         "How the picture lies on the selected faces: turning and flipping change the face's corner order; \
          the rest give it a texture of its own (the same picture, laid another way).",
     );
     let mut ask = None;
     let mut button = |ui: &Ui, label: &str, tip: &str, op: Op| {
+        // Greyed out before the click, for the reason the click would be refused with.
+        let reason = no_faces.or_else(|| {
+            refused
+                .iter()
+                .find(|(refused_op, _)| *refused_op == op)
+                .map(|(_, why)| why.as_str())
+        });
         if super::greyed::unless(ui, reason, || ui.button(label)) {
             ask = Some(op);
         }
         if reason.is_none() && ui.is_item_hovered() {
-            ui.tooltip_text(tip);
+            super::hint::tip(ui, tip);
         }
     };
     button(
@@ -124,7 +130,11 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
         Op::Repeat(0.5),
     );
     let mut mirror_ask = None;
-    ui.text_disabled("Mirrored repeat (shows once the picture repeats: Repeat x2)");
+    super::hint::note(
+        ui,
+        "Mirrored repeat",
+        "Each repeated copy of the picture is flipped against its neighbour. It shows once the picture repeats (Repeat x2).",
+    );
     for (label, axis, tip) in [
         (
             "Mirror across##picture",
@@ -154,14 +164,14 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
         } else {
             label.to_owned()
         };
-        let _grey = ui.begin_disabled_with_cond(reason.is_some());
+        let _grey = ui.begin_disabled_with_cond(no_faces.is_some());
         // A mixed box is put on all by the first click.
         if ui.checkbox(shown, &mut on) {
             mirror_ask = Some(Op::Mirror(axis, on));
         }
         drop(_grey);
-        if reason.is_none() && ui.is_item_hovered() {
-            ui.tooltip_text(tip);
+        if no_faces.is_none() && ui.is_item_hovered() {
+            super::hint::tip(ui, tip);
         }
     }
     ui.text("Shift the picture");
@@ -324,6 +334,179 @@ pub(super) fn apply(race: &Race, editor: &mut Editor, op: Op) {
     }
 }
 
+/// Why a picture laid from the world's x and z is not laid from above again.
+fn laid_from_above_already(texture: u16) -> String {
+    format!("texture {texture} is laid from above already")
+}
+
+/// Why a picture laid from the world's x and z cannot be shifted.
+fn cannot_shift(texture: u16) -> String {
+    format!(
+        "texture {texture} is laid from the world's x and z: its picture cannot be shifted \
+         (lay it along the face first)"
+    )
+}
+
+/// Why a picture laid from the world's x and z does not turn or flip with its face.
+fn does_not_turn(texture: u16) -> String {
+    format!(
+        "texture {texture} is laid from the world's x and z, so it does not turn with the face: \
+         \"Lay along the longest edge\" lays it by the face's corners"
+    )
+}
+
+/// The record `op` gives `texture` (whose record is `record`, laid on a face with `order` and
+/// `corners`), or `None` to keep the faces' entry as it is; the refusal when the op cannot be made.
+/// This is the one rule of what each op may do to a picture: the panel asks it before the click to
+/// grey a button, and the click makes the edit from it.
+fn placed_record(
+    race: &Race,
+    editor: &Editor,
+    op: Op,
+    texture: u16,
+    record: Record,
+    order: u8,
+    corners: [Point; 4],
+) -> Result<Option<Record>, String> {
+    let mapped = placement::pixels_per_metre(&record).is_some();
+    Ok(match op {
+        Op::FromAbove => {
+            if mapped {
+                return Err(laid_from_above_already(texture));
+            }
+            let here = placement::pixels_here(order, corners, &record)
+                .ok_or("a face with no length or width has no picture to place")?;
+            Some(placement::laid_from_above(
+                record,
+                placement::mapping_near(here).0,
+                place_of_texture(race, editor, texture)?,
+            ))
+        }
+        Op::Repeat(times) => Some(
+            if mapped {
+                placement::world_scaled(record, times)
+            } else {
+                placement::scaled_within(
+                    record,
+                    place_of_texture(race, editor, texture)?,
+                    times,
+                    times,
+                )
+            }
+            .map_err(str::to_owned)?,
+        ),
+        Op::Mirror(axis, on) => Some(placement::with_mirrored(
+            record,
+            axis,
+            on,
+            place_of_texture(race, editor, texture)?,
+        )),
+        Op::Shift(share) => {
+            if mapped {
+                return Err(cannot_shift(texture));
+            }
+            let window = placement::corners_of(&record);
+            let extent = |axis: usize| f64::from(window[3][axis].abs_diff(window[0][axis]));
+            Some(
+                placement::shifted_within(
+                    record,
+                    place_of_texture(race, editor, texture)?,
+                    (share[0] * extent(0)).round() as i32,
+                    (share[1] * extent(1)).round() as i32,
+                )
+                .map_err(str::to_owned)?,
+            )
+        }
+        Op::LayAlong if mapped => Some(placement::with_mapping(record, 0)),
+        Op::LayAlong | Op::Turn(_) | Op::Flip { .. } => {
+            if mapped {
+                return Err(does_not_turn(texture));
+            }
+            // The entry the faces have, as it is: an own one by its record.
+            (usize::from(texture) >= BYTE_TEXTURES).then_some(record)
+        }
+    })
+}
+
+/// The ops of the section's buttons that can be refused (the mirrors cannot be).
+const BUTTON_OPS: [Op; 12] = [
+    Op::Turn(Turn::Left),
+    Op::Turn(Turn::Right),
+    Op::Flip { along: true },
+    Op::Flip { along: false },
+    Op::LayAlong,
+    Op::FromAbove,
+    Op::Repeat(2.0),
+    Op::Repeat(0.5),
+    Op::Shift([-SHIFT_SHARE, 0.0]),
+    Op::Shift([SHIFT_SHARE, 0.0]),
+    Op::Shift([0.0, -SHIFT_SHARE]),
+    Op::Shift([0.0, SHIFT_SHARE]),
+];
+
+/// Why `op` cannot be made on the selected faces as they are, or `None`: the refusal the click
+/// would give.
+fn why_not(race: &Race, editor: &Editor, op: Op, faces: &[u32]) -> Option<String> {
+    if let Some(why) = not_here(editor) {
+        return Some(why);
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for &face in faces {
+        let bytes = editor.image.faces.get(face as usize)?;
+        let look = Look::of(bytes);
+        let by_order = matches!(op, Op::Turn(_) | Op::Flip { .. } | Op::LayAlong);
+        if look.texture == 0 {
+            // Turning a face with no texture is harmless; every other op needs the texture's record.
+            if by_order && editor.program.is_none() {
+                continue;
+            }
+            return Some(format!("face {face} has no texture to place"));
+        }
+        let Some(corners) = corners_of_face(&editor.image, bytes) else {
+            return Some(format!(
+                "face {face} has no four corners to place a picture by"
+            ));
+        };
+        if by_order && let Err(why) = with_orders(op, look, corners) {
+            return Some(why);
+        }
+        if !seen.insert(look.texture) {
+            continue;
+        }
+        let record = match record_of(race, editor, look.texture) {
+            Ok(record) => record,
+            Err(why) => return Some(why),
+        };
+        if let Err(why) = placed_record(
+            race,
+            editor,
+            op,
+            look.texture,
+            record,
+            look.kind & 7,
+            corners,
+        ) {
+            return Some(why);
+        }
+    }
+    None
+}
+
+/// Each button's refusal for the selected faces (kept for the section, which has no race): called by
+/// the frame that has it.
+pub(super) fn note_refusals(race: &Race, editor: &mut Editor) {
+    let faces = looks_to_change(editor);
+    let why: Vec<(Op, String)> = if faces.is_empty() {
+        Vec::new()
+    } else {
+        BUTTON_OPS
+            .into_iter()
+            .filter_map(|op| why_not(race, editor, op, &faces).map(|w| (op, w)))
+            .collect()
+    };
+    editor.picture_why = why;
+}
+
 /// The picture placed in a mod's mode: the mode keeps it as entries of its document (one for each
 /// dozen faces laid alike), which the course it builds again carries into its table of textures.
 fn in_mode(race: &Race, editor: &mut Editor, op: Op, faces: &[u32]) -> Result<String, String> {
@@ -339,75 +522,12 @@ fn in_mode(race: &Race, editor: &mut Editor, op: Op, faces: &[u32]) -> Result<St
         let corners = corners_of_face(&editor.image, bytes)
             .ok_or_else(|| format!("face {face} has no four corners to place a picture by"))?;
         let record = record_of(race, editor, texture)?;
-        let mapped = placement::pixels_per_metre(&record).is_some();
         // The record the faces' texture gets: none keeps the entry they have (its own record when it
         // is one of the course's own).
         let new: Option<Record> = if let Some(done) = seen_texture.get(&texture) {
             *done
         } else {
-            let new = match op {
-                Op::FromAbove => {
-                    if mapped {
-                        return Err(format!("texture {texture} is laid from above already"));
-                    }
-                    let here = placement::pixels_here(look.kind & 7, corners, &record)
-                        .ok_or("a face with no length or width has no picture to place")?;
-                    Some(placement::laid_from_above(
-                        record,
-                        placement::mapping_near(here).0,
-                        place_of_texture(race, editor, texture)?,
-                    ))
-                }
-                Op::Repeat(times) => Some(
-                    if mapped {
-                        placement::world_scaled(record, times)
-                    } else {
-                        placement::scaled_within(
-                            record,
-                            place_of_texture(race, editor, texture)?,
-                            times,
-                            times,
-                        )
-                    }
-                    .map_err(str::to_owned)?,
-                ),
-                Op::Mirror(axis, on) => Some(placement::with_mirrored(
-                    record,
-                    axis,
-                    on,
-                    place_of_texture(race, editor, texture)?,
-                )),
-                Op::Shift(share) => {
-                    if mapped {
-                        return Err(format!(
-                            "texture {texture} is laid from the world's x and z: its picture cannot be shifted \
-                             (lay it along the face first)"
-                        ));
-                    }
-                    let window = placement::corners_of(&record);
-                    let extent = |axis: usize| f64::from(window[3][axis].abs_diff(window[0][axis]));
-                    Some(
-                        placement::shifted_within(
-                            record,
-                            place_of_texture(race, editor, texture)?,
-                            (share[0] * extent(0)).round() as i32,
-                            (share[1] * extent(1)).round() as i32,
-                        )
-                        .map_err(str::to_owned)?,
-                    )
-                }
-                Op::LayAlong if mapped => Some(placement::with_mapping(record, 0)),
-                Op::LayAlong | Op::Turn(_) | Op::Flip { .. } => {
-                    if mapped {
-                        return Err(format!(
-                            "texture {texture} is laid from the world's x and z, so it does not turn with the face: \
-                             \"Lay along the longest edge\" lays it by the face's corners"
-                        ));
-                    }
-                    // The entry the faces have, as it is: an own one by its record.
-                    (usize::from(texture) >= BYTE_TEXTURES).then_some(record)
-                }
-            };
+            let new = placed_record(race, editor, op, texture, record, look.kind & 7, corners)?;
             seen_texture.insert(texture, new);
             new
         };
@@ -510,24 +630,16 @@ fn by_orders(race: &Race, editor: &mut Editor, op: Op, faces: &[u32]) -> Result<
             continue;
         }
         let record = record_of(race, editor, texture)?;
+        let corners = corners_of_face(&editor.image, bytes)
+            .ok_or_else(|| format!("face {face} has no four corners to place a picture by"))?;
+        let order = Look::of(bytes).kind & 7;
+        let Some(laid) = placed_record(race, editor, op, texture, record, order, corners)? else {
+            continue;
+        };
         if placement::pixels_per_metre(&record).is_none() {
             continue;
         }
-        if op != Op::LayAlong {
-            return Err(format!(
-                "texture {texture} is laid from the world's x and z, so it does not turn with the face: \
-                 \"Lay along the longest edge\" lays it by the face's corners"
-            ));
-        }
-        unmapped.insert(
-            texture,
-            entry_for(
-                editor,
-                texture,
-                placement::with_mapping(record, 0),
-                &mut pending,
-            )?,
-        );
+        unmapped.insert(texture, entry_for(editor, texture, laid, &mut pending)?);
     }
     let looks = looks_for(editor, faces, op, &unmapped)?;
     apply_looks(editor, faces, &looks, &pending, op)
@@ -576,8 +688,8 @@ fn apply_looks(
         .map_err(|e| e.0)?;
     said(editor, Some(changed), "");
     Ok(format!(
-        "{} face(s): {}",
-        faces.len(),
+        "{}: {}",
+        super::words::count(faces.len(), "face"),
         match op {
             Op::Turn(Turn::Left) => "the picture turned left",
             Op::Turn(Turn::Right) => "the picture turned right",
@@ -678,63 +790,13 @@ fn by_entries(race: &Race, editor: &mut Editor, op: Op, faces: &[u32]) -> Result
         let record = record_of(race, editor, texture)?;
         let corners = corners_of_face(&editor.image, bytes)
             .ok_or_else(|| format!("face {face} has no four corners to place a picture by"))?;
-        let new = match op {
-            Op::FromAbove => {
-                if placement::pixels_per_metre(&record).is_some() {
-                    return Err(format!("texture {texture} is laid from above already"));
-                }
-                let here = placement::pixels_here(look.kind & 7, corners, &record)
-                    .ok_or("a face with no length or width has no picture to place")?;
-                placement::laid_from_above(
-                    record,
-                    placement::mapping_near(here).0,
-                    place_of_texture(race, editor, texture)?,
-                )
-            }
-            Op::Repeat(times) => if placement::pixels_per_metre(&record).is_some() {
-                placement::world_scaled(record, times)
-            } else {
-                placement::scaled_within(
-                    record,
-                    place_of_texture(race, editor, texture)?,
-                    times,
-                    times,
-                )
-            }
-            .map_err(str::to_owned)?,
-            Op::Mirror(axis, on) => {
-                let new = placement::with_mirrored(
-                    record,
-                    axis,
-                    on,
-                    place_of_texture(race, editor, texture)?,
-                );
-                if new == record {
-                    // Already so: the faces keep their texture (no entry of its own for nothing).
-                    swaps.insert(texture, texture);
-                    continue;
-                }
-                new
-            }
-            Op::Shift(share) => {
-                if placement::pixels_per_metre(&record).is_some() {
-                    return Err(format!(
-                        "texture {texture} is laid from the world's x and z: its picture cannot be shifted \
-                         (lay it along the face first)"
-                    ));
-                }
-                let window = placement::corners_of(&record);
-                let extent = |axis: usize| f64::from(window[3][axis].abs_diff(window[0][axis]));
-                placement::shifted_within(
-                    record,
-                    place_of_texture(race, editor, texture)?,
-                    (share[0] * extent(0)).round() as i32,
-                    (share[1] * extent(1)).round() as i32,
-                )
-                .map_err(str::to_owned)?
-            }
-            _ => unreachable!("only placements by entries come here"),
-        };
+        let new = placed_record(race, editor, op, texture, record, look.kind & 7, corners)?
+            .expect("a placement by entries makes a record");
+        if matches!(op, Op::Mirror(..)) && new == record {
+            // Already so: the faces keep their texture (no entry of its own for nothing).
+            swaps.insert(texture, texture);
+            continue;
+        }
         swaps.insert(texture, entry_for(editor, texture, new, &mut pending)?);
     }
     if matches!(op, Op::Mirror(..)) && swaps.iter().all(|(old, new)| old == new) {

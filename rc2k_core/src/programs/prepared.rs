@@ -7,7 +7,7 @@ use super::output::CourseResult;
 use crate::race::extended_course::{self, ExtraTexture, Extras, Traits};
 use crate::race::faces::BYTE_TEXTURES;
 use crate::race::sections::{Blend, Look, Section};
-use crate::race::stage_files::PREFS_SIZE;
+use crate::race::stage_files::{PREFS_SIZE, StagePrefsFile};
 
 /// How far along a stretch of the course (of its checkpoints) a look holds before it changes into
 /// the next one's, which it reaches at the next stretch's first checkpoint.
@@ -116,8 +116,30 @@ impl Prepared {
             textures,
             ..Extras::default()
         };
-        // The pictures of the table's kinds past the first 256 are loaded with the stage.
-        extras.pictures = extras.pictures_of_kinds();
+        // The pictures of the table's kinds past the first 256 are loaded with the stage, except
+        // those the result loads itself as its extra pictures (kinds `EXTRA_FIRST_KIND` on): they
+        // need no place in the stage's lists, of which a course may have few free.
+        extras.pictures = extras
+            .pictures_of_kinds()
+            .into_iter()
+            .filter(|p| result.parts.pictures.iter().all(|e| e.picture != *p))
+            .collect();
+        // The first bank's preferences are the course's when the result names none of its own.
+        let prefs = match &result.parts.prefs {
+            Some(prefs) => prefs.clone(),
+            None => result.banks[0].prefs.clone(),
+        };
+        debug_assert_eq!(prefs.len(), PREFS_SIZE);
+        // The race lists the pictures the preferences do not list yet in the lists' free places:
+        // refuse here, with the reason, a course those places cannot hold.
+        StagePrefsFile::from_held(&prefs)
+            .and_then(|mut lists| lists.add_pictures(&extras.pictures))
+            .map_err(|e| {
+                Refusal::new(format!(
+                    "has pictures the stage's lists cannot hold: {}",
+                    e.0
+                ))
+            })?;
         // A course that is a container already has its textures (the result's check refuses one
         // that has a table in the result as well).
         let file = if extended_course::is_extended(&result.course) {
@@ -126,12 +148,6 @@ impl Prepared {
             extended_course::join(&result.course, &extras)
                 .map_err(|e| Refusal::new(format!("has a course the game cannot hold: {}", e.0)))?
         };
-        // The first bank's preferences are the course's when the result names none of its own.
-        let prefs = match &result.parts.prefs {
-            Some(prefs) => prefs.clone(),
-            None => result.banks[0].prefs.clone(),
-        };
-        debug_assert_eq!(prefs.len(), PREFS_SIZE);
         Ok(Prepared {
             file,
             prefs,
@@ -147,6 +163,15 @@ mod tests {
     use crate::programs::output::Bank;
     use rc2k_program::built::{Parts, TextureEntry};
 
+    /// Preferences of nonzero bytes whose two picture lists are all free.
+    fn bank_prefs() -> Vec<u8> {
+        let mut prefs = vec![3; PREFS_SIZE];
+        for &(at, count) in &crate::race::stage_files::LOADED_PICTURES[..2] {
+            prefs[at..at + 4 * count].fill(0);
+        }
+        prefs
+    }
+
     fn result(textures: Option<Vec<TextureEntry>>, prefs: Option<Vec<u8>>) -> CourseResult {
         CourseResult {
             course: vec![7; 0x100],
@@ -159,7 +184,7 @@ mod tests {
             },
             banks: vec![Bank {
                 sky_slot: 1,
-                prefs: vec![3; PREFS_SIZE],
+                prefs: bank_prefs(),
             }],
             sections: vec![
                 crate::programs::output::Section {
@@ -242,6 +267,46 @@ mod tests {
         assert_eq!(first.traits.speed, (256 % 3) as u16);
     }
 
+    /// A table of 256 plain entries and `pictures` more, each of its own picture.
+    fn many(pictures: usize) -> Vec<TextureEntry> {
+        (0..BYTE_TEXTURES + pictures)
+            .map(|k| TextureEntry {
+                kind: if k == 0 { 0 } else { (k as u32) << 4 },
+                tint: 0,
+                speed: 0,
+                frames: [0; 8],
+            })
+            .collect()
+    }
+
+    #[test]
+    fn pictures_the_result_loads_itself_are_not_listed_in_the_container() {
+        let mut r = result(Some(many(59)), None);
+        let held = |r: &CourseResult| {
+            let prepared = Prepared::new(r.clone()).unwrap();
+            extended_course::split(&prepared.file)
+                .unwrap()
+                .extras
+                .pictures
+                .len()
+        };
+        assert_eq!(held(&r), 59);
+        // Textures 256 .. 315 name the pictures 256 .. 315: the result loads all but five.
+        r.parts.pictures = (256..310)
+            .map(|picture| rc2k_program::built::ExtraPicture { picture, list: 1 })
+            .collect();
+        assert_eq!(held(&r), 5);
+    }
+
+    #[test]
+    fn pictures_the_lists_have_no_free_place_for_are_refused() {
+        let mut r = result(Some(many(2)), None);
+        assert!(Prepared::new(r.clone()).is_ok());
+        r.banks[0].prefs = vec![3; PREFS_SIZE];
+        let why = Prepared::new(r).unwrap_err();
+        assert!(format!("{why}").contains("lists cannot hold"), "{why}");
+    }
+
     #[test]
     fn a_table_of_256_or_less_gives_a_container_with_no_textures_and_the_banks_prefs() {
         let prepared = Prepared::new(result(Some(table(100)), None)).unwrap();
@@ -253,7 +318,7 @@ mod tests {
                 .textures
                 .is_empty()
         );
-        assert_eq!(prepared.prefs, vec![3; PREFS_SIZE]);
+        assert_eq!(prepared.prefs, bank_prefs());
         let own = Prepared::new(result(None, Some(vec![9; PREFS_SIZE]))).unwrap();
         assert_eq!(own.prefs, vec![9; PREFS_SIZE]);
     }

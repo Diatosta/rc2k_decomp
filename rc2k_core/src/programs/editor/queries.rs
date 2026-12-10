@@ -154,10 +154,10 @@ impl EditorSnapshot {
 /// Why a query is not answered.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EditorAnswerError {
-    /// The call or the open editor has made all the queries it may.
-    TooManyQueries { most: u32, per_call: bool },
-    /// The answers would be more bytes than the call or the open editor may take.
-    TooManyBytes { most: usize, per_call: bool },
+    /// The call has made all the queries it may.
+    TooManyQueries { most: u32 },
+    /// The answers would be more bytes than the call may take.
+    TooManyBytes { most: usize },
     /// Arguments the topic does not take.
     BadArguments(EditorTopic, String),
     /// An answer of more items than one query may have: the way to ask less.
@@ -174,19 +174,13 @@ pub enum EditorAnswerError {
 
 impl fmt::Display for EditorAnswerError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let scope = |per_call: bool| if per_call { "call" } else { "editor session" };
         match self {
-            EditorAnswerError::TooManyQueries { most, per_call } => {
-                write!(
-                    f,
-                    "makes more than the {most} queries a {} may",
-                    scope(*per_call)
-                )
+            EditorAnswerError::TooManyQueries { most } => {
+                write!(f, "makes more than the {most} queries a call may")
             }
-            EditorAnswerError::TooManyBytes { most, per_call } => write!(
+            EditorAnswerError::TooManyBytes { most } => write!(
                 f,
-                "asks for more than the {most} bytes of answers a {} may",
-                scope(*per_call)
+                "asks for more than the {most} bytes of answers a call may"
             ),
             EditorAnswerError::BadArguments(topic, why) => {
                 write!(f, "asks {topic:?} with arguments that {why}")
@@ -222,24 +216,18 @@ impl EditorAnswerError {
     }
 }
 
-/// What the queries of an editor call and of the open editor have used.
+/// What the queries of one editor call have used. Only the call is held to an allowance: it starts
+/// again with every call, so a long session of normal calls never runs out, while one call that
+/// floods queries is refused.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Budget {
     call_queries: u32,
     call_bytes: usize,
-    open_queries: u32,
-    open_bytes: usize,
 }
 
 impl Budget {
-    /// A new call: its own counts start again; the open editor's go on.
+    /// A new call: its counts start again.
     pub fn begin_call(&mut self) {
-        self.call_queries = 0;
-        self.call_bytes = 0;
-    }
-
-    /// The editor was opened again.
-    pub fn begin_open(&mut self) {
         *self = Budget::default();
     }
 
@@ -247,17 +235,9 @@ impl Budget {
         if self.call_queries >= MAX_EDITOR_QUERIES_PER_CALL {
             return Err(EditorAnswerError::TooManyQueries {
                 most: MAX_EDITOR_QUERIES_PER_CALL,
-                per_call: true,
-            });
-        }
-        if self.open_queries >= MAX_EDITOR_QUERIES_PER_OPEN {
-            return Err(EditorAnswerError::TooManyQueries {
-                most: MAX_EDITOR_QUERIES_PER_OPEN,
-                per_call: false,
             });
         }
         self.call_queries += 1;
-        self.open_queries += 1;
         Ok(())
     }
 
@@ -265,23 +245,10 @@ impl Budget {
         if self.call_bytes + bytes > MAX_EDITOR_QUERY_BYTES_PER_CALL {
             return Err(EditorAnswerError::TooManyBytes {
                 most: MAX_EDITOR_QUERY_BYTES_PER_CALL,
-                per_call: true,
-            });
-        }
-        if self.open_bytes + bytes > MAX_EDITOR_QUERY_BYTES_PER_OPEN {
-            return Err(EditorAnswerError::TooManyBytes {
-                most: MAX_EDITOR_QUERY_BYTES_PER_OPEN,
-                per_call: false,
             });
         }
         self.call_bytes += bytes;
-        self.open_bytes += bytes;
         Ok(())
-    }
-
-    /// The queries and bytes this editor session has used so far.
-    pub fn used_in_open(&self) -> (u32, usize) {
-        (self.open_queries, self.open_bytes)
     }
 }
 
@@ -680,11 +647,6 @@ impl EditorQueryHandle {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// The editor was opened: the session's counts start again.
-    pub fn begin_open(&self) {
-        self.lock().budget.begin_open();
-    }
-
     /// An editor call starts: its queries are answered from `snapshot`.
     pub fn begin_call(&self, snapshot: Arc<EditorSnapshot>) {
         let mut state = self.lock();
@@ -695,11 +657,6 @@ impl EditorQueryHandle {
     /// The call ended: queries outside a call are refused.
     pub fn end_call(&self) {
         self.lock().snapshot = None;
-    }
-
-    /// The queries and bytes the session has used.
-    pub fn used_in_open(&self) -> (u32, usize) {
-        self.lock().budget.used_in_open()
     }
 }
 
@@ -1126,7 +1083,7 @@ mod tests {
     }
 
     #[test]
-    fn the_budget_counts_per_call_and_per_open_and_a_new_call_starts_again() {
+    fn the_budget_is_per_call_and_a_long_session_of_normal_calls_never_trips() {
         let s = snapshot(straight(1, 0, 0));
         let mut budget = Budget::default();
         for _ in 0..MAX_EDITOR_QUERIES_PER_CALL {
@@ -1136,37 +1093,20 @@ mod tests {
         assert_eq!(
             err,
             EditorAnswerError::TooManyQueries {
-                most: MAX_EDITOR_QUERIES_PER_CALL,
-                per_call: true
+                most: MAX_EDITOR_QUERIES_PER_CALL
             }
         );
         assert_eq!(err.code(), HostError::Quota);
         budget.begin_call();
         assert!(answer(&EditorQuery::Info, &s, &mut budget).is_ok());
-        assert_eq!(budget.used_in_open().0, MAX_EDITOR_QUERIES_PER_CALL + 1);
-        // The open editor's own cap, over many calls.
+        // Many thousands of calls, each well within its allowance, are all answered.
         let mut budget = Budget::default();
-        for n in 0..MAX_EDITOR_QUERIES_PER_OPEN {
-            if n % MAX_EDITOR_QUERIES_PER_CALL == 0 {
-                budget.begin_call();
+        for _ in 0..10_000 {
+            budget.begin_call();
+            for _ in 0..MAX_EDITOR_QUERIES_PER_CALL {
+                answer(&EditorQuery::Info, &s, &mut budget).unwrap();
             }
-            answer(&EditorQuery::Info, &s, &mut budget).unwrap();
         }
-        budget.begin_call();
-        let err = answer(&EditorQuery::Info, &s, &mut budget).unwrap_err();
-        assert!(
-            matches!(
-                err,
-                EditorAnswerError::TooManyQueries {
-                    per_call: false,
-                    ..
-                }
-            ),
-            "{err}"
-        );
-        budget.begin_open();
-        budget.begin_call();
-        assert!(answer(&EditorQuery::Info, &s, &mut budget).is_ok());
     }
 
     #[test]
@@ -1194,7 +1134,7 @@ mod tests {
         };
         assert!(taken <= MAX_EDITOR_QUERY_BYTES_PER_CALL, "{taken}");
         assert!(
-            matches!(err, EditorAnswerError::TooManyBytes { per_call: true, .. }),
+            matches!(err, EditorAnswerError::TooManyBytes { .. }),
             "{err}"
         );
     }
@@ -1227,7 +1167,6 @@ mod tests {
             .query(info.topic().code(), 1, &args_of(&info))
             .unwrap_err();
         assert_eq!(err.error, HostError::NotAllowed);
-        handle.begin_open();
         handle.begin_call(Arc::new(snapshot(straight(1, 0, 0))));
         service.begin_call(false);
         let bytes = service
@@ -1243,7 +1182,6 @@ mod tests {
             .query(EditorTopic::Info.code(), 0, &args_of(&info))
             .unwrap_err();
         assert_eq!(none.error, HostError::BadArgument);
-        assert_eq!(handle.used_in_open().0, 1);
         handle.end_call();
         let err = service
             .query(info.topic().code(), 1, &args_of(&info))

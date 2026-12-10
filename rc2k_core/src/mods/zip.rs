@@ -201,17 +201,65 @@ pub fn directory(bytes: &[u8], end: &End) -> Result<Vec<Entry>, String> {
     Ok(files)
 }
 
-/// How many bytes follow the file's local header start before its data: the header and its
-/// name and extra field, from the header's first `LOCAL_LEN` bytes.
-pub fn data_offset(header: &[u8]) -> Result<u64, String> {
+/// How many bytes follow the file's local header start before its data, from the header's first
+/// `LOCAL_LEN` bytes, after the header is compared with the directory's entry for the file:
+/// the method, the sizes and checksum (unless the header leaves them to a data descriptor, bit 3
+/// of its flags) and the length of the name. An archive whose local headers say something other
+/// than its directory is refused whole: a tool that walks the headers would show other files.
+pub fn data_offset(header: &[u8], entry: &Entry) -> Result<u64, String> {
+    let mismatch = |what: &str| {
+        format!(
+            "not a usable zip archive: the local header of {} differs from the directory in its {what}",
+            entry.name
+        )
+    };
     if u32_at(header, 0) != Some(LOCAL_SIGNATURE) {
         return Err("a file's local header is broken".into());
     }
-    let (name, extra) = (u16_at(header, 26), u16_at(header, 28));
-    let (Some(name), Some(extra)) = (name, extra) else {
+    let (Some(flags), Some(method), Some(name), Some(extra)) = (
+        u16_at(header, 6),
+        u16_at(header, 8),
+        u16_at(header, 26),
+        u16_at(header, 28),
+    ) else {
         return Err("a file's local header is cut short".into());
     };
+    let packing = match method {
+        STORED => Packing::Stored,
+        DEFLATED => Packing::Deflated,
+        _ => return Err(mismatch("method")),
+    };
+    if packing != entry.packing {
+        return Err(mismatch("method"));
+    }
+    if usize::from(name) != entry.name.len() {
+        return Err(mismatch("name"));
+    }
+    if flags & 8 == 0 {
+        if u32_at(header, 14) != Some(entry.crc) {
+            return Err(mismatch("checksum"));
+        }
+        if u64::from(u32_at(header, 18).unwrap_or(u32::MAX)) != entry.packed_len {
+            return Err(mismatch("packed size"));
+        }
+        if u64::from(u32_at(header, 22).unwrap_or(u32::MAX)) != entry.len {
+            return Err(mismatch("size"));
+        }
+    }
     Ok(LOCAL_LEN as u64 + u64::from(name) + u64::from(extra))
+}
+
+/// Whether the name read from the local header (`name_bytes`, as long as the header says) is the
+/// directory's name of the file.
+pub fn check_local_name(name_bytes: &[u8], entry: &Entry) -> Result<(), String> {
+    if String::from_utf8_lossy(name_bytes) == entry.name {
+        Ok(())
+    } else {
+        Err(format!(
+            "not a usable zip archive: the local header of {} differs from the directory in its name",
+            entry.name
+        ))
+    }
 }
 
 pub use crate::checksum::crc32;
@@ -238,14 +286,19 @@ pub fn unpack(entry: &Entry, packed: &[u8]) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-/// The first `limit` bytes of a file (all of a shorter one) from its packed bytes. Only the
-/// part of the data that makes them is unpacked, so the directory's checksum cannot be
-/// checked: `unpack` does that when the whole file is read.
+/// The first `limit` bytes of a file from its packed bytes. A file no longer than `limit` is
+/// read whole and checked as `unpack` checks it (its length and checksum against the
+/// directory's): a caller that asks for a head large enough to hold the file has the file, and
+/// must not get one the directory lies about. Of a longer file only the part of the data that
+/// makes the head is unpacked, so its checksum cannot be checked.
 pub fn unpack_head(entry: &Entry, packed: &[u8], limit: usize) -> Result<Vec<u8>, String> {
     use miniz_oxide::inflate::TINFLStatus;
     use miniz_oxide::inflate::core::inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF;
     use miniz_oxide::inflate::core::{DecompressorOxide, decompress};
-    let wanted = usize::try_from(entry.len).unwrap_or(usize::MAX).min(limit);
+    if entry.len <= limit as u64 {
+        return unpack(entry, packed);
+    }
+    let wanted = limit;
     if wanted == 0 {
         return Ok(Vec::new());
     }
@@ -339,7 +392,9 @@ mod tests {
         let mut out = Vec::new();
         for entry in directory(dir, &end)? {
             let at = entry.header_at as usize;
-            let data = at + data_offset(&zip[at..])? as usize;
+            let data = at + data_offset(&zip[at..], &entry)? as usize;
+            let name_at = at + LOCAL_LEN;
+            check_local_name(&zip[name_at..name_at + entry.name.len()], &entry)?;
             let packed = &zip[data..data + entry.packed_len as usize];
             out.push((entry.name.clone(), unpack(&entry, packed)?));
         }
@@ -381,7 +436,7 @@ mod tests {
             .zip([&big[..], &big, b"ab"])
         {
             let at = entry.header_at as usize;
-            let data = at + data_offset(&zip[at..]).unwrap() as usize;
+            let data = at + data_offset(&zip[at..], entry).unwrap() as usize;
             let packed = &zip[data..data + entry.packed_len as usize];
             for limit in [0, 1, 128, 4096, 30000] {
                 let head = unpack_head(entry, packed, limit).unwrap();
@@ -393,6 +448,79 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_local_header_that_differs_from_the_directory_is_refused() {
+        let zip = build(&[("a.txt", b"hello", false)], 0, b"");
+        let tail = &zip[zip.len().saturating_sub(MOST_END_SEARCH)..];
+        let end = find_end(tail, zip.len() as u64).unwrap();
+        let dir = &zip[end.directory_at as usize..(end.directory_at + end.directory_len) as usize];
+        let entry = directory(dir, &end).unwrap().remove(0);
+        assert!(data_offset(&zip[..LOCAL_LEN], &entry).is_ok());
+        for (field, value, word) in [
+            (8, 8u8, "method"),
+            (14, 9, "checksum"),
+            (18, 9, "packed size"),
+            (22, 9, "size"),
+            (26, 9, "name"),
+        ] {
+            let mut bad = zip.clone();
+            bad[field] = value;
+            let why = data_offset(&bad[..LOCAL_LEN], &entry).unwrap_err();
+            assert!(why.contains("local header") && why.contains(word), "{why}");
+        }
+        assert!(check_local_name(b"a.txt", &entry).is_ok());
+        assert!(check_local_name(b"b.txt", &entry).is_err());
+        // A header that leaves its sizes to a data descriptor (bit 3) is not a mismatch.
+        let mut later = zip.clone();
+        later[6] = 8;
+        later[14..26].fill(0);
+        assert!(data_offset(&later[..LOCAL_LEN], &entry).is_ok());
+    }
+
+    #[test]
+    fn a_head_that_holds_the_whole_file_is_checked_like_the_file() {
+        let data = vec![7u8; 5000];
+        let zip = build(&[("a.dat", &data, true)], 0, b"");
+        let tail = &zip[zip.len().saturating_sub(MOST_END_SEARCH)..];
+        let end = find_end(tail, zip.len() as u64).unwrap();
+        let from = end.directory_at as usize;
+        let entry = directory(&zip[from..from + end.directory_len as usize], &end)
+            .unwrap()
+            .remove(0);
+        let at = entry.header_at as usize
+            + data_offset(&zip[entry.header_at as usize..], &entry).unwrap() as usize;
+        let packed = &zip[at..at + entry.packed_len as usize];
+        assert_eq!(unpack_head(&entry, packed, 5000).unwrap(), data);
+        assert_eq!(unpack_head(&entry, packed, 100).unwrap(), data[..100]);
+        // The directory says less than the data makes, more, or another checksum: a head as
+        // long as the file said is refused; the data is never unpacked past what was said.
+        let shorter = Entry {
+            len: 16,
+            ..entry.clone()
+        };
+        assert!(unpack_head(&shorter, packed, 1 << 20).is_err());
+        let longer = Entry {
+            len: 100_000,
+            ..entry.clone()
+        };
+        assert!(unpack_head(&longer, packed, 1 << 20).is_err());
+        let other = Entry {
+            crc: entry.crc ^ 1,
+            ..entry.clone()
+        };
+        assert!(unpack_head(&other, packed, 5000).is_err());
+        // A stored file: the same.
+        let stored = Entry {
+            packing: Packing::Stored,
+            packed_len: 4,
+            len: 4,
+            crc: 0,
+            ..entry
+        };
+        assert!(unpack_head(&stored, b"abcd", 4).is_err());
+        assert_eq!(unpack_head(&stored, b"abcd", 2).unwrap(), b"ab");
     }
 
     #[test]
@@ -485,14 +613,6 @@ mod tests {
     }
 
     /// A tail said to be longer than the archive it ends is refused, not a subtraction that wraps.
-    #[test]
-    fn a_tail_longer_than_the_archive_is_refused() {
-        let empty = build(&[], 0, b"");
-        assert!(find_end(&empty, empty.len() as u64).is_ok());
-        let why = find_end(&empty, empty.len() as u64 - 1).unwrap_err();
-        assert!(why.contains("shorter"), "{why}");
-    }
-
     #[test]
     fn a_tail_longer_than_the_archive_is_said_to_be_is_refused() {
         let empty = build(&[], 0, b"");

@@ -13,6 +13,8 @@
 pub(crate) mod answers;
 pub(crate) mod cache;
 #[cfg(test)]
+mod connected_documents;
+#[cfg(test)]
 mod connected_golden;
 #[cfg(test)]
 mod connected_joins_golden;
@@ -25,6 +27,8 @@ pub(crate) mod course_build;
 #[cfg(debug_ui)]
 pub(crate) mod debug_section;
 pub(crate) mod game_files;
+#[cfg(test)]
+mod hostile_tests;
 pub(crate) mod hud;
 pub(crate) mod interface;
 #[cfg(test)]

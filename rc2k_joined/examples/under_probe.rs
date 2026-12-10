@@ -125,12 +125,12 @@ fn main() {
     let only = a.get(2).filter(|t| !t.is_empty());
     let list = std::env::var("LIST").is_ok();
     let (mut all_faces, mut all_area) = (0usize, 0.0f64);
-    for target in doc_entries::targets() {
+    for target in doc_entries::legacy_targets() {
         if only.is_some_and(|t| *t != target) {
             continue;
         }
-        let (places, direction) = doc_entries::stages_of(&target).unwrap();
-        let built = program::build(&mut files, &Request { places, direction }, "").unwrap();
+        let (places, direction) = doc_entries::legacy_stages_of(&target).unwrap();
+        let built = program::build(&mut files, &Request::game(places, direction), "").unwrap();
         let image = CourseImage::parse(&built.course.file()).unwrap();
         let is_made = |n: usize| {
             built

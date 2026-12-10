@@ -103,7 +103,7 @@ A mod has at most 5 settings ([Mod settings](Mod-settings)). The messages begin 
 | `the files <a> and <b> differ only in case: the game cannot tell them apart` | Two files whose names differ only by capitals. The game looks files up without case. |
 | `folders more than 16 deep` | Folders nested deeper than 16 levels. |
 | `<path> is a link or another special file, which a mod cannot hold` | A symbolic link or a device in a folder mod. Copy the real file. |
-| `the file <path> has a character a game file name cannot have ...` (device names) | Also a part named like a Windows device (`con`, `prn`, `aux`, `nul`, `conin$`, `conout$`, `com0` to `com9`, `lpt0` to `lpt9`), with or without an extension and with or without spaces before the dot (`con .txt`); a mod id may not be one either. |
+| `the file <path> has a character a game file name cannot have ...` (device names) | Also a part named like a Windows device (`con`, `prn`, `aux`, `nul`, `conin$`, `conout$`, `com0` to `com9`, `lpt0` to `lpt9`), with or without an extension, also with spaces before the extension (`nul .txt`); a mod id may not be one either. |
 | `the name <name> is not text` | A file name that is not valid text. |
 | `the folder <path> cannot be listed: <reason>` | The system refused to list a folder (a permission, a broken folder). |
 | `the file <path> cannot be read: <reason>` | The file exists but could not be read. |
@@ -123,6 +123,8 @@ A zip is read in place ([Packaging a mod](Packaging-a-mod)). Entries stored or d
 | `not a usable zip archive: its directory is past its end` | The zip is damaged. |
 | `not a usable zip archive: its end record is not at its end` / `... its directory does not end at its end record` | Bytes after the comment, or an end record inside the comment. Repack. |
 | `the file <name> reaches into or past the directory` / `the stored file <name> has two lengths` | The entry's sizes do not fit the archive. The zip is damaged or made on purpose. |
+| `not a usable zip archive: the local header of <name> differs from the directory in its method` (or `checksum`, `packed size`, `size`, `name`) | The header written before the file's data does not say what the zip's directory says of it. The whole zip is refused: a tool that walks the headers would show other files than the game reads. Make the zip again with a normal tool. (A header that leaves its sizes to a data descriptor, as streaming zip tools write, is not a mismatch.) |
+| `<path> is not a regular file (a pipe, a device or a socket): only a regular .zip file is read` / `<path> is a link: only a regular .zip file is read` / `<path> is a folder: ...` | A `.zip` in `mods` that is a pipe, a device, a socket or a link (a link to a folder is still followed for a folder mod). It is refused before it is opened, so that a pipe nobody writes to cannot hold the game. Put the real file there. |
 | `not a usable zip archive: a directory entry is broken` | The zip is damaged. |
 | `not a usable zip archive: cut short` | The zip is damaged. |
 | `not a usable zip archive: a file is in the 64-bit form, which is not read` | An entry too big for the ordinary form. |
@@ -137,10 +139,9 @@ A zip is read in place ([Packaging a mod](Packaging-a-mod)). Entries stored or d
 | `a file's local header is broken` or `a file's local header is cut short` | The zip is damaged. |
 | `<path> holds no such file` | A file the game asked of the zip is not in it. |
 
-A zip entry whose name has a character a game file name cannot have (see the folder rows above) refuses the archive
-with that file's message, as the same name refuses a folder. Only litter (an entry with a part whose name starts with a
-dot, such as `__MACOSX/._x` or `.DS_Store`, `Thumbs.db`, `desktop.ini`) is left out. The other checks apply to a zip as
-to a folder.
+A zip entry whose name has a character a game file name cannot have (see the folder rows above) refuses the zip, as
+the same name refuses a folder; only litter (names starting with a dot, `Thumbs.db`, `desktop.ini`) is skipped. A zip's
+folders may be 16 deep, as a folder's. The other checks apply to a zip as to a folder.
 
 ## Pictures, sounds and models
 
@@ -186,7 +187,8 @@ A stage is `stages/<id>/` in the mod ([Mod stages](Mod-stages), [Course files](C
 | Message | Cause and fix |
 | --- | --- |
 | `<key> is not inside a stage's folder (stages/<name>/...)` | A file directly in `stages/`. |
-| `` <key> is not a file of a stage (a stage has stage.toml, cdat00c, localdat, map.sq, views.toml, sections.toml, looks `name.look` and pictures tx0902.pcx, tx0904.pcx ... tx0988.pcx) `` | A stray file in a stage's folder. The picture numbers are even, 902 to 988. |
+| `` <key> is not a file of a stage (a stage has stage.toml, cdat00c, localdat, map.sq, sections.toml, looks `name.look` and pictures tx0902.pcx, tx0904.pcx ... tx0988.pcx) `` | A stray file in a stage's folder. The picture numbers are even, 902 to 988. |
+| `<key> is a list of reference pictures, which are kept on the player's machine and not in a mod (they may hold personal things): open the stage in the stage editor, which moves it to var/editor/reference, or take the file out` | A `views.toml` or `*.views.toml` in a mod. |
 | `the stage <id> has no stage.toml` | A stage folder without its manifest. |
 | `the stage <id> has no cdat00c` | A stage folder without its course. |
 | `stages/<id>/stage.toml: the stage's name: <id message>` | The folder's name is not a valid content name (lower-case letters, digits, `_` and `-`, at most 48). |
@@ -220,7 +222,7 @@ stage's loading and writes the reason in the log (see the end of this section).
 | Message | Cause and fix |
 | --- | --- |
 | `the file <key> cannot be read: <reason>` | The file could not be read, or `it is not UTF-8 text`. |
-| `the file <key>: the edit list: <TOML message>` | Not valid TOML, a missing key (`format` and `stage` are needed) or an unknown one: the format has no spare keys. |
+| `the file <key>: the edit list: line <n>: <TOML message>` | Not valid TOML, a missing key (`format` and `stage` are needed) or an unknown one: the format has no spare keys. |
 | `the file <key>: the edit list is of format <n>, this program reads format 1` | `format` must be 1. |
 | `the file <key> is an edit list of stage <n>, not of stage <m>` | The `stage` in the file is not the one in its folder's name. |
 | `the file <key>: the edit list names too many faces or points` | Over 1048576 removals, moves, changes, lights or opacities, or over 65536 added faces or points. |
@@ -268,8 +270,6 @@ a rally. A rally has exactly six stages. All the messages begin `rallies/<id>.to
 | `stage <n>: the stage <mod>:<name> is not in a mod in force` | The rally names a stage of another mod, which is not in force (off, refused, or not installed). Switch it on, or add it to `depends`. |
 | `` a rally has either `[[drive]]`s or its own `[[stage]]`s (with `[course]` and `description`), not both `` | A rally of drives has no stages of its own. |
 | `` a rally of drives has 6 `[[drive]]`s; this one has <n> `` | Six drives. |
-| `is a course of <n> stages; a course is built from at most 64` | The game's refusal of a build of a course program asked for more than 64 stages. A stage may be in the course more than once; the limit is the number of stages. |
-| `a rally of more than 64 stages (a stage may be in it more than once)` | The connected builder's refusal of the same, if it is given such an input. |
 | `drive <n>: stage <k>: a drive joins stages of the game's own` | A drive's stages are the game's, not a mod's. |
 | `` drive <n>: stage <k>: a stage of a drive has no `direction`: the stage set decides the way `` | Remove `direction` from a drive's stage. |
 | `` `description` is for a rally with a course program (the others show their stages' own) `` | `description` is only for a rally with `[course]`. Also `` `description` is empty `` and `` `description` is longer than 400 characters ``. |
@@ -372,7 +372,7 @@ call's name, for example `hud.frame`):
 | --- | --- |
 | `stopped: <trap>` | The program trapped (an out-of-bounds access, an unreachable instruction, a stack overflow). |
 | `ran more instructions than a call may` | A call used more instructions than a call is given. |
-| `took too long (limit <n> ms)` | A call took longer than its time limit. |
+| `took too long (limit <n> ms)` | A call took longer than its time limit. A call stopped for this or for running more instructions than it may is abandoned mid-function: the program is restarted with a fresh instance for its next call (and loses what it held in memory), and the player gets a notice naming the mod and the program, once a run ([What stops a program](Program-interface#what-stops-a-program)). |
 | `was stopped: <path> could not be read: <reason>` | A file the program asked for is there and could not be read (a file of the mod's `programs/` folder that is a link or too large, the player's saved copy of it, a damaged zip entry, a damaged packed file of the game). The call ends there: the program is never answered "not found" for such a file, so it cannot build or draw as if the file were missing. |
 | `gave up (<status>): <reason>` | The program returned an error status of its own. |
 | `gave up (<status>) without a reason` | The same, with no text. |
@@ -416,6 +416,7 @@ order is.
 | `it holds more than 65536 files` | A mod in `mods` holds at most 65536 files, a bound far above any real pack. |
 | `its files that decide play hold more than 256 MB` (also with `(reached at <file>)`) | The files that decide play (not pictures, sounds or films) are held in memory to fingerprint the mod: at most 256 MB of them, those in the variants' folders included (counted by the file each stands for). |
 | `<file> is longer than <n> bytes` | A text file over its size: 64 KB for `mod.toml`, 32 MB for a stage's edit list and its lines file, 1 MB for other text files of a mod. |
+| `it is longer than the <n> bytes the game reads of it` | The player's own files in `var` are read with a cap too: 1 MB (1048576 bytes) for the settings and list files (`rc2k.toml`, `rc2k_mod_settings.toml`, `rc2k_mod_hud.toml`, `rc2k_texture_sets.toml`), 16 MB (16777216 bytes) for the record file `rc2k_mods.toml`. A file past its cap is refused with this reason in the log (the options and the records say it in their refusals; the others go on with their defaults, as for a file that is not valid) and is never read whole. Cut the file down or remove it. |
 | `mod.toml: <list>: at most <n>` | More `depends` (32), `programs` (16), `hud_pieces`, `settings` or `files_if` (80) than allowed. |
 | `it needs the mod <id> (>= <v>), which is not installed: add that mod first` | Add the needed mod first. |
 | `it needs the mod <id> (>= <v>), but the version installed is <v2>` | Update the needed mod first. |

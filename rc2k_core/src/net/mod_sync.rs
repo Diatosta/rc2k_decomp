@@ -260,8 +260,26 @@ pub fn session_records(offer: &Offer, own: &[ModRecord]) -> Vec<ModRecord> {
 /// parts. Why a path is refused: it is a name the game could not ask for, a hidden file, or it
 /// holds a `\`.
 fn checked_path(path: &str) -> Result<(), String> {
+    use crate::mods::{MOST_FOLDER_DEPTH, MOST_SENT_PATH_BYTES, clip};
+    // Before anything is written: a path as long or as deep as the bundle has room for would
+    // only fail on the disk, half written.
+    if path.len() > MOST_SENT_PATH_BYTES {
+        return Err(format!(
+            "the file name `{}` is longer than {MOST_SENT_PATH_BYTES} bytes",
+            clip(path)
+        ));
+    }
+    if path.split('/').count() > MOST_FOLDER_DEPTH + 1 {
+        return Err(format!(
+            "the file `{}` is in folders more than {MOST_FOLDER_DEPTH} deep",
+            clip(path)
+        ));
+    }
     if path.contains('\\') || path.split('/').any(|part| part.starts_with('.')) {
-        return Err(format!("the file name `{path}` is not one a mod holds"));
+        return Err(format!(
+            "the file name `{}` is not one a mod holds",
+            clip(path)
+        ));
     }
     overlay::checked_key(path)
         .map(|_| ())
@@ -649,6 +667,25 @@ mod tests {
             list.push((path.to_owned(), vec![0]));
             assert!(decode_bundle(&encode_bundle(&list)).is_err(), "{path}");
         }
+        // Paths longer or deeper than any mod's, refused before the disk is.
+        for path in [
+            format!("files/{}", "x".repeat(300)),
+            format!("{}x", "a/".repeat(17)),
+            format!("{}x", "a/".repeat(100_000)),
+        ] {
+            let mut list = files();
+            list.push((path, vec![0]));
+            let why = decode_bundle(&encode_bundle(&list)).unwrap_err();
+            assert!(why.len() < 300, "{}", why.len());
+        }
+        let mut list = files();
+        list.push((format!("{}x", "a/".repeat(16)), vec![0]));
+        assert!(decode_bundle(&encode_bundle(&list)).is_ok());
+        // A name with a line break is quoted on one line.
+        let mut list = files();
+        list.push(("files/x\ny".into(), vec![0]));
+        let why = decode_bundle(&encode_bundle(&list)).unwrap_err();
+        assert!(!why.contains('\n'), "{why}");
         // The same file twice, whatever the case.
         let mut list = files();
         list.push(("Files/A/TextInfo".into(), vec![0]));

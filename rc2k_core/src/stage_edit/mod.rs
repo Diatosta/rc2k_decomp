@@ -5,6 +5,7 @@
 //! a mod's editor document, kept by the game (`document`). The program (`rc2k_decomp::editor`) shows the
 //! stage and reads and writes the files.
 
+pub mod apply_history;
 pub mod build;
 pub mod camera_view;
 pub mod check;
@@ -13,12 +14,15 @@ pub mod corner_picks;
 pub mod default_lists;
 pub mod describe;
 pub mod document;
+pub mod dropper;
 pub mod edits;
 pub mod gaps;
 pub mod handle;
 pub mod image;
+pub mod junction_place;
 pub mod light;
 pub mod line_sidecar;
+pub mod line_tool;
 pub mod lines;
 pub mod lines_cut;
 pub mod lines_file;
@@ -29,7 +33,9 @@ pub mod lines_tie;
 pub mod list;
 pub mod look;
 mod look_along;
+pub mod map_window;
 pub mod merge;
+pub mod message_log;
 pub mod mod_folder;
 pub mod new_stage;
 pub mod objects;
@@ -38,6 +44,7 @@ pub mod over;
 pub mod overlaps;
 pub mod overview;
 pub mod pad;
+pub mod paint;
 pub mod path;
 pub mod pick;
 pub mod picture;
@@ -45,13 +52,17 @@ pub mod place;
 pub mod placement;
 pub mod rebuild;
 pub mod reference_picture;
+pub mod reference_store;
 pub mod references;
+pub mod road_apply;
 pub mod road_carry;
 pub mod road_ford;
 pub mod road_hub;
 pub mod road_junction;
 pub mod road_line;
+pub mod road_looks;
 pub mod road_sections;
+pub mod road_work;
 pub mod route_map;
 pub mod sculpt;
 pub mod sections;
@@ -62,6 +73,7 @@ pub mod texture_sets;
 pub mod thick_wall;
 pub mod thumbnail;
 pub mod timeline;
+pub mod ui_scale;
 pub mod view;
 pub mod wall_columns;
 pub mod wall_pattern;
@@ -69,6 +81,7 @@ pub mod wall_preset;
 pub mod weld;
 pub mod wheel;
 pub mod window_fit;
+pub mod workspaces;
 
 /// Why an edit, a list or a file is refused.
 #[derive(Clone, Debug, PartialEq, Eq)]

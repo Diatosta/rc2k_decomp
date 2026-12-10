@@ -92,15 +92,25 @@ pub(super) mod key {
     pub const N: usize = 0x31;
     pub const T: usize = 0x14;
     pub const F1: usize = 0x3B;
+    pub const F2: usize = 0x3C;
+    pub const ZERO: usize = 0x0B;
+    pub const MINUS: usize = 0x0C;
+    pub const EQUALS: usize = 0x0D;
     pub const ONE: usize = 0x02;
     pub const TWO: usize = 0x03;
     pub const THREE: usize = 0x04;
     pub const FOUR: usize = 0x05;
     pub const FIVE: usize = 0x06;
     pub const G: usize = 0x22;
+    pub const F: usize = 0x21;
+    pub const L: usize = 0x26;
+    pub const K: usize = 0x25;
+    pub const LEFT_BRACKET: usize = 0x1A;
+    pub const RIGHT_BRACKET: usize = 0x1B;
     pub const H: usize = 0x23;
     pub const J: usize = 0x24;
     pub const X: usize = 0x2D;
+    pub const I: usize = 0x17;
     pub const ENTER: usize = 0x1C;
     pub const ALT: usize = 0x38;
     pub const KEYPAD_PLUS: usize = 0x4E;
@@ -263,6 +273,17 @@ fn program_opening(o: Owners<'static>, request: &ProgramRequest) -> Option<Openi
     if spec.course_handler == 0 {
         return refuse("the mode has no course of its own to open");
     }
+    // The drive the target is a document of: the rally files in force decide, and the course is
+    // its stages as a race on it would ask for them.
+    let Some(found) = crate::mods::drive_documents(&request.mod_id)
+        .into_iter()
+        .find(|d| d.document.target == request.target)
+    else {
+        return refuse("no drive of a rally in force has that document (is its mod on?)");
+    };
+    let drive_stages = found
+        .rally
+        .stage_inputs(found.document.drive, found.document.backward);
     let present = present_courses(o);
     let Some(stage) = rc2k_core::mods::rally::COURSES
         .iter()
@@ -282,10 +303,8 @@ fn program_opening(o: Owners<'static>, request: &ProgramRequest) -> Option<Openi
         drive: 0,
         mod_id: request.mod_id.clone(),
         args: Vec::new(),
-        stages: vec![rc2k_core::programs::output::StageInput {
-            place: stage,
-            backwards: false,
-        }],
+        stages: drive_stages,
+        document: None,
         expect: None,
         rules: rc2k_core::mods::rally::ResolvedRules {
             damage: rc2k_core::mods::rally::Damage::AsStage,
@@ -382,53 +401,75 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
         *LAST
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = choice;
-        let new_stage = choice == list::Choice::New;
-        let (stage, target, mod_id, details) = match choice {
-            list::Choice::Game(course) => {
-                LOOK.store(course, Ordering::Relaxed);
-                (course, Target::Edits, None, Default::default())
-            }
-            list::Choice::New => (
-                LOOK.load(Ordering::Relaxed),
-                Target::Edits,
-                None,
-                Default::default(),
-            ),
-            list::Choice::Mod(k) => {
-                let Some(made) = crate::mods::stages().into_iter().nth(k) else {
-                    crate::program_log::log(
-                        "editor: the stage chosen is not among the mods' any more",
-                    );
-                    return Ok(true);
-                };
-                // The mod's course is read where the game's base stage's would be.
-                crate::race::program_course::finish();
-                crate::mods::stage_redirect::select(Some(&made));
-                let target = Target::Stage(StageTarget {
-                    name: made.def.id.clone(),
-                    display: made.def.name.clone(),
-                });
-                (
-                    made.def.base_course,
-                    target,
-                    Some(made.content_id.mod_id.to_string()),
-                    made.def.details.clone(),
-                )
-            }
-        };
-        let looks = if new_stage {
-            look_choices(o, present_courses(o))
+        if let list::Choice::Mode(k) = choice {
+            let Some(target) = list::mode_targets(o).into_iter().nth(k) else {
+                crate::program_log::log("editor: the mode's target chosen is not there any more");
+                return Ok(true);
+            };
+            let request = ProgramRequest {
+                mod_id: target.mod_id,
+                mode: target.mode,
+                target: target.target,
+            };
+            let Some(opening) = program_opening(o, &request) else {
+                return Ok(true);
+            };
+            opening
         } else {
-            Vec::new()
-        };
-        Opening {
-            stage,
-            target,
-            mod_id,
-            new_stage,
-            details,
-            looks,
-            program: None,
+            let new_stage = choice == list::Choice::New;
+            let (stage, target, mod_id, details) = match choice {
+                list::Choice::Game(course) => {
+                    LOOK.store(course, Ordering::Relaxed);
+                    (course, Target::Edits, None, Default::default())
+                }
+                list::Choice::New => (
+                    LOOK.load(Ordering::Relaxed),
+                    Target::Edits,
+                    None,
+                    Default::default(),
+                ),
+                list::Choice::Mode(_) => {
+                    return Err(crate::errors::BadInput(
+                        "a mode's target was taken as a stage of the list",
+                    )
+                    .into());
+                }
+                list::Choice::Mod(k) => {
+                    let Some(made) = crate::mods::stages().into_iter().nth(k) else {
+                        crate::program_log::log(
+                            "editor: the stage chosen is not among the mods' any more",
+                        );
+                        return Ok(true);
+                    };
+                    // The mod's course is read where the game's base stage's would be.
+                    crate::race::program_course::finish();
+                    crate::mods::stage_redirect::select(Some(&made));
+                    let target = Target::Stage(StageTarget {
+                        name: made.def.id.clone(),
+                        display: made.def.name.clone(),
+                    });
+                    (
+                        made.def.base_course,
+                        target,
+                        Some(made.content_id.mod_id.to_string()),
+                        made.def.details.clone(),
+                    )
+                }
+            };
+            let looks = if new_stage {
+                look_choices(o, present_courses(o))
+            } else {
+                Vec::new()
+            };
+            Opening {
+                stage,
+                target,
+                mod_id,
+                new_stage,
+                details,
+                looks,
+                program: None,
+            }
         }
     };
     crate::program_log::log(&format!("editor: stage {} opened", opening.stage));
@@ -723,8 +764,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         rebase_unpacked: false,
         rebase_lines: None,
         reapply_lines: Vec::new(),
-        apply_undo: Vec::new(),
-        apply_redo: Vec::new(),
+        apply_history: Default::default(),
         carry_notes: Vec::new(),
         laying: None,
         moving: Vec::new(),
@@ -736,6 +776,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         add_picture: None,
         picture_op: None,
         picture_mirror: [super::item_panel::Stand::Off; 2],
+        picture_why: Vec::new(),
         choose_after_build: None,
         image,
         session: Session::new(list, base),
@@ -793,6 +834,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         lines: super::lines::LineTool::default(),
         hover: super::hover::Hover::default(),
         sculpt: super::sculpt::SculptTool::default(),
+        paint: super::paint::PaintTool::default(),
         prefs_bytes: prefs_bytes(race),
         new_look: Look::default(),
         light_value: DEFAULT_LIGHT,
@@ -803,6 +845,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         over_opacity: super::over_ui::FIRST_OPACITY,
         textures,
         chosen_texture: None,
+        texture_pick: Default::default(),
         add_from: (41, 1),
         add_texture: None,
         put_after_add: false,
@@ -810,7 +853,9 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         look_at: None,
         map: None,
         map_cache: None,
+        overview_map: super::overview_map::State::new(),
         refusal: None,
+        status: super::status::Status::default(),
         wheel_sum: 0.0,
         views: super::views::Views::new(),
         refs: super::reference_images::State::new(),
@@ -886,9 +931,11 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
             editor.reload = true;
         }
         editor.message = format!(
-            "the course of {} was built by the mod's program ({} faces)",
+            "the course of {} was built by the mod's program ({} faces){}",
             request.target,
-            editor.image.faces.len()
+            editor.image.faces.len(),
+            crate::race::program_course::chosen_edits_note()
+                .map_or_else(String::new, |note| format!("; {}", lower_first(&note)))
         );
     }
     if !editor.session.list().is_empty() {
@@ -956,10 +1003,16 @@ fn open(race: &Race, o: Owners<'static>, opening: &Opening, resume: bool) -> Res
                 .open
                 .as_ref()
                 .map_or(0, |open| open.skipped.len());
-            editor.message = match super::program::skipped_note(skipped) {
+            let rebuilt = match super::program::skipped_note(skipped) {
                 Some(note) => format!("the scene was made again with the edits; {note}"),
                 None => "the scene was made again with the edits".to_owned(),
             };
+            // What the player's step said stays on the line; this goes to the history only.
+            if editor.message.is_empty() || skipped > 0 {
+                editor.message = rebuilt;
+            } else {
+                editor.status.noted(&rebuilt);
+            }
         }
     } else {
         let mut editor = begin(race, opening)?;
@@ -1117,6 +1170,7 @@ fn facts_of(race: &Race, editor: &Editor, face_number: u32) -> Option<Facts> {
         Vec::new()
     };
     let class = classify(&editor.image, face, surface_kinds.first().copied());
+    let mut details = Vec::new();
     let mut lines = vec![format!(
         "Stage {}, face {face_number}: {}{}",
         editor.stage,
@@ -1139,21 +1193,6 @@ fn facts_of(race: &Race, editor: &Editor, face_number: u32) -> Option<Facts> {
         if bits & switch::WET != 0 {
             how.push("wet surface (grip)");
         }
-        lines.push(format!(
-            "Type byte {}, texture {}{}, switches {bits:#06x}{}",
-            face[0],
-            texture_of(face),
-            if second_texture_of(face) != 0 {
-                format!(" and {} over it", second_texture_of(face))
-            } else {
-                String::new()
-            },
-            if how.is_empty() {
-                String::new()
-            } else {
-                format!(" ({})", how.join(", "))
-            }
-        ));
         let names: Vec<&str> = surface_kinds.iter().map(|&k| surface_name(k)).collect();
         lines.push(format!(
             "Surface: {}; {}",
@@ -1170,8 +1209,23 @@ fn facts_of(race: &Race, editor: &Editor, face_number: u32) -> Option<Facts> {
                 )
             )
         ));
+        if !how.is_empty() {
+            let mut words = how.join(", ");
+            words[..1].make_ascii_uppercase();
+            lines.push(words);
+        }
+        details.push(format!(
+            "Type byte {}, texture {}{}, switches {bits:#06x}",
+            face[0],
+            texture_of(face),
+            if second_texture_of(face) != 0 {
+                format!(" and {} over it", second_texture_of(face))
+            } else {
+                String::new()
+            },
+        ));
     } else {
-        lines.push(format!("Type byte {}, kind {}", face[0], face[1]));
+        details.push(format!("Type byte {}, kind {}", face[0], face[1]));
         lines.push(
             if rc2k_core::stage_edit::edits::can_remove(face) {
                 "An object: it can be moved (its point) and taken away."
@@ -1191,6 +1245,7 @@ fn facts_of(race: &Race, editor: &Editor, face_number: u32) -> Option<Facts> {
     Some(Facts {
         face: face_number,
         lines,
+        details,
     })
 }
 
@@ -1600,6 +1655,7 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
     editor.drop_picks();
     editor.drag = None;
     editor.sculpt.reset();
+    editor.paint.reset();
     editor.new_corners.clear();
     editor.reload = false;
     editor.stale = false;
@@ -1861,6 +1917,89 @@ fn take_turning_keys(editor: &mut Editor, pressed: &dyn Fn(usize) -> bool) {
     }
 }
 
+/// Whether the open mod mode has a command on the letter `letter`: the mode keeps it.
+fn mode_keeps_letter(editor: &Editor, letter: u8) -> bool {
+    use rc2k_program::editor::keys::KeyCode;
+    editor.modes.open.as_ref().is_some_and(|open| {
+        open.spec
+            .commands
+            .iter()
+            .any(|c| c.key.is_some_and(|k| k.code == KeyCode::Char(letter)))
+    })
+}
+
+/// The keys for what is done over and over when a stage is dressed (the Move tool, faces selected):
+/// `[` and `]` darken and lighten the picked corners by the step, L lays the picture from above
+/// (Shift+L along the longest edge), comma and period turn it (they jump between overlaps while
+/// those are shown), Ctrl+comma and Ctrl+period repeat it half as often and twice as often,
+/// Ctrl+arrows shift its window, F puts the camera in front of the picked face and Alt+A lets the
+/// selection go.
+fn take_dressing_keys(
+    editor: &mut Editor,
+    pressed: &dyn Fn(usize) -> bool,
+    shift: bool,
+    alt: bool,
+    control: bool,
+) {
+    use super::picture_ui::{Op, SHIFT_SHARE};
+    use rc2k_core::stage_edit::light::LightEdit;
+    use rc2k_core::stage_edit::placement::Turn;
+    if editor.tool != Tool::Move || editor.grab.is_some() || editor.drag.is_some() {
+        return;
+    }
+    let mut op = None;
+    if control {
+        for (code, by) in [
+            (key::LEFT, [-SHIFT_SHARE, 0.0]),
+            (key::RIGHT, [SHIFT_SHARE, 0.0]),
+            (key::UP, [0.0, -SHIFT_SHARE]),
+            (key::DOWN, [0.0, SHIFT_SHARE]),
+        ] {
+            if pressed(code) {
+                op = Some(Op::Shift(by));
+            }
+        }
+        if pressed(key::PERIOD) {
+            op = Some(Op::Repeat(2.0));
+        }
+        if pressed(key::COMMA) {
+            op = Some(Op::Repeat(0.5));
+        }
+    } else {
+        if pressed(key::L) && !mode_keeps_letter(editor, b'L') {
+            op = Some(if shift { Op::LayAlong } else { Op::FromAbove });
+        }
+        if !editor.show_overlaps {
+            if pressed(key::COMMA) {
+                op = Some(Op::Turn(Turn::Left));
+            }
+            if pressed(key::PERIOD) {
+                op = Some(Op::Turn(Turn::Right));
+            }
+        }
+        let step = editor.light_step.clamp(1, 128) as i16;
+        if pressed(key::LEFT_BRACKET) {
+            super::panel::light_corners(editor, LightEdit::Step(-step));
+        }
+        if pressed(key::RIGHT_BRACKET) {
+            super::panel::light_corners(editor, LightEdit::Step(step));
+        }
+        if pressed(key::F)
+            && !mode_keeps_letter(editor, b'F')
+            && let Some(face) = editor.picked_face()
+        {
+            look_at_face(editor, face);
+        }
+        if alt && pressed(key::A) && !mode_keeps_letter(editor, b'A') {
+            editor.let_go_selection();
+            editor.message = "selection let go".to_owned();
+        }
+    }
+    if op.is_some() {
+        editor.picture_op = op;
+    }
+}
+
 /// The keys of the editor, once a frame.
 fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
     let devices = &o.input.devices;
@@ -1877,10 +2016,15 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
     };
     let pressed = |k: usize| devices.keys_pressed.byte(k) & 1 != 0;
     let control = down(key::CONTROL);
+    if control && editor.objects.turning.is_none() {
+        super::interface::take_keys(&pressed);
+    }
     let eaten = std::mem::take(&mut editor.escape_eaten);
     if pressed(key::ESCAPE) && !eaten {
         if editor.boxing.take().is_some() {
             editor.message = "box cancelled".to_owned();
+        } else if editor.texture_pick.disarm() {
+            editor.message = "no texture picked".to_owned();
         } else if editor.objects.turning.is_some() {
             editor.objects.cancel_turning();
             editor.message = "turn given back".to_owned();
@@ -1892,6 +2036,8 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             super::lines::escape(editor);
         } else if editor.placing {
             super::place_car::toggle(editor);
+        } else if super::paint::escape(editor) {
+            // A paint stroke given up, or the eyedropper put down.
         } else if editor.sculpt.is_stroking() {
             super::sculpt::cancel(editor);
         } else if editor.drag.is_some() {
@@ -1909,12 +2055,20 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             editor.modes.requests.push(super::mode::Request::Cancel);
         } else if editor.panels.help {
             editor.panels.help = false;
+        } else if editor.has_selection() {
+            // The selection goes first; the next Escape closes the editor.
+            editor.let_go_selection();
+            editor.message = "selection let go (Escape again closes the editor)".to_owned();
         } else {
             editor.request_close();
         }
     }
     if !control && pressed(key::M) {
-        editor.toggle_map();
+        if down(key::SHIFT) {
+            editor.overview_map.toggle();
+        } else {
+            editor.toggle_map();
+        }
     }
     if !control {
         if pressed(key::N) {
@@ -1923,8 +2077,14 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         if pressed(key::T) {
             editor.panels.shelf = !editor.panels.shelf;
         }
+        if pressed(key::K) && !mode_keeps_letter(editor, b'K') {
+            editor.panels.browser = !editor.panels.browser;
+        }
         if pressed(key::F1) {
             editor.panels.help = !editor.panels.help;
+            if editor.panels.help {
+                editor.panels.help_topic = super::help::topic_of_tool(editor);
+            }
         }
     }
     if editor.map.is_some() {
@@ -1935,6 +2095,9 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         return;
     }
     take_view_keys(editor, &pressed, control);
+    if !control {
+        super::workspace_ui::take_keys(editor, &pressed);
+    }
     // The keys that end a turn are not also the editor's own that frame.
     let was_turning = editor.objects.turning.is_some();
     if was_turning {
@@ -2009,6 +2172,10 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         }
         if pressed(key::KEYPAD_MINUS) {
             editor.step_speed(-1);
+        }
+        // F2 puts the cursor in the first field of the box beside the chosen road point.
+        if pressed(key::F2) && editor.tool == Tool::Line {
+            editor.lines.point_box.focus = true;
         }
         if pressed(key::DELETE) {
             if editor.tool == Tool::Line {
@@ -2089,6 +2256,7 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         {
             editor.message = editor.mod_overlays.toggle().to_owned();
         }
+        take_dressing_keys(editor, &pressed, down(key::SHIFT), down(key::ALT), false);
         if editor.grab.is_some() {
             use rc2k_core::stage_edit::handle::Axis;
             for (code, axis) in [(key::X, Axis::X), (key::Y, Axis::Y), (key::Z, Axis::Z)] {
@@ -2114,11 +2282,16 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         }
     } else {
         if pressed(key::Z) {
-            super::panel::undo(editor);
+            if down(key::SHIFT) {
+                super::panel::redo(editor);
+            } else {
+                super::panel::undo(editor);
+            }
         }
         if pressed(key::Y) {
             super::panel::redo(editor);
         }
+        take_dressing_keys(editor, &pressed, down(key::SHIFT), down(key::ALT), true);
         // A mode that has a command on Ctrl+J has it: the editor's own merge is for a stage.
         let mode_has_it = editor.modes.open.as_ref().is_some_and(|open| {
             open.spec.commands.iter().any(|c| {
@@ -2448,7 +2621,17 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
                 && !super::foreign_mod::held_back(editor, super::foreign_mod::Resume::Create)
             {
                 editor.message = match make_stage(editor) {
-                    Ok(done) => format!("{done}; {}", super::foreign_mod::line(&editor.mod_id)),
+                    Ok(done) => {
+                        // The new stage is shown from behind its car, with the Lines tool up to
+                        // draw its road.
+                        editor.form.show = false;
+                        editor.fresh_blank = true;
+                        editor.tool = Tool::Line;
+                        format!(
+                            "{done}; {}; draw its road with the Lines tool",
+                            super::foreign_mod::line(&editor.mod_id)
+                        )
+                    }
                     Err(why) => format!("not made: {why}"),
                 };
                 crate::program_log::log(&format!("editor: {}", editor.message));
@@ -2468,6 +2651,7 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             if put
                 && added
                 && let Some(texture) = editor.chosen_texture
+                && !editor.texture_pick.give(texture)
                 && !super::lines::put_texture_on_fence(editor, texture)
             {
                 super::panel::retexture_selected(editor, texture);
@@ -2479,6 +2663,7 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             }
             super::lines::note_records(race, editor);
             super::picture_ui::note_mirror(race, editor);
+            super::picture_ui::note_refusals(race, editor);
             super::lines::reapply(editor);
             super::host_edits::resume_line(editor);
             super::program::poll(editor);
@@ -2559,4 +2744,12 @@ fn silence_controls(o: Owners<'static>) {
         devices.keys_now.set_byte(key, 0);
         devices.keys_pressed.set_byte(key, 0);
     }
+}
+
+/// `text` with its first letter in lower case, for a note that follows a semicolon.
+pub(super) fn lower_first(text: &str) -> String {
+    let mut chars = text.chars();
+    chars
+        .next()
+        .map_or_else(String::new, |c| c.to_lowercase().chain(chars).collect())
 }

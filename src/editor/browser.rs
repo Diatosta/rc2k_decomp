@@ -1,14 +1,15 @@
-//! The texture browser in the Item panel's "Textures" section: the picked face's pictures, then a grid
+//! The texture browser: the picked face's pictures (in the Item panel), and in a window of its own a grid
 //! of thumbnails of every texture the game has and the enabled mods' stages bring (a filter, a size,
 //! where each comes from), a click that puts a texture on the selected faces, and the user's
 //! favourites and collections (`rc2k_core::stage_edit::texture_sets`, kept in
 //! `var/rc2k_texture_sets.toml`). The thumbnails are made by `thumbs`.
 
+use super::flow::Flow;
 use super::panel::{looks_to_change, retexture_selected};
 use super::state::{Editor, Target};
 use super::thumbs::{self, Look};
 use super::{load, save};
-use crate::platform::ffi::imgui::ui::Ui;
+use crate::platform::ffi::imgui::ui::{Condition, Ui, WindowFlags};
 use rc2k_core::math::portable;
 use rc2k_core::mods::stage::PICTURES;
 use rc2k_core::race::faces::{second_texture_of, texture_of};
@@ -33,7 +34,6 @@ const FIRST_SIDE: f32 = 56.0;
 /// The picked face's thumbnails.
 const FACE_SIDE: f32 = 64.0;
 /// The grid's height, in thumbnail sides.
-const GRID_ROWS: f32 = 4.5;
 /// The space between two thumbnails, in pixels at the layout's font size.
 const GAP: f32 = 4.0;
 /// Colours: a texture chosen, one the stage has, a missing one, the star.
@@ -45,6 +45,10 @@ const MISSING_TEXT: [f32; 4] = [1.0, 0.55, 0.5, 1.0];
 const STAR: [f32; 4] = [1.0, 0.85, 0.2, 1.0];
 const STAR_FAINT: [f32; 4] = [1.0, 1.0, 1.0, 0.55];
 const NOTICE: [f32; 4] = [1.0, 0.55, 0.45, 1.0];
+/// The widths of the filter row's fields, in font heights.
+const FIELD_EMS: f32 = 11.0;
+const SIZE_EMS: f32 = 7.0;
+const ARMED: [f32; 4] = [1.0, 0.8, 0.2, 1.0];
 
 /// The browser's state (it lives with the editor).
 #[derive(Default)]
@@ -80,7 +84,10 @@ fn sets_path() -> PathBuf {
 
 /// The lists as the file holds them, and why it was not read if it was not.
 fn read_sets() -> (TextureSets, Option<String>) {
-    let text = match std::fs::read_to_string(sets_path()) {
+    let text = match crate::files::capped_read::read_text_capped(
+        &sets_path(),
+        crate::files::capped_read::MOST_SETTINGS_BYTES,
+    ) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return (TextureSets::default(), None);
@@ -329,15 +336,77 @@ pub(super) fn id_of_texture(editor: &Editor, table: &[u32], texture: u16) -> Opt
     })
 }
 
-/// The section: the picked face's pictures and the browser.
-pub(super) fn section(ui: &Ui, editor: &mut Editor) {
+/// The Item panel's part: the picked face's pictures, the controls of a picture laid over it, and the
+/// button that opens the browser's window.
+pub(super) fn face_textures(ui: &Ui, editor: &mut Editor) {
+    let mut browser = std::mem::take(&mut editor.browser);
+    browser.ensure();
+    editor.browser = browser;
+    let table = editor.texture_table();
+    picked_face(ui, editor, &table);
+    super::over_ui::over_controls(ui, editor);
+    let label = if editor.panels.browser {
+        "Close the texture browser (K)"
+    } else {
+        "Open the texture browser (K)"
+    };
+    if ui.button(label) {
+        editor.panels.browser = !editor.panels.browser;
+    }
+}
+
+/// Whether the browser's window is of use with the tool that is up: faces take textures, and a line's
+/// pictures are picked in it.
+pub(super) fn wanted(editor: &Editor) -> bool {
+    use super::state::Tool;
+    match editor.tool {
+        Tool::Object | Tool::Sculpt => false,
+        Tool::Line => true,
+        Tool::Move | Tool::Face | Tool::Mod => {
+            let objects = super::panel::selected_objects(editor).len();
+            !(objects > 0 && objects == editor.selected.len())
+        }
+    }
+}
+
+/// The texture browser's window, docked under the view by default: the grid of thumbnails with its
+/// controls in two rows above it.
+pub(super) fn window(ui: &Ui, editor: &mut Editor, frame: &super::layout::Frame, refit: bool) {
+    if !editor.panels.browser || !wanted(editor) {
+        return;
+    }
+    let when = if refit {
+        Condition::Always
+    } else {
+        Condition::FirstUseEver
+    };
+    let (first_at, first_size) = frame.browser_place(editor.panels.shelf, editor.panels.item);
+    let (at, put) = frame.place(&editor.panels.browser_at, ui, first_at, when);
+    let (size, grown) = frame.sized(&editor.panels.browser_at, first_size, when);
+    let flags = editor.panels.browser_at.flags()
+        | WindowFlags::NO_SCROLLBAR
+        | WindowFlags::NO_SCROLL_WITH_MOUSE;
+    let mut open = true;
+    let drawn = ui
+        .window("Textures##edit_textures")
+        .opened(&mut open)
+        .flags(flags)
+        .size(size, grown)
+        .position(at, put)
+        .bg_alpha(0.94)
+        .build(|| {
+            editor.panels.browser_at.track(ui);
+            body(ui, editor);
+        });
+    editor.panels.browser_at.collapsed = drawn.is_none();
+    editor.panels.browser = open;
+}
+
+/// The window's contents: the filter row, what a click does and the buttons, the grid.
+fn body(ui: &Ui, editor: &mut Editor) {
     let mut browser = std::mem::take(&mut editor.browser);
     browser.ensure();
     let table = editor.texture_table();
-    picked_face(ui, editor, &table);
-    ui.separator();
-    super::over_ui::section(ui, editor);
-    ui.separator();
     controls(ui, editor, &mut browser);
     grid(ui, editor, &mut browser, &table);
     editor.browser = browser;
@@ -407,13 +476,15 @@ fn picked_face(ui: &Ui, editor: &Editor, table: &[u32]) {
 /// The "None" button: the picture the list is put on (the face's own or the one over it) taken off
 /// the selected faces. A face with no picture of its own shows only the picture over it, as the
 /// game's water faces do.
-fn none_button(ui: &Ui, editor: &mut Editor) {
+fn none_button(ui: &Ui, editor: &mut Editor, flow: &mut Flow) {
     let over = editor.texture_target == super::over_ui::TextureTarget::Over;
-    if ui.button(if over {
+    let label = if over {
         "None: no picture over it"
     } else {
         "None: no picture of its own"
-    }) {
+    };
+    flow.next_label(ui, label);
+    if ui.button(label) {
         if over {
             super::over_ui::remove(editor);
         } else {
@@ -421,11 +492,14 @@ fn none_button(ui: &Ui, editor: &mut Editor) {
         }
     }
     if ui.is_item_hovered() {
-        ui.tooltip_text(if over {
-            "Takes the picture over the face's own off the selected faces (one undo step)."
-        } else {
-            "Takes the face's own picture off the selected faces: only the picture over it is drawn, as the game's water faces are (one undo step)."
-        });
+        super::hint::tip(
+            ui,
+            if over {
+                "Takes the picture over the face's own off the selected faces (one undo step)."
+            } else {
+                "Takes the face's own picture off the selected faces: only the picture over it is drawn, as the game's water faces are (one undo step)."
+            },
+        );
     }
 }
 
@@ -473,7 +547,7 @@ fn source_words(editor: &Editor, face: u32, kind: u32) -> String {
     }
     match program.origin_of(face) {
         Some((label, number)) => {
-            format!("Source: picture {picture:04} of {label} (the face is its face {number})")
+            format!("Source: picture {picture:04}; {label} (its face {number})")
         }
         None => {
             format!("Source: picture {picture:04}, a game picture (the face's source is not known)")
@@ -507,7 +581,7 @@ fn id_name(id: &TextureId) -> String {
 }
 
 /// The filter, the size, the lists' controls and the notices.
-fn controls(ui: &Ui, editor: &Editor, b: &mut Browser) {
+fn controls(ui: &Ui, editor: &mut Editor, b: &mut Browser) {
     let width = ui.current_font_size();
     // What the "Show" choice offers: the lists, then the places the textures are from.
     let mut offered: Vec<(String, Scope)> = vec![
@@ -550,27 +624,64 @@ fn controls(ui: &Ui, editor: &Editor, b: &mut Browser) {
     let names: Vec<String> = offered.iter().map(|(n, _)| n.clone()).collect();
     // The first match is the one the label says ("This stage" before "Stage 41").
     let mut at = offered.iter().position(|(_, s)| *s == b.scope).unwrap_or(0);
-    ui.set_next_item_width(width * 14.0);
+    let mut flow = Flow::of_window(ui);
+    let field = |label: &str, ems: f32| ems * width + width * 0.6 + ui.calc_text_size(label)[0];
+    flow.next(ui, field("Show", FIELD_EMS));
+    ui.set_next_item_width(width * FIELD_EMS);
     if ui.combo_simple_string("Show", &mut at, &names) {
         b.scope = offered[at].1.clone();
         b.rename.clear();
     }
-    ui.set_next_item_width(width * 14.0);
+    flow.next(ui, field("Filter", FIELD_EMS));
+    ui.set_next_item_width(width * FIELD_EMS);
     ui.input_text("Filter", &mut b.text).build();
-    ui.set_next_item_width(width * 14.0);
+    flow.next(ui, field("Size", SIZE_EMS));
+    ui.set_next_item_width(width * SIZE_EMS);
     if let Ok(slider) = ui
         .slider_config("Size", LEAST_SIDE, MOST_SIDE)
         .try_display_format("%.0f")
     {
         slider.build(&mut b.side);
     }
-    collection_controls(ui, b);
+    b.refresh_shown();
+    let count = format!(
+        "{} of {}",
+        b.shown.len(),
+        super::words::count(
+            b.catalogue.as_ref().map_or(0, |c| c.entries.len()),
+            "texture"
+        )
+    );
+    flow.next(ui, ui.calc_text_size(&count)[0]);
+    ui.text(count);
+    // What a click does: the Pick... button waiting, or the picture it puts the texture on.
+    match editor.texture_pick.armed() {
+        Some(name) => {
+            let words = format!("Click a texture for: {name} (Escape gives up)");
+            flow.next(ui, ui.calc_text_size(&words)[0]);
+            ui.text_colored(ARMED, words);
+        }
+        None => {
+            flow.next(ui, super::over_ui::target_width(ui));
+            super::over_ui::target_choice(ui, editor);
+        }
+    }
+    none_button(ui, editor, &mut flow);
+    chosen_buttons(ui, editor, &mut flow);
+    flow.next_label(ui, "Collections...");
+    if ui.button("Collections...") {
+        ui.open_popup("texture collections");
+    }
+    ui.popup("texture collections", || collection_controls(ui, b));
+    flow.next_label(ui, "By number or file...");
+    if ui.button("By number or file...") {
+        ui.open_popup("texture by number");
+    }
+    ui.popup("texture by number", || by_number(ui, editor));
     if let Some(why) = &b.refused {
-        let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_colored(NOTICE, why);
     }
     if !b.note.is_empty() {
-        let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_disabled(&b.note);
     }
 }
@@ -686,17 +797,9 @@ enum Click {
 /// The grid of thumbnails, only the rows in view drawn (and asked for).
 fn grid(ui: &Ui, editor: &mut Editor, b: &mut Browser, table: &[u32]) {
     b.refresh_shown();
-    ui.text(format!(
-        "{} of {} texture(s)",
-        b.shown.len(),
-        b.catalogue.as_ref().map_or(0, |c| c.entries.len())
-    ));
     let scale = ui.current_font_size() / 13.0;
     let side = b.side * scale;
     let cell = side + GAP * scale;
-    none_button(ui, editor);
-    // Above the grid, where it is seen: the texture new faces are made with.
-    chosen_buttons(ui, editor);
     let chosen = editor
         .chosen_texture
         .and_then(|t| id_of_texture(editor, table, t));
@@ -704,7 +807,7 @@ fn grid(ui: &Ui, editor: &mut Editor, b: &mut Browser, table: &[u32]) {
     // The list is taken out while the grid is drawn: a menu in it changes the lists, not the list.
     let shown = std::mem::take(&mut b.shown);
     ui.child_window("texture grid")
-        .size([0.0, cell * GRID_ROWS])
+        .size([0.0, ui.content_region_avail()[1].max(cell)])
         .border(true)
         .build(ui, || {
             if shown.is_empty() {
@@ -772,12 +875,6 @@ fn grid(ui: &Ui, editor: &mut Editor, b: &mut Browser, table: &[u32]) {
             }
         }
     }
-    let _wrap = ui.push_text_wrap_pos(0.0);
-    ui.text_disabled(
-        "Click a texture to put it on the selected faces (a texture the stage's table lacks is added \
-         to it). The star makes a favourite; right-click for the collections.",
-    );
-    by_number(ui, editor);
 }
 
 /// One thumbnail at `pos`: drawn, with its star and its tooltip, and what a click on it was.
@@ -990,6 +1087,11 @@ fn apply(editor: &mut Editor, table: &[u32], id: &TextureId, entry: Option<&Entr
     let faces = looks_to_change(editor);
     if let Some(at) = number {
         let texture = (at + 1) as u16;
+        // A "Pick..." button waiting for a texture takes it, and nothing else changes.
+        if editor.texture_pick.give(texture) {
+            editor.message = format!("texture {texture} picked");
+            return;
+        }
         // A texture clicked is the one new faces are made with, too.
         editor.chosen_texture = Some(texture);
         editor.new_look.texture = texture;
@@ -1051,7 +1153,9 @@ fn apply(editor: &mut Editor, table: &[u32], id: &TextureId, entry: Option<&Entr
         },
     }
     // What is put on after the add: the selected faces, or the fence being edited.
-    editor.put_after_add &= !faces.is_empty() || super::lines::fence_is_edited(editor);
+    editor.put_after_add &= !faces.is_empty()
+        || super::lines::fence_is_edited(editor)
+        || editor.texture_pick.armed().is_some();
 }
 
 /// Said when a picture has no texture to be made like.
@@ -1133,22 +1237,25 @@ fn add_mod_picture(editor: &mut Editor, mod_id: &str, stage: &str, picture: u32,
 }
 
 /// "Use for new faces" and "Show a face with it" for the texture chosen.
-fn chosen_buttons(ui: &Ui, editor: &mut Editor) {
+fn chosen_buttons(ui: &Ui, editor: &mut Editor, flow: &mut Flow) {
     let chosen = editor.chosen_texture;
-    ui.text(match chosen {
+    let words = match chosen {
         Some(t) if t == editor.new_look.texture => {
             format!("Chosen texture: {t} (new faces get it)")
         }
         Some(t) => format!("Chosen texture: {t}"),
         None => "No texture chosen yet: click one for new faces".to_owned(),
-    });
+    };
+    flow.next(ui, ui.calc_text_size(&words)[0]);
+    ui.text(words);
     let _off = ui.begin_disabled_with_cond(chosen.is_none());
+    flow.next_label(ui, "Use for new faces");
     if ui.button("Use for new faces")
         && let Some(t) = chosen
     {
         editor.new_look.texture = t;
     }
-    ui.same_line();
+    flow.next_label(ui, "Show a face with it");
     if ui.button("Show a face with it") {
         editor.look_at = chosen
             .and_then(|t| editor.textures.iter().find(|e| e.texture == t))
@@ -1158,13 +1265,12 @@ fn chosen_buttons(ui: &Ui, editor: &mut Editor) {
 
 /// Adding a texture by its number in a stage of the game, or a picture file of one's own.
 fn by_number(ui: &Ui, editor: &mut Editor) {
-    use crate::platform::ffi::imgui::ui::TreeNodeFlags;
-    if !ui.collapsing_header("By number, or from a file", TreeNodeFlags::empty()) {
-        return;
-    }
     ui.text(format!(
-        "{} texture(s) in the stage's table ({} past the first {})",
-        editor.texture_table().iter().filter(|&&k| k != 0).count(),
+        "{} in the stage's table ({} past the first {})",
+        super::words::count(
+            editor.texture_table().iter().filter(|&&k| k != 0).count(),
+            "texture"
+        ),
         editor.extras.textures.len(),
         rc2k_core::race::faces::BYTE_TEXTURES
     ));
@@ -1196,7 +1302,9 @@ fn by_number(ui: &Ui, editor: &mut Editor) {
         editor.add_picture = Some(editor.picture_path.clone());
     }
     let _wrap = ui.push_text_wrap_pos(0.0);
-    ui.text_disabled(
+    super::hint::note(
+        ui,
+        "Your own picture becomes a texture of a stage of the mod.",
         "Your own picture (a PCX or PNG, at most 256 x 256, named as given or inside the mod's folder) \
          becomes a texture of a stage of the mod, with the surface of the texture chosen above. \
          A stage of a mod may have more than 256 textures (it is then saved in the extended course \

@@ -25,6 +25,8 @@ use std::sync::Arc;
 const HALF: f32 = 0.5;
 /// The width of an outline's segments, in pixels.
 const OUTLINE_PX: f32 = 1.5;
+/// How wide the screen cell is in which labels are drawn as one, in font heights.
+const LABEL_CELL_EMS: f32 = 4.0;
 /// A label's offset from its place, in pixels.
 const LABEL_OFFSET: [f32; 2] = [5.0, -7.0];
 
@@ -197,6 +199,14 @@ impl ModOverlays {
     }
 }
 
+/// The selection counted again at once: a selection the editor itself set (a gift to faces) is seen
+/// by the programs asked in the same frame.
+pub(super) fn note_selection(editor: &mut Editor) {
+    let mut state = std::mem::take(&mut editor.mod_overlays);
+    state.watch_selection(editor);
+    editor.mod_overlays = state;
+}
+
 /// The mod overlays for the frame: the ones switched on are asked for if their drawing is not good
 /// any more, then drawn under the windows.
 pub(super) fn draw(o: &Owners<'static>, ui: &Ui, screen: &Screen, editor: &mut Editor) {
@@ -318,6 +328,7 @@ fn fade_at(editor: &Editor, world: [f64; 3]) -> f32 {
 
 fn paint(ui: &Ui, screen: &Screen, drawn: &[Drawn], sight: &mut Sight, editor: &Editor) {
     let list = ui.get_background_draw_list();
+    let mut labels: Vec<([f32; 2], [f32; 4], &str)> = Vec::new();
     for item in drawn {
         match item {
             Drawn::Line {
@@ -433,11 +444,61 @@ fn paint(ui: &Ui, screen: &Screen, drawn: &[Drawn], sight: &mut Sight, editor: &
                 {
                     let mut c = colour(*rgba);
                     c[3] *= fade;
-                    list.add_text([at[0] + LABEL_OFFSET[0], at[1] + LABEL_OFFSET[1]], c, text);
+                    labels.push((at, c, text.as_str()));
                 }
             }
         }
     }
+    // The labels take the background list again: this one is let go first (two at once panic).
+    drop(list);
+    draw_labels(ui, &labels);
+}
+
+/// The labels, those standing close on the screen as one: "12 laid, 6 deleted" at the first's place,
+/// until the view is closer and they stand apart.
+fn draw_labels(ui: &Ui, labels: &[([f32; 2], [f32; 4], &str)]) {
+    let list = ui.get_background_draw_list();
+    let cell = ui.current_font_size() * LABEL_CELL_EMS;
+    let mut cells: Vec<((i32, i32), Vec<usize>)> = Vec::new();
+    for (n, (at, _, _)) in labels.iter().enumerate() {
+        let key = ((at[0] / cell).floor() as i32, (at[1] / cell).floor() as i32);
+        match cells.iter_mut().find(|(k, _)| *k == key) {
+            Some((_, members)) => members.push(n),
+            None => cells.push((key, vec![n])),
+        }
+    }
+    for (_, members) in cells {
+        let (at, c, first) = labels[members[0]];
+        let text = if members.len() == 1 {
+            first.to_owned()
+        } else {
+            grouped_text(members.iter().map(|&n| labels[n].2))
+        };
+        list.add_text([at[0] + LABEL_OFFSET[0], at[1] + LABEL_OFFSET[1]], c, text);
+    }
+}
+
+/// The texts of labels standing together as one line: each distinct text once, with how many there
+/// are when more than one, in the order they were first met.
+fn grouped_text<'a>(texts: impl Iterator<Item = &'a str>) -> String {
+    let mut counted: Vec<(&str, usize)> = Vec::new();
+    for text in texts {
+        match counted.iter_mut().find(|(t, _)| *t == text) {
+            Some((_, n)) => *n += 1,
+            None => counted.push((text, 1)),
+        }
+    }
+    counted
+        .iter()
+        .map(|&(text, n)| {
+            if n == 1 {
+                text.to_owned()
+            } else {
+                format!("{n} {text}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// The shelf's box of the mod overlays: the master switch and a box for each overlay, with why one
@@ -465,11 +526,22 @@ pub(super) fn shelf_box(ui: &Ui, editor: &mut Editor) {
             entry.failure = None;
         }
         if ui.is_item_hovered() {
-            ui.tooltip_text(format!("{} ({})", entry.mod_label, entry.mod_id));
+            super::hint::tip(ui, format!("{} ({})", entry.mod_label, entry.mod_id));
         }
         if let Some(why) = &entry.failure {
             let _wrap = ui.push_text_wrap_pos(0.0);
             ui.text_disabled(format!("not drawn: {why}"));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::grouped_text;
+
+    #[test]
+    fn labels_standing_together_are_counted_by_text() {
+        let texts = ["laid", "deleted", "laid", "laid", "deleted", "older"];
+        assert_eq!(grouped_text(texts.into_iter()), "3 laid, 2 deleted, older");
     }
 }

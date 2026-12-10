@@ -34,6 +34,8 @@ pub struct Merged {
     /// The mods refused (their place in the order given and the reason), whose lists are not in
     /// `stages`.
     pub refused: Vec<(usize, String)>,
+    /// For each stage in `stages`, the places (in the order given) of the mods whose lists make it.
+    pub sources: BTreeMap<u32, Vec<usize>>,
 }
 
 /// The lists of `mods`, in their order, put together stage by stage.
@@ -67,6 +69,12 @@ pub fn merge_with(mods: &[ModLists<'_>], assets: &Assets) -> Merged {
                     continue;
                 }
                 for list in lists {
+                    if !list.is_empty() {
+                        let places = merged.sources.entry(list.stage).or_default();
+                        if places.last() != Some(&place) {
+                            places.push(place);
+                        }
+                    }
                     merged
                         .stages
                         .entry(list.stage)
@@ -166,6 +174,8 @@ mod tests {
         assert_eq!(s41.removed.keys().copied().collect::<Vec<_>>(), [1, 2, 3]);
         assert_eq!(s41.moved.keys().copied().collect::<Vec<_>>(), [10, 11]);
         assert_eq!(merged.stages[&42].removed.len(), 1);
+        assert_eq!(merged.sources[&41], [0, 1]);
+        assert_eq!(merged.sources[&42], [1]);
     }
 
     #[test]

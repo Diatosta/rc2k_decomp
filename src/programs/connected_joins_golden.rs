@@ -336,16 +336,13 @@ fn a_document_gives_the_bytes_the_joins_text_gives() {
     let before = crate::files::state::directory_text(0, "test").unwrap();
     crate::files::state::write_directory(0, base.as_bytes(), true, "test").unwrap();
     let mut failures = Vec::new();
-    for target in doc_entries::targets() {
+    for target in doc_entries::legacy_targets() {
         if only.as_ref().is_some_and(|o| *o != target) {
             continue;
         }
-        let (places, direction) = doc_entries::stages_of(&target).unwrap();
+        let (places, direction) = doc_entries::legacy_stages_of(&target).unwrap();
         let backward = direction == Direction::Backward;
-        let request = Request {
-            places: places.clone(),
-            direction,
-        };
+        let request = Request::game(places.clone(), direction);
         // The first phase with the entries that shape the build, to name the faces the others change.
         let mut before_list = before_entries(&places);
         let mut native = Mod {
@@ -354,7 +351,7 @@ fn a_document_gives_the_bytes_the_joins_text_gives() {
         };
         // An object stands where the course built without it has ground; the course is then built with it.
         {
-            let pre_text = doc_entries::joins_text(&before_list, backward, |_| true);
+            let pre_text = doc_entries::joins_text(&before_list, &places, backward, |_| true);
             let pre = program::output(&program::build(&mut native, &request, &pre_text).unwrap())
                 .unwrap();
             let (pre_image, _) = program::course_of(&mut native, &pre, &request).unwrap();
@@ -362,8 +359,9 @@ fn a_document_gives_the_bytes_the_joins_text_gives() {
         }
         // The first phase is built with the entries that shape the build alone: the object is put by
         // the second phase, as the other entries of the finished course are.
-        let before_text =
-            doc_entries::joins_text(&before_list, backward, |k| !doc_entries::is_after_build(k));
+        let before_text = doc_entries::joins_text(&before_list, &places, backward, |k| {
+            !doc_entries::is_after_build(k)
+        });
         let first =
             program::output(&program::build(&mut native, &request, &before_text).unwrap()).unwrap();
         let (image, frame) = program::course_of(&mut native, &first, &request).unwrap();
@@ -373,7 +371,7 @@ fn a_document_gives_the_bytes_the_joins_text_gives() {
                 join: frame_first_stage(&frame),
                 entry: Entry::Hide(name.clone()),
             }];
-            let text = doc_entries::joins_text_numbered(&one, &[0], backward, |_| true);
+            let text = doc_entries::joins_text_numbered(&one, &[0], &places, backward, |_| true);
             // A name that finds no face leaves the entry out: the result lists it as skipped.
             program::second_numbered(&mut native, &first, &request, &text, Finish::Keep)
                 .ok()
@@ -427,10 +425,7 @@ fn a_document_gives_the_bytes_the_joins_text_gives() {
         assert_eq!(doc_entries::parse_document(&text).unwrap(), all);
         let stages: Vec<StageInput> = places
             .iter()
-            .map(|&place| StageInput {
-                place,
-                backwards: backward,
-            })
+            .map(|&place| StageInput::game(place, backward))
             .collect();
         let input = course_builder_input(program::REVISION, &stages, &[]).unwrap();
         let mut by_document = Mod {
@@ -445,7 +440,7 @@ fn a_document_gives_the_bytes_the_joins_text_gives() {
         // The joins file's way: every entry a table of the joins file.
         let mut text = String::from_utf8(joins.clone()).unwrap();
         text.push('\n');
-        text.push_str(&doc_entries::joins_text(&all, backward, |_| true));
+        text.push_str(&doc_entries::joins_text(&all, &places, backward, |_| true));
         let mut by_joins = Mod {
             joins: text.into_bytes(),
             docs: HashMap::new(),
@@ -454,7 +449,8 @@ fn a_document_gives_the_bytes_the_joins_text_gives() {
         let file = program::run(&mut by_joins, &input).unwrap();
         let file_time = begun.elapsed();
         // The second phase alone, both ways.
-        let after_text = doc_entries::joins_text(&all, backward, doc_entries::is_after_build);
+        let after_text =
+            doc_entries::joins_text(&all, &places, backward, doc_entries::is_after_build);
         let begun = Instant::now();
         let again = program::second(&mut native, &first, &request, &after_text, Finish::Pack);
         let second_time = begun.elapsed();
@@ -533,7 +529,7 @@ fn a_document_gives_the_bytes_the_joins_text_gives() {
 fn in_two_phases(source: &mut Mod, stages: &[StageInput]) -> Vec<u8> {
     let plan = program::run(
         source,
-        &course_builder_plan_input(program::REVISION, stages, &[]).unwrap(),
+        &course_builder_plan_input(program::REVISION, stages, &[], None).unwrap(),
     )
     .unwrap();
     let plan = RacePlan::read(&plan)
@@ -596,12 +592,9 @@ fn the_second_phase_in_the_interpreter_is_the_native_one_and_is_timed() {
     let base = format!("{}/", install.trim_end_matches('/'));
     let before = crate::files::state::directory_text(0, "test").unwrap();
     crate::files::state::write_directory(0, base.as_bytes(), true, "test").unwrap();
-    let (places, direction) = doc_entries::stages_of(&target).unwrap();
+    let (places, direction) = doc_entries::legacy_stages_of(&target).unwrap();
     let backward = direction == Direction::Backward;
-    let request = Request {
-        places: places.clone(),
-        direction,
-    };
+    let request = Request::game(places.clone(), direction);
     let mut native = Mod {
         joins: joins.clone(),
         docs: HashMap::new(),
@@ -610,7 +603,7 @@ fn the_second_phase_in_the_interpreter_is_the_native_one_and_is_timed() {
     let (image, frame) = program::course_of(&mut native, &first, &request).unwrap();
     let mut resolves = |_: &FaceRef| true;
     let entries = after_entries(&image, &frame, &table_kinds(&first), &mut resolves);
-    let after_text = doc_entries::joins_text(&entries, backward, |_| true);
+    let after_text = doc_entries::joins_text(&entries, &places, backward, |_| true);
     let begun = Instant::now();
     let expected =
         program::second(&mut native, &first, &request, &after_text, Finish::Keep).unwrap();
@@ -628,10 +621,10 @@ fn the_second_phase_in_the_interpreter_is_the_native_one_and_is_timed() {
             }
         })
         .collect();
-    let stages = [StageInput {
-        place: places[0],
-        backwards: false,
-    }];
+    let stages: Vec<StageInput> = places
+        .iter()
+        .map(|&place| StageInput::game(place, backward))
+        .collect();
     let editor = EditorInput {
         target: &target,
         handler: rc2k_joined::editor_mode::EDIT,
@@ -685,11 +678,8 @@ fn the_second_phase_in_the_interpreter_is_timed_by_the_kind_of_entry() {
     let base = format!("{}/", install.trim_end_matches('/'));
     let before = crate::files::state::directory_text(0, "test").unwrap();
     crate::files::state::write_directory(0, base.as_bytes(), true, "test").unwrap();
-    let (places, direction) = doc_entries::stages_of(&target).unwrap();
-    let request = Request {
-        places: places.clone(),
-        direction,
-    };
+    let (places, direction) = doc_entries::legacy_stages_of(&target).unwrap();
+    let request = Request::game(places.clone(), direction);
     let mut native = Mod {
         joins: joins.clone(),
         docs: HashMap::new(),
@@ -698,10 +688,10 @@ fn the_second_phase_in_the_interpreter_is_timed_by_the_kind_of_entry() {
     let (image, frame) = program::course_of(&mut native, &first, &request).unwrap();
     let mut resolves = |_: &FaceRef| true;
     let entries = after_entries(&image, &frame, &table_kinds(&first), &mut resolves);
-    let stages = [StageInput {
-        place: places[0],
-        backwards: false,
-    }];
+    let stages: Vec<StageInput> = places
+        .iter()
+        .map(|&place| StageInput::game(place, direction == Direction::Backward))
+        .collect();
     let time_of = |list: &[DocEntry]| {
         let inputs: Vec<EntryInput> = list
             .iter()

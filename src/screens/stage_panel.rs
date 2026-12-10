@@ -238,7 +238,7 @@ fn drive_page(
     record: RecordRef,
     group: u32,
 ) -> Result<Option<DrivePage>, Refused> {
-    use rc2k_core::mods::drive_figures::{StageFigures, combine, description_text};
+    use rc2k_core::mods::drive_figures::{StageFigures, combine, description_with_note};
     let stages = &o.system.records().stage_tables();
     let Some((table, place)) = stages.drive_of(record) else {
         return Ok(None);
@@ -250,10 +250,8 @@ fn drive_page(
     let durations = o.menus.lists.read().durations;
     let mut figures = Vec::new();
     let mut names = Vec::new();
-    for stage in view.stages {
-        let rc2k_core::mods::rally::Place::Game { track, .. } = stage.place else {
-            return Err(BadInput("a drive of a stage that is not the game's").into());
-        };
+    for stage in table.rally.course_stages.get(place).into_iter().flatten() {
+        let track = stage.track;
         let entry = stages
             .trak_pak
             .tracks
@@ -291,9 +289,15 @@ fn drive_page(
             line
         }
     };
+    // The mods whose edits the course is built with are named under the description.
+    let note = stages
+        .mod_course_of(record, group)
+        .ok()
+        .flatten()
+        .and_then(|chosen| crate::race::program_course::edits_note(&chosen.stages, o.strings));
     Ok(Some(DrivePage {
         figures: combine(&figures, built),
-        description: description_text(&text),
+        description: description_with_note(&text, note.as_deref()),
     }))
 }
 

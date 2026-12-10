@@ -16,8 +16,8 @@ use rc2k_core::input::scan_codes;
 use rc2k_core::programs::host::{FileError, Files};
 use rc2k_core::programs::key::{self, Digest, HOST_REVISION, ReadFile};
 use rc2k_core::programs::output::{
-    EditorInput, EntryInput, SettingInput, StageInput, course_builder_input_for,
-    course_builder_plan_input,
+    EditorInput, EntryInput, SettingInput, StageInput, course_builder_input_documented,
+    course_builder_input_for, course_builder_plan_input,
 };
 use rc2k_core::programs::prepared::{Prepared, is_extra_kind};
 use rc2k_core::programs::record::ProgramRecord;
@@ -45,6 +45,9 @@ pub struct Chosen {
     pub args: Vec<(String, i64)>,
     /// The stages, in the order driven.
     pub stages: Vec<StageInput>,
+    /// The document of the drive's hand work the program reads for a race (its key, the way
+    /// included), when the drive has one.
+    pub document: Option<String>,
     /// The program and course a replay (or a host) names: the build is refused unless it is the
     /// same program and gives the same course.
     pub expect: Option<ProgramRecord>,
@@ -187,8 +190,12 @@ impl Chosen {
     /// program, its arguments and the stages.
     pub fn course_key(&self) -> String {
         format!(
-            "{}|{}|{:?}|{:?}",
-            self.rally, self.mod_id, self.args, self.stages
+            "{}|{}|{:?}|{:?}|{}",
+            self.rally,
+            self.mod_id,
+            self.args,
+            self.stages,
+            rc2k_core::programs::edits::key(&edits_of(&self.stages))
         )
     }
 }
@@ -275,8 +282,84 @@ impl Files for BuilderFiles {
                 Ok(bytes)
             };
         }
-        crate::programs::game_files::GameFiles.load(key, most)
+        let loaded = crate::programs::game_files::GameFiles.load(key, most)?;
+        // A stage's course is read as it will be raced: with the edit lists of the mods in force.
+        let Some(stage) = rc2k_core::programs::edits::course_stage(key) else {
+            return Ok(loaded);
+        };
+        let edited = crate::editor::load::raced_course(stage, loaded).map_err(|why| {
+            crate::program_log::log(&format!(
+                "race::program_course: the edit lists of stage {stage} do not fit its course: {why}"
+            ));
+            FileError::NotFound
+        })?;
+        if edited.len() as u64 > most {
+            return Err(FileError::TooBig);
+        }
+        Ok(edited)
     }
+}
+
+/// What the mods in force change in the stages `stages`: the edits a build of them includes (only
+/// the game's own stages have edit lists, a stage of a mod is read as it is).
+pub fn edits_of(stages: &[StageInput]) -> Vec<rc2k_core::programs::edits::StageEdits> {
+    rc2k_core::programs::edits::included(
+        &crate::mods::stage_edits(),
+        stages
+            .iter()
+            .filter(|s| s.mod_stage.is_none())
+            .map(|s| s.place),
+    )
+}
+
+/// The line that names the mods whose edits a build of `stages` includes (the stage page's, the
+/// editor's) in the player's language: none when it includes none.
+pub fn edits_note(
+    stages: &[StageInput],
+    strings: &crate::strings::owner::Strings,
+) -> Option<String> {
+    edits_note_in(stages, |id| {
+        // The own texts are in the game's single-byte characters.
+        crate::strings::append_string_by_id::own_text(strings, id)
+            .into_iter()
+            .map(char::from)
+            .collect()
+    })
+}
+
+/// `edits_note` in English: the editor's panels are in English.
+#[cfg(debug_ui)]
+pub fn edits_note_english(stages: &[StageInput]) -> Option<String> {
+    edits_note_in(stages, |id| {
+        rc2k_core::strings::own::text(id, None)
+            .map(|t| String::from_utf8_lossy(t).into_owned())
+            .unwrap_or_default()
+    })
+}
+
+fn edits_note_in(stages: &[StageInput], text: impl Fn(u32) -> String) -> Option<String> {
+    use rc2k_core::strings::own::id;
+    let (lead, one, many) = (
+        text(id::BUILT_EDITS),
+        text(id::BUILT_EDITS_STAGE),
+        text(id::BUILT_EDITS_STAGES),
+    );
+    rc2k_core::programs::edits::note(
+        &edits_of(stages),
+        &rc2k_core::programs::edits::Words {
+            lead: &lead,
+            one: &one,
+            many: &many,
+        },
+    )
+}
+
+/// The line that names the mods whose edits the chosen course includes (in English), when a course
+/// is chosen and it includes some (for the editor's panels).
+#[cfg(debug_ui)]
+pub fn chosen_edits_note() -> Option<String> {
+    let stages = state().chosen.as_ref()?.stages.clone();
+    edits_note_english(&stages)
 }
 
 /// Waits for `building` while the window's events are taken, so that the system never sees the game
@@ -349,8 +432,14 @@ pub fn build(
     // The editor's course is the first phase alone: asked as the race's first phase is, so that
     // the one kept build serves both.
     let input = match &chosen.editor {
-        Some(e) => first_phase_input(&e.target, &e.entries),
-        None => course_builder_input_for(HOST_REVISION, &chosen.stages, &settings, None),
+        Some(e) => first_phase_input(&chosen.stages, &e.target, &e.entries),
+        None => course_builder_input_documented(
+            HOST_REVISION,
+            &chosen.stages,
+            &settings,
+            chosen.document.as_deref(),
+            None,
+        ),
     }
     .map_err(|e| refuse(format!("the input {}", e.0)))?;
     let inputs_key = key::inputs_key(Kind::CourseBuilder, program.api, &module, &input);
@@ -456,6 +545,9 @@ pub fn build(
         result.parts.sheets.len(),
         result.parts.textures.as_ref().map_or(0, Vec::len),
     ));
+    if let Some(note) = edits_note(&chosen.stages, o.strings) {
+        crate::program_log::log(&format!("race::program_course: {}: {note}", chosen.rally));
+    }
     // An entry of the rally's document that did not apply is left out of the build, not a failure.
     for left_out in &result.parts.skipped {
         crate::program_log::log(&format!(
@@ -495,6 +587,7 @@ pub fn build(
         host_revision: HOST_REVISION,
         args: chosen.args.clone(),
         stages: chosen.stages.clone(),
+        document: chosen.document.clone(),
         course,
         rules: chosen.rules,
     };
@@ -520,9 +613,14 @@ impl Ask {
     fn of(chosen: &Chosen) -> Option<Ask> {
         let program = crate::mods::course_builder(&chosen.mod_id).ok()?;
         let module = Digest::of(&program.module);
-        let input =
-            course_builder_input_for(HOST_REVISION, &chosen.stages, &settings_of(chosen), None)
-                .ok()?;
+        let input = course_builder_input_documented(
+            HOST_REVISION,
+            &chosen.stages,
+            &settings_of(chosen),
+            chosen.document.as_deref(),
+            None,
+        )
+        .ok()?;
         let inputs_key = key::inputs_key(Kind::CourseBuilder, program.api, &module, &input);
         Some(Ask {
             program,
@@ -617,10 +715,11 @@ pub fn build_for_page(
 const PLAN_FUEL: u64 = 2_000_000_000;
 
 /// The input of a course's first phase, whoever asks for it (a race of the rally, or the editor
-/// opened on the rally's target): the target and the entries that shape the build, with nothing
-/// that does not (the stages the target names, the rally's numbers and the entries' ids are not
-/// read by the first phase), so that both ask for the same kept build.
+/// opened on the rally's target): the stages, the target and the entries that shape the build, with
+/// nothing that does not (the rally's numbers and the entries' ids are not read by the first
+/// phase), so that both ask for the same kept build.
 fn first_phase_input(
+    stages: &[StageInput],
     target: &str,
     before: &[EntryInput],
 ) -> Result<Vec<u8>, rc2k_core::programs::Refusal> {
@@ -635,7 +734,7 @@ fn first_phase_input(
         .collect();
     course_builder_input_for(
         HOST_REVISION,
-        &[],
+        stages,
         &[],
         Some(&EditorInput {
             target,
@@ -675,8 +774,13 @@ fn split_of(chosen: &Chosen) -> Result<Option<Split>, String> {
     let module = Digest::of(&program.module);
     let api = program.api;
     let settings = settings_of(chosen);
-    let ask = course_builder_plan_input(HOST_REVISION, &chosen.stages, &settings)
-        .map_err(|e| format!("the plan cannot be asked for: {}", e.0))?;
+    let ask = course_builder_plan_input(
+        HOST_REVISION,
+        &chosen.stages,
+        &settings,
+        chosen.document.as_deref(),
+    )
+    .map_err(|e| format!("the plan cannot be asked for: {}", e.0))?;
     let limits = Limits {
         fuel: PLAN_FUEL,
         ..Limits::standard()
@@ -709,7 +813,7 @@ fn split_of(chosen: &Chosen) -> Result<Option<Split>, String> {
             after.push(entry);
         }
     }
-    let first_input = first_phase_input(plan.target, &before)
+    let first_input = first_phase_input(&chosen.stages, plan.target, &before)
         .map_err(|e| format!("the plan's first phase is refused: {}", e.0))?;
     let first_key = key::inputs_key(Kind::CourseBuilder, api, &module, &first_input);
     crate::program_log::log(&format!(

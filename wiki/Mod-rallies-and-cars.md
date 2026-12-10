@@ -26,8 +26,8 @@ A rally has one of three forms. They exclude each other.
 | Form | Keys | Menus show |
 | --- | --- | --- |
 | Six stages | `name`, six `[[stage]]` | six stages, as a game rally |
-| One drive | `name`, optional `description`, `[course]`, six `[[stage]]` | one stage: the course a program builds |
-| Six drives | `name`, six `[[drive]]` | six stages, each a course a program builds |
+| One drive | `name`, optional `description`, `[course]`, 2 to 64 `[[stage]]` | one stage: the course a program builds |
+| Six drives | `name`, six `[[drive]]`, each with 2 to 64 `[[drive.stage]]` | six stages, each a course a program builds |
 
 A file with `[[drive]]` and any of `[[stage]]`, `[course]` or `description` is refused:
 ``a rally has either `[[drive]]`s or its own `[[stage]]`s (with `[course]` and `description`), not both``.
@@ -38,8 +38,8 @@ A file with `[[drive]]` and any of `[[stage]]`, `[course]` or `description` is r
 | --- | --- |
 | `name` | needed; 1 to 28 characters after trimming; plain ASCII, no control characters |
 | `description` | only with `[course]`; 1 to 400 characters after trimming; no control character but a new line |
-| `[[stage]]` | exactly six, in the order driven |
-| `[course]` | a program that builds the course from the six stages (one drive) |
+| `[[stage]]` | exactly six, in the order driven; 2 to 64 for a rally with a `[course]` |
+| `[course]` | a program that builds the course from the stages (one drive) |
 | `[[drive]]` | exactly six, in the order the simulation drives them |
 
 Refusals, quoted:
@@ -50,6 +50,7 @@ Refusals, quoted:
 - `` `description` is empty ``, `` `description` is longer than 400 characters ``,
   `` `description` holds a control character ``
 - `a rally has 6 stages; this one has N`
+- `a course is built from 2 to 64 stages; this one has N` (a `[course]` rally, or `drive 3: ` before it for a drive)
 
 ### Keys of a `[[stage]]`
 
@@ -89,21 +90,37 @@ and does not switch the rally's mod on without it. A stage of a mod is driven as
 
 ### `[course]`: a course a program builds
 
-A rally with `[course]` is one drive: the program builds one course from the six stages and the race drives it.
+A rally with `[course]` is one drive: the program builds one course from its 2 to 64 stages and the race drives it.
 
 | Key | Rule |
 | --- | --- |
 | `program` | needed; `<mod>:<kind>`: the mod's id and `course_builder` |
+| `document` | optional; the name of the program's file of hand work for this drive (below); 1 to 43 of `a-z 0-9 _ -` |
 | `args` | optional; what the program is given: at most 16 values (below) |
 | `rules` | optional table `[course.rules]`, below |
 
 `args` names are 1 to 64 characters of `a-z 0-9 _`; a value is a whole number or `true` / `false` (given as 1 or 0).
 Any other kind of program is refused: `only a course builder builds a rally's course`.
 
-The six stages of such a rally must be the game's own and all go one way:
+The stages of such a rally are stages of the game (`course`) or of mods (`stage`), in any order and mix, and all go one
+way. A stage of the game may be in the course once:
 
-- `stage N: a rally with a course program joins stages of the game's own`
 - `a rally with a course program has its stages all go one way`
+- `stage 3: course 41 is stage 1 already (a course has each stage of the game once)`
+
+A stage of a mod is built as its own files (`stages/<name>/cdat00c`, its `localdat` over the base stage's, its `map.sq`)
+and is driven as its base stage (its times, rally and difficulty are the base stage's, so a course should not also hold
+the game stage the mod stage is based on). The mod with the stage must be in `depends`. The connected builder joins
+courses in the game's own format only: a stage whose `cdat00c` is in the extended format is refused with
+``the stage `flat` is a course in the extended format, which this builder does not join``.
+
+**The drive's document.** A course builder that lets the player shape a drive by hand (the connected rally's join
+editor, [The connected rally, internals](Connected-rally-internals#the-connected-rallys-join-editor)) keeps one
+document for each drive and way. The game names it from the drive: `document` when the file gives one, else
+`<mod>__<rally>` (a rally with a `[course]`) or `<mod>__<rally>__<n>` (the `n`th `[[drive]]`, from 1), cut to fit with
+eight hexadecimal digits of a hash when it is longer than 43 bytes; then `_fwd` (the simulation's way, and a
+`[course]` rally whose stages go forward) or `_back`. The name never comes from the stages in the drive, so a mod
+may reorder or change them and keep its documents. Give `document` only to keep a document a drive already has.
 
 Refusals of `program` and `args`, quoted:
 
@@ -147,22 +164,22 @@ A setting that decides play is kept with a replay or a saved game and counts in 
 
 ### `[[drive]]`: a rally of six drives
 
-Each of the six stages of the rally is a course a program builds from six of the game's stages.
+Each of the six stages of the rally is a course a program builds from 2 to 64 stages (of the game or of mods).
 
 | Key | Rule |
 | --- | --- |
 | `name` | optional; the stage's name in the choice; the rally's `name` rule (28 ASCII characters) |
 | `description` | optional; as above; 400 characters |
-| `[drive.course]` | needed; as `[course]` (`program`, `args`, `rules`) |
-| `[[drive.stage]]` | exactly six, the game's own, in the order driven; `course` as above; no `direction` |
+| `[drive.course]` | needed; as `[course]` (`program`, `document`, `args`, `rules`) |
+| `[[drive.stage]]` | 2 to 64, in the order driven; `course` or `stage` as above; no `direction` |
 
 The stage set decides the way each drive goes: forwards in the simulation, backwards in the arcade. A drive's stage
 with a `direction` is refused. A drive's refusals start with `drive N: `:
 
 - ``drive N: stage M: a stage of a drive has no `direction`: the stage set decides the way``
 - `drive 1: stage 1: course 20 is not one of the game's 36 stages`
-- `drive 1: a rally has 6 stages; this one has 5`
-- `drive 2: stage 1: a drive joins stages of the game's own`
+- `drive 1: a course is built from 2 to 64 stages; this one has 1`
+- `drive 2: stage 3: course 41 is stage 1 already (a course has each stage of the game once)`
 
 A file with other than six drives is refused:
 ``a rally of drives has 6 `[[drive]]`s; this one has N``.
@@ -174,8 +191,8 @@ A file with other than six drives is refused:
 | rally id (file name) | 1 to 48 characters of `a-z 0-9 _ -` |
 | `name` of a rally or drive | 1 to 28 plain ASCII characters |
 | `description` | 1 to 400 characters |
-| stages of a rally | exactly 6 |
-| drives of a rally | exactly 6, each with exactly 6 stages |
+| stages of a rally | exactly 6 (2 to 64 for a rally with a `[course]`) |
+| drives of a rally | exactly 6, each with 2 to 64 stages |
 | `course.args` | at most 16; names 1 to 64 characters of `a-z 0-9 _`; numbers and switches |
 | rallies of all mods in force | 256 |
 
@@ -338,6 +355,72 @@ label = "Change tyres"
 kind = "switch"
 default = false
 ```
+
+**A connected rally of your own.** Any mod can make its own connected rally: the road builder of the mod `connected`
+joins any list of stages, of the game and of mods, in any order. This mod, `my_tour`, has one drive of three stages of
+three countries (Wales 41, Kielder 63, the Isle of Man 22) and a second rally whose drive ends in a stage of the mod
+`hills_pack`. The manifest names both mods in `depends` (the builder is `connected`'s, so `program` is
+`connected:course_builder`); nothing else is needed, and the road is laid by the builder's own rules between each pair.
+
+<!-- example: rally mod=my_tour id=three_lands -->
+
+```toml
+name = "Three lands"
+description = "Wales, Kielder and the Isle of Man joined by generated road."
+
+[course]
+program = "connected:course_builder"
+
+[[stage]]
+course = 41
+
+[[stage]]
+course = 63
+
+[[stage]]
+course = 22
+```
+
+The second file, `rallies/lands_and_hills.toml`, is the same drive with a stage of another mod last. It gets its own
+joins document, `my_tour__lands_and_hills_fwd` (see the drive's document under `[course]`):
+
+<!-- example: rally mod=my_tour id=lands_and_hills -->
+
+```toml
+name = "Lands and hills"
+
+[course]
+program = "connected:course_builder"
+
+[[stage]]
+course = 41
+
+[[stage]]
+course = 63
+
+[[stage]]
+course = 22
+
+[[stage]]
+stage = "hills_pack:high_road"
+```
+
+<!-- example: manifest -->
+
+```toml
+id = "my_tour"
+name = "My tour"
+version = "1.0.0"
+author = "A. Modder"
+description = "Two connected rallies of my own."
+game = ">= 0.1"
+depends = { connected = ">= 1.0", hills_pack = ">= 1.0" }
+```
+
+The mod's page on the mods list (and the stage editor's list of modes) then offers "Joins: Three lands, forwards" and
+"Joins: Lands and hills, forwards": the join editor opens on the built course of that drive, and what the player
+changes is saved under `var/mods/connected/` in the document named above. With no hand joins yet the builder lays its
+own, as it does for the connected rally.
 
 **Six drives, 36 stages.** Mod `my_rallies`, file `rallies/six_drives.toml`. Each drive builds a course from the six
 stages of one group with the builder of the mod `connected`, so the manifest has

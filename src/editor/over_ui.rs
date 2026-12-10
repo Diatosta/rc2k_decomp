@@ -25,34 +25,58 @@ pub enum TextureTarget {
 /// The opacity the slider starts at.
 pub const FIRST_OPACITY: i32 = 255;
 
-/// The switch of the target, and, for the picture over, its opacity controls.
-pub(super) fn section(ui: &Ui, editor: &mut Editor) {
-    ui.text("A texture of the list is put on:");
-    for (target, name, tip) in [
+/// The words before the switch of the target, and its two choices.
+const TARGET_LABEL: &str = "A click puts a texture on:";
+const TARGET_NAMES: [&str; 2] = ["Face's picture", "Picture over it"];
+
+/// The width the switch of the target takes.
+pub(super) fn target_width(ui: &Ui) -> f32 {
+    ui.calc_text_size(TARGET_LABEL)[0]
+        + TARGET_NAMES
+            .iter()
+            .map(|name| super::flow::label_width(ui, name) + ui.current_font_size() * 0.6)
+            .sum::<f32>()
+}
+
+/// The switch of the target: where a texture clicked in the browser goes.
+pub(super) fn target_choice(ui: &Ui, editor: &mut Editor) {
+    ui.text(TARGET_LABEL);
+    ui.same_line();
+    for (n, (target, name, tip)) in [
         (
             TextureTarget::Face,
-            "Face's picture",
+            TARGET_NAMES[0],
             "A click on a texture puts it on the selected faces' own picture; a picture over it stays.",
         ),
         (
             TextureTarget::Over,
-            "Picture over it",
+            TARGET_NAMES[1],
             "A click on a texture puts it on the second picture of the selected faces, laid over the face's own and \
              showing by its opacity at each corner; the face's own picture stays.",
         ),
-    ] {
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if n > 0 {
+            ui.same_line();
+        }
         if ui.radio_button_bool(name, editor.texture_target == target) {
             editor.texture_target = target;
         }
         tip_if_hovered(ui, tip);
-        ui.same_line();
     }
-    ui.new_line();
+}
+
+/// For the picture over a face, its opacity controls.
+pub(super) fn over_controls(ui: &Ui, editor: &mut Editor) {
     if editor.texture_target != TextureTarget::Over {
         return;
     }
     let _wrap = ui.push_text_wrap_pos(0.0);
-    ui.text_disabled(
+    super::hint::note(
+        ui,
+        "Opacity of the picture over, at each picked corner.",
         "Opacity of the picture over the face's own, at each picked corner (Tab picks corners): 0 clear, 255 full.",
     );
     ui.set_next_item_width(ui.content_region_avail()[0] * 0.5);
@@ -82,16 +106,10 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
     );
 }
 
-/// How wide a tooltip is, in font heights.
-const TIP_EMS: f32 = 30.0;
-
 /// The tooltip `text`, wrapped, while the last item is hovered.
 fn tip_if_hovered(ui: &Ui, text: &str) {
     if ui.is_item_hovered() {
-        ui.tooltip(|| {
-            let _wrap = ui.push_text_wrap_pos(ui.current_font_size() * TIP_EMS);
-            ui.text(text);
-        });
+        super::hint::tip(ui, text);
     }
 }
 

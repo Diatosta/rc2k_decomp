@@ -23,10 +23,13 @@ use super::image::{Point, UNIT};
 use super::lines_cut::{PICTURE_CORNER, picture_place};
 use super::look::Look;
 use super::new_stage::HEIGHT;
-use super::road_hub::{self, BENT_FAR_CAP, FAR_CAP, Hub, LegSpec, LegStations, STATION_STEP};
+use super::road_hub::{
+    self, BENT_FAR_CAP, FAR_CAP, Hub, LEVEL_SNAP, LegSpec, LegStations, STATION_STEP,
+};
 use super::road_line::{
     Band, Centre, Laid, LaidFace, Prep, Profile, V2, dist, fixed_point, side_of, sub,
 };
+use super::road_work::RoadWork;
 use crate::math::portable;
 use std::collections::{HashMap, HashSet};
 
@@ -50,6 +53,8 @@ const MOST_ZONE: f64 = 45.0;
 const FADE: f64 = 8.0;
 /// The most a cross-section's cut across may be from another before they are one, in metres.
 const SAME_CUT: f64 = 0.25;
+/// A stretch of a leg this much longer than a whole number of station steps is still that many.
+const SAME_STEP: f64 = 1.0e-6;
 /// A part of a face smaller than this, in square metres, is dropped.
 const LEAST_AREA: f64 = 1.0e-4;
 /// A corner of a cut face within this of a point of the roads, in metres, is that point.
@@ -126,7 +131,7 @@ impl Plan {
 /// A leg of a hub along a road: the way of the hub's centre along the road, whether the leg runs to
 /// larger ways, how far its near and far mouths are from the centre and which sides of the road
 /// (the positive offsets first) the strip leaves bare between them.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct LegZone {
     pub way: f64,
     pub forward: bool,
@@ -135,6 +140,9 @@ pub(super) struct LegZone {
     pub inside: [bool; 2],
     pub ground: [Option<f64>; 2],
     pub slope: [f64; 2],
+    /// The distances from the centre where the lines of the junction's ground turn their corners:
+    /// the strip is cut across there too.
+    pub levels: [Vec<f64>; 2],
 }
 
 impl LegZone {
@@ -197,15 +205,33 @@ impl Plan {
             .collect()
     }
 
-    /// The ways to cut across at for the legs of hubs: both mouths and a station step apart
-    /// between them.
+    /// The ways to cut across at for the legs of hubs: both mouths, the places between them where
+    /// a line of the junction's ground turns its corner, and a station step apart between those.
     pub fn leg_cuts(&self) -> Vec<f64> {
         let mut out = Vec::new();
         for z in &self.legs {
             let (lo, hi) = z.range();
-            let steps = ((hi - lo) / STATION_STEP).ceil().max(1.0);
-            for k in 0..=(steps as usize) {
-                out.push(lo + (hi - lo) * k as f64 / steps);
+            let mut marks = vec![lo, hi];
+            for &level in z.levels.iter().flatten() {
+                let way = if z.forward {
+                    z.way + level
+                } else {
+                    z.way - level
+                };
+                if marks.iter().all(|m| (m - way).abs() >= LEVEL_SNAP) {
+                    marks.push(way);
+                }
+            }
+            marks.retain(|&m| m >= lo && m <= hi);
+            marks.sort_by(f64::total_cmp);
+            let last = marks.len() - 2;
+            for (n, w) in marks.windows(2).enumerate() {
+                let steps = ((w[1] - w[0] - SAME_STEP) / STATION_STEP).ceil().max(1.0);
+                // (The end of a stretch is the start of the next; the last has its own.)
+                let count = steps as usize + usize::from(n == last);
+                for k in 0..count {
+                    out.push(w[0] + (w[1] - w[0]) * k as f64 / steps);
+                }
             }
         }
         out
@@ -452,11 +478,22 @@ fn segments_meet(a0: V2, a1: V2, b0: V2, b1: V2) -> Option<(f64, f64)> {
     (range.contains(&t) && range.contains(&u)).then_some((t.clamp(0.0, 1.0), u.clamp(0.0, 1.0)))
 }
 
+/// `polylines_meet` of two short lines, which no one waits for.
+fn crossings(a: &[(f64, V2)], b: &[(f64, V2)]) -> Vec<(f64, f64, V2)> {
+    polylines_meet(a, b, &RoadWork::new()).expect("a build nobody cancels is not cancelled")
+}
+
 /// Every place the polyline `a` meets `b`: the way along each and the place.
-fn polylines_meet(a: &[(f64, V2)], b: &[(f64, V2)]) -> Vec<(f64, f64, V2)> {
+fn polylines_meet(
+    a: &[(f64, V2)],
+    b: &[(f64, V2)],
+    work: &RoadWork,
+) -> Result<Vec<(f64, f64, V2)>, EditError> {
     let mut out = Vec::new();
     let (lo_b, hi_b) = bounds(b);
-    for wa in a.windows(2) {
+    for (k, wa) in a.windows(2).enumerate() {
+        // Each stretch of `a` is looked for along the whole of `b`: a long road takes a while.
+        work.along(k, a.len())?;
         let (lo, hi) = (
             [wa[0].1[0].min(wa[1].1[0]), wa[0].1[1].min(wa[1].1[1])],
             [wa[0].1[0].max(wa[1].1[0]), wa[0].1[1].max(wa[1].1[1])],
@@ -488,7 +525,7 @@ fn polylines_meet(a: &[(f64, V2)], b: &[(f64, V2)]) -> Vec<(f64, f64, V2)> {
             }
         }
     }
-    out
+    Ok(out)
 }
 
 fn bounds(line: &[(f64, V2)]) -> (V2, V2) {
@@ -545,6 +582,7 @@ fn meetings(
     preps: &[Prep],
     main: usize,
     ranges: &[(f64, f64, f64)],
+    work: &RoadWork,
 ) -> Result<Vec<Meeting>, EditError> {
     let n = preps.len();
     // The roads sampled, a secondary road a little beyond its ends (so that a road that ends on
@@ -562,7 +600,8 @@ fn meetings(
     let mut found: Vec<Meeting> = Vec::new();
     for i in 0..n {
         for j in i + 1..n {
-            let mut hits = polylines_meet(&samples[i], &samples[j]);
+            work.look()?;
+            let mut hits = polylines_meet(&samples[i], &samples[j], work)?;
             hits.sort_by(|a, b| a.0.total_cmp(&b.0));
             let mut last: Option<(f64, f64)> = None;
             for (wi, wj, at) in hits {
@@ -681,9 +720,10 @@ pub(super) fn plan(
     preps: &mut [Prep],
     main: usize,
     ranges: &mut [(f64, f64, f64)],
+    work: &RoadWork,
 ) -> Result<Junctions, EditError> {
     let n = preps.len();
-    let mut found = meetings(preps, main, ranges)?;
+    let mut found = meetings(preps, main, ranges, work)?;
     let mut out = Junctions::none(n);
     hubs_of(preps, &mut found, ranges, &mut out)?;
     // A junction laid by claims (not as a hub) takes a stretch of each road: not too long a one.
@@ -757,7 +797,7 @@ pub(super) fn plan(
         order.push(k);
     }
     // A road's runs along another road that are not junctions are refused.
-    check_apart(preps, &found, ranges)?;
+    check_apart(preps, &found, ranges, work)?;
     let sampled: Vec<Vec<(f64, V2)>> = preps
         .iter()
         .enumerate()
@@ -846,7 +886,7 @@ pub(super) fn plan(
             continue;
         }
         let (from, to, step) = ranges[arm];
-        let arm_cuts = super::road_line::cuts(&preps[arm], &out.plans[arm], from, to, step)?;
+        let arm_cuts = super::road_line::cuts(&preps[arm], &out.plans[arm], from, to, step, work)?;
         for m in found.iter().filter(|m| m.arm == arm && !m.hub) {
             let more = cut_meetings(&preps[arm], &preps[m.host], m, &arm_cuts, &sampled[m.host]);
             out.plans[m.host].cuts.extend(more);
@@ -999,6 +1039,8 @@ const PARTING_REACH: f64 = 150.0;
 const PARTING_STEP: f64 = 4.0;
 /// The metres the ground keeps off the line where it is as near another leg as its own.
 const PARTING_MARGIN: f64 = 0.5;
+/// How many times the last metre of a width is halved to find it.
+const PARTING_HALVINGS: usize = 5;
 
 /// The distance from `p` to the line through `points`.
 fn near_line(points: &[V2], p: V2) -> f64 {
@@ -1043,6 +1085,11 @@ fn parting_widths(
     let centre = &preps[leg.road].centre;
     let sign = if leg.forward { 1.0 } else { -1.0 };
     let lateral = if side == 0 { 1.0 } else { -1.0 };
+    let hub_width = leg.half
+        + match z.ground[side] {
+            Some(ground) => leg.reach[side][0] + ground,
+            None => leg.reach[side][road_hub::LINES - 1],
+        };
     let mut out = Vec::new();
     let mut d = z.far;
     while d <= PARTING_REACH {
@@ -1050,17 +1097,36 @@ fn parting_widths(
         let p = centre.at(s);
         let t = centre.tangent(s);
         let n = [-t[1] * lateral, t[0] * lateral];
-        let mut width = 0.0;
-        loop {
-            let q = [p[0] + n[0] * (width + 1.0), p[1] + n[1] * (width + 1.0)];
+        // Whether the place `w` metres out is the leg's own, with the margin.
+        let own_at = |w: f64| {
+            let q = [p[0] + n[0] * w, p[1] + n[1] * w];
             let theirs = others
                 .iter()
                 .map(|o| near_line(o, q))
                 .fold(f64::INFINITY, f64::min);
-            if width >= 200.0 || near_line(&own, q) + PARTING_MARGIN > theirs {
-                break;
-            }
+            near_line(&own, q) + PARTING_MARGIN <= theirs
+        };
+        let mut width = 0.0;
+        while width < 200.0 && own_at(width + 1.0) {
             width += 1.0;
+        }
+        // (To a few centimetres, so that the ground's edge does not run in steps of a metre.)
+        if width < 200.0 {
+            let (mut lo, mut hi) = (width, width + 1.0);
+            for _ in 0..PARTING_HALVINGS {
+                let mid = (lo + hi) / 2.0;
+                if own_at(mid) {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            width = lo;
+        }
+        // At the far mouth itself the ground is as wide as the junction laid it, so that its edge
+        // goes on from the junction's corner without a step.
+        if out.is_empty() {
+            width = hub_width;
         }
         out.push((d, width));
         d += PARTING_STEP;
@@ -1270,6 +1336,7 @@ fn hubs_of(
                 inside: z.inside,
                 ground: z.ground,
                 slope: z.slope,
+                levels: z.levels.clone(),
             });
         }
         // The host's two legs, and the two of a road that crosses: the stretch between their near
@@ -1748,7 +1815,7 @@ fn cut_meetings(
         for kind in 0..2 {
             for sign in [-1.0, 1.0] {
                 let edge = offset_line(host, &theirs, sign, kind);
-                for (_, way, _) in polylines_meet(&across, &edge) {
+                for (_, way, _) in crossings(&across, &edge) {
                     out.push(way);
                 }
             }
@@ -1791,7 +1858,7 @@ fn edge_meetings(
             let edge = offset_line(other, &theirs, sign, kind);
             for (own_kind, own_sign) in [(0, -1.0), (0, 1.0), (1, -1.0), (1, 1.0)] {
                 let line = offset_line(target, &own, own_sign, own_kind);
-                for (w, _, _) in polylines_meet(&line, &edge) {
+                for (w, _, _) in crossings(&line, &edge) {
                     out.push(w);
                 }
             }
@@ -1800,7 +1867,7 @@ fn edge_meetings(
     // The meeting of the other road's middle with the target's edges.
     for (own_kind, own_sign) in [(0, -1.0), (0, 1.0), (1, -1.0), (1, 1.0)] {
         let line = offset_line(target, &own, own_sign, own_kind);
-        for (w, _, _) in polylines_meet(&line, &theirs) {
+        for (w, _, _) in crossings(&line, &theirs) {
             out.push(w);
         }
     }
@@ -1813,6 +1880,7 @@ fn check_apart(
     preps: &[Prep],
     found: &[Meeting],
     ranges: &[(f64, f64, f64)],
+    work: &RoadWork,
 ) -> Result<(), EditError> {
     let n = preps.len();
     let lines: Vec<Vec<(f64, V2)>> = (0..n)
@@ -1823,7 +1891,9 @@ fn check_apart(
             if host == arm {
                 continue;
             }
-            for &(w, p) in lines[arm].iter().step_by(2) {
+            for (k, &(w, p)) in lines[arm].iter().step_by(2).enumerate() {
+                // Each sample is looked for along the whole of the other road: a long one takes a while.
+                work.along(k, lines[arm].len() / 2)?;
                 if found.iter().any(|m| {
                     ((m.arm == arm && m.host == host) || (m.arm == host && m.host == arm))
                         && ((m.arm == arm && (w - m.way_arm).abs() < m.zone + 6.0)
@@ -3198,7 +3268,7 @@ mod tests {
     fn two_sides_of_a_polyline_meet_where_they_cross() {
         let a = vec![(0.0, [0.0, 0.0]), (10.0, [10.0, 0.0])];
         let b = vec![(0.0, [5.0, -5.0]), (10.0, [5.0, 5.0])];
-        let hits = polylines_meet(&a, &b);
+        let hits = crossings(&a, &b);
         assert_eq!(hits.len(), 1);
         assert!((hits[0].0 - 5.0).abs() < 1.0e-9 && (hits[0].1 - 5.0).abs() < 1.0e-9);
     }

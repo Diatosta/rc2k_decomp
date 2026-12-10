@@ -1,0 +1,236 @@
+//! The editor's interface settings: how large its windows and text are, and the compact mode (the
+//! shelf's "Interface" group, Ctrl+plus / Ctrl+minus / Ctrl+0). They are the editor's own and
+//! outlive a session: kept in `var/rc2k_editor_ui.toml`. The size takes effect on the debug UI's font
+//! scale (`debug::imgui_sdl` asks `font_scale` for each frame), where the font is drawn again at
+//! the new size from its outlines, so no picture of the text is stretched.
+
+use crate::platform::ffi::imgui::ui::{StyleStackToken, StyleVar, Ui};
+use rc2k_core::stage_edit::ui_scale::{
+    COMPACT_PADDING, COMPACT_SPACING, LEAST_SCALE, MOST_SCALE, UiSettings,
+};
+use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard};
+
+/// The file the settings are kept in, in the game's own path form.
+const FILE: &[u8] = b"var\\rc2k_editor_ui.toml";
+const FILE_NAME: &str = "var/rc2k_editor_ui.toml";
+
+/// The settings as they are now, and what the file said when it was read.
+struct Store {
+    settings: UiSettings,
+    /// The size the slider shows while it is being dragged (the size is changed on its release, as
+    /// the windows would otherwise change under the mouse).
+    dragging: Option<f32>,
+    /// Why the file was not read: the settings are then the first ones, and are not written over it.
+    refused: Option<String>,
+    /// What the last write said, when it failed.
+    problem: Option<String>,
+}
+
+static STORE: Mutex<Option<Store>> = Mutex::new(None);
+
+fn path() -> PathBuf {
+    crate::files::host_path(FILE)
+}
+
+fn read() -> Store {
+    let (settings, refused) = match crate::files::capped_read::read_text_capped(
+        &path(),
+        crate::files::capped_read::MOST_SETTINGS_BYTES,
+    ) {
+        Ok(text) => match UiSettings::parse(&text) {
+            Ok(settings) => (settings, None),
+            Err(why) => (
+                UiSettings::default(),
+                Some(format!("{FILE_NAME}: {}", why.0)),
+            ),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (UiSettings::default(), None),
+        Err(e) => (
+            UiSettings::default(),
+            Some(format!("{FILE_NAME} cannot be read: {e}")),
+        ),
+    };
+    if let Some(why) = &refused {
+        crate::program_log::log(&format!("editor: {why}"));
+    }
+    Store {
+        settings,
+        dragging: None,
+        refused,
+        problem: None,
+    }
+}
+
+/// The store, read from the file the first time it is asked for.
+fn store() -> MutexGuard<'static, Option<Store>> {
+    let mut guard = STORE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    guard.get_or_insert_with(read);
+    guard
+}
+
+/// The settings now.
+pub(super) fn settings() -> UiSettings {
+    store()
+        .as_ref()
+        .map_or_else(UiSettings::default, |s| s.settings)
+}
+
+/// Whether the compact mode is on.
+pub(super) fn compact() -> bool {
+    settings().compact
+}
+
+/// The settings changed and written.
+fn change(settings: UiSettings) {
+    let mut guard = store();
+    let Some(store) = guard.as_mut() else {
+        return;
+    };
+    store.settings = settings;
+    store.dragging = None;
+    if store.refused.is_some() {
+        return;
+    }
+    store.problem = settings
+        .to_text()
+        .map_err(|e| e.0)
+        .and_then(|text| {
+            crate::files::write_file::write_whole_atomic(&path(), text.as_bytes())
+                .map_err(|e| e.to_string())
+        })
+        .err();
+    if let Some(why) = &store.problem {
+        crate::program_log::log(&format!("editor: {FILE_NAME}: {why}"));
+    }
+}
+
+/// The keys: Ctrl+plus and Ctrl+minus (the number row's or the keypad's) change the size by a step,
+/// Ctrl+0 gives the first size back. `pressed` says whether a key went down this frame.
+pub(super) fn take_keys(pressed: &dyn Fn(usize) -> bool) {
+    use super::run::key;
+    let steps = i32::from(pressed(key::EQUALS) || pressed(key::KEYPAD_PLUS))
+        - i32::from(pressed(key::MINUS) || pressed(key::KEYPAD_MINUS));
+    if steps != 0 {
+        change(settings().stepped(steps));
+    }
+    if pressed(key::ZERO) {
+        change(UiSettings {
+            scale: UiSettings::default().scale,
+            ..settings()
+        });
+    }
+}
+
+/// The ImGui font scale for a window of height `height` pixels while the editor is open.
+pub(super) fn font_scale(height: f32) -> f32 {
+    settings().font_scale(height)
+}
+
+/// The spacing styles the compact mode asks for, pushed for the editor's windows. The styles pop,
+/// last pushed first, when it is dropped (the fields are in the order they pop in).
+pub(super) struct CompactStyles<'ui> {
+    _window: Option<StyleStackToken<'ui>>,
+    _frame: Option<StyleStackToken<'ui>>,
+    _spacing: Option<StyleStackToken<'ui>>,
+}
+
+impl<'ui> CompactStyles<'ui> {
+    /// The styles pushed, when the compact mode is on.
+    pub(super) fn push(ui: &'ui Ui) -> Self {
+        if !compact() {
+            return Self {
+                _window: None,
+                _frame: None,
+                _spacing: None,
+            };
+        }
+        let style = ui.clone_style();
+        let shrink = |v: [f32; 2], by: f32| [v[0] * by, v[1] * by];
+        let spacing = ui.push_style_var(StyleVar::ItemSpacing(shrink(
+            style.item_spacing(),
+            COMPACT_SPACING,
+        )));
+        let frame = ui.push_style_var(StyleVar::FramePadding(shrink(
+            style.frame_padding(),
+            COMPACT_PADDING,
+        )));
+        let window = ui.push_style_var(StyleVar::WindowPadding(shrink(
+            style.window_padding(),
+            COMPACT_PADDING,
+        )));
+        Self {
+            _window: Some(window),
+            _frame: Some(frame),
+            _spacing: Some(spacing),
+        }
+    }
+}
+
+/// The shelf's "Interface" group.
+pub(super) fn group(ui: &Ui) {
+    let (now, shown, refused, problem) = {
+        let guard = store();
+        let Some(store) = guard.as_ref() else {
+            return;
+        };
+        (
+            store.settings,
+            store.dragging.unwrap_or(store.settings.scale),
+            store.refused.clone(),
+            store.problem.clone(),
+        )
+    };
+    let mut size = shown;
+    ui.set_next_item_width(ui.content_region_avail()[0] * 0.55);
+    let moved = ui
+        .slider_config("Size", LEAST_SCALE, MOST_SCALE)
+        .try_display_format("%.2fx")
+        .is_ok_and(|slider| slider.build(&mut size));
+    let released = ui.is_item_deactivated_after_edit();
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "How large the editor's text and windows are (Ctrl+plus, Ctrl+minus, Ctrl+0). Takes effect when the slider is let go.",
+        );
+    }
+    if moved && let Some(store) = store().as_mut() {
+        store.dragging = Some(size);
+    }
+    if released {
+        change(UiSettings {
+            scale: UiSettings::snapped(size),
+            ..now
+        });
+    }
+    let mut follow = now.follow_height;
+    if ui.checkbox("Follow the window's height", &mut follow) {
+        change(UiSettings {
+            follow_height: follow,
+            ..now
+        });
+    }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "On: the text grows with the window's height (a tall window has larger text) and Size multiplies that. Off: Size is the whole size, 1.00x being the text the windows were laid out for (13 pixels).",
+        );
+    }
+    let mut compact = now.compact;
+    if ui.checkbox("Compact", &mut compact) {
+        change(UiSettings { compact, ..now });
+    }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "Tighter spacing between the controls, and the grey help notes shortened to a mark: hover it for the note.",
+        );
+    }
+    ui.text_disabled(format!("Text is {:.0} pixels high", ui.current_font_size()));
+    if let Some(why) = refused.or(problem) {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_colored(super::layout::REFUSED, format!("Not saved: {why}"));
+    }
+}
