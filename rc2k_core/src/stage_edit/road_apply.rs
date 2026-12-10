@@ -16,7 +16,7 @@ use super::look::Look;
 use super::new_stage::{self, FlatSpec, HEIGHT, RUN_OUT, RUN_UP};
 use super::road_carry::{self, Carried};
 use super::road_line::{self, Built, Road};
-use super::road_looks::Textures;
+use super::road_looks::{Textures, strip_look};
 use super::session::Session;
 use super::{check, sculpt};
 use crate::race::extended_course::Extras;
@@ -65,35 +65,39 @@ pub fn main_road(roads: &[Line]) -> Option<(&Line, Road)> {
 /// with several (a picture that is a part of its texture page then repeats inside its own place
 /// instead of showing its neighbours on the page as bands along the road).
 pub fn turned_now(roads: &[Line], textures: &mut Textures) -> Vec<(Line, Road)> {
-    roads
-        .iter()
-        .filter_map(|l| {
-            let Spec::Road(r) = l.spec else {
-                return None;
-            };
-            let turned = Line {
-                points: textures.turned_points(&l.points),
-                ..l.clone()
-            };
-            let turned_r = textures.turned_road(r);
-            let turned_r = textures.laid_from_above(turned_r);
-            Some((turned, turned_r))
-        })
-        .collect()
+    turned(roads.iter().map(|l| (l, None)), textures)
 }
 
 /// The roads as the road lines made them last time (the lines never built are left out): the zero
 /// of what was sculpted and done by hand since.
 pub fn turned_before(roads: &[Line], textures: &mut Textures) -> Vec<(Line, Road)> {
-    roads
-        .iter()
-        .filter_map(|l| {
-            let was = l.built_from.as_ref()?;
-            let turned = Line {
-                points: textures.turned_points(&was.points),
+    turned(
+        roads
+            .iter()
+            .filter_map(|l| l.built_from.as_ref().map(|was| (l, Some(was)))),
+        textures,
+    )
+}
+
+/// The lines with their points and roads turned (`was`: the points and road a line was made from).
+fn turned<'a>(
+    lines: impl Iterator<Item = (&'a Line, Option<&'a super::lines::RoadMade>)>,
+    textures: &mut Textures,
+) -> Vec<(Line, Road)> {
+    lines
+        .filter_map(|(l, was)| {
+            let (points, road) = match was {
+                Some(was) => (&was.points, was.road),
+                None => match l.spec {
+                    Spec::Road(r) => (&l.points, r),
+                    _ => return None,
+                },
+            };
+            let line = Line {
+                points: textures.turned_points(points),
                 ..l.clone()
             };
-            Some((turned, textures.turned_road(was.road)))
+            Some((line, textures.laid_road(road)))
         })
         .collect()
 }
@@ -148,7 +152,7 @@ pub fn before_of(
     was_main: Option<Road>,
 ) -> Before {
     let ground = was_main
-        .map(|was| was.from_above.map_or(was.ground, |a| a.0))
+        .map(|was| strip_look(&was, was.ground))
         .or_else(|| new_stage::looks_of(image).map(|(_, ground)| ground));
     let reference = built.clone().or_else(|| flat_reference(image));
     Before {
@@ -278,14 +282,18 @@ pub fn plan(
     let Some((main_line, road)) = main_road(&roads) else {
         return Err(NO_MAIN_ROAD.to_owned());
     };
-    let was_main = main_line.built_from.as_ref().map(|was| was.road);
     let now = turned_now(&roads, textures);
-    let new_ground = if roads.len() > 1 {
-        textures.above_look(road.ground)
-    } else {
-        road.ground
-    };
     let was = turned_before(&roads, textures);
+    let was_main = was
+        .iter()
+        .find(|(l, _)| l.id == main_line.id)
+        .map(|(_, r)| *r);
+    let laid_main = now
+        .iter()
+        .find(|(l, _)| l.id == main_line.id)
+        .map(|(_, r)| *r);
+    let road = laid_main.unwrap_or(road);
+    let new_ground = strip_look(&road, road.ground);
     Ok(Plan {
         roads,
         waiting,

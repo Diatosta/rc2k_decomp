@@ -36,6 +36,7 @@ use super::new_stage::{
     BEND, CAMERA_EVERY, CAMERA_HEIGHT, CAMERA_SIDE, HEIGHT, LEAST_SPAN, MARK_18, MARK_24,
     MOST_SPAN, MOST_TIMED, RUN_OUT, RUN_UP, STRAIGHT, TILE, header, marker, plain,
 };
+use super::placement;
 use super::road_ford::{self, Dip, FordPlan, MOST_LIFT, WET_FROM};
 use super::road_hub;
 use super::road_junction::{self, Plan};
@@ -1699,11 +1700,6 @@ pub(super) fn lay(
     let mut cross: Vec<Cross> = (0..n)
         .map(|i| {
             let mut c = sections.at(along[i], stretch_middle(&along, i));
-            if let Some((_, verge)) = road.from_above
-                && c.verge == road.verge
-            {
-                c.verge = verge;
-            }
             let fade = plan.factors(along[i]);
             for (side, f) in c.sides.iter_mut().zip(fade) {
                 side.kerb *= f;
@@ -1998,7 +1994,14 @@ pub(super) fn lay(
     // Where each cut's points and the faces after it begin, and which of those is the road.
     let mut first_point = Vec::with_capacity(n);
     let mut layouts: Vec<Layout> = Vec::with_capacity(n);
-    let ground_look = road.from_above.map_or(road.ground, |a| a.0);
+    // The strips beside the road keep the road's own pictures, laid by the faces' corners like the
+    // road's; a junction's hub (and what it cuts) takes the pictures laid from above.
+    let ground_look = road.ground;
+    let ground_above = road.from_above.map_or(road.ground, |a| a.0);
+    let verge_above = |look: Look| match road.from_above {
+        Some((_, above)) if look == road.verge => above,
+        _ => look,
+    };
     let mut stations: Vec<(usize, road_hub::Station)> = Vec::new();
     for i in 0..n {
         work.along(i, n)?;
@@ -2016,8 +2019,8 @@ pub(super) fn lay(
             );
             let looks = road_hub::Looks {
                 road: cross[i].road,
-                verge: cross[i].verge,
-                ground: ground_look,
+                verge: verge_above(cross[i].verge),
+                ground: ground_above,
             };
             stations.push((
                 z,
@@ -2128,6 +2131,18 @@ pub(super) fn lay(
             // Under the water of a ford the wheels take the face as a wet surface.
             let look = if (wet[i] || wet[i + 1]) && layout.wet[band] {
                 look.with_switches(switch::WET, 0)
+            } else {
+                look
+            };
+            // The strips beside the road lie as the road does: the picture's order is the road's.
+            let look = if matches!(what, Band::Verge | Band::Ground | Band::Sidewalk) {
+                Look {
+                    kind: placement::kind_with_order(
+                        look.kind,
+                        layout.looks[layout.road_band].0.kind,
+                    ),
+                    ..look
+                }
             } else {
                 look
             };
@@ -2516,7 +2531,19 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
             hosts[roads + k][road] = true;
         }
     }
-    let resolved = road_junction::resolve(&laid, &hosts, roads)?;
+    // The looks the strips beside the roads have, and the ones a junction lays them from above with.
+    let mut worlds: Vec<(u16, u16)> = Vec::new();
+    for prep in &preps {
+        let road = &prep.road;
+        if let Some((ground, verge)) = road.from_above {
+            for (own, above) in [(road.ground, ground), (road.verge, verge)] {
+                if own.texture != above.texture && !worlds.iter().any(|w| w.0 == own.texture) {
+                    worlds.push((own.texture, above.texture));
+                }
+            }
+        }
+    }
+    let resolved = road_junction::resolve(&laid, &hosts, roads, &worlds)?;
     let (centre, profile, road, along) = (
         &preps[main].centre,
         &preps[main].profile,
@@ -4074,6 +4101,28 @@ mod tests {
             .filter(|&(_, &b)| b == band)
             .map(|(k, _)| made.image.faces[k])
             .collect()
+    }
+
+    #[test]
+    fn the_verge_and_ground_lie_along_the_road_as_the_road_does() {
+        // The strips' pictures are laid by their faces' corners with the road's own order, so each
+        // picture's axes run along the road and across it whichever way the road bends, and no
+        // face is laid from the world's axes (which would give every strip the same direction).
+        let mut road = settings();
+        road.road.kind = 0x25;
+        road.verge.kind = 0x31;
+        road.ground.kind = 0x32;
+        let made = build(&s_bend(), &road).unwrap_or_else(|e| panic!("{e}"));
+        for (band, texture) in [(Band::Verge, 0x50), (Band::Ground, 0x57)] {
+            let faces = faces_of(&made, band);
+            assert!(!faces.is_empty());
+            for face in faces {
+                let look = Look::of(&face);
+                assert_eq!(look.texture, texture);
+                assert_eq!(look.kind & 7, 5, "the road's order, {band:?}");
+                assert_eq!(look.kind & !7, 0x30, "its own kind bits are kept");
+            }
+        }
     }
 
     fn corner_heights(image: &CourseImage, face: &FaceBytes) -> Vec<f64> {

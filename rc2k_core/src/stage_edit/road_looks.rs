@@ -9,7 +9,7 @@ use super::lines::LinePoint;
 use super::look::Look;
 use super::placement::{self, MAPPING_AT, Record};
 use super::road_line::Road;
-use super::road_sections::RoadSection;
+use super::road_sections::{RoadSection, Sidewalks};
 use crate::race::extended_course::{ExtraTexture, Traits};
 use crate::race::faces::BYTE_TEXTURES;
 
@@ -24,6 +24,15 @@ pub fn world_mapped(records: &[(u16, Record)], texture: u16) -> bool {
         .iter()
         .find(|(n, _)| *n == texture)
         .is_some_and(|(_, r)| (r[MAPPING_AT] as i8) > 0)
+}
+
+/// The look of the faces of a road's ground (or verge, or sidewalk) beside the road itself: the
+/// picture with the road's own order, so that it lies along the road as the road's does.
+pub fn strip_look(road: &Road, look: Look) -> Look {
+    Look {
+        kind: placement::kind_with_order(look.kind, road.road.kind),
+        ..look
+    }
 }
 
 /// The textures of every road line among `lines`: the three looks of each and the road looks of
@@ -147,13 +156,26 @@ impl Textures<'_> {
         }
     }
 
-    /// `road` with a road picture laid from the world's x and z (which does not turn with the road)
-    /// replaced by a texture of the stage's own with the same picture laid by the face's corners.
-    /// The verge and the ground keep their pictures: they tile.
+    /// `road` with the pictures of its road, verge and ground that are laid from the world's x and z
+    /// (which do not turn with the road) replaced by textures of the stage's own with the same
+    /// picture laid by the face's corners: the strips beside the road then lie along it as the
+    /// road's own faces do.
     pub fn turned_road(&mut self, road: Road) -> Road {
         Road {
             road: self.turned_look(road.road),
+            verge: self.turned_look(road.verge),
+            ground: self.turned_look(road.ground),
             ..road
+        }
+    }
+
+    /// The road's roads, verges and grounds as a build lays them: turned, and (`from_above`) the
+    /// pictures a junction's hub and what it cuts are laid from above with.
+    pub fn laid_road(&mut self, road: Road) -> Road {
+        let above = self.laid_from_above(road).from_above;
+        Road {
+            from_above: above,
+            ..self.turned_road(road)
         }
     }
 
@@ -176,6 +198,12 @@ impl Textures<'_> {
             .map(|p| LinePoint {
                 section: p.section.map(|s| RoadSection {
                     road: self.turned_look(s.road),
+                    verge: self.turned_look(s.verge),
+                    sidewalks: Sidewalks {
+                        look: self.turned_look(s.sidewalks.look),
+                        kerb_look: s.sidewalks.kerb_look.map(|k| self.turned_look(k)),
+                        ..s.sidewalks
+                    },
                     ..s
                 }),
                 ..*p
@@ -275,7 +303,7 @@ mod tests {
     }
 
     #[test]
-    fn a_road_keeps_its_verge_and_ground_and_its_sections_are_turned() {
+    fn a_roads_pictures_and_its_sections_are_turned_to_lie_along_it() {
         let records = [(0x44u16, record(2)), (0x57, record(2))];
         let base = base();
         let mut extras = Vec::new();
@@ -293,17 +321,40 @@ mod tests {
         };
         let turned = t.turned_road(road);
         assert_eq!(turned.road.texture, 256);
-        assert_eq!((turned.verge, turned.ground), (road.verge, road.ground));
+        assert_eq!((turned.verge.texture, turned.ground.texture), (257, 257));
         let mut point = LinePoint::new(1, 2);
         point.section = Some(RoadSection::of_road(&road));
         let points = t.turned_points(&[LinePoint::new(0, 0), point]);
         assert_eq!(points[0], LinePoint::new(0, 0));
         assert_eq!(points[1].section.map(|s| s.road.texture), Some(256));
-        assert_eq!(points[1].section.map(|s| s.verge), Some(road.verge));
-        // Laid from the world already: laying from above changes nothing but names the pair.
-        let above = t.laid_from_above(road);
-        assert_eq!(above.from_above, Some((road.ground, road.verge)));
-        assert_eq!(extras.len(), 1);
+        assert_eq!(points[1].section.map(|s| s.verge.texture), Some(257));
+        // A junction's hub lays the pair from above, whatever the strips do.
+        let laid = t.laid_road(road);
+        assert_eq!(laid.verge.texture, 257);
+        let above = laid.from_above.expect("named");
+        assert_ne!(above.0.texture, laid.ground.texture);
+        assert_eq!(extras.len(), 2);
+    }
+
+    #[test]
+    fn a_strip_takes_the_road_s_order() {
+        let road = Road {
+            road: Look {
+                kind: 0x24,
+                texture: 1,
+                ..Look::default()
+            },
+            ..Road::default()
+        };
+        let strip = strip_look(
+            &road,
+            Look {
+                kind: 0x31,
+                texture: 9,
+                ..Look::default()
+            },
+        );
+        assert_eq!((strip.kind, strip.texture), (0x34, 9));
     }
 
     #[test]

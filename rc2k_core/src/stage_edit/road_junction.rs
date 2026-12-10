@@ -2309,6 +2309,7 @@ pub(super) fn resolve(
     laid: &[Laid],
     hosts: &[Vec<bool>],
     roads: usize,
+    worlds: &[(u16, u16)],
 ) -> Result<Resolved, EditError> {
     if laid.len() == 1 {
         return Ok(Resolved {
@@ -2430,6 +2431,15 @@ pub(super) fn resolve(
                     bb[3] + 1.0,
                 ]));
                 for (corners, look) in pieces {
+                    // A verge or ground cut into pieces is laid from above, which tiles whatever
+                    // the pieces' shapes (laid by corners each piece would squeeze the picture).
+                    let world = matches!(e.band, Band::Verge | Band::Ground)
+                        .then(|| worlds.iter().find(|(own, _)| *own == look.texture))
+                        .flatten();
+                    let look = world.map_or(look, |&(_, above)| Look {
+                        texture: above,
+                        ..look
+                    });
                     out.push((
                         LaidFace {
                             corners,
