@@ -108,7 +108,7 @@ pub(super) fn change(settings: UiSettings) {
 }
 
 /// The windows' open state as the editor has it now, by the names of `WINDOWS`.
-fn open_windows(editor: &super::state::Editor) -> [(&'static str, bool); 9] {
+fn open_windows(editor: &super::state::Editor) -> [(&'static str, bool); 10] {
     [
         ("item", editor.panels.item),
         ("browser", editor.panels.browser),
@@ -119,6 +119,7 @@ fn open_windows(editor: &super::state::Editor) -> [(&'static str, bool); 9] {
         ("details", editor.details.open),
         ("messages", editor.status.window),
         ("paint", editor.paint.open),
+        ("rallies", editor.rallies.open),
     ]
 }
 
@@ -135,6 +136,7 @@ pub(super) fn restore(editor: &mut super::state::Editor) {
     editor.details.open = on("details");
     editor.status.window = on("messages");
     editor.paint.open = on("paint");
+    editor.rallies.open = on("rallies");
 }
 
 /// Keeps the windows' open state in the file when it changed (each frame; a workspace put on
@@ -151,8 +153,8 @@ pub(super) fn remember(editor: &super::state::Editor) {
     }
 }
 
-/// Whether a window of the table `WINDOWS` that the editor does not hold itself (the Rallies window,
-/// the Junctions palette) was left open.
+/// Whether a window of the table `WINDOWS` that the editor does not hold itself (the Junctions
+/// palette) was left open.
 pub(super) fn window_open(name: &str) -> bool {
     settings().windows.has(&WINDOWS, name)
 }
