@@ -2412,7 +2412,7 @@ pub(crate) mod tests {
     /// after the scan) or a file too large is refused before a byte is read.
     #[test]
     fn a_folder_mods_own_file_is_measured_and_a_link_refused() {
-        let dir = std::env::temp_dir().join(format!("rc2k_own_place_{}", std::process::id()));
+        let dir = crate::test_support::scratch_dir("rc2k_own", "place");
         std::fs::create_dir_all(dir.join("programs")).unwrap();
         std::fs::write(dir.join("programs/data"), b"abc").unwrap();
         std::fs::File::create(dir.join("programs/big"))
@@ -2444,7 +2444,7 @@ pub(crate) mod tests {
     /// known) fails with its reason, so that no program takes it for an absent file.
     #[test]
     fn an_own_file_that_cannot_be_read_is_not_a_missing_one() {
-        let dir = std::env::temp_dir().join(format!("rc2k_own_failed_{}", std::process::id()));
+        let dir = crate::test_support::scratch_dir("rc2k_own", "failed");
         std::fs::create_dir_all(dir.join("programs/joins.toml")).unwrap();
         std::fs::write(dir.join("programs/data"), b"abc").unwrap();
         let place = OwnPlace {

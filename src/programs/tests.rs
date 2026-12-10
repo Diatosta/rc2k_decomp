@@ -615,35 +615,66 @@ fn built_guest() -> Vec<u8> {
     built_program("flat_report")
 }
 
-/// The program of `tools/programs/<name>` built for the module's target.
+/// The program of `tools/programs/<name>` built for the module's target. Built once per test
+/// process however many tests ask (and one build at a time: the tests run in parallel and share
+/// the build folder), so a busy machine runs cargo only as often as there are programs.
 pub(super) fn built_program(name: &str) -> Vec<u8> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static BUILT: OnceLock<Mutex<HashMap<String, Vec<u8>>>> = OnceLock::new();
+    // A test that panicked while holding the lock left the map as it was: still good to use.
+    let mut built = BUILT
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    built
+        .entry(name.to_owned())
+        .or_insert_with(|| build_program(name))
+        .clone()
+}
+
+/// One run of cargo for the program `name`; a build that fails is told once more (another test
+/// binary may be building into the same folder at the same moment).
+fn build_program(name: &str) -> Vec<u8> {
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join(format!("tools/programs/{name}/Cargo.toml"));
+    assert!(
+        manifest.exists(),
+        "the test program {name} is not in this checkout: {}",
+        manifest.display()
+    );
     let exe = std::env::current_exe().unwrap();
     // `<target>/<profile>/deps/<test exe>`: the program's own target folder is beside the profiles'.
     let target = exe.ancestors().nth(3).unwrap().join("guest_build");
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-    let output = std::process::Command::new(cargo)
-        .args([
-            "build",
-            "--release",
-            "--offline",
-            "--target",
-            "wasm32-unknown-unknown",
-        ])
-        .arg("--manifest-path")
-        .arg(&manifest)
-        .env("CARGO_TARGET_DIR", &target)
-        .env_remove("RUSTFLAGS")
-        .env_remove("CARGO_ENCODED_RUSTFLAGS")
-        .output()
-        .expect("cargo could not be started to build the test program");
-    assert!(
-        output.status.success(),
-        "building the test program needs the wasm32-unknown-unknown target:\n{}",
-        String::from_utf8_lossy(&output.stderr)
+    let mut failure = String::new();
+    for _ in 0..2 {
+        let output = std::process::Command::new(&cargo)
+            .args([
+                "build",
+                "--release",
+                "--offline",
+                "--target",
+                "wasm32-unknown-unknown",
+            ])
+            .arg("--manifest-path")
+            .arg(&manifest)
+            .env("CARGO_TARGET_DIR", &target)
+            .env_remove("RUSTFLAGS")
+            .env_remove("CARGO_ENCODED_RUSTFLAGS")
+            .output()
+            .unwrap_or_else(|e| panic!("cargo could not be started to build {name}: {e}"));
+        if output.status.success() {
+            let wasm = target.join(format!("wasm32-unknown-unknown/release/{name}.wasm"));
+            return std::fs::read(&wasm).unwrap_or_else(|e| {
+                panic!("{name} was built but {} is unreadable: {e}", wasm.display())
+            });
+        }
+        failure = String::from_utf8_lossy(&output.stderr).into_owned();
+    }
+    panic!(
+        "building the test program {name} needs `cargo` and the wasm32-unknown-unknown target:\n{failure}"
     );
-    std::fs::read(target.join(format!("wasm32-unknown-unknown/release/{name}.wasm"))).unwrap()
 }
 
 #[test]

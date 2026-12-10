@@ -632,7 +632,7 @@ fn the_module_that_is_not_the_accepted_one_is_refused_and_a_changed_one_is_made_
 
 #[test]
 fn a_watched_file_that_changes_drops_the_instance_and_a_failed_build_stops_it() {
-    let dir = std::env::temp_dir().join(format!("rc2k_watch_{}", std::process::id()));
+    let dir = crate::test_support::scratch_dir("rc2k_watch", "file");
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("ui.wasm");
     let first = module(&hud_registered(), &draw_list(), "", &gives(&draw_list()));
