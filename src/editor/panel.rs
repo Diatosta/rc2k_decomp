@@ -447,7 +447,8 @@ pub(super) fn save_stage(
         &editor.extras_to_save()?,
         &file,
     )
-    .map_err(|e| e.0)?;
+    .map_err(|e| e.0)?
+    .map(|side| side.with_laid(editor.laid_reference.clone()));
     let map = road_map(editor)?;
     put_stage(editor, name, display, file, new, lines, map.as_deref())
 }
