@@ -100,6 +100,7 @@ pub(super) mod key {
     pub const G: usize = 0x22;
     pub const F: usize = 0x21;
     pub const L: usize = 0x26;
+    pub const K: usize = 0x25;
     pub const LEFT_BRACKET: usize = 0x1A;
     pub const RIGHT_BRACKET: usize = 0x1B;
     pub const H: usize = 0x23;
@@ -831,6 +832,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         over_opacity: super::over_ui::FIRST_OPACITY,
         textures,
         chosen_texture: None,
+        texture_pick: Default::default(),
         add_from: (41, 1),
         add_texture: None,
         put_after_add: false,
@@ -2005,6 +2007,8 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
     if pressed(key::ESCAPE) && !eaten {
         if editor.boxing.take().is_some() {
             editor.message = "box cancelled".to_owned();
+        } else if editor.texture_pick.disarm() {
+            editor.message = "no texture picked".to_owned();
         } else if editor.objects.turning.is_some() {
             editor.objects.cancel_turning();
             editor.message = "turn given back".to_owned();
@@ -2056,6 +2060,9 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         }
         if pressed(key::T) {
             editor.panels.shelf = !editor.panels.shelf;
+        }
+        if pressed(key::K) && !mode_keeps_letter(editor, b'K') {
+            editor.panels.browser = !editor.panels.browser;
         }
         if pressed(key::F1) {
             editor.panels.help = !editor.panels.help;
@@ -2621,6 +2628,7 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             if put
                 && added
                 && let Some(texture) = editor.chosen_texture
+                && !editor.texture_pick.give(texture)
                 && !super::lines::put_texture_on_fence(editor, texture)
             {
                 super::panel::retexture_selected(editor, texture);

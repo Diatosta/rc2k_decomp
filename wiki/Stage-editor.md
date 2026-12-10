@@ -43,24 +43,35 @@ The editor lays its windows out as Blender does, inside the game's window (800 b
 
 ### The item panel
 
-- **The Item panel on the right** (N shows and hides it). Its top section, "Item", has the selection's coordinates, typed in
-  place: for one corner its x, y (up) and z, for several corners their centre (a change moves them all by it); several selected faces have no one position, so the section only says how many they are.
-  A value is taken when the field is left (Enter, Tab or a click elsewhere) and is one step of the session, with undo.
-  Under it, "Face" says what the picked face is, takes it away or puts it back, and switches its bits (solid wall,
-  the car does not drive on it, wet surface) on the selected faces, each with a tooltip saying what it does (a solid wall is
+- **The Item panel on the right** (N shows and hides it). Its top does not scroll: a **header** of two lines, what is open
+  ("Stage 73", a stage of a mod with the mod and the stage it looks like, or the target of a mod's mode such as "wales_fwd - Connected rally
+  joins") with an "unsaved *" mark, and what is selected ("Face 1599", "3 faces selected", "Corner: point 12", "Road line 1: point 2 of 3", "Wall line 1 (not applied):
+  no point chosen"); hovering the header tells what has been edited so far (faces taken away, points moved, faces and points added, looks and lights
+  changed, and the open mode's entries). Under it is the **action row of the tool that is up**, so what ends the task is in reach however far the
+  body is scrolled: with Move, "Take away" ("Delete" in a mod's mode, "Put back" when they are all away) and "Hide"; with New face,
+  "Make the face (Enter)", "Last corner back" and "Clear"; with Lines, "Apply (Enter)" and "Take the line away", with what is wrong with the line (or that it
+  is not applied) under them. Below the row the body scrolls (one scroll: the texture grid is the Textures window's) in a fixed order: **the
+  tool's options** ("Tool: Lines", "Tool: Move" ...), the selection ("Item", for the Move, New face and New object tools: its
+  coordinates, typed in place: for one corner its x, y (up) and z, for several corners their centre (a change moves them all by it); several selected faces have no one position, so the section only says how many they are.
+  A value is taken when the field is left (Enter, Tab or a click elsewhere) and is one step of the session, with undo),
+  "Face" (what the picked face is, and its switches: solid wall,
+  the car does not drive on it, wet surface, on the selected faces, each with a tooltip saying what it does (a solid wall is
   an invisible wall at the face's edges; a wet surface gives the wheels the grip of wet ground whatever the texture, the
-  face's looks do not change). With several faces selected the panel says how many, and what is changed there changes all of
+  face's looks do not change)), "Picture", "Light" (below), a mod's own sections, "Textures" (the picked face's pictures and the button that opens the
+  [texture browser](#the-texture-browser), which has a window of its own), and the stage of a mod with the new stage form. With several faces selected the panel says how many, and what is changed there changes all of
   them as one step of undo: taking them away or putting them back (all away: put back; else the ones still there are taken
   away), a switch (one the faces differ in is marked "mixed", and a click sets it on all of them), and a texture clicked in
-  the browser (the faces' places are not typed). Then
-  "Light" (below), "Textures" (the
-  [texture browser](#the-texture-browser)), the options of the tool that is up, and the stage of a mod with the new stage form.
+  the browser (the faces' places are not typed).
 
 ### The shelf, the status bar and the rest
 
-- **The tool shelf on the left** (T shows and hides it): the tools, each with its key (1 Move, 2 New face,
-  3 New object, 4 Lines, 5 Sculpt), the edits (take away, hide, merge, undo, redo), the views (faces taken away, wireframe, gaps, overlaps, camera
-  behind the car, the whole stage), and the mod to save into with Save, Close and Help.
+- **The tool shelf on the left** (T shows and hides it) is a short bar that never scrolls and groups that fold. The bar: the tools as
+  buttons (Move, Face, Object, Lines, Sculpt, keys 1 to 5 in their tooltips; the one that is up is lit), then **Save** (marked "*" while there are unsaved edits), **Undo** and **Redo**, then **Help** and **Close**.
+  Under it the groups, each opened and folded with its header: **Mod modes** (the modes the mods offer, and the open one's tools and commands, when there are any), **Edit** (Show hidden, the merges, Copy picture;
+  taking faces away and hiding them are in the Item panel's action row), **View** (the faces taken away and their list, wireframe, gaps, overlaps, a mode's overlays),
+  **Camera** (behind the car, place the car, the whole stage, the map window, the views along an axis, the camera's speed and place, copy and go to a view),
+  **Reference pictures** and **Stage and mod** (Sections, Stage details, the Textures window, the mod's name and New stage). A button whose label and key do not fit the shelf's width
+  shows the key in its tooltip instead, so no label is cut.
 - **Undo and redo** (Ctrl+Z, Ctrl+Y, the shelf's buttons, the Sections window's buttons) keep one timeline: the stage's
   edits, the Sections window's changes, an object kind's properties, an open mod mode's document and the road line's Apply
   are taken back one step at a time in the reverse of the order they were made, and done again in that order, whatever
@@ -106,7 +117,7 @@ are remembered with the debug window's own (`var/imgui.ini`). Each of the three 
    whether it is a Fence, a Wall, Stands or a Tree wall, and press Enter (Apply): see [Lines](#lines).
    **Put an object.** Pick the New object tool (3), choose an object from the game's in its list, set the turn, click the ground: see [New objects](#new-objects).
    In the New face tool a drag draws a box that chooses faces (the first lends its lights); only clicks add corners, as their order is the shape. Undo takes the face away whole.
-8. **Textures.** Under "Textures" click a texture in the browser to put it on the selected faces (and to use it for new faces).
+8. **Textures.** In the Textures window (K) click a texture to put it on the selected faces (and to use it for new faces).
 9. **Save.** Name the mod (on the tool shelf) and press Save (Ctrl+S).
     **Place the car.** P enters place mode (the status bar and the top right of the view say so; the shelf's button does the same), a click on the ground or the road puts the car there, then leaves place mode. P again or Escape leaves it without placing. See [Placing the car](#placing-the-car).
 10. **New stage.** Choose "new stage" in the list, name it in the form and create it.
@@ -162,7 +173,7 @@ The keypad's keys look along an axis with no perspective, as Blender's do (the m
 | E, Q | Slide the slice of the stage that is drawn along the way the view looks (into and out of the picture) |
 | Right mouse button held, mouse moved | Turn the view (it is then a "User" view) |
 
-The shelf's "View" section has the same as buttons (Front, Right, Top, Back, Left, Bottom, Perspective or Orthographic (keypad 5), Opposite side (keypad 9)) for a keyboard with no keypad, and the view's name ("Top ortho", "User persp") is at the top left. The scene is drawn with the same scale at every depth, so a road is as wide at the far end of a front view as at the near one; the eye is put behind the middle of the picture by half of the draw distance and the faces within the draw distance of it are drawn (the slice, which E and Q slide). The sky behind the faces is drawn as the eye sees it, in perspective, and the distance does not fade the scene (no fog). Picking, the box, the move handle, the corner snaps and the outlines work as they do in perspective; the selection's outlines and handle are drawn through the same view.
+The shelf's "Camera" group has the same as buttons (Front, Right, Top, Back, Left, Bottom, Perspective or Orthographic, Opposite side, with the keypad key in their tooltip) for a keyboard with no keypad, and the view's name ("Top ortho", "User persp") is at the top left. The scene is drawn with the same scale at every depth, so a road is as wide at the far end of a front view as at the near one; the eye is put behind the middle of the picture by half of the draw distance and the faces within the draw distance of it are drawn (the slice, which E and Q slide). The sky behind the faces is drawn as the eye sees it, in perspective, and the distance does not fade the scene (no fog). Picking, the box, the move handle, the corner snaps and the outlines work as they do in perspective; the selection's outlines and handle are drawn through the same view.
 
 ## Reference pictures
 
@@ -325,7 +336,7 @@ The same words and keys as the join editor's.
 | Z | Shows or hides the wireframe: the outlines of the faces within about 70 m of the camera (the faces taken away and the hidden ones are left out); drawn under the editor's windows, and not while the stage is loading again; also a checkbox in the panel |
 | V | Shows or hides the gaps in red: stretches of a face's edge that no other face covers, so the sky may show (an edge is covered by a flat face next to it, even one that leaves it steeply or is narrow, and by one lying over or under it within 1.5 m, which hides it from above; a slit, a hole and a face further away than that are marked); drawn under the windows too; also a checkbox in the panel |
 | B | Shows or hides the overlaps in magenta: faces lying on top of each other (the upper one filled, both outlined), which flicker in the game where they come close to each other (see Overlaps below); drawn under the windows too; also a checkbox in the panel, with the count of pairs over the whole stage, "Prev" and "Next" (also the comma and period keys, while the overlaps are shown) that put the camera at a pair and mark it in white, and "Pick overlapping faces" |
-| O | Shows or hides the overlays the open mod mode draws in the view (only while a mode that offers some is open; the tool shelf's "Mod overlays" box lists them, each with a box of its own) |
+| O | Shows or hides the overlays the open mod mode draws in the view (only while a mode that offers some is open; the tool shelf's View group lists them, each with a box of its own) |
 | Alt+click (again at the same place) | Picks the next face under the cursor |
 | N, T, F1 | Show or hide the Item panel, the tool shelf, the help window |
 | Ctrl+Y, Ctrl+Shift+Z | Redo |
@@ -462,15 +473,15 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
   three metres a layer, the layers piled up like the game's tree walls with pictures of the texture browser's Trees list that the stage has,
   the chosen texture first when it is one of them; refused when the stage has none): the four buttons at the top of a wall's panel set the
   height, thickness, stands and layers, and the picture, "Solid" and the snapping stay; each setting can then be changed.
-  It has a picture (a texture of the stage: click one in the Textures list, the same list of pictures, favourites and
-  collections the faces use, and the wall takes it; the number field and "Use the chosen texture" stay), a height, a post spacing (the length of a piece of wall between posts, the picture repeating on each) and "Solid".
+  It has a picture (a texture of the stage: click one in the Textures window, the same list of pictures, favourites and
+  collections the faces use, and the wall takes it; or press "Pick..." beside the picture and click one; the number field stays), a height, a post spacing (the length of a piece of wall between posts, the picture repeating on each) and "Solid".
   **Thickness** (metres): 0 makes one thin face seen from both sides; above 0 the wall is a solid block that thick, with a top and closed ends;
   at a bend the two pieces meet cleanly (a bend too sharp for the thickness, or a path that turns back on itself, is refused with the reason).
   **Stands** says where the block is in relation to the line as it was clicked, first to last: centred on the line, to its left or to its
   right, shown by a small picture (the arrow is the line walked, the grey block beside it); to one side, the block's inner face is on the
   line, so the ground's wall bits, which are on the line's edges, are where the car meets the wall's face (not inside the block).
-  **Sides** and **Top** are two pictures, each with its thumbnail, "Use the chosen texture" and a number field: the top is "like the
-  sides" until one is chosen; a texture clicked in the list does not change a thick wall, it goes to the sides or the top with their buttons.
+  **Sides** and **Top** are two pictures, each with its thumbnail, a "Pick..." button and a number field: the top is "like the
+  sides" until one is chosen; a texture clicked in the list does not change a thick wall, it goes to the sides or the top with their "Pick..." buttons.
   **Layers**: the wall's height is its first layer's; "Add a layer" puts a layer with its own height and
   picture above it (up to four layers), and "Take the layers from the picked wall" (select a face of a wall of the stage with the Move
   tool first; Thickness goes to 0, a wall of the game being thin) copies the height, picture and flags of that face's layer and of the
@@ -750,7 +761,7 @@ corners (the faces end up selected, as the Light section needs), and the repeat 
 
 **Paint mode (hold X).** Hold X and press the left button over the course, then sweep: a ring shows the brush (a sphere of the chosen radius
 on the face under the mouse, 0.5 to 100 m; the wheel sets it while X is held, Shift and the wheel in finer steps) and the faces it will
-touch are lit. What a stroke gives is set in the window: the *picture* chosen in the Textures section (Face's picture, not "Picture over
+touch are lit. What a stroke gives is set in the window: the *picture* chosen in the Textures window (Face's picture, not "Picture over
 it"), the *taken look* (the eyedropper's ticked parts), or *lighten* / *darken* by the light step (1 to 64 of 255, in every face that uses
 the corners of the faces swept, as the Light section does). A stroke keeps to faces of the kind it began on (ground, or walls), so a sweep
 along the foot of a wall paints no wall; each face is given the gift once however often the brush passes over it. Nothing is changed until
@@ -761,9 +772,19 @@ spec refuses them as it does the other keys the editor keeps).
 
 ## The texture browser
 
-The "Textures" section of the Item panel has three parts. It, the "Light" section and the picture over a face are parts for faces:
-they are hidden while the New object or Sculpt tool is up (the Sculpt section comes first then) and while only objects are selected (the Lines tool keeps the Textures list, which
-chooses a fence's picture).
+The browser is **a window of its own** (K shows and hides it, as does the button in the Item panel's "Textures" section),
+docked by default under the view, between the shelf and the Item panel and above the status bar: a wide strip of
+thumbnails, so there is one scroll (the grid's own) and no wheeling through the Item panel to find a texture. It can be moved and
+resized like the other windows and stays where it is put. Its controls are in rows above the grid (Show, Filter, Size, how many are shown, what a click puts the
+texture on, None, the texture chosen last, and the buttons "Collections..." and "By number or file..." that open the rest as small popups); a row
+breaks where the window runs out, so a narrow window stacks what a wide one puts side by side. The Item panel's "Textures" section keeps the
+picked face's two textures and, while the picture over a face is the target, the opacity controls. The window is for faces and lines: it is hidden
+while the New object or Sculpt tool is up and while only objects are selected (the Lines tool uses it for a line's pictures: see "Pick..." below).
+
+**"Pick..." buttons.** Where a line has a picture to choose (a wall's Sides, Top and layers, the road's, verge's, ground's, sidewalk's and kerb's pictures, a ford's water) its
+button "Pick..." arms the browser: the button lights, the browser says "Click a texture for: Verge (Escape gives up)", and the next texture
+clicked there goes to that picture and nothing else changes (the faces selected and the texture new faces get are left alone). Escape, the same button
+again or another tool gives the picking up. A texture the stage's table lacks is added first, as for a face. The number field stays.
 
 - **The picked face's textures.** The picture of the face's texture (and of the second one over it, if it has one), with the
   texture's number in the stage's table, its picture and place on the sheet, its kind and its surfaces.
@@ -776,7 +797,7 @@ chooses a fence's picture).
   [more than 256 textures](#more-than-256-textures) section says; a picture of another mod's stage is copied into this stage of a mod
   as a texture of its own, like the first selected face's (a mod in an archive cannot be copied from). With no faces selected a click only chooses the texture.
   The thumbnails are made as the grid scrolls to them (a few every frame) and kept; opening the panel waits for none. The picked face's two textures ("Face's texture", "over it") show their pictures too, including the fade textures a mod's course builder makes (kinds 16000 and up, which the game's own info has no record for): the thumbnail is the fade's sheet mixed from the pictures it names, cut at the place the course's own info record gives.
-- **None.** The "None" button above the grid takes the picture the list is put on (the face's own, or the one over it) off the selected faces, as one undo step. A face with no picture of its own shows only its picture over it, as the game's water faces do (the picked face's panel says "none" for such a texture, not that it is missing).
+- **None.** The "None" button in the rows above the grid takes the picture the list is put on (the face's own, or the one over it) off the selected faces, as one undo step. A face with no picture of its own shows only its picture over it, as the game's water faces do (the picked face's panel says "none" for such a texture, not that it is missing).
 - **Where a picture comes from.** Under the picked face's texture the panel says where it comes from: in a stage, the stage's table; in a course a mod's program builds, the source stage and its picture number (for a texture of a fade the builder made, "made by the builder" and the pictures it fades).
 - **The browser's own lists.** "Show" offers "Default: Water", "Shadows", "Roads (tarmac)", "Gravel and dust", "Verges" and "Trees", made from the game's textures (by the surfaces the game's texture info gives them; the shadows are the shadow maps' pictures; the trees are the pictures the stages' tall tree walls are made of, trunks and foliage, found by looking at every stage's walls). They cannot be changed; "Copy to a collection of mine" makes a collection of the player's from the one shown.
 - **Favourites and collections.** The star at the top right of a thumbnail (it shows when the mouse is over it, and stays on a
@@ -786,11 +807,11 @@ chooses a fence's picture).
   game and the enabled mods no longer have (a mod taken away) stays in the list, shown red with the word "missing". A file the program
   cannot read is left as it is and said in the panel, with the reason, and nothing is written over it.
 
-Under the grid, "Use for new faces" and "Show a face with it" act on the texture chosen last.
+In the rows above the grid, "Use for new faces" and "Show a face with it" act on the texture chosen last.
 
 **The picture over a face's own.** A drawn face may carry a second picture, laid over the first the way the first is laid and
 showing by an opacity at each of the face's four corners (0 clear to 255 full; the connected rally's fades between two roads' pictures
-are made so). The section's switch "A texture of the list is put on" chooses which picture a click sets: **Face's picture**
+are made so). The browser's switch "A click puts a texture on" chooses which picture a click sets: **Face's picture**
 sets only the face's own (a picture over it stays),
 **Picture over it** sets only the second picture of the selected faces (it shows whole at once on a face that showed none:
 full opacity at its corners), as one step. With that choice the section offers the opacity: a slider and **Set**, which gives every

@@ -282,7 +282,7 @@ fn draw(cache: &Cache, layer: &Layer) -> Canvas {
 pub(super) fn window(ui: &Ui, editor: &mut Editor, layout: &super::layout::Frame) {
     let mut open = true;
     let first = 380.0 * layout.scale;
-    let at = [layout.width * 0.2, layout.height * 0.35];
+    let at = [layout.width * 0.2, layout.top()];
     let (at, put) = layout.place(&editor.overview_map.at, ui, at, Condition::FirstUseEver);
     let (size, grown) = layout.sized(
         &editor.overview_map.at,

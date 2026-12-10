@@ -16,6 +16,8 @@ mod file_choice;
 #[cfg(debug_ui)]
 mod float;
 #[cfg(debug_ui)]
+mod flow;
+#[cfg(debug_ui)]
 mod foreign_mod;
 #[cfg(debug_ui)]
 mod ghost;
@@ -102,6 +104,8 @@ mod stage_ui;
 mod state;
 #[cfg(debug_ui)]
 mod status;
+#[cfg(debug_ui)]
+mod texture_pick;
 #[cfg(debug_ui)]
 mod thumbs;
 #[cfg(debug_ui)]
