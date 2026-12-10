@@ -2267,10 +2267,9 @@ fn split_option(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[usize]) {
     let inner = |k: &&usize| **k > 0 && **k + 1 < line.points.len();
     let mut on = chosen
         .iter()
-        .filter(inner)
-        .next()
+        .find(inner)
         .is_some_and(|&k| line.points[k].split);
-    let none = chosen.iter().filter(inner).next().is_none();
+    let none = chosen.iter().find(inner).is_none();
     ui.new_line();
     let toggled = super::greyed::unless(
         ui,

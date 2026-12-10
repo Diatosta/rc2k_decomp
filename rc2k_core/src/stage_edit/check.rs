@@ -147,7 +147,8 @@ pub fn timing(image: &CourseImage) -> Option<Vec<f64>> {
     for &n in &chain {
         let here = place(n)?;
         if let Some(b) = before.filter(|_| started) {
-            way += (here[0] - b[0]).hypot(here[1] - b[1]);
+            let (dx, dz) = (here[0] - b[0], here[1] - b[1]);
+            way += (dx * dx + dz * dz).sqrt();
         }
         before = Some(here);
         if image.faces[n as usize][CHECK] == TIMED {
