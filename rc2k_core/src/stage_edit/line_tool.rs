@@ -367,26 +367,16 @@ pub fn set_corner(line: &mut Line, selected: &BTreeSet<usize>, on: bool, mm: i32
 /// Why a line that is not a road is not turned round.
 const NOT_A_ROAD: &str = "only a road line has a direction to turn round";
 
-/// Why the road line `line` cannot be turned round (`reverse`), if it cannot: the main road keeps
-/// its direction (the route, the start and the finish are laid along it), a line that is not a
-/// road has none to turn, and a section's pictures turned against the road would have to be
-/// turned again.
+/// Why the road line `line` cannot have its race direction reversed (`reverse`), if it cannot: only
+/// the main road has a direction (the start, the finish, the route and the timed places are laid
+/// along it).
 pub fn why_not_reversed(line: &Line) -> Option<String> {
     let Spec::Road(road) = line.spec else {
         return Some(NOT_A_ROAD.to_owned());
     };
-    if road.main {
+    if !road.main {
         return Some(
-            "the main road runs from the stage's start to its finish: make another road line the main road first"
-                .to_owned(),
-        );
-    }
-    if line.points.iter().any(|p| {
-        p.section
-            .is_some_and(|s| !s.turns.is_default() || s.sidewalks.kerb_look.is_some())
-    }) {
-        return Some(
-            "a section of the road turns its pictures against the road or has its own kerb picture, which would face the wrong way if the road were turned round: reset the pictures' turns first"
+            "only the main road has a race direction (a secondary road has no start or finish)"
                 .to_owned(),
         );
     }
@@ -394,7 +384,8 @@ pub fn why_not_reversed(line: &Line) -> Option<String> {
 }
 
 /// The section as a driver going the other way along the road has it: the ground and the sidewalk
-/// on the left are on the right.
+/// on the left are on the right, and the pictures' turns are mirrored along the road so that they
+/// lie the same way on the ground.
 fn mirrored_section(mut s: RoadSection) -> RoadSection {
     std::mem::swap(&mut s.ground_left, &mut s.ground_right);
     s.sidewalks.sides = match s.sidewalks.sides {
@@ -402,19 +393,22 @@ fn mirrored_section(mut s: RoadSection) -> RoadSection {
         Sides::Right => Sides::Left,
         other => other,
     };
+    s.turns = s.turns.reversed_along();
     s
 }
 
-/// The secondary road line turned round: the same road, its first point the last. A point keeps
-/// its height, bend, kerb radius and ford; a section, which holds from its point on, now holds
-/// from the point at its far end (and the road's own looks before the first section take the
-/// place of what it had); a gap before a point is now after it. Refused with the reason
-/// (`why_not_reversed`).
+/// The main road line with its race direction reversed: the same road, its first point the last,
+/// so the start and the finish swap (the timed places, the checkpoints, the cameras and the route
+/// follow when the road is applied again). A point keeps its height, bend, kerb radius, ford and
+/// split mark; a section, which holds from its point on, now holds from the point at its far end,
+/// with its sides swapped and its pictures' turns mirrored (the road's own looks before the first
+/// section take the place of what it had); a gap before a point is now after it. Refused with the
+/// reason (`why_not_reversed`).
 pub fn reverse(line: &mut Line) -> Result<(), String> {
     if let Some(why) = why_not_reversed(line) {
         return Err(why);
     }
-    let Spec::Road(road) = line.spec else {
+    let Spec::Road(mut road) = line.spec else {
         return Err(NOT_A_ROAD.to_owned());
     };
     let n = line.points.len();
@@ -441,14 +435,22 @@ pub fn reverse(line: &mut Line) -> Result<(), String> {
         line.points[n - k].gap = gaps[k];
     }
     let sectioned = spans.len() > 1;
-    for (first, last, section) in spans {
-        // A stretch with no length has no section to start (a section at the last point).
-        if first == last {
-            continue;
+    if sectioned {
+        for (first, last, section) in spans {
+            // A stretch with no length has no section to start (a section at the last point).
+            if first != last {
+                line.points[n - 1 - last].section = Some(mirrored_section(section));
+            }
         }
-        if sectioned {
-            line.points[n - 1 - last].section = Some(mirrored_section(section));
+        // A section at the start that is only the road's own settings says nothing.
+        if let Some(first) = line.points.first_mut()
+            && first.section == Some(RoadSection::of_road(&road))
+        {
+            first.section = None;
         }
+    } else {
+        road.turns = road.turns.reversed_along();
+        line.spec = Spec::Road(road);
     }
     Ok(())
 }
@@ -1602,5 +1604,90 @@ mod tests {
         assert_eq!(kerb_field(&side, &road, 2), Some(0));
         let main = Road { main: true, ..road };
         assert_eq!(kerb_field(&side, &main, 0), None);
+    }
+
+    /// A main road of four points with a section on the second and a split on the third.
+    fn sectioned_main() -> Line {
+        let mut line = Line::new(1, Spec::Road(Road::default()));
+        line.points = [(0, 0), (10_000, 0), (20_000, 5_000), (30_000, 5_000)]
+            .iter()
+            .map(|&(x, z)| LinePoint::new(x, z))
+            .collect();
+        let mut town = RoadSection::of_road(&Road::default());
+        town.sidewalks.sides = Sides::Left;
+        town.ground_left = 1000;
+        town.ground_right = 6000;
+        town.turns.sidewalk = PictureTurn::Across;
+        line.points[1].section = Some(town);
+        line.points[2].split = true;
+        line.points[2].height = Some(1500);
+        line.points[3].gap = true;
+        line
+    }
+
+    #[test]
+    fn reversing_the_race_direction_twice_is_the_identity() {
+        let line = sectioned_main();
+        let mut twice = line.clone();
+        reverse(&mut twice).unwrap();
+        assert_ne!(twice.points, line.points);
+        reverse(&mut twice).unwrap();
+        assert_eq!(twice.points, line.points);
+        assert_eq!(twice.spec, line.spec);
+        // And a road with no sections.
+        let mut plain = sectioned_main();
+        for p in &mut plain.points {
+            p.section = None;
+        }
+        let mut twice = plain.clone();
+        reverse(&mut twice).unwrap();
+        reverse(&mut twice).unwrap();
+        assert_eq!(twice.points, plain.points);
+        assert_eq!(twice.spec, plain.spec);
+    }
+
+    #[test]
+    fn reversing_swaps_the_start_and_the_finish_and_the_placed_splits_follow() {
+        let line = sectioned_main();
+        let mut r = line.clone();
+        reverse(&mut r).unwrap();
+        let at = |l: &Line| l.points.iter().map(|p| (p.x, p.z)).collect::<Vec<_>>();
+        let mut want = at(&line);
+        want.reverse();
+        assert_eq!(at(&r), want);
+        // The split on the third point is on the second; the fixed height went with it.
+        assert!(r.points[1].split && r.points[1].height == Some(1500));
+        assert!(!r.points[2].split);
+        // The gap before the last point is now before the point that was before it.
+        assert!(r.points[1].gap && !r.points[3].gap);
+    }
+
+    #[test]
+    fn reversing_swaps_a_sections_sides_and_mirrors_its_turns() {
+        let line = sectioned_main();
+        let mut r = line.clone();
+        reverse(&mut r).unwrap();
+        // The section held from the second point to the end: now from the start to the third.
+        let s = r.points[0].section.unwrap();
+        assert_eq!(s.sidewalks.sides, Sides::Right);
+        assert_eq!((s.ground_left, s.ground_right), (6000, 1000));
+        assert_eq!(s.turns.sidewalk, PictureTurn::AcrossMirrored);
+        // The stretch before it (the road's own) holds from the third point on, mirrored.
+        let own = r.points[2].section.unwrap();
+        assert_eq!(own.sidewalks.sides, Sides::None);
+        assert_eq!(own.turns.verge, PictureTurn::AlongMirrored);
+        assert!(r.points[1].section.is_none() && r.points[3].section.is_none());
+    }
+
+    #[test]
+    fn only_the_main_road_has_a_race_direction() {
+        let mut line = sectioned_main();
+        line.spec = Spec::Road(Road {
+            main: false,
+            ..Road::default()
+        });
+        assert!(why_not_reversed(&line).is_some());
+        assert!(reverse(&mut line).is_err());
+        assert!(why_not_reversed(&sectioned_main()).is_none());
     }
 }

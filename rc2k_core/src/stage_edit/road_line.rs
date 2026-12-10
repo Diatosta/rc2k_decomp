@@ -2871,7 +2871,6 @@ mod tests {
     use super::super::line_tool;
     use super::super::lines::Spec;
     use super::super::over;
-    use super::super::road_sections::DEFAULT_GROUND;
     use super::*;
 
     fn settings() -> Road {
@@ -6522,15 +6521,12 @@ mod tests {
     fn a_road_turned_round_is_the_same_road() {
         let roads = loop_road(Some(3000));
         let mut turned = roads.clone();
-        let (arm, _) = &mut turned[1];
-        let before = arm.points.clone();
-        line_tool::reverse(arm).unwrap();
+        let (main, _) = &mut turned[0];
+        let before = main.points.clone();
+        line_tool::reverse(main).unwrap();
         let mut back = before.clone();
         back.reverse();
-        assert_eq!(arm.points, back);
-        // The kerb radii went with their points: the T's is now at the end.
-        assert_eq!(arm.points[6].corner, Some(3000));
-        assert_eq!(arm.points[0].corner, Some(3000));
+        assert_eq!(main.points, back);
         let first = stage_of(&roads).unwrap();
         let second = stage_of(&turned).unwrap();
         let extent = |m: &Built| {
@@ -6551,32 +6547,9 @@ mod tests {
             assert!((a.0[axis] - b.0[axis]).abs() < 655 && (a.1[axis] - b.1[axis]).abs() < 655);
         }
         assert_eq!(solid_overlaps(&second), vec![]);
-        let (arm, _) = &mut turned[1];
-        line_tool::reverse(arm).unwrap();
-        assert_eq!(arm.points, before);
-    }
-
-    #[test]
-    fn the_main_road_is_not_turned_round_and_sections_follow_their_stretch() {
-        let mut roads = loop_road(Some(3000));
-        assert!(line_tool::reverse(&mut roads[0].0).is_err());
-        let (arm, road) = &mut roads[1];
-        let mut wide = RoadSection::of_road(road);
-        wide.half_width = 5000;
-        wide.ground_left = 1000;
-        arm.points[2].section = Some(wide);
-        line_tool::reverse(arm).unwrap();
-        // The wide stretch ran from point 2 to the end of seven points: it now runs from the
-        // start to point 4 (so it starts at the first point, with its sides swapped), and the
-        // stretch before it, the road's own, starts at point 4.
-        let first = arm.points[0].section.unwrap();
-        assert_eq!(
-            (first.half_width, first.ground_left, first.ground_right),
-            (5000, DEFAULT_GROUND, 1000)
-        );
-        assert_eq!(arm.points[4].section.unwrap().half_width, road.half_width);
-        let others = [1, 2, 3, 5, 6];
-        assert!(others.iter().all(|&k| arm.points[k].section.is_none()));
+        let (main, _) = &mut turned[0];
+        line_tool::reverse(main).unwrap();
+        assert_eq!(main.points, before);
     }
 
     /// How many legs of hubs each road of `roads` has (a road that starts and ends at hubs has two).
