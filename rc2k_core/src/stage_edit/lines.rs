@@ -19,6 +19,7 @@ use super::lines_follow::{CornerGraph, LEAST_REACH, MOST_REACH};
 use super::lines_tie::Tie;
 use super::look::{AddedFace, Look, NO_LIGHT, NOT_DRIVEN_ON};
 use super::road_ford::Ford;
+use super::road_height;
 use super::road_line::{self, Road};
 use super::road_sections::RoadSection;
 use crate::math::portable;
@@ -64,6 +65,18 @@ pub struct LinePoint {
     /// The height in millimetres when the point fixes it; the ground's height otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height: Option<i32>,
+    /// For a road line's point with a fixed height: the height is a bump (it eases back to the
+    /// height the road would have without it, over `reach_before` and `reach_after`; consecutive
+    /// bump points make one stretch) and not a slope (the road runs smoothly on to the next
+    /// points that fix a height).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bump: bool,
+    /// A bump's reach before and after it in millimetres (a stretch of bump points has its first
+    /// point's before and its last point's after); none is `road_height::DEFAULT_REACH`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reach_before: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reach_after: Option<i32>,
     /// Whether the line curves through the point (else it is a corner).
     #[serde(default)]
     pub smooth: bool,
@@ -103,6 +116,9 @@ impl LinePoint {
             x,
             z,
             height: None,
+            bump: false,
+            reach_before: None,
+            reach_after: None,
             smooth: true,
             section: None,
             ford: None,
@@ -436,6 +452,12 @@ impl Line {
             h.int(i64::from(p.x));
             h.int(i64::from(p.z));
             h.int(p.height.map_or(i64::MIN, i64::from));
+            // A line with no bump hashes as it did before bumps were.
+            if p.bump || p.reach_before.is_some() || p.reach_after.is_some() {
+                h.int(i64::from(p.bump));
+                h.int(p.reach_before.map_or(i64::MIN, i64::from));
+                h.int(p.reach_after.map_or(i64::MIN, i64::from));
+            }
             h.int(i64::from(p.smooth));
             if p.gap {
                 h.int(7);
@@ -686,6 +708,20 @@ impl Line {
                     }
                 }
                 for (n, p) in self.points.iter().enumerate() {
+                    for (what, reach) in [("before", p.reach_before), ("after", p.reach_after)] {
+                        if let Some(mm) = reach
+                            && !road_height::REACHES.contains(&mm)
+                        {
+                            return Some(format!(
+                                "{}, point {}: the bump's reach {what} it is {:.1} m, it must be {:.0} to {:.0} m",
+                                self.label(),
+                                n + 1,
+                                f64::from(mm) / MM,
+                                f64::from(*road_height::REACHES.start()) / MM,
+                                f64::from(*road_height::REACHES.end()) / MM
+                            ));
+                        }
+                    }
                     let Some(mm) = p.corner else { continue };
                     let metres = f64::from(mm) / MM;
                     if !(0.0..=road_line::MOST_RADIUS).contains(&metres) {
