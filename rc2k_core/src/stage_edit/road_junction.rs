@@ -3785,4 +3785,26 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn a_hub_at_a_square_corner_with_a_side_road_lays_the_kerbs_of_every_corner() {
+        // The main road turns a square corner at (300, 0); a side road leaves it from the corner's
+        // point at an angle that makes sharp and rounded corners meet at one hub.
+        for (corner, mouth) in [(0, 0), (3000, 3000), (3000, 0), (0, 3000)] {
+            let mut main = with_sidewalks(line(1, &[(0, 0), (300, 0), (300, 300)], true));
+            main.0.points[1].corner = Some(corner);
+            let mut side = with_sidewalks(line(2, &[(300, 0), (450, -110), (600, -110)], false));
+            side.0.points[0].corner = Some(mouth);
+            let built = stage(&[main, side])
+                .unwrap_or_else(|e| panic!("corner {corner} mouth {mouth}: {e}"));
+            assert_eq!(course_problem(&built.image.pack()), None);
+            assert_eq!(cracks(&built, Band::Road), 0);
+            assert_eq!(cracks(&built, Band::Sidewalk), 0);
+            // Every kerb face of the stage keeps the kerb's height or comes down along a corner
+            // whose other road has none: none is taller than the kerb.
+            for k in band_faces(&built, Band::Kerb) {
+                assert!(kerb_height(&k) < 0.15 + 1.0e-3, "{k:?}");
+            }
+        }
+    }
 }

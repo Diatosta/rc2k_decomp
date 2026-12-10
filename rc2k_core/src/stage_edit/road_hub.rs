@@ -1273,7 +1273,7 @@ impl Hub {
             for (m, w) in positions.windows(2).enumerate() {
                 let band = Self::line_at(station, si, w[0]).band;
                 let rings = if band == Band::Kerb {
-                    kerb_rings(&chains[m], &chains[m + 1])?
+                    strip_raw(&chains[m], &chains[m + 1])
                 } else {
                     into_quads(strip(&chains[m], &chains[m + 1]))
                 };
@@ -1706,22 +1706,16 @@ fn pad_walks(cuts: &[LegStations]) -> Vec<LegStations> {
         .collect()
 }
 
-/// The faces of a kerb round a gap: the line at the kerb's foot and the one at its top have the
-/// same vertices along the gap, so the faces are the quadrilaterals between them in pairs.
-fn kerb_rings(foot: &[Vert], top: &[Vert]) -> Result<Vec<Vec<Vert>>, EditError> {
-    if foot.len() != top.len() || foot.iter().zip(top).any(|(a, b)| !same_key(a.key, b.key)) {
-        return Err(EditError::new(
-            "the kerb of a junction's corner has a foot and a top with different vertices",
-        ));
-    }
-    Ok(foot
-        .windows(2)
-        .zip(top.windows(2))
-        .map(|(f, t)| vec![f[0], f[1], t[1], t[0]])
-        .collect())
+fn strip(inner: &[Vert], outer: &[Vert]) -> Vec<Vec<Vert>> {
+    strip_raw(inner, outer)
+        .into_iter()
+        .filter_map(tidy)
+        .collect()
 }
 
-fn strip(inner: &[Vert], outer: &[Vert]) -> Vec<Vec<Vert>> {
+/// The faces between two lines of vertices as `strip` makes them, each as it comes (a kerb's
+/// faces stand upright or lean, and have no worth-while area seen from above).
+fn strip_raw(inner: &[Vert], outer: &[Vert]) -> Vec<Vec<Vert>> {
     let mut out: Vec<Vec<Vert>> = Vec::new();
     if inner.is_empty() || outer.is_empty() {
         return out;
@@ -1749,7 +1743,7 @@ fn strip(inner: &[Vert], outer: &[Vert]) -> Vec<Vec<Vert>> {
                 vec![inner[i], outer[j], outer[j - 1]]
             }
         };
-        out.extend(tidy(ring));
+        out.push(ring);
     }
     out
 }
