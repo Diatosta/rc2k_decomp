@@ -1169,6 +1169,84 @@ fn hubs_of(
     ranges: &mut [(f64, f64, f64)],
     out: &mut Junctions,
 ) -> Result<(), EditError> {
+    // Hubs that come too near one another along a road are laid again, each with less ground
+    // and then smaller kerbs, until their spans along the road are apart.
+    let mut squeeze: Vec<usize> = Vec::new();
+    loop {
+        let mut tried_preps = preps.to_vec();
+        let mut tried_found = found.clone();
+        let mut tried_ranges = ranges.to_vec();
+        let mut tried_out = out.clone();
+        let clashes = hubs_once(
+            &mut tried_preps,
+            &mut tried_found,
+            &mut tried_ranges,
+            &mut tried_out,
+            &mut squeeze,
+        )?;
+        if clashes.is_empty() {
+            preps.clone_from_slice(&tried_preps);
+            *found = tried_found;
+            ranges.copy_from_slice(&tried_ranges);
+            *out = tried_out;
+            return Ok(());
+        }
+        let mut more = false;
+        for c in &clashes {
+            for g in [c.groups.0, c.groups.1] {
+                if squeeze[g] + 1 < SQUEEZES.len() {
+                    squeeze[g] += 1;
+                    more = true;
+                }
+            }
+        }
+        if !more {
+            let c = &clashes[0];
+            return Err(EditError::new(format!(
+                "{}: the junctions {:.0} m and {:.0} m along it are too close, even with the least ground and the smallest kerbs: move one of them at least {:.0} m further from the other",
+                preps[c.road].label,
+                c.ways.0,
+                c.ways.1,
+                c.overlap + 1.0
+            )));
+        }
+    }
+}
+
+/// How a hub is squeezed to fit the room it has along its roads: the most the far mouths of a
+/// leg may be from the centre, the least ground laid beside the junction and the largest kerb
+/// radius, each in metres. Each step is tighter than the one before.
+const SQUEEZES: [(f64, f64, f64); 8] = [
+    (road_hub::FAR_CAP, road_hub::LEAST_GROUND, f64::INFINITY),
+    (40.0, 4.0, f64::INFINITY),
+    (20.0, 3.0, f64::INFINITY),
+    (10.0, road_hub::SQUEEZED_GROUND, f64::INFINITY),
+    (0.0, road_hub::SQUEEZED_GROUND, f64::INFINITY),
+    (0.0, road_hub::SQUEEZED_GROUND, 2.0),
+    (0.0, road_hub::SQUEEZED_GROUND, 1.0),
+    (0.0, road_hub::SQUEEZED_GROUND, 0.0),
+];
+
+/// Two hubs whose spans along a road overlap.
+struct Clash {
+    groups: (usize, usize),
+    road: usize,
+    /// The ways of the two hubs' centres.
+    ways: (f64, f64),
+    /// By how many metres the spans overlap.
+    overlap: f64,
+}
+
+/// The hubs laid once, each at the squeeze its group is given (the steps of `SQUEEZES`; a group
+/// not yet listed has the first), and the hubs that are too near one another along a road.
+fn hubs_once(
+    preps: &mut [Prep],
+    found: &mut Vec<Meeting>,
+    ranges: &mut [(f64, f64, f64)],
+    out: &mut Junctions,
+    squeeze: &mut Vec<usize>,
+) -> Result<Vec<Clash>, EditError> {
+    let mut spans: Vec<(usize, usize, f64, f64, f64)> = Vec::new();
     let mut groups: Vec<Group> = Vec::new();
     for (k, prep) in preps.iter().enumerate() {
         for (c, m) in prep.centre.mitres.iter().enumerate() {
@@ -1234,7 +1312,9 @@ fn hubs_of(
             found[fi].dup = true;
         }
     }
-    for g in groups {
+    squeeze.resize(groups.len(), 0);
+    for (gi, g) in groups.into_iter().enumerate() {
+        let (far_cap, least_ground, most_kerb) = SQUEEZES[squeeze[gi]];
         let host = &preps[g.host];
         let mut legs: Vec<LegSpec> = Vec::new();
         match g.mitre {
@@ -1287,11 +1367,15 @@ fn hubs_of(
         }
         let crossing = g.arms.iter().any(|&fi| !found[fi].arm_ends);
         let host_label = preps[g.host].label.clone();
+        for leg in &mut legs {
+            leg.kerb = leg.kerb.min(most_kerb);
+        }
         let solve = |cap: f64, curves: Option<Vec<road_hub::LegCurve>>| match Hub::solve(
             g.centre,
             legs.clone(),
             &host_label,
-            cap,
+            cap.min(far_cap),
+            least_ground,
             curves,
         ) {
             Ok(hub) => Ok(Some(hub)),
@@ -1451,25 +1535,58 @@ fn hubs_of(
                 }
             }
         }
+        for road in roads_of(&hub) {
+            let reach = |forward: bool| {
+                hub.legs
+                    .iter()
+                    .zip(&hub.zones)
+                    .filter(|(l, _)| l.road == road && l.forward == forward)
+                    .map(|(_, z)| z.far)
+                    .fold(0.0, f64::max)
+            };
+            let way = hub
+                .legs
+                .iter()
+                .find(|l| l.road == road)
+                .map_or(0.0, |l| l.way);
+            spans.push((gi, road, way, way - reach(false), way + reach(true)));
+        }
         out.hubs.push(HubPlan { hub, refs });
     }
-    // Two hubs on one road keep their zones apart.
-    for (k, plan) in out.plans.iter().enumerate() {
-        let mut zones: Vec<(f64, f64)> = plan.legs.iter().map(LegZone::range).collect();
-        zones.sort_by(|a, b| a.0.total_cmp(&b.0));
-        for w in zones.windows(2) {
-            if w[1].0 < w[0].1 - 1.0e-6 && w[1].0 > w[0].0 + 1.0e-6 {
-                return Err(EditError::new(format!(
-                    "{}: two junctions are {:.0} m apart along it, they need {:.0} m",
-                    preps[k].label,
-                    w[1].0 - w[0].0,
-                    w[0].1 - w[0].0
-                )));
+    found.retain(|m| !m.dup);
+    let mut clashes: Vec<Clash> = Vec::new();
+    for (a, x) in spans.iter().enumerate() {
+        for y in &spans[a + 1..] {
+            if x.0 == y.0 || x.1 != y.1 {
+                continue;
+            }
+            let overlap = x.4.min(y.4) - x.3.max(y.3);
+            if overlap > CLASH_LEAST {
+                let (first, second) = if x.2 <= y.2 { (x, y) } else { (y, x) };
+                clashes.push(Clash {
+                    groups: (x.0, y.0),
+                    road: x.1,
+                    ways: (first.2, second.2),
+                    overlap,
+                });
             }
         }
     }
-    found.retain(|m| !m.dup);
-    Ok(())
+    Ok(clashes)
+}
+
+/// The least overlap of two hubs' spans along a road that is one, in metres.
+const CLASH_LEAST: f64 = 1.0e-3;
+
+/// The roads a hub's legs are along, each once.
+fn roads_of(hub: &Hub) -> Vec<usize> {
+    let mut roads: Vec<usize> = Vec::new();
+    for l in &hub.legs {
+        if !roads.contains(&l.road) {
+            roads.push(l.road);
+        }
+    }
+    roads
 }
 
 /// How far beyond a leg's far mouth its ground is laid as the junction's own, in metres.
