@@ -39,7 +39,9 @@ pub fn wanted(key: &str) -> Option<Wanted> {
         "pcx" => Some(Wanted::Head(pcx::HEADER_LEN)),
         // A texture's picture is big (a PNG of 2048 x 2048 takes 65 ms to inflate): its header
         // is looked at, and the data when the picture is loaded.
-        "png" if is_texture(key) => Some(Wanted::Head(crate::gfx::big_picture::PNG_HEADER_BYTES)),
+        "png" if is_texture(key) || is_menu_picture(key) => {
+            Some(Wanted::Head(crate::gfx::big_picture::PNG_HEADER_BYTES))
+        }
         "png" | "ro3" => Some(Wanted::Whole),
         "wav" => Some(Wanted::Head(SOUND_HEAD)),
         _ => None,
@@ -51,7 +53,7 @@ pub fn wanted(key: &str) -> Option<Wanted> {
 pub fn check(key: &str, bytes: &[u8]) -> Result<(), String> {
     match extension(key).as_str() {
         "pcx" => picture_pcx(bytes),
-        "png" if is_texture(key) => texture_png(bytes),
+        "png" if is_texture(key) || is_menu_picture(key) => texture_png(bytes),
         "png" => picture_png(bytes),
         "wav" => sound(bytes),
         "ro3" => model(bytes),
@@ -69,6 +71,12 @@ fn is_texture(path: &str) -> bool {
         && name[2..].split_once('.').is_some_and(|(digits, _)| {
             !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
         })
+}
+
+/// Whether the file is a stage's own menu picture (`stages/<id>/menu.png`): a PNG with alpha that the
+/// stage page reads itself, checked when it is shown.
+fn is_menu_picture(key: &str) -> bool {
+    super::stage::split_key(key).is_some_and(|(_, file)| file == super::stage::MENU_PICTURE)
 }
 
 /// A texture's PNG: the header of what the replacement pictures' reader takes, of any size.
@@ -258,6 +266,9 @@ mod tests {
         depth16[24] = 16;
         assert!(check("files/a/tx0900.png", &depth16).is_err());
         assert!(!is_texture("files/g/text0.png"));
+        // A stage's menu picture is looked at as a texture's PNG is, not as a screen.
+        assert!(is_menu_picture("stages/flat/menu.png") && !is_menu_picture("files/g/menu.png"));
+        assert_eq!(wanted("stages/flat/menu.png"), Some(head));
     }
 
     #[test]

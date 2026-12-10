@@ -60,7 +60,68 @@ pub fn encode_rgb_fast(width: u32, height: u32, rgb: &[u8]) -> Vec<u8> {
 /// A PNG as `encode_rgb` makes it, its rows filtered by `filter` and deflated at `level` (1 the
 /// fastest, 10 the smallest).
 pub fn encode_rgb_with(width: u32, height: u32, rgb: &[u8], filter: Filter, level: u8) -> Vec<u8> {
-    let row = PIXEL * width as usize;
+    encode_with(width, height, rgb, (PIXEL, 2), filter, level, &[])
+}
+
+/// A PNG of `width` x `height` pixels from `rgba`, four bytes (red, green, blue, alpha) a pixel,
+/// rows from the top without padding. `rgba` must hold exactly `4 * width * height` bytes.
+pub fn encode_rgba(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
+    encode_with(width, height, rgba, (4, 6), Filter::None, 6, &[])
+}
+
+/// `encode_rgba` with text chunks (`tEXt`: a key of 1 to 79 Latin-1 letters, a value) before the data.
+pub fn encode_rgba_with_text(
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+    text: &[(&str, &str)],
+) -> Vec<u8> {
+    encode_with(width, height, rgba, (4, 6), Filter::None, 6, text)
+}
+
+/// The value of the text chunk `key` of a PNG file, if it has one (the first of that key).
+pub fn text_of(file: &[u8], key: &str) -> Option<String> {
+    let mut at = SIGNATURE.len();
+    while let Some(head) = file.get(at..at + 8) {
+        let length = u32::from_be_bytes(head[..4].try_into().ok()?) as usize;
+        let body = file.get(at + 8..(at + 8).checked_add(length)?)?;
+        if &head[4..] == b"tEXt" {
+            let (name, value) = body.split_once_at_nul()?;
+            if name == key.as_bytes() {
+                return Some(String::from_utf8_lossy(value).into_owned());
+            }
+        }
+        if &head[4..] == b"IDAT" || &head[4..] == b"IEND" {
+            return None;
+        }
+        at += 12 + length;
+    }
+    None
+}
+
+trait SplitNul {
+    fn split_once_at_nul(&self) -> Option<(&[u8], &[u8])>;
+}
+
+impl SplitNul for [u8] {
+    fn split_once_at_nul(&self) -> Option<(&[u8], &[u8])> {
+        let at = self.iter().position(|&b| b == 0)?;
+        Some((&self[..at], &self[at + 1..]))
+    }
+}
+
+/// The PNG of pixels of the `(bytes, colour)` given: the bytes a pixel takes and the PNG colour type
+/// (2 or 6).
+fn encode_with(
+    width: u32,
+    height: u32,
+    rgb: &[u8],
+    (bytes, colour): (usize, u8),
+    filter: Filter,
+    level: u8,
+    text: &[(&str, &str)],
+) -> Vec<u8> {
+    let row = bytes * width as usize;
     assert_eq!(rgb.len(), row * height as usize, "the pixels' size");
     let mut raw = Vec::with_capacity((row + 1) * height as usize);
     let mut above: &[u8] = &[];
@@ -69,8 +130,8 @@ pub fn encode_rgb_with(width: u32, height: u32, rgb: &[u8], filter: Filter, leve
         match filter {
             Filter::None => raw.extend_from_slice(line),
             Filter::Sub => {
-                raw.extend_from_slice(&line[..PIXEL.min(line.len())]);
-                raw.extend((PIXEL..line.len()).map(|i| line[i].wrapping_sub(line[i - PIXEL])));
+                raw.extend_from_slice(&line[..bytes.min(line.len())]);
+                raw.extend((bytes..line.len()).map(|i| line[i].wrapping_sub(line[i - bytes])));
             }
             Filter::Up => {
                 if above.is_empty() {
@@ -85,9 +146,16 @@ pub fn encode_rgb_with(width: u32, height: u32, rgb: &[u8], filter: Filter, leve
     let mut head = Vec::with_capacity(13);
     head.extend_from_slice(&width.to_be_bytes());
     head.extend_from_slice(&height.to_be_bytes());
-    head.extend_from_slice(&[8, 2, 0, 0, 0]);
+    head.extend_from_slice(&[8, colour, 0, 0, 0]);
     let mut out = SIGNATURE.to_vec();
     chunk(&mut out, b"IHDR", &head);
+    for (key, value) in text {
+        chunk(
+            &mut out,
+            b"tEXt",
+            &[key.as_bytes(), &[0], value.as_bytes()].concat(),
+        );
+    }
     chunk(&mut out, b"IDAT", &compress_to_vec_zlib(&raw, level));
     chunk(&mut out, b"IEND", &[]);
     out
@@ -97,6 +165,27 @@ pub fn encode_rgb_with(width: u32, height: u32, rgb: &[u8], filter: Filter, leve
 mod tests {
     use super::*;
     use miniz_oxide::inflate::decompress_to_vec_zlib;
+
+    #[test]
+    fn a_picture_with_alpha_reads_back() {
+        let rgba = [10, 20, 30, 0, 40, 50, 60, 255];
+        let png = encode_rgba(2, 1, &rgba);
+        let read = crate::gfx::big_picture::decode_png(&png).unwrap();
+        assert_eq!((read.width, read.height), (2, 1));
+        assert_eq!(read.pixels, vec![0x000A_141E, 0xFF28_323C]);
+    }
+
+    #[test]
+    fn a_text_chunk_is_written_and_found_and_the_picture_still_reads() {
+        let png = encode_rgba_with_text(1, 1, &[1, 2, 3, 4], &[("note", "a b c")]);
+        assert_eq!(text_of(&png, "note").as_deref(), Some("a b c"));
+        assert_eq!(text_of(&png, "other"), None);
+        assert_eq!(text_of(&encode_rgba(1, 1, &[0; 4]), "note"), None);
+        assert_eq!(
+            crate::gfx::big_picture::decode_png(&png).unwrap().pixels,
+            vec![0x0401_0203]
+        );
+    }
 
     #[test]
     fn the_check_sum_is_the_standard_one() {

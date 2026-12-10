@@ -23,6 +23,18 @@ pub struct Sidecar {
     pub list: String,
     /// The check number of the stage's course file the pair goes with.
     pub check: u32,
+    /// What the road lines laid at their last Apply, as a course file, before any hand work was
+    /// put on it: what the player's hand work is told from at the next Apply. None for a stage
+    /// whose roads were not laid by an editor that kept it.
+    pub laid: Option<Vec<u8>>,
+}
+
+impl Sidecar {
+    /// This sidecar with `laid` kept in it.
+    pub fn with_laid(mut self, laid: Option<Vec<u8>>) -> Self {
+        self.laid = laid;
+        self
+    }
 }
 
 /// The check number of a course file.
@@ -120,6 +132,7 @@ pub fn make(
         base: packed.file,
         list: side.to_text(),
         check: check_number(baked),
+        laid: None,
     }))
 }
 

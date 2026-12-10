@@ -36,6 +36,11 @@ pub const PREFS: &str = "localdat";
 /// (NN the base stage's number) while the stage is selected.
 pub const MAP: &str = "map.sq";
 
+/// The stage's own menu picture inside its folder: a 401 x 502 PNG with alpha (the stage editor's
+/// "Make the menu picture" writes it) that the stage page lays over its picture of the country in
+/// place of the base stage's overlay while the stage is chosen.
+pub const MENU_PICTURE: &str = "menu.png";
+
 /// The reference pictures the stage editor kept for a stage inside its folder (the game never read
 /// it). They are no longer kept in a mod (`stage_edit::reference_store`): a mod that holds the file
 /// is refused, and the editor moves it out.
@@ -43,7 +48,14 @@ pub const VIEWS: &str = "views.toml";
 
 /// The files a stage's folder may hold besides its pictures (`picture_number`) and its sections'
 /// looks (`super::sections::is_look_file`).
-const FILES: [&str; 5] = [MANIFEST, COURSE, PREFS, MAP, super::sections::FILE];
+const FILES: [&str; 6] = [
+    MANIFEST,
+    COURSE,
+    PREFS,
+    MAP,
+    MENU_PICTURE,
+    super::sections::FILE,
+];
 
 /// The first and the last picture number a stage's own pictures may have: numbers of the game's
 /// first picture folder that the game has no picture for (and that a picture's alpha partner,
