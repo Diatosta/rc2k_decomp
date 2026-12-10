@@ -19,8 +19,8 @@ pub(super) enum Gift {
     Picture(u16),
     /// The parts of a taken look.
     Look(Taken, Parts),
-    /// The light of the faces' corners stepped (up positive), in every face that uses them.
-    Light(i16),
+    /// The light of the faces' corners set or stepped (up positive), in every face that uses them.
+    Light(LightEdit),
 }
 
 /// Gives `gift` to `faces` (those that are drawn faces that are there), as one step. False, with
@@ -34,7 +34,7 @@ pub(super) fn give(editor: &mut Editor, faces: &[u32], gift: Gift) -> bool {
     match gift {
         Gift::Picture(texture) => picture(editor, &faces, texture),
         Gift::Look(taken, parts) => look(editor, &faces, &taken, parts),
-        Gift::Light(step) => light(editor, &faces, LightEdit::Step(step)),
+        Gift::Light(edit) => light(editor, &faces, edit),
     }
 }
 
@@ -168,12 +168,29 @@ fn look_in_mode(editor: &mut Editor, faces: &[u32], taken: &Taken, parts: Parts)
         });
     }
     if parts.light {
-        let average = taken.lights.iter().map(|&l| u32::from(l)).sum::<u32>() / 4;
-        light(editor, faces, LightEdit::Set(average as u8));
+        if !editor.mode_takes(HostEdits::LIGHT) {
+            editor.program_looks_refused("the corner lights of this course cannot be changed here");
+            return false;
+        }
+        light_corners(editor, faces, taken.lights);
     }
     editor.message =
         "the look is given (the mode's document keeps it; the course is built again)".to_owned();
     wants_edits.0 || wants_edits.1 || parts.light
+}
+
+/// The most faces one request for the mode's entries names (the mode answers for this many).
+const MOST_ASKED: usize = 96;
+
+/// The mode asked to give the faces' corners the lights `lights` (one for each corner of a face,
+/// as taken), in its own entries.
+fn light_corners(editor: &mut Editor, faces: &[u32], lights: [u8; 4]) {
+    for chunk in faces.chunks(MOST_ASKED) {
+        editor.ask_mode(HostEditIn::LightCorners {
+            lights,
+            faces: chunk.to_vec(),
+        });
+    }
 }
 
 /// The most faces the mode's light command takes picked at once.
@@ -206,6 +223,10 @@ pub(super) fn next_light_chunk(editor: &mut Editor) {
 
 /// The light of the corners of `faces` set or stepped, in every face that uses them.
 fn light(editor: &mut Editor, faces: &[u32], edit: LightEdit) -> bool {
+    if let (LightEdit::Set(value), true) = (edit, editor.mode_takes(HostEdits::LIGHT)) {
+        light_corners(editor, faces, [value; 4]);
+        return true;
+    }
     if editor.mode_takes(HostEdits::LIGHT) {
         // The mode lights the corners of the faces picked, a dozen at most: a longer list goes in
         // dozens, one after the other (`next_light_chunk`), each a step of the mode's document.

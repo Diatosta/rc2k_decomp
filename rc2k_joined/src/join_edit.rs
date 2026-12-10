@@ -31,6 +31,11 @@ use super::sculpt_edit::{self, SculptMove};
 /// The farthest a made face's centre may lie from where its name says, in metres.
 pub const FIND_WITHIN: f64 = 0.6;
 
+/// The farthest a made face's centre may lie from where its name says when the face is not of the
+/// picture the name gives (its texture changed after the name was written; the centre does not
+/// change with it), in metres: names hold the centre to a centimetre.
+const SAME_CENTRE: f64 = 0.05;
+
 /// The farthest a made face's corner may lie from the place a merge's other corners are at, for the
 /// corner to be taken for the merge's own when the face it was named by is no longer made, in
 /// metres.
@@ -1300,28 +1305,37 @@ impl<'a> Finder<'a> {
         }
     }
 
-    /// The face the builder made, of picture `kind`, whose centre is nearest `want` (metres), if one
-    /// is within `FIND_WITHIN` of it.
+    /// The face the builder made whose centre is nearest `want` (metres) within `FIND_WITHIN`,
+    /// among those of picture `kind`; with none of that picture, the face with its centre where the
+    /// name says (within `SAME_CENTRE`): a face keeps its name when its texture is changed.
     fn nearest(&self, image: &CourseImage, want: [f64; 3], kind: u16) -> Option<usize> {
         let (cx, cz) = cell(want[0], want[2]);
         let mut best: Option<(f64, usize)> = None;
+        let mut any: Option<(f64, usize)> = None;
         for x in cx - 1..=cx + 1 {
             for z in cz - 1..=cz + 1 {
                 for &(n, c) in self.made(image).get(&(x, z)).into_iter().flatten() {
-                    if texture_of(&image.faces[n]) != kind {
-                        continue;
-                    }
                     let d = ((c[0] - want[0]).powi(2)
                         + (c[1] - want[1]).powi(2)
                         + (c[2] - want[2]).powi(2))
                     .sqrt();
-                    if d <= FIND_WITHIN && best.is_none_or(|b| d < b.0) {
-                        best = Some((d, n));
+                    if d > FIND_WITHIN {
+                        continue;
+                    }
+                    let slot = if texture_of(&image.faces[n]) == kind {
+                        &mut best
+                    } else if d <= SAME_CENTRE {
+                        &mut any
+                    } else {
+                        continue;
+                    };
+                    if slot.is_none_or(|b| d < b.0) {
+                        *slot = Some((d, n));
                     }
                 }
             }
         }
-        best.map(|b| b.1)
+        best.or(any).map(|b| b.1)
     }
 }
 
@@ -3037,6 +3051,30 @@ mod tests {
         let other = FaceKey::Centre { at, kind: 250 };
         let (why, _) = refused(&mut image.clone(), merge(other), &frame);
         assert!(why.contains("no corner of a face of picture 250"), "{why}");
+    }
+
+    #[test]
+    fn a_made_face_is_found_by_its_centre_after_its_texture_changed() {
+        let frame = frame(8);
+        let mut image = straight(8, 0, 0);
+        let face = &image.faces[3];
+        let key = FaceKey::Centre {
+            at: centre_of(&image, face).unwrap(),
+            kind: texture_of(face),
+        };
+        let FaceKey::Centre { at, kind } = key else {
+            unreachable!()
+        };
+        // The name says the old picture; the face has another now.
+        set_textures(&mut image.faces[3], kind + 1, 0);
+        let finder = Finder::new(&frame);
+        assert_eq!(finder.find(&image, &key, 0), Ok(3));
+        // A centre that is not where the name says is no match for another picture.
+        let off = FaceKey::Centre {
+            at: [at[0] + 0.3, at[1], at[2]],
+            kind,
+        };
+        assert!(finder.find(&image, &off, 0).is_err());
     }
 
     #[test]
