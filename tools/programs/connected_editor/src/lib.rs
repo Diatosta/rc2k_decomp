@@ -517,6 +517,11 @@ fn picked_faces(points: &mut Points) -> Result<Vec<(u32, FaceRecord, FaceRef)>, 
 /// The faces numbered `numbers`, drawn ones, with their names (the places of a stage's face's
 /// corners are not asked for: its name has none).
 fn named_faces(numbers: &[u32]) -> Result<Vec<FaceRef>, String> {
+    named_records(numbers).map(|(names, _)| names)
+}
+
+/// The faces numbered `numbers` as `named_faces` has them, with their records.
+fn named_records(numbers: &[u32]) -> Result<(Vec<FaceRef>, Vec<FaceRecord>), String> {
     if numbers.is_empty() {
         return Err("pick a face first".into());
     }
@@ -532,7 +537,7 @@ fn named_faces(numbers: &[u32]) -> Result<Vec<FaceRef>, String> {
         .flat_map(corners_of)
         .collect();
     points.fetch(&corners)?;
-    numbers
+    let names = numbers
         .iter()
         .zip(&records)
         .map(|(n, f)| {
@@ -543,7 +548,8 @@ fn named_faces(numbers: &[u32]) -> Result<Vec<FaceRef>, String> {
             }
             name_of_known(f, &sources, &points)
         })
-        .collect()
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((names, records))
 }
 
 /// A face's name, the places of its corners being known when it needs them.
@@ -638,6 +644,7 @@ fn translate(call: &TranslateIn) -> Vec<Op> {
         HostEditIn::Sculpted { moves } => sculpted(moves),
         HostEditIn::LightTo(value) => light_places(LightBy::To(*value)),
         HostEditIn::LightStep(by) => light_places(LightBy::Step(*by)),
+        HostEditIn::LightCorners { lights, faces } => light_corners(*lights, faces),
     };
     made.unwrap_or_else(|why| vec![status(why, true)])
 }
@@ -1431,6 +1438,51 @@ fn light_places(light: LightBy) -> Result<Vec<Op>, String> {
         },
         status(
             format!("the light of {corners_lit} corner(s) {words}"),
+            false,
+        ),
+    ])
+}
+
+/// The corners of the faces numbered `numbers` given the light each has in `lights` (a taken look's):
+/// the entries each give one light to up to a dozen corners.
+fn light_corners(lights: [u8; 4], numbers: &[u32]) -> Result<Vec<Op>, String> {
+    let (names, records) = named_records(numbers)?;
+    let mut wanted = Vec::new();
+    for (n, f) in records.iter().enumerate() {
+        for (k, &c) in f.corners.iter().enumerate() {
+            // A triangle's fourth corner is its third.
+            if c != NO_CORNER && !(k == 3 && f.corners[..3].contains(&c)) {
+                wanted.push((n, k, lights[k]));
+            }
+        }
+    }
+    let mut ops = Vec::new();
+    for (light, group) in doc_entries::corner_light_groups(&wanted) {
+        let mut corners = Vec::new();
+        let mut refs: Vec<&FaceRef> = Vec::new();
+        for (n, corner) in group {
+            corners.push(CornerRefText {
+                face: names[n].clone(),
+                corner,
+            });
+            refs.push(&names[n]);
+        }
+        ops.push(entry_op(
+            Entry::CornerLight(CornerLightText {
+                corners,
+                to: Some(light),
+                step: None,
+            }),
+            &refs,
+        )?);
+    }
+    Ok(vec![
+        Op::Group {
+            label: "light corners".into(),
+            ops,
+        },
+        status(
+            format!("the light of {} corner(s) set as taken", wanted.len()),
             false,
         ),
     ])

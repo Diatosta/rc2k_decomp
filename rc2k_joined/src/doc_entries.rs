@@ -134,6 +134,30 @@ const MOST_SCULPT_FIELDS: usize = 12;
 /// The most corners a merge entry joins, and so the most places the join editor merges at once
 /// (each place takes one of the 16 questions a call may ask, with the few others it needs).
 pub const MOST_MERGED: usize = 12;
+
+/// The corners to light, each `(face, corner, light)`, grouped for corner-light entries: one group
+/// for each light (in the order the lights first come), at most `MOST_MERGED` corners to a group.
+pub fn corner_light_groups(corners: &[(usize, usize, u8)]) -> Vec<(u8, Vec<(usize, usize)>)> {
+    let mut lights: Vec<u8> = Vec::new();
+    for &(_, _, light) in corners {
+        if !lights.contains(&light) {
+            lights.push(light);
+        }
+    }
+    let mut groups = Vec::new();
+    for light in lights {
+        let of_light: Vec<(usize, usize)> = corners
+            .iter()
+            .filter(|c| c.2 == light)
+            .map(|c| (c.0, c.1))
+            .collect();
+        for chunk in of_light.chunks(MOST_MERGED) {
+            groups.push((light, chunk.to_vec()));
+        }
+    }
+    groups
+}
+
 /// The longest entry list a kind holds.
 const MOST_ENTRIES: u32 = 2048;
 /// The farthest a corner is moved, a stretch's end is along the road and a barrier stands, in
@@ -1991,6 +2015,32 @@ pub fn document_text(entries: &[DocEntry]) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn corner_lights_group_by_value_in_twelves() {
+        let corners: Vec<(usize, usize, u8)> = (0..20)
+            .flat_map(|f| [(f, 0, 255), (f, 1, 255), (f, 2, 55), (f, 3, 55)])
+            .collect();
+        let groups = corner_light_groups(&corners);
+        let sizes: Vec<(u8, usize)> = groups.iter().map(|g| (g.0, g.1.len())).collect();
+        assert_eq!(
+            sizes,
+            [
+                (255, 12),
+                (255, 12),
+                (255, 12),
+                (255, 4),
+                (55, 12),
+                (55, 12),
+                (55, 12),
+                (55, 4)
+            ]
+        );
+        // Each corner is in one group once.
+        let all: usize = groups.iter().map(|g| g.1.len()).sum();
+        assert_eq!(all, 80);
+        assert!(corner_light_groups(&[]).is_empty());
+    }
+
     use super::*;
     use crate::join_edit::OBJECT_KIND;
 

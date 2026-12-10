@@ -14,6 +14,7 @@ use crate::input::held_keys::is_down;
 use crate::platform::ffi::imgui::ui::{Condition, MouseButton, Ui, WindowFlags};
 use rc2k_core::stage_edit::dropper::{Parts, Taken};
 use rc2k_core::stage_edit::image::{Point, UNIT, is_drawn};
+use rc2k_core::stage_edit::light::LightEdit;
 use rc2k_core::stage_edit::paint::{self as rules, FIRST_RADIUS, RADIUS, Stroke, Surface};
 use rc2k_core::stage_edit::pick::pick;
 
@@ -43,10 +44,18 @@ pub enum What {
     Look,
     Lighten,
     Darken,
+    /// Every corner of the faces set to the Light section's value.
+    SetLight,
 }
 
 impl What {
-    pub const ALL: [What; 4] = [What::Picture, What::Look, What::Lighten, What::Darken];
+    pub const ALL: [What; 5] = [
+        What::Picture,
+        What::Look,
+        What::Lighten,
+        What::Darken,
+        What::SetLight,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -54,6 +63,7 @@ impl What {
             What::Look => "taken look",
             What::Lighten => "lighten",
             What::Darken => "darken",
+            What::SetLight => "set light",
         }
     }
 
@@ -63,6 +73,7 @@ impl What {
             What::Look => [1.0, 0.55, 0.2, 0.35],
             What::Lighten => [1.0, 1.0, 0.5, 0.35],
             What::Darken => [0.3, 0.4, 1.0, 0.35],
+            What::SetLight => [0.9, 0.9, 0.9, 0.35],
         }
     }
 }
@@ -395,8 +406,9 @@ fn release(editor: &mut Editor) {
             Some(taken) => Gift::Look(taken, editor.paint.parts),
             None => return,
         },
-        What::Lighten => Gift::Light(editor.paint.light_step as i16),
-        What::Darken => Gift::Light(-(editor.paint.light_step as i16)),
+        What::Lighten => Gift::Light(LightEdit::Step(editor.paint.light_step as i16)),
+        What::Darken => Gift::Light(LightEdit::Step(-(editor.paint.light_step as i16))),
+        What::SetLight => Gift::Light(LightEdit::Set(editor.light_value.clamp(0, 255) as u8)),
     };
     if give(editor, &faces, gift) {
         editor.message = format!("{} face(s) painted: {}", faces.len(), going.what.name());
@@ -541,6 +553,9 @@ fn contents(ui: &Ui, editor: &mut Editor) {
             *LIGHT_STEP.end(),
             &mut tool.light_step,
         );
+    }
+    if tool.what == What::SetLight {
+        ui.slider("Light##paint_set", 0, 255, &mut editor.light_value);
     }
     ui.text_disabled(
         "The wheel sets the radius while X is held. A sweep keeps to faces of the kind it began on \
