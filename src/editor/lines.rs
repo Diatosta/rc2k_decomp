@@ -13,6 +13,7 @@ use rc2k_core::race::extended_course::Extras;
 use rc2k_core::stage_edit::build::TWO_SIDED;
 use rc2k_core::stage_edit::commands::Cmd;
 use rc2k_core::stage_edit::handle::{self, Axis};
+use rc2k_core::stage_edit::image::CourseImage;
 use rc2k_core::stage_edit::image::{Point, UNIT, is_drawn};
 use rc2k_core::stage_edit::line_tool::{self, Dragged, corner_of, snapping};
 use rc2k_core::stage_edit::lines::{
@@ -28,6 +29,7 @@ use rc2k_core::stage_edit::new_stage::{self, HEIGHT};
 use rc2k_core::stage_edit::objects;
 use rc2k_core::stage_edit::pick::pick;
 use rc2k_core::stage_edit::road_apply;
+use rc2k_core::stage_edit::road_carry;
 use rc2k_core::stage_edit::road_ford::{BANKS, BOTTOMS, DEPTHS, Ford};
 use rc2k_core::stage_edit::road_line::{self, Road};
 use rc2k_core::stage_edit::road_looks::{self, Textures};
@@ -230,7 +232,7 @@ pub(super) fn probe_choose_point(editor: &mut Editor, n: usize) -> String {
 }
 
 /// A button of the Item panel pressed by the remote: `section` (Start a section here, at the
-/// chosen point) or `pick TARGET` (a Pick... button, TARGET in kebab-case as `PickTarget::by_name`) or `give N`
+/// chosen point), `leave-hand-work` (the checkbox of the Lines panel), `forget` (Forget these) or `pick TARGET` (a Pick... button, TARGET in kebab-case as `PickTarget::by_name`) or `give N`
 /// (texture N clicked in the browser).
 pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
     if what == "section" {
@@ -247,6 +249,14 @@ pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
             }
         });
         return format!("section started at point {}", k + 1);
+    }
+    if what == "leave-hand-work" {
+        editor.leave_hand_work = !editor.leave_hand_work;
+        return format!("leave the hand work out: {}", editor.leave_hand_work);
+    }
+    if what == "forget" {
+        forget_carried(editor);
+        return editor.message.clone();
     }
     if what == "sidewalks-both" {
         let (Some(line), Some(&k)) = (current(editor), editor.lines.selected.iter().next()) else {
@@ -1224,7 +1234,13 @@ fn apply_road(editor: &mut Editor, line: &Line) {
         extras: &mut editor.extras.textures,
         listed: &listed,
     };
-    let plan = match road_apply::plan(&editor.image, &editor.session, &mut textures, line.id) {
+    let plan = match road_apply::plan(
+        &editor.image,
+        &editor.session,
+        &mut textures,
+        line.id,
+        editor.laid_reference.is_some(),
+    ) {
         Ok(plan) => plan,
         Err(why) => {
             editor.refuse(format!("not applied: {why}"));
@@ -1249,12 +1265,34 @@ fn apply_road(editor: &mut Editor, line: &Line) {
             return;
         }
     };
+    // What the last Apply laid, which hand work is told from.
+    let stored = match editor
+        .laid_reference
+        .as_deref()
+        .map(CourseImage::parse_file)
+    {
+        Some(Ok((image, _))) => Some(image),
+        Some(Err(why)) => {
+            editor.refuse(format!(
+                "not applied: the record of what the roads laid last time (lines.laid beside the stage's lines) cannot be read: {}",
+                why.0
+            ));
+            return;
+        }
+        None => None,
+    };
     let laid = road_apply::lay_from(
         &editor.image,
         &editor.session,
         plan,
         output.built,
         output.before,
+        stored,
+        if editor.leave_hand_work {
+            road_apply::HandWork::Leave
+        } else {
+            road_apply::HandWork::Carry
+        },
     );
     // The stage as it is now, to give back when the Apply is undone.
     let snapshot = match snapshot_of(editor) {
@@ -1288,9 +1326,36 @@ fn apply_road(editor: &mut Editor, line: &Line) {
     editor.rebase = Some(finished.file);
     editor.rebase_lines = finished.side;
     editor.keep_message = true;
+    editor.leave_hand_work = false;
     editor.carry_notes = laid.carried.unplaced;
+    editor.carry_count = laid.carried.unplaced_count;
+    editor.carry_stuck = laid.carried.stuck;
+    editor.build_notes = laid.built.notes;
     editor.reapply_lines = finished.others;
     editor.refusal = None;
+}
+
+/// The hand work the last Apply could not place is forgotten: what was kept where it was is taken
+/// out of the stage (one step), and the list is cleared.
+fn forget_carried(editor: &mut Editor) {
+    if editor.host_edits_refused() {
+        return;
+    }
+    let carried = road_carry::Carried {
+        stuck: std::mem::take(&mut editor.carry_stuck),
+        ..road_carry::Carried::default()
+    };
+    let faces = carried.stuck_faces(&editor.image, &road_apply::hand_work(&editor.session));
+    editor.carry_notes.clear();
+    editor.carry_count = 0;
+    if faces.is_empty() {
+        editor.message = "the list of hand work not placed is cleared".to_owned();
+        return;
+    }
+    let count = faces.len();
+    let did = editor.session.set_removed(&mut editor.image, &faces, true);
+    said(editor, did, "nothing to take out");
+    editor.message = format!("{count} piece(s) of hand work not placed taken out of the stage");
 }
 
 /// The stage as it is now, the way a Save would write it.
@@ -1302,7 +1367,8 @@ fn snapshot_of(editor: &Editor) -> Result<super::state::ApplySnapshot, String> {
         &editor.extras_to_save()?,
         &file,
     )
-    .map_err(|e| e.0)?;
+    .map_err(|e| e.0)?
+    .map(|side| side.with_laid(editor.laid_reference.clone()));
     Ok(super::state::ApplySnapshot { file, lines })
 }
 
@@ -1312,6 +1378,9 @@ fn go_to(editor: &mut Editor, snapshot: super::state::ApplySnapshot, message: &s
     editor.rebase_lines = snapshot.lines;
     editor.reapply_lines.clear();
     editor.carry_notes.clear();
+    editor.carry_count = 0;
+    editor.carry_stuck.clear();
+    editor.build_notes.clear();
     editor.keep_message = true;
     editor.refusal = None;
     editor.message = message.to_owned();
@@ -2005,13 +2074,52 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
             ),
         );
     }
-    if !editor.carry_notes.is_empty() {
+    if editor.laid_reference.is_none() && line.built_from.is_some() {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_colored(
             WARNING,
-            "Hand work the last Apply could not place in the new stage (kept as it was where it could be):",
+            "This stage kept no record of what its roads laid: an Apply tells hand work from the roads built again now, so faces an older editor laid may show as hand work.",
         );
-        for note in &editor.carry_notes {
+        ui.checkbox(
+            "Leave the stage's hand work out of the next Apply",
+            &mut editor.leave_hand_work,
+        );
+    }
+    if editor.carry_count > 0 {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_colored(
+            WARNING,
+            format!(
+                "{} piece(s) of hand work the last Apply could not place in the new stage ({} kept where they were)",
+                editor.carry_count,
+                editor.carry_stuck.len()
+            ),
+        );
+        if ui.collapsing_header("The hand work not placed", TreeNodeFlags::empty()) {
+            for note in &editor.carry_notes {
+                ui.text_colored(WARNING, format!("- {note}"));
+            }
+        }
+        if ui.button("Forget these") {
+            forget_carried(editor);
+        }
+        if ui.is_item_hovered() {
+            super::hint::tip(
+                ui,
+                "Takes out of the stage the hand work kept where it was, and clears this list (one step: Ctrl+Z puts the faces back)",
+            );
+        }
+    }
+    if !editor.build_notes.is_empty() {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_colored(
+            WARNING,
+            format!(
+                "{} junction(s) laid by claims where a curved hub was tried:",
+                editor.build_notes.len()
+            ),
+        );
+        for note in &editor.build_notes {
             ui.text_colored(WARNING, format!("- {note}"));
         }
     }

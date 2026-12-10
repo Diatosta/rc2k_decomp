@@ -65,6 +65,11 @@ pub struct Carried {
     pub removed: usize,
     /// Edits with no place in the new stage (the first `MOST_LISTED`, then a note of more).
     pub unplaced: Vec<String>,
+    /// How many edits had no place (all of them, listed or not).
+    pub unplaced_count: usize,
+    /// The faces and objects of the hand work kept where they were because the new road or the
+    /// edge of the ground is there (`Carried::stuck_faces` finds them in the stage as it is later).
+    pub stuck: Vec<Stuck>,
     /// The old stage is not one the reference is the road line's making of: nothing was carried.
     pub unfit: bool,
 }
@@ -107,16 +112,60 @@ impl Carried {
         text
     }
 
+    /// The faces of `image` that are the hand work kept where it was (`stuck`), except the ones
+    /// `skip` names: the faces the player can forget.
+    pub fn stuck_faces(&self, image: &CourseImage, skip: &dyn Fn(u32) -> bool) -> Vec<u32> {
+        let wanted: HashSet<&Stuck> = self.stuck.iter().collect();
+        (0..image.faces.len() as u32)
+            .filter(|&n| !skip(n))
+            .filter(|&n| {
+                let record = &image.faces[n as usize];
+                super::edits::can_remove(record)
+                    && Stuck::of(image, record).is_some_and(|s| wanted.contains(&s))
+            })
+            .collect()
+    }
+
     fn note(&mut self, line: String) {
         // A wall of several faces at one place is told once.
         if self.unplaced.last() == Some(&line) {
             return;
         }
+        self.unplaced_count += 1;
         match self.unplaced.len().cmp(&MOST_LISTED) {
             std::cmp::Ordering::Less => self.unplaced.push(line),
             std::cmp::Ordering::Equal => self.unplaced.push("and more, not listed".to_owned()),
             std::cmp::Ordering::Greater => {}
         }
+    }
+}
+
+/// A face or an object by its place, as the stage holds it: the corners seen from above (and, for
+/// an object, its kind and turn).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Stuck {
+    corners: Key,
+    object: Option<(u8, u8)>,
+}
+
+impl Stuck {
+    fn of(image: &CourseImage, record: &FaceBytes) -> Option<Self> {
+        if is_object(record) {
+            let (corners, kind, yaw) = object_key(image, record)?;
+            return Some(Self {
+                corners,
+                object: Some((kind, yaw)),
+            });
+        }
+        if image.has_missing_corner(record) {
+            return None;
+        }
+        let mut corners: Key = image.corners(record).iter().map(|p| [p[0], p[2]]).collect();
+        corners.sort_unstable();
+        Some(Self {
+            corners,
+            object: None,
+        })
     }
 }
 
@@ -497,6 +546,7 @@ pub fn carry_work(
     let mut numbered: HashMap<u32, u32> = HashMap::new();
     let mut put_points: Vec<Point> = Vec::new();
     let mut put_faces: Vec<FaceBytes> = Vec::new();
+    let mut stuck_records: Vec<FaceBytes> = Vec::new();
     for &at in &made {
         let s = &old_shapes[at];
         let mut record = old.faces[s.face as usize];
@@ -528,6 +578,7 @@ pub fn carry_work(
             set_dword(&mut record, 16, third);
         }
         if stuck {
+            stuck_records.push(record);
             carried.note(format!(
                 "a face you made at {} is where the new road or the edge of the ground is: kept as it was",
                 name(s.centre)
@@ -548,11 +599,18 @@ pub fn carry_work(
         put_points.push(place);
         set_dword(&mut record, 4, number);
         set_dword(&mut record, OBJECT_GROUND, on);
+        if stuck {
+            stuck_records.push(record);
+        }
         put_faces.push(record);
         carried.objects += 1;
     }
     new.points.extend(put_points);
     new.faces.extend(put_faces);
+    carried.stuck = stuck_records
+        .iter()
+        .filter_map(|record| Stuck::of(new, record))
+        .collect();
 
     // The faces and objects taken away go last, so that no number moves before then.
     if !gone.is_empty() {
@@ -1053,7 +1111,32 @@ mod tests {
             carried.note(format!("{n}"));
         }
         assert_eq!(carried.unplaced.len(), MOST_LISTED + 1);
+        assert_eq!(carried.unplaced_count, 50);
         assert!(carried.summary().contains("could not be placed"));
+    }
+
+    #[test]
+    fn hand_work_kept_where_it_was_is_found_again_to_be_forgotten() {
+        let field = field(7, 10.0);
+        let tiles = [tile(1, 1), tile(2, 1)];
+        let carried = Carried {
+            stuck: tiles
+                .iter()
+                .map(|&t| Stuck::of(&field, &field.faces[t]).unwrap())
+                .collect(),
+            ..Carried::default()
+        };
+        let mut found = carried.stuck_faces(&field, &nothing_skipped);
+        found.sort_unstable();
+        assert_eq!(found, tiles.iter().map(|&t| t as u32).collect::<Vec<_>>());
+        // A face the lines made or the player took away is not the one forgotten.
+        let skip = |f: u32| f == tiles[0] as u32;
+        assert_eq!(carried.stuck_faces(&field, &skip), vec![tiles[1] as u32]);
+        assert!(
+            Carried::default()
+                .stuck_faces(&field, &nothing_skipped)
+                .is_empty()
+        );
     }
 
     #[test]

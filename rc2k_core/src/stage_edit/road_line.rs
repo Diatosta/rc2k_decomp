@@ -243,6 +243,8 @@ pub struct Built {
     /// The checkpoints between the start line and the finish line, and the splits.
     pub span: usize,
     pub splits: usize,
+    /// The junctions laid by claims where a curved hub was tried, with the reason.
+    pub notes: Vec<String>,
 }
 
 /// The least radius of a bend of road `road`, in metres: the road's half width and `CORNER_EDGE`.
@@ -2567,6 +2569,7 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
         road_junction::Junctions::none(1)
     };
     work.reached(PREPARING + JOINING)?;
+    let notes = junctions.notes.clone();
     let mut laid: Vec<Laid> = Vec::with_capacity(preps.len());
     let mut laid_faces = 0usize;
     for k in 0..preps.len() {
@@ -2803,6 +2806,7 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
         length,
         span,
         splits: timed.len() - 2,
+        notes,
     })
 }
 

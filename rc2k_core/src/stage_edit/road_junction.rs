@@ -391,6 +391,8 @@ pub(super) struct Junctions {
     pub patches: Vec<Patch>,
     /// The hubs: junctions laid as faces of their own between the legs' strips.
     pub hubs: Vec<HubPlan>,
+    /// The junctions that are laid by claims where a hub was tried: where, and why.
+    pub notes: Vec<String>,
 }
 
 /// A hub and where each of its legs is among the roads' plans: the road and the number of the leg
@@ -429,6 +431,7 @@ impl Junctions {
             hosts: vec![vec![false; roads]; roads],
             patches: Vec::new(),
             hubs: Vec::new(),
+            notes: Vec::new(),
         }
     }
 }
@@ -1373,6 +1376,13 @@ fn hubs_once(
                         g.way.clamp(0.0, host.length)
                     )));
                 }
+                out.notes.push(format!(
+                    "{} meets {} {:.0} m along it {off:.1} m off its middle: that junction is laid by claims, not as a curved hub (end the road at the middle of {})",
+                    arm.label,
+                    host.label,
+                    g.way.clamp(0.0, host.length),
+                    host.label
+                ));
                 continue;
             }
             if m.arm_ends {
@@ -1392,6 +1402,12 @@ fn hubs_once(
         for leg in &mut legs {
             leg.kerb = leg.kerb.min(most_kerb);
         }
+        // A junction no hub fits is laid by claims, and told.
+        let where_ = format!(
+            "the junction on {host_label} {:.0} m along it",
+            g.way.clamp(0.0, preps[g.host].length)
+        );
+        let why_not = std::cell::RefCell::new(String::new());
         let solve = |cap: f64, curves: Option<Vec<road_hub::LegCurve>>| match Hub::solve(
             g.centre,
             legs.clone(),
@@ -1401,10 +1417,17 @@ fn hubs_once(
             curves,
         ) {
             Ok(hub) => Ok(Some(hub)),
-            Err(_) if g.mitre.is_none() && !crossing => Ok(None),
+            Err(e) if g.mitre.is_none() && !crossing => {
+                *why_not.borrow_mut() = e.0;
+                Ok(None)
+            }
             Err(e) => Err(e),
         };
         let Some(mut hub) = solve(FAR_CAP, None)? else {
+            out.notes.push(format!(
+                "{where_} is laid by claims, not as a curved hub: {}",
+                why_not.borrow()
+            ));
             continue;
         };
         // Where the drawn roads bend inside the hub's reach, the road, the verge and the kerb are
@@ -1414,16 +1437,27 @@ fn hubs_once(
         let narrowed = hub_is_crooked(preps, &hub);
         if narrowed {
             let Some(narrow) = solve(BENT_FAR_CAP, None)? else {
+                out.notes.push(format!(
+                    "{where_} is laid by claims, not as a curved hub: the bent roads leave no room for it ({})",
+                    why_not.borrow()
+                ));
                 continue;
             };
             if let Err(why) = straighten_legs(preps, &narrow) {
                 if g.mitre.is_none() && !crossing {
+                    out.notes.push(format!(
+                        "{where_} is laid by claims, not as a curved hub: {why}"
+                    ));
                     continue;
                 }
                 return Err(EditError::new(why));
             }
             let curves = curves_of(preps, &narrow);
             let Some(bent) = solve(FAR_CAP, Some(curves))? else {
+                out.notes.push(format!(
+                    "{where_} is laid by claims, not as a curved hub: the roads' bends leave no room for it ({})",
+                    why_not.borrow()
+                ));
                 continue;
             };
             hub = bent;

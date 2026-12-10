@@ -1007,8 +1007,11 @@ the road line's panel how many Applies can no longer be taken back; the Apply ju
 line stays, so change it and Apply again. Other lines of the stage stood on the old ground and are applied again on the new. Save keeps the line with the stage
 (`stage_lines`) and writes `map.sq` beside the course.
 
-**Hand work kept by Apply.** What was done to the stage by hand is found by comparing the stage with what the road line made last time (face by face, by the place of its
-corners seen from above, so it holds for a stage saved and opened again), and laid on the new stage:
+**Hand work kept by Apply.** What was done to the stage by hand is found by comparing the stage with what the road lines laid at its last Apply (face by face, by the place of its
+corners seen from above, so it holds for a stage saved and opened again), and laid on the new stage. What was laid is kept with the stage (`stage_lines/<stage>/lines.laid`,
+written with `lines.base` and `lines.toml`), so a new version of the editor, whose builder lays a junction or a picture turn differently, never turns the faces the
+old builder made into your hand work: only what you changed since is carried. A stage saved before the editor kept it has none: its roads are built again from the lines to tell
+hand work from, the old builder's differences may then show as hand work, and the message says so; after that Apply the stage keeps its record:
 
 - **Objects** put with New object stand at the same x and z on the new ground, keeping their turn and their height above it.
 - **Faces and walls made by hand** are kept; a corner that stood on the old ground stands on the new ground's height at its place, the other corners (the top of a wall) stay as they were.
@@ -1016,8 +1019,10 @@ corners seen from above, so it holds for a stage saved and opened again), and la
   look whose middle is inside it, else to the one under its middle. Faces taken away (or hidden by being taken away) are taken away from the new stage in the same way.
 - Moved corners count as faces taken away and faces put; the heights of the ground sculpted are carried as before (see Sculpt).
 
-What cannot be placed is **listed in red under the road line's settings** and in the message, never dropped silently: a change of look or a removal where the new road
-now runs (no face of that look is there), an object or a face standing where the new road or the edge of the ground is (these are kept where they were). The heights of
+What cannot be placed is **counted in red under the road line's settings**, with the list under "The hand work not placed", and told in the message, never dropped silently: a change of look or a removal where the new road
+now runs (no face of that look is there), an object or a face standing where the new road or the edge of the ground is (these are kept where they were). The **Forget these** button
+takes the ones kept where they were out of the stage (one undo step) and clears the list. A junction that cannot be laid as a curved hub (the road bends inside its reach, the
+side road does not end at the middle of the other) is laid by claims as before, and now said: the Lines panel lists each one with where it is and why. The heights of
 the road and verge themselves are the new line's. A stage whose hand work cannot be told from what the road line made (a stage saved by an older editor and changed a
 great deal) gets the new stage with none of it, and the message says so: Ctrl+Z takes the Apply back.
 

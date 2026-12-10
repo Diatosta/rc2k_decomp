@@ -302,6 +302,8 @@ pub fn save_details(
 const LINES_FOLDER: &str = "stage_lines";
 /// The course without what the lines made (the lines of a stage are kept apart from it).
 const LINES_BASE: &str = "lines.base";
+/// What the road lines laid at their last Apply, before hand work (the stage's lines remember it).
+const LINES_LAID: &str = "lines.laid";
 /// The file that has the edit list over it, after a first line with the check number of the stage's
 /// course.
 const LINES_FILE: &str = "lines.toml";
@@ -309,8 +311,9 @@ const LINES_FILE: &str = "lines.toml";
 /// The lines of a stage written into its folder, or an earlier pair taken away when there are none.
 fn write_lines(stage_folder: &std::path::Path, lines: Option<&Sidecar>) -> Result<(), String> {
     let (base, file) = (stage_folder.join(LINES_BASE), stage_folder.join(LINES_FILE));
+    let laid = stage_folder.join(LINES_LAID);
     let Some(side) = lines else {
-        for path in [&base, &file] {
+        for path in [&base, &file, &laid] {
             if path.exists() {
                 std::fs::remove_file(path).map_err(|e| format!("{}: {e}", path.display()))?;
             }
@@ -322,7 +325,14 @@ fn write_lines(stage_folder: &std::path::Path, lines: Option<&Sidecar>) -> Resul
     std::fs::create_dir_all(stage_folder)
         .and_then(|()| write_atomic(&base, &side.base))
         .and_then(|()| write_atomic(&file, text))
-        .map_err(|e| format!("{}: {e}", stage_folder.display()))
+        .map_err(|e| format!("{}: {e}", stage_folder.display()))?;
+    match &side.laid {
+        Some(bytes) => write_atomic(&laid, bytes).map_err(|e| format!("{}: {e}", laid.display())),
+        None if laid.exists() => {
+            std::fs::remove_file(&laid).map_err(|e| format!("{}: {e}", laid.display()))
+        }
+        None => Ok(()),
+    }
 }
 
 /// The lines kept beside the stage `name` of the mod `mod_id`, if it has any. Refused, with the
@@ -342,10 +352,20 @@ pub fn read_lines(mod_id: &str, name: &str) -> Result<Option<Sidecar>, String> {
         .ok_or_else(|| format!("{}: its first line is not the check number", file.display()))?;
     let base = read_limited(&folder.join(LINES_BASE), MOST_FILE_BYTES)
         .map_err(|e| format!("{}: {e}", folder.join(LINES_BASE).display()))?;
+    let laid_file = folder.join(LINES_LAID);
+    let laid = if laid_file.is_file() {
+        Some(
+            read_limited(&laid_file, MOST_FILE_BYTES)
+                .map_err(|e| format!("{}: {e}", laid_file.display()))?,
+        )
+    } else {
+        None
+    };
     Ok(Some(Sidecar {
         base,
         list: list.to_owned(),
         check,
+        laid,
     }))
 }
 
