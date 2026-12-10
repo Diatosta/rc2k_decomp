@@ -284,10 +284,10 @@ fn a_mark_and_its_block_are_found_and_an_unmarked_block_is_named() {
 
 #[test]
 fn an_example_the_reader_refuses_is_reported_with_its_reason() {
-    let page = "<!-- example: rally mod=m id=r -->\n```toml\nname = \"One stage\"\n[[stage]]\ncourse = 41\n```\n";
+    let page = "<!-- example: rally mod=m id=r -->\n```toml\nname = \"No stage\"\n```\n";
     let (examples, _) = examples_of("Page.md", page);
-    let why = check(&examples[0], &BTreeMap::new()).expect_err("a rally of one stage is refused");
-    assert!(why.contains("6 stages"), "{why}");
+    let why = check(&examples[0], &BTreeMap::new()).expect_err("a rally of no stage is refused");
+    assert!(why.contains("1 to 6 stages"), "{why}");
 }
 
 #[test]

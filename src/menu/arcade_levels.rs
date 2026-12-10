@@ -102,13 +102,11 @@ pub(super) fn choose_course(o: Owners<'static>) -> Result<(), Refused> {
 }
 
 /// The stage the race's arcade tables are read by (the best place the player can reach in it):
-/// the game's stage itself, or for a level of one drive the last of six, so that one drive can
-/// climb the whole field to the first place, as the six stages of a level do together.
+/// the game's stage itself, or for a mod's level of fewer than six stages one counted back from the
+/// last of six (`rc2k_core::menu::arcade_event::race_stage`), so that its last stage can climb the
+/// whole field to the first place, as the six stages of a level do together.
 pub(super) fn race_stage(o: Owners<'static>, stage: u32) -> u32 {
     let (level, _) = o.menus.play.arcade.position();
-    if o.system.records().stage_tables().stages_in_level(level) == 1 {
-        rc2k_core::menu::arcade_event::STAGES as u32
-    } else {
-        stage
-    }
+    let stages = o.system.records().stage_tables().stages_in_level(level);
+    rc2k_core::menu::arcade_event::race_stage(stage, stages)
 }

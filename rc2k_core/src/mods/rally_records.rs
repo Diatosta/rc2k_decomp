@@ -19,7 +19,8 @@
 //! course times.
 //!
 //! ```toml
-//! version = 3                   # 1 and 2 are read too (1 has no routes, 2 no drives of six stages)
+//! version = 3                   # 1 and 2 are read too (1 has no routes, 2 no drives of six stages);
+//!                               # 4 is written only when a rally has two to five stages
 //!
 //! [[rally]]
 //! id = "tours:grand"
@@ -27,7 +28,9 @@
 //!
 //! scores = "<bytes>"            # the rally's ten best arcade scores (absent: not kept yet)
 //!
-//! [[rally.stage]]               # six, in the rally's order
+//! [[rally.stage]]               # six, in the rally's order (a rally of a mod's own stages has one to
+//!                               # six, `rally::stage_count_problem`: version 4 reads fewer than six;
+//!                               # one stage is kept as a route)
 //! times = ["<bytes>", ...]     # four times ten best times, one per table of times
 //! holders = [ ... ]             # the record holders' words (`HOLDER_WORDS` of the stage's record)
 //!
@@ -74,12 +77,15 @@
 
 use super::fingerprint::Fingerprint;
 use super::play_set::PlaySet;
-use super::rally::{COURSE_STAGES, STAGES};
+use super::rally::{COURSE_STAGES, LEAST_STAGES, STAGES};
 use crate::saves::entries::{ENTRY_LEN, PER_LIST, STAGE_LEN, TIME_LEN};
 use serde::{Deserialize, Serialize};
 
 /// The file's version.
 pub const VERSION: u32 = 3;
+/// The version of a file that holds a rally of two to five stages (`[[rally.stage]]` of fewer than
+/// six), which a program that reads up to `VERSION` would refuse.
+pub const VERSION_SHORT_RALLIES: u32 = 4;
 /// The oldest version still read.
 pub const OLDEST_VERSION: u32 = 1;
 /// The most places a drive's times are kept for (the most a course times).
@@ -299,9 +305,9 @@ impl RecordsFile {
     /// The file `text` holds; the reason when it is not a records file of this version.
     pub fn parse(text: &str) -> Result<RecordsFile, String> {
         let raw: Raw = toml::from_str(text).map_err(|e| crate::mods::toml_error::first_line(&e))?;
-        if !(OLDEST_VERSION..=VERSION).contains(&raw.version) {
+        if !(OLDEST_VERSION..=VERSION_SHORT_RALLIES).contains(&raw.version) {
             return Err(format!(
-                "version {} is not one this program reads ({OLDEST_VERSION} to {VERSION})",
+                "version {} is not one this program reads ({OLDEST_VERSION} to {VERSION_SHORT_RALLIES})",
                 raw.version
             ));
         }
@@ -349,13 +355,23 @@ impl RecordsFile {
                         .iter()
                         .map(|s| stage_records(&s.times, &s.holders))
                         .collect::<Result<Vec<_>, _>>()?;
-                    if stages.len() != STAGES {
-                        return Err(bad("it does not have six stages"));
+                    // Only a file of the version that writes them reads a rally of fewer than six.
+                    let least = if raw.version >= VERSION_SHORT_RALLIES {
+                        LEAST_STAGES
+                    } else {
+                        STAGES
+                    };
+                    if !(least..=STAGES).contains(&stages.len()) {
+                        return Err(bad(&if least == STAGES {
+                            "it does not have six stages".to_owned()
+                        } else {
+                            format!("it does not have {LEAST_STAGES} to {STAGES} stages")
+                        }));
                     }
                     let drives = r
                         .drive
                         .iter()
-                        .map(|d| drive_of(d, STAGES))
+                        .map(|d| drive_of(d, stages.len()))
                         .collect::<Result<Vec<_>, String>>()?;
                     (stages, drives)
                 }
@@ -425,8 +441,17 @@ impl RecordsFile {
 
     /// The file as text.
     pub fn to_text(&self) -> String {
+        // The current version, unless a rally of two to five stages is in the file.
+        let short = self
+            .rallies
+            .iter()
+            .any(|r| (COURSE_STAGES + 1..STAGES).contains(&r.stages.len()));
         let raw = Raw {
-            version: VERSION,
+            version: if short {
+                VERSION_SHORT_RALLIES
+            } else {
+                VERSION
+            },
             rally: self
                 .rallies
                 .iter()
@@ -591,6 +616,42 @@ mod tests {
         let joined = back.of("a:joined", Fingerprint(2)).unwrap();
         assert!(joined.is_route() && !back.of("a:six", Fingerprint(1)).unwrap().is_route());
         assert_eq!(joined.drives[0].times, [30_000, 61_000, 123_456]);
+    }
+
+    /// The records of a rally of `count` stages of its own.
+    fn short(id: &str, count: usize) -> RallyRecords {
+        let mut records = records(id, 5, 5);
+        records.stages.truncate(count);
+        records
+    }
+
+    #[test]
+    fn a_rally_of_one_to_six_stages_reads_back_and_only_two_to_five_make_version_4() {
+        for count in LEAST_STAGES..=STAGES {
+            let mut file = RecordsFile::default();
+            file.put(short("a:short", count));
+            let text = file.to_text();
+            let short = (2..STAGES).contains(&count);
+            assert_eq!(text.starts_with("version = 4"), short, "{count}");
+            assert_eq!(text.starts_with("version = 3"), !short, "{count}");
+            assert_eq!(RecordsFile::parse(&text).unwrap(), file, "{count}");
+        }
+    }
+
+    #[test]
+    fn a_file_before_version_4_has_no_rally_of_fewer_than_six_stages() {
+        let mut file = RecordsFile::default();
+        file.put(short("a:three", 3));
+        let old = file.to_text().replacen("version = 4", "version = 3", 1);
+        assert!(
+            RecordsFile::parse(&old)
+                .unwrap_err()
+                .contains("does not have six stages")
+        );
+        let none = RecordsFile::parse(
+            "version = 4\n[[rally]]\nid = \"a:none\"\nfingerprint = \"0000000000000001\"\n",
+        );
+        assert!(none.unwrap_err().contains("1 to 6 stages"));
     }
 
     #[test]
@@ -779,9 +840,9 @@ mod tests {
         let good = file.to_text();
         assert!(RecordsFile::parse("").is_err());
         assert!(
-            RecordsFile::parse("version = 4")
+            RecordsFile::parse("version = 5")
                 .unwrap_err()
-                .contains("version 4")
+                .contains("version 5")
         );
         let cut = good.replacen(
             "fingerprint = \"0000000000000001\"",

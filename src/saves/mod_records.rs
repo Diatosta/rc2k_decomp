@@ -273,7 +273,8 @@ fn made_up(o: &Owners<'static>, k: usize, table: &ModRallyTable) -> Result<(), R
     // put in the rally's own slots.
     let six = (0..STAGES)
         .map(|n| {
-            // A rally of one drive has the one row; its unused slots are filled as the first's.
+            // A rally of fewer than six stages has fewer rows; its unused slots (never shown) are
+            // filled as the last's.
             let row = (n as u32).min(table.stage_count.saturating_sub(1) as u32) + 1;
             let mut record = read_record(stages, rally.row(stages, row)?)?;
             record.picked = table.original_slots[n];

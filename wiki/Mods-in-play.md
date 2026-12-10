@@ -38,7 +38,8 @@ model or picture is `modid/name`.
 - Not in the **championship**, which is the game's own.
 - In a **network game**, the rallies of the session's mods.
 
-The stage panel's "stage 3/6" is the original stage's own number in its rally. A stage's direction is the
+The stage panel's "stage 3/6" is the original stage's own number in its rally; for a rally of a mod it is the
+stage's place in the rally's file over the stages the file lists (1 to 6: "stage 2/3"). A stage's direction is the
 rally's, not the set's, but for a rally of drives, which goes the set's way.
 
 A stage of a mod is driven as its base stage: its name, weather and pictures are the base's, and its
@@ -53,6 +54,17 @@ description, length, surfaces, temperature and start time too unless its `stage.
   round turns them round too.
 - Winning or losing it ends the event, as the game's last level does. A lost one can be retried first.
 - Its rivals and start shares are those of the game's arcade level of the rally its first stage is in.
+
+### A rally of one to six stages
+
+A rally of the mod's own stages may list 1 to 6 (`rallies/<id>.toml`). The menus show as many stages as it lists:
+the stage choice's counter and heading, the rally page and the results. A single rally or a time trial in it ends
+after its last stage, and the totals and places are over the stages it has. In the arcade the stages count back
+from the last of six: the rally's last stage is raced like a level's sixth, so a rally of one stage is, as a rally
+whose course a program builds is, one race fought from the back of the field up the whole field. Its stage times are
+kept as the six-stage rally's are (six tables of times, the unused ones empty and never shown); a rally changed to
+another number of stages starts with fresh records. `var/rc2k_mods.toml` is written as version 4 when a rally
+of two to five stages is in it (version 3, as before, for the rest); older programs refuse a version 4 file.
 
 ### A rally whose course a program builds
 
