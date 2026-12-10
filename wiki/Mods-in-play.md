@@ -38,8 +38,8 @@ model or picture is `modid/name`.
 - Not in the **championship**, which is the game's own.
 - In a **network game**, the rallies of the session's mods.
 
-The stage panel's "stage 3/6" is the original stage's own number in its rally; for a rally of a mod it is the
-stage's place in the rally's file over the stages the file lists (1 to 6: "stage 2/3"). A stage's direction is the
+The stage panel's "stage 3/6" is the stage's place in its rally: for a rally of a mod, its place in the rally's file
+over the stages the file lists (1 to 6: "stage 2/3"), not the number the stage has in the game's own rally. A stage's direction is the
 rally's, not the set's, but for a rally of drives, which goes the set's way.
 
 A stage of a mod is driven as its base stage: its name, weather and pictures are the base's, and its

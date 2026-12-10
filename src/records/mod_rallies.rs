@@ -430,11 +430,9 @@ fn build(stages: &StageTables, place: usize, rally: ModRally) -> ModRallyTable {
         // A rally of one drive is shown as its first stage's row, the rest are not rows.
         if n < stage_count {
             rows[1 + n] = made_words(stages, &rally, n, first_slot + n as u32);
-            // A stage of a rally of drives is numbered by its place in the rally, not by its first
-            // stage's place in the game's.
-            if rally.rally.follows_set() {
-                rows[1 + n][NUMBER_WORD] = n as u32 + 1;
-            }
+            // A stage is numbered by its place in the mod's rally (the heading's "2/3"), not by
+            // its original stage's place in the game's rally.
+            rows[1 + n][NUMBER_WORD] = n as u32 + 1;
         }
     }
     let mut table = ModRallyTable {
