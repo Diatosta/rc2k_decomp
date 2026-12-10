@@ -659,8 +659,8 @@ fn controls(ui: &Ui, editor: &mut Editor, b: &mut Browser) {
     ui.text(count);
     // What a click does: the Pick... button waiting, or the picture it puts the texture on.
     match editor.texture_pick.armed() {
-        Some(name) => {
-            let words = format!("Click a texture for: {name} (Escape gives up)");
+        Some(target) => {
+            let words = format!("Click a texture for {} (Escape gives up)", target.label());
             flow.next(ui, ui.calc_text_size(&words)[0]);
             ui.text_colored(ARMED, words);
         }
