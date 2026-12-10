@@ -152,7 +152,7 @@ pub fn before_of(
     was_main: Option<Road>,
 ) -> Before {
     let ground = was_main
-        .map(|was| strip_look(&was, was.ground))
+        .map(|was| strip_look(was.ground))
         .or_else(|| new_stage::looks_of(image).map(|(_, ground)| ground));
     let reference = built.clone().or_else(|| flat_reference(image));
     Before {
@@ -293,7 +293,7 @@ pub fn plan(
         .find(|(l, _)| l.id == main_line.id)
         .map(|(_, r)| *r);
     let road = laid_main.unwrap_or(road);
-    let new_ground = strip_look(&road, road.ground);
+    let new_ground = strip_look(road.ground);
     Ok(Plan {
         roads,
         waiting,
@@ -717,7 +717,7 @@ mod tests {
             applied.pin,
             Pin {
                 bytes: 58344,
-                check: 1_758_677_558,
+                check: 3_117_020_820,
                 message: "Road line 1 built: the stage is made again, 513 m between the start line and the finish line, 64 checkpoints, 2 split(s) (Ctrl+Z takes it back)".to_owned(),
             }
         );
@@ -746,7 +746,7 @@ mod tests {
             applied.pin,
             Pin {
                 bytes: 76848,
-                check: 3_338_280_600,
+                check: 3_023_336_660,
                 message: "Road line 1 built: the stage is made again, 480 m between the start line and the finish line, 60 checkpoints, 1 split(s); the stage's other 1 line(s) are applied again on the new ground (Ctrl+Z takes it back)".to_owned(),
             }
         );
@@ -807,7 +807,7 @@ mod tests {
             .apply_line(&mut image, 2, &made, &Extras::default())
             .unwrap();
         // By hand: a ground face far from the road takes another picture, one is taken away.
-        let ground_look = look(0x57);
+        let ground_look = strip_look(look(0x57));
         let far: Vec<u32> = image
             .faces
             .iter()
@@ -836,7 +836,7 @@ mod tests {
             again.pin,
             Pin {
                 bytes: 59008,
-                check: 3_366_377_708,
+                check: 2_559_429_568,
                 message: "Road line 1 built: the stage is made again, 519 m between the start line and the finish line, 65 checkpoints, 2 split(s); the stage's other 1 line(s) are applied again on the new ground; hand work kept: 1 look change(s), 1 removal(s) (Ctrl+Z takes it back)".to_owned(),
             }
         );

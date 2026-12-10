@@ -40,6 +40,7 @@ use super::placement;
 use super::road_ford::{self, Dip, FordPlan, MOST_LIFT, WET_FROM};
 use super::road_hub;
 use super::road_junction::{self, Plan};
+use super::road_looks;
 use super::road_sections::{Along, Cross, EASE, RoadSection};
 use super::road_work::RoadWork;
 use super::route_map::{self, RouteDrawn};
@@ -2134,17 +2135,22 @@ pub(super) fn lay(
             } else {
                 look
             };
-            // The strips beside the road lie as the road does: the picture's order is the road's.
-            let look = if matches!(what, Band::Verge | Band::Ground | Band::Sidewalk) {
-                Look {
-                    kind: placement::kind_with_order(
-                        look.kind,
-                        layout.looks[layout.road_band].0.kind,
-                    ),
-                    ..look
+            // The strips beside the road have their pictures' edges on the road's side (as the game's
+            // stages lay theirs), the far side mirrored; the ground has no side.
+            let look = match what {
+                Band::Verge | Band::Sidewalk => {
+                    let order = if band > layout.road_band {
+                        road_looks::ROAD_SIDE_ORDER
+                    } else {
+                        road_looks::FAR_SIDE_ORDER
+                    };
+                    Look {
+                        kind: placement::kind_with_order(look.kind, order),
+                        ..look
+                    }
                 }
-            } else {
-                look
+                Band::Ground => road_looks::strip_look(look),
+                _ => look,
             };
             faces.push(LaidFace {
                 corners,
@@ -3081,7 +3087,7 @@ mod tests {
     }
 
     /// The length and the check number of the S bend's packed course.
-    const GOLDEN_S_BEND: (usize, u64) = (93904, 15_191_743_606_734_545_116);
+    const GOLDEN_S_BEND: (usize, u64) = (93904, 5_541_888_841_973_171_434);
 
     #[test]
     fn a_bend_too_tight_for_the_verge_is_refused_naming_the_place() {
@@ -3948,7 +3954,7 @@ mod tests {
         let line = gravel_town_gravel();
         let reference = built(&line).image;
         let mut stage = reference.clone();
-        let ground = settings().ground;
+        let ground = road_looks::strip_look(settings().ground);
         let edited = stage
             .faces
             .iter()
@@ -3994,7 +4000,7 @@ mod tests {
     }
 
     /// The length and the check number of the hills' packed course.
-    const GOLDEN_HILLS: (usize, u64) = (76120, 17_501_290_035_978_268_834);
+    const GOLDEN_HILLS: (usize, u64) = (76120, 2_720_859_556_843_311_972);
 
     #[test]
     fn what_a_road_was_made_from_is_kept_in_the_edit_lists_text() {
@@ -4038,22 +4044,22 @@ mod tests {
             (
                 "s",
                 s_bend(),
-                (0xd2d3_ea52_2e39_60dc, 0x81ff_60ac_746f_296d, 1157, 889),
+                (0x4ce8_be8a_2283_04ea, 0x81ff_60ac_746f_296d, 1157, 889),
             ),
             (
                 "hairpin",
                 hairpin(),
-                (0x01d5_bb2d_7d57_83fb, 0xcb8d_d4b1_60ce_a2a0, 530, 420),
+                (0x923d_9bef_9484_9dd7, 0xcb8d_d4b1_60ce_a2a0, 530, 420),
             ),
             (
                 "hills",
                 hills(),
-                (0xf2e1_128f_d991_70a2, 0x17ab_d5c6_fd2f_c7ec, 939, 721),
+                (0x25c2_6f59_e95f_5364, 0x17ab_d5c6_fd2f_c7ec, 939, 721),
             ),
             (
                 "town",
                 gravel_town_gravel(),
-                (0xee11_a0c4_d48e_2237, 0x1d14_de3a_24ac_4108, 981, 793),
+                (0x760d_fc8c_e578_e621, 0x1d14_de3a_24ac_4108, 981, 793),
             ),
         ];
         for (name, l, want) in golden {
@@ -4104,24 +4110,23 @@ mod tests {
     }
 
     #[test]
-    fn the_verge_and_ground_lie_along_the_road_as_the_road_does() {
-        // The strips' pictures are laid by their faces' corners with the road's own order, so each
-        // picture's axes run along the road and across it whichever way the road bends, and no
-        // face is laid from the world's axes (which would give every strip the same direction).
+    fn the_verge_and_ground_have_their_pictures_edge_on_the_roads_side() {
+        // Verge faces: turn 0 on the side whose road edge is corners 2 and 3 (after the road's band),
+        // turn 2 on the other; ground faces turn 0 on both, so the ground is one look.
         let mut road = settings();
         road.road.kind = 0x25;
         road.verge.kind = 0x31;
         road.ground.kind = 0x32;
         let made = build(&s_bend(), &road).unwrap_or_else(|e| panic!("{e}"));
-        for (band, texture) in [(Band::Verge, 0x50), (Band::Ground, 0x57)] {
-            let faces = faces_of(&made, band);
-            assert!(!faces.is_empty());
-            for face in faces {
-                let look = Look::of(&face);
-                assert_eq!(look.texture, texture);
-                assert_eq!(look.kind & 7, 5, "the road's order, {band:?}");
-                assert_eq!(look.kind & !7, 0x30, "its own kind bits are kept");
-            }
+        let verge: Vec<u8> = faces_of(&made, Band::Verge)
+            .iter()
+            .map(|f| Look::of(f).kind & 7)
+            .collect();
+        assert!(verge.contains(&0) && verge.contains(&2));
+        assert!(verge.iter().all(|o| [0, 2].contains(o)));
+        for face in faces_of(&made, Band::Ground) {
+            let look = Look::of(&face);
+            assert_eq!((look.texture, look.kind), (0x57, 0x30));
         }
     }
 
@@ -4343,7 +4348,7 @@ mod tests {
         );
         let reference = built(&line).image;
         let mut stage = reference.clone();
-        let ground = settings().ground;
+        let ground = road_looks::strip_look(settings().ground);
         // A ground face beside the ford given another picture by hand.
         let edited = stage
             .faces

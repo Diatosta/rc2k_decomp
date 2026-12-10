@@ -26,11 +26,21 @@ pub fn world_mapped(records: &[(u16, Record)], texture: u16) -> bool {
         .is_some_and(|(_, r)| (r[MAPPING_AT] as i8) > 0)
 }
 
-/// The look of the faces of a road's ground (or verge, or sidewalk) beside the road itself: the
-/// picture with the road's own order, so that it lies along the road as the road's does.
-pub fn strip_look(road: &Road, look: Look) -> Look {
+/// The turn of the faces of a strip beside the road whose picture has its edge on the road's side
+/// when the face's corners 2 and 3 are the road's side (the strip on the driver's right of a
+/// road laid along the line's way: corner 0 to 1 runs along the road, 0 to 2 across it, towards
+/// the road). The game's own stages lay their verge so (Port Soderick's picture 82: its edge on the
+/// road's side is the picture's bottom, and its corners 2 and 3 are the face's road side).
+pub const ROAD_SIDE_ORDER: u8 = 0;
+/// The same for a strip whose corners 0 and 1 are the road's side (the driver's left): the picture
+/// mirrored across, so its edge is on the road's side there too.
+pub const FAR_SIDE_ORDER: u8 = 2;
+
+/// The look of the faces of a road's ground beside the road: its picture with the strips' turn
+/// (the ground's picture has no side, so both sides of the road have the same look).
+pub fn strip_look(look: Look) -> Look {
     Look {
-        kind: placement::kind_with_order(look.kind, road.road.kind),
+        kind: placement::kind_with_order(look.kind, ROAD_SIDE_ORDER),
         ..look
     }
 }
@@ -337,24 +347,25 @@ mod tests {
     }
 
     #[test]
-    fn a_strip_takes_the_road_s_order() {
-        let road = Road {
-            road: Look {
-                kind: 0x24,
-                texture: 1,
-                ..Look::default()
-            },
-            ..Road::default()
+    fn a_strip_has_its_pictures_edge_on_the_roads_side_as_the_games_stages_lay_it() {
+        use super::super::lines_cut::{PICTURE_CORNER, picture_place};
+        // Port Soderick (stage 21) lays its verge, picture 82, with turn 4 where the face's corners
+        // 0 and 2 touch the road's neighbour and turn 0 where its corners 2 and 3 do: in both the
+        // picture's bottom edge (v = 1) is on that side. The strips here are laid with turn 0 on
+        // the side whose road edge is corners 2 and 3, and turn 2 where it is corners 0 and 1.
+        let edge = |order: u8, corners: [usize; 2]| {
+            corners.map(|k| picture_place(PICTURE_CORNER[usize::from(order) * 4 + k])[1])
         };
-        let strip = strip_look(
-            &road,
-            Look {
-                kind: 0x31,
-                texture: 9,
-                ..Look::default()
-            },
-        );
-        assert_eq!((strip.kind, strip.texture), (0x34, 9));
+        assert_eq!(edge(4, [0, 2]), [1.0, 1.0]);
+        assert_eq!(edge(0, [2, 3]), [1.0, 1.0]);
+        assert_eq!(edge(ROAD_SIDE_ORDER, [2, 3]), [1.0, 1.0]);
+        assert_eq!(edge(FAR_SIDE_ORDER, [0, 1]), [1.0, 1.0]);
+        let ground = strip_look(Look {
+            kind: 0x35,
+            texture: 9,
+            ..Look::default()
+        });
+        assert_eq!((ground.kind, ground.texture), (0x30, 9));
     }
 
     #[test]
