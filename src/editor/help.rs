@@ -238,6 +238,14 @@ const TOPICS: [Topic; 20] = [
             Block::Text(
                 "A square junction corner is laid as a T, not a curve: the road runs straight to the point and meets there with a square outer corner (the route alone takes a small arc, so cars can drive it). The bend radius rule does not apply at such a point. The kerb radius rounds the corner's inside (0 for none); on the first point of a side road it rounds the corners at the side road's mouth. Two side roads starting at one point, one each side, make a crossroads, and so does a road drawn across another. Every wedge between two roads at the point needs at least 40 degrees.",
             ),
+            Block::Heading("The box at the chosen point"),
+            Block::Text(
+                "Choose one point of a road line: a small box opens beside it in the view and follows it. It holds the point's Height, its Bend radius (or, at a square corner or a side road's first point, its Kerb radius) and the Road width from there on (typing a width starts a section at the point). Type a number and press Tab for the next field or Enter to set it; Escape gives the typing up; F2 puts the cursor in the first field. Values are kept to what the road can have, as in the Item panel, whose fields stay. A refusal of the road as it is now (or of a junction the pointer is on in the palette) is written in red under the fields; the x closes the box until another point is chosen.",
+            ),
+            Block::Heading("The Junctions palette"),
+            Block::Text(
+                "The Junctions window has a T, a Crossroads, a Square corner and a Bend: choose one point between the road's ends and press one, and it is placed there in one step (Ctrl+Z takes it back). A T on a straight road starts a side road on the side chosen under the buttons; on a road that turns at the point the point becomes a square corner and the side road goes straight on. A Crossroads starts side roads on both sides of a straight road. A side road starts with a length of 40 m: its far end point is chosen, drag it where the road should go. The kerb radius field is the radius of the corners. A button that cannot be used is greyed and its hover says why (a wedge between two roads under 40 degrees, a road that turns where a crossroads is wanted, another road at the point already); what only the builder can tell (a point too near the junction) shows in red at the point with the preview. Start a side road here and the Square junction corner box in the Item panel do the same, one by one.",
+            ),
             Block::Heading("Sections"),
             Block::Text(
                 "Choose one point and \"Start a section here\": from there the road has its own looks, widths and sidewalks (none, left, right or both, with a kerb height, a width and a picture) until the next section; the widths ease in over a short run, the pictures change at the point, and a kerb starts and ends with a ramp. A section also sets the width of the flat ground each side of the verge (0 to 48 m, 0 none) and the sidewalk's picture and the kerb's own picture (new sidewalks start with Port Soderick's).",
@@ -351,6 +359,10 @@ const TOPICS: [Topic; 20] = [
                 ("N", "the Item panel"),
                 ("T", "the tool shelf"),
                 ("F1", "this help"),
+                (
+                    "F2",
+                    "the cursor in the first field of the box beside the chosen road point (Lines tool)",
+                ),
                 (
                     "1 / 2 / 3 / 4 / 5",
                     "Move / New face / New object / Lines / Sculpt the ground",

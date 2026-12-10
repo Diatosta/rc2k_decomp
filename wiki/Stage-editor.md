@@ -714,6 +714,27 @@ the stage's course file, then the edit list over `lines.base` that adds what the
 Opening the stage applies the list to `lines.base`, which is the state the editor was in, so the lines can be edited and applied again;
 if the stage's course is not the file the pair was made for (another tool changed it), the lines are not opened and the Item panel says so.
 
+### The box at the chosen point
+
+Choose **one point** of a road line (the Lines tool) and a small box opens **beside the point in the view**; it follows the point as the view moves. It holds the fields that belong to a road point, so that they are at hand where the point is and not in a panel at the other side of the screen:
+
+- **Height (m)**: the road's height at the point (a **Free** button next to it lets a fixed height go). Typing one fixes the height there, as the Item panel's Fixed height does.
+- **Bend radius (m)**: 0 for none. At a point that is a square junction corner, and on the first point of a side road, the field is the **Kerb radius (m)** instead (the radius of the corner's inside, or of the corners at the side road's mouth). A line's end points have no bend radius.
+- **Road width (m)**: the whole width of the road from the point on. It is the road's half width of the section that starts at the point (typing a width at a point where no section starts **starts one** there, as the road is just before it; the half width is kept between 2 and 10 m, so the width between 4 and 20 m, as the section's field in the Item panel is built).
+
+Under the fields it says how far along the road the point is. **Tab** goes to the next field, **Enter** sets the typed value (so does leaving the field with a click), **Escape** gives the typing up, and **F2** puts the cursor in the first field without the mouse. Every typed value is kept to the limits the Item panel's fields keep (a height to a thousand kilometres, a radius never below 0, the width as above); a bend radius under the road's least is refused when the road is built, as it is from the panel. A refusal of the road as it is, or of the junction in the palette the pointer is on, is written in red under the fields, at the point. The x closes the box until another point is chosen. The panel's fields and the status line's numbers stay as they were. The box is the same in every stage the Lines tool is up in, a stage of a mod made with New stage as the others.
+
+### The Junctions palette
+
+The **Junctions** window (shown while a road line is being edited; drag it where it suits) has four things to place on the chosen point of the road line, which must be **between the road's ends**:
+
+- **T**: a side road leaves the point. On a road that goes straight through it (it turns less than 15 degrees there) the side road leaves at a right angle on the side chosen under the buttons (**Left** or **Right**, looking along the road); on a road that turns at the point the point becomes a **square corner** and the side road goes straight on, the T of a road that turns.
+- **Crossroads**: side roads on both sides of a road that goes straight through the point.
+- **Square corner**: the road turns at the point with a square outer corner; the **Kerb radius** field of the window rounds its inside.
+- **Bend**: the road turns at the point round an arc (20 m, or the road's least radius if that is more); the Bend radius field of the box changes it.
+
+A side road starts with its first point at the junction (its kerb radius is the field of the window) and one more point 40 m away, and that point is **chosen**: drag it to lead the side road where it should go (the box beside it takes its fields), click the ground to add points. One press is one step: Ctrl+Z takes the whole junction back. A button that cannot be used is **greyed**, and hovering it says why, in the box beside the point too: the roads would meet at less than the 40 degrees a wedge needs (a turn so sharp that two legs of the road are closer than that), a crossroads where the road turns, a square corner or a bend where it does not, a point at an end, another road that starts or ends at the point already. What only the builder can tell (a point of the road too near the junction for the road to be made straight to it, a road with no room for the corner) is shown by the **preview**: the reason is written in red in the box at the point before Apply. The junction itself is laid as ever (the square corner, the side road and the hub: see "A square junction corner (a T)" above); the palette only sets the point's corner, its bend radius and the side roads' first points, and **Start a side road here** and the **Square junction corner** checkbox in the Item panel keep doing the same one at a time. (The palette places with a click; it does not take a thing dragged onto the point.)
+
 ## Sculpting the ground
 
 The **Sculpt** tool (key 5) raises and lowers the ground within a circle, as Blender's proportional editing does, in any stage's

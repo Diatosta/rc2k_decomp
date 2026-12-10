@@ -92,6 +92,7 @@ pub(super) mod key {
     pub const N: usize = 0x31;
     pub const T: usize = 0x14;
     pub const F1: usize = 0x3B;
+    pub const F2: usize = 0x3C;
     pub const ONE: usize = 0x02;
     pub const TWO: usize = 0x03;
     pub const THREE: usize = 0x04;
@@ -2162,6 +2163,10 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         }
         if pressed(key::KEYPAD_MINUS) {
             editor.step_speed(-1);
+        }
+        // F2 puts the cursor in the first field of the box beside the chosen road point.
+        if pressed(key::F2) && editor.tool == Tool::Line {
+            editor.lines.point_box.focus = true;
         }
         if pressed(key::DELETE) {
             if editor.tool == Tool::Line {
