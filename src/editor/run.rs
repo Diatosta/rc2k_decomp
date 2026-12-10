@@ -1887,41 +1887,49 @@ fn take_view_keys(editor: &mut Editor, pressed: &dyn Fn(usize) -> bool, control:
     }
 }
 
+/// (scan code, character) of the keys that type a number: the number row, then the keypad.
+const TYPED: [(usize, char); 25] = [
+    (0x02, '1'),
+    (0x03, '2'),
+    (0x04, '3'),
+    (0x05, '4'),
+    (0x06, '5'),
+    (0x07, '6'),
+    (0x08, '7'),
+    (0x09, '8'),
+    (0x0A, '9'),
+    (0x0B, '0'),
+    (0x0C, '-'),
+    (0x34, '.'),
+    (0x33, '.'),
+    (0x4A, '-'),
+    (0x53, '.'),
+    (0x47, '7'),
+    (0x48, '8'),
+    (0x49, '9'),
+    (0x4B, '4'),
+    (0x4C, '5'),
+    (0x4D, '6'),
+    (0x4F, '1'),
+    (0x50, '2'),
+    (0x51, '3'),
+    (0x52, '0'),
+];
+
+/// The characters of a number the keys pressed this frame type, in the order of the table.
+pub(super) fn typed_characters(pressed: &dyn Fn(usize) -> bool) -> Vec<char> {
+    TYPED
+        .iter()
+        .filter(|&&(code, _)| pressed(code))
+        .map(|&(_, character)| character)
+        .collect()
+}
+
 /// The keys while the New object tool's object is being turned: the digits, the minus and the point
 /// type the degrees (the number row or the keypad), Backspace takes the last back, Enter keeps the turn.
 fn take_turning_keys(editor: &mut Editor, pressed: &dyn Fn(usize) -> bool) {
-    // (scan code, character): the number row, then the keypad.
-    const TYPED: [(usize, char); 25] = [
-        (0x02, '1'),
-        (0x03, '2'),
-        (0x04, '3'),
-        (0x05, '4'),
-        (0x06, '5'),
-        (0x07, '6'),
-        (0x08, '7'),
-        (0x09, '8'),
-        (0x0A, '9'),
-        (0x0B, '0'),
-        (0x0C, '-'),
-        (0x34, '.'),
-        (0x33, '.'),
-        (0x4A, '-'),
-        (0x53, '.'),
-        (0x47, '7'),
-        (0x48, '8'),
-        (0x49, '9'),
-        (0x4B, '4'),
-        (0x4C, '5'),
-        (0x4D, '6'),
-        (0x4F, '1'),
-        (0x50, '2'),
-        (0x51, '3'),
-        (0x52, '0'),
-    ];
-    for &(code, character) in &TYPED {
-        if pressed(code) {
-            editor.objects.type_char(character);
-        }
+    for character in typed_characters(pressed) {
+        editor.objects.type_char(character);
     }
     if pressed(key::BACKSPACE) {
         editor.objects.backspace();
@@ -2132,7 +2140,10 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         super::overview::keys(editor, seconds, &down, &pressed, size);
         return;
     }
-    take_view_keys(editor, &pressed, control);
+    let line_grabbing = super::line_grab::active(editor);
+    if !line_grabbing {
+        take_view_keys(editor, &pressed, control);
+    }
     if !control {
         super::workspace_ui::take_keys(editor, &pressed);
     }
@@ -2140,6 +2151,9 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
     let was_turning = editor.objects.turning.is_some();
     if was_turning {
         take_turning_keys(editor, &pressed);
+    }
+    if line_grabbing {
+        super::line_grab::take_keys(editor, &pressed, down(key::SHIFT));
     }
     if !control {
         let speed = SPEEDS[editor.speed] * if down(key::SHIFT) { SHIFT_FACTOR } else { 1.0 };
@@ -2225,7 +2239,7 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         if pressed(key::TAB) {
             super::panel::switch_mode(editor);
         }
-        if editor.grab.is_none() && editor.drag.is_none() && !was_turning {
+        if editor.grab.is_none() && editor.drag.is_none() && !was_turning && !line_grabbing {
             for (code, tool) in [
                 (key::ONE, Tool::Move),
                 (key::TWO, Tool::Face),
@@ -2248,7 +2262,7 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
                 super::panel::make_new(editor);
             }
         }
-        if pressed(key::G) && editor.grab.is_none() {
+        if pressed(key::G) && editor.grab.is_none() && !line_grabbing {
             editor.asks.grab = true;
         }
         if let Some(open) = &editor.modes.open
@@ -2259,7 +2273,7 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             let asks = super::mod_ui::keys_to_requests(open, held, pressed);
             editor.modes.requests.extend(asks);
         }
-        if pressed(key::Z) && editor.grab.is_none() {
+        if pressed(key::Z) && editor.grab.is_none() && !line_grabbing {
             run_command(editor, Cmd::Wireframe);
         }
         if pressed(key::V) {

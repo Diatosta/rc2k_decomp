@@ -8,7 +8,7 @@ use super::panel::Screen;
 use super::state::{Editor, Tool};
 use crate::platform::ffi::imgui::ui::Ui;
 use rc2k_core::stage_edit::image::{Point, is_drawn};
-use rc2k_core::stage_edit::lines::Spec;
+use rc2k_core::stage_edit::lines::{Line, Spec};
 use rc2k_core::stage_edit::road_line::Band;
 
 /// How much of its colour a face of the preview shows.
@@ -97,6 +97,14 @@ pub(super) fn refresh(editor: &mut Editor) {
     let roads: Vec<_> = super::lines::road_lines(editor)
         .into_iter()
         .filter(|l| l.points.len() >= 2 || editor.lines.current == Some(l.id))
+        .map(|l| match editor.lines.grab {
+            // A grab in progress is shown in the preview: the road as it would be if kept.
+            Some(ref grab) if grab.line == l.id => Line {
+                points: super::lines::shown_points(editor, l),
+                ..l.clone()
+            },
+            _ => l.clone(),
+        })
         .collect();
     let key = roads
         .iter()
@@ -104,13 +112,13 @@ pub(super) fn refresh(editor: &mut Editor) {
     if editor.lines.preview.built_for == Some(key) {
         return;
     }
-    let pieces = match roads.iter().find_map(|l| l.problem()) {
+    let pieces = match roads.iter().find_map(Line::problem) {
         Some(why) => Err(why),
         None => {
             let inputs = super::road_job::Inputs {
                 now: roads
                     .iter()
-                    .filter_map(|&l| match l.spec {
+                    .filter_map(|l| match l.spec {
                         Spec::Road(r) => Some((l.clone(), r)),
                         _ => None,
                     })
