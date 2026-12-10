@@ -121,7 +121,7 @@ fn values_of(line: &Line, road: Road, k: usize) -> Option<Values> {
         // A bend and a square corner are one or the other, never on an end.
         radius: (p.corner.is_none() && !ends)
             .then(|| p.radius.map_or(0.0, |r| f64::from(r) / 1000.0)),
-        kerb: p.corner.map(|c| f64::from(c) / 1000.0),
+        kerb: line_tool::kerb_field(line, &road, k).map(|c| f64::from(c) / 1000.0),
         split: (road.main && !ends).then_some(p.split),
         width: facts.cross.half * 2.0,
         turns: facts.cross.turns,

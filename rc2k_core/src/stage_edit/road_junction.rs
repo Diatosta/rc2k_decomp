@@ -20,6 +20,7 @@
 
 use super::EditError;
 use super::image::{Point, UNIT};
+use super::junction_place;
 use super::lines_cut::{PICTURE_CORNER, picture_place};
 use super::look::Look;
 use super::new_stage::HEIGHT;
@@ -908,7 +909,7 @@ pub(super) fn plan(
     for m in found.iter().filter(|m| !m.hub) {
         let arm = &preps[m.arm];
         let end = usize::from(m.way_arm >= arm.length / 2.0);
-        let Some(radius) = arm.mouth[end] else {
+        let Some(radius) = arm.mouth[end].filter(|&r| r > 0.0) else {
             continue;
         };
         let host = &preps[m.host];
@@ -930,6 +931,10 @@ pub(super) fn plan(
     }
     Ok(out)
 }
+
+/// The kerb radius, in metres, at the mouth of a road that starts or ends on another when its
+/// point has none set (the radius a junction from the palette starts with).
+const ARM_KERB: f64 = junction_place::KERB_RADIUS as f64 / 1000.0;
 
 /// The metres within which a side road's centre line must pass the centre of the hub it ends at.
 const AT_CENTRE: f64 = 0.3;
@@ -1274,11 +1279,14 @@ fn hubs_once(
         }
     }
     for (fi, m) in found.iter().enumerate() {
-        // A road that meets a square corner is not also met along the host's legs.
+        // A road that meets a square corner is not also met along the host's legs (by the same
+        // end: a road that leaves the host at a corner and comes back to end on it elsewhere
+        // meets it at its other end too).
+        let end_of = |m: &Meeting| m.way_arm >= preps[m.arm].length / 2.0;
         if m.corner.is_none()
-            && found
-                .iter()
-                .any(|o| o.corner.is_some() && o.host == m.host && o.arm == m.arm)
+            && found.iter().any(|o| {
+                o.corner.is_some() && o.host == m.host && o.arm == m.arm && end_of(o) == end_of(m)
+            })
         {
             continue;
         }
@@ -1369,7 +1377,7 @@ fn hubs_once(
             }
             if m.arm_ends {
                 let end = usize::from(way >= arm.length / 2.0);
-                let kerb = arm.mouth[end].unwrap_or(0.0);
+                let kerb = arm.mouth[end].unwrap_or(ARM_KERB);
                 legs.push(leg_spec(arm, m.arm, way, end == 0, t, kerb, true));
             } else {
                 // A road that goes on across is two legs of the hub, with the kerb radius of its

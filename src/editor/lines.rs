@@ -10,6 +10,7 @@ use super::state::{Editor, Tool};
 use crate::platform::ffi::imgui::ui::{MouseButton, StyleColor, TreeNodeFlags, Ui};
 use rc2k_core::race::extended_course::Extras;
 use rc2k_core::stage_edit::build::TWO_SIDED;
+use rc2k_core::stage_edit::commands::Cmd;
 use rc2k_core::stage_edit::handle::{self, Axis};
 use rc2k_core::stage_edit::image::{Point, UNIT, is_drawn};
 use rc2k_core::stage_edit::line_tool::{self, Dragged, corner_of, snapping};
@@ -1493,6 +1494,30 @@ fn set_main(editor: &mut Editor, id: u32) {
     set_lines(editor, lines);
 }
 
+/// Why the line being edited cannot be turned round, if it cannot.
+pub(super) fn why_not_reversed(editor: &Editor) -> Option<String> {
+    let Some(id) = editor.lines.current else {
+        return Some("no line is chosen".to_owned());
+    };
+    let line = editor.session.lines().iter().find(|l| l.id == id)?;
+    line_tool::why_not_reversed(line)
+}
+
+/// Turns the line being edited round (one step): its last point becomes its first.
+pub(super) fn reverse_current(editor: &mut Editor) {
+    if let Some(why) = why_not_reversed(editor) {
+        editor.message = format!("the line is not turned round: {why}");
+        return;
+    }
+    edit(editor, |line, selected| {
+        // (Refused above if it cannot be turned.)
+        if line_tool::reverse(line).is_ok() {
+            // The numbers of the chosen points are the other way round now.
+            selected.clear();
+        }
+    });
+}
+
 /// A number of metres typed in place, taken when the field is left; `Some` when it was.
 pub(super) fn metres_field(ui: &Ui, label: &str, millimetres: i32) -> Option<i32> {
     let mut typed = f64::from(millimetres) / 1000.0;
@@ -1836,6 +1861,22 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
                 ui,
                 "The stage has one main road (its route, timed places, cameras, map and the computer drivers' line); the road that is now the main one becomes secondary.",
             );
+        }
+        ui.same_line();
+        let why = super::commands::why_not(editor, Cmd::ReverseLine);
+        let off = ui.begin_disabled_with_cond(why.is_some());
+        if ui.button("Reverse the line##roadreverse") {
+            super::commands::run(editor, Cmd::ReverseLine);
+        }
+        drop(off);
+        if ui.is_item_hovered() {
+            match &why {
+                Some(why) => super::hint::tip(ui, format!("Not now: {why}")),
+                None => super::hint::tip(
+                    ui,
+                    "Turns the road round: its last point becomes its first, so the end that meets a road becomes the start (the kerb radius and the heights go with their points).",
+                ),
+            }
         }
     }
     {
@@ -2228,6 +2269,13 @@ fn bend_radius_options(ui: &Ui, editor: &mut Editor, line: &Line, road: &Road, c
 /// rounds the corner's inside. On a side road's first point the radius rounds the corners at its
 /// mouth.
 fn junction_corner_options(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[usize]) {
+    if let ([k], Spec::Road(road)) = (chosen, line.spec)
+        && !road.main
+        && (*k == 0 || *k + 1 == line.points.len())
+    {
+        end_kerb_option(ui, editor, line, road, *k);
+        return;
+    }
     let first = chosen.first().and_then(|&k| line.points.get(k)).copied();
     let mut on = first.is_some_and(|p| p.corner.is_some());
     let mut kerb = first
@@ -2268,6 +2316,33 @@ fn junction_corner_options(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[
          starts or ends there; between the main road's own legs, the corner's). Two side roads \
          starting at one point, one each side, make a crossroads, and so does a road drawn across another. Every wedge between two roads \
          at the point needs at least 40 degrees.",
+    );
+}
+
+/// The kerb radius of an end of a secondary road: where the road starts or ends on another road its
+/// mouth is a hub with kerbs of this radius (the junction palette's 3 m until it is set).
+fn end_kerb_option(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usize) {
+    let mm = line_tool::kerb_field(line, &road, k).unwrap_or_default();
+    let mut kerb = f64::from(mm) / 1000.0;
+    ui.new_line();
+    ui.set_next_item_width(ui.current_font_size() * 7.0);
+    if let Ok(field) = ui
+        .input_double_config("Kerb radius (m, 0 none)##endkerb")
+        .try_display_format("%.1f")
+    {
+        field.build(&mut kerb);
+    }
+    if ui.is_item_deactivated_after_edit() {
+        let mm = line_tool::typed_kerb(kerb);
+        edit(editor, |l, s| line_tool::set_corner(l, s, true, mm));
+    }
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    super::hint::note(
+        ui,
+        "Where this end meets another road its kerbs have this radius.",
+        "Where the road starts or ends on another road its mouth is a junction with rounded kerbs \
+         of this radius (3 m until set; 0 leaves the corners sharp). It does nothing at an end that \
+         is on no road. The roads must meet at 40 degrees or more.",
     );
 }
 

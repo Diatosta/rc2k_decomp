@@ -360,8 +360,9 @@ pub(super) struct Blocked {
 /// The least a straight run into a junction is blended into the drawn curve over, in metres, and
 /// the most.
 const LEAST_BLEND: f64 = 4.0;
-/// A point this near the junction's way is the junction's own, in metres.
-const AT_JUNCTION: f64 = 0.3;
+/// A point this near the junction's way is the junction's own (it is laid on the straight run), in
+/// metres: a road drawn to end on a point of another road has the other's point about this near.
+const AT_JUNCTION: f64 = 1.5;
 const MOST_BLEND: f64 = 20.0;
 
 /// A bend of the road that has a radius (`lines::Bend`), as ways along the road: where its arc
@@ -1325,7 +1326,8 @@ pub(super) struct Prep {
     /// The way along the road, in metres, of each point the player made a split (`LinePoint::split`).
     pub placed_splits: Vec<f64>,
     /// The radius of the kerbs at the mouth where the road starts and where it ends, in metres: the
-    /// `corner` of its first and last points where it meets another road (none for no rounding).
+    /// `corner` of its first and last points where it meets another road (None where the point has
+    /// none set: the junction palette's radius is taken).
     pub mouth: [Option<f64>; 2],
 }
 
@@ -1548,11 +1550,8 @@ impl Prep {
             fords,
             length,
             placed_splits,
-            mouth: [line.points.first(), line.points.last()].map(|p| {
-                p.and_then(|p| p.corner)
-                    .filter(|&mm| mm > 0)
-                    .map(|mm| f64::from(mm) / MM)
-            }),
+            mouth: [line.points.first(), line.points.last()]
+                .map(|p| p.and_then(|p| p.corner).map(|mm| f64::from(mm) / MM)),
         })
     }
 }
@@ -2811,7 +2810,9 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
 mod tests {
     use super::super::check::{course_problem, route};
     use super::super::image::{FaceBytes, MARKER, dword, is_drawn};
+    use super::super::line_tool;
     use super::super::lines::Spec;
+    use super::super::road_sections::DEFAULT_GROUND;
     use super::*;
 
     fn settings() -> Road {
@@ -6175,5 +6176,256 @@ mod tests {
             (lowest.abs() - 8.0).abs() < 1e-3 || (highest.abs() - 8.0).abs() < 1e-3,
             "{zs:?}"
         );
+    }
+
+    /// The crossroads' main road with a side road of 60 m that ENDS at (160, 0), coming from the
+    /// heading `from` degrees, its last point's kerb radius `mouth` (millimetres).
+    fn ending(from: f64, mouth: Option<i32>) -> Vec<(Line, Road)> {
+        let mut out = crossroads(&[], 0);
+        let a = from.to_radians();
+        let mut arm = line(&[(160, 0)]);
+        arm.points.insert(
+            0,
+            LinePoint::new(
+                160_000 + (60_000.0 * portable::cos(a)).round() as i32,
+                (60_000.0 * portable::sin(a)).round() as i32,
+            ),
+        );
+        arm.id = 2;
+        arm.points[1].corner = mouth;
+        let mut road = settings();
+        road.main = false;
+        arm.spec = Spec::Road(road);
+        out.push((arm, road));
+        out
+    }
+
+    /// The faces of the bands with their corners' places, sorted, as the stage's whole shape.
+    fn faces_by_place(made: &Built) -> Vec<Vec<[i32; 3]>> {
+        let mut all: Vec<Vec<[i32; 3]>> = (0..made.bands.len())
+            .map(|k| {
+                let mut pts = made.image.corners(&made.image.faces[k]);
+                pts.sort();
+                pts
+            })
+            .collect();
+        all.sort();
+        all
+    }
+
+    #[test]
+    fn a_road_ending_on_another_is_laid_with_a_hub_like_one_starting_on_it() {
+        let mut problems: Vec<String> = Vec::new();
+        for from in [90.0, 60.0, 45.0] {
+            let start = stage_of(&crossroads(&[from], 3000)).unwrap();
+            let end = stage_of(&ending(from, Some(3000))).unwrap();
+            // The same road drawn the other way round is laid with the same hub.
+            if start.bands.len() != end.bands.len() {
+                problems.push(format!(
+                    "from {from}: start {} faces, end {}",
+                    start.bands.len(),
+                    end.bands.len()
+                ));
+            }
+            for (what, made) in [("start", &start), ("end", &end)] {
+                if !solid_overlaps(made).is_empty() || !faces_facing_down(made).is_empty() {
+                    problems.push(format!("from {from} {what}: faces on faces or facing down"));
+                }
+                let holes = holes_round_the_junction(made, 8.0, 0.7);
+                if !holes.is_empty() {
+                    problems.push(format!(
+                        "from {from} {what}: holes {:?}",
+                        &holes[..holes.len().min(3)]
+                    ));
+                }
+            }
+            // An end with no kerb radius set takes the palette's 3 m, one with 0 is sharp.
+            let unset = stage_of(&ending(from, None)).unwrap();
+            if faces_by_place(&unset) != faces_by_place(&end) {
+                problems.push(format!("from {from}: an unset end is not 3 m"));
+            }
+            let sharp = stage_of(&ending(from, Some(0))).unwrap();
+            if faces_by_place(&sharp) == faces_by_place(&end) {
+                problems.push(format!("from {from}: a 0 m end is rounded"));
+            }
+        }
+        assert!(problems.is_empty(), "{problems:#?}");
+    }
+
+    #[test]
+    fn a_road_ending_on_another_too_sharply_is_refused_with_the_angle() {
+        let why = stage_of(&ending(25.0, Some(3000)))
+            .map(|_| ())
+            .unwrap_err()
+            .0;
+        assert!(
+            why.contains("at 25 degrees") && why.contains("at least 40"),
+            "{why}"
+        );
+    }
+
+    /// A road that leaves the main road at (80, 0) with a T and comes back to end on it at (240, 0)
+    /// at about 58 degrees, its last point's kerb radius `end`.
+    fn loop_road(end: Option<i32>) -> Vec<(Line, Road)> {
+        let mut out = crossroads(&[], 0);
+        let mut arm = line(&[
+            (80, 0),
+            (80, 100),
+            (160, 180),
+            (260, 200),
+            (330, 150),
+            (290, 80),
+            (240, 0),
+        ]);
+        for p in &mut arm.points {
+            p.smooth = true;
+        }
+        arm.id = 2;
+        arm.points[0].corner = Some(3000);
+        arm.points[6].corner = end;
+        let mut road = settings();
+        road.main = false;
+        arm.spec = Spec::Road(road);
+        out.push((arm, road));
+        out
+    }
+
+    #[test]
+    fn a_road_that_leaves_a_road_and_ends_on_it_again_has_a_hub_at_both() {
+        let sharp = stage_of(&loop_road(Some(0))).unwrap_or_else(|e| panic!("sharp: {e}"));
+        let round = stage_of(&loop_road(Some(3000))).unwrap_or_else(|e| panic!("round: {e}"));
+        let unset = stage_of(&loop_road(None)).unwrap_or_else(|e| panic!("unset: {e}"));
+        assert_eq!(solid_overlaps(&round), vec![]);
+        assert_eq!(faces_facing_down(&round), Vec::<usize>::new());
+        // The end's kerb radius rounds its mouth: the faces differ from the sharp end's, and an
+        // end with none set is the 3 m one.
+        assert_ne!(faces_by_place(&sharp), faces_by_place(&round));
+        assert_eq!(faces_by_place(&unset), faces_by_place(&round));
+    }
+
+    #[test]
+    fn a_road_turned_round_is_the_same_road() {
+        let roads = loop_road(Some(3000));
+        let mut turned = roads.clone();
+        let (arm, _) = &mut turned[1];
+        let before = arm.points.clone();
+        line_tool::reverse(arm).unwrap();
+        let mut back = before.clone();
+        back.reverse();
+        assert_eq!(arm.points, back);
+        // The kerb radii went with their points: the T's is now at the end.
+        assert_eq!(arm.points[6].corner, Some(3000));
+        assert_eq!(arm.points[0].corner, Some(3000));
+        let first = stage_of(&roads).unwrap();
+        let second = stage_of(&turned).unwrap();
+        let extent = |m: &Built| {
+            let faces = faces_by_place(m);
+            let mut low = [i32::MAX; 3];
+            let mut high = [i32::MIN; 3];
+            for p in faces.iter().flatten() {
+                for a in 0..3 {
+                    low[a] = low[a].min(p[a]);
+                    high[a] = high[a].max(p[a]);
+                }
+            }
+            (low, high)
+        };
+        // (The cuts across the road are counted from the other end: a few thousandths of a metre.)
+        let (a, b) = (extent(&first), extent(&second));
+        for axis in 0..3 {
+            assert!((a.0[axis] - b.0[axis]).abs() < 655 && (a.1[axis] - b.1[axis]).abs() < 655);
+        }
+        assert_eq!(solid_overlaps(&second), vec![]);
+        let (arm, _) = &mut turned[1];
+        line_tool::reverse(arm).unwrap();
+        assert_eq!(arm.points, before);
+    }
+
+    #[test]
+    fn the_main_road_is_not_turned_round_and_sections_follow_their_stretch() {
+        let mut roads = loop_road(Some(3000));
+        assert!(line_tool::reverse(&mut roads[0].0).is_err());
+        let (arm, road) = &mut roads[1];
+        let mut wide = RoadSection::of_road(road);
+        wide.half_width = 5000;
+        wide.ground_left = 1000;
+        arm.points[2].section = Some(wide);
+        line_tool::reverse(arm).unwrap();
+        // The wide stretch ran from point 2 to the end of seven points: it now runs from the
+        // start to point 4 (so it starts at the first point, with its sides swapped), and the
+        // stretch before it, the road's own, starts at point 4.
+        let first = arm.points[0].section.unwrap();
+        assert_eq!(
+            (first.half_width, first.ground_left, first.ground_right),
+            (5000, DEFAULT_GROUND, 1000)
+        );
+        assert_eq!(arm.points[4].section.unwrap().half_width, road.half_width);
+        let others = [1, 2, 3, 5, 6];
+        assert!(others.iter().all(|&k| arm.points[k].section.is_none()));
+    }
+
+    /// How many legs of hubs each road of `roads` has (a road that starts and ends at hubs has two).
+    fn hub_legs(roads: &[(Line, Road)]) -> Vec<usize> {
+        let refs: Vec<(&Line, Road)> = roads.iter().map(|(l, r)| (l, *r)).collect();
+        let work = RoadWork::new();
+        let mut preps = preps_of(&refs, &work).unwrap();
+        let main = refs.iter().position(|r| r.1.main).unwrap();
+        let step = preps[main].length / (preps[main].length / CHECKPOINT_STEP).round().max(1.0);
+        let mut ranges = laying_ranges(&preps, main, step);
+        let plans = road_junction::plan(&mut preps, main, &mut ranges, &work).unwrap();
+        plans.plans.iter().map(|p| p.legs.len()).collect()
+    }
+
+    /// A main road with a square corner at (80, 0): out of the west along y = 0, then south to
+    /// (80, -160); and a side road that leaves the corner to the north-east, loops round and ends on
+    /// the south leg at (80, -80) from the east.
+    fn corner_loop() -> Vec<(Line, Road)> {
+        let mut main = line(&[
+            (0, 0),
+            (40, 0),
+            (80, 0),
+            (80, -40),
+            (80, -80),
+            (80, -120),
+            (80, -160),
+        ]);
+        main.points[2].corner = Some(3000);
+        let mut arm = line(&[
+            (80, 0),
+            (140, 40),
+            (220, 40),
+            (260, -30),
+            (220, -90),
+            (150, -80),
+            (80, -80),
+        ]);
+        arm.id = 2;
+        arm.points[0].corner = Some(3000);
+        for p in &mut arm.points {
+            p.smooth = true;
+        }
+        let mut road = settings();
+        road.main = false;
+        arm.spec = Spec::Road(road);
+        vec![(main, settings()), (arm, road)]
+    }
+
+    #[test]
+    fn a_road_that_leaves_a_square_corner_and_ends_on_the_same_road_has_a_hub_at_both() {
+        let roads = corner_loop();
+        // The arm's start hub and its end hub: one leg each.
+        assert_eq!(hub_legs(&roads)[1], 2);
+        let made = stage_of(&roads).unwrap();
+        assert_eq!(solid_overlaps(&made), vec![]);
+    }
+
+    #[test]
+    fn a_drawn_point_close_to_a_junction_is_its_own_and_does_not_stop_the_hub() {
+        // The owner's case: the main road's drawn point is a metre from where the side road ends.
+        let mut roads = ending(60.0, Some(3000));
+        roads[0].0.points[4] = LinePoint::new(161_000, 400);
+        assert_eq!(hub_legs(&roads)[1], 1);
+        let made = stage_of(&roads).unwrap();
+        assert_eq!(solid_overlaps(&made), vec![]);
     }
 }
