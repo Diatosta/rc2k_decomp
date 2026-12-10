@@ -2,7 +2,7 @@
 
 *Category: [Modding](Modding)*
 
-The stage editor opens one of the game's stages with the car on the start line, a free camera and
+The stage editor opens one of the game's stages with the car on the start line, a free camera (every opening, a mod's mode on a course its program builds included, starts it behind the car, as C puts it) and
 no race: no clock, no computer drivers, no results, and none of the race's HUD (countdown, clock,
 gauges, map). You pick faces of the stage with the mouse or a gamepad, read what they are, take them
 away or put them back, move them (or a single corner), add faces and walls, change their textures, and
