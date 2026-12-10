@@ -499,7 +499,7 @@ pub fn wall_taken_from(found: &PickedBands, base: Wall) -> Wall {
 
 /// `wall` with the height of its layer `k` above the first set to `mm` millimetres (at least 1).
 pub fn with_layer_height(mut wall: Wall, k: usize, mm: i32) -> Wall {
-    wall.more[k].height = mm.max(1);
+    wall.more[k].height = super::lines_limits::clamp_band_height(mm);
     wall
 }
 

@@ -406,17 +406,10 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor, line: &Line) {
         }
     }
     if let Some(mm) = super::lines::metres_field(ui, "From (m along the road)##tiefrom", tie.from) {
-        set_tie(
-            editor,
-            line.id,
-            Tie {
-                from: mm.max(0),
-                ..tie
-            },
-        );
+        set_tie(editor, line.id, Tie { from: mm, ..tie }.clamped());
     }
     if let Some(mm) = super::lines::metres_field(ui, "To (m along the road)##tieto", tie.to) {
-        set_tie(editor, line.id, Tie { to: mm, ..tie });
+        set_tie(editor, line.id, Tie { to: mm, ..tie }.clamped());
     }
     if let Some(mm) =
         super::lines::metres_field(ui, "From the road's edge (m)##tiedist", tie.distance)
@@ -427,7 +420,8 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor, line: &Line) {
             Tie {
                 distance: mm,
                 ..tie
-            },
+            }
+            .clamped(),
         );
     }
     if ui.is_item_hovered() {
