@@ -21,6 +21,8 @@ belong to the mod's fingerprint (see [Mod folder](Mod-folder)); where they show 
   ``rallies/tour.toml: unknown field `speed`, expected one of ...``. A key that is needed and missing is refused the
   same way (``missing field `name` ``).
 
+The [stage editor](Stage-editor#rallies)'s Rallies window writes rally files of the first form below (six stages), after the game's own reader has accepted them, so a stage made in the editor can be put in a rally with the stage names listed and reordered, without editing the file by hand.
+
 A rally has one of three forms. They exclude each other.
 
 | Form | Keys | Menus show |

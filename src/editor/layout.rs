@@ -270,6 +270,9 @@ fn windows(ui: &Ui, editor: &mut Editor) {
     if editor.outliner.open {
         outliner(ui, editor, &frame, refit);
     }
+    if editor.rallies.open {
+        rallies(ui, editor, &frame, refit);
+    }
     if editor.overview_map.open {
         super::overview_map::window(ui, editor, &frame);
     }
@@ -651,6 +654,17 @@ fn stage_group(ui: &Ui, editor: &mut Editor) {
     {
         super::outliner::toggle(editor);
     }
+    if group_button(
+        ui,
+        "Rallies",
+        "",
+        Some("The rallies of the mod: the stages of each, in order"),
+        editor.rallies.open,
+    )
+    .0
+    {
+        super::rallies_ui::toggle(editor);
+    }
     ui.text("Mod");
     ui.set_next_item_width(ui.content_region_avail()[0]);
     ui.input_text("##mod", &mut editor.mod_id).build();
@@ -792,6 +806,37 @@ fn outliner(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
         });
     editor.panels.outliner_at.collapsed = drawn.is_none();
     editor.outliner.open = open;
+}
+
+/// The Rallies window: the rallies of the mod the edits are saved into.
+fn rallies(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
+    let when = if refit {
+        Condition::Always
+    } else {
+        Condition::FirstUseEver
+    };
+    let width = frame.item_width() * 1.5;
+    let first = [(frame.width - width) / 2.0, frame.top];
+    let (at, put) = frame.place(&editor.panels.rallies_at, ui, first, when);
+    let (size, grown) = frame.sized(
+        &editor.panels.rallies_at,
+        [width, frame.panel_height().min(frame.above_dock())],
+        when,
+    );
+    let mut open = true;
+    let drawn = ui
+        .window("Rallies##edit_rallies")
+        .opened(&mut open)
+        .flags(editor.panels.rallies_at.flags())
+        .size(size, grown)
+        .position(at, put)
+        .bg_alpha(BACKGROUND)
+        .build(|| {
+            editor.panels.rallies_at.track(ui);
+            super::rallies_ui::body(ui, editor);
+        });
+    editor.panels.rallies_at.collapsed = drawn.is_none();
+    editor.rallies.open = open;
 }
 
 /// The views along an axis, as buttons (the keypad's 1, 3, 7, 5 and 9 do the same): for a keyboard

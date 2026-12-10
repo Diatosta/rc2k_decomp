@@ -89,6 +89,8 @@ mod place_car;
 #[cfg(debug_ui)]
 mod point_box;
 #[cfg(debug_ui)]
+mod rallies_ui;
+#[cfg(debug_ui)]
 mod road_job;
 #[cfg(debug_ui)]
 mod road_preview;

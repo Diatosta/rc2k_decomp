@@ -486,3 +486,84 @@ pub fn save_sections(
     WROTE.store(true, Ordering::Relaxed);
     Ok(line)
 }
+
+/// What a mod's `rallies/` folder holds: each file's rally id and the file's text (or why it
+/// could not be read), by id. A mod with no such folder (or that is an archive) has none.
+pub(super) fn read_rally_files(mod_id: &str) -> Vec<(String, Result<String, String>)> {
+    use rc2k_core::mods::rally::{ENDING, FOLDER};
+    let Ok(root) = mods_root() else {
+        return Vec::new();
+    };
+    let folder = root.join(mod_id).join(FOLDER.trim_end_matches('/'));
+    let Ok(entries) = std::fs::read_dir(&folder) else {
+        return Vec::new();
+    };
+    let mut found: Vec<(String, Result<String, String>)> = entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            let id = name.strip_suffix(ENDING)?.to_owned();
+            let text = read_text_limited(&entry.path(), rc2k_core::mods::MOST_TEXT_BYTES as u64)
+                .map_err(|e| e.to_string());
+            Some((id, text))
+        })
+        .collect();
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    found
+}
+
+/// The stages the mod `mod_id` holds in its `stages/` folder, read from the files whether the mod
+/// is switched on or not: each stage's name inside the mod and its display name.
+pub(super) fn read_own_stages(mod_id: &str) -> Vec<(String, String)> {
+    let (Ok(id), Ok(root)) = (ModId::new(mod_id), mods_root()) else {
+        return Vec::new();
+    };
+    let folder = root.join(mod_id).join(stage::FOLDER.trim_end_matches('/'));
+    let Ok(entries) = std::fs::read_dir(&folder) else {
+        return Vec::new();
+    };
+    let mut found: Vec<(String, String)> = entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            let text = read_text_limited(
+                &entry.path().join(stage::MANIFEST),
+                rc2k_core::mods::MOST_TEXT_BYTES as u64,
+            )
+            .ok()?;
+            let def = StageDef::parse(&id, &name, &text).ok()?;
+            Some((name, def.name))
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+/// The rally `id`'s file, `text`, written into the mod `mod_id` (made, with its manifest, when it
+/// is not there): the line to tell the player.
+pub(super) fn save_rally(mod_id: &str, id: &str, text: &str) -> Result<String, String> {
+    use rc2k_core::mods::rally::{ENDING, FOLDER};
+    let Opened { folder, made, .. } = open_mod(mod_id)?;
+    let rallies = folder.join(FOLDER.trim_end_matches('/'));
+    let file = rallies.join(format!("{id}{ENDING}"));
+    std::fs::create_dir_all(&rallies)
+        .and_then(|()| write_atomic(&file, text))
+        .map_err(|e| format!("{}: {e}", file.display()))?;
+    WROTE.store(true, Ordering::Relaxed);
+    Ok(format!(
+        "saved the rally {id} in mods/{mod_id}{}",
+        seen_note(made)
+    ))
+}
+
+/// The rally `id`'s file taken away from the mod `mod_id`.
+pub(super) fn delete_rally(mod_id: &str, id: &str) -> Result<String, String> {
+    use rc2k_core::mods::rally::{ENDING, FOLDER};
+    let Opened { folder, .. } = open_mod(mod_id)?;
+    let file = folder
+        .join(FOLDER.trim_end_matches('/'))
+        .join(format!("{id}{ENDING}"));
+    std::fs::remove_file(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    WROTE.store(true, Ordering::Relaxed);
+    Ok(format!("deleted the rally {id} of mods/{mod_id}"))
+}

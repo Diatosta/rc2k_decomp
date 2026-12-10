@@ -258,6 +258,7 @@ pub(super) fn run(editor: &mut Editor, cmd: Cmd) {
         Cmd::ItemPanel => editor.panels.item = !editor.panels.item,
         Cmd::Shelf => editor.panels.shelf = !editor.panels.shelf,
         Cmd::Browser => editor.panels.browser = !editor.panels.browser,
+        Cmd::Rallies => super::rallies_ui::toggle(editor),
         Cmd::BiggerInterface => super::interface::step_size(1),
         Cmd::SmallerInterface => super::interface::step_size(-1),
         Cmd::ResetInterface => super::interface::reset_size(),

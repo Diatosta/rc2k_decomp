@@ -238,6 +238,7 @@ pub enum Cmd {
     ItemPanel,
     Shelf,
     Browser,
+    Rallies,
     BiggerInterface,
     SmallerInterface,
     ResetInterface,
@@ -620,6 +621,13 @@ pub const TABLE: [Info; COUNT] = [
         Windows,
         Some(Chord::plain("K")),
         "shows or hides the textures window",
+    ),
+    info(
+        Cmd::Rallies,
+        "Rallies window",
+        Windows,
+        None,
+        "shows or hides the window that makes the mod's rallies (the stages of each, in order)",
     ),
     info(
         Cmd::BiggerInterface,

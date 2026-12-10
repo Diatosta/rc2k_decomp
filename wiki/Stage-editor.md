@@ -70,7 +70,7 @@ The editor lays its windows out as Blender does, inside the game's window (800 b
   Under it the groups, each opened and folded with its header: **Mod modes** (the modes the mods offer, and the open one's tools and commands, when there are any), **Edit** (Show hidden, the merges, Copy picture;
   taking faces away and hiding them are in the Item panel's action row), **View** (the faces taken away and their list, wireframe, gaps, overlaps, a mode's overlays),
   **Camera** (behind the car, place the car, the whole stage, the map window, the views along an axis, the camera's speed and place, copy and go to a view),
-  **Reference pictures** and **Stage and mod** (Sections, Stage details, the Textures window, the mod's name and New stage), and **Interface** (folded at first: the size, see [Size of the interface, compact mode](#size-of-the-interface-and-compact-mode)). **Workspaces** (see [Workspaces](#workspaces)) is the group above Edit. A button whose label and key do not fit the shelf's width
+  **Reference pictures** and **Stage and mod** (Sections, Stage details, the Textures window, Outliner, Rallies, the mod's name and New stage), and **Interface** (folded at first: the size, see [Size of the interface, compact mode](#size-of-the-interface-and-compact-mode)). **Workspaces** (see [Workspaces](#workspaces)) is the group above Edit. A button whose label and key do not fit the shelf's width
   shows the key in its tooltip instead, so no label is cut.
 - **Undo and redo** (Ctrl+Z, Ctrl+Y, the shelf's buttons, the Sections window's buttons) keep one timeline: the stage's
   edits, the Sections window's changes, an object kind's properties, an open mod mode's document and the road line's Apply
@@ -121,7 +121,8 @@ are remembered with the debug window's own (`var/imgui.ini`). Each of the three 
 9. **Save.** Name the mod (on the tool shelf) and press Save (Ctrl+S).
     **Place the car.** P enters place mode (the status bar and the top right of the view say so; the shelf's button does the same), a click on the ground or the road puts the car there, then leaves place mode. P again or Escape leaves it without placing. See [Placing the car](#placing-the-car).
 10. **New stage.** Choose "new stage" in the list, name it in the form and create it.
-11. **Race it.** Close the editor (Esc), switch the mod on, and choose the stage (or a rally of the mod) in the stage choice.
+11. **Put it in a rally.** (A stage of a mod appears in the menus only through a rally file of the mod.) Open the **Rallies** window (the shelf's Stage and mod group, or Ctrl+Space and "Rallies") and add the stage to a rally of the mod: see [Rallies](#rallies).
+12. **Race it.** A mod's stage is raced through a rally of the mod, not on its own: save the stage, make a rally with it in the Rallies window (step 11), close the editor (Esc), switch the mod on, and choose the rally in the stage choice.
 
 ### Size of the interface and compact mode
 
@@ -232,6 +233,30 @@ The rows are drawn through a clipper, so a document with hundreds of entries (th
 thousands of faces taken away is as quick as a short one. The window replaces three lists: the Lines tool's list of lines, the Entries list of a mode's
 Item panel, and the "Taken away (n)" list under the Tools panel; each is now one button that opens the outliner on its group. The chosen
 entry's fields, Go to and Delete stay in the Entries section. F4 is a key the editor keeps: a mod's tool or command may not take it.
+
+### Rallies
+
+The **Rallies** window (the shelf's Stage and mod group, or the command palette's "Rallies window"; it has no key of its own)
+makes the rallies of the mod named in the shelf's Mod box, so a stage made here can be raced in a rally without writing
+a file by hand. It lists the mod's `rallies/` files (a file the game cannot read is red, and a hover says why), makes a new
+rally (a **name**, which the stage choice shows, and an **id**, which is the file's name and follows the name until it is typed),
+and opens one. An open rally shows its stages (up to six) in order by their names, with one row more, "(add a stage)", while there is room: the game's stages as their menu names (`21 Port Soderick`),
+a stage of the mod as `its folder name: its name` (`line-stage: Line Stage`) and a stage of another mod with that mod's id in front.
+
+- **Fill a slot.** Click a slot, or the "(add a stage)" row (it turns blue), then **Add this stage** (the stage being edited; greyed until the stage is saved in
+  the mod) or click a stage of the filtered list under it, which holds the game's 36 stages, the mod's own stages and the stages of the
+  mods in force; the filter takes words in any case. The "(add a stage)" row is then ready for the next pick.
+- **Reorder.** Drag a slot onto another to swap them, or use the slot's **up** and **down** buttons.
+- **Direction.** Each slot has a **forward / reverse** button: the stage is driven that way in the simulation (a stage of a rally of six
+  stages has its own direction, as `direction` in the [rally file](Mod-rallies-and-cars)).
+- **Remove** takes a stage out (the ones after it move up). **Delete the rally** asks first.
+- **Save the rally** writes `rallies/<id>.toml` in the mod (made, with its manifest, when it is not there; a mod the editor did not make
+  is asked about first, as the stage's Save does), whole or not at all. Before it, the text is read by the game's own rally reader, so
+  the editor never writes a rally the game refuses (it has no count rule of its own: how few stages a rally may have is the game's reader's); the reader's reason is shown in red and the button greys out: a count the reader refuses
+  (for example `a rally has 6 stages; this one has 5`), a name the menus cannot draw, a stage of the mod that is not saved in it yet, a stage of another mod that is not on.
+  The game sees the file when the editor is closed.
+
+A rally built by a course program or made of drives (the connected rally, say) is the mod author's: it is listed but not changed here.
 
 ## Opening it
 
@@ -579,6 +604,7 @@ whole-stage view.
 | Item panel | N | shows or hides the Item panel |
 | Tool shelf | T | shows or hides the tool shelf |
 | Textures window | K | shows or hides the textures window |
+| Rallies window |  | shows or hides the window that makes the mod's rallies (the stages of each, in order) |
 
 **Interface**
 
