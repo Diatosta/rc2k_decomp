@@ -8,7 +8,7 @@ use super::default_lists::{DefaultList, Facts};
 use super::image::{CourseImage, FaceBytes, MARKER, Point, UNIT, dword, is_drawn};
 use super::lines::{
     Ground, Line, LinePoint, MORE_BANDS, MOST_POINTS, Made, Poles, Spec, Wall, WallBand,
-    build_poles, build_wall, nearest_segment, run_through,
+    build_poles, build_wall, in_world_box, nearest_segment, run_through,
 };
 use super::lines_follow::CornerGraph;
 use super::look::Look;
@@ -122,7 +122,7 @@ pub fn on_plane(origin: [f64; 3], direction: [f64; 3], height: f64) -> Option<[i
     if !t.is_finite() || t <= 0.0 {
         return None;
     }
-    let mm = |v: f64| (v * MM).round() as i32;
+    let mm = |v: f64| in_world_box((v * MM).round().clamp(-1.0e9, 1.0e9) as i32);
     Some([
         mm(origin[0] + direction[0] * t),
         mm(origin[2] + direction[2] * t),
@@ -188,8 +188,8 @@ pub fn shown_points(points: &[LinePoint], drag: &Dragged) -> Vec<LinePoint> {
     let mut points = points.to_vec();
     for &(k, [x, z]) in drag.points {
         if let Some(p) = points.get_mut(k) {
-            p.x = x.saturating_add(drag.offset[0]);
-            p.z = z.saturating_add(drag.offset[1]);
+            p.x = in_world_box(x.saturating_add(drag.offset[0]));
+            p.z = in_world_box(z.saturating_add(drag.offset[1]));
         }
     }
     if let Some((heights, lift)) = drag.heights {
@@ -212,8 +212,8 @@ pub fn move_points(
 ) {
     for &(k, [x, z]) in moved {
         if let Some(p) = line.points.get_mut(k) {
-            p.x = x.saturating_add(offset[0]);
-            p.z = z.saturating_add(offset[1]);
+            p.x = in_world_box(x.saturating_add(offset[0]));
+            p.z = in_world_box(z.saturating_add(offset[1]));
             if let Some((graph, wall)) = snap
                 && let Some([x, z]) = corner_of(graph, wall, [p.x, p.z])
             {
@@ -862,11 +862,7 @@ mod tests {
         let mut line = wall_line(wall, &[(x, z)]);
         assert_eq!(snapping(&line), Some(wall));
         assert_eq!(snapping(&wall_line(plain(), &[])), None);
-        let graph = CornerGraph::new(
-            &image,
-            &image.point_users(),
-            &cuttable(&image, &session, &line),
-        );
+        let graph = CornerGraph::new(&image, &cuttable(&image, &session, &line));
         let corner = corner_of(&graph, &wall, [x + 700, z - 400]).expect("a corner near");
         // The corner found is one of the stage's points.
         assert!(

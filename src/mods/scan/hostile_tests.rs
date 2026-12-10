@@ -330,7 +330,12 @@ fn an_archive_that_unpacks_to_far_more_than_it_holds_is_refused_before_it_is_unp
         "overlap",
         &lying_zip(&entries, |n| (n > 0).then_some(first)),
     );
-    assert!(why.contains("more than 256 MB"), "{why}");
+    // Refused by the sizes the directory adds up to, or (as the shared entries' names are not the
+    // first file's) already by the local header of the second.
+    assert!(
+        why.contains("more than 256 MB") || why.contains("local header"),
+        "{why}"
+    );
 }
 
 // Links are made with Unix calls.
@@ -422,5 +427,118 @@ fn a_picked_folder_whose_manifest_is_a_link_is_not_read() {
     let why = assess_picked(&top.join("m"), true, 0).unwrap_err();
     assert!(why.contains("link"), "{why}");
     assert!(!why.contains("kept from mods"), "{why}");
+    std::fs::remove_dir_all(top).unwrap();
+}
+
+/// The archive of a manifest and a file, with the second file's local header changed at `field`
+/// (a byte offset in the header) to `value`.
+fn with_local_changed(field: usize, value: &[u8]) -> Vec<u8> {
+    let toml = manifest("m");
+    let mut bytes = zip_of(&[
+        ("mod.toml", toml.as_bytes()),
+        ("files/a/tx1.pcx", &pcx_head()),
+    ]);
+    let second = bytes
+        .windows(4)
+        .enumerate()
+        .filter(|(_, w)| *w == [0x50, 0x4B, 3, 4])
+        .nth(1)
+        .map(|(at, _)| at)
+        .unwrap();
+    bytes[second + field..second + field + value.len()].copy_from_slice(value);
+    bytes
+}
+
+#[test]
+fn an_archive_whose_local_headers_differ_from_its_directory_is_refused_whole() {
+    // The honest archive is accepted, so the refusals below are the headers' own.
+    let honest = with_local_changed(0, &[0x50, 0x4B, 3, 4]);
+    let top = scratch("hostile_local_honest");
+    write(&top.join("mods/m.zip"), &honest);
+    assert_eq!(refusals(&top), [("m".to_owned(), None)]);
+    std::fs::remove_dir_all(top).unwrap();
+
+    let cases: [(&str, usize, &[u8], &str); 6] = [
+        ("method", 8, &[8, 0], "method"),
+        ("crc", 14, &[1, 2, 3, 4], "checksum"),
+        ("packed", 18, &[1, 0, 0, 0], "packed size"),
+        ("size", 22, &[1, 0, 0, 0], "size"),
+        ("namelen", 26, &[3, 0], "name"),
+        // The same length, another name.
+        ("name", 30, b"files/a/tx2.pcx", "name"),
+    ];
+    for (label, field, value, word) in cases {
+        let why = refusal_of(label, &with_local_changed(field, value));
+        assert!(
+            why.contains("local header") && why.contains(word),
+            "{label}: {why}"
+        );
+        assert!(why.contains("files/a/tx1.pcx"), "{label}: {why}");
+    }
+}
+
+#[test]
+fn a_local_header_that_leaves_its_sizes_to_a_data_descriptor_is_not_a_mismatch() {
+    // Flag bit 3: the sizes and checksum follow the data, the header holds zeros.
+    let mut bytes = with_local_changed(6, &[8, 0]);
+    let second = bytes
+        .windows(4)
+        .enumerate()
+        .filter(|(_, w)| *w == [0x50, 0x4B, 3, 4])
+        .nth(1)
+        .map(|(at, _)| at)
+        .unwrap();
+    bytes[second + 14..second + 26].fill(0);
+    let top = scratch("hostile_local_descriptor");
+    write(&top.join("mods/m.zip"), &bytes);
+    assert_eq!(refusals(&top), [("m".to_owned(), None)]);
+    std::fs::remove_dir_all(top).unwrap();
+}
+
+// A pipe and a link are made with Unix calls.
+#[cfg(unix)]
+#[test]
+fn a_zip_that_is_a_pipe_a_link_or_a_folder_is_refused_before_it_is_opened() {
+    let top = scratch("hostile_not_regular");
+    let mods = top.join("mods");
+    std::fs::create_dir_all(&mods).unwrap();
+    // A pipe nobody writes to: opening it for reading would wait for ever.
+    let status = std::process::Command::new("mkfifo")
+        .arg(mods.join("pipe.zip"))
+        .status()
+        .unwrap();
+    assert!(status.success());
+    // A link to an honest archive, and a folder named like an archive.
+    let toml = manifest("m");
+    write(
+        &top.join("outside/real.zip"),
+        &zip_of(&[("mod.toml", toml.as_bytes())]),
+    );
+    std::os::unix::fs::symlink(top.join("outside/real.zip"), mods.join("link.zip")).unwrap();
+    // A real archive beside them is still read.
+    write(
+        &mods.join("m.zip"),
+        &zip_of(&[
+            ("mod.toml", toml.as_bytes()),
+            ("files/a/tx1.pcx", &pcx_head()),
+        ]),
+    );
+    let started = std::time::Instant::now();
+    let found: Vec<_> = refusals(&top);
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    let why = |name: &str| {
+        found
+            .iter()
+            .find(|(n, _)| n == name)
+            .and_then(|(_, why)| why.clone())
+            .unwrap_or_default()
+    };
+    assert!(
+        why("pipe").contains("not a regular file"),
+        "{}",
+        why("pipe")
+    );
+    assert!(why("link").contains("a link"), "{}", why("link"));
+    assert!(found.iter().any(|(n, why)| n == "m" && why.is_none()));
     std::fs::remove_dir_all(top).unwrap();
 }

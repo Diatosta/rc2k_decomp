@@ -926,6 +926,52 @@ impl Editor {
         }
     }
 
+    /// Whether a click, a box or a row pick may take the face: not one taken away, not one hidden
+    /// from the view.
+    pub fn pickable(&self, face: u32) -> bool {
+        rc2k_core::stage_edit::pick::pickable(
+            self.session.is_removed(face),
+            self.view_hidden.contains(&face),
+        )
+    }
+
+    /// The picks let go that a rebuild took away or dropped (`was_away`: the faces that were taken
+    /// away before it), so that no outline or panel is left of a face that is no more.
+    pub fn drop_lost_picks(&mut self, was_away: &BTreeSet<u32>) {
+        let count = self.image.faces.len();
+        let keeps = |face: u32| {
+            rc2k_core::stage_edit::pick::pick_survives(
+                face,
+                count,
+                was_away.contains(&face),
+                self.session.is_removed(face),
+            )
+        };
+        let picked = self.picked_face();
+        let selected: BTreeSet<u32> = self
+            .selected
+            .iter()
+            .copied()
+            .filter(|&f| keeps(f))
+            .collect();
+        let hits: Vec<_> = self
+            .hits
+            .iter()
+            .copied()
+            .filter(|h| keeps(h.face))
+            .collect();
+        let lost = picked.is_some_and(|f| !keeps(f));
+        self.selected = selected;
+        self.hits = hits;
+        if lost {
+            self.picked = 0;
+            self.facts = None;
+            self.sync_corners();
+        } else if let Some(face) = picked {
+            self.picked = self.hits.iter().position(|h| h.face == face).unwrap_or(0);
+        }
+    }
+
     /// The face picked, if any.
     pub fn picked_face(&self) -> Option<u32> {
         self.hits.get(self.picked).map(|h| h.face)

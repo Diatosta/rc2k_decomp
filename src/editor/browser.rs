@@ -80,7 +80,10 @@ fn sets_path() -> PathBuf {
 
 /// The lists as the file holds them, and why it was not read if it was not.
 fn read_sets() -> (TextureSets, Option<String>) {
-    let text = match std::fs::read_to_string(sets_path()) {
+    let text = match crate::files::capped_read::read_text_capped(
+        &sets_path(),
+        crate::files::capped_read::MOST_SETTINGS_BYTES,
+    ) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return (TextureSets::default(), None);

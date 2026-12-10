@@ -12,7 +12,7 @@ use super::state::{
     Boxing, Drag, Editor, Grab, MOST_WIRE, Mode, SPEEDS, StageTarget, Target, Tool,
 };
 use crate::owners::Owners;
-use crate::platform::ffi::imgui::ui::{MouseButton, Ui, WindowFlags};
+use crate::platform::ffi::imgui::ui::{MouseButton, TreeNodeFlags, Ui, WindowFlags};
 use rc2k_core::stage_edit::build::{self, Corner, Plan};
 use rc2k_core::stage_edit::check::texture_problem;
 use rc2k_core::stage_edit::dropper::{Parts, Taken};
@@ -20,7 +20,7 @@ use rc2k_core::stage_edit::handle::{self, Axis};
 use rc2k_core::stage_edit::image::{FaceBytes, Point, UNIT, is_drawn};
 use rc2k_core::stage_edit::look::Look;
 use rc2k_core::stage_edit::objects;
-use rc2k_core::stage_edit::pick::{Ray, pick};
+use rc2k_core::stage_edit::pick::{Hit, Ray, pick};
 use rc2k_core::stage_edit::selection::Combine;
 use rc2k_core::stage_edit::session::Changed;
 use rc2k_core::stage_edit::timeline::Owner;
@@ -175,6 +175,52 @@ pub(super) fn toggle_removed(editor: &mut Editor) {
         "only drawn faces and objects are taken away"
     };
     said(editor, did, nothing);
+}
+
+/// The most faces taken away the shelf's list shows.
+const MOST_LISTED: usize = 200;
+
+/// The list of the faces taken away, under the view's tick: a click on one picks it (a click in the
+/// picture never does), and Put back (Del) then brings it back.
+pub(super) fn taken_away_list(ui: &Ui, editor: &mut Editor) {
+    let listed = rc2k_core::stage_edit::pick::taken_away_listed(
+        editor.session.list().removed.keys().copied(),
+        editor.image.faces.len(),
+    );
+    if listed.is_empty() {
+        return;
+    }
+    if !ui.collapsing_header(
+        format!("Taken away ({})###taken_away", listed.len()),
+        TreeNodeFlags::empty(),
+    ) {
+        return;
+    }
+    ui.text_disabled(if editor.mode_takes(HostEdits::HIDE) {
+        "Click one to pick it (the mode's entries took it: delete the entry to bring it back)"
+    } else {
+        "Click one to pick it, then Put back (Del)"
+    });
+    for &face in listed.iter().take(MOST_LISTED) {
+        let on = editor.selected.contains(&face);
+        if ui
+            .selectable_config(format!("face {face}"))
+            .selected(on)
+            .build()
+        {
+            editor.hits = vec![Hit {
+                face,
+                distance: 0.0,
+            }];
+            editor.picked = 0;
+            editor.selected = std::iter::once(face).collect();
+            editor.sync_corners();
+            editor.message = format!("face {face}: taken away");
+        }
+    }
+    if listed.len() > MOST_LISTED {
+        ui.text_disabled(format!("... {} more", listed.len() - MOST_LISTED));
+    }
 }
 
 /// The faces an edit of the picked faces acts on: the selection, or the face picked when the
@@ -617,7 +663,7 @@ pub(super) fn pick_at(editor: &mut Editor, projection: &Projection, game: [f64; 
         editor.refuse("not picked: the view cannot be turned back into a place on the ground");
         return;
     };
-    let mut hits = pick(&editor.image, &ray, |f| !editor.view_hidden.contains(&f));
+    let mut hits = pick(&editor.image, &ray, |f| editor.pickable(f));
     hits.truncate(MOST_HITS);
     editor.picked = 0;
     editor.message = if hits.is_empty() {

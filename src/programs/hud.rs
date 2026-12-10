@@ -95,8 +95,20 @@ fn options_of(engine: &mut Engine) -> &mut Saved {
 /// choices is put aside as `.bad` and said in the log; every piece then has its default.
 fn read_options() -> Saved {
     let path = crate::files::host_path(rc2k_core::programs::hud::options::FILE.as_bytes());
-    let Ok(text) = std::fs::read_to_string(&path) else {
-        return Saved::default();
+    let text = match crate::files::capped_read::read_text_capped(
+        &path,
+        crate::files::capped_read::MOST_SETTINGS_BYTES,
+    ) {
+        Ok(text) => text,
+        Err(e) => {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                log(&format!(
+                    "{} is not read ({e}); every piece has its default",
+                    rc2k_core::programs::hud::options::FILE
+                ));
+            }
+            return Saved::default();
+        }
     };
     Saved::parse(&text).unwrap_or_else(|why| {
         let bad = path.with_extension("toml.bad");

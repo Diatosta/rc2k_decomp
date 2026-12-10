@@ -44,7 +44,7 @@ impl Archive {
     /// The directory of the archive at `path`.
     fn open(path: &Path) -> Result<Archive, String> {
         let io = |e: std::io::Error| format!("{} cannot be read: {e}", path.display());
-        let mut file = std::fs::File::open(path).map_err(io)?;
+        let mut file = open_regular(path)?;
         let len = file.metadata().map_err(io)?.len();
         let tail_len = len.min(zip::MOST_END_SEARCH as u64);
         let mut tail = vec![0; tail_len as usize];
@@ -68,6 +68,8 @@ impl Archive {
                 }
                 return Err(rc2k_core::mods::overlay::BadPath::Character(entry.name).to_string());
             };
+            // The local header says what the directory says, or the archive is not one.
+            check_local(&mut file, &entry, &io)?;
             if entries.insert(k, entry.clone()).is_some() {
                 return Err(format!(
                     "the files {} and another differ only in case",
@@ -109,12 +111,8 @@ impl Archive {
             .and_then(|k| self.entries.get(&k))
             .ok_or_else(|| format!("{} {NO_SUCH_FILE}", self.path.display()))?;
         let io = |e: std::io::Error| format!("{} cannot be read: {e}", self.path.display());
-        let mut file = std::fs::File::open(&self.path).map_err(io)?;
-        file.seek(SeekFrom::Start(entry.header_at)).map_err(io)?;
-        let mut header = [0; zip::LOCAL_LEN];
-        file.read_exact(&mut header).map_err(io)?;
-        let skip = zip::data_offset(&header)? - zip::LOCAL_LEN as u64;
-        file.seek(SeekFrom::Current(skip as i64)).map_err(io)?;
+        let mut file = open_regular(&self.path)?;
+        check_local(&mut file, entry, &io)?;
         let mut packed = vec![0; entry.packed_len as usize];
         file.read_exact(&mut packed).map_err(io)?;
         match head {
@@ -122,6 +120,48 @@ impl Archive {
             None => zip::unpack(entry, &packed),
         }
     }
+}
+
+/// Opens the archive at `path`, which must be a regular file: a pipe, a device or a socket (that
+/// would block or never end) and a link are refused before anything is opened.
+fn open_regular(path: &Path) -> Result<std::fs::File, String> {
+    let kind = std::fs::symlink_metadata(path)
+        .map_err(|e| format!("{} cannot be read: {e}", path.display()))?
+        .file_type();
+    if !kind.is_file() {
+        let what = if kind.is_symlink() {
+            "a link"
+        } else if kind.is_dir() {
+            "a folder"
+        } else {
+            "not a regular file (a pipe, a device or a socket)"
+        };
+        return Err(format!(
+            "{} is {what}: only a regular .zip file is read",
+            path.display()
+        ));
+    }
+    std::fs::File::open(path).map_err(|e| format!("{} cannot be read: {e}", path.display()))
+}
+
+/// Leaves `file` where the data of `entry` begins, after its local header was compared with the
+/// directory's entry (`zip::data_offset`).
+fn check_local(
+    file: &mut std::fs::File,
+    entry: &zip::Entry,
+    io: &dyn Fn(std::io::Error) -> String,
+) -> Result<(), String> {
+    file.seek(SeekFrom::Start(entry.header_at)).map_err(io)?;
+    let mut header = [0; zip::LOCAL_LEN];
+    file.read_exact(&mut header).map_err(io)?;
+    let skip = zip::data_offset(&header, entry)? - zip::LOCAL_LEN as u64;
+    let mut name = vec![0; entry.name.len()];
+    file.read_exact(&mut name).map_err(io)?;
+    zip::check_local_name(&name, entry)?;
+    // The rest of the name field's room is the extra field.
+    let extra = skip - name.len() as u64;
+    file.seek(SeekFrom::Current(extra as i64)).map_err(io)?;
+    Ok(())
 }
 
 /// Where a mod's files are.
@@ -446,7 +486,8 @@ pub fn scan(root: &Path, base_len: usize) -> Result<Vec<Folder>, String> {
             continue;
         }
         let path = entry.path();
-        // A link to a folder or a file is followed here: the player's own way of keeping a mod elsewhere.
+        // A link to a folder is followed here: the player's own way of keeping a mod elsewhere. A link
+        // to an archive is not (`Archive::open` refuses it with its reason).
         if path.is_dir() {
             found.entry(name).or_default().0 = Some(path);
         } else if let Some(stem) = name

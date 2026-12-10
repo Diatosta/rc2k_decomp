@@ -14,7 +14,8 @@ use rc2k_core::stage_edit::handle::{self, Axis};
 use rc2k_core::stage_edit::image::{Point, UNIT, is_drawn};
 use rc2k_core::stage_edit::line_tool::{self, Dragged, corner_of, snapping};
 use rc2k_core::stage_edit::lines::{
-    Ground, Line, LinePoint, Made, Poles, Spec, Wall, WallPreset, resample, runs, wall_follow,
+    Ground, Line, LinePoint, Made, Poles, Spec, Wall, WallPreset, in_world_box, resample, runs,
+    wall_follow,
 };
 use rc2k_core::stage_edit::lines_follow::{CornerGraph, LEAST_REACH, MOST_REACH};
 use rc2k_core::stage_edit::look::Look;
@@ -107,6 +108,8 @@ pub struct LineTool {
     radius_drag: Option<f32>,
     /// The road line's preview (before Apply): switch and what was built.
     pub preview: super::road_preview::Preview,
+    /// The road builds that run on a thread of their own.
+    pub jobs: super::road_job::RoadJobs,
     /// The info records of the road line's three textures, by texture number, read where the
     /// course is at hand (`note_records`).
     records: Vec<(u16, [u8; 0x80])>,
@@ -224,11 +227,7 @@ fn graph_of(editor: &mut Editor, line: &Line) -> Arc<CornerGraph> {
     {
         return graph.clone();
     }
-    let graph = Arc::new(CornerGraph::new(
-        &editor.image,
-        &editor.image.point_users(),
-        &cuttable(editor, line),
-    ));
+    let graph = Arc::new(CornerGraph::new(&editor.image, &cuttable(editor, line)));
     editor.lines.graph = Some((editor.course_revision, line.id, graph.clone()));
     graph
 }
@@ -275,8 +274,8 @@ pub(super) fn ground_click(editor: &Editor, screen: &Screen, at: [f32; 2]) -> Op
     let hit = hits.first()?;
     let place = along(&ray, hit.distance);
     Some([
-        line_tool::millimetres(place[0]),
-        line_tool::millimetres(place[2]),
+        in_world_box(line_tool::millimetres(place[0])),
+        in_world_box(line_tool::millimetres(place[2])),
     ])
 }
 
@@ -1144,13 +1143,38 @@ fn apply_road(editor: &mut Editor, line: &Line) {
         extras: &mut editor.extras.textures,
         listed: &listed,
     };
-    let laid = match road_apply::lay(&editor.image, &editor.session, &mut textures, line.id) {
-        Ok(laid) => laid,
+    let plan = match road_apply::plan(&editor.image, &editor.session, &mut textures, line.id) {
+        Ok(plan) => plan,
         Err(why) => {
             editor.refuse(format!("not applied: {why}"));
             return;
         }
     };
+    // The roads are built on a thread of their own (a very long road takes a while, and may be
+    // cancelled): the first time here starts the build and waits for it; when it is done the
+    // apply is asked again and finds it.
+    let inputs = plan.inputs();
+    let output = match editor.lines.jobs.take_apply(&inputs) {
+        Some(Ok(output)) => output,
+        Some(Err(why)) => {
+            editor.refuse(format!("not applied: {why}"));
+            return;
+        }
+        None => {
+            editor
+                .lines
+                .jobs
+                .start(inputs, super::road_job::Purpose::Apply(line.id));
+            return;
+        }
+    };
+    let laid = road_apply::lay_from(
+        &editor.image,
+        &editor.session,
+        plan,
+        output.built,
+        output.before,
+    );
     // The stage as it is now, to give back when the Apply is undone.
     let snapshot = match snapshot_of(editor) {
         Ok(snapshot) => snapshot,
@@ -1815,6 +1839,14 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
             WARNING,
             format!("The preview shows the last road that could be made; the road as it is now cannot: {why}"),
         );
+    }
+    if editor.lines.preview.on
+        && let Some(progress) = editor.lines.jobs.preview_progress()
+    {
+        ui.text(format!(
+            "The preview is being built: {:.0}% (it goes on while you work)",
+            progress * 100.0
+        ));
     }
     if editor.apply_history.dropped() > 0 {
         let _wrap = ui.push_text_wrap_pos(0.0);

@@ -59,6 +59,12 @@ id = "wales-night"
 enabled = true
 ```
 
+The player's own files in `var` are read with a size cap: 1 MB for the settings and list files (this one, the mod
+settings, the HUD choices, the texture lists) and 16 MB for the records file `rc2k_mods.toml`; a file past its cap
+is refused with its reason and never read whole ([Mod refusals](Mod-refusals)). In `mods`, only a regular `.zip` file
+or a folder is a mod: a pipe, a device, a socket or a link named `.zip` is refused before it is opened, and a zip
+whose local file headers do not match its directory is refused whole.
+
 ### A mod's own page
 
 Enter on a mod that offers something opens its page:

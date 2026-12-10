@@ -73,6 +73,8 @@ mod picture_ui;
 #[cfg(debug_ui)]
 mod place_car;
 #[cfg(debug_ui)]
+mod road_job;
+#[cfg(debug_ui)]
 mod road_preview;
 // Only the remote test driver asks the editor questions.
 #[cfg(all(debug_ui, feature = "remote"))]
