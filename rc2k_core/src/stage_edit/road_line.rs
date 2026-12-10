@@ -2281,7 +2281,7 @@ fn station_of(
                     if (last.lateral - line.lateral).abs() < 1.0e-9
                         && (last.up - line.up).abs() < 1.0e-9 =>
                 {
-                    *last = line
+                    *last = line;
                 }
                 _ => out.push(line),
             }

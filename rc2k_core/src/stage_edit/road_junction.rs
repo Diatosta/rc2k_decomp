@@ -3700,7 +3700,10 @@ mod tests {
         for radius in [26.0, 34.0] {
             for step in 0..=18 {
                 let a = (step as f64 * 5.0).to_radians();
-                let at = [330.0 - radius * a.cos(), 100.0 + 30.0 - radius * a.sin()];
+                let at = [
+                    330.0 - radius * portable::cos(a),
+                    130.0 - radius * portable::sin(a),
+                ];
                 let near = centres
                     .iter()
                     .map(|c| ((c[0] - at[0]).powi(2) + (c[1] - at[1]).powi(2)).sqrt())
