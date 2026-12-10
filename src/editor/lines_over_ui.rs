@@ -4,6 +4,7 @@
 
 use super::lines::look_picker;
 use super::state::Editor;
+use super::texture_pick::PickTarget;
 use crate::platform::ffi::imgui::ui::Ui;
 use rc2k_core::stage_edit::look::Look;
 use rc2k_core::stage_edit::road_over::{Fade, KERB_ANGLES};
@@ -50,6 +51,7 @@ pub(super) fn fade_sliders(ui: &Ui, name: &str, fade: Fade) -> Option<Fade> {
 pub(super) fn over_strip(
     ui: &Ui,
     editor: &mut Editor,
+    target: PickTarget,
     name: &str,
     look: Look,
     fade: Fade,
@@ -63,6 +65,7 @@ pub(super) fn over_strip(
     look_picker(
         ui,
         editor,
+        target,
         &format!("{name}, picture over"),
         "none",
         shown,

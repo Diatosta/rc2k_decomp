@@ -91,6 +91,11 @@ pub enum Request {
     /// The Lines tool up, with line `id` the line being edited (as a click on it in the outliner);
     /// Enter then applies it.
     Line(u32),
+    /// Point `n` (from 1) of the line being edited chosen, alone.
+    LinePoint(usize),
+    /// The chosen point's section started, or its Pick... button of this name pressed
+    /// (`section`, or `pick section-verge`, `pick line-road`, ...).
+    LineButton(String),
     /// The objects standing on the course: face, kind, turn (degrees), place (metres) and where
     /// on the window; the nearest to the camera first, of one kind when it is given.
     Objects(Option<u32>, usize),
@@ -230,11 +235,18 @@ pub fn parse(words: &[&str]) -> Result<Request, String> {
             .and_then(|w| w.parse().ok())
             .map(Request::Object)
             .ok_or_else(|| "an object kind expected".to_owned()),
-        Some("line") => words
-            .get(1)
-            .and_then(|w| w.parse().ok())
-            .map(Request::Line)
-            .ok_or_else(|| "a line's number expected".to_owned()),
+        Some("line") => match words.get(1).copied() {
+            Some("point") => words
+                .get(2)
+                .and_then(|w| w.parse().ok())
+                .map(Request::LinePoint)
+                .ok_or_else(|| "a point's number expected".to_owned()),
+            Some("button") => Ok(Request::LineButton(words[2..].join(" "))),
+            other => other
+                .and_then(|w| w.parse().ok())
+                .map(Request::Line)
+                .ok_or_else(|| "a line's number expected".to_owned()),
+        },
         Some("objects") => {
             // `objects [KIND|all [HOW-MANY]]`
             let only = match words.get(1).copied() {
@@ -571,6 +583,8 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
             super::lines::choose_line(editor, *id);
             editor.message.clone()
         }
+        Request::LinePoint(n) => super::lines::probe_choose_point(editor, *n),
+        Request::LineButton(what) => super::lines::probe_button(editor, what),
         Request::Objects(only, most) => {
             let prefs = super::objects::stage_prefs(editor);
             let eye = editor.camera.place;

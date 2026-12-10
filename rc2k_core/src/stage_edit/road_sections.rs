@@ -148,6 +148,14 @@ fn default_ground() -> i32 {
 }
 
 impl RoadSection {
+    /// True when the section has sidewalks whose top is the very picture of its verge: the verge
+    /// then reads as one more sidewalk.
+    pub fn verge_looks_like_sidewalk(&self) -> bool {
+        self.sidewalks.sides != Sides::None
+            && self.verge.texture != 0
+            && self.verge.texture == self.sidewalks.look.texture
+    }
+
     /// The section that is what a line's own settings are (no sidewalks).
     pub fn of_road(road: &Road) -> Self {
         Self {
@@ -443,6 +451,19 @@ mod tests {
             texture,
             ..Look::default()
         }
+    }
+
+    #[test]
+    fn a_verge_with_the_sidewalk_picture_is_noticed() {
+        let mut section = RoadSection::of_road(&road());
+        section.verge = look(7);
+        section.sidewalks.look = look(7);
+        section.sidewalks.sides = Sides::None;
+        assert!(!section.verge_looks_like_sidewalk());
+        section.sidewalks.sides = Sides::Both;
+        assert!(section.verge_looks_like_sidewalk());
+        section.sidewalks.look = look(8);
+        assert!(!section.verge_looks_like_sidewalk());
     }
 
     fn road() -> Road {

@@ -7,6 +7,7 @@
 
 use super::panel::{Screen, along, game_place, outline, said, units_text};
 use super::state::{Editor, Tool};
+use super::texture_pick::PickTarget;
 use crate::platform::ffi::imgui::ui::{MouseButton, StyleColor, TreeNodeFlags, Ui};
 use rc2k_core::race::extended_course::Extras;
 use rc2k_core::stage_edit::build::TWO_SIDED;
@@ -53,7 +54,6 @@ const FLAGGED: [f32; 4] = [1.0, 0.15, 0.15, 1.0];
 const WARNING: [f32; 4] = [1.0, 0.75, 0.25, 1.0];
 /// The colour of a "Pick..." button while it waits for a texture, and the name of the layer's one.
 const PICKING: [f32; 4] = [0.65, 0.5, 0.1, 1.0];
-const LAYER_PICK: &str = "Add a layer";
 /// The mark of a point that starts a section of the road.
 const SECTION: [f32; 4] = [1.0, 0.45, 0.9, 1.0];
 /// A fence line that snaps to the ground's corners: its points and the way along the ground's edges.
@@ -214,6 +214,78 @@ pub(super) fn choose_line(editor: &mut Editor, id: u32) {
     }
     if let Some(l) = editor.session.line(id) {
         editor.message = format!("{} chosen", l.label());
+    }
+}
+
+/// Point `n` (from 1) of the line being edited chosen alone (the remote's `editorpoint`-like probe).
+pub(super) fn probe_choose_point(editor: &mut Editor, n: usize) -> String {
+    let Some(line) = current(editor) else {
+        return "no line is being edited".to_owned();
+    };
+    if n == 0 || n > line.points.len() {
+        return format!("point {n} is not on the line");
+    }
+    editor.lines.selected = BTreeSet::from([n - 1]);
+    format!("point {n} chosen")
+}
+
+/// A button of the Item panel pressed by the remote: `section` (Start a section here, at the
+/// chosen point) or `pick TARGET` (a Pick... button, TARGET in kebab-case as `PickTarget::by_name`) or `give N`
+/// (texture N clicked in the browser).
+pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
+    if what == "section" {
+        let (Some(line), Some(&k)) = (current(editor), editor.lines.selected.iter().next()) else {
+            return "choose a point of a road line first".to_owned();
+        };
+        let Spec::Road(road) = line.spec else {
+            return "the line is not a road".to_owned();
+        };
+        let now = line_tool::section_in_force(line, road, k);
+        edit(editor, |l, _| {
+            if let Some(p) = l.points.get_mut(k) {
+                p.section = Some(now);
+            }
+        });
+        return format!("section started at point {}", k + 1);
+    }
+    if what == "sidewalks-both" {
+        let (Some(line), Some(&k)) = (current(editor), editor.lines.selected.iter().next()) else {
+            return "choose a point of a road line first".to_owned();
+        };
+        let Some(section) = line.points.get(k).and_then(|p| p.section) else {
+            return "no section starts at the chosen point".to_owned();
+        };
+        let first = line_tool::first_sidewalk(&section, Sides::Both);
+        let pictures = if first {
+            default_sidewalk_pictures(editor)
+        } else {
+            None
+        };
+        edit(editor, |l, _| {
+            if let Some(s) = l.points.get_mut(k).and_then(|p| p.section.as_mut()) {
+                line_tool::set_sidewalks(s, Sides::Both, first, pictures);
+            }
+        });
+        return "sidewalks on both sides".to_owned();
+    }
+    // A click on texture number N in the browser, while a Pick... button waits.
+    if let Some(n) = what
+        .strip_prefix("give ")
+        .and_then(|w| w.parse::<u16>().ok())
+    {
+        return if editor.texture_pick.give(n) {
+            format!("texture {n} given")
+        } else {
+            "no Pick... button is waiting".to_owned()
+        };
+    }
+    match what.strip_prefix("pick ").and_then(PickTarget::by_name) {
+        Some(target) => {
+            editor.texture_pick.toggle(target);
+            editor.panels.browser = true;
+            format!("picking for {}", target.label())
+        }
+        None => format!("no such button: {what}"),
     }
 }
 
@@ -1561,6 +1633,7 @@ fn wall_customised(ui: &Ui, editor: &mut Editor, line: &Line, fence: Wall) {
         look_picker(
             ui,
             editor,
+            PickTarget::FenceSides,
             sides,
             "none chosen",
             Look {
@@ -1582,6 +1655,7 @@ fn wall_customised(ui: &Ui, editor: &mut Editor, line: &Line, fence: Wall) {
         look_picker(
             ui,
             editor,
+            PickTarget::FenceTop,
             "Top",
             "like the sides",
             Look {
@@ -1945,20 +2019,37 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
         });
     }
     type Set = fn(Road, rc2k_core::stage_edit::look::Look) -> Road;
-    let pickers: [(&str, rc2k_core::stage_edit::look::Look, Set); 3] = [
-        ("Road", road.road, |r, look| Road { road: look, ..r }),
-        ("Verge", road.verge, |r, look| Road { verge: look, ..r }),
-        ("Ground", road.ground, |r, look| Road { ground: look, ..r }),
+    let pickers: [(PickTarget, &str, rc2k_core::stage_edit::look::Look, Set); 3] = [
+        (PickTarget::LineRoad, "Road", road.road, |r, look| Road {
+            road: look,
+            ..r
+        }),
+        (PickTarget::LineVerge, "Verge", road.verge, |r, look| Road {
+            verge: look,
+            ..r
+        }),
+        (PickTarget::LineGround, "Ground", road.ground, |r, look| {
+            Road { ground: look, ..r }
+        }),
     ];
-    for (name, look, set) in pickers {
+    for (target, name, look, set) in pickers {
         let _id = ui.push_id(name);
-        look_picker(ui, editor, name, "none chosen", look, |editor, look| {
-            edit(editor, |l, _| l.spec = Spec::Road(set(road, look)));
-        });
+        look_picker(
+            ui,
+            editor,
+            target,
+            name,
+            "none chosen",
+            look,
+            |editor, look| {
+                edit(editor, |l, _| l.spec = Spec::Road(set(road, look)));
+            },
+        );
     }
     // The pictures over the road, the verge and the ground, and how they fade across each.
-    for (name, look, fade, set) in [
+    for (target, name, look, fade, set) in [
         (
+            PickTarget::LineRoadOver,
             "Road",
             road.road,
             road.fades.road,
@@ -1971,28 +2062,38 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
                 ..r
             }) as fn(Road, Look, Fade) -> Road,
         ),
-        ("Verge", road.verge, road.fades.verge, |r, look, fade| {
-            Road {
+        (
+            PickTarget::LineVergeOver,
+            "Verge",
+            road.verge,
+            road.fades.verge,
+            |r, look, fade| Road {
                 verge: look,
                 fades: Fades {
                     verge: fade,
                     ..r.fades
                 },
                 ..r
-            }
-        }),
-        ("Ground", road.ground, road.fades.ground, |r, look, fade| {
-            Road {
+            },
+        ),
+        (
+            PickTarget::LineGroundOver,
+            "Ground",
+            road.ground,
+            road.fades.ground,
+            |r, look, fade| Road {
                 ground: look,
                 fades: Fades {
                     ground: fade,
                     ..r.fades
                 },
                 ..r
-            }
-        }),
+            },
+        ),
     ] {
-        if let Some((look, fade)) = super::lines_over_ui::over_strip(ui, editor, name, look, fade) {
+        if let Some((look, fade)) =
+            super::lines_over_ui::over_strip(ui, editor, target, name, look, fade)
+        {
             edit(editor, |l, _| l.spec = Spec::Road(set(road, look, fade)));
         }
     }
@@ -2032,8 +2133,8 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
 
 /// The "Pick..." button of the place `name`: it arms the texture browser (the next texture clicked
 /// there is given to the place) and is lit while it waits. True when it was pressed.
-fn pick_button(ui: &Ui, editor: &Editor, name: &str, label: &str) -> bool {
-    let waiting = editor.texture_pick.armed() == Some(name);
+fn pick_button(ui: &Ui, editor: &Editor, target: PickTarget, label: &str) -> bool {
+    let waiting = editor.texture_pick.armed() == Some(target);
     let _lit = waiting.then(|| ui.push_style_color(StyleColor::Button, PICKING));
     let pressed = ui.button(if waiting { "Picking... (Esc)" } else { label });
     if ui.is_item_hovered() {
@@ -2050,6 +2151,7 @@ fn pick_button(ui: &Ui, editor: &Editor, name: &str, label: &str) -> bool {
 pub(super) fn look_picker(
     ui: &Ui,
     editor: &mut Editor,
+    target: PickTarget,
     name: &str,
     none: &str,
     look: rc2k_core::stage_edit::look::Look,
@@ -2079,12 +2181,12 @@ pub(super) fn look_picker(
         } else {
             format!("{name}: texture {}", look.texture)
         });
-        if pick_button(ui, editor, name, "Pick...") {
-            editor.texture_pick.toggle(name);
+        if pick_button(ui, editor, target, "Pick...") {
+            editor.texture_pick.toggle(target);
             editor.panels.browser = true;
         }
     });
-    if let Some(texture) = editor.texture_pick.take(name) {
+    if let Some(texture) = editor.texture_pick.take(target) {
         set(
             editor,
             rc2k_core::stage_edit::look::Look { texture, ..look },
@@ -2470,6 +2572,7 @@ fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usi
         look_picker(
             ui,
             editor,
+            PickTarget::SectionRoad,
             "Road",
             "none chosen",
             section.road,
@@ -2483,6 +2586,7 @@ fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usi
         look_picker(
             ui,
             editor,
+            PickTarget::SectionVerge,
             "Verge",
             "none chosen",
             section.verge,
@@ -2491,11 +2595,23 @@ fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usi
             },
         );
     }
-    for (name, look, fade) in [
-        ("Road (section)", section.road, section.fades.road),
-        ("Verge (section)", section.verge, section.fades.verge),
+    for (target, name, look, fade) in [
+        (
+            PickTarget::SectionRoadOver,
+            "Road (section)",
+            section.road,
+            section.fades.road,
+        ),
+        (
+            PickTarget::SectionVergeOver,
+            "Verge (section)",
+            section.verge,
+            section.fades.verge,
+        ),
     ] {
-        if let Some((look, fade)) = super::lines_over_ui::over_strip(ui, editor, name, look, fade) {
+        if let Some((look, fade)) =
+            super::lines_over_ui::over_strip(ui, editor, target, name, look, fade)
+        {
             set(editor, &|s| {
                 if name.starts_with("Road") {
                     (s.road, s.fades.road) = (look, fade);
@@ -2583,6 +2699,7 @@ fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usi
             look_picker(
                 ui,
                 editor,
+                PickTarget::SectionSidewalk,
                 "Sidewalk picture (the top)",
                 "none chosen",
                 section.sidewalks.look,
@@ -2594,6 +2711,7 @@ fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usi
         if let Some((look, fade)) = super::lines_over_ui::over_strip(
             ui,
             editor,
+            PickTarget::SectionSidewalkOver,
             "Sidewalk (section)",
             section.sidewalks.look,
             section.fades.sidewalk,
@@ -2605,11 +2723,18 @@ fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usi
         if let Some(angle) = super::lines_over_ui::kerb_angle(ui, section.sidewalks.kerb_angle) {
             set(editor, &|s| s.sidewalks.kerb_angle = angle);
         }
+        if section.verge_looks_like_sidewalk() {
+            ui.text_colored(
+                PICKING,
+                "The verge has the sidewalk's picture, so it looks like a second sidewalk. Pick another picture for the verge (the section's Verge, grass for instance).",
+            );
+        }
         {
             let _id = ui.push_id("section kerb");
             look_picker(
                 ui,
                 editor,
+                PickTarget::SectionKerb,
                 "Kerb picture (the side)",
                 "the sidewalk's",
                 section.sidewalks.kerb_look.unwrap_or(Look {
@@ -2743,6 +2868,7 @@ fn ford_options(ui: &Ui, editor: &mut Editor, line: &Line, k: usize) {
         look_picker(
             ui,
             editor,
+            PickTarget::FordWater,
             "Water",
             "none chosen",
             ford.water,
@@ -2810,11 +2936,11 @@ fn fence_bands(ui: &Ui, editor: &mut Editor, fence: Wall) {
     }
     {
         let _off = ui.begin_disabled_with_cond(used + 1 >= MOST_BANDS);
-        if pick_button(ui, editor, LAYER_PICK, "Add a layer: pick...") {
-            editor.texture_pick.toggle(LAYER_PICK);
+        if pick_button(ui, editor, PickTarget::WallLayer, "Add a layer: pick...") {
+            editor.texture_pick.toggle(PickTarget::WallLayer);
             editor.panels.browser = true;
         }
-        if let Some(texture) = editor.texture_pick.take(LAYER_PICK) {
+        if let Some(texture) = editor.texture_pick.take(PickTarget::WallLayer) {
             edit(editor, |l, _| {
                 l.spec = Spec::Wall(line_tool::with_layer_added(fence, used, texture));
             });

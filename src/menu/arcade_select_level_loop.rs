@@ -8,7 +8,7 @@ use crate::menu::owner::Tables;
 use crate::menu::screen_id::ScreenId;
 use crate::menu::screen_items_store::slot;
 use crate::menu::screen_loop::{
-    Callee, Flow, Frames, List, MenuSound, Screen, ScreenFlag, SetUp, Step, screen_entry,
+    Callee, Entry, Flow, Frames, List, MenuSound, Screen, ScreenFlag, SetUp, Step, screen_entry,
 };
 use rc2k_core::scene::carousel::CarouselMenu;
 
@@ -27,6 +27,16 @@ fn set_up_first(set_up: &SetUp) -> Result<(), Refused> {
     screens.loop_flags.write().item = item;
     screens.carousel.write().front = crate::menu::web_limits::arcade_entry(item);
     Ok(())
+}
+
+/// Each frame: the level choice is set up again when its page was turned, for the new page's
+/// objects, with the highlight where `turn_page` left it.
+fn each_frame(_: &Entry) -> Result<Flow, Refused> {
+    Ok(if crate::menu::arcade_levels::take_page_turned() {
+        Flow::SetUp
+    } else {
+        Flow::On
+    })
 }
 
 fn after_first_frame(tables: &Tables) -> Result<Flow, Refused> {
@@ -66,6 +76,7 @@ pub const SCREEN: Screen = Screen {
     after_first_frame: &[Step::DoTablesFlow(after_first_frame)],
     after: &[Step::Sound(MenuSound::None)],
     frames: Frames {
+        each_frame: &[Step::DoFlow(each_frame)],
         next_frame_repeats_first: true,
         ..Frames::DEFAULT
     },

@@ -15,15 +15,6 @@ Each entry says:
 
 ---
 
-## The stage editor picked faces that were taken away
-
-*Found: 2026-12-09, in the stage editor and the connected rally's join editor.*
-
-A click picked the faces taken away (drawn as faint outlines) as well as the faces seen, so the nearest one, often the
-original ground a mod's join had replaced, was picked and the face behind it could not be; after the course was rebuilt
-the face just deleted stayed picked. A click, a box, Alt+click and a row now skip the faces taken away; they are picked
-from the new "Taken away" list of the Tools panel, and a rebuild lets go of the picks it took away.
-
 ## The replay viewer hid the hours of a long replay's times
 
 *Original*: the replay viewer's panel (`menu::replay_viewer::panel`, the times at the bar's two ends).

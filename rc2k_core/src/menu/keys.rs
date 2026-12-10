@@ -62,6 +62,8 @@ pub enum Action {
     Toggle,
     /// The key's time, then 60 added to the service's budget (the T key with the cheat).
     AddTime,
+    /// The key's time, then the page of a menu that has pages turned (Page Up and Page Down).
+    Page { up: bool },
     /// The key's time only.
     Other,
 }
@@ -83,6 +85,8 @@ pub fn action(key: u8, cheats: impl FnOnce() -> u32) -> Action {
         scan_codes::DOWN => Action::Move(Move::Down),
         scan_codes::RIGHT => Action::Move(Move::Right),
         scan_codes::LEFT => Action::Move(Move::Left),
+        scan_codes::PAGE_UP => Action::Page { up: false },
+        scan_codes::PAGE_DOWN => Action::Page { up: true },
         SCREENSHOT_KEY => Action::Screenshot,
         scan_codes::D => Action::Toggle,
         scan_codes::T if cheats() >> ADD_TIME_BIT & 1 != 0 => Action::AddTime,
@@ -112,6 +116,14 @@ mod tests {
         assert_eq!(
             action(scan_codes::LEFT, || unreachable!()),
             Action::Move(Move::Left)
+        );
+        assert_eq!(
+            action(scan_codes::PAGE_UP, || unreachable!()),
+            Action::Page { up: false }
+        );
+        assert_eq!(
+            action(scan_codes::PAGE_DOWN, || unreachable!()),
+            Action::Page { up: true }
         );
         assert_eq!(action(scan_codes::T, || 1 << 14), Action::AddTime);
         assert_eq!(action(scan_codes::T, || !(1 << 14)), Action::Other);

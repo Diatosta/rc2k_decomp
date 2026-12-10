@@ -123,8 +123,9 @@ mod tests {
     // anti-aliasing and sharp scaling rows, the button to the page's second part) and the buttons
     // pages' default controls item. The lists' hash is as it was. Then the arcade menu got six
     // more items, for the mods' rallies, and the options menu one, the mods' page. It changed again with
-    // the video card row's keys (previous and next card).
-    const FROZEN_MENUS: u64 = 0x12e8_c437_3d38_3b54;
+    // the video card row's keys (previous and next card), and again with the mods' six arcade items
+    // taking Up and Down as the level choice's page steps.
+    const FROZEN_MENUS: u64 = 0x43f6_0c39_8a59_9a18;
     const FROZEN_LISTS: u64 = 0xa9db_5fd8_cdce_a49a;
 
     /// A list screen's page steps know what the screen is for: the menus whose items name a save
@@ -214,8 +215,9 @@ mod tests {
         assert_eq!(behind(Behind::CentredButton), 6);
         assert_eq!(behind(Behind::OwnButton) + behind(Behind::Sprite), 0);
         let links = |l| items().flat_map(|i| i.links).filter(|&k| k == l).count();
-        assert_eq!(links(Link::Ask), 278);
-        assert_eq!(links(Link::None), 666);
+        // The arcade's six mod items page the level choice up and down (12 links asked).
+        assert_eq!(links(Link::Ask), 290);
+        assert_eq!(links(Link::None), 654);
         assert_eq!(items().filter(|i| i.passed_over).count(), 2);
         assert_eq!(items().filter(|i| i.sprites == ItemSprite::None).count(), 1);
     }
