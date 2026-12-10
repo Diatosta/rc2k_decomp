@@ -1437,22 +1437,48 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
             hand.len()
         ));
     }
-    if let Some(why) = line.problem() {
-        let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_colored(WARNING, why);
-    } else if !line.is_built() {
-        let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_colored(
-            WARNING,
-            "Not applied: the faces are of older points or settings.",
-        );
-    }
+}
+
+/// The line being edited and its chosen points, for the Item panel's header.
+pub(super) fn header_text(editor: &Editor) -> Option<String> {
+    let line = current(editor)?;
+    let points = line.points.len();
+    let chosen: Vec<usize> = editor.lines.selected.iter().copied().collect();
+    let chosen = match chosen.as_slice() {
+        [] => "no point chosen".to_owned(),
+        [only] => format!("point {} of {points}", only + 1),
+        many => format!("{} of {points} points chosen", many.len()),
+    };
+    let built = if line.is_built() {
+        ""
+    } else {
+        " (not applied)"
+    };
+    Some(format!("{}{built}: {chosen}", line.label()))
+}
+
+/// The Lines tool's action row, pinned at the top of the Item panel: Apply and taking the line away,
+/// with what is wrong with the line (or that it is not applied) under them.
+pub(super) fn actions(ui: &Ui, editor: &mut Editor) {
+    let Some(line) = current(editor).cloned() else {
+        return;
+    };
+    let _id = ui.push_id("line actions");
     if ui.button("Apply (Enter)") {
         apply(editor, line.id);
     }
     ui.same_line();
     if ui.button("Take the line away") {
         remove_current(editor);
+    }
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    if let Some(why) = line.problem() {
+        ui.text_colored(WARNING, why);
+    } else if !line.is_built() {
+        ui.text_colored(
+            WARNING,
+            "Not applied: the faces are of older points or settings.",
+        );
     }
 }
 

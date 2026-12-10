@@ -73,7 +73,7 @@ const TOPICS: [Topic; 20] = [
         name: "The windows",
         blocks: &[Block::Bullets(&[
             "The tool shelf on the left (T hides and shows it) has the tools, each with its key (1 Move, 2 New face, 3 New object, 4 Lines, 5 Sculpt), the edits, the view switches, and the mod to save into.",
-            "The Item panel on the right (N) has the selection's coordinates, the picked face's properties, the tool's options, the textures and the stage.",
+            "The Item panel on the right (N) has, pinned at the top, what is open and selected and the tool's buttons (Take away, Make the face, Apply), and under them the tool's options, the selection's coordinates, the picked face's properties, the textures and the stage.",
             "In the Item panel the coordinates can be typed in place: a corner's x, y, z; for several corners their centre, and a change moves them all.",
             "The bar at the bottom says what was done or why it was refused, and the keys of the tool that is up.",
             "F1 (or the Help button) opens this window.",

@@ -554,7 +554,11 @@ fn item(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
     let drawn = ui
         .window("Item##edit_item")
         .opened(&mut open)
-        .flags(editor.panels.item_at.flags())
+        .flags(
+            editor.panels.item_at.flags()
+                | WindowFlags::NO_SCROLLBAR
+                | WindowFlags::NO_SCROLL_WITH_MOUSE,
+        )
         .size(size, grown)
         .position(at, put)
         .bg_alpha(BACKGROUND)

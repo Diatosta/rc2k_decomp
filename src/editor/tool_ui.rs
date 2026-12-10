@@ -66,7 +66,7 @@ fn face_tool(ui: &Ui, editor: &mut Editor) {
         super::hint::note(
             ui,
             "Choose a texture, click the corners, close the face (Enter).",
-            "1. Choose a texture (below). 2. Click the ground for each corner in turn, round the edge. 3. Click the \
+            "1. Choose a texture (in the Textures window). 2. Click the ground for each corner in turn, round the edge. 3. Click the \
              first corner again to close the face (three corners make a triangle), or press Enter or Make the face. A corner \
              within a unit of a point the stage has joins it; the first face selected lends its lights.",
         );
@@ -78,25 +78,29 @@ fn face_tool(ui: &Ui, editor: &mut Editor) {
             Corner::New(p) => format!("corner {}: new, at {}", k + 1, units_text(*p)),
         });
     }
+}
+
+/// The new-face tool's action row, pinned at the top of the Item panel.
+pub(super) fn face_actions(ui: &Ui, editor: &mut Editor) {
     let count = editor.new_corners.len();
     if ui.button("Make the face (Enter)") {
         make_new(editor);
     }
-    {
-        let _off = ui.begin_disabled_with_cond(count == 0);
-        if ui.button("Take the last corner back") {
-            editor.new_corners.pop();
-            editor.refusal = None;
-            editor.message = format!(
-                "{} picked",
-                super::words::count(editor.new_corners.len(), "corner")
-            );
-        }
-        if ui.button("Clear the corners") {
-            editor.new_corners.clear();
-            editor.refusal = None;
-            editor.message = "the corners are cleared".to_owned();
-        }
+    let _off = ui.begin_disabled_with_cond(count == 0);
+    ui.same_line();
+    if ui.button("Last corner back") {
+        editor.new_corners.pop();
+        editor.refusal = None;
+        editor.message = format!(
+            "{} picked",
+            super::words::count(editor.new_corners.len(), "corner")
+        );
+    }
+    ui.same_line();
+    if ui.button("Clear") {
+        editor.new_corners.clear();
+        editor.refusal = None;
+        editor.message = "the corners are cleared".to_owned();
     }
 }
 

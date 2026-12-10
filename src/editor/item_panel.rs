@@ -6,7 +6,7 @@ use super::panel::{
     Turn, begin_turn, light_corners, move_by, next_hit, selected_objects, switch_selected,
     toggle_removed, turn_selected, units_text,
 };
-use super::state::{Editor, Mode, Tool};
+use super::state::{Editor, Mode, Target, Tool};
 use super::{browser, stage_ui, tool_ui};
 use crate::platform::ffi::imgui::ui::{ItemHoveredFlags, TreeNodeFlags, Ui};
 use rc2k_core::stage_edit::handle::{self, Axis};
@@ -16,24 +16,31 @@ use rc2k_core::stage_edit::look::switch;
 
 /// The colour of a notice.
 const NOTICE: [f32; 4] = [0.4, 1.0, 0.5, 0.9];
+/// The colour of the mark that edits are unsaved.
+const UNSAVED: [f32; 4] = [1.0, 0.75, 0.25, 1.0];
 /// The colour of the faces that move with the selection (as drawn in the scene).
 const FOLLOWS: [f32; 4] = [1.0, 0.55, 0.1, 0.9];
 /// The most faces named in the line about the faces that follow.
 const MOST_LISTED: usize = 12;
 
-/// The panel's contents.
+/// The panel's contents: a header (what is open, what is selected) and the tool's action row, both
+/// pinned at the top, and under them the sections in one scrolling body in a fixed order: the tool's
+/// options, the selection, the face's switches, picture and light, a mod's sections, the textures.
 pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
-    summary(ui, editor);
+    header(ui, editor);
+    actions(ui, editor);
     ui.separator();
-    // The Lines and Sculpt tools' own section comes first: it is what is worked with, and the long sections
-    // below would push it out of the window.
-    if editor.tool == Tool::Sculpt {
-        tool_section(ui, editor);
-    }
-    if editor.tool == Tool::Line {
-        tool_section(ui, editor);
-    }
-    if ui.collapsing_header("Item", TreeNodeFlags::DEFAULT_OPEN) {
+    ui.child_window("item body")
+        .size([0.0, 0.0])
+        .build(ui, || body(ui, editor));
+}
+
+/// The scrolling part.
+fn body(ui: &Ui, editor: &mut Editor) {
+    tool_section(ui, editor);
+    if !matches!(editor.tool, Tool::Line | Tool::Sculpt)
+        && ui.collapsing_header("Item", TreeNodeFlags::DEFAULT_OPEN)
+    {
         selection(ui, editor);
         turn_section(ui, editor);
     }
@@ -49,16 +56,12 @@ pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
     if face_sections && ui.collapsing_header("Light", TreeNodeFlags::DEFAULT_OPEN) {
         light(ui, editor);
     }
-    // A mod's sections come before the long texture list, where they are seen.
     super::mod_panel::sections(ui, editor);
     if faces_apply
         && editor.tool != Tool::Line
         && ui.collapsing_header("Textures", TreeNodeFlags::DEFAULT_OPEN)
     {
         browser::face_textures(ui, editor);
-    }
-    if !matches!(editor.tool, Tool::Line | Tool::Sculpt) {
-        tool_section(ui, editor);
     }
     ui.separator();
     stage_ui::stage_ui(ui, editor);
@@ -101,44 +104,135 @@ fn tool_section(ui: &Ui, editor: &mut Editor) {
     }
 }
 
-/// The stage and what has been edited in it, and the notice that the scene lags the edits.
-fn summary(ui: &Ui, editor: &mut Editor) {
+/// What is open: the stage (or the mod's stage, or the target of a mod's mode).
+fn open_name(editor: &Editor) -> String {
+    if let Some(open) = &editor.modes.open {
+        return format!("{} - {}", open.target, open.spec.label);
+    }
+    match &editor.target {
+        Target::Stage(stage) => format!(
+            "{} (mod {}, look of stage {})",
+            stage.display, editor.mod_id, editor.stage
+        ),
+        Target::Edits | Target::Program => format!("Stage {}", editor.stage),
+    }
+}
+
+/// What is selected, for the tool that is up.
+fn selection_line(editor: &Editor) -> String {
+    use super::words::count;
+    match editor.tool {
+        Tool::Line => super::lines::header_text(editor)
+            .unwrap_or_else(|| "No line: click the ground to start one".to_owned()),
+        Tool::Face => format!(
+            "New face: {} picked",
+            count(editor.new_corners.len(), "corner")
+        ),
+        Tool::Object => "New object: click the ground to put it".to_owned(),
+        Tool::Sculpt => "Sculpt: drag on the ground".to_owned(),
+        Tool::Move | Tool::Mod => {
+            let objects = selected_objects(editor).len();
+            if objects > 0 && objects == editor.selected.len() {
+                return format!("{} selected", count(objects, "object"));
+            }
+            let points = editor.moving_points();
+            match (editor.mode, editor.selected.len(), points.as_slice()) {
+                (Mode::Corner, _, [only]) => format!("Corner: point {only}"),
+                (Mode::Corner, _, [_, ..]) => format!("{} picked", count(points.len(), "corner")),
+                (_, 0, _) => "Nothing selected".to_owned(),
+                (_, 1, _) => match editor.picked_face() {
+                    Some(face) => format!("Face {face}"),
+                    None => "1 face selected".to_owned(),
+                },
+                (_, n, _) => format!("{} selected", count(n, "face")),
+            }
+        }
+    }
+}
+
+/// The two lines at the top: what is open (with a mark when it has unsaved edits) and what is
+/// selected. Hovering them tells what has been edited so far.
+fn header(ui: &Ui, editor: &mut Editor) {
+    let unsaved = editor.unsaved();
     let list = editor.session.list();
-    {
-        let _wrap = ui.push_text_wrap_pos(0.0);
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    ui.group(|| {
+        ui.text(open_name(editor));
+        if unsaved {
+            ui.same_line();
+            ui.text_colored(UNSAVED, "unsaved *");
+        }
+        ui.text_colored(NOTICE, selection_line(editor));
+    });
+    if ui.is_item_hovered() {
         use super::words::count;
-        ui.text(format!(
-            "Stage {} - {} taken away, {} moved, {} and {} added, {} and {} changed",
-            editor.stage,
+        let mut said = vec![format!(
+            "{} taken away, {} moved, {} and {} added, {} and {} changed",
             count(list.removed.len(), "face"),
             count(list.moved.len(), "point"),
             count(list.added_faces.len(), "face"),
             count(list.added_points.len(), "point"),
             count(list.changed.len(), "look"),
             count(list.lit.len(), "light")
-        ));
-    }
-    if let Some(line) = super::mod_ui::summary_line(editor) {
-        let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text(line);
-    }
-    // A course a program builds is read with the edits of the mods in force: the mods are named.
-    if editor.program.is_some()
-        && let Some(line) = crate::race::program_course::chosen_edits_note()
-    {
-        let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text(line);
+        )];
+        said.extend(super::mod_ui::summary_line(editor));
+        // A course a program builds is read with the edits of the mods in force: the mods are named.
+        if editor.program.is_some() {
+            said.extend(crate::race::program_course::chosen_edits_note());
+        }
+        super::hint::tip(ui, said.join("\n"));
     }
     // A mod's program course is shown again at once after each change: nothing to wait for or press.
     if editor.stale && editor.program.is_none() {
-        let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_colored(
             NOTICE,
-            "The scene shows some of these edits after the stage is loaded again (a moment after the last edit).",
+            "The scene shows these edits a moment after the last one.",
         );
         if ui.button("Load it again now (R)") {
             editor.reload = true;
         }
+    }
+}
+
+/// The tool's action row, pinned under the header: what ends the task at hand, whatever the body
+/// is scrolled to.
+fn actions(ui: &Ui, editor: &mut Editor) {
+    match editor.tool {
+        Tool::Move | Tool::Mod => edit_actions(ui, editor),
+        Tool::Face => tool_ui::face_actions(ui, editor),
+        Tool::Line => super::lines::actions(ui, editor),
+        Tool::Object | Tool::Sculpt => {}
+    }
+}
+
+/// Take away (or Delete, or Put back) and Hide, for the faces picked.
+fn edit_actions(ui: &Ui, editor: &mut Editor) {
+    let faces = super::panel::faces_to_act_on(editor);
+    let picked = !faces.is_empty();
+    let all_away = picked && faces.iter().all(|&f| editor.session.is_removed(f));
+    let _off = ui.begin_disabled_with_cond(!picked);
+    let deletes = editor.mode_takes(rc2k_program::editor::mode::HostEdits::HIDE);
+    if ui.button(if deletes {
+        "Delete (Del)"
+    } else if all_away {
+        "Put back (Del)"
+    } else {
+        "Take away (Del)"
+    }) {
+        toggle_removed(editor);
+    }
+    if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+        super::hint::tip(ui, take_away_tip(deletes));
+    }
+    ui.same_line();
+    if ui.button("Hide (H)") {
+        editor.asks.hide = Some(true);
+    }
+    if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+        super::hint::tip(
+            ui,
+            "Hides the picked faces in the view only (nothing is edited); Alt+H shows them again.",
+        );
     }
 }
 
@@ -372,25 +466,8 @@ fn face(ui: &Ui, editor: &mut Editor) {
             None => ui.text_disabled("Click a face to see what it is."),
         }
     }
-    let faces = super::panel::faces_to_act_on(editor);
-    let picked = !faces.is_empty();
-    let all_away = picked && faces.iter().all(|&f| editor.session.is_removed(f));
     {
-        let _off = ui.begin_disabled_with_cond(!picked);
-        let deletes = editor.mode_takes(rc2k_program::editor::mode::HostEdits::HIDE);
-        if ui.button(if deletes {
-            "Delete (Del)"
-        } else if all_away {
-            "Put back (Del)"
-        } else {
-            "Take away (Del)"
-        }) {
-            toggle_removed(editor);
-        }
-        if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-            super::hint::tip(ui, take_away_tip(deletes));
-        }
-        ui.same_line();
+        let _off = ui.begin_disabled_with_cond(super::panel::faces_to_act_on(editor).is_empty());
         if ui.button("Next face under cursor") {
             next_hit(editor);
         }

@@ -43,18 +43,25 @@ The editor lays its windows out as Blender does, inside the game's window (800 b
 
 ### The item panel
 
-- **The Item panel on the right** (N shows and hides it). Its top section, "Item", has the selection's coordinates, typed in
-  place: for one corner its x, y (up) and z, for several corners their centre (a change moves them all by it); several selected faces have no one position, so the section only says how many they are.
-  A value is taken when the field is left (Enter, Tab or a click elsewhere) and is one step of the session, with undo.
-  Under it, "Face" says what the picked face is, takes it away or puts it back, and switches its bits (solid wall,
-  the car does not drive on it, wet surface) on the selected faces, each with a tooltip saying what it does (a solid wall is
+- **The Item panel on the right** (N shows and hides it). Its top does not scroll: a **header** of two lines, what is open
+  ("Stage 73", a stage of a mod with the mod and the stage it looks like, or the target of a mod's mode such as "wales_fwd - Connected rally
+  joins") with an "unsaved *" mark, and what is selected ("Face 1599", "3 faces selected", "Corner: point 12", "Road line 1: point 2 of 3", "Wall line 1 (not applied):
+  no point chosen"); hovering the header tells what has been edited so far (faces taken away, points moved, faces and points added, looks and lights
+  changed, and the open mode's entries). Under it is the **action row of the tool that is up**, so what ends the task is in reach however far the
+  body is scrolled: with Move, "Take away" ("Delete" in a mod's mode, "Put back" when they are all away) and "Hide"; with New face,
+  "Make the face (Enter)", "Last corner back" and "Clear"; with Lines, "Apply (Enter)" and "Take the line away", with what is wrong with the line (or that it
+  is not applied) under them. Below the row the body scrolls (one scroll: the texture grid is the Textures window's) in a fixed order: **the
+  tool's options** ("Tool: Lines", "Tool: Move" ...), the selection ("Item", for the Move, New face and New object tools: its
+  coordinates, typed in place: for one corner its x, y (up) and z, for several corners their centre (a change moves them all by it); several selected faces have no one position, so the section only says how many they are.
+  A value is taken when the field is left (Enter, Tab or a click elsewhere) and is one step of the session, with undo),
+  "Face" (what the picked face is, and its switches: solid wall,
+  the car does not drive on it, wet surface, on the selected faces, each with a tooltip saying what it does (a solid wall is
   an invisible wall at the face's edges; a wet surface gives the wheels the grip of wet ground whatever the texture, the
-  face's looks do not change). With several faces selected the panel says how many, and what is changed there changes all of
+  face's looks do not change)), "Picture", "Light" (below), a mod's own sections, "Textures" (the picked face's pictures and the button that opens the
+  [texture browser](#the-texture-browser), which has a window of its own), and the stage of a mod with the new stage form. With several faces selected the panel says how many, and what is changed there changes all of
   them as one step of undo: taking them away or putting them back (all away: put back; else the ones still there are taken
   away), a switch (one the faces differ in is marked "mixed", and a click sets it on all of them), and a texture clicked in
-  the browser (the faces' places are not typed). Then
-  "Light" (below), "Textures" (the picked face's pictures and the button that opens the
-  [texture browser](#the-texture-browser), which has a window of its own), the options of the tool that is up, and the stage of a mod with the new stage form.
+  the browser (the faces' places are not typed).
 
 ### The shelf, the status bar and the rest
 
