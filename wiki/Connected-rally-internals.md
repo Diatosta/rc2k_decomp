@@ -420,7 +420,9 @@ made after another that moved an object names it where it stood then.
 A face is named in one text: a stage's face by its stage and number (`stage 41 face 40764`, the picture optional), a
 face the builder made
 by where its centre is (`centre 1524.5 49.9 1375.2 kind 8`) or, as the old editor wrote it, by its place along the
-road (`at 12.5 left out 5 up 1.2 kind 3`).
+road (`at 12.5 left out 5 up 1.2 kind 3`). The kind is the face's picture when the name was written: a face
+is found by its centre (within 0.6 m) among faces of that kind, and, when none of the kind is there, the face whose centre is
+within 5 cm, so an entry after one that changed the face's texture still finds it.
 Each entry names the join it is filed under by the first stage (`join = 41`: the road between stages 41 and 42).
 
 The commands: **Ctrl+J** merges the picked places (click the first corner in corner mode and Shift+click the second,

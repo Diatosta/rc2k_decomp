@@ -74,3 +74,13 @@ pub fn measure_text_at(
     }
     Ok(measured)
 }
+
+/// `bytes` (no NUL) measured in `font` as the page would draw them, in pixels, without drawing;
+/// 0 when the font cannot measure.
+pub fn text_width(font: impl Into<FontRef>, bytes: &[u8], canvas: &mut dyn Canvas) -> i32 {
+    let mut copy = font.into().object(canvas.typefaces()).get();
+    copy.mode = rc2k_core::strings::text::FontMode::Measure;
+    let mut nul = bytes.to_vec();
+    nul.push(0);
+    measure_text(&mut copy, &nul[..], 0, canvas).map_or(0, |m| m.width as i32)
+}

@@ -140,6 +140,9 @@ pub enum HostEditIn {
     LightTo(u8),
     /// The light of the picked corners stepped up (positive) or down (negative).
     LightStep(i16),
+    /// The faces' corners given the light each of the four has (the corner order of a face): a
+    /// taken look's light.
+    LightCorners { lights: [u8; 4], faces: Vec<u32> },
     /// The faces taken away (hidden from the built course).
     Hide { faces: Vec<u32> },
     /// The picked corner places merged: `place` is the menu's choice (0 at the first, 1 at the
@@ -313,6 +316,13 @@ impl TranslateIn {
             HostEditIn::LightStep(by) => {
                 out.u8(3).i32(i32::from(*by));
             }
+            HostEditIn::LightCorners { lights, faces } => {
+                out.u8(22);
+                for &light in lights {
+                    out.u8(light);
+                }
+                write_ids(out, faces);
+            }
             HostEditIn::Hide { faces } => {
                 out.u8(8);
                 write_ids(out, faces);
@@ -433,6 +443,10 @@ impl TranslateIn {
             7 => HostEditIn::OverFade,
             2 => HostEditIn::LightTo(f.u8()?),
             3 => HostEditIn::LightStep(i16::try_from(f.i32()?).ok()?),
+            22 => HostEditIn::LightCorners {
+                lights: [f.u8()?, f.u8()?, f.u8()?, f.u8()?],
+                faces: read_ids(f)?,
+            },
             8 => HostEditIn::Hide {
                 faces: read_ids(f)?,
             },
@@ -944,6 +958,12 @@ mod tests {
             }),
             EditorCallIn::Translate(TranslateIn {
                 edit: HostEditIn::LightStep(-16),
+            }),
+            EditorCallIn::Translate(TranslateIn {
+                edit: HostEditIn::LightCorners {
+                    lights: [255, 255, 55, 55],
+                    faces: vec![4, 9],
+                },
             }),
             EditorCallIn::Translate(TranslateIn {
                 edit: HostEditIn::Hide { faces: vec![6, 7] },

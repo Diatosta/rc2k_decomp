@@ -11,6 +11,9 @@
 //! inset = false
 //! inset_corner = "top-right"
 //! inset_share = 0.3
+//! point_box_open = false
+//! windows_open = ["item", "browser", "shelf"]
+//! shelf_open = ["Workspaces", "Edit", "View", "Camera", "Stage and mod"]
 //! ```
 //!
 //! `scale` multiplies the size the text would have anyway. With `follow_height` that size is
@@ -19,7 +22,12 @@
 //!
 //! `tour_seen` is set when the player has been through the first-run tour or asked not to see it
 //! (`tour`). `inset` says whether the second view is shown, and `inset_corner` and `inset_share` (of
-//! the free width, 0.15 to 0.6) where it sits and how large it is (`inset`).
+//! the free width, 0.15 to 0.6) where it sits and how large it is (`inset`). `point_box_open` says
+//! whether the box at the chosen road point is open (it is a small tab until the player opens it).
+//!
+//! `windows_open` names the editor's windows that are open (`WINDOWS`) and `shelf_open` the shelf's
+//! groups that are unfolded (`SHELF_GROUPS`), as the player left them: a file without them has the
+//! windows and groups a first run has. A name that is not one of those is refused.
 
 use super::EditError;
 use super::inset::{Corner, Dock, FIRST_SHARE, LEAST_SHARE, MOST_SHARE};
@@ -43,6 +51,95 @@ pub const MOST_BYTES: usize = 4096;
 pub const COMPACT_SPACING: f32 = 0.6;
 pub const COMPACT_PADDING: f32 = 0.7;
 
+/// The editor's windows by the name the file gives them, and whether each is open on a first run.
+pub const WINDOWS: [(&str, bool); 11] = [
+    ("item", true),
+    ("browser", true),
+    ("shelf", true),
+    ("help", false),
+    ("outliner", false),
+    ("sections", false),
+    ("details", false),
+    ("messages", false),
+    ("paint", false),
+    ("junctions", true),
+    ("rallies", false),
+];
+/// The shelf's folding groups by their title, and whether each is unfolded on a first run.
+pub const SHELF_GROUPS: [(&str, bool); 8] = [
+    ("Mod modes", true),
+    ("Workspaces", true),
+    ("Edit", true),
+    ("View", true),
+    ("Camera", true),
+    ("Reference pictures", false),
+    ("Stage and mod", true),
+    ("Interface", false),
+];
+
+/// A set of the names of a table above that are on (a bit to a name, in the table's order).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Named(u32);
+
+impl Named {
+    /// The set a first run has.
+    pub fn first(table: &[(&str, bool)]) -> Self {
+        Self(
+            table
+                .iter()
+                .enumerate()
+                .filter(|(_, (_, on))| *on)
+                .fold(0, |bits, (n, _)| bits | 1 << n),
+        )
+    }
+
+    /// Whether `name` is on. A name the table does not have is off.
+    pub fn has(self, table: &[(&str, bool)], name: &str) -> bool {
+        table
+            .iter()
+            .position(|(n, _)| *n == name)
+            .is_some_and(|n| self.0 >> n & 1 == 1)
+    }
+
+    /// The set with `name` on or off. A name the table does not have changes nothing.
+    pub fn with(self, table: &[(&str, bool)], name: &str, on: bool) -> Self {
+        match table.iter().position(|(n, _)| *n == name) {
+            Some(n) if on => Self(self.0 | 1 << n),
+            Some(n) => Self(self.0 & !(1 << n)),
+            None => self,
+        }
+    }
+
+    fn names(self, table: &[(&str, bool)]) -> Vec<String> {
+        table
+            .iter()
+            .filter(|(n, _)| self.has(table, n))
+            .map(|(n, _)| (*n).to_owned())
+            .collect()
+    }
+
+    fn read(
+        table: &[(&str, bool)],
+        names: Option<Vec<String>>,
+        key: &str,
+    ) -> Result<Self, EditError> {
+        let Some(names) = names else {
+            return Ok(Self::first(table));
+        };
+        let mut set = Self(0);
+        for name in names {
+            if !table.iter().any(|(n, _)| *n == name) {
+                return Err(EditError::new(format!(
+                    "the interface settings file's {key} has \"{name}\", which is not one of {}",
+                    table.iter().map(|(n, _)| *n).collect::<Vec<_>>().join(", ")
+                )));
+            }
+            set = set.with(table, &name, true);
+        }
+        Ok(set)
+    }
+}
+
 /// The interface settings.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct UiSettings {
@@ -57,6 +154,11 @@ pub struct UiSettings {
     /// The second view is shown, and its corner and size.
     pub inset: bool,
     pub dock: Dock,
+    /// The box at the chosen road point is open (else it is a small tab).
+    pub point_box_open: bool,
+    /// Which of the editor's windows are open and which of the shelf's groups unfolded.
+    pub windows: Named,
+    pub shelf: Named,
 }
 
 impl Default for UiSettings {
@@ -68,6 +170,9 @@ impl Default for UiSettings {
             tour_seen: false,
             inset: false,
             dock: Dock::default(),
+            point_box_open: false,
+            windows: Named::first(&WINDOWS),
+            shelf: Named::first(&SHELF_GROUPS),
         }
     }
 }
@@ -90,6 +195,12 @@ struct FileText {
     inset_corner: String,
     #[serde(default = "first_share")]
     inset_share: f32,
+    #[serde(default)]
+    point_box_open: bool,
+    #[serde(default)]
+    windows_open: Option<Vec<String>>,
+    #[serde(default)]
+    shelf_open: Option<Vec<String>>,
 }
 
 fn first_corner() -> String {
@@ -182,6 +293,9 @@ impl UiSettings {
                 corner,
                 share: file.inset_share,
             },
+            point_box_open: file.point_box_open,
+            windows: Named::read(&WINDOWS, file.windows_open, "windows_open")?,
+            shelf: Named::read(&SHELF_GROUPS, file.shelf_open, "shelf_open")?,
         })
     }
 
@@ -196,6 +310,9 @@ impl UiSettings {
             inset: self.inset,
             inset_corner: self.dock.corner.name().to_owned(),
             inset_share: self.dock.share,
+            point_box_open: self.point_box_open,
+            windows_open: Some(self.windows.names(&WINDOWS)),
+            shelf_open: Some(self.shelf.names(&SHELF_GROUPS)),
         };
         let body = toml::to_string(&file).map_err(|e| {
             EditError::new(format!("the interface settings cannot be written: {e}"))
@@ -244,6 +361,33 @@ mod tests {
     }
 
     #[test]
+    fn the_windows_and_groups_left_open_are_read_back_and_a_file_without_them_has_the_first_ones() {
+        let first = UiSettings::parse("format = 1").unwrap();
+        assert!(first.windows.has(&WINDOWS, "browser"));
+        assert!(!first.windows.has(&WINDOWS, "outliner"));
+        assert!(first.shelf.has(&SHELF_GROUPS, "Edit"));
+        let left = UiSettings {
+            windows: first
+                .windows
+                .with(&WINDOWS, "browser", false)
+                .with(&WINDOWS, "rallies", true),
+            shelf: first.shelf.with(&SHELF_GROUPS, "Edit", false),
+            ..first
+        };
+        let back = UiSettings::parse(&left.to_text().unwrap()).unwrap();
+        assert!(!back.windows.has(&WINDOWS, "browser"));
+        assert!(back.windows.has(&WINDOWS, "rallies"));
+        assert!(!back.shelf.has(&SHELF_GROUPS, "Edit"));
+        assert_eq!(back, left);
+        assert!(
+            UiSettings::parse("format = 1\nwindows_open = [\"nothing\"]")
+                .unwrap_err()
+                .0
+                .contains("nothing")
+        );
+    }
+
+    #[test]
     fn the_file_round_trips_and_bad_ones_say_why() {
         let s = UiSettings {
             scale: 1.5,
@@ -255,6 +399,11 @@ mod tests {
                 corner: Corner::BottomLeft,
                 share: 0.45,
             },
+            point_box_open: true,
+            windows: Named::first(&WINDOWS)
+                .with(&WINDOWS, "outliner", true)
+                .with(&WINDOWS, "browser", false),
+            shelf: Named::first(&SHELF_GROUPS).with(&SHELF_GROUPS, "Interface", true),
         };
         assert_eq!(UiSettings::parse(&s.to_text().unwrap()).unwrap(), s);
         // Only the format is required.

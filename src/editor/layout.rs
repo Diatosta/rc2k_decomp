@@ -283,6 +283,7 @@ fn windows(ui: &Ui, editor: &mut Editor) {
     super::tour::window(ui, editor, &frame);
     super::stage_ui::window(ui, editor, &frame);
     super::status::window(ui, editor, &frame);
+    super::interface::remember(editor);
 }
 
 /// The tool shelf: a short bar that never scrolls (the tools, then Save, Undo, Redo, Help and Close) and
@@ -436,32 +437,43 @@ fn group_button(ui: &Ui, label: &str, key: &str, tip: Option<&str>, on: bool) ->
 
 /// The groups under the bar, each folded or open as the player left it.
 fn shelf_groups(ui: &Ui, editor: &mut Editor) {
-    let open = TreeNodeFlags::DEFAULT_OPEN;
-    if super::mod_ui::shelf_has_modes(editor) && ui.collapsing_header("Mod modes", open) {
+    if super::mod_ui::shelf_has_modes(editor) && group_header(ui, "Mod modes") {
         let wide = ui.content_region_avail()[0];
         super::mod_ui::shelf(ui, editor, wide);
     }
-    if ui.collapsing_header("Workspaces", open) {
+    if group_header(ui, "Workspaces") {
         super::workspace_ui::group(ui, editor);
     }
-    if ui.collapsing_header("Edit", open) {
+    if group_header(ui, "Edit") {
         edit_group(ui, editor);
     }
-    if ui.collapsing_header("View", open) {
+    if group_header(ui, "View") {
         view_group(ui, editor);
     }
-    if ui.collapsing_header("Camera", open) {
+    if group_header(ui, "Camera") {
         camera_group(ui, editor);
     }
-    if ui.collapsing_header("Reference pictures", TreeNodeFlags::empty()) {
+    if group_header(ui, "Reference pictures") {
         super::reference_images::section(ui, editor);
     }
-    if ui.collapsing_header("Stage and mod", open) {
+    if group_header(ui, "Stage and mod") {
         stage_group(ui, editor);
     }
-    if ui.collapsing_header("Interface", TreeNodeFlags::empty()) {
+    if group_header(ui, "Interface") {
         super::interface::group(ui);
     }
+}
+
+/// A shelf group's header, unfolded or folded as the interface settings have it; a click on it is
+/// kept there.
+fn group_header(ui: &Ui, title: &str) -> bool {
+    let was = super::interface::group_open(title);
+    ui.set_next_item_open(was);
+    let open = ui.collapsing_header(title, TreeNodeFlags::empty());
+    if open != was {
+        super::interface::set_group_open(title, open);
+    }
+    open
 }
 
 /// A full-width button of the table's command: its label and key from the table, greyed with the

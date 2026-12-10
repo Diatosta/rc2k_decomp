@@ -896,6 +896,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         inset: super::inset::State::from_settings(super::interface::settings()),
         tour: super::tour::State::opened(super::interface::settings().tour_seen),
     };
+    super::interface::restore(&mut editor);
     if let Some(request) = &opening.program {
         let origins = crate::race::program_course::built()
             .and_then(|built| built.result.parts.origins.clone());
@@ -1001,7 +1002,10 @@ fn open(race: &Race, o: Owners<'static>, opening: &Opening, resume: bool) -> Res
         editor.scene_stale = true;
         editor.course_changed();
         editor.points_stale = false;
-        editor.behind_car = std::mem::take(&mut editor.fresh_blank);
+        editor.behind_car = rc2k_core::stage_edit::camera_view::behind_car_after_load(
+            editor.behind_car,
+            std::mem::take(&mut editor.fresh_blank),
+        );
         editor.base_table = base_table(race);
         editor.extras = race.course.extras().clone();
         // The tables the session sets are in the scene's file as well; they are the session's.

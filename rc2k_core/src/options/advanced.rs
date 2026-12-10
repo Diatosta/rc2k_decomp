@@ -270,6 +270,75 @@ pub fn shorten(text: &str, most: usize) -> String {
     format!("{kept}..")
 }
 
+/// `text` cut to fit `most` pixels as `width` measures them, with `..` at the end of a cut one:
+/// the longest start of the text whose cut form still fits (the whole text when it does).
+pub fn shorten_to_width(text: &str, most: i32, mut width: impl FnMut(&str) -> i32) -> String {
+    if width(text) <= most {
+        return text.to_owned();
+    }
+    let count = text.chars().count();
+    (0..count)
+        .rev()
+        .map(|kept| format!("{}..", text.chars().take(kept).collect::<String>()))
+        .find(|cut| width(cut) <= most)
+        .unwrap_or_else(|| "..".to_owned())
+}
+
+/// `text` cut to fit `most` pixels as `width` measures them, at the end of a word: the longest
+/// whole words that fit with `..` after them, no dash, comma or colon left dangling. A text with
+/// no word that fits is cut as `shorten_to_width` does.
+pub fn shorten_words_to_width(text: &str, most: i32, mut width: impl FnMut(&str) -> i32) -> String {
+    if width(text) <= most {
+        return text.to_owned();
+    }
+    let ends = text.match_indices(' ').map(|(at, _)| at).rev();
+    for end in ends {
+        let kept = text[..end].trim_end_matches([' ', '-', ',', ':', ';']);
+        if kept.is_empty() {
+            continue;
+        }
+        let cut = format!("{kept}..");
+        if width(&cut) <= most {
+            return cut;
+        }
+    }
+    shorten_to_width(text, most, width)
+}
+
+/// `text` as it fits `most` pixels: whole when it does, else without its first label ("Joins: "
+/// of "Joins: Wales, forwards", when the rest still fits), else cut between words as
+/// `shorten_words_to_width` does.
+pub fn fit_label(text: &str, most: i32, mut width: impl FnMut(&str) -> i32) -> String {
+    if width(text) <= most {
+        return text.to_owned();
+    }
+    let rest = text.split_once(": ").map_or(text, |(_, rest)| rest);
+    shorten_words_to_width(rest, most, width)
+}
+
+/// The mod menu page's rows. A row's text starts at `settings_pages::SPLIT_LEFT_X`; the caret of
+/// the highlighted row sits at the right end of the row, `MENU_CARET_X` (the page's right margin
+/// less the caret's width), and the text keeps `MENU_CARET_GAP` pixels clear of it.
+pub const MENU_CARET_X: u32 = 0x2EC;
+pub const MENU_CARET_GAP: i32 = 12;
+/// The pixels the right text of a row (why it cannot be picked) starts at.
+pub const MENU_RIGHT_X: i32 = 0x1D1;
+
+/// The pixels a row's left text may take (`has_right`: the row has a right text, which keeps its
+/// column) and the right text may take.
+pub fn menu_text_room(has_right: bool) -> (i32, i32) {
+    let end = MENU_CARET_X as i32 - MENU_CARET_GAP;
+    let left_end = if has_right {
+        MENU_RIGHT_X - MENU_CARET_GAP
+    } else {
+        end
+    };
+    (
+        left_end - crate::screens::settings_pages::SPLIT_LEFT_X,
+        end - MENU_RIGHT_X,
+    )
+}
+
 /// `text` in lines of at most `width` characters (broken at spaces, a word wider than a line cut),
 /// at most `most` of them: when the text does not fit, the last line ends in `..`.
 pub fn wrap_note(text: &str, width: usize, most: usize) -> Vec<String> {
@@ -546,6 +615,64 @@ mod mods_part_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_text_is_cut_only_when_it_misses_the_width() {
+        // Ten pixels a character.
+        let wide = |text: &str| 10 * text.chars().count() as i32;
+        assert_eq!(shorten_to_width("abcdef", 60, wide), "abcdef");
+        assert_eq!(shorten_to_width("abcdefg", 60, wide), "abcd..");
+        assert_eq!(shorten_to_width("abcdefg", 10, wide), "..");
+        assert_eq!(shorten_to_width("abc", 0, wide), "..");
+        // Letters of different widths: the cut form is what is measured.
+        let uneven = |text: &str| text.chars().map(|c| if c == 'w' { 20 } else { 10 }).sum();
+        assert_eq!(shorten_to_width("wwwwww", 70, uneven), "ww..");
+    }
+
+    #[test]
+    fn a_text_is_cut_between_words_with_nothing_dangling() {
+        let wide = |text: &str| 10 * text.chars().count() as i32;
+        assert_eq!(
+            shorten_words_to_width("Scotland, forwards - Connected", 200, wide),
+            "Scotland, forwards.."
+        );
+        assert_eq!(
+            shorten_words_to_width("Isle of Man, backwards", 190, wide),
+            "Isle of Man.."
+        );
+        assert_eq!(shorten_words_to_width("Short one", 90, wide), "Short one");
+        // One long word is cut inside it, as the plain rule does.
+        assert_eq!(shorten_words_to_width("abcdefghij", 60, wide), "abcd..");
+    }
+
+    #[test]
+    fn a_label_drops_its_first_word_before_it_is_cut() {
+        let wide = |text: &str| 10 * text.chars().count() as i32;
+        assert_eq!(
+            fit_label("Joins: Wales, forwards", 220, wide),
+            "Joins: Wales, forwards"
+        );
+        assert_eq!(
+            fit_label("Joins: Wales, forwards", 160, wide),
+            "Wales, forwards"
+        );
+        assert_eq!(
+            fit_label("Joins: Isle of Man, backwards", 150, wide),
+            "Isle of Man.."
+        );
+        assert_eq!(fit_label("No label here", 130, wide), "No label here");
+    }
+
+    #[test]
+    fn the_menu_rows_use_the_room_up_to_the_caret() {
+        let (alone, _) = menu_text_room(false);
+        let (beside, right) = menu_text_room(true);
+        assert!(alone > beside && right > 0);
+        // The text and the caret never meet.
+        let text_end = crate::screens::settings_pages::SPLIT_LEFT_X + alone;
+        assert!(text_end + MENU_CARET_GAP <= MENU_CARET_X as i32);
+        assert!(MENU_RIGHT_X + right + MENU_CARET_GAP <= MENU_CARET_X as i32);
+    }
 
     #[test]
     fn switches_show_the_feature_not_its_absence() {

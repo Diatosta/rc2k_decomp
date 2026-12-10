@@ -524,6 +524,9 @@ pub struct ItemState {
     /// How many pixels a page has moved the item up from its table place (0 for nearly every
     /// item; the axes list packs its rows).
     pub raised: u32,
+    /// Where the sprite is drawn instead of the table's x (a page that puts the caret at the
+    /// end of its rows).
+    pub sprite_x: Option<u32>,
 }
 
 /// One item of a menu: its place in core's table (`fixed()`, never changed) and what the game
@@ -590,6 +593,7 @@ impl MenuItem {
                 passed_over: fixed.passed_over,
                 highlight_font: font_of(fixed.highlight_font),
                 raised: 0,
+                sprite_x: None,
             })),
         }
     }

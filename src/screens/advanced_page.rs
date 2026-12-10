@@ -11,8 +11,9 @@ use crate::strings::append_string_by_id::own_text;
 use crate::text::draw_text::Canvas;
 use rc2k_core::menu::items::Look;
 use rc2k_core::options::advanced::{
-    Kind, MOD_LINE_CHARS, MODS_PER_PAGE, ModsAction, ModsView, Part, ROW_SLOTS, ROWS, Renderer,
-    mods_action, mods_parts, mods_view, part, rows_on_page, shorten, wrap_note,
+    Kind, MENU_CARET_X, MOD_LINE_CHARS, MODS_PER_PAGE, ModsAction, ModsView, Part, ROW_SLOTS, ROWS,
+    Renderer, menu_text_room, mods_action, mods_parts, mods_view, part, rows_on_page, shorten,
+    shorten_words_to_width, wrap_note,
 };
 use rc2k_core::screens::menus::Behind;
 use rc2k_core::screens::settings_pages::SPLIT_LEFT_CHARS;
@@ -427,20 +428,37 @@ fn draw_mod_menu(
     set_apply_button(o, false, id::APPLY)?;
     let more = pages(rows.len(), per_page) > 1;
     set_turn_button(o, if more { id::MODS_MORE } else { id::MODS_BUTTON })?;
-    let values: Vec<(Vec<u8>, Vec<u8>)> = rows[shown]
-        .iter()
-        .map(|row| {
-            let right = match (&row.locked, row.enabled) {
-                (Some(reason), _) => crate::files::ansi_bytes(&shorten(reason, MOD_LINE_CHARS)),
-                (None, false) => own(id::OFF),
-                (None, true) => Vec::new(),
-            };
-            (
-                crate::files::ansi_bytes(&shorten(&row.shown_label(), SPLIT_LEFT_CHARS)),
-                right,
-            )
-        })
-        .collect();
+    // Each text takes the pixels it has before the caret, at the right end of the row.
+    let mut width = |text: &str| -> i32 {
+        crate::text::measure_text::text_width(
+            crate::gfx::typefaces::fonts::LIST,
+            &crate::files::ansi_bytes(text),
+            canvas,
+        )
+    };
+    let mut values: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+    for row in &rows[shown] {
+        let right = match (&row.locked, row.enabled) {
+            (Some(reason), _) => Some(reason.clone()),
+            (None, false) => Some(String::from_utf8_lossy(&own(id::OFF)).into_owned()),
+            (None, true) => None,
+        };
+        let (left_room, right_room) = menu_text_room(right.is_some());
+        values.push((
+            crate::files::ansi_bytes(&shorten_words_to_width(
+                &row.shown_label(),
+                left_room,
+                &mut width,
+            )),
+            right.map_or_else(Vec::new, |text| {
+                crate::files::ansi_bytes(&shorten_words_to_width(&text, right_room, &mut width))
+            }),
+        ));
+    }
+    for slot in 0..shown_rows {
+        crate::menu::item_at::item_at(o.menus, 2 + slot as u32)?
+            .update(|item| item.sprite_x = Some(MENU_CARET_X));
+    }
     let notes = vec![own(id::MODS_MENU_HELP)];
     let mut screen = SettingsScreen::new(canvas, o);
     rc2k_core::screens::settings_pages::advanced_split(&mut screen, &values)?;
