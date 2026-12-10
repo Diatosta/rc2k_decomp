@@ -72,6 +72,7 @@ pub mod texture_sets;
 pub mod thick_wall;
 pub mod thumbnail;
 pub mod timeline;
+pub mod ui_scale;
 pub mod view;
 pub mod wall_columns;
 pub mod wall_pattern;
@@ -79,6 +80,7 @@ pub mod wall_preset;
 pub mod weld;
 pub mod wheel;
 pub mod window_fit;
+pub mod workspaces;
 
 /// Why an edit, a list or a file is refused.
 #[derive(Clone, Debug, PartialEq, Eq)]

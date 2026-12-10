@@ -49,8 +49,8 @@ struct Gui {
     consumer: crate::platform::ffi::imgui::ui::render::SynchronousRendererConsumer,
     textures: HashMap<SnapshotTextureId, Texture>,
     last: std::time::Instant,
-    /// The height the style is scaled for.
-    scaled_for: i32,
+    /// The font scale the style has.
+    scaled_for: f32,
 }
 
 thread_local! {
@@ -90,7 +90,7 @@ fn with_gui<T>(f: impl FnOnce(&mut Gui) -> T) -> Option<T> {
                 consumer,
                 textures: HashMap::new(),
                 last: std::time::Instant::now(),
-                scaled_for: 0,
+                scaled_for: 0.0,
             });
         }
         gui.as_mut().map(f)
@@ -184,12 +184,13 @@ pub fn draw(owners: &crate::owners::Owners<'static>, renderer: Renderer, window:
         if w <= 0 || h <= 0 {
             return;
         }
-        if gui.scaled_for != h {
-            // Sizes with the screen, so that the menus' 480 lines are not filled.
-            let scale = (h as f32 / 720.0).max(0.7);
-            let style = gui.context.style_mut();
-            style.set_font_scale_main(scale);
-            gui.scaled_for = h;
+        // Sizes with the screen, so that the menus' 480 lines are not filled; while the stage
+        // editor is open its own interface settings decide.
+        let scale =
+            crate::editor::font_scale(h as f32).unwrap_or_else(|| (h as f32 / 720.0).max(0.7));
+        if gui.scaled_for != scale {
+            gui.context.style_mut().set_font_scale_main(scale);
+            gui.scaled_for = scale;
         }
         let now = std::time::Instant::now();
         let delta = now.duration_since(gui.last).as_secs_f32().max(1e-4);

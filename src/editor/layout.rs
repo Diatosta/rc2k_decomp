@@ -29,7 +29,7 @@ const BROWSER_LEAST_EMS: f32 = 30.0;
 /// The look of the window's background.
 const BACKGROUND: f32 = 0.92;
 /// The colour of a refusal, of an ordinary line of the status bar and of the tool's keys.
-const REFUSED: [f32; 4] = [1.0, 0.45, 0.4, 1.0];
+pub(super) const REFUSED: [f32; 4] = [1.0, 0.45, 0.4, 1.0];
 const STATUS: [f32; 4] = [0.75, 0.95, 0.8, 1.0];
 /// The colour of a lit button (the tool that is up, a window that is open).
 const LIT: [f32; 4] = [0.25, 0.45, 0.75, 1.0];
@@ -203,11 +203,16 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
 fn windows(ui: &Ui, editor: &mut Editor) {
     editor.preview.clear();
     let frame = Frame::of(ui);
-    // A display of another size (or a window found outside it) puts the windows back at their
-    // first places.
+    // The compact mode's spacing holds for every window of the frame.
+    let _compact = super::interface::CompactStyles::push(ui);
+    // A display of another size, a text of another size (the interface settings) or a window found
+    // outside the display puts the windows back at their first places.
     let display = [frame.width, frame.height];
-    let refit = std::mem::take(&mut editor.panels.refit) || editor.panels.placed_for != display;
+    let refit = std::mem::take(&mut editor.panels.refit)
+        || editor.panels.placed_for != display
+        || (editor.panels.placed_em - frame.em).abs() > 0.01;
     editor.panels.placed_for = display;
+    editor.panels.placed_em = frame.em;
     if editor.panels.shelf {
         shelf(ui, editor, &frame, refit);
     }
@@ -398,6 +403,9 @@ fn shelf_groups(ui: &Ui, editor: &mut Editor) {
         let wide = ui.content_region_avail()[0];
         super::mod_ui::shelf(ui, editor, wide);
     }
+    if ui.collapsing_header("Workspaces", open) {
+        super::workspace_ui::group(ui, editor);
+    }
     if ui.collapsing_header("Edit", open) {
         edit_group(ui, editor);
     }
@@ -412,6 +420,9 @@ fn shelf_groups(ui: &Ui, editor: &mut Editor) {
     }
     if ui.collapsing_header("Stage and mod", open) {
         stage_group(ui, editor);
+    }
+    if ui.collapsing_header("Interface", TreeNodeFlags::empty()) {
+        super::interface::group(ui);
     }
 }
 

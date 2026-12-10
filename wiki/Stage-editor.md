@@ -70,7 +70,7 @@ The editor lays its windows out as Blender does, inside the game's window (800 b
   Under it the groups, each opened and folded with its header: **Mod modes** (the modes the mods offer, and the open one's tools and commands, when there are any), **Edit** (Show hidden, the merges, Copy picture;
   taking faces away and hiding them are in the Item panel's action row), **View** (the faces taken away and their list, wireframe, gaps, overlaps, a mode's overlays),
   **Camera** (behind the car, place the car, the whole stage, the map window, the views along an axis, the camera's speed and place, copy and go to a view),
-  **Reference pictures** and **Stage and mod** (Sections, Stage details, the Textures window, the mod's name and New stage). A button whose label and key do not fit the shelf's width
+  **Reference pictures** and **Stage and mod** (Sections, Stage details, the Textures window, the mod's name and New stage), and **Interface** (folded at first: the size, see [Size of the interface, compact mode](#size-of-the-interface-and-compact-mode)). **Workspaces** (see [Workspaces](#workspaces)) is the group above Edit. A button whose label and key do not fit the shelf's width
   shows the key in its tooltip instead, so no label is cut.
 - **Undo and redo** (Ctrl+Z, Ctrl+Y, the shelf's buttons, the Sections window's buttons) keep one timeline: the stage's
   edits, the Sections window's changes, an object kind's properties, an open mod mode's document and the road line's Apply
@@ -122,6 +122,65 @@ are remembered with the debug window's own (`var/imgui.ini`). Each of the three 
     **Place the car.** P enters place mode (the status bar and the top right of the view say so; the shelf's button does the same), a click on the ground or the road puts the car there, then leaves place mode. P again or Escape leaves it without placing. See [Placing the car](#placing-the-car).
 10. **New stage.** Choose "new stage" in the list, name it in the form and create it.
 11. **Race it.** Close the editor (Esc), switch the mod on, and choose the stage (or a rally of the mod) in the stage choice.
+
+### Size of the interface and compact mode
+
+The shelf's **Interface** group (folded at first) sets how large the editor's text and windows are. The windows are laid out in
+multiples of the text's height, so they grow with it.
+
+- **Size** is a slider from 0.5x to 4x (moved in steps of 0.05; it takes effect when the slider is let go, so the windows do not
+  change under the mouse). **Ctrl+plus**, **Ctrl+minus** (the number row's or the keypad's) change it by 0.1, **Ctrl+0** gives 1x back.
+- **Follow the window's height** (on at first): the text's size is the window's height over 720 pixels (never under 0.7), as the
+  game's menus do, and Size multiplies it. A 2560 by 1440 window shows text twice as large as an 800 by 600 one does, so on a very
+  wide window (5120 by 1440) the panels are wide at 1x; lower Size to give the view more room, or switch Follow off to have Size
+  alone decide, 1x being 13 pixels. The text is drawn again at its new size from its outlines, not stretched.
+- **Compact** tightens the space between the controls and the windows' padding, and shows each grey help note as a "(?)" mark whose
+  hover has the note and its explanation, so a panel shows more at once.
+
+The settings are the editor's own and are kept in `var/rc2k_editor_ui.toml` (`format = 1`, `scale`, `follow_height`, `compact`). A
+file that cannot be read is refused with its reason on the Interface group, the first settings stand and the file is not written over.
+The other windows of the debug UI keep their own size while the editor is closed.
+
+### Workspaces
+
+A workspace is a named layout of the editor that one key puts on: the tool that is up, the view the camera looks along
+(perspective, or orthographic along an axis), the overlays (wireframe, gaps, overlaps), which of the Item panel, the tool shelf
+and the texture browser are shown, and whether the reference picture of that view is shown. What a workspace does not say is left
+as it is. Three come with the editor, on the keys **F5**, **F6** and **F7**:
+
+| Workspace | Puts on |
+| --- | --- |
+| Dress (F5) | Move tool, perspective, the Item panel and the textures strip, the shelf away, no overlays |
+| Road (F6) | Lines tool, the Top view, the Item panel and the shelf, no texture strip, the Top view's reference picture shown (when the stage has one), no overlays |
+| Check (F7) | Move tool, the gaps and the overlaps drawn, the Item panel and the shelf, no texture strip |
+
+The shelf's **Workspaces** group lists them as buttons (the one the editor is laid out as is lit; hovering says what each puts on).
+**Save layout** keeps the editor as it is now under the name typed above it, with a key (F5 to F8, or none) chosen beside it: a name
+that is in use is saved over ("Save over it"), a name of a built-in one stands in its place, and a key another layout has is taken from it.
+The **x** beside a saved layout takes it away (for a built-in's name, that gives the built-in back). The Sculpt tool is left out
+where the editor would grey its button (a course a mod's program builds), and the line after a workspace says so. F5 to F8 do not act
+while a grab, a drag or a turn is in progress, and a mod's tool or command may not take them. Workspaces work in the join editor and
+every other mode, as they only set what the editor itself keeps.
+
+The saved ones are in `var/rc2k_editor_workspaces.toml`, a versioned file that is also written by hand:
+
+```toml
+format = 1
+
+[[workspace]]
+name = "Walls"
+key = 8                # F5 to F8
+tool = "lines"         # move, face, object, lines, sculpt
+view = "perspective"   # perspective, front, back, right, left, top, bottom
+gaps = true            # wireframe, gaps, overlaps: the overlays
+item = true            # item, shelf, browser: the windows
+browser = false
+reference = false      # the reference picture of the view
+```
+
+Every field but `name` may be left out. A file with an unknown field or value, a name used twice (case does not tell names apart),
+a key that is not 5 to 8 or given to two layouts, more than 32 layouts, or another `format` is refused with the line and the reason:
+the saved layouts are then none, the built-in three work, and the file is not written over until it is fixed or deleted.
 
 ## Opening it
 
@@ -322,6 +381,8 @@ The same words and keys as the join editor's.
 
 | Key | Does |
 | --- | --- |
+| F5, F6, F7, F8 | Put on the workspace on that key (Dress, Road, Check at first; see [Workspaces](#workspaces)) |
+| Ctrl+plus, Ctrl+minus, Ctrl+0 | The size of the editor's text and windows, and back to 1x (see [Size of the interface](#size-of-the-interface-and-compact-mode)) |
 | Tab | Switches between picking faces and picking corners; the mode is shown at the top right of the screen |
 | Esc (with nothing selected), the Close button, the window's own close, Back and Start together | Close the editor (the window's close then leaves the program too); with edits not saved, a small question asks first: Save (saves, then closes), Don't save (closes) or Cancel (stays; Esc is Cancel) |
 | Mouse wheel | Moves the camera forward and back along the view, a step a notch scaled by the flying speed |

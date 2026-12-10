@@ -17,6 +17,14 @@ pub(super) fn tip(ui: &Ui, text: impl AsRef<str>) {
 
 /// A dim line `short`, marked "(?)", whose hover holds the whole explanation `more`.
 pub(super) fn note(ui: &Ui, short: impl AsRef<str>, more: impl AsRef<str>) {
+    // The compact mode keeps only the mark; its hover has the line and the explanation.
+    if super::interface::compact() {
+        ui.text_disabled("(?)");
+        if ui.is_item_hovered() {
+            tip(ui, format!("{}\n{}", short.as_ref(), more.as_ref()));
+        }
+        return;
+    }
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_disabled(format!("{} (?)", short.as_ref()));
