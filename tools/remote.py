@@ -52,7 +52,7 @@
     remote.py editorgaps X Z R   the gaps in red within R metres of a place (x, z): the face and the ends of each stretch
     remote.py editoroverlaps X Z R|all   the pairs of faces lying on each other within R metres of a place (x, z), or over the whole course: how many, the time, the first few (upper face, lower face, area, place)
     remote.py editornear X Z R                 the drawn faces with a corner within R metres of a place (x, z): how many, the first few with class and heights
-    remote.py editorface N / editorsound   a face's textures, switches and corners (points, metres, window) / the first car's engine sound (distance, volume factor)
+    remote.py editorface N / editorsound   a face's textures, the picture over's opacity at its corners, switches and corners (points, metres, window) / the first car's engine sound (distance, volume factor)
     remote.py editorfades                how many faces have a fade sheet's texture or a second picture blended along the face, and where some are (metres)
     remote.py editorcar                  the first car's place (metres), heading, pitch and roll (degrees)
     remote.py editorcheckpoint N         the camera put behind checkpoint N of the route, looking along it (the sections' preview follows); the checkpoint's place

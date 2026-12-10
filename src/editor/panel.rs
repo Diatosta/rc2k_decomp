@@ -1280,7 +1280,9 @@ pub(super) fn blender_keys(ui: &Ui, screen: &Screen, editor: &mut Editor) {
     if asks.keep {
         keep_grab(editor);
     }
-    if asks.grab {
+    if asks.grab && editor.tool == Tool::Line {
+        super::line_grab::begin(editor, screen, ui.mouse_pos());
+    } else if asks.grab {
         begin_grab(editor, screen, ui.mouse_pos());
     }
     if let Some(hide) = asks.hide {
@@ -1502,6 +1504,16 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
     {
         // The mouse drives: the pad's cursor goes until the pad is used again.
         editor.pad_driving = false;
+    }
+    if super::line_grab::active(editor) {
+        if ui.is_mouse_clicked(MouseButton::Right) {
+            super::line_grab::cancel(editor);
+        } else if ui.is_mouse_clicked(MouseButton::Left) {
+            super::line_grab::keep(editor);
+        } else {
+            super::line_grab::follow(editor, screen, at, ui.io().key_ctrl());
+        }
+        return;
     }
     if editor.grab.is_some() {
         if ui.is_mouse_clicked(MouseButton::Right) {

@@ -159,6 +159,24 @@ pub fn turned(order: u8, corners: [Point; 4], turn: Turn) -> Option<u8> {
     })
 }
 
+/// The order that lays the picture turned a quarter in the face's own plane (its corners 0 to 1 the
+/// side, 0 to 2 the way down seen from the front), for a face that stands upright, where the ground
+/// has no say in how it lies.
+pub fn turned_in_face(order: u8, turn: Turn) -> u8 {
+    let (side, down) = ([1.0, 0.0], [0.0, -1.0]);
+    let rotate = |v: V2| match turn {
+        Turn::Left => [-v[1], v[0]],
+        Turn::Right => [v[1], -v[0]],
+    };
+    let (u, v) = picture_directions(order, side, down);
+    let (want_u, want_v) = (rotate(unit(u)), rotate(unit(v)));
+    best(|o| {
+        let (nu, nv) = picture_directions(o, side, down);
+        dot(unit(nu), want_u) + dot(unit(nv), want_v)
+    })
+    .unwrap_or(order)
+}
+
 /// The order that lays a picture on a face so that the picture's right and down run as nearly as the
 /// eight orders allow along `want_u` and `want_v` (on the ground, x and z). `None` for a face with
 /// no length or width.

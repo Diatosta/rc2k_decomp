@@ -192,6 +192,10 @@ const TOPICS: [Topic; 21] = [
                     "Drag a point",
                     "moves it (Shift+click chooses several, a drag over empty ground is a box)",
                 ),
+                (
+                    "G",
+                    "grabs the chosen points: they follow the mouse over the ground; X, Y, Z lock the move to that axis (the same key again, or Shift+key, to the plane without it), a typed number is the exact distance in metres along the locked axis (Backspace edits), Ctrl rounds to the step, a click or Enter keeps it (one undo step), Escape or a right click cancels. Y raises or lowers a road: the point's fixed height is set",
+                ),
                 ("Del", "takes the chosen points away"),
                 ("Enter", "applies the line (builds its faces)"),
                 (

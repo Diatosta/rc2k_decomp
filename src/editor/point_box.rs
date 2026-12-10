@@ -250,6 +250,7 @@ fn fields(ui: &Ui, editor: &mut Editor) {
             if let Some(metres) = slider(ui, &mut drag, "boxw", values.width, line_tool::slider_widths(), |m| m) {
                 edits.push(Edit::Width(metres));
             }
+            ui.text_disabled("Picture turn");
             for strip in Strip::ALL {
                 if let Some(turn) =
                     super::lines::turn_combo(ui, strip, values.turns.of(strip), "boxturn")

@@ -41,6 +41,7 @@ use super::road_ford::{self, Dip, FordPlan, MOST_LIFT, WET_FROM};
 use super::road_hub;
 use super::road_junction::{self, Plan};
 use super::road_looks::{self, PictureTurns};
+use super::road_over::{self, Fade, Fades};
 use super::road_sections::{Along, Cross, EASE, RoadSection};
 use super::road_work::RoadWork;
 use super::route_map::{self, RouteDrawn};
@@ -154,6 +155,10 @@ pub struct Road {
     /// (until a section says otherwise).
     #[serde(default, skip_serializing_if = "PictureTurns::is_default")]
     pub turns: PictureTurns,
+    /// How the pictures over the road, the verge, the sidewalk's top and the ground fade across
+    /// them (until a section says otherwise).
+    #[serde(default, skip_serializing_if = "Fades::is_default")]
+    pub fades: Fades,
 }
 
 fn is_main_by_default() -> bool {
@@ -175,6 +180,7 @@ impl Default for Road {
             split_every: 240_000,
             main: true,
             turns: PictureTurns::default(),
+            fades: Fades::default(),
         }
     }
 }
@@ -1131,7 +1137,10 @@ fn cross_section(
                 kind: walk.kerb_look.kind | TWO_SIDED,
                 ..walk.kerb_look
             };
-            points.push((cross.half, level + walk.kerb, kerb, Band::Kerb, true));
+            // The kerb's face leans out by its angle: the sidewalk's top begins that far from the
+            // road's edge (no further than the sidewalk reaches).
+            let run = road_over::kerb_run(walk.kerb, walk.angle, walk.width);
+            points.push((cross.half + run, level + walk.kerb, kerb, Band::Kerb, true));
             points.push((
                 cross.half + walk.width,
                 shoulder,
@@ -1207,6 +1216,27 @@ fn cross_section(
         road_band,
         wet,
         water,
+    }
+}
+
+/// The fade of the picture over the strip of band `band`.
+fn strip_fade(fades: &Fades, band: Band) -> Fade {
+    match band {
+        Band::Road => fades.road,
+        Band::Verge => fades.verge,
+        Band::Sidewalk => fades.sidewalk,
+        Band::Ground => fades.ground,
+        Band::Kerb | Band::Water => Fade::default(),
+    }
+}
+
+/// `look` with the picture over its own laid the way its own is turned (the picture over is laid
+/// after the face's placement is settled).
+fn over_laid(look: Look) -> Look {
+    if look.second_texture == 0 {
+        look
+    } else {
+        look.with_second(look.second_texture)
     }
 }
 
@@ -1293,6 +1323,9 @@ pub(super) struct LaidFace {
     pub corners: [u32; 4],
     pub look: Look,
     pub band: Band,
+    /// The opacity of the picture over the face's own (`look.second_texture`) at each corner; none
+    /// where the look has no such picture.
+    pub opacity: [u8; 4],
 }
 
 /// A road laid as points and faces, before the stage is put together.
@@ -2072,6 +2105,7 @@ pub(super) fn lay(
                 ground: ground_look,
                 verge_turn: cross[i].turns.verge,
                 ground_turn: cross[i].turns.ground,
+                fades: cross[i].fades,
             };
             stations.push((
                 z,
@@ -2154,6 +2188,15 @@ pub(super) fn lay(
                 at(i, band),
                 at(i + 1, band),
             ];
+            // The picture over the strip fades from the edge nearer the road to the one farther
+            // from it (the road's own, from its left edge to its right).
+            let fade = strip_fade(&cross[i].fades, what);
+            let (near, far) = (fade.at(false), fade.at(true));
+            let mut opacity = if band >= layout.road_band {
+                [far, far, near, near]
+            } else {
+                [near, near, far, far]
+            };
             let place = |c: u32| points[c as usize];
             // A band with no width where a ramp starts or ends is a triangle (or nothing).
             match (
@@ -2161,8 +2204,14 @@ pub(super) fn lay(
                 place(corners[1]) == place(corners[3]),
             ) {
                 (true, true) => continue,
-                (true, false) => corners = [corners[1], corners[3], corners[2], corners[2]],
-                (false, true) => corners = [corners[0], corners[1], corners[2], corners[2]],
+                (true, false) => {
+                    corners = [corners[1], corners[3], corners[2], corners[2]];
+                    opacity = [opacity[1], opacity[3], opacity[2], opacity[2]];
+                }
+                (false, true) => {
+                    corners = [corners[0], corners[1], corners[2], corners[2]];
+                    opacity = [opacity[0], opacity[1], opacity[2], opacity[2]];
+                }
                 (false, false) => {}
             }
             let bound = |axis: usize| {
@@ -2191,22 +2240,25 @@ pub(super) fn lay(
             let turns = cross[i].turns;
             let corner_points = corners.map(|c| points[c as usize]);
             let look = match what {
-                Band::Verge | Band::Sidewalk => {
+                Band::Verge | Band::Sidewalk | Band::Kerb => {
                     let base = if band > layout.road_band {
                         road_looks::ROAD_SIDE_ORDER
                     } else {
                         road_looks::FAR_SIDE_ORDER
                     };
-                    let turn = if what == Band::Verge {
-                        turns.verge
+                    let turn = match what {
+                        Band::Verge => turns.verge,
+                        Band::Sidewalk => turns.sidewalk,
+                        _ => turns.kerb,
+                    };
+                    // An upright kerb is turned in its own plane, the others on the ground.
+                    let order = if what == Band::Kerb {
+                        turn.order_in_face(base)
                     } else {
-                        turns.sidewalk
+                        turn.order(base, corner_points)
                     };
                     Look {
-                        kind: placement::kind_with_order(
-                            look.kind,
-                            turn.order(base, corner_points),
-                        ),
+                        kind: placement::kind_with_order(look.kind, order),
                         ..look
                     }
                 }
@@ -2228,6 +2280,11 @@ pub(super) fn lay(
                 corners,
                 look,
                 band: what,
+                opacity: if look.second_texture == 0 {
+                    [0; 4]
+                } else {
+                    opacity
+                },
             });
         }
     }
@@ -2513,6 +2570,7 @@ fn lay_water(
                 ],
                 look,
                 band: Band::Water,
+                opacity: [road_ford::OPAQUE; 4],
             });
         }
     }
@@ -2626,9 +2684,9 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
     image.points.reserve(2 * count + 4 * count / CAMERA_EVERY);
     let mut bands: Vec<Band> = Vec::with_capacity(resolved.faces.len());
     for face in &resolved.faces {
-        image
-            .faces
-            .push(AddedFace::new(plain(face.look), face.corners, None).to_bytes());
+        let mut added = AddedFace::new(over_laid(plain(face.look)), face.corners, None);
+        added.fog = road_over::face_bytes(face.opacity);
+        image.faces.push(added.to_bytes());
         bands.push(face.band);
     }
     // The water of every ford, over the roads put together.
@@ -2816,6 +2874,7 @@ mod tests {
     use super::super::image::{FaceBytes, MARKER, dword, is_drawn};
     use super::super::line_tool;
     use super::super::lines::Spec;
+    use super::super::over;
     use super::super::road_sections::DEFAULT_GROUND;
     use super::*;
 
@@ -3773,6 +3832,7 @@ mod tests {
             sidewalks: super::super::road_sections::Sidewalks {
                 sides: super::super::road_sections::Sides::Both,
                 kerb: 150,
+                kerb_angle: 90,
                 width: 2000,
                 look: section_look(0x60),
                 kerb_look: None,
@@ -3780,6 +3840,7 @@ mod tests {
             ground_right: super::super::road_sections::DEFAULT_GROUND,
             ground_left: super::super::road_sections::DEFAULT_GROUND,
             turns: Default::default(),
+            fades: Default::default(),
         }
     }
 
@@ -3859,6 +3920,116 @@ mod tests {
             .filter(|f| is_drawn(f) && Look::of(f).texture == 0x60 && f[0] & 8 == 0)
             .collect();
         assert!(!tops.is_empty());
+    }
+
+    /// The town's line with the kerb at `angle` degrees and the pictures over its sidewalk and
+    /// verge, faded as Port Soderick's are.
+    fn town_with(angle: i32, over: bool) -> Line {
+        let mut section = town();
+        section.sidewalks.kerb_angle = angle;
+        if over {
+            section.sidewalks.look.second_texture = 0x70;
+            section.verge.second_texture = 0x71;
+            section.fades.sidewalk = road_over::SIDEWALK_FADE;
+            section.fades.verge = road_over::VERGE_FADE;
+        }
+        let mut l = line(&[(0, 0), (200, 0), (400, 0), (600, 0)]);
+        l.points[1].section = Some(section);
+        l.points[2].section = Some(RoadSection::of_road(&settings()));
+        l
+    }
+
+    #[test]
+    fn the_kerbs_face_leans_out_by_its_angle_and_the_sidewalk_begins_where_it_ends() {
+        for (angle, run) in [
+            (90, 0.0),
+            (127, 0.15 * portable::tan(37.0f64.to_radians())),
+            (180, 2.0),
+        ] {
+            let made = built(&town_with(angle, false));
+            assert_eq!(course_problem(&made.image.pack()), None, "{angle}");
+            // A cut in the middle of the town: the kerb's top is `run` out from the road's edge at
+            // +-5 m, at the kerb's height; the sidewalk reaches +-7 m, the verge +-8 m.
+            let cut = cut_at(&made.image, 300.0, 0);
+            for side in [-1.0, 1.0] {
+                for (z, up) in [
+                    (side * 5.0, 0.0),
+                    (side * (5.0 + run), 0.15),
+                    (side * 7.0, 0.15),
+                    (side * 8.0, 0.15),
+                ] {
+                    assert!(
+                        cut.iter()
+                            .any(|c| (c.0 - z).abs() < 1.0e-3 && (c.1 - up).abs() < 1.0e-3),
+                        "angle {angle}: no point at {z}, {up}: {cut:?}"
+                    );
+                }
+            }
+            // A kerb lying flat leaves the sidewalk's top no width at all.
+            if angle == 180 {
+                let whole = |f: &FaceBytes| {
+                    made.image
+                        .corners(f)
+                        .iter()
+                        .all(|p| (250.0..350.0).contains(&(f64::from(p[0]) / f64::from(UNIT))))
+                };
+                assert!(
+                    faces_of(&made, Band::Sidewalk).iter().all(|f| !whole(f)),
+                    "a flat kerb leaves no sidewalk top"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_picture_over_a_strip_fades_from_its_inner_edge_to_its_outer_edge() {
+        let made = built(&town_with(road_over::DEFAULT_KERB_ANGLE, true));
+        assert_eq!(course_problem(&made.image.pack()), None);
+        let run = 0.15 * portable::tan(37.0f64.to_radians());
+        let mut seen = [0usize; 2];
+        for (band, want) in [
+            (Band::Sidewalk, [(5.0 + run, 0u8), (7.0, 144)]),
+            (Band::Verge, [(7.0, 255), (8.0, 0)]),
+        ] {
+            for face in faces_of(&made, band) {
+                let corners = made.image.corners(&face);
+                // The faces across the town's full width, away from the ramps.
+                let x_in = corners
+                    .iter()
+                    .all(|p| (230.0..390.0).contains(&(f64::from(p[0]) / f64::from(UNIT))));
+                if !x_in {
+                    continue;
+                }
+                let look = Look::of(&face);
+                assert_eq!(
+                    look.second_texture,
+                    if band == Band::Sidewalk { 0x70 } else { 0x71 }
+                );
+                assert_eq!(look.second_kind, look.kind & 7);
+                let opacity = over::opacity_of(&face);
+                for (k, (p, o)) in corners.iter().zip(opacity).enumerate() {
+                    let z = (f64::from(p[2]) / f64::from(UNIT)).abs();
+                    let (_, expected) = want
+                        .iter()
+                        .copied()
+                        .find(|(edge, _)| (edge - z).abs() < 1.0e-3)
+                        .unwrap_or_else(|| panic!("{band:?} corner at {z}"));
+                    // The fourth corner's byte is the face's flags too: its way bits are not opacity.
+                    let expected = if k == 3 {
+                        expected & !over::WAY_BITS
+                    } else {
+                        expected
+                    };
+                    assert_eq!(o, expected, "{band:?} corner at {z}");
+                }
+                seen[usize::from(band == Band::Verge)] += 1;
+            }
+        }
+        assert!(seen.iter().all(|&n| n >= 4), "{seen:?}");
+        // The road and the faces with no picture over them show none.
+        for face in faces_of(&made, Band::Road) {
+            assert_eq!(over::opacity_of(&face), [0; 4]);
+        }
     }
 
     #[test]
@@ -4201,7 +4372,7 @@ mod tests {
             (
                 "town",
                 gravel_town_gravel(),
-                (0x760d_fc8c_e578_e621, 0x1d14_de3a_24ac_4108, 981, 793),
+                (0x0a01_ab4f_df06_aac9, 0x1d14_de3a_24ac_4108, 981, 793),
             ),
         ];
         for (name, l, want) in golden {
@@ -4270,6 +4441,50 @@ mod tests {
             let look = Look::of(&face);
             assert_eq!((look.texture, look.kind), (0x57, 0x30));
         }
+    }
+
+    #[test]
+    fn the_kerbs_picture_stands_upright_as_port_sodericks_kerb_faces_do() {
+        // Port Soderick's kerb faces (picture 542's kerb kind) have order 0 with the kerb's top at
+        // corners 0 and 1 and its foot at 2 and 3 (measured on faces 29611 to 29615 of stage 21).
+        // The road line lays the kerb the same way on the side where corners 2 and 3 are the road's
+        // (order 0) and mirrored on the other (order 2), whatever the kind the look was given.
+        let made = built(&town_with(road_over::DEFAULT_KERB_ANGLE, false));
+        let (mut upright, mut mirrored) = (0, 0);
+        for face in faces_of(&made, Band::Kerb) {
+            let heights = corner_heights(&made.image, &face);
+            // The ramps at the ends of the town have triangles: only the quads are looked at.
+            if heights.len() != 4 {
+                continue;
+            }
+            let order = Look::of(&face).kind & 7;
+            let (top, foot) = match order {
+                0 => (&heights[0..2], &heights[2..4]),
+                2 => (&heights[2..4], &heights[0..2]),
+                other => panic!("a kerb face has order {other}"),
+            };
+            assert!(
+                top.iter().all(|t| foot.iter().all(|f| t >= f)),
+                "{heights:?}"
+            );
+            if order == 0 {
+                upright += 1;
+            } else {
+                mirrored += 1;
+            }
+        }
+        assert!(upright > 0 && mirrored > 0);
+        // A turn of the kerb's picture changes the order: across turns it a quarter.
+        let mut section = town();
+        section.turns.kerb = road_looks::PictureTurn::Across;
+        let mut l = line(&[(0, 0), (200, 0), (400, 0), (600, 0)]);
+        l.points[1].section = Some(section);
+        let turned = built(&l);
+        assert!(
+            faces_of(&turned, Band::Kerb)
+                .iter()
+                .any(|f| ![0, 2].contains(&(Look::of(f).kind & 7)))
+        );
     }
 
     fn corner_heights(image: &CourseImage, face: &FaceBytes) -> Vec<f64> {

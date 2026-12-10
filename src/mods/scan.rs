@@ -561,8 +561,7 @@ mod tests {
     use super::*;
 
     pub(super) fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("rc2k_mods_{name}_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::test_support::scratch_dir("rc2k_mods", name);
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }

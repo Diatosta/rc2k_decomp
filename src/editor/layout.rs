@@ -914,7 +914,7 @@ fn tool_keys(editor: &Editor) -> String {
             "Click the ground for each corner | click the first corner again or Enter closes the face | drag a box chooses faces | Ctrl+Z undo | F1 help"
         }
         Tool::Line => {
-            "Click the ground: a point of the line | click the curve: a point into it | drag a point | box chooses points | Delete | Enter applies | F2 fields at the point | Esc lets go | Ctrl+Z undo | F1 help"
+            "Click the ground: a point of the line | click the curve: a point into it | drag a point | G grab (X Y Z lock, type a distance) | box chooses points | Delete | Enter applies | F2 fields at the point | Esc lets go | Ctrl+Z undo | F1 help"
         }
         Tool::Sculpt => {
             "Drag (or hold) on the ground | wheel sets the radius, Shift+wheel finer | Ctrl+wheel moves the camera | Ctrl+left lowers (brush) | right button cancels the stroke | Ctrl+Z undo | F1 help"
