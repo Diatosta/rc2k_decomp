@@ -4,7 +4,7 @@
 //! the ground and verge of a stage with several roads one laid from the world (`above_look`). The
 //! textures made for it are the stage's own, past the first 256, each made once.
 
-use super::image::UNIT;
+use super::image::{Point, UNIT};
 use super::lines::LinePoint;
 use super::look::Look;
 use super::placement::{self, MAPPING_AT, Record};
@@ -12,6 +12,9 @@ use super::road_line::Road;
 use super::road_sections::{RoadSection, Sidewalks};
 use crate::race::extended_course::{ExtraTexture, Traits};
 use crate::race::faces::BYTE_TEXTURES;
+use serde::{Deserialize, Serialize};
+
+type V2 = [f64; 2];
 
 /// The size, in metres, of the face of a road's ground the scale of a picture laid from the world is
 /// taken from.
@@ -35,6 +38,136 @@ pub const ROAD_SIDE_ORDER: u8 = 0;
 /// The same for a strip whose corners 0 and 1 are the road's side (the driver's left): the picture
 /// mirrored across, so its edge is on the road's side there too.
 pub const FAR_SIDE_ORDER: u8 = 2;
+
+/// How a picture beside a road is turned against the road, as the game's own stages turn theirs:
+/// `Along` is how a road line lays them unless asked otherwise (the picture's right along the road,
+/// its edge on the road's side), the others turn or mirror that.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PictureTurn {
+    #[default]
+    Along,
+    /// The picture turned a quarter, so that its right runs across the road.
+    Across,
+    /// Along, the picture reversed along the road.
+    AlongMirrored,
+    /// Across, with the picture reversed along the road before it is turned.
+    AcrossMirrored,
+}
+
+impl PictureTurn {
+    pub const ALL: [PictureTurn; 4] = [
+        PictureTurn::Along,
+        PictureTurn::Across,
+        PictureTurn::AlongMirrored,
+        PictureTurn::AcrossMirrored,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            PictureTurn::Along => "along",
+            PictureTurn::Across => "across",
+            PictureTurn::AlongMirrored => "along mirrored",
+            PictureTurn::AcrossMirrored => "across mirrored",
+        }
+    }
+
+    fn mirrored(self) -> bool {
+        matches!(
+            self,
+            PictureTurn::AlongMirrored | PictureTurn::AcrossMirrored
+        )
+    }
+
+    fn across(self) -> bool {
+        matches!(self, PictureTurn::Across | PictureTurn::AcrossMirrored)
+    }
+
+    /// Where the picture's right and down run on the ground when a picture lying `along` (its right
+    /// along the road's way `along`, its down `down`) is given this turn.
+    pub fn directions(self, along: V2, down: V2) -> (V2, V2) {
+        let along = if self.mirrored() {
+            [-along[0], -along[1]]
+        } else {
+            along
+        };
+        if self.across() {
+            ([-along[1], along[0]], [-down[1], down[0]])
+        } else {
+            (along, down)
+        }
+    }
+
+    /// The order of the face with `corners` that is `base` (how the road lays it along: the picture's
+    /// right on the face's side) given this turn.
+    pub fn order(self, base: u8, corners: [Point; 4]) -> u8 {
+        let mut order = base;
+        if self.mirrored() {
+            order = placement::flipped(order, placement::FaceAxis::Side);
+        }
+        if self.across() {
+            order = placement::turned(order, corners, placement::Turn::Left).unwrap_or(order);
+        }
+        order
+    }
+}
+
+/// The turns of the pictures beside a road: the verge's, the sidewalk's and the ground's.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PictureTurns {
+    #[serde(default)]
+    pub verge: PictureTurn,
+    #[serde(default)]
+    pub sidewalk: PictureTurn,
+    #[serde(default)]
+    pub ground: PictureTurn,
+}
+
+/// The three pictures beside a road that have a turn of their own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Strip {
+    Verge,
+    Sidewalk,
+    Ground,
+}
+
+impl Strip {
+    pub const ALL: [Strip; 3] = [Strip::Verge, Strip::Sidewalk, Strip::Ground];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Strip::Verge => "verge",
+            Strip::Sidewalk => "sidewalk",
+            Strip::Ground => "ground",
+        }
+    }
+}
+
+impl PictureTurns {
+    /// The turn of `strip`'s picture.
+    pub fn of(&self, strip: Strip) -> PictureTurn {
+        match strip {
+            Strip::Verge => self.verge,
+            Strip::Sidewalk => self.sidewalk,
+            Strip::Ground => self.ground,
+        }
+    }
+
+    /// These turns with `strip`'s picture given `turn`.
+    pub fn with(mut self, strip: Strip, turn: PictureTurn) -> Self {
+        match strip {
+            Strip::Verge => self.verge = turn,
+            Strip::Sidewalk => self.sidewalk = turn,
+            Strip::Ground => self.ground = turn,
+        }
+        self
+    }
+
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
 
 /// The look of the faces of a road's ground beside the road: its picture with the strips' turn
 /// (the ground's picture has no side, so both sides of the road have the same look).
@@ -153,7 +286,11 @@ impl Textures<'_> {
             };
             placement::with_mapping(record, placement::mapping_near(here).0)
         };
-        let laid = placement::laid_from_above(mapped, mapped[MAPPING_AT], place);
+        let laid = placement::with_oriented(placement::laid_from_above(
+            mapped,
+            mapped[MAPPING_AT],
+            place,
+        ));
         if laid == record {
             return look;
         }
@@ -251,6 +388,45 @@ mod tests {
     }
 
     #[test]
+    fn a_turn_turns_the_pictures_right_and_down_and_an_order_has_the_same_directions() {
+        let (along, down) = ([1.0, 0.0], [0.0, 1.0]);
+        assert_eq!(PictureTurn::Along.directions(along, down), (along, down));
+        assert_eq!(
+            PictureTurn::AlongMirrored.directions(along, down),
+            ([-1.0, 0.0], down)
+        );
+        assert_eq!(
+            PictureTurn::Across.directions(along, down),
+            ([0.0, 1.0], [-1.0, 0.0])
+        );
+        assert_eq!(
+            PictureTurn::AcrossMirrored.directions(along, down),
+            ([0.0, -1.0], [-1.0, 0.0])
+        );
+        // On a face laid along x (side) and z (down), each turn's order lays the picture as the
+        // directions say.
+        let at = |x: f64, z: f64| {
+            [
+                (x * f64::from(UNIT)) as i32,
+                0,
+                (z * f64::from(UNIT)) as i32,
+            ]
+        };
+        let corners = [at(0.0, 0.0), at(4.0, 0.0), at(0.0, 2.0), at(4.0, 2.0)];
+        for turn in PictureTurn::ALL {
+            let order = turn.order(ROAD_SIDE_ORDER, corners);
+            let (u, v) = placement::directions_of(order, corners).expect("a face");
+            let (want_u, want_v) = turn.directions(along, down);
+            for (got, want) in [(u, want_u), (v, want_v)] {
+                assert!(
+                    (got[0] - want[0]).abs() < 1.0e-9 && (got[1] - want[1]).abs() < 1.0e-9,
+                    "{turn:?}: {got:?} against {want:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn a_picture_laid_from_the_world_is_turned_once_and_others_are_as_they_are() {
         let records = [(0x44u16, record(2)), (0x57, record(0))];
         let base = base();
@@ -343,7 +519,10 @@ mod tests {
         assert_eq!(laid.verge.texture, 257);
         let above = laid.from_above.expect("named");
         assert_ne!(above.0.texture, laid.ground.texture);
-        assert_eq!(extras.len(), 2);
+        // The picture laid from the world is the stage's own copy that follows the faces' turns,
+        // made once for both.
+        assert_eq!(above.0, above.1);
+        assert_eq!(extras.len(), 3);
     }
 
     #[test]

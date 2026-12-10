@@ -208,6 +208,9 @@ pub struct TextureInfo {
     /// The record's dword at byte `0x38`: which axes the picture repeats mirrored on
     /// (`MIRROR_ACROSS`, `MIRROR_UP_DOWN`).
     pub mirror: u32,
+    /// The face's order (the type byte's low three bits): how a picture laid from the world turns
+    /// when the record asks for it (`ORIENTED`); not used otherwise.
+    pub order: u8,
 }
 
 /// The bit of a record's dword at byte `0x38` that asks for the mirrored repeat along the
@@ -216,6 +219,35 @@ pub const MIRROR_ACROSS: u32 = 1;
 
 /// The bit that asks for the mirrored repeat along the picture's v (up and down).
 pub const MIRROR_UP_DOWN: u32 = 2;
+
+/// The bit that asks for a picture laid from the world to follow the face's order: the picture
+/// lies as the order lays it on a face whose side is the world's x and whose down is its z (order
+/// 0 is the picture laid as a picture without the bit is), so that the faces of one picture can be
+/// turned to lie along the roads they border. The game's own records never have it.
+pub const ORIENTED: u32 = 4;
+
+/// The picture corner (0 .. 3) that face corner `k` takes its place in the picture from, for each
+/// of the eight orders (the type byte's low three bits): the game's table of the corner offsets in
+/// a texture's record, divided by four.
+pub const PICTURE_CORNER: [u8; 32] = [
+    0, 1, 2, 3, 1, 0, 3, 2, 2, 3, 0, 1, 3, 2, 1, 0, 2, 0, 3, 1, 3, 1, 2, 0, 0, 2, 1, 3, 1, 3, 0, 2,
+];
+
+/// Where the picture's u and v run in the world's x and z (each of the two a unit step along an
+/// axis, as signed numbers) for a picture laid from the world and oriented as `order` says.
+pub fn world_axes(order: u8) -> [[i32; 2]; 2] {
+    let place = |k: usize| {
+        let c = PICTURE_CORNER[usize::from(order & 7) * 4 + k];
+        [i32::from(c & 1), i32::from(c >> 1)]
+    };
+    let (first, side, down) = (place(0), place(1), place(2));
+    // The picture's u and v are the face's side and down steps' picture places combined.
+    let step = |to: [i32; 2], axis: usize| to[axis] - first[axis];
+    [
+        [step(side, 0), step(down, 0)],
+        [step(side, 1), step(down, 1)],
+    ]
+}
 
 /// What `texture_coordinates` works out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -290,10 +322,18 @@ pub fn texture_coordinates(
     }
     if info.mapping > 0 {
         let shift = (info.mapping as u32 & 3) + 2;
+        let axes = world_axes(if info.mirror & ORIENTED != 0 {
+            info.order
+        } else {
+            0
+        });
+        let signed = |v: u32, by: i32| v.wrapping_mul(by as u32);
         for k in 0..4 {
             let (x, z) = corner_xz(k);
-            uv[2 * k] = x << shift;
-            uv[2 * k + 1] = z << shift;
+            let (x, z) = (x << shift, z << shift);
+            let along = |axis: [i32; 2]| signed(x, axis[0]).wrapping_add(signed(z, axis[1]));
+            uv[2 * k] = along(axes[0]);
+            uv[2 * k + 1] = along(axes[1]);
         }
         let (du, dv) = (uv[0] & 0xFF00_0000, uv[1] & 0xFF00_0000);
         for k in 0..4 {
@@ -715,6 +755,7 @@ mod tests {
                 mapping: 0,
                 place: [0; 2],
                 mirror: 0,
+                order: 0,
             },
             pairs,
             |_| unreachable!(),
@@ -730,6 +771,7 @@ mod tests {
                 mapping: -1,
                 place: [0; 2],
                 mirror: 0,
+                order: 0,
             },
             pairs,
             |_| unreachable!(),
@@ -741,6 +783,7 @@ mod tests {
                 mapping: 5,
                 place: [0; 2],
                 mirror: 0,
+                order: 0,
             },
             pairs,
             |k| (0x0100_0000 * k as u32 + 0x0080_0001, 0x10 + k as u32),
@@ -752,6 +795,33 @@ mod tests {
     }
 
     #[test]
+    fn an_oriented_world_picture_follows_the_faces_order() {
+        let info = |mirror, order| TextureInfo {
+            size: 0x100,
+            mapping: 1,
+            place: [0; 2],
+            mirror,
+            order,
+        };
+        let at = |k: usize| (0x10 * (k as u32 + 1), 0x20 * (k as u32 + 1));
+        let uv = |mirror, order| texture_coordinates(info(mirror, order), [(0, 0); 4], at).uv;
+        // Without the bit the order is not used; order 0 with it is the same picture.
+        assert_eq!(uv(0, 5), uv(0, 0));
+        assert_eq!(uv(ORIENTED, 0), uv(0, 0));
+        // Order 4 runs the picture's u along z and its v against x.
+        let plain = uv(0, 0);
+        let swapped = uv(ORIENTED, 4);
+        assert_eq!((swapped[0], swapped[1]), (plain[1], 0x00FF_FF80));
+        // Every order is a signed swap or flip of the two axes.
+        for order in 0..8 {
+            let axes = world_axes(order);
+            assert_eq!(axes[0][0].abs() + axes[0][1].abs(), 1);
+            assert_eq!(axes[1][0].abs() + axes[1][1].abs(), 1);
+            assert_ne!(axes[0][0].abs(), axes[1][0].abs());
+        }
+    }
+
+    #[test]
     fn a_picture_with_a_place_of_its_own_wraps_in_it() {
         // u from 0x4000 to 0x7FFF, v from 0x2000 to 0x3FFF (8.8 pixels): the record's two dwords hold least u, least v, then most u, most v.
         let place = [0x4000 | 0x2000 << 16, 0x7FFF | 0x3FFF << 16];
@@ -760,6 +830,7 @@ mod tests {
             mapping,
             place,
             mirror: 0,
+            order: 0,
         };
         let c = texture_coordinates(info(0x100, 0), [(0, 0); 4], |_| unreachable!());
         assert_eq!(
@@ -784,6 +855,7 @@ mod tests {
             mapping: 0,
             place: [0; 2],
             mirror: 0,
+            order: 0,
         };
         assert_eq!(
             texture_coordinates(plain, [(0, 0); 4], |_| unreachable!()).window,
@@ -793,6 +865,7 @@ mod tests {
         let bits = |mirror| {
             let info = TextureInfo {
                 mirror,
+                order: 0,
                 ..info(0x100, 0)
             };
             texture_coordinates(info, [(0, 0); 4], |_| unreachable!())

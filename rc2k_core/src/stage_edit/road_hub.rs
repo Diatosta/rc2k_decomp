@@ -44,8 +44,10 @@
 use super::EditError;
 use super::image::Point;
 use super::look::Look;
+use super::placement;
 use super::road_junction::LEAST_ANGLE;
 use super::road_line::{Band, Laid, LaidFace, V2, fixed_point};
+use super::road_looks::PictureTurn;
 use crate::math::portable;
 use std::collections::HashMap;
 
@@ -520,6 +522,9 @@ pub(super) struct Looks {
     pub road: Look,
     pub verge: Look,
     pub ground: Look,
+    /// How the pictures of the verge and the ground are turned against the road.
+    pub verge_turn: PictureTurn,
+    pub ground_turn: PictureTurn,
 }
 
 /// One line of a cross-section: its distance from the road's middle, its height, and the band that
@@ -1062,7 +1067,10 @@ impl Hub {
     }
 
     /// The hub laid, from the cuts the legs' strips were laid with.
-    pub fn build(&self, cuts: &[LegStations]) -> Result<Laid, EditError> {
+    ///
+    /// `above` are the textures laid from the world and oriented (`Road::from_above`): a face with
+    /// one has its picture turned to lie along the road's edge it borders, as its leg's turn says.
+    pub fn build(&self, cuts: &[LegStations], above: &[u16]) -> Result<Laid, EditError> {
         let mut b = Builder {
             points: Vec::new(),
             index: HashMap::new(),
@@ -1211,11 +1219,19 @@ impl Hub {
                     } else {
                         corner
                     };
-                    let look = if band == Band::Verge {
-                        looks[leg].verge
+                    let (mut look, turn) = if band == Band::Verge {
+                        (looks[leg].verge, looks[leg].verge_turn)
                     } else {
-                        looks[leg].ground
+                        (looks[leg].ground, looks[leg].ground_turn)
                     };
+                    if above.contains(&look.texture) {
+                        let side = if leg == i { si } else { sj };
+                        if let Some(order) =
+                            oriented_order(&chains[0], &ring, side == 0, band, turn)
+                        {
+                            look.kind = placement::kind_with_order(look.kind, order);
+                        }
+                    }
                     b.face(&ring, look, band)?;
                 }
             }
@@ -1291,6 +1307,64 @@ impl Hub {
             stations: Vec::new(),
         })
     }
+}
+
+/// The orientation of a picture laid from the world on a strip's face `ring` beside the road's edge
+/// `edge` (the polyline of the road's border on this side): the picture's right runs along the edge
+/// and its down towards the road, as a road's own strip lays its verge (the ground's down runs away
+/// from the road on the strip's negative side, as the strip lays that), then turned by `turn`. The
+/// face's side of the road (`positive`: the strip's positive offsets) gives the picture the
+/// handedness the strip has. `None` for a face on its edge or an edge with no length.
+fn oriented_order(
+    edge: &[Vert],
+    ring: &[Vert],
+    positive: bool,
+    band: Band,
+    turn: PictureTurn,
+) -> Option<u8> {
+    let c = {
+        let n = ring.len() as f64;
+        [
+            ring.iter().map(|v| v.at[0]).sum::<f64>() / n,
+            ring.iter().map(|v| v.at[1]).sum::<f64>() / n,
+        ]
+    };
+    let mut nearest: Option<(f64, V2, V2)> = None;
+    for w in edge.windows(2) {
+        let (a, b) = (w[0].at, w[1].at);
+        let d = [b[0] - a[0], b[1] - a[1]];
+        let long2 = d[0] * d[0] + d[1] * d[1];
+        if long2 < 1.0e-12 {
+            continue;
+        }
+        let share = (((c[0] - a[0]) * d[0] + (c[1] - a[1]) * d[1]) / long2).clamp(0.0, 1.0);
+        let q = [a[0] + d[0] * share, a[1] + d[1] * share];
+        let apart = (c[0] - q[0]).powi(2) + (c[1] - q[1]).powi(2);
+        if nearest.is_none_or(|(best, _, _)| apart < best) {
+            nearest = Some((apart, d, q));
+        }
+    }
+    let (apart, d, q) = nearest?;
+    if apart < 1.0e-12 {
+        return None;
+    }
+    let (d, towards) = (unit_of(d), unit_of([q[0] - c[0], q[1] - c[1]]));
+    // The picture's right is the way the strip runs: its handedness against the road (the right
+    // and the down turn one way on the positive side, the other on the negative) picks which of
+    // the edge's two directions.
+    let handed = |t: V2| t[0] * towards[1] - t[1] * towards[0];
+    let along = if (handed(d) < 0.0) == positive {
+        d
+    } else {
+        [-d[0], -d[1]]
+    };
+    let down = if band == Band::Ground && !positive {
+        [-towards[0], -towards[1]]
+    } else {
+        towards
+    };
+    let (u, v) = turn.directions(along, down);
+    Some(placement::world_order(u, v))
 }
 
 /// A loop of vertices with no place twice in a row (nor at its two ends).

@@ -14,6 +14,7 @@ use super::lines_follow::CornerGraph;
 use super::look::Look;
 use super::new_stage;
 use super::road_line::{self, Road};
+use super::road_looks::{PictureTurn, Strip};
 use super::road_sections::{RoadSection, Sides};
 use super::session::{Applied, Session};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -390,6 +391,20 @@ pub fn set_road_width(line: &mut Line, road: Road, k: usize, width_metres: f64) 
         p.section = Some(RoadSection {
             half_width,
             ..p.section.unwrap_or(now)
+        });
+    }
+}
+
+/// The road of line `line` (settings `road`) has the picture of `strip` turned `turn` from point `k`
+/// on, until a section further on says otherwise: the section that starts there takes the turn (one
+/// is started there, as the road is just before, when none does).
+pub fn set_picture_turn(line: &mut Line, road: Road, k: usize, strip: Strip, turn: PictureTurn) {
+    let now = section_in_force(line, road, k);
+    if let Some(p) = line.points.get_mut(k) {
+        let section = p.section.unwrap_or(now);
+        p.section = Some(RoadSection {
+            turns: section.turns.with(strip, turn),
+            ..section
         });
     }
 }
@@ -1398,5 +1413,36 @@ mod tests {
         // A second change edits the section that starts there.
         set_road_width(&mut line, road, 1, 6.0);
         assert_eq!(line.points[1].section.map(|s| s.half_width), Some(3000));
+    }
+
+    #[test]
+    fn a_picture_turn_set_at_a_point_starts_a_section_there_and_each_strip_has_its_own() {
+        let road = Road::default();
+        let mut line = Line::new(1, Spec::Road(road));
+        line.points = (0..3).map(|i| LinePoint::new(i * 40_000, 0)).collect();
+        set_picture_turn(&mut line, road, 1, Strip::Verge, PictureTurn::Across);
+        set_picture_turn(
+            &mut line,
+            road,
+            1,
+            Strip::Ground,
+            PictureTurn::AlongMirrored,
+        );
+        let turns = line.points[1].section.map(|s| s.turns).expect("a section");
+        assert_eq!(turns.verge, PictureTurn::Across);
+        assert_eq!(turns.ground, PictureTurn::AlongMirrored);
+        assert_eq!(turns.sidewalk, PictureTurn::Along);
+        // The section is the road as it was just before; the other points have none.
+        assert_eq!(
+            line.points[1].section.map(|s| s.half_width),
+            Some(road.half_width)
+        );
+        assert!(line.points[0].section.is_none() && line.points[2].section.is_none());
+        // Back to along is a turn like the others (the section stays).
+        set_picture_turn(&mut line, road, 1, Strip::Verge, PictureTurn::Along);
+        assert_eq!(
+            line.points[1].section.map(|s| s.turns.verge),
+            Some(PictureTurn::Along)
+        );
     }
 }

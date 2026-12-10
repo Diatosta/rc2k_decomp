@@ -159,6 +159,37 @@ pub fn turned(order: u8, corners: [Point; 4], turn: Turn) -> Option<u8> {
     })
 }
 
+/// The order that lays a picture on a face so that the picture's right and down run as nearly as the
+/// eight orders allow along `want_u` and `want_v` (on the ground, x and z). `None` for a face with
+/// no length or width.
+pub fn order_for_directions(corners: [Point; 4], want_u: V2, want_v: V2) -> Option<u8> {
+    let (side, down) = axes(corners)?;
+    let (want_u, want_v) = (unit(want_u), unit(want_v));
+    best(|o| {
+        let (u, v) = picture_directions(o, side, down);
+        dot(unit(u), want_u) + dot(unit(v), want_v)
+    })
+}
+
+/// Where the picture's right and down run on the ground when the face is laid with `order`.
+pub fn directions_of(order: u8, corners: [Point; 4]) -> Option<(V2, V2)> {
+    let (side, down) = axes(corners)?;
+    let (u, v) = picture_directions(order, side, down);
+    Some((unit(u), unit(v)))
+}
+
+/// The orientation (an order, `race::faces::ORIENTED`) of a picture laid from the world whose right
+/// and down run as nearly as the eight allow along `want_u` and `want_v`.
+pub fn world_order(want_u: V2, want_v: V2) -> u8 {
+    let (want_u, want_v) = (unit(want_u), unit(want_v));
+    best(|o| {
+        let axes = crate::race::faces::world_axes(o);
+        let along = |a: [i32; 2]| [f64::from(a[0]), f64::from(a[1])];
+        dot(along(axes[0]), want_u) + dot(along(axes[1]), want_v)
+    })
+    .unwrap_or(0)
+}
+
 /// The order, of the eight, that scores highest (the first of equals).
 fn best(score: impl Fn(u8) -> f64) -> Option<u8> {
     (0..8u8)
@@ -391,6 +422,13 @@ pub fn with_mirrored(mut record: Record, axis: MirrorAxis, on: bool, on_page: Pl
     } else {
         record[MIRROR_AT] &= !axis.bit();
     }
+    record
+}
+
+/// The record with its picture laid from the world following the faces' orders
+/// (`race::faces::ORIENTED`), so that the faces that carry it can be turned along the roads.
+pub fn with_oriented(mut record: Record) -> Record {
+    record[MIRROR_AT] |= crate::race::faces::ORIENTED as u8;
     record
 }
 
