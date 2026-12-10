@@ -1925,7 +1925,9 @@ pub(super) fn lay(
             0.0
         };
         let edge = cross[i].half + walk;
-        if cap < edge + CORNER_EDGE.min(a.radius - cross[i].half) {
+        // (A corner with no bend to it, a radius of the half width or less, is a junction's: its
+        // hub lays what the road has room for.)
+        if a.radius > cross[i].half && cap < edge + CORNER_EDGE.min(a.radius - cross[i].half) {
             return Err(EditError::new(format!(
                 "{label} bends with a radius of {:.1} m, {:.0} m along it: a bend needs the road's half width ({:.1} m) and its sidewalk, plus {CORNER_EDGE:.0} m",
                 a.radius,
@@ -2055,6 +2057,7 @@ pub(super) fn lay(
         work.along(i, n)?;
         let a = side_of(ways[i]);
         let (mut inner_i, mut ground_i) = (inner[i], ground[i]);
+        let mut walks_off = [false; 2];
         if let Some(z) = in_zone[i] {
             // What the cut is, for the hub to lay what the strip leaves out ...
             let full = cross_section(
@@ -2069,7 +2072,13 @@ pub(super) fn lay(
                 road: cross[i].road,
                 verge: cross[i].verge,
                 ground: ground_look,
+                kerb: cross[i].sides.map(|s| Look {
+                    kind: s.kerb_look.kind | TWO_SIDED,
+                    ..s.kerb_look
+                }),
+                sidewalk: cross[i].sides.map(|s| s.look),
                 verge_turn: cross[i].turns.verge,
+                sidewalk_turn: cross[i].turns.sidewalk,
                 ground_turn: cross[i].turns.ground,
             };
             stations.push((
@@ -2082,22 +2091,25 @@ pub(super) fn lay(
                     looks,
                 ),
             ));
-            // ... and the strip has no verge or ground on the sides that are the inside of a corner.
+            // ... and the strip has no kerb, sidewalk, verge or ground on the sides that are the
+            // inside of a corner: the hub lays them round it.
             for side in 0..2 {
                 if plan.legs[z].inside[side] {
-                    let walk = if cross[i].sides[side].present {
-                        cross[i].sides[side].width
-                    } else {
-                        0.0
-                    };
-                    inner_i[side] = cross[i].half + walk;
+                    inner_i[side] = cross[i].half;
                     ground_i[side] = 0.0;
+                    walks_off[side] = true;
                 }
             }
         }
         let bank = bank_cut(fords, in_ford[i], along[i], profile, ground_i);
+        let mut strip_cross = cross[i];
+        for side in 0..2 {
+            if walks_off[side] {
+                strip_cross.sides[side].present = false;
+            }
+        }
         let layout = cross_section(
-            &cross[i],
+            &strip_cross,
             ground_look,
             inner_i,
             ground_i,
@@ -2265,7 +2277,12 @@ fn station_of(
                 band: if k + 1 < count { band(k) } else { Band::Ground },
             };
             match out.last_mut() {
-                Some(last) if (last.lateral - line.lateral).abs() < 1.0e-9 => *last = line,
+                Some(last)
+                    if (last.lateral - line.lateral).abs() < 1.0e-9
+                        && (last.up - line.up).abs() < 1.0e-9 =>
+                {
+                    *last = line
+                }
                 _ => out.push(line),
             }
         }
