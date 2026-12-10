@@ -7,12 +7,12 @@ use super::lines::{
 };
 use super::lines_follow::{LEAST_REACH, MOST_REACH};
 use super::lines_tie::{LEAST_PIECE, MOST_DISTANCE, Tie};
-use super::road_line::MOST_ROAD_LENGTH;
 
 /// The most thickness of a wall's block, in millimetres.
 pub const MOST_THICKNESS: i32 = 20_000;
-/// The furthest along a road a tie may reach, in millimetres (the longest road there is).
-pub const MOST_ALONG: i32 = (MOST_ROAD_LENGTH * 1000.0) as i32;
+/// The furthest along a road a tie may reach, in millimetres: 100 km, twice the width of the world
+/// box the road's points lie in.
+pub const MOST_ALONG: i32 = 100_000_000;
 /// The shortest stretch of road a tie runs along, in millimetres.
 const LEAST_STRETCH: i32 = (LEAST_PIECE * 1000.0) as i32;
 
