@@ -74,6 +74,7 @@ pub mod texture_sets;
 pub mod thick_wall;
 pub mod thumbnail;
 pub mod timeline;
+pub mod tour;
 pub mod ui_scale;
 pub mod view;
 pub mod wall_columns;

@@ -300,13 +300,6 @@ impl Default for Look {
     }
 }
 
-/// The way the editor's camera looks along: x, y (up), z.
-pub fn ahead(yaw: f64, pitch: f64) -> [f64; 3] {
-    let (sy, cy) = yaw.sin_cos();
-    let (sp, cp) = pitch.sin_cos();
-    [sy * cp, sp, cy * cp]
-}
-
 impl Look {
     /// The distance made one that is allowed.
     pub fn clamped_distance(distance: f64) -> f64 {
@@ -338,7 +331,7 @@ impl Look {
     /// The eye's place for the spot `focus`: `back` metres behind it along the look (the distance for
     /// a perspective eye).
     pub fn eye(&self, focus: [f64; 3], back: f64) -> [f64; 3] {
-        let a = ahead(self.yaw, self.pitch);
+        let (_, _, a) = super::ortho::basis(self.yaw, self.pitch);
         std::array::from_fn(|k| focus[k] - a[k] * back)
     }
 }

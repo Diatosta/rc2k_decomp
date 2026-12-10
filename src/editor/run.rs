@@ -889,6 +889,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         kind_props: super::kind_props::State::default(),
         outliner: super::outliner::State::default(),
         inset: super::inset::State::from_settings(super::interface::settings()),
+        tour: super::tour::State::opened(super::interface::settings().tour_seen),
     };
     if let Some(request) = &opening.program {
         let origins = crate::race::program_course::built()

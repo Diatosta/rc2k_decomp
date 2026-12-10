@@ -673,6 +673,16 @@ fn topics_ui(ui: &Ui, editor: &mut Editor) {
                     pick = Some(TOPICS.len() + n);
                 }
             }
+            ui.separator();
+            if ui.button("Show the tour again") {
+                editor.tour.restart();
+            }
+            if ui.is_item_hovered() {
+                super::hint::tip(
+                    ui,
+                    "Three short notes: fly the camera, pick a face, save. They stop coming by themselves once you have been through them or asked not to see them again.",
+                );
+            }
         });
     ui.same_line();
     ui.child_window("help text").border(true).build(ui, || {

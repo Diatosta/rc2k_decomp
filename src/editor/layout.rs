@@ -95,6 +95,11 @@ impl Frame {
         }
     }
 
+    /// The font size, the unit the notes' sizes are given in.
+    pub(super) fn em(&self) -> f32 {
+        self.em
+    }
+
     /// The tall panels' height: from under the mode's line to the status bar.
     fn panel_height(&self) -> f32 {
         (self.height - self.top - self.bar - self.gap).max(self.bar)
@@ -268,6 +273,7 @@ fn windows(ui: &Ui, editor: &mut Editor) {
     if editor.panels.help {
         help::window(ui, editor, &frame);
     }
+    super::tour::window(ui, editor, &frame);
     super::stage_ui::window(ui, editor, &frame);
     super::status::window(ui, editor, &frame);
 }
@@ -364,6 +370,7 @@ fn tool_bar(ui: &Ui, editor: &mut Editor) {
     }) {
         save_now(editor);
     }
+    editor.tour.anchors.save = Some(super::tour::corners_of_item(ui));
     if save_off.is_none() && ui.is_item_hovered() {
         super::hint::tip(ui, format!("{what} (Ctrl+S)"));
     }
@@ -709,6 +716,11 @@ fn item(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
         .bg_alpha(BACKGROUND)
         .build(|| {
             editor.panels.item_at.track(ui);
+            editor.tour.anchors.item = Some((ui.window_pos(), {
+                let [x, y] = ui.window_pos();
+                let [w, h] = ui.window_size();
+                [x + w, y + h]
+            }));
             item_panel::draw(ui, editor);
         });
     editor.panels.item_at.collapsed = drawn.is_none();

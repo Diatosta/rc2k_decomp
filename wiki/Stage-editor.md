@@ -138,7 +138,7 @@ multiples of the text's height, so they grow with it.
   hover has the note and its explanation, so a panel shows more at once.
 
 The settings are the editor's own and are kept in `var/rc2k_editor_ui.toml` (`format = 1`, `scale`, `follow_height`, `compact`, and the
-[second view](#the-second-view)'s `inset`, `inset_corner` and `inset_share`):
+[tour](#the-first-run-tour)'s `tour_seen` and the [second view](#the-second-view)'s `inset`, `inset_corner` and `inset_share`):
 
 <!-- example: editor_ui -->
 ```toml
@@ -146,6 +146,7 @@ format = 1
 scale = 1.0
 follow_height = true
 compact = false
+tour_seen = false
 inset = true
 inset_corner = "top-right"   # top-left, top-right, bottom-left or bottom-right
 inset_share = 0.3            # the picture's width as a share of the free part of the view, 0.15 to 0.6
@@ -195,6 +196,17 @@ reference = false      # the reference picture of the view
 Every field but `name` may be left out. A file with an unknown field or value, a name used twice (case does not tell names apart),
 a key that is not 5 to 8 or given to two layouts, more than 32 layouts, or another `format` is refused with the line and the reason:
 the saved layouts are then none, the built-in three work, and the file is not written over until it is fixed or deleted.
+
+### The first-run tour
+
+The first time an editor opens (and not again while the program runs, whichever stage is opened next), three short notes appear
+one at a time, each beside the control it is about with a line to it: **Fly** (the camera's keys), **Pick** (click a face; the Item
+panel says what it is) and **Save** (the shelf's Save button, which puts the edits into the mod named at the foot of the shelf).
+**Next** goes on (the last note's button is **Done**); the note's **x** closes it and the tour for now, and it comes back the next
+time the program opens an editor; **Don't show again** (and Done, at the end) keeps `tour_seen = true` in the interface settings
+above, so the tour does not come again. **Show the tour again** at the foot of the help window's list of topics (F1) brings it back
+from its first note. A mod's mode (the connected rally's joins) has the same tour, since the notes are about the editor's own controls.
+A copy of the game used by scripts that click in the editor should have `tour_seen = true` in that file, or the first note is in the way.
 
 ### The outliner
 

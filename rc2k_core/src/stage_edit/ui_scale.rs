@@ -7,6 +7,7 @@
 //! scale = 1.5
 //! follow_height = true
 //! compact = false
+//! tour_seen = false
 //! inset = false
 //! inset_corner = "top-right"
 //! inset_share = 0.3
@@ -16,7 +17,8 @@
 //! the window's height over a reference height (so a taller window has larger text, as the game's
 //! own menus do); without it the size is the fixed one the windows were laid out for.
 //!
-//! `inset` says whether the second view is shown, and `inset_corner` and `inset_share` (of
+//! `tour_seen` is set when the player has been through the first-run tour or asked not to see it
+//! (`tour`). `inset` says whether the second view is shown, and `inset_corner` and `inset_share` (of
 //! the free width, 0.15 to 0.6) where it sits and how large it is (`inset`).
 
 use super::EditError;
@@ -50,6 +52,8 @@ pub struct UiSettings {
     pub follow_height: bool,
     /// Tighter spacing, and the grey help notes shown as a mark that explains itself when hovered.
     pub compact: bool,
+    /// The first-run tour was seen (or asked not to be shown again).
+    pub tour_seen: bool,
     /// The second view is shown, and its corner and size.
     pub inset: bool,
     pub dock: Dock,
@@ -61,6 +65,7 @@ impl Default for UiSettings {
             scale: 1.0,
             follow_height: true,
             compact: false,
+            tour_seen: false,
             inset: false,
             dock: Dock::default(),
         }
@@ -77,6 +82,8 @@ struct FileText {
     follow_height: bool,
     #[serde(default)]
     compact: bool,
+    #[serde(default)]
+    tour_seen: bool,
     #[serde(default)]
     inset: bool,
     #[serde(default = "first_corner")]
@@ -169,6 +176,7 @@ impl UiSettings {
             scale: file.scale,
             follow_height: file.follow_height,
             compact: file.compact,
+            tour_seen: file.tour_seen,
             inset: file.inset,
             dock: Dock {
                 corner,
@@ -184,6 +192,7 @@ impl UiSettings {
             scale: self.scale,
             follow_height: self.follow_height,
             compact: self.compact,
+            tour_seen: self.tour_seen,
             inset: self.inset,
             inset_corner: self.dock.corner.name().to_owned(),
             inset_share: self.dock.share,
@@ -240,6 +249,7 @@ mod tests {
             scale: 1.5,
             follow_height: false,
             compact: true,
+            tour_seen: true,
             inset: true,
             dock: Dock {
                 corner: Corner::BottomLeft,
@@ -262,6 +272,7 @@ mod tests {
             ("format = 1\ncompact = \"yes\"", "boolean"),
             ("format = 1\ninset_share = 0.9", "inset_share"),
             ("format = 1\ninset_corner = \"middle\"", "inset_corner"),
+            ("format = 1\ntour_seen = 1", "boolean"),
         ] {
             let why = UiSettings::parse(text).unwrap_err().0;
             assert!(why.contains(word), "{text}: {why}");
