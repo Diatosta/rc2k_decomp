@@ -41,6 +41,7 @@ pub fn set_look(menus: &Menus, number: u32, look: Look, hidden: bool) -> Result<
         state.string = look.string;
         state.passed_over = look.passed_over;
         state.behind = look.behind;
+        state.sprite_x = None;
     });
     Ok(())
 }

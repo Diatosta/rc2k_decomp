@@ -55,7 +55,10 @@ pub fn mode_targets(o: Owners<'static>) -> Vec<ModeTarget> {
             });
             if fits {
                 found.push(ModeTarget {
-                    label: format!("{} - {}", drive.document.title, spec.label),
+                    label: rc2k_core::stage_edit::list::target_label(
+                        &drive.document.title,
+                        &spec.label,
+                    ),
                     mod_id: mod_id.clone(),
                     mode: spec.id.clone(),
                     target,
@@ -133,7 +136,12 @@ fn names(
                     let target = targets
                         .get(k)
                         .ok_or(BadInput("a mode's target that has gone from the list"))?;
-                    crate::files::ansi_bytes(&target.label)
+                    // A slot holds NAME_LEN - 1 bytes: a longer label is cut between words.
+                    crate::files::ansi_bytes(&rc2k_core::options::advanced::shorten_words_to_width(
+                        &target.label,
+                        NAME_LEN as i32 - 1,
+                        |text| crate::files::ansi_bytes(text).len() as i32,
+                    ))
                 }
                 Choice::New => own_text(o.strings, id::STAGE_LIST_NEW),
             })

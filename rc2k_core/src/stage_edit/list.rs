@@ -37,9 +37,62 @@ pub fn mod_label(name: &[u8], mod_id: &[u8]) -> Vec<u8> {
     text
 }
 
+/// What the list shows for a target of a mod's editor mode: the mode's last word (a mode called
+/// "Connected rally joins" is "Joins") and the document's title after the rally's name, as in
+/// "Joins: Wales, forwards". A title with no rally name before a colon stays whole.
+pub fn target_label(title: &str, mode_label: &str) -> String {
+    let drive = title.split_once(": ").map_or(title, |(_, drive)| drive);
+    let word = mode_label.split_whitespace().next_back().unwrap_or("");
+    let mut chars = word.chars();
+    let word: String = chars
+        .next()
+        .into_iter()
+        .flat_map(char::to_uppercase)
+        .chain(chars)
+        .collect();
+    if word.is_empty() {
+        drive.to_owned()
+    } else {
+        format!("{word}: {drive}")
+    }
+}
+
+/// The room, in pixels, of a name of the list's column `column` (0 or 1): up to the arrow of the
+/// second column, or to the page's right margin; a first column whose neighbour holds no name
+/// has the whole width.
+pub fn column_room(column: usize, neighbour_used: bool) -> i32 {
+    use crate::screens::slot_lists::REPLAYS;
+    // The arrow of a highlighted name sits this far left of it.
+    const ARROW: i32 = 36;
+    const RIGHT_MARGIN: i32 = 0x31A;
+    let x = REPLAYS.columns[column.min(1)];
+    if column == 0 && neighbour_used {
+        REPLAYS.columns[1] - ARROW - x
+    } else {
+        RIGHT_MARGIN - x
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_target_is_its_mode_and_drive() {
+        assert_eq!(
+            target_label("Connected: Wales, forwards", "Connected rally joins"),
+            "Joins: Wales, forwards"
+        );
+        assert_eq!(target_label("Plain", "Edit"), "Edit: Plain");
+        assert_eq!(target_label("Plain", ""), "Plain");
+    }
+
+    #[test]
+    fn the_columns_share_the_page() {
+        assert!(column_room(0, true) < column_room(0, false));
+        assert!(column_room(1, false) > 200);
+        assert_eq!(column_room(1, true), column_room(1, false));
+    }
 
     #[test]
     fn a_game_stage_is_its_number_and_name() {
