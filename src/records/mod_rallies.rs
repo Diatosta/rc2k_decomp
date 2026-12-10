@@ -302,6 +302,20 @@ impl StageTables {
         }
     }
 
+    /// Whether arcade level `level` is a mod's whose course a program builds (a drive of a rally of
+    /// drives, or the one drive of a rally with a course program).
+    pub fn is_course_level(&self, level: u32) -> bool {
+        match self.level_table(level) {
+            Ok(RecordTable::ModDrive(..)) => true,
+            Ok(table) => table.mod_rally().is_some_and(|k| {
+                self.mod_rallies()
+                    .get(k)
+                    .is_some_and(|t| t.rally.rally.course.is_some())
+            }),
+            Err(_) => false,
+        }
+    }
+
     /// The best-times slot of the game's own stage whose map and pictures best-times slot
     /// `slot` shows: a mod rally's stage shows its original stage's; a slot of the game's is
     /// its own.

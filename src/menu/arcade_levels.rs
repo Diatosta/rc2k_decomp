@@ -67,6 +67,7 @@ pub(super) fn race_level(o: Owners<'static>, level: u32) -> u32 {
 /// Before a mod level's race: each stage is driven the way its rally says, the other way round
 /// with the cheat that turns the arcade's stages round.
 pub(super) fn set_mod_direction(o: Owners<'static>) -> Result<(), Refused> {
+    set_table_shift(o);
     let (level, stage) = o.menus.play.arcade.position();
     if rc2k_core::menu::arcade::mod_level_of(level).is_none() {
         return Ok(());
@@ -102,11 +103,31 @@ pub(super) fn choose_course(o: Owners<'static>) -> Result<(), Refused> {
 }
 
 /// The stage the race's arcade tables are read by (the best place the player can reach in it):
-/// the game's stage itself, or for a mod's level of fewer than six stages one counted back from the
-/// last of six (`rc2k_core::menu::arcade_event::race_stage`), so that its last stage can climb the
-/// whole field to the first place, as the six stages of a level do together.
+/// the game's stage itself, or for a level of one drive (a course a program builds) the last of
+/// six, so that one drive can climb the whole field to the first place, as the six stages of a
+/// level do together.
 pub(super) fn race_stage(o: Owners<'static>, stage: u32) -> u32 {
     let (level, _) = o.menus.play.arcade.position();
-    let stages = o.system.records().stage_tables().stages_in_level(level);
-    rc2k_core::menu::arcade_event::race_stage(stage, stages)
+    let stages = &*o.system.records().stage_tables();
+    if stages.stages_in_level(level) == 1 && stages.is_course_level(level) {
+        rc2k_core::menu::arcade_event::STAGES as u32
+    } else {
+        stage
+    }
+}
+
+/// Before a level's race: how far the race reads its arcade tables past the stage number
+/// (`rc2k_core::menu::arcade_event::table_shift`): a mod's level of fewer than six stages made of
+/// stages of its own is read back from the last of six, every other level as its stage.
+fn set_table_shift(o: Owners<'static>) {
+    let (level, _) = o.menus.play.arcade.position();
+    let stages = &*o.system.records().stage_tables();
+    let shift = if rc2k_core::menu::arcade::mod_level_of(level).is_none()
+        || stages.is_course_level(level)
+    {
+        0
+    } else {
+        rc2k_core::menu::arcade_event::table_shift(stages.stages_in_level(level))
+    };
+    crate::race::arcade_shift::set(shift);
 }

@@ -110,12 +110,12 @@ pub const CHEAT: u32 = 1 << 0x12;
 pub(crate) const LAST_LEVEL: u32 = 5;
 pub const STAGES: i32 = 6;
 
-/// The stage the race's arcade tables are read by (the best place the player can reach in it) for
-/// stage `stage` (from 1) of a level of `stages` stages: the game's own stage for a level of six, a
+/// How far past a stage's number the race's arcade tables (the best place the player can reach)
+/// are read for a level of `stages` stages: none for a level of six, which is the game's own; a
 /// shorter level's stages count back from the last of six, so that its last stage can climb the
 /// whole field to the first place as the sixth of a level does.
-pub fn race_stage(stage: u32, stages: u32) -> u32 {
-    stage + (STAGES as u32).saturating_sub(stages)
+pub fn table_shift(stages: u32) -> u32 {
+    (STAGES as u32).saturating_sub(stages)
 }
 
 enum At {
@@ -283,12 +283,13 @@ pub fn arcade_event<A: Arcade>(e: &mut A) -> Result<(), A::Error> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn a_level_of_fewer_stages_counts_its_stages_back_from_the_last_of_six() {
-        // A level of six is the game's own: each stage is itself.
-        assert!((1..=6).all(|s| super::race_stage(s, 6) == s));
-        assert_eq!(super::race_stage(1, 1), 6);
-        assert_eq!([1, 2, 3].map(|s| super::race_stage(s, 3)), [4, 5, 6]);
-        assert_eq!([1, 2].map(|s| super::race_stage(s, 2)), [5, 6]);
+    fn a_level_of_fewer_stages_reads_its_tables_back_from_the_last_of_six() {
+        // A level of six is the game's own: each stage is read as itself.
+        assert_eq!(super::table_shift(6), 0);
+        // The last stage of a shorter level is read as the sixth.
+        for stages in 1..=6 {
+            assert_eq!(stages + super::table_shift(stages), 6);
+        }
     }
 
     use super::*;

@@ -918,7 +918,10 @@ mod tests {
         let rally = |count: usize| {
             let mut text = String::from("name = \"Short\"\n");
             for k in 0..count {
-                text.push_str(&format!("[[stage]]\ncourse = {}\n", COURSES[k % COURSES.len()]));
+                text.push_str(&format!(
+                    "[[stage]]\ncourse = {}\n",
+                    COURSES[k % COURSES.len()]
+                ));
             }
             text
         };
@@ -929,13 +932,19 @@ mod tests {
         }
         for count in [0, STAGES + 1, 40] {
             let why = stage_count_problem(count).unwrap();
-            assert_eq!(why, format!("a rally has 1 to 6 stages; this one has {count}"));
+            assert_eq!(
+                why,
+                format!("a rally has 1 to 6 stages; this one has {count}")
+            );
             let e = Rally::parse(&modid(), "short", &rally(count)).unwrap_err();
             assert!(e.contains(&why), "{e}");
         }
         // A stage may come again in a rally of its own stages, even straight after itself.
         let twice = "name = \"Short\"\n[[stage]]\ncourse = 41\n[[stage]]\ncourse = 41\n";
-        assert_eq!(Rally::parse(&modid(), "short", twice).unwrap().stages.len(), 2);
+        assert_eq!(
+            Rally::parse(&modid(), "short", twice).unwrap().stages.len(),
+            2
+        );
     }
 
     #[test]

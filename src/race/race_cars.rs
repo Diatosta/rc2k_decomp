@@ -597,7 +597,11 @@ pub(super) fn set_up_mode_2_cars(race: &Race) -> Result<(), Refused> {
     {
         race.shared.tables_mut().start_place = cars;
     }
-    race.shared.tables_mut().best_place = pick(Listed::BestPlaceByStage, stage_in)?;
+    // A short level of a mod reads the tables back from the last of six.
+    race.shared.tables_mut().best_place = pick(
+        Listed::BestPlaceByStage,
+        stage_in + crate::race::arcade_shift::get(),
+    )?;
     text(w(3), false);
     number(cars, false);
     text(w(4), false);
