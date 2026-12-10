@@ -36,9 +36,11 @@ use super::new_stage::{
     BEND, CAMERA_EVERY, CAMERA_HEIGHT, CAMERA_SIDE, HEIGHT, LEAST_SPAN, MARK_18, MARK_24,
     MOST_SPAN, MOST_TIMED, RUN_OUT, RUN_UP, STRAIGHT, TILE, header, marker, plain,
 };
+use super::placement;
 use super::road_ford::{self, Dip, FordPlan, MOST_LIFT, WET_FROM};
 use super::road_hub;
 use super::road_junction::{self, Plan};
+use super::road_looks;
 use super::road_sections::{Along, Cross, EASE, RoadSection};
 use super::road_work::RoadWork;
 use super::route_map::{self, RouteDrawn};
@@ -1752,11 +1754,6 @@ pub(super) fn lay(
     let mut cross: Vec<Cross> = (0..n)
         .map(|i| {
             let mut c = sections.at(along[i], stretch_middle(&along, i));
-            if let Some((_, verge)) = road.from_above
-                && c.verge == road.verge
-            {
-                c.verge = verge;
-            }
             let fade = plan.factors(along[i]);
             for (side, f) in c.sides.iter_mut().zip(fade) {
                 side.kerb *= f;
@@ -2051,7 +2048,14 @@ pub(super) fn lay(
     // Where each cut's points and the faces after it begin, and which of those is the road.
     let mut first_point = Vec::with_capacity(n);
     let mut layouts: Vec<Layout> = Vec::with_capacity(n);
-    let ground_look = road.from_above.map_or(road.ground, |a| a.0);
+    // The strips beside the road keep the road's own pictures, laid by the faces' corners like the
+    // road's; a junction's hub (and what it cuts) takes the pictures laid from above.
+    let ground_look = road.ground;
+    let ground_above = road.from_above.map_or(road.ground, |a| a.0);
+    let verge_above = |look: Look| match road.from_above {
+        Some((_, above)) if look == road.verge => above,
+        _ => look,
+    };
     let mut stations: Vec<(usize, road_hub::Station)> = Vec::new();
     for i in 0..n {
         work.along(i, n)?;
@@ -2069,8 +2073,8 @@ pub(super) fn lay(
             );
             let looks = road_hub::Looks {
                 road: cross[i].road,
-                verge: cross[i].verge,
-                ground: ground_look,
+                verge: verge_above(cross[i].verge),
+                ground: ground_above,
             };
             stations.push((
                 z,
@@ -2183,6 +2187,23 @@ pub(super) fn lay(
                 look.with_switches(switch::WET, 0)
             } else {
                 look
+            };
+            // The strips beside the road have their pictures' edges on the road's side (as the game's
+            // stages lay theirs), the far side mirrored; the ground has no side.
+            let look = match what {
+                Band::Verge | Band::Sidewalk => {
+                    let order = if band > layout.road_band {
+                        road_looks::ROAD_SIDE_ORDER
+                    } else {
+                        road_looks::FAR_SIDE_ORDER
+                    };
+                    Look {
+                        kind: placement::kind_with_order(look.kind, order),
+                        ..look
+                    }
+                }
+                Band::Ground => road_looks::strip_look(look),
+                _ => look,
             };
             faces.push(LaidFace {
                 corners,
@@ -2569,7 +2590,19 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
             hosts[roads + k][road] = true;
         }
     }
-    let resolved = road_junction::resolve(&laid, &hosts, roads)?;
+    // The looks the strips beside the roads have, and the ones a junction lays them from above with.
+    let mut worlds: Vec<(u16, u16)> = Vec::new();
+    for prep in &preps {
+        let road = &prep.road;
+        if let Some((ground, verge)) = road.from_above {
+            for (own, above) in [(road.ground, ground), (road.verge, verge)] {
+                if own.texture != above.texture && !worlds.iter().any(|w| w.0 == own.texture) {
+                    worlds.push((own.texture, above.texture));
+                }
+            }
+        }
+    }
+    let resolved = road_junction::resolve(&laid, &hosts, roads, &worlds)?;
     let (centre, profile, road, along) = (
         &preps[main].centre,
         &preps[main].profile,
@@ -3184,7 +3217,7 @@ mod tests {
     }
 
     /// The length and the check number of the S bend's packed course.
-    const GOLDEN_S_BEND: (usize, u64) = (93904, 15_191_743_606_734_545_116);
+    const GOLDEN_S_BEND: (usize, u64) = (93904, 5_541_888_841_973_171_434);
 
     #[test]
     fn a_bend_too_tight_for_the_verge_is_refused_naming_the_place() {
@@ -4051,7 +4084,7 @@ mod tests {
         let line = gravel_town_gravel();
         let reference = built(&line).image;
         let mut stage = reference.clone();
-        let ground = settings().ground;
+        let ground = road_looks::strip_look(settings().ground);
         let edited = stage
             .faces
             .iter()
@@ -4097,7 +4130,7 @@ mod tests {
     }
 
     /// The length and the check number of the hills' packed course.
-    const GOLDEN_HILLS: (usize, u64) = (76120, 17_501_290_035_978_268_834);
+    const GOLDEN_HILLS: (usize, u64) = (76120, 2_720_859_556_843_311_972);
 
     #[test]
     fn what_a_road_was_made_from_is_kept_in_the_edit_lists_text() {
@@ -4141,22 +4174,22 @@ mod tests {
             (
                 "s",
                 s_bend(),
-                (0xd2d3_ea52_2e39_60dc, 0x81ff_60ac_746f_296d, 1157, 889),
+                (0x4ce8_be8a_2283_04ea, 0x81ff_60ac_746f_296d, 1157, 889),
             ),
             (
                 "hairpin",
                 hairpin(),
-                (0x01d5_bb2d_7d57_83fb, 0xcb8d_d4b1_60ce_a2a0, 530, 420),
+                (0x923d_9bef_9484_9dd7, 0xcb8d_d4b1_60ce_a2a0, 530, 420),
             ),
             (
                 "hills",
                 hills(),
-                (0xf2e1_128f_d991_70a2, 0x17ab_d5c6_fd2f_c7ec, 939, 721),
+                (0x25c2_6f59_e95f_5364, 0x17ab_d5c6_fd2f_c7ec, 939, 721),
             ),
             (
                 "town",
                 gravel_town_gravel(),
-                (0xee11_a0c4_d48e_2237, 0x1d14_de3a_24ac_4108, 981, 793),
+                (0x760d_fc8c_e578_e621, 0x1d14_de3a_24ac_4108, 981, 793),
             ),
         ];
         for (name, l, want) in golden {
@@ -4204,6 +4237,27 @@ mod tests {
             .filter(|&(_, &b)| b == band)
             .map(|(k, _)| made.image.faces[k])
             .collect()
+    }
+
+    #[test]
+    fn the_verge_and_ground_have_their_pictures_edge_on_the_roads_side() {
+        // Verge faces: turn 0 on the side whose road edge is corners 2 and 3 (after the road's band),
+        // turn 2 on the other; ground faces turn 0 on both, so the ground is one look.
+        let mut road = settings();
+        road.road.kind = 0x25;
+        road.verge.kind = 0x31;
+        road.ground.kind = 0x32;
+        let made = build(&s_bend(), &road).unwrap_or_else(|e| panic!("{e}"));
+        let verge: Vec<u8> = faces_of(&made, Band::Verge)
+            .iter()
+            .map(|f| Look::of(f).kind & 7)
+            .collect();
+        assert!(verge.contains(&0) && verge.contains(&2));
+        assert!(verge.iter().all(|o| [0, 2].contains(o)));
+        for face in faces_of(&made, Band::Ground) {
+            let look = Look::of(&face);
+            assert_eq!((look.texture, look.kind), (0x57, 0x30));
+        }
     }
 
     fn corner_heights(image: &CourseImage, face: &FaceBytes) -> Vec<f64> {
@@ -4424,7 +4478,7 @@ mod tests {
         );
         let reference = built(&line).image;
         let mut stage = reference.clone();
-        let ground = settings().ground;
+        let ground = road_looks::strip_look(settings().ground);
         // A ground face beside the ford given another picture by hand.
         let edited = stage
             .faces
