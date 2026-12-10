@@ -97,6 +97,50 @@ temperature = 12
 start = "16:20"
 ```
 
+### The computer drivers' times (`[times]`)
+
+A stage is driven as its base stage, and the computer drivers' times are the base stage's **fitted to the stage's
+length**: each of the base's four class times (the pace of each class of driver: the single rally's made-up best times,
+and the championship's and the events' computer drivers' stage times are made from them) is multiplied by `length_m`
+over the base's length, and the 90 rivals a single race tells your place against at each split have their times
+multiplied the same way (the game's own rivals are the same for every game stage). A stage that sets no `length_m`
+has the base's times as they are. The optional table `[times]` sets them by hand. **All times are in hundredths of a
+second**, each 100 to 8640000, and a row of times rises from one timed place to the next.
+
+| Key | Value | Meaning |
+| --- | --- | --- |
+| `class` | four times | The class times, in place of the base's fitted. |
+| `fastest` | 1 to 15 times | The fastest rival's time at each timed place of the stage, the splits in order and the finish last. The other 89 rivals follow it. |
+| `gap` | 0 to 60000 | The step between two rivals next to each other, after `fastest` (not without it). Blank: a twelfth of the finish time, the proportion of the game's own rivals (12000 and a step of 1000). |
+| `[[times.rival]]` | `rival` (0 to 89) and `at` (one time for each timed place) | One rival's own times, laid over the ones `fastest` and `gap` make. A rival is set once. |
+
+With `fastest`, the rivals' times at each timed place are the table's, not the share of the finish time the game works
+out; the number of times must be the number of timed places the course has (its splits and its finish), or the race
+is refused with a note in `rc2k.log`. The stage editor's "Stage details" window shows and edits all of these.
+
+<!-- example: stage mod=my_stages id=timed -->
+
+```toml
+name = "Timed Test"
+base = 41
+length_m = 1657
+
+[times]
+class = [4727, 5100, 5300, 5500]
+fastest = [1500, 3100, 4727]
+gap = 20
+
+[[times.rival]]
+rival = 12
+at = [1700, 3500, 5200]
+```
+
+- A time out of range: `` `[times]`: `class`, class 1 is 1: a time is 100 to 8640000 (hundredths of a second) ``
+- Times that do not rise: `` `[times]`: `fastest`: time 2 (400) is not after time 1 (500): the times rise along the stage ``
+- A row with no time or more than 15: `` `[times]`: `fastest` has 0 times: one for each timed place of the stage, 1 to 15 (the splits and the finish) ``
+- `gap` without `fastest`: `` `[times]`: `gap` is the step after `fastest`, which is not there ``
+- A rival past the 90, or set twice, or a row of another length than the others.
+
 The words of the refusals:
 
 - The folder's name is not an id (also: `an id cannot be empty`, `a content name is at most 48 characters`):

@@ -135,11 +135,32 @@ fn made_words(stages: &StageTables, rally: &ModRally, n: usize, slot: u32) -> [u
     {
         words[START_WORD] = start;
     }
+    // The class times a stage of a mod sets, or the base's fitted to the stage's length
+    // (`rc2k_core::mods::stage_times`).
+    if let Some(made) = &stage.mod_stage {
+        let base_length = stages
+            .trak_pak
+            .tracks
+            .get(stage.track as usize)
+            .map_or(0, |entry| {
+                entry.get(crate::records::stages_store::TrackField::Length)
+            });
+        let times = rc2k_core::mods::stage_times::class_times(
+            &made.def.details.times,
+            original.class_times(),
+            base_length,
+            made.def.details.length_m,
+        );
+        words[CLASS_TIMES_WORDS].copy_from_slice(&times);
+    }
     for k in rc2k_core::mods::rally_records::HOLDER_WORDS {
         words[k] = 0;
     }
     words
 }
+
+/// The record's four class times, among its dwords.
+const CLASS_TIMES_WORDS: std::ops::Range<usize> = 6..10;
 
 impl ModRallyTable {
     /// Whether the other lists show the rally's stages in the reverse order (a rally of drives:

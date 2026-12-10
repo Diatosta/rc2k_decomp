@@ -16,6 +16,7 @@ use rc2k_core::mods::rally::MOST_DESCRIPTION_LEN;
 use rc2k_core::mods::stage::{
     LENGTH_M, SURFACES, StageDetails, TEMPERATURE, parse_start, start_text,
 };
+use rc2k_core::mods::stage_times::StageTimes;
 
 /// The colour of what differs from the base stage's.
 const EDITED: [f32; 4] = [1.0, 0.8, 0.35, 1.0];
@@ -40,6 +41,8 @@ pub struct State {
     pub surfaces: [String; 4],
     pub temperature: String,
     pub start: String,
+    /// The computer drivers' times the stage sets (edited in the times section).
+    pub times: StageTimes,
     /// The base stage's values the fields were filled from, and the stage they are those of.
     pub base: Option<(u32, Base)>,
 }
@@ -93,6 +96,7 @@ impl State {
                 .temperature
                 .map_or_else(String::new, |t| t.to_string()),
             start: details.start.map_or_else(String::new, start_text),
+            times: details.times.clone(),
             base: None,
         }
     }
@@ -185,6 +189,7 @@ impl State {
             surfaces,
             temperature,
             start,
+            times: self.times.clone(),
         })
     }
 }

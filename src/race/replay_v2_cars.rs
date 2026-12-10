@@ -78,8 +78,12 @@ pub(super) fn cars_of_race(
         });
     }
     // The rivals the race ranks split times against, for a replay played back later.
-    let rivals =
-        crate::physics::fill_rival_table::race_rivals(&race.shared.vars(), &saves.best_tables).ok();
+    let rivals = crate::physics::fill_rival_table::race_rivals(
+        &race.shared.vars(),
+        &saves.best_tables,
+        stages,
+    )
+    .ok();
     // The league table the race compares split times against (a time trial's, a championship's).
     let league = {
         let league = race.course.league();

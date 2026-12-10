@@ -30,6 +30,7 @@ pub mod setting_def;
 pub mod setting_values;
 pub mod settings;
 pub mod stage;
+pub mod stage_times;
 pub mod switch;
 pub mod toml_error;
 pub mod zip;
