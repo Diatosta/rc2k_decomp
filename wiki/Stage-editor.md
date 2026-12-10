@@ -1287,8 +1287,14 @@ travels with the mod:
   the page's room (turned a little where that makes it larger), the land fading softly into the page at its edge, the page's own two flags
   at the route's ends.
 
-The map is the paper land of the game's maps (water where the stage has water faces, a paler green where it has rough ground),
-the road lines' side roads in yellow with a black casing, and the route over them in red with a yellow glow.
+The map is coloured as the game's own minimaps are: open grass pale green, rough ground a yellower green, gravel and dust buff, mud
+brown, snow white, ice pale blue, water blue and tarmac that is not a road grey, the colours running softly into each other
+like a printed map's. Where the stage has no ground (beyond its land, the editor's flat filler) the nearest land's colour goes on,
+fading toward the paper. Thin brown **contour lines** are drawn from the stage's ground heights (every 5, 10, 20, 50, 100 or 200 metres,
+whichever cuts the stage's height range into about twenty lines or fewer, every fifth bolder); where the stage has no ground the heights
+are continued smoothly from the land's edge so the contours go on. Water stays blue over them, and the side roads (yellow with a
+black casing) and the route (red with a yellow glow) lie over everything. Every line and edge is anti-aliased: the map is drawn at
+four times its size and averaged down.
 The window shows the picture first. "Save it in the mod" writes both files; when the stage already has either the window says so and the
 button reads "Replace them", and "Leave it" (or Escape) changes nothing. The stage must be saved first. Nothing is drawn unless
 the button is pressed, and the game never makes either file at the menu or in a race.
