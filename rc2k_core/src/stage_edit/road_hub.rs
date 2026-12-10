@@ -523,8 +523,13 @@ pub(super) struct Looks {
     pub road: Look,
     pub verge: Look,
     pub ground: Look,
-    /// How the pictures of the verge and the ground are turned against the road.
+    /// The kerb's face and the sidewalk's top on each side (the positive offsets' first), for a
+    /// side that has a sidewalk.
+    pub kerb: [Look; 2],
+    pub sidewalk: [Look; 2],
+    /// How the pictures of the verge, the sidewalk and the ground are turned against the road.
     pub verge_turn: PictureTurn,
+    pub sidewalk_turn: PictureTurn,
     pub ground_turn: PictureTurn,
     /// How the pictures over the strips fade (a junction's faces take the opacity in the middle of
     /// the fade).
@@ -677,6 +682,22 @@ impl Builder {
         if ids.len() < 3 {
             return Ok(());
         }
+        if band == Band::Kerb {
+            // A kerb's face stands upright, two-sided: it has no area seen from above and no side
+            // to face.
+            let corners = if ids.len() == 3 {
+                [ids[0], ids[1], ids[2], ids[2]]
+            } else {
+                [ids[0], ids[1], ids[3], ids[2]]
+            };
+            self.faces.push(LaidFace {
+                corners,
+                look,
+                band,
+                opacity: [0; 4],
+            });
+            return Ok(());
+        }
         let area = |r: &[Vert]| -> f64 {
             (0..r.len())
                 .map(|k| {
@@ -792,6 +813,19 @@ impl Hub {
             .iter()
             .max_by(|a, b| a.s.total_cmp(&b.s))
             .ok_or_else(|| EditError::new("a junction's leg was laid with no cut in its zone"))
+    }
+
+    /// Whether line `l` of a side is on the road's edge: the road's edge itself, and a kerb's top (it
+    /// stands over the edge, a little in from it when the kerb leans).
+    fn is_on_edge(st: &Station, side: usize, l: f64) -> bool {
+        if l == 0.0 {
+            return true;
+        }
+        let lines = &st.lines[side];
+        l.fract() == 0.0
+            && lines
+                .get(l as usize - 1)
+                .is_some_and(|k| k.band == Band::Kerb)
     }
 
     /// Line `l` of a side of a leg at the station `st`: its distance from the road's middle and
@@ -1024,7 +1058,7 @@ impl Hub {
     ) -> Result<Vec<Vert>, EditError> {
         let (i, j) = (gap.from, gap.to);
         let (si, sj) = (self.legs[i].ccw_side(), 1 - self.legs[j].ccw_side());
-        let edge = l == 0.0;
+        let edge = Self::is_on_edge(self.far_station(cuts, i)?, si, l);
         let up_at = |leg: usize, side: usize| -> Result<f64, EditError> {
             Ok(Self::line_at(self.far_station(cuts, leg)?, side, l).up)
         };
@@ -1096,6 +1130,8 @@ impl Hub {
 
     /// The hub laid, from the cuts the legs' strips were laid with.
     pub fn build(&self, cuts: &[LegStations]) -> Result<Laid, EditError> {
+        let padded = pad_walks(cuts);
+        let cuts = padded.as_slice();
         let mut b = Builder {
             points: Vec::new(),
             index: HashMap::new(),
@@ -1181,6 +1217,7 @@ impl Hub {
                 _ => (None, Vec::new()),
             };
             let feet = [foot_i, foot_j];
+            let on_edge = |l: f64| Self::is_on_edge(station, si, l);
             // Where each line leaves a leg, and how near a level that is to be that level: the
             // road's edge only its very own (the strip's corners lie on it), but for an arc, which
             // may as well begin at a mouth it ends a little short of.
@@ -1189,9 +1226,10 @@ impl Hub {
                     .iter()
                     .enumerate()
                     .map(|(p, turn)| {
-                        let reach = match (p, turn) {
-                            (0, Turn::Arc { .. }) => LEAST_FOOT,
-                            (0, _) => SAME,
+                        // (The kerb's top has the road's edge's places: it stands over it.)
+                        let reach = match (on_edge(positions[p]), turn) {
+                            (true, Turn::Arc { .. }) => LEAST_FOOT,
+                            (true, _) => SAME,
                             _ => LEVEL_SNAP,
                         };
                         match turn {
@@ -1233,11 +1271,13 @@ impl Hub {
                 i
             };
             for (m, w) in positions.windows(2).enumerate() {
-                let band = match Self::line_at(station, si, w[0]).band {
-                    Band::Road | Band::Verge | Band::Sidewalk | Band::Kerb => Band::Verge,
-                    other => other,
+                let band = Self::line_at(station, si, w[0]).band;
+                let rings = if band == Band::Kerb {
+                    strip_raw(&chains[m], &chains[m + 1])
+                } else {
+                    into_quads(strip(&chains[m], &chains[m + 1]))
                 };
-                for ring in into_quads(strip(&chains[m], &chains[m + 1])) {
+                for ring in rings {
                     let leg = if ring.iter().all(|v| v.key.0 == FROM) {
                         i
                     } else if ring.iter().all(|v| v.key.0 == TO) {
@@ -1245,17 +1285,27 @@ impl Hub {
                     } else {
                         corner
                     };
-                    let (look, turn) = if band == Band::Verge {
-                        (looks[leg].verge, looks[leg].verge_turn)
-                    } else {
-                        (looks[leg].ground, looks[leg].ground_turn)
-                    };
                     let side = if leg == i { si } else { sj };
-                    let want = turned_directions(&chains[0], &ring, side == 0, band, turn);
-                    let fade = if band == Band::Verge {
-                        looks[leg].fades.verge
+                    let (look, turn) = match band {
+                        Band::Kerb => (looks[leg].kerb[side], PictureTurn::default()),
+                        Band::Sidewalk => (looks[leg].sidewalk[side], looks[leg].sidewalk_turn),
+                        Band::Road | Band::Verge => (looks[leg].verge, looks[leg].verge_turn),
+                        _ => (looks[leg].ground, looks[leg].ground_turn),
+                    };
+                    let band = if band == Band::Road {
+                        Band::Verge
                     } else {
+                        band
+                    };
+                    let want = if band == Band::Kerb {
+                        None
+                    } else {
+                        turned_directions(&chains[0], &ring, side == 0, band, turn)
+                    };
+                    let fade = if matches!(band, Band::Ground) {
                         looks[leg].fades.ground
+                    } else {
+                        looks[leg].fades.verge
                     };
                     b.over = fade.middle();
                     b.face(&ring, look, band, want)?;
@@ -1611,7 +1661,61 @@ fn triangulate(ring: &[Vert]) -> Vec<[usize; 3]> {
 
 /// The faces between two lines of vertices, matched by their keys: a quadrilateral where both
 /// lines go on to vertices of one key, else a triangle to the line that is behind.
+/// The legs' stations with a kerb and a sidewalk of no height and no width on every side that has
+/// none, where any other side of the junction has one: all the lines of a gap's two sides then
+/// pair, and a kerb that one leg has is brought down to the road's edge round the corner by the
+/// other's.
+fn pad_walks(cuts: &[LegStations]) -> Vec<LegStations> {
+    let has = |lines: &[Line]| lines.first().is_some_and(|l| l.band == Band::Kerb);
+    let any = cuts
+        .iter()
+        .flat_map(|c| &c.stations)
+        .any(|st| st.lines.iter().any(|l| has(l)));
+    cuts.iter()
+        .map(|c| LegStations {
+            stations: c
+                .stations
+                .iter()
+                .map(|st| {
+                    let mut st = st.clone();
+                    if any {
+                        for lines in &mut st.lines {
+                            if let Some(&edge) = lines.first()
+                                && !has(lines)
+                            {
+                                lines.splice(
+                                    0..0,
+                                    [
+                                        Line {
+                                            band: Band::Kerb,
+                                            ..edge
+                                        },
+                                        Line {
+                                            band: Band::Sidewalk,
+                                            ..edge
+                                        },
+                                    ],
+                                );
+                            }
+                        }
+                    }
+                    st
+                })
+                .collect(),
+        })
+        .collect()
+}
+
 fn strip(inner: &[Vert], outer: &[Vert]) -> Vec<Vec<Vert>> {
+    strip_raw(inner, outer)
+        .into_iter()
+        .filter_map(tidy)
+        .collect()
+}
+
+/// The faces between two lines of vertices as `strip` makes them, each as it comes (a kerb's
+/// faces stand upright or lean, and have no worth-while area seen from above).
+fn strip_raw(inner: &[Vert], outer: &[Vert]) -> Vec<Vec<Vert>> {
     let mut out: Vec<Vec<Vert>> = Vec::new();
     if inner.is_empty() || outer.is_empty() {
         return out;
@@ -1639,7 +1743,7 @@ fn strip(inner: &[Vert], outer: &[Vert]) -> Vec<Vec<Vert>> {
                 vec![inner[i], outer[j], outer[j - 1]]
             }
         };
-        out.extend(tidy(ring));
+        out.push(ring);
     }
     out
 }

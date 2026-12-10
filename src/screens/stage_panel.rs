@@ -129,7 +129,7 @@ pub(super) fn draw_stage_body_in(
     use rc2k_core::screens::stage_panel::{Entry, Font};
     // The two markers on the map.
     let tables = &o.system.records().stage_tables();
-    let calls = match crate::menu::route_page::picture_of(tables, record, group)?
+    let calls = match crate::menu::route_page::page_picture(tables, record, group)?
         .and_then(|route| route.markers)
     {
         // A course a program built starts and finishes where its own map puts the markers.

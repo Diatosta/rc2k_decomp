@@ -43,6 +43,59 @@ pub fn build_for(
     })
 }
 
+/// The menus' pictures read from the stages' menu pictures: a stage's key, and what was read (none:
+/// no picture, or one that does not read).
+type Read = (String, Option<Arc<RoutePicture>>);
+
+static READ: Mutex<Vec<Read>> = Mutex::new(Vec::new());
+
+/// The pictures read are forgotten (a stage's menu picture was written).
+#[cfg(debug_ui)]
+pub fn forget_menu_pictures() {
+    READ.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clear();
+}
+
+/// The menu picture of the stage of a mod `stage`, read from its folder in the mod and kept while
+/// the mod is as it was.
+fn menu_picture_of(stage: &crate::mods::ModStage) -> Option<Arc<RoutePicture>> {
+    if !stage.has_menu_picture {
+        return None;
+    }
+    let key = format!("{}#{:?}", stage.content_id, stage.fingerprint);
+    let mut read = READ
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((_, picture)) = read.iter().find(|(kept, _)| *kept == key) {
+        return picture.clone();
+    }
+    let picture = crate::mods::stage_redirect::Selected::of(stage)
+        .menu_picture()
+        .map(Arc::new);
+    if read.len() == KEPT {
+        read.remove(0);
+    }
+    read.push((key, picture.clone()));
+    picture
+}
+
+/// The picture the stage page lays over its map of the country for the stage `record`, driven in
+/// stage group `group`: the map of a course a program built, else the menu picture of a stage of a
+/// mod that has one. None: the stage's own overlay is shown.
+pub fn page_picture(
+    stages: &StageTables,
+    record: RecordRef,
+    group: u32,
+) -> Result<Option<Arc<RoutePicture>>, crate::errors::Recover> {
+    if let Some(route) = picture_of(stages, record, group)? {
+        return Ok(Some(route));
+    }
+    Ok(stages
+        .mod_stage_of(record)
+        .and_then(|stage| menu_picture_of(&stage)))
+}
+
 /// The map picture of the stage `record`, driven in stage group `group`, when its course is one a
 /// program built and the build is kept. Refused when the course cannot be worked out (its rules
 /// read settings the mod no longer has): the page is never shown without its map and no reason.

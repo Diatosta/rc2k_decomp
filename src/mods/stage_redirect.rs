@@ -27,6 +27,8 @@ pub struct Selected {
     /// The key the game reads the base stage's map by (`files/maps/map41.sq`), when the stage has
     /// a route map of its own.
     own_map: Option<String>,
+    /// Whether the stage has a menu picture of its own (`menu.png`).
+    has_menu_picture: bool,
     /// Whether the stage is cut into sections (`sections.toml`).
     has_sections: bool,
     /// Where the mod's files are, as a path from the game's folder: `mods\<id>\stages\<name>\`.
@@ -70,6 +72,7 @@ impl Selected {
             own_map: stage
                 .has_map
                 .then(|| format!("files/maps/map{:02}.sq", stage.def.base_course)),
+            has_menu_picture: stage.has_menu_picture,
             has_sections: stage.has_sections,
             folder: format!(
                 "{home}{}\\{}\\",
@@ -87,6 +90,23 @@ impl Selected {
                 })
                 .collect(),
         }
+    }
+
+    /// The stage's own menu picture for the stage page, when it has one and the file reads.
+    pub fn menu_picture(&self) -> Option<rc2k_core::programs::route_picture::RoutePicture> {
+        if !self.has_menu_picture {
+            return None;
+        }
+        let read = self.read_file(stage::MENU_PICTURE).and_then(|file| {
+            rc2k_core::stage_edit::menu_picture::read_png(&file).map_err(str::to_owned)
+        });
+        read.inspect_err(|why| {
+            crate::program_log::log(&format!(
+                "mods: the menu picture of {}: {why}",
+                self.content_id
+            ));
+        })
+        .ok()
     }
 
     /// Whether the stage is cut into sections.
@@ -179,6 +199,7 @@ mod tests {
             archive,
             has_prefs,
             has_map: false,
+            has_menu_picture: false,
             has_sections: false,
             pictures: Vec::new(),
         }
