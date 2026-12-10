@@ -895,6 +895,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         inset: super::inset::State::from_settings(super::interface::settings()),
         tour: super::tour::State::opened(super::interface::settings().tour_seen),
     };
+    super::interface::restore(&mut editor);
     if let Some(request) = &opening.program {
         let origins = crate::race::program_course::built()
             .and_then(|built| built.result.parts.origins.clone());

@@ -63,6 +63,17 @@ pub fn typed_kerb(metres: f64) -> i32 {
     (metres.max(0.0) * MM).round().min(MOST_TYPED) as i32
 }
 
+/// The most a bend or kerb radius slider reaches, in metres (the field takes more).
+pub const SLIDER_MOST_RADIUS: f64 = 100.0;
+/// The heights a height slider covers, in metres (the stage's flat ground is 10; the field takes more).
+pub const SLIDER_HEIGHTS: (f64, f64) = (-20.0, 100.0);
+
+/// The widths a road width slider covers, in metres: all the road can have.
+pub fn slider_widths() -> (f64, f64) {
+    let (least, most) = road_line::HALF_WIDTHS.into_inner();
+    (f64::from(least) * 2.0 / MM, f64::from(most) * 2.0 / MM)
+}
+
 /// Where the bend radius slider rests when dragged to `dragged` metres on a road whose least radius
 /// is `least`: between none and the least it rests at the least (a smaller radius is refused).
 pub fn slider_rest(dragged: f32, least: f32) -> f32 {
