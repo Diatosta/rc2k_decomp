@@ -316,6 +316,8 @@ pub struct Editor {
     pub details: super::details_ui::State,
     /// The details are to be written into the stage's manifest (the run loop does it).
     pub details_save: bool,
+    /// The menu picture and the minimap of the stage (the Stage details window's buttons).
+    pub pictures: super::menu_picture::State,
     /// The course is a new stage's, flat and not yet made into a stage of a mod: saving asks for the
     /// form first.
     pub blank: bool,

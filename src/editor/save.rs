@@ -395,6 +395,36 @@ pub fn save_stage_picture(
     Ok(())
 }
 
+/// Whether the stage's folder in the mod `mod_id` holds `file`. Refused: the stage is not saved in the
+/// mod yet.
+pub fn stage_file_exists(mod_id: &str, stage_name: &str, file: &str) -> Result<bool, String> {
+    let Opened { folder, .. } = open_mod(mod_id)?;
+    let stage_folder = folder.join("stages").join(stage_name);
+    if !stage_folder.is_dir() {
+        return Err(format!(
+            "the stage {stage_name} is not saved in mods/{mod_id} yet: save it first"
+        ));
+    }
+    Ok(stage_folder.join(file).is_file())
+}
+
+/// A file of the stage's folder in the mod `mod_id` written (its menu picture, its route map).
+pub fn save_stage_file(
+    mod_id: &str,
+    stage_name: &str,
+    file: &str,
+    bytes: &[u8],
+) -> Result<(), String> {
+    stage_file_exists(mod_id, stage_name, file)?;
+    let Opened { folder, .. } = open_mod(mod_id)?;
+    let path = folder.join("stages").join(stage_name).join(file);
+    write_atomic(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    WROTE.store(true, Ordering::Relaxed);
+    // The stage page may hold the old picture.
+    crate::menu::route_page::forget_menu_pictures();
+    Ok(())
+}
+
 /// Where a stage's sections are kept in a mod.
 #[derive(Clone, Copy)]
 pub enum SectionsPlace<'a> {

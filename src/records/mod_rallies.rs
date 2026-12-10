@@ -762,6 +762,7 @@ mod tests {
             under: String::new(),
             has_prefs: false,
             has_map: false,
+            has_menu_picture: false,
             has_sections: false,
             pictures: Vec::new(),
         });

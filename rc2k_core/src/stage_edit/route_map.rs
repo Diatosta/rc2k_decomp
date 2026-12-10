@@ -8,6 +8,7 @@
 //! pixel of the picture are tied together.
 
 use super::EditError;
+use super::top_view::{Raster, View};
 
 /// The map's pixels for a metre of the course (the game's own scale).
 pub const SCALE: f64 = 0.096;
@@ -131,8 +132,45 @@ fn stamps(frame: &MapFrame, route: &[[f64; 2]]) -> Vec<[f64; 2]> {
     out
 }
 
+/// The frame whose places and map words agree, found from route markers that carry map words:
+/// each marker's place (x, z in metres) and its words (the pixel in quarters). The words are
+/// rounded to a quarter pixel, so the frame is the mean of what each marker gives. None: no marker.
+pub fn frame_from_markers(markers: &[([f64; 2], [u16; 2])]) -> Option<MapFrame> {
+    if markers.is_empty() {
+        return None;
+    }
+    let (mut x, mut y) = (0.0, 0.0);
+    for (at, words) in markers {
+        x += f64::from(words[0]) / 4.0 - at[0] * SCALE;
+        y += f64::from(words[1]) / 4.0 + at[1] * SCALE;
+    }
+    let n = markers.len() as f64;
+    Some(MapFrame {
+        origin: [x / n, y / n],
+    })
+}
+
 /// The packed map file of a route.
 pub fn picture(frame: &MapFrame, drawn: &RouteDrawn) -> Result<Vec<u8>, EditError> {
+    picture_of(frame, drawn, None)
+}
+
+/// The packed map file of a route over the stage's land: the faces seen from above (`top_view`)
+/// where there are any, the paper where there are none, the side roads, and the route red with
+/// its glow and its marks.
+pub fn picture_with_land(
+    frame: &MapFrame,
+    drawn: &RouteDrawn,
+    patches: &[super::top_view::Patch],
+) -> Result<Vec<u8>, EditError> {
+    picture_of(frame, drawn, Some(patches))
+}
+
+fn picture_of(
+    frame: &MapFrame,
+    drawn: &RouteDrawn,
+    land: Option<&[super::top_view::Patch]>,
+) -> Result<Vec<u8>, EditError> {
     let path = stamps(frame, drawn.route);
     // The tiles kept: those within the margin of a stamp.
     let mut kept = vec![false; SIDE * SIDE];
@@ -162,21 +200,28 @@ pub fn picture(frame: &MapFrame, drawn: &RouteDrawn) -> Result<Vec<u8>, EditErro
     }
     let size = [(high[0] - low[0] + 1) * TILE, (high[1] - low[1] + 1) * TILE];
     let shift = [(low[0] * TILE) as f64, (low[1] * TILE) as f64];
-    let mut buffer = vec![PAPER; size[0] * size[1]];
+    let mut raster = Raster::filled(size, PAPER);
     for y in 0..size[1] {
         for x in 0..size[0] {
             let (gx, gy) = (x + low[0] * TILE, y + low[1] * TILE);
             if gx % GRID_EVERY == 0 || gy % GRID_EVERY == 0 {
-                buffer[y * size[0] + x] = GRID;
+                raster.rgb[y * size[0] + x] = GRID;
             }
         }
     }
     let local = |p: [f64; 2]| [p[0] - shift[0], p[1] - shift[1]];
-    for p in &path {
-        disc(&mut buffer, size, local(*p), 2.6, EDGE);
-    }
-    for p in &path {
-        disc(&mut buffer, size, local(*p), 1.7, BODY);
+    if let Some(patches) = land {
+        let view = View::of_frame(frame, shift);
+        raster.patches(&view, patches);
+        raster.route(&view, drawn.route, drawn.timed);
+    } else {
+        let buffer = &mut raster.rgb;
+        for p in &path {
+            disc(buffer, size, local(*p), 2.6, EDGE);
+        }
+        for p in &path {
+            disc(buffer, size, local(*p), 1.7, BODY);
+        }
     }
     let marks: Vec<([f64; 2], [u8; 3], f64)> = drawn
         .timed
@@ -193,9 +238,12 @@ pub fn picture(frame: &MapFrame, drawn: &RouteDrawn) -> Result<Vec<u8>, EditErro
             (frame.pixel(p), colour, radius)
         })
         .collect();
-    for (p, colour, radius) in marks {
-        disc(&mut buffer, size, local(p), radius, colour);
+    if land.is_none() {
+        for (p, colour, radius) in marks {
+            disc(&mut raster.rgb, size, local(p), radius, colour);
+        }
     }
+    let buffer = raster.rgb;
     let mut file = Vec::with_capacity(16 + 2 * SIDE * SIDE + tiles.len() * TILE * TILE * 3);
     file.extend_from_slice(MAGIC);
     file.extend_from_slice(&0u32.to_le_bytes());
@@ -291,6 +339,52 @@ mod tests {
             .chunks(3)
             .any(|px| px == [BODY[2], BODY[1], BODY[0]] || px == [START[2], START[1], START[0]]);
         assert!(has_orange);
+    }
+
+    #[test]
+    fn the_frame_is_found_again_from_the_markers_words() {
+        let frame = frame_for(&route()).unwrap();
+        let markers: Vec<_> = route()
+            .into_iter()
+            .step_by(7)
+            .map(|p| (p, frame.words(p)))
+            .collect();
+        let found = frame_from_markers(&markers).unwrap();
+        assert!((found.origin[0] - frame.origin[0]).abs() < 0.13);
+        assert!((found.origin[1] - frame.origin[1]).abs() < 0.13);
+        assert_eq!(frame_from_markers(&[]), None);
+    }
+
+    #[test]
+    fn the_land_is_drawn_under_the_route_in_the_file() {
+        use super::super::top_view::{Material, Patch, ROUTE};
+        let frame = frame_for(&route()).unwrap();
+        let land = Patch {
+            corners: [
+                [-50.0, -50.0],
+                [400.0, -50.0],
+                [-50.0, 150.0],
+                [400.0, 150.0],
+            ],
+            count: 4,
+            material: Material::Water,
+            height: 0.0,
+        };
+        let timed = [route()[3], route()[36]];
+        let file = picture_with_land(
+            &frame,
+            &RouteDrawn {
+                route: &route(),
+                timed: &timed,
+            },
+            &[land],
+        )
+        .unwrap();
+        let tiles = &file[16 + 2 * 128 * 128..];
+        let has = |c: [u8; 3]| tiles.chunks(3).any(|px| px == [c[2], c[1], c[0]]);
+        assert!(has(Material::Water.colour()));
+        assert!(has(ROUTE.body));
+        assert!(has(PAPER));
     }
 
     #[test]

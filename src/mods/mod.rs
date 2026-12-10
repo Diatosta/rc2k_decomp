@@ -1296,6 +1296,8 @@ pub struct ModStage {
     pub has_prefs: bool,
     /// Whether the stage has a route map of its own (`map.sq`).
     pub has_map: bool,
+    /// Whether the stage has a menu picture of its own (`menu.png`) for the stage page.
+    pub has_menu_picture: bool,
     /// Whether the stage is cut into sections (`sections.toml`).
     pub has_sections: bool,
     /// The pictures of the stage that a variant in force stands in for: the picture's file name
@@ -1348,6 +1350,10 @@ fn stages_in(folders: &[Folder], in_force: &[String], values: &Values) -> Vec<Mo
                 has_map: accepted.keys.contains(&rc2k_core::mods::stage::key(
                     &def.id,
                     rc2k_core::mods::stage::MAP,
+                )),
+                has_menu_picture: accepted.keys.contains(&rc2k_core::mods::stage::key(
+                    &def.id,
+                    rc2k_core::mods::stage::MENU_PICTURE,
                 )),
                 has_sections: accepted.keys.contains(&rc2k_core::mods::stage::key(
                     &def.id,

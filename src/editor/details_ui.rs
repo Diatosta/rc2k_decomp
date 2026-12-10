@@ -420,8 +420,11 @@ pub(super) fn body(ui: &Ui, editor: &mut Editor) {
     ui.separator();
     ui.text_disabled(
         "Sky, light, fog and weather along the stage: the Sections window. The map picture is the \
-         base stage's.",
+         base stage's unless the stage has a menu picture of its own.",
     );
+    if own {
+        pictures_section(ui, editor);
+    }
     match editor.details.details() {
         Err(why) => {
             ui.text_colored([1.0, 0.5, 0.4, 1.0], why);
@@ -435,6 +438,28 @@ pub(super) fn body(ui: &Ui, editor: &mut Editor) {
             ui.text_disabled("They are saved with the stage when it is created (the Item panel).");
         }
     }
+}
+
+/// The two pictures the editor draws of the stage from above: the stage page's picture and the map
+/// the race draws. Each is shown first and written into the mod only when the player says so.
+fn pictures_section(ui: &Ui, editor: &mut Editor) {
+    use super::menu_picture::Kind;
+    ui.separator();
+    ui.text("Pictures of the stage from above");
+    if ui.button("Make the menu picture") {
+        editor.pictures.ask = Some(Kind::Menu);
+    }
+    ui.text_disabled(
+        "The stage page's picture (menu.png): the land, the water and the roads drawn as the game's \
+         maps are, fading into the page at the edges. Saved in the mod; the stage must be saved first.",
+    );
+    if ui.button("Make the minimap") {
+        editor.pictures.ask = Some(Kind::Minimap);
+    }
+    ui.text_disabled(
+        "The map drawn in the race's corner (map.sq): the land and water, the side roads, and the \
+         route in red. Needs the places a road line's route carries.",
+    );
 }
 
 /// The seconds a time of hundredths is, as the section writes it beside the number.
