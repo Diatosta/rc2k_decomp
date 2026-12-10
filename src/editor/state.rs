@@ -338,6 +338,17 @@ pub struct Editor {
     pub apply_history: rc2k_core::stage_edit::apply_history::History<ApplySnapshot>,
     /// Edits of the stage the last road line Apply could not place in the new stage.
     pub carry_notes: Vec<String>,
+    /// How many edits the last Apply could not place (`carry_notes` lists the first of them).
+    pub carry_count: usize,
+    /// The hand work the last Apply kept where it was: what Forget takes out of the stage.
+    pub carry_stuck: Vec<rc2k_core::stage_edit::road_carry::Stuck>,
+    /// What the road lines laid at the stage's last Apply, as a course file: what hand work is told
+    /// from at the next one (None for a stage whose lines were not saved with it).
+    pub laid_reference: Option<Vec<u8>>,
+    /// The junctions the last Apply laid by claims where a curved hub was tried, with the reasons.
+    pub build_notes: Vec<String>,
+    /// The next Apply carries no hand work (a stage that kept no record of what its roads laid).
+    pub leave_hand_work: bool,
     /// Objects a step moved that the course does not show moved yet: (where the course shows it,
     /// where the steps asked so far put it).
     pub moving: Vec<([i32; 3], [i32; 3])>,
