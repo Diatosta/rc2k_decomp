@@ -78,6 +78,7 @@ The six stages are what the program builds the course from, so the menus show th
 - In the stage choice it has one stage ("stage 1/1", the rally's name in place of a stage's).
 - In the arcade it is a level of one race, fought from the back of the field up the whole field, as the
   last of a level's six stages is.
+- A stage of a mod has an arcade clock of its own: the numbers its `[arcade]` sets, or the base stage's pace over the length of each of the stage's own legs, so a 1.6 km stage with six splits is not given the time of a 20 km stage ([Mod stages](Mod-stages#the-arcade-clock-arcade)). The race's log (`var/logfile.txt`, `rc2k.log`) says the numbers it was given.
 - The arcade's clock is one for the whole drive: the first stage's start time, each split's extension of
   the stage it is in, and for the road between two stages its length at the rate of the stage before it.
 - The build takes 10 to 40 seconds the first time, with the loading bar showing the program's progress.

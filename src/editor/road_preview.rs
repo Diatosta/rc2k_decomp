@@ -124,6 +124,7 @@ pub(super) fn refresh(editor: &mut Editor) {
                     })
                     .collect(),
                 was: None,
+                gates: None,
             };
             // Built on a thread of its own (a very long road takes a while): the last picture
             // stays until the new one is there.

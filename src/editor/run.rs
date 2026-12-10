@@ -1590,7 +1590,7 @@ fn save_details(editor: &Editor) -> Result<String, String> {
         &stage.name,
         &stage.display,
         editor.stage,
-        &editor.details.details()?,
+        &super::details_ui::details_of(editor)?,
     )
 }
 

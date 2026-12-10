@@ -26,6 +26,24 @@ fn indented(part: &mut dyn FnMut() -> Result<(), Refused>) -> Result<(), Refused
     Ok(())
 }
 
+/// The length in metres of the game stage a stage of a mod selected is driven as (0 when none is
+/// selected): what its arcade clock is fitted from.
+fn base_stage_metres(o: &crate::owners::Owners<'static>) -> u32 {
+    use crate::records::stages_store::TrackField;
+    let Some(stage) = crate::mods::stage_redirect::current() else {
+        return 0;
+    };
+    o.system
+        .records()
+        .stage_tables()
+        .trak_pak
+        .tracks
+        .get(stage.def.base_track as usize)
+        .map_or(0, |entry| {
+            rc2k_core::mods::stage::metres_of_hundredths_of_a_mile(entry.get(TrackField::Length))
+        })
+}
+
 /// A value handed on to `race::checkpoint_distances` is never read there: that function is
 /// reached only with two checkpoints or more.
 pub fn race_init(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refused> {
@@ -56,7 +74,15 @@ pub fn race_init(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), R
     crate::logfile::load_times::mark("gamemodestuff_init");
     log(c"RACEINIT : gamemodestuff_init");
     indented(&mut || {
-        { crate::race::race_cars::set_up_cars(race, scene, &o.net.race_slot) }.map(drop)?;
+        {
+            crate::race::race_cars::set_up_cars(
+                race,
+                scene,
+                &o.net.race_slot,
+                base_stage_metres(&o),
+            )
+        }
+        .map(drop)?;
         // A network race's computer drivers (the cars were all set up as players').
         crate::net::bots::make_drivers(race, o.net)?;
         Ok(())
