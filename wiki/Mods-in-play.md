@@ -32,15 +32,18 @@ model or picture is `modid/name`.
 
 - In the stage choice of the **single rally** and of the **time trial**, after the game's six rallies, the
   same in both stage sets.
-- In the **arcade**: the level choice has an object for each of the first six levels the mods in force
-  make, after the game's six (`--level 7` to `12` on the command line). More than six are in the stage
-  choice but not in the arcade.
+- In the **arcade**: the level choice has an object for each level the mods in force make, after the game's
+  six, six to a page (the most is 96 levels, 16 pages). With more than six, the names of the mods' levels
+  end with the page's place ("Line Stages (2/3)"); Up and Down (the pad's up and down) on one of the mods'
+  levels, or Page Up and Page Down on the level choice, turn the page round. `--level 7` on counts the
+  mods' levels through the pages (`--level 13` is the seventh, the first of page 2).
 - Not in the **championship**, which is the game's own.
 - In a **network game**, the rallies of the session's mods.
 
 The stage panel's "stage 3/6" is the stage's place in its rally: for a rally of a mod, its place in the rally's file
-over the stages the file lists (1 to 6: "stage 2/3"), not the number the stage has in the game's own rally. A stage's direction is the
-rally's, not the set's, but for a rally of drives, which goes the set's way.
+over the stages the file lists (1 to 6: "stage 2/3"), not the number the stage has in the game's own rally. A stage goes the way the rally's file says in the
+first stage set, and the other way in the second stage set and the arcade, as the game drives its own stages the other
+way round there (a rally of drives goes the set's way, below).
 
 A stage of a mod is driven as its base stage: its name, weather and pictures are the base's, and its
 description, length, surfaces, temperature and start time too unless its `stage.toml` sets them
@@ -50,8 +53,9 @@ description, length, surfaces, temperature and start time too unless its `stage.
 
 - A rally makes one level, named as the rally.
 - The level is open from the start, sets no "level won" mark and gives no secret car.
-- Its stages are played in the order and direction the rally has. The cheat that turns the arcade's stages
-  round turns them round too.
+- Its stages are played in the order the rally has, each the other way from its direction in the rally's file
+  (a forward stage backwards, a reverse one forwards), as the game's arcade drives its own stages the other way
+  round. The cheat that turns the arcade's stages round turns them back.
 - Winning or losing it ends the event, as the game's last level does. A lost one can be retried first.
 - Its rivals and start shares are those of the game's arcade level of the rally its first stage is in, unless the rally's file sets the number of rivals and their pace (`[arcade]`, see [Rallies and cars](Mod-rallies-and-cars#arcade-the-rivals-of-the-arcade-level)).
 

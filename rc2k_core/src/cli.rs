@@ -139,7 +139,7 @@ pub const SWITCHES: &[Switch] = &[
     switch(
         "--level",
         Some("<1 .. 12>"),
-        "the arcade's level as the level screen counts them (1 unless given; 7 .. 12 are the mods' rallies; one not yet opened is refused)",
+        "the arcade's level as the level screen counts them (1 unless given; 7 on are the mods' levels, through the level screen's pages; one not yet opened is refused)",
         Group::Event,
     ),
     switch(
