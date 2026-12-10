@@ -61,6 +61,8 @@ mod mode;
 #[cfg(debug_ui)]
 mod objects;
 #[cfg(debug_ui)]
+mod outliner;
+#[cfg(debug_ui)]
 mod over_ui;
 #[cfg(debug_ui)]
 mod overlaps;

@@ -39,6 +39,7 @@ pub mod mod_folder;
 pub mod new_stage;
 pub mod objects;
 pub mod ortho;
+pub mod outline;
 pub mod over;
 pub mod overlaps;
 pub mod overview;

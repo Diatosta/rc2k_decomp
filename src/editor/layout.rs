@@ -235,6 +235,9 @@ fn windows(ui: &Ui, editor: &mut Editor) {
     if editor.details.open {
         details(ui, editor, &frame, refit);
     }
+    if editor.outliner.open {
+        outliner(ui, editor, &frame, refit);
+    }
     if editor.overview_map.open {
         super::overview_map::window(ui, editor, &frame);
     }
@@ -634,6 +637,19 @@ fn stage_group(ui: &Ui, editor: &mut Editor) {
     {
         editor.panels.browser = !editor.panels.browser;
     }
+    if group_button(
+        ui,
+        "Outliner",
+        "F4",
+        Some(
+            "Everything made, by group: click selects it and brings it into view, an eye hides it",
+        ),
+        editor.outliner.open,
+    )
+    .0
+    {
+        super::outliner::toggle(editor);
+    }
     ui.text("Mod");
     ui.set_next_item_width(ui.content_region_avail()[0]);
     ui.input_text("##mod", &mut editor.mod_id).build();
@@ -739,6 +755,37 @@ fn details(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
         });
     editor.panels.details_at.collapsed = drawn.is_none();
     editor.details.open = open;
+}
+
+/// The outliner: everything the player made, by group (F4).
+fn outliner(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
+    let when = if refit {
+        Condition::Always
+    } else {
+        Condition::FirstUseEver
+    };
+    let width = frame.item_width() * 1.1;
+    let first = [frame.shelf_width() + frame.gap * 2.0, frame.top];
+    let (at, put) = frame.place(&editor.panels.outliner_at, ui, first, when);
+    let (size, grown) = frame.sized(
+        &editor.panels.outliner_at,
+        [width, (frame.panel_height() * 0.6).min(frame.above_dock())],
+        when,
+    );
+    let mut open = true;
+    let drawn = ui
+        .window("Outline##edit_outline")
+        .opened(&mut open)
+        .flags(editor.panels.outliner_at.flags())
+        .size(size, grown)
+        .position(at, put)
+        .bg_alpha(BACKGROUND)
+        .build(|| {
+            editor.panels.outliner_at.track(ui);
+            super::outliner::body(ui, editor);
+        });
+    editor.panels.outliner_at.collapsed = drawn.is_none();
+    editor.outliner.open = open;
 }
 
 /// The views along an axis, as buttons (the keypad's 1, 3, 7, 5 and 9 do the same): for a keyboard

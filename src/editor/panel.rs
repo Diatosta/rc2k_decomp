@@ -12,7 +12,7 @@ use super::state::{
     Boxing, Drag, Editor, Grab, MOST_WIRE, Mode, SPEEDS, StageTarget, Target, Tool,
 };
 use crate::owners::Owners;
-use crate::platform::ffi::imgui::ui::{MouseButton, TreeNodeFlags, Ui, WindowFlags};
+use crate::platform::ffi::imgui::ui::{MouseButton, Ui, WindowFlags};
 use rc2k_core::stage_edit::build::{self, Corner, Plan};
 use rc2k_core::stage_edit::check::texture_problem;
 use rc2k_core::stage_edit::dropper::{Parts, Taken};
@@ -20,7 +20,7 @@ use rc2k_core::stage_edit::handle::{self, Axis};
 use rc2k_core::stage_edit::image::{FaceBytes, Point, UNIT, is_drawn};
 use rc2k_core::stage_edit::look::Look;
 use rc2k_core::stage_edit::objects;
-use rc2k_core::stage_edit::pick::{Hit, Ray, pick};
+use rc2k_core::stage_edit::pick::{Ray, pick};
 use rc2k_core::stage_edit::selection::Combine;
 use rc2k_core::stage_edit::session::Changed;
 use rc2k_core::stage_edit::timeline::Owner;
@@ -177,11 +177,8 @@ pub(super) fn toggle_removed(editor: &mut Editor) {
     said(editor, did, nothing);
 }
 
-/// The most faces taken away the shelf's list shows.
-const MOST_LISTED: usize = 200;
-
-/// The list of the faces taken away, under the view's tick: a click on one picks it (a click in the
-/// picture never does), and Put back (Del) then brings it back.
+/// The faces taken away, under the view's tick: how many, and a button to the outliner's group of
+/// them (a click there picks one; Put back (Del) then brings it back).
 pub(super) fn taken_away_list(ui: &Ui, editor: &mut Editor) {
     let listed = rc2k_core::stage_edit::pick::taken_away_listed(
         editor.session.list().removed.keys().copied(),
@@ -190,36 +187,20 @@ pub(super) fn taken_away_list(ui: &Ui, editor: &mut Editor) {
     if listed.is_empty() {
         return;
     }
-    if !ui.collapsing_header(
-        format!("Taken away ({})###taken_away", listed.len()),
-        TreeNodeFlags::empty(),
-    ) {
-        return;
+    if ui.button(format!("Taken away ({}) (F4)", listed.len())) {
+        editor
+            .outliner
+            .show(rc2k_core::stage_edit::outline::GroupId::TakenAway);
     }
-    ui.text_disabled(if editor.mode_takes(HostEdits::HIDE) {
-        "Click one to pick it (the mode's entries took it: delete the entry to bring it back)"
-    } else {
-        "Click one to pick it, then Put back (Del)"
-    });
-    for &face in listed.iter().take(MOST_LISTED) {
-        let on = editor.selected.contains(&face);
-        if ui
-            .selectable_config(format!("face {face}"))
-            .selected(on)
-            .build()
-        {
-            editor.hits = vec![Hit {
-                face,
-                distance: 0.0,
-            }];
-            editor.picked = 0;
-            editor.selected = std::iter::once(face).collect();
-            editor.sync_corners();
-            editor.message = format!("face {face}: taken away");
-        }
-    }
-    if listed.len() > MOST_LISTED {
-        ui.text_disabled(format!("... {} more", listed.len() - MOST_LISTED));
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            if editor.mode_takes(HostEdits::HIDE) {
+                "The outliner lists them: click one to pick it (the mode's entries took them: delete the entry to bring one back)"
+            } else {
+                "The outliner lists them: click one to pick it, then Put back (Del)"
+            },
+        );
     }
 }
 

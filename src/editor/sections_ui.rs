@@ -325,7 +325,7 @@ pub struct State {
     /// The checkpoint the course finishes at.
     finish: u32,
     /// Where each checkpoint is, when the course was last read for it.
-    places: Vec<Point>,
+    pub(super) places: Vec<Point>,
     places_for: Option<u32>,
     /// The checkpoint nearest to the camera, which the preview follows.
     pub here: Option<u32>,
@@ -339,13 +339,13 @@ pub struct State {
     pushed: Option<bool>,
     /// A click on the route picks a checkpoint for the new section.
     picking: bool,
-    selected: usize,
+    pub(super) selected: usize,
     new_start: i32,
     new_name: String,
     /// The look a new section takes, and the one the selected section is given, by index into the
     /// list of looks (0: the stage's own).
     new_source: usize,
-    section_source: usize,
+    pub(super) section_source: usize,
     blend_over: i32,
     sources: Vec<Source>,
     /// What the stage had when it was opened could not be read (the reason).
