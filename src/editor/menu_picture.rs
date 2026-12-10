@@ -161,6 +161,8 @@ pub(super) fn make(race: &Race, editor: &mut Editor) {
 
 /// The remote driver's way of pressing a button: the picture made, and written at once when `save`
 /// (else left on the question). The answer says what happened.
+// Only the remote driver's probe calls it, and a build without the `remote` feature has no probe.
+#[cfg_attr(not(feature = "remote"), allow(dead_code))]
 pub(super) fn remote(race: &Race, editor: &mut Editor, kind: Kind, save: bool) -> String {
     let made = match try_make(race, editor, kind) {
         Ok(made) => made,
