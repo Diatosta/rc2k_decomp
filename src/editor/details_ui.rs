@@ -700,7 +700,7 @@ mod tests {
         );
         state.fastest[1] = "3100".to_owned();
         // A row of another length.
-        state.hand.insert(3, vec![1, 2]);
+        state.hand.insert(3, vec![1000, 2000]);
         assert!(state.details().unwrap_err().contains("every row"));
         state.hand.remove(&3);
         // No fastest times: no gap, no times at all.
