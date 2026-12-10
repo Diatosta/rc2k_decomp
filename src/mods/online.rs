@@ -271,6 +271,12 @@ fn prune_hosts(current: &Path) {
         .filter(|e| e.path().is_dir() && e.path() != current)
         .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
         .collect();
+    remove_oldest(&mut hosts);
+}
+
+/// The oldest of `hosts` (by their times) are removed, the others being fewer than `HOSTS_KEPT`
+/// so that the one at `current` makes up the most kept.
+fn remove_oldest(hosts: &mut Vec<(std::time::SystemTime, PathBuf)>) {
     hosts.sort();
     while hosts.len() >= HOSTS_KEPT {
         let (_, oldest) = hosts.remove(0);
@@ -442,8 +448,7 @@ mod tests {
     use rc2k_core::mods::fingerprint::Area;
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("rc2k_online_{name}_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::test_support::scratch_dir("rc2k_online", name);
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -775,24 +780,39 @@ mod tests {
     #[test]
     fn the_hosts_oldest_folders_go_when_there_are_too_many() {
         let all = scratch("hosts");
+        // The times are given, not read from the disk: a file system's own clock may be coarse
+        // or refuse to be set.
+        let mut hosts = Vec::new();
         for n in 0..HOSTS_KEPT + 3 {
             std::fs::create_dir_all(all.join(format!("h{n}"))).unwrap();
-            // Distinct modification times, oldest first.
             let when = std::time::SystemTime::UNIX_EPOCH
                 + std::time::Duration::from_secs(1_000_000 + n as u64);
-            std::fs::File::open(all.join(format!("h{n}")))
-                .unwrap()
-                .set_modified(when)
-                .unwrap();
+            hosts.push((when, all.join(format!("h{n}"))));
         }
+        // Not in order of age.
+        hosts.reverse();
         let current = all.join("current");
         std::fs::create_dir_all(&current).unwrap();
-        prune_hosts(&current);
+        remove_oldest(&mut hosts);
         let left = std::fs::read_dir(&all).unwrap().count();
         assert_eq!(left, HOSTS_KEPT);
         assert!(current.exists());
         // The newest of the others stays, the oldest is gone.
         assert!(all.join(format!("h{}", HOSTS_KEPT + 2)).exists());
         assert!(!all.join("h0").exists());
+    }
+
+    #[test]
+    fn the_hosts_folders_are_pruned_beside_the_current_one() {
+        let all = scratch("hosts_disk");
+        for n in 0..HOSTS_KEPT + 3 {
+            std::fs::create_dir_all(all.join(format!("h{n}"))).unwrap();
+        }
+        let current = all.join("current");
+        std::fs::create_dir_all(&current).unwrap();
+        prune_hosts(&current);
+        // Whichever went, the current one is kept and the number is the one kept.
+        assert!(current.exists());
+        assert_eq!(std::fs::read_dir(&all).unwrap().count(), HOSTS_KEPT);
     }
 }
