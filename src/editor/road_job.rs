@@ -7,7 +7,6 @@
 use super::state::Editor;
 use crate::platform::ffi::imgui::ui::{Key, Ui, WindowFlags};
 use rc2k_core::stage_edit::EditError;
-use rc2k_core::stage_edit::image::CourseImage;
 use rc2k_core::stage_edit::lines::Line;
 use rc2k_core::stage_edit::road_line::{self, Built, Road};
 use rc2k_core::stage_edit::road_work::{RoadWork, was_cancelled};
