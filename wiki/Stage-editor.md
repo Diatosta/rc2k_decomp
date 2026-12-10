@@ -164,6 +164,7 @@ every other mode, as they only set what the editor itself keeps.
 
 The saved ones are in `var/rc2k_editor_workspaces.toml`, a versioned file that is also written by hand:
 
+<!-- example: workspaces -->
 ```toml
 format = 1
 
