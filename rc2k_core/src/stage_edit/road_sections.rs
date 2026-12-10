@@ -15,6 +15,7 @@
 
 use super::look::Look;
 use super::road_line::Road;
+use super::road_looks::PictureTurns;
 use serde::{Deserialize, Serialize};
 
 /// Millimetres in a metre.
@@ -118,6 +119,10 @@ pub struct RoadSection {
     pub ground_right: i32,
     #[serde(default = "default_ground")]
     pub ground_left: i32,
+    /// How the pictures of the verge, the sidewalks and the ground are turned against the road from
+    /// here on.
+    #[serde(default, skip_serializing_if = "PictureTurns::is_default")]
+    pub turns: PictureTurns,
 }
 
 fn default_ground() -> i32 {
@@ -135,6 +140,7 @@ impl RoadSection {
             sidewalks: Sidewalks::default(),
             ground_right: DEFAULT_GROUND,
             ground_left: DEFAULT_GROUND,
+            turns: road.turns,
         }
     }
 
@@ -222,6 +228,8 @@ pub struct Cross {
     /// The width of the flat ground beyond the verge, each side.
     pub ground: [f64; 2],
     pub sides: [SideCross; 2],
+    /// How the pictures beside the road are turned against it.
+    pub turns: PictureTurns,
 }
 
 /// A section's place along the road and how far its ease runs.
@@ -387,6 +395,7 @@ impl Along {
                 ),
             ],
             sides: [side(0), side(1)],
+            turns: now.turns,
         }
     }
 }
@@ -412,7 +421,7 @@ mod tests {
             verge_width: 3000,
             split_every: 240_000,
             main: true,
-            from_above: None,
+            turns: PictureTurns::default(),
         }
     }
 
@@ -431,7 +440,21 @@ mod tests {
             },
             ground_right: DEFAULT_GROUND,
             ground_left: DEFAULT_GROUND,
+            turns: PictureTurns::default(),
         }
+    }
+
+    #[test]
+    fn a_sections_picture_turns_hold_from_its_start_to_the_next_section() {
+        use super::super::road_looks::PictureTurn;
+        let mut r = road();
+        r.turns.ground = PictureTurn::AlongMirrored;
+        let mut across = town();
+        across.turns.verge = PictureTurn::Across;
+        let along = Along::new(&r, &[(100.0, across), (200.0, town())]);
+        assert_eq!(along.at(50.0, 50.0).turns, r.turns);
+        assert_eq!(along.at(150.0, 150.0).turns.verge, PictureTurn::Across);
+        assert_eq!(along.at(250.0, 250.0).turns, PictureTurns::default());
     }
 
     #[test]

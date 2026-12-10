@@ -159,6 +159,25 @@ pub fn turned(order: u8, corners: [Point; 4], turn: Turn) -> Option<u8> {
     })
 }
 
+/// The order that lays a picture on a face so that the picture's right and down run as nearly as the
+/// eight orders allow along `want_u` and `want_v` (on the ground, x and z). `None` for a face with
+/// no length or width.
+pub fn order_for_directions(corners: [Point; 4], want_u: V2, want_v: V2) -> Option<u8> {
+    let (side, down) = axes(corners)?;
+    let (want_u, want_v) = (unit(want_u), unit(want_v));
+    best(|o| {
+        let (u, v) = picture_directions(o, side, down);
+        dot(unit(u), want_u) + dot(unit(v), want_v)
+    })
+}
+
+/// Where the picture's right and down run on the ground when the face is laid with `order`.
+pub fn directions_of(order: u8, corners: [Point; 4]) -> Option<(V2, V2)> {
+    let (side, down) = axes(corners)?;
+    let (u, v) = picture_directions(order, side, down);
+    Some((unit(u), unit(v)))
+}
+
 /// The order, of the eight, that scores highest (the first of equals).
 fn best(score: impl Fn(u8) -> f64) -> Option<u8> {
     (0..8u8)

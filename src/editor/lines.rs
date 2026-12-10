@@ -1945,6 +1945,16 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
             edit(editor, |l, _| l.spec = Spec::Road(set(road, look)));
         });
     }
+    for strip in rc2k_core::stage_edit::road_looks::Strip::ALL {
+        if let Some(turn) = turn_combo(ui, strip, road.turns.of(strip), "roadturn") {
+            edit(editor, |l, _| {
+                l.spec = Spec::Road(Road {
+                    turns: road.turns.with(strip, turn),
+                    ..road
+                });
+            });
+        }
+    }
     for (label, mm, id) in [
         ("Road half width (m)##roadh", road.half_width, 0),
         ("Verge width (m)##roadv", road.verge_width, 1),
@@ -2317,6 +2327,31 @@ fn default_sidewalk_pictures(editor: &mut Editor) -> Option<(u16, u16)> {
     Some((slot_of(editor, KERB_KIND)?, slot_of(editor, SIDEWALK_KIND)?))
 }
 
+/// The choice of how the picture of `strip` is turned against the road: the new turn when one is
+/// chosen.
+pub(super) fn turn_combo(
+    ui: &Ui,
+    strip: rc2k_core::stage_edit::road_looks::Strip,
+    now: rc2k_core::stage_edit::road_looks::PictureTurn,
+    id: &str,
+) -> Option<rc2k_core::stage_edit::road_looks::PictureTurn> {
+    use rc2k_core::stage_edit::road_looks::PictureTurn;
+    let names = PictureTurn::ALL.map(PictureTurn::name);
+    let mut at = PictureTurn::ALL.iter().position(|t| *t == now).unwrap_or(0);
+    let chosen = ui.combo_simple_string(
+        format!("Picture turn, {}##{id}{}", strip.name(), strip.name()),
+        &mut at,
+        &names,
+    );
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "How the picture lies against the road: along (as the game's own stages lay it, its edge on the road's side), across (turned a quarter), or either one mirrored along the road.",
+        );
+    }
+    chosen.then(|| PictureTurn::ALL[at])
+}
+
 /// The chosen point's section of a road line: the button that starts one (from what is in force
 /// there) or its looks, widths and sidewalks, and the button that takes it away.
 fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usize) {
@@ -2378,6 +2413,11 @@ fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usi
                 set(editor, &|s| s.verge = look);
             },
         );
+    }
+    for strip in rc2k_core::stage_edit::road_looks::Strip::ALL {
+        if let Some(turn) = turn_combo(ui, strip, section.turns.of(strip), "secturn") {
+            set(editor, &|s| s.turns = s.turns.with(strip, turn));
+        }
     }
     if let Some(mm) = metres_field(ui, "Road half width (m)##secroadh", section.half_width) {
         set(editor, &|s| s.half_width = mm);

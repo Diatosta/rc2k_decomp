@@ -40,7 +40,7 @@ use super::placement;
 use super::road_ford::{self, Dip, FordPlan, MOST_LIFT, WET_FROM};
 use super::road_hub;
 use super::road_junction::{self, Plan};
-use super::road_looks;
+use super::road_looks::{self, PictureTurns};
 use super::road_sections::{Along, Cross, EASE, RoadSection};
 use super::road_work::RoadWork;
 use super::route_map::{self, RouteDrawn};
@@ -150,11 +150,10 @@ pub struct Road {
     /// road, laid with no route, which joins the roads it meets (`road_junction`).
     #[serde(default = "is_main_by_default", skip_serializing_if = "is_main")]
     pub main: bool,
-    /// For a stage with several roads: the looks the ground and the verge are laid with instead of
-    /// `ground` and `verge` (the same pictures laid from the world's x and z), so that the pieces
-    /// a junction cuts them into tile with the faces beside them without a squeezed picture.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub from_above: Option<(Look, Look)>,
+    /// How the pictures of the verge, the sidewalks and the ground are turned against the road
+    /// (until a section says otherwise).
+    #[serde(default, skip_serializing_if = "PictureTurns::is_default")]
+    pub turns: PictureTurns,
 }
 
 fn is_main_by_default() -> bool {
@@ -175,7 +174,7 @@ impl Default for Road {
             verge_width: 4000,
             split_every: 240_000,
             main: true,
-            from_above: None,
+            turns: PictureTurns::default(),
         }
     }
 }
@@ -2049,13 +2048,8 @@ pub(super) fn lay(
     let mut first_point = Vec::with_capacity(n);
     let mut layouts: Vec<Layout> = Vec::with_capacity(n);
     // The strips beside the road keep the road's own pictures, laid by the faces' corners like the
-    // road's; a junction's hub (and what it cuts) takes the pictures laid from above.
+    // road's; a junction's hub takes the same pictures, turned along each face's own road.
     let ground_look = road.ground;
-    let ground_above = road.from_above.map_or(road.ground, |a| a.0);
-    let verge_above = |look: Look| match road.from_above {
-        Some((_, above)) if look == road.verge => above,
-        _ => look,
-    };
     let mut stations: Vec<(usize, road_hub::Station)> = Vec::new();
     for i in 0..n {
         work.along(i, n)?;
@@ -2073,8 +2067,10 @@ pub(super) fn lay(
             );
             let looks = road_hub::Looks {
                 road: cross[i].road,
-                verge: verge_above(cross[i].verge),
-                ground: ground_above,
+                verge: cross[i].verge,
+                ground: ground_look,
+                verge_turn: cross[i].turns.verge,
+                ground_turn: cross[i].turns.ground,
             };
             stations.push((
                 z,
@@ -2189,20 +2185,42 @@ pub(super) fn lay(
                 look
             };
             // The strips beside the road have their pictures' edges on the road's side (as the game's
-            // stages lay theirs), the far side mirrored; the ground has no side.
+            // stages lay theirs), the far side mirrored; the ground has no side. The stretch's turns
+            // (`PictureTurn`) turn them against the road.
+            let turns = cross[i].turns;
+            let corner_points = corners.map(|c| points[c as usize]);
             let look = match what {
                 Band::Verge | Band::Sidewalk => {
-                    let order = if band > layout.road_band {
+                    let base = if band > layout.road_band {
                         road_looks::ROAD_SIDE_ORDER
                     } else {
                         road_looks::FAR_SIDE_ORDER
                     };
+                    let turn = if what == Band::Verge {
+                        turns.verge
+                    } else {
+                        turns.sidewalk
+                    };
                     Look {
-                        kind: placement::kind_with_order(look.kind, order),
+                        kind: placement::kind_with_order(
+                            look.kind,
+                            turn.order(base, corner_points),
+                        ),
                         ..look
                     }
                 }
-                Band::Ground => road_looks::strip_look(look),
+                Band::Ground => {
+                    let base = road_looks::strip_look(look);
+                    Look {
+                        kind: placement::kind_with_order(
+                            base.kind,
+                            turns
+                                .ground
+                                .order(road_looks::ROAD_SIDE_ORDER, corner_points),
+                        ),
+                        ..base
+                    }
+                }
                 _ => look,
             };
             faces.push(LaidFace {
@@ -2590,19 +2608,7 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
             hosts[roads + k][road] = true;
         }
     }
-    // The looks the strips beside the roads have, and the ones a junction lays them from above with.
-    let mut worlds: Vec<(u16, u16)> = Vec::new();
-    for prep in &preps {
-        let road = &prep.road;
-        if let Some((ground, verge)) = road.from_above {
-            for (own, above) in [(road.ground, ground), (road.verge, verge)] {
-                if own.texture != above.texture && !worlds.iter().any(|w| w.0 == own.texture) {
-                    worlds.push((own.texture, above.texture));
-                }
-            }
-        }
-    }
-    let resolved = road_junction::resolve(&laid, &hosts, roads, &worlds)?;
+    let resolved = road_junction::resolve(&laid, &hosts, roads)?;
     let (centre, profile, road, along) = (
         &preps[main].centre,
         &preps[main].profile,
@@ -3768,6 +3774,7 @@ mod tests {
             },
             ground_right: super::super::road_sections::DEFAULT_GROUND,
             ground_left: super::super::road_sections::DEFAULT_GROUND,
+            turns: Default::default(),
         }
     }
 
@@ -5100,6 +5107,113 @@ mod tests {
                 && why.contains("point 3 is 7 m from it")
                 && why.contains("further away"),
             "{why}"
+        );
+    }
+
+    #[test]
+    fn a_hubs_verge_and_ground_pictures_lie_along_the_road_edge_they_border_and_follow_the_turn() {
+        use super::road_looks::PictureTurn;
+        let world = |mut roads: Vec<(Line, Road)>, turn: PictureTurn| {
+            for (_, road) in &mut roads {
+                road.turns.verge = turn;
+                road.turns.ground = turn;
+            }
+            roads
+        };
+        let sets: Vec<(&str, Vec<(Line, Road)>)> = vec![
+            ("T 90", crossroads(&[270.0], 3000)),
+            ("T 60", crossroads(&[240.0], 3000)),
+            ("cross 90", crossroads(&[90.0, 270.0], 3000)),
+            ("cross 60", crossroads(&[60.0, 240.0], 3000)),
+            ("corner", square_t_with(90.0, 3000, 3000, Some(270.0))),
+        ];
+        for (case, roads) in sets {
+            for (turn, along) in [(PictureTurn::Along, true), (PictureTurn::Across, false)] {
+                let made =
+                    stage_of(&world(roads.clone(), turn)).unwrap_or_else(|e| panic!("{case}: {e}"));
+                let faces = road_junction::picture_cosines(&made);
+                assert!(faces.len() > 10, "{case}: {} faces checked", faces.len());
+                // A face in the corner of two road edges lies right to one of them at least.
+                let wrong: Vec<&Vec<f64>> = faces
+                    .iter()
+                    .filter(|f| f.iter().all(|c| if along { *c < 0.7 } else { *c > 0.7 }))
+                    .collect();
+                assert!(
+                    wrong.len() * 10 <= faces.len(),
+                    "{case} {turn:?}: {} of {} faces",
+                    wrong.len(),
+                    faces.len()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_junction_in_a_stretch_of_a_section_follows_its_picture_turn() {
+        use super::road_looks::PictureTurn;
+        let mut roads = crossroads(&[270.0], 3000);
+        let along = stage_of(&roads).unwrap();
+        // The main road's first section sets the verge across: the stretch has the junction.
+        let mut section = RoadSection::of_road(&roads[0].1);
+        section.turns.verge = PictureTurn::Across;
+        roads[0].0.points[0].section = Some(section);
+        let across = stage_of(&roads).unwrap();
+        let verge_orders = |b: &Built| -> Vec<u8> {
+            b.bands
+                .iter()
+                .enumerate()
+                .filter(|&(n, &band)| band == Band::Verge && is_drawn(&b.image.faces[n]))
+                .map(|(n, _)| Look::of(&b.image.faces[n]).kind & 7)
+                .collect()
+        };
+        assert_ne!(verge_orders(&along), verge_orders(&across));
+    }
+
+    #[test]
+    fn a_stretch_set_across_turns_a_straight_roads_verge_and_ground_faces() {
+        use super::road_looks::PictureTurn;
+        let mut l = line(&[(0, 0), (100, 0), (200, 0), (300, 0)]);
+        let mut section = RoadSection::of_road(&settings());
+        section.turns.verge = PictureTurn::Across;
+        section.turns.ground = PictureTurn::AlongMirrored;
+        l.points[1].section = Some(section);
+        // From the second point on the turn holds; the first stretch is as before.
+        let mut plain = settings();
+        let orders = |b: &Built, band: Band, from: f64, to: f64| -> Vec<u8> {
+            b.bands
+                .iter()
+                .enumerate()
+                .filter(|&(n, &x)| x == band && is_drawn(&b.image.faces[n]))
+                .filter(|&(n, _)| {
+                    let xs: Vec<f64> = b
+                        .image
+                        .corners(&b.image.faces[n])
+                        .iter()
+                        .map(|p| f64::from(p[0]) / f64::from(UNIT))
+                        .collect();
+                    xs.iter().all(|x| *x >= from && *x <= to)
+                })
+                .map(|(n, _)| Look::of(&b.image.faces[n]).kind & 7)
+                .collect()
+        };
+        let made = build(&l, &plain).unwrap();
+        let first = orders(&made, Band::Verge, 0.0, 90.0);
+        let second = orders(&made, Band::Verge, 110.0, 290.0);
+        assert!(!first.is_empty() && !second.is_empty());
+        // The strips on the two sides lie with orders 0 and 2 along; across turns each a quarter.
+        assert!(first.iter().all(|o| *o == 0 || *o == 2), "{first:?}");
+        assert!(second.iter().all(|o| *o != 0 && *o != 2), "{second:?}");
+        let ground_first = orders(&made, Band::Ground, 0.0, 90.0);
+        let ground_second = orders(&made, Band::Ground, 110.0, 290.0);
+        assert!(ground_first.iter().all(|o| *o == 0), "{ground_first:?}");
+        assert!(ground_second.iter().all(|o| *o == 1), "{ground_second:?}");
+        // The default is what the line alone made.
+        plain.turns = Default::default();
+        let alone = build(&line(&[(0, 0), (100, 0), (200, 0), (300, 0)]), &plain).unwrap();
+        assert!(
+            orders(&alone, Band::Verge, 0.0, 300.0)
+                .iter()
+                .all(|o| *o == 0 || *o == 2)
         );
     }
 

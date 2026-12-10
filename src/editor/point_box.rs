@@ -12,6 +12,7 @@ use rc2k_core::stage_edit::junction_place::{self, Junction, KERB_RADIUS, Side};
 use rc2k_core::stage_edit::line_tool;
 use rc2k_core::stage_edit::lines::{Line, Spec};
 use rc2k_core::stage_edit::road_line::{self, Road, point_facts};
+use rc2k_core::stage_edit::road_looks::{PictureTurn, PictureTurns, Strip};
 use rc2k_core::stage_edit::ui_scale::UiSettings;
 
 /// The colour of a refusal.
@@ -19,7 +20,9 @@ const REFUSED: [f32; 4] = [1.0, 0.45, 0.4, 1.0];
 /// How far from the point the box stands, in font heights, and its width (the display edge keeps it).
 const OFFSET: f32 = 1.4;
 const WIDTH: f32 = 22.0;
-const HEIGHT: f32 = 10.5 + 4.0 * SLIDER_LINE;
+const HEIGHT: f32 = 10.5 + 4.0 * SLIDER_LINE + 3.0 * TURN_LINE;
+/// The room a picture turn's choice takes, in font heights.
+const TURN_LINE: f32 = 1.7;
 /// The room a slider under a field takes, in font heights, and its width.
 const SLIDER_LINE: f32 = 1.7;
 const SLIDER_WIDTH: f32 = 18.0;
@@ -100,6 +103,8 @@ struct Values {
     /// Whether the point is a split, for a point of the main road between its ends.
     split: Option<bool>,
     width: f64,
+    /// How the pictures beside the road are turned against it from the point on.
+    turns: PictureTurns,
     way: f64,
     least_radius: f64,
     k: usize,
@@ -119,6 +124,7 @@ fn values_of(line: &Line, road: Road, k: usize) -> Option<Values> {
         kerb: p.corner.map(|c| f64::from(c) / 1000.0),
         split: (road.main && !ends).then_some(p.split),
         width: facts.cross.half * 2.0,
+        turns: facts.cross.turns,
         way: facts.way,
         least_radius: road_line::least_radius(&road),
         k,
@@ -244,6 +250,13 @@ fn fields(ui: &Ui, editor: &mut Editor) {
             if let Some(metres) = slider(ui, &mut drag, "boxw", values.width, line_tool::slider_widths(), |m| m) {
                 edits.push(Edit::Width(metres));
             }
+            for strip in Strip::ALL {
+                if let Some(turn) =
+                    super::lines::turn_combo(ui, strip, values.turns.of(strip), "boxturn")
+                {
+                    edits.push(Edit::Turn(strip, turn));
+                }
+            }
             if let Some(mut on) = values.split
                 && ui.checkbox("Split here##boxsplit", &mut on)
             {
@@ -302,6 +315,7 @@ enum Edit {
     Kerb(i32),
     Width(f64),
     Split(bool),
+    Turn(Strip, PictureTurn),
 }
 
 /// A slider under a field over `range` (metres): dragging shows the value on it, and letting go
@@ -360,6 +374,7 @@ fn apply(editor: &mut Editor, k: usize, edit: Edit) {
         Edit::Kerb(mm) => line_tool::set_corner(line, &only, true, mm),
         Edit::Width(metres) => line_tool::set_road_width(line, road, k, metres),
         Edit::Split(on) => line_tool::set_split(line, &only, on),
+        Edit::Turn(strip, turn) => line_tool::set_picture_turn(line, road, k, strip, turn),
     });
 }
 

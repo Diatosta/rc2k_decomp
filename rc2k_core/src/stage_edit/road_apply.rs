@@ -97,7 +97,7 @@ fn turned<'a>(
                 points: textures.turned_points(points),
                 ..l.clone()
             };
-            Some((line, textures.laid_road(road)))
+            Some((line, textures.turned_road(road)))
         })
         .collect()
 }
@@ -746,13 +746,11 @@ mod tests {
             applied.pin,
             Pin {
                 bytes: 76848,
-                check: 3_023_336_660,
+                check: 3_265_358_989,
                 message: "Road line 1 built: the stage is made again, 480 m between the start line and the finish line, 60 checkpoints, 1 split(s); the stage's other 1 line(s) are applied again on the new ground (Ctrl+Z takes it back)".to_owned(),
             }
         );
         assert_eq!(applied.finished.others, vec![4]);
-        // Every road laid has its ground and verge named as laid from above.
-        assert!(applied.laid.now.iter().all(|(_, r)| r.from_above.is_some()));
         // The fence made nothing yet on the new stage, the roads are built.
         let (_, session) = go_on(&applied);
         assert!(!session.line(4).unwrap().is_built());
@@ -761,14 +759,6 @@ mod tests {
                 .iter()
                 .all(|&id| session.line(id).unwrap().is_built())
         );
-    }
-
-    #[test]
-    fn a_stage_with_one_road_lays_its_ground_from_above_too() {
-        let (image, session) = stage(vec![curved()]);
-        let applied = apply(&image, &session, 1).unwrap();
-        assert_eq!(applied.laid.now.len(), 1);
-        assert!(applied.laid.now.iter().all(|(_, r)| r.from_above.is_some()));
     }
 
     #[test]
@@ -871,7 +861,7 @@ mod tests {
     }
 
     #[test]
-    fn a_road_picture_laid_from_the_world_is_turned_and_the_ground_is_laid_from_above() {
+    fn a_road_picture_laid_from_the_world_is_turned() {
         let mut world = [0u8; 0x80];
         world[super::super::placement::MAPPING_AT] = 2;
         let records = [(0x44u16, world)];
@@ -892,7 +882,6 @@ mod tests {
             unreachable!()
         };
         assert_eq!(kept.road, look(0x44));
-        assert_eq!(kept.from_above, None);
     }
 
     #[test]

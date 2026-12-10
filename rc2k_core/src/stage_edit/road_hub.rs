@@ -44,8 +44,10 @@
 use super::EditError;
 use super::image::Point;
 use super::look::Look;
+use super::placement;
 use super::road_junction::LEAST_ANGLE;
 use super::road_line::{Band, Laid, LaidFace, V2, fixed_point};
+use super::road_looks::PictureTurn;
 use crate::math::portable;
 use std::collections::HashMap;
 
@@ -520,6 +522,9 @@ pub(super) struct Looks {
     pub road: Look,
     pub verge: Look,
     pub ground: Look,
+    /// How the pictures of the verge and the ground are turned against the road.
+    pub verge_turn: PictureTurn,
+    pub ground_turn: PictureTurn,
 }
 
 /// One line of a cross-section: its distance from the road's middle, its height, and the band that
@@ -643,7 +648,13 @@ impl Builder {
     }
 
     /// A face of the vertices of `ring` (a loop of three or four), facing up.
-    fn face(&mut self, ring: &[Vert], look: Look, band: Band) -> Result<(), EditError> {
+    fn face(
+        &mut self,
+        ring: &[Vert],
+        look: Look,
+        band: Band,
+        want: Option<(V2, V2)>,
+    ) -> Result<(), EditError> {
         let mut ids: Vec<u32> = Vec::with_capacity(4);
         let mut kept: Vec<Vert> = Vec::with_capacity(4);
         for v in ring {
@@ -701,8 +712,8 @@ impl Builder {
                     })
                     .map_or(0, |k| (k + 1) % 4);
                 let v = |m: usize| kept[(reflex + m) % 4];
-                self.face(&[v(0), v(1), v(2)], look, band)?;
-                return self.face(&[v(0), v(2), v(3)], look, band);
+                self.face(&[v(0), v(1), v(2)], look, band, want)?;
+                return self.face(&[v(0), v(2), v(3)], look, band, want);
             }
         }
         // The outline runs clockwise seen from above (x to the right, z up) for a face that faces up.
@@ -728,6 +739,17 @@ impl Builder {
         } else {
             // The outline of a quad runs through its corners 0, 1, 3, 2.
             [ids[0], ids[1], ids[3], ids[2]]
+        };
+        // A strip's picture is laid by the face's corners: its order lays the picture's right and
+        // down along the directions `want` says, as nearly as the eight orders allow.
+        let look = match want.and_then(|(u, v)| {
+            placement::order_for_directions(corners.map(|c| self.points[c as usize]), u, v)
+        }) {
+            Some(order) => Look {
+                kind: placement::kind_with_order(look.kind, order),
+                ..look
+            },
+            None => look,
         };
         self.faces.push(LaidFace {
             corners,
@@ -1211,12 +1233,14 @@ impl Hub {
                     } else {
                         corner
                     };
-                    let look = if band == Band::Verge {
-                        looks[leg].verge
+                    let (look, turn) = if band == Band::Verge {
+                        (looks[leg].verge, looks[leg].verge_turn)
                     } else {
-                        looks[leg].ground
+                        (looks[leg].ground, looks[leg].ground_turn)
                     };
-                    b.face(&ring, look, band)?;
+                    let side = if leg == i { si } else { sj };
+                    let want = turned_directions(&chains[0], &ring, side == 0, band, turn);
+                    b.face(&ring, look, band, want)?;
                 }
             }
             // The road's edge between the two near mouths, and where in it each leg's part ends: at
@@ -1279,7 +1303,7 @@ impl Hub {
             road.extend(cut_up(&core, Some(hub)));
         }
         for ring in into_quads(road) {
-            b.face(&ring, road_look, Band::Road)?;
+            b.face(&ring, road_look, Band::Road, None)?;
         }
         Ok(Laid {
             points: b.points,
@@ -1291,6 +1315,64 @@ impl Hub {
             stations: Vec::new(),
         })
     }
+}
+
+/// Where the picture of a strip's face lies: its right and down on the ground `ring` beside the road's edge
+/// `edge` (the polyline of the road's border on this side): the picture's right runs along the edge
+/// and its down towards the road, as a road's own strip lays its verge (the ground's down runs away
+/// from the road on the strip's negative side, as the strip lays that), then turned by `turn`. The
+/// face's side of the road (`positive`: the strip's positive offsets) gives the picture the
+/// handedness the strip has. `None` for a face on its edge or an edge with no length.
+fn turned_directions(
+    edge: &[Vert],
+    ring: &[Vert],
+    positive: bool,
+    band: Band,
+    turn: PictureTurn,
+) -> Option<(V2, V2)> {
+    let c = {
+        let n = ring.len() as f64;
+        [
+            ring.iter().map(|v| v.at[0]).sum::<f64>() / n,
+            ring.iter().map(|v| v.at[1]).sum::<f64>() / n,
+        ]
+    };
+    let mut nearest: Option<(f64, V2, V2)> = None;
+    for w in edge.windows(2) {
+        let (a, b) = (w[0].at, w[1].at);
+        let d = [b[0] - a[0], b[1] - a[1]];
+        let long2 = d[0] * d[0] + d[1] * d[1];
+        if long2 < 1.0e-12 {
+            continue;
+        }
+        let share = (((c[0] - a[0]) * d[0] + (c[1] - a[1]) * d[1]) / long2).clamp(0.0, 1.0);
+        let q = [a[0] + d[0] * share, a[1] + d[1] * share];
+        let apart = (c[0] - q[0]).powi(2) + (c[1] - q[1]).powi(2);
+        if nearest.is_none_or(|(best, _, _)| apart < best) {
+            nearest = Some((apart, d, q));
+        }
+    }
+    let (apart, d, q) = nearest?;
+    if apart < 1.0e-12 {
+        return None;
+    }
+    let (d, towards) = (unit_of(d), unit_of([q[0] - c[0], q[1] - c[1]]));
+    // The picture's right is the way the strip runs: its handedness against the road (the right
+    // and the down turn one way on the positive side, the other on the negative) picks which of
+    // the edge's two directions.
+    let handed = |t: V2| t[0] * towards[1] - t[1] * towards[0];
+    let along = if (handed(d) < 0.0) == positive {
+        d
+    } else {
+        [-d[0], -d[1]]
+    };
+    let down = if band == Band::Ground && !positive {
+        [-towards[0], -towards[1]]
+    } else {
+        towards
+    };
+    let (u, v) = turn.directions(along, down);
+    Some((u, v))
 }
 
 /// A loop of vertices with no place twice in a row (nor at its two ends).
