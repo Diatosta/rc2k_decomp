@@ -14,25 +14,10 @@ use rc2k_core::saves::name_id::NameId;
 pub fn race_rivals(
     vars: &RaceVars,
     tables: &crate::saves::best_times::BestTables,
-    stages: &crate::records::stages_store::StageTables,
 ) -> Result<Vec<Rival>, Refused> {
-    // A stage of a mod that sets its own length has the default rivals' times over that length.
-    let fitted = crate::mods::stage_redirect::current().and_then(|s| {
-        let length = s.def.details.length_m?;
-        let base = stages
-            .trak_pak
-            .tracks
-            .get(s.def.base_track as usize)?
-            .get(crate::records::stages_store::TrackField::Length);
-        Some((base, length))
-    });
     let mut rivals: Vec<Rival> = (0..RIVALS as u32)
         .map(|c| {
             let (time, car, name) = default_rival(c);
-            let time = match fitted {
-                Some((base, length)) => rc2k_core::mods::stage_times::fit(time, base, length),
-                None => time,
-            };
             Rival {
                 name: NameId::String(name).to_file(),
                 car,
@@ -52,22 +37,6 @@ pub fn race_rivals(
         }
     }
     Ok(rivals)
-}
-
-/// The times of the 90 rivals at each timed place of the stage of a mod being raced, when it sets
-/// them (`[times]` of its manifest); none for a stage of the game's and a stage that sets none.
-/// Refused when they are for another number of timed places than the course has, `places`.
-pub fn gate_table(places: usize) -> Result<Option<Vec<Vec<u32>>>, Refused> {
-    let Some(stage) = crate::mods::stage_redirect::current() else {
-        return Ok(None);
-    };
-    rc2k_core::mods::stage_times::rival_table(&stage.def.details.times, places).map_err(|why| {
-        crate::program_log::log(&format!("stage {}: [times]: {why}", stage.content_id));
-        crate::errors::Recover(
-            "The stage's rivals' times do not fit its course (see rc2k.log): open it in the stage editor and set them again.",
-        )
-        .into()
-    })
 }
 
 /// The split tables' rivals from `rivals`; a shorter table keeps the defaults past its end.

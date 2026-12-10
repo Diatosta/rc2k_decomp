@@ -19,7 +19,9 @@ pub const CHECKPOINTS: usize = 16;
 /// The last stage with a checkpoint count; past it the guesses are all 0.
 const LAST_COUNTED_STAGE: u32 = 0x24;
 /// Added to a record's time (24 seconds, in milliseconds).
-const SLACK: u32 = 0x5DC0;
+/// What the made-up best times of a stage are slower than its first class time by, in hundredths of
+/// a second.
+pub const SLACK: u32 = 0x5DC0;
 /// How many drivers a plain random driver is drawn from, and a score's first draw.
 const DRIVER_DRAW: u32 = 0xAA;
 const SCORE_DRAW: u32 = 0xB3;

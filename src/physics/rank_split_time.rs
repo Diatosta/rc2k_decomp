@@ -67,11 +67,7 @@ pub fn rank_split_time(
         .flatten();
     let rivals = match replayed {
         Some(rivals) => rivals,
-        None => race_rivals(
-            &shared.vars(),
-            &o.saves.best_tables,
-            &o.system.records().stage_tables(),
-        )?,
+        None => race_rivals(&shared.vars(), &o.saves.best_tables)?,
     };
     fill_rival_table(split_tables, &rivals);
     for k in 0..5 {
@@ -88,16 +84,6 @@ pub fn rank_split_time(
     for c in 0..RIVALS {
         let (q, _) = scaled_time(split_tables.rival_times[c], scale)?;
         split_tables.rival_scaled[c] = q;
-    }
-    // A stage of a mod that sets its rivals' times has them at each timed place in place of the
-    // share of the finish time.
-    if let Some(table) = crate::physics::fill_rival_table::gate_table(count as usize)? {
-        let row = table
-            .iter()
-            .map(|times| times.get(split as usize).copied())
-            .collect::<Option<Vec<u32>>>()
-            .ok_or(BadInput("a split past the stage's rivals' times"))?;
-        split_tables.rival_scaled.copy_from_slice(&row);
     }
     // (A loop whose work was cut out: it left only registers, read by no one.)
     let time = shared.car().stage_time;

@@ -1,17 +1,20 @@
 //! The times a stage of a mod sets for the computer drivers, in its manifest's `[times]` table, and
 //! the rules that fit a stage's times to its length.
 //!
-//! All the times are in hundredths of a second (the unit of a car's stage time; the game's class
-//! times, the made-up best times and the rivals' times are the same). A game stage's four **class
-//! times** (the pace of each class of driver: the single rally's made-up best times, and the
-//! championship's and the events' computer drivers' times are made from them) are for the whole
-//! stage; its **rivals** (the 90 computer drivers a car's place is told against at each timed place
-//! in a single race) are kept apart by a fixed step, and a rival's time at a timed place is its
-//! finish time by the place's share of the stage.
+//! All the times are in hundredths of a second (the unit of a car's stage time: a pilot drives a
+//! 1657 m stage in about 5400 of them). A game stage's four **class times** (the pace of each
+//! class of driver) are for the whole stage: the single rally's and the time trial's made-up best
+//! times are made from the first (plus a fixed slack), and the championships' and the events'
+//! computer drivers' stage times from all four. A stage of a mod is driven as its base stage, so
+//! unless it says otherwise it has the base's class times scaled by the stage's length over the
+//! base's (`fit`): the same pace over a different distance.
 //!
-//! A stage of a mod is driven as its base stage, so unless it says otherwise it has the base's
-//! times scaled by the stage's length over the base's (`fit`): the same pace over a different
-//! distance. `[times]` sets them by hand:
+//! What shows of the computer drivers on a stage of a mod (it is raced in a single rally, a time
+//! trial or the arcade, not in a championship) is the stage's ten best times in the lists, and in a
+//! time trial the car's time against each of them at every timed place. The table of rivals by
+//! timed place makes those ten from its first ten rows: each time is the row's finish, each of the
+//! entry's checkpoints the row's time at the place. The other 80 rows are the table's, kept for
+//! the later lanes that measure a stage. `[times]` sets the table by hand:
 //!
 //! ```text
 //! [times]
@@ -174,6 +177,14 @@ impl StageTimes {
             if let Some(why) = rising_problem(&format!("rival {}'s `at`", r.rival), &r.at) {
                 return Err(why);
             }
+        }
+        if self.fastest.is_none()
+            && let Some(r) = self.rivals.first()
+        {
+            return Err(format!(
+                "rival {}'s own times are set, and `fastest`, which makes the others', is not",
+                r.rival
+            ));
         }
         self.rivals.sort_by_key(|r| r.rival);
         if let Some(pair) = self.rivals.windows(2).find(|p| p[0].rival == p[1].rival) {
