@@ -6,7 +6,7 @@
 
 use crate::platform::ffi::imgui::ui::{StyleStackToken, StyleVar, Ui};
 use rc2k_core::stage_edit::ui_scale::{
-    COMPACT_PADDING, COMPACT_SPACING, LEAST_SCALE, MOST_SCALE, UiSettings,
+    COMPACT_PADDING, COMPACT_SPACING, LEAST_SCALE, MOST_SCALE, SHELF_GROUPS, UiSettings, WINDOWS,
 };
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
@@ -104,6 +104,79 @@ pub(super) fn change(settings: UiSettings) {
         .err();
     if let Some(why) = &store.problem {
         crate::program_log::log(&format!("editor: {FILE_NAME}: {why}"));
+    }
+}
+
+/// The windows' open state as the editor has it now, by the names of `WINDOWS`.
+fn open_windows(editor: &super::state::Editor) -> [(&'static str, bool); 9] {
+    [
+        ("item", editor.panels.item),
+        ("browser", editor.panels.browser),
+        ("shelf", editor.panels.shelf),
+        ("help", editor.panels.help),
+        ("outliner", editor.outliner.open),
+        ("sections", editor.sections.open),
+        ("details", editor.details.open),
+        ("messages", editor.status.window),
+        ("paint", editor.paint.open),
+    ]
+}
+
+/// Puts the windows as the settings say they were left (a new editor's first frame).
+pub(super) fn restore(editor: &mut super::state::Editor) {
+    let now = settings().windows;
+    let on = |name: &str| now.has(&WINDOWS, name);
+    editor.panels.item = on("item");
+    editor.panels.browser = on("browser");
+    editor.panels.shelf = on("shelf");
+    editor.panels.help = on("help");
+    editor.outliner.open = on("outliner");
+    editor.sections.open = on("sections");
+    editor.details.open = on("details");
+    editor.status.window = on("messages");
+    editor.paint.open = on("paint");
+}
+
+/// Keeps the windows' open state in the file when it changed (each frame; a workspace put on
+/// changes the windows and so is kept as they stand).
+pub(super) fn remember(editor: &super::state::Editor) {
+    let now = settings();
+    let windows = open_windows(editor)
+        .into_iter()
+        .fold(now.windows, |set, (name, open)| {
+            set.with(&WINDOWS, name, open)
+        });
+    if windows != now.windows {
+        change(UiSettings { windows, ..now });
+    }
+}
+
+/// Whether a window of the table `WINDOWS` that the editor does not hold itself (the Rallies window,
+/// the Junctions palette) was left open.
+pub(super) fn window_open(name: &str) -> bool {
+    settings().windows.has(&WINDOWS, name)
+}
+
+/// A window of the table `WINDOWS` opened or closed, and kept so.
+pub(super) fn set_window_open(name: &str, open: bool) {
+    let now = settings();
+    let windows = now.windows.with(&WINDOWS, name, open);
+    if windows != now.windows {
+        change(UiSettings { windows, ..now });
+    }
+}
+
+/// Whether the shelf's group `title` (of `SHELF_GROUPS`) is unfolded.
+pub(super) fn group_open(title: &str) -> bool {
+    settings().shelf.has(&SHELF_GROUPS, title)
+}
+
+/// The shelf's group `title` unfolded or folded, and kept so.
+pub(super) fn set_group_open(title: &str, open: bool) {
+    let now = settings();
+    let shelf = now.shelf.with(&SHELF_GROUPS, title, open);
+    if shelf != now.shelf {
+        change(UiSettings { shelf, ..now });
     }
 }
 

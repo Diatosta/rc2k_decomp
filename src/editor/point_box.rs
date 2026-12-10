@@ -11,14 +11,18 @@ use crate::platform::ffi::imgui::ui::{Condition, ItemHoveredFlags, Ui, WindowFla
 use rc2k_core::stage_edit::junction_place::{self, Junction, KERB_RADIUS, Side};
 use rc2k_core::stage_edit::line_tool;
 use rc2k_core::stage_edit::lines::{Line, Spec};
-use rc2k_core::stage_edit::road_line::{Road, point_facts};
+use rc2k_core::stage_edit::road_line::{self, Road, point_facts};
+use rc2k_core::stage_edit::ui_scale::UiSettings;
 
 /// The colour of a refusal.
 const REFUSED: [f32; 4] = [1.0, 0.45, 0.4, 1.0];
 /// How far from the point the box stands, in font heights, and its width (the display edge keeps it).
 const OFFSET: f32 = 1.4;
 const WIDTH: f32 = 22.0;
-const HEIGHT: f32 = 9.5;
+const HEIGHT: f32 = 9.5 + 4.0 * SLIDER_LINE;
+/// The room a slider under a field takes, in font heights, and its width.
+const SLIDER_LINE: f32 = 1.7;
+const SLIDER_WIDTH: f32 = 18.0;
 /// The room a refusal under the fields takes, in font heights.
 const REFUSAL_LINES: f32 = 6.0;
 
@@ -26,8 +30,6 @@ const REFUSAL_LINES: f32 = 6.0;
 pub struct PointBox {
     /// Where the chosen road point is in the window (set each frame the view is drawn).
     at: Option<[f32; 2]>,
-    /// The box was closed for this point (line, point): it opens again for another.
-    closed_for: Option<(u32, usize)>,
     /// F2 asked for the first field.
     pub focus: bool,
     /// The side a T's side road leaves on, and the kerb radius a junction is given, in metres.
@@ -35,17 +37,19 @@ pub struct PointBox {
     kerb: f64,
     /// Why a palette button the mouse is on cannot be used (shown at the point).
     refusal: Option<String>,
+    /// The slider being dragged (its id) and where it stands, in metres, until it is let go.
+    drag: Option<(&'static str, f32)>,
 }
 
 impl Default for PointBox {
     fn default() -> Self {
         Self {
             at: None,
-            closed_for: None,
             focus: false,
             side: Side::Right,
             kerb: f64::from(KERB_RADIUS) / 1000.0,
             refusal: None,
+            drag: None,
         }
     }
 }
@@ -95,7 +99,7 @@ struct Values {
     kerb: Option<f64>,
     width: f64,
     way: f64,
-    id: u32,
+    least_radius: f64,
     k: usize,
 }
 
@@ -113,7 +117,7 @@ fn values_of(line: &Line, road: Road, k: usize) -> Option<Values> {
         kerb: p.corner.map(|c| f64::from(c) / 1000.0),
         width: facts.cross.half * 2.0,
         way: facts.way,
-        id: line.id,
+        least_radius: road_line::least_radius(&road),
         k,
     })
 }
@@ -126,9 +130,6 @@ fn fields(ui: &Ui, editor: &mut Editor) {
     let Some(values) = chosen_road_point(editor).and_then(|(l, r, k)| values_of(l, r, k)) else {
         return;
     };
-    if editor.lines.point_box.closed_for == Some((values.id, values.k)) {
-        return;
-    }
     let size = ui.current_font_size();
     let [width, height] = ui.io().display_size();
     let refusal = editor.lines.point_box.refusal.clone().or_else(|| {
@@ -161,8 +162,23 @@ fn fields(ui: &Ui, editor: &mut Editor) {
             )
             .max(0.0),
     ];
+    // F2 opens the box (the player's choice is kept in the interface settings).
+    let mut settings = super::interface::settings();
+    if editor.lines.point_box.focus && !settings.point_box_open {
+        settings.point_box_open = true;
+        super::interface::change(settings);
+    }
+    if !settings.point_box_open {
+        if tab(ui, place, &values.label) {
+            settings.point_box_open = true;
+            super::interface::change(settings);
+            editor.lines.point_box.focus = true;
+        }
+        return;
+    }
     let mut open = true;
     let mut edits: Vec<Edit> = Vec::new();
+    let mut drag = editor.lines.point_box.drag;
     let focus = std::mem::take(&mut editor.lines.point_box.focus);
     ui.window(format!("{}###edit_point_box", values.label))
         .opened(&mut open)
@@ -182,6 +198,10 @@ fn fields(ui: &Ui, editor: &mut Editor) {
             if let Some(metres) = field(ui, "Height (m)##boxh", values.height, 2) {
                 edits.push(Edit::Height(Some(line_tool::typed_millimetres(metres))));
             }
+            let (low, high) = line_tool::SLIDER_HEIGHTS;
+            if let Some(metres) = slider(ui, &mut drag, "boxh", values.height, (low, high), |m| m) {
+                edits.push(Edit::Height(Some(line_tool::typed_millimetres(metres))));
+            }
             if values.fixed {
                 ui.same_line();
                 if ui.small_button("Free##boxfree") {
@@ -196,12 +216,29 @@ fn fields(ui: &Ui, editor: &mut Editor) {
             {
                 edits.push(Edit::Radius(line_tool::typed_radius(metres)));
             }
+            if let Some(radius) = values.radius {
+                let range = (0.0, line_tool::SLIDER_MOST_RADIUS);
+                let least = values.least_radius as f32;
+                let rest = |m: f32| line_tool::slider_rest(m, least);
+                if let Some(metres) = slider(ui, &mut drag, "boxr", radius, range, rest) {
+                    edits.push(Edit::Radius(line_tool::typed_radius(metres)));
+                }
+            }
             if let Some(kerb) = values.kerb
                 && let Some(metres) = field(ui, "Kerb radius (m)##boxk", kerb, 1)
             {
                 edits.push(Edit::Kerb(line_tool::typed_kerb(metres)));
             }
+            if let Some(kerb) = values.kerb {
+                let range = (0.0, line_tool::SLIDER_MOST_RADIUS);
+                if let Some(metres) = slider(ui, &mut drag, "boxk", kerb, range, |m| m) {
+                    edits.push(Edit::Kerb(line_tool::typed_kerb(metres)));
+                }
+            }
             if let Some(metres) = field(ui, "Road width (m)##boxw", values.width, 1) {
+                edits.push(Edit::Width(metres));
+            }
+            if let Some(metres) = slider(ui, &mut drag, "boxw", values.width, line_tool::slider_widths(), |m| m) {
                 edits.push(Edit::Width(metres));
             }
             {
@@ -217,12 +254,38 @@ fn fields(ui: &Ui, editor: &mut Editor) {
             }
         });
     if !open {
-        editor.lines.point_box.closed_for = Some((values.id, values.k));
+        super::interface::change(UiSettings {
+            point_box_open: false,
+            ..settings
+        });
     }
+    editor.lines.point_box.drag = drag;
     let k = values.k;
     for edit in edits {
         apply(editor, k, edit);
     }
+}
+
+/// The collapsed box: a small tab at `place`, true when it is clicked.
+fn tab(ui: &Ui, place: [f32; 2], label: &str) -> bool {
+    let mut clicked = false;
+    ui.window("###edit_point_tab")
+        .flags(
+            WindowFlags::NO_SAVED_SETTINGS
+                | WindowFlags::ALWAYS_AUTO_RESIZE
+                | WindowFlags::NO_FOCUS_ON_APPEARING
+                | WindowFlags::NO_COLLAPSE
+                | WindowFlags::NO_TITLE_BAR,
+        )
+        .position(place, Condition::Always)
+        .bg_alpha(0.8)
+        .build(|| {
+            clicked = ui.small_button(format!("{label} +##opentab"));
+            if ui.is_item_hovered() {
+                ui.tooltip_text("Open the box with this point's numbers (F2).");
+            }
+        });
+    clicked
 }
 
 enum Edit {
@@ -230,6 +293,36 @@ enum Edit {
     Radius(i32),
     Kerb(i32),
     Width(f64),
+}
+
+/// A slider under a field over `range` (metres): dragging shows the value on it, and letting go
+/// gives the value to set (one undo step). `rest` is the rule that settles a dragged value, as
+/// the Item panel's slider has it.
+fn slider(
+    ui: &Ui,
+    drag: &mut Option<(&'static str, f32)>,
+    id: &'static str,
+    shown: f64,
+    range: (f64, f64),
+    rest: impl Fn(f32) -> f32,
+) -> Option<f64> {
+    let mut value = match *drag {
+        Some((now, v)) if now == id => v,
+        _ => shown.clamp(range.0, range.1) as f32,
+    };
+    ui.set_next_item_width(ui.current_font_size() * SLIDER_WIDTH);
+    let moved = ui
+        .slider_config(format!("##{id}slider"), range.0 as f32, range.1 as f32)
+        .try_display_format("%.1f m")
+        .is_ok_and(|slider| slider.build(&mut value));
+    if moved {
+        *drag = Some((id, rest(value)));
+    }
+    if ui.is_item_deactivated_after_edit() {
+        let set = drag.take().map_or(value, |(_, v)| v);
+        return Some(f64::from(set));
+    }
+    None
 }
 
 /// One field: its new value in metres when it was typed and left (Enter, Tab or a click elsewhere)
@@ -274,8 +367,14 @@ fn palette(ui: &Ui, editor: &mut Editor) {
     let mut refusal: Option<String> = None;
     let state = &mut editor.lines.point_box;
     let (mut side, mut kerb) = (state.side, state.kerb);
-    ui.window("Junctions##edit_junctions")
+    // Folded or open as the player left it (the fold arrow is the window's own).
+    let drawn = ui
+        .window("Junctions##edit_junctions")
         .flags(WindowFlags::NO_SAVED_SETTINGS | WindowFlags::ALWAYS_AUTO_RESIZE)
+        .collapsed(
+            !super::interface::window_open("junctions"),
+            Condition::Always,
+        )
         .position([size * 16.0, size * 3.0], Condition::FirstUseEver)
         .build(|| {
             ui.text_disabled(match target {
@@ -325,6 +424,7 @@ fn palette(ui: &Ui, editor: &mut Editor) {
             }
             kerb = kerb.max(0.0);
         });
+    super::interface::set_window_open("junctions", drawn.is_some());
     let state = &mut editor.lines.point_box;
     state.side = side;
     state.kerb = kerb;

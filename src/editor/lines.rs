@@ -2258,8 +2258,7 @@ fn junction_corner_options(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[
     );
 }
 
-/// The most the bend radius slider reaches, in metres (the field takes more).
-const SLIDER_MOST_RADIUS: f64 = 100.0;
+use rc2k_core::stage_edit::line_tool::SLIDER_MOST_RADIUS;
 
 /// The pictures a new sidewalk starts with: the stage's textures of the kerb's face and the
 /// sidewalk's top (kerb first), brought in from a game stage that has them when the stage has not.

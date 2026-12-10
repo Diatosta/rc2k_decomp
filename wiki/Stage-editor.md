@@ -138,7 +138,7 @@ multiples of the text's height, so they grow with it.
   hover has the note and its explanation, so a panel shows more at once.
 
 The settings are the editor's own and are kept in `var/rc2k_editor_ui.toml` (`format = 1`, `scale`, `follow_height`, `compact`, and the
-[tour](#the-first-run-tour)'s `tour_seen` and the [second view](#the-second-view)'s `inset`, `inset_corner` and `inset_share`):
+[tour](#the-first-run-tour)'s `tour_seen` and the [second view](#the-second-view)'s `inset`, `inset_corner` and `inset_share`, and `point_box_open`, whether the [box at the chosen road point](#the-box-at-the-chosen-point) is open, `windows_open`, the editor's windows that are open, and `shelf_open`, the shelf's groups that are unfolded):
 
 <!-- example: editor_ui -->
 ```toml
@@ -150,9 +150,13 @@ tour_seen = false
 inset = true
 inset_corner = "top-right"   # top-left, top-right, bottom-left or bottom-right
 inset_share = 0.3            # the picture's width as a share of the free part of the view, 0.15 to 0.6
+point_box_open = false       # the box at the chosen road point: false is a small tab, true the open box
+windows_open = ["item", "browser", "shelf"]   # the windows left open: item, browser, shelf, help, outliner, sections, details, messages, paint, junctions, rallies
+shelf_open = ["Mod modes", "Workspaces", "Edit", "View", "Camera", "Stage and mod"]   # the shelf's groups left unfolded
 ```
 
 A file that cannot be read is refused with its reason on the Interface group, the first settings stand and the file is not written over.
+The editor remembers which of its windows (the Item panel, the texture browser, the tool shelf, help, the outliner, Sections, Stage details, Messages, the paint window, the Junctions palette) are open and which of the shelf's groups are unfolded: they come back as they were left, each change being written at once (the second view and the overview map keep theirs as before). A workspace put on still sets the windows it names. A file without these keys has the windows of a first run.
 The other windows of the debug UI keep their own size while the editor is closed.
 
 ### Workspaces
@@ -993,13 +997,13 @@ if the stage's course is not the file the pair was made for (another tool change
 
 ### The box at the chosen point
 
-Choose **one point** of a road line (the Lines tool) and a small box opens **beside the point in the view**; it follows the point as the view moves. It holds the fields that belong to a road point, so that they are at hand where the point is and not in a panel at the other side of the screen:
+Choose **one point** of a road line (the Lines tool) and a small **tab** ("Point 3 +") shows **beside the point in the view**; click it, or press **F2**, and it opens into a box with the fields (it is collapsed at first so that it does not pop up each time a point is placed). The box follows the point as the view moves. It holds the fields that belong to a road point, so that they are at hand where the point is and not in a panel at the other side of the screen:
 
 - **Height (m)**: the road's height at the point (a **Free** button next to it lets a fixed height go). Typing one fixes the height there, as the Item panel's Fixed height does.
 - **Bend radius (m)**: 0 for none. At a point that is a square junction corner, and on the first point of a side road, the field is the **Kerb radius (m)** instead (the radius of the corner's inside, or of the corners at the side road's mouth). A line's end points have no bend radius.
 - **Road width (m)**: the whole width of the road from the point on. It is the road's half width of the section that starts at the point (typing a width at a point where no section starts **starts one** there, as the road is just before it; the half width is kept between 2 and 10 m, so the width between 4 and 20 m, as the section's field in the Item panel is built).
 
-Under the fields it says how far along the road the point is. **Tab** goes to the next field, **Enter** sets the typed value (so does leaving the field with a click), **Escape** gives the typing up, and **F2** puts the cursor in the first field without the mouse. Every typed value is kept to the limits the Item panel's fields keep (a height to a thousand kilometres, a radius never below 0, the width as above); a bend radius under the road's least is refused when the road is built, as it is from the panel. A refusal of the road as it is, or of the junction in the palette the pointer is on, is written in red under the fields, at the point. The x closes the box until another point is chosen. The panel's fields and the status line's numbers stay as they were. The box is the same in every stage the Lines tool is up in, a stage of a mod made with New stage as the others.
+Under each field is a **slider** over the range the road allows (a height from -20 to 100 m, a radius to 100 m, a width over the widths a road can have; the bend radius slider rests at the road's least radius as the Item panel's does): dragging shows the value on the slider and letting go sets it, as one step for Ctrl+Z. Under the fields it says how far along the road the point is. **Tab** goes to the next field, **Enter** sets the typed value (so does leaving the field with a click), **Escape** gives the typing up, and **F2** puts the cursor in the first field without the mouse. Every typed value is kept to the limits the Item panel's fields keep (a height to a thousand kilometres, a radius never below 0, the width as above); a bend radius under the road's least is refused when the road is built, as it is from the panel. A refusal of the road as it is, or of the junction in the palette the pointer is on, is written in red under the fields, at the point. The x folds the box back into its tab. Whether it is open or a tab is remembered between sessions (`point_box_open` in the [interface settings](#size-of-the-interface-and-compact-mode)), and it stays as it was from point to point. The panel's fields and the status line's numbers stay as they were. The box is the same in every stage the Lines tool is up in, a stage of a mod made with New stage as the others.
 
 ### The Junctions palette
 
