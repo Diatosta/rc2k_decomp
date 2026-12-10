@@ -74,7 +74,7 @@ impl Entry {
             .sources
             .iter()
             .take(4)
-            .map(|s| s.stage.to_string())
+            .map(|s| super::words::stage(s.stage))
             .collect();
         let more = self.choice.sources.len().saturating_sub(stages.len());
         if more == 0 {

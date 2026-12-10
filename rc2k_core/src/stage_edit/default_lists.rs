@@ -1,5 +1,5 @@
 //! The lists the texture browser has of its own, made from the game's textures: water, shadows,
-//! roads, gravel, verges and trees. They are not the player's (nothing is added to them or taken away): a list
+//! roads, gravel, grass, verges and trees. They are not the player's (nothing is added to them or taken away): a list
 //! can be copied to a collection of the player's, which is then theirs to change.
 
 /// What is known of a texture's kind from the game's texture info.
@@ -16,6 +16,7 @@ pub enum DefaultList {
     Shadows,
     Roads,
     Gravel,
+    Grass,
     Verges,
     Trees,
 }
@@ -30,6 +31,8 @@ const WATER: u8 = 5;
 const ROAD: [u8; 2] = [1, 10];
 /// The surfaces of gravel and dust.
 const GRAVEL: [u8; 2] = [2, 6];
+/// The surface kind of grass.
+const GRASS: u8 = 7;
 /// The surfaces of a verge: mud, snow, grass, rough, ice, thick snow, snow gravel.
 const VERGE: [u8; 7] = [3, 4, 7, 8, 9, 11, 12];
 
@@ -43,11 +46,12 @@ const TREES: [u32; 34] = [
 ];
 
 impl DefaultList {
-    pub const ALL: [DefaultList; 6] = [
+    pub const ALL: [DefaultList; 7] = [
         DefaultList::Water,
         DefaultList::Shadows,
         DefaultList::Roads,
         DefaultList::Gravel,
+        DefaultList::Grass,
         DefaultList::Verges,
         DefaultList::Trees,
     ];
@@ -59,6 +63,7 @@ impl DefaultList {
             DefaultList::Shadows => "Shadows",
             DefaultList::Roads => "Roads (tarmac)",
             DefaultList::Gravel => "Gravel and dust",
+            DefaultList::Grass => "Grass",
             DefaultList::Verges => "Verges",
             DefaultList::Trees => "Trees",
         }
@@ -79,6 +84,7 @@ impl DefaultList {
             DefaultList::Water => any(&[WATER]),
             DefaultList::Roads => only(&ROAD),
             DefaultList::Gravel => only(&GRAVEL),
+            DefaultList::Grass => only(&[GRASS]),
             DefaultList::Verges => only(&VERGE),
             DefaultList::Shadows => SHADOW_PICTURES.contains(&(kind / 16)),
             DefaultList::Trees => TREES.contains(&kind),
@@ -147,6 +153,9 @@ mod tests {
         assert!(DefaultList::Gravel.has(0, &facts(&[2, 6])));
         assert!(!DefaultList::Roads.has(0, &facts(&[1, 7])));
         assert!(!DefaultList::Roads.has(0, &facts(&[0])));
+        assert!(DefaultList::Grass.has(0, &facts(&[0, 7])));
+        assert!(!DefaultList::Grass.has(0, &facts(&[7, 8])));
+        assert!(!DefaultList::Grass.has(0, &facts(&[2])));
         assert!(DefaultList::Verges.has(0, &facts(&[7, 8])));
         assert!(!DefaultList::Verges.has(0, &facts(&[1])));
     }

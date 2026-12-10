@@ -355,7 +355,7 @@ pub(super) fn body(ui: &Ui, editor: &mut Editor) {
          pictures are the base's. The boxes hold what the stage page shows: the base's values, \
          and in colour what this stage sets itself. A value left as the base's is not saved \
          (blank is the base's too).",
-            editor.stage
+            super::words::stage(editor.stage)
         ),
     );
     ui.separator();

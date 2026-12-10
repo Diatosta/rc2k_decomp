@@ -445,7 +445,7 @@ fn looks_to_take(own: &[u8]) -> Vec<Source> {
     for stage in rc2k_core::mods::rally::COURSES {
         if let Ok(prefs) = super::load::stage_prefs_file(stage) {
             sources.push(Source {
-                label: format!("The game's stage {stage}"),
+                label: format!("The game's stage {}", super::words::stage(stage)),
                 prefs: prefs.bytes().to_vec(),
             });
         }
@@ -555,7 +555,7 @@ pub(super) fn plan(editor: &Editor) -> Result<Plan, String> {
     {
         return Err(format!(
             "the mod {holder} gives stage {} its sections: a stage has one set of sections, so save into {holder}",
-            editor.stage
+            super::words::stage(editor.stage)
         ));
     }
     Ok(plan)
