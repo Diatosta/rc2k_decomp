@@ -21,6 +21,9 @@ const ITEM_WIDTH: f32 = 340.0;
 const SHELF_WIDTH: f32 = 190.0;
 const ITEM_SHARE: f32 = 0.42;
 const SHELF_SHARE: f32 = 0.26;
+/// The texture browser's window, in font heights: its height, and the least width it is docked with.
+const BROWSER_EMS: f32 = 17.0;
+const BROWSER_LEAST_EMS: f32 = 30.0;
 /// The look of the window's background.
 const BACKGROUND: f32 = 0.92;
 /// The colour of a refusal, of an ordinary line of the status bar and of the tool's keys.
@@ -41,6 +44,8 @@ pub(super) struct Frame {
     bar: f32,
     /// The space between a window and what is next to it.
     gap: f32,
+    /// The font size, the unit the docked windows' sizes are given in.
+    em: f32,
 }
 
 impl Frame {
@@ -54,6 +59,7 @@ impl Frame {
             top: size * 2.3,
             bar: ui.text_line_height_with_spacing() * 2.0 + size * 1.1,
             gap: size * 0.4,
+            em: size,
         }
     }
 
@@ -88,6 +94,38 @@ impl Frame {
     /// The tall panels' height: from under the mode's line to the status bar.
     fn panel_height(&self) -> f32 {
         (self.height - self.top - self.bar - self.gap).max(self.bar)
+    }
+
+    /// Where the texture browser is docked at first, and how big: under the view, between the shelf
+    /// and the Item panel (whichever are shown), above the status bar.
+    pub(super) fn browser_place(&self, shelf: bool, item: bool) -> ([f32; 2], [f32; 2]) {
+        let left = if shelf {
+            self.gap * 2.0 + self.shelf_width()
+        } else {
+            self.gap
+        };
+        let right = if item {
+            self.width - self.item_width() - self.gap * 2.0
+        } else {
+            self.width - self.gap
+        };
+        let wide = (right - left).max(BROWSER_LEAST_EMS * self.em);
+        let high = (BROWSER_EMS * self.em).min(self.panel_height());
+        (
+            [left, self.height - self.bar - self.gap - high],
+            [wide, high],
+        )
+    }
+
+    /// Where the windows under the mode's line start.
+    pub(super) fn top(&self) -> f32 {
+        self.top
+    }
+
+    /// The height from under the mode's line to the docked texture browser: the room the windows
+    /// that open over the view have at first.
+    pub(super) fn above_dock(&self) -> f32 {
+        (self.height - self.bar - self.gap * 2.0 - BROWSER_EMS * self.em - self.top).max(self.bar)
     }
 
     fn item_width(&self) -> f32 {
@@ -168,9 +206,16 @@ fn windows(ui: &Ui, editor: &mut Editor) {
     if editor.panels.shelf {
         shelf(ui, editor, &frame, refit);
     }
+    // The browser comes before the Item panel: a texture clicked for a "Pick..." button there is
+    // taken by the button in the same frame.
+    if editor.tool != Tool::Line {
+        editor.texture_pick.disarm();
+    }
+    super::browser::window(ui, editor, &frame, refit);
     if editor.panels.item {
         item(ui, editor, &frame, refit);
     }
+    editor.texture_pick.forget_given();
     super::paint::window(ui, editor);
     status_bar(ui, editor, &frame);
     if editor.sections.open {
@@ -534,7 +579,7 @@ fn sections(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
     let (at, put) = frame.place(&editor.panels.sections_at, ui, first, when);
     let (size, grown) = frame.sized(
         &editor.panels.sections_at,
-        [width, frame.panel_height() * 0.9],
+        [width, (frame.panel_height() * 0.9).min(frame.above_dock())],
         when,
     );
     let mut open = true;
@@ -568,7 +613,7 @@ fn details(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
     let (at, put) = frame.place(&editor.panels.details_at, ui, first, when);
     let (size, grown) = frame.sized(
         &editor.panels.details_at,
-        [width, frame.panel_height() * 0.7],
+        [width, (frame.panel_height() * 0.7).min(frame.above_dock())],
         when,
     );
     let mut open = true;

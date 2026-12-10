@@ -488,6 +488,8 @@ pub struct Editor {
     pub textures: Vec<TextureEntry>,
     /// The texture chosen in the list.
     pub chosen_texture: Option<u16>,
+    /// The "Pick..." button that waits for the next texture clicked in the browser.
+    pub texture_pick: super::texture_pick::TexturePick,
     /// The texture to add to the stage's table (a stage of the game, and the number of the texture
     /// in its table) as the panel's inputs have it.
     pub add_from: (i32, i32),
@@ -583,6 +585,8 @@ pub struct Editor {
 pub struct Panels {
     /// The right panel (N): the selection, the face, the tool's options, the textures.
     pub item: bool,
+    /// The texture browser's window (K).
+    pub browser: bool,
     /// The left tool shelf (T).
     pub shelf: bool,
     /// The help window (F1).
@@ -596,6 +600,7 @@ pub struct Panels {
     /// The windows' places, kept on the display.
     pub shelf_at: super::float::Float,
     pub item_at: super::float::Float,
+    pub browser_at: super::float::Float,
     pub help_at: super::float::Float,
     pub sections_at: super::float::Float,
     pub details_at: super::float::Float,
@@ -605,6 +610,7 @@ impl Default for Panels {
     fn default() -> Self {
         Self {
             item: true,
+            browser: true,
             shelf: true,
             help: false,
             help_topic: 0,
@@ -612,6 +618,7 @@ impl Default for Panels {
             refit: false,
             shelf_at: Default::default(),
             item_at: Default::default(),
+            browser_at: Default::default(),
             help_at: Default::default(),
             sections_at: Default::default(),
             details_at: Default::default(),

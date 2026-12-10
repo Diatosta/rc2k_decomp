@@ -2030,7 +2030,7 @@ fn put_object(editor: &mut Editor, at: Point, ground: u32) {
 fn new_look(editor: &mut Editor) -> Option<Look> {
     if editor.new_look.texture == 0 {
         editor.refuse(
-            "not made: choose a texture for what is new first (the Textures list, or \"Copy the picked face's look\")",
+            "not made: choose a texture for what is new first (the Textures window, or \"Copy the picked face's look\")",
         );
         return None;
     }

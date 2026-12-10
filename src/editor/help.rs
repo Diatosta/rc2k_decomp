@@ -131,7 +131,7 @@ const TOPICS: [Topic; 20] = [
             Block::Heading("New face"),
             Block::Bullets(&[
                 "1. Pick the New face tool (2).",
-                "2. Choose a texture (click one in the Textures section, or copy the picked face's look).",
+                "2. Choose a texture (click one in the Textures window, or copy the picked face's look).",
                 "3. Click the ground for each corner round the edge.",
                 "4. Click the first corner again to close the face (or press Enter or Make the face); three corners make a triangle.",
             ]),
@@ -206,7 +206,7 @@ const TOPICS: [Topic; 20] = [
         blocks: &[
             Block::Heading("A wall line"),
             Block::Text(
-                "A wall's picture is chosen like a face's: click a texture in the Textures list (the number field is the other way). The buttons Fence, Wall, Stands and Tree wall set the wall's size and make (Tree wall takes its layers from the Trees list). A wall with a Thickness above 0 is a solid block: Stands puts it centred on the line or to its left or right, and Sides and Top are two pictures, each chosen with its own button. \"Wall line from the picked faces' corners\" starts a wall line through the corners, at the foot, of the faces selected (a wall's faces: its points on the foot in order, with the wall's picture, height and layers taken at once).",
+                "A wall's picture is chosen like a face's: click a texture in the Textures window, or press the picture's \"Pick...\" button and then click one (the number field is the other way). The buttons Fence, Wall, Stands and Tree wall set the wall's size and make (Tree wall takes its layers from the Trees list). A wall with a Thickness above 0 is a solid block: Stands puts it centred on the line or to its left or right, and Sides and Top are two pictures, each chosen with its own \"Pick...\" button. \"Wall line from the picked faces' corners\" starts a wall line through the corners, at the foot, of the faces selected (a wall's faces: its points on the foot in order, with the wall's picture, height and layers taken at once).",
             ),
             Block::Bullets(&[
                 "A preset is the whole look of a wall: the layers' heights and the pictures along the wall (its columns), how each picture lies, the post spacing, the thickness and whether the car meets it. A picture the stage lacks is added to the stage.",
@@ -256,7 +256,7 @@ const TOPICS: [Topic; 20] = [
         name: "Textures",
         blocks: &[
             Block::Bullets(&[
-                "The Textures section of the Item panel shows the picked face's pictures and a grid of every texture of the game and the enabled mods.",
+                "The Textures window (K) is a grid of every texture of the game and the enabled mods, docked under the view; the Item panel's Textures section shows the picked face's pictures.",
                 "Filter the grid, size it, hover a texture for where it comes from.",
                 "Click a texture to put it on the selected faces; star it as a favourite; right-click it to add it to a collection.",
                 "A stage of a mod may add textures of other stages (a click does it) or of your own pictures.",

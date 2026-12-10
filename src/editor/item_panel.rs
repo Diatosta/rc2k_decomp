@@ -32,10 +32,6 @@ pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
     }
     if editor.tool == Tool::Line {
         tool_section(ui, editor);
-        // The list that chooses a fence's picture follows the fence's options, where it is seen.
-        if ui.collapsing_header("Textures", TreeNodeFlags::DEFAULT_OPEN) {
-            browser::section(ui, editor);
-        }
     }
     if ui.collapsing_header("Item", TreeNodeFlags::DEFAULT_OPEN) {
         selection(ui, editor);
@@ -59,7 +55,7 @@ pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
         && editor.tool != Tool::Line
         && ui.collapsing_header("Textures", TreeNodeFlags::DEFAULT_OPEN)
     {
-        browser::section(ui, editor);
+        browser::face_textures(ui, editor);
     }
     if !matches!(editor.tool, Tool::Line | Tool::Sculpt) {
         tool_section(ui, editor);

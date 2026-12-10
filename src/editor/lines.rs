@@ -7,7 +7,7 @@
 
 use super::panel::{Screen, along, game_place, outline, said, units_text};
 use super::state::{Editor, Tool};
-use crate::platform::ffi::imgui::ui::{MouseButton, TreeNodeFlags, Ui};
+use crate::platform::ffi::imgui::ui::{MouseButton, StyleColor, TreeNodeFlags, Ui};
 use rc2k_core::race::extended_course::Extras;
 use rc2k_core::stage_edit::build::TWO_SIDED;
 use rc2k_core::stage_edit::handle::{self, Axis};
@@ -47,6 +47,9 @@ const OUTLINE_EXTRA: f32 = 3.0;
 const CHOSEN: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 const FLAGGED: [f32; 4] = [1.0, 0.15, 0.15, 1.0];
 const WARNING: [f32; 4] = [1.0, 0.75, 0.25, 1.0];
+/// The colour of a "Pick..." button while it waits for a texture, and the name of the layer's one.
+const PICKING: [f32; 4] = [0.65, 0.5, 0.1, 1.0];
+const LAYER_PICK: &str = "Add a layer";
 /// The mark of a point that starts a section of the road.
 const SECTION: [f32; 4] = [1.0, 0.45, 0.9, 1.0];
 /// A fence line that snaps to the ground's corners: its points and the way along the ground's edges.
@@ -1479,8 +1482,8 @@ fn wall_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Wall) {
         ui.text_colored(
             WARNING,
             "This wall has no picture yet. Choose a look above, or pick the wall to copy (Move tool, its faces) and press \
-             \"Take the layers from the picked wall\", or click a texture in the Textures list and \
-             press \"Use the chosen texture\".",
+             \"Take the layers from the picked wall\", or press a \
+             \"Pick...\" button under Customise and click a texture in the Textures window.",
         );
     }
     if ui.collapsing_header(
@@ -1938,8 +1941,23 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
     }
 }
 
-/// A look's picture, its texture number and the button that gives it the chosen texture. `none` says
-/// what texture 0 is.
+/// The "Pick..." button of the place `name`: it arms the texture browser (the next texture clicked
+/// there is given to the place) and is lit while it waits. True when it was pressed.
+fn pick_button(ui: &Ui, editor: &Editor, name: &str, label: &str) -> bool {
+    let waiting = editor.texture_pick.armed() == Some(name);
+    let _lit = waiting.then(|| ui.push_style_color(StyleColor::Button, PICKING));
+    let pressed = ui.button(if waiting { "Picking... (Esc)" } else { label });
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "Then click a texture in the Textures window: it goes here (Escape gives up).",
+        );
+    }
+    pressed
+}
+
+/// A look's picture, its texture number and the button that picks its texture in the browser. `none`
+/// says what texture 0 is.
 pub(super) fn look_picker(
     ui: &Ui,
     editor: &mut Editor,
@@ -1972,22 +1990,17 @@ pub(super) fn look_picker(
         } else {
             format!("{name}: texture {}", look.texture)
         });
-        let chosen = editor
-            .chosen_texture
-            .filter(|&t| t != 0)
-            .or((editor.new_look.texture != 0).then_some(editor.new_look.texture));
-        let none_chosen = chosen
-            .is_none()
-            .then_some("click a texture in Textures first");
-        if super::greyed::unless(ui, none_chosen, || ui.button("Use the chosen texture"))
-            && let Some(texture) = chosen
-        {
-            set(
-                editor,
-                rc2k_core::stage_edit::look::Look { texture, ..look },
-            );
+        if pick_button(ui, editor, name, "Pick...") {
+            editor.texture_pick.toggle(name);
+            editor.panels.browser = true;
         }
     });
+    if let Some(texture) = editor.texture_pick.take(name) {
+        set(
+            editor,
+            rc2k_core::stage_edit::look::Look { texture, ..look },
+        );
+    }
     let mut number = i32::from(look.texture);
     ui.set_next_item_width(ui.current_font_size() * 7.0);
     ui.input_int("Texture number##look", &mut number);
@@ -2586,11 +2599,11 @@ fn fence_bands(ui: &Ui, editor: &mut Editor, fence: Wall) {
     }
     {
         let _off = ui.begin_disabled_with_cond(used + 1 >= MOST_BANDS);
-        if ui.button("Add a layer (with the chosen texture)") {
-            let texture = editor
-                .chosen_texture
-                .filter(|&t| t != 0)
-                .unwrap_or(fence.texture);
+        if pick_button(ui, editor, LAYER_PICK, "Add a layer: pick...") {
+            editor.texture_pick.toggle(LAYER_PICK);
+            editor.panels.browser = true;
+        }
+        if let Some(texture) = editor.texture_pick.take(LAYER_PICK) {
             edit(editor, |l, _| {
                 l.spec = Spec::Wall(line_tool::with_layer_added(fence, used, texture));
             });

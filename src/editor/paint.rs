@@ -36,7 +36,7 @@ const STROKE_COLOUR: [f32; 4] = [1.0, 0.85, 0.2, 0.95];
 /// What a stroke gives.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum What {
-    /// The picture chosen in the Textures section.
+    /// The picture chosen in the Textures window.
     #[default]
     Picture,
     /// The look the eyedropper took (its ticked parts).
@@ -313,12 +313,12 @@ fn begin(editor: &mut Editor) {
     let what = editor.paint.what;
     match what {
         What::Picture if editor.chosen_texture.is_none_or(|t| t == 0) => {
-            editor.refuse("not painted: choose a picture in the Textures section first");
+            editor.refuse("not painted: choose a picture in the Textures window first");
             return;
         }
         What::Picture if editor.texture_target == super::over_ui::TextureTarget::Over => {
             editor.refuse(
-                "not painted: paint gives the face's own picture: choose \"Face's picture\" in the Textures section",
+                "not painted: paint gives the face's own picture: choose \"Face's picture\" in the Textures window",
             );
             return;
         }

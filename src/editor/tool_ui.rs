@@ -31,7 +31,7 @@ fn new_look_summary(ui: &Ui, editor: &Editor) {
     if look.texture == 0 {
         ui.text_colored(
             WARNING,
-            "New faces: no texture chosen yet (click a texture in the Textures section, or copy the picked face's look)",
+            "New faces: no texture chosen yet (click a texture in the Textures window, or copy the picked face's look)",
         );
     } else {
         ui.text(format!(
