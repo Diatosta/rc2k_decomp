@@ -26,9 +26,26 @@ pub fn parse(text: &str) -> Option<([f64; 3], f64, f64)> {
         .then_some(([x, y, z], yaw, pitch))
 }
 
+/// Whether the camera is still to be put behind the car once a course has been (re)loaded into
+/// the open editor: when it was asked for and not yet done (a course loaded again before the
+/// first frame must not lose the first view: the camera would stay where it starts, outside the
+/// course), or when the loaded course is a new blank one.
+pub fn behind_car_after_load(still_asked: bool, fresh_blank: bool) -> bool {
+    still_asked || fresh_blank
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_first_view_not_yet_made_survives_a_reload() {
+        assert!(behind_car_after_load(true, false));
+        assert!(behind_car_after_load(false, true));
+        assert!(behind_car_after_load(true, true));
+        // A view the player moved is kept by an ordinary reload.
+        assert!(!behind_car_after_load(false, false));
+    }
 
     #[test]
     fn a_view_reads_back_what_was_written() {
