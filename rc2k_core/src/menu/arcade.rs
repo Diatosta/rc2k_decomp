@@ -10,8 +10,52 @@ pub const LEVELS: u32 = 5;
 /// menu's "start" item, the others its levels 1 .. 5).
 pub const FIRST_MOD_LEVEL: u32 = 6;
 
-/// The most mod rallies the arcade's level choice has room for (items 7 to 12 of its menu).
-pub const MOST_MOD_LEVELS: usize = 6;
+/// The mods' levels the level choice shows at once: its items 7 to 12. More levels are on further
+/// pages of the same six items.
+pub const LEVELS_PER_PAGE: usize = 6;
+
+/// The most mod levels the arcade has room for (sixteen pages of the level choice).
+pub const MOST_MOD_LEVELS: usize = 16 * LEVELS_PER_PAGE;
+
+/// How many pages of the level choice `count` mod levels fill (at least one: the game's own levels
+/// are on it whatever the mods make).
+pub fn level_pages(count: usize) -> usize {
+    count.div_ceil(LEVELS_PER_PAGE).max(1)
+}
+
+/// A page of the level choice kept to the pages there are for `count` mod levels.
+pub fn clamp_page(page: usize, count: usize) -> usize {
+    page.min(level_pages(count) - 1)
+}
+
+/// The page after (`up`) or before `page`, round the ends.
+pub fn step_page(page: usize, count: usize, up: bool) -> usize {
+    let pages = level_pages(count);
+    let page = clamp_page(page, count);
+    if up {
+        (page + 1) % pages
+    } else {
+        (page + pages - 1) % pages
+    }
+}
+
+/// How many of the six mod items of `page` have a level, out of `count` levels.
+pub fn items_on_page(page: usize, count: usize) -> usize {
+    count
+        .saturating_sub(page * LEVELS_PER_PAGE)
+        .min(LEVELS_PER_PAGE)
+}
+
+/// The mods' level (its place among them) that mod item `slot` (from 0, items 7 to 12) of `page`
+/// stands for, if `count` levels reach it.
+pub fn level_of_slot(page: usize, slot: usize, count: usize) -> Option<usize> {
+    (slot < items_on_page(page, count)).then_some(page * LEVELS_PER_PAGE + slot)
+}
+
+/// The page of the level choice that shows the mods' level `n`.
+pub fn page_of_level(n: usize) -> usize {
+    n / LEVELS_PER_PAGE
+}
 
 /// The mods' level (its place among the levels the mods' rallies make, `mod_levels`) an arcade level
 /// is, if it is one.
@@ -137,7 +181,8 @@ mod tests {
         assert_eq!(mod_level_of(5), None);
         assert_eq!(mod_level_of(6), Some(0));
         assert_eq!(mod_level_of(11), Some(5));
-        assert_eq!(mod_level_of(12), None);
+        assert_eq!(mod_level_of(12), Some(6));
+        assert_eq!(mod_level_of(FIRST_MOD_LEVEL + MOST_MOD_LEVELS as u32), None);
     }
 
     #[test]
@@ -165,11 +210,39 @@ mod tests {
                 },
             ]
         );
-        // Six drives fill the arcade's room, and nothing after them has a level.
+        // Six drives are six levels, and the arcade's room ends the levels there are.
         let levels = mod_levels([6, 0]);
-        assert_eq!(levels.len(), MOST_MOD_LEVELS);
-        assert!(levels.iter().all(|l| l.rally() == 0));
+        assert_eq!(levels.len(), 7);
+        assert_eq!(
+            mod_levels(vec![0; MOST_MOD_LEVELS + 5]).len(),
+            MOST_MOD_LEVELS
+        );
         assert_eq!(mod_levels([]), Vec::new());
+    }
+
+    #[test]
+    fn the_level_choice_pages_hold_every_mod_level() {
+        assert_eq!(level_pages(0), 1);
+        assert_eq!(level_pages(6), 1);
+        assert_eq!(level_pages(7), 2);
+        assert_eq!(level_pages(MOST_MOD_LEVELS), 16);
+        assert_eq!(items_on_page(0, 7), 6);
+        assert_eq!(items_on_page(1, 7), 1);
+        assert_eq!(items_on_page(2, 7), 0);
+        // The six items show the level of their place on the page; those past the levels none.
+        assert_eq!(level_of_slot(0, 5, 7), Some(5));
+        assert_eq!(level_of_slot(1, 0, 7), Some(6));
+        assert_eq!(level_of_slot(1, 1, 7), None);
+        assert_eq!(level_of_slot(0, 0, 0), None);
+        assert_eq!(page_of_level(5), 0);
+        assert_eq!(page_of_level(6), 1);
+        // The pages go round, and a page past the last is the last.
+        assert_eq!(step_page(0, 13, true), 1);
+        assert_eq!(step_page(2, 13, true), 0);
+        assert_eq!(step_page(0, 13, false), 2);
+        assert_eq!(step_page(5, 13, false), 1);
+        assert_eq!(step_page(0, 3, true), 0);
+        assert_eq!(clamp_page(9, 7), 1);
     }
 
     #[test]

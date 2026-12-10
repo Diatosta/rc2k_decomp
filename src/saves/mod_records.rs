@@ -376,7 +376,7 @@ fn made_up_scores(o: &Owners<'static>, k: usize) -> Result<(), Refused> {
 }
 
 /// Made-up arcade scores for the mods' level `level`, as the game makes its levels' (from 100,000
-/// down, a random driver each). The arcade has room for the first six levels of the mods.
+/// down, a random driver each). The arcade has room for the first 96 levels of the mods.
 fn made_up_level_scores(o: &Owners<'static>, level: usize) -> Result<(), Refused> {
     use crate::saves::default_times::{GameSource, to_nowhere};
     if level >= rc2k_core::menu::arcade::MOST_MOD_LEVELS {

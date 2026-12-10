@@ -41,7 +41,10 @@ pub fn draw_time_trial_stage_info(
         TITLE_X,
         GROUP_TITLE_Y,
     )?;
-    race.shared.state.data_mut().settings.direction = sel.group;
+    race.shared.state.data_mut().settings.direction = system
+        .records()
+        .stage_tables()
+        .direction_of(sel.record, sel.group);
     label(
         o.string_owners(),
         canvas,

@@ -1,9 +1,10 @@
-//! The arcade start menu's level items (five of the game's, six for the mods' rallies): a level not yet open (the unlock cheat off and its
+//! The arcade start menu's level items (five of the game's, the mods' levels six at a time): a level not yet open (the unlock cheat off and its
 //! opened byte not 1) plays the closed sound; an open one is started at its first stage and the
 //! arcade event runs.
 
 use crate::errors::Refused;
 use crate::owners::Owners;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Arcade level `level` (1 .. 5).
 pub fn arcade_level(o: Owners<'static>, level: u32) -> Result<(), Refused> {
@@ -28,19 +29,94 @@ pub fn arcade_level(o: Owners<'static>, level: u32) -> Result<(), Refused> {
     crate::menu::arcade_event::arcade_event(o)
 }
 
-/// Whether the level item `item` (7 to 12) is one of the mods' that has no level.
-pub(super) fn mod_level_hidden(item: u32) -> bool {
-    item - rc2k_core::menu::arcade::FIRST_MOD_LEVEL > crate::mods::arcade_level_count() as u32
+/// Set when the page changed and the level choice has to be set up again with it.
+static PAGE_TURNED: AtomicBool = AtomicBool::new(false);
+
+/// The page of the level choice, kept to the pages the mods in force make.
+pub(super) fn page() -> usize {
+    crate::mods::arcade_page()
 }
 
-/// The mods' level `n` (1 .. 6, the menu's items 7 to 12): open from the start, with no secret car.
-/// Refused when there is no such level (the item is left out of the menu, so no move reaches it).
+/// The mods' level (from 0) that the level choice's item `item` (7 to 12) stands for on the page
+/// shown, if there is one.
+pub(super) fn level_of_item(item: u32) -> Option<usize> {
+    let slot = item.checked_sub(rc2k_core::menu::arcade::FIRST_MOD_LEVEL + 1)?;
+    rc2k_core::menu::arcade::level_of_slot(page(), slot as usize, crate::mods::arcade_level_count())
+}
+
+/// Whether the level item `item` (7 to 12) is one of the mods' that has no level on this page.
+pub(super) fn mod_level_hidden(item: u32) -> bool {
+    level_of_item(item).is_none()
+}
+
+/// Whether the mods in force make the arcade level `level` (the game's numbering: 6 on).
+pub(super) fn mod_level_exists(level: u32) -> bool {
+    rc2k_core::menu::arcade::mod_level_of(level)
+        .is_some_and(|n| n < crate::mods::arcade_level_count())
+}
+
+/// The level choice goes to the page after or before (round the ends), keeping the highlight on
+/// the same item, or the last that has a level on the new page. Nothing with one page.
+pub(super) fn turn_page(o: Owners<'static>, up: bool) {
+    use rc2k_core::menu::arcade::{
+        FIRST_MOD_LEVEL, LEVELS_PER_PAGE, items_on_page, level_pages, step_page,
+    };
+    let count = crate::mods::arcade_level_count();
+    if level_pages(count) < 2 {
+        return;
+    }
+    let was = page();
+    let now = step_page(was, count, up);
+    crate::mods::set_arcade_page(now);
+    PAGE_TURNED.store(true, Ordering::Relaxed);
+    let screens = &o.menus.screens;
+    let item = screens.loop_flags.read().item;
+    let first = FIRST_MOD_LEVEL + 1;
+    if (first..first + LEVELS_PER_PAGE as u32).contains(&item) {
+        let last = items_on_page(now, count).max(1) as u32 - 1;
+        let item = first + (item - first).min(last);
+        screens.loop_flags.write().item = item;
+        screens.items.set_current(
+            crate::menu::screen_items_store::slot::ARCADE_SELECT_LEVEL,
+            item,
+        );
+    }
+    crate::sound::play_menu_sound::play_menu_sound(
+        o.sound,
+        o.audio,
+        o.menus,
+        &o.system.session.picture_clock,
+        1,
+    );
+}
+
+/// Page Up or Page Down on a menu: the arcade's level choice turns its page, any other menu has
+/// none.
+pub(super) fn page_key(o: Owners<'static>, up: bool) {
+    if o.menus.screens.carousel.read().menu
+        == rc2k_core::scene::carousel::CarouselMenu::ArcadeSelectLevel
+    {
+        turn_page(o, up);
+    }
+}
+
+/// Whether the page was turned since the level choice was set up: it is set up again, once.
+pub(super) fn take_page_turned() -> bool {
+    PAGE_TURNED.swap(false, Ordering::Relaxed)
+}
+
+/// The mods' level that item `n` (1 .. 6) of the level choice's page stands for: open from the
+/// start, with no secret car. Refused when there is no such level (the item is left out of the menu,
+/// so no move reaches it).
 pub fn mod_arcade(o: Owners<'static>, n: u32) -> Result<(), Refused> {
     use rc2k_core::menu::arcade::FIRST_MOD_LEVEL;
-    if mod_level_hidden(n + FIRST_MOD_LEVEL) {
+    let Some(level) = level_of_item(n + FIRST_MOD_LEVEL) else {
         return Err(crate::errors::BadInput("an arcade level of a mod that is not there").into());
-    }
-    o.menus.play.arcade.start_level(FIRST_MOD_LEVEL + n - 1);
+    };
+    o.menus
+        .play
+        .arcade
+        .start_level(FIRST_MOD_LEVEL + level as u32);
     crate::menu::take_player1_units::take_player1_units(o.strings, o.data)?;
     crate::menu::arcade_event::arcade_event(o)
 }
@@ -64,8 +140,8 @@ pub(super) fn race_level(o: Owners<'static>, level: u32) -> u32 {
     rc2k_core::menu::arcade::rival_level(table.original_slots[first])
 }
 
-/// Before a mod level's race: each stage is driven the way its rally says, the other way round
-/// with the cheat that turns the arcade's stages round.
+/// Before a mod level's race: each stage is driven the other way from its rally's file (the arcade
+/// is the second stage set), the way round again with the cheat that turns the arcade's stages round.
 pub(super) fn set_mod_direction(o: Owners<'static>) -> Result<(), Refused> {
     set_table_shift(o);
     let (level, stage) = o.menus.play.arcade.position();
@@ -74,9 +150,8 @@ pub(super) fn set_mod_direction(o: Owners<'static>) -> Result<(), Refused> {
     }
     let stages = &*o.system.records().stage_tables();
     let record = crate::records::stages_store::row(stages, stages.level_table(level)?, stage)?;
-    let cheat = o.data.cheats.read().cheats & rc2k_core::menu::arcade_event::CHEAT != 0;
     o.race.shared.state.data_mut().settings.direction =
-        stages.direction_of(record, 1) ^ u32::from(cheat);
+        stages.direction_of(record, arcade_group(o));
     Ok(())
 }
 
