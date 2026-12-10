@@ -520,6 +520,10 @@ pub struct Editor {
     pub merge_picks: Vec<rc2k_core::stage_edit::weld::Corner>,
     /// The merge menu (Ctrl+J, Ctrl+Shift+J, the collapse button) is to be opened by the next
     /// frame, for what it merges, and whether it is open.
+    /// The command palette (Ctrl+Space).
+    pub palette: super::palette::State,
+    /// The right-click menu of the view.
+    pub context: super::context_menu::State,
     pub merge_ask: Option<rc2k_core::stage_edit::weld::MergeKind>,
     pub merge_open: bool,
     /// What the open merge menu merges.

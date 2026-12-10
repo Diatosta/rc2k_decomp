@@ -8,6 +8,10 @@ mod boxsel;
 #[cfg(debug_ui)]
 mod browser;
 #[cfg(debug_ui)]
+mod commands;
+#[cfg(debug_ui)]
+mod context_menu;
+#[cfg(debug_ui)]
 mod details_ui;
 #[cfg(debug_ui)]
 mod document_file;
@@ -70,6 +74,8 @@ mod overview;
 mod overview_map;
 #[cfg(debug_ui)]
 mod paint;
+#[cfg(debug_ui)]
+mod palette;
 #[cfg(debug_ui)]
 mod panel;
 #[cfg(debug_ui)]

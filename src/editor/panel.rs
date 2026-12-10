@@ -1635,6 +1635,7 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
         return;
     }
     if ui.io().want_capture_mouse() {
+        editor.context.press = None;
         return;
     }
     if super::sections_ui::pick_click(ui, screen, editor) {
@@ -1694,11 +1695,7 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
             ],
         );
     }
-    if ui.is_mouse_down(MouseButton::Right) {
-        let [dx, dy] = ui.io().mouse_delta();
-        editor.camera.yaw += f64::from(dx) * LOOK;
-        editor.camera.pitch -= f64::from(dy) * LOOK;
-    }
+    right_button(ui, screen, editor, at);
     if ui.is_mouse_clicked(MouseButton::Left) {
         let reach = GRAB * ui.current_font_size() / 13.0;
         if editor.tool == Tool::Line
@@ -1742,6 +1739,55 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
             combine: Combine::of_keys(ui.io().key_shift(), ui.io().key_ctrl()),
             shift: ui.io().key_shift(),
         });
+    }
+}
+
+/// The right button in the view: held and moved it turns the camera; pressed and let go without
+/// moving it opens the menu of the selection's commands (`right_click::CLICK_REACH`).
+fn right_button(ui: &Ui, screen: &Screen, editor: &mut Editor, at: [f32; 2]) {
+    use rc2k_core::stage_edit::right_click::{CLICK_REACH, Press};
+    if ui.is_mouse_clicked(MouseButton::Right) {
+        editor.context.press = Some(Press::begin(at));
+    }
+    let Some(press) = editor.context.press.as_mut() else {
+        return;
+    };
+    if ui.is_mouse_down(MouseButton::Right) {
+        let reach = CLICK_REACH * ui.current_font_size() / 13.0;
+        if press.follow(at, reach) {
+            let [dx, dy] = ui.io().mouse_delta();
+            editor.camera.yaw += f64::from(dx) * LOOK;
+            editor.camera.pitch -= f64::from(dy) * LOOK;
+        }
+        return;
+    }
+    let click = press.is_click();
+    editor.context.press = None;
+    if click {
+        if editor.tool == Tool::Move && editor.map.is_none() {
+            pick_for_menu(editor, screen, at);
+        }
+        editor.context.ask = true;
+    }
+}
+
+/// A right click on a face that is not selected picks it first (as Blender's does); one on a face
+/// of the selection, or on nothing, leaves the selection as it is.
+fn pick_for_menu(editor: &mut Editor, screen: &Screen, at: [f32; 2]) {
+    let game = [
+        f64::from(at[0] / screen.scale[0]),
+        f64::from(at[1] / screen.scale[1]),
+    ];
+    let Some(ray) = screen.projection.ray(game) else {
+        return;
+    };
+    let under = pick(&editor.image, &ray, |f| editor.pickable(f))
+        .first()
+        .map(|h| h.face);
+    if let Some(face) = under
+        && !editor.selected.contains(&face)
+    {
+        pick_at(editor, &screen.projection, game, false);
     }
 }
 

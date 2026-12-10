@@ -107,6 +107,19 @@ fn change(settings: UiSettings) {
     }
 }
 
+/// The size changed by `steps` (the commands' and the keys' way).
+pub(super) fn step_size(steps: i32) {
+    change(settings().stepped(steps));
+}
+
+/// The first size given back.
+pub(super) fn reset_size() {
+    change(UiSettings {
+        scale: UiSettings::default().scale,
+        ..settings()
+    });
+}
+
 /// The keys: Ctrl+plus and Ctrl+minus (the number row's or the keypad's) change the size by a step,
 /// Ctrl+0 gives the first size back. `pressed` says whether a key went down this frame.
 pub(super) fn take_keys(pressed: &dyn Fn(usize) -> bool) {
@@ -114,13 +127,10 @@ pub(super) fn take_keys(pressed: &dyn Fn(usize) -> bool) {
     let steps = i32::from(pressed(key::EQUALS) || pressed(key::KEYPAD_PLUS))
         - i32::from(pressed(key::MINUS) || pressed(key::KEYPAD_MINUS));
     if steps != 0 {
-        change(settings().stepped(steps));
+        step_size(steps);
     }
     if pressed(key::ZERO) {
-        change(UiSettings {
-            scale: UiSettings::default().scale,
-            ..settings()
-        });
+        reset_size();
     }
 }
 

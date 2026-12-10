@@ -3,6 +3,7 @@
 //! and the help in a window of its own (F1). The windows keep to the display's size and the
 //! places they are given are remembered by the debug UI's own settings.
 
+use super::commands;
 use super::panel::{
     Screen, blender_keys, close_question, merge_menu, mouse, overlay, picking_marks, redo,
     save_now, undo,
@@ -14,6 +15,7 @@ use crate::platform::ffi::imgui::ui::{
     Condition, ItemHoveredFlags, StyleColor, TreeNodeFlags, Ui, WindowFlags,
 };
 use rc2k_core::stage_edit::camera_view;
+use rc2k_core::stage_edit::commands::Cmd;
 use rc2k_core::stage_edit::weld::MergeKind;
 use rc2k_program::editor::mode::HostEdits;
 
@@ -192,6 +194,8 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
     windows(ui, editor);
     super::status::draw_toast(ui, editor);
     merge_menu(ui, editor);
+    super::context_menu::draw(ui, editor);
+    super::palette::draw(ui, editor);
     super::mod_ui::popup(ui, editor);
     super::mod_panel::revert_question(ui, editor);
     super::foreign_mod::question(ui, editor);
@@ -338,7 +342,7 @@ fn tool_bar(ui: &Ui, editor: &mut Editor) {
         save_now(editor);
     }
     if save_off.is_none() && ui.is_item_hovered() {
-        super::hint::tip(ui, format!("{what} (Ctrl+S)"));
+        super::hint::tip(ui, format!("{what} ({})", Cmd::Save.key_name()));
     }
     let can_undo = editor.can_undo();
     {
@@ -348,7 +352,7 @@ fn tool_bar(ui: &Ui, editor: &mut Editor) {
         }
     }
     if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-        super::hint::tip(ui, "Undo (Ctrl+Z)");
+        super::hint::tip(ui, Cmd::Undo.label_with_key());
     }
     let can_redo = editor.can_redo();
     {
@@ -358,16 +362,13 @@ fn tool_bar(ui: &Ui, editor: &mut Editor) {
         }
     }
     if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-        super::hint::tip(ui, "Redo (Ctrl+Y)");
+        super::hint::tip(ui, Cmd::Redo.label_with_key());
     }
     if bar_button(ui, full, 0, 2, "Help", editor.panels.help) {
-        editor.panels.help = !editor.panels.help;
-        if editor.panels.help {
-            editor.panels.help_topic = super::help::topic_of_tool(editor);
-        }
+        commands::run(editor, Cmd::Help);
     }
     if ui.is_item_hovered() {
-        super::hint::tip(ui, "Help (F1)");
+        super::hint::tip(ui, Cmd::Help.label_with_key());
     }
     if bar_button(ui, full, 1, 2, "Close", false) {
         editor.request_close();
@@ -426,68 +427,66 @@ fn shelf_groups(ui: &Ui, editor: &mut Editor) {
     }
 }
 
+/// A full-width button of the table's command: its label and key from the table, greyed with the
+/// reason (on hover) when the command cannot be run now. Returns whether it was pressed and whether
+/// it is hovered.
+fn command_button(
+    ui: &Ui,
+    editor: &mut Editor,
+    cmd: Cmd,
+    tip: Option<&str>,
+    on: bool,
+) -> (bool, bool) {
+    let why = commands::why_not(editor, cmd);
+    let label = commands::label(editor, cmd);
+    let off = ui.begin_disabled_with_cond(why.is_some());
+    let (pressed, hovered) = group_button(ui, &label, &cmd.key_name(), tip, on);
+    drop(off);
+    if hovered && let Some(why) = &why {
+        super::hint::tip(ui, format!("Not now: {why}"));
+    }
+    if pressed {
+        commands::run(editor, cmd);
+    }
+    (pressed, hovered)
+}
+
 /// Show hidden, the merges and the picture copy (taking away and hiding are the Item panel's).
 fn edit_group(ui: &Ui, editor: &mut Editor) {
-    if group_button(ui, "Show hidden", "Alt+H", None, false).0 {
-        editor.asks.hide = Some(false);
+    command_button(ui, editor, Cmd::ShowHidden, None, false);
+    command_button(ui, editor, Cmd::MergeCorners, None, false);
+    let (_, hovered) = command_button(
+        ui,
+        editor,
+        Cmd::MergePairs,
+        Some(
+            "Two rows of corners picked: each corner of the row picked first meets the corner across, and the faces left with no area are taken away.",
+        ),
+        false,
+    );
+    if hovered {
+        super::panel::show_pairs(editor, MergeKind::Pairs);
     }
-    {
-        let _off = ui.begin_disabled_with_cond(editor.merge_picks.len() < 2);
-        if group_button(ui, "Merge corners", "Ctrl+J", None, false).0 {
-            editor.asks.merge = Some(MergeKind::Corners);
-        }
+    let (_, hovered) = command_button(
+        ui,
+        editor,
+        Cmd::Collapse,
+        Some(
+            "A strip of faces picked: each shorter edge collapses to its top, its bottom or its middle, and the strip's faces are taken away.",
+        ),
+        false,
+    );
+    if hovered {
+        super::panel::show_pairs(editor, MergeKind::Collapse);
     }
-    {
-        let _off = ui.begin_disabled_with_cond(editor.merge_picks.len() < 4);
-        let (pressed, hovered) = group_button(
-            ui,
-            "Merge in pairs",
-            "Ctrl+Shift+J",
-            Some(
-                "Two rows of corners picked: each corner of the row picked first meets the corner across, and the faces left with no area are taken away.",
-            ),
-            false,
-        );
-        if hovered {
-            super::panel::show_pairs(editor, MergeKind::Pairs);
-        }
-        if pressed {
-            editor.asks.merge = Some(MergeKind::Pairs);
-        }
-    }
-    {
-        let _off = ui.begin_disabled_with_cond(editor.selected.is_empty());
-        let (pressed, hovered) = group_button(
-            ui,
-            "Collapse the faces",
-            "",
-            Some(
-                "A strip of faces picked: each shorter edge collapses to its top, its bottom or its middle, and the strip's faces are taken away.",
-            ),
-            false,
-        );
-        if hovered {
-            super::panel::show_pairs(editor, MergeKind::Collapse);
-        }
-        if pressed {
-            editor.asks.merge = Some(MergeKind::Collapse);
-        }
-    }
-    {
-        let _off = ui.begin_disabled_with_cond(editor.selected.len() < 2);
-        if group_button(
-            ui,
-            "Copy picture",
-            "Ctrl+T",
-            Some("The face clicked last gives its own picture to the other selected faces."),
-            false,
-        )
-        .0
-        {
-            super::panel::copy_picture(editor);
-        }
-    }
-    ui.text_disabled("G grabs with the mouse");
+    command_button(
+        ui,
+        editor,
+        Cmd::CopyPicture,
+        Some("The face clicked last gives its own picture to the other selected faces."),
+        false,
+    );
+    ui.text_disabled("G grabs with the mouse (Ctrl+Space: every command)");
 }
 
 /// What is drawn: the faces taken away, the wireframe, gaps, overlaps and a mod's overlays.
@@ -508,42 +507,13 @@ fn view_group(ui: &Ui, editor: &mut Editor) {
 /// The camera: where it is, the views along an axis, its speed and the view as text.
 fn camera_group(ui: &Ui, editor: &mut Editor) {
     let wide = ui.content_region_avail()[0];
-    if group_button(ui, "Behind the car", "C", None, false).0 {
-        editor.behind_car = true;
-    }
-    if group_button(
-        ui,
-        if editor.placing {
-            "Leave place mode"
-        } else {
-            "Place the car"
-        },
-        "P",
-        None,
-        editor.placing,
-    )
-    .0
-    {
-        super::place_car::toggle(editor);
-    }
-    if group_button(
-        ui,
-        if editor.map.is_some() {
-            "Back to the camera"
-        } else {
-            "The whole stage"
-        },
-        "M",
-        None,
-        editor.map.is_some(),
-    )
-    .0
-    {
-        editor.toggle_map();
-    }
-    if group_button(ui, "Map window", "Shift+M", None, editor.overview_map.open).0 {
-        editor.overview_map.toggle();
-    }
+    command_button(ui, editor, Cmd::BehindCar, None, false);
+    let placing = editor.placing;
+    command_button(ui, editor, Cmd::PlaceCar, None, placing);
+    let map = editor.map.is_some();
+    command_button(ui, editor, Cmd::WholeStage, None, map);
+    let window = editor.overview_map.open;
+    command_button(ui, editor, Cmd::MapWindow, None, window);
     view_buttons(ui, editor);
     let _wrap = ui.push_text_wrap_pos(0.0);
     ui.text_disabled(format!(

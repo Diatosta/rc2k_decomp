@@ -1,0 +1,954 @@
+//! The stage editors' one table of commands. Every action the editor offers (a button of the shelf
+//! or the Item panel, a key, a line of the right-click menu or the command palette) is a `Cmd`
+//! here, with its label, its key and its group written once; the windows, the help's key table, the
+//! palette and the menu all read this table, so a label or a key cannot differ between them. Whether
+//! a command can be run now (and why not) is the editor's to say, with the same rules that grey the
+//! buttons; what the table holds is the part that does not depend on the editor's state.
+//!
+//! The palette (opened with `PALETTE_KEY`) filters the commands, and the mods' own commands beside
+//! them, by what is typed (`filter`).
+
+/// The modifier bits of a `Chord`.
+pub const CTRL: u8 = 1;
+pub const SHIFT: u8 = 2;
+pub const ALT: u8 = 4;
+
+/// A key with its modifiers, as the table lists it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Chord {
+    /// `CTRL | SHIFT | ALT` bits.
+    pub modifiers: u8,
+    /// What the key is called on the screen: `J`, `Del`, `F5`, `[`.
+    pub key: &'static str,
+}
+
+impl Chord {
+    pub const fn plain(key: &'static str) -> Chord {
+        Chord { modifiers: 0, key }
+    }
+
+    pub const fn ctrl(key: &'static str) -> Chord {
+        Chord {
+            modifiers: CTRL,
+            key,
+        }
+    }
+
+    pub const fn shift(key: &'static str) -> Chord {
+        Chord {
+            modifiers: SHIFT,
+            key,
+        }
+    }
+
+    pub const fn alt(key: &'static str) -> Chord {
+        Chord {
+            modifiers: ALT,
+            key,
+        }
+    }
+
+    pub const fn ctrl_shift(key: &'static str) -> Chord {
+        Chord {
+            modifiers: CTRL | SHIFT,
+            key,
+        }
+    }
+
+    /// What the chord is called on the screen: `Ctrl+Shift+J`.
+    pub fn name(&self) -> String {
+        let mut name = String::new();
+        for (bit, word) in [(CTRL, "Ctrl+"), (ALT, "Alt+"), (SHIFT, "Shift+")] {
+            if self.modifiers & bit != 0 {
+                name.push_str(word);
+            }
+        }
+        name.push_str(self.key);
+        name
+    }
+}
+
+/// The key that opens the command palette. A mod's tool or command cannot take it: the keys a mod
+/// may name are letters, digits and F1 to F12 only.
+pub const PALETTE_KEY: Chord = Chord::ctrl("Space");
+
+/// Where a command is listed in the palette and the help.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Group {
+    File,
+    Tools,
+    Edit,
+    Picture,
+    Light,
+    View,
+    Camera,
+    Windows,
+    Interface,
+}
+
+impl Group {
+    pub const ALL: [Group; 9] = [
+        Group::File,
+        Group::Tools,
+        Group::Edit,
+        Group::Picture,
+        Group::Light,
+        Group::View,
+        Group::Camera,
+        Group::Windows,
+        Group::Interface,
+    ];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Group::File => "File",
+            Group::Tools => "Tools",
+            Group::Edit => "Edit",
+            Group::Picture => "Picture",
+            Group::Light => "Light",
+            Group::View => "View",
+            Group::Camera => "Camera",
+            Group::Windows => "Windows",
+            Group::Interface => "Interface",
+        }
+    }
+}
+
+/// How a command is made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// Done at once.
+    Run,
+    /// A key held while the mouse works (paint mode, the eyedropper): the palette says how.
+    Hold,
+}
+
+/// One entry of the table.
+#[derive(Clone, Copy, Debug)]
+pub struct Info {
+    pub cmd: Cmd,
+    pub label: &'static str,
+    pub group: Group,
+    pub chord: Option<Chord>,
+    /// What it does, in a few words (the help's key table and the palette's hint).
+    pub help: &'static str,
+    pub kind: Kind,
+    /// Whether it edits the stage or the selection: it waits while the whole stage is shown.
+    pub edits: bool,
+}
+
+const fn info(
+    cmd: Cmd,
+    label: &'static str,
+    group: Group,
+    chord: Option<Chord>,
+    help: &'static str,
+) -> Info {
+    Info {
+        cmd,
+        label,
+        group,
+        chord,
+        help,
+        kind: Kind::Run,
+        edits: false,
+    }
+}
+
+const fn edit(
+    cmd: Cmd,
+    label: &'static str,
+    group: Group,
+    chord: Option<Chord>,
+    help: &'static str,
+) -> Info {
+    Info {
+        edits: true,
+        ..info(cmd, label, group, chord, help)
+    }
+}
+
+const fn held(
+    cmd: Cmd,
+    label: &'static str,
+    group: Group,
+    chord: Chord,
+    help: &'static str,
+) -> Info {
+    Info {
+        kind: Kind::Hold,
+        edits: true,
+        ..info(cmd, label, group, Some(chord), help)
+    }
+}
+
+/// The commands. The order of the variants is the order of `TABLE`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Cmd {
+    Save,
+    Undo,
+    Redo,
+    Help,
+    CloseEditor,
+    ToolMove,
+    ToolFace,
+    ToolObject,
+    ToolLines,
+    ToolSculpt,
+    TakeAway,
+    Hide,
+    ShowHidden,
+    SelectNone,
+    SwitchPicking,
+    Grab,
+    MergeCorners,
+    MergePairs,
+    Collapse,
+    CopyPicture,
+    WallLineFromFaces,
+    PaintMode,
+    Eyedropper,
+    LayFromAbove,
+    LayAlong,
+    TurnLeft,
+    TurnRight,
+    FlipAlong,
+    FlipAcross,
+    MirrorAcross,
+    MirrorUpDown,
+    RepeatTwice,
+    RepeatHalf,
+    ShiftLeft,
+    ShiftRight,
+    ShiftUp,
+    ShiftDown,
+    Darken,
+    Lighten,
+    Wireframe,
+    Gaps,
+    Overlaps,
+    WholeStage,
+    MapWindow,
+    FrameFace,
+    BehindCar,
+    PlaceCar,
+    FasterFlying,
+    SlowerFlying,
+    PointBox,
+    ItemPanel,
+    Shelf,
+    Browser,
+    BiggerInterface,
+    SmallerInterface,
+    ResetInterface,
+}
+
+/// How many commands there are.
+pub const COUNT: usize = Cmd::ResetInterface as usize + 1;
+
+use Group::{Camera, Edit, File, Interface, Light, Picture, Tools, View, Windows};
+
+/// The table, in the order of `Cmd`.
+pub const TABLE: [Info; COUNT] = [
+    info(
+        Cmd::Save,
+        "Save",
+        File,
+        Some(Chord::ctrl("S")),
+        "saves the edits (and the mod's document)",
+    ),
+    info(
+        Cmd::Undo,
+        "Undo",
+        File,
+        Some(Chord::ctrl("Z")),
+        "takes the last step back (a new face is taken away whole)",
+    ),
+    info(
+        Cmd::Redo,
+        "Redo",
+        File,
+        Some(Chord::ctrl("Y")),
+        "puts the step back (Ctrl+Shift+Z does too)",
+    ),
+    info(
+        Cmd::Help,
+        "Help",
+        File,
+        Some(Chord::plain("F1")),
+        "opens the help",
+    ),
+    info(
+        Cmd::CloseEditor,
+        "Close the editor",
+        File,
+        None,
+        "closes the editor (it asks about edits not saved); Esc lets go first",
+    ),
+    info(
+        Cmd::ToolMove,
+        "Move tool",
+        Tools,
+        Some(Chord::plain("1")),
+        "pick, move and dress faces and corners",
+    ),
+    info(
+        Cmd::ToolFace,
+        "New face tool",
+        Tools,
+        Some(Chord::plain("2")),
+        "click corners to make a face",
+    ),
+    info(
+        Cmd::ToolObject,
+        "New object tool",
+        Tools,
+        Some(Chord::plain("3")),
+        "puts objects on the ground",
+    ),
+    info(
+        Cmd::ToolLines,
+        "Lines tool",
+        Tools,
+        Some(Chord::plain("4")),
+        "walls, fences, poles and roads drawn as lines",
+    ),
+    info(
+        Cmd::ToolSculpt,
+        "Sculpt tool",
+        Tools,
+        Some(Chord::plain("5")),
+        "raises and lowers the ground",
+    ),
+    edit(
+        Cmd::TakeAway,
+        "Take away",
+        Edit,
+        Some(Chord::plain("Del")),
+        "takes the picked faces away, again puts them back (a mode that deletes: deletes)",
+    ),
+    edit(
+        Cmd::Hide,
+        "Hide",
+        Edit,
+        Some(Chord::plain("H")),
+        "hides the picked faces in the view only",
+    ),
+    edit(
+        Cmd::ShowHidden,
+        "Show hidden",
+        Edit,
+        Some(Chord::alt("H")),
+        "shows the hidden faces again",
+    ),
+    info(
+        Cmd::SelectNone,
+        "Select nothing",
+        Edit,
+        Some(Chord::alt("A")),
+        "lets go of everything picked",
+    ),
+    info(
+        Cmd::SwitchPicking,
+        "Pick faces or corners",
+        Edit,
+        Some(Chord::plain("Tab")),
+        "switches between picking faces and corners",
+    ),
+    edit(
+        Cmd::Grab,
+        "Grab with the mouse",
+        Edit,
+        Some(Chord::plain("G")),
+        "moves the selection with the mouse (X, Y, Z lock an axis; a click keeps it)",
+    ),
+    edit(
+        Cmd::MergeCorners,
+        "Merge corners",
+        Edit,
+        Some(Chord::ctrl("J")),
+        "merges the picked corners (a menu: at first, last, middle)",
+    ),
+    edit(
+        Cmd::MergePairs,
+        "Merge in pairs",
+        Edit,
+        Some(Chord::ctrl_shift("J")),
+        "merges two rows of picked corners in pairs (a menu)",
+    ),
+    edit(
+        Cmd::Collapse,
+        "Collapse the faces",
+        Edit,
+        None,
+        "collapses the shorter edges of a strip of picked faces",
+    ),
+    edit(
+        Cmd::CopyPicture,
+        "Copy picture",
+        Edit,
+        Some(Chord::ctrl("T")),
+        "the face clicked last gives its picture to the other selected faces",
+    ),
+    edit(
+        Cmd::WallLineFromFaces,
+        "Wall line from these faces",
+        Edit,
+        None,
+        "starts a wall line through the picked faces' corners at the foot",
+    ),
+    held(
+        Cmd::PaintMode,
+        "Paint mode",
+        Edit,
+        Chord::plain("X"),
+        "hold it and sweep the left button over faces to give them the chosen picture, look or light",
+    ),
+    held(
+        Cmd::Eyedropper,
+        "Eyedropper",
+        Edit,
+        Chord::plain("I"),
+        "hold it and click a face to take its look; the clicks after give it (Esc puts it down)",
+    ),
+    edit(
+        Cmd::LayFromAbove,
+        "Lay the picture from above",
+        Picture,
+        Some(Chord::plain("L")),
+        "lays the picture from the world's x and z, as the neighbouring faces",
+    ),
+    edit(
+        Cmd::LayAlong,
+        "Lay the picture along the longest edge",
+        Picture,
+        Some(Chord::shift("L")),
+        "lays the picture with its right along the face's longest edge",
+    ),
+    edit(
+        Cmd::TurnLeft,
+        "Turn the picture left",
+        Picture,
+        Some(Chord::plain(",")),
+        "a quarter turn (comma and period jump between overlaps while those are shown)",
+    ),
+    edit(
+        Cmd::TurnRight,
+        "Turn the picture right",
+        Picture,
+        Some(Chord::plain(".")),
+        "a quarter turn",
+    ),
+    edit(
+        Cmd::FlipAlong,
+        "Flip the picture along the face",
+        Picture,
+        None,
+        "turns the picture the other way round along the longest edge",
+    ),
+    edit(
+        Cmd::FlipAcross,
+        "Flip the picture across the face",
+        Picture,
+        None,
+        "turns the picture the other way round across the face",
+    ),
+    edit(
+        Cmd::MirrorAcross,
+        "Mirror the picture across when it repeats",
+        Picture,
+        None,
+        "each repeated copy flipped sideways against its neighbour (a switch: again puts it off)",
+    ),
+    edit(
+        Cmd::MirrorUpDown,
+        "Mirror the picture up and down when it repeats",
+        Picture,
+        None,
+        "each repeated copy flipped up and down against its neighbour (a switch: again puts it off)",
+    ),
+    edit(
+        Cmd::RepeatTwice,
+        "Repeat the picture twice as often",
+        Picture,
+        Some(Chord::ctrl(".")),
+        "twice as many copies of the picture on the face",
+    ),
+    edit(
+        Cmd::RepeatHalf,
+        "Repeat the picture half as often",
+        Picture,
+        Some(Chord::ctrl(",")),
+        "half as many copies of the picture on the face",
+    ),
+    edit(
+        Cmd::ShiftLeft,
+        "Shift the picture's window left",
+        Picture,
+        Some(Chord::ctrl("Left")),
+        "moves the picture's window a share of its width",
+    ),
+    edit(
+        Cmd::ShiftRight,
+        "Shift the picture's window right",
+        Picture,
+        Some(Chord::ctrl("Right")),
+        "moves the picture's window a share of its width",
+    ),
+    edit(
+        Cmd::ShiftUp,
+        "Shift the picture's window up",
+        Picture,
+        Some(Chord::ctrl("Up")),
+        "moves the picture's window a share of its height",
+    ),
+    edit(
+        Cmd::ShiftDown,
+        "Shift the picture's window down",
+        Picture,
+        Some(Chord::ctrl("Down")),
+        "moves the picture's window a share of its height",
+    ),
+    edit(
+        Cmd::Darken,
+        "Light -",
+        Light,
+        Some(Chord::plain("[")),
+        "darkens the picked corners by the step",
+    ),
+    edit(
+        Cmd::Lighten,
+        "Light +",
+        Light,
+        Some(Chord::plain("]")),
+        "lightens the picked corners by the step",
+    ),
+    info(
+        Cmd::Wireframe,
+        "Wireframe",
+        View,
+        Some(Chord::plain("Z")),
+        "the wireframe round the camera",
+    ),
+    info(
+        Cmd::Gaps,
+        "Gaps in red",
+        View,
+        Some(Chord::plain("V")),
+        "edges no other face covers, in red",
+    ),
+    info(
+        Cmd::Overlaps,
+        "Overlaps in magenta",
+        View,
+        Some(Chord::plain("B")),
+        "faces lying on each other, in magenta",
+    ),
+    info(
+        Cmd::WholeStage,
+        "The whole stage",
+        View,
+        Some(Chord::plain("M")),
+        "every face at once from above (editing waits for the camera)",
+    ),
+    info(
+        Cmd::MapWindow,
+        "Map window",
+        View,
+        Some(Chord::shift("M")),
+        "a small map of the stage in a window",
+    ),
+    edit(
+        Cmd::FrameFace,
+        "Frame the picked face",
+        Camera,
+        Some(Chord::plain("F")),
+        "the camera in front of the picked face",
+    ),
+    info(
+        Cmd::BehindCar,
+        "Camera behind the car",
+        Camera,
+        Some(Chord::plain("C")),
+        "puts the camera behind the car",
+    ),
+    info(
+        Cmd::PlaceCar,
+        "Place the car",
+        Camera,
+        Some(Chord::plain("P")),
+        "click the ground or the road to put the car there; P or Escape leaves",
+    ),
+    info(
+        Cmd::FasterFlying,
+        "Fly faster",
+        Camera,
+        Some(Chord::plain("Keypad +")),
+        "the next flying speed",
+    ),
+    info(
+        Cmd::SlowerFlying,
+        "Fly slower",
+        Camera,
+        Some(Chord::plain("Keypad -")),
+        "the previous flying speed",
+    ),
+    info(
+        Cmd::PointBox,
+        "Numbers of the chosen road point",
+        Camera,
+        Some(Chord::plain("F2")),
+        "the cursor in the first field of the box beside the chosen road point (Lines tool)",
+    ),
+    info(
+        Cmd::ItemPanel,
+        "Item panel",
+        Windows,
+        Some(Chord::plain("N")),
+        "shows or hides the Item panel",
+    ),
+    info(
+        Cmd::Shelf,
+        "Tool shelf",
+        Windows,
+        Some(Chord::plain("T")),
+        "shows or hides the tool shelf",
+    ),
+    info(
+        Cmd::Browser,
+        "Textures window",
+        Windows,
+        Some(Chord::plain("K")),
+        "shows or hides the textures window",
+    ),
+    info(
+        Cmd::BiggerInterface,
+        "Bigger interface",
+        Interface,
+        Some(Chord::ctrl("=")),
+        "the editor's text and windows one step bigger (Ctrl+keypad + too)",
+    ),
+    info(
+        Cmd::SmallerInterface,
+        "Smaller interface",
+        Interface,
+        Some(Chord::ctrl("-")),
+        "the editor's text and windows one step smaller (Ctrl+keypad - too)",
+    ),
+    info(
+        Cmd::ResetInterface,
+        "Interface at its usual size",
+        Interface,
+        Some(Chord::ctrl("0")),
+        "puts the interface scale back",
+    ),
+];
+
+/// The commands the right-click menu lists on the selection, in order.
+pub const MENU: [Cmd; 9] = [
+    Cmd::TakeAway,
+    Cmd::Hide,
+    Cmd::CopyPicture,
+    Cmd::LayFromAbove,
+    Cmd::Darken,
+    Cmd::Lighten,
+    Cmd::WallLineFromFaces,
+    Cmd::FrameFace,
+    Cmd::SelectNone,
+];
+
+impl Cmd {
+    /// Every command, in the table's order.
+    pub fn all() -> impl Iterator<Item = Cmd> {
+        TABLE.iter().map(|i| i.cmd)
+    }
+
+    pub const fn info(self) -> &'static Info {
+        &TABLE[self as usize]
+    }
+
+    pub const fn label(self) -> &'static str {
+        self.info().label
+    }
+
+    /// The key's name, or empty.
+    pub fn key_name(self) -> String {
+        self.info().chord.map(|c| c.name()).unwrap_or_default()
+    }
+
+    /// The label with the key after it: `Hide (H)`.
+    pub fn label_with_key(self) -> String {
+        match self.info().chord {
+            Some(chord) => format!("{} ({})", self.label(), chord.name()),
+            None => self.label().to_owned(),
+        }
+    }
+}
+
+/// What is wrong with the table, one line each (empty when it is sound): a key two commands have, a
+/// label twice, a command in the wrong place, an empty text, the palette's own key taken.
+pub fn problems() -> Vec<String> {
+    let mut found = Vec::new();
+    for (n, entry) in TABLE.iter().enumerate() {
+        if entry.cmd as usize != n {
+            found.push(format!("{:?} is at place {n} of the table", entry.cmd));
+        }
+        if entry.label.is_empty() || entry.help.is_empty() {
+            found.push(format!("{:?} has no label or no help", entry.cmd));
+        }
+        if let Some(chord) = entry.chord {
+            if chord.key.is_empty() {
+                found.push(format!("{:?} has an empty key", entry.cmd));
+            }
+            if chord == PALETTE_KEY {
+                found.push(format!("{:?} has the palette's key", entry.cmd));
+            }
+        }
+        for later in &TABLE[n + 1..] {
+            if entry.chord.is_some() && entry.chord == later.chord {
+                found.push(format!(
+                    "{:?} and {:?} both have {}",
+                    entry.cmd,
+                    later.cmd,
+                    entry.chord.map(|c| c.name()).unwrap_or_default()
+                ));
+            }
+            if entry.label.eq_ignore_ascii_case(later.label) {
+                found.push(format!(
+                    "{:?} and {:?} are both {:?}",
+                    entry.cmd, later.cmd, entry.label
+                ));
+            }
+        }
+    }
+    for (n, cmd) in MENU.iter().enumerate() {
+        if MENU[n + 1..].contains(cmd) {
+            found.push(format!("{cmd:?} is in the menu twice"));
+        }
+    }
+    found
+}
+
+/// How well `query` matches an entry of the palette, `None` when it does not. Every word of the query
+/// must match the label or the group's name (case does not count): a word that begins the label
+/// or one of its words counts most, a word inside a word less, letters in order with gaps least.
+pub fn rank(query: &str, label: &str, group: &str) -> Option<u32> {
+    const LABEL_START: u32 = 400;
+    const WORD_START: u32 = 300;
+    const INSIDE: u32 = 200;
+    const SCATTERED: u32 = 100;
+    const GROUP_ONLY: u32 = 50;
+    let label = label.to_lowercase();
+    let group = group.to_lowercase();
+    let mut total = 0;
+    for word in query.split_whitespace() {
+        let word = word.to_lowercase();
+        total += if label.starts_with(&word) {
+            LABEL_START
+        } else if label
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|w| w.starts_with(&word))
+        {
+            WORD_START
+        } else if label.contains(&word) {
+            INSIDE
+        } else if let Some(gaps) = scatter(&label, &word) {
+            SCATTERED.saturating_sub(gaps.min(SCATTERED))
+        } else if group.contains(&word) {
+            GROUP_ONLY
+        } else {
+            return None;
+        };
+    }
+    Some(total)
+}
+
+/// The letters of `word` found in order in `text`: how many letters lie between them, or `None`.
+fn scatter(text: &str, word: &str) -> Option<u32> {
+    let mut rest = text.chars();
+    let mut gaps = 0;
+    for letter in word.chars() {
+        let mut skipped = 0;
+        loop {
+            match rest.next() {
+                Some(c) if c == letter => break,
+                Some(_) => skipped += 1,
+                None => return None,
+            }
+        }
+        gaps += skipped;
+    }
+    // The letters before the first one do not count.
+    Some(gaps)
+}
+
+/// One line of the palette, as it is ranked.
+#[derive(Clone, Copy, Debug)]
+pub struct Candidate<'a> {
+    pub label: &'a str,
+    pub group: &'a str,
+    /// Whether it can be run now: ties go to the ones that can.
+    pub enabled: bool,
+}
+
+/// The indexes of the candidates that match `query`, best first (the ones that can be run first
+/// among equals, then the order they came in). With nothing typed: all, in order.
+pub fn filter(query: &str, candidates: &[Candidate<'_>]) -> Vec<usize> {
+    if query.trim().is_empty() {
+        return (0..candidates.len()).collect();
+    }
+    let mut ranked: Vec<(usize, u32)> = candidates
+        .iter()
+        .enumerate()
+        .filter_map(|(n, c)| rank(query, c.label, c.group).map(|score| (n, score)))
+        .collect();
+    ranked.sort_by_key(|&(n, score)| (std::cmp::Reverse(score), !candidates[n].enabled, n));
+    ranked.into_iter().map(|(n, _)| n).collect()
+}
+
+/// The place a selection moves to with the arrow keys of the palette's list: the next (`step` 1) or
+/// previous (-1) of `count` lines, wrapping round.
+pub fn step_choice(current: usize, step: i32, count: usize) -> usize {
+    if count == 0 {
+        return 0;
+    }
+    (current as i64 + i64::from(step)).rem_euclid(count as i64) as usize
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_table_is_sound() {
+        assert_eq!(problems(), Vec::<String>::new());
+        assert_eq!(TABLE.len(), COUNT);
+    }
+
+    #[test]
+    fn every_command_is_found_by_its_label() {
+        for cmd in Cmd::all() {
+            let info = cmd.info();
+            assert_eq!(info.cmd, cmd);
+            assert!(rank(info.label, info.label, info.group.name()).is_some());
+        }
+    }
+
+    #[test]
+    fn a_duplicated_key_is_reported() {
+        let mut table = TABLE;
+        table[Cmd::Hide as usize].chord = table[Cmd::Save as usize].chord;
+        // The check reads `TABLE`, so the same rule is shown on a copy.
+        let twice = table
+            .iter()
+            .enumerate()
+            .any(|(n, a)| a.chord.is_some() && table[n + 1..].iter().any(|b| b.chord == a.chord));
+        assert!(twice);
+    }
+
+    #[test]
+    fn the_keys_read_as_they_are_written() {
+        assert_eq!(Cmd::MergePairs.key_name(), "Ctrl+Shift+J");
+        assert_eq!(Cmd::ShowHidden.key_name(), "Alt+H");
+        assert_eq!(Cmd::Collapse.key_name(), "");
+        assert_eq!(Cmd::Hide.label_with_key(), "Hide (H)");
+        assert_eq!(Cmd::Collapse.label_with_key(), "Collapse the faces");
+        assert_eq!(PALETTE_KEY.name(), "Ctrl+Space");
+    }
+
+    #[test]
+    fn the_menu_has_the_wanted_commands() {
+        for wanted in [
+            Cmd::TakeAway,
+            Cmd::Hide,
+            Cmd::CopyPicture,
+            Cmd::LayFromAbove,
+            Cmd::Darken,
+            Cmd::Lighten,
+            Cmd::WallLineFromFaces,
+            Cmd::FrameFace,
+        ] {
+            assert!(MENU.contains(&wanted), "{wanted:?}");
+        }
+    }
+
+    #[test]
+    fn the_keys_the_mods_may_not_take_are_the_tables() {
+        use rc2k_program::editor::keys::{CTRL as K_CTRL, Key, KeyCode, reserved_by};
+        // A single letter or digit of the table, no modifier but Shift: the editor keeps it from
+        // mods, except the letters it gives to a mode that has a command on them.
+        let mode_may_have = b"LFKPAJ";
+        for entry in TABLE {
+            let Some(chord) = entry.chord else { continue };
+            let bytes = chord.key.as_bytes();
+            let [letter] = *bytes else { continue };
+            if !(letter.is_ascii_uppercase() || letter.is_ascii_digit()) {
+                continue;
+            }
+            let mut modifiers = 0;
+            if chord.modifiers & CTRL != 0 {
+                modifiers |= K_CTRL;
+            }
+            let reserved = reserved_by(&Key::with(KeyCode::Char(letter), modifiers)).is_some();
+            let allowed = mode_may_have.contains(&letter) || chord.modifiers & ALT != 0;
+            assert!(
+                reserved || allowed,
+                "{:?} ({}) can be taken by a mod",
+                entry.cmd,
+                chord.name()
+            );
+        }
+    }
+
+    fn lines<'a>(labels: &'a [&'a str]) -> Vec<Candidate<'a>> {
+        labels
+            .iter()
+            .map(|label| Candidate {
+                label,
+                group: "Lines",
+                enabled: true,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn typing_filters_and_ranks() {
+        let all = lines(&[
+            "Save",
+            "Mirror the picture along",
+            "Turn the picture left",
+            "Merge corners",
+            "Camera behind the car",
+        ]);
+        assert_eq!(filter("mirr", &all), vec![1]);
+        // A label's start before a word's start before the inside of a word.
+        assert_eq!(filter("me", &all), vec![3, 4, 1]);
+        assert_eq!(filter("tur", &all), vec![2, 1]);
+        assert_eq!(filter("PIC", &all), vec![1, 2]);
+        assert_eq!(filter("sv", &all), vec![0]);
+        assert!(filter("zzz", &all).is_empty());
+        assert_eq!(filter("", &all), vec![0, 1, 2, 3, 4]);
+        assert_eq!(filter("turn left", &all), vec![2]);
+    }
+
+    #[test]
+    fn a_command_that_can_run_comes_before_an_equal_that_cannot() {
+        let mut all = lines(&["Hide faces", "Hide corners"]);
+        all[0].enabled = false;
+        assert_eq!(filter("hide", &all), vec![1, 0]);
+    }
+
+    #[test]
+    fn the_group_is_matched_when_the_label_is_not() {
+        let all = lines(&["Light -"]);
+        assert_eq!(filter("lines", &all), vec![0]);
+    }
+
+    #[test]
+    fn the_list_wraps() {
+        assert_eq!(step_choice(0, -1, 3), 2);
+        assert_eq!(step_choice(2, 1, 3), 0);
+        assert_eq!(step_choice(1, 1, 3), 2);
+        assert_eq!(step_choice(5, 1, 0), 0);
+    }
+}

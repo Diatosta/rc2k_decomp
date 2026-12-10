@@ -283,3 +283,13 @@ fn an_example_the_reader_refuses_is_reported_with_its_reason() {
     let why = check(&examples[0], &BTreeMap::new()).expect_err("a rally of one stage is refused");
     assert!(why.contains("6 stages"), "{why}");
 }
+
+#[test]
+fn every_command_of_the_editors_table_is_in_the_wiki_with_its_key() {
+    use rc2k_core::stage_edit::commands::Cmd;
+    let text = fs::read_to_string(wiki_folder().join("Stage-editor.md")).expect("the page");
+    for cmd in Cmd::all() {
+        let row = format!("| {} | {} |", cmd.label(), cmd.key_name());
+        assert!(text.contains(&row), "Stage-editor.md lacks the row {row:?}");
+    }
+}

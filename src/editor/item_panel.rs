@@ -4,11 +4,12 @@
 use super::objects::DEGREES_PER_NOTCH;
 use super::panel::{
     Turn, begin_turn, light_corners, move_by, next_hit, selected_objects, switch_selected,
-    toggle_removed, turn_selected, units_text,
+    turn_selected, units_text,
 };
 use super::state::{Editor, Mode, Target, Tool};
 use super::{browser, stage_ui, tool_ui};
 use crate::platform::ffi::imgui::ui::{ItemHoveredFlags, TreeNodeFlags, Ui};
+use rc2k_core::stage_edit::commands::Cmd;
 use rc2k_core::stage_edit::handle::{self, Axis};
 use rc2k_core::stage_edit::image::Point;
 use rc2k_core::stage_edit::light::{LightEdit, light_range};
@@ -209,24 +210,17 @@ fn actions(ui: &Ui, editor: &mut Editor) {
 fn edit_actions(ui: &Ui, editor: &mut Editor) {
     let faces = super::panel::faces_to_act_on(editor);
     let picked = !faces.is_empty();
-    let all_away = picked && faces.iter().all(|&f| editor.session.is_removed(f));
     let _off = ui.begin_disabled_with_cond(!picked);
     let deletes = editor.mode_takes(rc2k_program::editor::mode::HostEdits::HIDE);
-    if ui.button(if deletes {
-        "Delete (Del)"
-    } else if all_away {
-        "Put back (Del)"
-    } else {
-        "Take away (Del)"
-    }) {
-        toggle_removed(editor);
+    if ui.button(super::commands::label_with_key(editor, Cmd::TakeAway)) {
+        super::commands::run(editor, Cmd::TakeAway);
     }
     if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
         super::hint::tip(ui, take_away_tip(deletes));
     }
     ui.same_line();
-    if ui.button("Hide (H)") {
-        editor.asks.hide = Some(true);
+    if ui.button(super::commands::label_with_key(editor, Cmd::Hide)) {
+        super::commands::run(editor, Cmd::Hide);
     }
     if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
         super::hint::tip(

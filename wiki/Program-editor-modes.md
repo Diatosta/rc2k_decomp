@@ -117,7 +117,7 @@ Ids are names of letters, digits, `_` and `-`, at most 32 bytes.
   `CHANGE_COURSE` (4), `Camera(metres)` (while the camera is within that distance of where it was), or `Every`.
 - Keys: `Key::plain(b'K')`, `Key::with(KeyCode::Char(b'K'), CTRL)` or a function key. The game keeps these: function
   keys F1, F2 and F9 to F12, and F5 to F8 (the editor's workspaces); the letters W A S D Q E C M R T N G H X Y Z V B O with no modifier but Shift; the digits 1 to 5;
-  Ctrl+S, Z, Y, W, F and T; Alt+H. (P and Ctrl+J are the editor's too, but a mode with a command on one of them has
+  Ctrl+S, Z, Y, W, F and T; Ctrl+0; Alt+H. (Ctrl+Space, the command palette, cannot be named: a key is a letter, a digit or F1 to F12; a mode's tools and commands are listed in the palette and the right-click menu with their keys.) (P and Ctrl+J are the editor's too, but a mode with a command on one of them has
   it while the mode is open.) A key on one of them, or on two specs of one mode, refuses the program.
 
 ### Host edits
