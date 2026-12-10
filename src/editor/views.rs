@@ -206,8 +206,14 @@ impl Views {
         }
     }
 
-    /// How far behind the target the eye is, in metres.
-    fn eye_back(&self) -> f64 {
+    /// The picture's scale as the last frame drew it: the number a view's distance is worked out from
+    /// (an orthographic view's scale is this over the distance it is equivalent to).
+    pub fn screen_scale(&self) -> f64 {
+        self.screen_scale
+    }
+
+    /// How far behind the target the eye is, in metres (also an orthographic second view's).
+    pub fn eye_back(&self) -> f64 {
         (self.reach * BACK_SHARE).clamp(LEAST_EYE_BACK, MOST_EYE_BACK)
     }
 

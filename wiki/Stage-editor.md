@@ -137,8 +137,21 @@ multiples of the text's height, so they grow with it.
 - **Compact** tightens the space between the controls and the windows' padding, and shows each grey help note as a "(?)" mark whose
   hover has the note and its explanation, so a panel shows more at once.
 
-The settings are the editor's own and are kept in `var/rc2k_editor_ui.toml` (`format = 1`, `scale`, `follow_height`, `compact`). A
-file that cannot be read is refused with its reason on the Interface group, the first settings stand and the file is not written over.
+The settings are the editor's own and are kept in `var/rc2k_editor_ui.toml` (`format = 1`, `scale`, `follow_height`, `compact`, and the
+[second view](#the-second-view)'s `inset`, `inset_corner` and `inset_share`):
+
+<!-- example: editor_ui -->
+```toml
+format = 1
+scale = 1.0
+follow_height = true
+compact = false
+inset = true
+inset_corner = "top-right"   # top-left, top-right, bottom-left or bottom-right
+inset_share = 0.3            # the picture's width as a share of the free part of the view, 0.15 to 0.6
+```
+
+A file that cannot be read is refused with its reason on the Interface group, the first settings stand and the file is not written over.
 The other windows of the debug UI keep their own size while the editor is closed.
 
 ### Workspaces
@@ -251,6 +264,7 @@ The keypad's keys look along an axis with no perspective, as Blender's do (the m
 | Keypad 1, 3, 7 | Front (looking along +z, x to the right), right (looking along -x, z to the right), top (looking down, z up the picture), orthographic |
 | Ctrl + keypad 1, 3, 7 | The opposite side: back, left, bottom |
 | Keypad 9 | The view turned to the opposite side (a "User" view is turned half way round) |
+| F3, Shift+F3 | The [second view](#the-second-view) shown or hidden; swapped with the main view |
 | Keypad 5 | Perspective or orthographic, looking the same way at the middle of the picture, at the size it has |
 | Wheel | Zoom about the cursor |
 | Middle mouse button held, mouse moved | Drag the picture |
@@ -259,6 +273,32 @@ The keypad's keys look along an axis with no perspective, as Blender's do (the m
 | Right mouse button held, mouse moved | Turn the view (it is then a "User" view) |
 
 The shelf's "Camera" group has the same as buttons (Front, Right, Top, Back, Left, Bottom, Perspective or Orthographic, Opposite side, with the keypad key in their tooltip) for a keyboard with no keypad, and the view's name ("Top ortho", "User persp") is at the top left. The scene is drawn with the same scale at every depth, so a road is as wide at the far end of a front view as at the near one; the eye is put behind the middle of the picture by half of the draw distance and the faces within the draw distance of it are drawn (the slice, which E and Q slide). The sky behind the faces is drawn as the eye sees it, in perspective, and the distance does not fade the scene (no fog). Picking, the box, the move handle, the corner snaps and the outlines work as they do in perspective; the selection's outlines and handle are drawn through the same view.
+
+### The second view
+
+**F3** (or the picture's own **x**) shows a small second picture of the scene in a corner of the view: **perspective while the main
+view is orthographic, and the other way round** (looking straight down from above when the main view is perspective). While a road is
+drawn in the Top view it shows the road's heights and a wall's look without leaving the view. It looks at the spot the editor works at:
+the chosen road point (the middle of the chosen points) in the Lines tool, else the middle of the selected faces, else what the main
+view looks at; it follows the spot as the points are dragged and the selection changes. In an orthographic main view a ring marks the
+spot and a line runs to where the second view's eye is. A mod's editor mode (the connected rally's joins) has it as well.
+
+- **Drag the picture** to turn it about the spot, the **wheel** over it moves it nearer or farther (the same size on the ground an
+  orthographic main view would show at that distance: the scene's perspective and orthographic views share one figure, the distance).
+- **Drag the header** to another corner (a frame shows where it would dock; the picture docks in the corners of the part of the view
+  between the shelf and the Item panel), **drag the small square at its free corner** to resize it, or use the header's **-** and **+**
+  (a step of 0.05 of the width, between 0.15 and 0.6).
+- **Swap** in the header, or **Shift+F3**, swaps the two: the main view becomes what the second one showed (its eye and direction, or its
+  orthographic view at its scale) and the second shows what the main view showed. Nothing else changes.
+- The picture is the scene drawn a second time from its own camera, at the screen's field of view, into a rectangle of the same shape as
+  the screen; the faces, the sky and the fog are the main view's, so what is taken away, hidden or edited shows there at once. It has no
+  marks or overlays (the points, outlines and reference pictures are the main view's only). Every renderer (GPU, GL ES and the software
+  one) draws it the same, as a second view of the game's own, so none hides it. It costs a second pass of the scene (at 2560 by 1440 about a
+  millisecond of the processor's time a frame with the GPU renderer, where the main view takes about two, and about a tenth of the
+  software renderer's frame rate, since the picture is small); F3 hides it.
+
+Whether it is shown, its corner and its size are kept in the interface settings ([above](#size-of-the-interface-and-compact-mode)), so
+it comes back as it was. F3 is a key the editor keeps (and Shift+F3 with it): a mod's tool or command may not take it.
 
 ## Reference pictures
 

@@ -84,7 +84,7 @@ pub(super) fn compact() -> bool {
 }
 
 /// The settings changed and written.
-fn change(settings: UiSettings) {
+pub(super) fn change(settings: UiSettings) {
     let mut guard = store();
     let Some(store) = guard.as_mut() else {
         return;

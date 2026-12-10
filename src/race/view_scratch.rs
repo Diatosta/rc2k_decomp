@@ -197,6 +197,12 @@ impl ViewScratch {
         );
     }
 
+    /// What the view's drawing changed in its view variables forgotten: handed on, it would change
+    /// nothing (a pass that is only a picture, `race::draw_inset_view`).
+    pub(super) fn forget_var_changes(&self) {
+        self.vars.reset(*self.vars_taken.borrow());
+    }
+
     /// Every part but the lamps and the sort lists set back to its first values: a race view's
     /// drawing starts from nothing a frame or another view before it left (held races draw and
     /// sound the same as when each part kept its last values). The lamps are the view's own and

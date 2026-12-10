@@ -452,7 +452,6 @@ mod tests {
                 "F{n}"
             );
         }
-        assert!(reserved_by(&Key::with(KeyCode::Function(3), 0)).is_none());
     }
 
     #[test]

@@ -337,6 +337,11 @@ const TOPICS: [Topic; 20] = [
                     "perspective or orthographic (the shelf's Orthographic button)",
                 ),
                 ("Keypad 9", "the opposite side of the view"),
+                (
+                    "F3",
+                    "the second view: a small picture in a corner, perspective while the main view is orthographic and the other way round, looking at the chosen road point or the selection; drag it to turn it, the wheel moves it nearer, its header moves it to a corner, its free corner resizes it",
+                ),
+                ("Shift+F3", "swaps the second view with the main one"),
                 ("Wheel", "zooms about the cursor (orthographic)"),
                 ("Middle button", "drags the picture (orthographic)"),
                 (

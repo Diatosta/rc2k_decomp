@@ -705,7 +705,7 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
                 .collect();
             format!(
                 "placing {}; camera {:.1} {:.1} {:.1} yaw {:.1} pitch {:.1}; view {}; tool {tool}; mode {mode}; \
-                 corners {:?}; merge_picks [{}]; faces {:?}; message: {}",
+                 corners {:?}; merge_picks [{}]; faces {:?}; {}; message: {}",
                 editor.placing,
                 c.place[0],
                 c.place[1],
@@ -716,6 +716,7 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
                 editor.corners,
                 picks.join(" "),
                 editor.selected,
+                super::inset::describe(editor),
                 editor.message
             )
         }

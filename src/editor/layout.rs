@@ -121,6 +121,28 @@ impl Frame {
         )
     }
 
+    /// The part of the display the scene shows through: between the shelf and the Item panel
+    /// (whichever are shown), from under the mode's line to above the status bar.
+    pub(super) fn free_area(&self, shelf: bool, item: bool) -> rc2k_core::stage_edit::inset::Rect {
+        let left = if shelf {
+            self.gap * 2.0 + self.shelf_width()
+        } else {
+            self.gap
+        };
+        let right = if item {
+            self.width - self.item_width() - self.gap * 2.0
+        } else {
+            self.width - self.gap
+        };
+        let bottom = self.height - self.bar - self.gap;
+        rc2k_core::stage_edit::inset::Rect::new(
+            left,
+            self.top,
+            (right - left).max(1.0),
+            (bottom - self.top).max(1.0),
+        )
+    }
+
     /// Where the windows under the mode's line start.
     pub(super) fn top(&self) -> f32 {
         self.top
@@ -184,6 +206,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
         super::paint::draw(ui, &screen, editor);
         picking_marks(ui, &screen, editor);
         super::boxsel::draw(ui, &screen, editor);
+        super::inset::marks(ui, &screen, editor);
         super::status::draw_rings(ui, &screen, editor);
     }
     super::details_ui::refresh_base(o, editor);
@@ -241,6 +264,7 @@ fn windows(ui: &Ui, editor: &mut Editor) {
     if editor.overview_map.open {
         super::overview_map::window(ui, editor, &frame);
     }
+    super::inset::window(ui, editor, &frame);
     if editor.panels.help {
         help::window(ui, editor, &frame);
     }

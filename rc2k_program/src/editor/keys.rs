@@ -90,8 +90,9 @@ impl Key {
 }
 
 /// The function keys the game's own windows use, F2, which the editor puts the cursor in the
-/// chosen road point's box with, and F4, which opens the editor's outliner.
-const RESERVED_FUNCTION_KEYS: [u8; 7] = [1, 2, 4, 9, 10, 11, 12];
+/// chosen road point's box with, F3, which shows the editor's second view (Shift+F3 swaps it with
+/// the main view), and F4, which opens the editor's outliner.
+const RESERVED_FUNCTION_KEYS: [u8; 8] = [1, 2, 3, 4, 9, 10, 11, 12];
 /// The function keys the editor's workspaces take (`rc2k_core::stage_edit::workspaces::KEYS`).
 const WORKSPACE_FUNCTION_KEYS: [u8; 4] = [5, 6, 7, 8];
 /// The letters the editor's own keys are (select, move, camera, grab and its axes, hide, the
@@ -111,6 +112,7 @@ pub fn reserved_by(key: &Key) -> Option<&'static str> {
         }
         KeyCode::Function(n) => RESERVED_FUNCTION_KEYS.contains(&n).then_some(match n {
             2 => "the editor's point box",
+            3 => "the editor's second view",
             4 => "the editor's outliner",
             _ => "the game's windows",
         }),
@@ -173,7 +175,9 @@ mod tests {
         assert!(reserved_by(&Key::plain(b'I')).is_some());
         assert!(reserved_by(&Key::with(KeyCode::Function(1), 0)).is_some());
         assert!(reserved_by(&Key::with(KeyCode::Function(2), 0)).is_some());
-        assert!(reserved_by(&Key::with(KeyCode::Function(3), 0)).is_none());
+        assert!(reserved_by(&Key::with(KeyCode::Function(12), 0)).is_some());
+        assert!(reserved_by(&Key::with(KeyCode::Function(3), 0)).is_some());
+        assert!(reserved_by(&Key::with(KeyCode::Function(3), SHIFT)).is_some());
         assert!(reserved_by(&Key::with(KeyCode::Char(b'J'), CTRL)).is_none());
         assert!(reserved_by(&Key::plain(b'J')).is_none());
         // The Lines and Sculpt tools, the gaps, the overlaps, the overlays, Copy picture.
@@ -184,6 +188,10 @@ mod tests {
         assert!(reserved_by(&Key::plain(b'6')).is_none());
         assert!(reserved_by(&Key::plain(b'P')).is_none());
         assert!(reserved_by(&Key::with(KeyCode::Char(b'G'), CTRL)).is_none());
+        assert_eq!(
+            reserved_by(&Key::with(KeyCode::Function(3), 0)),
+            Some("the editor's second view")
+        );
         assert_eq!(
             reserved_by(&Key::with(KeyCode::Function(4), 0)),
             Some("the editor's outliner")

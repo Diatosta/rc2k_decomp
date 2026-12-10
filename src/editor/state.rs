@@ -579,6 +579,8 @@ pub struct Editor {
     pub kind_props: super::kind_props::State,
     /// The outliner window (F4).
     pub outliner: super::outliner::State,
+    /// The second view (F3).
+    pub inset: super::inset::State,
 }
 
 /// Which of the editor's windows are shown (N, T and F1 switch them), and whether they are to be

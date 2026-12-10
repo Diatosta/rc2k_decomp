@@ -93,6 +93,7 @@ pub(super) mod key {
     pub const T: usize = 0x14;
     pub const F1: usize = 0x3B;
     pub const F2: usize = 0x3C;
+    pub const F3: usize = 0x3D;
     pub const F4: usize = 0x3E;
     pub const ZERO: usize = 0x0B;
     pub const MINUS: usize = 0x0C;
@@ -166,7 +167,7 @@ const LONGEST_FRAME: f64 = 0.1;
 const MOST_PITCH: f64 = rc2k_core::stage_edit::ortho::STRAIGHT_PITCH;
 
 /// The engine's pitch turns the other way from the editor's (a positive engine pitch looks down).
-const PITCH_SIGN: f64 = -1.0;
+pub(super) const PITCH_SIGN: f64 = -1.0;
 
 /// Asks for the editor at the menu's next frame.
 pub fn ask() {
@@ -887,6 +888,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         sections,
         kind_props: super::kind_props::State::default(),
         outliner: super::outliner::State::default(),
+        inset: super::inset::State::from_settings(super::interface::settings()),
     };
     if let Some(request) = &opening.program {
         let origins = crate::race::program_course::built()
@@ -1088,7 +1090,7 @@ fn flat_course(
 }
 
 /// An engine turn (a whole number of 2^32 to the circle) from radians.
-fn engine_turn(radians: f64) -> u32 {
+pub(super) fn engine_turn(radians: f64) -> u32 {
     let turns = radians / std::f64::consts::TAU;
     (turns.rem_euclid(1.0) * 4_294_967_296.0) as u64 as u32
 }
@@ -2082,6 +2084,14 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         if pressed(key::K) && !mode_keeps_letter(editor, b'K') {
             editor.panels.browser = !editor.panels.browser;
         }
+        // F3 shows or hides the second view, Shift+F3 swaps it with the main view.
+        if pressed(key::F3) {
+            if down(key::SHIFT) {
+                super::inset::swap(editor);
+            } else {
+                super::inset::toggle(editor);
+            }
+        }
         // F4 opens the outliner (Alt+F4 is the window's).
         if pressed(key::F4) && !down(key::ALT) {
             super::outliner::toggle(editor);
@@ -2565,6 +2575,7 @@ fn frames(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
     SCENE_LIVE.store(true, Ordering::Relaxed);
     let done = frame_loop(race, o);
     super::views::finish(&o);
+    super::inset::finish();
     SCENE_LIVE.store(false, Ordering::Relaxed);
     done
 }
@@ -2730,6 +2741,7 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             }
             editor.facts = editor.picked_face().and_then(|f| facts_of(race, editor, f));
             editor.views.prepare(&o, &mut editor.camera);
+            super::inset::publish(editor);
             show_camera(race, &editor.camera);
             super::sections_ui::sync(race, o.scene, editor)?;
             super::kind_props::sync(race, o.scene, editor);

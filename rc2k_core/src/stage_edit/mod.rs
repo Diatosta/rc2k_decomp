@@ -19,6 +19,7 @@ pub mod edits;
 pub mod gaps;
 pub mod handle;
 pub mod image;
+pub mod inset;
 pub mod junction_place;
 pub mod light;
 pub mod line_sidecar;
