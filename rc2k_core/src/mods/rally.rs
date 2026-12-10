@@ -322,6 +322,9 @@ pub struct Rally {
     /// The six drives of a rally of drives: each of the rally's six stages is a course a program
     /// builds. Empty for any other rally.
     pub drives: Vec<Drive>,
+    /// Whether the rally is no file of the mod's but the listing of one stage a mod adds
+    /// (`Rally::of_stage`): a table of the stage choice of that one stage, not a rally.
+    pub alone: bool,
 }
 
 /// What a stage of a rally is, when its course is one a program builds.
@@ -697,7 +700,26 @@ impl Rally {
             course,
             description,
             drives: Vec::new(),
+            alone: false,
         })
+    }
+
+    /// The table of the stage choice that lists the stage `stage` of a mod on its own, labelled
+    /// `label` (`super::stage_tables::label`): one stage, driven forward as its base stage. It
+    /// is named by the stage's own content id, so its records are the stage's.
+    pub fn of_stage(stage: &ContentId, label: String) -> Rally {
+        Rally {
+            id: stage.name().to_owned(),
+            name: label,
+            stages: vec![Stage {
+                place: Place::Mod(stage.clone()),
+                direction: Direction::Forward,
+            }],
+            course: None,
+            description: None,
+            drives: Vec::new(),
+            alone: true,
+        }
     }
 
     /// The rally of drives `raw` holds (see the module's text): six `[[drive]]`s, no `[[stage]]`s
@@ -739,6 +761,7 @@ impl Rally {
             course: None,
             description: None,
             drives,
+            alone: false,
         })
     }
 
@@ -772,9 +795,9 @@ impl Rally {
     }
 
     /// How many stages the menus show of the rally: six, or one drive for a rally whose course a
-    /// program builds (a rally of drives shows its six).
+    /// program builds (a rally of drives shows its six), or the one stage of a stage listed alone.
     pub fn menu_stages(&self) -> usize {
-        if self.course.is_some() {
+        if self.course.is_some() || self.alone {
             COURSE_STAGES
         } else {
             STAGES
