@@ -1428,6 +1428,9 @@ pub struct RallyStage {
     pub mod_stage: Option<ModStage>,
 }
 
+/// What a stage listed on its own keeps its records under, before its content id.
+const ALONE_KEY: &str = "stage";
+
 /// A rally a mod in force adds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModRally {
@@ -1447,6 +1450,17 @@ pub struct ModRally {
 }
 
 impl ModRally {
+    /// The key the rally's records are kept under in `var/rc2k_mods.toml`: the rally's content id,
+    /// or for a stage listed on its own the stage's with a word before it, so that a rally of the
+    /// same name is not mistaken for it.
+    pub fn records_key(&self) -> String {
+        if self.rally.alone {
+            format!("{ALONE_KEY} {}", self.id)
+        } else {
+            self.id.to_string()
+        }
+    }
+
     /// The stages the program that builds the rally's course `drive` is given: each stage of the
     /// course with its way (`backwards_all` for a drive of a rally of drives, whose stage set
     /// decides the way; a rally with a course program goes the ways its stages say).
@@ -1482,6 +1496,44 @@ pub fn rallies() -> Vec<ModRally> {
         return Vec::new();
     };
     rallies_of(&s.folders, &s.menus, &s.menu_values)
+}
+
+/// The tables of the stage choice the mods in force in the menus make: their rallies, then each of
+/// their stages listed on its own (`Rally::of_stage`), so a stage no rally uses can be raced.
+pub fn menu_tables() -> Vec<ModRally> {
+    let guard = state();
+    let Some(s) = guard.as_ref() else {
+        return Vec::new();
+    };
+    let mut tables = rallies_of(&s.folders, &s.menus, &s.menu_values);
+    let set = race_set_of(&s.folders, &s.menus, &s.menu_values);
+    let room = rc2k_core::mods::stage_tables::room_for_stages(tables.len());
+    let alone = stages_in(&s.folders, &s.menus, &s.menu_values)
+        .into_iter()
+        .take(room)
+        .filter_map(|stage| {
+            let accepted = accepted_of(&s.folders, stage.content_id.mod_id.as_str())?;
+            let label = rc2k_core::mods::stage_tables::label(
+                stage.content_id.mod_id.as_str(),
+                &stage.def.name,
+            );
+            Some(ModRally {
+                id: stage.content_id.clone(),
+                fingerprint: set.rally_fingerprint(
+                    &stage.content_id.mod_id,
+                    race_fingerprint_in(accepted, &s.menu_values),
+                ),
+                rally: rc2k_core::mods::rally::Rally::of_stage(&stage.content_id, label),
+                stages: std::array::from_fn(|_| RallyStage {
+                    track: stage.def.base_track,
+                    direction: rc2k_core::mods::rally::Direction::Forward,
+                    mod_stage: Some(stage.clone()),
+                }),
+                course_stages: Vec::new(),
+            })
+        });
+    tables.extend(alone);
+    tables
 }
 
 /// A document of a drive of a rally in force.
@@ -1752,7 +1804,7 @@ pub fn text(id: u32) -> Vec<u8> {
             .and_then(|r| r.rally.drives.get(n)?.name.clone())
             .map_or_else(Vec::new, String::into_bytes);
     }
-    rallies()
+    menu_tables()
         .get(place)
         .map_or_else(Vec::new, |r| r.rally.name.clone().into_bytes())
 }
