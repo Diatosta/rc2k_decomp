@@ -23,7 +23,7 @@ struct Topic {
 }
 
 /// The topics, in the order of a first session ("How to"), then the keys and the gamepad.
-const TOPICS: [Topic; 20] = [
+const TOPICS: [Topic; 21] = [
     Topic {
         name: "Fly",
         blocks: &[
@@ -318,15 +318,12 @@ const TOPICS: [Topic; 20] = [
             Block::Keys(&[
                 ("W A S D", "fly; Shift four times faster"),
                 ("E / Q", "up / down"),
-                ("Keypad + and -", "the flying speed (shown below)"),
                 ("Mouse wheel", "the camera forward and back"),
-                ("Right button", "turn"),
-                ("C", "the camera behind the car"),
                 (
-                    "P",
-                    "place the car (click the ground or the road); P or Escape leaves",
+                    "Right button",
+                    "turn (a click without moving opens the menu of the selection)",
                 ),
-                ("M", "the whole stage"),
+                ("Ctrl+Space", "the command palette"),
             ]),
             Block::Heading("Views along an axis"),
             Block::Keys(&[
@@ -356,9 +353,6 @@ const TOPICS: [Topic; 20] = [
             ]),
             Block::Heading("Windows and tools"),
             Block::Keys(&[
-                ("N", "the Item panel"),
-                ("T", "the tool shelf"),
-                ("F1", "this help"),
                 (
                     "F2",
                     "the cursor in the first field of the box beside the chosen road point (Lines tool)",
@@ -368,35 +362,8 @@ const TOPICS: [Topic; 20] = [
                     "the outliner: everything you made, grouped; click selects and goes to it, the eye hides it",
                 ),
                 (
-                    "1 / 2 / 3 / 4 / 5",
-                    "Move / New face / New object / Lines / Sculpt the ground",
-                ),
-                (
                     "Enter",
                     "makes the new face (applies the line in the Lines tool)",
-                ),
-                ("Ctrl+Z", "undo (a new face is taken away whole)"),
-                ("Ctrl+Y, Ctrl+Shift+Z", "redo"),
-                ("Ctrl+S", "save"),
-                (
-                    "Ctrl+J",
-                    "merge the picked corners (a menu: at first, last, middle)",
-                ),
-                (
-                    "Ctrl+Shift+J",
-                    "merge two rows of picked corners in pairs (a menu)",
-                ),
-                (
-                    "Ctrl+T",
-                    "the face clicked last gives its picture to the other selected faces",
-                ),
-                (
-                    "Hold X, left button",
-                    "paint mode: sweep over faces to give them the chosen picture, the taken look or a step of light (one undo step; wheel: brush radius)",
-                ),
-                (
-                    "Hold I, click",
-                    "the eyedropper: take a face's look; the clicks after give it (Esc puts it down)",
                 ),
                 (
                     "Esc",
@@ -423,17 +390,9 @@ const TOPICS: [Topic; 20] = [
                     "Tab",
                     "switches picking faces and corners (shown at the top right)",
                 ),
-                ("H", "hides the picked faces; Alt+H shows them"),
-                ("Z", "the wireframe round the camera"),
-                ("V", "the gaps in red (edges no other face covers)"),
-                (
-                    "B",
-                    "the overlaps in magenta (faces lying on each other); with them shown, comma and period jump to the previous and next",
-                ),
             ]),
             Block::Heading("Move"),
             Block::Keys(&[
-                ("G", "grabs the selection and moves it with the mouse"),
                 (
                     "X, Y, Z (while grabbing)",
                     "lock an axis; the same key lets it go",
@@ -446,27 +405,11 @@ const TOPICS: [Topic; 20] = [
                 ("Drag a handle axis", "moves along it"),
                 ("Arrow keys", "nudge by the step (x, z)"),
                 ("Page Up / Down", "nudge (y); Shift makes ten steps"),
-                ("Del", "takes the picked faces away (again puts them back)"),
             ]),
-            Block::Heading("Dress a face (Move tool, faces selected)"),
-            Block::Keys(&[
-                ("[ / ]", "darken / lighten the picked corners by the step"),
-                (
-                    "L",
-                    "lay the picture from above (Shift+L: along the longest edge)",
-                ),
-                (
-                    ", / .",
-                    "turn the picture left / right (they jump between overlaps while those are shown)",
-                ),
-                (
-                    "Ctrl+, / Ctrl+.",
-                    "repeat the picture half as often / twice as often",
-                ),
-                ("Ctrl+arrows", "shift the picture's window"),
-                ("F", "the camera in front of the picked face"),
-                ("Alt+A", "selects nothing"),
-            ]),
+            Block::Heading("The rest of the keys"),
+            Block::Text(
+                "The keys of the commands (tools, save and undo, hide, merge, the picture and light keys, the views and windows) are in the Commands topic, made from the one table the shelf, the palette and the right-click menu use too.",
+            ),
             Block::Heading("Merge corners"),
             Block::Text(
                 "Picking corners: click the first corner and Shift+click the second (Shift+click adds more), press Ctrl+J and choose At first, At last or At middle (the end edges of two walls merge top with top, foot with foot).",
@@ -483,6 +426,24 @@ const TOPICS: [Topic; 20] = [
             Block::Text(
                 "The New object tool and the Lines tool have topics of their own: New objects, Lines, Lines: walls and presets, Lines: roads and junctions.",
             ),
+        ],
+    },
+    Topic {
+        name: COMMANDS_TOPIC_NAME,
+        blocks: &[
+            Block::Heading("The command palette (Ctrl+Space)"),
+            Block::Bullets(&[
+                "Ctrl+Space opens a box to type in: type a few letters of what you want (\"mirr\", \"wall\", \"light\") and the commands that match are listed, best first, with their key and group at the right.",
+                "Up and Down choose, Enter does the chosen one, Escape closes. A command that cannot be done now is greyed and says why in red; Enter on it says the same in the status line.",
+                "The commands of the open mod mode (its tools and commands) are in the list too.",
+            ]),
+            Block::Heading("The right-click menu"),
+            Block::Bullets(&[
+                "A right click in the view that does not move the mouse opens a menu at the cursor: Delete, Hide, Copy picture, Lay from above, Light - and +, Wall line from these faces, Frame the picked face, Select nothing, and the open mod mode's commands. Greyed lines say why.",
+                "A right click on a face that is not selected picks it first (the Move tool); on a selected face the selection stays.",
+                "Holding the right button and moving the mouse more than 4 pixels (at the usual text size; it grows with the text) turns the camera as before; the menu does not open then.",
+            ]),
+            Block::Heading("Every command and its key"),
         ],
     },
     Topic {
@@ -533,6 +494,7 @@ const TOPICS: [Topic; 20] = [
 
 /// The topic of the keys (its text also tells the flying speed now).
 const KEYS_TOPIC_NAME: &str = "Keys";
+const COMMANDS_TOPIC_NAME: &str = "Commands";
 
 /// How wide the list of topics is, in font heights.
 const LIST_EMS: f32 = 17.0;
@@ -578,6 +540,30 @@ fn keys_table(ui: &Ui, rows: &[(&str, &str)]) {
         ui.text_wrapped(key);
         ui.table_next_column();
         ui.text_wrapped(what);
+    }
+}
+
+/// The table of every command with its key, from the one table of commands, a group at a time.
+fn commands_table(ui: &Ui) {
+    use rc2k_core::stage_edit::commands::{Cmd, Group};
+    for group in Group::ALL {
+        ui.separator_with_text(group.name());
+        let flags = TableFlags::BORDERS | TableFlags::ROW_BG;
+        let Some(_table) =
+            ui.begin_table_with_flags(format!("commands {}", group.name()), 2, flags)
+        else {
+            continue;
+        };
+        ui.table_setup_column_stretch_weight("Command (key)", TableColumnFlags::NONE, 1.0);
+        ui.table_setup_column_stretch_weight("What it does", TableColumnFlags::NONE, 2.0);
+        ui.table_headers_row();
+        for cmd in Cmd::all().filter(|c| c.info().group == group) {
+            ui.table_next_row();
+            ui.table_next_column();
+            ui.text_wrapped(cmd.label_with_key());
+            ui.table_next_column();
+            ui.text_wrapped(cmd.info().help);
+        }
     }
 }
 
@@ -673,6 +659,9 @@ fn topics_ui(ui: &Ui, editor: &mut Editor) {
     ui.child_window("help text").border(true).build(ui, || {
         if let Some(topic) = TOPICS.get(chosen) {
             blocks_ui(ui, topic.blocks);
+            if topic.name == COMMANDS_TOPIC_NAME {
+                commands_table(ui);
+            }
             if topic.name == KEYS_TOPIC_NAME {
                 ui.text_disabled(format!(
                     "Flying speed now: {} units/s",

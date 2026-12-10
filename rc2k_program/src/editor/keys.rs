@@ -100,6 +100,9 @@ pub const RESERVED_LETTERS: &[u8] = b"WASDQECMRTNGHXYZVBOI";
 /// The digits of the editor's own tool keys (Move, Face, Object, Lines, Sculpt).
 pub const RESERVED_DIGITS: &[u8] = b"12345";
 /// The Ctrl combinations the editor keeps (save, undo, redo, close, find, copy a picture).
+/// Ctrl+0 (the interface at its usual size) is kept too: the other interface keys (Ctrl and plus or
+/// minus) are not keys a mod can name. Nor can a mod name the command palette's key (Ctrl+Space):
+/// `KeyCode` has letters, digits and function keys only.
 /// Ctrl+J (merge) is not one: like P, the editor gives it to a mode that has a command on it.
 pub const RESERVED_CTRL_LETTERS: &[u8] = b"SZYWFT";
 
@@ -119,6 +122,8 @@ pub fn reserved_by(key: &Key) -> Option<&'static str> {
             let alt = key.modifiers & ALT != 0;
             if ctrl && RESERVED_CTRL_LETTERS.contains(&c) {
                 Some("the editor's file and history keys")
+            } else if ctrl && c == b'0' {
+                Some("the editor's interface size keys")
             } else if alt && c == b'H' {
                 Some("the editor's show-hidden key")
             } else if !ctrl && !alt && RESERVED_LETTERS.contains(&c) {
@@ -152,6 +157,8 @@ mod tests {
         }
         for bad in [
             [0u8, b'a', 0],
+            // The palette's key, Ctrl+Space, cannot be named.
+            [0, b' ', 2],
             [0, b'-', 0],
             [0, b'A', 8],
             [1, 0, 0],
@@ -181,6 +188,8 @@ mod tests {
             assert!(reserved_by(&Key::plain(taken)).is_some(), "{taken}");
         }
         assert!(reserved_by(&Key::with(KeyCode::Char(b'T'), CTRL)).is_some());
+        assert!(reserved_by(&Key::with(KeyCode::Char(b'0'), CTRL)).is_some());
+        assert!(reserved_by(&Key::with(KeyCode::Char(b'1'), CTRL)).is_none());
         assert!(reserved_by(&Key::plain(b'6')).is_none());
         assert!(reserved_by(&Key::plain(b'P')).is_none());
         assert!(reserved_by(&Key::with(KeyCode::Char(b'G'), CTRL)).is_none());

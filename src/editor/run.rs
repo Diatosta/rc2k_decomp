@@ -18,6 +18,7 @@ use rc2k_core::race::faces::{
     BYTE_TEXTURES, HIGH_TEXTURES_AT, MOST_TEXTURES, high_textures_byte, second_texture_of,
     texture_of,
 };
+use rc2k_core::stage_edit::commands::Cmd;
 use rc2k_core::stage_edit::describe::{classify, flatness, surface_name};
 use rc2k_core::stage_edit::edits::{Base, EditList};
 use rc2k_core::stage_edit::image::{CourseImage, MARKER, UNIT, face_cell, is_drawn, switches};
@@ -68,6 +69,7 @@ const DEFAULT_LIGHT_STEP: i32 = 16;
 pub(super) mod key {
     pub const ESCAPE: usize = 0x01;
     pub const BACKSPACE: usize = 0x0E;
+    pub const SPACE: usize = 0x39;
     pub const CONTROL: usize = 0x1D;
     pub const SHIFT: usize = 0x2A;
     pub const W: usize = 0x11;
@@ -864,6 +866,8 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         settling: None,
         follow_objects: Vec::new(),
         merge_picks: Vec::new(),
+        palette: Default::default(),
+        context: Default::default(),
         merge_ask: None,
         merge_open: false,
         merge_kind: rc2k_core::stage_edit::weld::MergeKind::Corners,
@@ -1993,13 +1997,18 @@ fn take_dressing_keys(
             look_at_face(editor, face);
         }
         if alt && pressed(key::A) && !mode_keeps_letter(editor, b'A') {
-            editor.let_go_selection();
-            editor.message = "selection let go".to_owned();
+            run_command(editor, Cmd::SelectNone);
         }
     }
     if op.is_some() {
         editor.picture_op = op;
     }
+}
+
+/// A command of the table done as a key asks (the same doing as the shelf's, the palette's and the
+/// menu's).
+fn run_command(editor: &mut Editor, cmd: Cmd) {
+    super::commands::run(editor, cmd);
 }
 
 /// The keys of the editor, once a frame.
@@ -2021,9 +2030,16 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
     if control && editor.objects.turning.is_none() {
         super::interface::take_keys(&pressed);
     }
+    if control && pressed(key::SPACE) {
+        editor.palette.toggle();
+    }
     let eaten = std::mem::take(&mut editor.escape_eaten);
     if pressed(key::ESCAPE) && !eaten {
-        if editor.boxing.take().is_some() {
+        if editor.palette.open {
+            // The palette closes itself.
+        } else if editor.context.open {
+            // So does the menu.
+        } else if editor.boxing.take().is_some() {
             editor.message = "box cancelled".to_owned();
         } else if editor.texture_pick.disarm() {
             editor.message = "no texture picked".to_owned();
@@ -2066,31 +2082,31 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         }
     }
     if !control && pressed(key::M) {
-        if down(key::SHIFT) {
-            editor.overview_map.toggle();
-        } else {
-            editor.toggle_map();
-        }
+        run_command(
+            editor,
+            if down(key::SHIFT) {
+                Cmd::MapWindow
+            } else {
+                Cmd::WholeStage
+            },
+        );
     }
     if !control {
         if pressed(key::N) {
-            editor.panels.item = !editor.panels.item;
+            run_command(editor, Cmd::ItemPanel);
         }
         if pressed(key::T) {
-            editor.panels.shelf = !editor.panels.shelf;
+            run_command(editor, Cmd::Shelf);
         }
         if pressed(key::K) && !mode_keeps_letter(editor, b'K') {
-            editor.panels.browser = !editor.panels.browser;
+            run_command(editor, Cmd::Browser);
         }
         // F4 opens the outliner (Alt+F4 is the window's).
         if pressed(key::F4) && !down(key::ALT) {
             super::outliner::toggle(editor);
         }
         if pressed(key::F1) {
-            editor.panels.help = !editor.panels.help;
-            if editor.panels.help {
-                editor.panels.help_topic = super::help::topic_of_tool(editor);
-            }
+            run_command(editor, Cmd::Help);
         }
     }
     if editor.map.is_some() {
@@ -2152,7 +2168,7 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             }
         }
         if pressed(key::C) {
-            editor.behind_car = true;
+            run_command(editor, Cmd::BehindCar);
         }
         // A mode that has a command on P keeps it: the place mode is then the shelf's button.
         let mode_has_p = editor.modes.open.as_ref().is_some_and(|open| {
@@ -2162,7 +2178,7 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
                 .any(|c| c.key == Some(rc2k_program::editor::keys::Key::plain(b'P')))
         });
         if pressed(key::P) && !mode_has_p {
-            super::place_car::toggle(editor);
+            run_command(editor, Cmd::PlaceCar);
         }
         if pressed(key::R) && !was_turning {
             if editor.tool == Tool::Object || !super::panel::selected_objects(editor).is_empty() {
@@ -2174,10 +2190,10 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             }
         }
         if pressed(key::KEYPAD_PLUS) {
-            editor.step_speed(1);
+            run_command(editor, Cmd::FasterFlying);
         }
         if pressed(key::KEYPAD_MINUS) {
-            editor.step_speed(-1);
+            run_command(editor, Cmd::SlowerFlying);
         }
         // F2 puts the cursor in the first field of the box beside the chosen road point.
         if pressed(key::F2) && editor.tool == Tool::Line {
@@ -2228,23 +2244,13 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             editor.modes.requests.extend(asks);
         }
         if pressed(key::Z) && editor.grab.is_none() {
-            editor.wireframe = !editor.wireframe;
-            editor.message = format!("wireframe {}", if editor.wireframe { "on" } else { "off" });
+            run_command(editor, Cmd::Wireframe);
         }
         if pressed(key::V) {
-            editor.show_gaps = !editor.show_gaps;
-            editor.nearby = None;
-            editor.message = format!(
-                "gaps {}",
-                if editor.show_gaps {
-                    "shown in red"
-                } else {
-                    "hidden"
-                }
-            );
+            run_command(editor, Cmd::Gaps);
         }
         if pressed(key::B) {
-            super::overlaps::toggle(editor);
+            run_command(editor, Cmd::Overlaps);
         }
         if editor.show_overlaps && pressed(key::COMMA) {
             super::overlaps::jump(editor, false);
@@ -2253,7 +2259,14 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             super::overlaps::jump(editor, true);
         }
         if pressed(key::H) {
-            editor.asks.hide = Some(!down(key::ALT));
+            run_command(
+                editor,
+                if down(key::ALT) {
+                    Cmd::ShowHidden
+                } else {
+                    Cmd::Hide
+                },
+            );
         }
         if pressed(key::O)
             && editor
@@ -2309,7 +2322,7 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             })
         });
         if pressed(key::T) {
-            super::panel::copy_picture(editor);
+            run_command(editor, Cmd::CopyPicture);
         }
         if pressed(key::J) && !mode_has_it {
             editor.asks.merge = Some(if down(key::SHIFT) {
@@ -2327,7 +2340,7 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             editor.modes.requests.extend(asks);
         }
         if pressed(key::S) {
-            super::panel::save_now(editor);
+            run_command(editor, Cmd::Save);
         }
     }
     editor.camera.pitch = editor.camera.pitch.clamp(-MOST_PITCH, MOST_PITCH);

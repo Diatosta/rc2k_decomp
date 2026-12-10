@@ -1708,7 +1708,7 @@ fn wall_taken_from(editor: &Editor, faces: &[u32], base: Wall) -> Option<Wall> {
 }
 
 /// The faces picked that are drawn and not taken away.
-fn picked_faces(editor: &Editor) -> Vec<u32> {
+pub(super) fn picked_faces(editor: &Editor) -> Vec<u32> {
     line_tool::standing_faces(
         &editor.image,
         &editor.session,
@@ -1734,7 +1734,7 @@ fn new_wall(editor: &Editor) -> (Wall, Option<String>) {
 
 /// A new wall line through the corners, at the foot, of the faces selected: in order along a
 /// wall's foot, or through the lowest corner of each place of other faces.
-fn wall_from_faces(editor: &mut Editor) {
+pub(super) fn wall_from_faces(editor: &mut Editor) {
     let faces = picked_faces(editor);
     if faces.is_empty() {
         editor.refuse("no line made: select faces first (a wall's faces, or the ground's)");

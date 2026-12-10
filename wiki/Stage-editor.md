@@ -401,12 +401,149 @@ A face moved a whole cell (32 units) or more is drawn from its new cell once the
 made again (see below): the editor does that by itself a moment after the last edit, so the face is
 shown right in the editor too, and saved and raced the stage rebuilds its cells from the moved points.
 
+## The command palette and the right-click menu
+
+Every action of the editor (a button of the shelf or the Item panel, a key) is one entry of a single table of
+commands, with its label, its key and its group written once: the shelf's and the panels' buttons, the help's
+Commands topic, the palette and the right-click menu all read that table, so a label or a key cannot differ between
+them. Whether a command can be done now is decided by the rules that grey the buttons; a command that cannot be done
+says why instead of failing after the click.
+
+**The command palette (Ctrl+Space).** Ctrl+Space opens a box to type in, over the view (Ctrl+Space is not a key a
+[mod](Program-editor-modes) can take). Type a few letters of what you want ("mirr", "wall", "light"): every command
+whose label has the letters (a word of the label beginning with them first, then the inside of a word, then the
+letters in order with gaps; the group's name counts too, and every word typed must match) is listed, best first,
+those that can be done before equal ones that cannot. Up and Down choose (wrapping round), Enter does the chosen
+command, Escape closes it. A command that cannot be done now is greyed with the reason in red (Enter on it puts the
+reason in the status line and leaves the palette open). The open [mod mode](Program-editor-modes)'s tools and commands
+are listed after the editor's own, in the group of the mode's name, with their keys and their own greying rule (the
+connected rally's join editor is one: its commands are in the palette and the menu). Paint mode and the eyedropper
+are held keys, so the palette lists them (with the key) but cannot do them.
+
+**The right-click menu.** A right click in the view that does not move the mouse opens a menu at the cursor for the
+selection. The right button held and moved is the camera's turn, as before, so the two are told apart by the travel:
+a press that stays within 4 pixels of where it went down (at the usual 13-pixel text; the reach grows with the text
+size) is a click; one that goes farther is a turn for good, even if the mouse comes back. The menu's first line says
+what is picked ("3 faces picked"); then Take away (Delete in a mod mode that deletes; Put back for faces already
+away), Hide, Copy picture, Lay the picture from above, Light - and Light +, Wall line from these faces (which also puts
+the Lines tool up so the new line is seen), Frame the picked face and Select nothing, then the open mode's commands.
+Each shows its key at the right; a command that cannot be done is greyed with its reason in red. With the Move tool a
+right click on a face that is not selected picks it first (as Blender does); on a selected face or on nothing the
+selection stays. The menu closes with a click elsewhere or Escape. It does not open while a grab, a turn, a box, a
+drag or a stroke is on (the right button cancels those, as before), nor over the editor's windows, nor in the
+whole-stage view.
+
+**Every command.** The table (the same one the help's Commands topic shows):
+
+**File**
+
+| Command | Key | Does |
+| --- | --- | --- |
+| Save | Ctrl+S | saves the edits (and the mod's document) |
+| Undo | Ctrl+Z | takes the last step back (a new face is taken away whole) |
+| Redo | Ctrl+Y | puts the step back (Ctrl+Shift+Z does too) |
+| Help | F1 | opens the help |
+| Close the editor |  | closes the editor (it asks about edits not saved); Esc lets go first |
+
+**Tools**
+
+| Command | Key | Does |
+| --- | --- | --- |
+| Move tool | 1 | pick, move and dress faces and corners |
+| New face tool | 2 | click corners to make a face |
+| New object tool | 3 | puts objects on the ground |
+| Lines tool | 4 | walls, fences, poles and roads drawn as lines |
+| Sculpt tool | 5 | raises and lowers the ground |
+
+**Edit**
+
+| Command | Key | Does |
+| --- | --- | --- |
+| Take away | Del | takes the picked faces away, again puts them back (a mode that deletes: deletes) |
+| Hide | H | hides the picked faces in the view only |
+| Show hidden | Alt+H | shows the hidden faces again |
+| Select nothing | Alt+A | lets go of everything picked |
+| Pick faces or corners | Tab | switches between picking faces and corners |
+| Grab with the mouse | G | moves the selection with the mouse (X, Y, Z lock an axis; a click keeps it) |
+| Merge corners | Ctrl+J | merges the picked corners (a menu: at first, last, middle) |
+| Merge in pairs | Ctrl+Shift+J | merges two rows of picked corners in pairs (a menu) |
+| Collapse the faces |  | collapses the shorter edges of a strip of picked faces |
+| Copy picture | Ctrl+T | the face clicked last gives its picture to the other selected faces |
+| Wall line from these faces |  | starts a wall line through the picked faces' corners at the foot |
+| Paint mode | X | hold it and sweep the left button over faces to give them the chosen picture, look or light |
+| Eyedropper | I | hold it and click a face to take its look; the clicks after give it (Esc puts it down) |
+
+**Picture**
+
+| Command | Key | Does |
+| --- | --- | --- |
+| Lay the picture from above | L | lays the picture from the world's x and z, as the neighbouring faces |
+| Lay the picture along the longest edge | Shift+L | lays the picture with its right along the face's longest edge |
+| Turn the picture left | , | a quarter turn (comma and period jump between overlaps while those are shown) |
+| Turn the picture right | . | a quarter turn |
+| Flip the picture along the face |  | turns the picture the other way round along the longest edge |
+| Flip the picture across the face |  | turns the picture the other way round across the face |
+| Mirror the picture across when it repeats |  | each repeated copy flipped sideways against its neighbour (a switch: again puts it off) |
+| Mirror the picture up and down when it repeats |  | each repeated copy flipped up and down against its neighbour (a switch: again puts it off) |
+| Repeat the picture twice as often | Ctrl+. | twice as many copies of the picture on the face |
+| Repeat the picture half as often | Ctrl+, | half as many copies of the picture on the face |
+| Shift the picture's window left | Ctrl+Left | moves the picture's window a share of its width |
+| Shift the picture's window right | Ctrl+Right | moves the picture's window a share of its width |
+| Shift the picture's window up | Ctrl+Up | moves the picture's window a share of its height |
+| Shift the picture's window down | Ctrl+Down | moves the picture's window a share of its height |
+
+**Light**
+
+| Command | Key | Does |
+| --- | --- | --- |
+| Light - | [ | darkens the picked corners by the step |
+| Light + | ] | lightens the picked corners by the step |
+
+**View**
+
+| Command | Key | Does |
+| --- | --- | --- |
+| Wireframe | Z | the wireframe round the camera |
+| Gaps in red | V | edges no other face covers, in red |
+| Overlaps in magenta | B | faces lying on each other, in magenta |
+| The whole stage | M | every face at once from above (editing waits for the camera) |
+| Map window | Shift+M | a small map of the stage in a window |
+
+**Camera**
+
+| Command | Key | Does |
+| --- | --- | --- |
+| Frame the picked face | F | the camera in front of the picked face |
+| Camera behind the car | C | puts the camera behind the car |
+| Place the car | P | click the ground or the road to put the car there; P or Escape leaves |
+| Fly faster | Keypad + | the next flying speed |
+| Fly slower | Keypad - | the previous flying speed |
+| Numbers of the chosen road point | F2 | the cursor in the first field of the box beside the chosen road point (Lines tool) |
+
+**Windows**
+
+| Command | Key | Does |
+| --- | --- | --- |
+| Item panel | N | shows or hides the Item panel |
+| Tool shelf | T | shows or hides the tool shelf |
+| Textures window | K | shows or hides the textures window |
+
+**Interface**
+
+| Command | Key | Does |
+| --- | --- | --- |
+| Bigger interface | Ctrl+= | the editor's text and windows one step bigger (Ctrl+keypad + too) |
+| Smaller interface | Ctrl+- | the editor's text and windows one step smaller (Ctrl+keypad - too) |
+| Interface at its usual size | Ctrl+0 | puts the interface scale back |
+
 ## Blender-style keys
 
 The same words and keys as the join editor's.
 
 | Key | Does |
 | --- | --- |
+| Ctrl+Space | Opens the command palette (see [The command palette and the right-click menu](#the-command-palette-and-the-right-click-menu)) |
+| Right click (the mouse not moved) | Opens the menu of the selection's commands at the cursor; with the mouse moved the right button turns the camera |
 | F5, F6, F7, F8 | Put on the workspace on that key (Dress, Road, Check at first; see [Workspaces](#workspaces)) |
 | Ctrl+plus, Ctrl+minus, Ctrl+0 | The size of the editor's text and windows, and back to 1x (see [Size of the interface](#size-of-the-interface-and-compact-mode)) |
 | Tab | Switches between picking faces and picking corners; the mode is shown at the top right of the screen |
