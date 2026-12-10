@@ -29,6 +29,7 @@ use super::road_hub::{
 use super::road_line::{
     Band, Centre, Laid, LaidFace, Prep, Profile, V2, dist, fixed_point, side_of, sub,
 };
+use super::road_work::RoadWork;
 use crate::math::portable;
 use std::collections::{HashMap, HashSet};
 
@@ -477,11 +478,22 @@ fn segments_meet(a0: V2, a1: V2, b0: V2, b1: V2) -> Option<(f64, f64)> {
     (range.contains(&t) && range.contains(&u)).then_some((t.clamp(0.0, 1.0), u.clamp(0.0, 1.0)))
 }
 
+/// `polylines_meet` of two short lines, which no one waits for.
+fn crossings(a: &[(f64, V2)], b: &[(f64, V2)]) -> Vec<(f64, f64, V2)> {
+    polylines_meet(a, b, &RoadWork::new()).expect("a build nobody cancels is not cancelled")
+}
+
 /// Every place the polyline `a` meets `b`: the way along each and the place.
-fn polylines_meet(a: &[(f64, V2)], b: &[(f64, V2)]) -> Vec<(f64, f64, V2)> {
+fn polylines_meet(
+    a: &[(f64, V2)],
+    b: &[(f64, V2)],
+    work: &RoadWork,
+) -> Result<Vec<(f64, f64, V2)>, EditError> {
     let mut out = Vec::new();
     let (lo_b, hi_b) = bounds(b);
-    for wa in a.windows(2) {
+    for (k, wa) in a.windows(2).enumerate() {
+        // Each stretch of `a` is looked for along the whole of `b`: a long road takes a while.
+        work.along(k, a.len())?;
         let (lo, hi) = (
             [wa[0].1[0].min(wa[1].1[0]), wa[0].1[1].min(wa[1].1[1])],
             [wa[0].1[0].max(wa[1].1[0]), wa[0].1[1].max(wa[1].1[1])],
@@ -513,7 +525,7 @@ fn polylines_meet(a: &[(f64, V2)], b: &[(f64, V2)]) -> Vec<(f64, f64, V2)> {
             }
         }
     }
-    out
+    Ok(out)
 }
 
 fn bounds(line: &[(f64, V2)]) -> (V2, V2) {
@@ -570,6 +582,7 @@ fn meetings(
     preps: &[Prep],
     main: usize,
     ranges: &[(f64, f64, f64)],
+    work: &RoadWork,
 ) -> Result<Vec<Meeting>, EditError> {
     let n = preps.len();
     // The roads sampled, a secondary road a little beyond its ends (so that a road that ends on
@@ -587,7 +600,8 @@ fn meetings(
     let mut found: Vec<Meeting> = Vec::new();
     for i in 0..n {
         for j in i + 1..n {
-            let mut hits = polylines_meet(&samples[i], &samples[j]);
+            work.look()?;
+            let mut hits = polylines_meet(&samples[i], &samples[j], work)?;
             hits.sort_by(|a, b| a.0.total_cmp(&b.0));
             let mut last: Option<(f64, f64)> = None;
             for (wi, wj, at) in hits {
@@ -706,9 +720,10 @@ pub(super) fn plan(
     preps: &mut [Prep],
     main: usize,
     ranges: &mut [(f64, f64, f64)],
+    work: &RoadWork,
 ) -> Result<Junctions, EditError> {
     let n = preps.len();
-    let mut found = meetings(preps, main, ranges)?;
+    let mut found = meetings(preps, main, ranges, work)?;
     let mut out = Junctions::none(n);
     hubs_of(preps, &mut found, ranges, &mut out)?;
     // A junction laid by claims (not as a hub) takes a stretch of each road: not too long a one.
@@ -782,7 +797,7 @@ pub(super) fn plan(
         order.push(k);
     }
     // A road's runs along another road that are not junctions are refused.
-    check_apart(preps, &found, ranges)?;
+    check_apart(preps, &found, ranges, work)?;
     let sampled: Vec<Vec<(f64, V2)>> = preps
         .iter()
         .enumerate()
@@ -871,7 +886,7 @@ pub(super) fn plan(
             continue;
         }
         let (from, to, step) = ranges[arm];
-        let arm_cuts = super::road_line::cuts(&preps[arm], &out.plans[arm], from, to, step)?;
+        let arm_cuts = super::road_line::cuts(&preps[arm], &out.plans[arm], from, to, step, work)?;
         for m in found.iter().filter(|m| m.arm == arm && !m.hub) {
             let more = cut_meetings(&preps[arm], &preps[m.host], m, &arm_cuts, &sampled[m.host]);
             out.plans[m.host].cuts.extend(more);
@@ -1800,7 +1815,7 @@ fn cut_meetings(
         for kind in 0..2 {
             for sign in [-1.0, 1.0] {
                 let edge = offset_line(host, &theirs, sign, kind);
-                for (_, way, _) in polylines_meet(&across, &edge) {
+                for (_, way, _) in crossings(&across, &edge) {
                     out.push(way);
                 }
             }
@@ -1843,7 +1858,7 @@ fn edge_meetings(
             let edge = offset_line(other, &theirs, sign, kind);
             for (own_kind, own_sign) in [(0, -1.0), (0, 1.0), (1, -1.0), (1, 1.0)] {
                 let line = offset_line(target, &own, own_sign, own_kind);
-                for (w, _, _) in polylines_meet(&line, &edge) {
+                for (w, _, _) in crossings(&line, &edge) {
                     out.push(w);
                 }
             }
@@ -1852,7 +1867,7 @@ fn edge_meetings(
     // The meeting of the other road's middle with the target's edges.
     for (own_kind, own_sign) in [(0, -1.0), (0, 1.0), (1, -1.0), (1, 1.0)] {
         let line = offset_line(target, &own, own_sign, own_kind);
-        for (w, _, _) in polylines_meet(&line, &theirs) {
+        for (w, _, _) in crossings(&line, &theirs) {
             out.push(w);
         }
     }
@@ -1865,6 +1880,7 @@ fn check_apart(
     preps: &[Prep],
     found: &[Meeting],
     ranges: &[(f64, f64, f64)],
+    work: &RoadWork,
 ) -> Result<(), EditError> {
     let n = preps.len();
     let lines: Vec<Vec<(f64, V2)>> = (0..n)
@@ -1875,7 +1891,9 @@ fn check_apart(
             if host == arm {
                 continue;
             }
-            for &(w, p) in lines[arm].iter().step_by(2) {
+            for (k, &(w, p)) in lines[arm].iter().step_by(2).enumerate() {
+                // Each sample is looked for along the whole of the other road: a long one takes a while.
+                work.along(k, lines[arm].len() / 2)?;
                 if found.iter().any(|m| {
                     ((m.arm == arm && m.host == host) || (m.arm == host && m.host == arm))
                         && ((m.arm == arm && (w - m.way_arm).abs() < m.zone + 6.0)
@@ -3250,7 +3268,7 @@ mod tests {
     fn two_sides_of_a_polyline_meet_where_they_cross() {
         let a = vec![(0.0, [0.0, 0.0]), (10.0, [10.0, 0.0])];
         let b = vec![(0.0, [5.0, -5.0]), (10.0, [5.0, 5.0])];
-        let hits = polylines_meet(&a, &b);
+        let hits = crossings(&a, &b);
         assert_eq!(hits.len(), 1);
         assert!((hits[0].0 - 5.0).abs() < 1.0e-9 && (hits[0].1 - 5.0).abs() < 1.0e-9);
     }

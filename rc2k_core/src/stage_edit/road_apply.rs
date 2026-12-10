@@ -140,12 +140,16 @@ pub struct Before {
 /// The stage before this Apply: what `was` (the roads as made last time) built when the main road
 /// (made from `was_main` last time) was made by a road line, the flat stage otherwise.
 pub fn before(image: &CourseImage, was: &[(Line, Road)], was_main: Option<Road>) -> Before {
-    let built = if was_main.is_some() {
-        let refs: Vec<(&Line, Road)> = was.iter().map(|(l, r)| (l, *r)).collect();
-        road_line::build_stage(&refs).ok().map(|b| b.image)
-    } else {
-        None
-    };
+    before_of(image, was_main.and_then(|_| built_image(was)), was_main)
+}
+
+/// `before`, with the stage `was` built given (`None` when the main road was not made by a road
+/// line, or `was` cannot be built).
+pub fn before_of(
+    image: &CourseImage,
+    built: Option<CourseImage>,
+    was_main: Option<Road>,
+) -> Before {
     let ground = was_main
         .map(|was| was.from_above.map_or(was.ground, |a| a.0))
         .or_else(|| new_stage::looks_of(image).map(|(_, ground)| ground));
@@ -232,15 +236,44 @@ pub struct Laid {
     pub carried: Carried,
 }
 
-/// The stage of `image` and `session` made again for an Apply of road line `applied`: the roads
-/// laid, the sculpted ground and the hand work carried over. The textures the looks need are added to
-/// `textures` (also when the roads are refused). Refused with the reason.
-pub fn lay(
+/// What an Apply of a road line builds from: the roads as they are laid now and (when the main
+/// road was made by a road line before) as they were made last time. What a build is found by.
+#[derive(Clone, PartialEq)]
+pub struct Inputs {
+    pub now: Vec<(Line, Road)>,
+    pub was: Option<Vec<(Line, Road)>>,
+}
+
+/// An Apply worked out up to the building of the roads, which takes a while for a long road and is
+/// run apart (`Inputs`).
+pub struct Plan {
+    roads: Vec<Line>,
+    waiting: usize,
+    now: Vec<(Line, Road)>,
+    was: Vec<(Line, Road)>,
+    was_main: Option<Road>,
+    road: Road,
+    new_ground: Look,
+}
+
+impl Plan {
+    /// What the build is made from.
+    pub fn inputs(&self) -> Inputs {
+        Inputs {
+            now: self.now.clone(),
+            was: self.was_main.is_some().then(|| self.was.clone()),
+        }
+    }
+}
+
+/// The Apply of road line `applied` worked out up to the build. The textures the looks need are
+/// added to `textures` (also when the roads are refused). Refused with the reason.
+pub fn plan(
     image: &CourseImage,
     session: &Session,
     textures: &mut Textures,
     applied: u32,
-) -> Result<Laid, String> {
+) -> Result<Plan, String> {
     if !new_stage::made_here(image) {
         return Err(NOT_MADE_HERE.to_owned());
     }
@@ -255,21 +288,68 @@ pub fn lay(
     } else {
         road.ground
     };
-    let for_build: Vec<(&Line, Road)> = now.iter().map(|(l, r)| (l, *r)).collect();
-    let mut built = road_line::build_stage(&for_build).map_err(|e| e.0)?;
     let was = turned_before(&roads, textures);
-    let before = before(image, &was, was_main);
-    let skip = hand_work(session);
-    let sculpted = carry_sculpt(image, &skip, &before, &road, &new_ground, &mut built.image);
-    let carried = carry_hand_work(image, &skip, &before, new_ground, &mut built.image);
-    Ok(Laid {
+    Ok(Plan {
         roads,
-        now,
         waiting,
+        now,
+        was,
+        was_main,
+        road,
+        new_ground,
+    })
+}
+
+/// The stage of `image` and `session` made again from `plan`, whose roads were built (`built`, and
+/// `before`, what `Inputs::was` built): the sculpted ground and the hand work carried over.
+pub fn lay_from(
+    image: &CourseImage,
+    session: &Session,
+    plan: Plan,
+    mut built: Built,
+    before_built: Option<CourseImage>,
+) -> Laid {
+    let before = before_of(image, before_built, plan.was_main);
+    let skip = hand_work(session);
+    let sculpted = carry_sculpt(
+        image,
+        &skip,
+        &before,
+        &plan.road,
+        &plan.new_ground,
+        &mut built.image,
+    );
+    let carried = carry_hand_work(image, &skip, &before, plan.new_ground, &mut built.image);
+    Laid {
+        roads: plan.roads,
+        now: plan.now,
+        waiting: plan.waiting,
         built,
         sculpted,
         carried,
-    })
+    }
+}
+
+/// The stage of `image` and `session` made again for an Apply of road line `applied`: the roads
+/// laid, the sculpted ground and the hand work carried over, all in this thread (`plan`, the build,
+/// `lay_from`). Refused with the reason.
+pub fn lay(
+    image: &CourseImage,
+    session: &Session,
+    textures: &mut Textures,
+    applied: u32,
+) -> Result<Laid, String> {
+    let plan = plan(image, session, textures, applied)?;
+    let for_build: Vec<(&Line, Road)> = plan.now.iter().map(|(l, r)| (l, *r)).collect();
+    let built = road_line::build_stage(&for_build).map_err(|e| e.0)?;
+    let before_built = plan.was_main.and_then(|_| built_image(&plan.was));
+    Ok(lay_from(image, session, plan, built, before_built))
+}
+
+/// The stage the roads `was` build, if they can still be built.
+fn built_image(was: &[(Line, Road)]) -> Option<CourseImage> {
+    let refs: Vec<(&Line, Road)> = was.iter().map(|(l, r)| (l, *r)).collect();
+    road_line::build_stage(&refs).ok().map(|b| b.image)
 }
 
 /// The course file of the new stage; refused when it is larger than the game's room for a course

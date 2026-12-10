@@ -40,9 +40,10 @@ pub const MOST_HEIGHT: i32 = 20_000;
 pub const MOST_OFFSET: i32 = 100_000;
 /// The most samples (posts, poles) a line may make.
 pub const MOST_SAMPLES: usize = 60_000;
-/// The furthest a point of a line may lie from the stage's origin on either axis, in millimetres
-/// (the stages are a few kilometres across; a file's point further away is a mistake or an attack).
-pub const MOST_DISTANCE: i32 = 50_000_000;
+/// The furthest a point of a line may lie from the stage's origin on either axis, in millimetres:
+/// the stage's world box. The course holds a place in 32 bits of 1/65536 metre, so the box is a
+/// little under 32 km a side half (the rest is room for what is built beside a line).
+pub const MOST_DISTANCE: i32 = 32_000_000;
 /// The most samples the curve makes along one segment or arc (a longer one is sampled more coarsely).
 const MOST_SEGMENT_STEPS: usize = 4096;
 /// How far apart the curve is first sampled, in metres.
@@ -561,7 +562,7 @@ impl Line {
         }
         if let Some(p) = self.points.iter().find(|p| out_of_reach(p)) {
             return Some(format!(
-                "{}: the point at {} mm, {} mm is further than {MOST_DISTANCE} mm from the origin",
+                "{}: the point at {} mm, {} mm is outside the stage's world box ({MOST_DISTANCE} mm from the origin at the most, on either axis)",
                 self.label(),
                 p.x,
                 p.z
@@ -784,6 +785,12 @@ fn catmull(p: [[f64; 2]; 4], s: f64) -> [f64; 2] {
     let b1 = mix(a1, a2, (t2 - t) / (t2 - t0), (t - t0) / (t2 - t0));
     let b2 = mix(a2, a3, (t3 - t) / (t3 - t1), (t - t1) / (t3 - t1));
     mix(b1, b2, (t2 - t) / (t2 - t1), (t - t1) / (t2 - t1))
+}
+
+/// A coordinate of a line's point, in millimetres, kept inside the stage's world box (what the
+/// editor's panel does with a place a click or a drag gives).
+pub fn in_world_box(mm: i32) -> i32 {
+    mm.clamp(-MOST_DISTANCE, MOST_DISTANCE)
 }
 
 /// Whether a point lies further from the origin than `MOST_DISTANCE`.
@@ -2000,7 +2007,7 @@ impl LineText {
         }
         if self.points.iter().any(out_of_reach) {
             return Err(EditError::new(format!(
-                "the edit list's line {} has a point further than {MOST_DISTANCE} mm from the origin",
+                "the edit list's line {} has a point outside the stage's world box ({MOST_DISTANCE} mm from the origin at the most)",
                 self.id
             )));
         }
@@ -2060,9 +2067,20 @@ mod tests {
     }
 
     #[test]
+    fn a_coordinate_is_kept_inside_the_world_box() {
+        assert_eq!(in_world_box(i32::MAX), MOST_DISTANCE);
+        assert_eq!(in_world_box(i32::MIN), -MOST_DISTANCE);
+        assert_eq!(in_world_box(-5), -5);
+        let edge = line(&[(0, 0), (MOST_DISTANCE, -MOST_DISTANCE)]);
+        assert!(edge.problem().is_none());
+        let past = line(&[(0, 0), (MOST_DISTANCE + 1, 0)]);
+        assert!(past.problem().unwrap().contains("world box"));
+    }
+
+    #[test]
     fn a_far_point_is_refused_and_a_long_segment_samples_coarsely() {
         let far = line(&[(0, 0), (i32::MAX, i32::MAX)]);
-        assert!(far.problem().unwrap().contains("further"));
+        assert!(far.problem().unwrap().contains("world box"));
         let mut ok = line(&[(0, 0), (MOST_DISTANCE, MOST_DISTANCE)]);
         assert!(ok.problem().is_none());
         // 70 km at a step of 0.25 m would be 280 000 samples; the segment is capped.
@@ -2508,7 +2526,7 @@ mod tests {
             .sum();
         assert!((pieces - cut).abs() < 1.0e-3, "{pieces} against {cut}");
         // Off the ground it is refused with the place.
-        let off = line(&[(40_000_000, 0), (40_008_000, 0)]);
+        let off = line(&[(31_000_000, 0), (31_008_000, 0)]);
         assert!(
             build_wall(&off, &f, &ground, &image, &all, &none)
                 .unwrap_err()

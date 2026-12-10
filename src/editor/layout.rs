@@ -132,6 +132,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
         super::sections_ui::overlay(ui, &screen, editor);
         overlay(ui, &screen, editor);
         super::hover::update(ui, &screen, editor);
+        super::road_job::poll(editor);
         super::road_preview::refresh(editor);
         super::road_preview::draw(ui, &screen, editor);
         super::lines::frame(ui, &screen, editor);
@@ -151,6 +152,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
     super::mod_ui::popup(ui, editor);
     super::mod_panel::revert_question(ui, editor);
     super::foreign_mod::question(ui, editor);
+    super::road_job::question(ui, editor);
     close_question(ui, editor);
 }
 

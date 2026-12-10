@@ -40,6 +40,7 @@ use super::road_ford::{self, Dip, FordPlan, MOST_LIFT, WET_FROM};
 use super::road_hub;
 use super::road_junction::{self, Plan};
 use super::road_sections::{Along, Cross, EASE, RoadSection};
+use super::road_work::RoadWork;
 use super::route_map::{self, RouteDrawn};
 use crate::math::portable;
 use serde::{Deserialize, Serialize};
@@ -90,6 +91,8 @@ const FORCED_GAP: f64 = 0.25;
 const STATION_REACH: f64 = 2.0;
 /// The most cuts a road has (seven faces each).
 const MOST_CUTS: usize = 40_000;
+/// How many cuts are laid between two looks at whether the build was cancelled.
+const WORK_LOOK_EVERY: usize = 256;
 /// The metres over which the direction is taken, and the bend measured.
 const TANGENT_REACH: f64 = 0.5;
 const BEND_REACH: f64 = 1.5;
@@ -810,6 +813,7 @@ pub(super) fn cuts(
     from: f64,
     to: f64,
     step: f64,
+    work: &RoadWork,
 ) -> Result<Vec<f64>, EditError> {
     let Prep {
         centre,
@@ -917,6 +921,9 @@ pub(super) fn cuts(
             out.push(b);
         }
         out.push(next);
+        if out.len() % WORK_LOOK_EVERY == 0 {
+            work.look()?;
+        }
         if out.len() > MOST_CUTS {
             return Err(EditError::new(format!(
                 "the road would need more than {MOST_CUTS} cuts across it: it is too long or bends too much"
@@ -1352,7 +1359,7 @@ fn fords_of(
 /// The roads' preparations. A secondary road that starts or ends at a point of another road that
 /// has a bend radius (within `STREET_REACH` of it) starts there on the bend's arc, at its middle (a
 /// side road's mouth on the outside of a street corner), and the bend is a street corner (`CORNER_EDGE`).
-fn preps_of(roads: &[(&Line, Road)]) -> Result<Vec<Prep>, EditError> {
+fn preps_of(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Vec<Prep>, EditError> {
     let mut lines: Vec<Line> = roads.iter().map(|(line, _)| (*line).clone()).collect();
     for k in 0..roads.len() {
         if roads[k].1.main {
@@ -1378,28 +1385,51 @@ fn preps_of(roads: &[(&Line, Road)]) -> Result<Vec<Prep>, EditError> {
             }
         }
     }
-    let preps: Vec<Prep> = roads
-        .iter()
-        .enumerate()
-        .map(|(k, (_, road))| Prep::new(&lines[k], road))
-        .collect::<Result<_, _>>()?;
-    // Where roads meet is looked for along every road against every other: the work grows with
-    // the square of the roads' whole length, so that length has a most of its own.
-    let whole: f64 = preps.iter().map(|p| p.length).sum();
-    if whole > MOST_ROADS_LENGTH {
-        return Err(EditError::new(format!(
-            "the stage's roads are {whole:.0} m long together: the most is {MOST_ROADS_LENGTH:.0} m (shorten or take away secondary roads)"
-        )));
+    let mut preps: Vec<Prep> = Vec::with_capacity(roads.len());
+    let mut cuts = 0usize;
+    for (k, (_, road)) in roads.iter().enumerate() {
+        work.reached(PREPARING * k as f64 / roads.len() as f64)?;
+        let prep = Prep::new(&lines[k], road)?;
+        // The cuts the roads need together, counted as each is prepared: a stage of roads that
+        // cannot be held is refused before the next road is looked at.
+        cuts += least_cuts(prep.length);
+        if cuts * LEAST_FACES_PER_CUT > MOST_FACES {
+            return Err(EditError::new(format!(
+                "the stage's roads are too long together: up to {} of them ({:.1} km) need at least {cuts} cuts across them, which is {} faces at the least, and the game holds {MOST_FACES} (shorten the roads or take some away)",
+                k + 1,
+                preps.iter().chain([&prep]).map(|p| p.length).sum::<f64>() / 1000.0,
+                cuts * LEAST_FACES_PER_CUT
+            )));
+        }
+        preps.push(prep);
     }
     Ok(preps)
 }
 
-/// The longest a road may be, in metres: the main road's most, and a secondary road's too.
-pub const MOST_ROAD_LENGTH: f64 = MOST_SPAN as f64 * CHECKPOINT_STEP;
+/// The share of a build the roads' preparation is.
+const PREPARING: f64 = 0.1;
+/// The share the roads' joining (where they meet) is, and the laying of the roads.
+const JOINING: f64 = 0.3;
+const LAYING: f64 = 0.5;
 
-/// The most metres of road a stage's roads may be together: the longest main road and as much
-/// again of secondary roads.
-pub const MOST_ROADS_LENGTH: f64 = 2.0 * MOST_ROAD_LENGTH;
+/// Why the main road's length is not one a stage has.
+fn main_length_problem(label: &str, length: f64) -> String {
+    format!(
+        "{label} is {length:.0} m long: a stage's main road is {:.0} m to {:.0} m (the checkpoints a stage holds)",
+        LEAST_SPAN as f64 * CHECKPOINT_STEP,
+        MOST_SPAN as f64 * CHECKPOINT_STEP
+    )
+}
+
+/// The faces a cut across a road makes at the least (its road surface).
+const LEAST_FACES_PER_CUT: usize = 1;
+
+/// The cuts a road of `length` metres needs at the least: a cut is never further from the last
+/// than the step (about a checkpoint's distance), so the road is cut at least as many times as
+/// there are steps (more where it bends, rises or meets another road).
+fn least_cuts(length: f64) -> usize {
+    (length / CHECKPOINT_STEP).round().max(1.0) as usize
+}
 
 impl Prep {
     pub(super) fn new(line: &Line, road: &Road) -> Result<Self, EditError> {
@@ -1428,12 +1458,19 @@ impl Prep {
             .collect();
         let centre = Centre::of(&points)
             .ok_or_else(|| EditError::new(format!("{label}: its points are all in one place")))?;
-        // Before anything is worked out a metre at a time along the road.
-        if centre.total > MOST_ROAD_LENGTH {
+        // Before anything is worked out a metre at a time along the road: a road that would need
+        // more cuts across it than the game can hold is refused by its length. The main road is
+        // also bound by the checkpoints a stage has.
+        let cuts = least_cuts(centre.total);
+        if cuts > MOST_CUTS {
             return Err(EditError::new(format!(
-                "{label} is {:.0} m long: a road is at most {MOST_ROAD_LENGTH:.0} m",
-                centre.total
+                "{label} is {:.1} km long: it needs at least {cuts} cuts across it (one every {CHECKPOINT_STEP:.0} m at the most) and a road has at most {MOST_CUTS}, about {:.0} km",
+                centre.total / 1000.0,
+                MOST_CUTS as f64 * CHECKPOINT_STEP / 1000.0
             )));
+        }
+        if road.main && cuts > MOST_SPAN {
+            return Err(EditError::new(main_length_problem(&label, centre.total)));
         }
         if let Some(m) = centre.mitres.iter().find(|m| m.turn > MOST_MITRE_TURN) {
             return Err(EditError::new(format!(
@@ -1589,7 +1626,8 @@ impl TieRoad {
 /// `build_stage` takes them): refused, with the reason, as it refuses a stage whose roads cannot be
 /// laid.
 pub fn tie_roads(roads: &[(&Line, Road)]) -> Result<Vec<TieRoad>, EditError> {
-    let mut preps = preps_of(roads)?;
+    let work = RoadWork::new();
+    let mut preps = preps_of(roads, &work)?;
     let mut plans: Vec<Plan> = vec![Plan::default(); preps.len()];
     if preps.len() > 1 {
         let main = roads
@@ -1598,7 +1636,7 @@ pub fn tie_roads(roads: &[(&Line, Road)]) -> Result<Vec<TieRoad>, EditError> {
             .ok_or_else(|| EditError::new("the stage has no main road"))?;
         let step = preps[main].length / (preps[main].length / CHECKPOINT_STEP).round().max(1.0);
         let mut ranges = laying_ranges(&preps, main, step);
-        plans = road_junction::plan(&mut preps, main, &mut ranges)?.plans;
+        plans = road_junction::plan(&mut preps, main, &mut ranges, &work)?.plans;
     }
     Ok(preps
         .into_iter()
@@ -1641,6 +1679,7 @@ pub(super) fn lay(
     from: f64,
     to: f64,
     step: f64,
+    work: &RoadWork,
 ) -> Result<Laid, EditError> {
     let Prep {
         label,
@@ -1653,7 +1692,7 @@ pub(super) fn lay(
         ..
     } = prep;
     let length = *length;
-    let along = cuts(prep, plan, from, to, step)?;
+    let along = cuts(prep, plan, from, to, step, work)?;
     let n = along.len();
     // The road at each cut: its looks and measures (the kerbs come down where roads meet), and how
     // far out each side's verge begins.
@@ -1691,6 +1730,7 @@ pub(super) fn lay(
     let rise: Vec<f64> = along.iter().map(|&s| profile.at(s)).collect();
     let mut steepest = (0.0f64, 0.0f64);
     for (i, &s) in along.iter().enumerate() {
+        work.along(i, n)?;
         let mut grade = profile.slope(s).abs();
         if let Some(&next) = along.get(i + 1) {
             grade = grade.max(((rise[i + 1] - rise[i]) / (next - s)).abs());
@@ -1721,6 +1761,7 @@ pub(super) fn lay(
         .map(|i| in_ford[i].is_some_and(|f| fords[f].level - rise[i] >= WET_FROM))
         .collect();
     for i in 0..n {
+        work.along(i, n)?;
         if in_ford[i].is_some()
             && cross[i]
                 .sides
@@ -1752,6 +1793,7 @@ pub(super) fn lay(
         })
         .collect();
     for (i, &s) in along.iter().enumerate() {
+        work.along(i, n)?;
         let k = centre.bend(s);
         let side = usize::from(k < 0.0);
         let at_arc = zone_of[i].is_some_and(|a| {
@@ -1765,6 +1807,7 @@ pub(super) fn lay(
     // Beyond a junction's far mouth the ground on the inside of a sharp corner is no wider than where
     // the two legs' ground meet, so it widens again as the legs part.
     for (i, &s) in along.iter().enumerate() {
+        work.along(i, n)?;
         if in_zone[i].is_some() {
             continue;
         }
@@ -1793,6 +1836,7 @@ pub(super) fn lay(
         }
     }
     for (i, &s) in along.iter().enumerate() {
+        work.along(i, n)?;
         let Some(a) = zone_of[i].map(|a| centre.arcs[a]) else {
             continue;
         };
@@ -1814,6 +1858,7 @@ pub(super) fn lay(
     // ground is none, where the ground of the two legs meets, so that the road's inner edge keeps a
     // small arc of its own.
     for (i, &s) in along.iter().enumerate() {
+        work.along(i, n)?;
         let Some(a) = zone_of[i].map(|a| centre.arcs[a]) else {
             continue;
         };
@@ -1851,6 +1896,7 @@ pub(super) fn lay(
     let squares = Squares::new(&places);
     let mid: Vec<f64> = along.windows(2).map(|w| (w[0] + w[1]) / 2.0).collect();
     for i in 0..n {
+        work.along(i, n)?;
         let reach_most = widest[i] + skirts[i];
         let least_between = 2.0 * (widest[i] + LEAST_GROUND) + 8.0;
         // The nearest other part of the road each side (the side the part lies on has the room cut).
@@ -1891,6 +1937,7 @@ pub(super) fn lay(
     }
     let mut ground = vec![[0.0f64; 2]; n];
     for i in 0..n {
+        work.along(i, n)?;
         for side in 0..2 {
             let (cap, why) = room[i][side];
             let inner = inner[i][side];
@@ -1931,6 +1978,7 @@ pub(super) fn lay(
             inner: &inner,
         },
         &mut ground,
+        work,
     )?;
     // The cross-sections: the points of each cut (eight, and two more for each side that has a
     // sidewalk), the one side's ground (positive) and the other's (negative) as wide as each cut has
@@ -1944,6 +1992,7 @@ pub(super) fn lay(
     let ground_look = road.from_above.map_or(road.ground, |a| a.0);
     let mut stations: Vec<(usize, road_hub::Station)> = Vec::new();
     for i in 0..n {
+        work.along(i, n)?;
         let a = side_of(ways[i]);
         let (mut inner_i, mut ground_i) = (inner[i], ground[i]);
         if let Some(z) = in_zone[i] {
@@ -2159,6 +2208,7 @@ fn clip_crossings(
     length: f64,
     cuts: &CutLines,
     ground: &mut [[f64; 2]],
+    work: &RoadWork,
 ) -> Result<(), EditError> {
     let CutLines {
         places,
@@ -2187,6 +2237,7 @@ fn clip_crossings(
     // The least length each side of each cut allows, and what limits it.
     let mut limit: Vec<[(f64, Option<usize>); 2]> = vec![[(f64::INFINITY, None); 2]; n];
     for i in 0..n {
+        work.along(i, n)?;
         let a = side_of(ways[i]);
         let mut seen: Vec<usize> = Vec::new();
         for j in squares.near(places[i], 2.0 * reach + 8.0) {
@@ -2379,6 +2430,12 @@ pub fn build(line: &Line, road: &Road) -> Result<Built, EditError> {
 /// (`road_junction`). Refused, with the reason, as `build` refuses, and a stage with no main road
 /// or two, a road that comes too near another, a junction that cannot be made.
 pub fn build_stage(roads: &[(&Line, Road)]) -> Result<Built, EditError> {
+    build_stage_with(roads, &RoadWork::new())
+}
+
+/// `build_stage`, watched and stoppable from another thread through `work`: it says how far the
+/// build has come and refuses (`road_work::was_cancelled`) when it is cancelled.
+pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Built, EditError> {
     let mains: Vec<usize> = (0..roads.len()).filter(|&k| roads[k].1.main).collect();
     let main = match mains.as_slice() {
         [one] => *one,
@@ -2393,31 +2450,42 @@ pub fn build_stage(roads: &[(&Line, Road)]) -> Result<Built, EditError> {
             ));
         }
     };
-    let mut preps = preps_of(roads)?;
+    let mut preps = preps_of(roads, work)?;
     let label = preps[main].label.clone();
     let length = preps[main].length;
     let span = (length / CHECKPOINT_STEP).round() as usize;
     if !(LEAST_SPAN..=MOST_SPAN).contains(&span) {
-        return Err(EditError::new(format!(
-            "{label} is {length:.0} m long: a stage's road is {:.0} m to {:.0} m",
-            LEAST_SPAN as f64 * CHECKPOINT_STEP,
-            MOST_SPAN as f64 * CHECKPOINT_STEP
-        )));
+        return Err(EditError::new(main_length_problem(&label, length)));
     }
     let step = length / span as f64;
     let count = RUN_UP + span + RUN_OUT + 1;
     let mut ranges = laying_ranges(&preps, main, step);
+    work.window(PREPARING, PREPARING + JOINING);
     let junctions = if roads.len() > 1 || preps.iter().any(|p| !p.centre.mitres.is_empty()) {
-        road_junction::plan(&mut preps, main, &mut ranges)?
+        road_junction::plan(&mut preps, main, &mut ranges, work)?
     } else {
         road_junction::Junctions::none(1)
     };
-    let mut laid = (0..preps.len())
-        .map(|k| {
-            let (from, to, step) = ranges[k];
-            lay(&preps[k], &junctions.plans[k], from, to, step)
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    work.reached(PREPARING + JOINING)?;
+    let mut laid: Vec<Laid> = Vec::with_capacity(preps.len());
+    let mut laid_faces = 0usize;
+    for k in 0..preps.len() {
+        let share = |k: usize| PREPARING + JOINING + LAYING * k as f64 / preps.len() as f64;
+        work.reached(share(k))?;
+        work.window(share(k), share(k + 1));
+        let (from, to, step) = ranges[k];
+        let road_laid = lay(&preps[k], &junctions.plans[k], from, to, step, work)?;
+        laid_faces += road_laid.faces.len();
+        // The faces counted as each road is laid: the rest are not laid once the game cannot hold
+        // what is made.
+        if laid_faces > MOST_FACES {
+            return Err(EditError::new(format!(
+                "the roads laid so far make {laid_faces} faces, the game holds {MOST_FACES}: shorten the roads or narrow their ground"
+            )));
+        }
+        laid.push(road_laid);
+    }
+    work.reached(PREPARING + JOINING + LAYING)?;
     // The rounded corners at the junctions' mouths and the junctions' hubs are laid as roads of their
     // own after the others.
     let roads = laid.len();
@@ -2621,6 +2689,7 @@ pub fn build_stage(roads: &[(&Line, Road)]) -> Result<Built, EditError> {
             timed: &timed_places_xz,
         },
     )?;
+    work.reached(1.0)?;
     Ok(Built {
         image,
         bands,
@@ -3037,44 +3106,116 @@ mod tests {
         assert!(build(&long, &settings()).is_err());
     }
 
-    /// A secondary road as long as its points allow is refused before it is walked a metre at
-    /// a time, and so are roads that are too long together.
+    /// A zigzag of `passes` runs across the stage's world box, in metres (a winding road).
+    fn zigzag(passes: usize, id: u32) -> Line {
+        let half = 31_000;
+        let points: Vec<(i32, i32)> = (0..passes)
+            .flat_map(|k| {
+                let z = -half + (k as i32) * 100;
+                let (a, b) = if k % 2 == 0 {
+                    (-half, half)
+                } else {
+                    (half, -half)
+                };
+                [(a, z), (b, z)]
+            })
+            .collect();
+        let mut road = line(&points);
+        if let Spec::Road(r) = &mut road.spec {
+            r.main = false;
+        }
+        road.id = id;
+        road
+    }
+
+    /// A winding road of 1000 km inside the world box is refused by the cuts it needs, with its
+    /// reason and before anything is worked out along it; roads together are refused by the faces
+    /// they need at the least. Neither holds up the build.
     #[test]
-    fn secondary_roads_too_long_are_refused_at_once() {
-        let side_of = |id: u32, points: &[(i32, i32)]| {
-            let mut side = line(points);
-            if let Spec::Road(r) = &mut side.spec {
-                r.main = false;
-            }
-            side.id = id;
-            side
-        };
+    fn a_road_too_long_for_the_course_is_refused_at_once_with_the_reason() {
         let mut secondary = settings();
         secondary.main = false;
         let main = line(&[(0, 0), (2100, 0)]);
-        let long = side_of(2, &[(300, -49_000), (300, -30), (300, 49_000)]);
+        let long = zigzag(17, 2);
         let started = std::time::Instant::now();
         let why = build_stage(&[(&main, settings()), (&long, secondary)])
             .map(|_| ())
             .unwrap_err()
             .to_string();
-        assert!(why.contains("a road is at most 32000 m"), "{why}");
-        let main = line(&[(0, 0), (30_000, 0)]);
-        let first = side_of(2, &[(-40_000, 5_000), (-40_000, 25_000)]);
-        let second = side_of(3, &[(-45_000, 5_000), (-45_000, 25_000)]);
-        let why = build_stage(&[
-            (&main, settings()),
-            (&first, secondary),
-            (&second, secondary),
-        ])
-        .map(|_| ())
-        .unwrap_err()
-        .to_string();
-        assert!(why.contains("70000 m long together"), "{why}");
+        assert!(
+            why.contains("1054.0 km") || why.contains("km long"),
+            "{why}"
+        );
+        assert!(why.contains("cuts across it"), "{why}");
+        // Many roads each within a road's most are too many together.
+        let many: Vec<Line> = (0..20).map(|k| zigzag(5, 10 + k)).collect();
+        let mut roads: Vec<(&Line, Road)> = vec![(&main, settings())];
+        roads.extend(many.iter().map(|l| (l, secondary)));
+        let why = build_stage(&roads).map(|_| ()).unwrap_err().to_string();
+        assert!(why.contains("too long together"), "{why}");
         assert!(
             started.elapsed().as_secs() < 5,
             "the refusals took too long"
         );
+    }
+
+    /// A smooth winding road of 266 km (which the build takes half a minute to find too near
+    /// itself) is stopped by a cancel while it is being laid, and its progress shows meanwhile.
+    #[test]
+    fn a_build_that_runs_long_is_stopped_by_a_cancel_and_shows_its_progress() {
+        let mut secondary = settings();
+        secondary.main = false;
+        let mut main = line(&[(-9000, -2000), (0, 2000), (9000, -2000)]);
+        let mut long = zigzag(5, 2);
+        for p in main.points.iter_mut().chain(long.points.iter_mut()) {
+            p.smooth = true;
+        }
+        let work = std::sync::Arc::new(RoadWork::new());
+        let job = {
+            let work = work.clone();
+            std::thread::spawn(move || {
+                let refs: Vec<(&Line, Road)> = vec![(&main, settings()), (&long, secondary)];
+                build_stage_with(&refs, &work).map(|_| ())
+            })
+        };
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        let shown = work.progress();
+        let cancelled_at = std::time::Instant::now();
+        work.cancel();
+        let why = job.join().unwrap().unwrap_err();
+        assert!(super::super::road_work::was_cancelled(&why), "{why}");
+        assert!(
+            cancelled_at.elapsed() < std::time::Duration::from_secs(5),
+            "the cancel took {:?}",
+            cancelled_at.elapsed()
+        );
+        assert!(shown > 0.0, "no progress shown");
+    }
+
+    /// A road of 100 km (a zigzag across the box) is built, and a build that is cancelled ends
+    /// at once with its own refusal.
+    #[test]
+    fn a_very_long_road_is_built_and_a_build_can_be_cancelled() {
+        let mut secondary = settings();
+        secondary.main = false;
+        let main = line(&[(0, 0), (2100, 0)]);
+        let long = zigzag(2, 2);
+        let started = std::time::Instant::now();
+        let work = RoadWork::new();
+        let built = build_stage_with(&[(&main, settings()), (&long, secondary)], &work);
+        eprintln!(
+            "100 km road: {:?}, {:?}",
+            started.elapsed(),
+            built.as_ref().map(|b| b.image.faces.len())
+        );
+        assert!(built.is_ok(), "{:?}", built.err());
+        assert!(work.progress() > 0.99);
+        let work = RoadWork::new();
+        work.cancel();
+        let why = build_stage_with(&[(&main, settings()), (&long, secondary)], &work)
+            .map(|_| ())
+            .unwrap_err();
+        assert!(super::super::road_work::was_cancelled(&why), "{why}");
     }
 
     #[test]

@@ -123,6 +123,8 @@ A zip is read in place ([Packaging a mod](Packaging-a-mod)). Entries stored or d
 | `not a usable zip archive: its directory is past its end` | The zip is damaged. |
 | `not a usable zip archive: its end record is not at its end` / `... its directory does not end at its end record` | Bytes after the comment, or an end record inside the comment. Repack. |
 | `the file <name> reaches into or past the directory` / `the stored file <name> has two lengths` | The entry's sizes do not fit the archive. The zip is damaged or made on purpose. |
+| `not a usable zip archive: the local header of <name> differs from the directory in its method` (or `checksum`, `packed size`, `size`, `name`) | The header written before the file's data does not say what the zip's directory says of it. The whole zip is refused: a tool that walks the headers would show other files than the game reads. Make the zip again with a normal tool. (A header that leaves its sizes to a data descriptor, as streaming zip tools write, is not a mismatch.) |
+| `<path> is not a regular file (a pipe, a device or a socket): only a regular .zip file is read` / `<path> is a link: only a regular .zip file is read` / `<path> is a folder: ...` | A `.zip` in `mods` that is a pipe, a device, a socket or a link (a link to a folder is still followed for a folder mod). It is refused before it is opened, so that a pipe nobody writes to cannot hold the game. Put the real file there. |
 | `not a usable zip archive: a directory entry is broken` | The zip is damaged. |
 | `not a usable zip archive: cut short` | The zip is damaged. |
 | `not a usable zip archive: a file is in the 64-bit form, which is not read` | An entry too big for the ordinary form. |
@@ -370,7 +372,7 @@ call's name, for example `hud.frame`):
 | --- | --- |
 | `stopped: <trap>` | The program trapped (an out-of-bounds access, an unreachable instruction, a stack overflow). |
 | `ran more instructions than a call may` | A call used more instructions than a call is given. |
-| `took too long (limit <n> ms)` | A call took longer than its time limit. |
+| `took too long (limit <n> ms)` | A call took longer than its time limit. A call stopped for this or for running more instructions than it may is abandoned mid-function: the program is restarted with a fresh instance for its next call (and loses what it held in memory), and the player gets a notice naming the mod and the program, once a run ([What stops a program](Program-interface#what-stops-a-program)). |
 | `was stopped: <path> could not be read: <reason>` | A file the program asked for is there and could not be read (a file of the mod's `programs/` folder that is a link or too large, the player's saved copy of it, a damaged zip entry, a damaged packed file of the game). The call ends there: the program is never answered "not found" for such a file, so it cannot build or draw as if the file were missing. |
 | `gave up (<status>): <reason>` | The program returned an error status of its own. |
 | `gave up (<status>) without a reason` | The same, with no text. |
@@ -414,6 +416,7 @@ order is.
 | `it holds more than 65536 files` | A mod in `mods` holds at most 65536 files, a bound far above any real pack. |
 | `its files that decide play hold more than 256 MB` (also with `(reached at <file>)`) | The files that decide play (not pictures, sounds or films) are held in memory to fingerprint the mod: at most 256 MB of them, those in the variants' folders included (counted by the file each stands for). |
 | `<file> is longer than <n> bytes` | A text file over its size: 64 KB for `mod.toml`, 32 MB for a stage's edit list and its lines file, 1 MB for other text files of a mod. |
+| `it is longer than the <n> bytes the game reads of it` | The player's own files in `var` are read with a cap too: 1 MB (1048576 bytes) for the settings and list files (`rc2k.toml`, `rc2k_mod_settings.toml`, `rc2k_mod_hud.toml`, `rc2k_texture_sets.toml`), 16 MB (16777216 bytes) for the record file `rc2k_mods.toml`. A file past its cap is refused with this reason in the log (the options and the records say it in their refusals; the others go on with their defaults, as for a file that is not valid) and is never read whole. Cut the file down or remove it. |
 | `mod.toml: <list>: at most <n>` | More `depends` (32), `programs` (16), `hud_pieces`, `settings` or `files_if` (80) than allowed. |
 | `it needs the mod <id> (>= <v>), which is not installed: add that mod first` | Add the needed mod first. |
 | `it needs the mod <id> (>= <v>), but the version installed is <v2>` | Update the needed mod first. |

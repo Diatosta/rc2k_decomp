@@ -55,12 +55,20 @@ fn sets_of(
 /// The file as it is: empty when there is none; refused when it cannot be read.
 pub(super) fn read_file() -> Result<RecordsFile, Refused> {
     let path = crate::files::host_path(PATH);
-    let text = match std::fs::read_to_string(&path) {
+    let text = match crate::files::capped_read::read_text_capped(
+        &path,
+        crate::files::capped_read::MOST_RECORDS_BYTES,
+    ) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(RecordsFile::default()),
         Err(e) => {
             crate::program_log::log(&format!("mods: var/rc2k_mods.toml cannot be read: {e}"));
-            return Err(BadInput("var/rc2k_mods.toml cannot be read").into());
+            return Err(BadInput(if e.kind() == std::io::ErrorKind::InvalidData {
+                "var/rc2k_mods.toml is too long or not text, so it is not read"
+            } else {
+                "var/rc2k_mods.toml cannot be read"
+            })
+            .into());
         }
     };
     RecordsFile::parse(&text).map_err(|why| {
