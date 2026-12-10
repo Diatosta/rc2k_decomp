@@ -178,6 +178,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
         super::road_preview::refresh(editor);
         super::road_preview::draw(ui, &screen, editor);
         super::lines::frame(ui, &screen, editor);
+        super::point_box::track(&screen, editor);
         super::ghost::draw(ui, &screen, editor);
         super::sculpt::draw(ui, &screen, editor);
         super::paint::draw(ui, &screen, editor);
@@ -221,6 +222,7 @@ fn windows(ui: &Ui, editor: &mut Editor) {
     }
     editor.texture_pick.forget_given();
     super::paint::window(ui, editor);
+    super::point_box::windows(ui, editor);
     status_bar(ui, editor, &frame);
     if editor.sections.open {
         sections(ui, editor, &frame, refit);
@@ -791,7 +793,7 @@ fn tool_keys(editor: &Editor) -> String {
             "Click the ground for each corner | click the first corner again or Enter closes the face | drag a box chooses faces | Ctrl+Z undo | F1 help"
         }
         Tool::Line => {
-            "Click the ground: a point of the line | click the curve: a point into it | drag a point | box chooses points | Delete | Enter applies | Esc lets go | Ctrl+Z undo | F1 help"
+            "Click the ground: a point of the line | click the curve: a point into it | drag a point | box chooses points | Delete | Enter applies | F2 fields at the point | Esc lets go | Ctrl+Z undo | F1 help"
         }
         Tool::Sculpt => {
             "Drag (or hold) on the ground | wheel sets the radius, Shift+wheel finer | Ctrl+wheel moves the camera | Ctrl+left lowers (brush) | right button cancels the stroke | Ctrl+Z undo | F1 help"

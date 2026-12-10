@@ -89,8 +89,9 @@ impl Key {
     }
 }
 
-/// The function keys the game's own windows use.
-const RESERVED_FUNCTION_KEYS: [u8; 5] = [1, 9, 10, 11, 12];
+/// The function keys the game's own windows use, and F2, which the editor puts the cursor in the
+/// chosen road point's box with.
+const RESERVED_FUNCTION_KEYS: [u8; 6] = [1, 2, 9, 10, 11, 12];
 /// The letters the editor's own keys are (select, move, camera, grab and its axes, hide, the
 /// gaps, the overlaps and the overlays shown, ...), with no modifier but Shift.
 pub const RESERVED_LETTERS: &[u8] = b"WASDQECMRTNGHXYZVBOI";
@@ -103,9 +104,11 @@ pub const RESERVED_CTRL_LETTERS: &[u8] = b"SZYWFT";
 /// Who keeps the key, if the editor does: a mod's tool or command may not take it.
 pub fn reserved_by(key: &Key) -> Option<&'static str> {
     match key.code {
-        KeyCode::Function(n) => RESERVED_FUNCTION_KEYS
-            .contains(&n)
-            .then_some("the game's windows"),
+        KeyCode::Function(n) => RESERVED_FUNCTION_KEYS.contains(&n).then_some(if n == 2 {
+            "the editor's point box"
+        } else {
+            "the game's windows"
+        }),
         KeyCode::Char(c) => {
             let ctrl = key.modifiers & CTRL != 0;
             let alt = key.modifiers & ALT != 0;
@@ -164,6 +167,8 @@ mod tests {
         assert!(reserved_by(&Key::plain(b'2')).is_some());
         assert!(reserved_by(&Key::plain(b'I')).is_some());
         assert!(reserved_by(&Key::with(KeyCode::Function(1), 0)).is_some());
+        assert!(reserved_by(&Key::with(KeyCode::Function(2), 0)).is_some());
+        assert!(reserved_by(&Key::with(KeyCode::Function(3), 0)).is_none());
         assert!(reserved_by(&Key::with(KeyCode::Char(b'J'), CTRL)).is_none());
         assert!(reserved_by(&Key::plain(b'J')).is_none());
         // The Lines and Sculpt tools, the gaps, the overlaps, the overlays, Copy picture.

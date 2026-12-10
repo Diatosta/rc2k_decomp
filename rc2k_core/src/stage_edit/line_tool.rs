@@ -351,6 +351,28 @@ pub fn set_corner(line: &mut Line, selected: &BTreeSet<usize>, on: bool, mm: i32
     });
 }
 
+/// A road width typed in metres as the half width in millimetres the road can have (the least and
+/// the most of `road_line::HALF_WIDTHS`).
+pub fn typed_half_width(width_metres: f64) -> i32 {
+    let half = (width_metres / 2.0 * MM).round();
+    let (least, most) = road_line::HALF_WIDTHS.into_inner();
+    half.clamp(f64::from(least), f64::from(most)) as i32
+}
+
+/// The road of line `line` (settings `road`) is `width_metres` wide from point `k` on: the section
+/// that starts there takes the half width (one is started there, as the road is just before, when
+/// none does).
+pub fn set_road_width(line: &mut Line, road: Road, k: usize, width_metres: f64) {
+    let half_width = typed_half_width(width_metres);
+    let now = section_in_force(line, road, k);
+    if let Some(p) = line.points.get_mut(k) {
+        p.section = Some(RoadSection {
+            half_width,
+            ..p.section.unwrap_or(now)
+        });
+    }
+}
+
 /// The section in force at point `k` of a road line: the last one that starts at or before it, else
 /// the line's own settings.
 pub fn section_in_force(line: &Line, road: Road, k: usize) -> RoadSection {
@@ -1339,5 +1361,21 @@ mod tests {
             built_message("wall line 2", &kept, &["a".to_owned(), "b".to_owned()]),
             "wall line 2 built: 12 made, 3 replaced; 2 face(s) you edited by hand were kept and are flagged in red; a; b (Ctrl+Z takes it back)"
         );
+    }
+
+    #[test]
+    fn a_typed_road_width_is_kept_to_what_a_road_can_be_and_starts_a_section() {
+        assert_eq!(typed_half_width(8.0), 4000);
+        assert_eq!(typed_half_width(1.0), 2000);
+        assert_eq!(typed_half_width(500.0), 10_000);
+        let road = Road::default();
+        let mut line = Line::new(1, Spec::Road(road));
+        line.points = (0..3).map(|i| LinePoint::new(i * 40_000, 0)).collect();
+        set_road_width(&mut line, road, 1, 12.0);
+        assert_eq!(line.points[1].section.map(|s| s.half_width), Some(6000));
+        assert!(line.points[0].section.is_none() && line.points[2].section.is_none());
+        // A second change edits the section that starts there.
+        set_road_width(&mut line, road, 1, 6.0);
+        assert_eq!(line.points[1].section.map(|s| s.half_width), Some(3000));
     }
 }

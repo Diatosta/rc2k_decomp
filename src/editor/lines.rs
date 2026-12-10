@@ -118,6 +118,8 @@ pub struct LineTool {
     records: Vec<(u16, [u8; 0x80])>,
     /// The wall presets' panel.
     pub presets: super::wall_presets::PresetPanel,
+    /// The box of the chosen road point's fields and the junction palette.
+    pub point_box: super::point_box::PointBox,
 }
 
 /// The road line's textures' records kept, for `apply_road` and the panel's note. Run with the
@@ -283,14 +285,14 @@ pub(super) fn ground_click(editor: &Editor, screen: &Screen, at: [f32; 2]) -> Op
 }
 
 /// The window's pixels of a point of a line (on the ground, or at its fixed height).
-fn on_window(screen: &Screen, ground: &Ground, p: &LinePoint) -> Option<[f32; 2]> {
+pub(super) fn on_window(screen: &Screen, ground: &Ground, p: &LinePoint) -> Option<[f32; 2]> {
     screen.on_window(world(ground, p, 0.0))
 }
 
 pub(super) use line_tool::world;
 
 /// The points of a line as they are shown: the chosen ones moved by the drag in progress.
-fn shown_points(editor: &Editor, line: &Line) -> Vec<LinePoint> {
+pub(super) fn shown_points(editor: &Editor, line: &Line) -> Vec<LinePoint> {
     match &editor.lines.drag {
         Some(drag) if drag.moving && Some(line.id) == editor.lines.current => {
             line_tool::shown_points(
@@ -857,7 +859,7 @@ fn road_spec(editor: &Editor) -> Result<Spec, String> {
 }
 
 /// The ground of the cache, for a read (the frame makes it).
-fn ground_of_ref(editor: &Editor) -> Arc<Ground> {
+pub(super) fn ground_of_ref(editor: &Editor) -> Arc<Ground> {
     editor
         .lines
         .ground
