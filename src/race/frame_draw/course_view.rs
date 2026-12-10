@@ -449,7 +449,10 @@ fn mark_far_cells_with<R: crate::math::x87_float::Rounds>(
         half => half,
     };
     let mut out = [0u32; 8];
-    let cone_cut = rc2k_core::race::view::cuts_cells_to_cone(widening);
+    let cone_cut = rc2k_core::race::view::cuts_cells_to_cone(
+        widening,
+        FREE_VIEW.load(std::sync::atomic::Ordering::Relaxed),
+    );
     for cell in 0..0x400u32 {
         let x = (cell & 0x1F).wrapping_sub(half);
         let z = (cell >> 5).wrapping_sub(half);
