@@ -92,9 +92,7 @@ pub(super) fn finish(
             .faces
             .iter()
             .enumerate()
-            .filter(|(n, _)| {
-                !editor.session.is_removed(*n as u32) && !editor.view_hidden.contains(&(*n as u32))
-            })
+            .filter(|(n, _)| editor.pickable(*n as u32))
             .filter_map(|(n, face)| {
                 let at = screen.projection.project_deep(middle(editor, face)?)?;
                 Some((n as u32, at))
