@@ -435,7 +435,7 @@ The instance may grow to 64 MB. Queries: 8 and 256 KB a call; 64 and 4 MB at sta
 
 ### What stops a program
 
-- A trap, memory that runs out, a handler that returns `Err(Failure)`, a start-up that fails, or a reply the checks
+- A trap, memory that runs out, a handler that returns `Err(Failure)` (not an editor handler: its failed call is only refused and counted, see [Program editor modes](Program-editor-modes)), a start-up that fails, or a reply the checks
   refuse (in any call but a HUD frame) stops the program at once.
 - A HUD frame that runs over its allowance or draws wrongly is skipped: nothing is drawn for it, and the earlier list is
   not shown in its place. The third such frame in 120 stops the program.

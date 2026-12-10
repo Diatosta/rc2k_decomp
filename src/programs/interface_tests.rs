@@ -1863,6 +1863,35 @@ mod editor_markers {
     }
 
     #[test]
+    fn a_program_that_does_not_know_an_event_refuses_it_and_stays_on() {
+        let mut rig = Rig::new();
+        // A block the program cannot read, as an event kind newer than the program is.
+        let unknown = EditorCallIn::Command(CommandIn {
+            command: "newer".into(),
+            modifiers: 0xFF,
+            entries: Vec::new(),
+        });
+        for _ in 0..2 {
+            let reply = rig.host.call_editor(
+                "markers",
+                rig.handler,
+                EditorEvent::Command,
+                &unknown,
+                rig.snapshot(),
+                &mut sources,
+                |_| Ok(()),
+            );
+            assert!(
+                matches!(reply, crate::programs::interface::EditorCall::Refused(_)),
+                "{reply:?}"
+            );
+        }
+        // Still running: an event it knows is answered.
+        let ops = rig.click([0, 0, 0]);
+        assert!(!ops.is_empty());
+    }
+
+    #[test]
     fn the_sample_registers_a_mode_with_a_tool_commands_a_panel_and_an_overlay() {
         let mut rig = Rig::new();
         let mut modes = rig.host.editor_modes("markers", &mut sources);
