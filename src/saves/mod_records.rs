@@ -372,7 +372,7 @@ pub fn set_up(o: Owners<'static>) -> Result<(), Refused> {
     }
     let file = read_file()?;
     for (k, table) in rallies.iter().enumerate() {
-        let id = table.rally.records_key();
+        let id = table.rally.id.to_string();
         // Records of a rally that was a rally of six stages when they were kept (or the other way
         // round) are of no use to it now: made up.
         let kept = file
@@ -430,7 +430,7 @@ pub fn save(o: Owners<'static>) -> Result<(), Refused> {
     let mut file = read_file()?;
     for (k, table) in rallies.iter().enumerate() {
         file.put(RallyRecords {
-            id: table.rally.records_key(),
+            id: table.rally.id.to_string(),
             fingerprint: table.rally.fingerprint,
             stages: (0..table.stage_count)
                 .map(|n| gather(&o, k, table, n))

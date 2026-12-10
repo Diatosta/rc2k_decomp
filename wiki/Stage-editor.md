@@ -121,7 +121,7 @@ are remembered with the debug window's own (`var/imgui.ini`). Each of the three 
 9. **Save.** Name the mod (on the tool shelf) and press Save (Ctrl+S).
     **Place the car.** P enters place mode (the status bar and the top right of the view say so; the shelf's button does the same), a click on the ground or the road puts the car there, then leaves place mode. P again or Escape leaves it without placing. See [Placing the car](#placing-the-car).
 10. **New stage.** Choose "new stage" in the list, name it in the form and create it.
-11. **Race it.** Close the editor (Esc) and switch the mod on (options, mods). In the stage choice of the single rally and of the time trial, step past the game's six rallies: each stage of the mod is a rally of its own there, named `mod: Stage name` (for a mod `line_stage` with a stage "Line Stage": `line_stage: Line Stage`), after the mod's own rallies. Choose it and race it; it needs no rally. The stage is driven forward as its base stage, with best times of its own ([Mods in play](Mods-in-play#where-a-mods-stages-show)).
+11. **Race it.** Close the editor (Esc), switch the mod on, and choose the stage (or a rally of the mod) in the stage choice.
 
 ### Size of the interface and compact mode
 

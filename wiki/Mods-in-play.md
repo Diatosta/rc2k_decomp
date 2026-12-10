@@ -38,22 +38,6 @@ model or picture is `modid/name`.
 - Not in the **championship**, which is the game's own.
 - In a **network game**, the rallies of the session's mods.
 
-### Where a mod's stages show
-
-Every stage of the mods in force is also in the stage choice of the **single rally** and of the **time trial**,
-on its own, after the game's six rallies and the mods' rallies (so a stage no rally uses can be raced): a
-table of one stage for each, named `mod: Stage name` (`line_stage: Line Stage`; a name too long for the
-choice keeps the stage's name whole and cuts the mod's id, `a_mod_with_a_v..: Line Stage`). They come in the
-order of the mods and each mod's by name, the same in both stage sets, and the stage is driven forward as
-its base stage. They are not in the arcade (only a rally makes a level) or the championship.
-
-- The stage keeps best times and record holders of its own, by its content id (`line_stage:line-stage`) and the
-  mod's race fingerprint ([Records](#records)), apart from any rally that uses the stage.
-- A replay made on it, and a network game where the host chooses it, name the stage's content id
-  ([Replays](#replays-and-saved-games), [Network games](#network-games)).
-- The choice has room for 128 tables in all (rallies and stages); a mod set with more lists the rallies
-  first and leaves out the last stages.
-
 The stage panel's "stage 3/6" is the original stage's own number in its rally. A stage's direction is the
 rally's, not the set's, but for a rally of drives, which goes the set's way.
 

@@ -41,7 +41,7 @@ pub(super) fn heading_text(
 /// The count a heading shows the stage's number of: 0 (no number) for a drive that is a whole
 /// race, else the rally's stages.
 fn heading_count(stages: &crate::records::stages_store::StageTables, record: RecordRef) -> u32 {
-    if stages.is_whole_drive(record) || stages.is_listed_alone(record) {
+    if stages.is_whole_drive(record) {
         0
     } else {
         stages.stages_of(record)

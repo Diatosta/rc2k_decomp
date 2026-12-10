@@ -193,7 +193,7 @@ impl StageTables {
     /// The rallies of the mods in force.
     pub fn mod_rallies(&self) -> &[ModRallyTable] {
         self.mod_rallies.get(|| {
-            crate::mods::menu_tables()
+            crate::mods::rallies()
                 .into_iter()
                 .enumerate()
                 .map(|(place, rally)| build(self, place, rally))
@@ -228,19 +228,13 @@ impl StageTables {
     /// The arcade levels the mods' rallies make (`rc2k_core::menu::arcade::mod_levels`): a level
     /// for a rally, or for each drive of a rally of drives.
     pub fn mod_levels(&self) -> Vec<ModLevel> {
-        // The stages listed on their own come after every rally and make no level.
-        mod_levels(
-            self.mod_rallies()
-                .iter()
-                .take_while(|table| !table.rally.rally.alone)
-                .map(|table| {
-                    if table.rally.rally.follows_set() {
-                        table.stage_count
-                    } else {
-                        0
-                    }
-                }),
-        )
+        mod_levels(self.mod_rallies().iter().map(|table| {
+            if table.rally.rally.follows_set() {
+                table.stage_count
+            } else {
+                0
+            }
+        }))
     }
 
     /// How many stages the stage choice's rally `sub` of `group` has: the game's six, or what a
@@ -273,16 +267,6 @@ impl StageTables {
             .is_some_and(|(table, _)| table.rally.rally.follows_set())
     }
 
-    /// Whether `record` is a stage of a mod listed on its own (`Rally::of_stage`): a table of one
-    /// stage, which its heading names without a number.
-    pub fn is_listed_alone(&self, record: RecordRef) -> bool {
-        record
-            .table
-            .mod_rally()
-            .and_then(|k| self.mod_rallies().get(k))
-            .is_some_and(|table| table.rally.rally.alone)
-    }
-
     /// The mod's rally and the place of its stage (from 0) when `record` is a stage whose course
     /// a program builds: the one stage of a rally of one drive (the whole course) or a stage of a
     /// rally of drives.
@@ -297,14 +281,6 @@ impl StageTables {
     /// a stage whose course a program builds: the rally's name for the one drive of a rally, the
     /// drive's own name for a stage of a rally of drives (none when it has none).
     pub fn course_name_of(&self, record: RecordRef) -> Option<u32> {
-        if self.is_listed_alone(record) {
-            // The table's label (the mod and the stage's name) in place of its base stage's name.
-            return record
-                .table
-                .mod_rally()
-                .and_then(|k| self.mod_rallies().get(k))
-                .map(|table| table.name_id);
-        }
         let (table, n) = self.drive_of(record)?;
         if table.rally.rally.follows_set() {
             table.drive_name_ids[n]
@@ -436,9 +412,7 @@ pub fn rally_of_event(
         (event.stage.group, event.stage.sub)
     };
     let k = stages.group_event_table(group, sub).ok()?.mod_rally()?;
-    let table = stages.mod_rally(k);
-    // A stage listed on its own is no rally: the replay names the stage.
-    (!table.rally.rally.alone).then(|| table.rally.id.clone())
+    Some(stages.mod_rally(k).rally.id.clone())
 }
 
 fn build(stages: &StageTables, place: usize, rally: ModRally) -> ModRallyTable {
@@ -509,7 +483,6 @@ mod tests {
             course: None,
             description: None,
             drives: Vec::new(),
-            alone: false,
         };
         let mod_id = ModId::new("m").unwrap();
         build(
@@ -763,60 +736,6 @@ mod tests {
         assert_eq!(t.events.records[1].hhmm(), 905);
         let original = &stages.events[6].records[2];
         assert_eq!(t.events.records[2].hhmm(), original.hhmm());
-    }
-
-    /// A stage listed on its own is a table of one stage, named by its label, driven as its base
-    /// stage, with the records of the stage's own content id, and it makes no arcade level.
-    #[test]
-    fn a_stage_listed_alone_is_one_stage_with_no_arcade_level() {
-        use rc2k_core::mods::fingerprint::Fingerprint;
-        use rc2k_core::mods::id::ModId;
-        let mod_id = ModId::new("line_stage").unwrap();
-        let def = rc2k_core::mods::stage::StageDef::parse(
-            &mod_id,
-            "line-stage",
-            "name = \"Line Stage\"\nbase = 21\n",
-        )
-        .unwrap();
-        let content_id = def.content_id(&mod_id);
-        let stage = ModStage {
-            content_id: content_id.clone(),
-            def,
-            fingerprint: Fingerprint(1),
-            archive: false,
-            under: String::new(),
-            has_prefs: false,
-            has_map: false,
-            has_sections: false,
-            pictures: Vec::new(),
-        };
-        let alone = ModRally {
-            id: content_id.clone(),
-            fingerprint: Fingerprint(1),
-            rally: rc2k_core::mods::rally::Rally::of_stage(
-                &content_id,
-                rc2k_core::mods::stage_tables::label("line_stage", "Line Stage"),
-            ),
-            stages: std::array::from_fn(|_| crate::mods::RallyStage {
-                track: stage.def.base_track,
-                direction: Direction::Forward,
-                mod_stage: Some(stage.clone()),
-            }),
-            course_stages: Vec::new(),
-        };
-        assert_eq!(alone.records_key(), "stage line_stage:line-stage");
-        let stages = StageTables::new();
-        let t = build(&stages, 3, alone);
-        assert_eq!(t.stage_count, 1);
-        assert_eq!(t.rally.rally.name, "line_stage: Line Stage");
-        assert_eq!(t.original_slots[0], stage.def.base_track);
-        assert_eq!(t.events.records[1].event_slot(), t.first_slot);
-        assert_eq!(t.mod_stages[0].as_ref(), Some(&stage));
-        assert_eq!(t.directions[0], Direction::Forward);
-        // Only the rally before it makes a level.
-        let rally = table([Direction::Forward; STAGES]);
-        stages.mod_rallies.install_for_test(vec![rally, t]);
-        assert_eq!(stages.mod_levels().len(), 1);
     }
 
     /// The core's course list is the game's stage table: every course is a track's stage number,

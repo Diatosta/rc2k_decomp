@@ -42,9 +42,6 @@ the id); a rally of the mod names it as `stage = "flat"`, a rally of another mod
 ([Rallies and cars of a mod](Mod-rallies-and-cars)). The editor lists it as `my_stages:flat (41)`, the base stage's
 number after it.
 
-The stage can be raced on its own: with the mod on it is in the stage choice of the single rally and of the time trial,
-named `my_stages: Flat Test` ([Mods in play](Mods-in-play#where-a-mods-stages-show)). A rally of the mod can also use it.
-
 The stage is **driven as its base stage**: its texts, route map (unless it has its own `map.sq`), pictures, co-driver,
 settings (`localdat`: textures, objects, light, fog and sky) and class times are the base stage's. Only the course
 is the stage's own, and what the files below lay over the base.

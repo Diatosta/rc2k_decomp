@@ -13,10 +13,6 @@
 //! set's own are kept here, under its mods and their fingerprints, one `[[game]]` for each set
 //! (`GameRecords`).
 //!
-//! A stage a mod adds that is listed on its own (`rally::Rally::of_stage`) keeps its records here as
-//! a rally of one stage, under `stage <mod:stage>` (the word keeps it apart from a rally of the
-//! same name): its route form, as a rally with a course program has.
-//!
 //! A rally whose course a program builds is one drive of the whole course (its menus show one
 //! stage, `rally::COURSE_STAGES`), so it keeps one table set, `[rally.route]`, in place of six
 //! `[[rally.stage]]`, and with each of the best times the time the drive had at each place the
