@@ -734,7 +734,10 @@ pub fn plan(
             continue;
         };
         if numbers.iter().position(|&n| n == b) != Some(first + 1) {
-            if numbers.contains(&b) || join.direction == wanted {
+            // The file serves every rally: a join whose second stage is not in this one is
+            // another rally's (a course may take stage `a` and not the stage after it in the
+            // file's rally); both stages here but not side by side is a mistake.
+            if numbers.contains(&b) {
                 return Err(BuildError::new(format!(
                     "{here}: stages {a} and {b} are not neighbours in this rally"
                 )));
@@ -1308,6 +1311,16 @@ mod tests {
         )
         .unwrap_err();
         assert!(e.0.contains("not neighbours"), "{e}");
+        // A join of another rally's pair (this course has 41 but not 42) is left alone.
+        assert!(
+            plan(
+                "version = 1\n[[join]]\nstages = [41, 42]\n",
+                &images,
+                &[41, 63, 22],
+                Direction::Forward,
+            )
+            .is_ok()
+        );
         assert!(
             plan(
                 "[[join]]\nstage = [41]\n",
