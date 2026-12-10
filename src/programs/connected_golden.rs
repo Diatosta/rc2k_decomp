@@ -1,6 +1,7 @@
 //! The connected rally's builder as a program against the same builder run natively: for each of
 //! the game's six rallies, both ways, the program's output block must be the bytes the native
-//! build gives, and the checked result must be accepted. Needs a game install and the built
+//! build gives, and the checked result must be accepted and made ready for a race (the extended
+//! course's limits and the picture lists' free places), as the game does. Needs a game install and the built
 //! program, so the tests are ignored:
 //!
 //! ```text
@@ -14,6 +15,8 @@ use super::runtime::Limits;
 use rc2k_core::programs::host::{FileError, Files};
 use rc2k_core::programs::limits::MAX_FILE_BYTES;
 use rc2k_core::programs::output::{StageInput, course_builder_input};
+use rc2k_core::programs::prepared::Prepared;
+use rc2k_core::stage_edit::image::CourseImage;
 use rc2k_joined::program::{self, JOINS_FILE, ReadError, Source};
 use std::time::Instant;
 
@@ -125,6 +128,17 @@ fn the_program_gives_the_bytes_the_native_build_gives() {
                         .find(|line| line.contains("replay cameras"))
                     {
                         println!("{name}:{line}");
+                    }
+                    // The game's own acceptance of the course (the extended course's limits).
+                    match Prepared::new(built.result.clone()) {
+                        Ok(prepared) => {
+                            let (_, extras) = CourseImage::parse_file(&prepared.file).unwrap();
+                            println!("{name}: accepted, {} pictures added", extras.pictures.len());
+                        }
+                        Err(refusal) => {
+                            println!("{name}: REFUSED: {refusal}");
+                            failures.push(format!("{name} (refused)"));
+                        }
                     }
                     if !same {
                         failures.push(name);
