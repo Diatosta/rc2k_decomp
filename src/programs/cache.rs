@@ -230,10 +230,7 @@ mod tests {
     }
 
     fn scratch(name: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("rc2k_programs_cache_{name}_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        dir
+        crate::test_support::scratch_dir("rc2k_programs_cache", name)
     }
 
     fn inputs() -> InputsKey {

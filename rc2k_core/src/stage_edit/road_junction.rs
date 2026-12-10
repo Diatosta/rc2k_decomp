@@ -21,6 +21,7 @@
 
 use super::EditError;
 use super::image::{Point, UNIT};
+use super::junction_place;
 use super::lines_cut::{PICTURE_CORNER, picture_place};
 use super::look::Look;
 use super::new_stage::HEIGHT;
@@ -32,6 +33,7 @@ use super::road_line::{
     Band, Centre, Laid, LaidFace, Prep, Profile, V2, dist, fixed_point, side_of, sub,
 };
 use super::road_looks::{self, PictureTurn};
+use super::road_over::{self, Fades};
 use super::road_work::RoadWork;
 use crate::math::portable;
 use std::collections::{HashMap, HashSet};
@@ -313,6 +315,8 @@ pub(super) struct Patch {
     pub verge_look: Look,
     /// How the verge's picture is turned against the road.
     pub verge_turn: PictureTurn,
+    /// How the pictures over the road and the verge fade (the patch takes the middle opacity).
+    pub fades: Fades,
     /// The roads the patch is at: the verges of both are cut by it.
     pub roads: [usize; 2],
 }
@@ -341,6 +345,7 @@ impl Patch {
                 corners: [first, first + 1, first + 2, first + 2],
                 look: self.look,
                 band: Band::Road,
+                opacity: over_opacity(self.look, self.fades.road),
             });
         }
         for q in &self.verge {
@@ -367,6 +372,7 @@ impl Patch {
                     ..self.verge_look
                 },
                 band: Band::Verge,
+                opacity: over_opacity(self.verge_look, self.fades.verge),
             });
         }
         Laid {
@@ -909,7 +915,7 @@ pub(super) fn plan(
     for m in found.iter().filter(|m| !m.hub) {
         let arm = &preps[m.arm];
         let end = usize::from(m.way_arm >= arm.length / 2.0);
-        let Some(radius) = arm.mouth[end] else {
+        let Some(radius) = arm.mouth[end].filter(|&r| r > 0.0) else {
             continue;
         };
         let host = &preps[m.host];
@@ -922,6 +928,7 @@ pub(super) fn plan(
             look: arm.sections.at(way, way).road,
             verge_look: arm.sections.at(way, way).verge,
             verge_turn: arm.sections.at(way, way).turns.verge,
+            fades: arm.sections.at(way, way).fades,
             roads: [m.host, m.arm],
         });
     }
@@ -931,6 +938,10 @@ pub(super) fn plan(
     }
     Ok(out)
 }
+
+/// The kerb radius, in metres, at the mouth of a road that starts or ends on another when its
+/// point has none set (the radius a junction from the palette starts with).
+const ARM_KERB: f64 = junction_place::KERB_RADIUS as f64 / 1000.0;
 
 /// The metres within which a side road's centre line must pass the centre of the hub it ends at.
 const AT_CENTRE: f64 = 0.3;
@@ -1288,11 +1299,14 @@ fn hubs_once(
         }
     }
     for (fi, m) in found.iter().enumerate() {
-        // A road that meets a square corner is not also met along the host's legs.
+        // A road that meets a square corner is not also met along the host's legs (by the same
+        // end: a road that leaves the host at a corner and comes back to end on it elsewhere
+        // meets it at its other end too).
+        let end_of = |m: &Meeting| m.way_arm >= preps[m.arm].length / 2.0;
         if m.corner.is_none()
-            && found
-                .iter()
-                .any(|o| o.corner.is_some() && o.host == m.host && o.arm == m.arm)
+            && found.iter().any(|o| {
+                o.corner.is_some() && o.host == m.host && o.arm == m.arm && end_of(o) == end_of(m)
+            })
         {
             continue;
         }
@@ -1383,7 +1397,7 @@ fn hubs_once(
             }
             if m.arm_ends {
                 let end = usize::from(way >= arm.length / 2.0);
-                let kerb = arm.mouth[end].unwrap_or(0.0);
+                let kerb = arm.mouth[end].unwrap_or(ARM_KERB);
                 legs.push(leg_spec(arm, m.arm, way, end == 0, t, kerb, true));
             } else {
                 // A road that goes on across is two legs of the hub, with the kerb radius of its
@@ -2077,6 +2091,48 @@ fn rank(band: Band) -> Option<u8> {
 type P2 = [f64; 2];
 
 /// A face's corners in metres.
+/// The opacity of the picture over a face of `look` that a junction lays on its own, from the fade
+/// of its strip (the middle of it): none where the look has no picture over.
+fn over_opacity(look: Look, fade: road_over::Fade) -> [u8; 4] {
+    if look.second_texture == 0 {
+        [0; 4]
+    } else {
+        [fade.middle(); 4]
+    }
+}
+
+/// The faces cut from a source face (or split at a point on their edge) have the opacity at their
+/// corners that the source's would have been at the same places.
+fn fade_pieces(
+    faces: &mut [(LaidFace, (usize, usize))],
+    laid: &[Laid],
+    offsets: &[u32],
+    points: &[Point],
+) {
+    let place = |c: u32| {
+        let m = metres(points[c as usize]);
+        [m[0], m[2]]
+    };
+    for (face, (road, source)) in faces.iter_mut() {
+        let Some(from) = laid[*road].faces.get(*source) else {
+            continue;
+        };
+        let corners = from.corners.map(|c| c + offsets[*road]);
+        if face.look.second_texture == 0 || face.corners == corners {
+            continue;
+        }
+        if from.opacity.iter().all(|&o| o == from.opacity[0]) {
+            face.opacity = from.opacity;
+            continue;
+        }
+        let shape = corners.map(place);
+        let triangle = corners[2] == corners[3];
+        face.opacity = face
+            .corners
+            .map(|c| road_over::interpolated(shape, from.opacity, triangle, place(c)));
+    }
+}
+
 fn metres(p: Point) -> [f64; 3] {
     let u = f64::from(UNIT);
     [
@@ -2339,6 +2395,7 @@ pub(super) fn resolve(
         corners: [u32; 4],
         look: Look,
         band: Band,
+        opacity: [u8; 4],
     }
     let entries: Vec<Entry> = laid
         .iter()
@@ -2351,6 +2408,7 @@ pub(super) fn resolve(
                 corners: f.corners.map(|c| c + off),
                 look: f.look,
                 band: f.band,
+                opacity: f.opacity,
             })
         })
         .collect();
@@ -2381,6 +2439,7 @@ pub(super) fn resolve(
             corners: e.corners,
             look: e.look,
             band: e.band,
+            opacity: e.opacity,
         };
         let source = (e.road, e.face);
         let Some(my_rank) = rank(e.band) else {
@@ -2443,6 +2502,7 @@ pub(super) fn resolve(
                             corners,
                             look,
                             band: e.band,
+                            opacity: e.opacity,
                         },
                         source,
                     ));
@@ -2450,7 +2510,8 @@ pub(super) fn resolve(
             }
         }
     }
-    let out = repair(out, &mut places, first_made, &hot);
+    let mut out = repair(out, &mut places, first_made, &hot);
+    fade_pieces(&mut out, laid, &offsets, &places.points);
     let (faces, sources) = out.into_iter().unzip();
     Ok(Resolved {
         points: places.points,
@@ -2583,6 +2644,7 @@ fn repair(
                         corners,
                         look,
                         band: face.band,
+                        opacity: face.opacity,
                     },
                     source,
                 ));
@@ -3044,6 +3106,7 @@ mod tests {
             sidewalks: Sidewalks {
                 sides: Sides::Both,
                 kerb: 150,
+                kerb_angle: crate::stage_edit::road_over::DEFAULT_KERB_ANGLE,
                 width: 2000,
                 look: look(0x60),
                 kerb_look: None,
@@ -3051,6 +3114,7 @@ mod tests {
             ground_right: crate::stage_edit::road_sections::DEFAULT_GROUND,
             ground_left: crate::stage_edit::road_sections::DEFAULT_GROUND,
             turns: Default::default(),
+            fades: Default::default(),
         });
         l
     }
@@ -3326,7 +3390,13 @@ mod tests {
         let on_arc = |p: &[f64; 3]| {
             (((p[0] - 310.0).powi(2) + (p[2] - 10.0).powi(2)).sqrt() - 6.0).abs() < 0.05
         };
-        let arc: Vec<_> = kerbs.iter().filter(|k| k.iter().all(on_arc)).collect();
+        // (A kerb leans a little: its foot is on the arc, its top a little in.)
+        let on_foot = |k: &&Vec<[f64; 3]>| {
+            let low = k.iter().map(|p| p[1]).fold(f64::MAX, f64::min);
+            k.iter().filter(|p| p[1] < low + 1.0e-6).count() >= 2
+                && k.iter().filter(|p| p[1] < low + 1.0e-6).all(on_arc)
+        };
+        let arc: Vec<_> = kerbs.iter().filter(on_foot).collect();
         assert!(arc.len() >= 4, "{} kerb faces on the arc", arc.len());
         for k in &arc {
             assert!((kerb_height(k) - 0.15).abs() < 1.0e-3, "{k:?}");

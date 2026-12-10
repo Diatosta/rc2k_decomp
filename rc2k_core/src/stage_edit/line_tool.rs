@@ -15,6 +15,7 @@ use super::look::Look;
 use super::new_stage;
 use super::road_line::{self, Road};
 use super::road_looks::{PictureTurn, Strip};
+use super::road_over;
 use super::road_sections::{RoadSection, Sides};
 use super::session::{Applied, Session};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -363,6 +364,108 @@ pub fn set_corner(line: &mut Line, selected: &BTreeSet<usize>, on: bool, mm: i32
     });
 }
 
+/// Why a line that is not a road is not turned round.
+const NOT_A_ROAD: &str = "only a road line has a direction to turn round";
+
+/// Why the road line `line` cannot be turned round (`reverse`), if it cannot: the main road keeps
+/// its direction (the route, the start and the finish are laid along it), a line that is not a
+/// road has none to turn, and a section's pictures turned against the road would have to be
+/// turned again.
+pub fn why_not_reversed(line: &Line) -> Option<String> {
+    let Spec::Road(road) = line.spec else {
+        return Some(NOT_A_ROAD.to_owned());
+    };
+    if road.main {
+        return Some(
+            "the main road runs from the stage's start to its finish: make another road line the main road first"
+                .to_owned(),
+        );
+    }
+    if line.points.iter().any(|p| {
+        p.section
+            .is_some_and(|s| !s.turns.is_default() || s.sidewalks.kerb_look.is_some())
+    }) {
+        return Some(
+            "a section of the road turns its pictures against the road or has its own kerb picture, which would face the wrong way if the road were turned round: reset the pictures' turns first"
+                .to_owned(),
+        );
+    }
+    None
+}
+
+/// The section as a driver going the other way along the road has it: the ground and the sidewalk
+/// on the left are on the right.
+fn mirrored_section(mut s: RoadSection) -> RoadSection {
+    std::mem::swap(&mut s.ground_left, &mut s.ground_right);
+    s.sidewalks.sides = match s.sidewalks.sides {
+        Sides::Left => Sides::Right,
+        Sides::Right => Sides::Left,
+        other => other,
+    };
+    s
+}
+
+/// The secondary road line turned round: the same road, its first point the last. A point keeps
+/// its height, bend, kerb radius and ford; a section, which holds from its point on, now holds
+/// from the point at its far end (and the road's own looks before the first section take the
+/// place of what it had); a gap before a point is now after it. Refused with the reason
+/// (`why_not_reversed`).
+pub fn reverse(line: &mut Line) -> Result<(), String> {
+    if let Some(why) = why_not_reversed(line) {
+        return Err(why);
+    }
+    let Spec::Road(road) = line.spec else {
+        return Err(NOT_A_ROAD.to_owned());
+    };
+    let n = line.points.len();
+    // The stretches of the road with their section, as (first point, last point, section): the
+    // road's own looks up to the first section.
+    let mut spans: Vec<(usize, usize, RoadSection)> = Vec::new();
+    let mut from = 0;
+    let mut current = RoadSection::of_road(&road);
+    for (k, p) in line.points.iter().enumerate() {
+        if let Some(section) = p.section {
+            spans.push((from, k, current));
+            from = k;
+            current = section;
+        }
+    }
+    spans.push((from, n.saturating_sub(1), current));
+    let gaps: Vec<bool> = line.points.iter().map(|p| p.gap).collect();
+    line.points.reverse();
+    for p in &mut line.points {
+        p.section = None;
+        p.gap = false;
+    }
+    for k in 1..n {
+        line.points[n - k].gap = gaps[k];
+    }
+    let sectioned = spans.len() > 1;
+    for (first, last, section) in spans {
+        // A stretch with no length has no section to start (a section at the last point).
+        if first == last {
+            continue;
+        }
+        if sectioned {
+            line.points[n - 1 - last].section = Some(mirrored_section(section));
+        }
+    }
+    Ok(())
+}
+
+/// The kerb radius, in millimetres, point `k` of road line `line` shows in its fields, if it has
+/// one: a square corner's, and the one at either end of a secondary road, which is the radius of
+/// the kerbs where the road meets another (the junction palette's until one is set).
+pub fn kerb_field(line: &Line, road: &Road, k: usize) -> Option<i32> {
+    let p = line.points.get(k)?;
+    let ends = k == 0 || k + 1 == line.points.len();
+    if ends && !road.main {
+        Some(p.corner.unwrap_or(super::junction_place::KERB_RADIUS))
+    } else {
+        p.corner
+    }
+}
+
 /// The chosen points of the main road are splits (`on`) or not: a timed place of the stage there,
 /// besides the ones its spacing makes. The ends of a line are the start and the finish and take
 /// none.
@@ -420,25 +523,38 @@ pub fn section_in_force(line: &Line, road: Road, k: usize) -> RoadSection {
         .unwrap_or_else(|| RoadSection::of_road(&road))
 }
 
+/// The pictures a new sidewalk starts with: the kerb's face, the sidewalk's top and the picture
+/// laid over the top (all textures of the stage).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SidewalkPictures {
+    pub kerb: u16,
+    pub top: u16,
+    pub over: Option<u16>,
+}
+
 /// `section` given sidewalks on `sides`. The first time a sidewalk is asked for (`first`) its
-/// picture runs along the road, and it takes `pictures` (the kerb's face, the sidewalk's top) when
-/// the stage has them.
+/// picture runs along the road, and it takes `pictures` when the stage has them: with the picture
+/// over the top, it fades in as Port Soderick's sidewalks' does.
 pub fn set_sidewalks(
     section: &mut RoadSection,
     sides: Sides,
     first: bool,
-    pictures: Option<(u16, u16)>,
+    pictures: Option<SidewalkPictures>,
 ) {
     section.sidewalks.sides = sides;
     if first {
         section.sidewalks.look.kind = ALONG_THE_ROAD;
-        if let Some((kerb, top)) = pictures {
-            section.sidewalks.look.texture = top;
+        if let Some(pictures) = pictures {
+            section.sidewalks.look.texture = pictures.top;
             section.sidewalks.kerb_look = Some(Look {
                 kind: ALONG_THE_ROAD,
-                texture: kerb,
+                texture: pictures.kerb,
                 ..Look::default()
             });
+            if let Some(over) = pictures.over {
+                section.sidewalks.look.second_texture = over;
+                section.fades.sidewalk = road_over::SIDEWALK_FADE;
+            }
         }
     }
 }
@@ -1046,8 +1162,21 @@ mod tests {
         let mut section = own;
         assert!(!first_sidewalk(&section, Sides::None));
         assert!(first_sidewalk(&section, Sides::Both));
-        set_sidewalks(&mut section, Sides::Both, true, Some((7, 8)));
+        set_sidewalks(
+            &mut section,
+            Sides::Both,
+            true,
+            Some(SidewalkPictures {
+                kerb: 7,
+                top: 8,
+                over: Some(9),
+            }),
+        );
         assert_eq!(section.sidewalks.sides, Sides::Both);
+        // The picture over the top comes with Port Soderick's fade, and the kerb with its angle.
+        assert_eq!(section.sidewalks.look.second_texture, 9);
+        assert_eq!(section.fades.sidewalk, road_over::SIDEWALK_FADE);
+        assert_eq!(section.sidewalks.kerb_angle, road_over::DEFAULT_KERB_ANGLE);
         assert_eq!(
             (section.sidewalks.look.kind, section.sidewalks.look.texture),
             (4, 8)
@@ -1444,5 +1573,34 @@ mod tests {
             line.points[1].section.map(|s| s.turns.verge),
             Some(PictureTurn::Along)
         );
+    }
+
+    #[test]
+    fn the_ends_of_a_secondary_road_show_a_kerb_radius_and_the_main_roads_do_not() {
+        let mut side = Line::new(
+            2,
+            Spec::Road(Road {
+                main: false,
+                ..Road::default()
+            }),
+        );
+        side.points = vec![
+            LinePoint::new(0, 0),
+            LinePoint::new(10_000, 0),
+            LinePoint::new(20_000, 0),
+        ];
+        let road = Road {
+            main: false,
+            ..Road::default()
+        };
+        assert_eq!(
+            kerb_field(&side, &road, 0),
+            Some(super::super::junction_place::KERB_RADIUS)
+        );
+        assert_eq!(kerb_field(&side, &road, 1), None);
+        side.points[2].corner = Some(0);
+        assert_eq!(kerb_field(&side, &road, 2), Some(0));
+        let main = Road { main: true, ..road };
+        assert_eq!(kerb_field(&side, &main, 0), None);
     }
 }

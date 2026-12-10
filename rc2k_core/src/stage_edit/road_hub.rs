@@ -48,6 +48,7 @@ use super::placement;
 use super::road_junction::LEAST_ANGLE;
 use super::road_line::{Band, Laid, LaidFace, V2, fixed_point};
 use super::road_looks::PictureTurn;
+use super::road_over::Fades;
 use crate::math::portable;
 use std::collections::HashMap;
 
@@ -530,6 +531,9 @@ pub(super) struct Looks {
     pub verge_turn: PictureTurn,
     pub sidewalk_turn: PictureTurn,
     pub ground_turn: PictureTurn,
+    /// How the pictures over the strips fade (a junction's faces take the opacity in the middle of
+    /// the fade).
+    pub fades: Fades,
 }
 
 /// One line of a cross-section: its distance from the road's middle, its height, and the band that
@@ -641,6 +645,8 @@ struct Builder {
     points: Vec<Point>,
     index: HashMap<Point, u32>,
     faces: Vec<LaidFace>,
+    /// The opacity of the picture over the faces laid next (those whose look has one).
+    over: u8,
 }
 
 impl Builder {
@@ -688,6 +694,7 @@ impl Builder {
                 corners,
                 look,
                 band,
+                opacity: [0; 4],
             });
             return Ok(());
         }
@@ -775,6 +782,11 @@ impl Builder {
             corners,
             look,
             band,
+            opacity: if look.second_texture == 0 {
+                [0; 4]
+            } else {
+                [self.over; 4]
+            },
         });
         Ok(())
     }
@@ -803,9 +815,17 @@ impl Hub {
             .ok_or_else(|| EditError::new("a junction's leg was laid with no cut in its zone"))
     }
 
-    /// Whether line `l` of a side is over the road's edge (the road's edge itself, and a kerb's top).
+    /// Whether line `l` of a side is on the road's edge: the road's edge itself, and a kerb's top (it
+    /// stands over the edge, a little in from it when the kerb leans).
     fn is_on_edge(st: &Station, side: usize, l: f64) -> bool {
-        (Self::line_at(st, side, l).lateral - Self::line_at(st, side, 0.0).lateral).abs() < SAME
+        if l == 0.0 {
+            return true;
+        }
+        let lines = &st.lines[side];
+        l.fract() == 0.0
+            && lines
+                .get(l as usize - 1)
+                .is_some_and(|k| k.band == Band::Kerb)
     }
 
     /// Line `l` of a side of a leg at the station `st`: its distance from the road's middle and
@@ -1116,6 +1136,7 @@ impl Hub {
             points: Vec::new(),
             index: HashMap::new(),
             faces: Vec::new(),
+            over: 0,
         };
         let looks: Vec<Looks> = (0..self.legs.len())
             .map(|leg| self.far_station(cuts, leg).map(|st| st.looks))
@@ -1281,6 +1302,12 @@ impl Hub {
                     } else {
                         turned_directions(&chains[0], &ring, side == 0, band, turn)
                     };
+                    let fade = if matches!(band, Band::Ground) {
+                        looks[leg].fades.ground
+                    } else {
+                        looks[leg].fades.verge
+                    };
+                    b.over = fade.middle();
                     b.face(&ring, look, band, want)?;
                 }
             }
@@ -1343,6 +1370,7 @@ impl Hub {
             };
             road.extend(cut_up(&core, Some(hub)));
         }
+        b.over = looks.first().map_or(0, |l| l.fades.road.middle());
         for ring in into_quads(road) {
             b.face(&ring, road_look, Band::Road, None)?;
         }
@@ -1678,17 +1706,12 @@ fn pad_walks(cuts: &[LegStations]) -> Vec<LegStations> {
         .collect()
 }
 
-/// The upright faces of a kerb round a gap: the line at the kerb's foot and the one over it at its
-/// top have the same places, so the faces are the quadrilaterals between their vertices in pairs.
+/// The faces of a kerb round a gap: the line at the kerb's foot and the one at its top have the
+/// same vertices along the gap, so the faces are the quadrilaterals between them in pairs.
 fn kerb_rings(foot: &[Vert], top: &[Vert]) -> Result<Vec<Vec<Vert>>, EditError> {
-    if foot.len() != top.len()
-        || foot
-            .iter()
-            .zip(top)
-            .any(|(a, b)| !same_key(a.key, b.key) || !same_place(a, b))
-    {
+    if foot.len() != top.len() || foot.iter().zip(top).any(|(a, b)| !same_key(a.key, b.key)) {
         return Err(EditError::new(
-            "the kerb of a junction's corner has a foot and a top that do not lie over each other",
+            "the kerb of a junction's corner has a foot and a top with different vertices",
         ));
     }
     Ok(foot

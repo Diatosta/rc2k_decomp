@@ -100,6 +100,11 @@ pub(super) fn why_not(editor: &Editor, cmd: Cmd) -> Option<String> {
         Cmd::Redo => (!editor.can_redo()).then(|| "nothing to redo".to_owned()),
         Cmd::TakeAway | Cmd::Hide if faces.is_empty() => no_face(),
         Cmd::SelectNone => (!editor.has_selection()).then(|| "nothing is picked".to_owned()),
+        Cmd::Grab if editor.tool == Tool::Line => editor
+            .lines
+            .selected
+            .is_empty()
+            .then(|| "choose a point of a line first".to_owned()),
         Cmd::Grab => editor
             .moving_points()
             .is_empty()
@@ -119,6 +124,7 @@ pub(super) fn why_not(editor: &Editor, cmd: Cmd) -> Option<String> {
         Cmd::WallLineFromFaces => super::lines::picked_faces(editor)
             .is_empty()
             .then(|| "select faces first (a wall's faces, or the ground's)".to_owned()),
+        Cmd::ReverseLine => super::lines::why_not_reversed(editor),
         Cmd::PaintMode | Cmd::Eyedropper => None,
         Cmd::Darken | Cmd::Lighten => {
             if !matches!(editor.tool, Tool::Move | Tool::Mod) {
@@ -215,6 +221,7 @@ pub(super) fn run(editor: &mut Editor, cmd: Cmd) {
                 editor.tool = Tool::Line;
             }
         }
+        Cmd::ReverseLine => super::lines::reverse_current(editor),
         Cmd::PaintMode => {
             editor.message =
                 "hold X and sweep the left button over the faces (the wheel sets the brush)"

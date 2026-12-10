@@ -41,6 +41,7 @@ use super::road_ford::{self, Dip, FordPlan, MOST_LIFT, WET_FROM};
 use super::road_hub;
 use super::road_junction::{self, Plan};
 use super::road_looks::{self, PictureTurns};
+use super::road_over::{self, Fade, Fades};
 use super::road_sections::{Along, Cross, EASE, RoadSection};
 use super::road_work::RoadWork;
 use super::route_map::{self, RouteDrawn};
@@ -154,6 +155,10 @@ pub struct Road {
     /// (until a section says otherwise).
     #[serde(default, skip_serializing_if = "PictureTurns::is_default")]
     pub turns: PictureTurns,
+    /// How the pictures over the road, the verge, the sidewalk's top and the ground fade across
+    /// them (until a section says otherwise).
+    #[serde(default, skip_serializing_if = "Fades::is_default")]
+    pub fades: Fades,
 }
 
 fn is_main_by_default() -> bool {
@@ -175,6 +180,7 @@ impl Default for Road {
             split_every: 240_000,
             main: true,
             turns: PictureTurns::default(),
+            fades: Fades::default(),
         }
     }
 }
@@ -360,8 +366,9 @@ pub(super) struct Blocked {
 /// The least a straight run into a junction is blended into the drawn curve over, in metres, and
 /// the most.
 const LEAST_BLEND: f64 = 4.0;
-/// A point this near the junction's way is the junction's own, in metres.
-const AT_JUNCTION: f64 = 0.3;
+/// A point this near the junction's way is the junction's own (it is laid on the straight run), in
+/// metres: a road drawn to end on a point of another road has the other's point about this near.
+const AT_JUNCTION: f64 = 1.5;
 const MOST_BLEND: f64 = 20.0;
 
 /// A bend of the road that has a radius (`lines::Bend`), as ways along the road: where its arc
@@ -1128,7 +1135,10 @@ fn cross_section(
                 kind: walk.kerb_look.kind | TWO_SIDED,
                 ..walk.kerb_look
             };
-            points.push((cross.half, level + walk.kerb, kerb, Band::Kerb, true));
+            // The kerb's face leans out by its angle: the sidewalk's top begins that far from the
+            // road's edge (no further than the sidewalk reaches).
+            let run = road_over::kerb_run(walk.kerb, walk.angle, walk.width);
+            points.push((cross.half + run, level + walk.kerb, kerb, Band::Kerb, true));
             points.push((
                 cross.half + walk.width,
                 shoulder,
@@ -1204,6 +1214,27 @@ fn cross_section(
         road_band,
         wet,
         water,
+    }
+}
+
+/// The fade of the picture over the strip of band `band`.
+fn strip_fade(fades: &Fades, band: Band) -> Fade {
+    match band {
+        Band::Road => fades.road,
+        Band::Verge => fades.verge,
+        Band::Sidewalk => fades.sidewalk,
+        Band::Ground => fades.ground,
+        Band::Kerb | Band::Water => Fade::default(),
+    }
+}
+
+/// `look` with the picture over its own laid the way its own is turned (the picture over is laid
+/// after the face's placement is settled).
+fn over_laid(look: Look) -> Look {
+    if look.second_texture == 0 {
+        look
+    } else {
+        look.with_second(look.second_texture)
     }
 }
 
@@ -1290,6 +1321,9 @@ pub(super) struct LaidFace {
     pub corners: [u32; 4],
     pub look: Look,
     pub band: Band,
+    /// The opacity of the picture over the face's own (`look.second_texture`) at each corner; none
+    /// where the look has no such picture.
+    pub opacity: [u8; 4],
 }
 
 /// A road laid as points and faces, before the stage is put together.
@@ -1325,7 +1359,8 @@ pub(super) struct Prep {
     /// The way along the road, in metres, of each point the player made a split (`LinePoint::split`).
     pub placed_splits: Vec<f64>,
     /// The radius of the kerbs at the mouth where the road starts and where it ends, in metres: the
-    /// `corner` of its first and last points where it meets another road (none for no rounding).
+    /// `corner` of its first and last points where it meets another road (None where the point has
+    /// none set: the junction palette's radius is taken).
     pub mouth: [Option<f64>; 2],
 }
 
@@ -1548,11 +1583,8 @@ impl Prep {
             fords,
             length,
             placed_splits,
-            mouth: [line.points.first(), line.points.last()].map(|p| {
-                p.and_then(|p| p.corner)
-                    .filter(|&mm| mm > 0)
-                    .map(|mm| f64::from(mm) / MM)
-            }),
+            mouth: [line.points.first(), line.points.last()]
+                .map(|p| p.and_then(|p| p.corner).map(|mm| f64::from(mm) / MM)),
         })
     }
 }
@@ -2080,6 +2112,7 @@ pub(super) fn lay(
                 verge_turn: cross[i].turns.verge,
                 sidewalk_turn: cross[i].turns.sidewalk,
                 ground_turn: cross[i].turns.ground,
+                fades: cross[i].fades,
             };
             stations.push((
                 z,
@@ -2165,6 +2198,15 @@ pub(super) fn lay(
                 at(i, band),
                 at(i + 1, band),
             ];
+            // The picture over the strip fades from the edge nearer the road to the one farther
+            // from it (the road's own, from its left edge to its right).
+            let fade = strip_fade(&cross[i].fades, what);
+            let (near, far) = (fade.at(false), fade.at(true));
+            let mut opacity = if band >= layout.road_band {
+                [far, far, near, near]
+            } else {
+                [near, near, far, far]
+            };
             let place = |c: u32| points[c as usize];
             // A band with no width where a ramp starts or ends is a triangle (or nothing).
             match (
@@ -2172,8 +2214,14 @@ pub(super) fn lay(
                 place(corners[1]) == place(corners[3]),
             ) {
                 (true, true) => continue,
-                (true, false) => corners = [corners[1], corners[3], corners[2], corners[2]],
-                (false, true) => corners = [corners[0], corners[1], corners[2], corners[2]],
+                (true, false) => {
+                    corners = [corners[1], corners[3], corners[2], corners[2]];
+                    opacity = [opacity[1], opacity[3], opacity[2], opacity[2]];
+                }
+                (false, true) => {
+                    corners = [corners[0], corners[1], corners[2], corners[2]];
+                    opacity = [opacity[0], opacity[1], opacity[2], opacity[2]];
+                }
                 (false, false) => {}
             }
             let bound = |axis: usize| {
@@ -2202,22 +2250,25 @@ pub(super) fn lay(
             let turns = cross[i].turns;
             let corner_points = corners.map(|c| points[c as usize]);
             let look = match what {
-                Band::Verge | Band::Sidewalk => {
+                Band::Verge | Band::Sidewalk | Band::Kerb => {
                     let base = if band > layout.road_band {
                         road_looks::ROAD_SIDE_ORDER
                     } else {
                         road_looks::FAR_SIDE_ORDER
                     };
-                    let turn = if what == Band::Verge {
-                        turns.verge
+                    let turn = match what {
+                        Band::Verge => turns.verge,
+                        Band::Sidewalk => turns.sidewalk,
+                        _ => turns.kerb,
+                    };
+                    // An upright kerb is turned in its own plane, the others on the ground.
+                    let order = if what == Band::Kerb {
+                        turn.order_in_face(base)
                     } else {
-                        turns.sidewalk
+                        turn.order(base, corner_points)
                     };
                     Look {
-                        kind: placement::kind_with_order(
-                            look.kind,
-                            turn.order(base, corner_points),
-                        ),
+                        kind: placement::kind_with_order(look.kind, order),
                         ..look
                     }
                 }
@@ -2239,6 +2290,11 @@ pub(super) fn lay(
                 corners,
                 look,
                 band: what,
+                opacity: if look.second_texture == 0 {
+                    [0; 4]
+                } else {
+                    opacity
+                },
             });
         }
     }
@@ -2529,6 +2585,7 @@ fn lay_water(
                 ],
                 look,
                 band: Band::Water,
+                opacity: [road_ford::OPAQUE; 4],
             });
         }
     }
@@ -2641,9 +2698,9 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
     image.points.reserve(2 * count + 4 * count / CAMERA_EVERY);
     let mut bands: Vec<Band> = Vec::with_capacity(resolved.faces.len());
     for face in &resolved.faces {
-        image
-            .faces
-            .push(AddedFace::new(plain(face.look), face.corners, None).to_bytes());
+        let mut added = AddedFace::new(over_laid(plain(face.look)), face.corners, None);
+        added.fog = road_over::face_bytes(face.opacity);
+        image.faces.push(added.to_bytes());
         bands.push(face.band);
     }
     // The water of every ford, over the roads put together.
@@ -2828,7 +2885,10 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
 mod tests {
     use super::super::check::{course_problem, route};
     use super::super::image::{FaceBytes, MARKER, dword, is_drawn};
+    use super::super::line_tool;
     use super::super::lines::Spec;
+    use super::super::over;
+    use super::super::road_sections::DEFAULT_GROUND;
     use super::*;
 
     fn settings() -> Road {
@@ -3785,6 +3845,7 @@ mod tests {
             sidewalks: super::super::road_sections::Sidewalks {
                 sides: super::super::road_sections::Sides::Both,
                 kerb: 150,
+                kerb_angle: 90,
                 width: 2000,
                 look: section_look(0x60),
                 kerb_look: None,
@@ -3792,6 +3853,7 @@ mod tests {
             ground_right: super::super::road_sections::DEFAULT_GROUND,
             ground_left: super::super::road_sections::DEFAULT_GROUND,
             turns: Default::default(),
+            fades: Default::default(),
         }
     }
 
@@ -3871,6 +3933,116 @@ mod tests {
             .filter(|f| is_drawn(f) && Look::of(f).texture == 0x60 && f[0] & 8 == 0)
             .collect();
         assert!(!tops.is_empty());
+    }
+
+    /// The town's line with the kerb at `angle` degrees and the pictures over its sidewalk and
+    /// verge, faded as Port Soderick's are.
+    fn town_with(angle: i32, over: bool) -> Line {
+        let mut section = town();
+        section.sidewalks.kerb_angle = angle;
+        if over {
+            section.sidewalks.look.second_texture = 0x70;
+            section.verge.second_texture = 0x71;
+            section.fades.sidewalk = road_over::SIDEWALK_FADE;
+            section.fades.verge = road_over::VERGE_FADE;
+        }
+        let mut l = line(&[(0, 0), (200, 0), (400, 0), (600, 0)]);
+        l.points[1].section = Some(section);
+        l.points[2].section = Some(RoadSection::of_road(&settings()));
+        l
+    }
+
+    #[test]
+    fn the_kerbs_face_leans_out_by_its_angle_and_the_sidewalk_begins_where_it_ends() {
+        for (angle, run) in [
+            (90, 0.0),
+            (127, 0.15 * portable::tan(37.0f64.to_radians())),
+            (180, 2.0),
+        ] {
+            let made = built(&town_with(angle, false));
+            assert_eq!(course_problem(&made.image.pack()), None, "{angle}");
+            // A cut in the middle of the town: the kerb's top is `run` out from the road's edge at
+            // +-5 m, at the kerb's height; the sidewalk reaches +-7 m, the verge +-8 m.
+            let cut = cut_at(&made.image, 300.0, 0);
+            for side in [-1.0, 1.0] {
+                for (z, up) in [
+                    (side * 5.0, 0.0),
+                    (side * (5.0 + run), 0.15),
+                    (side * 7.0, 0.15),
+                    (side * 8.0, 0.15),
+                ] {
+                    assert!(
+                        cut.iter()
+                            .any(|c| (c.0 - z).abs() < 1.0e-3 && (c.1 - up).abs() < 1.0e-3),
+                        "angle {angle}: no point at {z}, {up}: {cut:?}"
+                    );
+                }
+            }
+            // A kerb lying flat leaves the sidewalk's top no width at all.
+            if angle == 180 {
+                let whole = |f: &FaceBytes| {
+                    made.image
+                        .corners(f)
+                        .iter()
+                        .all(|p| (250.0..350.0).contains(&(f64::from(p[0]) / f64::from(UNIT))))
+                };
+                assert!(
+                    faces_of(&made, Band::Sidewalk).iter().all(|f| !whole(f)),
+                    "a flat kerb leaves no sidewalk top"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_picture_over_a_strip_fades_from_its_inner_edge_to_its_outer_edge() {
+        let made = built(&town_with(road_over::DEFAULT_KERB_ANGLE, true));
+        assert_eq!(course_problem(&made.image.pack()), None);
+        let run = 0.15 * portable::tan(37.0f64.to_radians());
+        let mut seen = [0usize; 2];
+        for (band, want) in [
+            (Band::Sidewalk, [(5.0 + run, 0u8), (7.0, 144)]),
+            (Band::Verge, [(7.0, 255), (8.0, 0)]),
+        ] {
+            for face in faces_of(&made, band) {
+                let corners = made.image.corners(&face);
+                // The faces across the town's full width, away from the ramps.
+                let x_in = corners
+                    .iter()
+                    .all(|p| (230.0..390.0).contains(&(f64::from(p[0]) / f64::from(UNIT))));
+                if !x_in {
+                    continue;
+                }
+                let look = Look::of(&face);
+                assert_eq!(
+                    look.second_texture,
+                    if band == Band::Sidewalk { 0x70 } else { 0x71 }
+                );
+                assert_eq!(look.second_kind, look.kind & 7);
+                let opacity = over::opacity_of(&face);
+                for (k, (p, o)) in corners.iter().zip(opacity).enumerate() {
+                    let z = (f64::from(p[2]) / f64::from(UNIT)).abs();
+                    let (_, expected) = want
+                        .iter()
+                        .copied()
+                        .find(|(edge, _)| (edge - z).abs() < 1.0e-3)
+                        .unwrap_or_else(|| panic!("{band:?} corner at {z}"));
+                    // The fourth corner's byte is the face's flags too: its way bits are not opacity.
+                    let expected = if k == 3 {
+                        expected & !over::WAY_BITS
+                    } else {
+                        expected
+                    };
+                    assert_eq!(o, expected, "{band:?} corner at {z}");
+                }
+                seen[usize::from(band == Band::Verge)] += 1;
+            }
+        }
+        assert!(seen.iter().all(|&n| n >= 4), "{seen:?}");
+        // The road and the faces with no picture over them show none.
+        for face in faces_of(&made, Band::Road) {
+            assert_eq!(over::opacity_of(&face), [0; 4]);
+        }
     }
 
     #[test]
@@ -4213,7 +4385,7 @@ mod tests {
             (
                 "town",
                 gravel_town_gravel(),
-                (0x760d_fc8c_e578_e621, 0x1d14_de3a_24ac_4108, 981, 793),
+                (0x0a01_ab4f_df06_aac9, 0x1d14_de3a_24ac_4108, 981, 793),
             ),
         ];
         for (name, l, want) in golden {
@@ -4282,6 +4454,50 @@ mod tests {
             let look = Look::of(&face);
             assert_eq!((look.texture, look.kind), (0x57, 0x30));
         }
+    }
+
+    #[test]
+    fn the_kerbs_picture_stands_upright_as_port_sodericks_kerb_faces_do() {
+        // Port Soderick's kerb faces (picture 542's kerb kind) have order 0 with the kerb's top at
+        // corners 0 and 1 and its foot at 2 and 3 (measured on faces 29611 to 29615 of stage 21).
+        // The road line lays the kerb the same way on the side where corners 2 and 3 are the road's
+        // (order 0) and mirrored on the other (order 2), whatever the kind the look was given.
+        let made = built(&town_with(road_over::DEFAULT_KERB_ANGLE, false));
+        let (mut upright, mut mirrored) = (0, 0);
+        for face in faces_of(&made, Band::Kerb) {
+            let heights = corner_heights(&made.image, &face);
+            // The ramps at the ends of the town have triangles: only the quads are looked at.
+            if heights.len() != 4 {
+                continue;
+            }
+            let order = Look::of(&face).kind & 7;
+            let (top, foot) = match order {
+                0 => (&heights[0..2], &heights[2..4]),
+                2 => (&heights[2..4], &heights[0..2]),
+                other => panic!("a kerb face has order {other}"),
+            };
+            assert!(
+                top.iter().all(|t| foot.iter().all(|f| t >= f)),
+                "{heights:?}"
+            );
+            if order == 0 {
+                upright += 1;
+            } else {
+                mirrored += 1;
+            }
+        }
+        assert!(upright > 0 && mirrored > 0);
+        // A turn of the kerb's picture changes the order: across turns it a quarter.
+        let mut section = town();
+        section.turns.kerb = road_looks::PictureTurn::Across;
+        let mut l = line(&[(0, 0), (200, 0), (400, 0), (600, 0)]);
+        l.points[1].section = Some(section);
+        let turned = built(&l);
+        assert!(
+            faces_of(&turned, Band::Kerb)
+                .iter()
+                .any(|f| ![0, 2].contains(&(Look::of(f).kind & 7)))
+        );
     }
 
     fn corner_heights(image: &CourseImage, face: &FaceBytes) -> Vec<f64> {
@@ -6192,5 +6408,256 @@ mod tests {
             (lowest.abs() - 8.0).abs() < 1e-3 || (highest.abs() - 8.0).abs() < 1e-3,
             "{zs:?}"
         );
+    }
+
+    /// The crossroads' main road with a side road of 60 m that ENDS at (160, 0), coming from the
+    /// heading `from` degrees, its last point's kerb radius `mouth` (millimetres).
+    fn ending(from: f64, mouth: Option<i32>) -> Vec<(Line, Road)> {
+        let mut out = crossroads(&[], 0);
+        let a = from.to_radians();
+        let mut arm = line(&[(160, 0)]);
+        arm.points.insert(
+            0,
+            LinePoint::new(
+                160_000 + (60_000.0 * portable::cos(a)).round() as i32,
+                (60_000.0 * portable::sin(a)).round() as i32,
+            ),
+        );
+        arm.id = 2;
+        arm.points[1].corner = mouth;
+        let mut road = settings();
+        road.main = false;
+        arm.spec = Spec::Road(road);
+        out.push((arm, road));
+        out
+    }
+
+    /// The faces of the bands with their corners' places, sorted, as the stage's whole shape.
+    fn faces_by_place(made: &Built) -> Vec<Vec<[i32; 3]>> {
+        let mut all: Vec<Vec<[i32; 3]>> = (0..made.bands.len())
+            .map(|k| {
+                let mut pts = made.image.corners(&made.image.faces[k]);
+                pts.sort();
+                pts
+            })
+            .collect();
+        all.sort();
+        all
+    }
+
+    #[test]
+    fn a_road_ending_on_another_is_laid_with_a_hub_like_one_starting_on_it() {
+        let mut problems: Vec<String> = Vec::new();
+        for from in [90.0, 60.0, 45.0] {
+            let start = stage_of(&crossroads(&[from], 3000)).unwrap();
+            let end = stage_of(&ending(from, Some(3000))).unwrap();
+            // The same road drawn the other way round is laid with the same hub.
+            if start.bands.len() != end.bands.len() {
+                problems.push(format!(
+                    "from {from}: start {} faces, end {}",
+                    start.bands.len(),
+                    end.bands.len()
+                ));
+            }
+            for (what, made) in [("start", &start), ("end", &end)] {
+                if !solid_overlaps(made).is_empty() || !faces_facing_down(made).is_empty() {
+                    problems.push(format!("from {from} {what}: faces on faces or facing down"));
+                }
+                let holes = holes_round_the_junction(made, 8.0, 0.7);
+                if !holes.is_empty() {
+                    problems.push(format!(
+                        "from {from} {what}: holes {:?}",
+                        &holes[..holes.len().min(3)]
+                    ));
+                }
+            }
+            // An end with no kerb radius set takes the palette's 3 m, one with 0 is sharp.
+            let unset = stage_of(&ending(from, None)).unwrap();
+            if faces_by_place(&unset) != faces_by_place(&end) {
+                problems.push(format!("from {from}: an unset end is not 3 m"));
+            }
+            let sharp = stage_of(&ending(from, Some(0))).unwrap();
+            if faces_by_place(&sharp) == faces_by_place(&end) {
+                problems.push(format!("from {from}: a 0 m end is rounded"));
+            }
+        }
+        assert!(problems.is_empty(), "{problems:#?}");
+    }
+
+    #[test]
+    fn a_road_ending_on_another_too_sharply_is_refused_with_the_angle() {
+        let why = stage_of(&ending(25.0, Some(3000)))
+            .map(|_| ())
+            .unwrap_err()
+            .0;
+        assert!(
+            why.contains("at 25 degrees") && why.contains("at least 40"),
+            "{why}"
+        );
+    }
+
+    /// A road that leaves the main road at (80, 0) with a T and comes back to end on it at (240, 0)
+    /// at about 58 degrees, its last point's kerb radius `end`.
+    fn loop_road(end: Option<i32>) -> Vec<(Line, Road)> {
+        let mut out = crossroads(&[], 0);
+        let mut arm = line(&[
+            (80, 0),
+            (80, 100),
+            (160, 180),
+            (260, 200),
+            (330, 150),
+            (290, 80),
+            (240, 0),
+        ]);
+        for p in &mut arm.points {
+            p.smooth = true;
+        }
+        arm.id = 2;
+        arm.points[0].corner = Some(3000);
+        arm.points[6].corner = end;
+        let mut road = settings();
+        road.main = false;
+        arm.spec = Spec::Road(road);
+        out.push((arm, road));
+        out
+    }
+
+    #[test]
+    fn a_road_that_leaves_a_road_and_ends_on_it_again_has_a_hub_at_both() {
+        let sharp = stage_of(&loop_road(Some(0))).unwrap_or_else(|e| panic!("sharp: {e}"));
+        let round = stage_of(&loop_road(Some(3000))).unwrap_or_else(|e| panic!("round: {e}"));
+        let unset = stage_of(&loop_road(None)).unwrap_or_else(|e| panic!("unset: {e}"));
+        assert_eq!(solid_overlaps(&round), vec![]);
+        assert_eq!(faces_facing_down(&round), Vec::<usize>::new());
+        // The end's kerb radius rounds its mouth: the faces differ from the sharp end's, and an
+        // end with none set is the 3 m one.
+        assert_ne!(faces_by_place(&sharp), faces_by_place(&round));
+        assert_eq!(faces_by_place(&unset), faces_by_place(&round));
+    }
+
+    #[test]
+    fn a_road_turned_round_is_the_same_road() {
+        let roads = loop_road(Some(3000));
+        let mut turned = roads.clone();
+        let (arm, _) = &mut turned[1];
+        let before = arm.points.clone();
+        line_tool::reverse(arm).unwrap();
+        let mut back = before.clone();
+        back.reverse();
+        assert_eq!(arm.points, back);
+        // The kerb radii went with their points: the T's is now at the end.
+        assert_eq!(arm.points[6].corner, Some(3000));
+        assert_eq!(arm.points[0].corner, Some(3000));
+        let first = stage_of(&roads).unwrap();
+        let second = stage_of(&turned).unwrap();
+        let extent = |m: &Built| {
+            let faces = faces_by_place(m);
+            let mut low = [i32::MAX; 3];
+            let mut high = [i32::MIN; 3];
+            for p in faces.iter().flatten() {
+                for a in 0..3 {
+                    low[a] = low[a].min(p[a]);
+                    high[a] = high[a].max(p[a]);
+                }
+            }
+            (low, high)
+        };
+        // (The cuts across the road are counted from the other end: a few thousandths of a metre.)
+        let (a, b) = (extent(&first), extent(&second));
+        for axis in 0..3 {
+            assert!((a.0[axis] - b.0[axis]).abs() < 655 && (a.1[axis] - b.1[axis]).abs() < 655);
+        }
+        assert_eq!(solid_overlaps(&second), vec![]);
+        let (arm, _) = &mut turned[1];
+        line_tool::reverse(arm).unwrap();
+        assert_eq!(arm.points, before);
+    }
+
+    #[test]
+    fn the_main_road_is_not_turned_round_and_sections_follow_their_stretch() {
+        let mut roads = loop_road(Some(3000));
+        assert!(line_tool::reverse(&mut roads[0].0).is_err());
+        let (arm, road) = &mut roads[1];
+        let mut wide = RoadSection::of_road(road);
+        wide.half_width = 5000;
+        wide.ground_left = 1000;
+        arm.points[2].section = Some(wide);
+        line_tool::reverse(arm).unwrap();
+        // The wide stretch ran from point 2 to the end of seven points: it now runs from the
+        // start to point 4 (so it starts at the first point, with its sides swapped), and the
+        // stretch before it, the road's own, starts at point 4.
+        let first = arm.points[0].section.unwrap();
+        assert_eq!(
+            (first.half_width, first.ground_left, first.ground_right),
+            (5000, DEFAULT_GROUND, 1000)
+        );
+        assert_eq!(arm.points[4].section.unwrap().half_width, road.half_width);
+        let others = [1, 2, 3, 5, 6];
+        assert!(others.iter().all(|&k| arm.points[k].section.is_none()));
+    }
+
+    /// How many legs of hubs each road of `roads` has (a road that starts and ends at hubs has two).
+    fn hub_legs(roads: &[(Line, Road)]) -> Vec<usize> {
+        let refs: Vec<(&Line, Road)> = roads.iter().map(|(l, r)| (l, *r)).collect();
+        let work = RoadWork::new();
+        let mut preps = preps_of(&refs, &work).unwrap();
+        let main = refs.iter().position(|r| r.1.main).unwrap();
+        let step = preps[main].length / (preps[main].length / CHECKPOINT_STEP).round().max(1.0);
+        let mut ranges = laying_ranges(&preps, main, step);
+        let plans = road_junction::plan(&mut preps, main, &mut ranges, &work).unwrap();
+        plans.plans.iter().map(|p| p.legs.len()).collect()
+    }
+
+    /// A main road with a square corner at (80, 0): out of the west along y = 0, then south to
+    /// (80, -160); and a side road that leaves the corner to the north-east, loops round and ends on
+    /// the south leg at (80, -80) from the east.
+    fn corner_loop() -> Vec<(Line, Road)> {
+        let mut main = line(&[
+            (0, 0),
+            (40, 0),
+            (80, 0),
+            (80, -40),
+            (80, -80),
+            (80, -120),
+            (80, -160),
+        ]);
+        main.points[2].corner = Some(3000);
+        let mut arm = line(&[
+            (80, 0),
+            (140, 40),
+            (220, 40),
+            (260, -30),
+            (220, -90),
+            (150, -80),
+            (80, -80),
+        ]);
+        arm.id = 2;
+        arm.points[0].corner = Some(3000);
+        for p in &mut arm.points {
+            p.smooth = true;
+        }
+        let mut road = settings();
+        road.main = false;
+        arm.spec = Spec::Road(road);
+        vec![(main, settings()), (arm, road)]
+    }
+
+    #[test]
+    fn a_road_that_leaves_a_square_corner_and_ends_on_the_same_road_has_a_hub_at_both() {
+        let roads = corner_loop();
+        // The arm's start hub and its end hub: one leg each.
+        assert_eq!(hub_legs(&roads)[1], 2);
+        let made = stage_of(&roads).unwrap();
+        assert_eq!(solid_overlaps(&made), vec![]);
+    }
+
+    #[test]
+    fn a_drawn_point_close_to_a_junction_is_its_own_and_does_not_stop_the_hub() {
+        // The owner's case: the main road's drawn point is a metre from where the side road ends.
+        let mut roads = ending(60.0, Some(3000));
+        roads[0].0.points[4] = LinePoint::new(161_000, 400);
+        assert_eq!(hub_legs(&roads)[1], 1);
+        let made = stage_of(&roads).unwrap();
+        assert_eq!(solid_overlaps(&made), vec![]);
     }
 }

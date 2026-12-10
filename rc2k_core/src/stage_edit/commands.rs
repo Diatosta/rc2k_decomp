@@ -206,6 +206,7 @@ pub enum Cmd {
     Collapse,
     CopyPicture,
     WallLineFromFaces,
+    ReverseLine,
     PaintMode,
     Eyedropper,
     LayFromAbove,
@@ -361,7 +362,7 @@ pub const TABLE: [Info; COUNT] = [
         "Grab with the mouse",
         Edit,
         Some(Chord::plain("G")),
-        "moves the selection with the mouse (X, Y, Z lock an axis; a click keeps it)",
+        "moves the selection with the mouse (X, Y, Z lock an axis, again its plane; type a distance; a click keeps it); in the Lines tool, the chosen points (Y raises or lowers a road there)",
     ),
     edit(
         Cmd::MergeCorners,
@@ -397,6 +398,13 @@ pub const TABLE: [Info; COUNT] = [
         Edit,
         None,
         "starts a wall line through the picked faces' corners at the foot",
+    ),
+    edit(
+        Cmd::ReverseLine,
+        "Reverse the line",
+        Edit,
+        None,
+        "turns the chosen secondary road line round: its last point becomes its first (the main road keeps its direction)",
     ),
     held(
         Cmd::PaintMode,

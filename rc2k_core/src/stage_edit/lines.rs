@@ -402,6 +402,14 @@ impl Fnv {
     }
 }
 
+/// The fades of a road's strips into a check number.
+fn hash_fades(h: &mut Fnv, fades: &super::road_over::Fades) {
+    for fade in [fades.road, fades.verge, fades.sidewalk, fades.ground] {
+        h.int(i64::from(fade.inner));
+        h.int(i64::from(fade.outer));
+    }
+}
+
 impl Line {
     pub fn new(id: u32, spec: Spec) -> Self {
         Self {
@@ -496,6 +504,10 @@ impl Line {
                 if !r.main {
                     h.int(5);
                 }
+                if !r.fades.is_default() {
+                    h.int(7);
+                    hash_fades(&mut h, &r.fades);
+                }
                 for (n, section) in self
                     .points
                     .iter()
@@ -521,6 +533,14 @@ impl Line {
                     h.int(section.sidewalks.sides as i64);
                     h.int(i64::from(section.sidewalks.kerb));
                     h.int(i64::from(section.sidewalks.width));
+                    if section.sidewalks.kerb_angle != super::road_over::DEFAULT_KERB_ANGLE {
+                        h.int(8);
+                        h.int(i64::from(section.sidewalks.kerb_angle));
+                    }
+                    if !section.fades.is_default() {
+                        h.int(9);
+                        hash_fades(&mut h, &section.fades);
+                    }
                 }
                 for (n, ford) in self
                     .points
