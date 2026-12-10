@@ -377,7 +377,14 @@ const SEARCHES: [Search; 4] = [
 /// a stage that finds no place sends the earlier one on to its next. The searches go from the
 /// shortest roads to any, each with its shaken runs (the same places in another order) when the
 /// plain one lays nothing out; the first layout found is taken. Refused: no layout found.
-pub fn place_stages(shapes: &[Shape]) -> Result<Vec<Placement>, BuildError> {
+///
+/// `copy_of` says for each join (join `n` joins stages `n` and `n + 1`) the first join of the
+/// course that is the same join (`course_joins::first_of_each`): a join that occurs again is laid
+/// as a copy of the first, its two stages moved by the same whole cells and up or down alike, with
+/// no turn of their own that the first's two do not have, so that the road between them comes out
+/// the same and what is said of the join (in metres from its ends, or at a place of the course
+/// moved by `shifts_of`) holds at every place it occurs.
+pub fn place_stages(shapes: &[Shape], copy_of: &[usize]) -> Result<Vec<Placement>, BuildError> {
     for level in SEARCHES {
         for shake in 0..=level.shakes {
             let search = Search {
@@ -397,7 +404,15 @@ pub fn place_stages(shapes: &[Shape]) -> Result<Vec<Placement>, BuildError> {
                 middle(&shapes[0], &Placement::HOME),
             );
             let mut budget = search.budget;
-            if place(1, shapes, &search, &mut placements, &mut taken, &mut budget) {
+            if place(
+                1,
+                shapes,
+                copy_of,
+                &search,
+                &mut placements,
+                &mut taken,
+                &mut budget,
+            ) {
                 return Ok(placements);
             }
         }
@@ -411,6 +426,7 @@ pub fn place_stages(shapes: &[Shape]) -> Result<Vec<Placement>, BuildError> {
 fn place(
     i: usize,
     shapes: &[Shape],
+    copy_of: &[usize],
     search: &Search,
     placements: &mut Vec<Placement>,
     taken: &mut Taken,
@@ -489,6 +505,33 @@ fn place(
         keyed.sort_by(|a, b| a.0.total_cmp(&b.0));
         candidates = keyed.into_iter().map(|(_, c)| c).collect();
     }
+    // A join that occurs again is the first one's copy: this stage's place follows from the last
+    // stage's (which must have the turn the first's has), and a stage that the next join copies
+    // from an earlier one takes the turn of that one's.
+    let forced = match copy_of.get(i - 1) {
+        Some(&first) if first != i - 1 => {
+            let (here, was, then) = (placements[i - 1], placements[first], placements[first + 1]);
+            if here.turns != was.turns {
+                return false;
+            }
+            Some(Placement {
+                turns: then.turns,
+                cells_x: then.cells_x + here.cells_x - was.cells_x,
+                cells_z: then.cells_z + here.cells_z - was.cells_z,
+                up: then.up + here.up - was.up,
+            })
+        }
+        _ => None,
+    };
+    match forced {
+        Some(p) => candidates = vec![(p.turns, 0.0, 0.0)],
+        None => {
+            if let Some(&first) = copy_of.get(i).filter(|&&f| f != i) {
+                let turns = placements[first].turns;
+                candidates.retain(|c| c.0 == turns);
+            }
+        }
+    }
     let ground = shape.ground_for(search.joined(i, shapes.len()));
     let mut turned_by: [Option<Vec<(i32, i32)>>; 4] = [None, None, None, None];
     for (k, swing, gap) in candidates {
@@ -505,12 +548,12 @@ fn place(
             a_end.0 + gap * maths::cos(direction),
             a_end.1 + gap * maths::sin(direction),
         );
-        let placement = Placement {
+        let placement = forced.unwrap_or(Placement {
             turns: k,
             cells_x: ((target.0 - rotated_start.0) / f64::from(CELL_UNITS)).round() as i32,
             cells_z: ((target.1 - rotated_start.1) / f64::from(CELL_UNITS)).round() as i32,
             up: (a_height - shape.start_height).round() as i32,
-        };
+        });
         let Some(road) = fits(
             shape,
             turned,
@@ -535,7 +578,7 @@ fn place(
         );
         taken.push_road(road);
         placements.push(placement);
-        if place(i + 1, shapes, search, placements, taken, budget) {
+        if place(i + 1, shapes, copy_of, search, placements, taken, budget) {
             return true;
         }
         placements.pop();
@@ -543,6 +586,25 @@ fn place(
         taken.pop_stage();
     }
     false
+}
+
+/// How far each join's two stages lie from the same join's first place, in metres (x, up, z): the
+/// shift that carries a place of the first join's to the same place of the join at `n`
+/// (`place_stages` gives the copies the turns of the first, so a shift is all there is to it). A
+/// join that is the first of its kind has none.
+pub fn shifts_of(placements: &[Placement], copy_of: &[usize]) -> Vec<[f64; 3]> {
+    copy_of
+        .iter()
+        .enumerate()
+        .map(|(n, &first)| {
+            let (here, was) = (placements[n], placements[first]);
+            [
+                f64::from((here.cells_x - was.cells_x) * CELL_UNITS),
+                f64::from(here.up - was.up),
+                f64::from((here.cells_z - was.cells_z) * CELL_UNITS),
+            ]
+        })
+        .collect()
 }
 
 /// Where a road leaves the previous stage and arrives at the next, and how far along it may lie
@@ -709,7 +771,7 @@ mod tests {
     fn a_rally_of_straight_stages_is_laid_out_without_overlap() {
         // Six stages that all run along +x: each is placed after the last, none turned.
         let shapes: Vec<Shape> = (0..6).map(|_| shape(300, -1200, 0)).collect();
-        let placements = place_stages(&shapes).unwrap();
+        let placements = place_stages(&shapes, &[0, 1, 2, 3, 4]).unwrap();
         assert_eq!(placements[0], Placement::HOME);
         let mut cells: Vec<HashSet<(i32, i32)>> = Vec::new();
         for (s, p) in shapes.iter().zip(&placements) {
@@ -735,7 +797,7 @@ mod tests {
         // The second stage cannot follow the first along its way (they span the space), so a road
         // turns back and it runs the other way beside the first.
         let long = shape(5000, -20_000, 0);
-        let placements = place_stages(&[long.clone(), long]).unwrap();
+        let placements = place_stages(&[long.clone(), long], &[0]).unwrap();
         assert_eq!(placements[1].turns, 2);
     }
 
@@ -751,6 +813,47 @@ mod tests {
                 .collect(),
             ..long.clone()
         };
-        assert!(place_stages(&[wide.clone(), wide]).is_err());
+        assert!(place_stages(&[wide.clone(), wide], &[0]).is_err());
+    }
+
+    #[test]
+    fn a_join_that_occurs_again_is_laid_as_a_copy_of_the_first() {
+        // Stage A, stage B, A again, B again: the join A -> B is the same at the third place, so
+        // the second A -> B lies as the first does, moved by whole cells.
+        let (a, b) = (shape(300, -1200, 0), shape(260, -1000, 40));
+        let shapes = [a.clone(), b.clone(), a.clone(), b.clone()];
+        let copy_of = [0, 1, 0];
+        let placements = place_stages(&shapes, &copy_of).unwrap();
+        assert_eq!(placements[2].turns, placements[0].turns);
+        assert_eq!(placements[3].turns, placements[1].turns);
+        let shift = |n: usize, m: usize| {
+            (
+                placements[n].cells_x - placements[m].cells_x,
+                placements[n].cells_z - placements[m].cells_z,
+                placements[n].up - placements[m].up,
+            )
+        };
+        assert_eq!(shift(3, 1), shift(2, 0));
+        let shifts = shifts_of(&placements, &copy_of);
+        assert_eq!(shifts[0], [0.0; 3]);
+        assert_eq!(shifts[1], [0.0; 3]);
+        let (x, up, z) = shift(2, 0);
+        assert_eq!(
+            shifts[2],
+            [
+                f64::from(x * CELL_UNITS),
+                f64::from(up),
+                f64::from(z * CELL_UNITS)
+            ]
+        );
+        // No two stages' ground overlaps (the copy is another place, not the same one).
+        let cells: Vec<_> = shapes
+            .iter()
+            .zip(&placements)
+            .map(|(s, p)| placed_cells(&s.ground, p))
+            .collect();
+        for (n, one) in cells.iter().enumerate() {
+            assert!(cells[n + 1..].iter().all(|other| one.is_disjoint(other)));
+        }
     }
 }

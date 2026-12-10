@@ -7,6 +7,7 @@
 //! game's `read`); the two give the same bytes, which the game's tests compare.
 
 use crate::course::{CourseImage, MADE_STAGE, Origin, RECORD, UNIT};
+use crate::course_joins;
 use crate::doc_entries::{self, DocEntry};
 use crate::game::{self, PREFS_SIZE};
 use crate::join_edit::{self, Hiding};
@@ -65,28 +66,66 @@ pub enum StageSource {
     Mod { name: String, base: u32 },
 }
 
-/// The stages asked for and the way they are driven.
+/// The stages asked for and the way each is driven.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
-    /// The stages' numbers, in the order driven: a stage of the game its course number, a stage
-    /// of a mod `MOD_STAGE_NUMBER_FROM` and its place (the numbers the documents' joins name).
+    /// The stages' tags (`course_joins::tags_of`), in the order driven: the stage's own number
+    /// (a stage of the game its course number, a stage of a mod `MOD_STAGE_NUMBER_FROM` and the
+    /// place of its first occurrence: the numbers the documents' joins name) the first time the
+    /// stage occurs, and `course_joins::REPEAT_STEP` more for each time after.
     pub places: Vec<u32>,
     /// Where each stage's files are.
     pub sources: Vec<StageSource>,
-    pub direction: Direction,
+    /// The way each stage is driven.
+    pub ways: Vec<Direction>,
     /// The document of the drive's hand work the race reads (the input's `IN_DOCUMENT`).
     pub document: Option<String>,
 }
 
 impl Request {
-    /// A request for stages of the game alone, with no document named.
+    /// A request for stages of the game alone, all driven `direction`, with no document named.
     pub fn game(places: Vec<u32>, direction: Direction) -> Request {
         Request {
             sources: places.iter().map(|&p| StageSource::Game(p)).collect(),
-            places,
-            direction,
+            ways: vec![direction; places.len()],
+            places: course_joins::tags_of(&places),
             document: None,
         }
+    }
+
+    /// The stages' own numbers, in the order driven (what the documents name them by).
+    pub fn ids(&self) -> Vec<u32> {
+        self.places
+            .iter()
+            .map(|&tag| course_joins::identity_of(tag))
+            .collect()
+    }
+
+    /// The way all the stages are driven, when it is one.
+    pub fn direction(&self) -> Option<Direction> {
+        let first = *self.ways.first()?;
+        self.ways.iter().all(|&w| w == first).then_some(first)
+    }
+
+    /// The way the document is of (its ending: `_fwd`, `_back`), which says what a join named by
+    /// its first stage alone is (`course_joins::legacy_ends`); a request that names no document
+    /// has the way its stages go, forwards when they go both.
+    pub fn document_way(&self) -> Direction {
+        if let Some(way) = self.direction() {
+            return way;
+        }
+        match &self.document {
+            Some(name) if name.ends_with("_back") => Direction::Backward,
+            _ => Direction::Forward,
+        }
+    }
+
+    /// The game's stage each tag is driven as (a stage of a mod: its base stage).
+    fn base_of(&self, tag: u32) -> Option<u32> {
+        let at = self.places.iter().position(|&n| n == tag)?;
+        Some(match &self.sources[at] {
+            StageSource::Game(base) | StageSource::Mod { base, .. } => *base,
+        })
     }
 
     /// The request an input block makes. Refused: a block that is not one, another revision, fewer
@@ -105,9 +144,9 @@ impl Request {
                 "the game asks for build revision {revision}; this builder makes revision {REVISION}"
             ));
         }
-        let mut places = Vec::new();
+        let mut ids: Vec<u32> = Vec::new();
         let mut sources = Vec::new();
-        let mut backwards = Vec::new();
+        let mut ways = Vec::new();
         for data in block.all(tag::IN_STAGE) {
             let mut f = Fields::new(data);
             let (Some(place), Some(way)) = (f.u32(), f.u8()) else {
@@ -135,36 +174,35 @@ impl Request {
             };
             match name {
                 None => {
-                    if places.contains(&place) {
-                        return Err(format!("stage {place} is in the input twice"));
-                    }
-                    places.push(place);
+                    ids.push(place);
                     sources.push(StageSource::Game(place));
                 }
                 Some(name) => {
-                    places.push(MOD_STAGE_NUMBER_FROM + places.len() as u32 + 1);
+                    // A stage of a mod is the number of the place it first has in the course.
+                    let first = sources
+                        .iter()
+                        .position(|s| matches!(s, StageSource::Mod { name: n, .. } if *n == name));
+                    ids.push(MOD_STAGE_NUMBER_FROM + first.unwrap_or(ids.len()) as u32 + 1);
                     sources.push(StageSource::Mod { name, base: place });
                 }
             }
-            backwards.push(way == 1);
+            ways.push(if way == 1 {
+                Direction::Backward
+            } else {
+                Direction::Forward
+            });
         }
-        if places.len() < 2 {
+        if ids.len() < 2 {
             return Err("a course of fewer than two stages".into());
         }
-        if places.len() > MOST_STAGES {
+        if ids.len() > MOST_STAGES {
             return Err(format!(
                 "a course of {} stages, more than the {MOST_STAGES} this builder joins",
-                places.len()
+                ids.len()
             ));
         }
-        if backwards.iter().any(|&b| b != backwards[0]) {
-            return Err("the stages do not all go the same way".into());
-        }
-        let direction = if backwards[0] {
-            Direction::Backward
-        } else {
-            Direction::Forward
-        };
+        course_joins::check_neighbours(&ids)?;
+        let places = course_joins::tags_of(&ids);
         let document = block
             .optional(tag::IN_DOCUMENT)
             .map_err(|e| format!("the input's document: {e}"))?
@@ -175,7 +213,7 @@ impl Request {
         Ok(Request {
             places,
             sources,
-            direction,
+            ways,
             document,
         })
     }
@@ -308,14 +346,13 @@ pub fn build(source: &mut dyn Source, request: &Request, entries: &str) -> Resul
     let model_reaches = reaches(source, &files)?;
     let kinds = kind_records(source)?;
     source.progress(total - 1, total)?;
-    let mut built = crate::build_rally(&files, request.direction, &joins, &model_reaches, &kinds)
+    let mut built = crate::build_course(&files, &request.ways, &joins, &model_reaches, &kinds)
         .map_err(|BuildError(why)| why)?;
-    // The game times a stage of a mod as the stage it is driven as: its car times, rally and
-    // difficulty are the base stage's.
+    // The game times a stage of a mod as the stage it is driven as, and a stage that occurs
+    // again as the stage it is: its car times, rally and difficulty are the base stage's.
     for place in &mut built.report.timed {
-        let driven = request.places.iter().position(|&n| n == place.stage);
-        if let Some(StageSource::Mod { base, .. }) = driven.map(|at| &request.sources[at]) {
-            place.stage = *base;
+        if let Some(base) = request.base_of(place.stage) {
+            place.stage = base;
         }
     }
     Ok(built)
@@ -347,15 +384,21 @@ fn word(v: usize) -> Result<u32, String> {
 ///
 /// The stages are listed in the order driven, whether a face of theirs is left or not: an editor
 /// reads the course's order from them.
-fn origins_of(origins: &[Option<Origin>], driven: &[u32]) -> Result<built::Origins, String> {
+fn origins_of(
+    origins: &[Option<Origin>],
+    tags: &[u32],
+    ways: &[Direction],
+) -> Result<built::Origins, String> {
     let mut sources = vec!["made by the builder".to_owned()];
     let mut stages: Vec<u32> = Vec::new();
-    for &number in driven {
+    let ids: Vec<u32> = tags.iter().map(|&t| course_joins::identity_of(t)).collect();
+    let extended = course_joins::is_extended(&ids, ways);
+    for (&number, &way) in tags.iter().zip(ways) {
         if sources.len() >= built::MOST_ORIGIN_SOURCES {
             return Err("the course has more sources of faces than the game lists".into());
         }
         stages.push(number);
-        sources.push(format!("stage {number}"));
+        sources.push(course_joins::stage_label(number, way, extended));
     }
     let mut faces = Vec::with_capacity(origins.len());
     for (n, origin) in origins.iter().enumerate() {
@@ -464,6 +507,7 @@ fn parts_of(built: &Built) -> Result<built::Parts, String> {
                 .iter()
                 .map(|s| s.number)
                 .collect::<Vec<_>>(),
+            &built.report.ways,
         )?),
         info_records: Vec::new(),
         texture_records: built
@@ -573,13 +617,14 @@ pub fn run(source: &mut dyn Source, input: &[u8]) -> Result<Vec<u8>, String> {
     match EditorBuildIn::parse(input)? {
         None => {
             let request = Request::parse(input)?;
-            let backward = request.direction == Direction::Backward;
+            let backward = request.document_way() == Direction::Backward;
+            let ids = request.ids();
             // A build told no document (a replay made before the rally files named them) reads the
             // one the old joins file's rally of its stages had.
             let target = request
                 .document
                 .clone()
-                .or_else(|| doc_entries::legacy_target_of(&request.places, request.direction));
+                .or_else(|| doc_entries::legacy_target_of(&request.places, request.direction()?));
             let entries = match &target {
                 Some(target) => read_document(source, target)?,
                 None => Vec::new(),
@@ -587,7 +632,7 @@ pub fn run(source: &mut dyn Source, input: &[u8]) -> Result<Vec<u8>, String> {
             if plan_asked(input)? {
                 return plan_of(target.as_deref(), &entries);
             }
-            let before = doc_entries::joins_text(&entries, &request.places, backward, |k| {
+            let before = doc_entries::joins_text(&entries, &ids, backward, |k| {
                 !doc_entries::is_after_build(k)
             });
             let first = output(&build(source, &request, &before)?)?;
@@ -595,7 +640,7 @@ pub fn run(source: &mut dyn Source, input: &[u8]) -> Result<Vec<u8>, String> {
             let after = doc_entries::joins_text_numbered(
                 &entries,
                 &numbers,
-                &request.places,
+                &ids,
                 backward,
                 doc_entries::is_after_build,
             );
@@ -606,7 +651,8 @@ pub fn run(source: &mut dyn Source, input: &[u8]) -> Result<Vec<u8>, String> {
         }
         Some(editor) => {
             let request = Request::parse(input)?;
-            let backward = request.direction == Direction::Backward;
+            let backward = request.document_way() == Direction::Backward;
+            let ids = request.ids();
             let phase = u8::from(editor.base.is_some());
             let mut entries = Vec::new();
             let mut numbers = Vec::new();
@@ -616,15 +662,14 @@ pub fn run(source: &mut dyn Source, input: &[u8]) -> Result<Vec<u8>, String> {
             }
             match editor.base {
                 None => {
-                    let before =
-                        doc_entries::joins_text(&entries, &request.places, backward, |_| true);
+                    let before = doc_entries::joins_text(&entries, &ids, backward, |_| true);
                     output(&build(source, &request, &before)?)
                 }
                 Some(base) => {
                     let after = doc_entries::joins_text_numbered(
                         &entries,
                         &numbers,
-                        &request.places,
+                        &ids,
                         backward,
                         |_| true,
                     );
@@ -678,8 +723,21 @@ fn plan_of(target: Option<&str>, entries: &[DocEntry]) -> Result<Vec<u8>, String
 }
 
 /// The picture byte each face of a stage's own course file has.
-fn picture_bytes(source: &mut dyn Source, stage: u32) -> Result<Vec<u8>, String> {
-    let file = must(source, &format!("srclvls/level{stage:02}/cdat00c"))?;
+fn picture_bytes(
+    source: &mut dyn Source,
+    request: &Request,
+    stage: u32,
+) -> Result<Vec<u8>, String> {
+    let at = request
+        .places
+        .iter()
+        .position(|&n| n == stage)
+        .ok_or_else(|| format!("stage {stage} is not in the course"))?;
+    let key = match &request.sources[at] {
+        StageSource::Game(base) => format!("srclvls/level{base:02}/cdat00c"),
+        StageSource::Mod { name, .. } => format!("stages/{name}/cdat00c"),
+    };
+    let file = must(source, &key)?;
     let image =
         CourseImage::parse(&file).map_err(|BuildError(why)| format!("stage {stage}: {why}"))?;
     Ok(image.faces.iter().map(|f| f[1]).collect())
@@ -711,6 +769,77 @@ fn spans_of(block: &Block<'_>, places: &[u32]) -> Result<Vec<StageSpan>, String>
             })
         })
         .collect()
+}
+
+/// How far each join of the course lies from the first place that is the same join, in metres
+/// (x, up, z), read from the first phase's course (a stage's faces are where the first phase put
+/// them, and the join copies the first's, so every face of one stage lies the same shift from the
+/// same face of the other): what the second phase moves the places an entry names by
+/// (`layout::shifts_of`). All zero where no join occurs twice.
+fn copy_shifts(block: &Block<'_>, request: &Request) -> Result<Vec<[f64; 3]>, String> {
+    let joins = course_joins::joins_of(&request.ids(), &request.ways);
+    let first = course_joins::first_of_each(&joins);
+    let mut shifts = vec![[0.0; 3]; joins.len()];
+    if first.iter().enumerate().all(|(n, &f)| n == f) {
+        return Ok(shifts);
+    }
+    let course = block
+        .required(tag::OUT_COURSE)
+        .map_err(|e| format!("the first phase's course: {e}"))?;
+    let parts = Parts::read(block).map_err(|e| format!("the first phase's parts: {e}"))?;
+    let origins = parts
+        .origins
+        .ok_or("the first phase's output has no record of where its faces came from")?;
+    let image = CourseImage::parse(course).map_err(|BuildError(why)| why)?;
+    // Each stage's faces by their number in its own file: the point of its first corner.
+    let corner_of = |tag: u32| -> Vec<(u32, [i32; 3])> {
+        let Some(source) = origins
+            .sources
+            .iter()
+            .position(|s| course_joins::parse_label(s).map(|(t, _)| t) == Some(tag))
+        else {
+            return Vec::new();
+        };
+        origins
+            .faces
+            .iter()
+            .enumerate()
+            .filter(|(_, (index, _))| usize::from(*index) == source)
+            .filter(|(n, _)| crate::course::is_geometry(&image.faces[*n]))
+            .map(|(n, (_, number))| (*number, image.corner(&image.faces[n], 0)))
+            .collect()
+    };
+    for (n, &f) in first.iter().enumerate().filter(|(n, f)| n != *f) {
+        let (here, was) = (corner_of(request.places[n]), corner_of(request.places[f]));
+        let was: std::collections::HashMap<u32, [i32; 3]> = was.into_iter().collect();
+        let mut votes: Vec<([i64; 3], usize)> = Vec::new();
+        for (number, p) in here.iter().step_by((here.len() / 9).max(1)) {
+            let Some(q) = was.get(number) else {
+                continue;
+            };
+            let metres = |k: usize| {
+                (i64::from(p[k]) - i64::from(q[k]) + i64::from(UNIT) / 2)
+                    .div_euclid(i64::from(UNIT))
+            };
+            let d = [metres(0), metres(1), metres(2)];
+            match votes.iter_mut().find(|(v, _)| *v == d) {
+                Some((_, count)) => *count += 1,
+                None => votes.push((d, 1)),
+            }
+        }
+        let best = votes
+            .iter()
+            .max_by_key(|(_, count)| *count)
+            .ok_or_else(|| {
+                format!(
+                    "the join between stages {} and {} is a copy of an earlier one, but the course has no face of its stages by which to measure how far",
+                    request.places[n],
+                    request.places[n + 1]
+                )
+            })?;
+        shifts[n] = best.0.map(|v| v as f64);
+    }
+    Ok(shifts)
 }
 
 /// The first phase's course as the second phase works on it, with where each face came from and the
@@ -792,11 +921,7 @@ fn open(
     let stage_of_source: Vec<Option<u32>> = origins
         .sources
         .iter()
-        .map(|label| {
-            label
-                .strip_prefix("stage ")
-                .and_then(|s| s.parse::<u32>().ok())
-        })
+        .map(|label| course_joins::parse_label(label).map(|(tag, _)| tag))
         .collect();
     for &(index, number) in &origins.faces {
         let stage = stage_of_source
@@ -815,7 +940,7 @@ fn open(
             continue;
         }
         if !pictures.iter().any(|(s, _)| *s == stage) {
-            pictures.push((stage, picture_bytes(source, stage)?));
+            pictures.push((stage, picture_bytes(source, request, stage)?));
         }
         let kind = pictures
             .iter()
@@ -951,8 +1076,17 @@ pub fn second_numbered(
 ) -> Result<Vec<u8>, String> {
     let too_long = |e: rc2k_program::block::BlockError| format!("the result does not fit: {e}");
     let block = Block::parse(base).map_err(|e| format!("the first phase's output: {e}"))?;
-    let plan = joins::plan(&after.text, &[], &request.places, request.direction)
-        .map_err(|BuildError(why)| why)?;
+    let shifts = copy_shifts(&block, request)?;
+    let plan = joins::plan(
+        &after.text,
+        &[],
+        &joins::Course {
+            tags: request.places.clone(),
+            ways: request.ways.clone(),
+            shifts,
+        },
+    )
+    .map_err(|BuildError(why)| why)?;
     // The faces' own pictures are read for the stages the edits name faces by them of.
     let by_picture: Vec<u32> = plan
         .edits
@@ -1047,7 +1181,7 @@ pub fn second_numbered(
     let (file, cells) = match finish {
         Finish::Pack => {
             let packed = image.pack();
-            origins = origins_of(&packed.origins, &request.places)?;
+            origins = origins_of(&packed.origins, &request.places, &request.ways)?;
             let cells = packed.records.len() / RECORD;
             (packed.file(), cells)
         }
@@ -1232,7 +1366,7 @@ mod tests {
             }
         );
         assert_eq!(request.document.as_deref(), Some("tours__three_fwd"));
-        assert_eq!(request.direction, Direction::Forward);
+        assert_eq!(request.direction(), Some(Direction::Forward));
         // A stage of the game twice, one stage, and more than 64 are refused.
         assert!(Request::parse(&input(&[(41, 0), (41, 0)], REVISION)).is_err());
         assert!(Request::parse(&input(&[(41, 0)], REVISION)).is_err());
@@ -1249,9 +1383,34 @@ mod tests {
         let six: Vec<(u32, u8)> = (41..=46).map(|n| (n, 1)).collect();
         let request = Request::parse(&input(&six, REVISION)).unwrap();
         assert_eq!(request.places, [41, 42, 43, 44, 45, 46]);
-        assert_eq!(request.direction, Direction::Backward);
+        assert_eq!(request.direction(), Some(Direction::Backward));
         let two = Request::parse(&input(&[(41, 0), (42, 0)], REVISION)).unwrap();
-        assert_eq!(two.direction, Direction::Forward);
+        assert_eq!(two.direction(), Some(Direction::Forward));
+    }
+
+    #[test]
+    fn a_course_may_take_a_stage_again_and_each_stage_goes_its_own_way() {
+        let request =
+            Request::parse(&input(&[(41, 0), (42, 0), (41, 1), (42, 0)], REVISION)).unwrap();
+        assert_eq!(request.places, [41, 42, 1041, 1042]);
+        assert_eq!(request.ids(), [41, 42, 41, 42]);
+        assert_eq!(
+            request.ways,
+            [
+                Direction::Forward,
+                Direction::Forward,
+                Direction::Backward,
+                Direction::Forward
+            ]
+        );
+        assert_eq!(request.direction(), None);
+        assert_eq!(request.base_of(1041), Some(41));
+        assert_eq!(request.document_way(), Direction::Forward);
+        let back = Request {
+            document: Some("tour_back".into()),
+            ..request
+        };
+        assert_eq!(back.document_way(), Direction::Backward);
     }
 
     #[test]
@@ -1263,7 +1422,10 @@ mod tests {
             (input(&[(41, 0), (0, 0)], REVISION), "courses 1 to 99"),
             (input(&[(41, 0), (100, 0)], REVISION), "courses 1 to 99"),
             (input(&[(41, 0), (42, 2)], REVISION), "direction"),
-            (input(&[(41, 0), (42, 1)], REVISION), "same way"),
+            (
+                input(&[(41, 0), (41, 1), (42, 0)], REVISION),
+                "follows itself",
+            ),
             (BlockWriter::new().finish(), "revision"),
         ] {
             let why = Request::parse(&bytes).unwrap_err();

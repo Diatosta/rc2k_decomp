@@ -9,6 +9,7 @@
 use serde::Serialize;
 
 use super::BuildError;
+use super::course_joins::{Ends, ends_word};
 use super::join_edit::{
     AnchorText, CornerLightText, CornerText, FaceKey, FaceRef, FacesOverText, FacesSwitchesText,
     FacesTextureText, LayText, MergeAt, MergeText, QuadText, SculptText, TextureAddText,
@@ -368,7 +369,9 @@ pub fn tables_numbered<'a>(joins: impl Iterator<Item = &'a JoinEntries>) -> (Str
             "[[join]]\nstages = [{}, {}]\n",
             join.stages[0], join.stages[1]
         ));
-        if join.backward {
+        if let Some(ends) = join.ends {
+            out.push_str(&format!("ends = \"{}\"\n", ends_word(ends)));
+        } else if join.backward {
             out.push_str("direction = \"backward\"\n");
         }
         for entry in &join.entries {
@@ -384,6 +387,8 @@ pub fn tables_numbered<'a>(joins: impl Iterator<Item = &'a JoinEntries>) -> (Str
 pub struct JoinEntries {
     pub stages: [u32; 2],
     pub backward: bool,
+    /// The ends the join joins when it is named by them (`backward` then says nothing).
+    pub ends: Option<Ends>,
     pub entries: Vec<Entry>,
 }
 
@@ -503,6 +508,7 @@ impl Document {
                 None => all.push(JoinEntries {
                     stages,
                     backward,
+                    ends: None,
                     entries: vec![entry],
                 }),
             }
@@ -520,6 +526,7 @@ impl Document {
                 None => all.push(JoinEntries {
                     stages,
                     backward,
+                    ends: None,
                     entries,
                 }),
             }
@@ -539,6 +546,7 @@ impl Document {
                     all.push(JoinEntries {
                         stages,
                         backward,
+                        ends: None,
                         entries: Vec::new(),
                     });
                     all.len() - 1

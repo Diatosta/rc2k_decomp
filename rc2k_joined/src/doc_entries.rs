@@ -8,6 +8,7 @@
 //! where the builder made it along the road (`face_text`, `parse_face`).
 
 use crate::Direction;
+use crate::course_joins::{ALL_ENDS, Ends, ends_word};
 use crate::join_doc::{Entry, JoinEntries};
 use crate::join_edit::{
     ANY_KIND, AnchorText, CornerLightText, CornerRefText, CornerText, FaceRef, FacesOverText,
@@ -105,6 +106,15 @@ pub const F_ORDER: u16 = 51;
 pub const F_ORDER_OVER: u16 = 52;
 /// A texture's info record (hexadecimal).
 pub const F_TEXTURE_RECORD: u16 = 53;
+/// The second stage of the join an entry belongs to, and the ends the join joins (`finish_start`,
+/// `start_finish`, `finish_finish`, `start_start`: the end of the first stage it leaves at and the
+/// end of the second it enters at). An entry that has neither names its join by its first stage
+/// alone, as the documents did before a course could drive a stage backwards or twice.
+pub const F_JOIN_TO: u16 = 54;
+pub const F_JOIN_ENDS: u16 = 55;
+/// The highest stage number a join may be named by (the game's stages are 1 to 99; a stage of a
+/// mod has its place in the course from `program::MOD_STAGE_NUMBER_FROM`).
+const MOST_STAGE_NUMBER: i32 = 200;
 /// The longest texture record text.
 const TEXTURE_RECORD_CHARS: u16 = 256;
 /// How far from the origin an object may stand, in thousandths of a metre.
@@ -197,15 +207,39 @@ fn face_fields(count: usize) -> Vec<Field> {
 }
 
 fn kind(id: u16, name: &str, phase: Phase, face_refs: u8, mut fields: Vec<Field>) -> EntryKind {
-    fields.insert(
-        0,
-        field(
-            F_JOIN,
-            "join",
-            "Join (first stage)",
-            FieldType::Int { min: 1, max: 98 },
-            true,
-        ),
+    fields.splice(
+        0..0,
+        [
+            field(
+                F_JOIN,
+                "join",
+                "Join (first stage)",
+                FieldType::Int {
+                    min: 1,
+                    max: MOST_STAGE_NUMBER,
+                },
+                true,
+            ),
+            field(
+                F_JOIN_TO,
+                "join_to",
+                "Join (second stage)",
+                FieldType::Int {
+                    min: 1,
+                    max: MOST_STAGE_NUMBER,
+                },
+                false,
+            ),
+            field(
+                F_JOIN_ENDS,
+                "join_ends",
+                "Join (ends)",
+                FieldType::Enum {
+                    options: ALL_ENDS.iter().map(|e| ends_word(*e)).collect(),
+                },
+                false,
+            ),
+        ],
     );
     EntryKind {
         id,
@@ -225,7 +259,10 @@ fn stretch() -> Vec<Field> {
             F_STAGE,
             "stage",
             "Stage whose end it is at",
-            FieldType::Int { min: 1, max: 99 },
+            FieldType::Int {
+                min: 1,
+                max: MOST_STAGE_NUMBER,
+            },
             true,
         ),
         field(F_SIDE, "side", "Side", side_type(), true),
@@ -747,10 +784,21 @@ pub fn kind_of(id: u16) -> Option<&'static EntryKind> {
     known_kinds().iter().find(|k| k.id == id)
 }
 
-/// An entry of the document: the join it belongs to (its first stage's number) and the entry.
+/// The second stage and the ends of a join that an entry names in full.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct JoinTo {
+    pub stage: u32,
+    pub ends: Ends,
+}
+
+/// An entry of the document: the join it belongs to (its first stage's number, and where the
+/// entry names it in full the second stage and the ends) and the entry.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DocEntry {
     pub join: u32,
+    /// None: the join is the one after stage `join` that the document's way makes
+    /// (`course_joins::legacy_ends`).
+    pub to: Option<JoinTo>,
     pub entry: Entry,
 }
 
@@ -1058,6 +1106,14 @@ type Values = Vec<(u16, Value)>;
 /// The values of an entry's fields, in the order of the kind's fields.
 pub fn values_of(doc: &DocEntry) -> Result<Values, String> {
     let mut v: Values = vec![(F_JOIN, Value::Int(doc.join as i32))];
+    if let Some(to) = doc.to {
+        v.push((F_JOIN_TO, Value::Int(to.stage as i32)));
+        let at = ALL_ENDS
+            .iter()
+            .position(|e| *e == to.ends)
+            .ok_or("the join's ends")?;
+        v.push((F_JOIN_ENDS, Value::Choice(at as u8)));
+    }
     let m = |tag, x: f64| milli(x).map(|n| (tag, Value::Milli(n)));
     let side = |s: SideText| {
         Value::Choice(match s {
@@ -1358,6 +1414,18 @@ pub fn decode(id: u16, payload: &[u8]) -> Result<DocEntry, String> {
 /// The entry that values of kind `id`'s fields make.
 pub fn from_values(id: u16, v: &[(u16, Value)]) -> Result<DocEntry, String> {
     let join = u32::try_from(int_of(v, F_JOIN, "the join")?).map_err(|_| "the join")?;
+    let to = match (get(v, F_JOIN_TO), choice_of(v, F_JOIN_ENDS)) {
+        (None, None) => None,
+        (Some(Value::Int(stage)), Some(ends)) => Some(JoinTo {
+            stage: u32::try_from(*stage).map_err(|_| "the join's second stage")?,
+            ends: *ALL_ENDS.get(usize::from(ends)).ok_or("the join's ends")?,
+        }),
+        _ => {
+            return Err(
+                "a join is named by both its second stage and its ends, or by neither".into(),
+            );
+        }
+    };
     let stage = |v: &[(u16, Value)]| -> Result<u32, String> {
         u32::try_from(int_of(v, F_STAGE, "the stage")?).map_err(|_| "the stage".to_owned())
     };
@@ -1620,7 +1688,7 @@ pub fn from_values(id: u16, v: &[(u16, Value)]) -> Result<DocEntry, String> {
         }
         other => return Err(format!("no kind {other}")),
     };
-    Ok(DocEntry { join, entry })
+    Ok(DocEntry { join, to, entry })
 }
 
 // ---- the document's text -------------------------------------------------------------------------
@@ -1737,9 +1805,9 @@ impl NumberedText {
     }
 }
 
-/// The second stage of the join that starts at stage `join` in a course of the stages `places`
-/// (the stage after it); a stage that is last, or not in the course, takes the next number, which
-/// no join of the course has.
+/// The second stage of the join that starts at stage `join` in a course of the stages `places` (the
+/// numbers the documents name stages by: the stage after its first place); a stage that is last,
+/// or not in the course, takes the next number, which no join of the course has.
 fn join_end(places: &[u32], join: u32) -> u32 {
     places
         .iter()
@@ -1764,15 +1832,25 @@ pub fn joins_text_numbered(
         .zip(numbers)
         .filter(|(e, _)| keep(kind_id(&e.entry)))
     {
-        match joins.iter().position(|j| j.stages[0] == e.join) {
+        // The join the entry is of: named in full, or the one after its first stage that the
+        // document's way makes.
+        let (stages, ends) = match e.to {
+            Some(to) => ([e.join, to.stage], Some(to.ends)),
+            None => ([e.join, join_end(places, e.join)], None),
+        };
+        match joins
+            .iter()
+            .position(|j| j.stages == stages && j.ends == ends)
+        {
             Some(at) => {
                 joins[at].entries.push(e.entry.clone());
                 of_join[at].push(number);
             }
             None => {
                 joins.push(JoinEntries {
-                    stages: [e.join, join_end(places, e.join)],
+                    stages,
                     backward,
+                    ends,
                     entries: vec![e.entry.clone()],
                 });
                 of_join.push(vec![number]);
@@ -1867,6 +1945,7 @@ pub fn from_joins(joins: &[JoinEntries], target: &str) -> Result<Vec<DocEntry>, 
         for entry in &j.entries {
             let doc = DocEntry {
                 join: j.stages[0],
+                to: None,
                 entry: entry.clone(),
             };
             // Checked as a payload is (a value past a field's range is refused, not cut).
@@ -1938,7 +2017,11 @@ mod tests {
     fn all() -> Vec<DocEntry> {
         let a = stage_face(41, 1234, 3);
         let b = made_face(12.5, Side::Left, 5.25, 1.2, 7);
-        let e = |entry| DocEntry { join: 41, entry };
+        let e = |entry| DocEntry {
+            join: 41,
+            to: None,
+            entry,
+        };
         vec![
             e(Entry::Hide(a.clone())),
             e(Entry::Corner(CornerText {
@@ -2148,6 +2231,7 @@ mod tests {
     fn merge_of_n(n: usize) -> DocEntry {
         DocEntry {
             join: 41,
+            to: None,
             entry: Entry::Merge(MergeText {
                 corners: (0..n)
                     .map(|i| CornerRefText {
@@ -2227,6 +2311,7 @@ mod tests {
         for run in split(&moves, MOST_CHARS) {
             let doc = DocEntry {
                 join: 41,
+                to: None,
                 entry: Entry::Sculpt(SculptText {
                     data: sculpt_edit::encode(&run),
                 }),
@@ -2378,5 +2463,63 @@ mod tests {
             parse_document(&document_text(&wales).unwrap()).unwrap(),
             wales
         );
+    }
+
+    #[test]
+    fn a_join_named_in_full_is_kept_in_the_document_and_written_as_a_joins_table_with_its_ends() {
+        use crate::course_joins::End;
+        let hide = |face: u32| {
+            Entry::Hide(FaceRef {
+                stage: Some(41),
+                face: Some(face),
+                kind: 3,
+                ..FaceRef::default()
+            })
+        };
+        let entries = vec![
+            DocEntry {
+                join: 41,
+                to: None,
+                entry: hide(1),
+            },
+            DocEntry {
+                join: 41,
+                to: Some(JoinTo {
+                    stage: 42,
+                    ends: [End::Start, End::Start],
+                }),
+                entry: hide(2),
+            },
+            DocEntry {
+                join: 41,
+                to: Some(JoinTo {
+                    stage: 42,
+                    ends: [End::Start, End::Start],
+                }),
+                entry: hide(3),
+            },
+        ];
+        // The document keeps them, and an entry of the old kind names its join by its first stage.
+        let text = document_text(&entries).unwrap();
+        assert!(
+            text.contains("join_to = 42\njoin_ends = \"start_start\""),
+            "{text}"
+        );
+        assert_eq!(text.matches("join_to").count(), 2);
+        assert_eq!(parse_document(&text).unwrap(), entries);
+        let (kind, payload) = encode(&entries[1]).unwrap();
+        assert_eq!(decode(kind, &payload).unwrap(), entries[1]);
+        // The joins file has a table for the old name (the stage after 41 in the course, the
+        // document's way) and one for the join named in full, with its ends.
+        let joins = joins_text(&entries, &[41, 42, 41, 42], false, |_| true);
+        assert_eq!(joins.matches("[[join]]").count(), 2, "{joins}");
+        assert!(
+            joins.contains("stages = [41, 42]\nends = \"start_start\"\n"),
+            "{joins}"
+        );
+        assert!(!joins.contains("direction"), "{joins}");
+        // Only one of the two is given: refused.
+        let half = text.replace("join_ends = \"start_start\"\n", "");
+        assert!(parse_document(&half).is_err());
     }
 }

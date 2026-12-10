@@ -59,11 +59,14 @@ Refusals, quoted:
 | `course` | a number of one of the game's 36 stages (below) |
 | `stage` | a stage of a mod: `"name"` or `"othermod:name"` |
 | `direction` | `"forward"` (when left out) or `"reverse"` |
+| `reversed` | `true` for a stage driven backwards, `false` (when left out) for forwards; the same as `direction = "reverse"` / `"forward"`, and the way a stage of a drive is said (below) |
 
-A stage has `course` or `stage`, not both and not neither; a direction that is none of the two is refused:
+A stage has `course` or `stage`, not both and not neither; a direction that is none of the two is refused, and so is a
+stage that says both `direction` and `reversed`:
 
 - ``stage N: it has either `course` (a stage of the game) or `stage` (a stage of a mod), not both and not neither``
 - ``stage N: direction `x` is neither `forward` nor `reverse` ``
+- ``stage N: it has `direction` or `reversed`, not both (they say the same)``
 
 **The 36 course numbers.** A course number has two digits: the tens digit is the stage group, the units digit the
 stage in it, 1 to 6. The numbers a `course` may be, in the order of the game's stage table, are
@@ -102,11 +105,17 @@ A rally with `[course]` is one drive: the program builds one course from its 2 t
 `args` names are 1 to 64 characters of `a-z 0-9 _`; a value is a whole number or `true` / `false` (given as 1 or 0).
 Any other kind of program is refused: `only a course builder builds a rally's course`.
 
-The stages of such a rally are stages of the game (`course`) or of mods (`stage`), in any order and mix, and all go one
-way. A stage of the game may be in the course once:
+The stages of such a rally are stages of the game (`course`) or of mods (`stage`), in any order and mix. Each goes its
+own way (`reversed = true` or `direction = "reverse"`, forwards when left out), so a course may go through Wales 41
+forwards, 42 forwards, 41 backwards and 42 forwards. A stage may come more than once, but not straight after itself (a
+join joins two different stages):
 
-- `a rally with a course program has its stages all go one way`
-- `stage 3: course 41 is stage 1 already (a course has each stage of the game once)`
+- `stage 2: course 41 is stage 1 as well (a stage may come again, but not straight after itself)`
+- ``stage 2: the stage `my_mod:flat` is stage 1 as well (a stage may come again, but not straight after itself)``
+
+A stage that comes again is another copy of the stage, laid at a place of its own in the course, so a course of 64 stages
+may have only a few of the game's. The builder joins them by generated road; how the joins are named (by stage and end,
+so that a join that comes again is one join) is on [The connected rally, internals](Connected-rally-internals#how-a-join-is-named).
 
 A stage of a mod is built as its own files (`stages/<name>/cdat00c`, its `localdat` over the base stage's, its `map.sq`)
 and is driven as its base stage (its times, rally and difficulty are the base stage's, so a course should not also hold
@@ -171,15 +180,18 @@ Each of the six stages of the rally is a course a program builds from 2 to 64 st
 | `name` | optional; the stage's name in the choice; the rally's `name` rule (28 ASCII characters) |
 | `description` | optional; as above; 400 characters |
 | `[drive.course]` | needed; as `[course]` (`program`, `document`, `args`, `rules`) |
-| `[[drive.stage]]` | 2 to 64, in the order driven; `course` or `stage` as above; no `direction` |
+| `[[drive.stage]]` | 2 to 64, in the order driven; `course` or `stage` as above; `reversed = true` for a stage driven backwards; no `direction` |
 
-The stage set decides the way each drive goes: forwards in the simulation, backwards in the arcade. A drive's stage
-with a `direction` is refused. A drive's refusals start with `drive N: `:
+A drive's stages are listed as the simulation drives them: each forwards, or backwards where it says `reversed = true`.
+The stage set then decides the way the drive goes: in the simulation as listed, in the arcade every stage turned the
+other way (a forwards stage goes backwards, a `reversed` one goes forwards; the order of the stages is the same). A stage
+may come again, but not straight after itself. A drive's stage with a `direction` is refused (say `reversed`). A drive's
+refusals start with `drive N: `:
 
-- ``drive N: stage M: a stage of a drive has no `direction`: the stage set decides the way``
+- ``drive N: stage M: a stage of a drive has no `direction`: say `reversed = true` for a stage the drive goes through backwards (the stage set turns them all)``
 - `drive 1: stage 1: course 20 is not one of the game's 36 stages`
 - `drive 1: a course is built from 2 to 64 stages; this one has 1`
-- `drive 2: stage 3: course 41 is stage 1 already (a course has each stage of the game once)`
+- `drive 2: stage 2: course 41 is stage 1 as well (a stage may come again, but not straight after itself)`
 
 A file with other than six drives is refused:
 ``a rally of drives has 6 `[[drive]]`s; this one has N``.
@@ -379,6 +391,34 @@ course = 63
 
 [[stage]]
 course = 22
+```
+
+**A course that goes both ways and comes again.** Stages may go either way and be driven more than once. This drive
+(`rallies/there_and_back.toml` of `my_tour`) goes through Wales 41 and 42 forwards, then comes back through 41
+backwards and on into 42 forwards again. It is a course of its own, with its own joins document
+(`my_tour__there_and_back_fwd`): the join from 41's finish to 42's start is one join wherever it comes, and the
+joins from 42's finish to 41's finish and from 41's start to 42's start are two more.
+
+<!-- example: rally mod=my_tour id=there_and_back -->
+
+```toml
+name = "There and back"
+
+[course]
+program = "connected:course_builder"
+
+[[stage]]
+course = 41
+
+[[stage]]
+course = 42
+
+[[stage]]
+course = 41
+reversed = true
+
+[[stage]]
+course = 42
 ```
 
 The second file, `rallies/lands_and_hills.toml`, is the same drive with a stage of another mod last. It gets its own

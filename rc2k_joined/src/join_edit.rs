@@ -295,6 +295,65 @@ impl Edit {
         }
     }
 
+    /// The edit as it is done at one place of a course that has the join it is written for more
+    /// than once: a name of a stage's face (`stages` pairs each of the join's two stages' own
+    /// numbers, which a document names it by, with its tag at this place) goes to that place's
+    /// stage, and a place of the course (a face named by its centre, a face laid, a place
+    /// sculpted) moves by `shift` metres (x, up, z).
+    pub fn placed(mut self, stages: [(u32, u32); 2], shift: [f64; 3]) -> Edit {
+        let key = |key: &mut FaceKey| match key {
+            FaceKey::Stage { stage, .. } => {
+                if let Some(&(_, tag)) = stages
+                    .iter()
+                    .find(|(id, _)| *id == crate::course_joins::identity_of(*stage))
+                {
+                    *stage = tag;
+                }
+            }
+            FaceKey::Centre { at, .. } => {
+                for k in 0..3 {
+                    at[k] += shift[k];
+                }
+            }
+            FaceKey::Piece { .. } => {}
+        };
+        match &mut self {
+            Edit::Hide(face) | Edit::Corner { face, .. } => key(face),
+            Edit::Quad { like, corners, .. } => {
+                key(like);
+                corners.iter_mut().for_each(|a| key(&mut a.face));
+            }
+            Edit::Texture { face, from } => {
+                key(face);
+                key(from);
+            }
+            Edit::Merge { corners, .. }
+            | Edit::CornerLight { corners, .. }
+            | Edit::CornerOpacity { corners, .. } => {
+                corners.iter_mut().for_each(|c| key(&mut c.face));
+            }
+            Edit::FacesTexture { faces, .. }
+            | Edit::FacesSwitches { faces, .. }
+            | Edit::FacesOver { faces, .. } => faces.iter_mut().for_each(key),
+            Edit::Lay { corners, .. } => {
+                for c in corners {
+                    for k in 0..3 {
+                        c[k] += shift[k];
+                    }
+                }
+            }
+            Edit::Sculpt { moves } => {
+                for m in moves {
+                    for k in 0..3 {
+                        m.key[k] += (shift[k] * 100.0).round() as i32;
+                    }
+                }
+            }
+            Edit::TextureAdd { .. } => {}
+        }
+        self
+    }
+
     /// Whether the edit names an object by its place: such an edit is applied where the entries
     /// that came before it have put or moved the object, so the entries go in their order.
     pub fn names_object(&self) -> bool {

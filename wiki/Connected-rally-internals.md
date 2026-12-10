@@ -312,6 +312,53 @@ names is a test's match for the rally file's. A replay of the connected rally ma
 has no document in its record and is built with the one of the old rally its stages make (`legacy_target_of`), as it
 was.
 
+### How a join is named
+
+A course is a list of stages, each driven forwards or reversed, and the same stage may come more than once. A stage
+driven forwards is entered at its **start** and left at its **finish**; a reversed one is entered at its finish and left
+at its start. A join is named by the two stages and the two ends it joins: `41 finish -> 42 start` (both forwards),
+`42 finish -> 41 finish` (42 forwards, then 41 reversed), `41 start -> 42 start` (41 reversed, then 42 forwards),
+`41 start -> 42 finish` (both reversed). The same two ends of the same two stages are **one join wherever the course has
+them**: a document keeps one set of entries for it, and the builder does them at every place the join comes.
+
+For that to hold the builder lays a join that comes again as a copy of the first (`rc2k_joined::layout::place_stages`):
+the two stages of the later one keep the turns of the first one's and are moved by the same whole cells, up or down
+alike, so the road between them comes out the same. A stage that comes again is another copy of its own files, so it is
+laid at a place of its own, and its faces carry a **tag** that tells the copies apart: the stage's own number the first
+time, then 1000 more for each time after (`41`, `1041`, `2041`; `rc2k_joined::course_joins`). A document names a stage by
+its own number (a tag is read as the stage it stands for) and the builder puts the tag of the place on the faces it
+names. A face named by where it is in the course (`centre`, the places of a face laid, an object, a sculpt) is read at
+the first place the join comes and moved to each later one by the shift of the copy (a whole number of 32 m cells, and
+metres up); a face named by metres along the road (`at`, `side`, `out`, `up`) and a corner moved by metres are the same
+at every place. The second phase measures the shift off the first phase's course (the same stage's faces, one place and
+the other). A course of each stage once, all going one way, is built as it always was.
+
+What an entry says it belongs to is in its `join` fields:
+
+| Field | What |
+| --- | --- |
+| `join` | the first stage's number |
+| `join_to` | the second stage's number (with `join_ends`) |
+| `join_ends` | the ends: `finish_start`, `start_finish`, `finish_finish` or `start_start` (the end the first stage is left at, then the end the second is entered at) |
+
+An entry with only `join` (every entry the documents had before a course could go both ways or come again) is the join
+after that stage in the document's way: in a document driven forwards (`_fwd`) `join = 41` is `41 finish -> 42 start`,
+in a document driven backwards (`_back`, each stage turned) it is `41 start -> 42 finish`, the join after the stage's
+first place in the course. Every saved document reads as it did. The editor writes `join` alone for a course of each stage
+once going one way, and the three fields for any other, so that its entries hold wherever the course has the join. An
+entry whose `join_ends` the course does not have (a join with other ends) is not done anywhere. In a joins file
+(`programs/joins.toml`, the editor's block) a `[[join]]` has the same: `stages = [41, 42]` with `ends = "start_start"`,
+or with `direction` (not both) for the old two.
+
+A face of an entry made on a stage that comes again is named by the tag (`stage 1041 face 12`) which the editor shows
+and the builder reads as stage 41; the faces' sources are labelled `stage 1041`, and ` reversed` is added in a course that
+needs the ways told (it comes again, or its stages do not all go one way), which is how the editor knows each stage's way.
+**Edit a join that comes more than once at its first place**: an entry made on a made face at a later place is named by
+that place's own coordinates, which the builder reads as the first place's, so it is not found (the editor lists it as
+skipped).
+
+A stage may not come straight after itself: the entries of a join name the stages, not the ends of one stage.
+
 A document is a rally driven one way, of the sixteen kinds of entries a rally's joins have:
 
 | Kind | Phase | What it does |
