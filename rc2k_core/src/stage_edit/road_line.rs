@@ -2239,22 +2239,25 @@ pub(super) fn lay(
             let turns = cross[i].turns;
             let corner_points = corners.map(|c| points[c as usize]);
             let look = match what {
-                Band::Verge | Band::Sidewalk => {
+                Band::Verge | Band::Sidewalk | Band::Kerb => {
                     let base = if band > layout.road_band {
                         road_looks::ROAD_SIDE_ORDER
                     } else {
                         road_looks::FAR_SIDE_ORDER
                     };
-                    let turn = if what == Band::Verge {
-                        turns.verge
+                    let turn = match what {
+                        Band::Verge => turns.verge,
+                        Band::Sidewalk => turns.sidewalk,
+                        _ => turns.kerb,
+                    };
+                    // An upright kerb is turned in its own plane, the others on the ground.
+                    let order = if what == Band::Kerb {
+                        turn.order_in_face(base)
                     } else {
-                        turns.sidewalk
+                        turn.order(base, corner_points)
                     };
                     Look {
-                        kind: placement::kind_with_order(
-                            look.kind,
-                            turn.order(base, corner_points),
-                        ),
+                        kind: placement::kind_with_order(look.kind, order),
                         ..look
                     }
                 }
@@ -4364,7 +4367,7 @@ mod tests {
             (
                 "town",
                 gravel_town_gravel(),
-                (0x760d_fc8c_e578_e621, 0x1d14_de3a_24ac_4108, 981, 793),
+                (0x0a01_ab4f_df06_aac9, 0x1d14_de3a_24ac_4108, 981, 793),
             ),
         ];
         for (name, l, want) in golden {
@@ -4433,6 +4436,50 @@ mod tests {
             let look = Look::of(&face);
             assert_eq!((look.texture, look.kind), (0x57, 0x30));
         }
+    }
+
+    #[test]
+    fn the_kerbs_picture_stands_upright_as_port_sodericks_kerb_faces_do() {
+        // Port Soderick's kerb faces (picture 542's kerb kind) have order 0 with the kerb's top at
+        // corners 0 and 1 and its foot at 2 and 3 (measured on faces 29611 to 29615 of stage 21).
+        // The road line lays the kerb the same way on the side where corners 2 and 3 are the road's
+        // (order 0) and mirrored on the other (order 2), whatever the kind the look was given.
+        let made = built(&town_with(road_over::DEFAULT_KERB_ANGLE, false));
+        let (mut upright, mut mirrored) = (0, 0);
+        for face in faces_of(&made, Band::Kerb) {
+            let heights = corner_heights(&made.image, &face);
+            // The ramps at the ends of the town have triangles: only the quads are looked at.
+            if heights.len() != 4 {
+                continue;
+            }
+            let order = Look::of(&face).kind & 7;
+            let (top, foot) = match order {
+                0 => (&heights[0..2], &heights[2..4]),
+                2 => (&heights[2..4], &heights[0..2]),
+                other => panic!("a kerb face has order {other}"),
+            };
+            assert!(
+                top.iter().all(|t| foot.iter().all(|f| t >= f)),
+                "{heights:?}"
+            );
+            if order == 0 {
+                upright += 1;
+            } else {
+                mirrored += 1;
+            }
+        }
+        assert!(upright > 0 && mirrored > 0);
+        // A turn of the kerb's picture changes the order: across turns it a quarter.
+        let mut section = town();
+        section.turns.kerb = road_looks::PictureTurn::Across;
+        let mut l = line(&[(0, 0), (200, 0), (400, 0), (600, 0)]);
+        l.points[1].section = Some(section);
+        let turned = built(&l);
+        assert!(
+            faces_of(&turned, Band::Kerb)
+                .iter()
+                .any(|f| ![0, 2].contains(&(Look::of(f).kind & 7)))
+        );
     }
 
     fn corner_heights(image: &CourseImage, face: &FaceBytes) -> Vec<f64> {

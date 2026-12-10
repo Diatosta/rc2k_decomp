@@ -59,7 +59,7 @@ impl Fade {
     /// The opacity half way across the strip: what a face that has no sides to fade between (a
     /// junction's) takes.
     pub fn middle(self) -> u8 {
-        ((u16::from(self.inner) + u16::from(self.outer) + 1) / 2) as u8
+        (u16::from(self.inner) + u16::from(self.outer)).div_ceil(2) as u8
     }
 
     pub fn is_default(&self) -> bool {

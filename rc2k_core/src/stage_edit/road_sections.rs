@@ -26,11 +26,13 @@ pub const EASE: f64 = 12.0;
 /// The cuts across the road an ease has, at least.
 const EASE_CUTS: f64 = 4.0;
 /// The pictures a new sidewalk starts with, as Port Soderick's town has them: picture 542 in the
-/// kind that is the kerb's upright face (surface 4) and in the kind of the sidewalk's top (surface 8).
-pub const KERB_KIND: u32 = 0x21e4;
-pub const SIDEWALK_KIND: u32 = 0x21e8;
-/// A game stage that has both (its table's textures 82 and 81), where they are brought from.
-pub const PICTURES_FROM: (u32, usize, usize) = (21, 82, 81);
+/// kind that is the sidewalk's top (place 4, the stage's texture 82) and in the kind of the kerb's
+/// face (place 8, texture 81).
+pub const SIDEWALK_KIND: u32 = 0x21e4;
+pub const KERB_KIND: u32 = 0x21e8;
+/// A game stage that has both, and the slots of its table they are brought from: (stage, kerb face,
+/// sidewalk top).
+pub const PICTURES_FROM: (u32, usize, usize) = (21, 81, 82);
 /// The picture the same town lays over its sidewalks and verges (grass), as the stage's table's slot
 /// in the same game stage.
 pub const OVER_FROM: usize = 39;
@@ -629,5 +631,15 @@ mod tests {
         assert_eq!(after.ground, [0.0, 10.0]);
         section.ground_left = 49_000;
         assert!(section.problem("s").unwrap().contains("ground"));
+    }
+
+    #[test]
+    fn a_new_sidewalk_starts_with_port_sodericks_pictures_the_top_and_the_kerb_not_swapped() {
+        // Measured on stage 21's faces: the sidewalk's top faces (29590, 29592, ...) have texture 82,
+        // whose kind is 8676 (picture 542, place 4); the kerb faces (29611 to 29615, ...) have
+        // texture 81, kind 8680 (place 8).
+        assert_eq!((SIDEWALK_KIND, KERB_KIND), (8676, 8680));
+        let (stage, kerb_slot, top_slot) = PICTURES_FROM;
+        assert_eq!((stage, kerb_slot, top_slot), (21, 81, 82));
     }
 }

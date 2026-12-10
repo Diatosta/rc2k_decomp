@@ -93,6 +93,18 @@ impl PictureTurn {
         }
     }
 
+    /// The same for a face that stands upright (a kerb's), turned in the face's own plane.
+    pub fn order_in_face(self, base: u8) -> u8 {
+        let mut order = base;
+        if self.mirrored() {
+            order = placement::flipped(order, placement::FaceAxis::Side);
+        }
+        if self.across() {
+            order = placement::turned_in_face(order, placement::Turn::Left);
+        }
+        order
+    }
+
     /// The order of the face with `corners` that is `base` (how the road lays it along: the picture's
     /// right on the face's side) given this turn.
     pub fn order(self, base: u8, corners: [Point; 4]) -> u8 {
@@ -107,7 +119,7 @@ impl PictureTurn {
     }
 }
 
-/// The turns of the pictures beside a road: the verge's, the sidewalk's and the ground's.
+/// The turns of the pictures beside a road: the verge's, the sidewalk's, the ground's and the kerb's.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PictureTurns {
@@ -117,24 +129,28 @@ pub struct PictureTurns {
     pub sidewalk: PictureTurn,
     #[serde(default)]
     pub ground: PictureTurn,
+    #[serde(default)]
+    pub kerb: PictureTurn,
 }
 
-/// The three pictures beside a road that have a turn of their own.
+/// The pictures beside a road that have a turn of their own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Strip {
     Verge,
     Sidewalk,
     Ground,
+    Kerb,
 }
 
 impl Strip {
-    pub const ALL: [Strip; 3] = [Strip::Verge, Strip::Sidewalk, Strip::Ground];
+    pub const ALL: [Strip; 4] = [Strip::Verge, Strip::Sidewalk, Strip::Ground, Strip::Kerb];
 
     pub fn name(self) -> &'static str {
         match self {
             Strip::Verge => "verge",
             Strip::Sidewalk => "sidewalk",
             Strip::Ground => "ground",
+            Strip::Kerb => "kerb",
         }
     }
 }
@@ -146,6 +162,7 @@ impl PictureTurns {
             Strip::Verge => self.verge,
             Strip::Sidewalk => self.sidewalk,
             Strip::Ground => self.ground,
+            Strip::Kerb => self.kerb,
         }
     }
 
@@ -155,6 +172,7 @@ impl PictureTurns {
             Strip::Verge => self.verge = turn,
             Strip::Sidewalk => self.sidewalk = turn,
             Strip::Ground => self.ground = turn,
+            Strip::Kerb => self.kerb = turn,
         }
         self
     }

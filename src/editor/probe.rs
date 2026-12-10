@@ -523,10 +523,11 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
                 String::new()
             };
             format!(
-                "face {n} type {:#x} texture {first} (kind {}) second {second} (kind {}) switches {:#06x} lights {:?}: {}",
+                "face {n} type {:#x} texture {first} (kind {}) second {second} (kind {}) over opacity {:?} switches {:#06x} lights {:?}: {}",
                 bytes[0],
                 kind(first),
                 kind(second),
+                rc2k_core::stage_edit::over::opacity_of(bytes),
                 rc2k_core::stage_edit::image::switches(bytes),
                 &bytes[0x14..0x18],
                 corners.join("; ")

@@ -1996,6 +1996,7 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
             edit(editor, |l, _| l.spec = Spec::Road(set(road, look, fade)));
         }
     }
+    ui.text_disabled("Picture turn");
     for strip in rc2k_core::stage_edit::road_looks::Strip::ALL {
         if let Some(turn) = turn_combo(ui, strip, road.turns.of(strip), "roadturn") {
             edit(editor, |l, _| {
@@ -2406,15 +2407,23 @@ pub(super) fn turn_combo(
     use rc2k_core::stage_edit::road_looks::PictureTurn;
     let names = PictureTurn::ALL.map(PictureTurn::name);
     let mut at = PictureTurn::ALL.iter().position(|t| *t == now).unwrap_or(0);
-    let chosen = ui.combo_simple_string(
-        format!("Picture turn, {}##{id}{}", strip.name(), strip.name()),
-        &mut at,
-        &names,
-    );
+    // A short label, then a narrow list: four of them fit the panel's default width.
+    let name = strip.name();
+    let mut label = name.to_owned();
+    if let Some(first) = label.get_mut(0..1) {
+        first.make_ascii_uppercase();
+    }
+    ui.align_text_to_frame_padding();
+    ui.text(&label);
+    ui.same_line();
+    ui.set_next_item_width(ui.current_font_size() * 8.5);
+    let chosen = ui.combo_simple_string(format!("##{id}{name}"), &mut at, &names);
     if ui.is_item_hovered() {
         super::hint::tip(
             ui,
-            "How the picture lies against the road: along (as the game's own stages lay it, its edge on the road's side), across (turned a quarter), or either one mirrored along the road.",
+            format!(
+                "How the {name}'s picture lies against the road: along (as the game's own stages lay it, its edge on the road's side), across (turned a quarter), or either one mirrored along the road."
+            ),
         );
     }
     chosen.then(|| PictureTurn::ALL[at])
@@ -2499,6 +2508,7 @@ fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usi
     if let Some(fade) = super::lines_over_ui::fade_sliders(ui, "Ground", section.fades.ground) {
         set(editor, &|s| s.fades.ground = fade);
     }
+    ui.text_disabled("Picture turn");
     for strip in rc2k_core::stage_edit::road_looks::Strip::ALL {
         if let Some(turn) = turn_combo(ui, strip, section.turns.of(strip), "secturn") {
             set(editor, &|s| s.turns = s.turns.with(strip, turn));

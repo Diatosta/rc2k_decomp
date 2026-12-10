@@ -53,6 +53,7 @@ mod legacy_import;
 mod lines;
 #[cfg(debug_ui)]
 mod lines_over_ui;
+#[cfg(debug_ui)]
 mod lines_tie_ui;
 #[cfg(debug_ui)]
 mod list;
