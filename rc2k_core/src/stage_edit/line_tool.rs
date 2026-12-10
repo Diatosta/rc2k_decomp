@@ -862,11 +862,7 @@ mod tests {
         let mut line = wall_line(wall, &[(x, z)]);
         assert_eq!(snapping(&line), Some(wall));
         assert_eq!(snapping(&wall_line(plain(), &[])), None);
-        let graph = CornerGraph::new(
-            &image,
-            &image.point_users(),
-            &cuttable(&image, &session, &line),
-        );
+        let graph = CornerGraph::new(&image, &cuttable(&image, &session, &line));
         let corner = corner_of(&graph, &wall, [x + 700, z - 400]).expect("a corner near");
         // The corner found is one of the stage's points.
         assert!(

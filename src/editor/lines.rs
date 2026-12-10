@@ -224,11 +224,7 @@ fn graph_of(editor: &mut Editor, line: &Line) -> Arc<CornerGraph> {
     {
         return graph.clone();
     }
-    let graph = Arc::new(CornerGraph::new(
-        &editor.image,
-        &editor.image.point_users(),
-        &cuttable(editor, line),
-    ));
+    let graph = Arc::new(CornerGraph::new(&editor.image, &cuttable(editor, line)));
     editor.lines.graph = Some((editor.course_revision, line.id, graph.clone()));
     graph
 }

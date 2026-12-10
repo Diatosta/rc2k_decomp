@@ -576,8 +576,7 @@ mod tests {
     fn a_line_made_to_follow_the_edges_cuts_nothing_from_clicks_off_the_corners() {
         use super::super::lines_follow::CornerGraph;
         let image = grid(3, 3);
-        let users = image.point_users();
-        let graph = CornerGraph::new(&image, &users, &|_| true);
+        let graph = CornerGraph::new(&image, &|_| true);
         // Two clicks 1.5 m and 2 m off the corners, too far for the plain snap's 0.3 m.
         let followed = graph.follow(&[[11.5, 0.8], [8.0, 29.0]], 3.0);
         let candidates: Vec<u32> = (0..image.faces.len() as u32).collect();

@@ -1502,13 +1502,9 @@ fn build_wall_run(
     if let Some(why) = line.problem() {
         return Err(EditError::new(why));
     }
-    let followed = fence.snap.then(|| {
-        wall_follow(
-            line,
-            fence,
-            &CornerGraph::new(image, &image.point_users(), cuttable),
-        )
-    });
+    let followed = fence
+        .snap
+        .then(|| wall_follow(line, fence, &CornerGraph::new(image, cuttable)));
     if let Some(f) = &followed
         && !f.refused.is_empty()
     {
@@ -2523,7 +2519,7 @@ mod tests {
     }
 
     #[test]
-    fn a_snapped_solid_wall_never_cuts_the_ground_and_a_stretch_with_no_edges_is_refused() {
+    fn a_snapped_solid_wall_never_cuts_the_ground_whatever_the_reach() {
         let image = ridge_ground(0.0);
         let ground = Ground::new(&image, |_| true);
         let none = std::collections::HashSet::new();
@@ -2535,16 +2531,15 @@ mod tests {
             solid: true,
             ..base
         };
-        // Corner to corner across the faces with no edge near (Reach 0.1 m): refused with the stretch, nothing cut.
+        // Corner to corner across the faces with no edge near (Reach 0.1 m): the corridor is
+        // widened until edges lie in it, the wall follows them and nothing is cut: the faces made
+        // again are the ones beside the edges, the same but for the wall bits.
         let narrow = Wall { reach: 100, ..wall };
         let mut across = line(&[(0, -5000), (20_000, 5000)]);
         across.spec = Spec::Wall(narrow);
-        let why = build_wall(&across, &narrow, &ground, &image, &all, &none).unwrap_err();
-        assert!(
-            why.0.contains("no ground edges near the line between points 1 and 2: add a point, widen Reach or turn Snap off"),
-            "{}",
-            why.0
-        );
+        let made = build_wall(&across, &narrow, &ground, &image, &all, &none).unwrap();
+        let laid = made.faces.iter().filter(|f| f.look.kind & 8 == 0).count();
+        assert_eq!(laid, made.replaces.len(), "{made:?}");
         // The same with Snap off cuts the ground.
         let loose = Wall {
             snap: false,
