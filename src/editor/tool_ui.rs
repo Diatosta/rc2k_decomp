@@ -260,7 +260,7 @@ pub(super) fn object_grid(ui: &Ui, editor: &mut Editor) {
                             Some((id, _)) => format!("Added by a mod: {id}"),
                             None => format!(
                                 "Drawn with the pictures of stage {} (a stage keeps its own where it has one)",
-                                entry.source
+                                super::words::stage(entry.source)
                             ),
                         });
                         if let Some(n) = here.get(&entry.choice.kind) {

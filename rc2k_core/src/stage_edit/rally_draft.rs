@@ -234,6 +234,15 @@ pub fn label(place: &Place, own: &ModId, display: impl Fn(&ContentId) -> Option<
 /// The first text number of the game's stage names (the stage at track 0).
 const FIRST_STAGE_TEXT: u32 = 0x3E8;
 
+/// A game stage by its course number as the editor names it: `21 Port Soderick`, the number alone
+/// for a number no menu stage has.
+pub fn stage_label(course: u32) -> String {
+    match track_of_course(course) {
+        Some(track) => game_label(course, track),
+        None => course.to_string(),
+    }
+}
+
 fn game_label(course: u32, track: u32) -> String {
     match crate::menu::launch::english_name(FIRST_STAGE_TEXT + track) {
         Some(name) => format!("{course} {name}"),

@@ -512,7 +512,10 @@ fn source_words(editor: &Editor, face: u32, kind: u32) -> String {
             Target::Stage(s) if PICTURES.contains(&picture) => {
                 format!("Source: the picture of this stage ({}) of the mod", s.name)
             }
-            _ => format!("Source: the table of stage {}", editor.stage),
+            _ => format!(
+                "Source: the table of stage {}",
+                super::words::stage(editor.stage)
+            ),
         };
     };
     // A fade's picture is made when the race loads, from the pictures of the two textures it mixes.
@@ -591,7 +594,7 @@ fn controls(ui: &Ui, editor: &mut Editor, b: &mut Browser) {
             Scope::Favourites,
         ),
         (
-            format!("This stage ({})", editor.stage),
+            format!("This stage ({})", super::words::stage(editor.stage)),
             Scope::Stage(editor.stage),
         ),
     ];
@@ -614,7 +617,7 @@ fn controls(ui: &Ui, editor: &mut Editor, b: &mut Browser) {
     offered.extend(
         b.stages
             .iter()
-            .map(|&s| (format!("Stage {s}"), Scope::Stage(s))),
+            .map(|&s| (format!("Stage {}", super::words::stage(s)), Scope::Stage(s))),
     );
     offered.extend(
         b.mods

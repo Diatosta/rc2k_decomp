@@ -9,6 +9,11 @@ pub(super) fn count(n: usize, noun: &str) -> String {
     }
 }
 
+/// A game stage as the editor names it wherever it names one by its number: `21 Port Soderick`.
+pub(super) fn stage(number: u32) -> String {
+    rc2k_core::stage_edit::rally_draft::stage_label(number)
+}
+
 #[cfg(test)]
 mod tests {
     use super::count;

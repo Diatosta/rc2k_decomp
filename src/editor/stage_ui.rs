@@ -18,7 +18,9 @@ pub(super) fn stage_ui(ui: &Ui, editor: &mut Editor) {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text(format!(
             "A stage of the mod {}: {} (the game's stage {}). Saving writes its whole course.",
-            editor.mod_id, stage.name, editor.stage
+            editor.mod_id,
+            stage.name,
+            super::words::stage(editor.stage)
         ));
         return;
     }

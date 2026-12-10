@@ -1071,7 +1071,7 @@ fn start_blank(editor: &mut Editor, opening: &Opening) {
             editor.keep_message = true;
             format!(
                 "a new stage: blank flat ground in the look of stage {}; choose the look, name it and create it in the Item panel's form",
-                opening.stage
+                super::words::stage(opening.stage)
             )
         }
         Err(why) => format!("the blank stage is not made: {why}"),
@@ -1187,7 +1187,7 @@ fn facts_of(race: &Race, editor: &Editor, face_number: u32) -> Option<Facts> {
     let mut details = Vec::new();
     let mut lines = vec![format!(
         "Stage {}, face {face_number}: {}{}",
-        editor.stage,
+        super::words::stage(editor.stage),
         class.word(),
         if editor.session.is_removed(face_number) {
             " (taken away)"
@@ -2398,12 +2398,19 @@ fn try_add_texture(editor: &mut Editor, from: u32, texture: u32) -> Result<Strin
             BYTE_TEXTURES - 1
         ));
     }
-    let prefs = load::stage_prefs_file(from)
-        .map_err(|_| format!("the settings of stage {from} cannot be read"))?;
+    let prefs = load::stage_prefs_file(from).map_err(|_| {
+        format!(
+            "the settings of stage {} cannot be read",
+            super::words::stage(from)
+        )
+    })?;
     let source = prefs.texture_kinds();
     let kind = source[texture as usize];
     if kind == 0 {
-        return Err(format!("stage {from}'s table has no texture {texture}"));
+        return Err(format!(
+            "stage {}'s table has no texture {texture}",
+            super::words::stage(from)
+        ));
     }
     let mut table = editor.texture_table();
     if let Some(have) = table.iter().skip(1).position(|&k| k == kind) {
@@ -2475,8 +2482,9 @@ fn try_add_texture(editor: &mut Editor, from: u32, texture: u32) -> Result<Strin
     editor.chosen_texture = Some(number as u16);
     editor.new_look.texture = number as u16;
     Ok(format!(
-        "texture {number} added: the kind of stage {from}'s texture {texture}{} (the scene is made again; its picture is loaded \
+        "texture {number} added: the kind of stage {}'s texture {texture}{} (the scene is made again; its picture is loaded \
          with the stage)",
+        super::words::stage(from),
         if speed != 0 {
             " with its animation and its frames"
         } else {
