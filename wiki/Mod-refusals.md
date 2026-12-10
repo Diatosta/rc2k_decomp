@@ -271,10 +271,11 @@ a rally. A rally has exactly six stages. All the messages begin `rallies/<id>.to
 | `` a rally has either `[[drive]]`s or its own `[[stage]]`s (with `[course]` and `description`), not both `` | A rally of drives has no stages of its own. |
 | `` a rally of drives has 6 `[[drive]]`s; this one has <n> `` | Six drives. |
 | `drive <n>: stage <k>: a drive joins stages of the game's own` | A drive's stages are the game's, not a mod's. |
-| `` drive <n>: stage <k>: a stage of a drive has no `direction`: the stage set decides the way `` | Remove `direction` from a drive's stage. |
+| `` drive <n>: stage <k>: a stage of a drive has no `direction`: say `reversed = true` for a stage the drive goes through backwards (the stage set turns them all) `` | Remove `direction` from a drive's stage; `reversed = true` drives it backwards in the order it is listed. |
 | `` `description` is for a rally with a course program (the others show their stages' own) `` | `description` is only for a rally with `[course]`. Also `` `description` is empty `` and `` `description` is longer than 400 characters ``. |
 | `stage <n>: a rally with a course program joins stages of the game's own` | With `[course]` all six stages are the game's. |
-| `a rally with a course program has its stages all go one way` | All `direction`s equal. |
+| `stage <n>: course <c> is stage <n-1> as well (a stage may come again, but not straight after itself)` | In a course (`[course]` or a drive) a stage may come again, but not as the stage right after itself; also `` stage <n>: the stage `<mod>:<name>` is stage <n-1> as well ... ``. |
+| `` stage <n>: it has `direction` or `reversed`, not both (they say the same) `` | Give a stage one of the two. |
 | `` `program` "<text>" is not `<mod>:<kind>` `` | `program = "my_mod:course_builder"`. |
 | `` `program` "<text>": only a course builder builds a rally's course `` | The kind is `course_builder`. |
 | `` `course.args` has <n> arguments, at most 16 `` | Also `` `course.args` name "<name>" is not a short name of lower-case letters, digits and `_` `` (at most 64) and `` `course.args` "<name>" is neither a number nor a switch (true / false) ``. |

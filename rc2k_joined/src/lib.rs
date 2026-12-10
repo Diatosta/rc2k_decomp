@@ -14,6 +14,7 @@
 
 pub mod calls;
 pub mod closure;
+pub mod course_joins;
 pub mod doc_entries;
 pub mod editor_mode;
 pub mod entries;
@@ -171,8 +172,11 @@ pub struct RoadReport {
 /// What building a rally made.
 #[derive(Clone, Debug, Default)]
 pub struct Report {
-    /// The way the rally was built.
+    /// The way the rally was built: the first stage's (the way of all, for a rally whose stages
+    /// all go one way).
     pub direction: Direction,
+    /// The way each stage was driven.
+    pub ways: Vec<Direction>,
     pub stages: Vec<StageReport>,
     pub roads: Vec<RoadReport>,
     pub merge: prefs::MergeReport,
@@ -225,9 +229,12 @@ impl Report {
     pub fn lines(&self) -> Vec<String> {
         let mut out = vec![format!(
             "connected rally ({}): {} stages, {} roads, {} checkpoints, {} faces, {} points, {} cells",
-            match self.direction {
-                Direction::Forward => "forwards",
-                Direction::Backward => "each stage backwards",
+            if self.ways.iter().all(|&w| w == Direction::Forward) {
+                "forwards"
+            } else if self.ways.iter().all(|&w| w == Direction::Backward) {
+                "each stage backwards"
+            } else {
+                "each stage in its own way"
             },
             self.stages.len(),
             self.roads.len(),
@@ -784,9 +791,31 @@ pub fn build_rally(
     model_reaches: &ModelReaches,
     kinds: &land_pictures::KindRecords,
 ) -> Result<Built, BuildError> {
+    let ways = vec![direction; files.len()];
+    build_course(files, &ways, joins, model_reaches, kinds)
+}
+
+/// Builds a course of stages each driven its own way (`ways`, one for each of `files`; a stage
+/// that is driven backwards is turned as `build_rally` turns them all), and that may hold a stage
+/// more than once: each occurrence has files of its own, its number (`StageFiles::number`) a tag
+/// of its own (`course_joins::tags_of`), and the stage's own number that the tag stands for
+/// (`course_joins::identity_of`) is what the joins file names. A join that occurs again (the same
+/// two stages and ends) is laid as a copy of the first (`layout`), and what the joins file says of
+/// it is done at each place it occurs.
+pub fn build_course(
+    files: &[StageFiles],
+    ways: &[Direction],
+    joins: &str,
+    model_reaches: &ModelReaches,
+    kinds: &land_pictures::KindRecords,
+) -> Result<Built, BuildError> {
     if files.len() < 2 {
         return Err(BuildError::new("a rally of fewer than two stages"));
     }
+    if ways.len() != files.len() {
+        return Err(BuildError::new("a way for each stage"));
+    }
+    let direction = ways[0];
     let mut images = files
         .iter()
         .map(|f| {
@@ -795,8 +824,8 @@ pub fn build_rally(
             Ok(image)
         })
         .collect::<Result<Vec<_>, BuildError>>()?;
-    if direction == Direction::Backward {
-        for image in &mut images {
+    for (image, &way) in images.iter_mut().zip(ways) {
+        if way == Direction::Backward {
             image.reverse_direction();
         }
     }
@@ -820,9 +849,16 @@ pub fn build_rally(
             Shape::of(i, c).map_err(|e| BuildError::new(format!("stage {number}: {e}")))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let placements = layout::place_stages(&shapes)?;
+    let ids: Vec<u32> = numbers
+        .iter()
+        .map(|&n| course_joins::identity_of(n))
+        .collect();
+    let join_ids = course_joins::joins_of(&ids, ways);
+    let copy_of = course_joins::first_of_each(&join_ids);
+    let placements = layout::place_stages(&shapes, &copy_of)?;
     let mut report = Report {
         direction,
+        ways: ways.to_vec(),
         merge: plan.report.clone(),
         ..Report::default()
     };
@@ -842,7 +878,15 @@ pub fn build_rally(
     // there is taken away.
     let mut chains = chains;
     let bulky = plan.slots_of(roadside::is_bulky_kind);
-    let by_hand = joins::plan(joins, &images, &numbers, direction)?;
+    let by_hand = joins::plan(
+        joins,
+        &images,
+        &joins::Course {
+            tags: numbers.clone(),
+            ways: ways.to_vec(),
+            shifts: layout::shifts_of(&placements, &copy_of),
+        },
+    )?;
     // What no road's side has: start and finish furniture, bulky buildings and spectators.
     let furniture = plan.slots_of(|kind| {
         roadside::is_furniture_kind(kind)

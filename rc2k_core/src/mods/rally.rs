@@ -5,7 +5,7 @@
 //!
 //! [[stage]]                    # exactly six, in the order they are driven
 //! course = 41                  # the stage's number in the game's files (level41)
-//! direction = "forward"        # or "reverse"; forward when left out
+//! direction = "forward"        # or "reverse"; forward when left out (`reversed = true` says the same)
 //!
 //! [[stage]]
 //! stage = "flat"               # or a stage a mod adds: its own (`stages/flat/`) or `mod:flat`
@@ -24,8 +24,9 @@
 //! description = "..."                   # optional: what the stage page says of it
 //! [drive.course]                        # as a rally's `[course]` below
 //! program = "joined:course_builder"
-//! [[drive.stage]]                       # six, in the order driven
+//! [[drive.stage]]                       # 2 to 64, in the order driven
 //! course = 21
+//! reversed = true                       # optional: this stage goes backwards in the listed way
 //! ```
 //!
 //! A rally may name a course program (`[course]`): the rally's race then asks that program for
@@ -295,8 +296,9 @@ pub struct Drive {
     /// What the stage page says of the drive (none: a line naming its stages).
     pub description: Option<String>,
     pub course: CourseProgram,
-    /// The stages the course is built from, in the order driven (all forward here: the set
-    /// decides the way): `LEAST_COURSE_STAGES` to `MOST_COURSE_STAGES`.
+    /// The stages the course is built from, in the order driven: `LEAST_COURSE_STAGES` to
+    /// `MOST_COURSE_STAGES`. Each stage's `direction` is the way it goes when the stage set is
+    /// the simulation's; the arcade's set turns every stage the other way.
     pub stages: Vec<Stage>,
 }
 
@@ -341,6 +343,7 @@ struct RawStage {
     course: Option<u32>,
     stage: Option<String>,
     direction: Option<String>,
+    reversed: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -559,15 +562,21 @@ fn read_stages(
                 ));
             }
         };
-        let direction = match s.direction.as_deref() {
+        let direction = match (s.direction.as_deref(), s.reversed) {
             _ if set_decides && s.direction.is_some() => {
                 return Err(fail(
-                    "a stage of a drive has no `direction`: the stage set decides the way".into(),
+                    "a stage of a drive has no `direction`: say `reversed = true` for a stage the drive goes through backwards (the stage set turns them all)"
+                        .into(),
                 ));
             }
-            None | Some("forward") => Direction::Forward,
-            Some("reverse") => Direction::Reverse,
-            Some(other) => {
+            (Some(_), Some(_)) => {
+                return Err(fail(
+                    "it has `direction` or `reversed`, not both (they say the same)".into(),
+                ));
+            }
+            (None | Some("forward"), None | Some(false)) => Direction::Forward,
+            (Some("reverse"), None) | (None, Some(true)) => Direction::Reverse,
+            (Some(other), None) => {
                 return Err(fail(format!(
                     "direction `{other}` is neither `forward` nor `reverse`"
                 )));
@@ -578,18 +587,19 @@ fn read_stages(
     Ok(stages)
 }
 
-/// Refused: a stage of the game twice in a course (the road joins the stages by their numbers).
-fn check_distinct(stages: &[Stage], scope: &str) -> Result<(), String> {
-    for (n, stage) in stages.iter().enumerate() {
-        if let Place::Game { course, .. } = stage.place
-            && let Some(first) = stages[..n]
-                .iter()
-                .position(|s| matches!(s.place, Place::Game { course: c, .. } if c == course))
-        {
+/// Refused: a stage that follows itself in a course (a course may take a stage more than once, but
+/// a join joins two different stages).
+fn check_neighbours(stages: &[Stage], scope: &str) -> Result<(), String> {
+    for (n, pair) in stages.windows(2).enumerate() {
+        if pair[0].place == pair[1].place {
+            let what = match &pair[1].place {
+                Place::Game { course, .. } => format!("course {course}"),
+                Place::Mod(id) => format!("the stage `{id}`"),
+            };
             return Err(format!(
-                "{scope}stage {}: course {course} is stage {} already (a course has each stage of the game once)",
-                n + 1,
-                first + 1
+                "{scope}stage {}: {what} is stage {} as well (a stage may come again, but not straight after itself)",
+                n + 2,
+                n + 1
             ));
         }
     }
@@ -669,12 +679,7 @@ impl Rally {
             .map(|course| course_program(course).map_err(&fail))
             .transpose()?;
         if course.is_some() {
-            check_distinct(&stages, "").map_err(&fail)?;
-            if stages.iter().any(|s| s.direction != stages[0].direction) {
-                return Err(fail(
-                    "a rally with a course program has its stages all go one way".into(),
-                ));
-            }
+            check_neighbours(&stages, "").map_err(&fail)?;
         }
         let description = match raw.description.as_deref() {
             Some(_) if course.is_none() => {
@@ -714,7 +719,7 @@ impl Rally {
         for (n, d) in raw.drive.iter().enumerate() {
             let scope = format!("drive {}: ", n + 1);
             let stages = read_stages(mod_id, &d.stage, &scope, true, Count::Course)?;
-            check_distinct(&stages, &scope)?;
+            check_neighbours(&stages, &scope)?;
             let drive_name = match d.name.as_deref().map(str::trim) {
                 None => None,
                 Some(text) => Some(checked_name(text, &format!("{scope}`name`"))?),
@@ -948,9 +953,20 @@ mod tests {
             "name = \"Joined\"\n[course]\nprogram = \"joined:course_builder\"\n[course.args]\nsteps = 4\nsmooth = true\n{}",
             GOOD.split_once('\n').unwrap().1
         );
-        let r = Rally::parse(&modid(), "grand", &text).unwrap_err();
-        // GOOD has a reversed stage: a program's rally goes one way.
-        assert!(r.contains("one way"), "{r}");
+        // GOOD has reversed stages: a program's rally may go both ways.
+        let mixed = Rally::parse(&modid(), "grand", &text).unwrap();
+        assert!(
+            mixed
+                .stages
+                .iter()
+                .any(|s| s.direction == Direction::Reverse)
+        );
+        assert!(
+            mixed
+                .stages
+                .iter()
+                .any(|s| s.direction == Direction::Forward)
+        );
         let one_way = text.replace("direction = \"reverse\"\n", "");
         let r = Rally::parse(&modid(), "grand", &one_way).unwrap();
         // The menus show its one drive; a rally of the game's stages shows its six.
@@ -1161,7 +1177,7 @@ mod tests {
     }
 
     #[test]
-    fn a_course_has_two_to_sixty_four_stages_and_each_stage_of_the_game_once() {
+    fn a_course_has_two_to_sixty_four_stages_and_a_stage_may_come_again_but_not_at_once() {
         let many = |n: usize| -> Vec<String> {
             (0..n)
                 .map(|k| format!("course = {}", COURSES[k % 36]))
@@ -1178,11 +1194,21 @@ mod tests {
         assert!(Rally::parse(&modid(), "mix", &text(&mods(64))).is_ok());
         let e = Rally::parse(&modid(), "mix", &text(&mods(65))).unwrap_err();
         assert!(e.contains("this one has 65"), "{e}");
-        let e = Rally::parse(&modid(), "mix", &text(&many(37))).unwrap_err();
-        assert!(e.contains("stage 37: course 41 is stage 1 already"), "{e}");
-        // A stage of a mod twice is two stages of the course.
+        // A stage of the game may be driven again (here the 37th is the 1st), but not straight
+        // after itself.
+        let again = Rally::parse(&modid(), "mix", &text(&many(37))).unwrap();
+        assert_eq!(again.stages[36].place, again.stages[0].place);
+        let twice = stages_rally(&["course = 41", "course = 41"]);
+        let e = Rally::parse(&modid(), "mix", &twice).unwrap_err();
+        assert!(e.contains("stage 2: course 41 is stage 1 as well"), "{e}");
         let twice = stages_rally(&["stage = \"flat\"", "stage = \"flat\""]);
-        assert!(Rally::parse(&modid(), "mix", &twice).is_ok());
+        let e = Rally::parse(&modid(), "mix", &twice).unwrap_err();
+        assert!(
+            e.contains("stage 2: the stage `tours:flat` is stage 1 as well"),
+            "{e}"
+        );
+        let apart = stages_rally(&["course = 41", "course = 42", "course = 41"]);
+        assert!(Rally::parse(&modid(), "mix", &apart).is_ok());
     }
 
     #[test]
@@ -1226,6 +1252,45 @@ mod tests {
     }
 
     #[test]
+    fn a_stage_may_be_said_reversed_in_a_course_and_in_a_drive() {
+        // `reversed = true` is `direction = "reverse"`; both together are one too many.
+        let text = stages_rally(&[
+            "course = 41",
+            "course = 42\nreversed = true",
+            "course = 41\nreversed = true",
+        ]);
+        let r = Rally::parse(&modid(), "mix", &text).unwrap();
+        let ways: Vec<Direction> = r.stages.iter().map(|s| s.direction).collect();
+        assert_eq!(
+            ways,
+            [Direction::Forward, Direction::Reverse, Direction::Reverse]
+        );
+        let both = stages_rally(&[
+            "course = 41",
+            "course = 42\nreversed = true\ndirection = \"reverse\"",
+        ]);
+        let e = Rally::parse(&modid(), "mix", &both).unwrap_err();
+        assert!(
+            e.contains("stage 2: it has `direction` or `reversed`, not both"),
+            "{e}"
+        );
+        let plain = stages_rally(&["course = 41", "course = 42\nreversed = false"]);
+        assert_eq!(
+            Rally::parse(&modid(), "mix", &plain).unwrap().stages[1].direction,
+            Direction::Forward
+        );
+        // In a drive the stages are listed in the way the simulation drives them; the stage set
+        // turns them all.
+        let drive = drives_text().replacen("course = 22\n", "course = 22\nreversed = true\n", 1);
+        let r = Rally::parse(&modid(), "all", &drive).unwrap();
+        let ways: Vec<Direction> = r.drives[0].stages.iter().map(|s| s.direction).collect();
+        assert_eq!(
+            ways[..3],
+            [Direction::Forward, Direction::Reverse, Direction::Forward]
+        );
+    }
+
+    #[test]
     fn a_rally_of_drives_has_six_courses_built_from_six_stages_each() {
         let r = Rally::parse(&modid(), "all", &drives_text()).unwrap();
         assert_eq!(r.drives.len(), STAGES);
@@ -1265,7 +1330,7 @@ mod tests {
             ),
             (
                 good.replacen("course = 21\n", "course = 21\ndirection = \"reverse\"\n", 1),
-                "the stage set decides",
+                "reversed = true",
             ),
             (
                 good.replacen("course = 21\n", "course = 20\n", 1),
@@ -1294,7 +1359,7 @@ mod tests {
             ),
             (
                 good.replacen("course = 22\n", "course = 21\n", 1),
-                "drive 1: stage 2: course 21 is stage 1 already",
+                "drive 1: stage 2: course 21 is stage 1 as well",
             ),
             (
                 format!("{good}[[drive]]\n[drive.course]\nprogram = \"joined:course_builder\"\n"),

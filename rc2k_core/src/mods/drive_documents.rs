@@ -124,7 +124,13 @@ impl Rally {
             .is_some_and(|c| c.mod_id == *program_mod)
         {
             let base = self.document_base(mod_id, 0).expect("the one drive");
-            let backward = self.stages.first().map(|s| s.direction) == Some(Direction::Reverse);
+            // Backwards when every stage is reversed (a course that goes both ways has the document of
+            // the way its stages are listed).
+            let backward = !self.stages.is_empty()
+                && self
+                    .stages
+                    .iter()
+                    .all(|s| s.direction == Direction::Reverse);
             add(0, &base, &self.name, backward);
         }
         for (n, drive) in self.drives.iter().enumerate() {

@@ -173,7 +173,11 @@ fn entry(n: u32, shift: f64) -> DocEntry {
             turn: None,
         }),
     };
-    DocEntry { join: 41, entry }
+    DocEntry {
+        join: 41,
+        to: None,
+        entry,
+    }
 }
 
 fn records(shift: f64, grabbed: u32) -> Vec<EntryRecord> {

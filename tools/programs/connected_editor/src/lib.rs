@@ -17,7 +17,9 @@ mod route;
 use cheap_hash::CheapMap;
 use merge::{CornerAt, merge_places};
 use ranges::{runs, runs_near};
-use rc2k_joined::doc_entries::{self, DocEntry, MODE};
+use rc2k_joined::Direction;
+use rc2k_joined::course_joins;
+use rc2k_joined::doc_entries::{self, DocEntry, JoinTo, MODE};
 use rc2k_joined::editor_mode;
 use rc2k_joined::join_doc;
 use rc2k_joined::join_doc::Entry;
@@ -422,8 +424,8 @@ fn stage_of(f: &FaceRecord, sources: &[String]) -> Option<u32> {
     (f.origin_source != 0)
         .then(|| sources.get(usize::from(f.origin_source)))
         .flatten()
-        .and_then(|s| s.strip_prefix("stage "))
-        .and_then(|s| s.parse::<u32>().ok())
+        .and_then(|s| course_joins::parse_label(s))
+        .map(|(tag, _)| tag)
 }
 
 /// How a face is named in the document as the course is now.
@@ -437,34 +439,49 @@ fn name_of(f: &FaceRecord, sources: &[String], points: &Points) -> Result<FaceRe
 
 /// The stages of the course in the order driven: the builder lists them first among the sources
 /// (`stage 41`), whether a face of theirs is left or not.
-fn course_places(sources: &[String]) -> Vec<u32> {
+fn course_places(sources: &[String]) -> Vec<(u32, Direction)> {
     sources
         .iter()
         .skip(1)
-        .map_while(|s| s.strip_prefix("stage ")?.parse::<u32>().ok())
+        .map_while(|s| course_joins::parse_label(s))
         .collect()
 }
 
-/// The join an entry about faces named `names` is filed under: the first stage of the pair of stages
-/// of the first stage face named (the rally's first join when none is one).
-fn join_of(names: &[&FaceRef]) -> Result<u32, String> {
+/// The join an entry about faces named `names` is filed under: the join after the place of the
+/// first stage face named (the one before it for the last stage; the course's first join when no
+/// face is a stage's). A course that takes each stage once and goes one way names it by its first
+/// stage alone; any other names both stages and the ends it joins, so that the entry holds
+/// wherever the course has that join.
+fn join_of(names: &[&FaceRef]) -> Result<(u32, Option<JoinTo>), String> {
     let places = course_places(&info()?.sources);
-    if places.is_empty() {
+    if places.len() < 2 {
         return Err("the course names no stage of its own".into());
     }
+    let tags: Vec<u32> = places.iter().map(|p| p.0).collect();
+    let ids: Vec<u32> = tags.iter().map(|&t| course_joins::identity_of(t)).collect();
+    let ways: Vec<Direction> = places.iter().map(|p| p.1).collect();
     let stage = names.iter().find_map(|n| n.stage);
-    Ok(match stage {
-        Some(s) if places.last() == Some(&s) && places.len() >= 2 => places[places.len() - 2],
-        Some(s) if places.contains(&s) => s,
-        _ => places[0],
-    })
+    let at = stage.and_then(|s| tags.iter().position(|&t| t == s));
+    let first = match at {
+        Some(p) if p + 1 == tags.len() => p - 1,
+        Some(p) => p,
+        None => 0,
+    };
+    if !course_joins::is_extended(&ids, &ways) {
+        return Ok((ids[first], None));
+    }
+    Ok((
+        ids[first],
+        Some(JoinTo {
+            stage: ids[first + 1],
+            ends: course_joins::ends_of(ways[first], ways[first + 1]),
+        }),
+    ))
 }
 
 fn entry_op(entry: Entry, names: &[&FaceRef]) -> Result<Op, String> {
-    let doc = DocEntry {
-        join: join_of(names)?,
-        entry,
-    };
+    let (join, to) = join_of(names)?;
+    let doc = DocEntry { join, to, entry };
     let (kind, payload) = doc_entries::encode(&doc)?;
     Ok(Op::Add { kind, payload })
 }
@@ -1683,11 +1700,10 @@ fn find_centres(wanted: &[(u32, u32)], course: &Info) {
     let faces_at_most = questions_left().saturating_sub(MOST_POINT_QUESTIONS);
     let mut asked: Vec<((u32, u32), Option<FaceRecord>)> = Vec::new();
     for &(stage, number) in wanted.iter().take(faces_at_most) {
-        let name = format!("stage {stage}");
         let source = course
             .sources
             .iter()
-            .position(|s| *s == name)
+            .position(|s| course_joins::parse_label(s).map(|(t, _)| t) == Some(stage))
             .and_then(|k| u16::try_from(k).ok());
         let face = source.and_then(|source| {
             let bytes = ask(&EditorQuery::FacesOfOrigin { source, number }).ok()?;

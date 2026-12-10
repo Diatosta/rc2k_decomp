@@ -1462,7 +1462,12 @@ impl ModRally {
             .flatten()
             .map(|stage| rc2k_core::programs::output::StageInput {
                 place: rc2k_core::mods::rally::COURSES[stage.track as usize],
-                backwards: backwards_all || (!follows_set && stage.direction == Direction::Reverse),
+                backwards: if follows_set {
+                    // The stage set turns every stage of the drive from the way it is listed.
+                    backwards_all != (stage.direction == Direction::Reverse)
+                } else {
+                    stage.direction == Direction::Reverse
+                },
                 mod_stage: stage.mod_stage.as_ref().map(|found| found.def.id.clone()),
             })
             .collect()

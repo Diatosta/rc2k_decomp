@@ -82,7 +82,11 @@ fn name_of(key: FaceKey) -> FaceRef {
 /// The entries that shape the build: one of each of the four kinds, at the rally's first join.
 fn before_entries(places: &[u32]) -> Vec<DocEntry> {
     let (a, b) = (places[0], places[1]);
-    let e = |entry| DocEntry { join: a, entry };
+    let e = |entry| DocEntry {
+        join: a,
+        to: None,
+        entry,
+    };
     vec![
         e(Entry::Run(RunText {
             stage: a,
@@ -143,6 +147,7 @@ fn object_entry(image: &CourseImage, join: u32) -> DocEntry {
         .expect("a course with ground");
     DocEntry {
         join,
+        to: None,
         entry: Entry::Object(ObjectText {
             kind: 88,
             // A document keeps a place in whole millimetres: the joins text gets the same.
@@ -201,7 +206,11 @@ fn after_entries(
     );
     // The faces' names are those of the first join: its first stage is the entries' join.
     let join = frame_first_stage(frame);
-    let e = |entry| DocEntry { join, entry };
+    let e = |entry| DocEntry {
+        join,
+        to: None,
+        entry,
+    };
     let corner = |face: &FaceRef, corner| CornerRefText {
         face: face.clone(),
         corner,
@@ -369,6 +378,7 @@ fn a_document_gives_the_bytes_the_joins_text_gives() {
         let mut resolves = |name: &FaceRef| {
             let one = vec![DocEntry {
                 join: frame_first_stage(&frame),
+                to: None,
                 entry: Entry::Hide(name.clone()),
             }];
             let text = doc_entries::joins_text_numbered(&one, &[0], &places, backward, |_| true);
@@ -396,6 +406,7 @@ fn a_document_gives_the_bytes_the_joins_text_gives() {
         if let Some(at) = object_at {
             all.push(DocEntry {
                 join: places[0],
+                to: None,
                 entry: Entry::Corner(CornerText {
                     face: FaceRef {
                         centre: Some(at),
@@ -413,6 +424,7 @@ fn a_document_gives_the_bytes_the_joins_text_gives() {
         record.replace_range(2..6, "8000");
         all.push(DocEntry {
             join: places[0],
+            to: None,
             entry: Entry::Lay(rc2k_joined::join_edit::LayText {
                 corner: vec![[10.0, 80.0, 10.0], [14.0, 80.0, 10.0], [14.0, 80.0, 14.0]],
                 record,

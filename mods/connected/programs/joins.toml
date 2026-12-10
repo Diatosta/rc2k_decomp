@@ -7,6 +7,9 @@ version = 1
 # [[join]]
 # stages = [41, 42]               # the road from stage 41 to stage 42
 # ease = { from = 80.0, to = 80.0 }  # metres the wall and ground take to turn into the road's
+# ends = "finish_start"          # optional: the ends it joins (the end of stage 41 it leaves at, the end of 42 it enters at:
+#                                 finish_start, start_finish, finish_finish or start_start); without it, `direction`
+#                                 ("forward": finish_start, "backward": start_finish)
 #
 # [[join.cut]]                    # a stage face the builder keeps, taken away
 # stage = 41
