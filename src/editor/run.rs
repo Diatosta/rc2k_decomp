@@ -93,6 +93,7 @@ pub(super) mod key {
     pub const T: usize = 0x14;
     pub const F1: usize = 0x3B;
     pub const F2: usize = 0x3C;
+    pub const F4: usize = 0x3E;
     pub const ZERO: usize = 0x0B;
     pub const MINUS: usize = 0x0C;
     pub const EQUALS: usize = 0x0D;
@@ -885,6 +886,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         program: None,
         sections,
         kind_props: super::kind_props::State::default(),
+        outliner: super::outliner::State::default(),
     };
     if let Some(request) = &opening.program {
         let origins = crate::race::program_course::built()
@@ -1683,7 +1685,7 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
 
 /// The camera put in front of a face, looking the way it looks now. An object's marker is put in
 /// view from a few metres, looking a little down at the place it stands on.
-fn look_at_face(editor: &mut Editor, face: u32) {
+pub(super) fn look_at_face(editor: &mut Editor, face: u32) {
     let Some(bytes) = editor.image.faces.get(face as usize) else {
         return;
     };
@@ -2079,6 +2081,10 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         }
         if pressed(key::K) && !mode_keeps_letter(editor, b'K') {
             editor.panels.browser = !editor.panels.browser;
+        }
+        // F4 opens the outliner (Alt+F4 is the window's).
+        if pressed(key::F4) && !down(key::ALT) {
+            super::outliner::toggle(editor);
         }
         if pressed(key::F1) {
             editor.panels.help = !editor.panels.help;

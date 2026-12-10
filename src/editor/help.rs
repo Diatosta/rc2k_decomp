@@ -178,7 +178,7 @@ const TOPICS: [Topic; 20] = [
             ),
             Block::Bullets(&[
                 "The Item panel's \"The next click starts\" chooses what the next click starts: walls, poles or the road.",
-                "A click on any line's point or curve, or its name in the list, chooses that line.",
+                "A click on any line's point or curve, or its row in the outliner (F4), chooses that line.",
                 "Walls and presets, and the road with its bends, junctions and fords, have topics of their own.",
                 "The status bar's right end tells the height under the mouse in every tool, and a chosen road point's height and width.",
             ]),
@@ -252,7 +252,7 @@ const TOPICS: [Topic; 20] = [
             ),
             Block::Heading("Side roads and junctions"),
             Block::Text(
-                "\"Start a side road here\" on a chosen point starts a secondary road there (on the bend's arc at a bend). A click on any line's point or curve, or its name in the list, chooses that line. Before Apply a see-through preview of the road, its kerbs, sidewalks and ground is drawn (the Preview switch in the panel); when the road cannot be made as it is the preview keeps the last road that could and the panel says why. A stage has one main road (the first road line: the route, cameras and map are its) and any number of secondary roads with no route: where one ends on, meets or crosses another road a junction is made with no step or seam and the kerbs come down there (at 40 degrees or more, where the road is level and near the flat ground; \"Make this the main road\" changes the main one).",
+                "\"Start a side road here\" on a chosen point starts a secondary road there (on the bend's arc at a bend). A click on any line's point or curve, or its row in the outliner (F4), chooses that line. Before Apply a see-through preview of the road, its kerbs, sidewalks and ground is drawn (the Preview switch in the panel); when the road cannot be made as it is the preview keeps the last road that could and the panel says why. A stage has one main road (the first road line: the route, cameras and map are its) and any number of secondary roads with no route: where one ends on, meets or crosses another road a junction is made with no step or seam and the kerbs come down there (at 40 degrees or more, where the road is level and near the flat ground; \"Make this the main road\" changes the main one).",
             ),
             Block::Heading("Fords"),
             Block::Text(
@@ -362,6 +362,10 @@ const TOPICS: [Topic; 20] = [
                 (
                     "F2",
                     "the cursor in the first field of the box beside the chosen road point (Lines tool)",
+                ),
+                (
+                    "F4",
+                    "the outliner: everything you made, grouped; click selects and goes to it, the eye hides it",
                 ),
                 (
                     "1 / 2 / 3 / 4 / 5",

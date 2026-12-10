@@ -577,6 +577,8 @@ pub struct Editor {
     pub sections: super::sections_ui::State,
     /// The record properties of the object kinds (the Item panel's section) and their changes.
     pub kind_props: super::kind_props::State,
+    /// The outliner window (F4).
+    pub outliner: super::outliner::State,
 }
 
 /// Which of the editor's windows are shown (N, T and F1 switch them), and whether they are to be
@@ -605,6 +607,7 @@ pub struct Panels {
     pub help_at: super::float::Float,
     pub sections_at: super::float::Float,
     pub details_at: super::float::Float,
+    pub outliner_at: super::float::Float,
 }
 
 impl Default for Panels {
@@ -624,6 +627,7 @@ impl Default for Panels {
             help_at: Default::default(),
             sections_at: Default::default(),
             details_at: Default::default(),
+            outliner_at: Default::default(),
         }
     }
 }

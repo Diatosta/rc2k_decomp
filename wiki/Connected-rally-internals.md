@@ -456,8 +456,8 @@ scene made then has the room).
 An entry that cannot apply (it names a face the builder no longer makes, a corner a face does not have, a move past
 200 m) does not
 fail the build: it is left out, the rest apply, the result lists it (`OUT_SKIPPED`: [Editor modes](Program-editor-modes)) and the editor shows it
-red in the Entries
-list with the reason on hover and in the entry's fields, and says in the status line how many entries did not apply;
+red in the outliner
+(F4: the entries grouped by their kind) with the reason on hover and in the entry's fields, and says in the status line how many entries did not apply;
 the player can
 delete or edit them. A merge whose face (named by its centre) is no longer made, or finds a face another corner
 already named, takes

@@ -203,7 +203,7 @@ fn level_of(editor: &Editor) -> f64 {
 }
 
 /// Makes line `id` the line being edited, no points chosen.
-fn choose_line(editor: &mut Editor, id: u32) {
+pub(super) fn choose_line(editor: &mut Editor, id: u32) {
     if editor.lines.current != Some(id) {
         editor.lines.current = Some(id);
         editor.lines.selected.clear();
@@ -1343,7 +1343,7 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
              over empty ground is a box, Delete takes chosen points away, Escape lets go. Nothing is \
              built until Apply (Enter): it replaces what the line made before. A wall line is a fence, a \
              wall, stands or a tree wall (the buttons below once there is a line). Click a point or the \
-             curve of any line in the view, or its name in the list below, to choose that line.",
+             curve of any line in the view, or its row in the outliner (F4), to choose that line.",
         );
     }
     let road_off = road_unavailable(editor);
@@ -1383,13 +1383,8 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
              then yours to move, add or take away.",
         );
     }
-    let ids: Vec<(u32, String, bool)> = editor
-        .session
-        .lines()
-        .iter()
-        .map(|l| (l.id, l.label(), l.is_built()))
-        .collect();
-    if ids.is_empty() {
+    let lines = editor.session.lines().len();
+    if lines == 0 {
         ui.text_disabled("No lines yet.");
         if !editor.lines.poles && !editor.lines.road {
             {
@@ -1398,19 +1393,20 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
             }
             super::wall_presets::section(ui, editor, None);
         }
-    }
-    for (id, label, built) in ids {
-        let text = format!(
-            "{label}{}##line{id}",
-            if built { "" } else { " (not applied)" }
-        );
-        if ui
-            .selectable_config(text)
-            .selected(editor.lines.current == Some(id))
-            .build()
-        {
-            editor.lines.current = Some(id);
-            editor.lines.selected.clear();
+    } else {
+        if ui.button(format!(
+            "{} in the outliner (F4)",
+            super::words::count(lines, "line")
+        )) {
+            editor
+                .outliner
+                .show(rc2k_core::stage_edit::outline::GroupId::Lines);
+        }
+        if ui.is_item_hovered() {
+            super::hint::tip(
+                ui,
+                "The outliner lists every line: a click chooses one and takes the camera to it, the eye hides what it made.",
+            );
         }
     }
     let Some(line) = current(editor).cloned() else {

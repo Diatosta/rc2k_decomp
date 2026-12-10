@@ -146,7 +146,6 @@ fn widget_ui(ui: &Ui, widget: &Widget) -> Option<(u32, PageValue)> {
 
 /// What the Entries section's widgets asked for.
 enum Act {
-    Choose(u32, bool),
     Delete(u32),
     GoTo([i32; 3]),
     Set {
@@ -173,40 +172,42 @@ fn entries_section(ui: &Ui, editor: &mut Editor) {
         return;
     }
     let mut acts = Vec::new();
+    let mut link = false;
     if open.document.is_empty() {
         ui.text_disabled("The document has no entries yet.");
     }
-    let rows: Vec<(u32, u16, String)> = open
-        .document
-        .entries()
-        .iter()
-        .map(|e| {
-            let name = open
-                .spec
-                .kinds
-                .iter()
-                .find(|k| k.id == e.kind)
-                .map_or_else(|| format!("kind {}", e.kind), |k| title(k, &e.payload));
-            (e.id, e.kind, name)
-        })
-        .collect();
-    for (id, _, name) in &rows {
-        let chosen = open.chosen.contains(id);
-        let why = open.skipped.get(id);
-        let red = why.map(|_| ui.push_style_color(StyleColor::Text, SKIPPED));
-        let clicked = ui
-            .selectable_config(format!("{name}##entry{id}"))
-            .selected(chosen)
-            .build();
+    // The list of the entries is the outliner's (grouped by the kind that made them, filtered,
+    // clipped): here, how many there are, how many the build left out and the entry chosen.
+    if ui.button(format!(
+        "All {} entries in the outliner (F4)",
+        open.document.len()
+    )) {
+        link = true;
+    }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "The outliner lists the entries by the kind that made them: a click chooses one and takes the camera to it.",
+        );
+    }
+    if !open.skipped.is_empty() {
+        let red = ui.push_style_color(StyleColor::Text, SKIPPED);
+        ui.text_wrapped(format!(
+            "{} did not apply (red in the outliner)",
+            open.skipped.len()
+        ));
         drop(red);
-        if let Some(why) = why
-            && ui.is_item_hovered()
-        {
-            super::hint::tip(ui, format!("Did not apply: {why}"));
+    }
+    match open.chosen.as_slice() {
+        [] => ui.text_disabled("No entry chosen."),
+        [only] => {
+            let name = open.document.entry(*only).and_then(|e| {
+                let kind = open.spec.kinds.iter().find(|k| k.id == e.kind)?;
+                Some(title(kind, &e.payload))
+            });
+            ui.text(format!("Chosen: {}", name.unwrap_or_default()));
         }
-        if clicked {
-            acts.push(Act::Choose(*id, ui.io().key_ctrl()));
-        }
+        many => ui.text(format!("{} entries chosen", many.len())),
     }
     if let Some(id) = open.chosen.first().copied()
         && let Some(entry) = open.document.entry(id).cloned()
@@ -242,6 +243,9 @@ fn entries_section(ui: &Ui, editor: &mut Editor) {
     let ask_revert = ui.button("Revert to the mod's file");
     for act in acts {
         entry_act(editor, act);
+    }
+    if link {
+        editor.outliner.open = true;
     }
     if ask_revert {
         editor.confirm_revert = true;
@@ -414,24 +418,52 @@ fn field_ui(
     }
 }
 
+/// Entry `id` chosen (with `add`, added to the entries chosen, or taken from them when it is one).
+pub(super) fn choose_entry(editor: &mut Editor, id: u32, add: bool) {
+    if let Some(open) = editor.modes.open.as_mut() {
+        if add {
+            if let Some(at) = open.chosen.iter().position(|c| *c == id) {
+                open.chosen.remove(at);
+            } else {
+                open.chosen.push(id);
+            }
+        } else {
+            open.chosen = vec![id];
+        }
+        open.typing = None;
+    }
+}
+
+/// The camera put to look at where entry `id` is, when it has a place.
+pub(super) fn go_to_entry(editor: &mut Editor, id: u32) {
+    let place = editor.modes.open.as_ref().and_then(|open| {
+        let entry = open.document.entry(id)?;
+        let kind = open.spec.kinds.iter().find(|k| k.id == entry.kind)?;
+        first_place(kind, &entry.payload).or_else(|| {
+            // An entry that names a face by where its middle is ("centre x y z") is there.
+            let unit = f64::from(rc2k_core::stage_edit::image::UNIT);
+            fields_of(kind, &entry.payload)
+                .ok()?
+                .into_iter()
+                .filter_map(|f| match f.value {
+                    Some(Value::Text(text)) => {
+                        rc2k_core::stage_edit::outline::centre_in_text(&text)
+                    }
+                    _ => None,
+                })
+                .next()
+                .map(|m| m.map(|c| (c * unit).round() as i32))
+        })
+    });
+    if let Some(place) = place {
+        focus(editor, place);
+    }
+}
+
 /// One of the Entries section's acts done: a change is an op applied to the document (one undo
 /// step), so the program is not asked.
 fn entry_act(editor: &mut Editor, act: Act) {
     match act {
-        Act::Choose(id, add) => {
-            if let Some(open) = editor.modes.open.as_mut() {
-                if add {
-                    if let Some(at) = open.chosen.iter().position(|c| *c == id) {
-                        open.chosen.remove(at);
-                    } else {
-                        open.chosen.push(id);
-                    }
-                } else {
-                    open.chosen = vec![id];
-                }
-                open.typing = None;
-            }
-        }
         Act::GoTo(place) => focus(editor, place),
         Act::Delete(id) => {
             carry_out_host(editor, vec![Op::Remove { id }]);

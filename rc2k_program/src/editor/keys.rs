@@ -89,9 +89,9 @@ impl Key {
     }
 }
 
-/// The function keys the game's own windows use, and F2, which the editor puts the cursor in the
-/// chosen road point's box with.
-const RESERVED_FUNCTION_KEYS: [u8; 6] = [1, 2, 9, 10, 11, 12];
+/// The function keys the game's own windows use, F2, which the editor puts the cursor in the
+/// chosen road point's box with, and F4, which opens the editor's outliner.
+const RESERVED_FUNCTION_KEYS: [u8; 7] = [1, 2, 4, 9, 10, 11, 12];
 /// The function keys the editor's workspaces take (`rc2k_core::stage_edit::workspaces::KEYS`).
 const WORKSPACE_FUNCTION_KEYS: [u8; 4] = [5, 6, 7, 8];
 /// The letters the editor's own keys are (select, move, camera, grab and its axes, hide, the
@@ -109,10 +109,10 @@ pub fn reserved_by(key: &Key) -> Option<&'static str> {
         KeyCode::Function(n) if WORKSPACE_FUNCTION_KEYS.contains(&n) => {
             Some("the editor's workspaces")
         }
-        KeyCode::Function(n) => RESERVED_FUNCTION_KEYS.contains(&n).then_some(if n == 2 {
-            "the editor's point box"
-        } else {
-            "the game's windows"
+        KeyCode::Function(n) => RESERVED_FUNCTION_KEYS.contains(&n).then_some(match n {
+            2 => "the editor's point box",
+            4 => "the editor's outliner",
+            _ => "the game's windows",
         }),
         KeyCode::Char(c) => {
             let ctrl = key.modifiers & CTRL != 0;
@@ -184,7 +184,10 @@ mod tests {
         assert!(reserved_by(&Key::plain(b'6')).is_none());
         assert!(reserved_by(&Key::plain(b'P')).is_none());
         assert!(reserved_by(&Key::with(KeyCode::Char(b'G'), CTRL)).is_none());
-        assert!(reserved_by(&Key::with(KeyCode::Function(4), 0)).is_none());
+        assert_eq!(
+            reserved_by(&Key::with(KeyCode::Function(4), 0)),
+            Some("the editor's outliner")
+        );
         // F5 to F8 put workspaces on.
         for n in 5..=8 {
             assert_eq!(
