@@ -111,6 +111,14 @@ pub enum Direction {
 }
 
 impl Direction {
+    /// The other way.
+    pub fn opposite(self) -> Direction {
+        match self {
+            Direction::Forward => Direction::Reverse,
+            Direction::Reverse => Direction::Forward,
+        }
+    }
+
     /// The stage group (the stage choice's set) the game drives that way: 0 forward, 1 reverse.
     pub fn group(self) -> u32 {
         match self {
@@ -118,6 +126,13 @@ impl Direction {
             Direction::Reverse => 1,
         }
     }
+}
+
+/// The way (0 forward, 1 reverse) a stage listed as `direction` is driven in stage group `group`:
+/// as listed in the first stage set (even groups), the other way in the second (odd groups, and
+/// so the arcade).
+pub fn direction_in_group(direction: Direction, group: u32) -> u32 {
+    direction.group() ^ (group & 1)
 }
 
 /// Which stage a rally's stage is.
@@ -1021,6 +1036,22 @@ mod arcade_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_second_stage_set_and_the_arcade_turn_a_stage_the_other_way() {
+        use Direction::{Forward, Reverse};
+        assert_eq!(Forward.opposite(), Reverse);
+        assert_eq!(Reverse.opposite(), Forward);
+        // Groups 0 and 2 are the first set, 1 and 3 the second.
+        assert_eq!(
+            [0, 1, 2, 3].map(|group| direction_in_group(Forward, group)),
+            [0, 1, 0, 1]
+        );
+        assert_eq!(
+            [0, 1, 2, 3].map(|group| direction_in_group(Reverse, group)),
+            [1, 0, 1, 0]
+        );
+    }
 
     const GOOD: &str = "name = \"Grand Tour\"\n\
         [[stage]]\ncourse = 41\n\

@@ -38,7 +38,10 @@ pub fn draw_time_trial_stage_select(
         return Err(BadInput("there is no current menu: the original writes through null").into());
     };
     item_0.set(group_title);
-    race.shared.state.data_mut().settings.direction = sel.group;
+    race.shared.state.data_mut().settings.direction = system
+        .records()
+        .stage_tables()
+        .direction_of(sel.record, sel.group);
     item_1.set(table_title);
 
     let (table, set) = if sel.group == 1 {
