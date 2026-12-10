@@ -150,13 +150,34 @@ pub fn looks_of(image: &CourseImage) -> Option<(Look, Look)> {
                 *counts.entry(open_ground(look, from_route)).or_default() += 1;
             }
         }
-        counts
-            .into_iter()
-            .max_by_key(|&(_, n)| n)
-            .map(|(look, _)| look)
+        if from_route {
+            counts
+                .into_iter()
+                .max_by_key(|&(_, n)| n)
+                .map(|(look, _)| look)
+        } else {
+            commonest_ground(&counts)
+        }
     };
     let ground = commonest(false, true).or_else(|| commonest(false, false))?;
     Some((commonest(true, false)?, ground))
+}
+
+/// The ground look among `counts` (faces by look): the look of the commonest texture, the
+/// commonest of that texture's looks. A game stage lays one grass picture on faces turned in every
+/// way (the turn is part of a look), so counting looks would split the grass into many small
+/// groups and let a tidy paved look that has one turn win.
+fn commonest_ground(counts: &std::collections::BTreeMap<Look, usize>) -> Option<Look> {
+    let mut by_texture: std::collections::BTreeMap<u16, usize> = std::collections::BTreeMap::new();
+    for (look, n) in counts {
+        *by_texture.entry(look.texture).or_default() += n;
+    }
+    let (texture, _) = by_texture.into_iter().max_by_key(|&(_, n)| n)?;
+    counts
+        .iter()
+        .filter(|(look, _)| look.texture == texture)
+        .max_by_key(|&(_, n)| n)
+        .map(|(look, _)| *look)
 }
 
 /// The looks of a stage's road, of its verge (the commonest look among the driven ground faces that
@@ -527,6 +548,34 @@ mod tests {
         let (road, ground) = looks_of(&made).unwrap();
         assert_eq!(road.texture, 0x44);
         assert_eq!(ground.texture, 0x57);
+    }
+
+    #[test]
+    fn the_ground_is_the_commonest_picture_whatever_way_it_is_turned() {
+        let mut made = flat(spec(40)).unwrap();
+        let route_n: std::collections::HashSet<usize> =
+            route_faces(&made).iter().map(|&(n, _)| n).collect();
+        // Two ground faces in five keep the ground's picture in one turn; three in five take
+        // another picture turned three ways, so no single look of it is as common as the first.
+        let mut k = 0;
+        for n in 0..made.faces.len() {
+            let face = made.faces[n];
+            if !is_drawn(&face) || route_n.contains(&n) || Look::of(&face).texture != 0x57 {
+                continue;
+            }
+            if k % 5 >= 2 {
+                let kind = [0, 3, 7][k % 5 - 2];
+                let look = Look {
+                    kind,
+                    texture: 0x60,
+                    ..Look::default()
+                };
+                look.put(&mut made.faces[n]);
+            }
+            k += 1;
+        }
+        let (_, _, ground) = looks_of_three(&made).unwrap();
+        assert_eq!(ground.texture, 0x60);
     }
 
     #[test]

@@ -61,9 +61,10 @@ pub fn main_road(roads: &[Line]) -> Option<(&Line, Road)> {
 }
 
 /// The roads as they are laid now: each line with its sections' road looks turned and its road's
-/// own turned; on a stage with several roads the ground and verge are laid from above.
+/// own turned; the ground and verge are laid from above, on a stage with one road as on a stage
+/// with several (a picture that is a part of its texture page then repeats inside its own place
+/// instead of showing its neighbours on the page as bands along the road).
 pub fn turned_now(roads: &[Line], textures: &mut Textures) -> Vec<(Line, Road)> {
-    let several = roads.len() > 1;
     roads
         .iter()
         .filter_map(|l| {
@@ -75,11 +76,7 @@ pub fn turned_now(roads: &[Line], textures: &mut Textures) -> Vec<(Line, Road)> 
                 ..l.clone()
             };
             let turned_r = textures.turned_road(r);
-            let turned_r = if several {
-                textures.laid_from_above(turned_r)
-            } else {
-                turned_r
-            };
+            let turned_r = textures.laid_from_above(turned_r);
             Some((turned, turned_r))
         })
         .collect()
@@ -746,7 +743,7 @@ mod tests {
             }
         );
         assert_eq!(applied.finished.others, vec![4]);
-        // Several roads: every road laid has its ground and verge named as laid from above.
+        // Every road laid has its ground and verge named as laid from above.
         assert!(applied.laid.now.iter().all(|(_, r)| r.from_above.is_some()));
         // The fence made nothing yet on the new stage, the roads are built.
         let (_, session) = go_on(&applied);
@@ -756,6 +753,14 @@ mod tests {
                 .iter()
                 .all(|&id| session.line(id).unwrap().is_built())
         );
+    }
+
+    #[test]
+    fn a_stage_with_one_road_lays_its_ground_from_above_too() {
+        let (image, session) = stage(vec![curved()]);
+        let applied = apply(&image, &session, 1).unwrap();
+        assert_eq!(applied.laid.now.len(), 1);
+        assert!(applied.laid.now.iter().all(|(_, r)| r.from_above.is_some()));
     }
 
     #[test]
@@ -858,7 +863,7 @@ mod tests {
     }
 
     #[test]
-    fn a_road_picture_laid_from_the_world_is_turned_and_several_roads_lay_the_ground_from_above() {
+    fn a_road_picture_laid_from_the_world_is_turned_and_the_ground_is_laid_from_above() {
         let mut world = [0u8; 0x80];
         world[super::super::placement::MAPPING_AT] = 2;
         let records = [(0x44u16, world)];

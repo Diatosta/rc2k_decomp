@@ -88,6 +88,9 @@ pub enum Request {
     Picture(String),
     /// The New object tool up, with the object of this kind chosen (as a click on its picture).
     Object(u32),
+    /// The Lines tool up, with line `id` the line being edited (as a click on it in the outliner);
+    /// Enter then applies it.
+    Line(u32),
     /// The objects standing on the course: face, kind, turn (degrees), place (metres) and where
     /// on the window; the nearest to the camera first, of one kind when it is given.
     Objects(Option<u32>, usize),
@@ -227,6 +230,11 @@ pub fn parse(words: &[&str]) -> Result<Request, String> {
             .and_then(|w| w.parse().ok())
             .map(Request::Object)
             .ok_or_else(|| "an object kind expected".to_owned()),
+        Some("line") => words
+            .get(1)
+            .and_then(|w| w.parse().ok())
+            .map(Request::Line)
+            .ok_or_else(|| "a line's number expected".to_owned()),
         Some("objects") => {
             // `objects [KIND|all [HOW-MANY]]`
             let only = match words.get(1).copied() {
@@ -251,7 +259,7 @@ pub fn parse(words: &[&str]) -> Result<Request, String> {
             _ => Err("newscene on | off".to_owned()),
         },
         _ => Err(
-            "cam X Y Z YAW PITCH | at X Y Z | ray X Y | pick X Y | below X Z | near X Z R | gaps X Z R | overlaps X Z R|all | point N | face N | fades | car | sound | checkpoint N | sections | object KIND | objects [KIND|all [COUNT]] | slot N | scene | newscene on|off | info"
+            "cam X Y Z YAW PITCH | at X Y Z | ray X Y | pick X Y | below X Z | near X Z R | gaps X Z R | overlaps X Z R|all | point N | face N | fades | car | sound | checkpoint N | sections | object KIND | objects [KIND|all [COUNT]] | line N | slot N | scene | newscene on|off | info"
                 .to_owned(),
         ),
     }
@@ -553,6 +561,14 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
             editor.tool = Tool::Object;
             editor.objects.kind = Some(*kind);
             format!("object {kind} chosen")
+        }
+        Request::Line(id) => {
+            if editor.session.line(*id).is_none() {
+                return format!("line {id} is not on the stage");
+            }
+            editor.tool = Tool::Line;
+            super::lines::choose_line(editor, *id);
+            editor.message.clone()
         }
         Request::Objects(only, most) => {
             let prefs = super::objects::stage_prefs(editor);
