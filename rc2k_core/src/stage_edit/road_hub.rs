@@ -64,7 +64,11 @@ pub(super) const FAR_CAP: f64 = 90.0;
 /// The same for a junction whose roads are drawn bending: its ground is narrowed more, so that
 /// only the road, the verge and a few metres of ground need a straight leg.
 pub(super) const BENT_FAR_CAP: f64 = 8.0;
-const LEAST_GROUND: f64 = 5.0;
+pub(super) const LEAST_GROUND: f64 = 5.0;
+/// The least width of ground laid beside a junction that is squeezed for room, in metres: the
+/// lines of the ground's corners must stay a level (`LEVEL_SNAP`) apart, or the bands between them
+/// would not meet the strip.
+pub(super) const SQUEEZED_GROUND: f64 = 2.5;
 /// The angle from a straight one within which two legs are taken to be in line, in radians.
 const STRAIGHT: f64 = 0.05;
 /// How near two places on a line are to be the same, in metres.
@@ -336,6 +340,7 @@ impl Hub {
         legs: Vec<LegSpec>,
         what: &str,
         far_cap: f64,
+        least_ground: f64,
         curves: Option<Vec<LegCurve>>,
     ) -> Result<Self, EditError> {
         let n = legs.len();
@@ -450,7 +455,7 @@ impl Hub {
                 let verge = l.half + l.reach[side][0];
                 let nominal = l.half + l.reach[side][LINES - 1];
                 let cap =
-                    (far_cap.min(legs[i].room).min(legs[j].room) * slope).max(verge + LEAST_GROUND);
+                    (far_cap.min(legs[i].room).min(legs[j].room) * slope).max(verge + least_ground);
                 let mut reach = l.reach[side];
                 if nominal > cap {
                     let g = cap - verge;

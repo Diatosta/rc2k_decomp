@@ -1946,7 +1946,13 @@ pub(super) fn lay(
                 ground[i][side] = plan.legs[z].ground[side].map_or(want, |g| g.min(want));
                 continue;
             }
-            if cap < inner + LEAST_GROUND.min(want) {
+            // (Beside a squeezed junction the ground may be as narrow as the junction lays it.)
+            let least = match why {
+                Limit::Free => road_hub::SQUEEZED_GROUND,
+                _ => LEAST_GROUND,
+            }
+            .min(want);
+            if cap + 1.0e-6 < inner + least {
                 return Err(EditError::new(match why {
                     Limit::Bend(radius) => format!(
                         "{label} bends with a radius of {radius:.1} m, {:.0} m along it: the road and its verge need a radius of {:.1} m (to make a tight corner, give its point a bend radius of at least {:.1} m)",
@@ -1960,10 +1966,13 @@ pub(super) fn lay(
                         at.clamp(0.0, length),
                         2.0 * (inner + LEAST_GROUND)
                     ),
-                    Limit::Free => format!("{label}: no room for the road at {:.0} m", along[i]),
+                    Limit::Free => format!(
+                        "{label}: no room for the road at {:.0} m (side {side}: {:.2} m of room, {:.2} m taken by the road and its verge)",
+                        along[i], cap, inner
+                    ),
                 }));
             }
-            ground[i][side] = (cap.min(inner + want) - inner).clamp(LEAST_GROUND.min(want), want);
+            ground[i][side] = (cap.min(inner + want) - inner).clamp(least, want);
         }
     }
     clip_crossings(
@@ -4425,6 +4434,19 @@ mod tests {
         super::super::overlaps::overlaps(&made.image, (0.0, 0.0), 1.0e6, &road_faces(made))
     }
 
+    /// The overlaps of the road's faces other than ground on ground (the grounds of roads that
+    /// come near one another reach across each other, as the one road's own ground does where it
+    /// bends: the same ground twice).
+    fn solid_overlaps(made: &Built) -> Vec<super::super::overlaps::Overlap> {
+        doubled(made)
+            .into_iter()
+            .filter(|o| {
+                !(matches!(made.bands[o.lower as usize], Band::Ground)
+                    && matches!(made.bands[o.upper as usize], Band::Ground))
+            })
+            .collect()
+    }
+
     /// The gaps along the road's faces that are nearer than `far` metres to its centre line (the
     /// ground's outer edge is open by its nature).
     fn gaps_near_the_road(made: &Built, l: &Line, far: f64) -> Vec<super::super::gaps::Gap> {
@@ -5318,6 +5340,178 @@ mod tests {
             LinePoint::new(180_000, 90_000),
         ];
         roads
+    }
+
+    /// A road line from points in metres (smooth, with the square corner radius of a point in
+    /// millimetres when given), as the owner's street mod has them.
+    fn drawn(id: u32, main: bool, points: &[(f64, f64, Option<i32>)]) -> (Line, Road) {
+        let mut line = Line::new(id, Spec::Road(settings()));
+        line.points = points
+            .iter()
+            .map(|&(x, z, corner)| {
+                let mut p =
+                    LinePoint::new((x * 1000.0).round() as i32, (z * 1000.0).round() as i32);
+                p.smooth = true;
+                p.corner = corner;
+                p
+            })
+            .collect();
+        let mut road = settings();
+        road.main = main;
+        road.half_width = 4000;
+        road.verge_width = 4000;
+        line.spec = Spec::Road(road);
+        (line, road)
+    }
+
+    #[test]
+    fn the_owners_street_mod_is_laid() {
+        let roads = vec![
+            drawn(
+                1,
+                true,
+                &[
+                    (98.883, 386.491, None),
+                    (63.497, 452.733, None),
+                    (24.286, 550.762, None),
+                    (-161.741, 573.427, None),
+                    (-314.776, 524.957, None),
+                    (-455.377, 438.423, None),
+                    (-610.087, 360.615, None),
+                    (-671.284, 315.156, Some(3000)),
+                    (-624.018, 271.969, None),
+                    (-567.923, 127.648, None),
+                    (-519.281, -8.996, None),
+                    (-466.999, -99.945, None),
+                    (-452.839, -172.919, Some(3000)),
+                    (-509.478, -177.821, None),
+                    (-556.859, -168.018, None),
+                    (-608.052, -193.614, None),
+                ],
+            ),
+            drawn(
+                2,
+                false,
+                &[
+                    (-452.839, -172.919, Some(3000)),
+                    (-391.403, -201.034, None),
+                    (-344.175, -234.849, None),
+                    (-318.521, -255.483, None),
+                    (-221.146, -374.622, None),
+                ],
+            ),
+            drawn(
+                3,
+                false,
+                &[
+                    (-671.284, 315.156, Some(3000)),
+                    (-719.365, 351.74, Some(3000)),
+                    (-747.638, 328.581, None),
+                ],
+            ),
+            drawn(
+                4,
+                false,
+                &[
+                    (-719.365, 351.74, Some(3000)),
+                    (-787.96, 408.262, Some(3000)),
+                    (-688.99, 457.554, None),
+                    (-672.694, 452.22, None),
+                    (-610.055, 360.493, None),
+                ],
+            ),
+            drawn(
+                5,
+                false,
+                &[(-787.96, 408.262, Some(3000)), (-857.556, 379.091, None)],
+            ),
+        ];
+        let made = stage_of(&roads).unwrap_or_else(|e| panic!("owner's streets: {e}"));
+        assert_eq!(solid_overlaps(&made), vec![], "owner's streets");
+    }
+
+    /// The crossroads' straight main road with side roads of 60 m leaving it at the given places
+    /// along it (metres) on the given sides (1 up, -1 down), each with a kerb radius of `mouth`
+    /// millimetres at its mouth.
+    fn side_roads_along(leaving: &[(i32, i32)], mouth: i32) -> Vec<(Line, Road)> {
+        let mut out = crossroads(&[], 0);
+        for (k, &(at, side)) in leaving.iter().enumerate() {
+            let mut arm = line(&[(at, 0), (at, 60 * side)]);
+            arm.id = 2 + k as u32;
+            arm.points[0].corner = Some(mouth);
+            let mut road = settings();
+            road.main = false;
+            arm.spec = Spec::Road(road);
+            out.push((arm, road));
+        }
+        out
+    }
+
+    #[test]
+    fn side_roads_close_together_along_a_road_are_each_laid_whole_when_they_fit() {
+        // (the places of the side roads along the main road, their sides)
+        let cases: [(&str, &[(i32, i32)]); 7] = [
+            ("opposite sides 22 m apart", &[(149, 1), (171, -1)]),
+            ("same side 22 m apart", &[(149, 1), (171, 1)]),
+            ("same side 25 m apart", &[(148, 1), (173, 1)]),
+            ("same side 40 m apart", &[(140, 1), (180, 1)]),
+            ("opposite sides 76 m apart", &[(122, 1), (198, -1)]),
+            ("three side roads", &[(132, 1), (160, -1), (188, 1)]),
+            (
+                "a crossroads and a side road",
+                &[(150, 1), (150, -1), (185, 1)],
+            ),
+        ];
+        let mut problems: Vec<String> = Vec::new();
+        for (case, leaving) in cases {
+            for mouth in [0, 3000] {
+                let roads = side_roads_along(leaving, mouth);
+                let made = match stage_of(&roads) {
+                    Ok(made) => made,
+                    Err(e) => {
+                        problems.push(format!("{case} kerb {mouth}: {e}"));
+                        continue;
+                    }
+                };
+                let solid = solid_overlaps(&made);
+                if !solid.is_empty() {
+                    problems.push(format!(
+                        "{case} kerb {mouth}: {} faces on faces",
+                        solid.len()
+                    ));
+                }
+                let down = faces_facing_down(&made);
+                if !down.is_empty() {
+                    problems.push(format!("{case} kerb {mouth}: {} faces down", down.len()));
+                }
+                let holes = holes_round_the_junction(&made, 8.0, 0.7);
+                if !holes.is_empty() {
+                    problems.push(format!(
+                        "{case} kerb {mouth}: holes {:?}",
+                        &holes[..holes.len().min(3)]
+                    ));
+                }
+            }
+        }
+        assert!(problems.is_empty(), "{problems:#?}");
+    }
+
+    #[test]
+    fn side_roads_nearer_than_their_areas_are_refused_with_the_metres_to_move() {
+        // The areas of two junctions on a road with 4 m half width and 4 m verge need about 21 m
+        // between them (the verge, the least ground and the road's half width each side).
+        for (apart, side) in [(10, -1), (15, 1), (18, -1), (20, 1)] {
+            let roads = side_roads_along(
+                &[(160 - apart / 2, 1), (160 + apart / 2 + apart % 2, side)],
+                3000,
+            );
+            let why = stage_of(&roads).map(|_| ()).unwrap_err().0;
+            let need = 22 - apart;
+            assert!(
+                why.contains("too close") && why.contains(&format!("at least {need} m")),
+                "{apart} m apart: {why}"
+            );
+        }
     }
 
     #[test]
