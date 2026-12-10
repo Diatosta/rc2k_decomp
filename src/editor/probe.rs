@@ -92,7 +92,8 @@ pub enum Request {
     /// Enter then applies it.
     Line(u32),
     /// Point `n` (from 1) of the line being edited chosen, alone.
-    LinePoint(usize),
+    /// The points of a line chosen: the first (1-based) and the last of the run when there is one.
+    LinePoint(usize, Option<usize>),
     /// The chosen point's section started, or its Pick... button of this name pressed
     /// (`section`, or `pick section-verge`, `pick line-road`, ...).
     LineButton(String),
@@ -239,7 +240,7 @@ pub fn parse(words: &[&str]) -> Result<Request, String> {
             Some("point") => words
                 .get(2)
                 .and_then(|w| w.parse().ok())
-                .map(Request::LinePoint)
+                .map(|first| Request::LinePoint(first, words.get(3).and_then(|w| w.parse().ok())))
                 .ok_or_else(|| "a point's number expected".to_owned()),
             Some("button") => Ok(Request::LineButton(words[2..].join(" "))),
             other => other
@@ -583,7 +584,7 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
             super::lines::choose_line(editor, *id);
             editor.message.clone()
         }
-        Request::LinePoint(n) => super::lines::probe_choose_point(editor, *n),
+        Request::LinePoint(n, last) => super::lines::probe_choose_point(editor, *n, *last),
         Request::LineButton(what) => super::lines::probe_button(editor, what),
         Request::Objects(only, most) => {
             let prefs = super::objects::stage_prefs(editor);

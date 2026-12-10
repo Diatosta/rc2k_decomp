@@ -832,7 +832,7 @@ pub(super) fn plan(
                 let h = host.profile.at(m.way_host + d);
                 if (h - height).abs() > LEVEL {
                     return Err(EditError::new(format!(
-                        "{} is not level where {} meets it {:.0} m along it ({:.2} m higher or lower within {:.0} m): fix its heights level there",
+                        "{} is not level where {} meets it {:.0} m along it ({:.2} m higher or lower within {:.0} m): fix its heights level there, and end the reach of a bump that eases in that far before the junction",
                         host.label,
                         preps[arm].label,
                         m.way_host.clamp(0.0, host.length),
@@ -1859,7 +1859,16 @@ fn arm_sides(host: &Prep, m: &Meeting, arm_line: &[(f64, V2)]) -> [bool; 2] {
 /// The road `prep`'s heights with the stretches in `zones` (the way of the middle, the half length,
 /// the height) level at the heights given: knots of its profile.
 fn level_at(prep: &Prep, zones: &[(f64, f64, f64)], base: f64) -> Result<Profile, EditError> {
-    let mut knots = prep.profile.knots.clone();
+    let eased = prep.profile.eased;
+    // With bumps the profile's own slopes are kept at the knots that stay (the stretch's shape is
+    // theirs), and the zones are level; without, they are worked out again from the knots.
+    let mut knots: Vec<(f64, f64, f64)> = prep
+        .profile
+        .knots
+        .iter()
+        .zip(prep.profile.knot_slopes())
+        .map(|(k, s)| (k.0, k.1, *s))
+        .collect();
     let flat = knots.len() == 1;
     let inside = |w: f64| zones.iter().any(|z| (w - z.0).abs() < z.1);
     let last = prep.length;
@@ -1890,24 +1899,29 @@ fn level_at(prep: &Prep, zones: &[(f64, f64, f64)], base: f64) -> Result<Profile
         knots.clear();
         for w in [0.0, last] {
             if !inside(w) {
-                knots.push((w, base));
+                knots.push((w, base, 0.0));
             }
         }
     }
     for z in zones {
-        knots.push((z.0 - z.1, z.2));
-        knots.push((z.0 + z.1, z.2));
+        knots.push((z.0 - z.1, z.2, 0.0));
+        knots.push((z.0 + z.1, z.2, 0.0));
     }
     knots.sort_by(|a, b| a.0.total_cmp(&b.0));
     knots.dedup_by(|b, a| {
         if (b.0 - a.0).abs() < 1.0e-6 {
-            a.1 = b.1;
+            (a.1, a.2) = (b.1, b.2);
             true
         } else {
             false
         }
     });
-    Ok(Profile::new(knots))
+    Ok(if eased {
+        let slopes = knots.iter().map(|k| k.2).collect();
+        Profile::with_slopes(knots.iter().map(|k| (k.0, k.1)).collect(), slopes)
+    } else {
+        Profile::new(knots.iter().map(|k| (k.0, k.1)).collect())
+    })
 }
 
 /// A road's edge as a polyline over the sampled `line` of its middle: `lateral` is -1 or 1 for the
@@ -3532,6 +3546,48 @@ mod tests {
         let mut hill = main_road();
         hill.0.points[1].height = Some(8000);
         assert!(stage(&[hill, line(2, &[(500, 150), (500, 60)], false)]).is_ok());
+    }
+
+    /// The main road with a point every 150 m, so that a bump can be put by the junction at 300 m.
+    fn main_road_of_five() -> (Line, Road) {
+        line(1, &[(0, 0), (150, 0), (300, 0), (450, 0), (600, 0)], true)
+    }
+
+    #[test]
+    fn a_bump_away_from_a_junction_leaves_it_at_the_ground() {
+        let mut main = main_road_of_five();
+        main.0.points[3].height = Some(14_000);
+        main.0.points[3].bump = true;
+        let built = stage(&[main, line(2, &[(300, 150), (300, 2)], false)]).unwrap();
+        assert_eq!(course_problem(&built.image.pack()), None);
+        let top = heights_in(&built, Band::Road, [449.0, 451.0], [-1.0, 1.0]);
+        assert!(top.iter().all(|&h| (h - 4.0).abs() < 0.05), "{top:?}");
+        let junction = heights_in(&built, Band::Road, [290.0, 310.0], [-8.0, 16.0]);
+        assert!(!junction.is_empty() && junction.iter().all(|h| h.abs() < 1.0e-3));
+    }
+
+    #[test]
+    fn a_bump_whose_reach_lifts_a_junction_too_far_is_refused_with_the_metres() {
+        let mut main = main_road_of_five();
+        main.0.points[3] = LinePoint {
+            height: Some(14_000),
+            bump: true,
+            reach_before: Some(150_000),
+            ..main.0.points[3]
+        };
+        let why = stage(&[main, line(2, &[(300, 150), (300, 2)], false)])
+            .unwrap_err()
+            .0;
+        assert!(
+            why.contains("is not level where") && why.contains(" m higher or lower"),
+            "{why}"
+        );
+        // The same bump with a reach that stops short of the junction is fine.
+        let mut main = main_road_of_five();
+        main.0.points[3].height = Some(14_000);
+        main.0.points[3].bump = true;
+        main.0.points[3].reach_before = Some(100_000);
+        assert!(stage(&[main, line(2, &[(300, 150), (300, 2)], false)]).is_ok());
     }
 
     #[test]

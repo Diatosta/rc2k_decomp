@@ -13,6 +13,7 @@ use super::lines::{
 use super::lines_follow::CornerGraph;
 use super::look::Look;
 use super::new_stage;
+use super::road_height;
 use super::road_line::{self, Road};
 use super::road_looks::{PictureTurn, Strip};
 use super::road_over;
@@ -246,9 +247,16 @@ pub fn raise_points(line: &mut Line, heights: &[(usize, i32)], lift: f64, road: 
             if road {
                 now = now.clamp(*road_line::HEIGHTS.start(), *road_line::HEIGHTS.end());
             }
-            p.height = Some(now);
+            fix_height(p, now, road);
         }
     }
+}
+
+/// Point `p` fixes its height at `mm`: a road's point that had none starts as a bump (a point with
+/// a height keeps its kind; the heights of other lines are not bumps).
+fn fix_height(p: &mut LinePoint, mm: i32, road: bool) {
+    p.bump |= road && p.height.is_none();
+    p.height = Some(mm);
 }
 
 /// What is said when points (`counted`: their count in words, "2 points") were raised or lowered by
@@ -339,7 +347,51 @@ pub fn set_smooth(line: &mut Line, selected: &BTreeSet<usize>, smooth: bool) {
 
 /// The chosen points' heights are fixed at `height` millimetres, or follow the ground (`None`).
 pub fn set_height(line: &mut Line, selected: &BTreeSet<usize>, height: Option<i32>) {
-    each_chosen(line, selected, |p| p.height = height);
+    let road = matches!(line.spec, Spec::Road(_));
+    each_chosen(line, selected, |p| match height {
+        Some(mm) => fix_height(p, mm, road),
+        None => {
+            p.height = None;
+            p.bump = false;
+            p.reach_before = None;
+            p.reach_after = None;
+        }
+    });
+}
+
+/// The chosen points that fix a height are bumps (`true`: the height eases back over their reach)
+/// or slope to the next point that fixes one.
+pub fn set_bump(line: &mut Line, selected: &BTreeSet<usize>, bump: bool) {
+    each_chosen(line, selected, |p| {
+        if p.height.is_some() {
+            p.bump = bump;
+        }
+    });
+}
+
+/// Which side of a bump a reach is of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReachSide {
+    Before,
+    After,
+}
+
+/// The chosen points' bump reach on `side` is `mm` millimetres (the default one when it is that).
+pub fn set_reach(line: &mut Line, selected: &BTreeSet<usize>, side: ReachSide, mm: i32) {
+    let mm = mm.clamp(*road_height::REACHES.start(), *road_height::REACHES.end());
+    let value = (mm != road_height::DEFAULT_REACH).then_some(mm);
+    each_chosen(line, selected, |p| match side {
+        ReachSide::Before => p.reach_before = value,
+        ReachSide::After => p.reach_after = value,
+    });
+}
+
+/// A reach typed in metres, in millimetres.
+pub fn typed_reach(metres: f64) -> i32 {
+    let (least, most) = road_height::REACHES.into_inner();
+    (metres * 1000.0)
+        .round()
+        .clamp(f64::from(least), f64::from(most)) as i32
 }
 
 /// The chosen points of a road line bend with a radius of `mm` millimetres (0 is none). A point is
@@ -406,7 +458,7 @@ fn mirrored_section(mut s: RoadSection) -> RoadSection {
 }
 
 /// The secondary road line turned round: the same road, its first point the last. A point keeps
-/// its height, bend, kerb radius and ford; a section, which holds from its point on, now holds
+/// its height (and bump, its reach turned round), bend, kerb radius and ford; a section, which holds from its point on, now holds
 /// from the point at its far end (and the road's own looks before the first section take the
 /// place of what it had); a gap before a point is now after it. Refused with the reason
 /// (`why_not_reversed`).
@@ -436,6 +488,8 @@ pub fn reverse(line: &mut Line) -> Result<(), String> {
     for p in &mut line.points {
         p.section = None;
         p.gap = false;
+        // What was before a bump is after it.
+        std::mem::swap(&mut p.reach_before, &mut p.reach_after);
     }
     for k in 1..n {
         line.points[n - k].gap = gaps[k];
@@ -987,6 +1041,61 @@ mod tests {
         let places = [(0, [10.0, 10.0]), (1, [14.0, 10.0]), (2, [40.0, 40.0])];
         assert_eq!(nearest_within(places, [13.0, 10.0], 5.0), Some(1));
         assert_eq!(nearest_within(places, [25.0, 25.0], 5.0), None);
+    }
+
+    #[test]
+    fn a_height_fixed_starts_as_a_bump_and_a_slope_stays_one() {
+        let mut line = wall_line(plain(), &[(0, 0), (1000, 0), (2000, 0)]);
+        let all: BTreeSet<usize> = [0, 1, 2].into();
+        // The height of a wall is not a bump.
+        set_height(&mut line, &all, Some(12_000));
+        assert!(line.points.iter().all(|p| !p.bump));
+        line.spec = Spec::Road(Road::default());
+        line.points.iter_mut().for_each(|p| p.height = None);
+        set_height(&mut line, &all, Some(12_000));
+        assert!(
+            line.points
+                .iter()
+                .all(|p| p.bump && p.height == Some(12_000))
+        );
+        set_bump(&mut line, &[1].into(), false);
+        set_height(&mut line, &all, Some(13_000));
+        assert_eq!(
+            line.points.iter().map(|p| p.bump).collect::<Vec<_>>(),
+            [true, false, true]
+        );
+        // A height raised (the grab) is fixed the same way: a point that had none is a bump.
+        let mut raised = wall_line(plain(), &[(0, 0), (1000, 0)]);
+        raise_points(&mut raised, &[(0, 10_000), (1, 10_000)], 2.0, true);
+        assert!(raised.points.iter().all(|p| p.bump));
+        // A bump is only for a point with a height; letting the height go lets the rest go.
+        set_bump(&mut line, &all, true);
+        set_reach(&mut line, &[0].into(), ReachSide::After, 45_000);
+        set_reach(
+            &mut line,
+            &[0].into(),
+            ReachSide::Before,
+            road_height::DEFAULT_REACH,
+        );
+        assert_eq!(
+            (line.points[0].reach_before, line.points[0].reach_after),
+            (None, Some(45_000))
+        );
+        set_reach(&mut line, &[0].into(), ReachSide::After, 1);
+        assert_eq!(
+            line.points[0].reach_after,
+            Some(*road_height::REACHES.start())
+        );
+        set_height(&mut line, &all, None);
+        assert!(
+            line.points
+                .iter()
+                .all(|p| !p.bump && p.reach_after.is_none())
+        );
+        set_bump(&mut line, &all, true);
+        assert!(line.points.iter().all(|p| !p.bump));
+        assert_eq!(typed_reach(0.0), *road_height::REACHES.start());
+        assert_eq!(typed_reach(12.5), 12_500);
     }
 
     #[test]
