@@ -68,7 +68,7 @@
     remote.py editorchoose KIND          a texture of the game chosen by its kind, as a click on it in the list (added to the course's table first when it lacks it)
     remote.py editorpicture BUTTON       a Picture section button pressed (turn-left, turn-right, flip-along, flip-across, lay-along, from-above, repeat-2, repeat-half, mirror-across[-off], mirror-up-down[-off], shift-left/right/up/down)
     remote.py editormap [open|close]     the map window opened or closed; where its picture lies on the window (x y w h in pixels), its view and the camera's place on it
-    remote.py editormakepicture menu|minimap [save]   the Stage details button pressed (the picture shown on the question), or written at once with save
+    remote.py editormakepicture [save]   the Stage details "Make the map" button pressed (the map shown on the question), or written at once with save
     remote.py editorinfo                 the editor's camera, tool, mode, picks and message
     remote.py log [n]                    the game's log, last n lines
     remote.py alive                      exit 0 while the program runs, 1 once it has ended (works on a build without the `remote` feature)

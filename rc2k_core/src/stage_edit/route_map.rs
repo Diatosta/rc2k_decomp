@@ -8,7 +8,8 @@
 //! pixel of the picture are tied together.
 
 use super::EditError;
-use super::top_view::{Raster, View};
+use super::top_view::{LAND, Raster, View};
+use rc2k_program::built::{Map, MapPlace};
 
 /// The map's pixels for a metre of the course (the game's own scale).
 pub const SCALE: f64 = 0.096;
@@ -17,6 +18,12 @@ const SIDE: usize = 128;
 const TILE: usize = 16;
 /// Tiles kept around the route (the game draws a window of eight tiles around the car).
 const MARGIN_TILES: i64 = 5;
+/// How far the land reaches round the route on the page's copy of the map, as a share of the
+/// route's long side, and the most pixels a metre of it is drawn at.
+const PAGE_REACH: f64 = 0.12;
+const PAGE_MOST_SCALE: f64 = 0.5;
+/// How much wider the page's copy draws its lines: it is shrunk further on the page.
+const PAGE_LINE_SCALE: f64 = 2.6;
 /// The file's marker word and version.
 const MAGIC: &[u8; 4] = b"SQSM";
 const VERSION: u32 = 0x5_0000;
@@ -33,6 +40,8 @@ const SPLIT: [u8; 3] = [60, 100, 220];
 const FINISH: [u8; 3] = [210, 30, 30];
 /// The paper's grid lines are this many pixels apart.
 const GRID_EVERY: usize = 64;
+/// The grid over the land, as the game's maps have a faint blue one.
+const LAND_GRID: [u8; 3] = [200, 218, 214];
 
 /// Which pixel of the picture a place of the course is: x along x, y against z.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -152,42 +161,61 @@ pub fn frame_from_markers(markers: &[([f64; 2], [u16; 2])]) -> Option<MapFrame> 
 
 /// The packed map file of a route.
 pub fn picture(frame: &MapFrame, drawn: &RouteDrawn) -> Result<Vec<u8>, EditError> {
-    picture_of(frame, drawn, None)
+    Ok(picture_of(frame, drawn, None)?.file)
 }
 
-/// The packed map file of a route over the stage's land: the faces seen from above (`top_view`)
-/// where there are any, the paper where there are none, the side roads, and the route red with
-/// its glow and its marks.
+/// The one map of a stage, drawn the same way at two scales, as the game's own maps are: the packed map
+/// file the race's minimap scrolls over, and a table of tiles (the route's blob of land with the route's
+/// two ends placed) that the stage page fits into its room (`programs::route_picture::render`).
+pub struct Made {
+    pub file: Vec<u8>,
+    pub page: Map,
+}
+
+/// The map of a route over the stage's land: paper, water and woods from the faces seen from above
+/// (`top_view`), the side roads yellow with a black casing, and the route red with a yellow glow.
 pub fn picture_with_land(
     frame: &MapFrame,
     drawn: &RouteDrawn,
-    patches: &[super::top_view::Patch],
-) -> Result<Vec<u8>, EditError> {
-    picture_of(frame, drawn, Some(patches))
+    land: &Land,
+) -> Result<Made, EditError> {
+    picture_of(frame, drawn, Some(land))
 }
 
-fn picture_of(
-    frame: &MapFrame,
-    drawn: &RouteDrawn,
-    land: Option<&[super::top_view::Patch]>,
-) -> Result<Vec<u8>, EditError> {
-    let path = stamps(frame, drawn.route);
-    // The tiles kept: those within the margin of a stamp.
+/// What the stage's land is drawn from: its faces (water, woods) and its side roads' lines (x, z in
+/// metres).
+pub struct Land<'a> {
+    pub patches: &'a [super::top_view::Patch],
+    pub roads: &'a [Vec<[f64; 2]>],
+}
+
+/// The tiles (table numbers) within `margin` tiles of a stamp of the route.
+fn tiles_near(path: &[[f64; 2]], margin: i64) -> Vec<usize> {
     let mut kept = vec![false; SIDE * SIDE];
-    for p in &path {
+    for p in path {
         let (tx, ty) = (
             (p[0] / TILE as f64).floor() as i64,
             (p[1] / TILE as f64).floor() as i64,
         );
-        for y in ty - MARGIN_TILES..=ty + MARGIN_TILES {
-            for x in tx - MARGIN_TILES..=tx + MARGIN_TILES {
+        for y in ty - margin..=ty + margin {
+            for x in tx - margin..=tx + margin {
                 if (0..SIDE as i64).contains(&x) && (0..SIDE as i64).contains(&y) {
                     kept[y as usize * SIDE + x as usize] = true;
                 }
             }
         }
     }
-    let tiles: Vec<usize> = (0..SIDE * SIDE).filter(|&n| kept[n]).collect();
+    (0..SIDE * SIDE).filter(|&n| kept[n]).collect()
+}
+
+fn picture_of(
+    frame: &MapFrame,
+    drawn: &RouteDrawn,
+    land: Option<&Land>,
+) -> Result<Made, EditError> {
+    let path = stamps(frame, drawn.route);
+    // The tiles kept: those within the margin of a stamp.
+    let tiles = tiles_near(&path, MARGIN_TILES);
     if tiles.is_empty() {
         return Err(EditError::new("a map with no tile"));
     }
@@ -200,20 +228,22 @@ fn picture_of(
     }
     let size = [(high[0] - low[0] + 1) * TILE, (high[1] - low[1] + 1) * TILE];
     let shift = [(low[0] * TILE) as f64, (low[1] * TILE) as f64];
-    let mut raster = Raster::filled(size, PAPER);
+    // Over the land the paper is the land's own colour, as the game's maps are.
+    let mut raster = Raster::filled(size, if land.is_some() { LAND } else { PAPER });
     for y in 0..size[1] {
         for x in 0..size[0] {
             let (gx, gy) = (x + low[0] * TILE, y + low[1] * TILE);
             if gx % GRID_EVERY == 0 || gy % GRID_EVERY == 0 {
-                raster.rgb[y * size[0] + x] = GRID;
+                raster.rgb[y * size[0] + x] = if land.is_some() { LAND_GRID } else { GRID };
             }
         }
     }
     let local = |p: [f64; 2]| [p[0] - shift[0], p[1] - shift[1]];
-    if let Some(patches) = land {
+    if let Some(land) = land {
         let view = View::of_frame(frame, shift);
-        raster.patches(&view, patches);
-        raster.route(&view, drawn.route, drawn.timed);
+        raster.patches(&view, land.patches);
+        raster.roads(&view, land.roads);
+        raster.route(&view, drawn.route);
     } else {
         let buffer = &mut raster.rgb;
         for p in &path {
@@ -222,12 +252,7 @@ fn picture_of(
         for p in &path {
             disc(buffer, size, local(*p), 1.7, BODY);
         }
-    }
-    let marks: Vec<([f64; 2], [u8; 3], f64)> = drawn
-        .timed
-        .iter()
-        .enumerate()
-        .map(|(k, &p)| {
+        let marks = drawn.timed.iter().enumerate().map(|(k, &p)| {
             let (colour, radius) = if k == 0 {
                 (START, 3.6)
             } else if k + 1 == drawn.timed.len() {
@@ -236,14 +261,23 @@ fn picture_of(
                 (SPLIT, 2.6)
             };
             (frame.pixel(p), colour, radius)
-        })
-        .collect();
-    if land.is_none() {
+        });
         for (p, colour, radius) in marks {
-            disc(&mut raster.rgb, size, local(p), radius, colour);
+            disc(buffer, size, local(p), radius, colour);
         }
     }
     let buffer = raster.rgb;
+    // A kept tile's pixels as blue, green, red.
+    let tile_bytes = |n: usize| {
+        let (tx, ty) = ((n % SIDE - low[0]) * TILE, (n / SIDE - low[1]) * TILE);
+        let mut out = Vec::with_capacity(TILE * TILE * 3);
+        for y in 0..TILE {
+            for x in 0..TILE {
+                out.extend_from_slice(&buffer[(ty + y) * size[0] + tx + x]);
+            }
+        }
+        out
+    };
     let mut file = Vec::with_capacity(16 + 2 * SIDE * SIDE + tiles.len() * TILE * TILE * 3);
     file.extend_from_slice(MAGIC);
     file.extend_from_slice(&0u32.to_le_bytes());
@@ -257,15 +291,124 @@ fn picture_of(
         file.extend_from_slice(&word.to_le_bytes());
     }
     for &n in &tiles {
-        let (tx, ty) = ((n % SIDE - low[0]) * TILE, (n / SIDE - low[1]) * TILE);
-        for y in 0..TILE {
-            for x in 0..TILE {
-                let [r, g, b] = buffer[(ty + y) * size[0] + tx + x];
-                file.extend_from_slice(&[b, g, r]);
+        for p in tile_bytes(n).chunks(3) {
+            file.extend_from_slice(&[p[2], p[1], p[0]]);
+        }
+    }
+    let page = match land {
+        Some(land) => page_map(drawn, land)?,
+        None => Map::default(),
+    };
+    Ok(Made { file, page })
+}
+
+/// The page's copy of the map: the same art drawn at the scale that fits the route into the room
+/// the page fits its maps from, over the tiles within a blob's reach of the route, with the route's
+/// two ends placed. The game's page maps are its minimap's art at another scale too.
+fn page_map(drawn: &RouteDrawn, land: &Land) -> Result<Map, EditError> {
+    let (mut low, mut high) = ([f64::MAX; 2], [f64::MIN; 2]);
+    for p in drawn.route.iter().chain(land.roads.iter().flatten()) {
+        for k in 0..2 {
+            low[k] = low[k].min(p[k]);
+            high[k] = high[k].max(p[k]);
+        }
+    }
+    if low[0] > high[0] {
+        return Err(EditError::new("a map of no route"));
+    }
+    let (wide, tall) = ((high[0] - low[0]).max(1.0), (high[1] - low[1]).max(1.0));
+    // The land reaches this far round the route, in metres.
+    let reach = wide.max(tall) * PAGE_REACH;
+    let room = crate::programs::route_picture::SOURCE_ROOM;
+    let scale = (room.0 as f64 / (wide + 2.0 * reach))
+        .min(room.1 as f64 / (tall + 2.0 * reach))
+        .min(PAGE_MOST_SCALE);
+    let tiles = [
+        (((wide + 2.0 * reach) * scale / TILE as f64).ceil() as usize).max(1),
+        (((tall + 2.0 * reach) * scale / TILE as f64).ceil() as usize).max(1),
+    ];
+    let size = [tiles[0] * TILE, tiles[1] * TILE];
+    let view = View {
+        origin: [(reach - low[0]) * scale, (high[1] + reach) * scale],
+        scale,
+    };
+    let mut raster = Raster::filled(size, LAND);
+    raster.line_scale = PAGE_LINE_SCALE;
+    raster.patches(&view, land.patches);
+    raster.roads(&view, land.roads);
+    raster.route(&view, drawn.route);
+    // The tiles the land's blob holds: those whose middle is within the reach of the route.
+    let mut path: Vec<[f64; 2]> = Vec::new();
+    for line in std::iter::once(drawn.route).chain(land.roads.iter().map(Vec::as_slice)) {
+        let pixels: Vec<[f64; 2]> = line.iter().map(|&p| view.pixel(p)).collect();
+        for pair in pixels.windows(2) {
+            let length =
+                ((pair[1][0] - pair[0][0]).powi(2) + (pair[1][1] - pair[0][1]).powi(2)).sqrt();
+            let n = ((length / TILE as f64).ceil() as usize).max(1);
+            for k in 0..n {
+                let t = k as f64 / n as f64;
+                path.push([
+                    pair[0][0] + (pair[1][0] - pair[0][0]) * t,
+                    pair[0][1] + (pair[1][1] - pair[0][1]) * t,
+                ]);
+            }
+        }
+        path.extend(pixels.last());
+    }
+    let reach_px = reach * scale;
+    let mut kept = vec![false; tiles[0] * tiles[1]];
+    for p in &path {
+        let (cx, cy) = ((p[0] / TILE as f64) as i64, (p[1] / TILE as f64) as i64);
+        let span = (reach_px / TILE as f64).ceil() as i64 + 1;
+        for ty in (cy - span).max(0)..=(cy + span).min(tiles[1] as i64 - 1) {
+            for tx in (cx - span).max(0)..=(cx + span).min(tiles[0] as i64 - 1) {
+                let middle = [
+                    (tx as f64 + 0.5) * TILE as f64,
+                    (ty as f64 + 0.5) * TILE as f64,
+                ];
+                if (middle[0] - p[0]).powi(2) + (middle[1] - p[1]).powi(2) <= reach_px.powi(2) {
+                    kept[ty as usize * tiles[0] + tx as usize] = true;
+                }
             }
         }
     }
-    Ok(file)
+    let mut words = vec![0u32; tiles[0] * tiles[1]];
+    let mut pixels = Vec::new();
+    let mut count = 0;
+    for n in (0..kept.len()).filter(|&n| kept[n]) {
+        count += 1;
+        words[n] = count;
+        let (tx, ty) = ((n % tiles[0]) * TILE, (n / tiles[0]) * TILE);
+        for y in 0..TILE {
+            for x in 0..TILE {
+                pixels.extend_from_slice(&raster.rgb[(ty + y) * size[0] + tx + x]);
+            }
+        }
+    }
+    let end = |place: Option<&[f64; 2]>, checkpoint: u32| {
+        place.map(|&p| {
+            let at = view.pixel(p);
+            MapPlace {
+                checkpoint,
+                x: quarters(at[0]),
+                y: quarters(at[1]),
+            }
+        })
+    };
+    let places = [
+        end(drawn.timed.first().or(drawn.route.first()), 0),
+        end(drawn.timed.last().or(drawn.route.last()), 1),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    Ok(Map {
+        width: tiles[0] as u32,
+        height: tiles[1] as u32,
+        words,
+        pixels,
+        places,
+    })
 }
 
 #[cfg(test)]
@@ -371,20 +514,28 @@ mod tests {
             height: 0.0,
         };
         let timed = [route()[3], route()[36]];
-        let file = picture_with_land(
+        let made = picture_with_land(
             &frame,
             &RouteDrawn {
                 route: &route(),
                 timed: &timed,
             },
-            &[land],
+            &Land {
+                patches: &[land],
+                roads: &[vec![[0.0, 60.0], [300.0, 100.0]]],
+            },
         )
         .unwrap();
+        // The page's map is the same art, with fewer tiles and the route's ends placed.
+        assert_eq!(made.page.places.len(), 2);
+        assert!(!made.page.pixels.is_empty());
+        let file = made.file;
         let tiles = &file[16 + 2 * 128 * 128..];
         let has = |c: [u8; 3]| tiles.chunks(3).any(|px| px == [c[2], c[1], c[0]]);
         assert!(has(Material::Water.colour()));
         assert!(has(ROUTE.body));
-        assert!(has(PAPER));
+        assert!(has(LAND));
+        assert!(has(crate::stage_edit::top_view::SIDE_ROAD.body));
     }
 
     #[test]

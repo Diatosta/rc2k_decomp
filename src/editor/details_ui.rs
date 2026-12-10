@@ -420,7 +420,7 @@ pub(super) fn body(ui: &Ui, editor: &mut Editor) {
     ui.separator();
     ui.text_disabled(
         "Sky, light, fog and weather along the stage: the Sections window. The map picture is the \
-         base stage's unless the stage has a menu picture of its own.",
+         base stage's unless the stage has a map of its own.",
     );
     if own {
         pictures_section(ui, editor);
@@ -440,25 +440,20 @@ pub(super) fn body(ui: &Ui, editor: &mut Editor) {
     }
 }
 
-/// The two pictures the editor draws of the stage from above: the stage page's picture and the map
-/// the race draws. Each is shown first and written into the mod only when the player says so.
+/// The map the editor draws of the stage from above: the race's minimap and the stage page's picture,
+/// one map made two ways. Shown first, and written into the mod only when the player says so.
 fn pictures_section(ui: &Ui, editor: &mut Editor) {
-    use super::menu_picture::Kind;
     ui.separator();
-    ui.text("Pictures of the stage from above");
-    if ui.button("Make the menu picture") {
-        editor.pictures.ask = Some(Kind::Menu);
+    ui.text("The stage's map");
+    if ui.button("Make the map") {
+        editor.pictures.ask = true;
     }
     ui.text_disabled(
-        "The stage page's picture (menu.png): the land, the water and the roads drawn as the game's \
-         maps are, fading into the page at the edges. Saved in the mod; the stage must be saved first.",
-    );
-    if ui.button("Make the minimap") {
-        editor.pictures.ask = Some(Kind::Minimap);
-    }
-    ui.text_disabled(
-        "The map drawn in the race's corner (map.sq): the land and water, the side roads, and the \
-         route in red. Needs the places a road line's route carries.",
+        "Draws the stage from above as the game's maps are drawn (paper land, water, side roads \
+         yellow with a black casing, the route red with a glow) and shows it. Saved in the mod as \
+         the race's minimap (map.sq) and as the stage page's picture (menu.png), which is the same \
+         map fitted to the page with a fading edge; the stage must be saved first. Needs the places \
+         a road line's route carries.",
     );
 }
 

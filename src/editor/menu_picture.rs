@@ -1,9 +1,9 @@
-//! "Make the menu picture" and "Make the minimap" (the Stage details window): the stage seen from
-//! above as the game's own stage maps are drawn (`rc2k_core::stage_edit::top_view`), made into the
-//! picture the stage page shows (`menu.png`) or the route map the race draws in its corner
-//! (`map.sq`), shown first, and written into the stage's folder in the mod when the player says
-//! so. A file the stage already has is replaced only after the player agrees. Nothing is made
-//! unless the button is pressed.
+//! "Make the map" (the Stage details window): the stage seen from above as the game's own maps are
+//! drawn (`rc2k_core::stage_edit::top_view`), made once and kept two ways, as the game keeps its
+//! own: the race's minimap (`map.sq`) and the stage page's picture (`menu.png`), which is that same
+//! map fitted to the page with a fading edge. Both are shown first and written into the stage's
+//! folder in the mod when the player says so; a file the stage already has is replaced only after
+//! the player agrees. Nothing is made unless the button is pressed.
 
 use super::state::{Editor, Target};
 use crate::platform::ffi::imgui::ui::{
@@ -15,9 +15,9 @@ use rc2k_core::mods::stage;
 use rc2k_core::stage_edit::check::{CHECK, FIRST, TIMED, route};
 use rc2k_core::stage_edit::describe::{Class, classify};
 use rc2k_core::stage_edit::image::{CHAIN, UNIT, dword, is_drawn};
-use rc2k_core::stage_edit::menu_picture::{self, Scene};
-use rc2k_core::stage_edit::route_map::{self, RouteDrawn};
-use rc2k_core::stage_edit::top_view::{Material, Patch, Raster, View};
+use rc2k_core::stage_edit::menu_picture;
+use rc2k_core::stage_edit::route_map::{self, Land, RouteDrawn};
+use rc2k_core::stage_edit::top_view::{Material, Patch};
 use std::cell::RefCell;
 
 /// The side of the preview's texture, in texels.
@@ -28,51 +28,34 @@ const PAGE: [u8; 3] = [22, 34, 96];
 /// The word at which a checkpoint marker keeps the place it has on the map picture.
 const WORDS: usize = 0x2C;
 
-/// Which of the two files is being made.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    Menu,
-    Minimap,
-}
-
-impl Kind {
-    fn file(self) -> &'static str {
-        match self {
-            Kind::Menu => stage::MENU_PICTURE,
-            Kind::Minimap => stage::MAP,
-        }
-    }
-
-    fn name(self) -> &'static str {
-        match self {
-            Kind::Menu => "menu picture",
-            Kind::Minimap => "minimap",
-        }
-    }
-}
+/// The two files written, in the stage's folder.
+const FILES: [&str; 2] = [stage::MENU_PICTURE, stage::MAP];
 
 /// A picture made and waiting for the player's answer.
 struct Made {
-    kind: Kind,
     stage: String,
-    bytes: Vec<u8>,
+    /// The page's picture and the minimap, as files.
+    page: Vec<u8>,
+    map: Vec<u8>,
     /// The preview's size in texels.
     size: [u32; 2],
-    /// The stage's folder already has the file.
-    replaces: bool,
+    /// The files the stage's folder already has.
+    replaces: Vec<&'static str>,
 }
 
 /// The window's state in an editor.
 #[derive(Default)]
 pub struct State {
     /// A button was pressed: the run loop makes the picture.
-    pub ask: Option<Kind>,
+    pub ask: bool,
     made: Option<Made>,
 }
 
 /// What the stage is seen from above as: its faces and route.
 struct Gathered {
     patches: Vec<Patch>,
+    /// The lines of the road lines: the side roads and the main road under the route.
+    roads: Vec<Vec<[f64; 2]>>,
     route: Vec<[f64; 2]>,
     timed: Vec<[f64; 2]>,
     /// The route's markers that carry a place on the map picture.
@@ -112,6 +95,15 @@ fn gather(race: &Race, editor: &Editor) -> Result<Gathered, String> {
             height,
         });
     }
+    let roads = super::lines::road_lines(editor)
+        .into_iter()
+        .map(|line| {
+            line.points
+                .iter()
+                .map(|p| [f64::from(p.x) / 1000.0, f64::from(p.z) / 1000.0])
+                .collect()
+        })
+        .collect();
     let chain = route(&editor.image, CHAIN);
     let mut places = Vec::new();
     let (mut timed, mut anchors) = (Vec::new(), Vec::new());
@@ -138,90 +130,90 @@ fn gather(race: &Race, editor: &Editor) -> Result<Gathered, String> {
     }
     Ok(Gathered {
         patches,
+        roads,
         route: places,
         timed,
         anchors,
     })
 }
 
-/// The picture or map made for the stage, and kept for the player's answer. Called by the run loop
-/// after a button asked.
+/// The map made for the stage, and kept for the player's answer. Called by the run loop after the
+/// button asked.
 pub(super) fn make(race: &Race, editor: &mut Editor) {
-    let Some(kind) = editor.pictures.ask.take() else {
+    if !std::mem::take(&mut editor.pictures.ask) {
         return;
-    };
-    match try_make(race, editor, kind) {
+    }
+    match try_make(race, editor) {
         Ok(made) => editor.pictures.made = Some(made),
         Err(why) => {
-            editor.message = format!("the {} was not made: {why}", kind.name());
+            editor.message = format!("the map was not made: {why}");
             crate::program_log::log(&format!("editor: {}", editor.message));
         }
     }
 }
 
-/// The remote driver's way of pressing a button: the picture made, and written at once when `save`
+/// The remote driver's way of pressing the button: the map made, and written at once when `save`
 /// (else left on the question). The answer says what happened.
 // Only the remote driver's probe calls it, and a build without the `remote` feature has no probe.
 #[cfg_attr(not(feature = "remote"), allow(dead_code))]
-pub(super) fn remote(race: &Race, editor: &mut Editor, kind: Kind, save: bool) -> String {
-    let made = match try_make(race, editor, kind) {
+pub(super) fn remote(race: &Race, editor: &mut Editor, save: bool) -> String {
+    let made = match try_make(race, editor) {
         Ok(made) => made,
         Err(why) => return format!("not made: {why}"),
     };
+    let note = format!(
+        "made: menu.png {} bytes, map.sq {} bytes (replaces {:?})",
+        made.page.len(),
+        made.map.len(),
+        made.replaces
+    );
     if !save {
-        let note = format!(
-            "made, {} bytes (replaces: {})",
-            made.bytes.len(),
-            made.replaces
-        );
         editor.pictures.made = Some(made);
         return note;
     }
-    match super::save::save_stage_file(&editor.mod_id, &made.stage, made.kind.file(), &made.bytes) {
-        Ok(()) => format!("saved {} bytes as {}", made.bytes.len(), kind.file()),
+    match write(&editor.mod_id, &made) {
+        Ok(()) => format!("saved: {note}"),
         Err(why) => format!("not saved: {why}"),
     }
 }
 
-fn try_make(race: &Race, editor: &Editor, kind: Kind) -> Result<Made, String> {
+fn write(mod_id: &str, made: &Made) -> Result<(), String> {
+    super::save::save_stage_file(mod_id, &made.stage, stage::MENU_PICTURE, &made.page)?;
+    super::save::save_stage_file(mod_id, &made.stage, stage::MAP, &made.map)
+}
+
+fn try_make(race: &Race, editor: &Editor) -> Result<Made, String> {
     let Target::Stage(stage) = &editor.target else {
         return Err("only a stage of a mod keeps one: make the stage first".to_owned());
     };
     let name = stage.name.clone();
     let found = gather(race, editor)?;
-    let (bytes, preview) = match kind {
-        Kind::Menu => {
-            let scene = Scene {
-                patches: &found.patches,
-                route: &found.route,
-                timed: &found.timed,
-            };
-            let picture = menu_picture::render(&scene).ok_or("the stage has nothing to draw")?;
-            let png = menu_picture::png_of(&picture);
-            (png, over_page(&picture))
-        }
-        Kind::Minimap => {
-            let frame = route_map::frame_from_markers(&found.anchors).ok_or(
-                "the stage's route carries no places on a map (only a stage made from a road line has them)",
-            )?;
-            let drawn = RouteDrawn {
-                route: &found.route,
-                timed: &found.timed,
-            };
-            let file =
-                route_map::picture_with_land(&frame, &drawn, &found.patches).map_err(|e| e.0)?;
-            let preview = minimap_preview(&frame, &found, &drawn)?;
-            (file, preview)
-        }
+    let frame = route_map::frame_from_markers(&found.anchors).ok_or(
+        "the stage's route carries no places on a map (only a stage made from a road line has them)",
+    )?;
+    let drawn = RouteDrawn {
+        route: &found.route,
+        timed: &found.timed,
     };
-    let replaces = super::save::stage_file_exists(&editor.mod_id, &name, kind.file())?;
-    let size = [preview.0, preview.1];
-    STORE.with_borrow_mut(|store| store.pending = Some(preview));
+    let land = Land {
+        patches: &found.patches,
+        roads: &found.roads,
+    };
+    let made = route_map::picture_with_land(&frame, &drawn, &land).map_err(|e| e.0)?;
+    let picture = menu_picture::render(&made.page).ok_or("the map has no tile")?;
+    let mut replaces = Vec::new();
+    for file in FILES {
+        if super::save::stage_file_exists(&editor.mod_id, &name, file)? {
+            replaces.push(file);
+        }
+    }
+    let (width, height, rgba) = over_page(&picture);
+    STORE.with_borrow_mut(|store| store.pending = Some((width, height, rgba)));
     Ok(Made {
-        kind,
         stage: name,
-        bytes,
-        size,
+        page: menu_picture::png_of(&picture),
+        map: made.file,
+        size: [width, height],
         replaces,
     })
 }
@@ -238,61 +230,6 @@ fn over_page(picture: &rc2k_core::programs::route_picture::RoutePicture) -> (u32
         rgba.push(255);
     }
     (picture.width as u32, picture.height as u32, rgba)
-}
-
-/// The minimap's land and route in a picture small enough for the preview texture, the map's own
-/// scale halved as often as it takes.
-fn minimap_preview(
-    frame: &route_map::MapFrame,
-    found: &Gathered,
-    drawn: &RouteDrawn,
-) -> Result<(u32, u32, Vec<u8>), String> {
-    let (mut low, mut high) = ([f64::MAX; 2], [f64::MIN; 2]);
-    for p in drawn.route {
-        let px = frame.pixel(*p);
-        for k in 0..2 {
-            low[k] = low[k].min(px[k]);
-            high[k] = high[k].max(px[k]);
-        }
-    }
-    let margin = 40.0;
-    let origin = [low[0] - margin, low[1] - margin];
-    let size = [
-        (high[0] - low[0] + 2.0 * margin).ceil() as usize,
-        (high[1] - low[1] + 2.0 * margin).ceil() as usize,
-    ];
-    let shrink = size[0].max(size[1]).div_ceil(SIDE as usize).max(1);
-    // The route is drawn at the map's own scale; the preview shows it as it is, then is shrunk.
-    let mut raster = Raster::filled(size, [214, 222, 178]);
-    let view = View::of_frame(frame, origin);
-    raster.patches(&view, &found.patches);
-    raster.route(&view, drawn.route, drawn.timed);
-    let (w, h) = (size[0] / shrink, size[1] / shrink);
-    let mut rgba = Vec::with_capacity(w * h * 4);
-    for y in 0..h {
-        for x in 0..w {
-            let mut sum = [0u32; 3];
-            for dy in 0..shrink {
-                for dx in 0..shrink {
-                    let p = raster.rgb[(y * shrink + dy) * size[0] + x * shrink + dx];
-                    for k in 0..3 {
-                        sum[k] += u32::from(p[k]);
-                    }
-                }
-            }
-            let n = (shrink * shrink) as u32;
-            rgba.extend_from_slice(&[
-                (sum[0] / n) as u8,
-                (sum[1] / n) as u8,
-                (sum[2] / n) as u8,
-                255,
-            ]);
-        }
-    }
-    if w == 0 || h == 0 {
-        return Err("the route is too small to draw".to_owned());
-    }
-    Ok((w as u32, h as u32, rgba))
 }
 
 #[derive(Default)]
@@ -357,8 +294,7 @@ pub(super) fn question(ui: &Ui, editor: &mut Editor) {
             return;
         };
         ui.text(format!(
-            "The {} of the stage {} as the game draws its maps.",
-            made.kind.name(),
+            "The map of the stage {}: the stage page's picture (the race's minimap is this same map).",
             made.stage
         ));
         let room = ui.text_line_height() * 22.0;
@@ -379,19 +315,20 @@ pub(super) fn question(ui: &Ui, editor: &mut Editor) {
                 [1.0; 4],
             );
         }
-        if made.replaces {
+        if !made.replaces.is_empty() {
             ui.text_colored(
                 [1.0, 0.8, 0.35, 1.0],
                 format!(
-                    "The stage already has a {}: saving replaces it.",
-                    made.kind.name()
+                    "The stage already has {}: saving replaces {}.",
+                    made.replaces.join(" and "),
+                    if made.replaces.len() == 1 { "it" } else { "them" }
                 ),
             );
         }
-        if ui.button(if made.replaces {
-            "Replace it"
-        } else {
+        if ui.button(if made.replaces.is_empty() {
             "Save it in the mod"
+        } else {
+            "Replace them"
         }) {
             save = true;
         }
@@ -415,19 +352,9 @@ pub(super) fn question(ui: &Ui, editor: &mut Editor) {
     if leave {
         return;
     }
-    editor.message = match super::save::save_stage_file(
-        &editor.mod_id,
-        &made.stage,
-        made.kind.file(),
-        &made.bytes,
-    ) {
-        Ok(()) => format!(
-            "the {} of {} saved in mods/{}",
-            made.kind.name(),
-            made.stage,
-            editor.mod_id
-        ),
-        Err(why) => format!("the {} was not saved: {why}", made.kind.name()),
+    editor.message = match write(&editor.mod_id, &made) {
+        Ok(()) => format!("the map of {} saved in mods/{}", made.stage, editor.mod_id),
+        Err(why) => format!("the map was not saved: {why}"),
     };
     crate::program_log::log(&format!("editor: {}", editor.message));
 }

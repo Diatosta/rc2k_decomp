@@ -216,9 +216,7 @@ shorter than 8300 bytes sets only the fields it reaches. The stage editor does n
 green, red; [the layout](Map-files)). While the stage is selected the game reads it in place of the base stage's map.
 Where the car is on the map comes from the places the course's route markers carry, so a map is right only for the
 course it was made for. A file the game cannot read shows no map. The stage editor writes one for a stage made around
-a road line, and "Make the minimap" in its Stage details window draws it fuller: the stage's land and
-water in their colours, the side roads thin and orange, and the route red with a yellow glow and the start, splits
-and finish marked, as the game's own maps draw theirs ([Stage editor](Stage-editor#the-menu-picture-and-the-minimap)).
+a road line, and "Make the map" in its Stage details window draws it fuller: paper land, the water and woods of the stage's faces, the side roads yellow with a black casing, and the route red with a yellow glow, as the game's own maps draw theirs ([Stage editor](Stage-editor#the-stages-map)).
 
 ## `menu.png`: the stage's picture on the stage page
 
@@ -226,8 +224,7 @@ and finish marked, as the game's own maps draw theirs ([Stage editor](Stage-edit
 chosen) lays it over its picture of the country, at the top left where the game's own stage maps go, in place of the
 base stage's map; a pixel is mixed in by its alpha, so the picture's edge can fade into the page. Without the file the
 page shows the base stage's picture, as before. A file that is not such a PNG is left out (the page shows the
-base's) and the reason is in `rc2k.log`. The two flags that mark the stage's start and finish on the page are put where a text chunk of the PNG named `rc2k-markers` says (four whole numbers, `x y x y`: the top left corner of each flag's picture, in the picture's pixels); a file without the chunk gets the base stage's flags. The game never makes the file by itself: the stage editor's "Make the menu
-picture" button draws it from the stage and writes it, after showing it and, when the stage already has one, asking.
+base's) and the reason is in `rc2k.log`. The two flags that mark the stage's start and finish on the page are put where a text chunk of the PNG named `rc2k-markers` says (four whole numbers, `x y x y`: the top left corner of each flag's picture, in the picture's pixels); a file without the chunk gets the base stage's flags. The game never makes the file by itself: the stage editor's "Make the map" button draws it from the stage (the same map as the minimap, fitted to the page) and writes it, after showing it and, when the stage already has one, asking.
 
 ## The stage's own pictures
 

@@ -19,7 +19,8 @@ pub enum Material {
     Ice,
     Dust,
     Water,
-    /// A surface the road has (tarmac, gravel, dust, cattle grid): drawn as the side roads are.
+    /// A surface the road has (tarmac, gravel, dust, cattle grid): not drawn by its faces (a road is
+    /// drawn from its line, in the style of the game's maps).
     Road,
     /// A ground the surface byte does not name.
     Other,
@@ -49,16 +50,16 @@ impl Material {
 
     pub fn colour(self) -> [u8; 3] {
         match self {
-            Self::Grass => [132, 176, 92],
-            Self::Rough => [100, 138, 76],
+            Self::Grass => LAND,
+            Self::Rough => [196, 218, 164],
             Self::Gravel => [196, 178, 138],
             Self::Mud => [140, 108, 74],
             Self::Snow => [238, 242, 248],
             Self::Ice => [196, 224, 238],
             Self::Dust => [210, 190, 148],
-            Self::Water => [78, 128, 204],
-            Self::Road => SIDE_ROAD,
-            Self::Other => [148, 168, 118],
+            Self::Water => [128, 176, 228],
+            Self::Road => LAND,
+            Self::Other => LAND,
         }
     }
 
@@ -127,13 +128,17 @@ pub const ROUTE: RoadStyle = RoadStyle {
     body_radius: 0.8,
 };
 
-/// The side roads' colour: orange, as the map's other roads are.
-pub const SIDE_ROAD: [u8; 3] = [244, 184, 70];
+/// The side roads: yellow with a black casing, as the game's maps draw their roads.
+pub const SIDE_ROAD: RoadStyle = RoadStyle {
+    glow: None,
+    edge: [24, 24, 24],
+    edge_radius: 1.6,
+    body: [252, 226, 56],
+    body_radius: 0.6,
+};
 
-/// The marks on the route's timed places: the start, a split, the finish (colour, radius).
-pub const START: ([u8; 3], f64) = ([40, 170, 60], 2.6);
-pub const SPLIT: ([u8; 3], f64) = ([60, 100, 220], 1.8);
-pub const FINISH: ([u8; 3], f64) = ([255, 255, 255], 2.6);
+/// The colour of the land: the paper of the game's maps.
+pub const LAND: [u8; 3] = [228, 234, 190];
 
 /// A picture of `size` pixels being drawn into: its colours, and where a face or a line has been
 /// drawn (what the menu picture keeps and fades the rest of).
@@ -142,7 +147,7 @@ pub struct Raster {
     pub size: [usize; 2],
     pub rgb: Vec<[u8; 3]>,
     pub covered: Vec<bool>,
-    /// How much wider than the styles say lines are drawn (a picture that is shrunk afterwards).
+    /// How much wider than the styles say lines are drawn (a map that is shrunk to the page).
     pub line_scale: f64,
 }
 
@@ -287,7 +292,7 @@ impl Raster {
                 .cmp(&b.material.rank())
                 .then(a.height.total_cmp(&b.height))
         });
-        for patch in order {
+        for patch in order.into_iter().filter(|p| p.material != Material::Road) {
             let c: Vec<[f64; 2]> = patch.corners[..patch.count]
                 .iter()
                 .map(|&p| view.pixel(p))
@@ -314,21 +319,19 @@ impl Raster {
         }
     }
 
-    /// The route (stage places) drawn over everything in the `ROUTE` style, with a mark at each
-    /// timed place (the first is the start, the last the finish).
-    pub fn route(&mut self, view: &View, route: &[[f64; 2]], timed: &[[f64; 2]]) {
+    /// The roads (stage places) drawn in the `SIDE_ROAD` style.
+    pub fn roads(&mut self, view: &View, roads: &[Vec<[f64; 2]>]) {
+        let paths: Vec<Vec<[f64; 2]>> = roads
+            .iter()
+            .map(|r| r.iter().map(|&p| view.pixel(p)).collect())
+            .collect();
+        self.lines(&paths, &SIDE_ROAD);
+    }
+
+    /// The route (stage places) drawn over everything in the `ROUTE` style.
+    pub fn route(&mut self, view: &View, route: &[[f64; 2]]) {
         let path: Vec<[f64; 2]> = route.iter().map(|&p| view.pixel(p)).collect();
         self.lines(&[path], &ROUTE);
-        for (k, &place) in timed.iter().enumerate() {
-            let (colour, radius) = if k == 0 {
-                START
-            } else if k + 1 == timed.len() {
-                FINISH
-            } else {
-                SPLIT
-            };
-            self.disc(view.pixel(place), radius * self.line_scale, colour, 255);
-        }
     }
 }
 
@@ -384,7 +387,7 @@ mod tests {
             ],
         );
         let at = |x: usize, y: usize| raster.rgb[y * 100 + x];
-        assert_eq!(at(5, 95), Material::Grass.colour());
+        assert_eq!(at(5, 95), LAND);
         assert_eq!(at(15, 85), Material::Water.colour());
         assert_eq!(at(60, 40), [0, 0, 0]);
         assert!(raster.covered[95 * 100 + 5] && !raster.covered[40 * 100 + 60]);
@@ -417,32 +420,24 @@ mod tests {
     fn the_route_is_red_over_a_side_road_over_the_land() {
         let mut raster = Raster::filled([100, 100], [0, 0, 0]);
         let land = [[0.0, 0.0], [90.0, 0.0], [0.0, 90.0], [90.0, 90.0]];
-        let strip = [[0.0, 40.0], [90.0, 40.0], [0.0, 42.0], [90.0, 42.0]];
-        raster.patches(
-            &VIEW,
-            &[
-                patch(land, 4, Material::Grass),
-                patch(strip, 4, Material::Road),
-            ],
-        );
-        raster.route(&VIEW, &[[46.0, 0.0], [46.0, 90.0]], &[]);
+        raster.patches(&VIEW, &[patch(land, 4, Material::Grass)]);
+        raster.roads(&VIEW, &[vec![[0.0, 41.0], [90.0, 41.0]]]);
+        raster.route(&VIEW, &[[46.0, 0.0], [46.0, 90.0]]);
         let at = |x: usize, y: usize| raster.rgb[y * 100 + x];
         assert_eq!(at(46, 20), ROUTE.body);
-        assert_eq!(at(10, 100 - 41), SIDE_ROAD);
-        assert_eq!(at(10, 100 - 70), Material::Grass.colour());
+        assert_eq!(at(10, 100 - 41), SIDE_ROAD.body);
+        assert_eq!(at(10, 100 - 41 - 2), SIDE_ROAD.edge);
+        assert_eq!(at(10, 100 - 70), LAND);
         // The glow tints the land beside the route and not the land far off.
-        assert_ne!(at(46 + 2, 20), Material::Grass.colour());
-        assert_eq!(at(46 + 9, 20), Material::Grass.colour());
+        assert_ne!(at(46 + 2, 20), LAND);
+        assert_eq!(at(46 + 9, 20), LAND);
     }
 
     #[test]
-    fn the_timed_places_are_marked_start_split_finish() {
-        let mut raster = Raster::filled([100, 100], [0; 3]);
-        let route = [[10.0, 0.0], [10.0, 80.0]];
-        raster.route(&VIEW, &route, &[[10.0, 0.0], [10.0, 40.0], [10.0, 80.0]]);
-        let at = |x: usize, y: usize| raster.rgb[y * 100 + x];
-        assert_eq!(at(10, 99), START.0);
-        assert_eq!(at(10, 59), SPLIT.0);
-        assert_eq!(at(10, 20), FINISH.0);
+    fn a_road_face_is_not_drawn_its_line_is() {
+        let mut raster = Raster::filled([20, 20], [0; 3]);
+        let strip = [[0.0, 90.0], [10.0, 90.0], [0.0, 92.0], [10.0, 92.0]];
+        raster.patches(&VIEW, &[patch(strip, 4, Material::Road)]);
+        assert!(raster.covered.iter().all(|&c| !c));
     }
 }
