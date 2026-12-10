@@ -178,18 +178,6 @@ pub fn directions_of(order: u8, corners: [Point; 4]) -> Option<(V2, V2)> {
     Some((unit(u), unit(v)))
 }
 
-/// The orientation (an order, `race::faces::ORIENTED`) of a picture laid from the world whose right
-/// and down run as nearly as the eight allow along `want_u` and `want_v`.
-pub fn world_order(want_u: V2, want_v: V2) -> u8 {
-    let (want_u, want_v) = (unit(want_u), unit(want_v));
-    best(|o| {
-        let axes = crate::race::faces::world_axes(o);
-        let along = |a: [i32; 2]| [f64::from(a[0]), f64::from(a[1])];
-        dot(along(axes[0]), want_u) + dot(along(axes[1]), want_v)
-    })
-    .unwrap_or(0)
-}
-
 /// The order, of the eight, that scores highest (the first of equals).
 fn best(score: impl Fn(u8) -> f64) -> Option<u8> {
     (0..8u8)
@@ -425,10 +413,23 @@ pub fn with_mirrored(mut record: Record, axis: MirrorAxis, on: bool, on_page: Pl
     record
 }
 
-/// The record with its picture laid from the world following the faces' orders
-/// (`race::faces::ORIENTED`), so that the faces that carry it can be turned along the roads.
-pub fn with_oriented(mut record: Record) -> Record {
-    record[MIRROR_AT] |= crate::race::faces::ORIENTED as u8;
+/// Where a record keeps the cosine and sine of the turn of a picture laid from the world (two i16,
+/// `race::faces::ROTATION_ONE` for 1, the cosine first); 0 in the game's records.
+pub const ROTATION_AT: usize = 0x3C;
+
+/// The record with its picture, laid from the world, turned so that its right runs along the
+/// direction `(cos, sin)` of the world's x and z (`flipped`: its down the other way): the
+/// `race::faces::ROTATED` bit and the numbers.
+pub fn with_rotation(mut record: Record, cos: i16, sin: i16, flipped: bool) -> Record {
+    use crate::race::faces::{FLIPPED, ROTATED};
+    record[MIRROR_AT] |= ROTATED as u8;
+    if flipped {
+        record[MIRROR_AT] |= FLIPPED as u8;
+    } else {
+        record[MIRROR_AT] &= !(FLIPPED as u8);
+    }
+    record[ROTATION_AT..ROTATION_AT + 2].copy_from_slice(&cos.to_le_bytes());
+    record[ROTATION_AT + 2..ROTATION_AT + 4].copy_from_slice(&sin.to_le_bytes());
     record
 }
 

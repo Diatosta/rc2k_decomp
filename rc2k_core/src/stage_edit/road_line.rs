@@ -40,7 +40,7 @@ use super::placement;
 use super::road_ford::{self, Dip, FordPlan, MOST_LIFT, WET_FROM};
 use super::road_hub;
 use super::road_junction::{self, Plan};
-use super::road_looks::{self, PictureTurns};
+use super::road_looks::{self, PictureAngle, PictureTurns};
 use super::road_sections::{Along, Cross, EASE, RoadSection};
 use super::road_work::RoadWork;
 use super::route_map::{self, RouteDrawn};
@@ -249,6 +249,9 @@ pub struct Built {
     /// The checkpoints between the start line and the finish line, and the splits.
     pub span: usize,
     pub splits: usize,
+    /// The faces whose picture is laid from the world and turned to lie along their road, and how:
+    /// their texture is the base one until `Textures::lay_pictures` gives each the turned texture.
+    pub pictures: Vec<(usize, PictureAngle)>,
 }
 
 /// The least radius of a bend of road `road`, in metres: the road's half width and `CORNER_EDGE`.
@@ -1296,6 +1299,9 @@ pub(super) struct LaidFace {
     pub corners: [u32; 4],
     pub look: Look,
     pub band: Band,
+    /// For a face of a junction with its picture laid from the world: how the picture is turned to
+    /// lie along its road (the face's texture is then the base one: `Built::pictures`).
+    pub angle: Option<PictureAngle>,
 }
 
 /// A road laid as points and faces, before the stage is put together.
@@ -2238,6 +2244,7 @@ pub(super) fn lay(
                 corners,
                 look,
                 band: what,
+                angle: None,
             });
         }
     }
@@ -2523,6 +2530,7 @@ fn lay_water(
                 ],
                 look,
                 band: Band::Water,
+                angle: None,
             });
         }
     }
@@ -2652,11 +2660,15 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
     };
     image.points.reserve(2 * count + 4 * count / CAMERA_EVERY);
     let mut bands: Vec<Band> = Vec::with_capacity(resolved.faces.len());
+    let mut pictures: Vec<(usize, PictureAngle)> = Vec::new();
     for face in &resolved.faces {
         image
             .faces
             .push(AddedFace::new(plain(face.look), face.corners, None).to_bytes());
         bands.push(face.band);
+        if let Some(angle) = face.angle {
+            pictures.push((bands.len() - 1, angle));
+        }
     }
     // The water of every ford, over the roads put together.
     for road_laid in &laid {
@@ -2833,6 +2845,7 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
         length,
         span,
         splits: timed.len() - 2,
+        pictures,
     })
 }
 
@@ -5166,7 +5179,7 @@ mod tests {
             for (turn, along) in [(PictureTurn::Along, true), (PictureTurn::Across, false)] {
                 let made =
                     stage_of(&world(roads.clone(), turn)).unwrap_or_else(|e| panic!("{case}: {e}"));
-                let faces = road_junction::picture_cosines(&made, &[0x91, 0x92]);
+                let faces = road_junction::picture_cosines(&made);
                 assert!(faces.len() > 10, "{case}: {} faces checked", faces.len());
                 // A face in the corner of two road edges lies right to one of them at least.
                 let wrong: Vec<&Vec<f64>> = faces

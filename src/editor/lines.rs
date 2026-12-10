@@ -1176,13 +1176,26 @@ fn apply_road(editor: &mut Editor, line: &Line) {
             return;
         }
     };
-    let laid = road_apply::lay_from(
+    let mut textures = Textures {
+        records: &editor.lines.records,
+        base: &editor.base_table,
+        extras: &mut editor.extras.textures,
+        listed: &listed,
+    };
+    let laid = match road_apply::lay_from(
         &editor.image,
         &editor.session,
         plan,
         output.built,
         output.before,
-    );
+        &mut textures,
+    ) {
+        Ok(laid) => laid,
+        Err(why) => {
+            editor.refuse(format!("not applied: {why}"));
+            return;
+        }
+    };
     // The stage as it is now, to give back when the Apply is undone.
     let snapshot = match snapshot_of(editor) {
         Ok(snapshot) => snapshot,

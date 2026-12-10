@@ -312,8 +312,19 @@ pub fn lay_from(
     session: &Session,
     plan: Plan,
     mut built: Built,
-    before_built: Option<CourseImage>,
-) -> Laid {
+    before_built: Option<Built>,
+    textures: &mut Textures,
+) -> Result<Laid, String> {
+    // The pictures of a junction's faces are turned to their roads: the stage's own textures for
+    // them are made (the roads as they were too, so that both lay the same pictures).
+    textures.lay_pictures(&mut built)?;
+    let before_built = match before_built {
+        Some(mut b) => {
+            textures.lay_pictures(&mut b)?;
+            Some(b.image)
+        }
+        None => None,
+    };
     let before = before_of(image, before_built, plan.was_main);
     let skip = hand_work(session);
     let sculpted = carry_sculpt(
@@ -325,14 +336,14 @@ pub fn lay_from(
         &mut built.image,
     );
     let carried = carry_hand_work(image, &skip, &before, plan.new_ground, &mut built.image);
-    Laid {
+    Ok(Laid {
         roads: plan.roads,
         now: plan.now,
         waiting: plan.waiting,
         built,
         sculpted,
         carried,
-    }
+    })
 }
 
 /// The stage of `image` and `session` made again for an Apply of road line `applied`: the roads
@@ -347,14 +358,20 @@ pub fn lay(
     let plan = plan(image, session, textures, applied)?;
     let for_build: Vec<(&Line, Road)> = plan.now.iter().map(|(l, r)| (l, *r)).collect();
     let built = road_line::build_stage(&for_build).map_err(|e| e.0)?;
-    let before_built = plan.was_main.and_then(|_| built_image(&plan.was));
-    Ok(lay_from(image, session, plan, built, before_built))
+    let before_built = plan.was_main.and_then(|_| built_of(&plan.was));
+    lay_from(image, session, plan, built, before_built, textures)
 }
 
 /// The stage the roads `was` build, if they can still be built.
-fn built_image(was: &[(Line, Road)]) -> Option<CourseImage> {
+fn built_of(was: &[(Line, Road)]) -> Option<Built> {
     let refs: Vec<(&Line, Road)> = was.iter().map(|(l, r)| (l, *r)).collect();
-    road_line::build_stage(&refs).ok().map(|b| b.image)
+    road_line::build_stage(&refs).ok()
+}
+
+/// The course of the stage the roads `was` build, if they can still be built (with the pictures of
+/// its junctions' faces in their base textures: `before` is told of no hand work for them).
+fn built_image(was: &[(Line, Road)]) -> Option<CourseImage> {
+    built_of(was).map(|b| b.image)
 }
 
 /// The course file of the new stage; refused when it is larger than the game's room for a course
@@ -746,7 +763,7 @@ mod tests {
             applied.pin,
             Pin {
                 bytes: 76848,
-                check: 434_855_016,
+                check: 3_023_336_660,
                 message: "Road line 1 built: the stage is made again, 480 m between the start line and the finish line, 60 checkpoints, 1 split(s); the stage's other 1 line(s) are applied again on the new ground (Ctrl+Z takes it back)".to_owned(),
             }
         );

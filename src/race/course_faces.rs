@@ -499,7 +499,7 @@ pub(super) fn face_texture_coordinates(
             u32::from_le_bytes(info_bytes(tables, texture, 0x34)?),
         ],
         mirror: u32::from_le_bytes(info_bytes(tables, texture, 0x38)?),
-        order: (order & 7) as u8,
+        rotation: u32::from_le_bytes(info_bytes(tables, texture, 0x3C)?),
     };
     let mut pairs = [(0u16, 0u16); 4];
     for (k, pair_out) in pairs.iter_mut().enumerate() {

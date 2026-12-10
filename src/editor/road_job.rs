@@ -28,7 +28,7 @@ pub(super) enum Purpose {
 pub(super) struct Output {
     pub built: Built,
     /// The course of the roads as they were (Apply's zero), when there were such roads.
-    pub before: Option<CourseImage>,
+    pub before: Option<Built>,
 }
 
 struct Running {
@@ -123,7 +123,7 @@ impl RoadJobs {
                         let refs: Vec<(&Line, Road)> = was.iter().map(|(l, r)| (l, *r)).collect();
                         // The roads as they were may no longer be buildable: no zero then.
                         match road_line::build_stage_with(&refs, &works[1]) {
-                            Ok(b) => Some(b.image),
+                            Ok(b) => Some(b),
                             Err(why) if was_cancelled(&why) => return Err(why),
                             Err(_) => None,
                         }

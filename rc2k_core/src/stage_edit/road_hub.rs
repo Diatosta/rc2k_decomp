@@ -44,10 +44,9 @@
 use super::EditError;
 use super::image::Point;
 use super::look::Look;
-use super::placement;
 use super::road_junction::LEAST_ANGLE;
 use super::road_line::{Band, Laid, LaidFace, V2, fixed_point};
-use super::road_looks::PictureTurn;
+use super::road_looks::{PictureAngle, PictureTurn};
 use crate::math::portable;
 use std::collections::HashMap;
 
@@ -648,7 +647,13 @@ impl Builder {
     }
 
     /// A face of the vertices of `ring` (a loop of three or four), facing up.
-    fn face(&mut self, ring: &[Vert], look: Look, band: Band) -> Result<(), EditError> {
+    fn face(
+        &mut self,
+        ring: &[Vert],
+        look: Look,
+        band: Band,
+        angle: Option<PictureAngle>,
+    ) -> Result<(), EditError> {
         let mut ids: Vec<u32> = Vec::with_capacity(4);
         let mut kept: Vec<Vert> = Vec::with_capacity(4);
         for v in ring {
@@ -706,8 +711,8 @@ impl Builder {
                     })
                     .map_or(0, |k| (k + 1) % 4);
                 let v = |m: usize| kept[(reflex + m) % 4];
-                self.face(&[v(0), v(1), v(2)], look, band)?;
-                return self.face(&[v(0), v(2), v(3)], look, band);
+                self.face(&[v(0), v(1), v(2)], look, band, angle)?;
+                return self.face(&[v(0), v(2), v(3)], look, band, angle);
             }
         }
         // The outline runs clockwise seen from above (x to the right, z up) for a face that faces up.
@@ -738,6 +743,7 @@ impl Builder {
             corners,
             look,
             band,
+            angle,
         });
         Ok(())
     }
@@ -1219,20 +1225,18 @@ impl Hub {
                     } else {
                         corner
                     };
-                    let (mut look, turn) = if band == Band::Verge {
+                    let (look, turn) = if band == Band::Verge {
                         (looks[leg].verge, looks[leg].verge_turn)
                     } else {
                         (looks[leg].ground, looks[leg].ground_turn)
                     };
-                    if above.contains(&look.texture) {
+                    let angle = if above.contains(&look.texture) {
                         let side = if leg == i { si } else { sj };
-                        if let Some(order) =
-                            oriented_order(&chains[0], &ring, side == 0, band, turn)
-                        {
-                            look.kind = placement::kind_with_order(look.kind, order);
-                        }
-                    }
-                    b.face(&ring, look, band)?;
+                        turned_angle(&chains[0], &ring, side == 0, band, turn)
+                    } else {
+                        None
+                    };
+                    b.face(&ring, look, band, angle)?;
                 }
             }
             // The road's edge between the two near mouths, and where in it each leg's part ends: at
@@ -1295,7 +1299,7 @@ impl Hub {
             road.extend(cut_up(&core, Some(hub)));
         }
         for ring in into_quads(road) {
-            b.face(&ring, road_look, Band::Road)?;
+            b.face(&ring, road_look, Band::Road, None)?;
         }
         Ok(Laid {
             points: b.points,
@@ -1309,19 +1313,19 @@ impl Hub {
     }
 }
 
-/// The orientation of a picture laid from the world on a strip's face `ring` beside the road's edge
+/// The turn of a picture laid from the world on a strip's face `ring` beside the road's edge
 /// `edge` (the polyline of the road's border on this side): the picture's right runs along the edge
 /// and its down towards the road, as a road's own strip lays its verge (the ground's down runs away
 /// from the road on the strip's negative side, as the strip lays that), then turned by `turn`. The
 /// face's side of the road (`positive`: the strip's positive offsets) gives the picture the
 /// handedness the strip has. `None` for a face on its edge or an edge with no length.
-fn oriented_order(
+fn turned_angle(
     edge: &[Vert],
     ring: &[Vert],
     positive: bool,
     band: Band,
     turn: PictureTurn,
-) -> Option<u8> {
+) -> Option<PictureAngle> {
     let c = {
         let n = ring.len() as f64;
         [
@@ -1364,7 +1368,7 @@ fn oriented_order(
         towards
     };
     let (u, v) = turn.directions(along, down);
-    Some(placement::world_order(u, v))
+    Some(PictureAngle::of(u, v))
 }
 
 /// A loop of vertices with no place twice in a row (nor at its two ends).

@@ -30,7 +30,7 @@ use super::road_hub::{
 use super::road_line::{
     Band, Centre, Laid, LaidFace, Prep, Profile, V2, dist, fixed_point, side_of, sub,
 };
-use super::road_looks::{self, PictureTurn};
+use super::road_looks::{self, PictureAngle, PictureTurn};
 use super::road_work::RoadWork;
 use crate::math::portable;
 use std::collections::{HashMap, HashSet};
@@ -340,6 +340,7 @@ impl Patch {
                 corners: [first, first + 1, first + 2, first + 2],
                 look: self.look,
                 band: Band::Road,
+                angle: None,
             });
         }
         for q in &self.verge {
@@ -366,6 +367,7 @@ impl Patch {
                     ..self.verge_look
                 },
                 band: Band::Verge,
+                angle: None,
             });
         }
         Laid {
@@ -2389,6 +2391,7 @@ pub(super) fn resolve(
             corners: e.corners,
             look: e.look,
             band: e.band,
+            angle: None,
         };
         let source = (e.road, e.face);
         let Some(my_rank) = rank(e.band) else {
@@ -2460,6 +2463,7 @@ pub(super) fn resolve(
                             corners,
                             look,
                             band: e.band,
+                            angle: None,
                         },
                         source,
                     ));
@@ -2477,7 +2481,7 @@ pub(super) fn resolve(
     })
 }
 
-/// The pictures of the verge and ground faces laid from the world and oriented (`above`: their
+/// The pictures of the verge and ground faces laid from the world (`above`: their
 /// textures) turned to lie along the road their face was cut from: a piece takes the way the picture
 /// lay on the face it is of (a road's strip, a rounded corner at a mouth), a hub's face the way the
 /// hub gave it (`road_hub`). A piece laid by corners lay as its source's order says, so the
@@ -2496,18 +2500,15 @@ fn orient_world_pictures(
             continue;
         };
         let (l, from) = source;
-        let order = if above.contains(&from.look.texture) {
-            Some(from.look.kind & 7)
+        face.angle = if above.contains(&from.look.texture) {
+            from.angle
         } else {
             placement::directions_of(
                 from.look.kind & 7,
                 from.corners.map(|c| l.points[c as usize]),
             )
-            .map(|(u, v)| placement::world_order(u, v))
+            .map(|(u, v)| PictureAngle::of(u, v))
         };
-        if let Some(order) = order {
-            face.look.kind = placement::kind_with_order(face.look.kind, order);
-        }
     }
 }
 
@@ -2635,6 +2636,7 @@ fn repair(
                         corners,
                         look,
                         band: face.band,
+                        angle: None,
                     },
                     source,
                 ));
@@ -2942,12 +2944,12 @@ fn clip_corners(ids: &[u32], area: impl Fn(u32, u32, u32) -> f64) -> Vec<[usize;
 }
 
 /// For a built stage, how nearly the pictures of the verge and ground faces laid from the world
-/// (`pictures`: their textures) run along the edge of the road they lie against: for each such face
+/// and turned to their roads (`Built::pictures`) run along the edge of the road they lie against: for each such face
 /// that has an edge on a road face's edge (over half a metre of it), the absolute cosines between
 /// the picture's right and the directions of such edges (1 along, 0 across), one list for each face.
 /// Test support.
 #[cfg(test)]
-pub(super) fn picture_cosines(built: &super::road_line::Built, pictures: &[u16]) -> Vec<Vec<f64>> {
+pub(super) fn picture_cosines(built: &super::road_line::Built) -> Vec<Vec<f64>> {
     use super::image::is_drawn;
     let scale = f64::from(UNIT);
     let outline = |corners: Vec<Point>| -> Vec<V2> {
@@ -2990,11 +2992,9 @@ pub(super) fn picture_cosines(built: &super::road_line::Built, pictures: &[u16])
         sign.iter().all(|&c| c >= 1.0e-6) || sign.iter().all(|&c| c <= -1.0e-6)
     };
     let mut out = Vec::new();
-    for band in [Band::Verge, Band::Ground] {
-        for (ring, look) in drawn(band) {
-            if !pictures.contains(&look.texture) {
-                continue;
-            }
+    {
+        for &(n, angle) in &built.pictures {
+            let ring = outline(built.image.corners(&built.image.faces[n]));
             let c = [
                 ring.iter().map(|p| p[0]).sum::<f64>() / ring.len() as f64,
                 ring.iter().map(|p| p[1]).sum::<f64>() / ring.len() as f64,
@@ -3003,8 +3003,7 @@ pub(super) fn picture_cosines(built: &super::road_line::Built, pictures: &[u16])
                 continue;
             }
             let mut face_cosines = Vec::new();
-            let axes = crate::race::faces::world_axes(look.kind & 7);
-            let u = [f64::from(axes[0][0]), f64::from(axes[0][1])];
+            let u = angle.right();
             for k in 0..ring.len() {
                 let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
                 let d = [b[0] - a[0], b[1] - a[1]];
@@ -3192,6 +3191,11 @@ mod tests {
         assert_eq!(alone.image.pack(), together.image.pack());
     }
 
+    /// The cosine of 2 degrees: a picture along an edge has at least this of it; one across it at
+    /// most the sine of 2 degrees.
+    const ALONG: f64 = 0.999_4;
+    const ACROSS: f64 = 0.035;
+
     /// The roads with their ground and verge laid from the world (pictures 0x91 and 0x92 oriented).
     fn from_above(mut roads: Vec<(Line, Road)>) -> Vec<(Line, Road)> {
         for (_, road) in &mut roads {
@@ -3208,12 +3212,12 @@ mod tests {
             vec![main_road(), line(2, &[(380, 150), (300, 2)], false)],
         ] {
             let built = stage(&from_above(roads)).unwrap();
-            let cosines = picture_cosines(&built, &[0x91, 0x92]);
+            let cosines = picture_cosines(&built);
             assert!(cosines.len() > 10, "{} faces checked", cosines.len());
-            // A face in the corner of two roads lies along one of them at least.
+            // A face in the corner of two roads lies along one of them at least, to 2 degrees.
             let off: Vec<&Vec<f64>> = cosines
                 .iter()
-                .filter(|c| c.iter().all(|c| *c < 0.7))
+                .filter(|c| c.iter().all(|c| *c < ALONG))
                 .collect();
             assert!(off.is_empty(), "{off:?} of {}", cosines.len());
         }
@@ -3228,11 +3232,11 @@ mod tests {
         let mut side = line(2, &[(300, 150), (300, 2)], false);
         side.1.turns = main.1.turns;
         let built = stage(&from_above(vec![main, side])).unwrap();
-        let cosines = picture_cosines(&built, &[0x91, 0x92]);
+        let cosines = picture_cosines(&built);
         assert!(cosines.len() > 10, "{} faces checked", cosines.len());
         let off: Vec<&Vec<f64>> = cosines
             .iter()
-            .filter(|c| c.iter().all(|c| *c > 0.7))
+            .filter(|c| c.iter().all(|c| *c > ACROSS))
             .collect();
         assert!(off.is_empty(), "{off:?} of {}", cosines.len());
     }

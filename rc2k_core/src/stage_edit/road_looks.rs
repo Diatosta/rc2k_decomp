@@ -10,8 +10,10 @@ use super::look::Look;
 use super::placement::{self, MAPPING_AT, Record};
 use super::road_line::Road;
 use super::road_sections::{RoadSection, Sidewalks};
-use crate::race::extended_course::{ExtraTexture, Traits};
+use crate::math::portable;
+use crate::race::extended_course::{ExtraTexture, MOST_EXTRA, Traits};
 use crate::race::faces::BYTE_TEXTURES;
+use crate::race::faces::ROTATION_ONE;
 use serde::{Deserialize, Serialize};
 
 type V2 = [f64; 2];
@@ -169,6 +171,50 @@ impl PictureTurns {
     }
 }
 
+/// The whole degrees a picture's turn is told in: pictures within this of each other share a texture.
+const ANGLE_STEPS: u16 = 360;
+
+/// How a picture laid from the world is turned on a face of a junction: its right runs along the
+/// direction `degrees` counter-clockwise from the world's x seen from above (z up), its down at a
+/// right angle to that, or the other way when `flipped`. The turn the face's road has there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PictureAngle {
+    pub degrees: u16,
+    pub flipped: bool,
+}
+
+impl PictureAngle {
+    /// The turn nearest to a picture whose right and down run along `right` and `down` on the
+    /// ground (x and z).
+    pub fn of(right: V2, down: V2) -> Self {
+        let turns = portable::atan2(right[1], right[0]) / std::f64::consts::TAU;
+        let steps = f64::from(ANGLE_STEPS);
+        let degrees = ((turns * steps).round() as i64).rem_euclid(i64::from(ANGLE_STEPS)) as u16;
+        // A proper turn has the down a quarter turn on from the right (z up, clockwise).
+        let flipped = right[0] * down[1] - right[1] * down[0] < 0.0;
+        Self { degrees, flipped }
+    }
+
+    /// The direction of the picture's right.
+    pub fn right(self) -> V2 {
+        let (cos, sin) = self.cos_sin();
+        [
+            f64::from(cos) / ROTATION_ONE as f64,
+            f64::from(sin) / ROTATION_ONE as f64,
+        ]
+    }
+
+    /// The cosine and sine a record holds (`race::faces::ROTATION_ONE` for 1).
+    pub fn cos_sin(self) -> (i16, i16) {
+        let turn = f64::from(self.degrees) / f64::from(ANGLE_STEPS) * std::f64::consts::TAU;
+        let one = ROTATION_ONE as f64;
+        (
+            (portable::cos(turn) * one).round() as i16,
+            (portable::sin(turn) * one).round() as i16,
+        )
+    }
+}
+
 /// The look of the faces of a road's ground beside the road: its picture with the strips' turn
 /// (the ground's picture has no side, so both sides of the road have the same look).
 pub fn strip_look(look: Look) -> Look {
@@ -266,6 +312,48 @@ impl Textures<'_> {
         }
     }
 
+    /// The number of the stage's own texture that is texture `texture` (laid from the world) turned
+    /// as `angle` says, made when it is not there. `None` for a texture that has no info record
+    /// known here (nothing to turn). Refused when the stage has no more room for textures of its own.
+    pub fn turned_to(&mut self, texture: u16, angle: PictureAngle) -> Result<Option<u16>, String> {
+        let record = match usize::from(texture).checked_sub(BYTE_TEXTURES) {
+            Some(extra) => self
+                .extras
+                .get(extra)
+                .and_then(|t| t.record.as_deref().copied()),
+            None => self.record(texture).copied(),
+        };
+        let (Some(record), Some(kind)) = (record, self.kind(usize::from(texture))) else {
+            return Ok(None);
+        };
+        let (cos, sin) = angle.cos_sin();
+        let turned = placement::with_rotation(record, cos, sin, angle.flipped);
+        let made = self
+            .extras
+            .iter()
+            .any(|t| t.kind == kind && t.record.as_deref() == Some(&turned));
+        if !made && self.extras.len() >= MOST_EXTRA {
+            return Err(format!(
+                "the junctions need more pictures turned to lie along their roads than the stage has room for ({MOST_EXTRA} textures of its own, {} used): use fewer junctions or roads that bend, or give the road's ground and verge a picture laid by the faces' corners",
+                self.extras.len()
+            ));
+        }
+        Ok(Some(self.own(kind, Box::new(turned))))
+    }
+
+    /// The textures of the pictures of `built`'s faces that are turned to lie along their roads (its
+    /// `pictures`): each face's picture is replaced by the turned texture of the stage's own.
+    pub fn lay_pictures(&mut self, built: &mut super::road_line::Built) -> Result<(), String> {
+        for &(face, angle) in &built.pictures {
+            let was = Look::of(&built.image.faces[face]);
+            if let Some(texture) = self.turned_to(was.texture, angle)? {
+                Look { texture, ..was }.put(&mut built.image.faces[face]);
+            }
+        }
+        built.pictures.clear();
+        Ok(())
+    }
+
     /// `look` with its picture laid from the world's x and z at about the scale it has on a face of
     /// a road's ground (16 by 8 metres); a texture laid so already keeps its scale. Either way the
     /// picture repeats inside its own place on its texture page, never over the whole page.
@@ -286,11 +374,7 @@ impl Textures<'_> {
             };
             placement::with_mapping(record, placement::mapping_near(here).0)
         };
-        let laid = placement::with_oriented(placement::laid_from_above(
-            mapped,
-            mapped[MAPPING_AT],
-            place,
-        ));
+        let laid = placement::laid_from_above(mapped, mapped[MAPPING_AT], place);
         if laid == record {
             return look;
         }
@@ -427,6 +511,82 @@ mod tests {
     }
 
     #[test]
+    fn a_pictures_turn_is_told_in_whole_degrees_and_keeps_its_handedness() {
+        for degrees in [0.0f64, 17.0, 90.0, 133.0, 271.0, 359.0] {
+            let a = degrees.to_radians();
+            let (right, down) = ([a.cos(), a.sin()], [-a.sin(), a.cos()]);
+            let angle = PictureAngle::of(right, down);
+            assert!(!angle.flipped);
+            let got = angle.right();
+            assert!(
+                (got[0] * right[0] + got[1] * right[1])
+                    .clamp(-1.0, 1.0)
+                    .acos()
+                    .to_degrees()
+                    < 0.6
+            );
+            let mirrored = PictureAngle::of(right, [down[0] * -1.0, down[1] * -1.0]);
+            assert!(mirrored.flipped);
+            assert_eq!(mirrored.degrees, angle.degrees);
+        }
+    }
+
+    #[test]
+    fn a_picture_turned_to_a_road_is_a_texture_of_its_own_made_once_within_the_stages_room() {
+        use crate::race::faces::{FLIPPED, ROTATED};
+        let mut mapped = record(2);
+        mapped[MAPPING_AT] = 2;
+        let records = [(0x57u16, mapped)];
+        let base = base();
+        let mut extras = Vec::new();
+        let mut t = Textures {
+            records: &records,
+            base: &base,
+            extras: &mut extras,
+            listed: &[],
+        };
+        let angle = |degrees, flipped| PictureAngle { degrees, flipped };
+        let first = t.turned_to(0x57, angle(30, false)).unwrap().unwrap();
+        assert_eq!(first, BYTE_TEXTURES as u16);
+        assert_eq!(t.turned_to(0x57, angle(30, false)), Ok(Some(first)));
+        let other = t.turned_to(0x57, angle(31, false)).unwrap().unwrap();
+        let flipped = t.turned_to(0x57, angle(30, true)).unwrap().unwrap();
+        assert_eq!((other, flipped), (first + 1, first + 2));
+        let own = t.extras[usize::from(flipped) - BYTE_TEXTURES]
+            .record
+            .as_deref()
+            .copied()
+            .unwrap();
+        assert_eq!(
+            u32::from(own[placement::MIRROR_AT]) & (ROTATED | FLIPPED),
+            ROTATED | FLIPPED
+        );
+        let (cos, sin) = angle(30, true).cos_sin();
+        assert_eq!(
+            own[placement::ROTATION_AT..placement::ROTATION_AT + 2],
+            cos.to_le_bytes()
+        );
+        assert_eq!(
+            own[placement::ROTATION_AT + 2..placement::ROTATION_AT + 4],
+            sin.to_le_bytes()
+        );
+        // A texture with no record is left as it is, and a turned texture can be turned again.
+        assert_eq!(t.turned_to(0x44, angle(5, false)), Ok(None));
+        assert!(t.turned_to(first, angle(60, false)).unwrap().is_some());
+        // When the stage has no more room, a new turn is refused and the made ones still found.
+        while t.extras.len() < MOST_EXTRA {
+            t.extras.push(ExtraTexture {
+                kind: 5,
+                record: None,
+                traits: Traits::default(),
+            });
+        }
+        let why = t.turned_to(0x57, angle(200, false)).unwrap_err();
+        assert!(why.contains("room") && why.contains("768"), "{why}");
+        assert_eq!(t.turned_to(0x57, angle(30, false)), Ok(Some(first)));
+    }
+
+    #[test]
     fn a_picture_laid_from_the_world_is_turned_once_and_others_are_as_they_are() {
         let records = [(0x44u16, record(2)), (0x57, record(0))];
         let base = base();
@@ -519,10 +679,7 @@ mod tests {
         assert_eq!(laid.verge.texture, 257);
         let above = laid.from_above.expect("named");
         assert_ne!(above.0.texture, laid.ground.texture);
-        // The picture laid from the world is the stage's own copy that follows the faces' turns,
-        // made once for both.
-        assert_eq!(above.0, above.1);
-        assert_eq!(extras.len(), 3);
+        assert_eq!(extras.len(), 2);
     }
 
     #[test]
