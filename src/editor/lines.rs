@@ -1166,7 +1166,9 @@ pub(super) fn build_made(editor: &Editor, id: u32) -> Result<(Made, Extras, Vec<
 pub(super) fn apply(editor: &mut Editor, id: u32) {
     let refusals = editor.status.refusals;
     apply_built(editor, id);
+    // A refusal that names its place is marked there; one that does not rings the line's points.
     if editor.status.refusals != refusals
+        && editor.status.place.is_none()
         && let Some(points) = editor.session.line(id).map(|l| l.points.clone())
     {
         let ground = ground_of(editor);
@@ -1273,7 +1275,7 @@ fn apply_road(editor: &mut Editor, line: &Line) {
     let output = match editor.lines.jobs.take_apply(&inputs) {
         Some(Ok(output)) => output,
         Some(Err(why)) => {
-            editor.refuse(format!("not applied: {why}"));
+            editor.refuse_at(format!("not applied: {}", why.0), why.1);
             return;
         }
         None => {
@@ -1326,6 +1328,7 @@ fn apply_road(editor: &mut Editor, line: &Line) {
             return;
         }
     };
+    editor.lines.preview.set_place(None);
     let dropped = editor.apply_history.applied(snapshot);
     super::panel::sync_timeline(editor);
     editor
@@ -2066,6 +2069,7 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
             WARNING,
             format!("The preview shows the last road that could be made; the road as it is now cannot: {why}"),
         );
+        super::problem_spot::button(ui, editor);
     }
     if editor.lines.preview.on
         && let Some(progress) = editor.lines.jobs.preview_progress()
@@ -3000,6 +3004,7 @@ fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usi
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_colored(WARNING, format!("The road cannot be made as it is: {why}"));
+        super::problem_spot::button(ui, editor);
     }
     if ui.button("Remove the section") {
         edit(editor, |l, _| {

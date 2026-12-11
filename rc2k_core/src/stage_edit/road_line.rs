@@ -46,6 +46,7 @@ use super::road_over::{self, Fade, Fades};
 use super::road_sections::{Along, Cross, EASE, RoadSection};
 use super::road_work::RoadWork;
 use super::route_map::{self, RouteDrawn};
+use super::trouble::Where;
 use crate::math::portable;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -644,6 +645,29 @@ impl Centre {
         let t = (s - a) / (b - a);
         let (p, q) = (self.poly[i - 1], self.poly[i]);
         [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]
+    }
+
+    /// The place `way` metres along the road, as a refusal tells it: the points either side of it
+    /// and where it is on the ground.
+    pub(super) fn spot(&self, way: f64) -> Where {
+        let way = way.clamp(0.0, self.total);
+        let ways: Vec<f64> = self
+            .point_vertex
+            .iter()
+            .filter_map(|&v| self.along.get(v).copied())
+            .collect();
+        Where::along(&ways, way, self.at(way))
+    }
+
+    /// Point `k` of the line, as a refusal tells it.
+    pub(super) fn point_spot(&self, k: usize) -> Where {
+        let way = self
+            .point_vertex
+            .get(k)
+            .and_then(|&v| self.along.get(v))
+            .copied()
+            .unwrap_or(0.0);
+        Where::point(k, self.at(way))
     }
 
     pub(super) fn tangent(&self, s: f64) -> V2 {
@@ -1270,6 +1294,7 @@ fn timed_places(
     step: f64,
     split_every: f64,
     placed: &[f64],
+    spot: &dyn Fn(f64) -> Option<Where>,
 ) -> Result<Vec<usize>, EditError> {
     let least = f64::from(LEAST_SPLIT) / MM;
     let start = RUN_UP;
@@ -1280,11 +1305,15 @@ fn timed_places(
     for (n, &way) in ways.iter().enumerate() {
         let near = |other: f64, what: &str| -> Result<(), EditError> {
             if (way - other).abs() < least {
-                Err(EditError::new(format!(
+                let reason = format!(
                     "the split {way:.0} m along the road is {:.0} m from {what}, splits are at least {least:.0} m apart: move it {:.0} m further away",
                     (way - other).abs(),
                     least - (way - other).abs()
-                )))
+                );
+                Err(match spot(way) {
+                    Some(place) => EditError::at(place, reason),
+                    None => EditError::new(reason),
+                })
             } else {
                 Ok(())
             }
@@ -1367,6 +1396,8 @@ pub(super) struct Laid {
 /// A road ready to be laid: its line's curve, height profile and sections.
 #[derive(Clone, Debug)]
 pub(super) struct Prep {
+    /// The check number of the line.
+    pub id: u32,
     pub label: String,
     pub road: Road,
     pub centre: Centre,
@@ -1398,12 +1429,15 @@ fn fords_of(
         let plan = FordPlan::new(&ford, way, profile.base_at(way));
         let (first, last) = plan.dip.span();
         if first < 0.0 || last > centre.total {
-            return Err(EditError::new(format!(
-                "{label}: the ford at point {} needs {:.0} m of road each side of the point (its bottom and two ramps) and has {:.0} m: move the ford in, make it shallower or shorter",
-                k + 1,
-                (last - first) / 2.0,
-                way.min(centre.total - way).max(0.0)
-            )));
+            return Err(EditError::at(
+                centre.spot(way),
+                format!(
+                    "{label}: the ford at point {} needs {:.0} m of road each side of the point (its bottom and two ramps) and has {:.0} m: move the ford in, make it shallower or shorter",
+                    k + 1,
+                    (last - first) / 2.0,
+                    way.min(centre.total - way).max(0.0)
+                ),
+            ));
         }
         // The water is flat: the road under it may not rise or fall by more than a quarter of the
         // ford's depth over it, or the water would hang over the lower end.
@@ -1411,12 +1445,16 @@ fn fords_of(
         while s <= last {
             let off = (profile.base_at(s) - plan.level).abs();
             if off > plan.dip.depth * MOST_OFF_LEVEL {
-                return Err(EditError::new(format!(
-                    "{label}: the ford at point {} is too steep or uneven for water: the road is {off:.2} m higher or lower {:.0} m along it than at the point, the most is {:.2} m (a quarter of the ford's depth): fix the heights of the points level there, or make the ford deeper",
-                    k + 1,
-                    s.clamp(0.0, centre.total),
-                    plan.dip.depth * MOST_OFF_LEVEL
-                )));
+                let spot = centre.spot(s);
+                return Err(EditError::at(
+                    spot,
+                    format!(
+                        "{label}: the ford at point {} is too steep or uneven for water: the road is {off:.2} m higher or lower {} than at the point, the most is {:.2} m (a quarter of the ford's depth): fix the heights of the points level there, or make the ford deeper",
+                        k + 1,
+                        spot.say(),
+                        plan.dip.depth * MOST_OFF_LEVEL
+                    ),
+                ));
             }
             s += FORD_CHECK_STEP;
         }
@@ -1425,13 +1463,16 @@ fn fords_of(
     for pair in plans.windows(2) {
         let (a, b) = (pair[0].1.dip.span(), pair[1].1.dip.span());
         if b.0 < a.1 + FORD_APART {
-            return Err(EditError::new(format!(
-                "{label}: the fords at points {} and {} are too near each other (their ramps and bottoms need {:.0} m and {:.0} m, and {FORD_APART:.0} m of road between): move one or make them shorter",
-                pair[0].0 + 1,
-                pair[1].0 + 1,
-                a.1 - a.0,
-                b.1 - b.0
-            )));
+            return Err(EditError::at(
+                centre.spot((a.1 + b.0) / 2.0),
+                format!(
+                    "{label}: the fords at points {} and {} are too near each other (their ramps and bottoms need {:.0} m and {:.0} m, and {FORD_APART:.0} m of road between): move one or make them shorter",
+                    pair[0].0 + 1,
+                    pair[1].0 + 1,
+                    a.1 - a.0,
+                    b.1 - b.0
+                ),
+            ));
         }
     }
     let plans: Vec<FordPlan> = plans.into_iter().map(|(_, p)| p).collect();
@@ -1444,13 +1485,17 @@ fn fords_of(
         while s <= last {
             let grade = dipped.slope(s).abs();
             if grade > MOST_GRADE {
-                return Err(EditError::new(format!(
-                    "{label}: the ford {} is too steep: the road would fall or climb at {:.0}% {:.0} m along it, the most is {:.0}%: make the ford shallower, or fix the heights of the points level there",
-                    n + 1,
-                    grade * 100.0,
-                    s.clamp(0.0, centre.total),
-                    MOST_GRADE * 100.0
-                )));
+                let spot = centre.spot(s);
+                return Err(EditError::at(
+                    spot,
+                    format!(
+                        "{label}: the ford {} is too steep: the road would fall or climb at {:.0}% {}, the most is {:.0}%: make the ford shallower, or fix the heights of the points level there",
+                        n + 1,
+                        grade * 100.0,
+                        spot.say(),
+                        MOST_GRADE * 100.0
+                    ),
+                ));
             }
             s += FORD_CHECK_STEP;
         }
@@ -1491,7 +1536,7 @@ fn preps_of(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Vec<Prep>, EditE
     let mut cuts = 0usize;
     for (k, (_, road)) in roads.iter().enumerate() {
         work.reached(PREPARING * k as f64 / roads.len() as f64)?;
-        let prep = Prep::new(&lines[k], road)?;
+        let prep = Prep::new(&lines[k], road).map_err(|e| e.on_line(lines[k].id))?;
         // The cuts the roads need together, counted as each is prepared: a stage of roads that
         // cannot be held is refused before the next road is looked at.
         cuts += least_cuts(prep.length);
@@ -1543,11 +1588,14 @@ impl Prep {
             let Some(mm) = p.radius else { continue };
             let least = least_radius(road);
             if f64::from(mm) / MM < least - 1.0e-6 {
-                return Err(EditError::new(format!(
-                    "{label}, point {}: the bend's radius is {:.1} m, it must be at least {least:.1} m (the road's half width and {CORNER_EDGE:.0} m)",
-                    n + 1,
-                    f64::from(mm) / MM
-                )));
+                return Err(EditError::at(
+                    Where::point(n, p.metres()).on(line.id),
+                    format!(
+                        "{label}, point {}: the bend's radius is {:.1} m, it must be at least {least:.1} m (the road's half width and {CORNER_EDGE:.0} m)",
+                        n + 1,
+                        f64::from(mm) / MM
+                    ),
+                ));
             }
         }
         let points: Vec<LinePoint> = line
@@ -1575,15 +1623,19 @@ impl Prep {
             return Err(EditError::new(main_length_problem(&label, centre.total)));
         }
         if let Some(m) = centre.mitres.iter().find(|m| m.turn > MOST_MITRE_TURN) {
-            return Err(EditError::new(format!(
-                "{label}: the square corner {:.0} m along it turns {:.0} degrees, the most is {:.0}",
-                m.way,
-                m.turn.to_degrees(),
-                MOST_MITRE_TURN.to_degrees()
-            )));
+            let spot = centre.spot(m.way);
+            return Err(EditError::at(
+                spot,
+                format!(
+                    "{label}: the square corner {} turns {:.0} degrees, the most is {:.0}",
+                    spot.say(),
+                    m.turn.to_degrees(),
+                    MOST_MITRE_TURN.to_degrees()
+                ),
+            ));
         }
         let profile = profile_of(&points, &centre)
-            .map_err(|e| EditError::new(format!("{label}: {}", e.0)))?;
+            .map_err(|e| EditError(format!("{label}: {}", e.0), e.1))?;
         let fords = fords_of(&label, &points, &centre, &profile)?;
         let profile = profile.with_dips(fords.iter().map(|f| f.dip).collect());
         let sections = Along::new(road, &section_ways(&points, &centre));
@@ -1594,6 +1646,7 @@ impl Prep {
             .filter_map(|(way, p)| p.split.then_some(way))
             .collect();
         Ok(Self {
+            id: line.id,
             label,
             road: *road,
             centre,
@@ -1840,12 +1893,16 @@ pub(super) fn lay(
         }
     }
     if steepest.0 > MOST_GRADE {
-        return Err(EditError::new(format!(
-            "{label} climbs or falls at {:.0}%, {:.0} m along it: the most is {:.0}%; space the points that fix its heights further apart or fix them nearer each other in height",
-            steepest.0 * 100.0,
-            steepest.1.clamp(0.0, length),
-            MOST_GRADE * 100.0
-        )));
+        let spot = centre.spot(steepest.1);
+        return Err(EditError::at(
+            spot,
+            format!(
+                "{label} climbs or falls at {:.0}%, {}: the most is {:.0}%; space the points that fix its heights further apart or fix them nearer each other in height",
+                steepest.0 * 100.0,
+                spot.say(),
+                MOST_GRADE * 100.0
+            ),
+        ));
     }
     // The ford each cut is in (an index of `fords`) and whether the road is under its water there.
     let in_ford: Vec<Option<usize>> = along
@@ -1868,10 +1925,14 @@ pub(super) fn lay(
                 .iter()
                 .any(|side| side.present && side.kerb > 0.0)
         {
-            return Err(EditError::new(format!(
-                "{label}: the ford {:.0} m along it has a sidewalk beside the road: a ford is laid where the section has none (end the sidewalk before it or start it after)",
-                along[i].clamp(0.0, length)
-            )));
+            let spot = centre.spot(along[i]);
+            return Err(EditError::at(
+                spot,
+                format!(
+                    "{label}: the ford {} has a sidewalk beside the road: a ford is laid where the section has none (end the sidewalk before it or start it after)",
+                    spot.say()
+                ),
+            ));
         }
     }
     let places: Vec<V2> = along.iter().map(|&s| centre.at(s)).collect();
@@ -1979,12 +2040,16 @@ pub(super) fn lay(
         // (A corner with no bend to it, a radius of the half width or less, is a junction's: its
         // hub lays what the road has room for.)
         if a.radius > cross[i].half && cap < edge + CORNER_EDGE.min(a.radius - cross[i].half) {
-            return Err(EditError::new(format!(
-                "{label} bends with a radius of {:.1} m, {:.0} m along it: a bend needs the road's half width ({:.1} m) and its sidewalk, plus {CORNER_EDGE:.0} m",
-                a.radius,
-                s.clamp(0.0, length),
-                cross[i].half
-            )));
+            let spot = centre.spot(s);
+            return Err(EditError::at(
+                spot,
+                format!(
+                    "{label} bends with a radius of {:.1} m, {}: a bend needs the road's half width ({:.1} m) and its sidewalk, plus {CORNER_EDGE:.0} m",
+                    a.radius,
+                    spot.say(),
+                    cross[i].half
+                ),
+            ));
         }
         inner[i][side] = inner[i][side].min(cap);
         cross[i].ground[side] = 0.0;
@@ -2055,24 +2120,30 @@ pub(super) fn lay(
             }
             .min(want);
             if cap + 1.0e-6 < inner + least {
-                return Err(EditError::new(match why {
-                    Limit::Bend(radius) => format!(
-                        "{label} bends with a radius of {radius:.1} m, {:.0} m along it: the road and its verge need a radius of {:.1} m (to make a tight corner, give its point a bend radius of at least {:.1} m)",
-                        along[i].clamp(0.0, length),
-                        (inner + LEAST_GROUND) / INSIDE_SHARE,
-                        cross[i].half + CORNER_EDGE
-                    ),
-                    Limit::Near(d, at) => format!(
-                        "{label} comes within {d:.1} m of itself, {:.0} m and {:.0} m along it: two parts of the road need {:.1} m between them",
-                        along[i].clamp(0.0, length),
-                        at.clamp(0.0, length),
-                        2.0 * (inner + LEAST_GROUND)
-                    ),
-                    Limit::Free => format!(
-                        "{label}: no room for the road at {:.0} m (side {side}: {:.2} m of room, {:.2} m taken by the road and its verge)",
-                        along[i], cap, inner
-                    ),
-                }));
+                let spot = centre.spot(along[i]);
+                return Err(EditError::at(
+                    spot,
+                    match why {
+                        Limit::Bend(radius) => format!(
+                            "{label} bends with a radius of {radius:.1} m, {}: the road and its verge need a radius of {:.1} m (to make a tight corner, give its point a bend radius of at least {:.1} m)",
+                            spot.say(),
+                            (inner + LEAST_GROUND) / INSIDE_SHARE,
+                            cross[i].half + CORNER_EDGE
+                        ),
+                        Limit::Near(d, at) => format!(
+                            "{label} comes within {d:.1} m of itself, {} and {:.0} m along it: two parts of the road need {:.1} m between them",
+                            spot.say(),
+                            at.clamp(0.0, length),
+                            2.0 * (inner + LEAST_GROUND)
+                        ),
+                        Limit::Free => format!(
+                            "{label}: no room for the road {} (side {side}: {:.2} m of room, {:.2} m taken by the road and its verge)",
+                            spot.say(),
+                            cap,
+                            inner
+                        ),
+                    },
+                ));
             }
             ground[i][side] = (cap.min(inner + want) - inner).clamp(least, want);
         }
@@ -2083,6 +2154,7 @@ pub(super) fn lay(
         label,
         length,
         &CutLines {
+            centre,
             places: &places,
             ways: &ways,
             along: &along,
@@ -2172,12 +2244,16 @@ pub(super) fn lay(
         if let (Some(f), Some(water)) = (in_ford[i], layout.water)
             && water.lifted > MOST_LIFT
         {
-            return Err(EditError::new(format!(
-                "{label}: the ground beside the ford {:.0} m along it falls away {:.1} m below the water's level, so the water would have no bank (a ford is laid where the road is within about {:.1} m of the flat ground, the most the bank can be lifted): lower the road there",
-                along[i].clamp(0.0, length),
-                water.lifted,
-                MOST_LIFT + fords[f].dip.depth
-            )));
+            let spot = centre.spot(along[i]);
+            return Err(EditError::at(
+                spot,
+                format!(
+                    "{label}: the ground beside the ford {} falls away {:.1} m below the water's level, so the water would have no bank (a ford is laid where the road is within about {:.1} m of the flat ground, the most the bank can be lifted): lower the road there",
+                    spot.say(),
+                    water.lifted,
+                    MOST_LIFT + fords[f].dip.depth
+                ),
+            ));
         }
         first_point.push(points.len());
         if plan.inside_gap(along[i]) {
@@ -2203,12 +2279,17 @@ pub(super) fn lay(
         // The faces between two cuts pair the cuts' bands one to one: cuts that are laid with
         // other numbers of bands cannot be joined, in any build.
         if layout.looks.len() != layouts[i + 1].looks.len() {
-            return Err(EditError::new(format!(
-                "{label}: its cuts {i} and {} ({way:.1} m along it) have {} and {} bands and cannot be joined",
-                i + 1,
-                layout.looks.len(),
-                layouts[i + 1].looks.len()
-            )));
+            let spot = centre.spot(way);
+            return Err(EditError::at(
+                spot,
+                format!(
+                    "{label}: its cuts {i} and {} ({}) have {} and {} bands and cannot be joined",
+                    i + 1,
+                    spot.say(),
+                    layout.looks.len(),
+                    layouts[i + 1].looks.len()
+                ),
+            ));
         }
         for (band, &(look, what)) in layout.looks.iter().enumerate() {
             let at = |cut: usize, k: usize| (first_point[cut] + k) as u32;
@@ -2250,10 +2331,14 @@ pub(super) fn lay(
                 f64::from(high.unwrap_or(0) - low.unwrap_or(0)) / unit_fixed
             };
             if bound(0) > MOST_FACE_SPAN || bound(2) > MOST_FACE_SPAN {
-                return Err(EditError::new(format!(
-                    "{label}: a face of the road at {:.0} m along it would span more than {MOST_FACE_SPAN} m",
-                    way.clamp(0.0, length)
-                )));
+                let spot = centre.spot(way);
+                return Err(EditError::at(
+                    spot,
+                    format!(
+                        "{label}: a face of the road {} would span more than {MOST_FACE_SPAN} m",
+                        spot.say()
+                    ),
+                ));
             }
             if band == layout.road_band {
                 road_face[i] = Some(faces.len());
@@ -2384,6 +2469,7 @@ fn station_of(
 /// verge ends.
 #[derive(Clone, Copy)]
 struct CutLines<'a> {
+    centre: &'a Centre,
     places: &'a [V2],
     ways: &'a [V2],
     along: &'a [f64],
@@ -2405,6 +2491,7 @@ fn clip_crossings(
     work: &RoadWork,
 ) -> Result<(), EditError> {
     let CutLines {
+        centre,
         places,
         ways,
         along,
@@ -2492,13 +2579,17 @@ fn clip_crossings(
                 continue;
             }
             if cap < inner[i][side] + LEAST_GROUND {
-                return Err(EditError::new(format!(
-                    "{label} comes within {:.1} m of itself, {:.0} m and {:.0} m along it: two parts of the road need {:.1} m between them",
-                    dist(places[i], places[k]),
-                    along[i].clamp(0.0, length),
-                    along[k].clamp(0.0, length),
-                    2.0 * (inner[i][side] + LEAST_GROUND)
-                )));
+                let spot = centre.spot(along[i]);
+                return Err(EditError::at(
+                    spot,
+                    format!(
+                        "{label} comes within {:.1} m of itself, {} and {:.0} m along it: two parts of the road need {:.1} m between them",
+                        dist(places[i], places[k]),
+                        spot.say(),
+                        along[k].clamp(0.0, length),
+                        2.0 * (inner[i][side] + LEAST_GROUND)
+                    ),
+                ));
             }
             ground[i][side] = cap - inner[i][side];
         }
@@ -2670,7 +2761,8 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
         work.reached(share(k))?;
         work.window(share(k), share(k + 1));
         let (from, to, step) = ranges[k];
-        let road_laid = lay(&preps[k], &junctions.plans[k], from, to, step, work)?;
+        let road_laid = lay(&preps[k], &junctions.plans[k], from, to, step, work)
+            .map_err(|e| e.on_line(preps[k].id))?;
         laid_faces += road_laid.faces.len();
         // The faces counted as each road is laid: the rest are not laid once the game cannot hold
         // what is made.
@@ -2814,6 +2906,7 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
         step,
         f64::from(road.split_every) / MM,
         &preps[main].placed_splits,
+        &|way| Some(preps[main].centre.spot(way).on(preps[main].id)),
     )?;
     let chain_places: Vec<V2> = (0..count)
         .map(|k| centre.route_at(checkpoint_way(k)))
@@ -3066,15 +3159,15 @@ mod tests {
         // 1000 m of road, a checkpoint each 7.7 m or so; the spacing is 240 m.
         let (span, length) = (130usize, 1000.0);
         let step = length / span as f64;
-        let spaced = timed_places(span, length, step, 240.0, &[]).unwrap();
+        let spaced = timed_places(span, length, step, 240.0, &[], &|_| None).unwrap();
         assert_eq!(spaced.len(), 2 + 4);
         // A split at 500 m is kept, and the spaced one at 480 m (20 m away) is left out.
-        let placed = timed_places(span, length, step, 240.0, &[500.0]).unwrap();
+        let placed = timed_places(span, length, step, 240.0, &[500.0], &|_| None).unwrap();
         assert!(placed.contains(&(RUN_UP + (500.0 / step).round() as usize)));
         assert_eq!(placed.len(), 2 + 4);
         assert!(placed.windows(2).all(|w| w[0] < w[1]));
         // Only placed splits: the spacing is larger than the road.
-        let only = timed_places(span, length, step, 5000.0, &[300.0, 700.0]).unwrap();
+        let only = timed_places(span, length, step, 5000.0, &[300.0, 700.0], &|_| None).unwrap();
         assert_eq!(only.len(), 4);
     }
 
@@ -3082,19 +3175,20 @@ mod tests {
     fn placed_splits_too_close_are_refused_with_the_metres() {
         let (span, length) = (130usize, 1000.0);
         let step = length / span as f64;
-        let near_start = timed_places(span, length, step, 5000.0, &[60.0]).unwrap_err();
+        let near_start = timed_places(span, length, step, 5000.0, &[60.0], &|_| None).unwrap_err();
         assert!(
             near_start.to_string().contains("from the start"),
             "{near_start}"
         );
         assert!(near_start.to_string().contains("move it 40 m further"));
-        let near_end = timed_places(span, length, step, 5000.0, &[950.0]).unwrap_err();
+        let near_end = timed_places(span, length, step, 5000.0, &[950.0], &|_| None).unwrap_err();
         assert!(near_end.to_string().contains("from the finish"));
-        let two = timed_places(span, length, step, 5000.0, &[500.0, 560.0]).unwrap_err();
+        let two = timed_places(span, length, step, 5000.0, &[500.0, 560.0], &|_| None).unwrap_err();
         assert!(two.to_string().contains("the split before it"));
         // Too many timed places.
         let many: Vec<f64> = (1..=16).map(|k| k as f64 * 110.0).collect();
-        let err = timed_places(span, 2000.0, 2000.0 / span as f64, 5000.0, &many).unwrap_err();
+        let err =
+            timed_places(span, 2000.0, 2000.0 / span as f64, 5000.0, &many, &|_| None).unwrap_err();
         assert!(err.to_string().contains("at most 16"));
     }
 
@@ -3355,6 +3449,86 @@ mod tests {
             why.contains("radius") && why.contains("Road line 1"),
             "{why}"
         );
+    }
+
+    #[test]
+    fn a_bend_refusal_carries_its_place_and_the_points_either_side() {
+        let tight = line(&[
+            (0, 0),
+            (60, 0),
+            (120, 0),
+            (122, 1),
+            (124, 2),
+            (125, 5),
+            (124, 7),
+            (122, 9),
+            (120, 10),
+            (60, 10),
+            (0, 10),
+        ]);
+        let refused = build(&tight, &settings()).unwrap_err();
+        let place = refused.place().expect("a place");
+        assert_eq!(place.line, Some(1));
+        let (a, b) = place.between;
+        assert!(a <= b && b < tight.points.len(), "{place:?}");
+        // The message tells the place with its points, and the place is where the road is (this
+        // road comes back to within 10 m of its own start, which is what is refused).
+        assert!(place.along_m().is_some(), "{place:?}");
+        assert!(
+            refused
+                .0
+                .contains(&format!("between points {} and {}", a + 1, b + 1)),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn a_bend_radius_that_the_sidewalk_leaves_no_room_for_is_placed_at_the_bend() {
+        let mut l = corner(100.0, Some(5.5));
+        for p in &mut l.points {
+            p.section = None;
+        }
+        l.points[0].section = Some(town());
+        let refused = build(&l, &settings()).unwrap_err();
+        let place = refused.place().expect("a place");
+        assert_eq!(place.line, Some(1));
+        assert!(refused.0.contains("radius"), "{refused}");
+        // The bend is at point 5 (the corner's helper puts its points round it).
+        let (a, b) = place.between;
+        assert!(a <= 4 && b >= 4, "{place:?}");
+    }
+
+    #[test]
+    fn a_ford_and_a_height_refusal_carry_their_place() {
+        let mut steep = line(&[(0, 0), (60, 0), (120, 0), (200, 0)]);
+        steep.points[1].height = Some(30_000);
+        let refused = build(&steep, &settings()).unwrap_err();
+        let place = refused.place().expect("a place");
+        let (a, b) = place.between;
+        assert!(a <= 1 && b >= 1 || a <= 2, "{place:?}");
+        assert!(place.along_m().is_some(), "{place:?}");
+        assert!(refused.0.contains("points"), "{refused}");
+    }
+
+    #[test]
+    fn junction_refusals_carry_the_road_they_are_on_and_the_place() {
+        // Two roads that meet at 30 degrees: the arm road's place, between its points.
+        let refused = stage_of(&crossing(30.0, 0)).unwrap_err();
+        let place = refused.place().expect("a place for the sharp angle");
+        assert!(
+            place.line.is_some() && place.along_mm.is_some(),
+            "{place:?}"
+        );
+        assert!(
+            refused.0.contains("between points") || refused.0.contains("at point"),
+            "{refused}"
+        );
+        // Two side roads too close on the main road: the main road's place.
+        let roads = side_roads_along(&[(155, 1), (165, -1)], 3000);
+        let refused = stage_of(&roads).unwrap_err();
+        let place = refused.place().expect("a place for the close junctions");
+        assert_eq!(place.line, Some(roads[0].0.id), "{place:?}");
+        assert!(refused.0.contains("too close"), "{refused}");
     }
 
     #[test]

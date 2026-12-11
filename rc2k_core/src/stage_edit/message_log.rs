@@ -1,6 +1,7 @@
 //! The editor's history of what it said: the last messages of the status line, each with the time
 //! it was said at and whether it was a refusal.
 
+use super::trouble::Where;
 use std::collections::VecDeque;
 
 /// How many messages are kept.
@@ -14,6 +15,8 @@ pub struct Entry {
     pub text: String,
     /// An attempt that did not happen.
     pub refused: bool,
+    /// The place on a road line a refusal is about, to show again from the history.
+    pub place: Option<Where>,
 }
 
 impl Entry {
@@ -41,6 +44,11 @@ impl MessageLog {
 
     /// Keeps `text` as a message of its own.
     pub fn push(&mut self, clock: [u8; 3], text: &str, refused: bool) {
+        self.push_at(clock, text, refused, None);
+    }
+
+    /// Keeps `text` as a message of its own, with the place it is about.
+    pub fn push_at(&mut self, clock: [u8; 3], text: &str, refused: bool, place: Option<Where>) {
         if text.is_empty() {
             return;
         }
@@ -51,6 +59,7 @@ impl MessageLog {
             clock,
             text: text.to_owned(),
             refused,
+            place,
         });
     }
 
@@ -123,6 +132,16 @@ mod tests {
         log.track([0, 0, 2], "no");
         assert_eq!(log.len(), 1);
         assert!(log.newest_first().next().unwrap().refused);
+    }
+
+    #[test]
+    fn a_refusal_keeps_its_place_in_the_history() {
+        let mut log = MessageLog::new();
+        let place = Where::along(&[0.0, 50.0], 20.0, [1.0, 2.0]).on(3);
+        log.push_at([0, 0, 1], "bent", true, Some(place));
+        log.push([0, 0, 2], "plain", true);
+        let kept: Vec<_> = log.newest_first().map(|e| e.place).collect();
+        assert_eq!(kept, vec![None, Some(place)]);
     }
 
     #[test]

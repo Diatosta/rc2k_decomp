@@ -15,6 +15,7 @@ use rc2k_core::stage_edit::pad::PadTracker;
 use rc2k_core::stage_edit::pick::Hit;
 use rc2k_core::stage_edit::selection::COINCIDENT;
 use rc2k_core::stage_edit::session::Session;
+use rc2k_core::stage_edit::trouble::Where;
 use rc2k_core::stage_edit::weld;
 use rc2k_program::editor::calls::HostEditIn;
 use std::collections::BTreeSet;
@@ -857,9 +858,18 @@ impl Editor {
 
     /// An attempt that did not happen: the reason is shown beside the buttons, and in the message.
     pub fn refuse(&mut self, why: impl Into<String>) {
+        self.refuse_at(why, None);
+    }
+
+    /// An attempt that did not happen, about a place of a road line: the place is marked in the
+    /// view, kept with the message in the history, and the status line shows it when clicked.
+    pub fn refuse_at(&mut self, why: impl Into<String>, place: Option<Where>) {
         let why = why.into();
         self.message = why.clone();
-        self.status.refused(&why);
+        self.status.refused(&why, place);
+        if place.is_some() {
+            self.lines.preview.set_place(place);
+        }
         self.refusal = Some(why);
     }
 

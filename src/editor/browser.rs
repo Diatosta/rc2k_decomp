@@ -872,6 +872,7 @@ fn grid(ui: &Ui, editor: &mut Editor, b: &mut Browser, table: &[u32]) {
                 } else {
                     Err(rc2k_core::stage_edit::EditError(
                         "the favourites are full".to_owned(),
+                        None,
                     ))
                 };
                 b.change(did);
@@ -1031,6 +1032,7 @@ fn item_menu(
         } else {
             Err(rc2k_core::stage_edit::EditError(
                 "the favourites are full".to_owned(),
+                None,
             ))
         };
         b.change(did);

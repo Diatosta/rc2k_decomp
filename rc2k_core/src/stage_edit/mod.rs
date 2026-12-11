@@ -87,6 +87,7 @@ pub mod thumbnail;
 pub mod timeline;
 pub mod top_view;
 pub mod tour;
+pub mod trouble;
 pub mod ui_scale;
 pub mod view;
 pub mod wall_columns;
@@ -99,11 +100,40 @@ pub mod workspaces;
 
 /// Why an edit, a list or a file is refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct EditError(pub String);
+pub struct EditError(pub String, pub Option<trouble::Where>);
 
 impl EditError {
-    pub(crate) fn new(reason: impl Into<String>) -> Self {
-        Self(reason.into())
+    pub fn new(reason: impl Into<String>) -> Self {
+        Self(reason.into(), None)
+    }
+
+    /// What a build that stopped without telling why is refused with.
+    pub fn ended_without_answer() -> Self {
+        Self::new("the road build ended without an answer")
+    }
+
+    /// A refusal that is about a place of a road line (the reason tells it in words too).
+    pub(crate) fn at(place: trouble::Where, reason: impl Into<String>) -> Self {
+        Self(reason.into(), Some(place))
+    }
+
+    /// The place the refusal is about, when it has one.
+    pub fn place(&self) -> Option<trouble::Where> {
+        self.1
+    }
+
+    /// The refusal with `place` as its own when it has none yet.
+    pub(crate) fn or_at(mut self, place: trouble::Where) -> Self {
+        self.1.get_or_insert(place);
+        self
+    }
+
+    /// The refusal with its place on line `id`, unless the place already names a line.
+    pub(crate) fn on_line(mut self, id: u32) -> Self {
+        if let Some(place) = self.1.as_mut() {
+            place.line.get_or_insert(id);
+        }
+        self
     }
 }
 
