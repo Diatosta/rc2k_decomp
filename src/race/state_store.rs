@@ -588,7 +588,7 @@ const SECOND_KEYS: [u8; 12] = [
 ];
 
 /// A race car's settings as the game starts them: the player's race number.
-const fn starting_car(race_number: u32) -> RaceCar {
+pub(crate) const fn starting_car(race_number: u32) -> RaceCar {
     RaceCar {
         tyre: 0,
         brake_balance: 0x32,

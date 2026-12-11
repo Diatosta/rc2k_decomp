@@ -66,7 +66,10 @@ mod tests {
         let (course, places) = course();
         assert_eq!(problem(&StageDetails::default(), &course), None);
         let arcade = |splits: usize| StageDetails {
-            arcade: StageArcade::of_numbers(&vec![30; splits + 1]),
+            arcade: Some(StageArcade {
+                start: 30,
+                extensions: vec![30; splits],
+            }),
             ..StageDetails::default()
         };
         assert_eq!(problem(&arcade(places - 1), &course), None);

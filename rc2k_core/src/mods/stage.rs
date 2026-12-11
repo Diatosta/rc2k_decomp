@@ -566,6 +566,62 @@ mod tests {
         );
     }
 
+    /// Extreme numbers in `[times]` and `[arcade]` end in a reason naming the file and the table,
+    /// never in a panic or a wrapped number; the largest the tables take are taken.
+    #[test]
+    fn the_times_and_the_arcade_clock_hold_extreme_numbers_to_their_limits() {
+        let parse = |tables: &str| {
+            StageDef::parse(
+                &modid(),
+                "flat",
+                &format!("name = \"x\"\nbase = 21\n{tables}"),
+            )
+        };
+        let mut bad = vec![
+            "[times]\nclass = [4294967295, 4294967295, 4294967295, 4294967295]".to_owned(),
+            "[times]\nclass = [0, 0, 0, 0]".to_owned(),
+            "[times]\nclass = [-1, 5, 6, 7]".to_owned(),
+            "[times]\nclass = [4294967296, 5, 6, 7]".to_owned(),
+            "[times]\nfastest = [8640001]".to_owned(),
+            "[times]\nfastest = [100, 100]".to_owned(),
+            "[times]\nfastest = []".to_owned(),
+            "[times]\ngap = 60001".to_owned(),
+            "[times]\ngap = 4294967295".to_owned(),
+            "[times]\nfastest = [1e9]".to_owned(),
+            "[[times.rival]]\nrival = 4294967295\nat = [100]".to_owned(),
+            "[[times.rival]]\nrival = 90\nat = [100]".to_owned(),
+            "[[times.rival]]\nrival = 1\nat = []".to_owned(),
+            "[arcade]\nstart = 0".to_owned(),
+            "[arcade]\nstart = 1000".to_owned(),
+            "[arcade]\nstart = 4294967295".to_owned(),
+            "[arcade]\nstart = 70\nextensions = [0]".to_owned(),
+            "[arcade]\nstart = 70\nextensions = [4294967295]".to_owned(),
+        ];
+        // More times than a stage has timed places.
+        let many: Vec<String> = (1..=16).map(|n| (n * 100).to_string()).collect();
+        bad.push(format!("[times]\nfastest = [{}]", many.join(", ")));
+        bad.push(format!(
+            "[arcade]\nstart = 70\nextensions = [{}]",
+            vec!["30"; 64].join(", ")
+        ));
+        for tables in &bad {
+            let why = parse(tables).unwrap_err();
+            assert!(
+                why.starts_with("stages/flat/stage.toml"),
+                "{tables:?}: {why}"
+            );
+        }
+        let top: Vec<String> = (1..=15).map(|n| (n * 570_000).to_string()).collect();
+        assert!(
+            parse(&format!(
+                "[times]\nclass = [100, 4000000, 6000000, 8640000]\nfastest = [{}]\ngap = 60000",
+                top.join(", ")
+            ))
+            .is_ok()
+        );
+        assert!(parse("[arcade]\nstart = 999\nextensions = [999, 999]").is_ok());
+    }
+
     #[test]
     fn a_stage_sets_its_own_details() {
         let details = StageDetails {
