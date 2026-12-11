@@ -15,7 +15,7 @@ use rc2k_core::stage_edit::commands::Cmd;
 use rc2k_core::stage_edit::handle::{self, Axis};
 use rc2k_core::stage_edit::image::CourseImage;
 use rc2k_core::stage_edit::image::{Point, UNIT, is_drawn};
-use rc2k_core::stage_edit::line_tool::{self, Dragged, corner_of, snapping};
+use rc2k_core::stage_edit::line_tool::{self, Dragged, ReachSide, corner_of, snapping};
 use rc2k_core::stage_edit::lines::{
     Ground, Line, LinePoint, Made, Poles, Spec, Wall, WallPreset, in_world_box, resample, runs,
     wall_follow,
@@ -31,6 +31,7 @@ use rc2k_core::stage_edit::pick::pick;
 use rc2k_core::stage_edit::road_apply;
 use rc2k_core::stage_edit::road_carry;
 use rc2k_core::stage_edit::road_ford::{BANKS, BOTTOMS, DEPTHS, Ford};
+use rc2k_core::stage_edit::road_height;
 use rc2k_core::stage_edit::road_line::{self, Road};
 use rc2k_core::stage_edit::road_looks::{self, Textures};
 use rc2k_core::stage_edit::road_over::{Fade, Fades};
@@ -222,20 +223,25 @@ pub(super) fn choose_line(editor: &mut Editor, id: u32) {
     }
 }
 
-/// Point `n` (from 1) of the line being edited chosen alone (the remote's `editorpoint`-like probe).
-pub(super) fn probe_choose_point(editor: &mut Editor, n: usize) -> String {
+/// Points `n` to `last` (from 1; `n` alone when none) of the line being edited chosen alone (the remote's probe).
+pub(super) fn probe_choose_point(editor: &mut Editor, n: usize, last: Option<usize>) -> String {
     let Some(line) = current(editor) else {
         return "no line is being edited".to_owned();
     };
-    if n == 0 || n > line.points.len() {
-        return format!("point {n} is not on the line");
+    let last = last.unwrap_or(n);
+    if n == 0 || n > last || last > line.points.len() {
+        return format!("points {n} to {last} are not on the line");
     }
-    editor.lines.selected = BTreeSet::from([n - 1]);
-    format!("point {n} chosen")
+    editor.lines.selected = (n - 1..last).collect();
+    if n == last {
+        format!("point {n} chosen")
+    } else {
+        format!("points {n} to {last} chosen")
+    }
 }
 
 /// A button of the Item panel pressed by the remote: `reverse` (Reverse the race direction), `section` (Start a section here, at the
-/// chosen point), `leave-hand-work` (the checkbox of the Lines panel), `forget` (Forget these) or `pick TARGET` (a Pick... button, TARGET in kebab-case as `PickTarget::by_name`) or `give N`
+/// chosen point), `forget` (Forget these) or `pick TARGET` (a Pick... button, TARGET in kebab-case as `PickTarget::by_name`) or `give N`
 /// (texture N clicked in the browser).
 pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
     if what == "section" {
@@ -256,10 +262,6 @@ pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
     if what == "reverse" {
         super::commands::run(editor, Cmd::ReverseLine);
         return editor.message.clone();
-    }
-    if what == "leave-hand-work" {
-        editor.leave_hand_work = !editor.leave_hand_work;
-        return format!("leave the hand work out: {}", editor.leave_hand_work);
     }
     if what == "forget" {
         forget_carried(editor);
@@ -1309,11 +1311,6 @@ fn apply_road(editor: &mut Editor, line: &Line) {
         output.built,
         output.before,
         stored,
-        if editor.leave_hand_work {
-            road_apply::HandWork::Leave
-        } else {
-            road_apply::HandWork::Carry
-        },
     );
     // The stage as it is now, to give back when the Apply is undone.
     let snapshot = match snapshot_of(editor) {
@@ -1347,7 +1344,6 @@ fn apply_road(editor: &mut Editor, line: &Line) {
     editor.rebase = Some(finished.file);
     editor.rebase_lines = finished.side;
     editor.keep_message = true;
-    editor.leave_hand_work = false;
     editor.carry_notes = laid.carried.unplaced;
     editor.carry_count = laid.carried.unplaced_count;
     editor.carry_stuck = laid.carried.stuck;
@@ -2097,17 +2093,6 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
             ),
         );
     }
-    if editor.laid_reference.is_none() && line.built_from.is_some() {
-        let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_colored(
-            WARNING,
-            "This stage kept no record of what its roads laid: an Apply tells hand work from the roads built again now, so faces an older editor laid may show as hand work.",
-        );
-        ui.checkbox(
-            "Leave the stage's hand work out of the next Apply",
-            &mut editor.leave_hand_work,
-        );
-    }
     if editor.carry_count > 0 {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_colored(
@@ -2468,6 +2453,9 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
     if ui.is_mouse_clicked(MouseButton::Right) && ui.is_item_hovered() {
         editor.lines.height = 0.0;
     }
+    if road {
+        bump_options(ui, editor, line, &chosen);
+    }
     if let (Spec::Road(settings), [k]) = (line.spec, chosen.as_slice()) {
         side_road_options(ui, editor, line, settings, *k);
         section_options(ui, editor, line, settings, *k);
@@ -2632,6 +2620,60 @@ fn end_kerb_option(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usi
 
 /// "Split here": the chosen points of the main road are timed places (splits) of the stage, besides
 /// the ones the road's spacing makes.
+/// How the chosen points' fixed heights act on the road: a bump (it eases back to the height the
+/// road would have without it, over a reach each side) or a slope to the next point that fixes one.
+fn bump_options(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[usize]) {
+    let fixed = |k: &&usize| line.points.get(**k).is_some_and(|p| p.height.is_some());
+    let Some(&first) = chosen.iter().find(fixed) else {
+        return;
+    };
+    let p = line.points[first];
+    let mut slope = !p.bump;
+    ui.new_line();
+    if ui.checkbox("Slope to the next##pointslope", &mut slope) {
+        edit(editor, |l, s| line_tool::set_bump(l, s, !slope));
+    }
+    if ui.is_item_hovered() {
+        ui.tooltip_text(
+            "On: the road runs smoothly through this height to the next points that fix one (the \
+             line's ends are at the flat ground). Off (a bump): the height eases back to what the \
+             road would have without it, over the reach each side.",
+        );
+    }
+    if slope {
+        return;
+    }
+    for (label, side, mm) in [
+        (
+            "Reach before (m)##bumpbefore",
+            ReachSide::Before,
+            p.reach_before,
+        ),
+        (
+            "Reach after (m)##bumpafter",
+            ReachSide::After,
+            p.reach_after,
+        ),
+    ] {
+        let mm = mm.unwrap_or(road_height::DEFAULT_REACH);
+        if let Some(mm) = metres_field(ui, label, mm) {
+            let mm = line_tool::typed_reach(f64::from(mm) / 1000.0);
+            edit(editor, |l, s| line_tool::set_reach(l, s, side, mm));
+        }
+    }
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    super::hint::note(
+        ui,
+        "Chosen points next to each other that are bumps make one raised stretch.",
+        "A bump's height eases back to the height the road would have without it over its reach \
+         before and after it, so the road beyond is as it was. Points next to each other that \
+         are all bumps make one stretch: the road runs smoothly between them and eases back at its \
+         ends (the first point's reach before, the last point's after). Where two stretches' reaches \
+         meet the road runs smoothly from one to the other. A junction needs the road within half \
+         a metre of the flat ground, so keep a bump's reach off it.",
+    );
+}
+
 fn split_option(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[usize]) {
     let inner = |k: &&usize| **k > 0 && **k + 1 < line.points.len();
     let mut on = chosen

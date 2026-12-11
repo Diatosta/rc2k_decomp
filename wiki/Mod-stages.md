@@ -599,6 +599,8 @@ Keys of a point (`[[line.points]]`):
 | --- | --- |
 | `x`, `z` | The place on the ground (needed). |
 | `height` | The height, when the point fixes it; else the ground's height. |
+| `bump` | A road's point with a `height`: the height is a bump, which eases back to the height the road would have without it over `reach_before` and `reach_after`; with `bump` false (or missing) the road slopes smoothly through it to the next fixed height. The stage editor sets it for a newly fixed height. Points with `bump` next to each other make one raised stretch. |
+| `reach_before`, `reach_after` | A bump's reach before and after the point, in millimetres, 1000 to 1000000 (30000 when missing). A stretch's ends use its first point's `reach_before` and its last point's `reach_after`. |
 | `smooth` | The line curves through the point (else a corner). |
 | `radius` | The radius of a bend made through the point (not on the ends). |
 | `corner` | A road's square junction corner, with the kerb's radius (not with `radius`, not on the ends). |
@@ -640,7 +642,7 @@ never written).
 - A stage's own picture, `stages/<id>/tx09NN.pcx`: "Add it as a texture". A PCX.
 - Sections, `stages/<id>/sections.toml` and `<name>.look` (for a game stage in `srclvls/level<NN>/`): Save (Ctrl+S) in
   the Sections window; a stage with no sections has neither file. By hand: the toml; a look is a copy of `localdat`.
-- Lines of a stage, `stage_lines/<id>/lines.base`, `lines.toml` and `lines.laid` (what the road lines laid at the last Apply, a course file, which hand work is told from; not needed to open the stage): with the course, when the stage has lines. Not by
+- Lines of a stage, `stage_lines/<id>/lines.base`, `lines.toml` and `lines.laid` (what the road lines laid at the last Apply, a course file, which hand work is told from): with the course, when the stage has lines. Not by
   hand: the first line of `lines.toml` is a check number of the course. A wall line with a pattern of pictures along it has a `pattern` table in its settings
   (the columns, the textures of the columns after the first by layer, and the orders of the pictures).
 - Reference pictures are not written into a mod at all: they may hold personal things, so the editor keeps the list and
