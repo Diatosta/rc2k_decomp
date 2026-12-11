@@ -4,6 +4,7 @@
 
 use crate::platform::ffi::imgui::ui::{MouseButton, Ui, WindowFlags};
 use rc2k_core::stage_edit::window_fit::{contains, fitted};
+use rc2k_core::stage_edit::window_places::Place;
 
 /// What is known of one floating window.
 #[derive(Clone, Copy, Debug, Default)]
@@ -15,6 +16,10 @@ pub struct Float {
     /// Whether the window was folded up to its title bar when last drawn (it then draws nothing and
     /// the toolkit moves it, since `track` does not run).
     pub collapsed: bool,
+    /// The player moved or resized the window and has not let go yet.
+    touched: bool,
+    /// Where the player left the window, once they let go: taken to be remembered.
+    settled: Option<Place>,
 }
 
 impl Float {
@@ -56,12 +61,36 @@ impl Float {
             .then(|| [size[0].min(room[0]), size[1].min(room[1])])
     }
 
+    /// The place the player just left the window at, once (to be remembered).
+    pub fn take_settled(&mut self) -> Option<Place> {
+        self.settled.take()
+    }
+
+    /// Forgets a move not yet taken (the windows were put back at their first places).
+    pub fn forget_settled(&mut self) {
+        self.touched = false;
+        self.settled = None;
+    }
+
     /// Called inside the window: takes note of where it stands, and of a press on its title bar
     /// (the window cannot be moved by the toolkit, which would not stop it at the edge).
     pub fn track(&mut self, ui: &Ui) {
         let (at, size) = (ui.window_pos(), ui.window_size());
-        self.last = Some((at, size));
-        if !ui.is_mouse_down(MouseButton::Left) {
+        let before = self.last.replace((at, size));
+        let down = ui.is_mouse_down(MouseButton::Left);
+        // Only a window that really changed while the button was held counts as moved by the
+        // player (a click on the title bar, or the layout's own placing, does not).
+        if down
+            && before.is_some_and(|(was_at, was_size)| {
+                was_size != size || (self.grab.is_some() && was_at != at)
+            })
+        {
+            self.touched = true;
+        }
+        if !down && std::mem::take(&mut self.touched) {
+            self.settled = Some(Place { at, size });
+        }
+        if !down {
             self.grab = None;
         } else if self.grab.is_none() && ui.is_mouse_clicked(MouseButton::Left) {
             let title = ui.frame_height();

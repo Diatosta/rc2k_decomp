@@ -142,7 +142,7 @@ pub struct State {
     double: bool,
     /// When and where the last press was (a second press soon after, in the same place, is a double click).
     last_click: Option<(Instant, [f32; 2])>,
-    at: super::float::Float,
+    pub(super) at: super::float::Float,
     /// The top reference picture's file, as resolved for the path it is named by.
     picture: Option<(String, Option<PathBuf>)>,
     /// A refusal or a note told in the window's caption.
@@ -285,13 +285,15 @@ fn draw(cache: &Cache, layer: &Layer) -> Canvas {
 pub(super) fn window(ui: &Ui, editor: &mut Editor, layout: &super::layout::Frame) {
     let mut open = true;
     let first = 380.0 * layout.scale;
-    let at = [layout.width * 0.2, layout.top()];
-    let (at, put) = layout.place(&editor.overview_map.at, ui, at, Condition::FirstUseEver);
-    let (size, grown) = layout.sized(
+    let (first_at, first_size) =
+        layout.first_of("map", [layout.width * 0.2, layout.top()], [first, first]);
+    let (at, put) = layout.place(
         &editor.overview_map.at,
-        [first, first],
+        ui,
+        first_at,
         Condition::FirstUseEver,
     );
+    let (size, grown) = layout.sized(&editor.overview_map.at, first_size, Condition::FirstUseEver);
     let flags = editor.overview_map.at.flags()
         | WindowFlags::NO_SCROLLBAR
         | WindowFlags::NO_SCROLL_WITH_MOUSE;
