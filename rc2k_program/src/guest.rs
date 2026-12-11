@@ -362,7 +362,7 @@ pub fn export_call(
     }
 }
 
-/// `rc2k_init` of an interface program: its registrations and pictures as the output block.
+/// `rc2k_init` of an interface program: its registrations and editor modes as the output block.
 #[doc(hidden)]
 pub fn export_init_interface(init: fn() -> Result<InitOut, Failure>, out: *mut u8) -> i32 {
     set_panic_hook();
@@ -462,7 +462,7 @@ macro_rules! program {
 }
 
 /// The exports of an interface program (API 2: menus, pages and the HUD). `$init` is
-/// `fn() -> Result<InitOut, Failure>` (what the program registers and the pictures it lists);
+/// `fn() -> Result<InitOut, Failure>` (what the program registers);
 /// `$call` is `fn(u32, &[u8]) -> Result<Vec<u8>, Failure>`: the handler number the program
 /// registered and the call's input block in, the output block out. The instance lives for the
 /// session, as for `program!`.

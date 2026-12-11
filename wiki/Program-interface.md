@@ -20,10 +20,11 @@ A program of this kind is presentation only. It cannot change a race, and nothin
 | A section of the debug window | `debug.section` | The Teleport tab, in builds that have the debug window |
 | An editor mode | the editor events | The stage editor, in builds that have it |
 
-The other events of the list below (`profile.*`, `progress.changed`) can be registered and their answers are
-checked, but the game calls none of them. The menus of the other places (`main.modes`, `single.rallies`,
-`time_trial.rallies`, `arcade.rallies`, `options.pages`) keep the game's own screens: an entry a program adds there
-is not shown.
+Every event of the list below is called by the game. What the game never called is not in the API (the events
+`profile.loaded`, `profile.closing` and `progress.changed`, the places `main.modes`, `single.rallies`,
+`time_trial.rallies`, `arcade.rallies` and `options.pages`, the query topics 7 to 11, the `Sprite` draw command and the
+list of pictures, the `Paused` view mode, `editor.doc_write`, and a car's `penalty_ms` and `points` in the results): their
+codes are kept free and never come back.
 
 ## The manifest
 
@@ -61,12 +62,11 @@ rc2k_program::interface_program!(init, call);
 - The instance lives for the whole session. A `static` or a `thread_local!` keeps state between calls.
   The state is lost when the instance is made again (see [What stops a program](#what-stops-a-program)).
 
-`InitOut` has three lists:
+`InitOut` has two lists:
 
 | Field | Holds |
 | --- | --- |
 | `registrations` | `Registration { event, handler, param }`: the game calls `handler` for `event`. |
-| `resources` | Paths of pictures, numbered in this order (at most 32). See [Texts and pictures](#texts-and-pictures). |
 | `modes` | Editor modes ([Program editor modes](Program-editor-modes)). |
 
 `param` is `Param::None`, `Param::Place(place)` for `menu.entries`, `Param::Piece("id")` for `hud.frame`, or
@@ -74,8 +74,7 @@ rc2k_program::interface_program!(init, call);
 program started; with `Param::AllRaces` it is told of every race. A race event registered both ways is refused (the
 same event with the same purpose twice), and so is `Param::AllRaces` for any other event.
 A registration is refused (the program does not start) for: an event of the other kind of program, a handler number
-twice, the same event with the same place or piece twice, more than 256 registrations, or a picture path that is not
-a relative game path (no drive, no leading slash, no `..`).
+twice, the same event with the same place or piece twice, or more than 256 registrations.
 
 The output of a handler is a block built by the helpers of `rc2k_program`: `EntriesOut::block()` and
 `Action::block()` give the bytes, `write_draw_list` fills a `BlockWriter`, `Page::write` and `DebugSection::block()`
@@ -96,13 +95,10 @@ in an output is refused.
 | `page.event` | 4 | presentation | none | when the player works a widget of a page |
 | `hud.frame` | 5 | presentation | `Param::Piece` | every frame, for each piece |
 | `debug.section` | 6 | presentation | none | the Teleport tab |
-| `profile.loaded` | 16 | presentation | none | never |
-| `profile.closing` | 17 | presentation | none | never |
 | `race.started` | 18 | presentation | none or `Param::AllRaces` | before each race loads (any mode) |
 | `stage.finished` | 19 | presentation | none or `Param::AllRaces` | after every race, each stage of a championship included |
 | `race.finished` | 20 | presentation | none or `Param::AllRaces` | after a race that is the whole event (single stage, time trial, arcade level) |
 | `rally.finished` | 21 | presentation | none or `Param::AllRaces` | when a championship's finish is run |
-| `progress.changed` | 22 | presentation | none | never |
 | `course.build` | 64 | play | none | when a race or the editor builds a course |
 
 What each is given and what it answers:
@@ -115,11 +111,8 @@ What each is given and what it answers:
 | `page.event` | `PageEventIn`: page, widget token, new `PageValue` | one verb, required |
 | `hud.frame` | `HudFrameIn` | a draw list |
 | `debug.section` | `CourseIn` (the timed places, no cars) | a `DebugSection` |
-| `profile.loaded` | no input record is defined | an optional verb (notices: below) |
 | `stage.finished`, `race.finished`, `rally.finished` | `ResultsIn`: the race's `RaceResults` (below) | an optional verb (notices) |
-| `progress.changed` | no input record is defined; the game does not send it yet | an optional verb (notices) |
 | `race.started` | `StartedIn { token }` | nothing |
-| `profile.closing` | no input record is defined | nothing |
 | `course.build` | the build's input | a course |
 
 `course.build` belongs to the other kind of program, the course builder
@@ -133,12 +126,7 @@ A place is a named list the game fills. The place names are the strings in the f
 | Place | The list | Shown by the game today |
 | --- | --- | --- |
 | `mods.pages` | The mod's own page of the Mods list | Yes |
-| `main.modes` | The main menu's modes | No |
 | `rally.modes` | The rally modes menu (single rally, simulations, arcade, time trial) | Yes |
-| `single.rallies` | The rallies of a single rally | No |
-| `time_trial.rallies` | The rallies of a time trial | No |
-| `arcade.rallies` | The rallies of the arcade mode | No |
-| `options.pages` | The pages of the options | No |
 
 The game asks `menu.entries` when a menu opens, not every frame. The rally modes menu (the "start rally" screen the main menu's first item opens) shows an entry of a program as one more
 object of its carousel after the game's own, named at the bottom by its label (with its reason when it is locked),
@@ -169,8 +157,8 @@ pieces opens its own page; a mod with none of them is switched on and off by Ent
 - `enabled: false` shows the entry greyed.
 
 The game's rows come with the call (`EntriesIn::base`: key and label). The final list is the game's rows with every
-mod's answer put on, in the mods' order. What cannot be hidden or replaced: `main.options`, `options.mods`, and every
-row of `mods.pages`. An answer the game cannot put on the list (a row that is not there, an order key that is not
+mod's answer put on, in the mods' order. Both places keep the game's rows: none of them can be hidden or
+replaced, so `hide` and `replace` are refused in every place today. An answer the game cannot put on the list (a row that is not there, an order key that is not
 there, the same entry key twice, a row hidden or replaced twice) is refused whole: the program is stopped with a
 notice.
 
@@ -199,8 +187,8 @@ What the game refuses (the verb is not carried out, a line goes to the log and t
 - `StartRace`: a description the game cannot start as described (below).
 - `OpenEditor`: see below.
 
-Rights: an event with `ActionRights::None` may return `Nothing` only; `profile.loaded`, `stage.finished`,
-`race.finished`, `rally.finished` and `progress.changed` (notices) may return `Nothing`, `ShowMessage` or `OpenPage`;
+Rights: an event with `ActionRights::None` may return `Nothing` only; `stage.finished`,
+`race.finished` and `rally.finished` (notices) may return `Nothing`, `ShowMessage` or `OpenPage`;
 `menu.pick` and `page.event` may return any verb. A verb outside the rights is refused.
 
 `OpenEditor` opens the stage editor on a mode of the mod's own program and a target. It is allowed only from the pick
@@ -279,14 +267,13 @@ single stage, a time trial, an arcade level), `rally.finished` when a championsh
 | `total_ms`, `splits` | the time and the times at the splits passed, in milliseconds; 0 for a car that did not finish |
 | `retirement` | 0, 1 (stood still) or 2 (broken) |
 | `damage`, `tyre_wear` | the 51 gauges (whole numbers) and the four tyres, as the race left them; a rally's are 0 |
-| `penalty_ms`, `points` | 0: penalties are in the time, the game keeps no points per stage |
 
 The answer may be `Nothing`, `ShowMessage` or `OpenPage` (any other verb is refused: "which a notice cannot do yet").
 An `OpenPage` is not shown over the race: it is kept, and shown when the player is back on that mod's pages, that is, when
 the race was started from one of its pages (`StartRace` from `page.event`). A page asked for in a race the program's pages
 did not start is not shown, and a new race forgets one still waiting. Events are not
 input to a race or a replay: what a program says here cannot change a race, and a replay never calls one. A program
-that returns something the checks refuse is stopped as for any event. `progress.changed` is not sent yet.
+that returns something the checks refuse is stopped as for any event.
 
 `tools/programs/career_probe` is a small program that starts a race with a start state, modifiers and two rivals
 from an entry on the mods page and shows the results message. `tools/programs/career_test` uses all of it, with the
@@ -314,7 +301,7 @@ belongs to the first mod that opens it. The file stays when the mod is taken awa
 
 Anything over a limit is answered with an error code (`BadArgument` for a key, `TooBig` for a size, `Quota` for the
 writes) and changes nothing. The store is read from its file when the program's instance is made, so `rc2k_init` can
-read it (`profile.loaded` is not sent yet), and it is written, whole or not at all, after a call that wrote ends well: the first write at once, then at most once in five seconds (a handler that writes every frame costs the disk a write each few seconds, not each frame), and what is still waiting is written when the mods are read again, when the program stops and when the game ends. A write that fails is tried again later (after five seconds, then twice as long each time up to five minutes) and told to the player once for the whole run of failures.
+read it, and it is written, whole or not at all, after a call that wrote ends well: the first write at once, then at most once in five seconds (a handler that writes every frame costs the disk a write each few seconds, not each frame), and what is still waiting is written when the mods are read again, when the program stops and when the game ends. A write that fails is tried again later (after five seconds, then twice as long each time up to five minutes) and told to the player once for the whole run of failures.
 
 - **A call is all or nothing.** The writes of a call stay only if the call ends well and its reply is accepted. A
   trap, running out of instructions or time, or a reply the game refuses undoes them, and the file is not touched.
@@ -405,17 +392,12 @@ newer version only appends fields. The topics:
 | 4 | `Modes` | yes | mode numbers (1 single rally, 2 time trial, 3 arcade) |
 | 5 | `Settings` | yes: the mod's own settings and the gameplay options a start may name | names |
 | 6 | `MenuState` | in `menu.entries` and `menu.pick` calls only | none |
-| 7 | `ProgressRallies` | no: refused with -8 | |
-| 8 | `ProgressRecords` | no: refused with -8 | |
-| 9 | `ProgressChampionship` | no: refused with -8 | |
-| 10 | `Profile` | no: refused with -8 | |
-| 11 | `Stats` | no: refused with -8 | |
 
 Rallies, stages, cars and modes are the game's own with the mods' after them, in the order the menus show them. A
 game row is `game:N` (its place in the game's table, from 0); a mod's is `modid:name`. Lengths are metres, power
 bhp, mass kilograms; a car's class is `class0` to `class3`. `MenuState` holds the page open, the key of the entry the
 player is on, the number of players and the cars chosen so far. A topic the game has no data for is refused with -8,
-never answered empty. Play handlers (the course builder) may ask only topics 1 to 5.
+never answered empty. Play handlers (the course builder) may ask only topics 1 to 5. Topics 7 to 11 do not exist.
 
 A refused query gives the program a negative code and a line in the log; it never traps the program.
 
@@ -441,7 +423,6 @@ before anything is drawn.
 | `Line` | A line with a width. |
 | `Poly` | A filled convex polygon, 3 to 16 points. A polygon that is not convex is refused. |
 | `Arc` | A ring segment: centre, two radii, two angles (radians, 0 along +x, growing downwards). |
-| `Sprite` | Part of a picture of the program's list. Checked and counted, not drawn. |
 | `Text` | A line in one of the game's fonts: font, text, point, height, alignment, colour. |
 | `Clip`, `EndClip` | Cut what is between them to a rectangle. Clips nest 4 deep. |
 | `Meta` | How long the list is good for and the rate; at most one. |
@@ -454,16 +435,13 @@ Limits of a list:
 - The output is at most 16 KB.
 - A list ends with every clip closed.
 
-### Texts and pictures
+### Texts and shapes
 
 - `Text` takes font 0 (the race's notice letters) or 1 (the same letters in a brighter palette), a height of 6 to 200
   units and at most 64 characters. The fonts have capitals, digits and punctuation: a letter is drawn as a capital, and
   a character that is not ASCII (a letter, digit, punctuation or space) is refused. The letters take the colour and its
   alpha; the outline stays dark. A text is cut to the view's part and its clips and is drawn over the shapes of every
   piece, under the game's own notices.
-- Pictures are listed in `InitOut::resources` and drawn with `Sprite`. A `Sprite` is checked (the picture's number
-  must be one of the list, the rectangles must be numbers in range) and counted, but the game does not draw it: the
-  log says so once for each piece. Draw with shapes and text.
 - Shapes are drawn as flat colour with alpha, in order, cut to the player's part of the view.
 
 ## HUD pieces
@@ -491,7 +469,7 @@ piece, on the game's thread. The input (`HudFrameIn::parse`) holds:
 | Part | Holds |
 | --- | --- |
 | `view` (`HudView`) | Player (0 to 3), view size in units, the player's part, safe inset, aspect, frame number. |
-| | Milliseconds since the piece was last called, race or replay (`ViewMode`; the game never sends its third value, `Paused`), camera, weather. |
+| | Milliseconds since the piece was last called, race or replay (`ViewMode`: race or replay), camera, weather. |
 | `viewed` | The slot of the car the view follows. |
 | `screen` (`HudScreen`) | Where the whole screen lies, in the view's units: `left`, `top`, `width`, `height`. |
 | `bar` (`HudBar`) | Where the game's progress bar's parts lie: `left` and `right`, from the view's left edge. |
@@ -630,7 +608,6 @@ cap of 1.5 ms.
 | Limit | Value |
 | --- | --- |
 | Registrations | 256 |
-| Pictures listed | 32 |
 | Entries added, hidden or replaced in one call | 64 each |
 | Entries of one mod in one place | 512 |
 | Entry key, id | 48 bytes, 80 bytes |

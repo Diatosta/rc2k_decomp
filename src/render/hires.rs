@@ -502,7 +502,7 @@ mod tests {
 
     fn replacement(width: u32, height: u32) -> Arc<Replacement> {
         let rgb = vec![0x40u8; (width * height * 3) as usize];
-        let file = rc2k_core::gfx::png_write::encode_rgb(width, height, &rgb);
+        let file = rc2k_core::gfx::png_write::encode_rgb(width, height, &rgb).unwrap();
         Arc::new(Replacement::new(file, (width, height), (width, height)).unwrap())
     }
 
@@ -534,7 +534,7 @@ mod tests {
     #[test]
     fn a_picture_in_a_corner_is_decoded_onto_its_page() {
         let rgb = vec![0x40u8; 8 * 8 * 3];
-        let file = rc2k_core::gfx::png_write::encode_rgb(8, 8, &rgb);
+        let file = rc2k_core::gfx::png_write::encode_rgb(8, 8, &rgb).unwrap();
         let big = Replacement::new(file, (4, 4), (8, 8)).unwrap();
         assert_eq!((big.width, big.height), (16, 16));
         let page = big.decode().unwrap();
@@ -598,7 +598,7 @@ mod tests {
     #[test]
     fn a_file_of_another_size_than_planned_is_refused() {
         let rgb = vec![0x40u8; 8 * 8 * 3];
-        let file = rc2k_core::gfx::png_write::encode_rgb(8, 8, &rgb);
+        let file = rc2k_core::gfx::png_write::encode_rgb(8, 8, &rgb).unwrap();
         let big =
             Replacement::in_memory(Arc::from(file), (16, 16), (16, 16), (16, 16), None).unwrap();
         assert_eq!(big.decode().err(), Some(rc2k_core::Invalid(FILE_CHANGED)));

@@ -214,6 +214,48 @@ pub struct Cache {
     markers: Vec<Marker>,
 }
 
+/// A drawn face of the course as the views see it from above.
+pub(super) struct Seen {
+    pub class: Class,
+    /// The face's first surface kind, as `surface_of` told.
+    pub surface: Option<u8>,
+    /// The face's corners as shown (a face's first four), `count` of them.
+    pub corners: [Point; 4],
+    pub count: usize,
+    /// The mean height of the corners, in metres.
+    pub height: f64,
+}
+
+/// What a face that is drawn and has three corners or more looks like from above; `None` for any
+/// other. `surface_of` is the face's first surface kind (asked only for the faces that are seen).
+pub(super) fn seen(
+    editor: &Editor,
+    face: &FaceBytes,
+    surface_of: &mut dyn FnMut(&FaceBytes) -> Option<u8>,
+) -> Option<Seen> {
+    if !is_drawn(face) {
+        return None;
+    }
+    let shown = editor.shown_corners(face);
+    if shown.len() < 3 {
+        return None;
+    }
+    let surface = surface_of(face);
+    let count = shown.len().min(4);
+    let mut corners = [[0; 3]; 4];
+    corners[..count].copy_from_slice(&shown[..count]);
+    let height = shown.iter().map(|p| f64::from(p[1])).sum::<f64>()
+        / shown.len() as f64
+        / f64::from(rc2k_core::stage_edit::image::UNIT);
+    Some(Seen {
+        class: classify(&editor.image, face, surface),
+        surface,
+        corners,
+        count,
+        height,
+    })
+}
+
 impl Cache {
     pub(super) fn of(
         editor: &Editor,
@@ -243,30 +285,19 @@ impl Cache {
                 }
                 continue;
             }
-            if !is_drawn(face) {
-                continue;
-            }
-            let shown = editor.shown_corners(face);
-            if shown.len() < 3 {
-                continue;
-            }
-            let class = classify(&editor.image, face, surface_of(face));
-            let Some((base, rank)) = paint(class) else {
+            let Some(seen) = seen(editor, face, surface_of) else {
                 continue;
             };
-            let count = shown.len().min(4);
-            let mut corners = [[0; 3]; 4];
-            corners[..count].copy_from_slice(&shown[..count]);
-            let up = shown.iter().map(|p| f64::from(p[1])).sum::<f64>()
-                / shown.len() as f64
-                / f64::from(rc2k_core::stage_edit::image::UNIT);
+            let Some((base, rank)) = paint(seen.class) else {
+                continue;
+            };
             faces.push(Drawn {
-                colour: shade(base, height_of(up)),
+                colour: shade(base, height_of(seen.height)),
                 rank,
-                road: class == Class::Road,
-                height: up,
-                corners,
-                count,
+                road: seen.class == Class::Road,
+                height: seen.height,
+                corners: seen.corners,
+                count: seen.count,
             });
         }
         Self {

@@ -65,6 +65,7 @@ pub mod picture;
 pub mod place;
 pub mod placement;
 pub mod rally_draft;
+pub mod raster;
 pub mod rebuild;
 pub mod reference_picture;
 pub mod reference_store;

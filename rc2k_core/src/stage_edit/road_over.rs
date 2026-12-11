@@ -8,6 +8,7 @@
 //! lies for an angle between the road and the kerb's face.
 
 use super::over::{OPAQUE, WAY_BITS};
+use super::road_looks::Strip;
 use crate::math::portable;
 use serde::{Deserialize, Serialize};
 
@@ -85,6 +86,57 @@ impl Fades {
     pub fn is_default(&self) -> bool {
         *self == Self::default()
     }
+
+    /// The fade of `band`'s picture over.
+    pub fn of(&self, band: Band) -> Fade {
+        match band {
+            Band::Road => self.road,
+            Band::Verge => self.verge,
+            Band::Ground => self.ground,
+        }
+    }
+
+    /// These fades with `band`'s given `fade`.
+    pub fn with(mut self, band: Band, fade: Fade) -> Self {
+        match band {
+            Band::Road => self.road = fade,
+            Band::Verge => self.verge = fade,
+            Band::Ground => self.ground = fade,
+        }
+        self
+    }
+}
+
+/// The bands of looks a road line and a section both set by texture, picture over and fade (the
+/// sidewalk's looks belong to the sidewalks of a section and are kept apart).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Band {
+    Road,
+    Verge,
+    Ground,
+}
+
+impl Band {
+    /// The bands in the order a panel shows them.
+    pub const ALL: [Band; 3] = [Band::Road, Band::Verge, Band::Ground];
+
+    /// The band's header.
+    pub fn title(self) -> &'static str {
+        match self {
+            Band::Road => "Road",
+            Band::Verge => "Verge",
+            Band::Ground => "Ground",
+        }
+    }
+
+    /// The strip whose picture turns by itself in this band (the road's picture does not turn).
+    pub fn strip(self) -> Option<Strip> {
+        match self {
+            Band::Road => None,
+            Band::Verge => Some(Strip::Verge),
+            Band::Ground => Some(Strip::Ground),
+        }
+    }
 }
 
 /// How far out from the road's edge the top of a kerb `height` high lies when its face makes
@@ -142,6 +194,24 @@ pub fn interpolated(corners: [[f64; 2]; 4], opacity: [u8; 4], triangle: bool, at
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_band_has_its_own_fade_and_only_the_verge_and_the_ground_turn() {
+        let fade = Fade {
+            inner: 9,
+            outer: 200,
+        };
+        for band in Band::ALL {
+            let fades = Fades::default().with(band, fade);
+            for other in Band::ALL {
+                let want = if other == band { fade } else { Fade::default() };
+                assert_eq!(fades.of(other), want);
+            }
+        }
+        assert_eq!(Band::Road.strip(), None);
+        assert_eq!(Band::Verge.strip(), Some(Strip::Verge));
+        assert_eq!(Band::Ground.strip(), Some(Strip::Ground));
+    }
 
     #[test]
     fn a_kerb_is_upright_at_90_degrees_flat_at_180_and_leans_by_its_tangent_between() {

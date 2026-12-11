@@ -2,7 +2,7 @@
 //! texture's picture from.
 
 use super::EditError;
-use crate::gfx::{pcx, png};
+use crate::gfx::{big_picture, pcx, png};
 use crate::mods::looks;
 
 /// The widest and highest picture a texture takes (the game's textures are 256 x 256).
@@ -37,55 +37,31 @@ pub fn size_of(pcx_file: &[u8]) -> (u32, u32) {
     (word(8) - word(4) + 1, word(10) - word(6) + 1)
 }
 
-/// A PNG's size and pixels (red, green, blue a pixel, rows from the top).
+/// A PNG's size and pixels (red, green, blue a pixel, rows from the top), read as the pictures of
+/// the game are (`big_picture`).
 fn decode_png(file: &[u8]) -> Result<(u32, u32, Vec<u8>), EditError> {
     let bad = |e: crate::Invalid| EditError::new(e.0);
-    if file.len() >= 8 && file[..8] != png::SIGNATURE {
+    if !file.starts_with(&png::SIGNATURE) {
         return Err(EditError::new(
             "the file is neither a PCX nor a PNG picture",
         ));
     }
-    let chunks = png::chunks(file).map_err(bad)?.ok_or(EditError::new(
-        "the file is neither a PCX nor a PNG picture",
-    ))?;
-    let (Some(header), Some((start, length))) = (chunks.header, chunks.data) else {
-        return Err(EditError::new("the PNG has no picture data"));
-    };
-    if file.get(0x1C) != Some(&0) {
-        return Err(EditError::new("an interlaced PNG is not taken"));
-    }
-    if header.width > SIDE || header.height > SIDE {
+    let (width, height) = big_picture::size_of(file).map_err(bad)?;
+    if width > SIDE || height > SIDE {
         return Err(EditError::new(format!(
-            "the picture is {} x {} pixels, a texture is at most {SIDE} x {SIDE}",
-            header.width, header.height
+            "the picture is {width} x {height} pixels, a texture is at most {SIDE} x {SIDE}"
         )));
     }
-    let area = png::area_for(&header, MOST_BYTES).map_err(bad)?;
-    let mut rows = vec![0u8; area];
-    let data = file
-        .get(start..start + length)
-        .ok_or(EditError::new("the PNG's data is cut short"))?;
-    png::inflate(data, &mut rows).map_err(bad)?;
-    let (row_bytes, step) = png::row_layout(&header);
-    png::unfilter(&mut rows, row_bytes, header.height, step, &|_| 0).map_err(bad)?;
-    let palette = match (header.colour_type, chunks.palette) {
-        (3, None) => return Err(EditError::new("a palette PNG without its palette")),
-        (3, Some(at)) => Some(&file[at..at + 0x300]),
-        _ => None,
-    };
-    let mut rgb = Vec::with_capacity(3 * (header.width * header.height) as usize);
-    for row in rows.chunks(row_bytes).take(header.height as usize) {
-        match (header.colour_type, palette) {
-            (2, _) => rgb.extend_from_slice(row),
-            (3, Some(palette)) => {
-                for &index in row {
-                    rgb.extend_from_slice(&palette[3 * usize::from(index)..][..3]);
-                }
-            }
-            _ => rgb.extend(row.iter().flat_map(|&grey| [grey; 3])),
-        }
+    if big_picture::has_alpha(file) {
+        return Err(EditError::new("a PNG with alpha is not taken"));
     }
-    Ok((header.width, header.height, rgb))
+    let picture = big_picture::decode_png_unkeyed(file).map_err(bad)?;
+    let rgb = picture
+        .pixels
+        .iter()
+        .flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8])
+        .collect();
+    Ok((picture.width, picture.height, rgb))
 }
 
 /// A 24-bit PCX (three planes, run-length coded) of `width` x `height` pixels of `rgb`.
@@ -166,7 +142,7 @@ mod tests {
                 _ => (n * 11) as u8,
             })
             .collect();
-        let png = crate::gfx::png_write::encode_rgb(5, 3, &rgb);
+        let png = crate::gfx::png_write::encode_rgb(5, 3, &rgb).unwrap();
         let made = to_pcx(&png).unwrap();
         assert_eq!(looks::check("a.pcx", &made), Ok(()));
         assert_eq!(decode(&made), (5, 3, rgb));
@@ -174,11 +150,11 @@ mod tests {
 
     #[test]
     fn a_pcx_is_kept_and_what_cannot_be_used_is_refused() {
-        let png = crate::gfx::png_write::encode_rgb(4, 2, &[9; 24]);
+        let png = crate::gfx::png_write::encode_rgb(4, 2, &[9; 24]).unwrap();
         let pcx_file = to_pcx(&png).unwrap();
         assert_eq!(to_pcx(&pcx_file).unwrap(), pcx_file);
         assert!(to_pcx(b"not a picture").is_err());
-        let big = crate::gfx::png_write::encode_rgb(300, 2, &vec![0; 3 * 600]);
+        let big = crate::gfx::png_write::encode_rgb(300, 2, &vec![0; 3 * 600]).unwrap();
         assert!(to_pcx(&big).unwrap_err().0.contains("at most 256"));
         let mut cut = png.clone();
         cut.truncate(png.len() - 20);

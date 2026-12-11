@@ -83,10 +83,6 @@ pub enum Valid {
     Frames(u32),
 }
 
-/// A sprite is mirrored across or down.
-pub const FLIP_X: u8 = 1;
-pub const FLIP_Y: u8 = 2;
-
 /// A command.
 #[derive(Clone, Debug, PartialEq)]
 pub enum DrawCmd {
@@ -116,14 +112,6 @@ pub enum DrawCmd {
         a0: f32,
         a1: f32,
         color: Rgba,
-    },
-    /// Part of a picture of the program's list, by its number.
-    Sprite {
-        picture: u8,
-        src: RectF,
-        dst: RectF,
-        tint: Rgba,
-        flip: u8,
     },
     /// A line of text in one of the game's fonts: `at` is the point of the line's top the text
     /// is aligned to, `size` the height of the line in units.
@@ -195,7 +183,6 @@ impl DrawCmd {
             DrawCmd::Line { .. } => tag::OUT_DRAW_LINE,
             DrawCmd::Poly { .. } => tag::OUT_DRAW_POLY,
             DrawCmd::Arc { .. } => tag::OUT_DRAW_ARC,
-            DrawCmd::Sprite { .. } => tag::OUT_DRAW_SPRITE,
             DrawCmd::Text { .. } => tag::OUT_DRAW_TEXT,
             DrawCmd::Clip(_) => tag::OUT_DRAW_CLIP,
             DrawCmd::EndClip => tag::OUT_DRAW_END_CLIP,
@@ -244,19 +231,6 @@ impl DrawCmd {
                 write_point(out, centre);
                 out.f32(*r0).f32(*r1).f32(*a0).f32(*a1);
                 write_color(out, color);
-            }
-            DrawCmd::Sprite {
-                picture,
-                src,
-                dst,
-                tint,
-                flip,
-            } => {
-                out.u8(*picture);
-                write_rect(out, src);
-                write_rect(out, dst);
-                write_color(out, tint);
-                out.u8(*flip);
             }
             DrawCmd::Text {
                 font,
@@ -339,13 +313,6 @@ impl DrawCmd {
                 a0: f.f32()?,
                 a1: f.f32()?,
                 color: read_color(f)?,
-            },
-            tag::OUT_DRAW_SPRITE => DrawCmd::Sprite {
-                picture: f.u8()?,
-                src: read_rect(f)?,
-                dst: read_rect(f)?,
-                tint: read_color(f)?,
-                flip: f.u8()?,
             },
             tag::OUT_DRAW_TEXT => DrawCmd::Text {
                 font: f.u8()?,
@@ -454,13 +421,6 @@ mod tests {
                 a0: 0.0,
                 a1: 3.0,
                 color: [0, 255, 0, 255],
-            },
-            DrawCmd::Sprite {
-                picture: 3,
-                src: rect(),
-                dst: rect(),
-                tint: [255; 4],
-                flip: FLIP_X | FLIP_Y,
             },
             DrawCmd::Text {
                 font: 1,

@@ -132,35 +132,17 @@ impl Canvas {
     /// A triangle filled (texel centres inside it or on its edge, so that triangles that share an
     /// edge leave no crack between them). Either winding.
     pub fn triangle(&mut self, a: [f32; 2], b: [f32; 2], c: [f32; 2], colour: [u8; 4]) {
-        let area = edge(a, b, c);
-        if area == 0.0 || !area.is_finite() {
-            return;
-        }
-        let least_x = a[0].min(b[0]).min(c[0]).floor().max(0.0);
-        let least_y = a[1].min(b[1]).min(c[1]).floor().max(0.0);
-        let most_x = a[0].max(b[0]).max(c[0]).ceil().min(self.width as f32 - 1.0);
-        let most_y = a[1]
-            .max(b[1])
-            .max(c[1])
-            .ceil()
-            .min(self.height as f32 - 1.0);
-        if most_x < least_x || most_y < least_y {
-            return;
-        }
-        let sign = area.signum();
-        for y in least_y as u32..=most_y as u32 {
-            let row = y as usize * self.width as usize;
-            for x in least_x as u32..=most_x as u32 {
-                let p = [x as f32 + 0.5, y as f32 + 0.5];
-                if edge(a, b, p) * sign >= 0.0
-                    && edge(b, c, p) * sign >= 0.0
-                    && edge(c, a, p) * sign >= 0.0
-                {
-                    let k = (row + x as usize) * 4;
-                    self.pixels[k..k + 4].copy_from_slice(&colour);
-                }
-            }
-        }
+        let wide = |p: [f32; 2]| [f64::from(p[0]), f64::from(p[1])];
+        let width = self.width as usize;
+        super::raster::cover(
+            [wide(a), wide(b), wide(c)],
+            [width, self.height as usize],
+            0.5,
+            |x, y, _| {
+                let k = (y * width + x) * 4;
+                self.pixels[k..k + 4].copy_from_slice(&colour);
+            },
+        );
     }
 
     /// A quad given in the order that goes round it, filled as two triangles.
@@ -183,11 +165,6 @@ impl Canvas {
             }
         }
     }
-}
-
-/// Twice the signed area of the triangle `a`, `b`, `p`.
-fn edge(a: [f32; 2], b: [f32; 2], p: [f32; 2]) -> f32 {
-    (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
 }
 
 /// The window's view of the map: the world place at the middle of the window and the window's

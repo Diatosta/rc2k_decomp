@@ -27,14 +27,6 @@ pub enum Topic {
     Settings = 5,
     /// Where the menus are now.
     MenuState = 6,
-    /// What the player has done in each rally and mode.
-    ProgressRallies = 7,
-    /// The best times.
-    ProgressRecords = 8,
-    /// The standings of the championship now.
-    ProgressChampionship = 9,
-    Profile = 10,
-    Stats = 11,
 }
 
 /// Which handlers may ask a topic.
@@ -48,18 +40,13 @@ pub enum Availability {
 }
 
 impl Topic {
-    pub const ALL: [Topic; 11] = [
+    pub const ALL: [Topic; 6] = [
         Topic::Rallies,
         Topic::Stages,
         Topic::Cars,
         Topic::Modes,
         Topic::Settings,
         Topic::MenuState,
-        Topic::ProgressRallies,
-        Topic::ProgressRecords,
-        Topic::ProgressChampionship,
-        Topic::Profile,
-        Topic::Stats,
     ];
 
     pub const fn code(self) -> u32 {
@@ -97,11 +84,6 @@ impl Topic {
             Topic::Modes => tag::ANSWER_MODE,
             Topic::Settings => tag::ANSWER_SETTING,
             Topic::MenuState => tag::ANSWER_MENU_STATE,
-            Topic::ProgressRallies => tag::ANSWER_RALLY_PROGRESS,
-            Topic::ProgressRecords => tag::ANSWER_RECORD,
-            Topic::ProgressChampionship => tag::ANSWER_STANDING,
-            Topic::Profile => tag::ANSWER_PROFILE,
-            Topic::Stats => tag::ANSWER_STATS,
         }
     }
 
@@ -193,8 +175,6 @@ pub struct CarRecord {
 pub struct ModeRecord {
     pub mode: Mode,
     pub name: String,
-    /// The places that offer it (`Place` codes).
-    pub places: Vec<u32>,
     /// The bounds of a modifier, in thousandths.
     pub modifier_min: u16,
     pub modifier_max: u16,
@@ -224,58 +204,6 @@ pub struct MenuState {
     pub players: u8,
     /// The cars chosen so far.
     pub cars: Vec<String>,
-}
-
-/// What a player has done in a rally in a mode.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RallyProgress {
-    pub rally: String,
-    pub mode: Mode,
-    pub finished: bool,
-    /// 0 for none.
-    pub best_position: u8,
-    pub points: u32,
-    pub best_time_ms: u32,
-    pub count: u32,
-}
-
-/// A best time.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RecordRecord {
-    /// The stage's or the rally's id.
-    pub scope: String,
-    pub class: String,
-    pub car: String,
-    pub time_ms: u32,
-    /// Whether it is the mod's own (else the game's).
-    pub own: bool,
-}
-
-/// A row of the standings.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Standing {
-    pub driver: String,
-    pub points: u32,
-    pub position: u8,
-}
-
-/// The player's profile.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ProfileRecord {
-    pub id: u32,
-    pub name: String,
-    pub play_count: u32,
-    pub unlocked_cars: Vec<String>,
-    pub unlocked_stages: Vec<u32>,
-}
-
-/// Totals.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Stats {
-    pub races: u32,
-    pub wins: u32,
-    pub distance_m: u64,
-    pub time_ms: u64,
 }
 
 fn write_texts(out: &mut Out, texts: &[String]) {
@@ -378,11 +306,7 @@ impl ModeRecord {
     pub fn write(&self, out: &mut Out) {
         out.u32(self.mode.code())
             .text(&self.name)
-            .count(self.places.len());
-        for place in &self.places {
-            out.u32(*place);
-        }
-        out.u16(self.modifier_min)
+            .u16(self.modifier_min)
             .u16(self.modifier_max)
             .u8(self.max_players)
             .u8(self.max_opponents)
@@ -392,15 +316,9 @@ impl ModeRecord {
     pub fn read(f: &mut Fields<'_>) -> Option<ModeRecord> {
         let mode = Mode::from_code(f.u32()?)?;
         let name = String::from(f.text()?);
-        let n = usize::from(f.u16()?);
-        let mut places = Vec::new();
-        for _ in 0..n {
-            places.push(f.u32()?);
-        }
         Some(ModeRecord {
             mode,
             name,
-            places,
             modifier_min: f.u16()?,
             modifier_max: f.u16()?,
             max_players: f.u8()?,
@@ -440,112 +358,6 @@ impl MenuState {
             entry: String::from(f.text()?),
             players: f.u8()?,
             cars: read_texts(f)?,
-        })
-    }
-}
-
-impl RallyProgress {
-    pub fn write(&self, out: &mut Out) {
-        out.text(&self.rally)
-            .u32(self.mode.code())
-            .bool(self.finished)
-            .u8(self.best_position)
-            .u32(self.points)
-            .u32(self.best_time_ms)
-            .u32(self.count);
-    }
-
-    pub fn read(f: &mut Fields<'_>) -> Option<RallyProgress> {
-        Some(RallyProgress {
-            rally: String::from(f.text()?),
-            mode: Mode::from_code(f.u32()?)?,
-            finished: f.bool()?,
-            best_position: f.u8()?,
-            points: f.u32()?,
-            best_time_ms: f.u32()?,
-            count: f.u32()?,
-        })
-    }
-}
-
-impl RecordRecord {
-    pub fn write(&self, out: &mut Out) {
-        out.text(&self.scope)
-            .text(&self.class)
-            .text(&self.car)
-            .u32(self.time_ms)
-            .bool(self.own);
-    }
-
-    pub fn read(f: &mut Fields<'_>) -> Option<RecordRecord> {
-        Some(RecordRecord {
-            scope: String::from(f.text()?),
-            class: String::from(f.text()?),
-            car: String::from(f.text()?),
-            time_ms: f.u32()?,
-            own: f.bool()?,
-        })
-    }
-}
-
-impl Standing {
-    pub fn write(&self, out: &mut Out) {
-        out.text(&self.driver).u32(self.points).u8(self.position);
-    }
-
-    pub fn read(f: &mut Fields<'_>) -> Option<Standing> {
-        Some(Standing {
-            driver: String::from(f.text()?),
-            points: f.u32()?,
-            position: f.u8()?,
-        })
-    }
-}
-
-impl ProfileRecord {
-    pub fn write(&self, out: &mut Out) {
-        out.u32(self.id).text(&self.name).u32(self.play_count);
-        write_texts(out, &self.unlocked_cars);
-        out.count(self.unlocked_stages.len());
-        for stage in &self.unlocked_stages {
-            out.u32(*stage);
-        }
-    }
-
-    pub fn read(f: &mut Fields<'_>) -> Option<ProfileRecord> {
-        let id = f.u32()?;
-        let name = String::from(f.text()?);
-        let play_count = f.u32()?;
-        let unlocked_cars = read_texts(f)?;
-        let n = usize::from(f.u16()?);
-        let mut unlocked_stages = Vec::new();
-        for _ in 0..n {
-            unlocked_stages.push(f.u32()?);
-        }
-        Some(ProfileRecord {
-            id,
-            name,
-            play_count,
-            unlocked_cars,
-            unlocked_stages,
-        })
-    }
-}
-
-impl Stats {
-    pub fn write(&self, out: &mut Out) {
-        out.u32(self.races)
-            .u32(self.wins)
-            .u64(self.distance_m)
-            .u64(self.time_ms);
-    }
-
-    pub fn read(f: &mut Fields<'_>) -> Option<Stats> {
-        Some(Stats {
-            races: f.u32()?,
-            wins: f.u32()?,
-            distance_m: f.u64()?,
-            time_ms: f.u64()?,
         })
     }
 }
@@ -601,7 +413,6 @@ mod tests {
         }
         assert_eq!(Topic::from_code(0), None);
         assert!(!Topic::MenuState.allowed_in(Class::Play));
-        assert!(!Topic::ProgressRallies.allowed_in(Class::Play));
         assert!(Topic::Rallies.allowed_in(Class::Play));
     }
 
@@ -671,7 +482,6 @@ mod tests {
             ModeRecord {
                 mode: Mode::TimeTrial,
                 name: "Time trial".into(),
-                places: vec![1, 3],
                 modifier_min: 500,
                 modifier_max: 2000,
                 max_players: 4,
@@ -700,64 +510,6 @@ mod tests {
             },
             MenuState::write,
             MenuState::read,
-        );
-    }
-
-    #[test]
-    fn progress_records_round_trip() {
-        check(
-            RallyProgress {
-                rally: "game:2".into(),
-                mode: Mode::Arcade,
-                finished: true,
-                best_position: 1,
-                points: 40,
-                best_time_ms: 3_600_000,
-                count: 3,
-            },
-            RallyProgress::write,
-            RallyProgress::read,
-        );
-        check(
-            RecordRecord {
-                scope: "game:2".into(),
-                class: "A".into(),
-                car: "game:1".into(),
-                time_ms: 99,
-                own: false,
-            },
-            RecordRecord::write,
-            RecordRecord::read,
-        );
-        check(
-            Standing {
-                driver: "A. Driver".into(),
-                points: 12,
-                position: 2,
-            },
-            Standing::write,
-            Standing::read,
-        );
-        check(
-            ProfileRecord {
-                id: 1,
-                name: "Name".into(),
-                play_count: 9,
-                unlocked_cars: vec!["game:5".into()],
-                unlocked_stages: vec![1, 2, 3],
-            },
-            ProfileRecord::write,
-            ProfileRecord::read,
-        );
-        check(
-            Stats {
-                races: 5,
-                wins: 1,
-                distance_m: 1 << 40,
-                time_ms: 1 << 41,
-            },
-            Stats::write,
-            Stats::read,
         );
     }
 }

@@ -255,11 +255,7 @@ mod tests {
             target: target.into(),
         };
         assert!(decode_action(&bytes(&open("plain-1")), Event::MenuPick).is_ok());
-        for event in [
-            Event::RaceFinished,
-            Event::ProfileLoaded,
-            Event::MenuEntries,
-        ] {
+        for event in [Event::RaceFinished, Event::MenuEntries] {
             assert!(decode_action(&bytes(&open("plain-1")), event).is_err());
         }
         for target in ["", "Plain", "a b", "../x", "é", &"a".repeat(49)] {
@@ -277,8 +273,6 @@ mod tests {
             Event::RaceFinished,
             Event::RallyFinished,
             Event::StageFinished,
-            Event::ProfileLoaded,
-            Event::ProgressChanged,
         ] {
             assert!(
                 decode_action(&bytes(&race), event).is_err(),
