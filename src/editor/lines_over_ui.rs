@@ -10,7 +10,7 @@ use crate::platform::ffi::imgui::ui::{
 };
 use rc2k_core::stage_edit::look::Look;
 use rc2k_core::stage_edit::road_looks::{PictureTurn, Strip};
-use rc2k_core::stage_edit::road_over::{Fade, KERB_ANGLES};
+use rc2k_core::stage_edit::road_over::{Band, Fade, KERB_ANGLES};
 
 /// Width of the labels' column of a band's table, in font sizes.
 const LABEL_COLUMN: f32 = 8.0;
@@ -21,12 +21,11 @@ const LABEL_COLUMN: f32 = 8.0;
 /// of the point's section are two.
 pub(super) fn band<'ui>(ui: &'ui Ui, context: &str, title: &str) -> Option<TableToken<'ui>> {
     // Folded or unfolded as the interface settings have it; a click is kept there.
-    let name = format!("{context} {title}");
-    let was = super::interface::band_open(&name);
+    let was = super::interface::band_open(context, title);
     ui.set_next_item_open(was);
     let open = ui.collapsing_header(title, TreeNodeFlags::empty());
     if open != was {
-        super::interface::set_band_open(&name, open);
+        super::interface::set_band_open(context, title, open);
     }
     if !open {
         return None;
@@ -206,4 +205,113 @@ pub(super) fn kerb_angle_row(ui: &Ui, angle: i32) -> Option<i32> {
         }
     });
     moved.then_some(value)
+}
+
+/// Whose looks a panel's bands set: a road line's (the Item panel) or a section's (the point's).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Owner {
+    Line,
+    Section,
+}
+
+impl Owner {
+    /// The context the band headers are kept under (`rc2k_core::stage_edit::ui_scale::BANDS`).
+    fn context(self) -> &'static str {
+        match self {
+            Owner::Line => "line",
+            Owner::Section => "section",
+        }
+    }
+
+    /// The id the turn combos of this owner's bands are made under.
+    fn turn_id(self) -> &'static str {
+        match self {
+            Owner::Line => "roadturn",
+            Owner::Section => "secturn",
+        }
+    }
+
+    /// The places the texture browser gives to: the band's texture and its picture over.
+    fn targets(self, band: Band) -> (PickTarget, PickTarget) {
+        match (self, band) {
+            (Owner::Line, Band::Road) => (PickTarget::LineRoad, PickTarget::LineRoadOver),
+            (Owner::Line, Band::Verge) => (PickTarget::LineVerge, PickTarget::LineVergeOver),
+            (Owner::Line, Band::Ground) => (PickTarget::LineGround, PickTarget::LineGroundOver),
+            (Owner::Section, Band::Road) => (PickTarget::SectionRoad, PickTarget::SectionRoadOver),
+            (Owner::Section, Band::Verge) => {
+                (PickTarget::SectionVerge, PickTarget::SectionVergeOver)
+            }
+            // A section sets no ground picture: nothing is picked there.
+            (Owner::Section, Band::Ground) => (PickTarget::LineGround, PickTarget::LineGroundOver),
+        }
+    }
+}
+
+/// What a band shows of its owner.
+#[derive(Clone, Copy)]
+pub(super) struct Shown {
+    /// The band's look, with the rows of its texture and picture over; `None` where the owner
+    /// sets no picture of the band (a section's ground, which has the fade and the turn only).
+    pub look: Option<Look>,
+    /// The fade of the picture over.
+    pub fade: Fade,
+    /// Whether the fade's rows are shown when there is no look (the picture over is the line's).
+    pub fade_shown: bool,
+    /// The turn of the band's picture.
+    pub turn: PictureTurn,
+}
+
+/// What a band's rows changed.
+#[derive(Clone, Copy)]
+pub(super) enum Change {
+    Look(Look),
+    Over(Look, Fade),
+    Fade(Fade),
+    Turn(PictureTurn),
+}
+
+/// One band of looks under its header: the texture, the picture over with its fade, and the turn
+/// of its picture, as far as `shown` has them. What changed, when something did.
+pub(super) fn band_rows(
+    ui: &Ui,
+    editor: &mut Editor,
+    owner: Owner,
+    band_of: Band,
+    shown: Shown,
+) -> Option<Change> {
+    let _id = ui.push_id(owner.context());
+    let _table = band(ui, owner.context(), band_of.title())?;
+    let (pick, over) = owner.targets(band_of);
+    let mut changed = None;
+    match shown.look {
+        Some(look) => {
+            texture_row(
+                ui,
+                editor,
+                pick,
+                "Texture",
+                look,
+                |_, picked| changed = Some(Change::Look(picked)),
+                || false,
+            );
+            if let Some((look, fade)) =
+                over_rows(ui, editor, over, band_of.title(), look, shown.fade)
+            {
+                changed = Some(Change::Over(look, fade));
+            }
+        }
+        None => {
+            if shown.fade_shown
+                && let Some(fade) = fade_rows(ui, band_of.title(), shown.fade)
+            {
+                changed = Some(Change::Fade(fade));
+            }
+        }
+    }
+    if let Some(strip) = band_of.strip()
+        && let Some(turn) = turn_row(ui, "Picture turn", strip, shown.turn, owner.turn_id())
+    {
+        changed = Some(Change::Turn(turn));
+    }
+    changed
 }

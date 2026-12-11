@@ -79,6 +79,15 @@ pub(super) fn settings() -> UiSettings {
         .map_or_else(UiSettings::default, |s| s.settings.clone())
 }
 
+/// What `read` makes of the settings now, without copying them (the bands and groups ask each
+/// frame).
+fn with_settings<R>(read: impl FnOnce(&UiSettings) -> R) -> R {
+    match store().as_ref() {
+        Some(s) => read(&s.settings),
+        None => read(&UiSettings::default()),
+    }
+}
+
 /// Whether the compact mode is on.
 pub(super) fn compact() -> bool {
     settings().compact
@@ -160,7 +169,7 @@ pub(super) fn remember(editor: &super::state::Editor) {
 /// Whether a window of the table `WINDOWS` that the editor does not hold itself (the Junctions
 /// palette) was left open.
 pub(super) fn window_open(name: &str) -> bool {
-    settings().windows.has(&WINDOWS, name)
+    with_settings(|s| s.windows.has(&WINDOWS, name))
 }
 
 /// A window of the table `WINDOWS` opened or closed, and kept so.
@@ -193,7 +202,7 @@ pub(super) fn set_last_stage_mod(id: &str) {
 
 /// Whether the shelf's group `title` (of `SHELF_GROUPS`) is unfolded.
 pub(super) fn group_open(title: &str) -> bool {
-    settings().shelf.has(&SHELF_GROUPS, title)
+    with_settings(|s| s.shelf.has(&SHELF_GROUPS, title))
 }
 
 /// The shelf's group `title` unfolded or folded, and kept so.
@@ -208,13 +217,24 @@ pub(super) fn set_group_open(title: &str, open: bool) {
     }
 }
 
-/// Whether the band of looks `name` (of `BANDS`) is unfolded.
-pub(super) fn band_open(name: &str) -> bool {
-    settings().bands.has(&BANDS, name)
+/// The name in `BANDS` of the band `title` of the panel `context` ("line", "section", "box").
+fn band_name(context: &str, title: &str) -> Option<&'static str> {
+    BANDS
+        .iter()
+        .map(|(name, _)| *name)
+        .find(|name| name.split_once(' ') == Some((context, title)))
 }
 
-/// The band of looks `name` unfolded or folded, and kept so.
-pub(super) fn set_band_open(name: &str, open: bool) {
+/// Whether the band `title` of the panel `context` is unfolded (one that is not in `BANDS` is not).
+pub(super) fn band_open(context: &str, title: &str) -> bool {
+    band_name(context, title).is_some_and(|name| with_settings(|s| s.bands.has(&BANDS, name)))
+}
+
+/// The band `title` of the panel `context` unfolded or folded, and kept so.
+pub(super) fn set_band_open(context: &str, title: &str, open: bool) {
+    let Some(name) = band_name(context, title) else {
+        return;
+    };
     let now = settings();
     let bands = now.bands.with(&BANDS, name, open);
     if bands != now.bands {

@@ -5,6 +5,7 @@
 //! the ones it made before (one step to undo). The rules are `rc2k_core::stage_edit::lines`; this
 //! is the tool's state, its mouse work, its drawing and its part of the panel.
 
+use super::lines_over_ui::Change;
 use super::panel::{Screen, along, game_place, outline, said, units_text};
 use super::state::{Editor, Tool};
 use super::texture_pick::PickTarget;
@@ -34,8 +35,8 @@ use rc2k_core::stage_edit::road_ford::{BANKS, BOTTOMS, DEPTHS, Ford};
 use rc2k_core::stage_edit::road_gates;
 use rc2k_core::stage_edit::road_height;
 use rc2k_core::stage_edit::road_line::{self, Road};
-use rc2k_core::stage_edit::road_looks::{self, Textures};
-use rc2k_core::stage_edit::road_over::{Fade, Fades};
+use rc2k_core::stage_edit::road_looks::{self, PictureTurn, Textures};
+use rc2k_core::stage_edit::road_over::{Band, Fades};
 use rc2k_core::stage_edit::road_sections::{
     GROUNDS, KERBS, RoadSection, SIDEWALKS, SideWalk, Sides,
 };
@@ -2376,116 +2377,69 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
 /// The looks of a road line by band: under each band's header its texture, its picture over with the
 /// fade, and the turn of its picture, in one table of labels and widgets.
 fn road_bands(ui: &Ui, editor: &mut Editor, road: Road) {
-    use super::lines_over_ui::{band, texture_row, turn_row};
+    use super::lines_over_ui::{Owner, Shown, band, band_rows, turn_row};
     use rc2k_core::stage_edit::road_looks::Strip;
     let _id = ui.push_id("line bands");
-    type SetLook = fn(Road, Look) -> Road;
-    type SetOver = fn(Road, Look, Fade) -> Road;
-    struct Band {
-        title: &'static str,
-        pick: PickTarget,
-        over: PickTarget,
-        look: Look,
-        fade: Fade,
-        turn: Option<Strip>,
-        set: SetLook,
-        set_over: SetOver,
-    }
-    let bands = [
-        Band {
-            title: "Road",
-            pick: PickTarget::LineRoad,
-            over: PickTarget::LineRoadOver,
-            look: road.road,
-            fade: road.fades.road,
-            turn: None,
-            set: |r, look| Road { road: look, ..r },
-            set_over: |r, look, fade| Road {
-                road: look,
-                fades: Fades {
-                    road: fade,
-                    ..r.fades
-                },
-                ..r
-            },
-        },
-        Band {
-            title: "Verge",
-            pick: PickTarget::LineVerge,
-            over: PickTarget::LineVergeOver,
-            look: road.verge,
-            fade: road.fades.verge,
-            turn: Some(Strip::Verge),
-            set: |r, look| Road { verge: look, ..r },
-            set_over: |r, look, fade| Road {
-                verge: look,
-                fades: Fades {
-                    verge: fade,
-                    ..r.fades
-                },
-                ..r
-            },
-        },
-        Band {
-            title: "Ground",
-            pick: PickTarget::LineGround,
-            over: PickTarget::LineGroundOver,
-            look: road.ground,
-            fade: road.fades.ground,
-            turn: Some(Strip::Ground),
-            set: |r, look| Road { ground: look, ..r },
-            set_over: |r, look, fade| Road {
-                ground: look,
-                fades: Fades {
-                    ground: fade,
-                    ..r.fades
-                },
-                ..r
-            },
-        },
-    ];
-    let turn = |ui: &Ui, editor: &mut Editor, label: &str, strip: Strip| {
-        if let Some(turn) = turn_row(ui, label, strip, road.turns.of(strip), "roadturn") {
-            edit(editor, |l, _| {
-                l.spec = Spec::Road(Road {
-                    turns: road.turns.with(strip, turn),
-                    ..road
-                });
-            });
-        }
-    };
-    for (n, b) in bands.iter().enumerate() {
+    for band_of in Band::ALL {
         // The sidewalk's pictures are the sections' (the line's turns for them are what a section
         // starts with): its band sits between the verge and the ground.
-        if n == 2
+        if band_of == Band::Ground
             && let Some(_table) = band(ui, "line", "Sidewalk")
         {
-            turn(ui, editor, "Top turn", Strip::Sidewalk);
-            turn(ui, editor, "Kerb turn", Strip::Kerb);
+            for (label, strip) in [("Top turn", Strip::Sidewalk), ("Kerb turn", Strip::Kerb)] {
+                if let Some(turn) = turn_row(ui, label, strip, road.turns.of(strip), "roadturn") {
+                    edit(editor, |l, _| {
+                        l.spec = Spec::Road(Road {
+                            turns: road.turns.with(strip, turn),
+                            ..road
+                        });
+                    });
+                }
+            }
         }
-        let Some(_table) = band(ui, "line", b.title) else {
-            continue;
+        let look = match band_of {
+            Band::Road => road.road,
+            Band::Verge => road.verge,
+            Band::Ground => road.ground,
         };
-        texture_row(
-            ui,
-            editor,
-            b.pick,
-            "Texture",
-            b.look,
-            |editor, look| edit(editor, |l, _| l.spec = Spec::Road((b.set)(road, look))),
-            || false,
-        );
-        if let Some((look, fade)) =
-            super::lines_over_ui::over_rows(ui, editor, b.over, b.title, b.look, b.fade)
-        {
+        let shown = Shown {
+            look: Some(look),
+            fade: road.fades.of(band_of),
+            fade_shown: true,
+            turn: band_of
+                .strip()
+                .map_or(PictureTurn::default(), |strip| road.turns.of(strip)),
+        };
+        if let Some(change) = band_rows(ui, editor, Owner::Line, band_of, shown) {
             edit(editor, |l, _| {
-                l.spec = Spec::Road((b.set_over)(road, look, fade));
+                l.spec = Spec::Road(with_change(road, band_of, change));
             });
         }
-        if let Some(strip) = b.turn {
-            turn(ui, editor, "Picture turn", strip);
+    }
+}
+
+/// The road with what a band's rows changed in it.
+fn with_change(road: Road, band_of: Band, change: Change) -> Road {
+    let mut road = road;
+    let look = match band_of {
+        Band::Road => &mut road.road,
+        Band::Verge => &mut road.verge,
+        Band::Ground => &mut road.ground,
+    };
+    match change {
+        Change::Look(l) => *look = l,
+        Change::Over(l, fade) => {
+            *look = l;
+            road.fades = road.fades.with(band_of, fade);
+        }
+        Change::Fade(fade) => road.fades = road.fades.with(band_of, fade),
+        Change::Turn(turn) => {
+            if let Some(strip) = band_of.strip() {
+                road.turns = road.turns.with(strip, turn);
+            }
         }
     }
+    road
 }
 
 /// What a section's panel changes in the section: the editor and the change to make.
@@ -2500,70 +2454,45 @@ fn section_bands(
     ground_over: bool,
     set: SetSection,
 ) {
-    use super::lines_over_ui::{band, fade_rows, over_rows, texture_row, turn_row};
-    use rc2k_core::stage_edit::road_looks::Strip;
+    use super::lines_over_ui::{Owner, Shown, band_rows};
     let _id = ui.push_id("section bands");
-    if let Some(_table) = band(ui, "section", "Road") {
-        texture_row(
-            ui,
-            editor,
-            PickTarget::SectionRoad,
-            "Texture",
-            section.road,
-            |editor, look| set(editor, &|s| s.road = look),
-            || false,
-        );
-        if let Some((look, fade)) = over_rows(
-            ui,
-            editor,
-            PickTarget::SectionRoadOver,
-            "Road",
-            section.road,
-            section.fades.road,
-        ) {
-            set(editor, &|s| (s.road, s.fades.road) = (look, fade));
+    for band_of in Band::ALL {
+        // The section sets no ground picture (the line's is the ground's): its fade, shown when the
+        // line's ground look has a picture over, and its turn are here.
+        let look = match band_of {
+            Band::Road => Some(section.road),
+            Band::Verge => Some(section.verge),
+            Band::Ground => None,
+        };
+        let shown = Shown {
+            look,
+            fade: section.fades.of(band_of),
+            fade_shown: ground_over,
+            turn: band_of
+                .strip()
+                .map_or(PictureTurn::default(), |strip| section.turns.of(strip)),
+        };
+        if let Some(change) = band_rows(ui, editor, Owner::Section, band_of, shown) {
+            set(editor, &|s| match change {
+                Change::Look(l) => match band_of {
+                    Band::Road => s.road = l,
+                    _ => s.verge = l,
+                },
+                Change::Over(l, fade) => {
+                    match band_of {
+                        Band::Road => s.road = l,
+                        _ => s.verge = l,
+                    }
+                    s.fades = s.fades.with(band_of, fade);
+                }
+                Change::Fade(fade) => s.fades = s.fades.with(band_of, fade),
+                Change::Turn(turn) => {
+                    if let Some(strip) = band_of.strip() {
+                        s.turns = s.turns.with(strip, turn);
+                    }
+                }
+            });
         }
-    }
-    let turn = |ui: &Ui, editor: &mut Editor, strip: Strip| {
-        if let Some(turn) = turn_row(
-            ui,
-            "Picture turn",
-            strip,
-            section.turns.of(strip),
-            "secturn",
-        ) {
-            set(editor, &|s| s.turns = s.turns.with(strip, turn));
-        }
-    };
-    if let Some(_table) = band(ui, "section", "Verge") {
-        texture_row(
-            ui,
-            editor,
-            PickTarget::SectionVerge,
-            "Texture",
-            section.verge,
-            |editor, look| set(editor, &|s| s.verge = look),
-            || false,
-        );
-        if let Some((look, fade)) = over_rows(
-            ui,
-            editor,
-            PickTarget::SectionVergeOver,
-            "Verge",
-            section.verge,
-            section.fades.verge,
-        ) {
-            set(editor, &|s| (s.verge, s.fades.verge) = (look, fade));
-        }
-        turn(ui, editor, Strip::Verge);
-    }
-    // The section sets no ground picture (the line's is the ground's): its fade and turn are here.
-    if let Some(_table) = band(ui, "section", "Ground") {
-        // The fade is of the picture over the ground, which the line's ground look has or has not.
-        if ground_over && let Some(fade) = fade_rows(ui, "Ground", section.fades.ground) {
-            set(editor, &|s| s.fades.ground = fade);
-        }
-        turn(ui, editor, Strip::Ground);
     }
 }
 
