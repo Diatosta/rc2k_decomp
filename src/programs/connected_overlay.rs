@@ -237,6 +237,7 @@ fn the_overlay_stays_under_its_allowance_while_a_face_is_grabbed() {
         world: 0,
         files: Box::new(|| Box::new(NoFiles)),
         watch: None,
+        store: None,
         // The pieces the mod's manifest lists.
         pieces: vec!["route_bar".to_owned()],
     }]);

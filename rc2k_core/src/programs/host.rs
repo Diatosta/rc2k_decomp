@@ -1,5 +1,5 @@
 //! The game's answers to a program's calls (`rc2k_program::api`): `read`, `size`, `log`, `progress`,
-//! `fail` and (API 2) `query`. The program's memory is a byte slice the runtime lends; every pointer and length the
+//! `fail` and (API 2) `query` and the store's `store_get`, `store_put` and `store_delete`. The program's memory is a byte slice the runtime lends; every pointer and length the
 //! program gives is checked against it (no sum wraps), every path against the overlay's rules and the
 //! kind of job's folders, every count against the limits. A call never panics and never
 //! touches anything but the slice it is lent, the files by the allow-list, and these counters; what
@@ -15,6 +15,7 @@ use super::limits::{
     MAX_READ_BYTES, MAX_READ_CALLS, MAX_TOTAL_READ_BYTES,
 };
 use super::reads::may_read;
+use super::store::SharedStore;
 use crate::mods::overlay::checked_key;
 use rc2k_program::api::{HostError, log_level};
 use rc2k_program::kind::Kind;
@@ -76,6 +77,9 @@ pub struct Host {
     files: Box<dyn Files>,
     control: Arc<Control>,
     queries: Option<Box<dyn Queries>>,
+    /// The mod's own store (interface programs only; without one the `store_*` calls are not
+    /// allowed).
+    store: Option<SharedStore>,
     /// The job the current call is for: what its reads may reach (none: nothing).
     kind: Option<Kind>,
     held: HashMap<String, Held>,
@@ -120,6 +124,7 @@ impl Host {
             files,
             control,
             queries: None,
+            store: None,
             kind: None,
             held: HashMap::new(),
             held_bytes: 0,
@@ -142,12 +147,20 @@ impl Host {
         self.queries = Some(queries);
     }
 
+    /// The store the program's `store_*` calls reach.
+    pub fn set_store(&mut self, store: SharedStore) {
+        self.store = Some(store);
+    }
+
     /// A call of the program starts, for the job `kind` (none for the program's set-up): the counts
     /// start again, the failure text and the list of files read are cleared.
     pub fn begin_call(&mut self, kind: Option<Kind>) {
         self.kind = kind;
         if let Some(queries) = &mut self.queries {
             queries.begin_call(kind.is_none());
+        }
+        if let Some(store) = &self.store {
+            store.lock().begin_call();
         }
         self.read_calls = 0;
         self.copied = 0;
@@ -403,6 +416,45 @@ impl Host {
         }
         memory[dst.start..dst.start + answer.len()].copy_from_slice(&answer);
         Ok(answer.len())
+    }
+
+    /// `store_get(key_ptr, key_len, dst_ptr, dst_len)`: the value's length, copied to `dst`, or an
+    /// error's code.
+    pub fn store_get(&mut self, memory: &mut [u8], key: (u32, u32), dst: (u32, u32)) -> i32 {
+        let answer = (|| {
+            let key = guest_range(memory.len(), key.0, key.1)?;
+            let dst = guest_range(memory.len(), dst.0, dst.1)?;
+            let store = self.store.as_ref().ok_or(HostError::NotAllowed)?.lock();
+            let value = store.get(&memory[key])?;
+            if value.len() > dst.len() {
+                return Err(HostError::TooBig);
+            }
+            let len = value.len();
+            memory[dst.start..dst.start + len].copy_from_slice(value);
+            Ok(len as i32)
+        })();
+        answer.unwrap_or_else(HostError::code)
+    }
+
+    /// `store_put(key_ptr, key_len, value_ptr, value_len)`: 0 or an error's code.
+    pub fn store_put(&mut self, memory: &[u8], key: (u32, u32), value: (u32, u32)) -> i32 {
+        let answer = (|| {
+            let key = guest_range(memory.len(), key.0, key.1)?;
+            let value = guest_range(memory.len(), value.0, value.1)?;
+            let mut store = self.store.as_ref().ok_or(HostError::NotAllowed)?.lock();
+            store.put(&memory[key], &memory[value])
+        })();
+        answer.map_or_else(HostError::code, |()| 0)
+    }
+
+    /// `store_delete(key_ptr, key_len)`: 0 or an error's code.
+    pub fn store_delete(&mut self, memory: &[u8], key: (u32, u32)) -> i32 {
+        let answer = (|| {
+            let key = guest_range(memory.len(), key.0, key.1)?;
+            let mut store = self.store.as_ref().ok_or(HostError::NotAllowed)?.lock();
+            store.delete(&memory[key])
+        })();
+        answer.map_or_else(HostError::code, |()| 0)
     }
 
     /// `progress(done, total)`: 1 when the player cancelled, else 0, or an error's code.
@@ -826,6 +878,55 @@ mod tests {
         assert_eq!(h.query(&mut m, 1, 1, (255, 2), (0, 1)), bad);
         assert_eq!(h.query(&mut m, 1, 1, (0, 0), (u32::MAX, 2)), bad);
         assert_eq!(h.query(&mut m, 1, 1, (u32::MAX, u32::MAX), (0, 1)), bad);
+    }
+
+    #[test]
+    fn the_store_calls_are_bounded_by_the_memory_and_need_a_store() {
+        use crate::programs::store::{ModStore, SharedStore};
+        let mut h = host(Some(Kind::Interface));
+        let mut memory = vec![0u8; 256];
+        memory[..5].copy_from_slice(b"money");
+        memory[8..13].copy_from_slice(b"20000");
+        memory[20..23].copy_from_slice(b"car");
+        assert_eq!(
+            h.store_put(&memory, (0, 5), (8, 5)),
+            HostError::NotAllowed.code()
+        );
+        assert_eq!(
+            h.store_get(&mut memory, (0, 5), (64, 16)),
+            HostError::NotAllowed.code()
+        );
+        let shared = SharedStore::new(ModStore::new());
+        h.set_store(shared.clone());
+        h.begin_call(Some(Kind::Interface));
+        assert_eq!(h.store_put(&memory, (0, 5), (8, 5)), 0);
+        assert_eq!(h.store_get(&mut memory, (0, 5), (64, 16)), 5);
+        assert_eq!(&memory[64..69], b"20000");
+        assert_eq!(
+            h.store_get(&mut memory, (0, 5), (64, 4)),
+            HostError::TooBig.code()
+        );
+        assert_eq!(
+            h.store_get(&mut memory, (20, 3), (64, 4)),
+            HostError::NotFound.code()
+        );
+        assert_eq!(
+            h.store_get(&mut memory, (250, 20), (64, 4)),
+            HostError::BadRange.code()
+        );
+        assert_eq!(
+            h.store_put(&memory, (0, 5), (250, 20)),
+            HostError::BadRange.code()
+        );
+        assert_eq!(h.store_put(&memory, (8, 3), (0, 1)), 0);
+        assert_eq!(h.store_delete(&memory, (0, 5)), 0);
+        // Not a key (capital, NUL).
+        assert_eq!(
+            h.store_delete(&memory, (100, 1)),
+            HostError::BadArgument.code()
+        );
+        shared.lock().rollback();
+        assert_eq!(shared.lock().len(), 0);
     }
 
     #[test]

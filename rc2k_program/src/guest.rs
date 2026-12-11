@@ -46,6 +46,13 @@ mod raw {
         pub fn progress(done: u32, total: u32) -> i32;
         #[link_name = "fail"]
         pub fn fail(text: *const u8, len: usize) -> i32;
+        #[link_name = "store_get"]
+        pub fn store_get(key: *const u8, key_len: usize, dst: *mut u8, dst_len: usize) -> i32;
+        #[link_name = "store_put"]
+        pub fn store_put(key: *const u8, key_len: usize, value: *const u8, value_len: usize)
+        -> i32;
+        #[link_name = "store_delete"]
+        pub fn store_delete(key: *const u8, key_len: usize) -> i32;
         #[link_name = "query"]
         pub fn query(
             topic: u32,
@@ -156,6 +163,49 @@ pub fn query(
     };
     answer.truncate(Error::count(got)?);
     Ok(answer)
+}
+
+/// The value of a key of the mod's own store (API version 2, interface programs): `None` when
+/// there is no such key. `room` bounds the value's length; the game's most is 16 KB.
+#[allow(
+    unsafe_code,
+    reason = "a call across the module's boundary, with slices' own ranges"
+)]
+pub fn store_get(key: &str, room: usize) -> Result<Option<Vec<u8>>, Error> {
+    let mut value = std::vec![0u8; room];
+    // SAFETY: both ranges are of live slices; the game checks them against the memory again.
+    let got = unsafe { raw::store_get(key.as_ptr(), key.len(), value.as_mut_ptr(), value.len()) };
+    match Error::count(got) {
+        Ok(len) => {
+            value.truncate(len);
+            Ok(Some(value))
+        }
+        Err(Error::NotFound) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Sets a key of the mod's own store (API version 2, interface programs). The write stays only if
+/// the handler it is made in ends well.
+#[allow(
+    unsafe_code,
+    reason = "a call across the module's boundary, with slices' own ranges"
+)]
+pub fn store_put(key: &str, value: &[u8]) -> Result<(), Error> {
+    // SAFETY: both ranges are of live slices; the game checks them against the memory again.
+    let answer = unsafe { raw::store_put(key.as_ptr(), key.len(), value.as_ptr(), value.len()) };
+    Error::count(answer).map(|_| ())
+}
+
+/// Takes a key out of the mod's own store (API version 2, interface programs).
+#[allow(
+    unsafe_code,
+    reason = "a call across the module's boundary, with a slice's own range"
+)]
+pub fn store_delete(key: &str) -> Result<(), Error> {
+    // SAFETY: the range is a live string's.
+    let answer = unsafe { raw::store_delete(key.as_ptr(), key.len()) };
+    Error::count(answer).map(|_| ())
 }
 
 /// Asks one of the editor's questions (an editor handler's call only): the answer's block, which

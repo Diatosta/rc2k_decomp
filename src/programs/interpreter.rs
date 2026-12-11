@@ -7,7 +7,7 @@
 //!   constants, a second memory and a start function are refused when the module is read;
 //! - the module's size, functions, globals, tables and segments are bounded before it is compiled;
 //! - the game gives nothing but the functions of the API version (`rc2k_program::api`: five at
-//!   version 1, six from version 2): a module that imports
+//!   version 1, nine from version 2): a module that imports
 //!   anything else is refused naming the import, and there is no WASI, clock, random or thread;
 //! - memory and tables are bounded by the store's limiter, the stack and the depth of calls by the
 //!   engine's own limits, and the instructions of each call by fuel, which is given in slices so
@@ -403,6 +403,49 @@ fn define_imports(linker: &mut Linker<State>) -> Result<(), ProgramError> {
                   -> i32 {
                 with_host(&mut caller, no_memory, |host, memory| {
                     host.query(memory, topic, version, (args, args_len), (dst, dst_len))
+                })
+            },
+        )
+        .map_err(bad)?;
+    linker
+        .func_wrap(
+            IMPORT_MODULE,
+            api::STORE_GET,
+            move |mut caller: Caller<'_, State>,
+                  key: u32,
+                  key_len: u32,
+                  dst: u32,
+                  dst_len: u32|
+                  -> i32 {
+                with_host(&mut caller, no_memory, |host, memory| {
+                    host.store_get(memory, (key, key_len), (dst, dst_len))
+                })
+            },
+        )
+        .map_err(bad)?;
+    linker
+        .func_wrap(
+            IMPORT_MODULE,
+            api::STORE_PUT,
+            move |mut caller: Caller<'_, State>,
+                  key: u32,
+                  key_len: u32,
+                  value: u32,
+                  value_len: u32|
+                  -> i32 {
+                with_host(&mut caller, no_memory, |host, memory| {
+                    host.store_put(memory, (key, key_len), (value, value_len))
+                })
+            },
+        )
+        .map_err(bad)?;
+    linker
+        .func_wrap(
+            IMPORT_MODULE,
+            api::STORE_DELETE,
+            move |mut caller: Caller<'_, State>, key: u32, key_len: u32| -> i32 {
+                with_host(&mut caller, no_memory, |host, memory| {
+                    host.store_delete(memory, (key, key_len))
                 })
             },
         )

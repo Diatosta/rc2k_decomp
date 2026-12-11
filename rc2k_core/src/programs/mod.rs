@@ -25,6 +25,7 @@ pub mod route_fit;
 pub mod route_picture;
 pub mod route_resample;
 pub mod sheets;
+pub mod store;
 
 use std::fmt;
 

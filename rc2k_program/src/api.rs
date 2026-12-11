@@ -52,10 +52,24 @@ pub const FAIL: &str = "fail";
 /// into the module's memory as a block of records. Version 2.
 pub const QUERY: &str = "query";
 
+/// `store_get(key_ptr, key_len, dst_ptr, dst_len) -> the value's length or a [`HostError`]`: the value
+/// of a key of the mod's own store (see `rc2k_core::programs::store`) copied into the module's
+/// memory; `NotFound` for a key that is not there, `NotAllowed` for a program that has no store.
+/// Version 2, interface programs only.
+pub const STORE_GET: &str = "store_get";
+/// `store_put(key_ptr, key_len, value_ptr, value_len) -> 0 or a [`HostError`]`: sets a key of the
+/// mod's own store; the writes of a call stay only if the call ends well. Version 2.
+pub const STORE_PUT: &str = "store_put";
+/// `store_delete(key_ptr, key_len) -> 0 or a [`HostError`]`: takes a key away (one that is not
+/// there is fine). Version 2.
+pub const STORE_DELETE: &str = "store_delete";
+
 const READ_PARAMS: &[Value] = &[Value::I32, Value::I32, Value::I64, Value::I32, Value::I32];
 const PATH_PARAMS: &[Value] = &[Value::I32, Value::I32];
 const LOG_PARAMS: &[Value] = &[Value::I32, Value::I32, Value::I32];
 const PROGRESS_PARAMS: &[Value] = &[Value::I32, Value::I32];
+const STORE_GET_PARAMS: &[Value] = &[Value::I32, Value::I32, Value::I32, Value::I32];
+const STORE_PUT_PARAMS: &[Value] = &[Value::I32, Value::I32, Value::I32, Value::I32];
 const QUERY_PARAMS: &[Value] = &[
     Value::I32,
     Value::I32,
@@ -94,7 +108,7 @@ pub const IMPORTS_V1: &[Import] = &[
     },
 ];
 
-/// What version 2 gives a module: version 1's functions and `query`.
+/// What version 2 gives a module: version 1's functions, `query` and the store's three.
 pub const IMPORTS_V2: &[Import] = &[
     IMPORTS_V1[0],
     IMPORTS_V1[1],
@@ -104,6 +118,21 @@ pub const IMPORTS_V2: &[Import] = &[
     Import {
         name: QUERY,
         params: QUERY_PARAMS,
+        result: Value::I32,
+    },
+    Import {
+        name: STORE_GET,
+        params: STORE_GET_PARAMS,
+        result: Value::I32,
+    },
+    Import {
+        name: STORE_PUT,
+        params: STORE_PUT_PARAMS,
+        result: Value::I32,
+    },
+    Import {
+        name: STORE_DELETE,
+        params: PATH_PARAMS,
         result: Value::I32,
     },
 ];
@@ -241,11 +270,14 @@ mod tests {
     }
 
     #[test]
-    fn version_two_only_adds_query() {
+    fn version_two_adds_query_and_the_store() {
         let one: alloc::vec::Vec<_> = IMPORTS_V1.iter().map(|i| i.name).collect();
         let two: alloc::vec::Vec<_> = IMPORTS_V2.iter().map(|i| i.name).collect();
         assert_eq!(two[..5], one[..]);
-        assert_eq!(two[5..], ["query"]);
+        assert_eq!(
+            two[5..],
+            ["query", "store_get", "store_put", "store_delete"]
+        );
         assert_eq!(import_named(2, "query").unwrap().params.len(), 6);
         assert!(import_named(1, "query").is_none());
     }

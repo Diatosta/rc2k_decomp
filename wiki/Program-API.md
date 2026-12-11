@@ -13,7 +13,7 @@ does for it, and what a program in another language must do itself. A first prog
 | `api` | Has | For |
 | --- | --- | --- |
 | 1 | `read`, `size`, `log`, `progress`, `fail` | course builders |
-| 2 | the same and `query` | interface programs; a course builder may use it too |
+| 2 | the same, `query` and the store (`store_get`, `store_put`, `store_delete`) | interface programs; a course builder may use `query` too |
 
 - A version only adds. A module built for api 1 gets its functions exactly as version 1 defined them.
 - The `api` of the mod's `[[programs]]` table must be what the module's `rc2k_api` export answers.
@@ -36,6 +36,10 @@ parameters, is refused when it is loaded, naming the import.
 | `fail(ptr: i32, len: i32) -> i32` | 0 | The reason the module is about to give up with; the game shows it when the call answers a failure. |
 | `query(topic: i32, version: i32, args_ptr: i32, args_len: i32, dst_ptr: i32, dst_len: i32) -> i32` | the answer's length | Api 2. A read-only answer from the game, copied into the module's memory as a block. The topics are on [Interface programs](Program-interface) and [Editor modes](Program-editor-modes). |
 
+| `store_get(key_ptr: i32, key_len: i32, dst_ptr: i32, dst_len: i32) -> i32` | the value's length | Api 2, interface programs. A key of the mod's own store, copied to `dst`; `NotFound` for a key that is not there. See [the store](Program-interface#the-programs-own-store). |
+| `store_put(key_ptr: i32, key_len: i32, value_ptr: i32, value_len: i32) -> i32` | 0 | Api 2, interface programs. Sets a key of the store; the write stays only if the handler ends well. |
+| `store_delete(key_ptr: i32, key_len: i32) -> i32` | 0 | Api 2, interface programs. Takes a key away (one that is not there is fine). |
+
 In Rust (`rc2k_program::guest`):
 
 | Function | Does |
@@ -46,6 +50,7 @@ In Rust (`rc2k_program::guest`):
 | `guest::log(Level::Info, "text")` | a log line |
 | `guest::progress(done, total) -> Result<(), Error>` | the loading bar; `Err(Error::Cancelled)` when the player cancelled |
 | `guest::query(...)`, `guest::editor_query(...)` | a query |
+| `guest::store_get(key, room) -> Result<Option<Vec<u8>>, Error>`, `guest::store_put(key, &value)`, `guest::store_delete(key)` | the store; `None` for a key that is not there |
 | returning `Err(Failure("why".into()))` from `init` or `call` | `fail`, and a failure status |
 
 ### The errors
@@ -55,10 +60,10 @@ In Rust (`rc2k_program::guest`):
 | -1 | `BadRange` | `Error::BadRange` | A pointer and length not inside the module's memory. |
 | -2 | `BadPath` | `Error::BadPath` | Not a game path: empty, absolute, with `..`, too long, not text. |
 | -3 | `NotFound` | `Error::NotFound` | No file answers to the path. |
-| -4 | `NotAllowed` | `Error::NotAllowed` | A file this kind of program may not read; a query outside the call it belongs to. |
+| -4 | `NotAllowed` | `Error::NotAllowed` | A file this kind of program may not read; a query outside the call it belongs to; the store of a program that has none (a course builder). |
 | -5 | `TooBig` | `Error::TooBig` | A read or a size past what one call may take. |
 | -6 | `Quota` | `Error::QuotaUsed` | More calls than the run may make: reads, log lines, queries. |
-| -7 | `BadArgument` | `Error::BadArgument` | An argument the function does not take: a log level, a query's arguments. |
+| -7 | `BadArgument` | `Error::BadArgument` | An argument the function does not take: a log level, a query's arguments, a store key that is not one. |
 | -8 | `NotKept` | `Error::NotKept` | Something the game does not keep now. |
 | 1 from `progress` | | `Error::Cancelled` | The player cancelled. |
 
