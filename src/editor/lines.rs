@@ -241,7 +241,7 @@ pub(super) fn probe_choose_point(editor: &mut Editor, n: usize, last: Option<usi
 }
 
 /// A button of the Item panel pressed by the remote: `section` (Start a section here, at the
-/// chosen point), `leave-hand-work` (the checkbox of the Lines panel), `forget` (Forget these) or `pick TARGET` (a Pick... button, TARGET in kebab-case as `PickTarget::by_name`) or `give N`
+/// chosen point), `forget` (Forget these) or `pick TARGET` (a Pick... button, TARGET in kebab-case as `PickTarget::by_name`) or `give N`
 /// (texture N clicked in the browser).
 pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
     if what == "section" {
@@ -258,10 +258,6 @@ pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
             }
         });
         return format!("section started at point {}", k + 1);
-    }
-    if what == "leave-hand-work" {
-        editor.leave_hand_work = !editor.leave_hand_work;
-        return format!("leave the hand work out: {}", editor.leave_hand_work);
     }
     if what == "forget" {
         forget_carried(editor);
@@ -1311,11 +1307,6 @@ fn apply_road(editor: &mut Editor, line: &Line) {
         output.built,
         output.before,
         stored,
-        if editor.leave_hand_work {
-            road_apply::HandWork::Leave
-        } else {
-            road_apply::HandWork::Carry
-        },
     );
     // The stage as it is now, to give back when the Apply is undone.
     let snapshot = match snapshot_of(editor) {
@@ -1349,7 +1340,6 @@ fn apply_road(editor: &mut Editor, line: &Line) {
     editor.rebase = Some(finished.file);
     editor.rebase_lines = finished.side;
     editor.keep_message = true;
-    editor.leave_hand_work = false;
     editor.carry_notes = laid.carried.unplaced;
     editor.carry_count = laid.carried.unplaced_count;
     editor.carry_stuck = laid.carried.stuck;
@@ -2095,17 +2085,6 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
                 editor.apply_history.dropped(),
                 editor.apply_history.budget() >> 20
             ),
-        );
-    }
-    if editor.laid_reference.is_none() && line.built_from.is_some() {
-        let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_colored(
-            WARNING,
-            "This stage kept no record of what its roads laid: an Apply tells hand work from the roads built again now, so faces an older editor laid may show as hand work.",
-        );
-        ui.checkbox(
-            "Leave the stage's hand work out of the next Apply",
-            &mut editor.leave_hand_work,
         );
     }
     if editor.carry_count > 0 {

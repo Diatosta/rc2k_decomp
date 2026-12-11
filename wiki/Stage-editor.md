@@ -1016,8 +1016,7 @@ line stays, so change it and Apply again. Other lines of the stage stood on the 
 **Hand work kept by Apply.** What was done to the stage by hand is found by comparing the stage with what the road lines laid at its last Apply (face by face, by the place of its
 corners seen from above, so it holds for a stage saved and opened again), and laid on the new stage. What was laid is kept with the stage (`stage_lines/<stage>/lines.laid`,
 written with `lines.base` and `lines.toml`), so a new version of the editor, whose builder lays a junction or a picture turn differently, never turns the faces the
-old builder made into your hand work: only what you changed since is carried. A stage saved before the editor kept it has none: its roads are built again from the lines to tell
-hand work from, the old builder's differences may then show as hand work, and the message says so; after that Apply the stage keeps its record:
+old builder made into your hand work: only what you changed since is carried. A stage whose roads were laid always has it; an Apply on a stage whose roads were laid before and that has none (a stage saved by an editor from before it was kept) is refused with "this stage's lines have no record of what they laid; make the lines again":
 
 - **Objects** put with New object stand at the same x and z on the new ground, keeping their turn and their height above it.
 - **Faces and walls made by hand** are kept; a corner that stood on the old ground stands on the new ground's height at its place, the other corners (the top of a wall) stay as they were.
