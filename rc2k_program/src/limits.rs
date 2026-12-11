@@ -33,6 +33,9 @@ pub const MAX_LIST_ITEMS: usize = 512;
 pub const MAX_PAGE_TEXT_BYTES: usize = 4096;
 /// The most options a choice has.
 pub const MAX_CHOICE_OPTIONS: usize = 64;
+/// The most pages of a program open at once (each `OpenPage` puts one on, `ClosePage` takes the
+/// top one off; opening a page that is already open goes back to it).
+pub const MAX_OPEN_PAGES: usize = 16;
 
 /// The most arguments (ids, numbers) a query takes, of each.
 pub const MAX_QUERY_ARGS: usize = 8;

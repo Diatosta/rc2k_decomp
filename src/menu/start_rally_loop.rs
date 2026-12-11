@@ -8,17 +8,26 @@ use crate::menu::owner::Menus;
 use crate::menu::owner::Tables;
 use crate::menu::screen_id::ScreenId;
 use crate::menu::screen_items_store::slot;
-use crate::menu::screen_loop::{Callee, Flow, Frames, List, Screen, SetUp, Step, screen_entry};
+use crate::menu::screen_loop::{
+    Callee, Entry, Flow, Frames, List, Screen, SetUp, Step, screen_entry,
+};
 use rc2k_core::scene::carousel::CarouselMenu;
+
+/// The mods' programs are asked for their entries when the menu opens, before the carousel is made
+/// with an object for each.
+fn ask_programs(entry: &Entry) -> Result<(), Refused> {
+    crate::menu::rally_modes::refresh(entry.owners)
+}
 
 fn set_up_first(set_up: &SetUp) -> Result<(), Refused> {
     let screens = &set_up.menus.screens;
     screens.flow.write().turning = true;
     screens.carousel.write().menu = CarouselMenu::StartRally;
     set_up.carousel_with(None)?;
-    let item = screens.items.current(slot::START_RALLY);
+    // An entry of a program that was the last chosen may not be there any more.
+    let item = crate::menu::rally_modes::kept_item(screens.items.current(slot::START_RALLY));
     screens.loop_flags.write().item = item;
-    screens.carousel.write().front = item.wrapping_sub(1);
+    screens.carousel.write().front = crate::menu::rally_modes::carousel_entry(item);
     set_up.set_view(7, 10, 0x100);
     set_up.prepare_scene();
     Ok(())
@@ -57,6 +66,7 @@ pub const SCREEN: Screen = Screen {
             run: false,
         },
     ],
+    before: &[Step::Do(ask_programs)],
     set_up_first: &[Step::DoSetUp(set_up_first)],
     background: &[Step::Call(Callee::LoadBackground(|m| {
         &m.texts.start_rally_picture

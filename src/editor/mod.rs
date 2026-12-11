@@ -30,6 +30,10 @@ mod give;
 #[cfg(debug_ui)]
 mod greyed;
 #[cfg(debug_ui)]
+mod height_offer;
+#[cfg(debug_ui)]
+mod height_strip;
+#[cfg(debug_ui)]
 mod help;
 #[cfg(debug_ui)]
 mod hint;
@@ -102,6 +106,10 @@ mod rallies_ui;
 mod road_job;
 #[cfg(debug_ui)]
 mod road_preview;
+#[cfg(debug_ui)]
+mod steps;
+#[cfg(debug_ui)]
+mod test_drive;
 // Only the remote test driver asks the editor questions.
 #[cfg(all(debug_ui, feature = "remote"))]
 mod probe;

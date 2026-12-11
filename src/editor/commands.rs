@@ -125,6 +125,7 @@ pub(super) fn why_not(editor: &Editor, cmd: Cmd) -> Option<String> {
             .is_empty()
             .then(|| "select faces first (a wall's faces, or the ground's)".to_owned()),
         Cmd::ReverseLine => super::lines::why_not_reversed(editor),
+        Cmd::TestDrive => super::steps::test_drive_why(editor),
         Cmd::PaintMode | Cmd::Eyedropper => None,
         Cmd::Darken | Cmd::Lighten => {
             if !matches!(editor.tool, Tool::Move | Tool::Mod) {
@@ -279,6 +280,11 @@ pub(super) fn run(editor: &mut Editor, cmd: Cmd) {
         Cmd::Shelf => editor.panels.shelf = !editor.panels.shelf,
         Cmd::Browser => editor.panels.browser = !editor.panels.browser,
         Cmd::Rallies => super::rallies_ui::toggle(editor),
+        Cmd::TestDrive => match super::steps::test_drive_why(editor) {
+            Some(why) => editor.refuse(format!("no test drive: {why}")),
+            None => editor.test_drive = true,
+        },
+        Cmd::NextSteps => super::steps::set_hidden(!super::steps::hidden()),
         Cmd::StageDetails => editor.details.open = !editor.details.open,
         Cmd::SectionsWindow => editor.sections.open = !editor.sections.open,
         Cmd::OutlinerWindow => super::outliner::toggle(editor),

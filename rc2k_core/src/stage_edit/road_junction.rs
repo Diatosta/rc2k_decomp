@@ -35,6 +35,7 @@ use super::road_line::{
 use super::road_looks::{self, PictureTurn};
 use super::road_over::{self, Fades};
 use super::road_work::RoadWork;
+use super::trouble::HeightTrouble;
 use crate::math::portable;
 use std::collections::{HashMap, HashSet};
 
@@ -42,6 +43,18 @@ use std::collections::{HashMap, HashSet};
 /// told with the place in words.
 pub(super) fn refused(prep: &Prep, way: f64, reason: impl std::fmt::Display) -> EditError {
     let spot = prep.centre.spot(way).on(prep.id);
+    EditError::at(spot, format!("{reason} ({}, {})", prep.label, spot.say()))
+}
+
+/// A refusal about road `prep`'s height `way` metres along it, with the trouble it is (the editor
+/// offers its mending).
+fn refused_height(
+    prep: &Prep,
+    way: f64,
+    reason: impl std::fmt::Display,
+    trouble: HeightTrouble,
+) -> EditError {
+    let spot = prep.centre.spot(way).on(prep.id).with_height(trouble);
     EditError::at(spot, format!("{reason} ({}, {})", prep.label, spot.say()))
 }
 
@@ -59,7 +72,7 @@ const REACH: f64 = 40.0;
 const SAMPLE: f64 = 1.0;
 /// The most a host may climb or fall over a junction, in metres, and the most it may be from the
 /// stage's flat height there.
-const LEVEL: f64 = 0.10;
+pub(super) const LEVEL: f64 = 0.10;
 const LEAST_FLAT: f64 = 0.5;
 /// How far over its end a road must be to be an end at another road, beyond the other road's
 /// width, in metres.
@@ -624,6 +637,8 @@ fn nearest(line: &[(f64, V2)], p: V2) -> (f64, f64) {
     best
 }
 
+/// A road's end is at a point of the host when it is this near it, in metres.
+const TO_POINT: f64 = 1.0;
 /// A road meets a square corner of the host when its centre is this near the corner, in metres.
 const CORNER_AT: f64 = 2.0;
 
@@ -653,6 +668,7 @@ fn meetings(
             work.look()?;
             let mut hits = polylines_meet(&samples[i], &samples[j], work)?;
             hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let sightings = hits.clone();
             let mut last: Option<(f64, f64)> = None;
             for (wi, wj, at) in hits {
                 let (ti, tj) = (preps[i].centre.tangent(wi), preps[j].centre.tangent(wj));
@@ -726,6 +742,22 @@ fn meetings(
                         ),
                     ));
                 }
+                // A road that leaves a square corner is not also met along the host's leg beyond it
+                // (its end taken on past the corner crosses the leg again where the leg curves).
+                let end_side = way_arm >= preps[arm].length / 2.0;
+                if corner.is_none()
+                    && sightings.iter().any(|&(a, b, _)| {
+                        let (on_host, on_arm) = if host == i { (a, b) } else { (b, a) };
+                        (on_arm >= preps[arm].length / 2.0) == end_side
+                            && preps[host]
+                                .centre
+                                .mitres
+                                .iter()
+                                .any(|m| (on_host - m.way).abs() <= CORNER_AT)
+                    })
+                {
+                    continue;
+                }
                 let mut fork = false;
                 let sine = if corner.is_some() {
                     1.0
@@ -750,11 +782,31 @@ fn meetings(
                         format!("{degrees:.1}")
                     };
                     if degrees < least {
+                        // A road that starts at a point of the host where it turns sharply, and
+                        // runs along one of its legs, is a T the host's point can make.
+                        let end = if host == i { wj } else { wi };
+                        let end_at = preps[arm].centre.at(if end < preps[arm].length / 2.0 {
+                            0.0
+                        } else {
+                            preps[arm].length
+                        });
+                        let offer = preps[host]
+                            .drawn
+                            .iter()
+                            .position(|&p| dist(p, end_at) <= TO_POINT)
+                            .map(|n| {
+                                format!(
+                                    ": it leaves point {} of {}, so make that point a square junction corner (Item panel) for a T with the road's two legs as stem and crossing",
+                                    n + 1,
+                                    preps[host].label
+                                )
+                            })
+                            .unwrap_or_default();
                         return Err(refused(
                             &preps[arm],
                             if host == i { wj } else { wi },
                             format!(
-                                "{} meets {} at {degrees_shown} degrees, {:.0} m along it: a junction needs at least {least_shown:.0} degrees (turn the road to leave at a wider angle)",
+                                "{} meets {} at {degrees_shown} degrees, {:.0} m along it: a junction needs at least {least_shown:.0} degrees (turn the road to leave at a wider angle){offer}",
                                 preps[arm].label,
                                 preps[host].label,
                                 (if host == i { wj } else { wi }).clamp(0.0, preps[arm].length)
@@ -908,7 +960,7 @@ pub(super) fn plan(
             for d in [-m.zone, m.zone] {
                 let h = host.profile.at(m.way_host + d);
                 if (h - height).abs() > LEVEL {
-                    return Err(refused(
+                    return Err(refused_height(
                         host,
                         m.way_host,
                         format!(
@@ -919,6 +971,9 @@ pub(super) fn plan(
                             (h - height).abs(),
                             m.zone
                         ),
+                        HeightTrouble::Uneven {
+                            zone_mm: (m.zone * 1000.0).round() as u32,
+                        },
                     ));
                 }
             }

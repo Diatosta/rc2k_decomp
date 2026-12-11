@@ -258,7 +258,11 @@ pub enum NewKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewStageForm {
     pub kind: NewKind,
+    /// The stage's folder name: it follows the shown name until the player types one.
     pub name: String,
+    /// The folder name was typed (it no longer follows the shown name).
+    pub name_typed: bool,
+    /// The stage's name as the game shows it: the one name the form asks for.
     pub display: String,
     /// The checkpoints between the start line and the finish line, for a flat stage.
     pub span: i32,
@@ -282,7 +286,8 @@ impl Default for NewStageForm {
     fn default() -> Self {
         Self {
             kind: NewKind::Flat,
-            name: "new-stage".to_owned(),
+            name: rc2k_core::stage_edit::new_stage::folder_name_of("New Stage"),
+            name_typed: false,
             display: "New Stage".to_owned(),
             span: 120,
             create: false,
@@ -610,6 +615,10 @@ pub struct Editor {
     pub outliner: super::outliner::State,
     /// The Rallies window: the rallies of the mod the edits are saved into.
     pub rallies: super::rallies_ui::State,
+    /// The "next step" strip's progress.
+    pub steps: super::steps::State,
+    /// A test drive was asked for: the frame saves, and the editor closes to race the stage.
+    pub test_drive: bool,
     /// The second view (F3).
     pub inset: super::inset::State,
     /// The first-run tour's notes and where the controls they point at were drawn.

@@ -211,12 +211,12 @@ fn fields(ui: &Ui, editor: &mut Editor, free: box_place::Area) {
                     super::hint::tip(ui, "Let the height go: the road's height is worked out again.");
                 }
                 let mut slope = !values.bump;
-                if ui.checkbox("Slope to the next##boxslope", &mut slope) {
+                if ui.checkbox("Part of the road's long slope##boxslope", &mut slope) {
                     edits.push(Edit::Bump(!slope));
                 }
                 if ui.is_item_hovered() {
                     super::hint::tip(ui,
-                        "On: the road runs smoothly through this height to the next points that fix one. Off (a bump): the height eases back to what the road would have without it, over the reach each side.",
+                        "On: the road runs smoothly through this height to the next points that fix one. Off: a bump here only: the height eases back to what the road would have without it, over the reach each side.",
                     );
                 }
                 if !slope {

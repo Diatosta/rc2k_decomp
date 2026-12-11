@@ -1,0 +1,346 @@
+//! The pages of a mod's interface program on the game's list screen (the advanced page's screen,
+//! which the Mods page uses too): a title, then a row for each line of the page's widgets in the
+//! game's own menu style, with the mod's name always on the screen. The program owns what the page
+//! says; this is the half that keeps the pages open, works the keys and passes what the player
+//! did to the program (`programs::pages`).
+//!
+//! The pages open from an entry in the rally modes menu or from an entry on the mod's own page of
+//! the Mods list (`Origin`), as the program answers the pick of the entry with `OpenPage`. Each
+//! page the program opens after it lies over the one before (`Trail`); `ClosePage` and Escape take
+//! the top one off, and the first one's end leaves the screen. After every change the player makes,
+//! the program is asked for the page again, so what it answered drives what is shown.
+
+use crate::errors::Refused;
+use crate::owners::Owners;
+use crate::programs::{menus::Picked, pages};
+use rc2k_core::programs::interface::page_rows::{Event, Row, TooDeep, Trail, screen_rows, screens};
+use std::sync::{Mutex, MutexGuard};
+
+/// Where the pages were opened from: what leaving the first page does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Origin {
+    /// The rally modes menu: the screen ends and the menu is shown again.
+    RallyModes,
+    /// The mod's entries on the Mods page: the entries are shown again.
+    ModsPage,
+}
+
+struct Open {
+    mod_id: String,
+    mod_name: String,
+    origin: Origin,
+    trail: Trail,
+    title: String,
+    rows: Vec<Row>,
+    /// Which screen of rows is shown (a page of more than `ROWS_PER_SCREEN` rows has several).
+    screen: usize,
+}
+
+static OPEN: Mutex<Option<Open>> = Mutex::new(None);
+
+fn open_page() -> MutexGuard<'static, Option<Open>> {
+    OPEN.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn log(text: &str) {
+    crate::program_log::log(&format!("menu: program page: {text}"));
+}
+
+/// How many characters a paragraph's line has: the row's text keeps clear of the caret, and the
+/// game's font is about 13 pixels to a character.
+const TEXT_CHARS: i32 = 52;
+
+/// The width of a text in characters: lines are cut by count, and a row that still does not fit
+/// the pixels is shortened when it is drawn.
+fn chars(text: &str) -> i32 {
+    text.chars().count() as i32
+}
+
+/// Whether a program's page is open on the screen.
+pub fn is_open() -> bool {
+    open_page().is_some()
+}
+
+/// What the screen draws of the open page.
+pub struct View {
+    pub mod_name: String,
+    pub title: String,
+    /// The rows of the screen shown.
+    pub rows: Vec<Row>,
+    pub screen: usize,
+    pub screens: usize,
+}
+
+pub fn view() -> Option<View> {
+    let guard = open_page();
+    let open = guard.as_ref()?;
+    let range = screen_rows(open.screen, open.rows.len());
+    Some(View {
+        mod_name: open.mod_name.clone(),
+        title: open.title.clone(),
+        rows: open.rows[range].to_vec(),
+        screen: open.screen,
+        screens: screens(open.rows.len()),
+    })
+}
+
+/// Opens the page `page` of the mod's program, which a pick of its entry asked for. False: the
+/// program gave no page (it is off or was stopped for what it answered), and nothing is open.
+pub(super) fn open(
+    o: Owners<'static>,
+    mod_id: &str,
+    mod_name: &str,
+    page: u32,
+    origin: Origin,
+) -> bool {
+    // A page asked for after a race belongs to that race, not to a page opened afresh.
+    pages::forget_asked();
+    let mut next = Open {
+        mod_id: mod_id.to_owned(),
+        mod_name: mod_name.to_owned(),
+        origin,
+        trail: Trail::new(page),
+        title: String::new(),
+        rows: Vec::new(),
+        screen: 0,
+    };
+    if !rebuild(o, &mut next) {
+        log(&format!("{mod_id}: its page {page} did not open"));
+        return false;
+    }
+    *open_page() = Some(next);
+    highlight_first(o);
+    true
+}
+
+/// The screen is left: no page stays open for the next screen's keys.
+pub(super) fn close() {
+    *open_page() = None;
+    pages::forget_asked();
+}
+
+/// Builds the page the trail shows, and lays out its rows. False when the program gave none.
+fn rebuild(o: Owners<'static>, open: &mut Open) -> bool {
+    let Some(page) = pages::build(o, &open.mod_id, open.trail.shown()) else {
+        return false;
+    };
+    open.title = page.title.clone();
+    open.rows = rc2k_core::programs::interface::page_rows::rows(&page, TEXT_CHARS, &chars);
+    open.screen = open.screen.min(screens(open.rows.len()) - 1);
+    true
+}
+
+/// The first row of the screen shown that the moves stop on (the first when none does).
+fn first_choosable(rows: &[Row]) -> usize {
+    rows.iter().position(|r| !r.is_static()).unwrap_or(0)
+}
+
+/// The highlight on the first row of the screen the player can work.
+fn highlight_first(o: Owners<'static>) {
+    let guard = open_page();
+    let Some(open) = guard.as_ref() else {
+        return;
+    };
+    let range = screen_rows(open.screen, open.rows.len());
+    let first = first_choosable(&open.rows[range]);
+    drop(guard);
+    super::advanced_items::highlight_row(o, first);
+}
+
+/// After the page was built again: the highlight stays on its row, or moves to the first row the
+/// player can work when that row is gone or is a line told.
+fn keep_highlight(o: Owners<'static>) {
+    let item = o.menus.screens.loop_flags.read().item;
+    let slot = item.saturating_sub(super::advanced_items::FIRST_ROW_ITEM) as usize;
+    let guard = open_page();
+    let Some(open) = guard.as_ref() else {
+        return;
+    };
+    let range = screen_rows(open.screen, open.rows.len());
+    let rows = &open.rows[range];
+    let holds = rows.get(slot).is_some_and(|row| !row.is_static());
+    let first = first_choosable(rows);
+    drop(guard);
+    if !holds {
+        super::advanced_items::highlight_row(o, first);
+    }
+}
+
+/// Enter on the row slot `slot` of the screen: the row's widget is worked as Enter does it.
+pub(super) fn choose(o: Owners<'static>, slot: u8) -> Result<(), Refused> {
+    work(o, slot, Row::pick)
+}
+
+/// The left key (`up` false) or the right key on the row slot `slot`.
+pub(super) fn step(o: Owners<'static>, slot: u8, up: bool) -> Result<(), Refused> {
+    work(o, slot, |row| row.step(up))
+}
+
+/// What the player did on the row in `slot` (`event` says what it comes to for the row) is told to
+/// the program, and what it answers is done.
+fn work(
+    o: Owners<'static>,
+    slot: u8,
+    event: impl Fn(&Row) -> Option<Event>,
+) -> Result<(), Refused> {
+    let (mod_id, mod_name, page, (token, value)) = {
+        let guard = open_page();
+        let Some(open) = guard.as_ref() else {
+            return Ok(());
+        };
+        let at = screen_rows(open.screen, open.rows.len()).start + usize::from(slot);
+        let Some(change) = open.rows.get(at).and_then(event) else {
+            return Ok(());
+        };
+        (
+            open.mod_id.clone(),
+            open.mod_name.clone(),
+            open.trail.shown(),
+            change,
+        )
+    };
+    let picked = pages::event(o, &mod_id, &mod_name, page, token, value)?;
+    // The program may have run a race or shown a message: the screen goes on with its page, the
+    // page's background is loaded again.
+    stay_on_the_page(o);
+    super::advanced_items::reload_background(o)?;
+    done(o, &mod_id, picked)
+}
+
+/// What a race left set on its way out (the player chose the main menu, or the event was over)
+/// would end this screen and every one under it: the player is back on the page the race was
+/// started from, and leaves it by the page's own ways.
+fn stay_on_the_page(o: Owners<'static>) {
+    super::leaving::with_leaving(o.menus, |leaving| {
+        leaving.event_left = false;
+        leaving.leave_screen = false;
+        leaving.left_with_carry = false;
+        leaving.ask_leave = false;
+    });
+    o.menus.screens.event.write().event_over = false;
+}
+
+/// What the program answered a change with is carried out on the screen: the same page built
+/// again, another one on top of it, the top one closed, or (the program gave no answer) the
+/// screen left. A page the program asked to see after a race comes last.
+fn done(o: Owners<'static>, mod_id: &str, picked: Option<Picked>) -> Result<(), Refused> {
+    match picked {
+        None => return leave(o),
+        Some(Picked::OpenPage(page)) => open_on_top(o, page)?,
+        Some(Picked::ClosePage) => {
+            if !close_top(o) {
+                return leave(o);
+            }
+        }
+        Some(Picked::Done | Picked::NotAnEntry | Picked::OpenSettings) => {
+            let mut guard = open_page();
+            let rebuilt = guard.as_mut().is_some_and(|open| rebuild(o, open));
+            drop(guard);
+            if !rebuilt {
+                return leave(o);
+            }
+            keep_highlight(o);
+        }
+    }
+    match pages::take_asked(mod_id) {
+        Some(page) if is_open() => open_on_top(o, page),
+        _ => Ok(()),
+    }
+}
+
+/// `OpenPage(page)`: the page is put on the trail and built, and shown from its first row.
+fn open_on_top(o: Owners<'static>, page: u32) -> Result<(), Refused> {
+    let mut guard = open_page();
+    let Some(open) = guard.as_mut() else {
+        return Ok(());
+    };
+    if let Err(TooDeep) = open.trail.open(page) {
+        let why = format!(
+            "has more than {} pages open",
+            rc2k_program::limits::MAX_OPEN_PAGES
+        );
+        log(&format!("{}: {why}", open.mod_id));
+        let mod_id = open.mod_id.clone();
+        drop(guard);
+        crate::programs::session::refuse(&mod_id, &why);
+        return leave(o);
+    }
+    open.screen = 0;
+    let built = rebuild(o, open);
+    drop(guard);
+    if !built {
+        return leave(o);
+    }
+    highlight_first(o);
+    Ok(())
+}
+
+/// The page shown is closed and the one under it built again. False when it was the first.
+fn close_top(o: Owners<'static>) -> bool {
+    let mut guard = open_page();
+    let Some(open) = guard.as_mut() else {
+        return false;
+    };
+    if !open.trail.close() {
+        return false;
+    }
+    open.screen = 0;
+    let built = rebuild(o, open);
+    drop(guard);
+    if !built {
+        // The page under it is not there any more: the pages end.
+        let _ = leave(o);
+        return true;
+    }
+    highlight_first(o);
+    true
+}
+
+/// The pages end: the Mods page shows its entries again, and the rally modes menu is shown.
+fn leave(o: Owners<'static>) -> Result<(), Refused> {
+    let origin = open_page().as_ref().map(|open| open.origin);
+    pages::forget_asked();
+    match origin {
+        Some(Origin::ModsPage) => {
+            *open_page() = None;
+            super::advanced_items::back_to_mod_menu(o);
+        }
+        // The screen ends; its page stays on it until then, and `close` clears it.
+        Some(Origin::RallyModes) => crate::menu::go_back::go_back(o.menus),
+        None => {}
+    }
+    Ok(())
+}
+
+/// Escape: the page shown is closed. True: the key was used; false: the first page of the rally
+/// modes' entry is shown, and the screen's own Escape leaves.
+pub(super) fn escape(o: Owners<'static>) -> bool {
+    let origin = match open_page().as_ref() {
+        Some(open) => open.origin,
+        None => return false,
+    };
+    if close_top(o) {
+        return true;
+    }
+    match origin {
+        Origin::RallyModes => false,
+        Origin::ModsPage => {
+            let _ = leave(o);
+            true
+        }
+    }
+}
+
+/// The button of a page that has more rows than a screen shows: the next screen of rows, the first
+/// after the last.
+pub(super) fn turn_screen(o: Owners<'static>) {
+    {
+        let mut guard = open_page();
+        let Some(open) = guard.as_mut() else {
+            return;
+        };
+        open.screen = (open.screen + 1) % screens(open.rows.len());
+    }
+    highlight_first(o);
+}

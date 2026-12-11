@@ -1,9 +1,10 @@
-//! The program's side of the career: the entries of its page in the Mods list, what picking one
-//! does, and the race events that charge the fee and pay the prize.
+//! The program's side of the career: its entry in the rally modes menu, the pages that entry
+//! opens, what a change on a page does, and the race events that charge the fee, pay the prize
+//! and ask for the results page.
 //!
-//! The page is a few screens (home, garage, events, a question), told apart by `SCREEN` in the
-//! program's memory; the game asks for the entries again after every pick, so a purchase shows at
-//! once. Anything that must outlive the session is in the store (`career`).
+//! The pages (home, garage, events, a question, the last race's results) are told apart by the
+//! number the game asks `page.build` for; the game asks for the page again after every change, so
+//! a purchase shows at once. Anything that must outlive the session is in the store (`career`).
 
 use crate::career::{self, Career};
 use crate::rules::{self, CARS_FOR_SALE, EVENTS, Terms};
@@ -15,35 +16,62 @@ use rc2k_program::block::{Block, BlockWriter};
 use rc2k_program::event::Event;
 use rc2k_program::guest::{Failure, Level, log, query};
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, Order, PickIn, Place, Visibility};
+use rc2k_program::page::{ListItem, Page, PageBuildIn, PageEventIn, Widget};
 use rc2k_program::query::{CarRecord, QueryArgs, RallyRecord, StageRecord, Topic};
 use rc2k_program::registration::{InitOut, Param, Registration};
 use rc2k_program::results::{Outcome, ResultsIn, StartedIn};
 use rc2k_program::wire::Rec;
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 
 const ENTRIES: u32 = 1;
 const PICK: u32 = 2;
 const STARTED: u32 = 3;
 const FINISHED: u32 = 4;
+const BUILD: u32 = 5;
+const EVENT: u32 = 6;
 
 /// What a query's answer may take.
 const ROOM: usize = 64 << 10;
-/// The most characters of an entry's label.
+/// The most characters of a label.
 const LABEL: usize = 64;
 /// The tokens of this program's races: the base and the event's number from 1.
 const TOKEN_BASE: u64 = 0x4341_5245_0000;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Screen {
-    Home,
-    Garage,
-    Events,
-    Ask,
-}
+/// The key of the entry in the rally modes menu.
+const ENTRY_KEY: &str = "career";
+
+/// The pages: the number the game asks for.
+const HOME: u32 = 1;
+const GARAGE: u32 = 2;
+const EVENTS_PAGE: u32 = 3;
+const ASK: u32 = 4;
+const RESULTS: u32 = 5;
+
+/// The widgets' tokens: what a button is, or (with a number added) which one of a list.
+const NEW: u32 = 1;
+const REPAIR: u32 = 2;
+const TYRES: u32 = 3;
+const AGAIN: u32 = 4;
+const GO_EVENTS: u32 = 5;
+const GO_GARAGE: u32 = 6;
+const GO_ASK: u32 = 7;
+const GO_HOME: u32 = 8;
+const BACK: u32 = 9;
+const BUY: u32 = 100;
+const UPGRADE: u32 = 200;
+const EVENT_AT: u32 = 300;
 
 thread_local! {
-    static SCREEN: Cell<Screen> = const { Cell::new(Screen::Home) };
     static CATALOG: RefCell<Option<Catalog>> = const { RefCell::new(None) };
+    static LAST_RACE: RefCell<Option<LastRace>> = const { RefCell::new(None) };
+}
+
+/// What the last race of this session came to, for the results page.
+struct LastRace {
+    event: String,
+    result: String,
+    prize: i64,
+    repairs: (i64, i64),
 }
 
 /// A car for sale.
@@ -159,8 +187,14 @@ pub fn init() -> Result<InitOut, Failure> {
     };
     Ok(InitOut {
         registrations: vec![
-            registration(Event::MenuEntries, ENTRIES, Param::Place(Place::ModsPages)),
+            registration(
+                Event::MenuEntries,
+                ENTRIES,
+                Param::Place(Place::RallyModes),
+            ),
             registration(Event::MenuPick, PICK, Param::None),
+            registration(Event::PageBuild, BUILD, Param::None),
+            registration(Event::PageEvent, EVENT, Param::None),
             registration(Event::RaceStarted, STARTED, Param::None),
             registration(Event::RaceFinished, FINISHED, Param::None),
         ],
@@ -168,29 +202,59 @@ pub fn init() -> Result<InitOut, Failure> {
     })
 }
 
-fn entry(key: &str, label: &str, visibility: Visibility) -> Entry {
-    Entry {
-        key: key.to_owned(),
+/// The career's one entry in the rally modes menu.
+fn entries(input: &[u8]) -> Result<Vec<u8>, Failure> {
+    EntriesIn::parse(input).ok_or_else(|| Failure("the entries' input does not read".into()))?;
+    EntriesOut {
+        add: vec![Entry {
+            key: ENTRY_KEY.to_owned(),
+            label: "Career".to_owned(),
+            order: Order::Last,
+            enabled: true,
+            visibility: Visibility::Shown,
+        }],
+        ..Default::default()
+    }
+    .block()
+    .map_err(|e| blocked("the entries do not fit a block", format!("{e:?}")))
+}
+
+/// The entry is picked: the career's home page opens.
+fn pick(input: &[u8]) -> Result<Vec<u8>, Failure> {
+    let pick =
+        PickIn::parse(input).ok_or_else(|| Failure("the pick's input does not read".into()))?;
+    let reply = if pick.pick.key == ENTRY_KEY {
+        Action::OpenPage(HOME)
+    } else {
+        Action::Nothing
+    };
+    reply
+        .block()
+        .map_err(|e| blocked("the action does not fit a block", format!("{e:?}")))
+}
+
+fn button(token: u32, label: &str) -> Widget {
+    Widget::Button {
+        token,
         label: rules::fit(label, LABEL),
-        order: Order::Last,
-        enabled: true,
-        visibility,
     }
 }
 
-fn action(key: &str, label: &str) -> Entry {
-    entry(key, label, Visibility::Shown)
+fn fact(label: &str, value: &str) -> Widget {
+    Widget::Fact {
+        label: rules::fit(label, LABEL),
+        value: rules::fit(if value.is_empty() { "-" } else { value }, LABEL),
+    }
 }
 
-/// A line that is told, not picked: the value shows greyed beside the label.
-fn line(key: &str, label: &str, value: &str) -> Entry {
-    let value = if value.is_empty() { "-" } else { value };
-    entry(key, label, Visibility::Locked(rules::fit(value, 120)))
-}
-
-/// An action that cannot be taken now, with the reason.
-fn locked(key: &str, label: &str, reason: &str) -> Entry {
-    entry(key, label, Visibility::Locked(reason.to_owned()))
+/// A row of a list that can be picked while `enabled`; when it cannot, `value` says why.
+fn row(token: u32, label: &str, value: &str, enabled: bool) -> ListItem {
+    ListItem {
+        label: rules::fit(label, LABEL),
+        value: rules::fit(value, LABEL),
+        enabled,
+        token,
+    }
 }
 
 fn owned_name(catalog: &Catalog, career: &Career) -> String {
@@ -213,132 +277,227 @@ fn condition(career: &Career) -> String {
     }
 }
 
-fn home(career: &Career, catalog: &Catalog) -> Vec<Entry> {
+fn home(career: &Career, catalog: &Catalog) -> Page {
     let (body, tyres) = rules::repair_costs(&career.damage);
-    let repair = |key: &str, what: &str, cost: i64| {
+    let repair = |token: u32, what: &str, cost: i64| {
         if cost == 0 {
-            locked(key, what, "nothing to do")
-        } else if cost > career.money {
-            locked(key, &format!("{what} ({cost})"), "not enough money")
+            Widget::List(vec![row(token, what, "nothing to do", false)])
         } else {
-            action(key, &format!("{what} ({cost})"))
+            Widget::List(vec![row(
+                token,
+                what,
+                &if cost > career.money {
+                    format!("{cost} - not enough money")
+                } else {
+                    cost.to_string()
+                },
+                cost <= career.money,
+            )])
         }
     };
-    vec![
-        line("i_money", "Money", &career.money.to_string()),
-        line(
-            "i_car",
-            "Car (power/grip/brakes)",
-            &format!(
-                "{} {}/{}/{}",
-                owned_name(catalog, career),
-                career.ups[0],
-                career.ups[1],
-                career.ups[2]
+    Page {
+        title: "Career".to_owned(),
+        widgets: vec![
+            fact("Money", &career.money.to_string()),
+            fact(
+                "Car (power/grip/brakes)",
+                &format!(
+                    "{} {}/{}/{}",
+                    owned_name(catalog, career),
+                    career.ups[0],
+                    career.ups[1],
+                    career.ups[2]
+                ),
             ),
-        ),
-        line("i_cond", "Condition", &condition(career)),
-        line(
-            "i_last",
-            &format!("Last race ({} raced, {} won)", career.races, career.wins),
-            &career.last,
-        ),
-        action("events", "Events"),
-        action("garage", "Garage"),
-        repair("repair", "Repair the car", body),
-        repair("tyres", "New tyres", tyres),
-        action("ask", "Start a new career"),
-    ]
+            fact("Condition", &condition(career)),
+            fact(
+                &format!("Last race ({} raced, {} won)", career.races, career.wins),
+                &career.last,
+            ),
+            button(GO_EVENTS, "Events"),
+            button(GO_GARAGE, "Garage"),
+            repair(REPAIR, "Repair the car", body),
+            repair(TYRES, "New tyres", tyres),
+            button(GO_ASK, "Start a new career"),
+        ],
+    }
 }
 
-fn garage(career: &Career, catalog: &Catalog) -> Vec<Entry> {
-    let mut list = vec![
-        action("home", "< Back"),
-        line("i_money", "Money", &career.money.to_string()),
-    ];
+fn garage(career: &Career, catalog: &Catalog) -> Page {
+    let mut cars = Vec::new();
     for (n, car) in catalog.cars.iter().enumerate() {
-        let key = format!("buy{n}");
-        let label = format!("Buy {} ({})", car.name, car.price);
-        list.push(if career.car.as_deref() == Some(car.id.as_str()) {
-            locked(&key, &format!("{} (yours)", car.name), "you have it")
+        let token = BUY + n as u32;
+        cars.push(if career.car.as_deref() == Some(car.id.as_str()) {
+            row(token, &car.name, "you have it", false)
         } else if car.price > career.money {
-            locked(&key, &label, "not enough money")
+            row(
+                token,
+                &format!("Buy {}", car.name),
+                &format!("{} - not enough money", car.price),
+                false,
+            )
         } else {
-            action(&key, &label)
+            row(token, &format!("Buy {}", car.name), &car.price.to_string(), true)
         });
     }
+    let mut upgrades = Vec::new();
     for (n, name) in ["power", "grip", "brakes"].into_iter().enumerate() {
-        let key = format!("up{n}");
+        let token = UPGRADE + n as u32;
         let level = career.ups[n];
-        list.push(match (career.car.is_some(), rules::upgrade_price(level)) {
-            (false, _) => locked(&key, &format!("Upgrade {name}"), "buy a car first"),
-            (true, None) => locked(&key, &format!("Upgrade {name} (level {level})"), "the top"),
-            (true, Some(price)) if price > career.money => locked(
-                &key,
-                &format!("Upgrade {name} to level {} ({price})", level + 1),
-                "not enough money",
+        upgrades.push(match (career.car.is_some(), rules::upgrade_price(level)) {
+            (false, _) => row(token, &format!("Upgrade {name}"), "buy a car first", false),
+            (true, None) => row(
+                token,
+                &format!("Upgrade {name} (level {level})"),
+                "the top",
+                false,
             ),
-            (true, Some(price)) => action(
-                &key,
-                &format!("Upgrade {name} to level {} ({price})", level + 1),
+            (true, Some(price)) if price > career.money => row(
+                token,
+                &format!("Upgrade {name} to level {}", level + 1),
+                &format!("{price} - not enough money"),
+                false,
+            ),
+            (true, Some(price)) => row(
+                token,
+                &format!("Upgrade {name} to level {}", level + 1),
+                &price.to_string(),
+                true,
             ),
         });
     }
-    list
+    Page {
+        title: "Garage".to_owned(),
+        widgets: vec![
+            fact("Money", &career.money.to_string()),
+            Widget::List(cars),
+            Widget::List(upgrades),
+            button(BACK, "< Back"),
+        ],
+    }
 }
 
-fn events(career: &Career, catalog: &Catalog) -> Vec<Entry> {
-    let mut list = vec![
-        action("home", "< Back"),
-        line("i_money", "Money", &career.money.to_string()),
-    ];
+fn events(career: &Career, catalog: &Catalog) -> Page {
+    let mut list = Vec::new();
     for (n, event) in catalog.events.iter().enumerate() {
-        let key = format!("ev{n}");
-        let label = format!(
-            "{}: fee {}, win {}",
-            rules::fit(&event.name, 24),
+        let token = EVENT_AT + n as u32;
+        let label = rules::fit(&event.name, 28);
+        let terms = format!(
+            "fee {}, win {}",
             event.terms.fee,
             rules::prize(1, event.terms.fee)
         );
         list.push(if career.car.is_none() {
-            locked(&key, &label, "buy a car first")
+            row(token, &label, "buy a car first", false)
         } else if event.terms.fee > career.money {
-            locked(&key, &label, "not enough money")
+            row(token, &label, &format!("{terms} - not enough money"), false)
         } else {
-            action(&key, &label)
+            row(token, &label, &terms, true)
         });
     }
-    list
+    Page {
+        title: "Events".to_owned(),
+        widgets: vec![
+            fact("Money", &career.money.to_string()),
+            Widget::List(list),
+            button(BACK, "< Back"),
+        ],
+    }
 }
 
-fn ask() -> Vec<Entry> {
-    vec![
-        line("i_ask", "Start again?", "this deletes the career"),
-        action("again", "Yes, start a new career"),
-        action("home", "No, go back"),
-    ]
+fn ask() -> Page {
+    Page {
+        title: "Start again?".to_owned(),
+        widgets: vec![
+            Widget::Text("This deletes the career: the money, the car and its upgrades.".to_owned()),
+            button(AGAIN, "Yes, start a new career"),
+            button(BACK, "No, go back"),
+        ],
+    }
 }
 
-fn entries(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    EntriesIn::parse(input).ok_or_else(|| Failure("the entries' input does not read".into()))?;
-    let add = match career::load()? {
-        None => vec![action(
-            "new",
-            &format!("New career ({} to spend)", rules::START_MONEY),
-        )],
-        Some(career) => with_catalog(|catalog| match SCREEN.get() {
-            Screen::Home => home(&career, catalog),
-            Screen::Garage => garage(&career, catalog),
-            Screen::Events => events(&career, catalog),
-            Screen::Ask => ask(),
+/// The page after a race: what it came to, from what this session's race left.
+fn results(career: &Career) -> Page {
+    let widgets = LAST_RACE.with(|last| match &*last.borrow() {
+        Some(race) => vec![
+            fact("Event", &race.event),
+            fact("Result", &race.result),
+            fact("Prize", &race.prize.to_string()),
+            fact(
+                "Repairs (body, tyres)",
+                &format!("{}, {}", race.repairs.0, race.repairs.1),
+            ),
+            fact("Money", &career.money.to_string()),
+            button(GO_HOME, "Back to the career"),
+        ],
+        None => vec![
+            Widget::Text("There is no race to show.".to_owned()),
+            button(GO_HOME, "Back to the career"),
+        ],
+    });
+    Page {
+        title: "Results".to_owned(),
+        widgets,
+    }
+}
+
+/// The page `page` of the career: the start of a career for a player who has none.
+fn build(input: &[u8]) -> Result<Vec<u8>, Failure> {
+    let PageBuildIn { page } = PageBuildIn::parse(input)
+        .ok_or_else(|| Failure("the page.build input does not read".into()))?;
+    let page = match career::load()? {
+        None => Page {
+            title: "Career".to_owned(),
+            widgets: vec![
+                Widget::Text("You have no career yet.".to_owned()),
+                button(
+                    NEW,
+                    &format!("New career ({} to spend)", rules::START_MONEY),
+                ),
+            ],
+        },
+        Some(career) => with_catalog(|catalog| match page {
+            GARAGE => garage(&career, catalog),
+            EVENTS_PAGE => events(&career, catalog),
+            ASK => ask(),
+            RESULTS => results(&career),
+            _ => home(&career, catalog),
         })?,
     };
-    EntriesOut {
-        add,
-        ..Default::default()
-    }
-    .block()
-    .map_err(|e| blocked("the entries do not fit a block", format!("{e:?}")))
+    let mut block = BlockWriter::new();
+    page.write(&mut block)
+        .map_err(|e| blocked("the page does not fit a block", format!("{e:?}")))?;
+    Ok(block.finish())
+}
+
+/// What the player changed on a page: a purchase, a repair, a race to start, or the way to another
+/// page.
+fn event(input: &[u8]) -> Result<Vec<u8>, Failure> {
+    let change = PageEventIn::parse(input)
+        .ok_or_else(|| Failure("the page.event input does not read".into()))?;
+    let token = change.token;
+    let mut career = career::load()?;
+    let reply = match (token, career.as_mut()) {
+        (NEW, None) => {
+            career::save(&Career::new())?;
+            Action::Nothing
+        }
+        (GO_EVENTS, Some(_)) => Action::OpenPage(EVENTS_PAGE),
+        (GO_GARAGE, Some(_)) => Action::OpenPage(GARAGE),
+        (GO_ASK, Some(_)) => Action::OpenPage(ASK),
+        (GO_HOME, _) => Action::OpenPage(HOME),
+        (BACK, _) => Action::ClosePage,
+        (AGAIN, Some(_)) => {
+            career::erase()?;
+            LAST_RACE.with(|last| *last.borrow_mut() = None);
+            Action::OpenPage(HOME)
+        }
+        (token, Some(career)) => with_catalog(|catalog| act(token, career, catalog))??,
+        _ => Action::Nothing,
+    };
+    reply
+        .block()
+        .map_err(|e| blocked("the action does not fit a block", format!("{e:?}")))
 }
 
 fn message(text: String) -> Action {
@@ -391,81 +550,54 @@ fn race(career: &Career, catalog: &Catalog, n: usize) -> Result<StartSpec, Strin
     })
 }
 
-fn pick(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    let pick =
-        PickIn::parse(input).ok_or_else(|| Failure("the pick's input does not read".into()))?;
-    let key = pick.pick.key.as_str();
-    let mut career = career::load()?;
-    let reply = match (key, career.as_mut()) {
-        ("new", None) => {
-            career::save(&Career::new())?;
-            SCREEN.set(Screen::Home);
-            Action::Nothing
-        }
-        ("home" | "events" | "garage" | "ask", Some(_)) => {
-            SCREEN.set(match key {
-                "events" => Screen::Events,
-                "garage" => Screen::Garage,
-                "ask" => Screen::Ask,
-                _ => Screen::Home,
-            });
-            Action::Nothing
-        }
-        ("again", Some(_)) => {
-            career::erase()?;
-            SCREEN.set(Screen::Home);
-            Action::Nothing
-        }
-        (key, Some(career)) => with_catalog(|catalog| act(key, career, catalog))??,
-        _ => Action::Nothing,
-    };
-    reply
-        .block()
-        .map_err(|e| blocked("the action does not fit a block", format!("{e:?}")))
-}
-
 /// A purchase, a repair or a race: the career changed and saved, or the race to start.
-fn act(key: &str, career: &mut Career, catalog: &Catalog) -> Result<Action, Failure> {
+fn act(token: u32, career: &mut Career, catalog: &Catalog) -> Result<Action, Failure> {
     let (body, tyres) = rules::repair_costs(&career.damage);
     let cost = |amount: i64, career: &mut Career| {
         (amount <= career.money)
             .then(|| career.money -= amount)
             .is_some()
     };
-    if let Some(n) = key
-        .strip_prefix("buy")
-        .and_then(|n| n.parse::<usize>().ok())
-    {
-        let Some(car) = catalog.cars.get(n) else {
-            return Ok(Action::Nothing);
-        };
-        if cost(car.price, career) {
-            // A new car is a new car: no upgrades, no damage.
-            career.car = Some(car.id.clone());
-            career.ups = [0; rules::UPGRADES];
-            career.damage.clear();
+    match token {
+        REPAIR if body > 0 && cost(body, career) => {
+            career.damage = rules::body_repaired(&career.damage);
             career::save(career)?;
         }
-    } else if let Some(n) = key.strip_prefix("up").and_then(|n| n.parse::<usize>().ok()) {
-        let level = career.ups.get(n).copied().unwrap_or(rules::MAX_LEVEL);
-        if let Some(price) = rules::upgrade_price(level)
-            && career.car.is_some()
-            && cost(price, career)
-        {
-            career.ups[n] = level + 1;
+        TYRES if tyres > 0 && cost(tyres, career) => {
+            career.damage = rules::tyres_renewed(&career.damage);
             career::save(career)?;
         }
-    } else if key == "repair" && body > 0 && cost(body, career) {
-        career.damage = rules::body_repaired(&career.damage);
-        career::save(career)?;
-    } else if key == "tyres" && tyres > 0 && cost(tyres, career) {
-        career.damage = rules::tyres_renewed(&career.damage);
-        career::save(career)?;
-    } else if let Some(n) = key.strip_prefix("ev").and_then(|n| n.parse::<usize>().ok()) {
-        return Ok(match race(career, catalog, n) {
-            Ok(spec) => Action::StartRace(Box::new(spec)),
-            Err(why) => message(why),
-        });
+        BUY..UPGRADE => {
+            let Some(car) = catalog.cars.get((token - BUY) as usize) else {
+                return Ok(Action::Nothing);
+            };
+            if cost(car.price, career) {
+                // A new car is a new car: no upgrades, no damage.
+                career.car = Some(car.id.clone());
+                career.ups = [0; rules::UPGRADES];
+                career.damage.clear();
+                career::save(career)?;
+            }
+        }
+        UPGRADE..EVENT_AT => {
+            let n = (token - UPGRADE) as usize;
+            let level = career.ups.get(n).copied().unwrap_or(rules::MAX_LEVEL);
+            if let Some(price) = rules::upgrade_price(level)
+                && career.car.is_some()
+                && cost(price, career)
+            {
+                career.ups[n] = level + 1;
+                career::save(career)?;
+            }
+        }
+        EVENT_AT.. => {
+            let n = (token - EVENT_AT) as usize;
+            return Ok(match race(career, catalog, n) {
+                Ok(spec) => Action::StartRace(Box::new(spec)),
+                Err(why) => message(why),
+            });
+        }
+        _ => {}
     }
     Ok(Action::Nothing)
 }
@@ -494,7 +626,8 @@ fn started(input: &[u8]) -> Result<Vec<u8>, Failure> {
     nothing()
 }
 
-/// The race ends: the damage is kept, the prize paid, and what it came to told.
+/// The race ends: the damage is kept, the prize paid, and the results page is asked for: the
+/// game shows it when the player is back on the career's pages.
 fn finished(input: &[u8]) -> Result<Vec<u8>, Failure> {
     let ResultsIn { results } = ResultsIn::parse(input)
         .ok_or_else(|| Failure("race.finished's input does not read".into()))?;
@@ -511,39 +644,40 @@ fn finished(input: &[u8]) -> Result<Vec<u8>, Failure> {
         career.damage = car.damage.clone();
     }
     career.races = career.races.saturating_add(1);
-    let (body, tyres) = rules::repair_costs(&career.damage);
-    let (text, last) = match results.outcome {
+    let repairs = rules::repair_costs(&career.damage);
+    let (result, last, prize) = match results.outcome {
         Outcome::Finished => {
             let place = rules::place_of(car.total_ms, event.length_m, event.terms);
             let prize = rules::prize(place, event.terms.fee);
             career.money = rules::paid(career.money, prize);
             career.wins = career.wins.saturating_add(u32::from(place == 1));
             (
-                format!(
-                    "{}: {} in {}, prize {prize}. Repairs {body}, tyres {tyres}.",
-                    rules::fit(&event.name, 24),
-                    rules::ordinal(place),
-                    rules::clock(car.total_ms),
-                ),
+                format!("{} in {}", rules::ordinal(place), rules::clock(car.total_ms)),
                 format!(
                     "{} {} +{prize}",
                     rules::ordinal(place),
                     rules::clock(car.total_ms)
                 ),
+                prize,
             )
         }
         other => (
-            format!(
-                "{}: no result ({other:?}), no prize. Repairs {body}, tyres {tyres}.",
-                rules::fit(&event.name, 24)
-            ),
             format!("no result ({other:?})"),
+            format!("no result ({other:?})"),
+            0,
         ),
     };
     career.last = last;
     career::save(&career)?;
-    SCREEN.set(Screen::Home);
-    message(text)
+    LAST_RACE.with(|last| {
+        *last.borrow_mut() = Some(LastRace {
+            event: event.name,
+            result,
+            prize,
+            repairs,
+        });
+    });
+    Action::OpenPage(RESULTS)
         .block()
         .map_err(|e| blocked("the action does not fit a block", format!("{e:?}")))
 }
@@ -552,6 +686,8 @@ pub fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {
     match handler {
         ENTRIES => entries(input),
         PICK => pick(input),
+        BUILD => build(input),
+        EVENT => event(input),
         STARTED => started(input),
         FINISHED => finished(input),
         other => Err(Failure(format!("no handler {other}"))),

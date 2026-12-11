@@ -56,7 +56,7 @@ pub const COMPACT_SPACING: f32 = 0.6;
 pub const COMPACT_PADDING: f32 = 0.7;
 
 /// The editor's windows by the name the file gives them, and whether each is open on a first run.
-pub const WINDOWS: [(&str, bool); 12] = [
+pub const WINDOWS: [(&str, bool); 14] = [
     ("item", true),
     ("browser", true),
     ("shelf", true),
@@ -69,6 +69,9 @@ pub const WINDOWS: [(&str, bool); 12] = [
     ("junctions", true),
     ("rallies", false),
     ("objects", true),
+    // The next-step strip is shown and unfolded unless these are on.
+    ("steps_hidden", false),
+    ("steps_folded", false),
 ];
 /// The shelf's folding groups by their title, and whether each is unfolded on a first run.
 pub const SHELF_GROUPS: [(&str, bool); 9] = [

@@ -23,6 +23,33 @@ pub const LEAST_PIECE: f64 = 1.0;
 /// The most a line may be from the road's edge, in millimetres.
 pub const MOST_DISTANCE: i32 = 100_000;
 
+/// How far from a road's edge, in metres, both of a new line's first two points must be for the
+/// editor to ask whether the line goes along the road.
+pub const ASK_WITHIN: f64 = 12.0;
+/// How much farther from the road one of the two points may be than the other, as a share of the
+/// way along the road between them (a line that runs off the road is not along it).
+const ASK_DRIFT: f64 = 0.5;
+
+/// Whether a line whose first two points are `first` and `second` (metres) lies beside `road`: both
+/// within `ASK_WITHIN` of its edge, on one side, a piece of road apart (`LEAST_PIECE`), and running
+/// the road's way more than away from it. The distance from the road's edge of the nearer is
+/// returned, for how near the line is.
+pub fn lies_along(road: &TieRoad, first: [f64; 2], second: [f64; 2]) -> Option<f64> {
+    let (a, side_a, away_a) = road.nearest(first);
+    let (b, side_b, away_b) = road.nearest(second);
+    let beside = |away: f64| (-LEAST_BESIDE..=ASK_WITHIN).contains(&away);
+    let apart = (a - b).abs();
+    (side_a == side_b
+        && beside(away_a)
+        && beside(away_b)
+        && apart >= LEAST_PIECE
+        && (away_a - away_b).abs() <= apart * ASK_DRIFT)
+        .then_some(away_a.min(away_b))
+}
+
+/// How far over the road's edge a point may be and still be beside the road, in metres.
+const LEAST_BESIDE: f64 = 0.5;
+
 /// What a line is tied to: the road line, the side of the road, the stretch (the ways along the
 /// road it runs from and to, in millimetres) and the distance from the road's edge (from its
 /// sidewalk's outer edge where it has one), in millimetres.
@@ -231,6 +258,25 @@ mod tests {
             why.contains("4097 points") && why.contains("shorter"),
             "{why}"
         );
+    }
+
+    #[test]
+    fn two_points_beside_a_road_along_it_lie_along_it() {
+        let roads = [along_x(1, 100, 600, true)];
+        let tied = worked(&roads);
+        let half = f64::from(road(true).half_width) / MM;
+        let at = |x: f64, away: f64| [x, 100.0 + half + away];
+        // Five metres from the edge, 60 m apart: along it, and told how near.
+        let near = lies_along(&tied[0], at(100.0, 5.0), at(160.0, 5.0)).unwrap();
+        assert!((near - 5.0).abs() < 0.01, "{near}");
+        // Too far, across the road, running off it, or too close together: not along it.
+        assert_eq!(lies_along(&tied[0], at(100.0, 40.0), at(160.0, 40.0)), None);
+        assert_eq!(
+            lies_along(&tied[0], at(100.0, 5.0), [160.0, 100.0 - half - 5.0]),
+            None
+        );
+        assert_eq!(lies_along(&tied[0], at(100.0, 2.0), at(110.0, 12.0)), None);
+        assert_eq!(lies_along(&tied[0], at(100.0, 5.0), at(100.5, 5.0)), None);
     }
 
     #[test]

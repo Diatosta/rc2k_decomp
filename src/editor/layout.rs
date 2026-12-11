@@ -291,6 +291,7 @@ fn windows(ui: &Ui, editor: &mut Editor) {
     if editor.panels.item {
         item(ui, editor, &frame, refit);
     }
+    super::steps::window(ui, editor, &frame);
     editor.texture_pick.forget_given();
     super::paint::window(ui, editor);
     // The point's box stays in the part of the view no panel or the status bar covers.

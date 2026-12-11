@@ -47,7 +47,7 @@ use super::road_rivals::{Footprint, Rivals};
 use super::road_sections::{Along, Cross, EASE, RoadSection};
 use super::road_work::RoadWork;
 use super::route_map::{self, RouteDrawn};
-use super::trouble::Where;
+use super::trouble::{HeightTrouble, Where};
 use crate::math::portable;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -80,8 +80,9 @@ const ROUTE_RADIUS: f64 = 8.0;
 const ROUTE_ROOM: f64 = 0.4;
 /// The most a square junction corner may turn, in radians (a mitre is that much wider than the road).
 pub const MOST_MITRE_TURN: f64 = 2.4;
-/// How far from the road the ground of a bend's legs reaches at the most, in metres (the widest
-/// road, verge and skirt), and the most run of leg either side of a bend whose ground meets.
+/// How far from the road the ground of a bend's legs reaches at the least, in metres (a road of the
+/// usual widths, its verge and its skirt; a section wider than that widens the zone, `widen_zones`),
+/// and the most run of leg either side of a bend whose ground meets.
 const ZONE_REACH: f64 = SKIRT + 12.0;
 const MOST_ZONE_RUN: f64 = 150.0;
 /// The least the inner edge of the road at a bend is from the bend's centre, in metres (the road's
@@ -406,7 +407,30 @@ pub(super) struct Arc {
     pub zone: (f64, f64),
 }
 
+impl Arc {
+    /// The zone of the bend's legs where the ground reaches `ground_reach` metres from the road:
+    /// the run of each leg beyond the arc to where the ground of the two legs meets along the line
+    /// that halves the bend.
+    fn set_zone(&mut self, ground_reach: f64) {
+        let run =
+            (ground_reach * portable::tan(self.turn / 2.0) - self.reach).clamp(0.0, MOST_ZONE_RUN);
+        self.zone = (self.from - run, self.to + run);
+    }
+}
+
 impl Centre {
+    /// Widens the zone of each bend whose stretch of road has ground that reaches farther than
+    /// `ZONE_REACH` (a wide road, verge, sidewalk and ground): the legs' ground then still meets
+    /// along the halving line, not in doubled faces.
+    pub(super) fn widen_zones(&mut self, sections: &Along) {
+        for arc in &mut self.arcs {
+            let reach = sections
+                .widest_reach(arc.zone.0, arc.zone.1)
+                .max(ZONE_REACH);
+            arc.set_zone(reach);
+        }
+    }
+
     /// The centre line of the road a line's points make.
     fn of(points: &[LinePoint]) -> Option<Self> {
         let (poly, tags) = curve_tagged(points);
@@ -440,33 +464,33 @@ impl Centre {
                     centre.along[vertex_of(b.to)?],
                 );
                 // The legs' ground meets along the halving line as far as the ground reaches.
-                let reach = b.radius * portable::tan(b.sweep.abs() / 2.0);
-                let run = (ZONE_REACH * portable::tan(b.sweep.abs() / 2.0) - reach)
-                    .clamp(0.0, MOST_ZONE_RUN);
-                Some(Arc {
+                let mut arc = Arc {
                     from,
                     to,
                     radius: b.radius,
-                    reach: (b.radius * portable::tan(b.sweep.abs() / 2.0)),
+                    reach: b.radius * portable::tan(b.sweep.abs() / 2.0),
                     turn: b.sweep.abs(),
                     inside: usize::from(b.sweep < 0.0),
-                    zone: (from - run, to + run),
-                })
+                    zone: (from, to),
+                };
+                arc.set_zone(ZONE_REACH);
+                Some(arc)
             })
             .collect();
         // A square corner is a bend of no radius: the ground of its legs meets along the line that
         // halves it.
         for m in &centre.mitres {
-            let run = (ZONE_REACH * portable::tan(m.turn / 2.0)).clamp(0.0, MOST_ZONE_RUN);
-            arcs.push(Arc {
+            let mut arc = Arc {
                 from: m.way,
                 to: m.way,
                 radius: 0.0,
                 reach: 0.0,
                 turn: m.turn,
                 inside: m.inside(),
-                zone: (m.way - run, m.way + run),
-            });
+                zone: (m.way, m.way),
+            };
+            arc.set_zone(ZONE_REACH);
+            arcs.push(arc);
         }
         arcs.sort_by(|a, b| a.from.total_cmp(&b.from));
         centre.arcs = arcs;
@@ -821,7 +845,7 @@ impl Profile {
     }
 
     /// The grade at `s` (rise over the way along).
-    fn slope(&self, s: f64) -> f64 {
+    pub(super) fn slope(&self, s: f64) -> f64 {
         self.dips
             .iter()
             .fold(self.base_slope(s), |g, d| g - d.slope(s))
@@ -858,6 +882,14 @@ fn profile_of(points: &[LinePoint], centre: &Centre) -> Result<Profile, EditErro
     if !points.iter().any(|p| p.height.is_some()) {
         return Ok(Profile::new(vec![(0.0, base)]));
     }
+    Ok(road_height::profile(&height_spots(points, centre)?, base))
+}
+
+/// What each point of the line fixes of the road's height, with its way along the road.
+fn height_spots(
+    points: &[LinePoint],
+    centre: &Centre,
+) -> Result<Vec<road_height::Spot>, EditError> {
     let ways = point_ways(points, centre);
     if ways.len() != points.len() {
         return Err(EditError::new(format!(
@@ -867,7 +899,7 @@ fn profile_of(points: &[LinePoint], centre: &Centre) -> Result<Profile, EditErro
         )));
     }
     let reach = |mm: Option<i32>| f64::from(mm.unwrap_or(road_height::DEFAULT_REACH)) / MM;
-    let spots: Vec<road_height::Spot> = points
+    Ok(points
         .iter()
         .zip(ways)
         .map(|(p, way)| road_height::Spot {
@@ -876,8 +908,34 @@ fn profile_of(points: &[LinePoint], centre: &Centre) -> Result<Profile, EditErro
             bump: p.bump,
             reach: [reach(p.reach_before), reach(p.reach_after)],
         })
+        .collect())
+}
+
+/// What the road line's heights are made of, for mending them or drawing them side-on: its points'
+/// fixed heights in the order of the line, the road's length and the stage's flat height.
+pub(super) struct HeightView {
+    pub spots: Vec<road_height::Spot>,
+    pub length: f64,
+    pub base: f64,
+}
+
+/// The heights of road line `line`; none for a line that has no road (all its points in one place)
+/// or whose points the centre line has no place for.
+pub(super) fn height_view(line: &Line) -> Option<HeightView> {
+    let points: Vec<LinePoint> = line
+        .points
+        .iter()
+        .map(|p| LinePoint {
+            smooth: p.corner.is_none(),
+            ..*p
+        })
         .collect();
-    Ok(road_height::profile(&spots, base))
+    let centre = Centre::of(&points)?;
+    Some(HeightView {
+        spots: height_spots(&points, &centre).ok()?,
+        length: centre.total,
+        base: f64::from(HEIGHT),
+    })
 }
 
 /// The cuts across the road: the way along each, from the run-up's start to the run-out's end.
@@ -1441,6 +1499,8 @@ pub(super) struct Prep {
     /// `corner` of its first and last points where it meets another road (None where the point has
     /// none set: the junction palette's radius is taken).
     pub mouth: [Option<f64>; 2],
+    /// The places of the line's points, in metres.
+    pub drawn: Vec<V2>,
 }
 
 /// The fords the points of a road make, ready to be laid; the profile has no dips yet. Refused, with
@@ -1562,6 +1622,21 @@ fn preps_of(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Vec<Prep>, EditE
                     break;
                 }
             }
+            // A road that starts or ends within `STREET_REACH` of another road's square corner
+            // starts exactly at the corner's point, so that it is a leg of that corner's hub.
+            let corner = lines
+                .iter()
+                .enumerate()
+                .filter(|&(j, _)| j != k)
+                .flat_map(|(_, line)| line.points.iter())
+                .filter(|p| p.corner.is_some())
+                .map(|p| (dist(p.metres(), here), p.x, p.z))
+                .filter(|c| c.0 <= STREET_REACH)
+                .min_by(|a, b| a.0.total_cmp(&b.0));
+            if let Some((_, x, z)) = corner {
+                lines[k].points[end].x = x;
+                lines[k].points[end].z = z;
+            }
         }
     }
     let mut preps: Vec<Prep> = Vec::with_capacity(roads.len());
@@ -1655,7 +1730,7 @@ impl Prep {
                 ..*p
             })
             .collect();
-        let centre = Centre::of(&points)
+        let mut centre = Centre::of(&points)
             .ok_or_else(|| EditError::new(format!("{label}: its points are all in one place")))?;
         // Before anything is worked out a metre at a time along the road: a road that would need
         // more cuts across it than the game can hold is refused by its length. The main road is
@@ -1688,6 +1763,7 @@ impl Prep {
         let fords = fords_of(&label, &points, &centre, &profile)?;
         let profile = profile.with_dips(fords.iter().map(|f| f.dip).collect());
         let sections = Along::new(road, &section_ways(&points, &centre));
+        centre.widen_zones(&sections);
         let length = centre.total;
         let placed_splits = point_ways(&points, &centre)
             .into_iter()
@@ -1704,6 +1780,7 @@ impl Prep {
             fords,
             length,
             placed_splits,
+            drawn: line.points.iter().map(LinePoint::metres).collect(),
             mouth: [line.points.first(), line.points.last()]
                 .map(|p| p.and_then(|p| p.corner).map(|mm| f64::from(mm) / MM)),
         })
@@ -1919,7 +1996,9 @@ pub(super) fn lay(
         }
     }
     if steepest.0 > MOST_GRADE {
-        let spot = centre.spot(steepest.1);
+        let spot = centre.spot(steepest.1).with_height(HeightTrouble::Steep {
+            grade: (steepest.0 * 1000.0).round().min(f64::from(u16::MAX)) as u16,
+        });
         return Err(EditError::at(
             spot,
             format!(
@@ -2177,7 +2256,7 @@ pub(super) fn lay(
                     spot,
                     match why {
                         Limit::Bend(radius) => format!(
-                            "{label} bends with a radius of {radius:.1} m, {}: the road and its verge need a radius of {:.1} m (to make a tight corner, give its point a bend radius of at least {:.1} m)",
+                            "{label} bends with a radius of {radius:.1} m, {}: the road and its verge need a radius of {:.1} m (to make a tight corner, give its point a bend radius of at least {:.1} m, or make it a square junction corner)",
                             spot.say(),
                             (inner + LEAST_GROUND) / INSIDE_SHARE,
                             cross[i].half + CORNER_EDGE
@@ -5263,6 +5342,58 @@ mod tests {
         l
     }
 
+    /// A section as wide as a road gets: 10 m of road, 10 m of verge, sidewalks and 48 m of ground.
+    fn widest() -> RoadSection {
+        let mut section = town();
+        section.half_width = 10_000;
+        section.verge_width = 10_000;
+        section.sidewalks.width = 8000;
+        section.ground_right = 48_000;
+        section.ground_left = 48_000;
+        section
+    }
+
+    #[test]
+    fn the_zone_of_a_bend_follows_the_widest_section_round_it() {
+        let mut l = corner(120.0, Some(10.0));
+        let plain = Centre::of(&l.points).unwrap();
+        let [arc] = plain.arcs.as_slice() else {
+            panic!("one bend")
+        };
+        let run = |a: &Arc| a.zone.1 - a.to;
+        l.points[0].section = Some(widest());
+        let mut wide = Centre::of(&l.points).unwrap();
+        // The zone is the usual one until the sections are looked at, then it is the widest's.
+        assert_eq!(wide.arcs[0].zone, arc.zone);
+        let sections = Along::new(&settings(), &section_ways(&l.points, &wide));
+        wide.widen_zones(&sections);
+        assert!(
+            run(&wide.arcs[0]) > run(arc) + 10.0,
+            "{:?} {:?}",
+            wide.arcs[0].zone,
+            arc.zone
+        );
+        // A road of the usual widths keeps its zone.
+        let mut usual = Centre::of(&l.points).unwrap();
+        l.points[0].section = Some(town());
+        usual.widen_zones(&Along::new(&settings(), &section_ways(&l.points, &usual)));
+        assert_eq!(usual.arcs[0].zone, arc.zone);
+    }
+
+    #[test]
+    fn a_bend_on_a_road_wider_than_the_zone_is_clean_ground() {
+        // 10 m of road, 10 m of verge, 8 m of sidewalk and 36 m of ground: 64 m from the centre.
+        for turn in [60.0, 90.0] {
+            let mut l = corner(turn, Some(25.0));
+            let mut section = widest();
+            section.ground_right = 36_000;
+            section.ground_left = 36_000;
+            l.points[0].section = Some(section);
+            let made = built(&l);
+            assert_eq!(doubled(&made), vec![], "turn {turn}: faces on faces");
+        }
+    }
+
     #[test]
     fn a_bend_with_a_radius_is_clean_ground_for_any_turn() {
         for turn in [90.0, 100.0, 120.0, 150.0] {
@@ -5828,6 +5959,102 @@ mod tests {
                 assert!(area < 0.5, "leaving {leave}: {doubled:?}");
             }
         }
+    }
+
+    /// The owner's stage's main road (points in millimetres) with a side road that starts
+    /// `gap` metres from its sharp point 8 and runs in line with the leg 8 -> 9 reversed.
+    fn owners_t(
+        corner: Option<i32>,
+        arm_from: (i32, i32),
+        more: &[(i32, i32)],
+    ) -> Vec<(Line, Road)> {
+        let mut main = Line::new(1, Spec::Road(settings()));
+        main.points = [
+            (93_700, 387_772),
+            (60_355, 462_078),
+            (42_726, 532_286),
+            (-37_070, 575_896),
+            (-301_492, 531_220),
+            (-455_392, 436_949),
+            (-609_788, 359_999),
+            (-671_329, 314_865),
+            (-622_159, 272_409),
+            (-566_241, 125_436),
+        ]
+        .iter()
+        .map(|&(x, z)| LinePoint::new(x, z))
+        .collect();
+        main.points[7].corner = corner;
+        let mut arm = Line::new(2, Spec::Road(settings()));
+        arm.points = std::iter::once(arm_from)
+            .chain([(-720_650, 353_157)])
+            .chain(more.iter().copied())
+            .map(|(x, z)| LinePoint::new(x, z))
+            .collect();
+        let mut road = settings();
+        road.main = false;
+        arm.spec = Spec::Road(road);
+        vec![(main, settings()), (arm, road)]
+    }
+
+    #[test]
+    fn a_side_road_at_the_owners_sharp_square_corner_is_a_t_exactly_on_the_point_or_off_it() {
+        for (case, from) in [
+            ("on the point", (-671_329, 314_865)),
+            ("0.8 m off", (-672_140, 314_967)),
+            ("0.9 m off the other way", (-670_600, 315_300)),
+        ] {
+            let roads = owners_t(Some(3000), from, &[]);
+            let made = stage_of(&roads).unwrap_or_else(|e| panic!("{case}: {e}"));
+            assert_eq!(near_the_owners_corner(&made), vec![], "{case}");
+        }
+    }
+
+    /// The faces on faces within 30 m of the owner's corner (the main road's own curve further on
+    /// has some ground of its own on ground, which is not the junction's).
+    fn near_the_owners_corner(made: &Built) -> Vec<super::super::overlaps::Overlap> {
+        doubled(made)
+            .into_iter()
+            .filter(|o| dist([o.at[0], o.at[2]], [-671.329, 314.865]) < 30.0)
+            .collect()
+    }
+
+    #[test]
+    fn a_side_road_at_the_owners_corner_in_line_with_the_other_leg_is_a_t_too() {
+        // The side road in line with the leg 7 -> 8 reversed: the stem is the leg 8 -> 9.
+        let mut roads = owners_t(Some(3000), (-672_140, 314_967), &[]);
+        roads[1].0.points[1] = LinePoint::new(-671_329 - 61_541, 314_865 - 45_134);
+        let made = stage_of(&roads).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(near_the_owners_corner(&made), vec![]);
+    }
+
+    #[test]
+    fn a_side_road_in_line_with_a_leg_of_a_turn_without_a_square_corner_offers_one() {
+        // A main road that turns 8 degrees at its fifth point (a smooth bend, which the side road
+        // meets at half that), and a side road that starts half a metre from the point and runs
+        // in line with the second leg, reversed.
+        let mut roads = vec![(corner(8.0, None), settings())];
+        let mut arm = line(&[]);
+        arm.id = 2;
+        let a = 8.0_f64.to_radians();
+        arm.points = vec![
+            LinePoint::new(160_400, -300),
+            LinePoint::new(
+                160_400 - (50_000.0 * portable::cos(a)).round() as i32,
+                -300 - (50_000.0 * portable::sin(a)).round() as i32,
+            ),
+        ];
+        let mut road = settings();
+        road.main = false;
+        arm.spec = Spec::Road(road);
+        roads.push((arm, road));
+        let why = stage_of(&roads).unwrap_err().0;
+        assert!(
+            why.contains("degrees")
+                && why.contains("point 5")
+                && why.contains("square junction corner"),
+            "{why}"
+        );
     }
 
     #[test]

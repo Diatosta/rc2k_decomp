@@ -16,11 +16,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// A race asked for by a program, waiting for the menus to start it.
 struct Pending {
     setup: RaceSetup,
+    /// The mod whose program asked for the race.
+    owner: String,
 }
 
 /// What the race that runs now is made of.
 struct Active {
     token: u64,
+    /// The mod whose program started the race; none for the game's own races and replays.
+    owner: Option<String>,
     boosts: Vec<Boosts>,
     /// The rivals the race ranks against, when a program gave the field.
     rivals: Option<Vec<Rival>>,
@@ -62,7 +66,7 @@ impl State {
         &mut self,
         rivals: impl FnOnce(&Field) -> Result<Vec<Rival>, String>,
     ) -> Result<Option<Started>, String> {
-        let Some(Pending { setup }) = self.pending.take() else {
+        let Some(Pending { setup, owner }) = self.pending.take() else {
             self.active = None;
             self.apart = false;
             return Ok(None);
@@ -71,6 +75,7 @@ impl State {
         self.apart = !setup.is_plain();
         self.active = Some(Active {
             token: setup.token,
+            owner: Some(owner),
             boosts: setup.cars.iter().map(|c| c.boosts).collect(),
             rivals,
         });
@@ -81,6 +86,7 @@ impl State {
         self.active = match record {
             Some(record) if record.changes_play() => Some(Active {
                 token: 0,
+                owner: None,
                 boosts: record.boosts.clone(),
                 rivals: None,
             }),
@@ -103,8 +109,11 @@ impl State {
 }
 
 /// A program's race waits for the menus' own flow to start it.
-pub(crate) fn wait_for_start(setup: RaceSetup) {
-    state().pending = Some(Pending { setup });
+pub(crate) fn wait_for_start(setup: RaceSetup, owner: &str) {
+    state().pending = Some(Pending {
+        setup,
+        owner: owner.to_string(),
+    });
 }
 
 /// The menus' flow the race was asked for ended: a race that was not made does not wait for the
@@ -128,6 +137,11 @@ pub(crate) fn race_starting(
 /// The token of the race that runs (0 for a race the player started in the menus).
 pub(crate) fn token() -> u64 {
     state().active.as_ref().map_or(0, |a| a.token)
+}
+
+/// The mod whose program started the race that runs (none for a race of the game's own).
+pub(crate) fn owner() -> Option<String> {
+    state().active.as_ref()?.owner.clone()
 }
 
 /// The race is over (or a replay is closed): the next one is made of nothing but what it is
@@ -190,6 +204,13 @@ pub(crate) fn boost_car(slot: usize, tables: &mut PhysicsTables) {
         .as_ref()
         .and_then(|a| a.boosts.get(slot).copied());
     let Some(boost) = boost else { return };
+    boost_tables(boost, tables);
+}
+
+/// `boost` applied to the tables a car's spec has just been loaded into (they are loaded afresh each
+/// step, so the scaling never builds up): the engine's torque curve, the two grip figures and the
+/// brakes' and handbrake's force.
+fn boost_tables(boost: Boosts, tables: &mut PhysicsTables) {
     if boost.is_neutral() {
         return;
     }
@@ -223,6 +244,7 @@ mod tests {
     fn waiting(state: &mut State, boost: Boosts, token: u64) {
         state.pending = Some(Pending {
             setup: setup(boost, token),
+            owner: "career".into(),
         });
     }
 
@@ -238,10 +260,15 @@ mod tests {
         let started = state.race_starting(|_| Ok(Vec::new())).unwrap().unwrap();
         assert_eq!(started.setup.token, 9);
         assert_eq!(token_of(&state), 9);
+        assert_eq!(
+            state.active.as_ref().unwrap().owner.as_deref(),
+            Some("career")
+        );
         assert!(!state.apart);
         // The next race of the same flow is the player's.
         assert!(state.race_starting(|_| Ok(Vec::new())).unwrap().is_none());
         assert_eq!(token_of(&state), 0);
+        assert!(state.active.is_none(), "the next race has no owner");
     }
 
     #[test]
@@ -276,13 +303,76 @@ mod tests {
             cars: vec![1],
             skill: 5,
         });
-        state.pending = Some(Pending { setup: one });
+        state.pending = Some(Pending {
+            setup: one,
+            owner: "career".into(),
+        });
         let why = state
             .race_starting(|_| Err("no times".into()))
             .err()
             .unwrap();
         assert_eq!(why, "no times");
         assert!(state.active.is_none() && state.pending.is_none());
+    }
+
+    /// The tables of a car whose spec was just loaded.
+    fn loaded() -> PhysicsTables {
+        PhysicsTables {
+            spec_torque: std::array::from_fn(|k| (100.0 + k as f32 * 10.0).to_bits()),
+            grip_scale: 1.5,
+            side_grip_scale: 0.8,
+            spec_drive: [4000.0, 900.0],
+            gravity: 9.8,
+            ..PhysicsTables::default()
+        }
+    }
+
+    #[test]
+    fn a_boost_scales_the_torque_grip_and_brakes_of_a_freshly_loaded_spec_and_no_other_figure() {
+        let boost = Boosts {
+            power: 1100,
+            grip: 800,
+            brakes: 1250,
+        };
+        let before = loaded();
+        let mut tables = loaded();
+        boost_tables(boost, &mut tables);
+        for (now, was) in tables.spec_torque.iter().zip(before.spec_torque) {
+            assert_eq!(*now, Boosts::scale(f32::from_bits(was), 1100).to_bits());
+        }
+        assert_eq!(tables.grip_scale, Boosts::scale(1.5, 800));
+        assert_eq!(tables.side_grip_scale, Boosts::scale(0.8, 800));
+        assert_eq!(tables.spec_drive, [5000.0, 1125.0]);
+        assert_eq!(tables.gravity, 9.8, "what the modifiers do not name stays");
+        // The next step loads the spec again: the same boost on the same load is the same figures,
+        // never the first step's boost boosted again.
+        let mut again = loaded();
+        boost_tables(boost, &mut again);
+        assert_eq!(again.spec_torque, tables.spec_torque);
+        assert_eq!(again.spec_drive, tables.spec_drive);
+        assert_eq!(again.grip_scale, tables.grip_scale);
+    }
+
+    #[test]
+    fn a_neutral_boost_leaves_every_figure_as_it_is_to_the_bit() {
+        let mut tables = loaded();
+        boost_tables(Boosts::NEUTRAL, &mut tables);
+        let was = loaded();
+        assert_eq!(tables.spec_torque, was.spec_torque);
+        assert_eq!(tables.grip_scale.to_bits(), was.grip_scale.to_bits());
+        assert_eq!(tables.spec_drive, was.spec_drive);
+        // A boost that names one figure leaves the other two exactly as they were.
+        let mut only_power = loaded();
+        boost_tables(
+            Boosts {
+                power: 1250,
+                ..Boosts::NEUTRAL
+            },
+            &mut only_power,
+        );
+        assert_eq!(only_power.grip_scale.to_bits(), was.grip_scale.to_bits());
+        assert_eq!(only_power.spec_drive, was.spec_drive);
+        assert_ne!(only_power.spec_torque, was.spec_torque);
     }
 
     #[test]

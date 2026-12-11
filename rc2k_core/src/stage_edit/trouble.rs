@@ -16,6 +16,20 @@ pub struct Where {
     pub between: (usize, usize),
     /// The place on the ground, in millimetres: x and z.
     pub at: [i32; 2],
+    /// What is wrong with the road's heights here, when that is what the refusal is about (the
+    /// editor offers to mend it: `height_fix`).
+    pub height: Option<HeightTrouble>,
+}
+
+/// What a refusal about a road's heights is, with what its mending needs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HeightTrouble {
+    /// The road climbs or falls too steeply at the place, at this many thousandths (a grade of
+    /// 300 is 30%).
+    Steep { grade: u16 },
+    /// The road is not level where another road meets it: the junction takes this much road each
+    /// side of the place, in millimetres.
+    Uneven { zone_mm: u32 },
 }
 
 /// How far the stretch of road at fault reaches each side of the place, in metres.
@@ -30,6 +44,7 @@ impl Where {
             along_mm: Some((way.max(0.0) * 1000.0).round() as u32),
             between: between_points(point_ways, way),
             at: at.map(|m| (m * 1000.0).round() as i32),
+            height: None,
         }
     }
 
@@ -40,6 +55,15 @@ impl Where {
             along_mm: None,
             between: (k, k),
             at: at.map(|m| (m * 1000.0).round() as i32),
+            height: None,
+        }
+    }
+
+    /// The same place, as a trouble with the road's heights.
+    pub fn with_height(self, trouble: HeightTrouble) -> Self {
+        Self {
+            height: Some(trouble),
+            ..self
         }
     }
 

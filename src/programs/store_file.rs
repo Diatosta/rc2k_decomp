@@ -4,7 +4,7 @@
 //! empty store in its place.
 
 use rc2k_core::mods::id::ModId;
-use rc2k_core::programs::store::{MAX_FILE_BYTES, ModStore, SharedStore};
+use rc2k_core::programs::store::{Claim, MAX_FILE_BYTES, ModStore, SharedStore};
 use std::path::PathBuf;
 
 /// The folder of the mods' own data, as the game's path to it.
@@ -33,24 +33,23 @@ impl StoreFile {
         Self { path }
     }
 
-    /// The store the file holds: empty when there is no file. Refused, with the reason and the
+    /// The store the file holds for the mod called `mod_name`: empty when there is no file, and
+    /// with whether another mod's name is in it (see `ModStore::claim`; the store is used all the
+    /// same, an update that renames the mod keeps its data). Refused, with the reason and the
     /// file's name, when it cannot be read or is not a store.
-    pub(crate) fn open(&self) -> Result<SharedStore, String> {
-        let bytes = match crate::files::capped_read::read_capped(&self.path, MAX_FILE_BYTES) {
-            Ok(bytes) => bytes,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(SharedStore::new(ModStore::new()));
-            }
-            Err(e) => return Err(format!("{}: {e}", self.path.display())),
-        };
-        ModStore::from_bytes(&bytes)
-            .map(SharedStore::new)
-            .map_err(|why| {
+    pub(crate) fn open(&self, mod_name: &str) -> Result<(SharedStore, Claim), String> {
+        let mut store = match crate::files::capped_read::read_capped(&self.path, MAX_FILE_BYTES) {
+            Ok(bytes) => ModStore::from_bytes(&bytes).map_err(|why| {
                 format!(
                     "its saved data ({}) cannot be used: {why}. The file is left as it is; take it away to start the mod's data afresh",
                     self.path.display()
                 )
-            })
+            })?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => ModStore::new(),
+            Err(e) => return Err(format!("{}: {e}", self.path.display())),
+        };
+        let claim = store.claim(mod_name);
+        Ok((SharedStore::new(store), claim))
     }
 
     /// The store written, when the file is behind it.
@@ -94,7 +93,7 @@ mod tests {
     fn a_store_is_written_read_back_and_a_damaged_file_is_refused() {
         let dir = folder("file");
         let file = StoreFile::at(dir.join("mod").join(FILE));
-        assert!(file.open().unwrap().lock().is_empty());
+        assert!(file.open("Mod").unwrap().0.lock().is_empty());
         let shared = SharedStore::new(ModStore::new());
         {
             let mut store = shared.lock();
@@ -103,15 +102,39 @@ mod tests {
             store.commit();
         }
         file.save(&shared).unwrap();
-        let back = file.open().unwrap();
+        let (back, _) = file.open("Mod").unwrap();
         assert_eq!(back.lock().get(b"money"), Ok(&b"20000"[..]));
         // Damaged: refused, and left as it is.
         let mut bytes = std::fs::read(&file.path).unwrap();
         bytes[13] ^= 1;
         std::fs::write(&file.path, &bytes).unwrap();
-        let why = file.open().unwrap_err();
+        let why = file.open("Mod").unwrap_err();
         assert!(why.contains("damaged") && why.contains(FILE), "{why}");
         assert_eq!(std::fs::read(&file.path).unwrap(), bytes);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_store_of_another_mod_of_the_same_id_is_told_once_and_its_data_kept() {
+        let dir = folder("foreign");
+        let file = StoreFile::at(dir.join("mod").join(FILE));
+        let (shared, claim) = file.open("Career").unwrap();
+        assert_eq!(claim, Claim::Own);
+        {
+            let mut store = shared.lock();
+            store.begin_call();
+            store.put(b"money", b"20000").unwrap();
+            store.commit();
+        }
+        file.save(&shared).unwrap();
+        let (_, claim) = file.open("Career").unwrap();
+        assert_eq!(claim, Claim::Own);
+        let (shared, claim) = file.open("Other mod").unwrap();
+        assert_eq!(claim, Claim::Foreign("Career".into()));
+        assert_eq!(shared.lock().get(b"money"), Ok(&b"20000"[..]));
+        file.save(&shared).unwrap();
+        let (_, claim) = file.open("Other mod").unwrap();
+        assert_eq!(claim, Claim::Own);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -121,7 +144,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let file = StoreFile::at(dir.join(FILE));
         std::fs::write(&file.path, vec![0u8; MAX_FILE_BYTES as usize + 1]).unwrap();
-        let why = file.open().unwrap_err();
+        let why = file.open("Mod").unwrap_err();
         assert!(why.contains("longer"), "{why}");
         let _ = std::fs::remove_dir_all(&dir);
     }

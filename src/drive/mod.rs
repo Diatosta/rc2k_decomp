@@ -49,7 +49,7 @@ mod race_cars_step;
 mod race_clock_tick;
 mod race_frame;
 pub(crate) mod race_init;
-mod race_loop;
+pub(crate) mod race_loop;
 pub(crate) mod race_mode_cars;
 pub(crate) mod race_parts;
 pub(crate) mod race_step;

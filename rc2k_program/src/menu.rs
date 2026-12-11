@@ -28,16 +28,20 @@ pub enum Place {
     OptionsPages = 5,
     /// The Mods page's own list.
     ModsPages = 6,
+    /// The rally modes' menu, the one that lists a single rally, the simulation, the arcade and
+    /// the time trial: a program's entries go after the game's own and open its pages.
+    RallyModes = 7,
 }
 
 impl Place {
-    pub const ALL: [Place; 6] = [
+    pub const ALL: [Place; 7] = [
         Place::MainModes,
         Place::SingleRallies,
         Place::TimeTrialRallies,
         Place::ArcadeRallies,
         Place::OptionsPages,
         Place::ModsPages,
+        Place::RallyModes,
     ];
 
     pub const fn code(self) -> u32 {
@@ -57,6 +61,7 @@ impl Place {
             Place::ArcadeRallies => "arcade.rallies",
             Place::OptionsPages => "options.pages",
             Place::ModsPages => "mods.pages",
+            Place::RallyModes => "rally.modes",
         }
     }
 
@@ -67,11 +72,12 @@ impl Place {
 
 /// The base entries no program may hide or replace: the ways to the Mods page (the main menu's
 /// options and the options' mods), so a player can always get to the mods and switch them off.
+/// The Mods page's own rows and the rally modes' are the game's alone: a program only adds there.
 pub const PROTECTED_BASE_KEYS: &[&str] = &["main.options", "options.mods"];
 
 /// Whether a program may not hide or replace the base entry `key` of `place`.
 pub fn is_protected(place: Place, key: &str) -> bool {
-    place == Place::ModsPages || PROTECTED_BASE_KEYS.contains(&key)
+    matches!(place, Place::ModsPages | Place::RallyModes) || PROTECTED_BASE_KEYS.contains(&key)
 }
 
 /// Where an entry goes among the place's.
@@ -392,12 +398,14 @@ mod tests {
             assert_eq!(Place::from_name(p.name()), Some(p));
         }
         assert_eq!(Place::from_code(0), None);
-        assert_eq!(Place::from_code(7), None);
+        assert_eq!(Place::from_code(8), None);
     }
 
     #[test]
     fn the_mods_page_and_the_off_switch_are_protected() {
         assert!(is_protected(Place::ModsPages, "anything"));
+        // The rally modes' rows are the game's alone as well.
+        assert!(is_protected(Place::RallyModes, "rally.arcade"));
         assert!(is_protected(Place::MainModes, "main.options"));
         assert!(!is_protected(Place::MainModes, "main.single"));
     }

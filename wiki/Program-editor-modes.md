@@ -227,6 +227,10 @@ room)` and reads the answer with `read_answer`. Outside a call of an editor even
 | --- | --- |
 | Queries and bytes of one call | 64, 1 MB (the allowance starts again with every call; nothing is counted over a whole session) |
 
+Only a call is bounded: there is no limit on the queries a program makes over the whole time a document is open, and
+that is intended. A program that runs away is stopped by the call's time and instruction allowance, and a limit per
+open document could break a big stage build; the quota above starts again with every call.
+
 Time the game spends answering counts toward the call's time.
 
 ## Overlays

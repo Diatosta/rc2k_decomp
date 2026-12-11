@@ -255,6 +255,8 @@ pub enum Cmd {
     BiggerInterface,
     SmallerInterface,
     ResetInterface,
+    TestDrive,
+    NextSteps,
     ResetWindows,
     ObjectsWindow,
 }
@@ -755,6 +757,20 @@ pub const TABLE: [Info; COUNT] = [
         Interface,
         Some(Chord::ctrl("0")),
         "puts the interface scale back",
+    ),
+    info(
+        Cmd::TestDrive,
+        "Test drive",
+        File,
+        Some(Chord::plain("F9")),
+        "saves, then races the stage as a time trial from the checkpoint nearest the camera (the start line when the camera is away from the road); Esc comes back to the editor",
+    ),
+    info(
+        Cmd::NextSteps,
+        "Next-step strip",
+        Windows,
+        None,
+        "shows or hides the strip along the top of the view: road, details, map, rally, mod on, test drive",
     ),
     info(
         Cmd::ResetWindows,

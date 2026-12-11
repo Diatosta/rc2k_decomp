@@ -8,7 +8,7 @@ use rc2k_core::mods::id::ModId;
 use rc2k_core::mods::manifest::Manifest;
 use rc2k_core::stage_edit::mod_choice::{self, ModEntry};
 use rc2k_core::stage_edit::mod_folder::made_by_editor;
-use rc2k_core::stage_edit::new_stage::{LEAST_SPAN, MOST_SPAN};
+use rc2k_core::stage_edit::new_stage::{LEAST_SPAN, MOST_SPAN, folder_name_of};
 
 /// The list's entry for a mod that is not there yet.
 const NEW_MOD: &str = "(a new mod...)";
@@ -122,8 +122,24 @@ fn form(ui: &Ui, editor: &mut Editor) {
         };
     }
     mod_choice_fields(ui, editor);
-    ui.input_text("Stage name", &mut editor.form.name).build();
-    ui.input_text("Shown as", &mut editor.form.display).build();
+    if ui.input_text("Name", &mut editor.form.display).build() && !editor.form.name_typed {
+        editor.form.name = folder_name_of(&editor.form.display);
+    }
+    if editor.form.name_typed {
+        ui.input_text("Folder name", &mut editor.form.name).build();
+        if ui.small_button("Follow the name again") {
+            editor.form.name_typed = false;
+            editor.form.name = folder_name_of(&editor.form.display);
+        }
+    } else {
+        ui.text_disabled(format!(
+            "Folder: {} (follows the name until you type your own)",
+            editor.form.name
+        ));
+        if ui.small_button("Type a folder name") {
+            editor.form.name_typed = true;
+        }
+    }
     if editor.form.kind == NewKind::Flat {
         let mut metres = editor.form.span.saturating_mul(METRES_PER_CHECKPOINT);
         if ui.input_int("Length of road (m)", &mut metres) {
@@ -143,10 +159,10 @@ fn form(ui: &Ui, editor: &mut Editor) {
     }
     let create_off = editor
         .form
-        .name
+        .display
         .trim()
         .is_empty()
-        .then_some("name the stage first (Stage name)");
+        .then_some("name the stage first (Name)");
     if super::greyed::unless(ui, create_off, || ui.button("Create the stage in the mod")) {
         editor.form.create = true;
     }
@@ -199,20 +215,23 @@ fn mod_choice_fields(ui: &Ui, editor: &mut Editor) {
         }
     }
     let mut labels: Vec<String> = editor.form.mods.iter().map(ModEntry::label).collect();
-    labels.push(NEW_MOD.to_owned());
+    let new_place = mod_choice::new_mod_place(&editor.form.mods);
+    labels.insert(new_place, NEW_MOD.to_owned());
     let shown = if editor.form.new_mod {
-        editor.form.mods.len()
+        new_place
     } else {
         editor
             .form
             .mods
             .iter()
             .position(|m| m.id == editor.mod_id)
-            .unwrap_or(editor.form.mods.len())
+            .map_or(new_place, |index| {
+                mod_choice::place_of(&editor.form.mods, index)
+            })
     };
     let mut pick = shown;
     if ui.combo_simple_string("Mod", &mut pick, &labels) && pick != shown {
-        match editor.form.mods.get(pick) {
+        match mod_choice::mod_at(&editor.form.mods, pick) {
             Some(entry) => {
                 editor.form.new_mod = false;
                 editor.mod_id.clone_from(&entry.id);
@@ -226,7 +245,7 @@ fn mod_choice_fields(ui: &Ui, editor: &mut Editor) {
             }
         }
     }
-    if pick == editor.form.mods.len() {
+    if pick == new_place {
         ui.input_text("New mod's id", &mut editor.mod_id).build();
         super::hint::note(
             ui,

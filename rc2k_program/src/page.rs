@@ -2,9 +2,9 @@
 //! its own menu style, with the mod's name in the page's frame so a mod's page cannot pass for the
 //! game's. Text input is not a widget.
 
-use crate::block::{BlockError, BlockWriter, Fields};
+use crate::block::{Block, BlockError, BlockWriter, Fields};
 use crate::tags::interface as tag;
-use crate::wire::Out;
+use crate::wire::{Out, Rec};
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -268,6 +268,50 @@ impl PageEventIn {
     }
 }
 
+/// What `page.build` is told: the number of the page to build (the one `OpenPage` named).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PageBuildIn {
+    pub page: u32,
+}
+
+impl PageBuildIn {
+    /// The input block of a `page.build` call (the game's side).
+    pub fn block(&self) -> Result<Vec<u8>, BlockError> {
+        let mut block = BlockWriter::new();
+        let mut out = Out::new(1);
+        out.u32(self.page);
+        block.record(tag::IN_PAGE_BUILD, &out.finish()?)?;
+        Ok(block.finish())
+    }
+
+    /// The input a `page.build` call got, read back (a program's side).
+    pub fn parse(bytes: &[u8]) -> Option<PageBuildIn> {
+        let block = Block::parse(bytes).ok()?;
+        let mut rec = Rec::open(block.required(tag::IN_PAGE_BUILD).ok()?)?;
+        Some(PageBuildIn {
+            page: rec.fields.u32()?,
+        })
+    }
+}
+
+impl PageEventIn {
+    /// The input block of a `page.event` call (the game's side).
+    pub fn block(&self) -> Result<Vec<u8>, BlockError> {
+        let mut block = BlockWriter::new();
+        let mut out = Out::new(1);
+        self.write(&mut out);
+        block.record(tag::IN_PAGE_EVENT, &out.finish()?)?;
+        Ok(block.finish())
+    }
+
+    /// The input a `page.event` call got, read back (a program's side).
+    pub fn parse(bytes: &[u8]) -> Option<PageEventIn> {
+        let block = Block::parse(bytes).ok()?;
+        let mut rec = Rec::open(block.required(tag::IN_PAGE_EVENT).ok()?)?;
+        PageEventIn::read(&mut rec.fields)
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -409,5 +453,21 @@ pub(crate) mod tests {
             PageEventIn::read(&mut Rec::open(&odd).unwrap().fields),
             None
         );
+    }
+
+    #[test]
+    fn the_inputs_of_a_page_call_round_trip_as_blocks() {
+        let build = PageBuildIn { page: 12 };
+        assert_eq!(PageBuildIn::parse(&build.block().unwrap()), Some(build));
+        let event = PageEventIn {
+            page: 12,
+            token: 3,
+            value: PageValue::Int(-8),
+        };
+        assert_eq!(PageEventIn::parse(&event.block().unwrap()), Some(event));
+        // Each call's input is its own record, not the other's.
+        assert_eq!(PageEventIn::parse(&build.block().unwrap()), None);
+        assert_eq!(PageBuildIn::parse(&event.block().unwrap()), None);
+        assert_eq!(PageBuildIn::parse(&[]), None);
     }
 }
