@@ -138,7 +138,11 @@ fn lift_knots(stretches: &[Stretch], span: [f64; 2]) -> Vec<(f64, f64)> {
         let meets_before = n > 0 && ends[n - 1][1] > ends[n][0];
         let meets_after = n + 1 < stretches.len() && ends[n][1] > ends[n + 1][0];
         // Where the reach is none (the line's end) the point itself is the end.
-        if !meets_before && first - ends[n][0] >= SAME_PLACE {
+        // (Reaches that touch exactly share the one knot of no lift between them.)
+        let twin = knots
+            .last()
+            .is_some_and(|k: &(f64, f64)| ends[n][0] - k.0 < SAME_PLACE);
+        if !meets_before && !twin && first - ends[n][0] >= SAME_PLACE {
             knots.push((ends[n][0], 0.0));
         }
         knots.extend(&s.points);
@@ -172,6 +176,24 @@ mod tests {
 
     fn at(spots: &[Spot], way: f64) -> f64 {
         profile(spots, BASE).at(way)
+    }
+
+    #[test]
+    fn reaches_that_touch_exactly_share_one_knot() {
+        let stretches = [
+            Stretch {
+                points: vec![(100.0, 2.0)],
+                reach: [50.0, 100.0],
+            },
+            Stretch {
+                points: vec![(300.0, 3.0)],
+                reach: [100.0, 50.0],
+            },
+        ];
+        let knots = lift_knots(&stretches, [0.0, 1000.0]);
+        let ways: Vec<f64> = knots.iter().map(|k| k.0).collect();
+        assert_eq!(ways, [50.0, 100.0, 200.0, 300.0, 350.0]);
+        assert!(ways.windows(2).all(|w| w[1] > w[0]));
     }
 
     #[test]

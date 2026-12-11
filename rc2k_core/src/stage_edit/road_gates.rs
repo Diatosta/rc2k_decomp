@@ -11,7 +11,7 @@
 
 use super::EditError;
 use super::check::{CHECK, MOST_FACES, TIMED, route};
-use super::image::{CHAIN, CourseImage, FACE, FaceBytes, Point, UNIT, dword};
+use super::image::{CHAIN, CourseImage, FaceBytes, Point, UNIT, dword};
 use super::look::{OBJECT_GROUND, OBJECT_YAW};
 use crate::math::portable;
 
@@ -96,7 +96,6 @@ pub fn place(image: &mut CourseImage, kit: &GateKit, half_width: i32) -> Result<
     }
     let count = posts.len();
     for (mut record, point, yaw, ground) in posts {
-        debug_assert_eq!(record.len(), FACE);
         record[4..8].copy_from_slice(&(image.points.len() as u32).to_le_bytes());
         record[OBJECT_YAW] = yaw;
         record[OBJECT_GROUND..OBJECT_GROUND + 4].copy_from_slice(&ground.to_le_bytes());

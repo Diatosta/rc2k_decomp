@@ -227,6 +227,7 @@ pub(super) fn choose_line(editor: &mut Editor, id: u32) {
 }
 
 /// Points `n` to `last` (from 1; `n` alone when none) of the line being edited chosen alone (the remote's probe).
+#[cfg(feature = "remote")]
 pub(super) fn probe_choose_point(editor: &mut Editor, n: usize, last: Option<usize>) -> String {
     let Some(line) = current(editor) else {
         return "no line is being edited".to_owned();
@@ -246,6 +247,7 @@ pub(super) fn probe_choose_point(editor: &mut Editor, n: usize, last: Option<usi
 /// A button of the Item panel pressed by the remote: `reverse` (Reverse the race direction), `section` (Start a section here, at the
 /// chosen point), `forget` (Forget these), `sides-differ` (the Sides differ box of the chosen point's section) or `pick TARGET` (a Pick... button, TARGET in kebab-case as `PickTarget::by_name`) or `give N`
 /// (texture N clicked in the browser).
+#[cfg(feature = "remote")]
 pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
     if what == "section" {
         let (Some(line), Some(&k)) = (current(editor), editor.lines.selected.iter().next()) else {
@@ -1683,8 +1685,8 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
         super::words::count(line.points.len(), "point")
     ));
     match line.spec {
-        Spec::Wall(f) => wall_options(ui, editor, &line, f),
-        Spec::Poles(p) => pole_options(ui, editor, &line, p),
+        Spec::Wall(f) => wall_options(ui, editor, f),
+        Spec::Poles(p) => pole_options(ui, editor, p),
         Spec::Road(r) => road_options(ui, editor, &line, r),
     }
     if !matches!(line.spec, Spec::Road(_)) {
@@ -1789,7 +1791,7 @@ pub(super) fn metres_field(ui: &Ui, label: &str, millimetres: i32) -> Option<i32
         .then(|| line_tool::typed_millimetres(typed))
 }
 
-fn wall_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Wall) {
+fn wall_options(ui: &Ui, editor: &mut Editor, fence: Wall) {
     // The quick way first: a look chosen by its picture; the settings by hand are under Customise.
     super::wall_presets::section(ui, editor, Some(fence));
     if fence.texture == 0 {
@@ -1802,12 +1804,12 @@ fn wall_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Wall) {
         );
     }
     if ui.collapsing_header("Customise the wall", TreeNodeFlags::empty()) {
-        wall_customised(ui, editor, line, fence);
+        wall_customised(ui, editor, fence);
     }
 }
 
 /// The wall line's settings by hand.
-fn wall_customised(ui: &Ui, editor: &mut Editor, line: &Line, fence: Wall) {
+fn wall_customised(ui: &Ui, editor: &mut Editor, fence: Wall) {
     ui.text("Kind:");
     let trees = tree_textures(editor);
     for preset in WallPreset::ALL {
@@ -1959,7 +1961,6 @@ fn wall_customised(ui: &Ui, editor: &mut Editor, line: &Line, fence: Wall) {
             });
         });
     }
-    let _ = line;
 }
 
 /// The stage's textures of the Trees list, the chosen texture first when it is one: the layers of a
@@ -2049,7 +2050,7 @@ pub(super) fn wall_from_faces(editor: &mut Editor) {
     editor.message = message;
 }
 
-fn pole_options(ui: &Ui, editor: &mut Editor, line: &Line, poles: Poles) {
+fn pole_options(ui: &Ui, editor: &mut Editor, poles: Poles) {
     editor.objects.catalogue.step();
     if let Some(progress) = editor.objects.catalogue.progress() {
         ui.text(progress);
@@ -2095,7 +2096,6 @@ fn pole_options(ui: &Ui, editor: &mut Editor, line: &Line, poles: Poles) {
     }
     ui.separator();
     super::tool_ui::object_grid(ui, editor);
-    let _ = line;
 }
 
 /// The settings of the road line: the three looks, the widths and the spacing of the splits.

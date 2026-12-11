@@ -42,11 +42,6 @@ impl Junction {
             Junction::Bend => "Bend",
         }
     }
-
-    /// Whether the thing has a kerb radius (the bend has its own radius).
-    pub fn has_kerb(self) -> bool {
-        self != Junction::Bend
-    }
 }
 
 /// The side of a road a T's side road leaves on, looking along the road.

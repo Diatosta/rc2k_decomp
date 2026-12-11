@@ -10,8 +10,8 @@ use super::BuildError;
 use super::course::{FaceBytes, MOST_TEXTURES, second_texture_of, set_textures, texture_of};
 use super::entries::TextureEntry;
 use super::game;
+use rc2k_roadkit::cheap::Map as HashMap;
 use rc2k_roadkit::land_repeat::{self, LAND_PICTURE_METRES, Record};
-use std::collections::HashMap;
 
 /// The first entry of the table an entry with a record of its own goes in (the stage's own entries
 /// are the first 256).
@@ -115,7 +115,7 @@ pub fn lay_again(
     kinds: &KindRecords,
 ) -> Result<Laid, BuildError> {
     let mut laid = Laid::default();
-    let mut made = HashMap::new();
+    let mut made = HashMap::default();
     for &n in land {
         let face = &mut faces[n];
         let (first, second) = (texture_of(face), second_texture_of(face));

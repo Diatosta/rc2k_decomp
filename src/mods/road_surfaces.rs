@@ -8,14 +8,36 @@ use rc2k_core::race::stage_files::{
     CourseInfo, PREFS_SIZE, StagePrefsFile, TEXTURE_INFO_A, TEXTURE_INFO_B,
 };
 use rc2k_core::stage_edit::image::CourseImage;
+use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-/// The stages whose shares are kept.
-const KEPT: usize = 8;
+/// The most stages whose answers one cache keeps (far more than the stages of the mods in force,
+/// so that a menu asking for all of them reads no file twice; when it is full, it starts again).
+const KEPT: usize = 4096;
+
+/// What was worked out for stages, by the stage's key.
+struct Kept<T>(BTreeMap<String, T>);
+
+impl<T: Copy> Kept<T> {
+    const fn new() -> Self {
+        Self(BTreeMap::new())
+    }
+
+    fn get(&self, key: &str) -> Option<T> {
+        self.0.get(key).copied()
+    }
+
+    fn keep(&mut self, key: String, value: T) {
+        if self.0.len() >= KEPT {
+            self.0.clear();
+        }
+        self.0.insert(key, value);
+    }
+}
 
 /// The shares kept: a stage's key and what was worked out (none: the stage has no road to count,
 /// or its files do not read).
-static KNOWN: Mutex<Vec<(String, Option<[u32; 4]>)>> = Mutex::new(Vec::new());
+static KNOWN: Mutex<Kept<Option<[u32; 4]>>> = Mutex::new(Kept::new());
 
 /// The game's texture records, by kind, when its files can be read.
 pub fn texture_info() -> Option<Vec<u8>> {
@@ -68,8 +90,8 @@ pub fn of_stage(stage: &ModStage) -> Option<[u32; 4]> {
     let mut known = KNOWN
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some((_, shares)) = known.iter().find(|(kept, _)| *kept == key) {
-        return *shares;
+    if let Some(shares) = known.get(&key) {
+        return shares;
     }
     let selected = super::stage_redirect::Selected::of(stage);
     let shares = selected
@@ -94,16 +116,13 @@ pub fn of_stage(stage: &ModStage) -> Option<[u32; 4]> {
         "mods: the road surfaces of {} (tarmac, gravel, mud, snow): {shares:?}",
         stage.content_id
     ));
-    if known.len() == KEPT {
-        known.remove(0);
-    }
-    known.push((key, shares));
+    known.keep(key, shares);
     shares
 }
 
 /// The routes' lengths kept: a stage's key and its route's length in metres (none: no route, or
 /// the files do not read).
-static LENGTHS: Mutex<Vec<(String, Option<u32>)>> = Mutex::new(Vec::new());
+static LENGTHS: Mutex<Kept<Option<u32>>> = Mutex::new(Kept::new());
 
 /// The length of the route of the stage `stage` as its folder holds it, from the start line to the
 /// finish, in metres: what a stage that sets no `length_m` is (rounded, at least the shortest
@@ -114,8 +133,8 @@ pub fn route_length_of(stage: &ModStage) -> Option<u32> {
     let mut known = LENGTHS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some((_, length)) = known.iter().find(|(kept, _)| *kept == key) {
-        return *length;
+    if let Some(length) = known.get(&key) {
+        return length;
     }
     let length = super::stage_redirect::Selected::of(stage)
         .read_file(rc2k_core::mods::stage::COURSE)
@@ -124,9 +143,32 @@ pub fn route_length_of(stage: &ModStage) -> Option<u32> {
         .and_then(|(image, _)| rc2k_core::stage_edit::check::timing(&image))
         .and_then(|ways| ways.last().copied())
         .map(rc2k_core::mods::stage::route_length_m);
-    if known.len() == KEPT {
-        known.remove(0);
-    }
-    known.push((key, length));
+    known.keep(key, length);
     length
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nine_stages_are_all_kept() {
+        let mut kept: Kept<Option<u32>> = Kept::new();
+        for n in 0..9 {
+            kept.keep(format!("stage {n}"), Some(n));
+        }
+        for n in 0..9 {
+            assert_eq!(kept.get(&format!("stage {n}")), Some(Some(n)));
+        }
+        assert_eq!(kept.get("stage 9"), None);
+    }
+
+    #[test]
+    fn a_full_cache_starts_again() {
+        let mut kept: Kept<u32> = Kept::new();
+        for n in 0..=KEPT {
+            kept.keep(n.to_string(), 1);
+        }
+        assert_eq!(kept.0.len(), 1);
+    }
 }

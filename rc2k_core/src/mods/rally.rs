@@ -688,11 +688,8 @@ fn read_stages(
     count: Count,
 ) -> Result<Vec<Stage>, String> {
     match count {
-        Count::Rally if stage_count_problem(raw.len()).is_some() => {
-            return Err(format!(
-                "{scope}{}",
-                stage_count_problem(raw.len()).unwrap_or_default()
-            ));
+        Count::Rally if let Some(problem) = stage_count_problem(raw.len()) => {
+            return Err(format!("{scope}{problem}"));
         }
         Count::Course if !(LEAST_COURSE_STAGES..=MOST_COURSE_STAGES).contains(&raw.len()) => {
             return Err(format!(

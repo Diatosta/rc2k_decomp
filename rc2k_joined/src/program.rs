@@ -428,7 +428,7 @@ fn origins_of(
                             );
                         }
                         stages.push(o.stage);
-                        sources.push(format!("stage {}", o.stage));
+                        sources.push(course_joins::outside_label(o.stage));
                         stages.len() - 1
                     }
                 };
@@ -953,13 +953,16 @@ fn open(
             }));
             continue;
         }
-        if !pictures.iter().any(|(s, _)| *s == stage) {
-            pictures.push((stage, picture_bytes(source, request, stage)?));
-        }
-        let kind = pictures
-            .iter()
-            .find(|(s, _)| *s == stage)
-            .and_then(|(_, p)| p.get(number as usize))
+        let at = match pictures.iter().position(|(s, _)| *s == stage) {
+            Some(at) => at,
+            None => {
+                pictures.push((stage, picture_bytes(source, request, stage)?));
+                pictures.len() - 1
+            }
+        };
+        let kind = pictures[at]
+            .1
+            .get(number as usize)
             .copied()
             .ok_or_else(|| format!("stage {stage} has no face {number}"))?;
         named.push(Some(Origin {

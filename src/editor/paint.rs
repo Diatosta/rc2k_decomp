@@ -111,7 +111,8 @@ pub struct PaintTool {
     /// search runs over the whole course, so it is made again only when one of them changed).
     found_for: Option<([f32; 2], u32, f32)>,
     /// Light gifts in a mode's course not yet asked for: a dozen faces each, with the edit.
-    pub pending_light: Vec<(Vec<u32>, rc2k_core::stage_edit::light::LightEdit)>,
+    pub pending_light:
+        std::collections::VecDeque<(Vec<u32>, rc2k_core::stage_edit::light::LightEdit)>,
     /// The faces the brush would touch where it hovers.
     preview: Vec<u32>,
 }
@@ -129,7 +130,7 @@ impl Default for PaintTool {
             going: None,
             hover: None,
             found_for: None,
-            pending_light: Vec::new(),
+            pending_light: std::collections::VecDeque::new(),
             preview: Vec::new(),
         }
     }

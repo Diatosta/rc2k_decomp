@@ -8,7 +8,8 @@
 
 use super::maths;
 use super::roadside::{Rng, mix};
-use std::collections::{BTreeMap, HashMap};
+use crate::cheap::Map as HashMap;
+use std::collections::BTreeMap;
 
 /// How many neighbours a vertex of the land's mesh has inside it (the four edges and the four
 /// diagonals of the quads round it): the share of independent noise in its height that the mean of
@@ -156,7 +157,7 @@ pub fn measure_land(faces: &[LandFace], point: impl Fn(usize) -> [f64; 3]) -> La
         neighbours: Vec<usize>,
         light: u8,
     }
-    let mut vertices: HashMap<usize, Vertex> = HashMap::new();
+    let mut vertices: HashMap<usize, Vertex> = HashMap::default();
     for (points, lights) in faces {
         for k in 0..4 {
             let v = vertices.entry(points[k]).or_insert_with(|| Vertex {

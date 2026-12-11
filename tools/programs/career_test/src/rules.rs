@@ -4,6 +4,9 @@
 
 /// The money a new career starts with.
 pub const START_MONEY: i64 = 20_000;
+/// The most money a career holds: a stored figure above it is refused, a prize that would pass it
+/// stops at it.
+pub const MOST_MONEY: i64 = 1_000_000_000;
 /// How many cars the garage sells.
 pub const CARS_FOR_SALE: usize = 3;
 /// How many events the calendar has.
@@ -60,6 +63,16 @@ pub fn prize(place: usize, fee: i64) -> i64 {
         4 => fee,
         _ => 0,
     }
+}
+
+/// The money after a prize: never above `MOST_MONEY`.
+pub fn paid(money: i64, prize: i64) -> i64 {
+    money.saturating_add(prize).clamp(0, MOST_MONEY)
+}
+
+/// The place in a list of `len` rivals of the one `j` of event `n` races: none when the list is empty.
+pub fn rival_slot(n: usize, j: usize, len: usize) -> Option<usize> {
+    (2 * n + 3 * j).checked_rem(len)
 }
 
 /// The time rival `j` (from 0, the best) takes over a stage of `length_m`, in milliseconds: the
@@ -155,6 +168,20 @@ mod tests {
         assert!(terms(EVENTS - 1).rivals <= 7);
         assert!(terms(EVENTS - 1).skill <= 100);
         assert_eq!(terms(99), terms(EVENTS - 1));
+    }
+
+    #[test]
+    fn money_never_wraps_or_passes_the_most() {
+        assert_eq!(paid(100, 50), 150);
+        assert_eq!(paid(MOST_MONEY - 1, 1_000), MOST_MONEY);
+        assert_eq!(paid(i64::MAX, i64::MAX), MOST_MONEY);
+        assert_eq!(paid(5, -10), 0);
+    }
+
+    #[test]
+    fn no_rivals_give_no_slot() {
+        assert_eq!(rival_slot(1, 2, 0), None);
+        assert_eq!(rival_slot(1, 2, 5), Some(3));
     }
 
     #[test]

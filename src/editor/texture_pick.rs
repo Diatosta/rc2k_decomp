@@ -31,6 +31,7 @@ pub enum PickTarget {
 
 impl PickTarget {
     /// The target of a button by its kebab-case name (the remote's way of pressing one).
+    #[cfg(feature = "remote")]
     pub fn by_name(name: &str) -> Option<Self> {
         Some(match name {
             "line-road" => Self::LineRoad,

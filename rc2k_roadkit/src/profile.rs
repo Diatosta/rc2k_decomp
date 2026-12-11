@@ -14,7 +14,8 @@ use super::roadside::{self, Roadside, Seen};
 use super::sides::{
     HILL_OFFSETS, Hills, LandFace, LandLook, STRETCH, WallSlice, Wander, measure_foot, measure_land,
 };
-use std::collections::{HashMap, HashSet};
+use crate::cheap::Map as HashMap;
+use std::collections::HashSet;
 
 /// How many metres of the route are measured, from `SKIP` metres in from the end.
 pub const WINDOW: f64 = 1500.0;
@@ -171,7 +172,7 @@ const ALTERNATES_MOST: usize = 4;
 /// the faces have, the commonest first; a picture with a second triangle only where the style has
 /// one (the faces are then of the same shape).
 fn alternates_of(list: &[Sample], style: &Style) -> Vec<Alternate> {
-    let mut counts: HashMap<u8, (usize, u8)> = HashMap::new();
+    let mut counts: HashMap<u8, (usize, u8)> = HashMap::default();
     for sample in list {
         let (kind, texture, switches, _, face, pattern) = *sample;
         if (kind, switches) != (style.kind, style.switches)
@@ -202,7 +203,7 @@ fn alternates_of(list: &[Sample], style: &Style) -> Vec<Alternate> {
 /// `ROAD_ALTERNATE_LEAST` of the faces have, the commonest first. Their switches may differ: the
 /// road's faces take the style's.
 fn road_alternates(named: &[&[u8; FACE]], style: &Style) -> Vec<Alternate> {
-    let mut counts: HashMap<u8, (usize, u8)> = HashMap::new();
+    let mut counts: HashMap<u8, (usize, u8)> = HashMap::default();
     for face in named {
         if face[0] != style.kind || (face[0x21] == 0) != (style.template[0x21] == 0) {
             continue;
@@ -697,7 +698,7 @@ fn height(p: [i32; 3]) -> f64 {
 
 /// The most common value of a list (the least of those as common), with how many there are.
 fn mode<T: Ord + Copy + std::hash::Hash>(items: impl IntoIterator<Item = T>) -> Option<T> {
-    let mut counts: HashMap<T, usize> = HashMap::new();
+    let mut counts: HashMap<T, usize> = HashMap::default();
     for item in items {
         *counts.entry(item).or_insert(0) += 1;
     }
@@ -1360,7 +1361,7 @@ const WALL_STRETCH: f64 = super::sides::STRETCH;
 /// The wall by stretch of route and side: the distance of its nearest face, the height of the
 /// faces standing within a few metres of it, and the highest point of any face.
 fn wall_slices(faces: &[WallFace]) -> Vec<WallSlice> {
-    let mut stacks: HashMap<(i64, bool), Vec<&WallFace>> = HashMap::new();
+    let mut stacks: HashMap<(i64, bool), Vec<&WallFace>> = HashMap::default();
     for f in faces {
         stacks.entry((f.stretch, f.left)).or_default().push(f);
     }
@@ -1387,7 +1388,7 @@ fn wall_slices(faces: &[WallFace]) -> Vec<WallSlice> {
 
 /// The wall's faces by stretch and side, those within a few metres of the wall's place.
 fn wall_stacks(faces: &[WallFace], wall_left: f64) -> HashMap<(i64, bool), Vec<&WallFace>> {
-    let mut stacks: HashMap<(i64, bool), Vec<&WallFace>> = HashMap::new();
+    let mut stacks: HashMap<(i64, bool), Vec<&WallFace>> = HashMap::default();
     for f in faces
         .iter()
         .filter(|f| (f.extent - wall_left).abs() <= MEET_WALL_BAND)
@@ -1415,7 +1416,7 @@ fn stacked_height(faces: &[WallFace], wall_left: f64) -> f64 {
 /// the stacks that are as deep as most are, and that depth. Faces of a stack at one height (a face
 /// seen from both sides) are one rank.
 fn wall_ranks(faces: &[WallFace], wall_left: f64) -> (Vec<Option<usize>>, usize) {
-    let mut groups: HashMap<(i64, bool), Vec<usize>> = HashMap::new();
+    let mut groups: HashMap<(i64, bool), Vec<usize>> = HashMap::default();
     for (n, f) in faces.iter().enumerate() {
         if (f.extent - wall_left).abs() <= MEET_WALL_BAND {
             groups.entry((f.stretch, f.left)).or_default().push(n);
@@ -2045,7 +2046,7 @@ struct Nearby<'a> {
 impl<'a> Nearby<'a> {
     /// The points `which` of `all`, in squares `size` metres wide.
     fn new(all: &'a [RoutePoint], which: impl Iterator<Item = usize>, size: f64) -> Self {
-        let mut squares: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
+        let mut squares: HashMap<(i32, i32), Vec<usize>> = HashMap::default();
         for i in which {
             squares
                 .entry(Self::square(all[i].place, size))
