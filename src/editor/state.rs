@@ -270,6 +270,11 @@ pub struct NewStageForm {
     pub looks: Vec<(u32, String)>,
     /// The stage whose look the new stage is to take, chosen in the form, to be opened.
     pub look_change: Option<u32>,
+    /// The mods the stage may go into, read when the form opens (`mods_read`).
+    pub mods: Vec<rc2k_core::stage_edit::mod_choice::ModEntry>,
+    pub mods_read: bool,
+    /// The list's last entry is chosen: the id of a new mod is typed.
+    pub new_mod: bool,
 }
 
 impl Default for NewStageForm {
@@ -283,6 +288,9 @@ impl Default for NewStageForm {
             show: false,
             looks: Vec::new(),
             look_change: None,
+            mods: Vec::new(),
+            mods_read: false,
+            new_mod: false,
         }
     }
 }
