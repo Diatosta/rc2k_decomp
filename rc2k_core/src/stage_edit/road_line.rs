@@ -937,7 +937,7 @@ pub(super) fn height_view(line: &Line) -> Option<HeightView> {
             ..*p
         })
         .collect();
-    let centre = Centre::of(&points)?;
+    let centre = Centre::of(&points).ok()?;
     Some(HeightView {
         spots: height_spots(&points, &centre).ok()?,
         length: centre.total,
