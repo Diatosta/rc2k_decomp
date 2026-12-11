@@ -443,7 +443,7 @@ fn course_places(sources: &[String]) -> Vec<(u32, Direction)> {
     sources
         .iter()
         .skip(1)
-        .map_while(|s| course_joins::parse_label(s))
+        .map_while(|s| course_joins::course_place(s))
         .collect()
 }
 
