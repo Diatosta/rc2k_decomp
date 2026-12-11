@@ -301,8 +301,9 @@ Wales, forwards"), builds the drive's course with the mod's own builder
 
 **What the builder joins.** Any list of 2 to 64 stages of the game and of mods, in the order the rally file lists them
 ([Rallies and cars](Mod-rallies-and-cars#course-a-course-a-program-builds); a mod's own connected rally is a worked
-example there). A stage of the game is numbered by its course number in the documents' joins and reports, a stage of a
-mod by 100 and its place in the course (`stage 103`); a join is named by its first stage and runs to the stage after it
+example there). A stage of the game is named by its course number in the documents' joins and reports, a stage of a
+mod by its id in the documents (`night`; `night#1` the second time the course drives it) and, for the builder's
+reports and labels, by 100 and its place in the course (`stage 103`); a join is named by its first stage and runs to the stage after it
 in the course. The builder lists the stages first among the course's sources, in the order driven, which is how the
 editor knows the order. With no document of hand work yet the builder lays its automatic joins, and the editor opens
 on that course and saves the document when the player does.
@@ -343,8 +344,10 @@ What an entry says it belongs to is in its `join` fields:
 
 | Field | What |
 | --- | --- |
-| `join` | the first stage's number |
-| `join_to` | the second stage's number (with `join_ends`) |
+| `join` | the first stage's number, for a stage of the game |
+| `join_id` | the first stage's id, for a stage of a mod (instead of `join`) |
+| `join_to` | the second stage's number (with `join_ends`), for a stage of the game |
+| `join_to_id` | the second stage's id, for a stage of a mod (instead of `join_to`) |
 | `join_ends` | the ends: `finish_start`, `start_finish`, `finish_finish` or `start_start` (the end the first stage is left at, then the end the second is entered at) |
 
 An entry with only `join` (every entry the documents had before a course could go both ways or come again) is the join
@@ -356,8 +359,23 @@ entry whose `join_ends` the course does not have (a join with other ends) is not
 (`programs/joins.toml`, the editor's block) a `[[join]]` has the same: `stages = [41, 42]` with `ends = "start_start"`,
 or with `direction` (not both) for the old two.
 
+**Stages of mods in a document.** A mod's stage is named by its id, never by the number the builder gives it
+for the run (its place in the course), so reordering the rally file, or adding a stage before it, cannot make saved
+hand work point at another stage. An entry has `join` or `join_id` (not both), `join_to` or `join_to_id`, and for the
+kinds that act on a stretch of road beside a stage's end `stage` or `stage_id`; a face's name says `stage night face
+12` (`stage night#1 face 12` on the stage's second place in the course). The ids are a stage's folder name
+(`a-z 0-9 _ -`; none holds a `#`). A document that names a mod stage the course does not have (the stage was renamed
+or left out of the rally file) is refused, naming the stage, so the player sees what to change; and the number of a
+mod stage (`join = 102`) is not a name any more and is refused the same way. Documents of the game's stages only are
+unchanged. A document that was saved with numbers of mod stages (before 2026-12-11) is moved once with
+`cargo run -p rc2k_joined --example move_stage_ids -- <document.toml> <the course's stages in the order driven:
+the game's number or a mod stage's id> --write`: the old file is kept as `<document>.old`, only the numbers of the
+fields `join`, `join_to` and `stage` and the `stage <number>` words of the face names change, and the stage list given
+is the course the document was saved against (its places are what the numbers were). Documents of the stages the game
+has (all the connected rally's) have nothing to move.
+
 A face of an entry made on a stage that comes again is named by the tag (`stage 1041 face 12`) which the editor shows
-and the builder reads as stage 41; the faces' sources are labelled `stage 1041`, and ` reversed` is added in a course that
+and the builder reads as stage 41; the faces' sources are labelled `stage 1041` (`stage 1101 (night)` for a mod's stage), and ` reversed` is added in a course that
 needs the ways told (it comes again, or its stages do not all go one way), which is how the editor knows each stage's way.
 **Edit a join that comes more than once at its first place**: an entry made on a made face at a later place is named by
 that place's own coordinates, which the builder reads as the first place's, so it is not found (the editor lists it as
