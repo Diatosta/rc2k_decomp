@@ -419,6 +419,37 @@ impl ObjectTool {
     }
 }
 
+/// The entries of the objects of `kinds`, read from the game's stage `stage` (stage 21, the first
+/// of the first rally, for a kind it has not): what a part of the editor that puts objects of its own
+/// accord needs when the tool's catalogue has not been read. Refused, with the reason, a kind the
+/// game's stages do not have.
+pub fn entries_of(stage: u32, kinds: &[u32]) -> Result<Vec<Entry>, String> {
+    const FIRST_STAGE: u32 = 21;
+    let mut found: Vec<Entry> = Vec::new();
+    for from in [stage, FIRST_STAGE] {
+        let mut read = Catalogue::default();
+        read.read_stage(from);
+        let wanted: Vec<ObjectChoice> = catalogue(&read.stages)
+            .into_iter()
+            .filter(|c| kinds.contains(&c.kind) && !found.iter().any(|e| e.choice.kind == c.kind))
+            .collect();
+        for choice in wanted {
+            read.read_model(choice);
+        }
+        found.append(&mut read.entries);
+    }
+    kinds
+        .iter()
+        .map(|&kind| {
+            found
+                .iter()
+                .find(|e| e.choice.kind == kind)
+                .cloned()
+                .ok_or_else(|| format!("the game's stages have no object of kind {kind}"))
+        })
+        .collect()
+}
+
 /// The stage's settings as the editor has them (as the scene was made, with the tables its edits
 /// add).
 pub fn stage_prefs(editor: &Editor) -> Option<StagePrefsFile> {

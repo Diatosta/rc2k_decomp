@@ -20,6 +20,9 @@ pub enum PickTarget {
     SectionRoadOver,
     SectionVergeOver,
     SectionSidewalkOver,
+    SectionSidewalkLeft,
+    SectionKerbLeft,
+    SectionSidewalkOverLeft,
     FenceSides,
     FenceTop,
     FordWater,
@@ -28,6 +31,7 @@ pub enum PickTarget {
 
 impl PickTarget {
     /// The target of a button by its kebab-case name (the remote's way of pressing one).
+    #[cfg(feature = "remote")]
     pub fn by_name(name: &str) -> Option<Self> {
         Some(match name {
             "line-road" => Self::LineRoad,
@@ -43,6 +47,9 @@ impl PickTarget {
             "section-road-over" => Self::SectionRoadOver,
             "section-verge-over" => Self::SectionVergeOver,
             "section-sidewalk-over" => Self::SectionSidewalkOver,
+            "section-sidewalk-left" => Self::SectionSidewalkLeft,
+            "section-kerb-left" => Self::SectionKerbLeft,
+            "section-sidewalk-over-left" => Self::SectionSidewalkOverLeft,
             "fence-sides" => Self::FenceSides,
             "fence-top" => Self::FenceTop,
             "ford-water" => Self::FordWater,
@@ -67,6 +74,9 @@ impl PickTarget {
             Self::SectionRoadOver => "the section's picture over the road",
             Self::SectionVergeOver => "the section's picture over the verge",
             Self::SectionSidewalkOver => "the section's picture over the sidewalk top",
+            Self::SectionSidewalkLeft => "the section's left sidewalk top",
+            Self::SectionKerbLeft => "the section's left kerb",
+            Self::SectionSidewalkOverLeft => "the section's picture over the left sidewalk top",
             Self::FenceSides => "the wall's sides",
             Self::FenceTop => "the wall's top",
             Self::FordWater => "the ford's water",

@@ -24,7 +24,7 @@
 - [Stage editor](Stage-editor)
 - Programs: [Mod programs](Mod-programs), [The API](Program-API),
   [Course builders](Program-course-builders), [Interface programs](Program-interface),
-  [Editor modes](Program-editor-modes),
+  [Editor modes](Program-editor-modes), [Sample: career test](Sample-career-test),
   [The connected rally, internals](Connected-rally-internals)
 - [Packaging and sharing](Packaging-a-mod)
 - [Testing a mod](Testing-a-mod)

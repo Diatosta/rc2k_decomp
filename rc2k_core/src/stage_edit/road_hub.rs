@@ -48,7 +48,7 @@ use super::placement;
 use super::road_junction::LEAST_ANGLE;
 use super::road_line::{Band, Laid, LaidFace, V2, fixed_point};
 use super::road_looks::{self, PictureTurn};
-use super::road_over::Fades;
+use super::road_over::{Fade, Fades};
 use crate::math::portable;
 use std::collections::HashMap;
 
@@ -529,12 +529,14 @@ pub(super) struct Looks {
     pub sidewalk: [Look; 2],
     /// How the pictures of the verge, the sidewalk and the ground are turned against the road.
     pub verge_turn: PictureTurn,
-    pub sidewalk_turn: PictureTurn,
-    pub kerb_turn: PictureTurn,
+    pub sidewalk_turn: [PictureTurn; 2],
+    pub kerb_turn: [PictureTurn; 2],
     pub ground_turn: PictureTurn,
     /// How the pictures over the strips fade (a junction's faces take the opacity in the middle of
     /// the fade).
     pub fades: Fades,
+    /// The fade of the picture over the sidewalk's top on each side (the positive offsets' first).
+    pub sidewalk_fade: [Fade; 2],
 }
 
 /// One line of a cross-section: its distance from the road's middle, its height, and the band that
@@ -1348,7 +1350,7 @@ impl Hub {
                         } else {
                             road_looks::FAR_SIDE_ORDER
                         };
-                        let order = looks[leg].kerb_turn.order_in_face(base);
+                        let order = looks[leg].kerb_turn[side].order_in_face(base);
                         let look = Look {
                             kind: placement::kind_with_order(looks[leg].kerb[side].kind, order),
                             ..looks[leg].kerb[side]
@@ -1375,8 +1377,8 @@ impl Hub {
                     let (look, turn, fade) = match band {
                         Band::Sidewalk => (
                             looks[leg].sidewalk[side],
-                            looks[leg].sidewalk_turn,
-                            looks[leg].fades.sidewalk,
+                            looks[leg].sidewalk_turn[side],
+                            looks[leg].sidewalk_fade[side],
                         ),
                         Band::Road | Band::Verge => (
                             looks[leg].verge,

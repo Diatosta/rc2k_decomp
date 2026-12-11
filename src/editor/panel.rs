@@ -492,7 +492,7 @@ pub(super) fn put_stage(
 ) -> Result<String, String> {
     // The sections are checked before anything is written.
     let sections = super::sections_ui::plan(editor)?;
-    let details = editor.details.details()?;
+    let details = super::details_ui::details_of(editor)?;
     let done = save::save_stage(
         &editor.mod_id,
         name,

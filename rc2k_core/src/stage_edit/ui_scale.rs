@@ -30,7 +30,8 @@
 //!
 //! `windows_open` names the editor's windows that are open (`WINDOWS`) and `shelf_open` the shelf's
 //! groups that are unfolded (`SHELF_GROUPS`), as the player left them: a file without them has the
-//! windows and groups a first run has. A name that is not one of those is refused.
+//! windows and groups a first run has. `bands_open` does the same for the bands of looks of the
+//! Item panel and the point box (`BANDS`). A name that is not one of those is refused.
 
 use super::EditError;
 use super::inset::{Corner, Dock, FIRST_SHARE, LEAST_SHARE, MOST_SHARE};
@@ -78,6 +79,20 @@ pub const SHELF_GROUPS: [(&str, bool); 8] = [
     ("Reference pictures", false),
     ("Stage and mod", true),
     ("Interface", false),
+];
+
+/// The Item panel's and the point box's bands of looks by their context and title ("line Road",
+/// "section Sidewalk", "box Picture turn"), and whether each is unfolded on a first run.
+pub const BANDS: [(&str, bool); 9] = [
+    ("line Road", true),
+    ("line Verge", true),
+    ("line Sidewalk", true),
+    ("line Ground", true),
+    ("section Road", true),
+    ("section Verge", true),
+    ("section Sidewalk", true),
+    ("section Ground", true),
+    ("box Picture turn", true),
 ];
 
 /// A set of the names of a table above that are on (a bit to a name, in the table's order).
@@ -162,6 +177,8 @@ pub struct UiSettings {
     /// Which of the editor's windows are open and which of the shelf's groups unfolded.
     pub windows: Named,
     pub shelf: Named,
+    /// Which of the bands of looks (`BANDS`) are unfolded.
+    pub bands: Named,
     /// The mod the new-stage form last put a stage into (a valid mod id), to open on it again.
     pub last_stage_mod: Option<String>,
 }
@@ -178,6 +195,7 @@ impl Default for UiSettings {
             point_box_open: false,
             windows: Named::first(&WINDOWS),
             shelf: Named::first(&SHELF_GROUPS),
+            bands: Named::first(&BANDS),
             last_stage_mod: None,
         }
     }
@@ -207,6 +225,8 @@ struct FileText {
     windows_open: Option<Vec<String>>,
     #[serde(default)]
     shelf_open: Option<Vec<String>>,
+    #[serde(default)]
+    bands_open: Option<Vec<String>>,
     #[serde(default)]
     last_stage_mod: Option<String>,
 }
@@ -311,6 +331,7 @@ impl UiSettings {
             point_box_open: file.point_box_open,
             windows: Named::read(&WINDOWS, file.windows_open, "windows_open")?,
             shelf: Named::read(&SHELF_GROUPS, file.shelf_open, "shelf_open")?,
+            bands: Named::read(&BANDS, file.bands_open, "bands_open")?,
             last_stage_mod: file.last_stage_mod,
         })
     }
@@ -329,6 +350,7 @@ impl UiSettings {
             point_box_open: self.point_box_open,
             windows_open: Some(self.windows.names(&WINDOWS)),
             shelf_open: Some(self.shelf.names(&SHELF_GROUPS)),
+            bands_open: Some(self.bands.names(&BANDS)),
             last_stage_mod: self.last_stage_mod.clone(),
         };
         let body = toml::to_string(&file).map_err(|e| {
@@ -343,6 +365,22 @@ impl UiSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folded_bands_are_kept_and_a_file_without_them_has_every_band_open() {
+        let first = UiSettings::default();
+        assert!(first.bands.has(&BANDS, "section Sidewalk"));
+        let folded = UiSettings {
+            bands: first.bands.with(&BANDS, "line Verge", false),
+            ..first
+        };
+        let back = UiSettings::parse(&folded.to_text().unwrap()).unwrap();
+        assert!(!back.bands.has(&BANDS, "line Verge"));
+        assert!(back.bands.has(&BANDS, "line Road"));
+        let old = UiSettings::parse("format = 1\n").unwrap();
+        assert_eq!(old.bands, Named::first(&BANDS));
+        assert!(UiSettings::parse("format = 1\nbands_open = [\"nope\"]\n").is_err());
+    }
 
     #[test]
     fn the_font_scale_follows_the_height_or_stands() {
@@ -421,6 +459,7 @@ mod tests {
                 .with(&WINDOWS, "outliner", true)
                 .with(&WINDOWS, "browser", false),
             shelf: Named::first(&SHELF_GROUPS).with(&SHELF_GROUPS, "Interface", true),
+            bands: Named::first(&BANDS).with(&BANDS, "line Ground", false),
             last_stage_mod: Some("my-mod".to_owned()),
         };
         assert_eq!(UiSettings::parse(&s.to_text().unwrap()).unwrap(), s);

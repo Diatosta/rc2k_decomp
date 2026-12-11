@@ -291,6 +291,12 @@ mod tests {
         }
     }
 
+    #[test]
+    fn every_course_of_the_table_has_its_track() {
+        assert!(COURSES.iter().all(|&c| track_of_course(c).is_some()));
+        assert_eq!(game_stages().len(), COURSES.len());
+    }
+
     fn own(name: &str) -> Place {
         Place::Mod(ContentId::new(mod_id(), name).unwrap())
     }

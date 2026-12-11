@@ -6,7 +6,8 @@
 
 use crate::platform::ffi::imgui::ui::{StyleStackToken, StyleVar, Ui};
 use rc2k_core::stage_edit::ui_scale::{
-    COMPACT_PADDING, COMPACT_SPACING, LEAST_SCALE, MOST_SCALE, SHELF_GROUPS, UiSettings, WINDOWS,
+    BANDS, COMPACT_PADDING, COMPACT_SPACING, LEAST_SCALE, MOST_SCALE, SHELF_GROUPS, UiSettings,
+    WINDOWS,
 };
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
@@ -204,6 +205,20 @@ pub(super) fn set_group_open(title: &str, open: bool) {
             shelf,
             ..now.clone()
         });
+    }
+}
+
+/// Whether the band of looks `name` (of `BANDS`) is unfolded.
+pub(super) fn band_open(name: &str) -> bool {
+    settings().bands.has(&BANDS, name)
+}
+
+/// The band of looks `name` unfolded or folded, and kept so.
+pub(super) fn set_band_open(name: &str, open: bool) {
+    let now = settings();
+    let bands = now.bands.with(&BANDS, name, open);
+    if bands != now.bands {
+        change(UiSettings { bands, ..now });
     }
 }
 

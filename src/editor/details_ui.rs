@@ -17,6 +17,7 @@ use rc2k_core::mods::stage::{
     DURATION, LENGTH_M, SURFACES, StageDetails, TEMPERATURE, duration_minutes, duration_text,
     parse_duration, parse_start, start_text,
 };
+use rc2k_core::mods::stage_arcade::{self, StageArcade};
 use rc2k_core::mods::stage_times::{self, StageTimes};
 use std::collections::BTreeMap;
 
@@ -35,6 +36,8 @@ pub struct Base {
     /// times are fitted from.
     pub class: [u32; 4],
     pub hundredths: u32,
+    /// The base stage's line of arcade numbers (the start time, then each split's extension).
+    pub numbers: Vec<u32>,
 }
 
 /// The window's state: what the player has typed.
@@ -67,6 +70,9 @@ pub struct State {
     pub gap: String,
     /// The rivals whose times are set by hand, by rival.
     pub hand: BTreeMap<u32, Vec<u32>>,
+    /// The arcade clock as typed: the start time, then each split's extension (none typed: the
+    /// base's pace over each leg).
+    pub arcade: Vec<String>,
     /// Whether the table of all the rivals' times is shown, and the row being typed in it.
     pub table: bool,
     pub editing: Option<(u32, Vec<String>)>,
@@ -157,6 +163,9 @@ impl State {
                 .iter()
                 .map(|r| (r.rival, r.at.clone()))
                 .collect(),
+            arcade: details.arcade.as_ref().map_or_else(Vec::new, |a| {
+                a.numbers().iter().map(u32::to_string).collect()
+            }),
             table: false,
             editing: None,
             base: None,
@@ -330,6 +339,41 @@ impl State {
         .checked()
     }
 
+    /// The arcade clock typed (none when none is); the reason when it is not a clock.
+    fn arcade(&self) -> Result<Option<StageArcade>, String> {
+        let typed = self.arcade.iter().filter(|t| !t.trim().is_empty()).count();
+        if typed == 0 {
+            return Ok(None);
+        }
+        if typed != self.arcade.len() {
+            return Err(
+                "The arcade clock: type the start time and one extension for each split, or none"
+                    .into(),
+            );
+        }
+        let mut numbers = Vec::new();
+        for (k, text) in self.arcade.iter().enumerate() {
+            let what = if k == 0 {
+                "Arcade start".to_owned()
+            } else {
+                format!("Arcade split {k}")
+            };
+            numbers.push(
+                text.trim()
+                    .parse::<u32>()
+                    .map_err(|_| format!("{what}: \"{}\" is not a whole number", text.trim()))?,
+            );
+        }
+        let (&start, extensions) = numbers.split_first().expect("typed numbers");
+        StageArcade {
+            start,
+            extensions: extensions.to_vec(),
+        }
+        .checked()
+        .map(Some)
+        .map_err(|e| format!("Arcade clock: {e}"))
+    }
+
     /// The details typed; the reason when they are not a stage's.
     pub fn details(&self) -> Result<StageDetails, String> {
         let description = self.setting(&self.description, |b| &b.description).trim();
@@ -403,8 +447,22 @@ impl State {
             start,
             duration,
             times: self.times()?,
+            arcade: self.arcade()?,
         })
     }
+}
+
+/// The details typed, checked against the course: the arcade clock must give one extension for each
+/// split of the stage's route. The reason when they are not a stage's.
+pub(super) fn details_of(editor: &Editor) -> Result<StageDetails, String> {
+    let details = editor.details.details()?;
+    if let (Some(arcade), Some(ways)) = (
+        &details.arcade,
+        rc2k_core::stage_edit::check::timing(&editor.image),
+    ) {
+        stage_arcade::fits(arcade.numbers().len(), ways.len() - 1)?;
+    }
+    Ok(details)
 }
 
 /// The base stage `course`'s details from the game's stage tables, as the fields show them; none
@@ -434,6 +492,7 @@ fn base_of(o: &crate::owners::Owners<'static>, course: u32) -> Option<Base> {
         start: start_text(record.hhmm()),
         class: record.class_times(),
         hundredths: entry.get(TrackField::Length),
+        numbers: crate::race::tables_store::base_car_numbers(course),
     })
 }
 
@@ -542,6 +601,8 @@ pub(super) fn body(ui: &Ui, editor: &mut Editor) {
     total_section(ui, editor);
     ui.separator();
     times_section(ui, editor);
+    ui.separator();
+    arcade_section(ui, editor);
     ui.separator();
     ui.text_disabled(
         "Sky, light, fog and weather along the stage: the Sections window. The map picture is the \
@@ -819,6 +880,74 @@ fn times_section(ui: &Ui, editor: &mut Editor) {
                 "The times are for {} places, the course has {} ({m:.0} m).",
                 editor.details.fastest.len(),
                 ways.len()
+            ),
+        );
+    }
+}
+
+/// The arcade's clock: the start time and the time each split gives, in seconds. Blank is the base
+/// stage's pace over the length of each leg of the stage's route
+/// (`rc2k_core::mods::stage_arcade`).
+fn arcade_section(ui: &Ui, editor: &mut Editor) {
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    ui.text("Arcade clock (seconds)");
+    let Some((_, base)) = editor.details.base.clone() else {
+        return;
+    };
+    let Some(ways) = rc2k_core::stage_edit::check::timing(&editor.image) else {
+        ui.text_disabled("The course has no route yet.");
+        return;
+    };
+    let legs = stage_arcade::legs_of(&ways);
+    let fitted = stage_arcade::derived(
+        &base.numbers,
+        f64::from(rc2k_core::mods::stage::metres_of_hundredths_of_a_mile(
+            base.hundredths,
+        )),
+        &legs,
+    )
+    .unwrap_or_default();
+    ui.text_disabled(format!(
+        "The route has {} split(s): the clock is the start time and one extension for each split, the time given for the way to the next place ({}). Blank is the base's pace over each leg; the difficulty adds its share to the start time.",
+        legs.len() - 1,
+        legs.iter()
+            .map(|m| format!("{m:.0} m"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    ));
+    let typed = editor.details.arcade.iter().any(|t| !t.trim().is_empty());
+    if !typed && editor.details.arcade.len() != legs.len() {
+        editor.details.arcade = vec![String::new(); legs.len()];
+    }
+    for k in 0..editor.details.arcade.len() {
+        let _id = ui.push_id(2000 + k as i32);
+        if k > 0 && k % 5 != 0 {
+            ui.same_line();
+        }
+        let hint = fitted.get(k).map_or_else(String::new, u32::to_string);
+        time_field(
+            ui,
+            "##details_arcade",
+            &mut editor.details.arcade[k],
+            &hint,
+            4.0,
+        );
+    }
+    if ui.button("Fill from the base's pace##details_arcade_fill") && !fitted.is_empty() {
+        editor.details.arcade = fitted.iter().map(u32::to_string).collect();
+    }
+    ui.same_line();
+    if ui.button("Clear the clock##details_arcade_clear") {
+        editor.details.arcade = vec![String::new(); legs.len()];
+    }
+    if typed && editor.details.arcade.len() != legs.len() {
+        ui.text_colored(
+            [1.0, 0.5, 0.4, 1.0],
+            format!(
+                "The clock has {} numbers, the stage needs {}: the start time and one for each of its {} split(s).",
+                editor.details.arcade.len(),
+                legs.len(),
+                legs.len() - 1
             ),
         );
     }

@@ -209,7 +209,7 @@ fn word(n: usize) -> &'static std::ffi::CStr {
 /// `stage_number`'s, from three places on, three-digit numbers four apart go into
 /// `stage_car_numbers` and are summed into `stage_car_total`, up to the text's end or a non-digit.
 /// Refuses more than 0x100 numbers (worked out before anything is written).
-pub(super) fn read_stage_car_numbers(race: &Race) -> Result<(), Refused> {
+pub(super) fn read_stage_car_numbers(race: &Race, base_metres: u32) -> Result<(), Refused> {
     let physics = &race.physics;
     // Logic in `rc2k_core::race::stage::stage_car_numbers`.
     let len = TEXT_LEN as u32;
@@ -218,7 +218,14 @@ pub(super) fn read_stage_car_numbers(race: &Race) -> Result<(), Refused> {
         len,
         race.shared.vars().stage_number,
     )?;
-    let numbers = course_numbers(race)?.unwrap_or(found.numbers);
+    let numbers = match course_numbers(race)? {
+        Some(numbers) => numbers,
+        // Only the arcade (mode 2) is played against its clock.
+        None if race.shared.vars().run_kind == 2 => {
+            mod_stage_numbers(race, &found.numbers, base_metres)?.unwrap_or(found.numbers)
+        }
+        None => found.numbers,
+    };
     let mut total = 0u32;
     for (k, &n) in numbers.iter().enumerate() {
         physics.split_tables_mut().stage_numbers[k] = n;
@@ -226,6 +233,41 @@ pub(super) fn read_stage_car_numbers(race: &Race) -> Result<(), Refused> {
     }
     physics.split_tables_mut().stage_car_total = total;
     Ok(())
+}
+
+/// A stage of a mod has its own arcade clock (`rc2k_core::mods::stage_arcade`): the numbers its
+/// manifest sets, or its base stage's line (`base`, of a stage `base_metres` long) fitted to the
+/// legs between the stage's own timed places. `None` for a race on a stage of the game. A clock that
+/// does not fit the stage is refused with the reason.
+fn mod_stage_numbers(
+    race: &Race,
+    base: &[u32],
+    base_metres: u32,
+) -> Result<Option<Vec<u32>>, Refused> {
+    let Some(stage) = crate::mods::stage_redirect::current() else {
+        return Ok(None);
+    };
+    let at = crate::race::course_splits::timed_places_metres(race)?;
+    let legs: Vec<f64> = at.windows(2).map(|w| w[1] - w[0]).collect();
+    let numbers = rc2k_core::mods::stage_arcade::numbers_for(
+        stage.def.details.arcade.as_ref(),
+        base,
+        f64::from(base_metres),
+        &legs,
+    )
+    .map_err(|why| {
+        crate::program_log::log(&format!(
+            "race::race_cars: the stage {}'s arcade clock: {why}",
+            stage.content_id
+        ));
+        BadInput("a stage of a mod whose arcade clock does not fit its splits")
+    })?;
+    crate::program_log::log(&format!(
+        "race::race_cars: the stage {}'s clock: {} s in all, numbers {numbers:?} over legs {legs:.0?} m",
+        stage.content_id,
+        numbers.iter().sum::<u32>()
+    ));
+    Ok(Some(numbers))
 }
 
 /// A course made of several stages has one clock for its drive (`rc2k_core::race::route_clock`):
@@ -697,6 +739,7 @@ pub fn set_up_cars(
     race: &Race,
     scene: &crate::scene::owner::Scene,
     net_race: &rc2k_core::net::net_race::NetRaceSlot,
+    base_metres: u32,
 ) -> Result<(), Refused> {
     text(c"gamemode", false);
     number(race.shared.vars().run_kind, true);
@@ -710,7 +753,7 @@ pub fn set_up_cars(
     let run_kind = race.shared.vars().run_kind;
     for &step in cars_steps(run_kind) {
         match step {
-            CarsStep::Numbers => read_stage_car_numbers(race)?,
+            CarsStep::Numbers => read_stage_car_numbers(race, base_metres)?,
             CarsStep::Times => set_car_times(race, scene)?,
             CarsStep::SetUp(0) => set_up_mode_0_cars(race, net_race)?,
             CarsStep::SetUp(1) => set_up_mode_1_cars(race)?,

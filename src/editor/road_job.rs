@@ -8,8 +8,7 @@ use super::state::Editor;
 use crate::platform::ffi::imgui::ui::{Key, Ui, WindowFlags};
 use rc2k_core::stage_edit::EditError;
 use rc2k_core::stage_edit::image::CourseImage;
-use rc2k_core::stage_edit::lines::Line;
-use rc2k_core::stage_edit::road_line::{self, Built, Road};
+use rc2k_core::stage_edit::road_line::Built;
 use rc2k_core::stage_edit::road_work::{RoadWork, was_cancelled};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -116,19 +115,12 @@ impl RoadJobs {
         let job = (inputs.clone(), works.clone());
         std::thread::spawn(move || {
             let (inputs, works) = job;
-            let refs: Vec<(&Line, Road)> = inputs.now.iter().map(|(l, r)| (l, *r)).collect();
-            let output = road_line::build_stage_with(&refs, &works[0]).and_then(|built| {
-                let before = match &inputs.was {
-                    Some(was) => {
-                        let refs: Vec<(&Line, Road)> = was.iter().map(|(l, r)| (l, *r)).collect();
-                        // The roads as they were may no longer be buildable: no zero then.
-                        match road_line::build_stage_with(&refs, &works[1]) {
-                            Ok(b) => Some(b.image),
-                            Err(why) if was_cancelled(&why) => return Err(why),
-                            Err(_) => None,
-                        }
-                    }
-                    None => None,
+            let output = inputs.build_now(&works[0]).and_then(|built| {
+                // No build of the roads as they were (none yet), or one that cannot be made: no zero then.
+                let before = match works.get(1).and_then(|w| inputs.build_was(w)) {
+                    Some(Ok(b)) => Some(b.image),
+                    Some(Err(why)) if was_cancelled(&why) => return Err(why),
+                    Some(Err(_)) | None => None,
                 };
                 Ok(Output { built, before })
             });

@@ -142,6 +142,27 @@ pub(crate) fn run_asked(o: Owners<'static>, launch: &Launch) -> Result<(), Refus
     run(o, launch)
 }
 
+/// Why the race `launch` asks for could not make its field at its start, if it could not: the
+/// stage's record and its class times are read here, as the race reads them, so a program that
+/// asks for a stage whose record is not there is refused at its pick.
+pub(crate) fn stage_record_problem(o: Owners<'static>, launch: &Launch) -> Option<String> {
+    let Some(Stage::Place { rally, stage }) = &launch.stage else {
+        return None;
+    };
+    let stages = o.system.records().stage_tables();
+    let read = || -> Result<[u32; 4], BadInput> {
+        let table = stages.group_event_table(0, rally.saturating_sub(1))?;
+        let record = crate::records::stages_store::row(&stages, table, *stage)?;
+        Ok(record.record(&stages)?.class_times())
+    };
+    read().err().map(|e| {
+        format!(
+            "the stage {rally}-{stage} has no record the game can read its times from ({})",
+            e.0
+        )
+    })
+}
+
 /// The event the launch asks for, with the launch's choices, run from the main menu's set-up;
 /// after it the main menu goes on.
 fn run(o: Owners<'static>, launch: &Launch) -> Result<(), Refused> {

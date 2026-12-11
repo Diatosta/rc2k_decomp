@@ -16,7 +16,7 @@ use super::course::{
 };
 use super::prefs::{FRAMES, FRAMES_AT, SPEEDS_AT, TEXTURES, TEXTURES_AT, TINTS_AT, Table};
 use crate::game::PREFS_SIZE;
-use std::collections::HashMap;
+use rc2k_roadkit::cheap::Map as HashMap;
 use std::ops::Range;
 
 /// A texture entry copied into a road's entries.
@@ -60,7 +60,7 @@ impl Planner {
             taken: vec![vec![false; TEXTURES]; roads],
             copies: vec![Vec::new(); roads],
             owns: vec![Vec::new(); roads],
-            memo: vec![HashMap::new(); roads],
+            memo: vec![HashMap::default(); roads],
         }
     }
 
@@ -195,8 +195,8 @@ pub fn unify(
     let mut table = vec![TextureEntry::default()];
     // Where each entry of the table was first read: its bank and byte.
     let mut sources: Vec<(usize, usize)> = vec![(0, 0)];
-    let mut ids: HashMap<Key, u16> = HashMap::new();
-    let mut map: HashMap<(usize, usize), u16> = HashMap::new();
+    let mut ids: HashMap<Key, u16> = HashMap::default();
+    let mut map: HashMap<(usize, usize), u16> = HashMap::default();
     for owner in owners {
         let bank = Table {
             bytes: &banks[owner.bank],

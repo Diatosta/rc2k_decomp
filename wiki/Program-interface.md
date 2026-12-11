@@ -269,7 +269,40 @@ input to a race or a replay: what a program says here cannot change a race, and 
 that returns something the checks refuse is stopped as for any event. `progress.changed` is not sent yet.
 
 `tools/programs/career_probe` is a small program that starts a race with a start state, modifiers and two rivals
-from an entry on the mods page and shows the results message.
+from an entry on the mods page and shows the results message. `tools/programs/career_test` uses all of it, with the
+store, as a small career: see [Sample: career test](Sample-career-test).
+
+## The program's own store
+
+An interface program keeps what must outlive the session (a player's progress, a count, a choice) in its own store:
+keys and values it writes with `store_put` and reads with `store_get` ([The API](Program-API)). The game keeps the
+store in a file of its own, `var/mods/<mod id>/program.rc2m`, one for each mod; a program never sees a path and
+sees no other mod's store.
+
+| Rule | Value |
+| --- | --- |
+| A key | 1 to 64 bytes of `a-z`, `0-9`, `_`, `.`, `-` |
+| A value | at most 16 KB |
+| Keys in a store | 256 |
+| Keys and values in all | 64 KB |
+| Writes (`store_put`, `store_delete`) in one call | 64 |
+
+Anything over a limit is answered with an error code (`BadArgument` for a key, `TooBig` for a size, `Quota` for the
+writes) and changes nothing. The store is read from its file when the program's instance is made, so `rc2k_init` can
+read it (`profile.loaded` is not sent yet), and it is written, whole or not at all, after a call that wrote ends well: the first write at once, then at most once in five seconds (a handler that writes every frame costs the disk a write each few seconds, not each frame), and what is still waiting is written when the mods are read again, when the program stops and when the game ends. A write that fails is tried again later (after five seconds, then twice as long each time up to five minutes) and told to the player once for the whole run of failures.
+
+- **A call is all or nothing.** The writes of a call stay only if the call ends well and its reply is accepted. A
+  trap, running out of instructions or time, or a reply the game refuses undoes them, and the file is not touched.
+- **A damaged file is refused, never made empty.** The file carries a hash of its content. One that does not read
+  back as written (cut, changed, another format) stops the program with a notice that names the file and the reason,
+  and the file is left as it is; take it away to start the mod's data afresh. A mod that is not installed leaves its
+  file alone, and it is found again with the mod.
+- **Not in a replay.** The store belongs to presentation programs: a play handler (a course builder) has none (its
+  calls answer `NotAllowed`), and a replay never reads it. What a program wants a race to have it says in the
+  race's description (`StartRace`), which the replay keeps.
+- The store is the player's own file and the player can edit it: it is a save, not a protection. There is one store a
+  mod for the whole install (the game has no player profiles); a numbered instance (`--instance`) has its own `var`
+  and so its own store.
 
 ## Pages
 

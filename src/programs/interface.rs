@@ -14,6 +14,7 @@
 //! a build that fails shows its own notice.
 
 use super::runtime::{Limits, ProgramError, ProgramInstance, ProgramRuntime};
+use super::store_file::StoreFile;
 use rc2k_core::content::registry::CONTENT_VERSION;
 use rc2k_core::programs::answers::{QueryService, Sources};
 use rc2k_core::programs::control::Control;
@@ -29,6 +30,8 @@ use rc2k_core::programs::interface::registration::{Registered, decode_registrati
 use rc2k_core::programs::interface::reply::{Decoded, ReplyContext, decode_reply};
 use rc2k_core::programs::key::{Digest, ModuleHash};
 use rc2k_core::programs::limits::{MAX_LOG_LINE_BYTES, MAX_LOG_LINES};
+use rc2k_core::programs::save_pace::SavePace;
+use rc2k_core::programs::store::SharedStore;
 use rc2k_program::api::{API_VERSION, log_level};
 use rc2k_program::editor::calls::EditorCallIn;
 use rc2k_program::editor::event::EditorEvent;
@@ -81,12 +84,16 @@ pub(crate) struct Spec {
     /// The HUD pieces the mod's manifest lists: the program registers a `hud.frame` handler for
     /// each of these and for no other.
     pub pieces: Vec<String>,
+    /// Where the program's own store is kept (none: the program has no store).
+    pub store: Option<StoreFile>,
 }
 
 /// A program that runs.
 struct Live {
     instance: Box<dyn ProgramInstance>,
     sources: Arc<Sources>,
+    /// The program's own store (what its `store_*` calls reach).
+    store: Option<SharedStore>,
     registered: Registered,
     health: Health,
     /// The editor modes the program registered.
@@ -149,6 +156,8 @@ struct Program {
     /// an abandoned call: a program that keeps running over its allowance must still reach the
     /// policy's limits.
     carry: Option<Carry>,
+    /// When its store may be written next.
+    save_pace: SavePace,
 }
 
 /// The bookkeeping that outlives an instance thrown away after an abandoned call.
@@ -264,22 +273,25 @@ impl InterfaceHost {
     /// again at its next call; a program that was stopped gets another try (that is what reading
     /// again is for); the others are dropped.
     pub(crate) fn reload(&mut self, specs: Vec<Spec>) {
+        // An instance dropped below takes its store with it.
+        self.flush_stores();
         let mut old = std::mem::take(&mut self.programs);
         for spec in specs {
             let kept = old
                 .iter()
                 .position(|p| p.spec.mod_id == spec.mod_id && p.spec.file == spec.file)
                 .map(|n| old.swap_remove(n));
-            let (state, stamp, carry) = match kept {
+            let (state, stamp, carry, save_pace) = match kept {
                 Some(Program {
                     state: State::Running(live),
                     stamp,
                     spec: before,
                     carry,
+                    save_pace,
                 }) if before.hash == spec.hash && before.world == spec.world => {
-                    (State::Running(live), stamp, carry)
+                    (State::Running(live), stamp, carry, save_pace)
                 }
-                _ => (State::Waiting, None, None),
+                _ => (State::Waiting, None, None, SavePace::new()),
             };
             let stamp = stamp.or_else(|| stamp_of(spec.watch.as_deref()));
             self.programs.push(Program {
@@ -287,6 +299,7 @@ impl InterfaceHost {
                 state,
                 stamp,
                 carry,
+                save_pace,
             });
         }
         for gone in old {
@@ -372,6 +385,7 @@ impl InterfaceHost {
 
     /// Stops the program `n`: its mod's programs are off, the player is told.
     fn stop(&mut self, n: usize, why: &str) {
+        self.save_store(n, true);
         let program = &mut self.programs[n];
         let (counts, id) = match &program.state {
             State::Running(live) => (
@@ -393,11 +407,77 @@ impl InterfaceHost {
         self.notify(text);
     }
 
+    /// A call of the program `n` ended: its writes to its store stay (and are saved, when the
+    /// store's pace allows) when `keep`, else they are undone.
+    fn settle_store(&mut self, n: usize, keep: bool) {
+        let State::Running(live) = &self.programs[n].state else {
+            return;
+        };
+        let Some(store) = &live.store else {
+            return;
+        };
+        if keep {
+            store.lock().commit();
+            self.save_store(n, false);
+        } else {
+            store.lock().rollback();
+        }
+    }
+
+    /// Writes the store of the program `n` when the file is behind it and `force` or the pace
+    /// allows. A failure is told once for a run of them (and logged), and tried again later.
+    fn save_store(&mut self, n: usize, force: bool) {
+        let now = Instant::now();
+        let program = &mut self.programs[n];
+        let State::Running(live) = &program.state else {
+            return;
+        };
+        let (Some(store), Some(file)) = (&live.store, &program.spec.store) else {
+            return;
+        };
+        if !store.lock().is_unsaved() || !(force || program.save_pace.due(now)) {
+            return;
+        }
+        let told = match file.save(store) {
+            Ok(()) => {
+                program.save_pace.saved(now);
+                return;
+            }
+            Err(why) => program.save_pace.failed(now).then_some(why),
+        };
+        let Some(why) = told else {
+            return;
+        };
+        let text = format!(
+            "The mod {}'s data could not be saved: {why}",
+            program.spec.mod_name
+        );
+        log(&format!("{}: {text}", program.spec.mod_id));
+        self.notify(text);
+    }
+
+    /// Writes every store the file is behind (the mods are read again, the game ends).
+    pub(crate) fn flush_stores(&mut self) {
+        for n in 0..self.programs.len() {
+            self.save_store(n, true);
+        }
+    }
+
+    /// Writes the stores whose pace allows it again: the writes that were held back are not left
+    /// waiting for another call.
+    pub(crate) fn save_due(&mut self) {
+        for n in 0..self.programs.len() {
+            self.save_store(n, false);
+        }
+    }
+
     /// Throws away the instance of the program `n` after a call was abandoned in the middle of a
     /// function (its allowance of instructions or time ran out): what the program held in memory
     /// is half-changed and cannot be trusted, so the next call makes a fresh instance. The player
     /// is told once per program per run; the log every time.
     fn restart_after_abandoned(&mut self, n: usize, what: &str, why: &str) {
+        // The next instance reads the store from its file.
+        self.save_store(n, true);
         let program = &mut self.programs[n];
         let State::Running(live) = std::mem::replace(&mut program.state, State::Waiting) else {
             return;
@@ -455,6 +535,16 @@ impl InterfaceHost {
         let sources =
             sources(&spec.mod_id).map_err(|e| format!("the game's content cannot be read: {e}"))?;
         let mut host = Host::new((spec.files)(), Arc::new(Control::new()));
+        let store = match &spec.store {
+            Some(file) => Some(
+                file.open()
+                    .map_err(|why| format!("the mod's data is refused: {why}"))?,
+            ),
+            None => None,
+        };
+        if let Some(store) = &store {
+            host.set_store(store.clone());
+        }
         let editor = EditorQueryHandle::default();
         host.set_queries(Box::new(EditorQueries::new(
             Box::new(QueryService::new(sources.clone(), Class::Presentation)),
@@ -484,12 +574,20 @@ impl InterfaceHost {
         let output = match run {
             Ok(output) => output,
             Err(e) => {
+                if let Some(store) = &store {
+                    store.lock().rollback();
+                }
                 write_log(&spec.mod_id, &mut 0, &lines);
                 return Err(format!("it did not start: it {e}"));
             }
         };
         let mut kept = 0;
         write_log(&spec.mod_id, &mut kept, &lines);
+        if let (Some(store), Some(file)) = (&store, &spec.store) {
+            store.lock().commit();
+            file.save(store)
+                .map_err(|why| format!("the mod's data cannot be saved: {why}"))?;
+        }
         let registered = decode_registrations(&output.bytes, Kind::Interface)
             .map_err(|why| format!("it registered what the game does not take: it {why}"))?;
         check_pieces(&spec.pieces, &registered)?;
@@ -509,6 +607,7 @@ impl InterfaceHost {
         Ok(Live {
             instance,
             sources,
+            store,
             registered,
             health: Health::new(),
             modes,
@@ -640,6 +739,9 @@ impl InterfaceHost {
         live.calls += 1;
         let run = live.instance.call_raw(Kind::Interface, handler, &block);
         live.editor.end_call();
+        let State::Running(live) = &mut self.programs[n].state else {
+            return EditorCall::Off;
+        };
         let mut late = None;
         let mut abandoned = None;
         let (reply, lines) = match run {
@@ -657,6 +759,7 @@ impl InterfaceHost {
                 }
                 let lines = live.instance.host().take_log();
                 if is_fatal(&e) && !gives_up_on_one_call(&e) {
+                    self.settle_store(n, false);
                     let id = self.programs[n].spec.mod_id.clone();
                     if let State::Running(live) = &mut self.programs[n].state {
                         write_log(&id, &mut live.log_lines, &lines);
@@ -667,6 +770,8 @@ impl InterfaceHost {
                 (Err(e.to_string()), lines)
             }
         };
+        // The writes stay for a reply that is taken, as for any other call.
+        self.settle_store(n, reply.is_ok());
         let id = self.programs[n].spec.mod_id.clone();
         let State::Running(live) = &mut self.programs[n].state else {
             return EditorCall::Off;
@@ -764,7 +869,10 @@ impl InterfaceHost {
             return CallResult::Off;
         };
         write_log(&id, &mut live.log_lines, &lines);
-        match (live.health.record(call.event, outcome), reply) {
+        let fine = matches!(outcome, Outcome::Fine) && reply.is_some();
+        let verdict = live.health.record(call.event, outcome);
+        self.settle_store(n, fine && matches!(verdict, Verdict::Keep));
+        match (verdict, reply) {
             (Verdict::Keep, Some(reply)) => CallResult::Reply(reply),
             (Verdict::Stop(why), _) => {
                 self.stop(n, &format!("its {} {why}", call.event.name()));
@@ -812,6 +920,7 @@ impl InterfaceHost {
                         self.programs[n].spec.file,
                         hash.prefix(8)
                     ));
+                    self.save_store(n, true);
                     let program = &mut self.programs[n];
                     program.spec.hash = hash;
                     program.spec.load = Box::new(move || Ok(bytes.clone()));

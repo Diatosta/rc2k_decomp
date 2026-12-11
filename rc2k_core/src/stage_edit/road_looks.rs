@@ -337,6 +337,10 @@ impl Textures<'_> {
                     sidewalks: Sidewalks {
                         look: self.turned_look(s.sidewalks.look),
                         kerb_look: s.sidewalks.kerb_look.map(|k| self.turned_look(k)),
+                        left: s
+                            .sidewalks
+                            .left
+                            .map(|w| w.map_looks(|l| self.turned_look(l))),
                         ..s.sidewalks
                     },
                     ..s

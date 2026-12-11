@@ -36,9 +36,15 @@ pub const NEW_LAYER: i32 = 1000;
 /// The way a new sidewalk's pictures are laid: along the road.
 const ALONG_THE_ROAD: u8 = 4;
 
-/// The number a new line takes: one past the highest among `lines`.
+/// The number a new line takes: one past the highest among `lines` (a file's lines are held to
+/// `lines::MOST_ID`, so this does not run over).
 pub fn next_id(lines: &[Line]) -> u32 {
-    lines.iter().map(|l| l.id).max().unwrap_or(0) + 1
+    lines
+        .iter()
+        .map(|l| l.id)
+        .max()
+        .unwrap_or(0)
+        .saturating_add(1)
 }
 
 /// Millimetres as the course's fixed-point units.
@@ -440,12 +446,17 @@ pub fn why_not_reversed(line: &Line) -> Option<String> {
 /// lie the same way on the ground.
 fn mirrored_section(mut s: RoadSection) -> RoadSection {
     std::mem::swap(&mut s.ground_left, &mut s.ground_right);
+    s.swap_sides();
     s.sidewalks.sides = match s.sidewalks.sides {
         Sides::Left => Sides::Right,
         Sides::Right => Sides::Left,
         other => other,
     };
     s.turns = s.turns.reversed_along();
+    if let Some(left) = &mut s.sidewalks.left {
+        left.turn = left.turn.reversed_along();
+        left.kerb_turn = left.kerb_turn.reversed_along();
+    }
     s
 }
 
@@ -1786,6 +1797,31 @@ mod tests {
         assert_eq!(own.sidewalks.sides, Sides::None);
         assert_eq!(own.turns.verge, PictureTurn::AlongMirrored);
         assert!(r.points[1].section.is_none() && r.points[3].section.is_none());
+    }
+
+    #[test]
+    fn reversing_swaps_the_per_side_sidewalk_blocks_and_mirrors_their_turns() {
+        let mut line = sectioned_main();
+        let mut section = line.points[1].section.unwrap();
+        section.sidewalks.sides = Sides::Both;
+        section.set_sides_differ(true);
+        let mut left = section.walk(1);
+        left.width = 3000;
+        left.turn = PictureTurn::Across;
+        section.set_walk(1, left);
+        let right = section.walk(0);
+        line.points[1].section = Some(section);
+        let mut r = line.clone();
+        reverse(&mut r).unwrap();
+        let s = r.points[0].section.unwrap();
+        // The old left is the right now (its turn mirrored) and the old right the left.
+        assert_eq!(s.walk(0).width, 3000);
+        assert_eq!(s.walk(0).turn, PictureTurn::AcrossMirrored);
+        assert_eq!(s.walk(1).width, right.width);
+        assert_eq!(s.walk(1).turn, right.turn.reversed_along());
+        assert!(s.sides_differ());
+        reverse(&mut r).unwrap();
+        assert_eq!(r.points, line.points);
     }
 
     #[test]

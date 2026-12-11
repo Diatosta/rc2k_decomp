@@ -148,6 +148,34 @@ at = [1700, 3500, 5200]
 - A row with no time or more than 15: `` `[times]`: `fastest` has 0 times: one for each timed place of the stage, 1 to 15 (the splits and the finish) ``
 - `gap` without `fastest`: `` `[times]`: `gap` is the step after `fastest`, which is not there ``
 - A rival past the 90, or set twice, or a row of another length than the others.
+- A table that does not fit the stage's course (read with the mod, not when the stage is raced): `` `[times]`: `fastest` has 4 times and the stage has 3 timed places (its splits and its finish) ``. A course whose timed places lie at one point (a leg of no length) is refused too.
+
+### The arcade clock (`[arcade]`)
+
+The arcade gives a stage a start time and, at each split, more time: the stage's own line of numbers in the game's cars data text (the start time, then the extension each split gives, in seconds; the difficulty adds its percentage to the start time). A game stage's line fits its own length and splits, so a stage of a mod, driven as its base, would be given a clock that fits neither its length nor its number of splits. Unless the stage says otherwise its numbers are made from its route: the base stage's seconds a metre (its whole line over its length) laid over each **leg** of the stage (the start line to the first split, each split to the next, the last split to the finish line), each rounded and kept to 1 to 999. The optional table `[arcade]` sets them by hand:
+
+| Key | Value | Meaning |
+| --- | --- | --- |
+| `start` | 1 to 999 | Seconds for the first leg, before the difficulty's share. |
+| `extensions` | up to 14 numbers, each 1 to 999 | The seconds each split gives for the way on from it: one for each split (none for a stage with no split). |
+
+<!-- example: stage mod=my_stages id=clocked -->
+
+```toml
+name = "Clocked Test"
+base = 21
+length_m = 1578
+
+[arcade]
+start = 70
+extensions = [45, 60]
+```
+
+This stage has two splits (four timed places: the start line, the two splits and the finish line). The numbers' count is checked when the arcade race starts, against the splits the stage's course really has: a clock that does not fit is refused, naming the numbers and the splits (`the arcade clock gives 2 extension(s) but the stage has 3 split(s): give the start time and one extension for each split`). Only the arcade reads the clock; the game's own stages are unchanged. The stage editor's Stage details window shows and sets it ([Stage editor](Stage-editor#stage-details)).
+
+- A number out of range: `` `[arcade]`: `start` is 0: a time is 1 to 999 seconds ``
+- More than 14 extensions: `` `[arcade]`: `extensions` has 15 numbers: a stage has at most 14 splits ``
+- Another number of extensions than the stage has splits (checked against the stage's course when the mod is read): `` `[arcade]`: the arcade clock gives 3 extension(s) but the stage has 2 split(s): give the start time and one extension for each split ``
 
 The words of the refusals:
 

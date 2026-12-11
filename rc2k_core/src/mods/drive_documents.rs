@@ -71,6 +71,23 @@ pub fn target(base: &str, backward: bool) -> String {
     )
 }
 
+/// The places of the targets that an earlier one already has, as (the first place, the later one):
+/// two drives with one target would share one document (the editor and the search take the first),
+/// so each later one is to be left out and told.
+pub fn repeated<'a>(targets: impl IntoIterator<Item = &'a str>) -> Vec<(usize, usize)> {
+    let mut first: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    let mut found = Vec::new();
+    for (place, target) in targets.into_iter().enumerate() {
+        match first.get(target) {
+            Some(&earlier) => found.push((earlier, place)),
+            None => {
+                first.insert(target, place);
+            }
+        }
+    }
+    found
+}
+
 /// One document of a drive.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DriveDocument {
@@ -157,6 +174,18 @@ mod tests {
 
     fn modid(text: &str) -> ModId {
         ModId::new(text).unwrap()
+    }
+
+    #[test]
+    fn two_drives_with_one_target_are_found_with_the_places_of_both() {
+        // Mod `a` rally `b__c` and mod `a__b` rally `c` are made one name.
+        let one = made_base(&modid("a"), "b__c", None);
+        let other = made_base(&modid("a__b"), "c", None);
+        assert_eq!(one, other);
+        let (x, y) = (target(&one, false), target(&other, false));
+        let found = repeated(["wales_fwd", x.as_str(), "scot_back", y.as_str()]);
+        assert_eq!(found, vec![(1, 3)]);
+        assert!(repeated(["a_fwd", "a_back"]).is_empty());
     }
 
     #[test]

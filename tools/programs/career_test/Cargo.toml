@@ -1,0 +1,25 @@
+[package]
+name = "career_test"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# A sample mod written in Rust: a small career on the interface programs' API (a store that
+# keeps money, a car and its upgrades; races started with a start state, modifiers and rivals;
+# the race events that pay the prize and offer the repair). Not a game of its own: it shows
+# the pieces work together. Build it with `build.sh`; `mod/` is the mod's folder, the `.wasm`
+# goes in its `programs/`.
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+rc2k_program = { path = "../../../rc2k_program", features = ["guest"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+
+# Not a member of the game's workspace.
+[workspace]

@@ -199,6 +199,43 @@ pub fn last_split() -> u32 {
     }
 }
 
+/// The metres along the course of each checkpoint, and of the engine's `count + 1` timed places
+/// (the checkpoints `list` names), from the first place.
+fn engine_metres(
+    race: &Race,
+    list: [u32; 257],
+    count: usize,
+) -> Result<(Vec<f64>, Vec<f64>), Refused> {
+    let last = race.shared.vars().last_checkpoint;
+    let unit = f64::from(race.course.numbers.k65536.get());
+    let along = metres_along(
+        last,
+        list[0],
+        |n| crate::race::checkpoints_store::distance_run_on(race.checkpoints(), n as usize),
+        unit,
+    );
+    let at = list[..=count]
+        .iter()
+        .map(|&checkpoint| {
+            along
+                .get(checkpoint as usize)
+                .copied()
+                .ok_or(BadInput("a place past the course's checkpoints"))
+        })
+        .collect::<Result<Vec<f64>, _>>()?;
+    Ok((along, at))
+}
+
+/// The metres along the stage of the engine's timed places, from the start line to the finish
+/// line: what a stage's legs are measured from.
+pub fn timed_places_metres(race: &Race) -> Result<Vec<f64>, Refused> {
+    let (list, count) = {
+        let tables = race.physics.split_tables();
+        (tables.checkpoints, tables.split_colour_count as usize)
+    };
+    Ok(engine_metres(race, list, count)?.1)
+}
+
 /// Sets up the course's places once the engine has listed them: the record emptied, the places the
 /// program built with where each lies along the course. Refused: the engine's places are not the
 /// course's (the engine lists the flagged checkpoints it finds, the program's list is what it
@@ -232,23 +269,7 @@ pub fn set_up(race: &Race) -> Result<(), Refused> {
         ));
         return Err(BadInput("the engine's places are not the course's").into());
     }
-    let last = race.shared.vars().last_checkpoint;
-    let unit = f64::from(race.course.numbers.k65536.get());
-    let along = metres_along(
-        last,
-        list[0],
-        |n| crate::race::checkpoints_store::distance_run_on(race.checkpoints(), n as usize),
-        unit,
-    );
-    let at = list[..=count]
-        .iter()
-        .map(|&checkpoint| {
-            along
-                .get(checkpoint as usize)
-                .copied()
-                .ok_or(BadInput("a place past the course's checkpoints"))
-        })
-        .collect::<Result<Vec<f64>, _>>()?;
+    let (along, at) = engine_metres(race, list, count)?;
     if at.windows(2).any(|w| w[1] < w[0]) {
         return Err(BadInput("the course's places are not in order").into());
     }

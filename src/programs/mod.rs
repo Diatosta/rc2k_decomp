@@ -41,6 +41,7 @@ pub(crate) mod race_setup;
 mod rebuild_test;
 pub(crate) mod runtime;
 pub(crate) mod session;
+pub(crate) mod store_file;
 #[cfg(test)]
 mod tests;
 pub(crate) mod worker;

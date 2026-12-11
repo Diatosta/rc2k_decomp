@@ -154,7 +154,11 @@ fn module_with(
   (import "rc2k" "progress" (func $progress (param i32 i32) (result i32)))
   (import "rc2k" "fail" (func $fail (param i32 i32) (result i32)))
   (import "rc2k" "query" (func $query (param i32 i32 i32 i32 i32 i32) (result i32)))
+  (import "rc2k" "store_get" (func $store_get (param i32 i32 i32 i32) (result i32)))
+  (import "rc2k" "store_put" (func $store_put (param i32 i32 i32 i32) (result i32)))
+  (import "rc2k" "store_delete" (func $store_delete (param i32 i32) (result i32)))
   (memory (export "memory") {pages})
+  (data (i32.const 100) "nabs")
   (data (i32.const {INIT_AT}) "{init_data}")
   (data (i32.const {REPLY_AT}) "{reply_data}")
   (data (i32.const {ARGS_AT}) "{args_data}")
@@ -205,6 +209,7 @@ fn spec(id: &str, wasm: Vec<u8>) -> Spec {
         world: 0,
         files: Box::new(|| Box::new(NoFiles)),
         watch: None,
+        store: None,
         // The manifest of the tests' mods lists the piece their programs register, if any (its
         // name is in the module's registration data).
         pieces: if wasm_has_piece {
@@ -2210,5 +2215,181 @@ mod career_probe {
         let result = host.call("probe", &call(Event::RaceStarted, &wrong), &mut sources);
         assert_eq!(result, CallResult::Off);
         assert!(stopped(&host, "probe").contains("race.started"));
+    }
+}
+
+/// The tests of the program's own store: a program that writes keys of it, in a file of its own.
+mod store {
+    use super::*;
+    use crate::programs::store_file::StoreFile;
+
+    /// The first call writes `n` = `a`; the second writes `n` = `b` and traps; the init notes in
+    /// `s` that it found `n` = `a` already there. Keys and values are at 100: `n`, 101: `a`,
+    /// 102: `b`, 103: `s`.
+    fn program() -> Vec<u8> {
+        let init = "(local $r i32)
+            (local.set $r (call $store_get (i32.const 100) (i32.const 1) (i32.const 200) (i32.const 8)))
+            (if (i32.ge_s (local.get $r) (i32.const 0)) (then
+              (if (i32.ne (i32.load8_u (i32.const 200)) (i32.const 97)) (then unreachable))
+              (drop (call $store_put (i32.const 103) (i32.const 1) (i32.const 101) (i32.const 1)))))";
+        let call = format!(
+            "(if (i32.eq (local.get $handler) (i32.const 3)) (then
+               (if (i32.ne (call $store_put (i32.const 100) (i32.const 1) (i32.const 101) (i32.const 1)) (i32.const 0)) (then unreachable))))
+             (if (i32.eq (local.get $handler) (i32.const 4)) (then
+               (drop (call $store_put (i32.const 100) (i32.const 1) (i32.const 102) (i32.const 1)))
+               unreachable))
+             (if (i32.eq (local.get $handler) (i32.const 5)) (then
+               (drop (call $store_put (i32.const 100) (i32.const 1) (i32.const 102) (i32.const 1)))))
+             {}",
+            gives(&empty_block())
+        );
+        module(
+            &registrations(&[
+                (Event::ProfileClosing, 3, Param::None),
+                (Event::ProfileLoaded, 4, Param::None),
+                (Event::RaceStarted, 5, Param::None),
+            ]),
+            &empty_block(),
+            init,
+            &call,
+        )
+    }
+
+    fn host_with(file: &std::path::Path) -> InterfaceHost {
+        let wasm = program();
+        let mut host = InterfaceHost::new(Arc::new(Interpreter::new()));
+        host.reload(vec![Spec {
+            store: Some(StoreFile::at(file.to_owned())),
+            ..spec("stored", wasm)
+        }]);
+        host
+    }
+
+    fn loaded_call() -> EventCall<'static> {
+        EventCall {
+            event: Event::ProfileLoaded,
+            ..closing_call()
+        }
+    }
+
+    fn started_call() -> EventCall<'static> {
+        EventCall {
+            event: Event::RaceStarted,
+            ..closing_call()
+        }
+    }
+
+    fn folder(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("rc2k_store_it_{name}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn a_program_writes_its_store_which_is_kept_and_read_at_its_next_start() {
+        let dir = folder("keep");
+        let file = dir.join("program.rc2m");
+        let mut host = host_with(&file);
+        assert_eq!(
+            host.call("stored", &closing_call(), &mut sources),
+            CallResult::Reply(Decoded::Nothing)
+        );
+        let store = StoreFile::at(file.clone()).open().unwrap();
+        assert_eq!(store.lock().get(b"n"), Ok(&b"a"[..]));
+        assert_eq!(
+            store.lock().get(b"s"),
+            Err(rc2k_program::api::HostError::NotFound)
+        );
+        // A new session: the set-up finds what the first wrote.
+        let mut next = host_with(&file);
+        assert_eq!(
+            next.call("stored", &closing_call(), &mut sources),
+            CallResult::Reply(Decoded::Nothing)
+        );
+        let store = StoreFile::at(file).open().unwrap();
+        assert_eq!(store.lock().get(b"s"), Ok(&b"a"[..]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[allow(
+        clippy::let_and_return,
+        reason = "the guard must end before the store it borrows does"
+    )]
+    fn writes_are_saved_at_most_every_few_seconds_and_at_the_end() {
+        let dir = folder("pace");
+        let file = dir.join("program.rc2m");
+        let mut host = host_with(&file);
+        host.call("stored", &closing_call(), &mut sources);
+        let n_of = || {
+            let store = StoreFile::at(file.clone()).open().unwrap();
+            let n = store.lock().get(b"n").map(<[u8]>::to_vec);
+            n
+        };
+        assert_eq!(n_of(), Ok(b"a".to_vec()));
+        // The next change is held back: the file keeps the first value for a while.
+        host.call("stored", &started_call(), &mut sources);
+        assert_eq!(n_of(), Ok(b"a".to_vec()));
+        host.save_due();
+        assert_eq!(n_of(), Ok(b"a".to_vec()));
+        // The game ends, or the mods are read again: it is written.
+        host.flush_stores();
+        assert_eq!(n_of(), Ok(b"b".to_vec()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_writes_of_a_call_that_traps_are_undone() {
+        let dir = folder("trap");
+        let file = dir.join("program.rc2m");
+        let mut host = host_with(&file);
+        host.call("stored", &closing_call(), &mut sources);
+        assert_eq!(
+            host.call("stored", &loaded_call(), &mut sources),
+            CallResult::Off
+        );
+        assert!(matches!(host.status("stored"), Some(Status::Stopped(_))));
+        let store = StoreFile::at(file).open().unwrap();
+        assert_eq!(store.lock().get(b"n"), Ok(&b"a"[..]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_damaged_store_file_stops_the_program_with_the_reason_and_is_left_alone() {
+        let dir = folder("damaged");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("program.rc2m");
+        std::fs::write(
+            &file,
+            b"RC2M this is not a store, but long enough to be looked at 1234567890",
+        )
+        .unwrap();
+        let mut host = host_with(&file);
+        assert_eq!(
+            host.call("stored", &closing_call(), &mut sources),
+            CallResult::Off
+        );
+        let why = stopped(&host, "stored");
+        assert!(why.contains("data") && why.contains("damaged"), "{why}");
+        assert!(std::fs::read(&file).unwrap().starts_with(b"RC2M this"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_program_without_a_store_is_not_allowed_the_calls() {
+        // The init's get answers -4 (not allowed): the module traps if it is not.
+        let init = "(if (i32.ne (call $store_get (i32.const 100) (i32.const 1) (i32.const 200) (i32.const 8)) (i32.const -4)) (then unreachable))
+                    (if (i32.ne (call $store_put (i32.const 100) (i32.const 1) (i32.const 101) (i32.const 1)) (i32.const -4)) (then unreachable))";
+        let wasm = module(
+            &registrations(&[(Event::ProfileClosing, 3, Param::None)]),
+            &empty_block(),
+            init,
+            &gives(&empty_block()),
+        );
+        let mut host = host("nostore", wasm);
+        assert_eq!(
+            host.call("nostore", &closing_call(), &mut sources),
+            CallResult::Reply(Decoded::Nothing)
+        );
     }
 }
