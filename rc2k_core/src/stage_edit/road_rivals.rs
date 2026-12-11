@@ -8,7 +8,7 @@
 
 use super::EditError;
 use super::road_junction::Plan;
-use super::road_line::{Prep, Squares, V2, cuts, dist, segment_nearest, side_of, sub};
+use super::road_line::{Centre, Prep, Squares, V2, cuts, dist, segment_nearest, side_of, sub};
 use super::road_sections::Cross;
 use super::road_work::RoadWork;
 
@@ -39,6 +39,7 @@ pub(super) struct Footprint {
     /// Whether the cut is where a junction lays the ground.
     pub by_junction: Vec<bool>,
     squares: Squares,
+    centre: Centre,
     /// The most any cut's verge and ground reach out.
     reach: f64,
 }
@@ -114,6 +115,7 @@ impl Footprint {
             edge,
             by_junction,
             squares,
+            centre: prep.centre.clone(),
             reach,
         })
     }
@@ -207,14 +209,18 @@ impl Rivals {
                     let gap = |o: f64| nearest(o, side).0 - (o - here);
                     let (start, k) = nearest(here, side);
                     if start < LEAST_BETWEEN {
-                        return Err(EditError::new(format!(
-                            "{} comes within {:.1} m of {}, {:.0} m and {:.0} m along them: two roads that do not meet need their road surfaces and sidewalks at least {LEAST_BETWEEN} m apart (draw them further apart, or join them)",
-                            mine.label,
-                            start + 2.0 * here,
-                            other.label,
-                            mine.along[i].clamp(0.0, mine.length),
-                            other.along[k].clamp(0.0, other.length),
-                        )));
+                        let spot = mine.centre.spot(mine.along[i]);
+                        return Err(EditError::at(
+                            spot,
+                            format!(
+                                "{} comes within {:.1} m of {}, {} and {:.0} m along the other: two roads that do not meet need their road surfaces and sidewalks at least {LEAST_BETWEEN} m apart (draw them further apart, or join them)",
+                                mine.label,
+                                start + 2.0 * here,
+                                other.label,
+                                spot.say(),
+                                other.along[k].clamp(0.0, other.length),
+                            ),
+                        ));
                     }
                     if gap(far) > 0.0 {
                         continue;

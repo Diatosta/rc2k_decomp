@@ -683,7 +683,7 @@ fn apply_looks(
             looks
                 .get(&face)
                 .copied()
-                .ok_or_else(|| EditError(format!("face {face} has no new look")))
+                .ok_or_else(|| EditError(format!("face {face} has no new look"), None))
         })
         .map_err(|e| e.0)?;
     said(editor, Some(changed), "");

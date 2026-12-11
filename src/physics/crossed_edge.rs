@@ -52,5 +52,22 @@ pub fn check(probes: &ProbeLists) -> Result<(), Refused> {
 
 pub fn crossed_edge(c: &ContactInputs<'_>, car: &mut Car) -> Result<(), Refused> {
     check(&c.ground.probes.borrow())?;
+    if !crossed_face_is_drawn(c) {
+        return Ok(());
+    }
     steps(c, car)
+}
+
+/// Whether the face of the probe point that left the ground (the last face it stood on, kept
+/// before the step) has edges to cross. A point that has stood on no face yet (a car put where
+/// the course has no ground, a stage loaded again with its faces taken away) names a face that
+/// is no ground face, or none: there is no edge, and the car is not pushed back by one.
+fn crossed_face_is_drawn(c: &ContactInputs<'_>) -> bool {
+    let probes = c.ground.probes.borrow();
+    let Some(k) = probes.crossed_probe else {
+        return true;
+    };
+    let face = probes.saved_probe_faces[k as usize & 0x3F];
+    crate::race::course_places::face_field::<u8>(c.course.reads(), face, 0)
+        .is_ok_and(rc2k_core::race::faces::is_drawn_kind)
 }

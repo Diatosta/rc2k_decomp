@@ -15,6 +15,7 @@ use rc2k_core::stage_edit::pad::PadTracker;
 use rc2k_core::stage_edit::pick::Hit;
 use rc2k_core::stage_edit::selection::COINCIDENT;
 use rc2k_core::stage_edit::session::Session;
+use rc2k_core::stage_edit::trouble::Where;
 use rc2k_core::stage_edit::weld;
 use rc2k_program::editor::calls::HostEditIn;
 use std::collections::BTreeSet;
@@ -270,6 +271,11 @@ pub struct NewStageForm {
     pub looks: Vec<(u32, String)>,
     /// The stage whose look the new stage is to take, chosen in the form, to be opened.
     pub look_change: Option<u32>,
+    /// The mods the stage may go into, read when the form opens (`mods_read`).
+    pub mods: Vec<rc2k_core::stage_edit::mod_choice::ModEntry>,
+    pub mods_read: bool,
+    /// The list's last entry is chosen: the id of a new mod is typed.
+    pub new_mod: bool,
 }
 
 impl Default for NewStageForm {
@@ -283,6 +289,9 @@ impl Default for NewStageForm {
             show: false,
             looks: Vec::new(),
             look_change: None,
+            mods: Vec::new(),
+            mods_read: false,
+            new_mod: false,
         }
     }
 }
@@ -345,7 +354,7 @@ pub struct Editor {
     /// What the road lines laid at the stage's last Apply, as a course file: what hand work is told
     /// from at the next one (None for a stage whose lines were not saved with it).
     pub laid_reference: Option<Vec<u8>>,
-    /// The junctions the last Apply laid by claims where a curved hub was tried, with the reasons.
+    /// The notes about junctions from the last Apply: those laid by claims where a curved hub was tried (with the reasons), and those of roads that differ in having sidewalks.
     pub build_notes: Vec<String>,
     /// Objects a step moved that the course does not show moved yet: (where the course shows it,
     /// where the steps asked so far put it).
@@ -849,9 +858,18 @@ impl Editor {
 
     /// An attempt that did not happen: the reason is shown beside the buttons, and in the message.
     pub fn refuse(&mut self, why: impl Into<String>) {
+        self.refuse_at(why, None);
+    }
+
+    /// An attempt that did not happen, about a place of a road line: the place is marked in the
+    /// view, kept with the message in the history, and the status line shows it when clicked.
+    pub fn refuse_at(&mut self, why: impl Into<String>, place: Option<Where>) {
         let why = why.into();
         self.message = why.clone();
-        self.status.refused(&why);
+        self.status.refused(&why, place);
+        if place.is_some() {
+            self.lines.preview.set_place(place);
+        }
         self.refusal = Some(why);
     }
 

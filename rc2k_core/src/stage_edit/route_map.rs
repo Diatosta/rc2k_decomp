@@ -8,7 +8,8 @@
 //! pixel of the picture are tied together.
 
 use super::EditError;
-use super::top_view::{LAND, Raster, View};
+use super::map_art;
+use super::top_view::{Raster, View};
 use rc2k_program::built::{Map, MapPlace};
 
 /// The map's pixels for a metre of the course (the game's own scale).
@@ -40,8 +41,6 @@ const SPLIT: [u8; 3] = [60, 100, 220];
 const FINISH: [u8; 3] = [210, 30, 30];
 /// The paper's grid lines are this many pixels apart.
 const GRID_EVERY: usize = 64;
-/// The grid over the land, as the game's maps have a faint blue one.
-const LAND_GRID: [u8; 3] = [200, 218, 214];
 
 /// Which pixel of the picture a place of the course is: x along x, y against z.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -228,23 +227,36 @@ fn picture_of(
     }
     let size = [(high[0] - low[0] + 1) * TILE, (high[1] - low[1] + 1) * TILE];
     let shift = [(low[0] * TILE) as f64, (low[1] * TILE) as f64];
-    // Over the land the paper is the land's own colour, as the game's maps are.
-    let mut raster = Raster::filled(size, if land.is_some() { LAND } else { PAPER });
-    for y in 0..size[1] {
-        for x in 0..size[0] {
-            let (gx, gy) = (x + low[0] * TILE, y + low[1] * TILE);
-            if gx % GRID_EVERY == 0 || gy % GRID_EVERY == 0 {
-                raster.rgb[y * size[0] + x] = if land.is_some() { LAND_GRID } else { GRID };
+    let local = |p: [f64; 2]| [p[0] - shift[0], p[1] - shift[1]];
+    let mut raster = if let Some(land) = land {
+        let view = View::of_frame(frame, shift);
+        map_art::paint(
+            size,
+            &view,
+            &map_art::Subject {
+                patches: land.patches,
+                roads: land.roads,
+                route: drawn.route,
+            },
+            1.0,
+            Some(map_art::GridLines {
+                shift: [low[0] * TILE, low[1] * TILE],
+                every: GRID_EVERY,
+            }),
+        )
+    } else {
+        let mut raster = Raster::filled(size, PAPER);
+        for y in 0..size[1] {
+            for x in 0..size[0] {
+                let (gx, gy) = (x + low[0] * TILE, y + low[1] * TILE);
+                if gx % GRID_EVERY == 0 || gy % GRID_EVERY == 0 {
+                    raster.rgb[y * size[0] + x] = GRID;
+                }
             }
         }
-    }
-    let local = |p: [f64; 2]| [p[0] - shift[0], p[1] - shift[1]];
-    if let Some(land) = land {
-        let view = View::of_frame(frame, shift);
-        raster.patches(&view, land.patches);
-        raster.roads(&view, land.roads);
-        raster.route(&view, drawn.route);
-    } else {
+        raster
+    };
+    if land.is_none() {
         let buffer = &mut raster.rgb;
         for p in &path {
             disc(buffer, size, local(*p), 2.6, EDGE);
@@ -332,11 +344,17 @@ fn page_map(drawn: &RouteDrawn, land: &Land) -> Result<Map, EditError> {
         origin: [(reach - low[0]) * scale, (high[1] + reach) * scale],
         scale,
     };
-    let mut raster = Raster::filled(size, LAND);
-    raster.line_scale = PAGE_LINE_SCALE;
-    raster.patches(&view, land.patches);
-    raster.roads(&view, land.roads);
-    raster.route(&view, drawn.route);
+    let raster = map_art::paint(
+        size,
+        &view,
+        &map_art::Subject {
+            patches: land.patches,
+            roads: land.roads,
+            route: drawn.route,
+        },
+        PAGE_LINE_SCALE,
+        None,
+    );
     // The tiles the land's blob holds: those whose middle is within the reach of the route.
     let mut path: Vec<[f64; 2]> = Vec::new();
     for line in std::iter::once(drawn.route).chain(land.roads.iter().map(Vec::as_slice)) {
@@ -512,6 +530,7 @@ mod tests {
             count: 4,
             material: Material::Water,
             height: 0.0,
+            heights: [0.0; 4],
         };
         let timed = [route()[3], route()[36]];
         let made = picture_with_land(
@@ -531,10 +550,16 @@ mod tests {
         assert!(!made.page.pixels.is_empty());
         let file = made.file;
         let tiles = &file[16 + 2 * 128 * 128..];
-        let has = |c: [u8; 3]| tiles.chunks(3).any(|px| px == [c[2], c[1], c[0]]);
+        // The lines are anti-aliased: a pixel near a line's centre is mostly its colour.
+        let has = |c: [u8; 3]| {
+            tiles.chunks(3).any(|px| {
+                px.iter()
+                    .zip([c[2], c[1], c[0]])
+                    .all(|(&a, b)| a.abs_diff(b) <= 24)
+            })
+        };
         assert!(has(Material::Water.colour()));
         assert!(has(ROUTE.body));
-        assert!(has(LAND));
         assert!(has(crate::stage_edit::top_view::SIDE_ROAD.body));
     }
 

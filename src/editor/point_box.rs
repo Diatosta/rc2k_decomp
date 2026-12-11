@@ -182,12 +182,12 @@ fn fields(ui: &Ui, editor: &mut Editor) {
     let mut settings = super::interface::settings();
     if editor.lines.point_box.focus && !settings.point_box_open {
         settings.point_box_open = true;
-        super::interface::change(settings);
+        super::interface::change(settings.clone());
     }
     if !settings.point_box_open {
         if tab(ui, place, &values.label) {
             settings.point_box_open = true;
-            super::interface::change(settings);
+            super::interface::change(settings.clone());
             editor.lines.point_box.focus = true;
         }
         return;
@@ -304,7 +304,7 @@ fn fields(ui: &Ui, editor: &mut Editor) {
     if !open {
         super::interface::change(UiSettings {
             point_box_open: false,
-            ..settings
+            ..settings.clone()
         });
     }
     editor.lines.point_box.drag = drag;

@@ -1,0 +1,132 @@
+//! What a stage of a mod that sets no `surfaces` shows of its road on its page: the shares of its
+//! route on tarmac, gravel, mud and snow, worked out from the faces the route is driven on
+//! (`rc2k_core::stage_edit::road_surfaces`). Worked out once for a stage as it is in the mod (its
+//! fingerprint) and kept.
+
+use super::ModStage;
+use rc2k_core::race::stage_files::{
+    CourseInfo, PREFS_SIZE, StagePrefsFile, TEXTURE_INFO_A, TEXTURE_INFO_B,
+};
+use rc2k_core::stage_edit::image::CourseImage;
+use std::sync::Mutex;
+
+/// The stages whose shares are kept.
+const KEPT: usize = 8;
+
+/// The shares kept: a stage's key and what was worked out (none: the stage has no road to count,
+/// or its files do not read).
+static KNOWN: Mutex<Vec<(String, Option<[u32; 4]>)>> = Mutex::new(Vec::new());
+
+/// The game's texture records, by kind, when its files can be read.
+pub fn texture_info() -> Option<Vec<u8>> {
+    let mut info = CourseInfo::new();
+    for (path, part) in [
+        (&b"files\\a\\textinfo"[..], TEXTURE_INFO_A),
+        (&b"files\\b\\textinfo"[..], TEXTURE_INFO_B),
+    ] {
+        let mut file = vec![0u8; part.1];
+        let read = crate::files::read_whole_file::read_whole_file_len(path, &mut file).ok()?;
+        info.lay_file(part, &file[..read]).ok()?;
+    }
+    info.finish_texture_info();
+    Some(info.bytes().to_vec())
+}
+
+/// The shares, in per cent, of the route of a stage driven as `base_course` whose course file is
+/// `course` (and its settings, laid over the base stage's, `prefs`), on tarmac, gravel, mud and
+/// snow; the reason when they cannot be worked out.
+pub fn of_files(
+    base_course: u32,
+    course: &[u8],
+    prefs: Option<&[u8]>,
+) -> Result<Option<[u32; 4]>, String> {
+    let (image, extras) = CourseImage::parse_file(course).map_err(|e| e.0)?;
+    let mut settings = StagePrefsFile::from_held(&[0; PREFS_SIZE]).map_err(|e| e.0.to_owned())?;
+    let path = format!("files\\levels\\level{base_course:02}\\localdat").into_bytes();
+    let mut file = vec![0u8; PREFS_SIZE];
+    let read = crate::files::read_whole_file::read_whole_file_len(&path, &mut file)
+        .map_err(|e| e.0.to_owned())?;
+    settings.overlay(&file[..read]);
+    if let Some(own) = prefs {
+        settings.overlay(own);
+    }
+    let table: Vec<u32> = settings
+        .texture_kinds()
+        .into_iter()
+        .chain(extras.textures.iter().map(|t| t.kind))
+        .collect();
+    let info = texture_info().ok_or("the game's texture records do not read")?;
+    Ok(rc2k_core::stage_edit::road_surfaces::route_per_cents(
+        &image, &table, &info,
+    ))
+}
+
+/// The shares of the road of the stage `stage` as its folder holds it, kept while the mod is as it
+/// was; none when it has no course in a file (a program builds it) or none can be worked out.
+pub fn of_stage(stage: &ModStage) -> Option<[u32; 4]> {
+    let key = format!("{}#{:?}", stage.content_id, stage.fingerprint);
+    let mut known = KNOWN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((_, shares)) = known.iter().find(|(kept, _)| *kept == key) {
+        return *shares;
+    }
+    let selected = super::stage_redirect::Selected::of(stage);
+    let shares = selected
+        .read_file(rc2k_core::mods::stage::COURSE)
+        .and_then(|course| {
+            let prefs = if stage.has_prefs {
+                Some(selected.read_file(rc2k_core::mods::stage::PREFS)?)
+            } else {
+                None
+            };
+            of_files(stage.def.base_course, &course, prefs.as_deref())
+        })
+        .inspect_err(|why| {
+            crate::program_log::log(&format!(
+                "mods: the road surfaces of {} are not worked out: {why}",
+                stage.content_id
+            ));
+        })
+        .ok()
+        .flatten();
+    crate::program_log::log(&format!(
+        "mods: the road surfaces of {} (tarmac, gravel, mud, snow): {shares:?}",
+        stage.content_id
+    ));
+    if known.len() == KEPT {
+        known.remove(0);
+    }
+    known.push((key, shares));
+    shares
+}
+
+/// The routes' lengths kept: a stage's key and its route's length in metres (none: no route, or
+/// the files do not read).
+static LENGTHS: Mutex<Vec<(String, Option<u32>)>> = Mutex::new(Vec::new());
+
+/// The length of the route of the stage `stage` as its folder holds it, from the start line to the
+/// finish, in metres: what a stage that sets no `length_m` is (rounded, at least the shortest
+/// length a stage may have). Kept while the mod is as it was; none when the stage has no course
+/// in a file (a program builds it) or the course has no timed route.
+pub fn route_length_of(stage: &ModStage) -> Option<u32> {
+    let key = format!("{}#{:?}", stage.content_id, stage.fingerprint);
+    let mut known = LENGTHS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((_, length)) = known.iter().find(|(kept, _)| *kept == key) {
+        return *length;
+    }
+    let length = super::stage_redirect::Selected::of(stage)
+        .read_file(rc2k_core::mods::stage::COURSE)
+        .and_then(|course| CourseImage::parse_file(&course).map_err(|e| e.0))
+        .ok()
+        .and_then(|(image, _)| rc2k_core::stage_edit::check::timing(&image))
+        .and_then(|ways| ways.last().copied())
+        .map(rc2k_core::mods::stage::route_length_m);
+    if known.len() == KEPT {
+        known.remove(0);
+    }
+    known.push((key, length));
+    length
+}

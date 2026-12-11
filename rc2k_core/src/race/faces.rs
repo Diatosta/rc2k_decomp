@@ -31,6 +31,23 @@ pub const MOST_FACES: u32 = 0x10_0000;
 /// smaller (`loading::FIRST_PART`).
 pub const ROOM_FACES: usize = 0x8_0000;
 
+/// Whether a face of this kind (its first byte) is drawn, a triangle or a quad: only such a face
+/// has corners, edges and ground.
+pub fn is_drawn_kind(kind: u8) -> bool {
+    kind < crate::stage_edit::image::DRAWN_BELOW
+}
+
+/// Whether the course's faces (the records of `FACE_BYTES` each) hold a drawn face, a triangle or a
+/// quad: the only faces a car can stand on or touch the edge of. A course whose faces are all
+/// markers (the editor's stage with every drawn face taken away) has no ground at all.
+pub fn has_ground(faces: &[u8]) -> bool {
+    faces
+        .as_chunks::<FACE_BYTES>()
+        .0
+        .iter()
+        .any(|face| is_drawn_kind(face[0]))
+}
+
 /// Refuses a face count of none (a loop over it would count round) or 0x100000 or more.
 pub fn check_face_count(count: u32) -> Result<(), Invalid> {
     if count == 0 || count >= MOST_FACES {
@@ -667,6 +684,17 @@ impl Record {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ground_needs_a_drawn_face() {
+        let mut faces = vec![0x3Eu8; FACE_BYTES * 3];
+        assert!(!has_ground(&faces));
+        assert!(!has_ground(&[]));
+        faces[FACE_BYTES * 2] = 0;
+        assert!(has_ground(&faces));
+        // A part of a record is no face.
+        assert!(!has_ground(&[0u8; FACE_BYTES - 1]));
+    }
 
     #[test]
     fn face_and_record_fields() {
