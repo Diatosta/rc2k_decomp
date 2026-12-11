@@ -146,6 +146,32 @@ pub(crate) fn rally_mode_rows(o: Owners<'static>, labels: &[String]) -> Vec<Row>
         .collect()
 }
 
+/// The entries the programs have in the rally modes menu now (`rally_mode_rows` of the menu's last
+/// opening), kept for the screen that draws them and the carousel that has an object for each.
+static RALLY_MODE_ROWS: std::sync::Mutex<Vec<Row>> = std::sync::Mutex::new(Vec::new());
+
+fn kept_rally_mode_rows() -> std::sync::MutexGuard<'static, Vec<Row>> {
+    RALLY_MODE_ROWS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The rally modes menu opens: its entries are asked for and kept.
+pub(crate) fn ask_rally_modes(o: Owners<'static>, labels: &[String]) {
+    let rows = rally_mode_rows(o, labels);
+    *kept_rally_mode_rows() = rows;
+}
+
+/// How many entries the programs have in the rally modes menu.
+pub(crate) fn rally_mode_count() -> usize {
+    kept_rally_mode_rows().len()
+}
+
+/// The entry `at` (from 0) of the rally modes menu, if there is one.
+pub(crate) fn rally_mode_row(at: usize) -> Option<Row> {
+    kept_rally_mode_rows().get(at).cloned()
+}
+
 /// What picking a row came to.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Picked {

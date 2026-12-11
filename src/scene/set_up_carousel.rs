@@ -280,7 +280,7 @@ pub fn set_up_carousel(
                 if menu == CarouselMenu::StartRally {
                     let mut carousel = parts.carousel.write();
                     let back = carousel.count as usize - 1;
-                    let entries = crate::menu::rally_modes::count();
+                    let entries = crate::programs::menus::rally_mode_count();
                     let way_back = carousel.kinds[back];
                     for k in 0..entries {
                         carousel.kinds[back + k] = RALLY_MODE_KIND;

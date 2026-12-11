@@ -6,10 +6,9 @@
 
 use crate::errors::Refused;
 use crate::owners::Owners;
-use crate::programs::menus::{Picked, pick, rally_mode_rows};
+use crate::programs::menus::{Picked, ask_rally_modes, pick, rally_mode_count, rally_mode_row};
 use rc2k_core::menu::places::{MOST_RALLY_MODE_ENTRIES, RALLY_MODES, Row};
 use rc2k_program::menu::Place;
-use std::sync::{Mutex, MutexGuard};
 
 /// The menu's item of the first entry of a program (the items 1 to 5 are the game's own, the way
 /// back follows the entries).
@@ -21,13 +20,6 @@ pub const BACK_ITEM: u32 = FIRST_ITEM + MOST_RALLY_MODE_ENTRIES as u32;
 /// The first of the caption lists' numbers that belong to this menu: the game's captions of its
 /// five items, in order.
 const CAPTIONS_FROM: usize = 6;
-
-static ROWS: Mutex<Vec<Row>> = Mutex::new(Vec::new());
-
-fn rows() -> MutexGuard<'static, Vec<Row>> {
-    ROWS.lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
 
 /// A caption's bytes (Windows-1252, a NUL at the end) as text.
 fn text_of(bytes: &[u8]) -> String {
@@ -51,13 +43,13 @@ pub(super) fn refresh(o: Owners<'static>) -> Result<(), Refused> {
             .map(|bytes| text_of(&bytes))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    *rows() = rally_mode_rows(o, &labels);
+    ask_rally_modes(o, &labels);
     Ok(())
 }
 
 /// How many entries the programs have in the menu.
 pub fn count() -> usize {
-    rows().len()
+    rally_mode_count()
 }
 
 /// Whether the entry item `n` (1 to `MOST_RALLY_MODE_ENTRIES`) stands for is not there: the item is
@@ -69,7 +61,7 @@ pub fn hidden(n: u8) -> bool {
 /// The entry of the menu's item `item`, if it is one of the programs'.
 pub fn entry_of(item: u32) -> Option<Row> {
     let at = usize::try_from(item.checked_sub(FIRST_ITEM)?).ok()?;
-    rows().get(at).cloned()
+    rally_mode_row(at)
 }
 
 /// The carousel's entry of the menu's item `item`: the items are in order, but the way back's
