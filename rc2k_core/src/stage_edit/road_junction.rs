@@ -74,6 +74,9 @@ const SAME_CUT: f64 = 0.25;
 const SAME_STEP: f64 = 1.0e-6;
 /// A part of a face smaller than this, in square metres, is dropped.
 const LEAST_AREA: f64 = 1.0e-4;
+/// A part of a face that cannot be cut into triangles with a width is left out when it is smaller
+/// than this, in square metres (a needle along an edge).
+const NEEDLE_AREA: f64 = 0.25;
 /// How near the line from the corner of a mouth's fan to the point before it a point of the fan is
 /// to be on the line, in metres.
 const SLIVER: f64 = 0.01;
@@ -2644,8 +2647,9 @@ pub(super) struct Resolved {
     pub sources: Vec<(usize, usize)>,
 }
 
-/// How much a band claims the place it is over: ground none, verge and sidewalk something, road
-/// most; a kerb is upright and claims nothing.
+/// How much a band claims the place it is over: ground none, verge, sidewalk and kerb something,
+/// road most; water claims nothing. (A kerb claims as the verge and sidewalk do: another road's
+/// verge or ground does not lie over it.)
 fn rank(band: Band) -> Option<u8> {
     match band {
         Band::Ground => Some(0),
@@ -3051,7 +3055,7 @@ pub(super) fn resolve(
     let first_made = places.points.len();
     // The squares round the faces that were cut: only there can a corner lie in an edge.
     let mut hot: HashSet<(i32, i32)> = HashSet::new();
-    let mut out: Vec<(LaidFace, (usize, usize))> = Vec::with_capacity(entries.len());
+    let mut out: Sourced = Vec::with_capacity(entries.len());
     for e in &entries {
         let whole = LaidFace {
             corners: e.corners,
@@ -3149,16 +3153,19 @@ pub(super) fn resolve(
     })
 }
 
+/// Faces with the road and face they come from.
+type Sourced = Vec<(LaidFace, (usize, usize))>;
+
 /// Faces with a corner of another face in the middle of an edge are split at it, so that the faces
 /// of two roads that meet share their points along the edge they meet at (no crack where the
 /// picture's edges would not agree to the pixel). Only the points of faces that are over something
 /// (not the ground's own, which lie any way) and the points a cut made are looked for.
 fn repair(
-    faces: Vec<(LaidFace, (usize, usize))>,
+    faces: Sourced,
     places: &mut Places,
     first_made: usize,
     hot: &HashSet<(i32, i32)>,
-) -> (Vec<(LaidFace, (usize, usize))>, bool) {
+) -> (Sourced, bool) {
     let mut split = false;
     let mut wanted = vec![false; places.points.len()];
     wanted[first_made..].fill(true);
@@ -3538,9 +3545,11 @@ fn triangles(
         None => {
             let ids: Vec<u32> = corner.iter().map(|c| c.0).collect();
             let clipped = clip_corners(&ids, |a, b, c| area_of(places, a, b, c));
-            // A part that cannot be cut into triangles that all have a width is a needle too thin
-            // to be a face with all the points along its edges: it is left out (a hair of width).
-            if clipped.len() + 2 < n {
+            // A part that cannot be cut into triangles that all have a width, and is small, is a
+            // needle too thin to be a face with all the points along its edges: it is left out
+            // (a hair of width). A big one keeps the triangles that were found.
+            let ring: Vec<V2> = ids.iter().map(|&id| at(places, id)).collect();
+            if clipped.len() + 2 < n && area2(&ring).abs() / 2.0 < NEEDLE_AREA {
                 return;
             }
             clipped
@@ -3872,7 +3881,7 @@ mod tests {
     /// and nor is one that a face on the other side of the edge has too (a thin needle's neighbour
     /// shares the edge and the corner both).
     fn t_vertices(rings: &[Vec<[f64; 3]>]) -> Vec<(usize, usize, [f64; 3])> {
-        let same = |p: [f64; 3], q: [f64; 3]| (p[0] - q[0]).hypot(p[2] - q[2]) < 1.0e-4;
+        let same = |p: [f64; 3], q: [f64; 3]| dist([p[0], p[2]], [q[0], q[2]]) < 1.0e-4;
         let has = |ring: &[[f64; 3]], p: [f64; 3]| ring.iter().any(|&q| same(p, q));
         let mut found = Vec::new();
         for (n, ring) in rings.iter().enumerate() {
@@ -5209,6 +5218,11 @@ mod tests {
         let found = all_overlaps(&b);
         assert!(found.is_empty(), "overlaps: {found:?}");
         assert_eq!(cracks_above_ground(&b), 0);
+        let faces: Vec<u32> = (0..b.image.faces.len() as u32)
+            .filter(|&n| is_drawn(&b.image.faces[n as usize]))
+            .collect();
+        let gaps = crate::stage_edit::gaps::gaps(&b.image, (-141.0, 573.0), 30.0, &faces);
+        assert!(gaps.is_empty(), "gaps: {gaps:?}");
     }
 
     #[test]
