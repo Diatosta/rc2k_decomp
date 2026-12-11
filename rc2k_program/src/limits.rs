@@ -17,7 +17,7 @@ pub const MAX_NAME_BYTES: usize = 32;
 /// The most handlers a program registers.
 pub const MAX_REGISTRATIONS: usize = 256;
 
-/// The most entries one `menu.entries` call adds, hides or replaces, each.
+/// The most entries one `menu.entries` call adds.
 pub const MAX_ENTRIES_PER_CALL: usize = 64;
 /// The most entries a place holds from one mod.
 pub const MAX_ENTRIES_PER_PLACE: usize = 512;

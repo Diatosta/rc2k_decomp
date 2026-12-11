@@ -162,10 +162,6 @@ pub mod interface {
     pub const OUT_REGISTER: u16 = 0x0281;
     /// Output of `menu.entries`: an entry to add.
     pub const OUT_ENTRY_ADD: u16 = 0x0283;
-    /// Output of `menu.entries`: the key of a base entry to hide.
-    pub const OUT_ENTRY_HIDE: u16 = 0x0284;
-    /// Output of `menu.entries`: a base entry's key and the entry that replaces it.
-    pub const OUT_ENTRY_REPLACE: u16 = 0x0285;
     /// Output of the events that take a verb, once.
     pub const OUT_ACTION: u16 = 0x0286;
     /// Output of `page.build`, once: the title.
@@ -224,7 +220,7 @@ pub mod interface {
         OUT_OVERLAY_LABEL,
     ];
     pub const DEBUG_TAGS: &[u16] = &[OUT_DEBUG_TITLE, OUT_DEBUG_BUTTON, OUT_DEBUG_MARK];
-    pub const ENTRIES_TAGS: &[u16] = &[OUT_ENTRY_ADD, OUT_ENTRY_HIDE, OUT_ENTRY_REPLACE];
+    pub const ENTRIES_TAGS: &[u16] = &[OUT_ENTRY_ADD];
     pub const ACTION_TAGS: &[u16] = &[OUT_ACTION];
     pub const PAGE_TAGS: &[u16] = &[
         OUT_PAGE_TITLE,

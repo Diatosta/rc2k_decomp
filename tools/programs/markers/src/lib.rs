@@ -236,7 +236,6 @@ fn entries(input: &[u8]) -> Result<Vec<u8>, Failure> {
             enabled: true,
             visibility: Visibility::Shown,
         }],
-        ..Default::default()
     }
     .block()
     .map_err(|e| Failure(format!("the entries do not fit a block: {e:?}")))
