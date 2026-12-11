@@ -8,6 +8,7 @@
 use super::panel::{Screen, along, game_place, outline, said, units_text};
 use super::state::{Editor, Tool};
 use super::texture_pick::PickTarget;
+use super::value_field::{Field, Format, Scale};
 use crate::platform::ffi::imgui::ui::{MouseButton, StyleColor, TabItemFlags, TreeNodeFlags, Ui};
 use rc2k_core::race::extended_course::Extras;
 use rc2k_core::stage_edit::build::TWO_SIDED;
@@ -128,8 +129,6 @@ pub struct LineTool {
     graph: Option<(u32, u32, Arc<CornerGraph>)>,
     /// The height typed for a point, in metres.
     pub height: f64,
-    /// The bend radius being dragged on its slider, in metres, until the button is let go.
-    radius_drag: Option<f32>,
     /// The road line's preview (before Apply): switch and what was built.
     pub preview: super::road_preview::Preview,
     /// The road builds that run on a thread of their own.
@@ -3089,46 +3088,26 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
 fn bend_radius_options(ui: &Ui, editor: &mut Editor, line: &Line, road: &Road, chosen: &[usize]) {
     let first = chosen.first().and_then(|&k| line.points.get(k)).copied();
     let least = road_line::least_radius(road);
-    let mut typed = first
+    let radius = first
         .and_then(|p| p.radius)
         .map_or(0.0, |r| f64::from(r) / 1000.0);
     ui.new_line();
-    let mut changed = false;
-    ui.set_next_item_width(ui.current_font_size() * 7.0);
-    if let Ok(field) = ui
-        .input_double_config("Bend radius (m, 0 none)##pointradius")
-        .try_display_format("%.1f")
-    {
-        field.build(&mut typed);
-    }
-    changed |= ui.is_item_deactivated_after_edit();
-    let mut dragged = editor
-        .lines
-        .radius_drag
-        .unwrap_or(typed.min(SLIDER_MOST_RADIUS) as f32);
+    // Between none and the least the radius rests at the least: a smaller radius is refused.
+    let rest = |m: f64| f64::from(line_tool::slider_rest(m as f32, least as f32));
     ui.set_next_item_width(ui.current_font_size() * 14.0);
-    // Tab goes on to the next field, not into the slider (which would write back the old value).
-    let no_tab = ui.push_item_flag(
-        crate::platform::ffi::imgui::ui::ItemFlags::NO_TAB_STOP,
-        true,
-    );
-    let moved = ui
-        .slider_config("Drag##pointradiusslider", 0.0f32, SLIDER_MOST_RADIUS as f32)
-        .try_display_format("%.1f m")
-        .is_ok_and(|slider| slider.build(&mut dragged));
-    if moved {
-        // Between none and the least the slider rests at the least: a smaller radius is refused.
-        dragged = line_tool::slider_rest(dragged, least as f32);
-        editor.lines.radius_drag = Some(dragged);
-    }
-    drop(no_tab);
-    if ui.is_item_deactivated_after_edit() {
-        typed = f64::from(dragged);
-        changed = true;
-        editor.lines.radius_drag = None;
-    }
-    if changed {
-        let mm = line_tool::typed_radius(typed);
+    let scale = Scale::Slider {
+        low: 0.0,
+        high: SLIDER_MOST_RADIUS,
+    };
+    let field = Field::new(
+        "Bend radius (0 none)##pointradius",
+        scale,
+        Format::metres(1),
+    )
+    .tip("The radius of the arc that rounds the corner at the point (0 is none).")
+    .rest(&rest);
+    if let Some(metres) = field.finished(ui, radius) {
+        let mm = line_tool::typed_radius(metres);
         edit(editor, |l, s| line_tool::set_radius(l, s, mm));
     }
     let _wrap = ui.push_text_wrap_pos(0.0);
@@ -3140,7 +3119,7 @@ fn bend_radius_options(ui: &Ui, editor: &mut Editor, line: &Line, road: &Road, c
         format!(
             "To make a corner give the point a bend radius: the road runs straight to the bend and \
          round an arc of that radius, then straight on (0 is none; the slider goes to \
-         {SLIDER_MOST_RADIUS:.0} m, the field further). The least radius is {least:.1} m for this \
+         {SLIDER_MOST_RADIUS:.0} m, a typed number further). The least radius is {least:.1} m for this \
          road (its half width and {:.0} m): inside a tighter bend than the verge and the ground \
          fit the verge and the ground end where the ground of the two legs meets. The straight legs \
          each side of the point need room for the arc.",

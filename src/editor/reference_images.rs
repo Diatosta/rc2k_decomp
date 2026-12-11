@@ -11,6 +11,7 @@
 //! its plane among them.
 
 use super::state::{Editor, Target};
+use super::value_field::{Field, Format, Scale};
 use super::views::Views;
 use crate::platform::ffi::imgui::ui::{
     Context, ManagedTextureId, OwnedTextureData, TextureFormat, Ui,
@@ -407,28 +408,24 @@ fn plane_at(point: [f64; 3], side: Side) -> ([f64; 2], f64) {
 const LENGTH_SPEED: f32 = 0.05;
 const TURN_SPEED: f32 = 0.5;
 
-/// A drag control for a figure of a picture: `speed` per pixel (Alt faster, Shift finer, as the debug
-/// UI's drags are); Ctrl+click or a double click types a value. True when changed.
-fn drag(ui: &Ui, label: &str, value: &mut f64, speed: f32, format: &str) -> bool {
-    let Ok(config) = ui
-        .drag_config::<_, f64>(label)
-        .speed(speed)
-        .try_display_format(format)
-    else {
-        return false;
+/// A figure of a picture: one drag box with its unit that also takes a typed value, named beside it.
+/// True when changed.
+fn figure(ui: &Ui, name: &str, value: &mut f64, how: Figure, wide: f32, tip: &str) -> bool {
+    ui.set_next_item_width(wide * 0.6);
+    let (speed, format) = match how {
+        Figure::Length => (LENGTH_SPEED, Format::metres(2)),
+        Figure::Turn => (TURN_SPEED, Format::degrees(1)),
     };
-    config.build(ui, value)
+    Field::new(name, Scale::Drag { speed }, format)
+        .tip(tip)
+        .live(ui, value)
 }
 
-/// A figure of a picture: its name, then a typed field with a drag control beside it.
-fn figure(ui: &Ui, label: &str, value: &mut f64, speed: f32, wide: f32) {
-    let _id = ui.push_id(label);
-    ui.text(label);
-    ui.set_next_item_width(wide * 0.47);
-    ui.input_double("##typed", value);
-    ui.same_line();
-    ui.set_next_item_width(wide * 0.47);
-    drag(ui, "##drag", value, speed, "%.2f");
+/// What a figure measures.
+#[derive(Clone, Copy)]
+enum Figure {
+    Length,
+    Turn,
 }
 
 /// The panel's section: the pictures of every side, each editable from any view, the view's own
@@ -487,7 +484,7 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
         ui,
         "Saved on this machine with the edits (Ctrl+S), never in the mod.",
         format!(
-            "Saved on this machine with the edits (Ctrl+S), never in the mod. Least width {LEAST_WIDTH} m. Drag the right box of a figure (Shift finer, Alt faster); Ctrl+click it to type."
+            "Saved on this machine with the edits (Ctrl+S), never in the mod. Least width {LEAST_WIDTH} m. Drag a figure (Shift finer, Alt faster); click it without moving (or Ctrl+click) to type."
         ),
     );
 }
@@ -584,35 +581,46 @@ fn side_section(ui: &Ui, editor: &mut Editor, side: Side, own: bool) {
         slider.build(&mut opacity);
     }
     changed.opacity = f64::from(opacity);
-    figure(ui, "Width (m)", &mut changed.width, LENGTH_SPEED, width);
     figure(
         ui,
-        "Turned (degrees)",
+        "Width",
+        &mut changed.width,
+        Figure::Length,
+        width,
+        "How wide the picture lies in the course.",
+    );
+    figure(
+        ui,
+        "Turned",
         &mut changed.rotation,
-        TURN_SPEED,
+        Figure::Turn,
         width,
+        "How far the picture is turned on its plane.",
     );
     figure(
         ui,
-        "Middle: right (m)",
+        "Middle: right",
         &mut changed.centre[0],
-        LENGTH_SPEED,
+        Figure::Length,
         width,
+        "Where the picture's middle is, along the view's right.",
     );
     figure(
         ui,
-        "Middle: up (m)",
+        "Middle: up",
         &mut changed.centre[1],
-        LENGTH_SPEED,
+        Figure::Length,
         width,
+        "Where the picture's middle is, along the view's up.",
     );
-    figure(ui, "Plane at (m)", &mut changed.depth, LENGTH_SPEED, width);
-    if ui.is_item_hovered() {
-        super::hint::tip(
-            ui,
-            "How far along the side's axis the picture's plane is: the height of a top view's, the distance of a front view's. Only a perspective view shows it.",
-        );
-    }
+    figure(
+        ui,
+        "Plane at",
+        &mut changed.depth,
+        Figure::Length,
+        width,
+        "How far along the side's axis the picture's plane is: the height of a top view's, the distance of a front view's. Only a perspective view shows it.",
+    );
     if own {
         let (here, here_depth) = plane_of(&editor.views, side);
         if ui.button("Middle at the view's") {
