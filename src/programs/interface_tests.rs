@@ -996,6 +996,101 @@ fn a_menu_program_is_told_the_place_and_answers_entries_and_a_pick_with_a_verb()
     assert!(host.take_notices().is_empty());
 }
 
+/// A program that answers `page.build` (handler 1) with `page` and `page.event` (handler 2) with
+/// `action`.
+fn page_program(page: &rc2k_program::page::Page, action: &Action) -> InterfaceHost {
+    let mut block = BlockWriter::new();
+    page.write(&mut block).unwrap();
+    let (page, action) = (block.finish(), action.block().unwrap());
+    let init = registrations(&[
+        (Event::PageBuild, 1, Param::None),
+        (Event::PageEvent, 2, Param::None),
+    ]);
+    let call = format!(
+        "(if (result i32) (i32.eq (local.get $handler) (i32.const 1)) (then {}) (else {}))",
+        gives(&page),
+        gives_at(SECOND_REPLY_AT, &action)
+    );
+    host(
+        "pages",
+        module_with(&init, &page, Some(&action), "(nop)", &call),
+    )
+}
+
+#[test]
+fn a_page_program_builds_a_page_and_answers_a_change_on_it_with_a_verb() {
+    use rc2k_program::page::{PageBuildIn, PageEventIn, PageValue, Widget};
+    let page = rc2k_program::page::Page {
+        title: "Career".into(),
+        widgets: vec![
+            Widget::Fact {
+                label: "Money".into(),
+                value: "4000".into(),
+            },
+            Widget::Button {
+                token: 7,
+                label: "Events".into(),
+            },
+        ],
+    };
+    let mut host = page_program(&page, &Action::OpenPage(3));
+    let build = PageBuildIn { page: 1 }.block().unwrap();
+    assert_eq!(
+        host.call(
+            "pages",
+            &menu_call(Event::PageBuild, Param::None, &build),
+            &mut sources
+        ),
+        CallResult::Reply(Decoded::Page(page))
+    );
+    let change = PageEventIn {
+        page: 1,
+        token: 7,
+        value: PageValue::None,
+    }
+    .block()
+    .unwrap();
+    assert_eq!(
+        host.call(
+            "pages",
+            &menu_call(Event::PageEvent, Param::None, &change),
+            &mut sources
+        ),
+        CallResult::Reply(Decoded::Action(Action::OpenPage(3)))
+    );
+    assert!(host.take_notices().is_empty());
+}
+
+#[test]
+fn a_page_the_checks_refuse_stops_the_program() {
+    // Two widgets with one token.
+    let page = rc2k_program::page::Page {
+        title: "Career".into(),
+        widgets: vec![
+            rc2k_program::page::Widget::Button {
+                token: 1,
+                label: "A".into(),
+            },
+            rc2k_program::page::Widget::Toggle {
+                token: 1,
+                label: "B".into(),
+                on: false,
+            },
+        ],
+    };
+    let mut host = page_program(&page, &Action::Nothing);
+    let build = rc2k_program::page::PageBuildIn { page: 1 }.block().unwrap();
+    assert_eq!(
+        host.call(
+            "pages",
+            &menu_call(Event::PageBuild, Param::None, &build),
+            &mut sources
+        ),
+        CallResult::Off
+    );
+    assert!(stopped(&host, "pages").contains("page.build"));
+}
+
 #[test]
 fn a_menu_answer_the_checks_refuse_stops_the_program_with_a_notice() {
     // Hiding the way to the options, which the game keeps.
@@ -2294,7 +2389,7 @@ mod store {
             host.call("stored", &closing_call(), &mut sources),
             CallResult::Reply(Decoded::Nothing)
         );
-        let store = StoreFile::at(file.clone()).open().unwrap();
+        let (store, _) = StoreFile::at(file.clone()).open("The probe mod").unwrap();
         assert_eq!(store.lock().get(b"n"), Ok(&b"a"[..]));
         assert_eq!(
             store.lock().get(b"s"),
@@ -2306,7 +2401,7 @@ mod store {
             next.call("stored", &closing_call(), &mut sources),
             CallResult::Reply(Decoded::Nothing)
         );
-        let store = StoreFile::at(file).open().unwrap();
+        let (store, _) = StoreFile::at(file).open("The probe mod").unwrap();
         assert_eq!(store.lock().get(b"s"), Ok(&b"a"[..]));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2322,7 +2417,7 @@ mod store {
         let mut host = host_with(&file);
         host.call("stored", &closing_call(), &mut sources);
         let n_of = || {
-            let store = StoreFile::at(file.clone()).open().unwrap();
+            let (store, _) = StoreFile::at(file.clone()).open("The probe mod").unwrap();
             let n = store.lock().get(b"n").map(<[u8]>::to_vec);
             n
         };
@@ -2349,7 +2444,7 @@ mod store {
             CallResult::Off
         );
         assert!(matches!(host.status("stored"), Some(Status::Stopped(_))));
-        let store = StoreFile::at(file).open().unwrap();
+        let (store, _) = StoreFile::at(file).open("The probe mod").unwrap();
         assert_eq!(store.lock().get(b"n"), Ok(&b"a"[..]));
         let _ = std::fs::remove_dir_all(&dir);
     }

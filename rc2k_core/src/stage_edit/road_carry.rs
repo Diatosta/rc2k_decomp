@@ -559,6 +559,15 @@ pub fn carry_work(
             ));
             continue;
         }
+        // A fourth corner that is not there is read as the game reads it, a triangle; the player
+        // is told which face.
+        if old.has_missing_fourth_corner(&record) {
+            carried.note(format!(
+                "face {} (at {}) names a fourth corner the stage does not have: it is kept as a triangle",
+                s.face,
+                name(s.centre)
+            ));
+        }
         let numbers = old.corner_numbers(&record);
         let mut stuck = false;
         for (k, &p) in numbers.iter().enumerate() {
@@ -950,6 +959,41 @@ mod tests {
                 .unplaced
                 .iter()
                 .any(|line| line.contains("a corner the stage does not have")),
+            "{:?}",
+            carried.unplaced
+        );
+    }
+
+    /// A quad whose fourth corner is not there is kept as the triangle the game reads, and the face
+    /// is named in a note.
+    #[test]
+    fn a_face_with_no_fourth_corner_is_kept_as_a_triangle_and_told() {
+        let reference = field(7, 10.0);
+        let mut old = reference.clone();
+        let base = old.points.len() as u32;
+        old.points.extend([
+            at(8.0, 10.0, 28.0),
+            at(24.0, 10.0, 28.0),
+            at(8.0, 13.0, 28.0),
+        ]);
+        old.faces
+            .push(AddedFace::new(GRAVEL, [base + 2, base, base + 1, base + 900], None).to_bytes());
+        let face = old.faces.len() - 1;
+        let mut new = field(2, 10.0);
+        let carried = carry_work(
+            &old,
+            &nothing_skipped,
+            &reference,
+            (GROUND, GROUND),
+            &mut new,
+        );
+        assert_eq!(carried.faces, 1);
+        assert!(
+            carried
+                .unplaced
+                .iter()
+                .any(|line| line.contains(&format!("face {face} (at"))
+                    && line.contains("kept as a triangle")),
             "{:?}",
             carried.unplaced
         );

@@ -4,7 +4,7 @@
 use super::state::Editor;
 use crate::platform::ffi::imgui::ui::{Key, Ui};
 use rc2k_core::mods::id::ModId;
-use rc2k_core::stage_edit::mod_folder::{made_by_editor, saved_line};
+use rc2k_core::stage_edit::mod_folder::{Standing, made_by_editor, saved_line};
 
 /// What the player was doing when the question was asked, to go on with it when it is answered yes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -134,7 +134,8 @@ pub(super) fn question(ui: &Ui, editor: &mut Editor) {
 }
 
 /// The sentence about the mod `mod_id` a save went into: its folder and name, and, when it is off,
-/// how to switch it on. A mod not in the list yet (made now) is off.
+/// how to switch it on. A mod the editor made this session, or that it was asked to switch on, is
+/// switched on when the editor closes.
 pub(super) fn line(mod_id: &str) -> String {
     let Ok(id) = ModId::new(mod_id) else {
         return String::new();
@@ -150,5 +151,10 @@ pub(super) fn line(mod_id: &str) -> String {
             .ok()
             .map(|m| m.name)
     });
-    saved_line(&id, name.as_deref(), row.is_some_and(|r| r.enabled))
+    let standing = match &row {
+        _ if super::save::switch_on_pending(mod_id) => Standing::OnWhenClosed,
+        Some(r) if r.enabled => Standing::On,
+        _ => Standing::Off,
+    };
+    saved_line(&id, name.as_deref(), standing)
 }

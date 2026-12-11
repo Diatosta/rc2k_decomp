@@ -45,6 +45,63 @@ const RELOAD_AFTER: f64 = 1.2;
 static LAST: std::sync::Mutex<list::Choice> =
     std::sync::Mutex::new(list::Choice::Game(FIRST_STAGE));
 
+/// The editor is to be opened again on the stage the list was left on, with no list shown (it
+/// was closed for a test drive).
+static COME_BACK: AtomicBool = AtomicBool::new(false);
+
+/// Asks for the editor again on the stage of the mod `mod_id` named `name`, at the menu's next
+/// frame: the list is not shown.
+pub(super) fn come_back_to_mod_stage(mod_id: &str, name: &str) {
+    remember_mod_stage(mod_id, name);
+    COME_BACK.store(true, Ordering::Relaxed);
+    ask();
+}
+
+/// The same for the game's stage `course`, edited into a mod's edit list.
+pub(super) fn come_back_to_game_stage(course: u32) {
+    *LAST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = list::Choice::Game(course);
+    *LAST_MOD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    COME_BACK.store(true, Ordering::Relaxed);
+    ask();
+}
+
+/// The stage of a mod the list was left on, or a new stage was saved as, by its mod and its folder
+/// name (the list's numbers change when the mods are read again): where the list opens next time
+/// when it is set.
+static LAST_MOD: std::sync::Mutex<Option<(String, String)>> = std::sync::Mutex::new(None);
+
+/// A stage of a mod was opened or saved: the list opens on it next time.
+pub(super) fn remember_mod_stage(mod_id: &str, stage: &str) {
+    *LAST_MOD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) =
+        Some((mod_id.to_owned(), stage.to_owned()));
+}
+
+/// Whether the list was left on a stage of a mod (the place of it is `last_mod_choice`).
+fn last_mod_is_set() -> bool {
+    LAST_MOD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .is_some()
+}
+
+/// The place in the list of the stage of a mod last opened or saved, when it is still there.
+fn last_mod_choice() -> Option<list::Choice> {
+    let (mod_id, name) = LAST_MOD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()?;
+    crate::mods::stages()
+        .iter()
+        .position(|s| s.content_id.mod_id.to_string() == mod_id && s.def.id == name)
+        .map(list::Choice::Mod)
+}
+
 /// The last course of the game opened: the stage a new stage takes its road and ground from.
 static LOOK: AtomicU32 = AtomicU32::new(FIRST_STAGE);
 
@@ -97,6 +154,7 @@ pub(super) mod key {
     pub const F2: usize = 0x3C;
     pub const F3: usize = 0x3D;
     pub const F4: usize = 0x3E;
+    pub const F9: usize = 0x43;
     pub const ZERO: usize = 0x0B;
     pub const MINUS: usize = 0x0C;
     pub const EQUALS: usize = 0x0D;
@@ -396,15 +454,41 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
         };
         opening
     } else {
-        let last = *LAST
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(choice) = list::pick(o, present_courses(o), last)? else {
-            return Ok(true);
+        let last = last_mod_choice().unwrap_or_else(|| {
+            *LAST
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+        });
+        let choice = if COME_BACK.swap(false, Ordering::Relaxed) {
+            // Back from a test drive: no list, the stage it was on. A stage of a mod that the
+            // mods do not have any more is not replaced by another.
+            if last_mod_is_set() && last_mod_choice().is_none() {
+                crate::program_log::log("editor: the stage the editor came back to is not found");
+                return Ok(true);
+            }
+            last
+        } else {
+            let Some(choice) = list::pick(o, present_courses(o), last)? else {
+                return Ok(true);
+            };
+            choice
         };
         *LAST
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = choice;
+        match choice {
+            list::Choice::Mod(k) => {
+                if let Some(made) = crate::mods::stages().get(k) {
+                    remember_mod_stage(&made.content_id.mod_id.to_string(), &made.def.id);
+                }
+            }
+            // Another kind of choice is where the list opens next time.
+            _ => {
+                *LAST_MOD
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            }
+        }
         if let list::Choice::Mode(k) = choice {
             let Some(target) = list::mode_targets(o).into_iter().nth(k) else {
                 crate::program_log::log("editor: the mode's target chosen is not there any more");
@@ -426,11 +510,15 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
                     LOOK.store(course, Ordering::Relaxed);
                     (course, Target::Edits, None, Default::default())
                 }
+                // A new stage's page starts with no description, not the base stage's text.
                 list::Choice::New => (
                     LOOK.load(Ordering::Relaxed),
                     Target::Edits,
                     None,
-                    Default::default(),
+                    rc2k_core::mods::stage::StageDetails {
+                        description: Some(String::new()),
+                        ..Default::default()
+                    },
                 ),
                 list::Choice::Mode(_) => {
                     return Err(crate::errors::BadInput(
@@ -545,12 +633,17 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
     }
     // What the editor saved is in the mods now: they are read again, so a stage saved can be raced
     // at once (a refusal of the editor's own comes first).
-    let rescanned = if super::save::take_wrote() {
-        crate::mods::rescan(o)
+    let switch_on = super::save::take_switch_on();
+    let rescanned = if super::save::take_wrote() || !switch_on.is_empty() {
+        crate::mods::rescan_switching_on(o, &switch_on)
     } else {
         Ok(())
     };
-    result.and(rescanned).map(|()| true)
+    let mut outcome = result.and(rescanned);
+    if outcome.is_ok() && super::test_drive::asked() {
+        outcome = super::test_drive::run(o);
+    }
+    outcome.map(|()| true)
 }
 
 /// The textures the stage's faces use (the first texture of a face, the second's when the first is none), with
@@ -791,6 +884,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         lines_unread,
         reapply_lines: Vec::new(),
         apply_history: Default::default(),
+        road_work_unsaved: false,
         carry_notes: Vec::new(),
         carry_count: 0,
         carry_stuck: Vec::new(),
@@ -919,6 +1013,8 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         kind_props: super::kind_props::State::default(),
         outliner: super::outliner::State::default(),
         rallies: super::rallies_ui::State::default(),
+        steps: super::steps::State::default(),
+        test_drive: false,
         inset: super::inset::State::from_settings(super::interface::settings()),
         tour: super::tour::State::opened(super::interface::settings().tour_seen),
     };
@@ -1059,6 +1155,12 @@ fn open(race: &Race, o: Owners<'static>, opening: &Opening, resume: bool) -> Res
         if opening.new_stage {
             start_blank(&mut editor, opening);
         }
+        if let Some(back) = super::test_drive::take_returned() {
+            // Back from a test drive: the camera and the tool are where they were.
+            editor.camera = back.camera;
+            editor.tool = back.tool;
+            editor.behind_car = false;
+        }
         state::open(editor);
     }
     // The panel is drawn by the debug UI's window: opened for the editor, and closed again with it
@@ -1093,10 +1195,11 @@ fn start_blank(editor: &mut Editor, opening: &Opening) {
         Ok(file) => {
             editor.rebase = Some(file);
             editor.blank = true;
+            super::reference_images::start_blank(editor);
             editor.fresh_blank = true;
             editor.keep_message = true;
             format!(
-                "a new stage: blank flat ground in the look of stage {}; choose the look, name it and create it in the Item panel's form",
+                "a new stage: blank flat ground in the look of stage {}; choose the look, name it and create it in the New stage window",
                 super::words::stage(opening.stage)
             )
         }
@@ -2159,6 +2262,9 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         if pressed(key::F1) {
             run_command(editor, Cmd::Help);
         }
+        if pressed(key::F9) {
+            run_command(editor, Cmd::TestDrive);
+        }
     }
     if editor.map.is_some() {
         // The whole-stage view has its own keys; the editing ones wait for the camera.
@@ -2683,6 +2789,9 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             }
             editor.camera.pitch = editor.camera.pitch.clamp(-MOST_PITCH, MOST_PITCH);
             if editor.close {
+                return Ok(());
+            }
+            if std::mem::take(&mut editor.test_drive) && super::test_drive::begin(race, editor)? {
                 return Ok(());
             }
             if let Some(course) = editor.form.look_change.take() {

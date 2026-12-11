@@ -279,6 +279,11 @@ fn folder_of(editor: &Editor) -> PathBuf {
     super::reference_move::folder_for(&editor.mod_id, &slot_of(editor))
 }
 
+/// A new stage not made yet has no reference pictures: the base stage's are not its own.
+pub(super) fn start_blank(editor: &mut Editor) {
+    editor.refs = State::new();
+}
+
 /// The list read from this place's folder.
 pub(super) fn load(editor: &mut Editor) {
     editor.refs = State::new();

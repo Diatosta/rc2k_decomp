@@ -17,6 +17,8 @@ pub enum Font {
     Head,
     /// The checklist's lines.
     Line,
+    /// A row that cannot be used (a program's page: a list row it switched off).
+    Grey,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,6 +118,32 @@ pub fn advanced_split<S: Screen<Font = Font, Work = Work>>(
     Ok(last)
 }
 
+/// `advanced_split`'s rows, those of `grey` in the grey font: a page's rows that cannot be used.
+/// `grey[n]` is `Some((left, right))` for a grey row, the widths of its two texts in the grey
+/// font: that font ends its text at the x it is given (the other rows' fonts start theirs), so a
+/// grey row's texts are drawn that far to the right to start where the others do.
+pub fn advanced_split_marked<S: Screen<Font = Font, Work = Work>>(
+    s: &mut S,
+    rows: &[(Vec<u8>, Vec<u8>)],
+    grey: &[Option<(i32, i32)>],
+) -> Result<Drawn, S::Error> {
+    let mut last = Drawn::default();
+    for (row, (left, right)) in rows.iter().enumerate() {
+        let y = 0xBE + 0x1B * row as i32;
+        match grey.get(row).copied().flatten() {
+            Some((left_width, right_width)) => {
+                s.line(Font::Grey, left, SPLIT_LEFT_X + left_width, y)?;
+                last = s.line(Font::Grey, right, 0x1D1 + right_width, y)?;
+            }
+            None => {
+                s.line(Font::Value, left, SPLIT_LEFT_X, y)?;
+                last = s.line(Font::Value, right, 0x1D1, y)?;
+            }
+        }
+    }
+    Ok(last)
+}
+
 /// The advanced page's notes (mods: why one was refused, what the keys do): `lines` (no NUL) in
 /// the small font from the left, under the six rows.
 pub fn advanced_notes<S: Screen<Font = Font, Work = Work>>(
@@ -142,6 +170,25 @@ pub fn advanced_notes_below<S: Screen<Font = Font, Work = Work>>(
         last = s.line(Font::Small, text, 0x190, 0x170 + shift + 0x16 * n as i32)?;
     }
     Ok(last)
+}
+
+/// Where a program's page draws its title (in the head font, as the screens' own titles are) and
+/// the line that names the mod, under it in the small font: both end at `PAGE_HEAD_RIGHT`.
+pub const PAGE_HEAD_RIGHT: i32 = 0x310;
+pub const PAGE_TITLE_Y: i32 = 0x30;
+pub const PAGE_MOD_Y: i32 = 0x7A;
+/// The most pixels the title may take.
+pub const PAGE_TITLE_ROOM: i32 = 0x1E0;
+
+/// A program's page's title and the mod's line, each starting at its own x (the screen measures
+/// them to end at `PAGE_HEAD_RIGHT`).
+pub fn page_head<S: Screen<Font = Font, Work = Work>>(
+    s: &mut S,
+    title: (&[u8], i32),
+    by: (&[u8], i32),
+) -> Result<Drawn, S::Error> {
+    s.line(Font::Head, title.0, title.1, PAGE_TITLE_Y)?;
+    s.line(Font::Small, by.0, by.1, PAGE_MOD_Y)
 }
 
 /// The visual preferences page: nine names from y 0xC8 every 0x1D. Returns the last name's

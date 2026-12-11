@@ -115,6 +115,21 @@ fn rising_problem(what: &str, row: &[u32]) -> Option<String> {
     None
 }
 
+/// Four class times that do not rise from the fastest class to the slowest.
+fn class_order_problem(class: &[u32; 4]) -> Option<String> {
+    (1..class.len())
+        .find(|&c| class[c] <= class[c - 1])
+        .map(|c| {
+            format!(
+                "`class`: class {} ({}) is not after class {} ({}): the class times rise from the fastest class to the slowest",
+                c + 1,
+                class[c],
+                c,
+                class[c - 1]
+            )
+        })
+}
+
 impl StageTimes {
     /// The times a manifest's `[times]` table sets, checked; the reason when they are not a
     /// stage's.
@@ -147,6 +162,9 @@ impl StageTimes {
                 if let Some(why) = time_problem(&format!("`class`, class {}", c + 1), t) {
                     return Err(why);
                 }
+            }
+            if let Some(why) = class_order_problem(&class) {
+                return Err(why);
             }
         }
         if let Some(fastest) = &self.fastest
@@ -259,6 +277,47 @@ impl StageTimes {
     }
 }
 
+/// A time as the editor reads it, in hundredths of a second: a whole number of hundredths
+/// (`8345`), or minutes and seconds as written (`1:23.45`, `1:23`, `83.45`). `None` when it is
+/// none of them.
+pub fn parse_time(text: &str) -> Option<u32> {
+    let text = text.trim();
+    if text.is_empty() {
+        return None;
+    }
+    if text.bytes().all(|b| b.is_ascii_digit()) {
+        return text.parse().ok();
+    }
+    let (minutes, seconds) = match text.split_once(':') {
+        Some((m, s)) => (m.parse::<u32>().ok()?, s),
+        None => (0, text),
+    };
+    let (whole, fraction) = seconds.split_once('.').unwrap_or((seconds, ""));
+    let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+    if whole.is_empty() || !digits(whole) || !digits(fraction) || fraction.len() > 2 {
+        return None;
+    }
+    let hundredths = match fraction.len() {
+        0 => 0,
+        1 => fraction.parse::<u32>().ok()? * 10,
+        _ => fraction.parse::<u32>().ok()?,
+    };
+    minutes
+        .checked_mul(6000)?
+        .checked_add(whole.parse::<u32>().ok()?.checked_mul(100)?)?
+        .checked_add(hundredths)
+}
+
+/// A time of hundredths of a second as it is shown: `m:ss.cc`.
+pub fn clock(hundredths: u32) -> String {
+    format!(
+        "{}:{:02}.{:02}",
+        hundredths / 6000,
+        hundredths / 100 % 60,
+        hundredths % 100
+    )
+}
+
 /// A time scaled to a stage of `length_m` metres from one of `base_hundredths` hundredths of a
 /// mile (the stage table's unit): the same pace over the other distance, rounded to the nearest
 /// hundredth and kept to `TIME`. A base of no length leaves the time as it is.
@@ -369,12 +428,38 @@ pub fn rival_table(set: &StageTimes, places: usize) -> Result<Option<Vec<Vec<u32
         }
         table[r.rival as usize] = r.at.clone();
     }
+    // The rivals are in finishing order: the list's ten best times are the first ten rows.
+    if let Some(k) = (1..table.len()).find(|&k| table[k].last() < table[k - 1].last()) {
+        return Err(format!(
+            "rival {k}'s finish ({}) is before rival {}'s ({}): the rivals' finishes rise from the fastest rival to the slowest, so move or change the rows set by hand",
+            table[k].last().copied().unwrap_or(0),
+            k - 1,
+            table[k - 1].last().copied().unwrap_or(0)
+        ));
+    }
     Ok(Some(table))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn times_are_read_as_hundredths_or_as_minutes_and_seconds() {
+        assert_eq!(parse_time("8345"), Some(8345));
+        assert_eq!(parse_time(" 1:23.45 "), Some(8345));
+        assert_eq!(parse_time("1:23"), Some(8300));
+        assert_eq!(parse_time("83.4"), Some(8340));
+        assert_eq!(parse_time("0:05.07"), Some(507));
+        assert_eq!(parse_time("1:23.456"), None);
+        assert_eq!(parse_time("a"), None);
+        assert_eq!(parse_time(""), None);
+        assert_eq!(parse_time("1:"), None);
+        assert_eq!(parse_time("99999999999"), None);
+        assert_eq!(clock(8345), "1:23.45");
+        assert_eq!(clock(507), "0:05.07");
+        assert_eq!(parse_time(&clock(123_456)), Some(123_456));
+    }
 
     fn parse(text: &str) -> Result<StageTimes, String> {
         let raw: Raw = toml::from_str(text).map_err(|e| e.to_string())?;
@@ -429,6 +514,16 @@ mod tests {
     }
 
     #[test]
+    fn class_times_must_rise() {
+        let why = |t: &str| parse(t).unwrap_err();
+        assert!(
+            why("class = [5000, 4000, 6000, 7000]").contains("class 2 (4000) is not after class 1")
+        );
+        assert!(why("class = [4000, 5000, 5000, 7000]").contains("class 3"));
+        assert!(parse("class = [4000, 5000, 6000, 7000]").is_ok());
+    }
+
+    #[test]
     fn times_are_read_and_written_back() {
         let text = "class = [4727, 5100, 5300, 5500]\nfastest = [1500, 3100, 4727]\ngap = 20\n\n[[rival]]\nrival = 12\nat = [1700, 3500, 5200]\n";
         let times = parse(text).unwrap();
@@ -478,13 +573,13 @@ mod tests {
 
     #[test]
     fn the_table_is_the_quick_mode_with_the_rows_laid_over() {
-        let set = parse("fastest = [1500, 3100, 4727]\ngap = 20\n[[rival]]\nrival = 2\nat = [1600, 3300, 5000]\n")
+        let set = parse("fastest = [1500, 3100, 4727]\ngap = 20\n[[rival]]\nrival = 2\nat = [1600, 3300, 4770]\n")
             .unwrap();
         let table = rival_table(&set, 3).unwrap().unwrap();
         assert_eq!(table.len(), RIVALS);
         assert_eq!(table[0], [1500, 3100, 4727]);
         assert_eq!(table[1], [1520, 3120, 4747]);
-        assert_eq!(table[2], [1600, 3300, 5000]);
+        assert_eq!(table[2], [1600, 3300, 4770]);
         assert_eq!(table[89][2], 4727 + 89 * 20);
         // The stage's own count of places must be the file's.
         let why = rival_table(&set, 4).unwrap_err();
@@ -493,5 +588,16 @@ mod tests {
         let set = parse("fastest = [12000]").unwrap();
         assert_eq!(rival_table(&set, 1).unwrap().unwrap()[1], [13000]);
         assert_eq!(rival_table(&StageTimes::default(), 3).unwrap(), None);
+        // A row set by hand whose finish passes the next rival's is refused.
+        let set = parse("fastest = [1500, 3100, 4727]\ngap = 20\n[[rival]]\nrival = 2\nat = [1600, 3300, 6000]\n")
+            .unwrap();
+        let why = rival_table(&set, 3).unwrap_err();
+        assert!(
+            why.contains("rival 3's finish (4787) is before rival 2's (6000)"),
+            "{why}"
+        );
+        // The same finish as the next is allowed (a gap of 0 gives that too).
+        let set = parse("fastest = [1500, 3100, 4727]\ngap = 0").unwrap();
+        assert!(rival_table(&set, 3).is_ok());
     }
 }

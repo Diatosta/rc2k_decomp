@@ -258,7 +258,11 @@ pub enum NewKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewStageForm {
     pub kind: NewKind,
+    /// The stage's folder name: it follows the shown name until the player types one.
     pub name: String,
+    /// The folder name was typed (it no longer follows the shown name).
+    pub name_typed: bool,
+    /// The stage's name as the game shows it: the one name the form asks for.
     pub display: String,
     /// The checkpoints between the start line and the finish line, for a flat stage.
     pub span: i32,
@@ -282,7 +286,8 @@ impl Default for NewStageForm {
     fn default() -> Self {
         Self {
             kind: NewKind::Flat,
-            name: "new-stage".to_owned(),
+            name: rc2k_core::stage_edit::new_stage::folder_name_of("New Stage"),
+            name_typed: false,
             display: "New Stage".to_owned(),
             span: 120,
             create: false,
@@ -348,6 +353,9 @@ pub struct Editor {
     /// The stage as it was before each road line Apply that is still to be undone, and as it was
     /// after the ones undone (to redo), within a budget of bytes: the oldest are let go, and said.
     pub apply_history: rc2k_core::stage_edit::apply_history::History<ApplySnapshot>,
+    /// Whether a road line's Apply (or its undo or redo) changed the stage since the last save: the
+    /// session starts again with each, so it cannot tell.
+    pub road_work_unsaved: bool,
     /// Edits of the stage the last road line Apply could not place in the new stage.
     pub carry_notes: Vec<String>,
     /// How many edits the last Apply could not place (`carry_notes` lists the first of them).
@@ -608,6 +616,10 @@ pub struct Editor {
     pub outliner: super::outliner::State,
     /// The Rallies window: the rallies of the mod the edits are saved into.
     pub rallies: super::rallies_ui::State,
+    /// The "next step" strip's progress.
+    pub steps: super::steps::State,
+    /// A test drive was asked for: the frame saves, and the editor closes to race the stage.
+    pub test_drive: bool,
     /// The second view (F3).
     pub inset: super::inset::State,
     /// The first-run tour's notes and where the controls they point at were drawn.

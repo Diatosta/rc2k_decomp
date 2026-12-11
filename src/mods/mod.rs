@@ -2148,6 +2148,12 @@ pub fn apply_values(o: Owners<'static>) -> Result<(), Refused> {
 /// files were read for is read again, those of a mod whose files are not what they were included.
 /// Nothing while a replay's or a saved game's mods are in force or an event is played.
 pub fn rescan(o: Owners<'static>) -> Result<(), Refused> {
+    rescan_switching_on(o, &[])
+}
+
+/// `rescan`, where the mods of `on` are switched on (the editor made them, and they hold only what
+/// the player just made, or the player asked the editor to switch them on).
+pub fn rescan_switching_on(o: Owners<'static>, on: &[String]) -> Result<(), Refused> {
     {
         let guard = state();
         let Some(s) = guard.as_ref() else {
@@ -2180,7 +2186,7 @@ pub fn rescan(o: Owners<'static>) -> Result<(), Refused> {
         };
         let names: Vec<String> = folders.iter().map(|f| f.id.clone()).collect();
         let content = changed_content(&s.folders, &folders);
-        s.list = s.list.arranged(&names);
+        s.list = s.list.arranged(&names).switched_on(on);
         s.folders = folders;
         let values = resolved_values(&s.folders, &s.saved).0;
         (chosen_by(&s.folders, &s.list, &values), content)

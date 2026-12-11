@@ -527,6 +527,13 @@ impl flow::Game for Game<'_> {
             C::KeepStageBest => {
                 m::keep_stage_best::keep_stage_best(menus, self.owners.system, self.owners.data)?;
             }
+            // Its time enters no list, so nothing qualifies and the best-times page is not shown.
+            C::TimeTrialQualifies if crate::programs::race_setup::records_apart() => {
+                menus.screens.event.write().trial.qualifies = false;
+                crate::program_log::log(
+                    "menu: a changed race's time does not qualify for the best times",
+                );
+            }
             C::TimeTrialQualifies => {
                 m::time_trial_qualifies::time_trial_qualifies(
                     menus,

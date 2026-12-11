@@ -202,6 +202,11 @@ impl Wall {
     }
 }
 
+/// How far a new wall's points are taken to a ground corner, in millimetres: more than half the
+/// length of a road's faces, so a point laid beside a road finds a corner. (A wall saved without a
+/// reach keeps the old one.)
+const NEW_WALL_REACH: i32 = 5000;
+
 fn default_reach() -> i32 {
     super::lines_follow::DEFAULT_REACH
 }
@@ -214,7 +219,7 @@ impl Default for Wall {
             spacing: 4000,
             solid: true,
             snap: true,
-            reach: default_reach(),
+            reach: NEW_WALL_REACH,
             thickness: 0,
             top_texture: 0,
             stands: super::thick_wall::Stands::Centred,
@@ -557,6 +562,17 @@ impl Line {
                 }
                 if let Some(why) = r.problem(&self.label()) {
                     return Some(why);
+                }
+                // The timed places are the main road's: a split mark on a secondary road would
+                // never be used.
+                if !r.main
+                    && let Some(n) = self.points.iter().position(|p| p.split)
+                {
+                    return Some(format!(
+                        "{}, point {}: a split mark is on a secondary road, and only the main road has splits (take the mark off, or make this the main road)",
+                        self.label(),
+                        n + 1
+                    ));
                 }
                 for (n, p) in self.points.iter().enumerate() {
                     if let Some(why) = p.section.and_then(|s| {
@@ -1456,8 +1472,8 @@ fn build_wall_run(
     if let Some(why) = line.problem() {
         return Err(EditError::new(why));
     }
-    let followed = fence
-        .snap
+    // A line tied to a road is worked out from the road's own edge: it does not snap.
+    let followed = (fence.snap && line.tie.is_none())
         .then(|| wall_follow(line, fence, &CornerGraph::new(image, cuttable)));
     if let Some(f) = &followed
         && !f.refused.is_empty()
@@ -1639,7 +1655,7 @@ fn build_wall_run(
         }
         if cut.faces > 0 && cut.named > 0 {
             made.notes.push(format!(
-                "{} face(s) made again for the wall are named by {} marker(s) as the ground they stand on; those name face 0 now",
+                "{} face(s) of the ground were made again for the wall; {} marker(s) stood on them and now stand on the course's first face",
                 cut.faces, cut.named
             ));
         }

@@ -99,16 +99,19 @@ pub(super) fn game_name(o: Owners<'static>, course: u32) -> Result<Vec<u8>, BadI
     Ok(game_label(course, &name))
 }
 
-/// The list, in order: the game's stages the program found, the mods' stages, a new one.
-fn choices(present: impl Fn(u32) -> bool, targets: usize) -> Vec<Choice> {
-    COURSES
-        .iter()
-        .copied()
-        .filter(|&course| present(course))
-        .map(Choice::Game)
-        .chain((0..crate::mods::stages().len()).map(Choice::Mod))
+/// The list, in order: a new stage (the first row, one key press from the list's start), the
+/// game's stages the program found, the mods' stages, the modes' targets.
+fn choices(present: impl Fn(u32) -> bool, mods: usize, targets: usize) -> Vec<Choice> {
+    std::iter::once(Choice::New)
+        .chain(
+            COURSES
+                .iter()
+                .copied()
+                .filter(|&course| present(course))
+                .map(Choice::Game),
+        )
+        .chain((0..mods).map(Choice::Mod))
         .chain((0..targets).map(Choice::Mode))
-        .chain(std::iter::once(Choice::New))
         .collect()
 }
 
@@ -157,7 +160,7 @@ pub fn pick(
     last: Choice,
 ) -> Result<Option<Choice>, Refused> {
     let targets = mode_targets(o);
-    let all = choices(present, targets.len());
+    let all = choices(present, crate::mods::stages().len(), targets.len());
     if all.len() > SLOTS {
         return Err(BadInput("more stages than the list has slots").into());
     }
@@ -188,6 +191,10 @@ pub fn pick(
     crate::screens::best_scores::set_list_pages(Some(all.len().div_ceil(PER_PAGE) as u32));
     let slot = crate::menu::replay_slot_loop::replay_slot_loop(o, false);
     crate::screens::best_scores::set_list_pages(None);
+    // The slots the list had greyed are the replays' again.
+    for item in 1..=PER_PAGE as u32 {
+        crate::menu::disable_item::set_item(o.menus, item, true)?;
+    }
     replays.names.write(&held.0);
     replays.kinds.write(&held.1);
     labels.set(held.2);
@@ -207,5 +214,21 @@ mod tests {
         assert_eq!(page_of(&all, Choice::Mod(20)), 1);
         assert_eq!(page_of(&all, Choice::Mod(44)), 2);
         assert_eq!(page_of(&all, Choice::New), 0);
+    }
+
+    #[test]
+    fn a_new_stage_is_the_first_row() {
+        let all = choices(|course| course == 0x15 || course == 0x16, 2, 1);
+        assert_eq!(
+            all,
+            [
+                Choice::New,
+                Choice::Game(0x15),
+                Choice::Game(0x16),
+                Choice::Mod(0),
+                Choice::Mod(1),
+                Choice::Mode(0)
+            ]
+        );
     }
 }

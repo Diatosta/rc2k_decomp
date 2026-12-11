@@ -29,7 +29,16 @@ pub fn draw_distance_settings(course: &Course) {
     prefs.fog_low = prefs.fog_low_by_level[level];
     prefs.fog_high = prefs.fog_high_by_level[level];
     prefs.nearer = prefs.nearer_by_level[level];
+    // A free camera (the editors') looks at the stage from any height, and the stage seen from above
+    // is cut off where a car's view ends: it sees as far as the grid and the fog table allow.
+    if super::course_view::FREE_VIEW.load(std::sync::atomic::Ordering::Relaxed) {
+        prefs.grid_reach = prefs.grid_reach.max(FREE_VIEW_REACH);
+    }
 }
+
+/// The grid reach of a free camera: half the course grid's side, the most the grid holds (and the
+/// most the fog table has room for: its length is the view's depth, 32 to a reach, times 8).
+const FREE_VIEW_REACH: u32 = rc2k_core::race::frame::GRID_SIDE / 2;
 
 /// Samples the 64 x 64 byte map `map` bytes into `noise_bytes` at `car`'s camera place
 /// (`car.camera_position` x and z: the top byte the cell, the next two the fraction): the four

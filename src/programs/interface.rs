@@ -31,7 +31,7 @@ use rc2k_core::programs::interface::reply::{Decoded, ReplyContext, decode_reply}
 use rc2k_core::programs::key::{Digest, ModuleHash};
 use rc2k_core::programs::limits::{MAX_LOG_LINE_BYTES, MAX_LOG_LINES};
 use rc2k_core::programs::save_pace::SavePace;
-use rc2k_core::programs::store::SharedStore;
+use rc2k_core::programs::store::{Claim, SharedStore};
 use rc2k_program::api::{API_VERSION, log_level};
 use rc2k_program::editor::calls::EditorCallIn;
 use rc2k_program::editor::event::EditorEvent;
@@ -536,10 +536,18 @@ impl InterfaceHost {
             sources(&spec.mod_id).map_err(|e| format!("the game's content cannot be read: {e}"))?;
         let mut host = Host::new((spec.files)(), Arc::new(Control::new()));
         let store = match &spec.store {
-            Some(file) => Some(
-                file.open()
-                    .map_err(|why| format!("the mod's data is refused: {why}"))?,
-            ),
+            Some(file) => {
+                let (store, claim) = file
+                    .open(&spec.mod_name)
+                    .map_err(|why| format!("the mod's data is refused: {why}"))?;
+                if let Claim::Foreign(previous) = claim {
+                    super::session::notice(&format!(
+                        "The mod {} (id {}) found saved data written by a mod called {previous} with the same id, and uses it. If they are two mods, give one of them another id.",
+                        spec.mod_name, spec.mod_id
+                    ));
+                }
+                Some(store)
+            }
             None => None,
         };
         if let Some(store) = &store {

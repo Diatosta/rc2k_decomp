@@ -2,6 +2,8 @@
 //! number); it is not drawn, the moves along its links pass it by, and the carousel has no entry
 //! for it:
 //! - without network play (the web build) the main menu's network item;
+//! - the rally modes menu has three items for the entries of the mods' programs, and those past
+//!   the entries there are;
 //! - the arcade's level choice has six items for the mods' levels, a page at a time, and those past
 //!   the levels of the page shown.
 
@@ -20,6 +22,7 @@ pub fn hidden(item: &MenuItem) -> bool {
         ItemFn::ModArcade(n) => {
             crate::menu::arcade_levels::mod_level_hidden(FIRST_MOD_LEVEL + u32::from(n))
         }
+        ItemFn::ModRallyMode(n) => crate::menu::rally_modes::hidden(n),
         _ => false,
     }
 }

@@ -241,13 +241,26 @@ pub enum Cmd {
     Shelf,
     Browser,
     Rallies,
+    StageDetails,
+    SectionsWindow,
+    OutlinerWindow,
+    MessagesWindow,
+    JunctionsWindow,
+    NewStageWindow,
+    MakeMap,
+    ApplyLine,
+    StartRoad,
+    StartWalls,
+    StartPoles,
     BiggerInterface,
     SmallerInterface,
     ResetInterface,
+    TestDrive,
+    NextSteps,
 }
 
 /// How many commands there are.
-pub const COUNT: usize = Cmd::ResetInterface as usize + 1;
+pub const COUNT: usize = Cmd::NextSteps as usize + 1;
 
 use Group::{Camera, Edit, File, Interface, Light, Picture, Tools, View, Windows};
 
@@ -646,6 +659,83 @@ pub const TABLE: [Info; COUNT] = [
         "shows or hides the window that makes the mod's rallies (the stages of each, in order)",
     ),
     info(
+        Cmd::StageDetails,
+        "Stage details window",
+        Windows,
+        None,
+        "shows or hides the window with the stage's page, times and classes",
+    ),
+    info(
+        Cmd::SectionsWindow,
+        "Sections window",
+        Windows,
+        None,
+        "shows or hides the window with the stage's look along its route (light, fog, weather, sky)",
+    ),
+    info(
+        Cmd::OutlinerWindow,
+        "Outliner",
+        Windows,
+        None,
+        "shows or hides the outliner (F4): everything made, by group",
+    ),
+    info(
+        Cmd::MessagesWindow,
+        "Messages window",
+        Windows,
+        None,
+        "shows or hides the window with the editor's last messages and refusals",
+    ),
+    info(
+        Cmd::JunctionsWindow,
+        "Junctions window",
+        Windows,
+        None,
+        "shows or hides the palette that places a T, a crossroads, a square corner or a bend on the chosen road point",
+    ),
+    info(
+        Cmd::NewStageWindow,
+        "New stage window",
+        Windows,
+        None,
+        "shows or hides the window that makes a new stage of a mod from the stage open",
+    ),
+    info(
+        Cmd::MakeMap,
+        "Make the stage's map",
+        File,
+        None,
+        "draws the stage from above as the game's maps are drawn and shows it (the stage must be saved to write it)",
+    ),
+    info(
+        Cmd::ApplyLine,
+        "Apply the line",
+        Tools,
+        None,
+        "builds the line being edited (the Lines tool; Enter does it in the view)",
+    ),
+    info(
+        Cmd::StartRoad,
+        "Next line is the road",
+        Tools,
+        None,
+        "the Lines tool is up and the next click starts the road line",
+    ),
+    info(
+        Cmd::StartWalls,
+        "Next line is a wall",
+        Tools,
+        None,
+        "the Lines tool is up and the next click starts a wall line",
+    ),
+    info(
+        Cmd::StartPoles,
+        "Next line is poles",
+        Tools,
+        None,
+        "the Lines tool is up and the next click starts a row of poles",
+    ),
+    info(
         Cmd::BiggerInterface,
         "Bigger interface",
         Interface,
@@ -665,6 +755,20 @@ pub const TABLE: [Info; COUNT] = [
         Interface,
         Some(Chord::ctrl("0")),
         "puts the interface scale back",
+    ),
+    info(
+        Cmd::TestDrive,
+        "Test drive",
+        File,
+        Some(Chord::plain("F9")),
+        "saves, then races the stage as a time trial from the checkpoint nearest the camera (the start line when the camera is away from the road); Esc comes back to the editor",
+    ),
+    info(
+        Cmd::NextSteps,
+        "Next-step strip",
+        Windows,
+        None,
+        "shows or hides the strip along the top of the view: road, details, map, rally, mod on, test drive",
     ),
 ];
 

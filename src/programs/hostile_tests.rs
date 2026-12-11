@@ -10,6 +10,7 @@ use rc2k_core::programs::host::{FileError, Files, Host};
 use rc2k_core::programs::limits::{
     MAX_FUNCTIONS, MAX_LOG_LINE_BYTES, MAX_LOG_LINES, MAX_MODULE_BYTES, MAX_TABLE_ELEMENTS,
 };
+use rc2k_core::programs::store::{ModStore, SharedStore};
 use rc2k_program::api::HostError;
 use rc2k_program::kind::Kind;
 use std::sync::Arc;
@@ -22,6 +23,8 @@ const TWO_PAGES: u32 = 2 * 65536;
 /// The parts of a module of API 2 (all six imports) a test replaces.
 struct Guest<'a> {
     memory: &'a str,
+    /// The data that is the block `rc2k_init` answers with: the kinds of handler it registers.
+    handlers: &'a str,
     /// The body of `rc2k_api`.
     api: &'a str,
     /// The body of `rc2k_alloc` (`$n`, with the local `$p`).
@@ -37,6 +40,7 @@ impl Default for Guest<'_> {
     fn default() -> Self {
         Self {
             memory: "(memory (export \"memory\") 2)",
+            handlers: HANDLERS,
             api: "i32.const 2",
             alloc: "global.get $brk local.set $p
                 global.get $brk local.get $n i32.add global.set $brk
@@ -53,6 +57,7 @@ impl Guest<'_> {
     fn wasm(&self) -> Vec<u8> {
         let Guest {
             memory,
+            handlers,
             api,
             alloc,
             free,
@@ -68,8 +73,11 @@ impl Guest<'_> {
   (import "rc2k" "progress" (func $progress (param i32 i32) (result i32)))
   (import "rc2k" "fail" (func $fail (param i32 i32) (result i32)))
   (import "rc2k" "query" (func $query (param i32 i32 i32 i32 i32 i32) (result i32)))
+  (import "rc2k" "store_get" (func $store_get (param i32 i32 i32 i32) (result i32)))
+  (import "rc2k" "store_put" (func $store_put (param i32 i32 i32 i32) (result i32)))
+  (import "rc2k" "store_delete" (func $store_delete (param i32 i32) (result i32)))
   {memory}
-  {HANDLERS}
+  {handlers}
   (data (i32.const 1024) "{LEVEL}")
   (global $brk (mut i32) (i32.const 4096))
   (func (export "rc2k_api") (result i32) {api})
@@ -658,4 +666,143 @@ fn the_games_work_for_a_program_stops_when_the_player_cancels() {
     canceller.join().unwrap();
     assert!(started.elapsed() < Duration::from_secs(5));
     assert!(loads.load(Ordering::Relaxed) <= 20);
+}
+
+/// The handlers' block of a program that registers the interface kind only.
+const INTERFACE_HANDLERS: &str =
+    r#"(data (i32.const 2048) "RC2P\01\00\00\00\81\00\04\00\00\00\02\00\00\00")"#;
+
+/// An interface program whose handler is `call`, with a store the test keeps hold of.
+fn instance_with_store(call: &str) -> (Box<dyn ProgramInstance>, SharedStore) {
+    let guest = Guest {
+        call,
+        handlers: INTERFACE_HANDLERS,
+        ..Guest::default()
+    };
+    let store = SharedStore::new(ModStore::new());
+    let mut host = Host::new(Box::new(NoFiles), Arc::new(Control::new()));
+    host.set_store(store.clone());
+    let mut instance = Interpreter::new()
+        .instantiate(&guest.wasm(), 2, host, quick())
+        .unwrap();
+    instance.init().unwrap();
+    (instance, store)
+}
+
+/// The calls of a store with their ranges taken from the call's input (a pointer and a length).
+fn store_calls_with_input_ranges() -> [(&'static str, String); 5] {
+    const P: &str = "(i32.load (local.get $in))";
+    const L: &str = "(i32.load offset=4 (local.get $in))";
+    [
+        (
+            "store_get's key",
+            format!("(call $store_get {P} {L} (i32.const 2048) (i32.const 16))"),
+        ),
+        (
+            "store_get's destination",
+            format!("(call $store_get (i32.const 1024) (i32.const 4) {P} {L})"),
+        ),
+        (
+            "store_put's key",
+            format!("(call $store_put {P} {L} (i32.const 1024) (i32.const 4))"),
+        ),
+        (
+            "store_put's value",
+            format!("(call $store_put (i32.const 1024) (i32.const 4) {P} {L})"),
+        ),
+        (
+            "store_delete's key",
+            format!("(call $store_delete {P} {L})"),
+        ),
+    ]
+}
+
+#[test]
+fn every_store_call_refuses_a_range_outside_the_memory() {
+    let ranges: [(u32, u32); 6] = [
+        (TWO_PAGES, 1),
+        (TWO_PAGES - 1, 2),
+        (0xFFFF_FFF0, 0x20),
+        (0, u32::MAX),
+        (u32::MAX, u32::MAX),
+        (0x8000_0000, 0x8000_0000),
+    ];
+    for (what, call) in store_calls_with_input_ranges() {
+        let (mut instance, store) = instance_with_store(&call);
+        for (ptr, len) in ranges {
+            let mut input = ptr.to_le_bytes().to_vec();
+            input.extend_from_slice(&len.to_le_bytes());
+            assert_eq!(
+                status_of(instance.call(Kind::Interface, &input)),
+                HostError::BadRange.code(),
+                "{what} at {ptr:#x} + {len:#x}"
+            );
+        }
+        assert!(store.lock().is_empty(), "{what} wrote nothing");
+    }
+}
+
+#[test]
+fn a_course_builder_has_no_store_whatever_it_asks() {
+    // A builder's host is given no store: a store call with ranges inside the memory is refused.
+    for (what, call) in store_calls_with_input_ranges() {
+        let guest = Guest {
+            call: &call,
+            ..Guest::default()
+        };
+        let mut input = 1024u32.to_le_bytes().to_vec();
+        input.extend_from_slice(&4u32.to_le_bytes());
+        assert_eq!(
+            status_of(guest.run(&input, quick())),
+            HostError::NotAllowed.code(),
+            "{what}"
+        );
+    }
+}
+
+/// Writes 100 keys of three letters each, one byte of value, and answers with the last write's
+/// result.
+const WRITES_KEYS: &str = "(local $n i32) (local $r i32)
+      (i32.store8 (i32.const 3072) (i32.const 120))
+      (loop $l
+        (i32.store8 (i32.const 3073) (i32.add (i32.const 97) (i32.and (local.get $n) (i32.const 15))))
+        (i32.store8 (i32.const 3074)
+          (i32.add (i32.const 97) (i32.and (i32.shr_u (local.get $n) (i32.const 4)) (i32.const 15))))
+        (local.set $r (call $store_put (i32.const 3072) (i32.const 3) (i32.const 3072) (i32.const 1)))
+        (local.set $n (i32.add (local.get $n) (i32.const 1)))
+        (br_if $l (i32.lt_u (local.get $n) (i32.const 100))))
+      (local.get $r)";
+
+#[test]
+fn a_program_that_writes_its_store_without_end_stops_at_the_calls_writes() {
+    let (mut instance, store) = instance_with_store(WRITES_KEYS);
+    assert_eq!(
+        status_of(instance.call(Kind::Interface, b"")),
+        HostError::Quota.code()
+    );
+    assert_eq!(
+        store.lock().len(),
+        rc2k_core::programs::store::MAX_WRITES_PER_CALL as usize,
+        "no more than a call may write is kept, the rest is refused"
+    );
+    // The call is undone as a whole when the game says it ended badly.
+    store.lock().rollback();
+    assert!(store.lock().is_empty());
+}
+
+#[test]
+fn a_key_that_is_not_one_and_a_value_too_long_for_the_store_are_refused_and_change_nothing() {
+    // The key is a capital and a NUL; the value is the whole of the memory's second page.
+    let put_capital_key = "(i32.store8 (i32.const 3072) (i32.const 65))
+      (call $store_put (i32.const 3072) (i32.const 2) (i32.const 3072) (i32.const 1))";
+    let put_long_value =
+        "(call $store_put (i32.const 1024) (i32.const 1) (i32.const 0) (i32.const 65536))";
+    for (call, want) in [
+        (put_capital_key, HostError::BadArgument),
+        (put_long_value, HostError::TooBig),
+    ] {
+        let (mut instance, store) = instance_with_store(call);
+        assert_eq!(status_of(instance.call(Kind::Interface, b"")), want.code());
+        assert!(store.lock().is_empty(), "{call}");
+    }
 }

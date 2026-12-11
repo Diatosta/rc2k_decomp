@@ -47,9 +47,7 @@ pub trait Source {
     fn progress(&mut self, done: u32, total: u32) -> Result<(), String>;
 }
 
-/// The first number a stage of a mod has in a route's documents: its place in the course (from 1)
-/// after this. The game's own stages are numbered 1 to 99, so no number is two stages'.
-pub const MOD_STAGE_NUMBER_FROM: u32 = 100;
+pub use crate::stage_names::MOD_STAGE_NUMBER_FROM;
 
 /// What an extended course file (the mods' format with room for more textures) starts with.
 const EXTENDED_COURSE_MAGIC: &[u8] = b"RC2X";
@@ -123,6 +121,20 @@ impl Request {
             Some(name) if name.ends_with("_back") => Direction::Backward,
             _ => Direction::Forward,
         }
+    }
+
+    /// The mod stages of the course, by the numbers they have in this run and their ids: what a
+    /// document names them by (`stage_names`).
+    pub fn stage_names(&self) -> Result<crate::stage_names::StageNames, String> {
+        let mut mods: Vec<(u32, String)> = Vec::new();
+        for (id, source) in self.ids().into_iter().zip(&self.sources) {
+            if let StageSource::Mod { name, .. } = source
+                && !mods.iter().any(|(n, _)| *n == id)
+            {
+                mods.push((id, name.clone()));
+            }
+        }
+        crate::stage_names::StageNames::new(mods)
     }
 
     /// The game's stage each tag is driven as (a stage of a mod: its base stage).
@@ -413,7 +425,13 @@ fn origins_of(
             return Err("the course has more sources of faces than the game lists".into());
         }
         stages.push(number);
-        sources.push(course_joins::stage_label(number, way, extended));
+        let id = crate::stage_names::id_in_force(course_joins::identity_of(number));
+        sources.push(course_joins::stage_label(
+            number,
+            id.as_deref(),
+            way,
+            extended,
+        ));
     }
     let mut faces = Vec::with_capacity(origins.len());
     for (n, origin) in origins.iter().enumerate() {
@@ -629,6 +647,13 @@ fn read_document(source: &mut dyn Source, target: &str) -> Result<Vec<DocEntry>,
 /// gives the target and, in the first phase, the entries that shape the build and, in the second,
 /// the first phase's output with the entries applied after it.
 pub fn run(source: &mut dyn Source, input: &[u8]) -> Result<Vec<u8>, String> {
+    // The documents name a mod's stages by their ids; the course in hand says which numbers they
+    // have in this run.
+    let names = Request::parse(input)?.stage_names()?;
+    names.in_force(|| run_in_force(source, input))
+}
+
+fn run_in_force(source: &mut dyn Source, input: &[u8]) -> Result<Vec<u8>, String> {
     match EditorBuildIn::parse(input)? {
         None => {
             let request = Request::parse(input)?;
@@ -1408,6 +1433,10 @@ mod tests {
         );
         assert_eq!(request.document.as_deref(), Some("tours__three_fwd"));
         assert_eq!(request.direction(), Some(Direction::Forward));
+        // The documents name the mod's stage by its id, whatever number the run gives it.
+        let names = request.stage_names().unwrap();
+        assert_eq!(names.text_of(103).unwrap(), "flat");
+        assert_eq!(names.tag_of("flat").unwrap(), 103);
         // A stage of the game twice, one stage, and more than 64 are refused.
         assert!(Request::parse(&input(&[(41, 0), (41, 0)], REVISION)).is_err());
         assert!(Request::parse(&input(&[(41, 0)], REVISION)).is_err());
@@ -1417,6 +1446,55 @@ mod tests {
                 .unwrap_err()
                 .contains("more than the 64")
         );
+    }
+
+    /// A course of a dozen stages of mods, one of them driven twice, among the game's: each has its
+    /// own number, the documents name each by its id and read the repeat back as the repeat.
+    #[test]
+    fn a_course_of_twelve_mod_stages_names_each_by_its_id_and_a_repeat_as_a_repeat() {
+        let mut block = BlockWriter::new();
+        block.record_u32(tag::IN_REVISION, REVISION);
+        let mut places: Vec<(u32, Option<String>)> = vec![(41, None)];
+        for n in 1..=12u32 {
+            places.push((20 + n % 5 + 1, Some(format!("stage-{n}"))));
+            if n % 4 == 0 {
+                places.push((42 + n / 4, None));
+            }
+        }
+        places.push((22, Some("stage-3".to_owned())));
+        for (place, name) in &places {
+            let mut data = place.to_le_bytes().to_vec();
+            data.push(0);
+            if let Some(name) = name {
+                data.push(name.len() as u8);
+                data.extend_from_slice(name.as_bytes());
+            }
+            block.record(tag::IN_STAGE, &data).unwrap();
+        }
+        let request = Request::parse(&block.finish()).unwrap();
+        let names = request.stage_names().unwrap();
+        let mut seen = Vec::new();
+        for (at, (_, name)) in places.iter().enumerate() {
+            let Some(name) = name else { continue };
+            let tag = request.places[at];
+            let text = names.text_of(tag).unwrap();
+            assert_eq!(names.tag_of(&text).unwrap(), tag, "{name} at {at}");
+            if seen.contains(name) {
+                assert_eq!(text, format!("{name}#1"), "the repeat");
+            } else {
+                assert_eq!(&text, name);
+                seen.push(name.clone());
+            }
+        }
+        assert_eq!(seen.len(), 12);
+        let mut numbers: Vec<u32> = request
+            .ids()
+            .into_iter()
+            .filter(|&n| n > MOD_STAGE_NUMBER_FROM)
+            .collect();
+        numbers.sort_unstable();
+        numbers.dedup();
+        assert_eq!(numbers.len(), 12, "twelve stages, twelve numbers");
     }
 
     #[test]

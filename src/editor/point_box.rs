@@ -7,7 +7,8 @@
 
 use super::panel::Screen;
 use super::state::{Editor, Tool};
-use crate::platform::ffi::imgui::ui::{Condition, ItemHoveredFlags, Ui, WindowFlags};
+use crate::platform::ffi::imgui::ui::{Condition, ItemFlags, ItemHoveredFlags, Ui, WindowFlags};
+use rc2k_core::stage_edit::box_place;
 use rc2k_core::stage_edit::junction_place::{self, Junction, KERB_RADIUS, Side};
 use rc2k_core::stage_edit::line_tool::{self, ReachSide};
 use rc2k_core::stage_edit::lines::{Line, Spec};
@@ -16,8 +17,6 @@ use rc2k_core::stage_edit::road_line::{self, Road, point_facts};
 use rc2k_core::stage_edit::road_looks::{PictureTurn, PictureTurns, Strip};
 use rc2k_core::stage_edit::ui_scale::UiSettings;
 
-/// The colour of a refusal.
-const REFUSED: [f32; 4] = [1.0, 0.45, 0.4, 1.0];
 /// How far from the point the box stands, in font heights, and its width (the display edge keeps it).
 const OFFSET: f32 = 1.4;
 const WIDTH: f32 = 22.0;
@@ -27,20 +26,18 @@ const TURN_LINE: f32 = 1.7;
 /// The room a slider under a field takes, in font heights, and its width.
 const SLIDER_LINE: f32 = 1.7;
 const SLIDER_WIDTH: f32 = 18.0;
-/// The room a refusal under the fields takes, in font heights.
-const REFUSAL_LINES: f32 = 6.0;
 
 /// The state of the box and the palette.
 pub struct PointBox {
-    /// Where the chosen road point is in the window (set each frame the view is drawn).
+    /// Where the chosen road point is in the window (set each frame the view is drawn), and the
+    /// direction the line runs there.
     at: Option<[f32; 2]>,
+    heading: [f32; 2],
     /// F2 asked for the first field.
     pub focus: bool,
     /// The side a T's side road leaves on, and the kerb radius a junction is given, in metres.
     side: Side,
     kerb: f64,
-    /// Why a palette button the mouse is on cannot be used (shown at the point).
-    refusal: Option<String>,
     /// The slider being dragged (its id) and where it stands, in metres, until it is let go.
     drag: Option<(&'static str, f32)>,
 }
@@ -49,10 +46,10 @@ impl Default for PointBox {
     fn default() -> Self {
         Self {
             at: None,
+            heading: [0.0; 2],
             focus: false,
             side: Side::Right,
             kerb: f64::from(KERB_RADIUS) / 1000.0,
-            refusal: None,
             drag: None,
         }
     }
@@ -76,22 +73,35 @@ fn chosen_road_point(editor: &Editor) -> Option<(&Line, Road, usize)> {
 
 /// Finds where the chosen point is in the view this frame (the box follows it).
 pub(super) fn track(screen: &Screen, editor: &mut Editor) {
-    let at = chosen_road_point(editor).and_then(|(line, _, k)| {
+    let found = chosen_road_point(editor).and_then(|(line, _, k)| {
         let ground = super::lines::ground_of_ref(editor);
         let shown = super::lines::shown_points(editor, line);
-        super::lines::on_window(screen, &ground, shown.get(k)?)
+        let here = super::lines::on_window(screen, &ground, shown.get(k)?)?;
+        // The line's direction here, from the point before to the point after.
+        let near = |at: Option<usize>| {
+            at.and_then(|i| shown.get(i))
+                .and_then(|p| super::lines::on_window(screen, &ground, p))
+        };
+        let (before, after) = (near(k.checked_sub(1)), near(Some(k + 1)));
+        let heading = match (before, after) {
+            (Some(a), Some(b)) => [b[0] - a[0], b[1] - a[1]],
+            (Some(a), None) => [here[0] - a[0], here[1] - a[1]],
+            (None, Some(b)) => [b[0] - here[0], b[1] - here[1]],
+            (None, None) => [0.0; 2],
+        };
+        Some((here, heading))
     });
-    editor.lines.point_box.at = at;
+    editor.lines.point_box.at = found.map(|f| f.0);
+    editor.lines.point_box.heading = found.map_or([0.0; 2], |f| f.1);
 }
 
 /// The two windows.
-pub(super) fn windows(ui: &Ui, editor: &mut Editor) {
+pub(super) fn windows(ui: &Ui, editor: &mut Editor, free: box_place::Area) {
     if editor.tool != Tool::Line {
         return;
     }
     palette(ui, editor);
-    fields(ui, editor);
-    editor.lines.point_box.refusal = None;
+    fields(ui, editor, free);
 }
 
 /// What the box edits: the fields' values now, read from the line.
@@ -139,7 +149,7 @@ fn values_of(line: &Line, road: Road, k: usize) -> Option<Values> {
 }
 
 /// The box beside the chosen road point.
-fn fields(ui: &Ui, editor: &mut Editor) {
+fn fields(ui: &Ui, editor: &mut Editor, free: box_place::Area) {
     let Some(at) = editor.lines.point_box.at else {
         return;
     };
@@ -147,37 +157,14 @@ fn fields(ui: &Ui, editor: &mut Editor) {
         return;
     };
     let size = ui.current_font_size();
-    let [width, height] = ui.io().display_size();
-    let refusal = editor.lines.point_box.refusal.clone().or_else(|| {
-        editor
-            .lines
-            .preview
-            .on
-            .then(|| editor.lines.preview.problem().map(str::to_owned))
-            .flatten()
-    });
-    // Right of the point and below it; left of it when the display's edge is in the way.
-    let right = at[0] + size * OFFSET;
-    let place = [
-        if right + size * WIDTH > width {
-            (at[0] - size * OFFSET - size * WIDTH).max(0.0)
-        } else {
-            right
-        },
-        // A refusal under the fields makes the box taller.
-        (at[1] + size * OFFSET)
-            .min(
-                height
-                    - size
-                        * (HEIGHT
-                            + if refusal.is_some() {
-                                REFUSAL_LINES
-                            } else {
-                                0.0
-                            }),
-            )
-            .max(0.0),
-    ];
+    // Across the road from the point, inside the free part of the view.
+    let place = box_place::place(
+        at,
+        editor.lines.point_box.heading,
+        [size * WIDTH, size * HEIGHT],
+        size * OFFSET,
+        free,
+    );
     // F2 opens the box (the player's choice is kept in the interface settings).
     let mut settings = super::interface::settings();
     if editor.lines.point_box.focus && !settings.point_box_open {
@@ -224,14 +211,14 @@ fn fields(ui: &Ui, editor: &mut Editor) {
                     edits.push(Edit::Height(None));
                 }
                 if ui.is_item_hovered() {
-                    ui.tooltip_text("Let the height go: the road's height is worked out again.");
+                    super::hint::tip(ui, "Let the height go: the road's height is worked out again.");
                 }
                 let mut slope = !values.bump;
                 if ui.checkbox("Slope to the next##boxslope", &mut slope) {
                     edits.push(Edit::Bump(!slope));
                 }
                 if ui.is_item_hovered() {
-                    ui.tooltip_text(
+                    super::hint::tip(ui,
                         "On: the road runs smoothly through this height to the next points that fix one. Off (a bump): the height eases back to what the road would have without it, over the reach each side.",
                     );
                 }
@@ -307,10 +294,6 @@ fn fields(ui: &Ui, editor: &mut Editor) {
                     values.way
                 ));
             }
-            if let Some(why) = &refusal {
-                let _wrap = ui.push_text_wrap_pos(size * (WIDTH - 2.0));
-                ui.text_colored(REFUSED, why);
-            }
         });
     if !open {
         super::interface::change(UiSettings {
@@ -341,7 +324,7 @@ fn tab(ui: &Ui, place: [f32; 2], label: &str) -> bool {
         .build(|| {
             clicked = ui.small_button(format!("{label} +##opentab"));
             if ui.is_item_hovered() {
-                ui.tooltip_text("Open the box with this point's numbers (F2).");
+                super::hint::tip(ui, "Open the box with this point's numbers (F2).");
             }
         });
     clicked
@@ -374,6 +357,9 @@ fn slider(
         _ => shown.clamp(range.0, range.1) as f32,
     };
     ui.set_next_item_width(ui.current_font_size() * SLIDER_WIDTH);
+    // Tab goes from field to field: a slider reached by Tab would turn into a text box holding the
+    // rounded old value and write it back.
+    let _no_tab = ui.push_item_flag(ItemFlags::NO_TAB_STOP, true);
     let moved = ui
         .slider_config(format!("##{id}slider"), range.0 as f32, range.1 as f32)
         .try_display_format("%.1f m")
@@ -431,7 +417,6 @@ fn palette(ui: &Ui, editor: &mut Editor) {
     let target = chosen_road_point(editor).map(|(l, _, k)| (l.id, k));
     let size = ui.current_font_size();
     let mut chosen: Option<Junction> = None;
-    let mut refusal: Option<String> = None;
     let state = &mut editor.lines.point_box;
     let (mut side, mut kerb) = (state.side, state.kerb);
     // Folded or open as the player left it (the fold arrow is the window's own).
@@ -464,10 +449,9 @@ fn palette(ui: &Ui, editor: &mut Editor) {
                 if let Some(why) = &reason
                     && ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED)
                 {
-                    ui.tooltip_text(why);
-                    refusal = Some(why.clone());
+                    super::hint::tip(ui, why);
                 } else if reason.is_none() && ui.is_item_hovered() {
-                    ui.tooltip_text(describe(junction));
+                    super::hint::tip(ui, describe(junction));
                 }
                 if pressed && reason.is_none() {
                     chosen = Some(junction);
@@ -475,7 +459,7 @@ fn palette(ui: &Ui, editor: &mut Editor) {
                 ui.same_line();
             }
             ui.new_line();
-            ui.text("A T on a straight road leaves on");
+            ui.text("A T or a fork on a straight road leaves on");
             for (s, name) in [(Side::Left, "Left"), (Side::Right, "Right")] {
                 ui.same_line();
                 if ui.radio_button_bool(format!("{name}##junction_side"), side == s) {
@@ -495,9 +479,6 @@ fn palette(ui: &Ui, editor: &mut Editor) {
     let state = &mut editor.lines.point_box;
     state.side = side;
     state.kerb = kerb;
-    if refusal.is_some() {
-        state.refusal = refusal;
-    }
     if let (Some(junction), Some((id, k))) = (chosen, target) {
         place(editor, id, k, junction);
     }
@@ -508,6 +489,9 @@ fn describe(junction: Junction) -> &'static str {
     match junction {
         Junction::T => {
             "A side road leaves the chosen point. On a straight road it leaves to the side chosen below; on a road that turns here the point is a square corner and the side road goes straight on. Drag its end point to lead it where you want."
+        }
+        Junction::Fork => {
+            "A side road peels off a straight road at a shallow angle and runs beside it: the two share a widening carriageway and part round the rounded nose of a gore. Drag its end point to lead it where you want."
         }
         Junction::Crossroads => {
             "Side roads leave both sides of the chosen point of a road that is straight there. Drag their end points."

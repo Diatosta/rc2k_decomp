@@ -157,15 +157,22 @@ pub fn is_extended(ids: &[u32], ways: &[Direction]) -> bool {
         || ways.iter().any(|&w| w != ways[0])
 }
 
-/// The label of the faces that came from the stage at a place of the course (`stage 41`; in an
-/// extended course a stage driven backwards has ` reversed` after it).
-pub fn stage_label(tag: u32, way: Direction, extended: bool) -> String {
-    if extended && way == Direction::Backward {
-        format!("stage {tag} reversed")
-    } else {
-        format!("stage {tag}")
+/// The label of the faces that came from the stage at a place of the course (`stage 41`; a stage
+/// of a mod has its id after the number, `stage 101 (night)`; in an extended course a stage driven
+/// backwards has ` reversed` after it).
+pub fn stage_label(tag: u32, id: Option<&str>, way: Direction, extended: bool) -> String {
+    let mut label = format!("stage {tag}");
+    if let Some(id) = id {
+        label.push_str(&format!(" ({id})"));
     }
+    if extended && way == Direction::Backward {
+        label.push_str(REVERSED);
+    }
+    label
 }
+
+/// What a label of a reversed stage has after it.
+const REVERSED: &str = " reversed";
 
 /// What a label of a stage that is not driven in the course has after the stage's number: faces
 /// of such a stage may still be in the course (a join's corrections name them), and the places
@@ -180,11 +187,33 @@ pub fn outside_label(tag: u32) -> String {
 
 /// The stage's tag and way a label names (`stage_label`, `outside_label`). None: not a stage's label.
 pub fn parse_label(label: &str) -> Option<(u32, Direction)> {
+    let (rest, way) = split_label(label)?;
+    let (tag, _) = split_id(rest);
+    Some((tag.parse().ok()?, way))
+}
+
+/// The id of the mod stage a label names (`stage 101 (night)`). None: a stage of the game, or not a
+/// stage's label.
+pub fn label_id(label: &str) -> Option<&str> {
+    let (rest, _) = split_label(label)?;
+    split_id(rest).1
+}
+
+/// The part of a label after `stage ` without the endings, and the way the ending says.
+fn split_label(label: &str) -> Option<(&str, Direction)> {
     let label = label.strip_suffix(OUTSIDE).unwrap_or(label);
     let rest = label.strip_prefix("stage ")?;
-    match rest.strip_suffix(" reversed") {
-        Some(tag) => Some((tag.parse().ok()?, Direction::Backward)),
-        None => Some((rest.parse().ok()?, Direction::Forward)),
+    Some(match rest.strip_suffix(REVERSED) {
+        Some(rest) => (rest, Direction::Backward),
+        None => (rest, Direction::Forward),
+    })
+}
+
+/// A label's tag text and the id in brackets after it, if it has one.
+fn split_id(rest: &str) -> (&str, Option<&str>) {
+    match rest.split_once(" (") {
+        Some((tag, id)) => (tag, id.strip_suffix(')')),
+        None => (rest, None),
     }
 }
 
@@ -269,11 +298,29 @@ mod tests {
         assert!(!is_extended(&[41, 42, 43], &[Backward; 3]));
         assert!(is_extended(&[41, 42, 41], &[Forward; 3]));
         assert!(is_extended(&[41, 42, 43], &[Forward, Backward, Forward]));
-        assert_eq!(stage_label(41, Backward, false), "stage 41");
-        assert_eq!(stage_label(1041, Backward, true), "stage 1041 reversed");
-        assert_eq!(stage_label(42, Forward, true), "stage 42");
+        assert_eq!(stage_label(41, None, Backward, false), "stage 41");
+        assert_eq!(
+            stage_label(1041, None, Backward, true),
+            "stage 1041 reversed"
+        );
+        assert_eq!(stage_label(42, None, Forward, true), "stage 42");
+        let own = stage_label(1101, Some("night"), Backward, true);
+        assert_eq!(own, "stage 1101 (night) reversed");
+        assert_eq!(parse_label(&own), Some((1101, Backward)));
+        assert_eq!(label_id(&own), Some("night"));
+        assert_eq!(label_id("stage 41"), None);
+        assert_eq!(
+            parse_label(&format!(
+                "{}{OUTSIDE}",
+                stage_label(101, Some("a"), Forward, false)
+            )),
+            Some((101, Forward))
+        );
         for (tag, way) in [(41, Forward), (1041, Backward)] {
-            assert_eq!(parse_label(&stage_label(tag, way, true)), Some((tag, way)));
+            assert_eq!(
+                parse_label(&stage_label(tag, None, way, true)),
+                Some((tag, way))
+            );
         }
         assert_eq!(parse_label("made by the builder"), None);
         assert_eq!(parse_label("stage x"), None);
