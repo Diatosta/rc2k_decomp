@@ -870,7 +870,7 @@ pub(super) fn plan(
                         host,
                         m.way_host,
                         format!(
-                            "{} is not level where {} meets it {:.0} m along it ({:.2} m higher or lower within {:.0} m): fix its heights level there, and end the reach of a bump that eases in that far before the junction",
+                            "{} is not level where {} meets it {:.0} m along it ({:.2} m higher or lower within {:.0} m): a junction needs the road level there: press Free on the points that fix a height near it, or shorten their Reach before or after so the bump eases back before the junction",
                             host.label,
                             preps[arm].label,
                             m.way_host.clamp(0.0, host.length),
@@ -885,7 +885,7 @@ pub(super) fn plan(
                     host,
                     m.way_host,
                     format!(
-                        "{} is {:.1} m {} the stage's flat ground where {} meets it {:.0} m along it: a junction is laid where the road is within {LEAST_FLAT} m of it",
+                        "{} is {:.1} m {} the stage's flat ground where {} meets it {:.0} m along it: a junction stands only where the road is within {LEAST_FLAT} m of the flat ground: press Free on the points near it (or lower them), or move the junction",
                         host.label,
                         (height - base).abs(),
                         if height > base { "above" } else { "below" },

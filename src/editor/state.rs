@@ -345,6 +345,9 @@ pub struct Editor {
     /// The stage as it was before each road line Apply that is still to be undone, and as it was
     /// after the ones undone (to redo), within a budget of bytes: the oldest are let go, and said.
     pub apply_history: rc2k_core::stage_edit::apply_history::History<ApplySnapshot>,
+    /// Whether a road line's Apply (or its undo or redo) changed the stage since the last save: the
+    /// session starts again with each, so it cannot tell.
+    pub road_work_unsaved: bool,
     /// Edits of the stage the last road line Apply could not place in the new stage.
     pub carry_notes: Vec<String>,
     /// How many edits the last Apply could not place (`carry_notes` lists the first of them).

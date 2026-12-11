@@ -286,9 +286,12 @@ impl State {
     /// The computer drivers' times typed; the reason when they are not a stage's.
     fn times(&self) -> Result<StageTimes, String> {
         let whole = |what: String, text: &str| -> Result<u32, String> {
-            text.trim()
-                .parse::<u32>()
-                .map_err(|_| format!("{what}: \"{}\" is not a whole number", text.trim()))
+            stage_times::parse_time(text).ok_or_else(|| {
+                format!(
+                    "{what}: \"{}\" is not a time (hundredths, or minutes:seconds like 1:23.45)",
+                    text.trim()
+                )
+            })
         };
         let typed = self.class.iter().filter(|t| !t.trim().is_empty()).count();
         let class = match typed {
@@ -754,13 +757,30 @@ fn time_field(ui: &Ui, label: &str, text: &mut String, hint: &str, width: f32) {
     text.truncate(8);
 }
 
+/// One labelled time: `name`, the box (`hundredths` or `m:ss.cc` typed; `hint` is what it holds while blank)
+/// and the time it makes written as `m:ss.cc`.
+fn time_row(ui: &Ui, name: &str, id: &str, text: &mut String, hint: &str) {
+    let em = ui.current_font_size();
+    ui.text(name);
+    ui.same_line_with_pos(em * LABEL_WIDTH);
+    time_field(ui, id, text, hint, 7.0);
+    let shown = stage_times::parse_time(text).or_else(|| stage_times::parse_time(hint));
+    if let Some(time) = shown {
+        ui.same_line();
+        ui.text_disabled(stage_times::clock(time));
+    }
+}
+
+/// How far from the left a time's box stands, in text heights.
+const LABEL_WIDTH: f32 = 9.0;
+
 /// The computer drivers' times: the class times, the fastest rival's time at each timed place with
 /// the step between rivals (the quick mode), and the table of all the rivals' times at each place
 /// with the rows set by hand marked (the full mode). Blank is what the base stage's pace over the
 /// stage's length makes (`rc2k_core::mods::stage_times`).
 fn times_section(ui: &Ui, editor: &mut Editor) {
     let _wrap = ui.push_text_wrap_pos(0.0);
-    ui.text("Computer drivers' times (hundredths of a second)");
+    ui.text("Computer drivers' times");
     let Some((_, base)) = editor.details.base.clone() else {
         return;
     };
@@ -787,18 +807,15 @@ fn times_section(ui: &Ui, editor: &mut Editor) {
         }
         None => ui.text_disabled("The course has no route yet."),
     }
-    ui.text("Class times");
+    ui.text("Class times (hundredths of a second, or m:ss.cc)");
     for k in 0..4 {
         let _id = ui.push_id(k as i32);
-        if k > 0 {
-            ui.same_line();
-        }
-        time_field(
+        time_row(
             ui,
+            &format!("Class {}", k + 1),
             "##details_class",
             &mut editor.details.class[k],
             &fitted[k].to_string(),
-            5.0,
         );
     }
     ui.text_disabled(format!(
@@ -813,30 +830,24 @@ fn times_section(ui: &Ui, editor: &mut Editor) {
             editor.details.fastest = vec![String::new(); ways.len()];
         }
     }
-    let class0 = editor.details.class[0]
-        .trim()
-        .parse::<u32>()
-        .unwrap_or(fitted[0]);
+    let class0 = stage_times::parse_time(&editor.details.class[0]).unwrap_or(fitted[0]);
     let hints = stage_times::default_fastest(class0, &ways);
-    for k in 0..editor.details.fastest.len() {
+    let places = editor.details.fastest.len();
+    for (k, text) in editor.details.fastest.iter_mut().enumerate() {
         let _id = ui.push_id(1000 + k as i32);
-        if k > 0 && k % 5 != 0 {
-            ui.same_line();
-        }
         let hint = hints.get(k).map_or_else(String::new, u32::to_string);
-        time_field(
-            ui,
-            "##details_fastest",
-            &mut editor.details.fastest[k],
-            &hint,
-            5.0,
-        );
+        let name = if k + 1 == places {
+            "Finish".to_owned()
+        } else {
+            format!("Split {}", k + 1)
+        };
+        time_row(ui, &name, "##details_fastest", text, &hint);
     }
     let finish = editor
         .details
         .fastest
         .last()
-        .and_then(|t| t.trim().parse::<u32>().ok())
+        .and_then(|t| stage_times::parse_time(t))
         .or_else(|| hints.last().copied())
         .unwrap_or(class0);
     time_field(
@@ -961,7 +972,7 @@ fn table(ui: &Ui, editor: &mut Editor, places: usize) {
             .details
             .fastest
             .iter()
-            .map(|t| t.trim().parse::<u32>().ok())
+            .map(|t| stage_times::parse_time(t))
             .collect::<Option<Vec<u32>>>()
             .filter(|f| f.len() == places && places > 0),
         gap: editor.details.gap.trim().parse().ok(),
