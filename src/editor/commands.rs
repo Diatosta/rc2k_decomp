@@ -303,6 +303,11 @@ pub(super) fn run(editor: &mut Editor, cmd: Cmd) {
         Cmd::BiggerInterface => super::interface::step_size(1),
         Cmd::SmallerInterface => super::interface::step_size(-1),
         Cmd::ResetInterface => super::interface::reset_size(),
+        Cmd::ObjectsWindow => editor.objects_window.open = !editor.objects_window.open,
+        Cmd::ResetWindows => {
+            editor.panels.refit = true;
+            editor.message = "the windows are back at their first places".to_owned();
+        }
         // The picture ops were done above.
         Cmd::LayFromAbove
         | Cmd::LayAlong

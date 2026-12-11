@@ -891,6 +891,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         objects_dirty: Default::default(),
         new_corners: Vec::new(),
         objects: super::objects::ObjectTool::default(),
+        objects_window: super::objects_ui::ObjectsWindow::default(),
         lines: super::lines::LineTool::default(),
         hover: super::hover::Hover::default(),
         sculpt: super::sculpt::SculptTool::default(),

@@ -8,13 +8,14 @@
 use super::panel::{Screen, along, game_place, outline, said, units_text};
 use super::state::{Editor, Tool};
 use super::texture_pick::PickTarget;
-use crate::platform::ffi::imgui::ui::{MouseButton, StyleColor, TreeNodeFlags, Ui};
+use crate::platform::ffi::imgui::ui::{MouseButton, StyleColor, TabItemFlags, TreeNodeFlags, Ui};
 use rc2k_core::race::extended_course::Extras;
 use rc2k_core::stage_edit::build::TWO_SIDED;
 use rc2k_core::stage_edit::commands::Cmd;
 use rc2k_core::stage_edit::handle::{self, Axis};
 use rc2k_core::stage_edit::image::CourseImage;
 use rc2k_core::stage_edit::image::{Point, UNIT, is_drawn};
+use rc2k_core::stage_edit::item_tabs::{self, Chosen as TabChosen, Kind as TabKind, Tab, Tabs};
 use rc2k_core::stage_edit::line_tool::{self, Dragged, ReachSide, corner_of, snapping};
 use rc2k_core::stage_edit::lines::{
     Ground, Line, LinePoint, Made, Poles, Spec, Wall, WallPreset, in_world_box, resample, runs,
@@ -136,6 +137,8 @@ pub struct LineTool {
     pub presets: super::wall_presets::PresetPanel,
     /// The box of the chosen road point's fields and the junction palette.
     pub point_box: super::point_box::PointBox,
+    /// The Item panel's tab for each kind of line.
+    pub tabs: Tabs,
 }
 
 /// The road line's textures' records kept, for `apply_road` and the panel's note. Run with the
@@ -1611,8 +1614,9 @@ pub(super) fn put_texture_on_fence(editor: &mut Editor, texture: u16) -> bool {
     true
 }
 
-/// The tool's part of the Item panel.
-pub(super) fn options(ui: &Ui, editor: &mut Editor) {
+/// The tool's own part of the Item panel: the kind the next click starts and the buttons that make a
+/// line from faces or list the lines.
+fn options_head(ui: &Ui, editor: &mut Editor) {
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
         super::hint::note(
@@ -1685,48 +1689,143 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
             );
         }
     }
-    let Some(line) = current(editor).cloned() else {
-        // The look of the next wall is chosen before its first click, whatever lines the stage has.
-        if !editor.lines.poles && !editor.lines.road {
-            {
-                let _wrap = ui.push_text_wrap_pos(0.0);
-                ui.text_disabled("Click the ground to start a wall; choose its look below.");
-            }
-            super::wall_presets::section(ui, editor, None);
-        }
+}
+
+/// Whether a line of poles is what the Lines tool is on: the line being edited is one, or none is
+/// and the next click starts one.
+pub(super) fn poles_up(editor: &Editor) -> bool {
+    match current(editor) {
+        Some(line) => matches!(line.spec, Spec::Poles(_)),
+        None => editor.lines.poles && !editor.lines.road,
+    }
+}
+
+/// The tool's part of the Item panel when no line is being edited: the tool's own part, and the look
+/// of the next wall (chosen before its first click, whatever lines the stage has). With a line the
+/// panel shows the line's tabs (`tabs`).
+pub(super) fn options(ui: &Ui, editor: &mut Editor) {
+    options_head(ui, editor);
+    if current(editor).is_some() {
         return;
+    }
+    if !editor.lines.poles && !editor.lines.road {
+        {
+            let _wrap = ui.push_text_wrap_pos(0.0);
+            ui.text_disabled("Click the ground to start a wall; choose its look below.");
+        }
+        super::wall_presets::section(ui, editor, None);
+    }
+}
+
+/// The kind of line `spec` is, as the tabs have it.
+fn tab_kind(spec: &Spec) -> TabKind {
+    match spec {
+        Spec::Wall(_) => TabKind::Wall,
+        Spec::Poles(_) => TabKind::Poles,
+        Spec::Road(_) => TabKind::Road,
+    }
+}
+
+/// The tabs of the line being edited in the Item panel, pinned under the action row: the chosen
+/// points (Point), the section that starts at the chosen point, the line's own settings and the ford
+/// at the point for a road; Point, Look, Wall and Along the road for a wall. The tab chosen is kept
+/// for the kind of line. `tail` is the rest of the panel (a mod's sections, the stage), drawn at the
+/// end of the line's own settings tab. False when no line is being edited (nothing is drawn).
+pub(super) fn tabs(ui: &Ui, editor: &mut Editor, tail: &mut dyn FnMut(&Ui, &mut Editor)) -> bool {
+    let Some(line) = current(editor).cloned() else {
+        editor.lines.tabs.forget_drawn();
+        return false;
     };
-    ui.separator();
-    let _id = ui.push_id("line");
-    ui.text(format!(
-        "{}: {}",
-        line.label(),
-        super::words::count(line.points.len(), "point")
-    ));
-    // On a road the chosen point's block, the part used most, comes before the line's own settings.
-    let road = matches!(line.spec, Spec::Road(_));
-    if road && line.tie.is_none() {
-        points_options(ui, editor, &line);
-        ui.separator();
+    let kind = tab_kind(&line.spec);
+    let road = kind == TabKind::Road;
+    let chosen: Vec<usize> = editor.lines.selected.iter().copied().collect();
+    // A tied wall's points follow the road it is tied to: they are not the player's to move.
+    let own_points = road || line.tie.is_none();
+    let one = match chosen.as_slice() {
+        [k] if road => line.points.get(*k),
+        _ => None,
+    };
+    let facts = TabChosen {
+        points: !chosen.is_empty() && own_points,
+        section: one.is_some_and(|p| p.section.is_some()),
+        ford: one.is_some_and(|p| p.ford.is_some()),
+    };
+    let available = item_tabs::tabs(kind, facts);
+    let Some(plan) = editor.lines.tabs.plan(kind, &available) else {
+        return false;
+    };
+    let mut clicked = None;
+    let _id = ui.push_id("line tabs");
+    if let Some(_bar) = ui.tab_bar("##line_tabs") {
+        for &tab in &available {
+            let flags = if plan.put_up && tab == plan.shown {
+                TabItemFlags::SET_SELECTED
+            } else {
+                TabItemFlags::NONE
+            };
+            if let Some(_item) = ui.tab_item_with_flags(tab.label(), None, flags) {
+                // The tab that is up is the one the player chose, unless the line put another up.
+                if tab != plan.shown && !plan.put_up {
+                    clicked = Some(tab);
+                }
+                ui.child_window("item body")
+                    .size([0.0, 0.0])
+                    .build(ui, || tab_body(ui, editor, &line, kind, tab, tail));
+            }
+        }
     }
-    match line.spec {
-        Spec::Wall(f) => wall_options(ui, editor, f),
-        Spec::Poles(p) => pole_options(ui, editor, p),
-        Spec::Road(r) => road_options(ui, editor, &line, r),
+    if let Some(tab) = clicked {
+        editor.lines.tabs.chose(kind, tab);
     }
-    if !road {
-        super::lines_tie_ui::options(ui, editor, &line);
-    }
-    if !road && line.tie.is_none() {
-        points_options(ui, editor, &line);
-    }
-    if !matches!(line.spec, Spec::Road(_)) {
-        let hand = editor.session.edited_by_hand(&editor.image, &line);
-        ui.text(format!(
-            "Faces made: {} ({} edited by hand, flagged red)",
-            line.owned.len(),
-            hand.len()
-        ));
+    true
+}
+
+/// The contents of one tab of the line being edited.
+fn tab_body(
+    ui: &Ui,
+    editor: &mut Editor,
+    line: &Line,
+    kind: TabKind,
+    tab: Tab,
+    tail: &mut dyn FnMut(&Ui, &mut Editor),
+) {
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    match (tab, line.spec) {
+        (Tab::Point, _) => points_options(ui, editor, line),
+        (Tab::Section, Spec::Road(road)) => {
+            if let [k] = editor.lines.selected.iter().copied().collect::<Vec<_>>()[..] {
+                section_options(ui, editor, line, road, k);
+            }
+        }
+        (Tab::Ford, _) => {
+            if let [k] = editor.lines.selected.iter().copied().collect::<Vec<_>>()[..] {
+                ford_options(ui, editor, line, k);
+            }
+        }
+        (Tab::Look, Spec::Wall(wall)) => wall_look(ui, editor, wall),
+        (Tab::Along, _) => super::lines_tie_ui::options(ui, editor, line),
+        (Tab::Line | Tab::Wall | Tab::Poles, spec) => {
+            if ui.collapsing_header("Tool: Lines###tool", TreeNodeFlags::DEFAULT_OPEN) {
+                options_head(ui, editor);
+            }
+            ui.separator();
+            match spec {
+                Spec::Road(road) => road_options(ui, editor, line, road),
+                Spec::Wall(wall) => wall_customised(ui, editor, wall),
+                Spec::Poles(poles) => pole_options(ui, editor, poles),
+            }
+            if kind != TabKind::Road {
+                let hand = editor.session.edited_by_hand(&editor.image, line);
+                ui.text(format!(
+                    "Faces made: {} ({} edited by hand, flagged red)",
+                    line.owned.len(),
+                    hand.len()
+                ));
+            }
+            tail(ui, editor);
+        }
+        // A tab the line's kind does not have is not drawn.
+        _ => {}
     }
 }
 
@@ -1833,20 +1932,17 @@ pub(super) fn metres_field(ui: &Ui, label: &str, millimetres: i32) -> Option<i32
         .then(|| line_tool::typed_millimetres(typed))
 }
 
-fn wall_options(ui: &Ui, editor: &mut Editor, fence: Wall) {
-    // The quick way first: a look chosen by its picture; the settings by hand are under Customise.
+/// The look of a wall line: the quick way, a look chosen by its picture (the settings by hand are in
+/// the Wall tab).
+fn wall_look(ui: &Ui, editor: &mut Editor, fence: Wall) {
     super::wall_presets::section(ui, editor, Some(fence));
     if fence.texture == 0 {
-        let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_colored(
             WARNING,
             "This wall has no picture yet. Choose a look above, or pick the wall to copy (Move tool, its faces) and press \
              \"Take the layers from the picked wall\", or press a \
-             \"Pick...\" button under Customise and click a texture in the Textures window.",
+             \"Pick...\" button in the Wall tab and click a texture in the Textures window.",
         );
-    }
-    if ui.collapsing_header("Customise the wall", TreeNodeFlags::empty()) {
-        wall_customised(ui, editor, fence);
     }
 }
 
@@ -2103,7 +2199,7 @@ fn pole_options(ui: &Ui, editor: &mut Editor, poles: Poles) {
         None => format!("Object: {}", poles.kind),
     });
     if let Some(kind) = editor.objects.kind.filter(|&k| k != poles.kind)
-        && ui.button(format!("Use object {kind} (chosen below)"))
+        && ui.button(format!("Use object {kind} (chosen in the Objects window)"))
     {
         edit(editor, |l, _| {
             l.spec = Spec::Poles(Poles { kind, ..poles });
@@ -2137,7 +2233,7 @@ fn pole_options(ui: &Ui, editor: &mut Editor, poles: Poles) {
         });
     }
     ui.separator();
-    super::tool_ui::object_grid(ui, editor);
+    super::objects_ui::item_part(ui, editor);
 }
 
 /// The settings of the road line: the three looks, the widths and the spacing of the splits.
@@ -2843,6 +2939,16 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
         if settings.main {
             split_option(ui, editor, line, &chosen);
         }
+        if chosen.len() == 1 && ui.button("Point box (F2)##openbox") {
+            super::commands::run(editor, Cmd::PointBox);
+        }
+        if ui.is_item_hovered() {
+            super::hint::tip(
+                ui,
+                "Opens the little box beside the point in the view with its height, bend radius, kerb radius and road width. Folded, it lets clicks through to the road.",
+            );
+        }
+        super::point_box::junction_row(ui, editor);
     }
     let none_fixed = chosen
         .iter()
@@ -2896,8 +3002,13 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
     }
     if let (Spec::Road(settings), [k]) = (line.spec, chosen.as_slice()) {
         side_road_options(ui, editor, line, settings, *k);
-        section_options(ui, editor, line, settings, *k);
-        ford_options(ui, editor, line, *k);
+        // A section or a ford that is there has its own tab; here is where one is made.
+        if line.points.get(*k).is_some_and(|p| p.section.is_none()) {
+            start_section(ui, editor, line, settings, *k);
+        }
+        if line.points.get(*k).is_some_and(|p| p.ford.is_none()) {
+            make_ford(ui, editor, *k);
+        }
     }
     let _wrap = ui.push_text_wrap_pos(0.0);
     if road {
@@ -3215,33 +3326,32 @@ pub(super) fn turn_combo(
     chosen.then(|| PictureTurn::ALL[at])
 }
 
-/// The chosen point's section of a road line: the button that starts one (from what is in force
-/// there) or its looks, widths and sidewalks, and the button that takes it away.
-fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usize) {
+/// The button that starts a section at the chosen point of a road line (it begins as what is in
+/// force there), with a note that none starts there.
+fn start_section(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usize) {
     ui.separator();
+    super::hint::note(
+        ui,
+        "No section starts at this point.",
+        "No section starts at this point: the road is as the point before it (or the line) has it.",
+    );
+    if ui.button("Start a section here") {
+        let now = line_tool::section_in_force(line, road, k);
+        edit(editor, |l, _| {
+            if let Some(p) = l.points.get_mut(k) {
+                p.section = Some(now);
+            }
+        });
+    }
+}
+
+/// The section that starts at the chosen point of a road line (the Section tab): its looks, widths
+/// and sidewalks, and the button that takes it away.
+fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usize) {
     let Some(section) = line.points.get(k).and_then(|p| p.section) else {
-        super::hint::note(
-            ui,
-            "No section starts at this point.",
-            "No section starts at this point: the road is as the point before it (or the line) has it.",
-        );
-        if ui.button("Start a section here") {
-            let now = line_tool::section_in_force(line, road, k);
-            edit(editor, |l, _| {
-                if let Some(p) = l.points.get_mut(k) {
-                    p.section = Some(now);
-                }
-            });
-        }
         return;
     };
-    // The section's own tables are under their own header, so that they are not taken for the line's.
-    if !ui.collapsing_header(
-        format!("Section from point {}##section_header", k + 1),
-        TreeNodeFlags::DEFAULT_OPEN,
-    ) {
-        return;
-    }
+    ui.text(format!("Section from point {}", k + 1));
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
         super::hint::note(
@@ -3377,39 +3487,44 @@ fn side_road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: u
     );
 }
 
-/// The chosen point's ford of a road line: the button that makes one (the road dips under water
-/// there) or its length, depth, bank and water, and the button that takes it away.
-fn ford_options(ui: &Ui, editor: &mut Editor, line: &Line, k: usize) {
+/// The button that makes a ford at the chosen point of a road line (the road dips under water
+/// there), with a note that none is there.
+fn make_ford(ui: &Ui, editor: &mut Editor, k: usize) {
     ui.separator();
-    let Some(ford) = line.points.get(k).and_then(|p| p.ford) else {
-        super::hint::note(
+    super::hint::note(
+        ui,
+        "No ford at this point.",
+        "A ford dips the road under flat water as the game's fords do: the bed flat for the bottom's length at the depth, eased over a ramp each side, the water at the road's level over the road, the verges and a bank. It is refused when too deep, too steep or uneven, on a junction, beside a sidewalk or too near the road's end.",
+    );
+    if ui.button("Make a ford here") {
+        // The water's picture starts from one of the stage's own water textures, if it has one.
+        let texture = super::browser::water_texture(editor).unwrap_or(0);
+        let ford = Ford {
+            water: Look {
+                kind: 4,
+                texture,
+                ..Look::default()
+            },
+            ..Ford::default()
+        };
+        edit(editor, |l, _| {
+            if let Some(p) = l.points.get_mut(k) {
+                p.ford = Some(ford);
+            }
+        });
+    }
+    if ui.is_item_hovered() {
+        super::hint::tip(
             ui,
-            "No ford at this point.",
-            "A ford dips the road under flat water as the game's fords do: the bed flat for the bottom's length at the depth, eased over a ramp each side, the water at the road's level over the road, the verges and a bank. It is refused when too deep, too steep or uneven, on a junction, beside a sidewalk or too near the road's end.",
+            "The road dips under water here, as the game's fords do: the road's bed goes down, flat water is laid at the road's level over it and the verges, and the faces under the water are wet for the wheels (the game's splash, sound and slowing). Not on a junction, a sidewalk or a steep road.",
         );
-        if ui.button("Make a ford here") {
-            // The water's picture starts from one of the stage's own water textures, if it has one.
-            let texture = super::browser::water_texture(editor).unwrap_or(0);
-            let ford = Ford {
-                water: Look {
-                    kind: 4,
-                    texture,
-                    ..Look::default()
-                },
-                ..Ford::default()
-            };
-            edit(editor, |l, _| {
-                if let Some(p) = l.points.get_mut(k) {
-                    p.ford = Some(ford);
-                }
-            });
-        }
-        if ui.is_item_hovered() {
-            super::hint::tip(
-                ui,
-                "The road dips under water here, as the game's fords do: the road's bed goes down, flat water is laid at the road's level over it and the verges, and the faces under the water are wet for the wheels (the game's splash, sound and slowing). Not on a junction, a sidewalk or a steep road.",
-            );
-        }
+    }
+}
+
+/// The ford at the chosen point of a road line (the Ford tab): its length, depth, bank and water,
+/// and the button that takes it away.
+fn ford_options(ui: &Ui, editor: &mut Editor, line: &Line, k: usize) {
+    let Some(ford) = line.points.get(k).and_then(|p| p.ford) else {
         return;
     };
     ui.text(format!("A ford at point {}:", k + 1));

@@ -109,7 +109,7 @@ pub(super) fn change(settings: UiSettings) {
 }
 
 /// The windows' open state as the editor has it now, by the names of `WINDOWS`.
-fn open_windows(editor: &super::state::Editor) -> [(&'static str, bool); 10] {
+fn open_windows(editor: &super::state::Editor) -> [(&'static str, bool); 11] {
     [
         ("item", editor.panels.item),
         ("browser", editor.panels.browser),
@@ -121,6 +121,7 @@ fn open_windows(editor: &super::state::Editor) -> [(&'static str, bool); 10] {
         ("messages", editor.status.window),
         ("paint", editor.paint.open),
         ("rallies", editor.rallies.open),
+        ("objects", editor.objects_window.open),
     ]
 }
 
@@ -138,6 +139,7 @@ pub(super) fn restore(editor: &mut super::state::Editor) {
     editor.status.window = on("messages");
     editor.paint.open = on("paint");
     editor.rallies.open = on("rallies");
+    editor.objects_window.open = on("objects");
 }
 
 /// Keeps the windows' open state in the file when it changed (each frame; a workspace put on

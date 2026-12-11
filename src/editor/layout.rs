@@ -17,6 +17,7 @@ use crate::platform::ffi::imgui::ui::{
 use rc2k_core::stage_edit::camera_view;
 use rc2k_core::stage_edit::commands::Cmd;
 use rc2k_core::stage_edit::weld::MergeKind;
+use rc2k_core::stage_edit::window_fit::first_place;
 use rc2k_program::editor::mode::HostEdits;
 
 /// The Item panel's and the shelf's widths, and the help's, at the font size the layout was made
@@ -28,8 +29,12 @@ const SHELF_SHARE: f32 = 0.26;
 /// The texture browser's window, in font heights: its height, and the least width it is docked with.
 const BROWSER_EMS: f32 = 17.0;
 const BROWSER_LEAST_EMS: f32 = 30.0;
+/// The outliner's width at first, as a share of the Item panel's, and how far each window that opens
+/// centred in the view steps from the one before, in font heights.
+const OUTLINER_SHARE: f32 = 0.8;
+const CASCADE_EMS: f32 = 2.0;
 /// The look of the window's background.
-const BACKGROUND: f32 = 0.92;
+const BACKGROUND: f32 = 1.0;
 /// The colour of a refusal, of an ordinary line of the status bar and of the tool's keys.
 pub(super) const REFUSED: [f32; 4] = [1.0, 0.45, 0.4, 1.0];
 const STATUS: [f32; 4] = [0.75, 0.95, 0.8, 1.0];
@@ -150,6 +155,32 @@ impl Frame {
         )
     }
 
+    /// The outliner's first size and place: at the top left of the view, beside the shelf.
+    fn outliner_rect(&self, shelf: bool, item: bool) -> rc2k_core::stage_edit::inset::Rect {
+        let free = self.free_area(shelf, item);
+        rc2k_core::stage_edit::inset::Rect::new(
+            free.x,
+            free.y,
+            self.item_width() * OUTLINER_SHARE,
+            (self.panel_height() * 0.6).min(self.above_dock()),
+        )
+    }
+
+    /// Where a window of `size` that opens over the view stands at first: centred in the view
+    /// between the panels, beside the outliner's column when there is room for both.
+    /// Windows opened together step down and right by `slot` title bars, so that none hides
+    /// another's title.
+    fn view_place(&self, shelf: bool, item: bool, size: f32, slot: u8) -> [f32; 2] {
+        let at = first_place(
+            self.free_area(shelf, item),
+            [size, 0.0],
+            Some(self.outliner_rect(shelf, item)),
+            self.gap,
+        );
+        let step = f32::from(slot) * self.em * CASCADE_EMS;
+        [at[0] + step, at[1] + step]
+    }
+
     /// Where the windows under the mode's line start.
     pub(super) fn top(&self) -> f32 {
         self.top
@@ -256,6 +287,7 @@ fn windows(ui: &Ui, editor: &mut Editor) {
         editor.texture_pick.disarm();
     }
     super::browser::window(ui, editor, &frame, refit);
+    super::objects_ui::window(ui, editor, &frame, refit);
     if editor.panels.item {
         item(ui, editor, &frame, refit);
     }
@@ -450,6 +482,11 @@ fn group_button(ui: &Ui, label: &str, key: &str, tip: Option<&str>, on: bool) ->
 
 /// The groups under the bar, each folded or open as the player left it.
 fn shelf_groups(ui: &Ui, editor: &mut Editor) {
+    // The stage's own menu comes first (it is the most used), then the mode and layout groups, then
+    // the ones that act on what is shown.
+    if group_header(ui, "Stage and mod") {
+        stage_group(ui, editor);
+    }
     if super::mod_ui::shelf_has_modes(editor) && group_header(ui, "Mod modes") {
         let wide = ui.content_region_avail()[0];
         super::mod_ui::shelf(ui, editor, wide);
@@ -469,11 +506,9 @@ fn shelf_groups(ui: &Ui, editor: &mut Editor) {
     if group_header(ui, "Reference pictures") {
         super::reference_images::section(ui, editor);
     }
-    if group_header(ui, "Stage and mod") {
-        stage_group(ui, editor);
-    }
     if group_header(ui, "Interface") {
         super::interface::group(ui);
+        command_button(ui, editor, Cmd::ResetWindows, None, false);
     }
 }
 
@@ -577,6 +612,10 @@ fn camera_group(ui: &Ui, editor: &mut Editor) {
     let window = editor.overview_map.open;
     command_button(ui, editor, Cmd::MapWindow, None, window);
     view_buttons(ui, editor);
+    // The numbers (speed, the view as text, going to a view) are folded at first.
+    if !group_header(ui, "Camera numbers") {
+        return;
+    }
     let _wrap = ui.push_text_wrap_pos(0.0);
     ui.text_disabled(format!(
         "Flying {} units/s (keypad + and -)",
@@ -668,6 +707,17 @@ fn stage_group(ui: &Ui, editor: &mut Editor) {
     }
     if group_button(
         ui,
+        "Objects",
+        "",
+        Some("The window of objects to put down: a filter and groups (this stage's, trees, buildings, signs, people)"),
+        editor.objects_window.open,
+    )
+    .0
+    {
+        editor.objects_window.open = !editor.objects_window.open;
+    }
+    if group_button(
+        ui,
         "Outliner",
         "F4",
         Some(
@@ -745,7 +795,7 @@ fn sections(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
     };
     super::sections_ui::begin_frame(ui, editor);
     let width = frame.item_width() * 1.3;
-    let first = [(frame.width - width) / 2.0, frame.top];
+    let first = frame.view_place(editor.panels.shelf, editor.panels.item, width, 0);
     let (at, put) = frame.place(&editor.panels.sections_at, ui, first, when);
     let (size, grown) = frame.sized(
         &editor.panels.sections_at,
@@ -779,7 +829,7 @@ fn details(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
         Condition::FirstUseEver
     };
     let width = frame.item_width() * 1.2;
-    let first = [(frame.width - width) / 2.0, frame.top];
+    let first = frame.view_place(editor.panels.shelf, editor.panels.item, width, 1);
     let (at, put) = frame.place(&editor.panels.details_at, ui, first, when);
     let (size, grown) = frame.sized(
         &editor.panels.details_at,
@@ -809,14 +859,9 @@ fn outliner(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
     } else {
         Condition::FirstUseEver
     };
-    let width = frame.item_width() * 1.1;
-    let first = [frame.shelf_width() + frame.gap * 2.0, frame.top];
-    let (at, put) = frame.place(&editor.panels.outliner_at, ui, first, when);
-    let (size, grown) = frame.sized(
-        &editor.panels.outliner_at,
-        [width, (frame.panel_height() * 0.6).min(frame.above_dock())],
-        when,
-    );
+    let kept = frame.outliner_rect(editor.panels.shelf, editor.panels.item);
+    let (at, put) = frame.place(&editor.panels.outliner_at, ui, [kept.x, kept.y], when);
+    let (size, grown) = frame.sized(&editor.panels.outliner_at, [kept.width, kept.height], when);
     let mut open = true;
     let drawn = ui
         .window("Outline##edit_outline")
@@ -840,8 +885,8 @@ fn rallies(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
     } else {
         Condition::FirstUseEver
     };
-    let width = frame.item_width() * 1.5;
-    let first = [(frame.width - width) / 2.0, frame.top];
+    let width = frame.item_width() * 1.3;
+    let first = frame.view_place(editor.panels.shelf, editor.panels.item, width, 2);
     let (at, put) = frame.place(&editor.panels.rallies_at, ui, first, when);
     let (size, grown) = frame.sized(
         &editor.panels.rallies_at,

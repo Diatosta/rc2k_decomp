@@ -50,7 +50,7 @@ The editor lays its windows out as Blender does, inside the game's window (800 b
   changed, and the open mode's entries). Under it is the **action row of the tool that is up**, so what ends the task is in reach however far the
   body is scrolled: with Move, "Take away" ("Delete" in a mod's mode, "Put back" when they are all away) and "Hide"; with New face,
   "Make the face (Enter)", "Last corner back" and "Clear"; with Lines, "Apply (Enter)" and "Take the line away", with what is wrong with the line (or that it
-  is not applied) under them. Below the row the body scrolls (one scroll: the texture grid is the Textures window's) in a fixed order: **the
+  is not applied) under them. With a line being edited **tabs** come next, each scrolling on its own: a road line has **Point** (the chosen points: bend radius, square corner, split, height, reach, a side road, the Junctions row, the buttons that start a section or make a ford, the Point box button), **Section** (only where a section starts at the chosen point), **Line** (the tool's options, the road's looks and widths) and **Ford** (only where a ford is); a wall line has Point, **Look** (the presets), **Wall** (the settings by hand) and **Along the road**; a line of poles has Point, **Poles** and Along the road. The tab chosen is kept for the kind of line; a tab the chosen point does not have is left for the first one, and comes back when the point has it again. Without a line, or with another tool, the body scrolls (one scroll: the texture grid is the Textures window's) in a fixed order: **the
   tool's options** ("Tool: Lines", "Tool: Move" ...), the selection ("Item", for the Move, New face and New object tools: its
   coordinates, typed in place: for one corner its x, y (up) and z, for several corners their centre (a change moves them all by it); several selected faces have no one position, so the section only says how many they are.
   A value is taken when the field is left (Enter, Tab or a click elsewhere) and is one step of the session, with undo),
@@ -67,10 +67,10 @@ The editor lays its windows out as Blender does, inside the game's window (800 b
 
 - **The tool shelf on the left** (T shows and hides it) is a short bar that never scrolls and groups that fold. The bar: the tools as
   buttons (Move, Face, Object, Lines, Sculpt, keys 1 to 5 in their tooltips; the one that is up is lit), then **Save** (marked "*" while there are unsaved edits), **Undo** and **Redo**, then **Help** and **Close**.
-  Under it the groups, each opened and folded with its header: **Mod modes** (the modes the mods offer, and the open one's tools and commands, when there are any), **Edit** (Show hidden, the merges, Copy picture;
+  Under it the groups, each opened and folded with its header, in this order: **Stage and mod** (Sections, Stage details, the Textures, Objects and Outliner windows, Rallies, the mod's name and New stage: the stage's own menu, so it comes first), **Mod modes** (the modes the mods offer, and the open one's tools and commands, when there are any), **Workspaces** (see [Workspaces](#workspaces)), **Edit** (Show hidden, the merges, Copy picture;
   taking faces away and hiding them are in the Item panel's action row), **View** (the faces taken away and their list, wireframe, gaps, overlaps, a mode's overlays),
-  **Camera** (behind the car, place the car, the whole stage, the map window, the views along an axis, the camera's speed and place, copy and go to a view),
-  **Reference pictures** and **Stage and mod** (Sections, Stage details, the Textures window, Outliner, Rallies, the mod's name and New stage), and **Interface** (folded at first: the size, see [Size of the interface, compact mode](#size-of-the-interface-and-compact-mode)). **Workspaces** (see [Workspaces](#workspaces)) is the group above Edit. A button whose label and key do not fit the shelf's width
+  **Camera** (behind the car, place the car, the whole stage, the map window, the views along an axis; its **Camera numbers** fold, closed at first, holds the camera's speed and place, copy and go to a view),
+  **Reference pictures** (closed at first), and **Interface** (closed at first: the size and the **Reset the windows** button, see [Size of the interface, compact mode](#size-of-the-interface-and-compact-mode) and [Where the windows stand](#where-the-windows-stand)). A button whose label and key do not fit the shelf's width
   shows the key in its tooltip instead, so no label is cut.
 - **Undo and redo** (Ctrl+Z, Ctrl+Y, the shelf's buttons, the Sections window's buttons) keep one timeline: the stage's
   edits, the Sections window's changes, an object kind's properties, an open mod mode's document and the road line's Apply
@@ -152,15 +152,19 @@ inset = true
 inset_corner = "top-right"   # top-left, top-right, bottom-left or bottom-right
 inset_share = 0.3            # the picture's width as a share of the free part of the view, 0.15 to 0.6
 point_box_open = false       # the box at the chosen road point: false is a small tab, true the open box
-windows_open = ["item", "browser", "shelf"]   # the windows left open: item, browser, shelf, help, outliner, sections, details, messages, paint, junctions, rallies
-shelf_open = ["Mod modes", "Workspaces", "Edit", "View", "Camera", "Stage and mod"]   # the shelf's groups left unfolded
+windows_open = ["item", "browser", "shelf"]   # the windows left open: item, browser, shelf, help, outliner, sections, details, messages, paint, junctions, rallies, objects
+shelf_open = ["Mod modes", "Workspaces", "Edit", "View", "Camera", "Stage and mod"]   # the shelf's groups left unfolded (also "Camera numbers", "Reference pictures", "Interface")
 bands_open = ["line Road", "line Verge", "section Road", "box Picture turn"]   # the bands of looks left unfolded: "line" or "section" then Road, Verge, Sidewalk or Ground, and "box Picture turn"
 last_stage_mod = "my-mod"    # the mod the new-stage form opens on (a mod id)
 ```
 
 A file that cannot be read is refused with its reason on the Interface group, the first settings stand and the file is not written over.
-The editor remembers which of its windows (the Item panel, the texture browser, the tool shelf, help, the outliner, Sections, Stage details, Messages, the paint window, the Junctions palette) are open and which of the shelf's groups are unfolded: they come back as they were left, each change being written at once (the second view and the overview map keep theirs as before). A workspace put on still sets the windows it names. A file without these keys has the windows of a first run.
+The editor remembers which of its windows (the Item panel, the texture browser, the tool shelf, help, the outliner, Sections, Stage details, Messages, the paint window, the Objects window, the Item panel's Junctions row) are open and which of the shelf's groups are unfolded: they come back as they were left, each change being written at once (the second view and the overview map keep theirs as before). A workspace put on still sets the windows it names. A file without these keys has the windows of a first run.
 The other windows of the debug UI keep their own size while the editor is closed.
+
+### Where the windows stand
+
+The panels are opaque. At a first run (and after **Reset the windows**) no window covers another: the Tools shelf is at the left and the Item panel at the right; the Textures (or Objects) window is docked under the view between them; the **Outliner** is at the top left of the view, right of the shelf; Sections, Stage details and Rallies open **centred in the view** between the panels, beside the Outliner's column when the view is wide enough for both, each a title bar lower and to the right of the one before so that none hides another's title. The Junctions palette is not a window: it is a fold-out row of the Item panel's Point tab (the command "Junctions row" folds and opens it). **Reset the windows** (the Interface group's button, or the command palette, Ctrl+Space) puts every window back at its first place and size; a window you have moved stays where you put it otherwise.
 
 ### Workspaces
 
@@ -502,7 +506,7 @@ command, Escape closes it. A command that cannot be done now is greyed with the 
 reason in the status line and leaves the palette open). The open [mod mode](Program-editor-modes)'s tools and commands
 are listed after the editor's own, in the group of the mode's name, with their keys and their own greying rule (the
 connected rally's join editor is one: its commands are in the palette and the menu). Paint mode and the eyedropper
-are held keys, so the palette lists them (with the key) but cannot do them. The palette also opens the windows (Stage details, Sections, Outliner, Messages, Junctions, New stage, Rallies, Textures), makes the stage's map, applies the line being edited, and sets what the Lines tool's next click starts (the road, a wall, poles).
+are held keys, so the palette lists them (with the key) but cannot do them. The palette also opens the windows (Stage details, Sections, Outliner, Messages, New stage, Rallies, Textures, Objects), folds the Junctions row, puts the windows back at their first places (Reset the windows), makes the stage's map, applies the line being edited, and sets what the Lines tool's next click starts (the road, a wall, poles).
 
 **The right-click menu.** A right click in the view that does not move the mouse opens a menu at the cursor for the
 selection. The right button held and moved is the camera's turn, as before, so the two are told apart by the travel:
@@ -623,8 +627,10 @@ whole-stage view.
 | Sections window |  | shows or hides the window with the stage's look along its route (light, fog, weather, sky) |
 | Outliner |  | shows or hides the outliner (F4): everything made, by group |
 | Messages window |  | shows or hides the window with the editor's last messages and refusals |
-| Junctions window |  | shows or hides the palette that places a T, a crossroads, a square corner or a bend on the chosen road point |
+| Junctions row |  | opens or folds the row of the Item panel's Point tab that places a T, a crossroads, a square corner or a bend on the chosen road point |
 | New stage window |  | shows or hides the window that makes a new stage of a mod from the stage open |
+| Reset the windows |  | puts every window back at its first place and size (none covers another), as on a first run |
+| Objects window |  | shows or hides the window of objects to put down (a filter and groups: this stage's, trees, buildings, signs, people) |
 
 **Interface**
 
@@ -741,14 +747,13 @@ stage file's own, which the edit list keeps (see "The edit list").
 
 ## New objects
 
-The **New object** tool (key 3) puts a new object (a tree, a post, a bale, a sign ...) on the ground. The tool's panel lists **the
-objects of every stage of the game**: the first time the tool is up the editor reads the game's stages' tables of objects and the
+The **New object** tool (key 3) puts a new object (a tree, a post, a bale, a sign ...) on the ground. The **Objects window** lists **the
+objects of every stage of the game**; it is built like the Textures window and docked under the view in the same place (the shelf's **Objects** button, the command palette's "Objects window" or the Item panel's button open and close it; it is shown while the New object tool, or a line of poles, is up). The first time the tool is up the editor reads the game's stages' tables of objects and the
 models, a few every frame ("Reading the game's stages: 12 of 70"), and then each kind of object has a cell with **a small picture of
 its model** (drawn as the game draws it, from the pictures of a stage that has it; it may take a few moments for all the pictures to appear)
-and its name, **Object *n***, where *n* is the object's kind (the number of its model's file, [Object files](Object-files)): the game's
-data has no names for them. Hovering a cell says how large the model is, which stages have it, which of the stage's own objects it is
-(with right-click: the camera flies to one the stage has, a little way from it, about its size away, looking a little down; each click shows the next one of the kind) and the stage whose pictures draw it. An object whose picture the game does not have (object 487 asks for a picture no file holds) is drawn white, as the game draws it. "Only this stage's objects" narrows the
-list to the kinds the stage being edited has.
+and its name under it (its kind, the number of its model's file, [Object files](Object-files): the game's
+data has no names for them; a model a mod adds shows its title). A **Filter** field narrows the cells by name, group or the stages that have the object, and the tabs choose what is listed: **This stage's** (first: the kinds the stage being edited has), **All**, and the groups **Trees**, **Buildings**, **Signs**, **People** and **Others**. The game does not say what an object is, so the groups are told by the shape of the model (its size and its number of faces): a tree or bush is the crossed planes of leaves, a sign is a narrow board about a metre high with a few faces, a person is a narrow upright figure and a crowd a long low strip as high as one, a building has many faces and is wide and high; what fits none (poles, fences, cones, walls) is in Others. Hovering a cell says how large the model is, which group it is in, which stages have it, which of the stage's own objects it is
+(with right-click: the camera flies to one the stage has, a little way from it, about its size away, looking a little down; each click shows the next one of the kind) and the stage whose pictures draw it. An object whose picture the game does not have (object 487 asks for a picture no file holds) is drawn white, as the game draws it. The few objects of the game's files that cannot be read (a damaged stage, a model that is not there) are named once in the Messages window when the list is complete, not on every opening.
 
 Choose an object, set the turn and click the ground: the object stands where the click met the face (the face under the click is the
 ground it stands on), turned as set, and is picked. **The turn** is the slider (degrees), or **R**: the object is turned by the mouse
@@ -1060,7 +1065,7 @@ if the stage's course is not the file the pair was made for (another tool change
 
 ### The box at the chosen point
 
-Choose **one point** of a road line (the Lines tool) and a small **tab** ("Point 3 +") shows **beside the point in the view**; click it, or press **F2**, and it opens into a box with the fields (it is collapsed at first so that it does not pop up each time a point is placed). The box follows the point as the view moves. It holds the fields that belong to a road point, so that they are at hand where the point is and not in a panel at the other side of the screen:
+Choose **one point** of a road line (the Lines tool) and a small **label** ("Point 3 of Road line 1 (F2: its numbers)") shows **beside the point in the view**; press **F2** (or the **Point box (F2)** button of the Item panel's Point tab) and it opens into a box with the fields. The folded label takes no clicks at all: a click on it is a click on the road under it. It is collapsed at first so that it does not pop up each time a point is placed The box follows the point as the view moves. It holds the fields that belong to a road point, so that they are at hand where the point is and not in a panel at the other side of the screen:
 
 - **Height (m)**: the road's height at the point (a **Free** button next to it lets a fixed height go). Typing one fixes the height there, as the Item panel's Fixed height does. With a fixed height, **Slope to the next** (off: a bump) and, for a bump, **Reach before (m)** and **Reach after (m)** (see Heights).
 - **Bend radius (m)**: 0 for none. At a point that is a square junction corner, and on the first point of a side road, the field is the **Kerb radius (m)** instead (the radius of the corner's inside, or of the corners at the side road's mouth). A line's end points have no bend radius; at either end of a secondary road the field is the **Kerb radius (m)** of the kerbs where the road meets another road (3 m until set).
