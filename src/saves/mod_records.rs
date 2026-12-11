@@ -339,7 +339,8 @@ fn made_up(o: &Owners<'static>, k: usize, table: &ModRallyTable) -> Result<(), R
             continue;
         };
         let rows = rc2k_core::mods::stage_times::rival_table(times, places)
-            .map_err(|_| {
+            .map_err(|why| {
+                crate::program_log::log(&format!("saves::mod_records: the stage's [times]: {why}"));
                 BadInput("a stage's [times] that the stage's times table cannot be made from")
             })?
             .unwrap_or_default();

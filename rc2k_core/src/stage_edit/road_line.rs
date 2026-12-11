@@ -97,6 +97,8 @@ const FORCED_GAP: f64 = 0.25;
 const STATION_REACH: f64 = 2.0;
 /// The most cuts a road has (seven faces each).
 const MOST_CUTS: usize = 40_000;
+/// The longest a road can be, in kilometres.
+pub(super) const MOST_ROAD_KM: f64 = MOST_CUTS as f64 * CHECKPOINT_STEP / 1000.0;
 /// How many cuts are laid between two looks at whether the build was cancelled.
 const WORK_LOOK_EVERY: usize = 256;
 /// The metres over which the direction is taken, and the bend measured.
@@ -205,6 +207,12 @@ impl Road {
                 return Some(format!("{label}: choose the {name}'s picture first"));
             }
         }
+        self.limit_problem(label)
+    }
+
+    /// Why a number of the settings is past its limits, if it is (what a file is held to when it is
+    /// read: a road not yet given its pictures is still read).
+    pub fn limit_problem(&self, label: &str) -> Option<String> {
         if !HALF_WIDTHS.contains(&self.half_width) {
             return Some(format!(
                 "{label}: the road's half width is {} mm, it must be {} to {}",
@@ -1594,6 +1602,23 @@ fn main_length_problem(label: &str, length: f64) -> String {
 
 /// The faces a cut across a road makes at the least (its road surface).
 const LEAST_FACES_PER_CUT: usize = 1;
+
+/// The length in kilometres of the road's control points taken in a straight line, when that alone
+/// is more than the cuts a road may have (no curve through the points is shorter). Looked at before
+/// the curve is sampled, so a road thousands of kilometres long is refused at once.
+pub(super) fn chords_too_long(points: &[LinePoint]) -> Option<f64> {
+    let metres: f64 = points
+        .windows(2)
+        .map(|w| {
+            let (dx, dz) = (
+                f64::from(w[1].x) - f64::from(w[0].x),
+                f64::from(w[1].z) - f64::from(w[0].z),
+            );
+            (dx * dx + dz * dz).sqrt() / MM
+        })
+        .sum();
+    (least_cuts(metres) > MOST_CUTS).then_some(metres / 1000.0)
+}
 
 /// The cuts a road of `length` metres needs at the least: a cut is never further from the last
 /// than the step (about a checkpoint's distance), so the road is cut at least as many times as
@@ -3685,6 +3710,9 @@ mod tests {
             "{why}"
         );
         assert!(why.contains("cuts across it"), "{why}");
+        // The points' own distances tell it, before any curve is sampled through them.
+        let why = long.problem().unwrap();
+        assert!(why.contains("km long between its points"), "{why}");
         // Many roads each within a road's most are too many together.
         let many: Vec<Line> = (0..20).map(|k| zigzag(5, 10 + k)).collect();
         let mut roads: Vec<(&Line, Road)> = vec![(&main, settings())];
