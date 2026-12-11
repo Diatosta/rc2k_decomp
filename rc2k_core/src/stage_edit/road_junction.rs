@@ -2125,26 +2125,23 @@ fn mouth_faces(host: &Prep, arm: &Prep, m: &Meeting, radius: f64) -> Result<Mout
             lateral: [1.0, -1.0][e],
             host,
         };
-        let fillet = match corner.fit(radius) {
-            Some(f) => f,
-            None => {
-                let largest = corner.largest(radius);
-                return Err(refused(
-                    arm,
-                    m.way_arm,
-                    format!(
-                        "{} leaves {} {:.0} m along it with a kerb radius of {radius:.1} m: no arc of that radius is tangent to both the side road's edge and the host's edge here ({}): the largest that fits is {largest:.1} m, make it that or smaller",
-                        arm.label,
-                        host.label,
-                        m.way_host.clamp(0.0, host.length),
-                        if largest > 0.0 {
-                            "the host's edge ends or bends away first"
-                        } else {
-                            "the roads do not meet at an angle a corner can be rounded at"
-                        }
-                    ),
-                ));
-            }
+        let Some(fillet) = corner.fit(radius) else {
+            let largest = corner.largest(radius);
+            return Err(refused(
+                arm,
+                m.way_arm,
+                format!(
+                    "{} leaves {} {:.0} m along it with a kerb radius of {radius:.1} m: no arc of that radius is tangent to both the side road's edge and the host's edge here ({}): the largest that fits is {largest:.1} m, make it that or smaller",
+                    arm.label,
+                    host.label,
+                    m.way_host.clamp(0.0, host.length),
+                    if largest > 0.0 {
+                        "the host's edge ends or bends away first"
+                    } else {
+                        "the roads do not meet at an angle a corner can be rounded at"
+                    }
+                ),
+            ));
         };
         let Fillet {
             centre,
@@ -4759,7 +4756,7 @@ mod tests {
 
     #[test]
     fn a_side_road_under_the_fork_angle_is_refused_with_the_angle() {
-        let why = stage(&fork_roads(4.0, 3000)).err().expect("4 degrees").0;
+        let why = stage(&fork_roads(4.0, 3000)).expect_err("4 degrees").0;
         assert!(
             why.contains("at 4 degrees") && why.contains("at least 5"),
             "{why}"
