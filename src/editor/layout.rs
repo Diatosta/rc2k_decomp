@@ -89,6 +89,17 @@ impl Frame {
         }
     }
 
+    /// Where the window `name` opens and how large: where the player left it (kept on the display),
+    /// else the layout's `at` and `size`.
+    pub(super) fn first_of(
+        &self,
+        name: &str,
+        at: [f32; 2],
+        size: [f32; 2],
+    ) -> ([f32; 2], [f32; 2]) {
+        super::interface::opening(name, (at, size), [self.width, self.height], self.bar)
+    }
+
     /// The size a window is given: `first` as `when` says, cut to the display when it is larger.
     pub(super) fn sized(
         &self,
@@ -328,8 +339,9 @@ fn windows(ui: &Ui, editor: &mut Editor) {
     }
     super::tour::window(ui, editor, &frame);
     super::stage_ui::window(ui, editor, &frame);
-    super::status::window(ui, editor, &frame);
+    super::status::window(ui, editor, &frame, refit);
     super::interface::remember(editor);
+    super::interface::remember_places(editor);
 }
 
 /// The tool shelf: a short bar that never scrolls (the tools, then Save, Undo, Redo, Help and Close) and
@@ -341,12 +353,13 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
         Condition::FirstUseEver
     };
     let mut open = true;
-    let (at, put) = frame.place(&editor.panels.shelf_at, ui, [frame.gap, frame.top], when);
-    let (size, grown) = frame.sized(
-        &editor.panels.shelf_at,
+    let (first_at, first_size) = frame.first_of(
+        "shelf",
+        [frame.gap, frame.top],
         [frame.shelf_width(), frame.panel_height()],
-        when,
     );
+    let (at, put) = frame.place(&editor.panels.shelf_at, ui, first_at, when);
+    let (size, grown) = frame.sized(&editor.panels.shelf_at, first_size, when);
     let drawn = ui
         .window("Tools##edit_shelf")
         .opened(&mut open)
@@ -760,9 +773,13 @@ fn item(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
     };
     let width = frame.item_width();
     let mut open = true;
-    let first = [frame.width - width - frame.gap, frame.top];
-    let (at, put) = frame.place(&editor.panels.item_at, ui, first, when);
-    let (size, grown) = frame.sized(&editor.panels.item_at, [width, frame.panel_height()], when);
+    let (first_at, first_size) = frame.first_of(
+        "item",
+        [frame.width - width - frame.gap, frame.top],
+        [width, frame.panel_height()],
+    );
+    let (at, put) = frame.place(&editor.panels.item_at, ui, first_at, when);
+    let (size, grown) = frame.sized(&editor.panels.item_at, first_size, when);
     let drawn = ui
         .window("Item##edit_item")
         .opened(&mut open)
@@ -797,12 +814,13 @@ fn sections(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
     super::sections_ui::begin_frame(ui, editor);
     let width = frame.item_width() * 1.3;
     let first = frame.view_place(editor.panels.shelf, editor.panels.item, width, 0);
-    let (at, put) = frame.place(&editor.panels.sections_at, ui, first, when);
-    let (size, grown) = frame.sized(
-        &editor.panels.sections_at,
+    let (first_at, first_size) = frame.first_of(
+        "sections",
+        first,
         [width, (frame.panel_height() * 0.9).min(frame.above_dock())],
-        when,
     );
+    let (at, put) = frame.place(&editor.panels.sections_at, ui, first_at, when);
+    let (size, grown) = frame.sized(&editor.panels.sections_at, first_size, when);
     let mut open = true;
     let drawn = ui
         .window("Sections##edit_sections")
@@ -831,12 +849,13 @@ fn details(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
     };
     let width = frame.item_width() * 1.2;
     let first = frame.view_place(editor.panels.shelf, editor.panels.item, width, 1);
-    let (at, put) = frame.place(&editor.panels.details_at, ui, first, when);
-    let (size, grown) = frame.sized(
-        &editor.panels.details_at,
+    let (first_at, first_size) = frame.first_of(
+        "details",
+        first,
         [width, (frame.panel_height() * 0.7).min(frame.above_dock())],
-        when,
     );
+    let (at, put) = frame.place(&editor.panels.details_at, ui, first_at, when);
+    let (size, grown) = frame.sized(&editor.panels.details_at, first_size, when);
     let mut open = true;
     let drawn = ui
         .window("Stage details##edit_details")
@@ -861,8 +880,10 @@ fn outliner(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
         Condition::FirstUseEver
     };
     let kept = frame.outliner_rect(editor.panels.shelf, editor.panels.item);
-    let (at, put) = frame.place(&editor.panels.outliner_at, ui, [kept.x, kept.y], when);
-    let (size, grown) = frame.sized(&editor.panels.outliner_at, [kept.width, kept.height], when);
+    let (first_at, first_size) =
+        frame.first_of("outliner", [kept.x, kept.y], [kept.width, kept.height]);
+    let (at, put) = frame.place(&editor.panels.outliner_at, ui, first_at, when);
+    let (size, grown) = frame.sized(&editor.panels.outliner_at, first_size, when);
     let mut open = true;
     let drawn = ui
         .window("Outline##edit_outline")
@@ -888,12 +909,13 @@ fn rallies(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
     };
     let width = frame.item_width() * 1.3;
     let first = frame.view_place(editor.panels.shelf, editor.panels.item, width, 2);
-    let (at, put) = frame.place(&editor.panels.rallies_at, ui, first, when);
-    let (size, grown) = frame.sized(
-        &editor.panels.rallies_at,
+    let (first_at, first_size) = frame.first_of(
+        "rallies",
+        first,
         [width, frame.panel_height().min(frame.above_dock())],
-        when,
     );
+    let (at, put) = frame.place(&editor.panels.rallies_at, ui, first_at, when);
+    let (size, grown) = frame.sized(&editor.panels.rallies_at, first_size, when);
     let mut open = true;
     let drawn = ui
         .window("Rallies##edit_rallies")

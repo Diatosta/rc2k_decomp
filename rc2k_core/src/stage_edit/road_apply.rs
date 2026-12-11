@@ -440,6 +440,11 @@ pub fn retied(
     mut lines: Vec<Line>,
     now: &[(Line, Road)],
 ) -> Result<(Vec<Line>, Vec<String>), String> {
+    // The roads are worked out again only for the lines tied to them: it takes about as long as the
+    // build itself, and with no tied line there is nothing to place.
+    if lines.iter().all(|l| l.tie.is_none()) {
+        return Ok((lines, Vec::new()));
+    }
     let for_build: Vec<(&Line, Road)> = now.iter().map(|(l, r)| (l, *r)).collect();
     let worked = road_line::tie_roads(&for_build).map_err(|e| e.0)?;
     let mut told: Vec<String> = Vec::new();
@@ -768,6 +773,16 @@ mod tests {
             extras,
             pin,
         })
+    }
+
+    #[test]
+    fn lines_with_no_tie_are_kept_as_they_are_without_the_roads_worked_out_again() {
+        let lines = vec![curved(), tee(2), fence(3)];
+        // `now` names no road: working the roads out for a tie would find none, and nothing is told.
+        let (kept, told) = retied(lines.clone(), &[]).unwrap();
+        assert_eq!(kept.len(), lines.len());
+        assert!(kept.iter().zip(&lines).all(|(a, b)| a.points == b.points));
+        assert!(told.is_empty());
     }
 
     fn apply(image: &CourseImage, session: &Session, id: u32) -> Result<Applied, String> {

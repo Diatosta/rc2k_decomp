@@ -18,7 +18,6 @@ use rc2k_program::action::{Mode, StageRef};
 use rc2k_program::limits::{
     MAX_ID_BYTES, MAX_OPPONENTS, MAX_PLAYERS, MAX_RECORDS_KEY_BYTES, MODIFIER_MAX, MODIFIER_MIN,
 };
-use rc2k_program::menu::Place as MenuPlace;
 use rc2k_program::query::{CarRecord, ModeRecord, RallyRecord, StageRecord};
 use std::fmt;
 
@@ -160,19 +159,17 @@ fn game_id(n: usize) -> String {
 /// The modes, with what a start may set in each. The bounds are the interface's outer ones
 /// (`rc2k_program::limits`); the start of a race by a program narrows them per mode.
 fn modes() -> Vec<ModeRecord> {
-    let rallies = |place: MenuPlace| vec![MenuPlace::MainModes.code(), place.code()];
     Mode::ALL
         .into_iter()
         .map(|mode| {
-            let (name, place, stage_lists) = match mode {
-                Mode::SingleRally => ("Single rally", MenuPlace::SingleRallies, true),
-                Mode::TimeTrial => ("Time trial", MenuPlace::TimeTrialRallies, false),
-                Mode::Arcade => ("Arcade", MenuPlace::ArcadeRallies, false),
+            let (name, stage_lists) = match mode {
+                Mode::SingleRally => ("Single rally", true),
+                Mode::TimeTrial => ("Time trial", false),
+                Mode::Arcade => ("Arcade", false),
             };
             ModeRecord {
                 mode,
                 name: name.to_owned(),
-                places: rallies(place),
                 modifier_min: MODIFIER_MIN,
                 modifier_max: MODIFIER_MAX,
                 max_players: MAX_PLAYERS as u8,

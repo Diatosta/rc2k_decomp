@@ -26,6 +26,9 @@
 //! the free width, 0.15 to 0.6) where it sits and how large it is (`inset`). `point_box_open` says
 //! whether the box at the chosen road point is open (it is a small tab until the player opens it).
 //!
+//! `window_place` entries (`window`, `x`, `y`, `width`, `height`, in pixels) say where the player left a
+//! movable window (`window_places`); a window without one opens at the layout's first place.
+//!
 //! `last_stage_mod` is the mod the new-stage form last put a stage into (a mod id), which its list opens on.
 //!
 //! `windows_open` names the editor's windows that are open (`WINDOWS`) and `shelf_open` the shelf's
@@ -35,6 +38,7 @@
 
 use super::EditError;
 use super::inset::{Corner, Dock, FIRST_SHARE, LEAST_SHARE, MOST_SHARE};
+use super::window_places::{LEAST_SIDE, MOST_FIGURE, NAMES, Place, WindowPlaces};
 use serde::{Deserialize, Serialize};
 
 /// The file's format.
@@ -49,7 +53,7 @@ pub const SNAP: f32 = 0.05;
 pub const REFERENCE_HEIGHT: f32 = 720.0;
 pub const LEAST_FOLLOWED: f32 = 0.7;
 /// The most bytes the file may take.
-pub const MOST_BYTES: usize = 4096;
+pub const MOST_BYTES: usize = 8192;
 
 /// The share of the usual spacing the windows keep in compact mode.
 pub const COMPACT_SPACING: f32 = 0.6;
@@ -186,6 +190,8 @@ pub struct UiSettings {
     pub bands: Named,
     /// The mod the new-stage form last put a stage into (a valid mod id), to open on it again.
     pub last_stage_mod: Option<String>,
+    /// Where the player left the movable windows.
+    pub places: WindowPlaces,
 }
 
 impl Default for UiSettings {
@@ -202,8 +208,20 @@ impl Default for UiSettings {
             shelf: Named::first(&SHELF_GROUPS),
             bands: Named::first(&BANDS),
             last_stage_mod: None,
+            places: WindowPlaces::default(),
         }
     }
+}
+
+/// One remembered window place as the file writes it.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PlaceText {
+    window: String,
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -234,6 +252,8 @@ struct FileText {
     bands_open: Option<Vec<String>>,
     #[serde(default)]
     last_stage_mod: Option<String>,
+    #[serde(default)]
+    window_place: Vec<PlaceText>,
 }
 
 fn first_corner() -> String {
@@ -323,6 +343,33 @@ impl UiSettings {
                 ))
             })?;
         }
+        let mut places = WindowPlaces::default();
+        for entry in &file.window_place {
+            if !NAMES.contains(&entry.window.as_str()) {
+                return Err(EditError::new(format!(
+                    "the interface settings file's window_place has \"{}\", which is not one of {}",
+                    entry.window,
+                    NAMES.join(", ")
+                )));
+            }
+            if places.get(&entry.window).is_some() {
+                return Err(EditError::new(format!(
+                    "the interface settings file has two window_place entries for \"{}\"",
+                    entry.window
+                )));
+            }
+            let place = Place {
+                at: [entry.x, entry.y],
+                size: [entry.width, entry.height],
+            };
+            if !place.valid() {
+                return Err(EditError::new(format!(
+                    "the interface settings file's window_place \"{}\" has a figure that is not a number, is beyond {MOST_FIGURE} or makes a side shorter than {LEAST_SIDE}",
+                    entry.window
+                )));
+            }
+            places = places.with(&entry.window, place);
+        }
         Ok(Self {
             scale: file.scale,
             follow_height: file.follow_height,
@@ -338,6 +385,7 @@ impl UiSettings {
             shelf: Named::read(&SHELF_GROUPS, file.shelf_open, "shelf_open")?,
             bands: Named::read(&BANDS, file.bands_open, "bands_open")?,
             last_stage_mod: file.last_stage_mod,
+            places,
         })
     }
 
@@ -357,6 +405,17 @@ impl UiSettings {
             shelf_open: Some(self.shelf.names(&SHELF_GROUPS)),
             bands_open: Some(self.bands.names(&BANDS)),
             last_stage_mod: self.last_stage_mod.clone(),
+            window_place: self
+                .places
+                .all()
+                .map(|(window, p)| PlaceText {
+                    window: window.to_owned(),
+                    x: p.at[0],
+                    y: p.at[1],
+                    width: p.size[0],
+                    height: p.size[1],
+                })
+                .collect(),
         };
         let body = toml::to_string(&file).map_err(|e| {
             EditError::new(format!("the interface settings cannot be written: {e}"))
@@ -466,6 +525,13 @@ mod tests {
             shelf: Named::first(&SHELF_GROUPS).with(&SHELF_GROUPS, "Interface", true),
             bands: Named::first(&BANDS).with(&BANDS, "line Ground", false),
             last_stage_mod: Some("my-mod".to_owned()),
+            places: WindowPlaces::default().with(
+                "map",
+                Place {
+                    at: [10.0, 20.0],
+                    size: [300.0, 200.0],
+                },
+            ),
         };
         assert_eq!(UiSettings::parse(&s.to_text().unwrap()).unwrap(), s);
         // Only the format is required.
@@ -490,5 +556,41 @@ mod tests {
             assert!(why.contains(word), "{text}: {why}");
         }
         assert!(UiSettings::parse(&"#".repeat(MOST_BYTES + 1)).is_err());
+    }
+
+    #[test]
+    fn window_places_are_kept_through_the_file_and_checked() {
+        let kept = Place {
+            at: [120.0, 64.0],
+            size: [400.0, 300.0],
+        };
+        let settings = UiSettings {
+            places: WindowPlaces::default().with("sections", kept),
+            ..UiSettings::default()
+        };
+        let text = settings.to_text().unwrap();
+        assert!(text.contains("window = \"sections\""));
+        assert_eq!(UiSettings::parse(&text).unwrap(), settings);
+        // A file without places has none.
+        assert_eq!(
+            UiSettings::parse("format = 1\n").unwrap().places,
+            WindowPlaces::default()
+        );
+        let entry = |extra: &str| {
+            format!(
+                "format = 1\n[[window_place]]\nwindow = \"details\"\nx = 1\ny = 2\nwidth = 100\nheight = 90\n{extra}"
+            )
+        };
+        assert!(UiSettings::parse(&entry("")).is_ok());
+        for (text, word) in [
+            (entry("").replace("details", "nope"), "nope"),
+            (entry("").replace("width = 100", "width = 5"), "shorter"),
+            (entry("").replace("x = 1", "x = 1e9"), "beyond"),
+            (entry("").replace("x = 1", "x = nan"), "number"),
+            (format!("{}{}", entry(""), &entry("")[11..]), "two"),
+        ] {
+            let why = UiSettings::parse(&text).unwrap_err().0;
+            assert!(why.contains(word), "{text}: {why}");
+        }
     }
 }

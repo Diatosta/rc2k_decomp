@@ -1,11 +1,10 @@
-//! The answer to `rc2k_init`: the handlers a program registers and the pictures it lists.
+//! The answer to `rc2k_init`: the handlers a program registers.
 
-use super::text::{check_name, check_text};
+use super::text::check_name;
 use super::{open_block, read_record, too_many};
 use crate::programs::Refusal;
-use crate::programs::limits::MAX_PATH_BYTES;
 use rc2k_program::kind::Kind;
-use rc2k_program::limits::{MAX_INTERFACE_OUTPUT_BYTES, MAX_REGISTRATIONS, MAX_RESOURCES};
+use rc2k_program::limits::{MAX_INTERFACE_OUTPUT_BYTES, MAX_REGISTRATIONS};
 use rc2k_program::registration::{Param, Registration};
 use rc2k_program::tags::interface as tag;
 use std::collections::HashSet;
@@ -14,13 +13,11 @@ use std::collections::HashSet;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Registered {
     pub registrations: Vec<Registration>,
-    /// The pictures' paths, numbered in this order.
-    pub resources: Vec<String>,
 }
 
 /// Checks a program's answer to `rc2k_init` for a program of `kind`. Refused: an event of another
 /// kind of program (a class mismatch), the same handler number twice, the same event and parameter
-/// twice, more than the limits, odd ids or paths.
+/// twice, more than the limits, odd ids.
 pub fn decode_registrations(bytes: &[u8], kind: Kind) -> Result<Registered, Refusal> {
     let block = open_block(bytes, MAX_INTERFACE_OUTPUT_BYTES, tag::REGISTRATION_TAGS)?;
     let mut registrations: Vec<Registration> = Vec::new();
@@ -69,35 +66,7 @@ pub fn decode_registrations(bytes: &[u8], kind: Kind) -> Result<Registered, Refu
         }
         registrations.push(registration);
     }
-    let mut resources = Vec::new();
-    for data in block.all(tag::OUT_RESOURCE) {
-        if resources.len() == MAX_RESOURCES {
-            return Err(too_many("pictures", MAX_RESOURCES));
-        }
-        let path = read_record(tag::OUT_RESOURCE, data, 1, |f| f.text().map(String::from))?;
-        check_text("picture path", &path, MAX_PATH_BYTES, false, false)?;
-        check_relative_path(&path)?;
-        resources.push(path);
-    }
-    Ok(Registered {
-        registrations,
-        resources,
-    })
-}
-
-/// A picture's path is a relative game path: no drive, no `..`, no leading slash.
-fn check_relative_path(path: &str) -> Result<(), Refusal> {
-    let bad = path.starts_with(['/', '\\'])
-        || path.contains(':')
-        || path
-            .split(['/', '\\'])
-            .any(|part| part.is_empty() || part == "..");
-    if bad {
-        return Err(Refusal::new(format!(
-            "has the picture path {path:?}, which is not a relative game path"
-        )));
-    }
-    Ok(())
+    Ok(Registered { registrations })
 }
 
 /// A registration's parameter as a key to compare.
@@ -136,12 +105,11 @@ mod tests {
     fn good() -> InitOut {
         InitOut {
             registrations: vec![
-                reg(Event::MenuEntries, 1, Param::Place(Place::SingleRallies)),
-                reg(Event::MenuEntries, 2, Param::Place(Place::ArcadeRallies)),
+                reg(Event::MenuEntries, 1, Param::Place(Place::ModsPages)),
+                reg(Event::MenuEntries, 2, Param::Place(Place::RallyModes)),
                 reg(Event::MenuPick, 3, Param::None),
                 reg(Event::HudFrame, 4, Param::Piece("damage".into())),
             ],
-            resources: vec!["programs/gauge.png".into()],
             modes: Vec::new(),
         }
     }
@@ -151,7 +119,6 @@ mod tests {
         let init = good();
         let got = decode_registrations(&bytes(&init), Kind::Interface).unwrap();
         assert_eq!(got.registrations, init.registrations);
-        assert_eq!(got.resources, init.resources);
     }
 
     #[test]
@@ -179,11 +146,8 @@ mod tests {
         );
 
         let mut init = good();
-        init.registrations.push(reg(
-            Event::MenuEntries,
-            8,
-            Param::Place(Place::SingleRallies),
-        ));
+        init.registrations
+            .push(reg(Event::MenuEntries, 8, Param::Place(Place::ModsPages)));
         assert!(
             decode_registrations(&bytes(&init), Kind::Interface).is_err(),
             "same place"
@@ -217,20 +181,7 @@ mod tests {
     }
 
     #[test]
-    fn limits_and_paths_are_held() {
-        let mut init = good();
-        init.resources = (0..=MAX_RESOURCES)
-            .map(|n| format!("programs/{n}.png"))
-            .collect();
-        assert!(decode_registrations(&bytes(&init), Kind::Interface).is_err());
-        for path in ["/etc/x", "a/../b", "c:/x", "a//b", "..", "a\\..\\b", ""] {
-            let mut init = good();
-            init.resources = vec![path.into()];
-            assert!(
-                decode_registrations(&bytes(&init), Kind::Interface).is_err(),
-                "{path:?}"
-            );
-        }
+    fn the_limits_are_held() {
         let mut init = InitOut::default();
         for n in 0..=MAX_REGISTRATIONS as u32 {
             init.registrations
@@ -257,8 +208,7 @@ mod tests {
         assert_eq!(
             decode_registrations(&BlockWriter::new().finish(), Kind::Interface).unwrap(),
             Registered {
-                registrations: vec![],
-                resources: vec![]
+                registrations: vec![]
             }
         );
     }

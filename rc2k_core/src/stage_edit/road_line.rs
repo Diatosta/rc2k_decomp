@@ -385,6 +385,10 @@ pub(super) struct Blocked {
 /// The least a straight run into a junction is blended into the drawn curve over, in metres, and
 /// the most.
 const LEAST_BLEND: f64 = 4.0;
+/// The shortest a blend may be where the drawn road is next to straight there, in metres, and the
+/// tightest radius a blend may bend the road with.
+const LEAST_SHORT_BLEND: f64 = 1.5;
+const LEAST_BEND_RADIUS: f64 = 6.0;
 /// A point this near the junction's way is the junction's own (it is laid on the straight run), in
 /// metres: a road drawn to end on a point of another road has the other's point about this near.
 const AT_JUNCTION: f64 = 1.5;
@@ -542,16 +546,19 @@ impl Centre {
         out
     }
 
-    /// Makes the centre line run straight along `tangent` from the way `way` for `length` metres
-    /// (towards larger ways if `forward`), blended into the drawn curve beyond, so that the tangent
-    /// goes on without a kink. The ways of the points and of everything laid along the road stay
-    /// where they are. Refused, with what is in the way, where a point of the line is nearer than
-    /// the straight run and a blend.
+    /// Makes the centre line run straight along `tangent` from the way `way` for `most` metres
+    /// (towards larger ways if `forward`; as few as `least` where a point of the line is near),
+    /// blended into the drawn curve beyond, so that the tangent goes on without a kink. The ways of
+    /// the points and of everything laid along the road stay where they are, and the road still
+    /// passes through every point. Refused, with what is in the way and the nearest it may be, where
+    /// a point of the line is nearer than the straight run and the shortest blend the drawn curve's
+    /// distance from the straight allows.
     pub(super) fn straighten(
         &mut self,
         way: f64,
         forward: bool,
-        length: f64,
+        least: f64,
+        most: f64,
         tangent: V2,
     ) -> Result<(), Blocked> {
         let blocking = self
@@ -586,15 +593,33 @@ impl Centre {
             (None, Some(a)) => (None, a),
             (None, None) => (None, f64::INFINITY),
         };
-        if gap < length + LEAST_BLEND {
+        let pivot = self.at(way);
+        // How far the drawn road is from the straight run at `d` metres from the junction.
+        let off_straight = |d: f64| {
+            let drawn = self.at(if forward { way + d } else { way - d });
+            let from = sub(drawn, pivot);
+            (from[0] * tangent[1] - from[1] * tangent[0]).abs()
+        };
+        // The shortest blend that bends the road no tighter than `LEAST_BEND_RADIUS`, over the
+        // distance the drawn road is off the straight where the blend ends (an eased step of that
+        // size over `b` metres turns at most `6 * off / b^2` a metre).
+        let needed = |d: f64| {
+            (6.0 * off_straight(d) * LEAST_BEND_RADIUS)
+                .sqrt()
+                .clamp(LEAST_SHORT_BLEND, LEAST_BLEND)
+        };
+        // The longest straight run that leaves room for its blend (a run of `most` where there is).
+        let fits = |length: f64| {
+            let blend = (gap - length).min(MOST_BLEND);
+            (blend >= needed(length + blend.max(0.0))).then_some((length, blend))
+        };
+        let Some((length, blend)) = fits(most).or_else(|| fits(least)) else {
             return Err(Blocked {
                 point,
                 gap,
-                need: length + LEAST_BLEND,
+                need: least + needed(gap.min(most + MOST_BLEND)),
             });
-        }
-        let blend = (gap - length).min(MOST_BLEND);
-        let pivot = self.at(way);
+        };
         // The points within the run and the blend (the ways ascend, so they are one stretch).
         let reach = length + blend;
         let stretch = if forward {
@@ -1840,6 +1865,17 @@ impl RoadSide {
     }
 }
 
+/// A ford of a road as a line crossing the road needs it: the ways along the road the water (with its
+/// ramps) lies between, the width of its bank beyond the road's edge, and the height of its water
+/// in metres.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FordSpan {
+    pub from: f64,
+    pub to: f64,
+    pub bank: f64,
+    pub level: f64,
+}
+
 /// A road worked out far enough for a line tied to it (`lines_tie`): where its edges are along it,
 /// and the stretches where a line may not run (a junction's mouth, a ford).
 #[derive(Clone, Debug)]
@@ -1872,9 +1908,30 @@ impl TieRoad {
         [at[0] + across[0] * off, at[1] + across[1] * off]
     }
 
+    /// How far the road's built width reaches from its centre at the way `s`, on `side`: the road, its
+    /// verge and its sidewalk (what a ford's water covers; the ground beyond is the stage's).
+    pub fn built_edge(&self, side: RoadSide, s: f64) -> f64 {
+        let cross = self.prep.sections.at(s, s);
+        let walk = cross.sides[side as usize];
+        cross.half + cross.verge_width + if walk.present { walk.width } else { 0.0 }
+    }
+
     /// The way along the road nearest to the place `at`, and how far it lies from the road's edge
     /// (beyond it is positive) on the side it is on.
     pub fn nearest(&self, at: [f64; 2]) -> (f64, RoadSide, f64) {
+        self.nearest_by(at, |side, way| self.edge(side, way))
+    }
+
+    /// `nearest`, with the distance taken from the edge of the road's built width (`built_edge`).
+    pub fn nearest_built(&self, at: [f64; 2]) -> (f64, RoadSide, f64) {
+        self.nearest_by(at, |side, way| self.built_edge(side, way))
+    }
+
+    fn nearest_by(
+        &self,
+        at: [f64; 2],
+        edge: impl Fn(RoadSide, f64) -> f64,
+    ) -> (f64, RoadSide, f64) {
         let centre = &self.prep.centre;
         let mut best = (f64::INFINITY, 0.0, 0.0);
         for (k, pair) in centre.poly.windows(2).enumerate() {
@@ -1893,7 +1950,25 @@ impl TieRoad {
         } else {
             RoadSide::Left
         };
-        (way, side, lateral.abs() - self.edge(side, way))
+        (way, side, lateral.abs() - edge(side, way))
+    }
+
+    /// The road's fords: where the water lies along the road and how far beyond the road's edge the
+    /// ford's bank reaches.
+    pub fn fords(&self) -> Vec<FordSpan> {
+        self.prep
+            .fords
+            .iter()
+            .map(|f| {
+                let (from, to) = f.dip.span();
+                FordSpan {
+                    from,
+                    to,
+                    bank: f.bank,
+                    level: f.level,
+                }
+            })
+            .collect()
     }
 
     /// The stretches, as `(from, to)` ways ascending, where a line along the road is cut: the
@@ -3008,6 +3083,10 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
     for face in &resolved.faces {
         let mut added = AddedFace::new(over_laid(plain(face.look)), face.corners, None);
         added.fog = road_over::face_bytes(face.opacity);
+        // The faces under a ford's water are dimly lit, as the game's fords' are.
+        if face.look.switches & switch::WET != 0 {
+            added.lights = [road_ford::BED_LIGHT; 4];
+        }
         image.faces.push(added.to_bytes());
         bands.push(face.band);
     }
@@ -3019,6 +3098,7 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
             let corners = face.corners.map(|c| c + first);
             let mut water = AddedFace::new(plain(face.look), corners, None);
             water.fog = [road_ford::OPAQUE; 4];
+            water.lights = [road_ford::WATER_LIGHT; 4];
             image.faces.push(water.to_bytes());
             bands.push(Band::Water);
         }
@@ -4999,6 +5079,8 @@ mod tests {
             assert_eq!(super::super::over::opacity_of(face)[0], 0xFF);
             assert_eq!(face[2] as u16 & 0x80, 0x80);
             assert_eq!(face[2] as u16 & 0x1000, 0, "the water is not a wet face");
+            // Shaded as the game's water is: lit in full it shows as plain white.
+            assert_eq!(super::super::look::lights_of(face), [0x50; 4]);
         }
         // The water covers the road's width and the verge's and the bank's: 4 + 4 + 3 m each side.
         let (low, high) = water
@@ -5065,6 +5147,9 @@ mod tests {
                         assert!(wet(face), "a road face under the water is wet");
                         under += 1;
                     }
+                    // A wet face is dimly lit as the game's fords' beds are; the others are not.
+                    let lit = super::super::look::lights_of(face);
+                    assert_eq!(wet(face), lit == [road_ford::BED_LIGHT; 4], "road {k}");
                 }
                 Band::Water => assert!(!wet(face)),
                 _ => {}
@@ -6186,6 +6271,44 @@ mod tests {
                 && why.contains("further away"),
             "{why}"
         );
+    }
+
+    /// The owner's side road: it leaves at an angle, turns a square corner of 3 m kerb 50 m on and
+    /// has its next point `near` mm from the corner, the road going on south with a slight bend.
+    fn angled_road_with_a_corner(near: i32) -> Vec<(Line, Road)> {
+        let mut road = line(&[]);
+        road.points = [
+            (-306_032, 518_309),
+            (-256_890, 510_963),
+            (-256_890, 510_963 - near),
+            (-256_890 + 30_000, 510_963 - near - 80_000),
+            (-256_890 + 60_000, 510_963 - near - 160_000),
+        ]
+        .iter()
+        .map(|&(x, z)| LinePoint::new(x, z))
+        .collect();
+        road.points[1].corner = Some(3000);
+        vec![(road, settings())]
+    }
+
+    #[test]
+    fn a_point_near_a_square_corner_is_bent_through_or_refused_with_the_real_minimum() {
+        // The owner's case (a point 14.7 m on) and nearer ones down to the least the junction's
+        // straight run and a blend need.
+        for near in [40_000, 20_000, 14_666, 13_500] {
+            let made = stage_of(&angled_road_with_a_corner(near))
+                .unwrap_or_else(|e| panic!("near {near}: {}", e.0));
+            assert_eq!(solid_overlaps(&made), vec![], "near {near}");
+        }
+        for near in [12_000, 6_000] {
+            let why = stage_of(&angled_road_with_a_corner(near)).unwrap_err().0;
+            assert!(
+                why.contains("Road line 1")
+                    && why.contains("point 3")
+                    && why.contains("at least 13 m from the junction"),
+                "{why}"
+            );
+        }
     }
 
     /// The junctions of every kind the hub lays, by name: all have their centre at (160, 0).

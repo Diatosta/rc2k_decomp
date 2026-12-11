@@ -64,6 +64,7 @@ pub mod picture;
 pub mod place;
 pub mod placement;
 pub mod rally_draft;
+pub mod raster;
 pub mod rebuild;
 pub mod reference_picture;
 pub mod reference_store;
@@ -88,6 +89,7 @@ pub mod sculpt;
 pub mod sections;
 pub mod selection;
 pub mod session;
+pub mod stream;
 pub mod test_drive;
 pub mod texture_catalogue;
 pub mod texture_sets;
@@ -105,6 +107,7 @@ pub mod wall_preset;
 pub mod weld;
 pub mod wheel;
 pub mod window_fit;
+pub mod window_places;
 pub mod workspaces;
 
 /// Why an edit, a list or a file is refused.

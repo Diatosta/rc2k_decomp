@@ -79,6 +79,15 @@ pub(super) fn settings() -> UiSettings {
         .map_or_else(UiSettings::default, |s| s.settings.clone())
 }
 
+/// What `read` makes of the settings now, without copying them (the bands and groups ask each
+/// frame).
+fn with_settings<R>(read: impl FnOnce(&UiSettings) -> R) -> R {
+    match store().as_ref() {
+        Some(s) => read(&s.settings),
+        None => read(&UiSettings::default()),
+    }
+}
+
 /// Whether the compact mode is on.
 pub(super) fn compact() -> bool {
     settings().compact
@@ -166,10 +175,77 @@ pub(super) fn remember(editor: &super::state::Editor) {
     }
 }
 
+/// The movable windows' floats by the names of `window_places::NAMES`.
+fn floats(editor: &mut super::state::Editor) -> [(&'static str, &mut super::float::Float); 11] {
+    let p = &mut editor.panels;
+    [
+        ("shelf", &mut p.shelf_at),
+        ("item", &mut p.item_at),
+        ("browser", &mut p.browser_at),
+        ("objects", &mut p.objects_at),
+        ("help", &mut p.help_at),
+        ("sections", &mut p.sections_at),
+        ("details", &mut p.details_at),
+        ("outliner", &mut p.outliner_at),
+        ("rallies", &mut p.rallies_at),
+        ("map", &mut editor.overview_map.at),
+        ("messages", &mut p.messages_at),
+    ]
+}
+
+/// Keeps the places the player moved or resized windows to, written as soon as they let go.
+pub(super) fn remember_places(editor: &mut super::state::Editor) {
+    let now = settings();
+    let places = floats(editor)
+        .into_iter()
+        .fold(now.places, |places, (name, float)| {
+            float
+                .take_settled()
+                .map_or(places, |place| places.with(name, place))
+        });
+    if places != now.places {
+        change(UiSettings { places, ..now });
+    }
+}
+
+/// Forgets every remembered place (Reset the windows): they open at the layout's first places.
+pub(super) fn forget_places(editor: &mut super::state::Editor) {
+    for (_, float) in floats(editor) {
+        float.forget_settled();
+    }
+    let now = settings();
+    if now.places != Default::default() {
+        change(UiSettings {
+            places: Default::default(),
+            ..now
+        });
+    }
+}
+
+/// Where the window `name` is first put and how large: the place the player left it at, kept on the
+/// display, or else `first`.
+pub(super) fn opening(
+    name: &str,
+    first: ([f32; 2], [f32; 2]),
+    display: [f32; 2],
+    bottom: f32,
+) -> ([f32; 2], [f32; 2]) {
+    let place = rc2k_core::stage_edit::window_places::opening(
+        settings().places.get(name),
+        rc2k_core::stage_edit::window_places::Place {
+            at: first.0,
+            size: first.1,
+        },
+        display,
+        bottom,
+    );
+    (place.at, place.size)
+}
+
 /// Whether a window of the table `WINDOWS` that the editor does not hold itself (the Junctions
 /// palette) was left open.
 pub(super) fn window_open(name: &str) -> bool {
-    settings().windows.has(&WINDOWS, name)
+    with_settings(|s| s.windows.has(&WINDOWS, name))
 }
 
 /// A window of the table `WINDOWS` opened or closed, and kept so.
@@ -202,7 +278,7 @@ pub(super) fn set_last_stage_mod(id: &str) {
 
 /// Whether the shelf's group `title` (of `SHELF_GROUPS`) is unfolded.
 pub(super) fn group_open(title: &str) -> bool {
-    settings().shelf.has(&SHELF_GROUPS, title)
+    with_settings(|s| s.shelf.has(&SHELF_GROUPS, title))
 }
 
 /// The shelf's group `title` unfolded or folded, and kept so.
@@ -217,13 +293,24 @@ pub(super) fn set_group_open(title: &str, open: bool) {
     }
 }
 
-/// Whether the band of looks `name` (of `BANDS`) is unfolded.
-pub(super) fn band_open(name: &str) -> bool {
-    settings().bands.has(&BANDS, name)
+/// The name in `BANDS` of the band `title` of the panel `context` ("line", "section", "box").
+fn band_name(context: &str, title: &str) -> Option<&'static str> {
+    BANDS
+        .iter()
+        .map(|(name, _)| *name)
+        .find(|name| name.split_once(' ') == Some((context, title)))
 }
 
-/// The band of looks `name` unfolded or folded, and kept so.
-pub(super) fn set_band_open(name: &str, open: bool) {
+/// Whether the band `title` of the panel `context` is unfolded (one that is not in `BANDS` is not).
+pub(super) fn band_open(context: &str, title: &str) -> bool {
+    band_name(context, title).is_some_and(|name| with_settings(|s| s.bands.has(&BANDS, name)))
+}
+
+/// The band `title` of the panel `context` unfolded or folded, and kept so.
+pub(super) fn set_band_open(context: &str, title: &str, open: bool) {
+    let Some(name) = band_name(context, title) else {
+        return;
+    };
     let now = settings();
     let bands = now.bands.with(&BANDS, name, open);
     if bands != now.bands {

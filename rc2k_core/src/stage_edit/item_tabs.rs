@@ -1,7 +1,7 @@
 //! The tabs of the Item panel for the line being edited: which tabs a line has for what is chosen
 //! on it, which one shows, and the choice remembered per kind of line. A road line has Point,
 //! Section, Line and Ford; a wall line Point, Look, Wall and Along the road; a line of poles Point,
-//! Poles and Along the road. The tab chosen is kept for the kind: a tab the line does not have now
+//! Poles and Along the road; a stream Point and Stream. The tab chosen is kept for the kind: a tab the line does not have now
 //! (no point chosen, no section there) shows the first the line has, and the chosen one comes back
 //! when it applies again.
 
@@ -24,6 +24,8 @@ pub enum Tab {
     Poles,
     /// The line's tie to a road.
     Along,
+    /// The settings of a stream line.
+    Stream,
 }
 
 impl Tab {
@@ -38,6 +40,7 @@ impl Tab {
             Tab::Wall => "Wall",
             Tab::Poles => "Poles",
             Tab::Along => "Along the road",
+            Tab::Stream => "Stream",
         }
     }
 }
@@ -48,6 +51,7 @@ pub enum Kind {
     Road,
     Wall,
     Poles,
+    Stream,
 }
 
 impl Kind {
@@ -61,6 +65,7 @@ impl Kind {
             Kind::Road => Tab::Line,
             Kind::Wall => Tab::Wall,
             Kind::Poles => Tab::Poles,
+            Kind::Stream => Tab::Stream,
         }
     }
 
@@ -102,6 +107,7 @@ pub fn tabs(kind: Kind, chosen: Chosen) -> Vec<Tab> {
         }
         Kind::Wall => tabs.extend([Tab::Look, Tab::Wall, Tab::Along]),
         Kind::Poles => tabs.extend([Tab::Poles, Tab::Along]),
+        Kind::Stream => tabs.push(Tab::Stream),
     }
     tabs
 }
@@ -118,14 +124,14 @@ pub struct Plan {
 /// The tab chosen for each kind of line, and the tabs drawn last frame.
 #[derive(Clone, Debug)]
 pub struct Tabs {
-    chosen: [Tab; 3],
+    chosen: [Tab; 4],
     last: Vec<Tab>,
 }
 
 impl Default for Tabs {
     fn default() -> Self {
         Self {
-            chosen: [Kind::Road, Kind::Wall, Kind::Poles].map(Kind::first_tab),
+            chosen: [Kind::Road, Kind::Wall, Kind::Poles, Kind::Stream].map(Kind::first_tab),
             last: Vec::new(),
         }
     }
@@ -201,6 +207,16 @@ mod tests {
             tabs(Kind::Wall, point),
             [Tab::Point, Tab::Look, Tab::Wall, Tab::Along]
         );
+    }
+
+    #[test]
+    fn a_stream_line_has_its_stream_tab_and_the_points_when_some_are_chosen() {
+        assert_eq!(tabs(Kind::Stream, NONE), [Tab::Stream]);
+        let point = Chosen {
+            points: true,
+            ..NONE
+        };
+        assert_eq!(tabs(Kind::Stream, point), [Tab::Point, Tab::Stream]);
     }
 
     #[test]

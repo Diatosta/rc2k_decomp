@@ -35,10 +35,7 @@ fn state_of(entry: &str) -> MenuState {
 
 pub(super) fn context() -> ReplyContext {
     ReplyContext {
-        draw: DrawContext {
-            pictures: 0,
-            fonts: 1,
-        },
+        draw: DrawContext { fonts: 1 },
     }
 }
 

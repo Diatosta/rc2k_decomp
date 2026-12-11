@@ -23,7 +23,7 @@ const MARKERS_KEY: &str = "rc2k-markers";
 
 /// The picture's PNG (red, green, blue and the share the page lays it by as alpha), with the places
 /// of the page's two markers when it has them.
-pub fn png_of(picture: &RoutePicture) -> Vec<u8> {
+pub fn png_of(picture: &RoutePicture) -> Result<Vec<u8>, crate::Invalid> {
     let mut rgba = Vec::with_capacity(picture.pixels.len() * 4);
     for (&pixel, &alpha) in picture.pixels.iter().zip(&picture.alpha) {
         rgba.extend_from_slice(&[(pixel >> 16) as u8, (pixel >> 8) as u8, pixel as u8, alpha]);
@@ -134,11 +134,11 @@ mod tests {
     #[test]
     fn the_png_reads_back_as_the_picture() {
         let made = render(&map()).unwrap();
-        let read = read_png(&png_of(&made)).unwrap();
+        let read = read_png(&png_of(&made).unwrap()).unwrap();
         assert_eq!(read.pixels, made.pixels);
         assert_eq!(read.alpha, made.alpha);
         assert_eq!(read.markers, made.markers);
-        let small = crate::gfx::png_write::encode_rgba(2, 2, &[0; 16]);
+        let small = crate::gfx::png_write::encode_rgba(2, 2, &[0; 16]).unwrap();
         assert!(read_png(&small).is_err());
     }
 }

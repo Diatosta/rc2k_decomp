@@ -174,10 +174,10 @@ const TOPICS: [Topic; 21] = [
         name: "Lines",
         blocks: &[
             Block::Text(
-                "Lay a line of points on the ground and build a wall (a fence, a wall, stands or a tree wall) or a row of objects along it. Nothing is built until Apply; it replaces what the line made before (one undo step), keeps faces you edited by hand (flagged red) and a solid wall makes the car meet it: on the ground's own edges (nothing is cut): with \"Snap to the ground's corners\" each point goes to the nearest corner and the wall always follows the edges between points, inside a corridor of the Reach each side of the line (a stretch with no edges there is ringed in red and refused); with Snap off it cuts the ground faces it crosses.",
+                "Lay a line of points on the ground and build a wall (a fence, a wall, stands or a tree wall), a row of objects or a stream along it. Nothing is built until Apply; it replaces what the line made before (one undo step), keeps faces you edited by hand (flagged red) and a solid wall makes the car meet it: on the ground's own edges (nothing is cut): with \"Snap to the ground's corners\" each point goes to the nearest corner and the wall always follows the edges between points, inside a corridor of the Reach each side of the line (a stretch with no edges there is ringed in red and refused); with Snap off it cuts the ground faces it crosses.",
             ),
             Block::Bullets(&[
-                "The Item panel's \"The next click starts\" chooses what the next click starts: walls, poles or the road.",
+                "The Item panel's \"The next click starts\" chooses what the next click starts: walls, poles, a stream or the road. A stream is a channel cut into the ground along the line and laid with water; where it meets a road the road needs a ford.",
                 "A click on any line's point or curve, or its row in the outliner (F4), chooses that line.",
                 "Walls and presets, and the road with its bends, junctions and fords, have topics of their own.",
                 "The status bar's right end tells the height under the mouse in every tool, and a chosen road point's height and width.",
@@ -715,6 +715,7 @@ pub(super) fn window(ui: &Ui, editor: &mut Editor, layout: &super::layout::Frame
         (layout.width - size[0]) / 2.0,
         (layout.height - size[1]) / 2.0,
     ];
+    let (at, size) = layout.first_of("help", at, size);
     let (at, put) = layout.place(&editor.panels.help_at, ui, at, Condition::Appearing);
     let (size, grown) = layout.sized(&editor.panels.help_at, size, Condition::Appearing);
     let drawn = ui

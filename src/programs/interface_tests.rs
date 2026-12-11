@@ -5,7 +5,7 @@
 use super::interface::{CallResult, EventCall, InterfaceHost, Spec, Status};
 use super::interpreter::Interpreter;
 use rc2k_core::content::registry::{GameCar, GameContent, GameStage, ModRows, Registry};
-use rc2k_core::programs::answers::{Progress, Sources};
+use rc2k_core::programs::answers::Sources;
 use rc2k_core::programs::host::{FileError, Files};
 use rc2k_core::programs::interface::draw::DrawContext;
 use rc2k_core::programs::interface::reply::{Decoded, ReplyContext};
@@ -70,7 +70,6 @@ fn registrations(regs: &[(Event, u32, Param)]) -> Vec<u8> {
                 param: param.clone(),
             })
             .collect(),
-        resources: Vec::new(),
         modes: Vec::new(),
     };
     let mut block = BlockWriter::new();
@@ -222,11 +221,7 @@ fn spec(id: &str, wasm: Vec<u8>) -> Spec {
 
 /// What every program's queries are answered from.
 fn sources(_: &str) -> Result<Arc<Sources>, String> {
-    Ok(Arc::new(Sources::new(
-        registry(),
-        Vec::new(),
-        Progress::default(),
-    )))
+    Ok(Arc::new(Sources::new(registry(), Vec::new())))
 }
 
 /// The time editor calls get in the tests: far more than their allowances of milliseconds, so a busy
@@ -245,10 +240,7 @@ fn hud_call() -> EventCall<'static> {
         param: Param::Piece("damage".into()),
         input: &[],
         context: ReplyContext {
-            draw: DrawContext {
-                pictures: 0,
-                fonts: 1,
-            },
+            draw: DrawContext { fonts: 1 },
         },
         menu_state: None,
     }
@@ -256,7 +248,7 @@ fn hud_call() -> EventCall<'static> {
 
 fn closing_call() -> EventCall<'static> {
     EventCall {
-        event: Event::ProfileClosing,
+        event: Event::RaceStarted,
         param: Param::None,
         ..hud_call()
     }
@@ -317,7 +309,7 @@ fn the_query_import_answers_from_the_game_and_counts_a_calls_queries() {
         gives(&empty_block())
     );
     let wasm = module(
-        &registrations(&[(Event::ProfileClosing, 3, Param::None)]),
+        &registrations(&[(Event::RaceStarted, 3, Param::None)]),
         &empty_block(),
         &ask(1),
         &nine,
@@ -335,9 +327,9 @@ fn the_query_import_answers_from_the_game_and_counts_a_calls_queries() {
 
 #[test]
 fn a_query_the_game_refuses_gives_the_program_a_code_not_a_trap() {
-    // Progress is not kept: the code is -8; an unknown topic is -7.
+    // The menus' place is not kept outside the menus: the code is -8; an unknown topic is -7.
     let init = format!(
-        "(if (i32.ne (call $query (i32.const 11) (i32.const 1) (i32.const {ARGS_AT}) (i32.const {}) (i32.const {ANSWER_AT}) (i32.const 64)) (i32.const -8)) (then unreachable))
+        "(if (i32.ne (call $query (i32.const 6) (i32.const 1) (i32.const {ARGS_AT}) (i32.const {}) (i32.const {ANSWER_AT}) (i32.const 64)) (i32.const -8)) (then unreachable))
          (if (i32.ne (call $query (i32.const 999) (i32.const 1) (i32.const {ARGS_AT}) (i32.const {}) (i32.const {ANSWER_AT}) (i32.const 64)) (i32.const -7)) (then unreachable))
          (if (i32.ne (call $query (i32.const 1) (i32.const 1) (i32.const {ARGS_AT}) (i32.const {}) (i32.const {ANSWER_AT}) (i32.const 4)) (i32.const -5)) (then unreachable))
          (if (i32.ne (call $query (i32.const 1) (i32.const 1) (i32.const 131000) (i32.const 400) (i32.const {ANSWER_AT}) (i32.const 64)) (i32.const -1)) (then unreachable))",
@@ -531,7 +523,7 @@ fn the_restart_after_an_abandoned_call_keeps_the_policys_count() {
 
 #[test]
 fn an_endless_menu_call_is_stopped_at_the_first() {
-    let regs = registrations(&[(Event::ProfileClosing, 3, Param::None)]);
+    let regs = registrations(&[(Event::RaceStarted, 3, Param::None)]);
     let wasm = module(&regs, &empty_block(), "", "(loop $l (br $l)) (i32.const 0)");
     let mut host = host("menu", wasm);
     let started = Instant::now();
@@ -540,7 +532,7 @@ fn an_endless_menu_call_is_stopped_at_the_first() {
         CallResult::Off
     );
     assert!(started.elapsed() < Duration::from_secs(20));
-    assert!(stopped(&host, "menu").contains("profile.closing"));
+    assert!(stopped(&host, "menu").contains("race.started"));
 }
 
 #[test]
@@ -561,7 +553,7 @@ fn a_reply_the_checks_refuse_is_a_bad_frame_for_the_hud_and_fatal_for_the_rest()
         );
         assert_eq!(host.status(name), Some(Status::Running));
     }
-    let regs = registrations(&[(Event::ProfileClosing, 3, Param::None)]);
+    let regs = registrations(&[(Event::RaceStarted, 3, Param::None)]);
     let wasm = module(&regs, &other_class, "", &gives(&other_class));
     let mut host = host("closing", wasm);
     assert_eq!(
@@ -897,10 +889,7 @@ fn menu_call(event: Event, param: Param, input: &[u8]) -> EventCall<'_> {
         param,
         input,
         context: ReplyContext {
-            draw: DrawContext {
-                pictures: 0,
-                fonts: 1,
-            },
+            draw: DrawContext { fonts: 1 },
         },
         menu_state: None,
     }
@@ -964,7 +953,7 @@ fn a_menu_program_is_told_the_place_and_answers_entries_and_a_pick_with_a_verb()
         CallResult::Reply(Decoded::Entries(one_entry("hello")))
     );
     // The place it did not register for is not called.
-    let other = menu_call(Event::MenuEntries, Param::Place(Place::MainModes), &input);
+    let other = menu_call(Event::MenuEntries, Param::Place(Place::RallyModes), &input);
     assert_eq!(
         host.call("menu", &other, &mut sources),
         CallResult::NoHandler
@@ -1167,7 +1156,6 @@ mod editor_overlay {
         let mut block = BlockWriter::new();
         InitOut {
             registrations: Vec::new(),
-            resources: Vec::new(),
             modes: Vec::new(),
         }
         .write(&mut block)
@@ -1475,11 +1463,10 @@ mod editor_overlay {
             let mut block = BlockWriter::new();
             InitOut {
                 registrations: vec![Registration {
-                    event: Event::ProfileClosing,
+                    event: Event::RaceStarted,
                     handler: 3,
                     param: Param::None,
                 }],
-                resources: Vec::new(),
                 modes: Vec::new(),
             }
             .write(&mut block)
@@ -2340,9 +2327,9 @@ mod store {
         );
         module(
             &registrations(&[
-                (Event::ProfileClosing, 3, Param::None),
-                (Event::ProfileLoaded, 4, Param::None),
-                (Event::RaceStarted, 5, Param::None),
+                (Event::RaceStarted, 3, Param::None),
+                (Event::RallyFinished, 4, Param::None),
+                (Event::RaceFinished, 5, Param::None),
             ]),
             &empty_block(),
             init,
@@ -2360,16 +2347,16 @@ mod store {
         host
     }
 
-    fn loaded_call() -> EventCall<'static> {
+    fn rally_call() -> EventCall<'static> {
         EventCall {
-            event: Event::ProfileLoaded,
+            event: Event::RallyFinished,
             ..closing_call()
         }
     }
 
-    fn started_call() -> EventCall<'static> {
+    fn finished_call() -> EventCall<'static> {
         EventCall {
-            event: Event::RaceStarted,
+            event: Event::RaceFinished,
             ..closing_call()
         }
     }
@@ -2423,7 +2410,7 @@ mod store {
         };
         assert_eq!(n_of(), Ok(b"a".to_vec()));
         // The next change is held back: the file keeps the first value for a while.
-        host.call("stored", &started_call(), &mut sources);
+        host.call("stored", &finished_call(), &mut sources);
         assert_eq!(n_of(), Ok(b"a".to_vec()));
         host.save_due();
         assert_eq!(n_of(), Ok(b"a".to_vec()));
@@ -2440,7 +2427,7 @@ mod store {
         let mut host = host_with(&file);
         host.call("stored", &closing_call(), &mut sources);
         assert_eq!(
-            host.call("stored", &loaded_call(), &mut sources),
+            host.call("stored", &rally_call(), &mut sources),
             CallResult::Off
         );
         assert!(matches!(host.status("stored"), Some(Status::Stopped(_))));
@@ -2476,7 +2463,7 @@ mod store {
         let init = "(if (i32.ne (call $store_get (i32.const 100) (i32.const 1) (i32.const 200) (i32.const 8)) (i32.const -4)) (then unreachable))
                     (if (i32.ne (call $store_put (i32.const 100) (i32.const 1) (i32.const 101) (i32.const 1)) (i32.const -4)) (then unreachable))";
         let wasm = module(
-            &registrations(&[(Event::ProfileClosing, 3, Param::None)]),
+            &registrations(&[(Event::RaceStarted, 3, Param::None)]),
             &empty_block(),
             init,
             &gives(&empty_block()),

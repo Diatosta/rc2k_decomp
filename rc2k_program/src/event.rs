@@ -75,10 +75,6 @@ pub enum Event {
     HudFrame = 5,
     /// The debug window's section of the mod is shown (debug builds): its buttons and marks.
     DebugSection = 6,
-    /// The player's profile is open: the program's own data may be read.
-    ProfileLoaded = 16,
-    /// The profile is about to close.
-    ProfileClosing = 17,
     /// A race the program started has started.
     RaceStarted = 18,
     /// A stage was finished.
@@ -87,28 +83,23 @@ pub enum Event {
     RaceFinished = 20,
     /// A rally ended.
     RallyFinished = 21,
-    /// A record or an unlock changed.
-    ProgressChanged = 22,
     /// A course is built (the course builder's job).
     CourseBuild = 64,
 }
 
 impl Event {
     /// Every event.
-    pub const ALL: [Event; 14] = [
+    pub const ALL: [Event; 11] = [
         Event::MenuEntries,
         Event::MenuPick,
         Event::PageBuild,
         Event::PageEvent,
         Event::HudFrame,
         Event::DebugSection,
-        Event::ProfileLoaded,
-        Event::ProfileClosing,
         Event::RaceStarted,
         Event::StageFinished,
         Event::RaceFinished,
         Event::RallyFinished,
-        Event::ProgressChanged,
         Event::CourseBuild,
     ];
 
@@ -129,13 +120,10 @@ impl Event {
             Event::PageEvent => "page.event",
             Event::HudFrame => "hud.frame",
             Event::DebugSection => "debug.section",
-            Event::ProfileLoaded => "profile.loaded",
-            Event::ProfileClosing => "profile.closing",
             Event::RaceStarted => "race.started",
             Event::StageFinished => "stage.finished",
             Event::RaceFinished => "race.finished",
             Event::RallyFinished => "rally.finished",
-            Event::ProgressChanged => "progress.changed",
             Event::CourseBuild => "course.build",
         }
     }
@@ -159,11 +147,9 @@ impl Event {
     pub const fn rights(self) -> ActionRights {
         match self {
             Event::MenuPick | Event::PageEvent => ActionRights::Pick,
-            Event::ProfileLoaded
-            | Event::StageFinished
-            | Event::RaceFinished
-            | Event::RallyFinished
-            | Event::ProgressChanged => ActionRights::Notices,
+            Event::StageFinished | Event::RaceFinished | Event::RallyFinished => {
+                ActionRights::Notices
+            }
             _ => ActionRights::None,
         }
     }
@@ -177,7 +163,7 @@ impl Event {
             Event::HudFrame => Reply::Draw,
             Event::DebugSection => Reply::Debug,
             Event::CourseBuild => Reply::Course,
-            Event::ProfileClosing | Event::RaceStarted => Reply::Nothing,
+            Event::RaceStarted => Reply::Nothing,
             _ => Reply::Action { required: false },
         }
     }
@@ -221,6 +207,9 @@ mod tests {
         }
         assert_eq!(Event::from_code(0), None);
         assert_eq!(Event::from_code(7), None);
+        for retired in [16, 17, 22] {
+            assert_eq!(Event::from_code(retired), None);
+        }
     }
 
     #[test]

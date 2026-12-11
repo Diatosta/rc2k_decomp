@@ -1,40 +1,17 @@
 //! The places of the menus: named lists the game fills with its own rows and the mods' programs'
 //! entries (`menu.entries`), and the pager that shows a list too long for a page.
 //!
-//! The game's own rows of a place are its *base list* (`base_keys`, `rally_keys`): rows with keys,
+//! The game's own rows of a place are its *base list* (`base_keys`): rows with keys,
 //! given with the labels the player sees. `resolve` puts the programs' answers on a base list and
 //! gives the rows a screen is built from; with no program that is the base list unchanged, so the
 //! screens look as they always did. A program may add entries, hide the base game's and replace
-//! them, except the rows that lead to the mods (`is_protected`). An answer that cannot be put on
+//! them, except the rows of a place the game keeps (`is_protected`). An answer that cannot be put on
 //! the list is left out whole, with the reason: nothing is guessed in its place.
 
 use rc2k_program::limits::MAX_ENTRIES_PER_PLACE;
 use rc2k_program::menu::{BaseEntry, EntriesOut, Entry, Order, Place, Visibility, is_protected};
 use std::collections::HashMap;
 use std::ops::Range;
-
-/// The main menu's items, in the order of the menu's table: a single rally, the championship, the
-/// network games and the options.
-pub const MAIN_MODES: [&str; 4] = [
-    "main.single",
-    "main.championship",
-    "main.network",
-    "main.options",
-];
-
-/// The options menu's items, in the order of its table; the last leads to the mods and is
-/// protected.
-pub const OPTIONS_PAGES: [&str; 9] = [
-    "options.player",
-    "options.information",
-    "options.replays",
-    "options.audio",
-    "options.visual",
-    "options.intro",
-    "options.advanced",
-    "options.save_code",
-    "options.mods",
-];
 
 /// The rally modes menu's items, in the order of its table: the simple rally, the two
 /// simulations (the one open to start and the one that opens with the first), the arcade and the
@@ -54,43 +31,17 @@ pub const MOST_RALLY_MODE_ENTRIES: usize = 3;
 /// The rows of the mods' page that are the page's own: add a mod, add a folder, look again, remove.
 pub const MODS_PAGES: [&str; 4] = ["mods.add", "mods.add_folder", "mods.rescan", "mods.remove"];
 
-/// The keys of the game's own fixed rows of a place. The rally places' rows are the rallies there
-/// are (`rally_keys`), so they are not here.
+/// The keys of the game's own rows of a place.
 pub fn base_keys(place: Place) -> &'static [&'static str] {
     match place {
-        Place::MainModes => &MAIN_MODES,
-        Place::OptionsPages => &OPTIONS_PAGES,
         Place::ModsPages => &MODS_PAGES,
         Place::RallyModes => &RALLY_MODES,
-        Place::SingleRallies | Place::TimeTrialRallies | Place::ArcadeRallies => &[],
     }
 }
 
-/// Whether the rows of `place` are the rallies there are.
-pub fn lists_rallies(place: Place) -> bool {
-    matches!(
-        place,
-        Place::SingleRallies | Place::TimeTrialRallies | Place::ArcadeRallies
-    )
-}
-
-/// The base list of a place with the labels the player sees: `labels` gives the label of a row by
-/// its key (the game's texts, in the language in use). The rows of a rally place are `rallies`, as
-/// `(id, label)` in the order the menu shows them.
-pub fn base_list(
-    place: Place,
-    rallies: &[(String, String)],
-    label: impl Fn(&str) -> String,
-) -> Vec<BaseEntry> {
-    if lists_rallies(place) {
-        return rallies
-            .iter()
-            .map(|(id, name)| BaseEntry {
-                key: id.clone(),
-                label: name.clone(),
-            })
-            .collect();
-    }
+/// The base list of a place with the labels the player sees: `label` gives the label of a row by
+/// its key (the game's texts, in the language in use).
+pub fn base_list(place: Place, label: impl Fn(&str) -> String) -> Vec<BaseEntry> {
     base_keys(place)
         .iter()
         .map(|key| BaseEntry {
@@ -212,6 +163,7 @@ fn apply(
     rows: &mut Vec<Row>,
     c: &Contribution,
     taken_targets: &mut HashMap<String, String>,
+    protected: &dyn Fn(Place, &str) -> bool,
 ) -> Result<(), String> {
     let out = &c.out;
     if out.add.len() + out.replace.len() > MAX_ENTRIES_PER_PLACE {
@@ -223,7 +175,7 @@ fn apply(
     let mut next = rows.clone();
     let mut targets = Vec::new();
     for key in out.hide.iter().chain(out.replace.iter().map(|r| &r.target)) {
-        if is_protected(place, key) {
+        if protected(place, key) {
             return Err(format!(
                 "hides or replaces the base entry {key}, which the game keeps"
             ));
@@ -311,11 +263,22 @@ fn position_of(rows: &[Row], mod_id: &str, key: &str) -> Option<usize> {
 /// place has not, an ordering key it has not, an entry twice, too many entries) is left out whole
 /// and listed in `problems`.
 pub fn resolve(place: Place, base: &[BaseEntry], contributions: &[Contribution]) -> Resolved {
+    resolve_with(place, base, contributions, &is_protected)
+}
+
+/// `resolve` with the rule of which base rows a program may not hide or replace given (the game's
+/// own is `is_protected`).
+fn resolve_with(
+    place: Place,
+    base: &[BaseEntry],
+    contributions: &[Contribution],
+    protected: &dyn Fn(Place, &str) -> bool,
+) -> Resolved {
     let mut rows: Vec<Row> = base.iter().map(base_row).collect();
     let mut problems = Vec::new();
     let mut taken = HashMap::new();
     for c in contributions {
-        if let Err(reason) = apply(place, &mut rows, c, &mut taken) {
+        if let Err(reason) = apply(place, &mut rows, c, &mut taken, protected) {
             problems.push(Problem {
                 mod_id: c.mod_id.clone(),
                 reason,
@@ -390,6 +353,11 @@ mod tests {
         }
     }
 
+    /// A place whose base rows a program may hide and replace.
+    fn open(base: &[BaseEntry], contributions: &[Contribution]) -> Resolved {
+        resolve_with(Place::ModsPages, base, contributions, &|_, _| false)
+    }
+
     fn ids(r: &Resolved) -> Vec<&str> {
         r.rows.iter().map(|r| r.id.as_str()).collect()
     }
@@ -397,7 +365,7 @@ mod tests {
     #[test]
     fn with_no_program_the_list_is_the_base_list() {
         let b = base(&["a", "b", "c"]);
-        let r = resolve(Place::SingleRallies, &b, &[]);
+        let r = open(&b, &[]);
         assert_eq!(ids(&r), ["a", "b", "c"]);
         assert!(r.problems.is_empty());
         assert!(
@@ -407,7 +375,7 @@ mod tests {
         );
         assert_eq!(r.rows[1].shown_label(), "B");
         let empty = from("m", EntriesOut::default());
-        assert_eq!(resolve(Place::SingleRallies, &b, &[empty]), r);
+        assert_eq!(open(&b, &[empty]), r);
     }
 
     #[test]
@@ -422,7 +390,7 @@ mod tests {
             ],
             ..Default::default()
         };
-        let r = resolve(Place::SingleRallies, &b, &[from("m", out)]);
+        let r = open(&b, &[from("m", out)]);
         assert_eq!(ids(&r), ["m:y", "a", "m:w", "b", "m:x", "m:z"]);
         assert!(r.problems.is_empty());
         match &r.rows[0].origin {
@@ -451,7 +419,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        let r = resolve(Place::SingleRallies, &b, &[first, second]);
+        let r = open(&b, &[first, second]);
         assert_eq!(ids(&r), ["a", "two:y", "one:x"]);
     }
 
@@ -466,7 +434,7 @@ mod tests {
             }],
             ..Default::default()
         };
-        let r = resolve(Place::SingleRallies, &b, &[from("m", out)]);
+        let r = open(&b, &[from("m", out)]);
         assert_eq!(ids(&r), ["m:nb", "c"]);
         assert_eq!(r.rows[0].shown_label(), "Label nb (Mod m)");
         assert_eq!(r.rows[1].shown_label(), "C");
@@ -490,7 +458,8 @@ mod tests {
                 ..Default::default()
             },
         );
-        let r = resolve(Place::MainModes, &b, &[bad, good]);
+        let keep_options = |_: Place, key: &str| key == "main.options";
+        let r = resolve_with(Place::ModsPages, &b, &[bad, good], &keep_options);
         assert_eq!(ids(&r), ["main.single", "main.options", "n:y"]);
         assert_eq!(r.problems.len(), 1);
         assert_eq!(r.problems[0].mod_id, "m");
@@ -517,7 +486,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        let r = resolve(Place::SingleRallies, &b, &[unknown_hide]);
+        let r = open(&b, &[unknown_hide]);
         assert_eq!(r.problems.len(), 1);
         assert_eq!(ids(&r), ["a", "b"]);
 
@@ -528,12 +497,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        assert_eq!(
-            resolve(Place::SingleRallies, &b, &[unknown_anchor])
-                .problems
-                .len(),
-            1
-        );
+        assert_eq!(open(&b, &[unknown_anchor]).problems.len(), 1);
 
         let first = from(
             "m",
@@ -553,7 +517,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        let r = resolve(Place::SingleRallies, &b, &[first, second]);
+        let r = open(&b, &[first, second]);
         assert_eq!(ids(&r), ["b"]);
         assert_eq!(r.problems.len(), 1);
         assert_eq!(r.problems[0].mod_id, "n");
@@ -566,10 +530,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        assert_eq!(
-            resolve(Place::SingleRallies, &b, &[clash]).problems.len(),
-            1
-        );
+        assert_eq!(open(&b, &[clash]).problems.len(), 1);
     }
 
     #[test]
@@ -585,7 +546,7 @@ mod tests {
             add: vec![hidden, locked, off],
             ..Default::default()
         };
-        let r = resolve(Place::SingleRallies, &b, &[from("m", out)]);
+        let r = open(&b, &[from("m", out)]);
         assert_eq!(ids(&r), ["a", "m:l", "m:o"]);
         assert!(!r.rows[1].pickable());
         assert_eq!(r.rows[1].locked.as_deref(), Some("Win Wales"));
@@ -601,37 +562,27 @@ mod tests {
                 ..Default::default()
             },
         );
-        assert_eq!(resolve(Place::SingleRallies, &b, &[many]).problems.len(), 1);
+        assert_eq!(open(&b, &[many]).problems.len(), 1);
     }
 
     #[test]
     fn the_base_lists_are_the_games_rows() {
-        let rallies = vec![
-            ("game:0".to_owned(), "Finland".to_owned()),
-            ("mod:r".to_owned(), "Mine".to_owned()),
-        ];
-        let list = base_list(Place::TimeTrialRallies, &rallies, |_| unreachable!());
-        assert_eq!(list.len(), 2);
-        assert_eq!(list[1].label, "Mine");
-        let main = base_list(Place::MainModes, &rallies, |k| format!("<{k}>"));
-        assert_eq!(main.len(), MAIN_MODES.len());
-        assert_eq!(main[0].label, "<main.single>");
-        // The ways to the mods are protected wherever they are.
+        let rally = base_list(Place::RallyModes, |k| format!("<{k}>"));
+        assert_eq!(rally.len(), RALLY_MODES.len());
+        assert_eq!(rally[0].label, "<rally.simple>");
+        let mods = base_list(Place::ModsPages, str::to_owned);
+        assert_eq!(mods.len(), MODS_PAGES.len());
+        // Both places' rows are the game's alone.
         for place in Place::ALL {
             for key in base_keys(place) {
-                let leads_to_mods = matches!(*key, "main.options" | "options.mods");
-                assert_eq!(
-                    is_protected(place, key),
-                    leads_to_mods || matches!(place, Place::ModsPages | Place::RallyModes),
-                    "{key}"
-                );
+                assert!(is_protected(place, key), "{key}");
             }
         }
     }
 
     #[test]
     fn the_rally_modes_take_a_few_entries_and_no_program_touches_the_games() {
-        let b = base_list(Place::RallyModes, &[], str::to_owned);
+        let b = base_list(Place::RallyModes, str::to_owned);
         assert_eq!(b.len(), RALLY_MODES.len());
         let one = |mod_id: &str, keys: &[&str]| {
             from(

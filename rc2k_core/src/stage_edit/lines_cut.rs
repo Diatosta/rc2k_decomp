@@ -1,3 +1,5 @@
+//! The ground a line cuts: the wall a solid fence makes, and the channel of a stream (`cut_out`).
+//!
 //! The wall a solid fence makes: the game finds a wall where a probe of the car passes between two
 //! ground faces that carry the two wall bits between them. Where the fence line runs along edges the
 //! ground faces already have (`lines_snap`), the faces beside those edges are made again as they were
@@ -341,14 +343,47 @@ pub fn cut_ground(
         return Cut::default();
     }
     let along_edges = snapped.bits();
-    let mut done = Cut::default();
-    // New points by place, so that pieces that meet share a point.
-    let mut places: HashMap<Point, u32> = made
-        .points
+    let mut places = places_of(made, first_point);
+    replace_faces(
+        candidates,
+        image,
+        named,
+        first_point,
+        made,
+        &mut places,
+        &snapped.edges,
+        &along_edges,
+        &|tri| cut_by_runs(&runs, tri),
+    )
+}
+
+/// The new points of `made` by place, numbered from `first_point`: pieces that meet share a point.
+pub(super) fn places_of(made: &Made, first_point: u32) -> HashMap<Point, u32> {
+    made.points
         .iter()
         .enumerate()
         .map(|(k, p)| (*p, first_point + k as u32))
-        .collect();
+        .collect()
+}
+
+/// The faces `candidates` of `image` taken apart into their triangles, each cut as `cut_of` says
+/// (the pieces it leaves, or none when it leaves the triangle whole) and made again from the pieces:
+/// a face that is cut, or that is beside an edge of `along_edges`, goes into `made.replaces` and
+/// its pieces into `made.faces`. A piece keeps its face's picture and light; `edges` are the
+/// ground's edges a wall runs along, for the wall bits of the pieces beside them.
+#[allow(clippy::too_many_arguments)] // the inputs of one operation; a record of them would only be passed on
+fn replace_faces(
+    candidates: &[u32],
+    image: &CourseImage,
+    named: &std::collections::HashSet<u32>,
+    first_point: u32,
+    made: &mut Made,
+    places: &mut HashMap<Point, u32>,
+    edges: &[EdgeSeg],
+    along_edges: &HashMap<u32, u16>,
+    cut_of: &dyn Fn(&Triangle) -> Option<Pieces>,
+) -> Cut {
+    let mut done = Cut::default();
     for &number in candidates {
         let Some(bytes) = image.faces.get(number as usize) else {
             continue;
@@ -373,7 +408,7 @@ pub fn cut_ground(
                     let m = metres(corners[h[j]]);
                     [m[0], m[2]]
                 });
-                cut_by_runs(&runs, &tri)
+                cut_of(&tri)
             })
             .collect();
         if cuts.iter().all(Option::is_none) {
@@ -472,7 +507,7 @@ pub fn cut_ground(
                         Bit::Left => WALL_A,
                         Bit::Right => WALL_B,
                     })
-                    | edge_bits(&snapped.edges, number, vs);
+                    | edge_bits(edges, number, vs);
                 let mut face = AddedFace::new(
                     Look {
                         kind: (half_look.kind & !7) | order as u8,
@@ -519,6 +554,116 @@ pub fn cut_ground(
     }
     made.replaces.sort_unstable();
     done
+}
+
+/// A cell of a stream's channel: a convex quadrilateral on the plan, in metres. The ground inside
+/// it is taken away.
+pub type Cell = [[f64; 2]; 4];
+
+/// The sides of `cell` as `(normal, constant)` of the lines `n . p = c`, each normal pointing into
+/// the cell. A side with no length has none.
+fn inward_sides(cell: &Cell) -> Vec<([f64; 2], f64)> {
+    let turn: f64 = (0..4)
+        .map(|k| {
+            let (a, b) = (cell[k], cell[(k + 1) % 4]);
+            a[0] * b[1] - b[0] * a[1]
+        })
+        .sum();
+    let sign = if turn < 0.0 { -1.0 } else { 1.0 };
+    (0..4)
+        .filter_map(|k| {
+            let (a, b) = (cell[k], cell[(k + 1) % 4]);
+            let d = [b[0] - a[0], b[1] - a[1]];
+            let length = (d[0] * d[0] + d[1] * d[1]).sqrt();
+            (length > 1.0e-9).then(|| {
+                let n = [-d[1] * sign / length, d[0] * sign / length];
+                (n, n[0] * a[0] + n[1] * a[1])
+            })
+        })
+        .collect()
+}
+
+/// The pieces of the triangle `tri` that lie outside every cell, from the cells' sides (`None`
+/// when no cell takes any of it).
+fn outside_cells(
+    cells: &[Vec<([f64; 2], f64)>],
+    boxes: &[[f64; 4]],
+    tri: &Triangle,
+) -> Option<Pieces> {
+    let xs = [tri[0][0], tri[1][0], tri[2][0]];
+    let zs = [tri[0][1], tri[1][1], tri[2][1]];
+    let low = [
+        xs.iter().copied().fold(f64::MAX, f64::min),
+        zs.iter().copied().fold(f64::MAX, f64::min),
+    ];
+    let high = [
+        xs.iter().copied().fold(f64::MIN, f64::max),
+        zs.iter().copied().fold(f64::MIN, f64::max),
+    ];
+    let mut pieces = whole(tri);
+    let mut crossed = false;
+    for (sides, b) in cells.iter().zip(boxes) {
+        if b[0] > high[0] || b[2] < low[0] || b[1] > high[1] || b[3] < low[1] {
+            continue;
+        }
+        let mut next: Pieces = Vec::with_capacity(pieces.len() + 2);
+        for (poly, carried) in pieces {
+            let mut inside = poly.clone();
+            for &(n, c) in sides {
+                inside = clip(&inside, tri, n, c, true);
+            }
+            if area(&inside) <= LEAST_AREA {
+                next.push((poly, carried));
+                continue;
+            }
+            crossed = true;
+            let mut rest = poly;
+            for &(n, c) in sides {
+                let outside = clip(&rest, tri, n, c, false);
+                if area(&outside) > LEAST_AREA {
+                    next.push((outside, carried));
+                }
+                rest = clip(&rest, tri, n, c, true);
+            }
+        }
+        pieces = next;
+    }
+    crossed.then_some(pieces)
+}
+
+/// Takes away the ground `cells` cover: each face of `candidates` that a cell reaches is taken apart
+/// into its triangles, and what lies outside every cell is made again as pieces that keep the face's
+/// picture and light (`made.replaces`, `made.faces`); what lies inside is left to what the caller
+/// lays there. The pieces' new points are numbered from `first_point` and shared with `places`.
+pub fn cut_out(
+    cells: &[Cell],
+    candidates: &[u32],
+    image: &CourseImage,
+    named: &std::collections::HashSet<u32>,
+    first_point: u32,
+    made: &mut Made,
+    places: &mut HashMap<Point, u32>,
+) -> Cut {
+    let sides: Vec<Vec<([f64; 2], f64)>> = cells.iter().map(inward_sides).collect();
+    let boxes: Vec<[f64; 4]> = cells
+        .iter()
+        .map(|c| {
+            let low = |i: usize| c.iter().map(|p| p[i]).fold(f64::MAX, f64::min);
+            let high = |i: usize| c.iter().map(|p| p[i]).fold(f64::MIN, f64::max);
+            [low(0), low(1), high(0), high(1)]
+        })
+        .collect();
+    replace_faces(
+        candidates,
+        image,
+        named,
+        first_point,
+        made,
+        places,
+        &[],
+        &HashMap::new(),
+        &|tri| outside_cells(&sides, &boxes, tri),
+    )
 }
 
 #[cfg(test)]

@@ -454,10 +454,7 @@ pub(crate) fn draw(
                         param: Param::Piece(piece.def.id.clone()),
                         input: &input,
                         context: ReplyContext {
-                            draw: DrawContext {
-                                pictures: 0,
-                                fonts: FONTS,
-                            },
+                            draw: DrawContext { fonts: FONTS },
                         },
                         menu_state: None,
                     },
@@ -467,13 +464,6 @@ pub(crate) fn draw(
                 match result {
                     CallResult::Reply(Decoded::Draw(list)) => {
                         let shapes = shapes_of(&list.commands, &view, &options.style());
-                        let name = format!("{}:{}", piece.mod_id, piece.def.id);
-                        if shapes.not_drawn.sprites > 0 && engine.said.insert(name.clone()) {
-                            log(&format!(
-                                "the piece {name} draws {} pictures, which are not drawn yet",
-                                shapes.not_drawn.sprites
-                            ));
-                        }
                         engine.entries.insert(
                             slot.clone(),
                             Entry {

@@ -171,6 +171,11 @@ fn build_catalogue() -> Catalogue {
 }
 
 impl Browser {
+    /// Lists the game's water pictures (for a ford's or a stream's water to be picked from).
+    pub fn show_water(&mut self) {
+        self.scope = Scope::Default(DefaultList::Water);
+    }
+
     /// A browser with its lists read and its catalogue made (as the editor opens, which takes a
     /// moment already, rather than in the frame the panel is first drawn).
     pub fn made() -> Self {
@@ -366,7 +371,8 @@ pub(super) fn window(ui: &Ui, editor: &mut Editor, frame: &super::layout::Frame,
     } else {
         Condition::FirstUseEver
     };
-    let (first_at, first_size) = frame.browser_place(editor.panels.shelf, editor.panels.item);
+    let (dock_at, dock_size) = frame.browser_place(editor.panels.shelf, editor.panels.item);
+    let (first_at, first_size) = frame.first_of("browser", dock_at, dock_size);
     let (at, put) = frame.place(&editor.panels.browser_at, ui, first_at, when);
     let (size, grown) = frame.sized(&editor.panels.browser_at, first_size, when);
     let flags = editor.panels.browser_at.flags()

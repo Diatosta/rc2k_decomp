@@ -114,49 +114,27 @@ impl Terrain {
             .iter()
             .map(|&p| node(p))
             .collect();
-        let tris: &[[usize; 3]] = match patch.count {
-            3 => &[[0, 1, 2]],
-            // A quad's corners are in a Z: round it they are 0, 1, 3, 2.
-            4 => &[[0, 1, 3], [0, 3, 2]],
-            _ => return,
-        };
+        let tris = super::raster::face_triangles(patch.count);
         let colour = patch.material.colour();
         let coloured = !matches!(patch.material, Material::Road | Material::Water);
         let watery = patch.material == Material::Water;
+        let width = self.size[0];
         for t in tris {
-            let (a, b, d) = (c[t[0]], c[t[1]], c[t[2]]);
-            let area = (b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]);
-            if area == 0.0 {
-                continue;
-            }
-            let x0 = a[0].min(b[0]).min(d[0]).floor().max(0.0) as i64;
-            let y0 = a[1].min(b[1]).min(d[1]).floor().max(0.0) as i64;
-            let x1 = (a[0].max(b[0]).max(d[0]).ceil() as i64).min(self.size[0] as i64 - 1);
-            let y1 = (a[1].max(b[1]).max(d[1]).ceil() as i64).min(self.size[1] as i64 - 1);
-            for y in y0..=y1 {
-                for x in x0..=x1 {
-                    let p = [x as f64, y as f64];
-                    let w = |u: [f64; 2], v: [f64; 2]| {
-                        ((v[0] - u[0]) * (p[1] - u[1]) - (v[1] - u[1]) * (p[0] - u[0])) / area
-                    };
-                    let (wa, wb, wd) = (w(b, d), w(d, a), w(a, b));
-                    if wa < 0.0 || wb < 0.0 || wd < 0.0 {
-                        continue;
-                    }
-                    let at = y as usize * self.size[0] + x as usize;
-                    self.height[at] = wa * patch.heights[t[0]]
-                        + wb * patch.heights[t[1]]
-                        + wd * patch.heights[t[2]];
-                    self.known[at] = true;
-                    if coloured {
-                        self.colour[at] = colour;
-                        seen[at] = true;
-                    }
-                    if watery {
-                        self.water[at] = 1.0;
-                    }
+            let corners = [c[t[0]], c[t[1]], c[t[2]]];
+            super::raster::cover(corners, self.size, 0.0, |x, y, weights| {
+                let at = y * width + x;
+                self.height[at] = weights[0] * patch.heights[t[0]]
+                    + weights[1] * patch.heights[t[1]]
+                    + weights[2] * patch.heights[t[2]];
+                self.known[at] = true;
+                if coloured {
+                    self.colour[at] = colour;
+                    seen[at] = true;
                 }
-            }
+                if watery {
+                    self.water[at] = 1.0;
+                }
+            });
         }
     }
 

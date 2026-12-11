@@ -3,8 +3,11 @@
 //! click on the line's curve puts a point into it, a drag moves points, Delete takes them away, a
 //! box chooses them. Nothing is built while editing: Apply builds the line's faces, which replace
 //! the ones it made before (one step to undo). The rules are `rc2k_core::stage_edit::lines`; this
-//! is the tool's state, its mouse work, its drawing and its part of the panel.
+//! is the tool's state, its mouse work, its drawing and its part of the panel; Apply and its history
+//! (`apply`), the looks' rows (`looks`), the chosen points' rows (`points`) and the wall and pole
+//! panels (`walls`) are in the files beside it.
 
+use super::lines_over_ui::Change;
 use super::panel::{Screen, along, game_place, outline, said, units_text};
 use super::state::{Editor, Tool};
 use super::texture_pick::PickTarget;
@@ -36,14 +39,25 @@ use rc2k_core::stage_edit::road_ford::{BANKS, BOTTOMS, DEPTHS, Ford};
 use rc2k_core::stage_edit::road_gates;
 use rc2k_core::stage_edit::road_height;
 use rc2k_core::stage_edit::road_line::{self, Road};
-use rc2k_core::stage_edit::road_looks::{self, Textures};
-use rc2k_core::stage_edit::road_over::{Fade, Fades};
+use rc2k_core::stage_edit::road_looks::{self, PictureTurn, Textures};
+use rc2k_core::stage_edit::road_over::{Band, Fades};
 use rc2k_core::stage_edit::road_sections::{
     GROUNDS, KERBS, RoadSection, SIDEWALKS, SideWalk, Sides,
 };
 use rc2k_core::stage_edit::selection::{Combine, Rect};
+use rc2k_core::stage_edit::stream::{self as stream_rules, RoadRef, Stream};
 use std::collections::BTreeSet;
 use std::sync::Arc;
+
+mod apply;
+mod looks;
+mod points;
+mod walls;
+
+pub(super) use apply::*;
+pub(super) use looks::*;
+use points::*;
+pub(super) use walls::*;
 
 /// How near the mouse must be to a point, or a curve, to take it, in pixels at the standard font
 /// size.
@@ -99,6 +113,20 @@ pub struct Vertical {
     pub lift: f64,
 }
 
+/// What the next click that starts a line starts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum NewLine {
+    /// A wall line (a fence, a wall, stands or a tree wall).
+    #[default]
+    Walls,
+    /// A line of poles (objects along it).
+    Poles,
+    /// The stage's road line.
+    Road,
+    /// A stream: a channel cut into the ground and laid with water.
+    Stream,
+}
+
 /// The tool's state.
 #[derive(Default)]
 pub struct LineTool {
@@ -109,10 +137,8 @@ pub struct LineTool {
     pub drag: Option<PointDrag>,
     /// The G grab of the chosen points.
     pub grab: Option<super::line_grab::LineGrab>,
-    /// Whether the next click that starts a line starts a line of poles (else a fence).
-    pub poles: bool,
-    /// Whether it starts the stage's road line (which wins over `poles`).
-    pub road: bool,
+    /// What the next click that starts a line starts.
+    pub next: NewLine,
     /// Whether the player chose what the next click starts: until then a stage with no road line
     /// has the road as the thing to start.
     pub kind_chosen: bool,
@@ -224,7 +250,7 @@ pub(super) fn road_mode(editor: &Editor) -> bool {
             .session
             .line(id)
             .is_some_and(|l| matches!(l.spec, Spec::Road(_))),
-        None => editor.lines.road,
+        None => editor.lines.next == NewLine::Road,
     }
 }
 
@@ -286,6 +312,18 @@ pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
             }
         });
         return format!("section started at point {}", k + 1);
+    }
+    // The kind the next click starts: `next walls | poles | road | stream`.
+    if let Some(kind) = what.strip_prefix("next ") {
+        let cmd = match kind {
+            "walls" => Cmd::StartWalls,
+            "poles" => Cmd::StartPoles,
+            "road" => Cmd::StartRoad,
+            "stream" => Cmd::StartStream,
+            _ => return "next walls | poles | road | stream".to_owned(),
+        };
+        super::commands::run(editor, cmd);
+        return editor.message.clone();
     }
     if what == "reverse" {
         super::commands::run(editor, Cmd::ReverseLine);
@@ -465,12 +503,11 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
     // A stage with no road yet starts with the road: it is what has to be drawn first.
     if !editor.lines.kind_chosen
         && editor.lines.current.is_none()
-        && !editor.lines.road
-        && !editor.lines.poles
+        && editor.lines.next == NewLine::Walls
         && road_unavailable(editor).is_none()
         && road_lines(editor).is_empty()
     {
-        editor.lines.road = true;
+        editor.lines.next = NewLine::Road;
     }
     let ground = ground_of(editor);
     // The faces kept after hand edits are flagged in red (each outline takes the draw list itself).
@@ -857,6 +894,12 @@ pub(super) fn release(editor: &mut Editor) {
         }
         let count = up.heights.len();
         let road = road_mode(editor);
+        if current(editor).is_some_and(|l| matches!(l.spec, Spec::Stream(_))) {
+            editor.refuse(
+                "not raised: a stream's water follows the ground, its points have no height",
+            );
+            return;
+        }
         edit(editor, |line, _| {
             line_tool::raise_points(line, &up.heights, up.lift, road);
         });
@@ -937,23 +980,24 @@ pub(super) fn click(editor: &mut Editor, screen: &Screen, at: [f32; 2], font: f3
     }
     let id = line_tool::next_id(editor.session.lines());
     let mut took_wall = None;
-    let spec = if editor.lines.road {
-        match road_spec(editor) {
+    let spec = match editor.lines.next {
+        NewLine::Road => match road_spec(editor) {
             Ok(spec) => spec,
             Err(why) => {
                 editor.refuse(why);
                 return;
             }
-        }
-    } else if editor.lines.poles {
-        Spec::Poles(Poles {
+        },
+        NewLine::Poles => Spec::Poles(Poles {
             kind: editor.objects.kind.unwrap_or(0),
             ..Poles::default()
-        })
-    } else {
-        let (wall, took) = new_wall(editor);
-        took_wall = took;
-        Spec::Wall(wall)
+        }),
+        NewLine::Stream => Spec::Stream(new_stream(editor)),
+        NewLine::Walls => {
+            let (wall, took) = new_wall(editor);
+            took_wall = took;
+            Spec::Wall(wall)
+        }
     };
     let mut line = Line::new(id, spec);
     if let Some(fence) = snapping(&line) {
@@ -1149,518 +1193,6 @@ pub(super) fn escape(editor: &mut Editor) {
     }
 }
 
-/// What a line made of poles needs from the game's objects: the record of its marker and the
-/// tables (a slot, pictures) the stage needs to draw the kind.
-fn pole_record(
-    editor: &Editor,
-    poles: &Poles,
-) -> Result<(rc2k_core::stage_edit::image::FaceBytes, Extras, Vec<String>), String> {
-    let entry = editor
-        .objects
-        .catalogue
-        .entry(poles.kind)
-        .cloned()
-        .ok_or_else(|| {
-            format!(
-                "object {} is not known (the game's objects are read when the tool's panel is up: {})",
-                poles.kind,
-                editor
-                    .objects
-                    .catalogue
-                    .progress()
-                    .unwrap_or_else(|| "none has that kind".to_owned())
-            )
-        })?;
-    let prefs = super::objects::stage_prefs(editor)
-        .ok_or_else(|| "the stage's settings are not known".to_owned())?;
-    let face = editor
-        .image
-        .faces
-        .iter()
-        .position(is_drawn)
-        .ok_or_else(|| "the course has no drawn face".to_owned())?;
-    let plan = objects::plan(
-        &editor.image,
-        &prefs,
-        &entry.choice,
-        &entry.skins,
-        &entry.places,
-        [0; 3],
-        0,
-        face as u32,
-    )
-    .map_err(|e| e.0)?;
-    let record = plan
-        .face
-        .marker
-        .ok_or_else(|| "the object has no record".to_owned())?;
-    Ok((record, plan.tables, plan.notes))
-}
-
-/// What line `id` makes on the ground as the editor holds it: its faces (and the ground it cuts,
-/// the objects it stands), the tables its objects need, and what is to be told.
-pub(super) fn build_made(editor: &Editor, id: u32) -> Result<(Made, Extras, Vec<String>), String> {
-    let line = editor
-        .session
-        .line(id)
-        .cloned()
-        .ok_or_else(|| format!("line {id} is not there"))?;
-    let (made, tables, mut notes) = match line.spec {
-        Spec::Wall(f) => (
-            line_tool::wall_made(&editor.image, &editor.session, &line, &f)?,
-            Extras::default(),
-            Vec::new(),
-        ),
-        Spec::Poles(p) => {
-            let (record, tables, notes) = pole_record(editor, &p)?;
-            let made = line_tool::poles_made(&editor.image, &editor.session, &line, &p, &record)?;
-            (made, tables, notes)
-        }
-        Spec::Road(_) => return Err(line_tool::ROAD_BUILDS_A_STAGE.to_owned()),
-    };
-    notes.extend(made.notes.iter().cloned());
-    Ok((made, tables, notes))
-}
-
-/// Apply: line `id` is built again from its points and settings (one step). A refusal rings the
-/// line's points in the view.
-pub(super) fn apply(editor: &mut Editor, id: u32) {
-    let refusals = editor.status.refusals;
-    apply_built(editor, id);
-    // A refusal that names its place is marked there; one that does not rings the line's points.
-    if editor.status.refusals != refusals
-        && editor.status.place.is_none()
-        && let Some(points) = editor.session.line(id).map(|l| l.points.clone())
-    {
-        let ground = ground_of(editor);
-        let places = points.iter().map(|p| world(&ground, p, 0.15)).collect();
-        super::status::ring(editor, places);
-    }
-}
-
-fn apply_built(editor: &mut Editor, id: u32) {
-    if super::host_edits::takes_faces(editor) {
-        // A mode that takes the faces tools add lays what the line builds as entries of its document.
-        super::host_edits::apply_line(editor, id);
-        return;
-    }
-    if editor.host_edits_refused() {
-        return;
-    }
-    let Some(line) = editor.session.line(id).cloned() else {
-        return;
-    };
-    if matches!(line.spec, Spec::Road(_)) {
-        apply_road(editor, &line);
-        return;
-    }
-    let (made, tables, notes) = match build_made(editor, id) {
-        Ok(built) => built,
-        Err(why) => {
-            editor.refuse(format!("not applied: {why}"));
-            return;
-        }
-    };
-    match editor
-        .session
-        .apply_line(&mut editor.image, id, &made, &tables)
-    {
-        Ok(applied) => {
-            let message = line_tool::built_message(&line.label(), &applied, &notes);
-            said(editor, Some(applied.changed), "");
-            editor.refusal = None;
-            editor.message = message;
-        }
-        Err(why) => editor.refuse(format!("not applied: {}", why.0)),
-    }
-}
-
-/// The lines the road line's Apply left to build again, now that the new course is the editor's:
-/// each is applied as the player's Apply would, and what is told is the last one's say plus the count.
-pub(super) fn reapply(editor: &mut Editor) {
-    if editor.rebase.is_some() || editor.reapply_lines.is_empty() {
-        return;
-    }
-    let ids = std::mem::take(&mut editor.reapply_lines);
-    let before = editor.message.clone();
-    for &id in &ids {
-        apply(editor, id);
-    }
-    if editor.refusal.is_none() {
-        editor.message = format!("{before} ({} line(s) built again)", ids.len());
-    }
-}
-
-/// Apply of the road line: the stage is made again from the line (the road, verges and ground, the
-/// route, the cameras; the map picture is written with the stage when it is saved). The editor goes
-/// on from the new course with the lines kept, and the history of edits starts again (a rebuilt stage
-/// has no step to undo to). The other lines stood on the ground it replaces: they are applied again
-/// on the new ground once the editor holds the new course (`reapply`).
-fn apply_road(editor: &mut Editor, line: &Line) {
-    let label = line.label();
-    // The kinds of the textures numbered after the stage's own (a game stage's edit list has some).
-    let listed: Vec<u32> = if matches!(editor.target, super::state::Target::Edits) {
-        editor
-            .session
-            .list()
-            .textures
-            .iter()
-            .map(|t| t.kind)
-            .collect()
-    } else {
-        Vec::new()
-    };
-    // The posts of the gates, with the tables the stage needs to draw them.
-    let gates = if road_apply::needs_gate_kit(editor.session.lines(), line.id) {
-        match gate_kit(editor) {
-            Ok(kit) => Some(kit),
-            Err(why) => {
-                editor.refuse(format!("not applied: the gates' posts: {why}"));
-                return;
-            }
-        }
-    } else {
-        None
-    };
-    let mut textures = Textures {
-        records: &editor.lines.records,
-        base: &editor.base_table,
-        extras: &mut editor.extras.textures,
-        listed: &listed,
-    };
-    let plan = match road_apply::plan(
-        &editor.image,
-        &editor.session,
-        &mut textures,
-        line.id,
-        editor.laid_reference.is_some(),
-        gates.as_ref().map(|(kit, _)| kit.clone()),
-    ) {
-        Ok(plan) => plan,
-        Err(why) => {
-            editor.refuse(format!("not applied: {why}"));
-            return;
-        }
-    };
-    // The roads are built on a thread of their own (a very long road takes a while, and may be
-    // cancelled): the first time here starts the build and waits for it; when it is done the
-    // apply is asked again and finds it.
-    let inputs = plan.inputs();
-    let output = match editor.lines.jobs.take_apply(&inputs) {
-        Some(Ok(output)) => output,
-        Some(Err(why)) => {
-            editor.refuse_at(format!("not applied: {}", why.0), why.1);
-            return;
-        }
-        None => {
-            editor
-                .lines
-                .jobs
-                .start(inputs, super::road_job::Purpose::Apply(line.id));
-            return;
-        }
-    };
-    // What the last Apply laid, which hand work is told from.
-    let stored = match editor
-        .laid_reference
-        .as_deref()
-        .map(CourseImage::parse_file)
-    {
-        Some(Ok((image, _))) => Some(image),
-        Some(Err(why)) => {
-            editor.refuse(format!(
-                "not applied: the record of what the roads laid last time (lines.laid beside the stage's lines) cannot be read: {}",
-                why.0
-            ));
-            return;
-        }
-        None => None,
-    };
-    let before_failed = output.before_failed;
-    let laid = road_apply::lay_from(
-        &editor.image,
-        &editor.session,
-        plan,
-        output.built,
-        output.before,
-        stored,
-    );
-    // The stage as it is now, to give back when the Apply is undone.
-    let snapshot = match snapshot_of(editor) {
-        Ok(snapshot) => snapshot,
-        Err(why) => {
-            editor.refuse(format!("not applied: {why}"));
-            return;
-        }
-    };
-    let finished = editor.extras_to_save().and_then(|mut extras| {
-        if let Some((_, tables)) = &gates {
-            merge_tables(&mut extras, tables);
-        }
-        road_apply::finish(&laid, editor.session.lines(), editor.stage, &extras, &label)
-    });
-    let finished = match finished {
-        Ok(finished) => finished,
-        Err(why) => {
-            editor.refuse(format!("not applied: {why}"));
-            return;
-        }
-    };
-    editor.lines.preview.set_place(None);
-    let dropped = editor.apply_history.applied(snapshot);
-    super::panel::sync_timeline(editor);
-    editor
-        .modes
-        .timeline
-        .made(rc2k_core::stage_edit::timeline::Owner::Apply);
-    editor.message = format!(
-        "{}{}",
-        road_apply::message(&label, &laid, &finished),
-        dropped.note(editor.apply_history.budget())
-    );
-    if let Some(why) = before_failed {
-        editor.message.push_str(&format!(
-            " (the roads as they were could not be built, so hand work was told without them and may include what the roads laid: {why})"
-        ));
-    }
-    editor.rebase = Some(finished.file);
-    editor.road_work_unsaved = true;
-    editor.rebase_lines = finished.side;
-    editor.keep_message = true;
-    editor.carry_notes = laid.carried.unplaced;
-    editor.carry_count = laid.carried.unplaced_count;
-    editor.carry_stuck = laid.carried.stuck;
-    editor.build_notes = laid.built.notes;
-    // A junction laid by claims may look wrong at the corner: each is in the Messages window too,
-    // and the stage still saves.
-    for note in &editor.build_notes {
-        editor.status.noted(&format!("Warning: {note}"));
-    }
-    let claimed = editor
-        .build_notes
-        .iter()
-        .filter(|n| n.contains("laid by claims"))
-        .count();
-    if claimed > 0 {
-        editor.message.push_str(&format!(
-            " - WARNING: {claimed} junction(s) laid by claims, not as a curved hub (see the Lines panel and the Messages window)"
-        ));
-    }
-    editor.reapply_lines = finished.others;
-    editor.refusal = None;
-}
-
-/// The posts of the gates (`road_gates`) as the stage can stand them: their records, with the slots
-/// of the stage's table of objects that hold their kinds, and the tables (a slot, pictures) the
-/// stage still needs to draw them.
-fn gate_kit(editor: &Editor) -> Result<(road_gates::GateKit, Extras), String> {
-    let kinds = [road_gates::START_POST, road_gates::SPLIT_POST];
-    let entries = super::objects::entries_of(editor.stage, &kinds)?;
-    let mut prefs = super::objects::stage_prefs(editor)
-        .ok_or_else(|| "the stage's settings are not known".to_owned())?;
-    let face = editor
-        .image
-        .faces
-        .iter()
-        .position(is_drawn)
-        .ok_or_else(|| "the course has no drawn face".to_owned())?;
-    let mut tables = Extras::default();
-    let mut records = Vec::new();
-    for entry in &entries {
-        let plan = objects::plan(
-            &editor.image,
-            &prefs,
-            &entry.choice,
-            &entry.skins,
-            &entry.places,
-            [0; 3],
-            0,
-            face as u32,
-        )
-        .map_err(|e| e.0)?;
-        records.push(
-            plan.face
-                .marker
-                .ok_or_else(|| "the object has no record".to_owned())?,
-        );
-        // The next post knows the slot and the pictures this one takes.
-        prefs
-            .add_objects(&plan.tables)
-            .map_err(|e| e.0.to_owned())?;
-        merge_tables(&mut tables, &plan.tables);
-    }
-    let [start, split] = records[..] else {
-        return Err("the posts' records are not two".to_owned());
-    };
-    Ok((road_gates::GateKit { start, split }, tables))
-}
-
-/// The tables `from` has laid over `into`'s: what `into` has stays.
-fn merge_tables(into: &mut Extras, from: &Extras) {
-    for &(slot, kind) in &from.object_slots {
-        if !into.object_slots.iter().any(|&(s, _)| s == slot) {
-            into.object_slots.push((slot, kind));
-        }
-    }
-    for &(kind, picture) in &from.skins {
-        if !into.skins.iter().any(|&(k, _)| k == kind) {
-            into.skins.push((kind, picture));
-        }
-    }
-    for &picture in &from.pictures {
-        if !into.pictures.contains(&picture) {
-            into.pictures.push(picture);
-        }
-    }
-}
-
-/// The hand work the last Apply could not place is forgotten: what was kept where it was is taken
-/// out of the stage (one step), and the list is cleared.
-fn forget_carried(editor: &mut Editor) {
-    if editor.host_edits_refused() {
-        return;
-    }
-    let carried = road_carry::Carried {
-        stuck: std::mem::take(&mut editor.carry_stuck),
-        ..road_carry::Carried::default()
-    };
-    let faces = carried.stuck_faces(&editor.image, &road_apply::hand_work(&editor.session));
-    editor.carry_notes.clear();
-    editor.carry_count = 0;
-    if faces.is_empty() {
-        editor.message = "the list of hand work not placed is cleared".to_owned();
-        return;
-    }
-    let count = faces.len();
-    let did = editor.session.set_removed(&mut editor.image, &faces, true);
-    let taken = did.is_some();
-    said(editor, did, "nothing to take out");
-    if taken {
-        editor.message = format!(
-            "{count} piece(s) of hand work not placed taken out of the stage (the list is cleared; Ctrl+Z puts the faces back, not the list)"
-        );
-    }
-}
-
-/// The stage as it is now, the way a Save would write it.
-fn snapshot_of(editor: &Editor) -> Result<super::state::ApplySnapshot, String> {
-    let file = super::panel::course_file(editor)?;
-    let lines = rc2k_core::stage_edit::line_sidecar::make(
-        &editor.image,
-        editor.session.list(),
-        &editor.extras_to_save()?,
-        &file,
-    )
-    .map_err(|e| e.0)?
-    .map(|side| side.with_laid(editor.laid_reference.clone()));
-    Ok(super::state::ApplySnapshot { file, lines })
-}
-
-/// The editor goes on from `snapshot`, a stage as it was (the road line's Apply undone or redone).
-fn go_to(editor: &mut Editor, snapshot: super::state::ApplySnapshot, message: &str) {
-    editor.rebase = Some(snapshot.file);
-    editor.road_work_unsaved = true;
-    editor.rebase_lines = snapshot.lines;
-    editor.reapply_lines.clear();
-    editor.carry_notes.clear();
-    editor.carry_count = 0;
-    editor.carry_stuck.clear();
-    editor.build_notes.clear();
-    editor.keep_message = true;
-    editor.refusal = None;
-    editor.message = message.to_owned();
-}
-
-/// The stage could not be kept for the other history, so an Apply is neither taken back nor done
-/// again: both histories stay as they are and the player is told why.
-fn history_refused(editor: &mut Editor, what: &str, why: &str) {
-    let line = format!(
-        "the road line's Apply is not {what}: the stage as it is now cannot be kept ({why})"
-    );
-    crate::program_log::log(&format!("editor: {line}"));
-    editor.message = line;
-}
-
-/// Undo when the session has no step left: the road line's Apply before it, if there is one, is taken
-/// back (the stage as it was, with all its edits). False where there is none. When the stage as it
-/// is now cannot be kept for Ctrl+Y, nothing is taken back and no history is lost.
-pub(super) fn undo_apply(editor: &mut Editor) -> bool {
-    if editor.rebase.is_some() || editor.apply_history.undoable() == 0 {
-        return false;
-    }
-    let now = match snapshot_of(editor) {
-        Ok(now) => now,
-        Err(why) => {
-            history_refused(editor, "taken back", &why);
-            return true;
-        }
-    };
-    let Some((before, dropped)) = editor.apply_history.undo(now) else {
-        return false;
-    };
-    let message = format!(
-        "undone: the road line's Apply; the stage is as it was (Ctrl+Y does it again){}",
-        dropped.note(editor.apply_history.budget())
-    );
-    go_to(editor, before, &message);
-    true
-}
-
-/// Redo when the session has no step to redo: the road line's Apply taken back is done again. When
-/// the stage as it is now cannot be kept for Ctrl+Z, nothing is done again and no history is lost.
-pub(super) fn redo_apply(editor: &mut Editor) -> bool {
-    if editor.rebase.is_some()
-        || editor.session.steps() != 0
-        || editor.apply_history.redoable() == 0
-    {
-        return false;
-    }
-    let now = match snapshot_of(editor) {
-        Ok(now) => now,
-        Err(why) => {
-            history_refused(editor, "done again", &why);
-            return true;
-        }
-    };
-    let Some((after, dropped)) = editor.apply_history.redo(now) else {
-        return false;
-    };
-    let message = format!(
-        "done again: the road line's Apply (Ctrl+Z takes it back){}",
-        dropped.note(editor.apply_history.budget())
-    );
-    go_to(editor, after, &message);
-    true
-}
-
-/// Whether the Lines tool is up with a fence as the line being edited.
-pub(super) fn fence_is_edited(editor: &Editor) -> bool {
-    editor.tool == Tool::Line && matches!(current(editor).map(|l| l.spec), Some(Spec::Wall(_)))
-}
-
-/// A texture clicked in the browser while the Lines tool is up and a fence is the line being edited:
-/// it becomes the fence's picture (as it would for faces). False when no fence is being edited, so the
-/// click goes where it goes otherwise.
-pub(super) fn put_texture_on_fence(editor: &mut Editor, texture: u16) -> bool {
-    if editor.tool != Tool::Line {
-        return false;
-    }
-    let Some(Spec::Wall(fence)) = current(editor).map(|l| l.spec) else {
-        return false;
-    };
-    if fence.thickness > 0 {
-        // A block has a picture for its sides and one for its top: each is chosen in its own picker.
-        editor.message = format!(
-            "texture {texture} chosen: use it for the fence's Sides or its Top (the buttons below)"
-        );
-        return true;
-    }
-    edit(editor, |l, _| {
-        l.spec = Spec::Wall(Wall { texture, ..fence });
-    });
-    true
-}
-
 /// The tool's own part of the Item panel: the kind the next click starts and the buttons that make a
 /// line from faces or list the lines.
 fn options_head(ui: &Ui, editor: &mut Editor) {
@@ -1678,33 +1210,39 @@ fn options_head(ui: &Ui, editor: &mut Editor) {
         );
     }
     let road_off = road_unavailable(editor);
-    if road_off.is_some() {
+    if road_off.is_some() && editor.lines.next == NewLine::Road {
         // A kind that cannot be started is not the one the next click starts.
-        editor.lines.road = false;
+        editor.lines.next = NewLine::Walls;
     }
     // The kinds a click can start break onto lines where the panel is narrow.
     let mut flow = super::flow::Flow::of_window(ui);
     flow.next_label(ui, "The next click starts:");
     ui.text("The next click starts:");
-    flow.next_label(ui, "walls");
-    if ui.radio_button_bool("walls", !editor.lines.poles && !editor.lines.road) {
-        editor.lines.kind_chosen = true;
-        editor.lines.poles = false;
-        editor.lines.road = false;
+    for (kind, name) in [(NewLine::Walls, "walls"), (NewLine::Poles, "poles")] {
+        flow.next_label(ui, name);
+        if ui.radio_button_bool(name, editor.lines.next == kind) {
+            editor.lines.kind_chosen = true;
+            editor.lines.next = kind;
+        }
     }
-    flow.next_label(ui, "poles");
-    if ui.radio_button_bool("poles", editor.lines.poles && !editor.lines.road) {
+    flow.next_label(ui, "streams");
+    if ui.radio_button_bool("streams", editor.lines.next == NewLine::Stream) {
         editor.lines.kind_chosen = true;
-        editor.lines.poles = true;
-        editor.lines.road = false;
+        editor.lines.next = NewLine::Stream;
+    }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "A stream is a channel cut into the ground along the line and laid with water, as the game's streams are: its banks, bed and the water's picture are set once the line is there. Where it meets a road, the road needs a ford.",
+        );
     }
     flow.next_label(ui, "the road");
     let chose = super::greyed::unless(ui, road_off, || {
-        ui.radio_button_bool("the road", editor.lines.road)
+        ui.radio_button_bool("the road", editor.lines.next == NewLine::Road)
     });
     if chose {
         editor.lines.kind_chosen = true;
-        editor.lines.road = true;
+        editor.lines.next = NewLine::Road;
     }
     if ui.button("Wall line from the picked faces' corners") {
         wall_from_faces(editor);
@@ -1743,7 +1281,7 @@ fn options_head(ui: &Ui, editor: &mut Editor) {
 pub(super) fn poles_up(editor: &Editor) -> bool {
     match current(editor) {
         Some(line) => matches!(line.spec, Spec::Poles(_)),
-        None => editor.lines.poles && !editor.lines.road,
+        None => editor.lines.next == NewLine::Poles,
     }
 }
 
@@ -1755,7 +1293,7 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
     if current(editor).is_some() {
         return;
     }
-    if !editor.lines.poles && !editor.lines.road {
+    if editor.lines.next == NewLine::Walls {
         {
             let _wrap = ui.push_text_wrap_pos(0.0);
             ui.text_disabled("Click the ground to start a wall; choose its look below.");
@@ -1770,6 +1308,7 @@ fn tab_kind(spec: &Spec) -> TabKind {
         Spec::Wall(_) => TabKind::Wall,
         Spec::Poles(_) => TabKind::Poles,
         Spec::Road(_) => TabKind::Road,
+        Spec::Stream(_) => TabKind::Stream,
     }
 }
 
@@ -1855,7 +1394,7 @@ fn tab_body(
             super::lines_tie_ui::tie_buttons(ui, editor, line);
             super::lines_tie_ui::options(ui, editor, line);
         }
-        (Tab::Line | Tab::Wall | Tab::Poles, spec) => {
+        (Tab::Line | Tab::Wall | Tab::Poles | Tab::Stream, spec) => {
             if ui.collapsing_header("Tool: Lines###tool", TreeNodeFlags::DEFAULT_OPEN) {
                 options_head(ui, editor);
             }
@@ -1864,6 +1403,7 @@ fn tab_body(
                 Spec::Road(road) => road_options(ui, editor, line, road),
                 Spec::Wall(wall) => wall_customised(ui, editor, wall),
                 Spec::Poles(poles) => pole_options(ui, editor, poles),
+                Spec::Stream(stream) => stream_options(ui, editor, stream),
             }
             if kind != TabKind::Road {
                 let hand = editor.session.edited_by_hand(&editor.image, line);
@@ -1985,308 +1525,87 @@ pub(super) fn metres_field(ui: &Ui, label: &str, millimetres: i32) -> Option<i32
         .then(|| line_tool::typed_millimetres(typed))
 }
 
-/// The look of a wall line: the quick way, a look chosen by its picture (the settings by hand are in
-/// the Wall tab).
-fn wall_look(ui: &Ui, editor: &mut Editor, fence: Wall) {
-    super::wall_presets::section(ui, editor, Some(fence));
-    if fence.texture == 0 {
-        ui.text_colored(
-            WARNING,
-            "This wall has no picture yet. Choose a look above, or pick the wall to copy (Move tool, its faces) and press \
-             \"Take the layers from the picked wall\", or press a \
-             \"Pick...\" button in the Wall tab and click a texture in the Textures window.",
-        );
-    }
-}
-
-/// The wall line's settings by hand.
-fn wall_customised(ui: &Ui, editor: &mut Editor, fence: Wall) {
-    ui.text("Kind:");
-    let trees = tree_textures(editor);
-    for preset in WallPreset::ALL {
-        ui.same_line();
-        let is = fence.with_preset(preset, &trees).is_ok_and(|w| w == fence);
-        if ui.radio_button_bool(format!("{}##preset", preset.label()), is) {
-            use_preset(editor, preset);
-        }
-        if ui.is_item_hovered() {
-            super::hint::tip(
-                ui,
-                match preset {
-                    WallPreset::Fence => "A thin fence: one face seen from both sides, 1.5 m high.",
-                    WallPreset::Wall => {
-                        "A wall: a solid block 2 m high and 0.4 m thick, centred on the line."
-                    }
-                    WallPreset::Stands => {
-                        "Stands: a tall thick block (3 m high, 4 m thick) standing to the right of the line."
-                    }
-                    WallPreset::TreeWall => {
-                        "A tree wall: layers of the Trees list piled up like the game's tree walls."
-                    }
-                },
-            );
-        }
-    }
-    {
-        let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_disabled("The picture, solid and snap stay when the kind changes.");
-    }
-    let thick = fence.thickness > 0;
-    let sides = if thick { "Sides" } else { "Picture" };
-    {
-        let _id = ui.push_id("fence sides");
-        look_picker(
-            ui,
-            editor,
-            PickTarget::FenceSides,
-            sides,
-            "none chosen",
-            Look {
-                texture: fence.texture,
-                ..Look::default()
-            },
-            |editor, look| {
-                edit(editor, |l, _| {
-                    l.spec = Spec::Wall(Wall {
-                        texture: look.texture,
-                        ..fence
-                    });
-                });
-            },
-        );
-    }
-    if thick {
-        let _id = ui.push_id("fence top");
-        look_picker(
-            ui,
-            editor,
-            PickTarget::FenceTop,
-            "Top",
-            "like the sides",
-            Look {
-                texture: fence.top_texture,
-                ..Look::default()
-            },
-            |editor, look| {
-                edit(editor, |l, _| {
-                    l.spec = Spec::Wall(Wall {
-                        top_texture: look.texture,
-                        ..fence
-                    });
-                });
-            },
-        );
-        let _off = ui.begin_disabled_with_cond(fence.top_texture == 0);
-        if ui.button("Top like the sides") {
-            edit(editor, |l, _| {
-                l.spec = Spec::Wall(Wall {
-                    top_texture: 0,
-                    ..fence
-                });
-            });
-        }
-    }
-    if let Some(mm) = metres_field(ui, "Height (m)##fenceh", fence.height) {
-        edit(editor, |l, _| {
-            l.spec = Spec::Wall(Wall {
-                height: clamp_height(mm),
-                ..fence
-            });
-        });
-    }
-    fence_bands(ui, editor, fence);
-    super::wall_presets::pattern_ui(ui, editor, fence);
-    if let Some(mm) = metres_field(ui, "Post spacing (m)##fences", fence.spacing) {
-        edit(editor, |l, _| {
-            l.spec = Spec::Wall(Wall {
-                spacing: clamp_spacing(mm),
-                ..fence
-            });
-        });
-    }
-    if let Some(mm) = metres_field(ui, "Thickness (m)##fencet", fence.thickness) {
-        edit(editor, |l, _| {
-            l.spec = Spec::Wall(Wall {
-                thickness: clamp_thickness(mm),
-                ..fence
-            });
-        });
-    }
-    if ui.is_item_hovered() {
-        super::hint::tip(ui, super::tool_ui::THICKNESS_HELP);
-    }
-    if thick && let Some(stands) = super::tool_ui::stands_ui(ui, fence.stands, false) {
-        edit(editor, |l, _| {
-            l.spec = Spec::Wall(Wall { stands, ..fence });
-        });
-    }
-    let mut solid = fence.solid;
-    if ui.checkbox("Solid: the car meets a wall", &mut solid) {
-        edit(editor, |l, _| {
-            l.spec = Spec::Wall(Wall { solid, ..fence });
-        });
-    }
-    let mut snap = fence.snap;
-    if ui.checkbox("Snap to the ground's corners", &mut snap) {
-        edit(editor, |l, _| {
-            l.spec = Spec::Wall(Wall { snap, ..fence });
-        });
-    }
-    if ui.is_item_hovered() {
-        super::hint::tip(
-            ui,
-            "Each point goes to the nearest corner of the ground within the reach, and between two \
-             points the wall always follows the ground's edges (the way nearest the line you drew, \
-             inside the reach each side of it), so that it cuts no face. Shown in blue before \
-             Apply; a stretch with no edges near it is ringed in red and Apply refuses it. Off, \
-             the wall is a straight line that cuts the ground faces it crosses.",
-        );
-    }
-    if fence.snap
-        && let Some(mm) = metres_field(ui, "Reach (m)##fencer", fence.reach)
-    {
-        edit(editor, |l, _| {
-            l.spec = Spec::Wall(Wall {
-                reach: clamp_reach(mm),
-                ..fence
-            });
-        });
-    }
-}
-
-/// The stage's textures of the Trees list, the chosen texture first when it is one: the layers of a
-/// tree wall.
-fn tree_textures(editor: &Editor) -> Vec<u16> {
-    line_tool::trees_first(&editor.texture_table(), editor.chosen_texture)
-}
-
-/// The wall being edited is made as `preset` says (one step); a tree wall takes its layers from the
-/// stage's textures of the Trees list, the chosen texture first when it is one.
-fn use_preset(editor: &mut Editor, preset: WallPreset) {
-    let Some(Spec::Wall(wall)) = current(editor).map(|l| l.spec) else {
-        return;
-    };
-    let trees = tree_textures(editor);
-    match wall.with_preset(preset, &trees) {
-        Ok(now) => {
-            edit(editor, |l, _| l.spec = Spec::Wall(now));
-            editor.message = format!("the wall is made as {}", preset.label().to_lowercase());
-        }
-        Err(why) => editor.refuse(format!("not changed: {}", why.0)),
-    }
-}
-
-/// The wall of the faces picked (the first one that is an upright wall), made into the settings a
-/// wall line is given: its height, picture and layers, as a thin wall. `base` keeps the rest.
-fn wall_taken_from(editor: &Editor, faces: &[u32], base: Wall) -> Option<Wall> {
-    use rc2k_core::stage_edit::build::bands_of_wall;
-    let found = faces
-        .iter()
-        .find_map(|&f| bands_of_wall(&editor.image, &editor.users, f).ok())?;
-    Some(line_tool::wall_taken_from(&found, base))
-}
-
-/// The faces picked that are drawn and not taken away.
-pub(super) fn picked_faces(editor: &Editor) -> Vec<u32> {
-    line_tool::standing_faces(
-        &editor.image,
-        &editor.session,
-        editor.selected.iter().copied(),
-    )
-}
-
-/// The settings of a new wall line: the look of the wall whose faces are picked when there is one
-/// (said in the second part), else the chosen picture or the new faces' picture.
-fn new_wall(editor: &Editor) -> (Wall, Option<String>) {
-    let plain = Wall {
-        texture: editor.chosen_texture.unwrap_or(editor.new_look.texture),
-        ..Wall::default()
-    };
-    match wall_taken_from(editor, &picked_faces(editor), plain) {
-        Some(taken) => (taken, Some("it has the look of the picked wall".to_owned())),
-        None => match super::wall_presets::remembered_on(editor, plain) {
-            Some((laid, said)) => (laid, Some(said)),
-            None => (plain, None),
+/// The settings of a new stream line: the water's picture starts from one of the stage's own water
+/// textures, if it has one.
+fn new_stream(editor: &Editor) -> Stream {
+    Stream {
+        water: Look {
+            kind: 4,
+            texture: super::browser::water_texture(editor).unwrap_or(0),
+            ..Look::default()
         },
+        ..Stream::default()
     }
 }
 
-/// A new wall line through the corners, at the foot, of the faces selected: in order along a
-/// wall's foot, or through the lowest corner of each place of other faces.
-pub(super) fn wall_from_faces(editor: &mut Editor) {
-    let faces = picked_faces(editor);
-    if faces.is_empty() {
-        editor.refuse("no line made: select faces first (a wall's faces, or the ground's)");
-        return;
-    }
-    // In order along a wall's foot, or through the lowest corner of each place of other faces.
-    let run = rc2k_core::stage_edit::build::wall_foot_line(&editor.image, &faces)
-        .unwrap_or_else(|| line_tool::feet_run(&editor.image, &faces, |n| editor.shown(n)));
-    let id = line_tool::next_id(editor.session.lines());
-    let (wall, took) = new_wall(editor);
-    let line = match line_tool::line_through(id, wall, &run) {
-        Ok(line) => line,
-        Err(why) => {
-            editor.refuse(why);
-            return;
-        }
+/// The settings of a stream line: the widths, the water's depth below the ground and the pictures.
+fn stream_options(ui: &Ui, editor: &mut Editor, stream: Stream) {
+    super::hint::note(
+        ui,
+        "A channel is cut along the line and laid with water.",
+        "The channel is cut into the ground along the line and laid as the game's streams are: the water is flat at its level with a water picture over it, the bed below is wet for the wheels (splash, sound, slowing), and the banks rise from the water's edge to the ground. The water lies under the lowest ground beside it by the sink and follows the ground along the line; the channel closes to the ground at both ends. Where the line comes near a road, the road needs a ford there (the stream stops short of the ford's banks); a road with none refuses the stream, naming the place.",
+    );
+    let set = |editor: &mut Editor, change: &dyn Fn(&mut Stream)| {
+        edit(editor, |l, _| {
+            if let Spec::Stream(mut s) = l.spec {
+                change(&mut s);
+                l.spec = Spec::Stream(s);
+            }
+        });
     };
-    let message = line_tool::line_through_message(&line, faces.len(), took.as_deref());
-    let mut lines = editor.session.lines().to_vec();
-    lines.push(line);
-    editor.lines.current = Some(id);
-    editor.lines.selected.clear();
-    set_lines(editor, lines);
-    editor.refusal = None;
-    editor.message = message;
-}
-
-fn pole_options(ui: &Ui, editor: &mut Editor, poles: Poles) {
-    editor.objects.catalogue.step();
-    if let Some(progress) = editor.objects.catalogue.progress() {
-        ui.text(progress);
+    let clamp =
+        |mm: i32, range: &std::ops::RangeInclusive<i32>| mm.clamp(*range.start(), *range.end());
+    if let Some(mm) = metres_field(ui, "Water width (m)##streamwidth", stream.width) {
+        set(editor, &|s| s.width = clamp(mm, &stream_rules::WIDTHS));
     }
-    ui.text(match editor.objects.catalogue.entry(poles.kind) {
-        Some(entry) => format!("Object: {}", entry.name()),
-        None if poles.kind == 0 => "Object: none chosen".to_owned(),
-        None => format!("Object: {}", poles.kind),
-    });
-    if let Some(kind) = editor.objects.kind.filter(|&k| k != poles.kind)
-        && ui.button(format!("Use object {kind} (chosen in the Objects window)"))
+    if let Some(mm) = metres_field(ui, "Depth of the bed (m)##streamdepth", stream.depth) {
+        set(editor, &|s| s.depth = clamp(mm, &stream_rules::DEPTHS));
+    }
+    if let Some(mm) = metres_field(ui, "Bank each side (m)##streambank", stream.bank) {
+        set(editor, &|s| s.bank = clamp(mm, &stream_rules::BANKS));
+    }
+    if let Some(mm) = metres_field(ui, "Water below the ground (m)##streamsink", stream.sink) {
+        set(editor, &|s| s.sink = clamp(mm, &stream_rules::SINKS));
+    }
     {
-        edit(editor, |l, _| {
-            l.spec = Spec::Poles(Poles { kind, ..poles });
-        });
+        let _id = ui.push_id("stream water");
+        look_picker(
+            ui,
+            editor,
+            PickTarget::StreamWater,
+            "Water",
+            "none chosen",
+            stream.water,
+            |editor, look| set(editor, &|s| s.water = look),
+        );
     }
-    if let Some(mm) = metres_field(ui, "Spacing (m)##polesp", poles.spacing) {
-        edit(editor, |l, _| {
-            l.spec = Spec::Poles(Poles {
-                spacing: clamp_spacing(mm),
-                ..poles
-            });
-        });
+    {
+        let _id = ui.push_id("stream bed");
+        look_picker(
+            ui,
+            editor,
+            PickTarget::StreamBed,
+            "Bed and banks",
+            "the ground's own",
+            stream.bed,
+            |editor, look| set(editor, &|s| s.bed = look),
+        );
+        if stream.bed.texture != 0 && ui.button("Use the ground's own picture") {
+            set(editor, &|s| s.bed = Look::default());
+        }
     }
-    if let Some(mm) = metres_field(ui, "Offset to the left (m)##poleso", poles.offset) {
-        edit(editor, |l, _| {
-            l.spec = Spec::Poles(Poles {
-                offset: clamp_offset(mm),
-                ..poles
-            });
-        });
-    }
-    let mut turn = poles.turn;
-    ui.set_next_item_width(ui.current_font_size() * 8.0);
-    if ui.slider("Turn (degrees)##polest", -180, 180, &mut turn) {
-        edit(editor, |l, _| l.spec = Spec::Poles(Poles { turn, ..poles }));
-    }
-    let mut across = poles.across;
-    if ui.checkbox("Faces across the line", &mut across) {
-        edit(editor, |l, _| {
-            l.spec = Spec::Poles(Poles { across, ..poles });
-        });
-    }
-    ui.separator();
-    super::objects_ui::item_part(ui, editor);
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    ui.text_disabled(format!(
+        "Width {} to {} m, depth {} to {} m, bank {} to {} m, sink {} to {} m.",
+        f64::from(*stream_rules::WIDTHS.start()) / 1000.0,
+        f64::from(*stream_rules::WIDTHS.end()) / 1000.0,
+        f64::from(*stream_rules::DEPTHS.start()) / 1000.0,
+        f64::from(*stream_rules::DEPTHS.end()) / 1000.0,
+        f64::from(*stream_rules::BANKS.start()) / 1000.0,
+        f64::from(*stream_rules::BANKS.end()) / 1000.0,
+        f64::from(*stream_rules::SINKS.start()) / 1000.0,
+        f64::from(*stream_rules::SINKS.end()) / 1000.0,
+    ));
 }
 
 /// The settings of the road line: the three looks, the widths and the spacing of the splits.
@@ -2364,7 +1683,7 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
             WARNING,
             format!("The preview shows the last road that could be made; the road as it is now cannot: {why}"),
         );
-        super::problem_spot::button(ui, editor);
+        super::problem_spot::button(ui, editor, "problem_road");
     }
     if editor.lines.preview.on
         && let Some(progress) = editor.lines.jobs.preview_progress()
@@ -2503,1202 +1822,6 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
                 ui,
                 "Apply stands the game's own posts each side of the road at the start line, at every split and at the finish line, as its stages have them. They are the road line's: Apply puts them again where the timed places are; one you move or take away stays as you left it.",
             );
-        }
-    }
-}
-
-/// The looks of a road line by band: under each band's header its texture, its picture over with the
-/// fade, and the turn of its picture, in one table of labels and widgets.
-fn road_bands(ui: &Ui, editor: &mut Editor, road: Road) {
-    use super::lines_over_ui::{band, texture_row, turn_row};
-    use rc2k_core::stage_edit::road_looks::Strip;
-    let _id = ui.push_id("line bands");
-    type SetLook = fn(Road, Look) -> Road;
-    type SetOver = fn(Road, Look, Fade) -> Road;
-    struct Band {
-        title: &'static str,
-        pick: PickTarget,
-        over: PickTarget,
-        look: Look,
-        fade: Fade,
-        turn: Option<Strip>,
-        set: SetLook,
-        set_over: SetOver,
-    }
-    let bands = [
-        Band {
-            title: "Road",
-            pick: PickTarget::LineRoad,
-            over: PickTarget::LineRoadOver,
-            look: road.road,
-            fade: road.fades.road,
-            turn: None,
-            set: |r, look| Road { road: look, ..r },
-            set_over: |r, look, fade| Road {
-                road: look,
-                fades: Fades {
-                    road: fade,
-                    ..r.fades
-                },
-                ..r
-            },
-        },
-        Band {
-            title: "Verge",
-            pick: PickTarget::LineVerge,
-            over: PickTarget::LineVergeOver,
-            look: road.verge,
-            fade: road.fades.verge,
-            turn: Some(Strip::Verge),
-            set: |r, look| Road { verge: look, ..r },
-            set_over: |r, look, fade| Road {
-                verge: look,
-                fades: Fades {
-                    verge: fade,
-                    ..r.fades
-                },
-                ..r
-            },
-        },
-        Band {
-            title: "Ground",
-            pick: PickTarget::LineGround,
-            over: PickTarget::LineGroundOver,
-            look: road.ground,
-            fade: road.fades.ground,
-            turn: Some(Strip::Ground),
-            set: |r, look| Road { ground: look, ..r },
-            set_over: |r, look, fade| Road {
-                ground: look,
-                fades: Fades {
-                    ground: fade,
-                    ..r.fades
-                },
-                ..r
-            },
-        },
-    ];
-    let turn = |ui: &Ui, editor: &mut Editor, label: &str, strip: Strip| {
-        if let Some(turn) = turn_row(ui, label, strip, road.turns.of(strip), "roadturn") {
-            edit(editor, |l, _| {
-                l.spec = Spec::Road(Road {
-                    turns: road.turns.with(strip, turn),
-                    ..road
-                });
-            });
-        }
-    };
-    for (n, b) in bands.iter().enumerate() {
-        // The sidewalk's pictures are the sections' (the line's turns for them are what a section
-        // starts with): its band sits between the verge and the ground.
-        if n == 2
-            && let Some(_table) = band(ui, "line", "Sidewalk")
-        {
-            turn(ui, editor, "Top turn", Strip::Sidewalk);
-            turn(ui, editor, "Kerb turn", Strip::Kerb);
-        }
-        let Some(_table) = band(ui, "line", b.title) else {
-            continue;
-        };
-        texture_row(
-            ui,
-            editor,
-            b.pick,
-            "Texture",
-            b.look,
-            |editor, look| edit(editor, |l, _| l.spec = Spec::Road((b.set)(road, look))),
-            || false,
-        );
-        if let Some((look, fade)) =
-            super::lines_over_ui::over_rows(ui, editor, b.over, b.title, b.look, b.fade)
-        {
-            edit(editor, |l, _| {
-                l.spec = Spec::Road((b.set_over)(road, look, fade));
-            });
-        }
-        if let Some(strip) = b.turn {
-            turn(ui, editor, "Picture turn", strip);
-        }
-    }
-}
-
-/// What a section's panel changes in the section: the editor and the change to make.
-type SetSection<'a> = &'a dyn Fn(&mut Editor, &dyn Fn(&mut RoadSection));
-
-/// The looks of a section by band (the sidewalk's is `sidewalk_band`): under each band's header its
-/// texture, its picture over with the fade, and the turn of its picture.
-fn section_bands(
-    ui: &Ui,
-    editor: &mut Editor,
-    section: &RoadSection,
-    ground_over: bool,
-    set: SetSection,
-) {
-    use super::lines_over_ui::{band, fade_rows, over_rows, texture_row, turn_row};
-    use rc2k_core::stage_edit::road_looks::Strip;
-    let _id = ui.push_id("section bands");
-    if let Some(_table) = band(ui, "section", "Road") {
-        texture_row(
-            ui,
-            editor,
-            PickTarget::SectionRoad,
-            "Texture",
-            section.road,
-            |editor, look| set(editor, &|s| s.road = look),
-            || false,
-        );
-        if let Some((look, fade)) = over_rows(
-            ui,
-            editor,
-            PickTarget::SectionRoadOver,
-            "Road",
-            section.road,
-            section.fades.road,
-        ) {
-            set(editor, &|s| (s.road, s.fades.road) = (look, fade));
-        }
-    }
-    let turn = |ui: &Ui, editor: &mut Editor, strip: Strip| {
-        if let Some(turn) = turn_row(
-            ui,
-            "Picture turn",
-            strip,
-            section.turns.of(strip),
-            "secturn",
-        ) {
-            set(editor, &|s| s.turns = s.turns.with(strip, turn));
-        }
-    };
-    if let Some(_table) = band(ui, "section", "Verge") {
-        texture_row(
-            ui,
-            editor,
-            PickTarget::SectionVerge,
-            "Texture",
-            section.verge,
-            |editor, look| set(editor, &|s| s.verge = look),
-            || false,
-        );
-        if let Some((look, fade)) = over_rows(
-            ui,
-            editor,
-            PickTarget::SectionVergeOver,
-            "Verge",
-            section.verge,
-            section.fades.verge,
-        ) {
-            set(editor, &|s| (s.verge, s.fades.verge) = (look, fade));
-        }
-        turn(ui, editor, Strip::Verge);
-    }
-    // The section sets no ground picture (the line's is the ground's): its fade and turn are here.
-    if let Some(_table) = band(ui, "section", "Ground") {
-        // The fade is of the picture over the ground, which the line's ground look has or has not.
-        if ground_over && let Some(fade) = fade_rows(ui, "Ground", section.fades.ground) {
-            set(editor, &|s| s.fades.ground = fade);
-        }
-        turn(ui, editor, Strip::Ground);
-    }
-}
-
-/// The sidewalk band of a section that has sidewalks: the box that lets the two sides differ, then
-/// the rows of one sidewalk (of both sides) or of each side's own.
-fn sidewalk_band(ui: &Ui, editor: &mut Editor, section: &RoadSection, set: SetSection) {
-    use super::lines_over_ui::{band, row};
-    let _id = ui.push_id("section sidewalk band");
-    let Some(_table) = band(ui, "section", "Sidewalk") else {
-        return;
-    };
-    row(ui, "Sides differ", || {
-        let mut differ = section.sides_differ();
-        if ui.checkbox("##differ", &mut differ) {
-            set(editor, &|s| s.set_sides_differ(differ));
-        }
-        if ui.is_item_hovered() {
-            super::hint::tip(
-                ui,
-                "Off: both sides have the one sidewalk. On: the right and the left side each have their own picture, fade, turns, kerb, width (the left starts as a copy of the right).",
-            );
-        }
-    });
-    if section.sides_differ() {
-        for (side, title) in [(0, "Right side"), (1, "Left side")] {
-            super::lines_over_ui::sub_row(ui, title);
-            walk_rows(ui, editor, section, side, set);
-        }
-    } else {
-        walk_rows(ui, editor, section, 0, set);
-    }
-}
-
-/// The rows of the sidewalk of `side` of a section (0 the right; both sides' when they are alike):
-/// the kerb's height and the width, the top's picture with its picture over, fade and turn, the
-/// kerb's picture and turn, and the kerb's angle.
-fn walk_rows(ui: &Ui, editor: &mut Editor, section: &RoadSection, side: usize, set: SetSection) {
-    use super::lines_over_ui::{kerb_angle_row, over_rows, row, texture_row, turn_row};
-    use rc2k_core::stage_edit::road_looks::Strip;
-    let walk = section.walk(side);
-    let _id = ui.push_id(side as i32);
-    // The sides' own targets for the left's pictures.
-    let (top, over, kerb) = if side == 1 {
-        (
-            PickTarget::SectionSidewalkLeft,
-            PickTarget::SectionSidewalkOverLeft,
-            PickTarget::SectionKerbLeft,
-        )
-    } else {
-        (
-            PickTarget::SectionSidewalk,
-            PickTarget::SectionSidewalkOver,
-            PickTarget::SectionKerb,
-        )
-    };
-    let change = |editor: &mut Editor, f: &dyn Fn(&mut SideWalk)| {
-        set(editor, &|s| {
-            let mut w = s.walk(side);
-            f(&mut w);
-            s.set_walk(side, w);
-        });
-    };
-    for (label, value, id) in [
-        ("Kerb height (m)", walk.kerb, 0),
-        ("Width (m)", walk.width, 1),
-    ] {
-        row(ui, label, || {
-            if let Some(mm) = metres_field(ui, &format!("##sidewalk{id}"), value) {
-                change(editor, &|w| {
-                    if id == 0 {
-                        w.kerb = mm;
-                    } else {
-                        w.width = mm;
-                    }
-                });
-            }
-        });
-    }
-    texture_row(
-        ui,
-        editor,
-        top,
-        "Top texture",
-        walk.look,
-        |editor, look| change(editor, &|w| w.look = look),
-        || false,
-    );
-    if let Some((look, fade)) = over_rows(ui, editor, over, "Sidewalk", walk.look, walk.fade) {
-        change(editor, &|w| (w.look, w.fade) = (look, fade));
-    }
-    if let Some(turn) = turn_row(ui, "Top turn", Strip::Sidewalk, walk.turn, "secturn") {
-        change(editor, &|w| w.turn = turn);
-    }
-    if texture_row(
-        ui,
-        editor,
-        kerb,
-        "Kerb texture",
-        walk.kerb_look.unwrap_or(Look {
-            texture: 0,
-            ..walk.look
-        }),
-        |editor, look| change(editor, &|w| w.kerb_look = Some(look)),
-        || {
-            walk.kerb_look.is_some() && {
-                ui.same_line();
-                ui.button("As the top")
-            }
-        },
-    ) {
-        change(editor, &|w| w.kerb_look = None);
-    }
-    if let Some(turn) = turn_row(ui, "Kerb turn", Strip::Kerb, walk.kerb_turn, "secturn") {
-        change(editor, &|w| w.kerb_turn = turn);
-    }
-    if let Some(angle) = kerb_angle_row(ui, walk.kerb_angle) {
-        change(editor, &|w| w.kerb_angle = angle);
-    }
-}
-
-/// The "Pick..." button of the place `name`: it arms the texture browser (the next texture clicked
-/// there is given to the place) and is lit while it waits. True when it was pressed.
-fn pick_button(ui: &Ui, editor: &Editor, target: PickTarget, label: &str) -> bool {
-    let waiting = editor.texture_pick.armed() == Some(target);
-    let _lit = waiting.then(|| ui.push_style_color(StyleColor::Button, PICKING));
-    let pressed = ui.button(if waiting { "Picking... (Esc)" } else { label });
-    if ui.is_item_hovered() {
-        super::hint::tip(
-            ui,
-            "Then click a texture in the Textures window: it goes here (Escape gives up).",
-        );
-    }
-    pressed
-}
-
-/// A look's picture, its texture number and the button that picks its texture in the browser. `none`
-/// says what texture 0 is.
-pub(super) fn look_picker(
-    ui: &Ui,
-    editor: &mut Editor,
-    target: PickTarget,
-    name: &str,
-    none: &str,
-    look: rc2k_core::stage_edit::look::Look,
-    mut set: impl FnMut(&mut Editor, rc2k_core::stage_edit::look::Look),
-) {
-    look_thumb(ui, editor, look.texture);
-    ui.same_line();
-    ui.group(|| {
-        ui.text(if look.texture == 0 {
-            format!("{name}: {none}")
-        } else {
-            format!("{name}: texture {}", look.texture)
-        });
-        if pick_button(ui, editor, target, "Pick...") {
-            editor.texture_pick.toggle(target);
-            editor.panels.browser = true;
-        }
-    });
-    take_picked(editor, target, look, &mut set);
-    ui.set_next_item_width(ui.current_font_size() * 7.0);
-    texture_number(ui, editor, "Texture number##look", look, &mut set);
-}
-
-/// A look's picture, the button that picks its texture in the browser (with `extra` beside it) and
-/// its texture number, as the cell of a band's row: no name of its own, the row has it. True when
-/// the button `extra` draws was pressed.
-pub(super) fn look_cell(
-    ui: &Ui,
-    editor: &mut Editor,
-    target: PickTarget,
-    look: rc2k_core::stage_edit::look::Look,
-    mut set: impl FnMut(&mut Editor, rc2k_core::stage_edit::look::Look),
-    extra: impl FnOnce() -> bool,
-) -> bool {
-    look_thumb(ui, editor, look.texture);
-    ui.same_line();
-    let mut pressed = false;
-    ui.group(|| {
-        if pick_button(ui, editor, target, "Pick...") {
-            editor.texture_pick.toggle(target);
-            editor.panels.browser = true;
-        }
-        pressed = extra();
-        ui.set_next_item_width(ui.current_font_size() * 6.0);
-        texture_number(ui, editor, "##look", look, &mut set);
-    });
-    take_picked(editor, target, look, &mut set);
-    pressed
-}
-
-/// The picture of texture `texture` as a small square (an empty one when it has none to show).
-fn look_thumb(ui: &Ui, editor: &Editor, texture: u16) {
-    let table = editor.texture_table();
-    let side = ui.current_font_size() * 2.5;
-    match super::browser::id_of_texture(editor, &table, texture)
-        .as_ref()
-        .map(super::thumbs::look)
-    {
-        Some(super::thumbs::Look::Ready {
-            page,
-            top_left,
-            bottom_right,
-        }) => ui
-            .image_config(page, [side, side])
-            .uv0(top_left)
-            .uv1(bottom_right)
-            .build(),
-        _ => ui.dummy([side, side]),
-    }
-}
-
-/// Gives `set` the texture clicked in the browser for the armed place `target`, if one was.
-fn take_picked(
-    editor: &mut Editor,
-    target: PickTarget,
-    look: rc2k_core::stage_edit::look::Look,
-    set: &mut impl FnMut(&mut Editor, rc2k_core::stage_edit::look::Look),
-) {
-    if let Some(texture) = editor.texture_pick.take(target) {
-        set(
-            editor,
-            rc2k_core::stage_edit::look::Look { texture, ..look },
-        );
-    }
-}
-
-/// The field of a look's texture number: the number typed is given to `set` when the field is left,
-/// if the stage's list has that texture.
-fn texture_number(
-    ui: &Ui,
-    editor: &mut Editor,
-    label: &str,
-    look: rc2k_core::stage_edit::look::Look,
-    set: &mut impl FnMut(&mut Editor, rc2k_core::stage_edit::look::Look),
-) {
-    let mut number = i32::from(look.texture);
-    ui.input_int(label, &mut number);
-    if ui.is_item_deactivated_after_edit() {
-        let table = editor.texture_table();
-        match line_tool::listed_texture(&table, number) {
-            Some(texture) => set(
-                editor,
-                rc2k_core::stage_edit::look::Look { texture, ..look },
-            ),
-            None => editor.refuse(format!(
-                "not changed: the stage's list has no texture {number}"
-            )),
-        }
-    }
-}
-
-fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
-    let chosen: Vec<usize> = editor.lines.selected.iter().copied().collect();
-    if chosen.is_empty() {
-        ui.text_disabled("No point chosen.");
-        return;
-    }
-    let first = line.points.get(chosen[0]).copied();
-    ui.text(format!(
-        "{} chosen{}",
-        super::words::count(chosen.len(), "point"),
-        first
-            .filter(|_| chosen.len() == 1)
-            .map(|p| format!(": {}", units_text(world(&ground_of_ref(editor), &p, 0.0))))
-            .unwrap_or_default()
-    ));
-    let road = matches!(line.spec, Spec::Road(_));
-    // A road line always curves smoothly: Corners and Curves apply to the other kinds of line.
-    if !road {
-        if ui.button("Corners") {
-            edit(editor, |l, s| line_tool::set_smooth(l, s, false));
-        }
-        if ui.is_item_hovered() {
-            super::hint::tip(
-                ui,
-                "Make the chosen points corners: the line runs straight into and out of each. A wall that snaps to the ground's corners always runs straight along ground edges.",
-            );
-        }
-        ui.same_line();
-        if ui.button("Curves") {
-            edit(editor, |l, s| line_tool::set_smooth(l, s, true));
-        }
-        if ui.is_item_hovered() {
-            super::hint::tip(
-                ui,
-                "Make the chosen points curves: the line bends smoothly through each (a wall that snaps to the ground's corners keeps to the ground's edges instead).",
-            );
-        }
-        ui.same_line();
-    }
-    if let Spec::Road(settings) = line.spec {
-        bend_radius_options(ui, editor, line, &settings, &chosen);
-        junction_corner_options(ui, editor, line, &chosen);
-        if settings.main {
-            split_option(ui, editor, line, &chosen);
-        }
-        if chosen.len() == 1 && ui.button("Point box (F2)##openbox") {
-            super::commands::run(editor, Cmd::PointBox);
-        }
-        if ui.is_item_hovered() {
-            super::hint::tip(
-                ui,
-                "Opens the little box beside the point in the view with its height, bend radius, kerb radius and road width. Folded, it lets clicks through to the road.",
-            );
-        }
-        super::point_box::junction_row(ui, editor);
-    }
-    let none_fixed = chosen
-        .iter()
-        .all(|&k| line.points.get(k).is_none_or(|p| p.height.is_none()));
-    let release = super::greyed::unless(
-        ui,
-        none_fixed.then_some("no chosen point has a height fixed"),
-        || {
-            ui.button(if road {
-                "Clear height"
-            } else {
-                "Follow the ground"
-            })
-        },
-    );
-    if !none_fixed && ui.is_item_hovered() {
-        super::hint::tip(
-            ui,
-            if road {
-                "Let the chosen points' heights go: the road's height is worked out again."
-            } else {
-                "Let the chosen points' fixed heights go: they stand on the ground again (the wall's foot follows the ground's height there)."
-            },
-        );
-    }
-    if release {
-        edit(editor, |l, s| line_tool::set_height(l, s, None));
-    }
-    let mut typed = if let Some(h) = first.and_then(|p| p.height) {
-        f64::from(h) / 1000.0
-    } else {
-        editor.lines.height
-    };
-    ui.set_next_item_width(ui.current_font_size() * 7.0);
-    if let Ok(field) = ui
-        .input_double_config("Fixed height (m)##pointh")
-        .try_display_format("%.3f")
-    {
-        field.build(&mut typed);
-    }
-    editor.lines.height = typed;
-    if ui.is_item_deactivated_after_edit() {
-        let mm = line_tool::typed_millimetres(typed);
-        edit(editor, |l, s| line_tool::set_height(l, s, Some(mm)));
-    }
-    if ui.is_mouse_clicked(MouseButton::Right) && ui.is_item_hovered() {
-        editor.lines.height = 0.0;
-    }
-    if road {
-        bump_options(ui, editor, line, &chosen);
-        super::height_strip::strip(ui, editor, line);
-    }
-    if let (Spec::Road(settings), [k]) = (line.spec, chosen.as_slice()) {
-        side_road_options(ui, editor, line, settings, *k);
-        // A section or a ford that is there has its own tab; here is where one is made.
-        if line.points.get(*k).is_some_and(|p| p.section.is_none()) {
-            start_section(ui, editor, line, settings, *k);
-        }
-        if line.points.get(*k).is_some_and(|p| p.ford.is_none()) {
-            make_ford(ui, editor, *k);
-        }
-    }
-    let _wrap = ui.push_text_wrap_pos(0.0);
-    if road {
-        super::hint::note(
-            ui,
-            "Alt+drag or Ctrl+drag a chosen point raises or lowers it.",
-            "Alt+drag or Ctrl+drag a chosen point raises or lowers it (a drag over the ground moves it \
-             along). A point with a height fixes the road's height there (metres, the stage's flat \
-             ground is 10); the road climbs smoothly between them, no steeper than 20%, and is level \
-             at each. The first and last point are at the flat ground unless fixed; a point with no \
-             height follows the ones around it.",
-        );
-    } else {
-        ui.text_disabled("Alt+drag or Ctrl+drag a chosen point raises or lowers it.");
-    }
-}
-
-/// The bend radius of the chosen points of a road line: a point with a radius is rounded by an arc of
-/// that radius that touches both straight legs; 0 is none.
-fn bend_radius_options(ui: &Ui, editor: &mut Editor, line: &Line, road: &Road, chosen: &[usize]) {
-    let first = chosen.first().and_then(|&k| line.points.get(k)).copied();
-    let least = road_line::least_radius(road);
-    let radius = first
-        .and_then(|p| p.radius)
-        .map_or(0.0, |r| f64::from(r) / 1000.0);
-    ui.new_line();
-    // Between none and the least the radius rests at the least: a smaller radius is refused.
-    let rest = |m: f64| f64::from(line_tool::slider_rest(m as f32, least as f32));
-    ui.set_next_item_width(ui.current_font_size() * 14.0);
-    let scale = Scale::Slider {
-        low: 0.0,
-        high: SLIDER_MOST_RADIUS,
-    };
-    let field = Field::new(
-        "Bend radius (0 none)##pointradius",
-        scale,
-        Format::metres(1),
-    )
-    .tip("The radius of the arc that rounds the corner at the point (0 is none).")
-    .rest(&rest);
-    if let Some(metres) = field.finished(ui, radius) {
-        let mm = line_tool::typed_radius(metres);
-        edit(editor, |l, s| line_tool::set_radius(l, s, mm));
-    }
-    let _wrap = ui.push_text_wrap_pos(0.0);
-    super::hint::note(
-        ui,
-        format!(
-            "A bend radius rounds the corner at the point (0 is none; the least is {least:.1} m)."
-        ),
-        format!(
-            "To make a corner give the point a bend radius: the road runs straight to the bend and \
-         round an arc of that radius, then straight on (0 is none; the slider goes to \
-         {SLIDER_MOST_RADIUS:.0} m, a typed number further). The least radius is {least:.1} m for this \
-         road (its half width and {:.0} m): inside a tighter bend than the verge and the ground \
-         fit the verge and the ground end where the ground of the two legs meets. The straight legs \
-         each side of the point need room for the arc.",
-            road_line::CORNER_EDGE
-        ),
-    );
-}
-
-/// The square junction corner of the chosen points of a road line: the road runs straight to the
-/// point and meets there at a square corner (a T when a side road starts there); the kerb radius
-/// rounds the corner's inside. On a side road's first point the radius rounds the corners at its
-/// mouth.
-fn junction_corner_options(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[usize]) {
-    if let ([k], Spec::Road(road)) = (chosen, line.spec)
-        && !road.main
-        && (*k == 0 || *k + 1 == line.points.len())
-    {
-        end_kerb_option(ui, editor, line, road, *k);
-        return;
-    }
-    let first = chosen.first().and_then(|&k| line.points.get(k)).copied();
-    let mut on = first.is_some_and(|p| p.corner.is_some());
-    let mut kerb = first
-        .and_then(|p| p.corner)
-        .map_or(0.0, |r| f64::from(r) / 1000.0);
-    ui.new_line();
-    let mut changed = false;
-    if ui.checkbox("Square junction corner##pointcorner", &mut on) {
-        changed = true;
-    }
-    if on {
-        ui.same_line();
-        ui.set_next_item_width(ui.current_font_size() * 7.0);
-        if let Ok(field) = ui
-            .input_double_config("Kerb radius (m, 0 none)##pointcornerkerb")
-            .try_display_format("%.1f")
-        {
-            field.build(&mut kerb);
-        }
-        changed |= ui.is_item_deactivated_after_edit();
-    }
-    if changed {
-        let mm = line_tool::typed_kerb(kerb);
-        edit(editor, |l, s| line_tool::set_corner(l, s, on, mm));
-    }
-    let _wrap = ui.push_text_wrap_pos(0.0);
-    super::hint::note(
-        ui,
-        "Square corner: laid as a T; the kerb radius rounds its inside.",
-        "A square junction corner is laid as a T, not a curve: the road runs straight to the point \
-         (for as far as the corner reaches, which is about the road's half width, its verge, the \
-         kerb radius and a few metres; the drawn curve is made straight there and blended into \
-         the rest, and a point nearer than that is refused with how far to move it) \
-         and meets there with a square outer corner (the route alone takes a small arc, so cars \
-         can drive it). The bend radius rule does not apply at such a point. The kerb radius rounds \
-         the corner's inside (0 for none); on the first point of a side road it rounds the corners \
-         at the side road's mouth (each corner of the junction takes the radius of the road that \
-         starts or ends there; between the main road's own legs, the corner's). Two side roads \
-         starting at one point, one each side, make a crossroads, and so does a road drawn across another. Every wedge between two roads \
-         at the point needs at least 40 degrees.",
-    );
-}
-
-/// The kerb radius of an end of a secondary road: where the road starts or ends on another road its
-/// mouth is a hub with kerbs of this radius (the junction palette's 3 m until it is set).
-fn end_kerb_option(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usize) {
-    let mm = line_tool::kerb_field(line, &road, k).unwrap_or_default();
-    let mut kerb = f64::from(mm) / 1000.0;
-    ui.new_line();
-    ui.set_next_item_width(ui.current_font_size() * 7.0);
-    if let Ok(field) = ui
-        .input_double_config("Kerb radius (m, 0 none)##endkerb")
-        .try_display_format("%.1f")
-    {
-        field.build(&mut kerb);
-    }
-    if ui.is_item_deactivated_after_edit() {
-        let mm = line_tool::typed_kerb(kerb);
-        edit(editor, |l, s| line_tool::set_corner(l, s, true, mm));
-    }
-    let _wrap = ui.push_text_wrap_pos(0.0);
-    super::hint::note(
-        ui,
-        "Where this end meets another road its kerbs have this radius.",
-        "Where the road starts or ends on another road its mouth is a junction with rounded kerbs \
-         of this radius (3 m until set; 0 leaves the corners sharp). It does nothing at an end that \
-         is on no road. The roads must meet at 40 degrees or more.",
-    );
-}
-
-/// "Split here": the chosen points of the main road are timed places (splits) of the stage, besides
-/// the ones the road's spacing makes.
-/// How the chosen points' fixed heights act on the road: a bump (it eases back to the height the
-/// road would have without it, over a reach each side) or a slope to the next point that fixes one.
-fn bump_options(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[usize]) {
-    let fixed = |k: &&usize| line.points.get(**k).is_some_and(|p| p.height.is_some());
-    let Some(&first) = chosen.iter().find(fixed) else {
-        return;
-    };
-    let p = line.points[first];
-    let mut slope = !p.bump;
-    ui.new_line();
-    if ui.checkbox("Part of the road's long slope##pointslope", &mut slope) {
-        edit(editor, |l, s| line_tool::set_bump(l, s, !slope));
-    }
-    if ui.is_item_hovered() {
-        super::hint::tip(
-            ui,
-            "On: the road runs smoothly through this height to the next points that fix one (the \
-             line's ends are at the flat ground). Off: a bump here only: the height eases back to \
-             what the road would have without it, over the reach each side.",
-        );
-    }
-    if slope {
-        return;
-    }
-    for (label, side, mm) in [
-        (
-            "Reach before (m)##bumpbefore",
-            ReachSide::Before,
-            p.reach_before,
-        ),
-        (
-            "Reach after (m)##bumpafter",
-            ReachSide::After,
-            p.reach_after,
-        ),
-    ] {
-        let mm = mm.unwrap_or(road_height::DEFAULT_REACH);
-        if let Some(mm) = metres_field(ui, label, mm) {
-            let mm = line_tool::typed_reach(f64::from(mm) / 1000.0);
-            edit(editor, |l, s| line_tool::set_reach(l, s, side, mm));
-        }
-    }
-    let _wrap = ui.push_text_wrap_pos(0.0);
-    super::hint::note(
-        ui,
-        "Chosen points next to each other that are bumps make one raised stretch.",
-        "A bump's height eases back to the height the road would have without it over its reach \
-         before and after it, so the road beyond is as it was. Points next to each other that \
-         are all bumps make one stretch: the road runs smoothly between them and eases back at its \
-         ends (the first point's reach before, the last point's after). Where two stretches' reaches \
-         meet the road runs smoothly from one to the other. A junction needs the road within half \
-         a metre of the flat ground, so keep a bump's reach off it.",
-    );
-}
-
-fn split_option(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[usize]) {
-    let inner = |k: &&usize| **k > 0 && **k + 1 < line.points.len();
-    let mut on = chosen
-        .iter()
-        .find(inner)
-        .is_some_and(|&k| line.points[k].split);
-    let none = chosen.iter().find(inner).is_none();
-    ui.new_line();
-    let toggled = super::greyed::unless(
-        ui,
-        none.then_some(
-            "the start and the finish are timed places already: choose a point between them",
-        ),
-        || ui.checkbox("Split here##pointsplit", &mut on),
-    );
-    if toggled {
-        edit(editor, |l, s| line_tool::set_split(l, s, on));
-    }
-    let _wrap = ui.push_text_wrap_pos(0.0);
-    super::hint::note(
-        ui,
-        "A split is a timed place of the stage.",
-        format!(
-            "A split placed on a point is a timed place of the stage, kept besides the splits the road's spacing makes (\"Splits every\"). The spacing fills the road between them: a spaced split nearer than {:.0} m to a placed one is left out. A placed split nearer than {:.0} m to the start, the finish or another placed split is refused, with the metres to move it. A stage has at most {} timed places (the start, the splits and the finish).",
-            f64::from(road_line::LEAST_SPLIT) / 1000.0,
-            f64::from(road_line::LEAST_SPLIT) / 1000.0,
-            rc2k_core::stage_edit::new_stage::MOST_TIMED
-        ),
-    );
-}
-
-use rc2k_core::stage_edit::line_tool::SLIDER_MOST_RADIUS;
-
-/// The pictures a new sidewalk starts with: the stage's textures of the kerb's face, the sidewalk's
-/// top and the grass over it, brought in from a game stage that has them when the stage has not.
-fn default_sidewalk_pictures(editor: &mut Editor) -> Option<line_tool::SidewalkPictures> {
-    use rc2k_core::stage_edit::road_sections::{
-        KERB_KIND, OVER_FROM, PICTURES_FROM, SIDEWALK_KIND,
-    };
-    let slot_of = |editor: &Editor, kind: u32| {
-        editor
-            .texture_table()
-            .iter()
-            .skip(1)
-            .position(|&k| k == kind)
-            .and_then(|p| u16::try_from(p + 1).ok())
-    };
-    let (from, kerb_from, top_from) = PICTURES_FROM;
-    for (kind, source) in [(KERB_KIND, kerb_from), (SIDEWALK_KIND, top_from)] {
-        if slot_of(editor, kind).is_none() {
-            super::run::add_texture(editor, from, source as u32);
-        }
-    }
-    // The grass over the sidewalk: its kind is the game stage's table's, found there.
-    let over_kind = match super::load::stage_prefs_file(from) {
-        Ok(prefs) => prefs
-            .texture_kinds()
-            .get(OVER_FROM)
-            .copied()
-            .filter(|&kind| kind != 0),
-        Err(why) => {
-            // The sidewalk is made without the grass over it, and the player is told.
-            editor.refuse(format!(
-                "the grass over the sidewalk is left out: the settings of stage {from} cannot be read ({why:?}; see rc2k.log)"
-            ));
-            None
-        }
-    };
-    let over = over_kind.and_then(|kind| {
-        if slot_of(editor, kind).is_none() {
-            super::run::add_texture(editor, from, OVER_FROM as u32);
-        }
-        slot_of(editor, kind)
-    });
-    Some(line_tool::SidewalkPictures {
-        kerb: slot_of(editor, KERB_KIND)?,
-        top: slot_of(editor, SIDEWALK_KIND)?,
-        over,
-    })
-}
-
-/// The choice of how the picture of `strip` is turned against the road, as wide as the cell it is
-/// in: the new turn when one is chosen.
-pub(super) fn turn_combo(
-    ui: &Ui,
-    strip: rc2k_core::stage_edit::road_looks::Strip,
-    now: rc2k_core::stage_edit::road_looks::PictureTurn,
-    id: &str,
-) -> Option<rc2k_core::stage_edit::road_looks::PictureTurn> {
-    use rc2k_core::stage_edit::road_looks::PictureTurn;
-    let names = PictureTurn::ALL.map(PictureTurn::name);
-    let mut at = PictureTurn::ALL.iter().position(|t| *t == now).unwrap_or(0);
-    let name = strip.name();
-    ui.set_next_item_width(-1.0);
-    let chosen = ui.combo_simple_string(format!("##{id}{name}"), &mut at, &names);
-    if ui.is_item_hovered() {
-        super::hint::tip(
-            ui,
-            format!(
-                "How the {name}'s picture lies against the road: along (as the game's own stages lay it, its edge on the road's side), across (turned a quarter), or either one mirrored along the road."
-            ),
-        );
-    }
-    chosen.then(|| PictureTurn::ALL[at])
-}
-
-/// The button that starts a section at the chosen point of a road line (it begins as what is in
-/// force there), with a note that none starts there.
-fn start_section(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usize) {
-    ui.separator();
-    super::hint::note(
-        ui,
-        "No section starts at this point.",
-        "No section starts at this point: the road is as the point before it (or the line) has it.",
-    );
-    if ui.button("Start a section here") {
-        let now = line_tool::section_in_force(line, road, k);
-        edit(editor, |l, _| {
-            if let Some(p) = l.points.get_mut(k) {
-                p.section = Some(now);
-            }
-        });
-    }
-}
-
-/// The section that starts at the chosen point of a road line (the Section tab): its looks, widths
-/// and sidewalks, and the button that takes it away.
-fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usize) {
-    let Some(section) = line.points.get(k).and_then(|p| p.section) else {
-        return;
-    };
-    ui.text(format!("Section from point {}", k + 1));
-    {
-        let _wrap = ui.push_text_wrap_pos(0.0);
-        super::hint::note(
-            ui,
-            "From here the road has these looks, widths and sidewalks.",
-            "From here the road has these looks, widths and sidewalks until the next section. The widths and the sidewalks ease in over a short run, the looks change in one cut across the road; a kerb starts and ends with a ramp.",
-        );
-    }
-    let set = move |editor: &mut Editor, change: &dyn Fn(&mut RoadSection)| {
-        edit(editor, |l, _| {
-            if let Some(s) = l.points.get_mut(k).and_then(|p| p.section.as_mut()) {
-                change(s);
-            }
-        });
-    };
-    section_bands(ui, editor, &section, road.ground.second_texture != 0, &set);
-    if let Some(mm) = metres_field(ui, "Road half width (m)##secroadh", section.half_width) {
-        set(editor, &|s| s.half_width = mm);
-    }
-    if let Some(mm) = metres_field(ui, "Verge width (m)##secroadv", section.verge_width) {
-        set(editor, &|s| s.verge_width = mm);
-    }
-    if let Some(mm) = metres_field(
-        ui,
-        "Ground on the right (m)##secgroundr",
-        section.ground_right,
-    ) {
-        set(editor, &|s| {
-            s.ground_right = mm.clamp(*GROUNDS.start(), *GROUNDS.end());
-        });
-    }
-    if let Some(mm) = metres_field(
-        ui,
-        "Ground on the left (m)##secgroundl",
-        section.ground_left,
-    ) {
-        set(editor, &|s| {
-            s.ground_left = mm.clamp(*GROUNDS.start(), *GROUNDS.end());
-        });
-    }
-    super::hint::note(
-        ui,
-        format!(
-            "Flat ground beside the verge: {} to {} m each side.",
-            f64::from(*GROUNDS.start()) / 1000.0,
-            f64::from(*GROUNDS.end()) / 1000.0
-        ),
-        format!(
-            "The flat ground beside the verge, {} to {} m each side (as a driver sees the road; 0 is no ground there, the verge is the last of the road); it eases over the same run as the other widths.",
-            f64::from(*GROUNDS.start()) / 1000.0,
-            f64::from(*GROUNDS.end()) / 1000.0
-        ),
-    );
-    ui.text("Sidewalks:");
-    for sides in Sides::ALL {
-        ui.same_line();
-        if ui.radio_button_bool(
-            format!("{}##secwalks{}", sides.name(), sides.name()),
-            section.sidewalks.sides == sides,
-        ) {
-            // The first time a sidewalk is asked for, it gets the pictures Port Soderick's town has.
-            let first = line_tool::first_sidewalk(&section, sides);
-            let pictures = if first {
-                default_sidewalk_pictures(editor)
-            } else {
-                None
-            };
-            set(editor, &|s| {
-                line_tool::set_sidewalks(s, sides, first, pictures);
-            });
-        }
-    }
-    if section.sidewalks.sides != Sides::None {
-        sidewalk_band(ui, editor, &section, &set);
-        if section.verge_looks_like_sidewalk() {
-            ui.text_colored(
-                PICKING,
-                "The verge has the sidewalk's picture, so it looks like a second sidewalk. Pick another picture for the verge (the section's Verge, grass for instance).",
-            );
-        }
-        ui.text_disabled(format!(
-            "The kerb is {} to {} m high, the sidewalk {} to {} m wide.",
-            f64::from(*KERBS.start()) / 1000.0,
-            f64::from(*KERBS.end()) / 1000.0,
-            f64::from(*SIDEWALKS.start()) / 1000.0,
-            f64::from(*SIDEWALKS.end()) / 1000.0
-        ));
-    }
-    if editor.lines.preview.on
-        && let Some(why) = editor.lines.preview.problem()
-    {
-        let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_colored(WARNING, format!("The road cannot be made as it is: {why}"));
-        super::problem_spot::button(ui, editor);
-    }
-    if ui.button("Remove the section") {
-        edit(editor, |l, _| {
-            if let Some(p) = l.points.get_mut(k) {
-                p.section = None;
-            }
-        });
-    }
-}
-
-/// The button that starts a side road at the chosen point of a road line: a new secondary road line
-/// whose first point is there (a point with a bend radius makes the side road start on the bend's
-/// arc); the points clicked next lead away from it.
-fn side_road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usize) {
-    ui.separator();
-    if !ui.button("Start a side road here") {
-        if ui.is_item_hovered() {
-            super::hint::tip(
-                ui,
-                "Starts a new secondary road at this point: click the ground for its next points. Where it meets this road a junction is made; at a point with a bend radius it starts on the middle of the bend's arc, a street corner; at a square junction corner it makes a T.",
-            );
-        }
-        return;
-    }
-    let Some(point) = line.points.get(k) else {
-        return;
-    };
-    let id = line_tool::next_id(editor.session.lines());
-    let side = line_tool::side_road(id, road, point);
-    let mut lines = editor.session.lines().to_vec();
-    lines.push(side);
-    editor.lines.current = Some(id);
-    editor.lines.selected = BTreeSet::from([0]);
-    set_lines(editor, lines);
-    editor.message = format!(
-        "side road {id} started at point {} of {}: click the ground for its next points",
-        k + 1,
-        line.label()
-    );
-}
-
-/// The button that makes a ford at the chosen point of a road line (the road dips under water
-/// there), with a note that none is there.
-fn make_ford(ui: &Ui, editor: &mut Editor, k: usize) {
-    ui.separator();
-    super::hint::note(
-        ui,
-        "No ford at this point.",
-        "A ford dips the road under flat water as the game's fords do: the bed flat for the bottom's length at the depth, eased over a ramp each side, the water at the road's level over the road, the verges and a bank. It is refused when too deep, too steep or uneven, on a junction, beside a sidewalk or too near the road's end.",
-    );
-    if ui.button("Make a ford here") {
-        // The water's picture starts from one of the stage's own water textures, if it has one.
-        let texture = super::browser::water_texture(editor).unwrap_or(0);
-        let ford = Ford {
-            water: Look {
-                kind: 4,
-                texture,
-                ..Look::default()
-            },
-            ..Ford::default()
-        };
-        edit(editor, |l, _| {
-            if let Some(p) = l.points.get_mut(k) {
-                p.ford = Some(ford);
-            }
-        });
-    }
-    if ui.is_item_hovered() {
-        super::hint::tip(
-            ui,
-            "The road dips under water here, as the game's fords do: the road's bed goes down, flat water is laid at the road's level over it and the verges, and the faces under the water are wet for the wheels (the game's splash, sound and slowing). Not on a junction, a sidewalk or a steep road.",
-        );
-    }
-}
-
-/// The ford at the chosen point of a road line (the Ford tab): its length, depth, bank and water,
-/// and the button that takes it away.
-fn ford_options(ui: &Ui, editor: &mut Editor, line: &Line, k: usize) {
-    let Some(ford) = line.points.get(k).and_then(|p| p.ford) else {
-        return;
-    };
-    ui.text(format!("A ford at point {}:", k + 1));
-    {
-        let _wrap = ui.push_text_wrap_pos(0.0);
-        super::hint::note(
-            ui,
-            "The ford is centred on the point.",
-            "The ford is centred on the point. The bed is flat for the bottom's length and eases up over a ramp each side; the water is laid at the road's level over the road, the verges and the bank.",
-        );
-    }
-    let set = move |editor: &mut Editor, change: &dyn Fn(&mut Ford)| {
-        edit(editor, |l, _| {
-            if let Some(f) = l.points.get_mut(k).and_then(|p| p.ford.as_mut()) {
-                change(f);
-            }
-        });
-    };
-    if let Some(mm) = metres_field(ui, "Bottom length (m)##fordbottom", ford.bottom) {
-        set(editor, &|f| f.bottom = mm);
-    }
-    if let Some(mm) = metres_field(ui, "Depth (m)##forddepth", ford.depth) {
-        set(editor, &|f| f.depth = mm);
-    }
-    if let Some(mm) = metres_field(ui, "Bank beyond the verge (m)##fordbank", ford.bank) {
-        set(editor, &|f| f.bank = mm);
-    }
-    {
-        let _id = ui.push_id("ford water");
-        look_picker(
-            ui,
-            editor,
-            PickTarget::FordWater,
-            "Water",
-            "none chosen",
-            ford.water,
-            |editor, look| {
-                set(editor, &|f| f.water = look);
-            },
-        );
-    }
-    super::hint::note(
-        ui,
-        format!("The ramps are {:.1} m long here.", ford.ramp()),
-        format!(
-            "The bottom is {} to {} m long, the depth {} to {} m, the bank {} to {} m wide. The ramps are {:.1} m long here.",
-            f64::from(*BOTTOMS.start()) / 1000.0,
-            f64::from(*BOTTOMS.end()) / 1000.0,
-            f64::from(*DEPTHS.start()) / 1000.0,
-            f64::from(*DEPTHS.end()) / 1000.0,
-            f64::from(*BANKS.start()) / 1000.0,
-            f64::from(*BANKS.end()) / 1000.0,
-            ford.ramp()
-        ),
-    );
-    if ui.button("Remove the ford") {
-        edit(editor, |l, _| {
-            if let Some(p) = l.points.get_mut(k) {
-                p.ford = None;
-            }
-        });
-    }
-}
-
-/// A fence's bands above the first, one row each (height in metres, texture), and the button that
-/// takes them from the wall selected in the course.
-fn fence_bands(ui: &Ui, editor: &mut Editor, fence: Wall) {
-    use rc2k_core::stage_edit::build::{MOST_BANDS, bands_of_wall};
-    let used = fence.more_bands().len();
-    ui.text(format!("Layers above the first: {used}"));
-    for k in 0..used {
-        let _id = ui.push_id(1000 + k as i32);
-        let band = fence.more[k];
-        if let Some(mm) = metres_field(ui, "high (m)", band.height) {
-            edit(editor, |l, _| {
-                l.spec = Spec::Wall(line_tool::with_layer_height(fence, k, mm));
-            });
-        }
-        let mut number = i32::from(band.texture);
-        ui.set_next_item_width(ui.current_font_size() * 7.0);
-        ui.input_int("texture", &mut number);
-        if ui.is_item_deactivated_after_edit() {
-            let table = editor.texture_table();
-            match line_tool::listed_texture(&table, number) {
-                Some(t) => edit(editor, |l, _| {
-                    l.spec = Spec::Wall(line_tool::with_layer_texture(fence, k, t));
-                }),
-                None => editor.refuse(format!(
-                    "not changed: the stage's list has no texture {number}"
-                )),
-            }
-        }
-        if ui.button("Take this layer away") {
-            edit(editor, |l, _| {
-                l.spec = Spec::Wall(line_tool::without_layer(fence, k));
-            });
-        }
-    }
-    {
-        let _off = ui.begin_disabled_with_cond(used + 1 >= MOST_BANDS);
-        if pick_button(ui, editor, PickTarget::WallLayer, "Add a layer: pick...") {
-            editor.texture_pick.toggle(PickTarget::WallLayer);
-            editor.panels.browser = true;
-        }
-        if let Some(texture) = editor.texture_pick.take(PickTarget::WallLayer) {
-            edit(editor, |l, _| {
-                l.spec = Spec::Wall(line_tool::with_layer_added(fence, used, texture));
-            });
-        }
-    }
-    let wall = editor
-        .selected
-        .iter()
-        .next()
-        .copied()
-        .or_else(|| editor.picked_face());
-    let _off = ui.begin_disabled_with_cond(wall.is_none());
-    if ui.button("Take the layers from the picked wall")
-        && let Some(face) = wall
-    {
-        match bands_of_wall(&editor.image, &editor.users, face) {
-            Ok(_) => {
-                if let Some(now) = wall_taken_from(editor, &[face], fence) {
-                    edit(editor, |l, _| l.spec = Spec::Wall(now));
-                }
-            }
-            Err(why) => editor.refuse(format!("no layers taken: {why}")),
         }
     }
 }
