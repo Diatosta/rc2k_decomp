@@ -2693,6 +2693,7 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
                         // The new stage is shown from behind its car, with the Lines tool up to
                         // draw its road.
                         editor.form.show = false;
+                        super::interface::set_last_stage_mod(&editor.mod_id);
                         editor.fresh_blank = true;
                         editor.tool = Tool::Line;
                         format!(

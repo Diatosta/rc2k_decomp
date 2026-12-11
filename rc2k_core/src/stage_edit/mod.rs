@@ -40,6 +40,7 @@ pub mod map_window;
 pub mod menu_picture;
 pub mod merge;
 pub mod message_log;
+pub mod mod_choice;
 pub mod mod_folder;
 pub mod new_stage;
 pub mod objects;
