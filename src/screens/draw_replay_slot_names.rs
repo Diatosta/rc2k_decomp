@@ -14,7 +14,7 @@ pub fn draw_replay_slot_names(
 ) -> Result<(), Refused> {
     let menus = o.menus;
     if crate::screens::best_scores::list_shown() {
-        fit_list_names(o, canvas);
+        fit_list_names(o, canvas)?;
     }
     // The logic is in `rc2k_core::screens::slot_lists::names`.
     let page = menus.tables.pages.read().replay_page;
@@ -34,7 +34,10 @@ pub fn draw_replay_slot_names(
 
 /// The names of the page of a list of the program's own (the editor's stages) cut between words
 /// to the room of their column, so none runs off the page.
-fn fit_list_names(o: crate::owners::Owners<'static>, canvas: &mut dyn Canvas) {
+fn fit_list_names(
+    o: crate::owners::Owners<'static>,
+    canvas: &mut dyn Canvas,
+) -> Result<(), Refused> {
     use crate::menu::name_lists::NAME_LEN;
     use rc2k_core::screens::slot_lists::REPLAYS;
     let names = &o.race.shared.replays().names;
@@ -44,6 +47,10 @@ fn fit_list_names(o: crate::owners::Owners<'static>, canvas: &mut dyn Canvas) {
     let used: Vec<bool> = (first..first + per_column * 2)
         .map(|slot| table.get(slot * NAME_LEN).is_some_and(|&b| b != 0))
         .collect();
+    // The highlight goes over the slots with no name: they are not stages.
+    for (row, &filled) in used.iter().enumerate() {
+        crate::menu::disable_item::set_item(o.menus, row as u32 + 1, filled)?;
+    }
     let mut changed = false;
     for slot in first..first + per_column * 2 {
         let at = slot * NAME_LEN;
@@ -76,4 +83,5 @@ fn fit_list_names(o: crate::owners::Owners<'static>, canvas: &mut dyn Canvas) {
     if changed {
         names.write(&table);
     }
+    Ok(())
 }

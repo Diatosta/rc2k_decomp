@@ -262,7 +262,18 @@ fn windows(ui: &Ui, editor: &mut Editor) {
     super::steps::window(ui, editor, &frame);
     editor.texture_pick.forget_given();
     super::paint::window(ui, editor);
-    super::point_box::windows(ui, editor);
+    // The point's box stays in the part of the view no panel or the status bar covers.
+    let free = [
+        frame.gap,
+        frame.top,
+        if editor.panels.item {
+            frame.width - frame.item_width() - frame.gap * 2.0
+        } else {
+            frame.width - frame.gap
+        },
+        frame.height - frame.bar - frame.gap,
+    ];
+    super::point_box::windows(ui, editor, free);
     status_bar(ui, editor, &frame);
     if editor.sections.open {
         sections(ui, editor, &frame, refit);

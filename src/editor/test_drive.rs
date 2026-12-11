@@ -6,7 +6,6 @@
 //! opened again from the files it saved, so what the test drive drives is exactly what is saved;
 //! the undo history does not survive it.
 
-use super::run::Last;
 use super::state::{Camera, Editor, Tool};
 use crate::errors::Refused;
 use crate::owners::Owners;
@@ -14,11 +13,20 @@ use crate::race::owner::Race;
 use rc2k_core::stage_edit::image::UNIT;
 use std::sync::Mutex;
 
+/// The stage a test drive is of, and the editor opens on again.
+#[derive(Clone)]
+enum Stage {
+    /// A stage of a mod, by the mod's id and the stage's folder name.
+    Mod(String, String),
+    /// A stage of the game (its edits are the mod's), by its course number.
+    Game(u32),
+}
+
 /// A test drive asked for, kept while the editor closes, the race runs and the editor opens again.
 #[derive(Clone)]
 pub(super) struct Drive {
     /// The stage the editor is opened on again, and the race is on.
-    again: Last,
+    again: Stage,
     /// The checkpoint the car starts from (none: the start line).
     checkpoint: Option<u32>,
     camera: Camera,
@@ -54,11 +62,9 @@ pub(super) fn begin(race: &Race, editor: &mut Editor) -> Result<bool, Refused> {
     super::save::switch_on_when_read(&editor.mod_id);
     let again = match &editor.target {
         super::state::Target::Stage(stage) => {
-            Last::mod_stage(&editor.mod_id, &stage.name).ok_or(crate::errors::BadInput(
-                "the stage of a test drive has a name that is not a mod's stage",
-            ))?
+            Stage::Mod(editor.mod_id.trim().to_owned(), stage.name.clone())
         }
-        super::state::Target::Edits => Last::game_stage(editor.stage),
+        super::state::Target::Edits => Stage::Game(editor.stage),
         super::state::Target::Program => {
             return Err(crate::errors::BadInput("a program's course has no test drive").into());
         }
@@ -126,7 +132,10 @@ pub(super) fn run(o: Owners<'static>) -> Result<(), Refused> {
         camera: drive.camera,
         tool: drive.tool,
     });
-    super::run::come_back_to(drive.again.clone());
+    match &drive.again {
+        Stage::Mod(mod_id, name) => super::run::come_back_to_mod_stage(mod_id, name),
+        Stage::Game(course) => super::run::come_back_to_game_stage(*course),
+    }
     let Some(course) = course_of(&drive.again) else {
         crate::error_dialog::notice(
             "The test drive cannot start: the game does not find the stage (is its mod on?).",
@@ -149,19 +158,24 @@ pub(super) fn run(o: Owners<'static>) -> Result<(), Refused> {
 
 /// The game's course the race is on: for a stage of a mod, its base stage's, with the stage
 /// selected so the race loads the mod's course in its place.
-fn course_of(stage: &Last) -> Option<u32> {
+fn course_of(stage: &Stage) -> Option<u32> {
     crate::race::program_course::finish();
-    match stage.mod_stage_id() {
-        Some(id) => {
+    match stage {
+        Stage::Mod(mod_id, name) => {
+            let wanted = rc2k_core::mods::id::ContentId::new(
+                rc2k_core::mods::id::ModId::new(mod_id).ok()?,
+                name,
+            )
+            .ok()?;
             let made = crate::mods::stages()
                 .into_iter()
-                .find(|s| s.content_id == id)?;
+                .find(|s| s.content_id == wanted)?;
             crate::mods::stage_redirect::select(Some(&made));
             Some(made.def.base_course)
         }
-        None => {
+        Stage::Game(course) => {
             crate::mods::stage_redirect::clear();
-            stage.game_course()
+            Some(*course)
         }
     }
 }

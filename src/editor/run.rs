@@ -42,81 +42,64 @@ static RELOAD: AtomicBool = AtomicBool::new(false);
 const RELOAD_AFTER: f64 = 1.2;
 
 /// The stage the list was left on last: where it opens next time.
-static LAST: std::sync::Mutex<Last> =
-    std::sync::Mutex::new(Last::Choice(list::Choice::Game(FIRST_STAGE)));
-
-/// Where the list opens: a row it had, or a stage of a mod, which is found by its name (a stage
-/// made or a mod switched on since can move its row).
-#[derive(Clone)]
-pub(super) enum Last {
-    Choice(list::Choice),
-    ModStage(rc2k_core::mods::id::ContentId),
-}
-
-impl Last {
-    /// The stage `name` of the mod `mod_id`.
-    pub(super) fn mod_stage(mod_id: &str, name: &str) -> Option<Last> {
-        let mod_id = rc2k_core::mods::id::ModId::new(mod_id).ok()?;
-        rc2k_core::mods::id::ContentId::new(mod_id, name)
-            .ok()
-            .map(Last::ModStage)
-    }
-
-    /// The game's stage `course`.
-    pub(super) fn game_stage(course: u32) -> Last {
-        Last::Choice(list::Choice::Game(course))
-    }
-
-    /// The stage of a mod this is, if it is one.
-    pub(super) fn mod_stage_id(&self) -> Option<rc2k_core::mods::id::ContentId> {
-        match self {
-            Last::ModStage(id) => Some(id.clone()),
-            Last::Choice(_) => None,
-        }
-    }
-
-    /// The game's course this is, if it is one of the game's stages.
-    pub(super) fn game_course(&self) -> Option<u32> {
-        match self {
-            Last::Choice(list::Choice::Game(course)) => Some(*course),
-            _ => None,
-        }
-    }
-
-    /// The row of the list this is now; none for a stage of a mod the mods do not have (any more).
-    fn row(&self) -> Option<list::Choice> {
-        match self {
-            Last::Choice(choice) => Some(*choice),
-            Last::ModStage(id) => crate::mods::stages()
-                .iter()
-                .position(|s| s.content_id == *id)
-                .map(list::Choice::Mod),
-        }
-    }
-}
+static LAST: std::sync::Mutex<list::Choice> =
+    std::sync::Mutex::new(list::Choice::Game(FIRST_STAGE));
 
 /// The editor is to be opened again on the stage the list was left on, with no list shown (it
 /// was closed for a test drive).
 static COME_BACK: AtomicBool = AtomicBool::new(false);
 
-/// Asks for the editor again on `stage`, at the menu's next frame: the list is not shown.
-pub(super) fn come_back_to(stage: Last) {
-    *LAST
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = stage;
+/// Asks for the editor again on the stage of the mod `mod_id` named `name`, at the menu's next
+/// frame: the list is not shown.
+pub(super) fn come_back_to_mod_stage(mod_id: &str, name: &str) {
+    remember_mod_stage(mod_id, name);
     COME_BACK.store(true, Ordering::Relaxed);
     ask();
 }
 
-/// The stage of a mod the editor was opened on, or made: the list opens on it next time.
-fn remember_mod_stage(mod_id: &str, name: &str) {
-    if let Ok(mod_id) = rc2k_core::mods::id::ModId::new(mod_id)
-        && let Ok(id) = rc2k_core::mods::id::ContentId::new(mod_id, name)
-    {
-        *LAST
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Last::ModStage(id);
-    }
+/// The same for the game's stage `course`, edited into a mod's edit list.
+pub(super) fn come_back_to_game_stage(course: u32) {
+    *LAST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = list::Choice::Game(course);
+    *LAST_MOD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    COME_BACK.store(true, Ordering::Relaxed);
+    ask();
+}
+
+/// The stage of a mod the list was left on, or a new stage was saved as, by its mod and its folder
+/// name (the list's numbers change when the mods are read again): where the list opens next time
+/// when it is set.
+static LAST_MOD: std::sync::Mutex<Option<(String, String)>> = std::sync::Mutex::new(None);
+
+/// A stage of a mod was opened or saved: the list opens on it next time.
+pub(super) fn remember_mod_stage(mod_id: &str, stage: &str) {
+    *LAST_MOD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) =
+        Some((mod_id.to_owned(), stage.to_owned()));
+}
+
+/// Whether the list was left on a stage of a mod (the place of it is `last_mod_choice`).
+fn last_mod_is_set() -> bool {
+    LAST_MOD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .is_some()
+}
+
+/// The place in the list of the stage of a mod last opened or saved, when it is still there.
+fn last_mod_choice() -> Option<list::Choice> {
+    let (mod_id, name) = LAST_MOD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()?;
+    crate::mods::stages()
+        .iter()
+        .position(|s| s.content_id.mod_id.to_string() == mod_id && s.def.id == name)
+        .map(list::Choice::Mod)
 }
 
 /// The last course of the game opened: the stage a new stage takes its road and ground from.
@@ -471,32 +454,40 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
         };
         opening
     } else {
-        let last = LAST
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .row();
-        let picked = if COME_BACK.swap(false, Ordering::Relaxed) {
-            if last.is_none() {
+        let last = last_mod_choice().unwrap_or_else(|| {
+            *LAST
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+        });
+        let choice = if COME_BACK.swap(false, Ordering::Relaxed) {
+            // Back from a test drive: no list, the stage it was on. A stage of a mod that the
+            // mods do not have any more is not replaced by another.
+            if last_mod_is_set() && last_mod_choice().is_none() {
                 crate::program_log::log("editor: the stage the editor came back to is not found");
+                return Ok(true);
             }
             last
         } else {
-            list::pick(o, present_courses(o), last.unwrap_or(list::Choice::New))?
+            let Some(choice) = list::pick(o, present_courses(o), last)? else {
+                return Ok(true);
+            };
+            choice
         };
-        let Some(choice) = picked else {
-            return Ok(true);
-        };
-        if let list::Choice::Mod(k) = choice
-            && let Some(stage) = crate::mods::stages().into_iter().nth(k)
-        {
-            remember_mod_stage(
-                &stage.content_id.mod_id.to_string(),
-                stage.content_id.name(),
-            );
-        } else {
-            *LAST
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = Last::Choice(choice);
+        *LAST
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = choice;
+        match choice {
+            list::Choice::Mod(k) => {
+                if let Some(made) = crate::mods::stages().get(k) {
+                    remember_mod_stage(&made.content_id.mod_id.to_string(), &made.def.id);
+                }
+            }
+            // Another kind of choice is where the list opens next time.
+            _ => {
+                *LAST_MOD
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            }
         }
         if let list::Choice::Mode(k) = choice {
             let Some(target) = list::mode_targets(o).into_iter().nth(k) else {
@@ -630,17 +621,7 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
     crate::mods::stage_redirect::clear();
     crate::race::program_course::finish();
     super::sections_ui::finish();
-    let (quit_after, own_stage) = state::lock().as_ref().map_or((false, None), |e| {
-        let stage = match &e.target {
-            Target::Stage(stage) => Some((e.mod_id.clone(), stage.name.clone())),
-            _ => None,
-        };
-        (e.quit_after, stage)
-    });
-    if let Some((mod_id, name)) = own_stage {
-        // A stage made here is on the list next time the list opens, on its row.
-        remember_mod_stage(&mod_id, &name);
-    }
+    let quit_after = state::lock().as_ref().is_some_and(|e| e.quit_after);
     state::close();
     if OPENED_UI.swap(false, Ordering::Relaxed) && crate::debug::imgui_sdl::is_open() {
         crate::debug::overlay::toggle_ui();
@@ -892,6 +873,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         rebase_lines: None,
         reapply_lines: Vec::new(),
         apply_history: Default::default(),
+        road_work_unsaved: false,
         carry_notes: Vec::new(),
         carry_count: 0,
         carry_stuck: Vec::new(),
@@ -1202,10 +1184,11 @@ fn start_blank(editor: &mut Editor, opening: &Opening) {
         Ok(file) => {
             editor.rebase = Some(file);
             editor.blank = true;
+            super::reference_images::start_blank(editor);
             editor.fresh_blank = true;
             editor.keep_message = true;
             format!(
-                "a new stage: blank flat ground in the look of stage {}; choose the look, name it and create it in the Item panel's form",
+                "a new stage: blank flat ground in the look of stage {}; choose the look, name it and create it in the New stage window",
                 super::words::stage(opening.stage)
             )
         }

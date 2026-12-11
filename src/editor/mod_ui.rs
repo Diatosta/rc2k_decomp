@@ -127,6 +127,7 @@ impl Editor {
     /// Whether anything the editor would save is unsaved: the stage's edits, the document's or the reference pictures'.
     pub fn unsaved(&self) -> bool {
         self.session.changed()
+            || self.road_work_unsaved
             || self.modes.document_dirty()
             || self.refs.dirty
             || self.sections.unsaved()

@@ -5,7 +5,7 @@
 
 use super::mode::Request;
 use super::picture_ui::{Op, SHIFT_SHARE};
-use super::state::{Editor, Tool};
+use super::state::{Editor, Target, Tool};
 use rc2k_core::programs::editor::ui::{command_enabled, disabled_reason};
 use rc2k_core::stage_edit::commands::{Cmd, Kind, MENU};
 use rc2k_core::stage_edit::light::LightEdit;
@@ -142,6 +142,16 @@ pub(super) fn why_not(editor: &Editor, cmd: Cmd) -> Option<String> {
             .then(|| "no face is picked".to_owned()),
         Cmd::ShowProblem => (!super::problem_spot::has_place(editor))
             .then(|| "no refusal of a road line has a place to show".to_owned()),
+        Cmd::StageDetails | Cmd::SectionsWindow | Cmd::MakeMap
+            if matches!(editor.target, Target::Program) =>
+        {
+            Some("this course is built by a mod's program: its page and looks are those of the stages it joins".to_owned())
+        }
+        Cmd::NewStageWindow => (!super::stage_ui::form_applies(editor))
+            .then(|| "a new stage is made from a stage of the game that is open".to_owned()),
+        Cmd::ApplyLine => (editor.tool != Tool::Line || editor.lines.current.is_none())
+            .then(|| "no line is being edited: the Lines tool (4) with a line chosen".to_owned()),
+        Cmd::StartRoad => super::lines::road_unavailable(editor).map(str::to_owned),
         Cmd::PointBox => (editor.tool != Tool::Line)
             .then(|| "the Lines tool (4) has the road point's box".to_owned()),
         cmd => match op_of(cmd) {
@@ -275,6 +285,27 @@ pub(super) fn run(editor: &mut Editor, cmd: Cmd) {
             None => editor.test_drive = true,
         },
         Cmd::NextSteps => super::steps::set_hidden(!super::steps::hidden()),
+        Cmd::StageDetails => editor.details.open = !editor.details.open,
+        Cmd::SectionsWindow => editor.sections.open = !editor.sections.open,
+        Cmd::OutlinerWindow => super::outliner::toggle(editor),
+        Cmd::MessagesWindow => editor.status.window = !editor.status.window,
+        Cmd::JunctionsWindow => {
+            let open = super::interface::window_open("junctions");
+            super::interface::set_window_open("junctions", !open);
+        }
+        Cmd::NewStageWindow => editor.form.show = !editor.form.show,
+        Cmd::MakeMap => editor.pictures.ask = true,
+        Cmd::ApplyLine => {
+            if let Some(id) = editor.lines.current {
+                super::lines::apply(editor, id);
+            }
+        }
+        Cmd::StartRoad | Cmd::StartWalls | Cmd::StartPoles => {
+            editor.tool = Tool::Line;
+            editor.lines.kind_chosen = true;
+            editor.lines.road = cmd == Cmd::StartRoad;
+            editor.lines.poles = cmd == Cmd::StartPoles;
+        }
         Cmd::BiggerInterface => super::interface::step_size(1),
         Cmd::SmallerInterface => super::interface::step_size(-1),
         Cmd::ResetInterface => super::interface::reset_size(),

@@ -284,7 +284,11 @@ fn list(ui: &Ui, editor: &mut Editor, mod_id: &ModId) {
     }
     let taken: Vec<String> = editor.rallies.rows.iter().map(|r| r.id.clone()).collect();
     let problem = new_rally_problem(&editor.rallies.new_id, &editor.rallies.new_name, &taken);
-    if let Some(why) = &problem {
+    // Nothing typed yet is no fault to write in red: the greyed button says what is missing.
+    if let Some(why) = problem
+        .as_ref()
+        .filter(|_| !editor.rallies.new_name.trim().is_empty())
+    {
         ui.text_colored(PROBLEM, why);
     }
     // The stage being edited starts the new rally in its first slot; a rally is never made
@@ -308,8 +312,9 @@ fn list(ui: &Ui, editor: &mut Editor, mod_id: &ModId) {
     });
     if go {
         let mut draft = Draft::new(&editor.rallies.new_id, editor.rallies.new_name.trim());
-        if let Some(this) = this {
-            draft.set(0, this);
+        // The stage being edited is the rally's first, once the mod holds it.
+        if this_held && let Some(this) = this {
+            draft.push(this);
         }
         editor.rallies.slot = draft.filled().min(STAGES - 1);
         editor.rallies.filter.clear();

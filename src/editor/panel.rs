@@ -366,7 +366,7 @@ fn save_edits_and_document(editor: &mut Editor) -> bool {
     if editor.blank {
         editor.form.show = true;
         editor.refuse(format!(
-            "not saved: this is a new stage that is not made yet: fill in its name in the Item panel's form (Name) and press Create; it goes into the mod \"{}\" (the Mod field)",
+            "not saved: this is a new stage that is not made yet: fill in its name in the New stage window (Name) and press Create; it goes into the mod \"{}\" (the Mod field)",
             editor.mod_id
         ));
         return false;
@@ -411,6 +411,7 @@ fn save_edits(editor: &mut Editor) -> Result<String, String> {
     let sections = super::sections_ui::plan(editor)?;
     let done = save::save(&list, &editor.mod_id)?;
     editor.session.saved();
+    editor.road_work_unsaved = false;
     match super::sections_ui::commit(editor, None, sections)? {
         Some(line) => Ok(format!("{done}; {line}")),
         None => Ok(done),
@@ -507,6 +508,8 @@ pub(super) fn put_stage(
         new,
     )?;
     editor.blank = false;
+    editor.road_work_unsaved = false;
+    super::run::remember_mod_stage(editor.mod_id.trim(), name);
     editor.target = Target::Stage(StageTarget {
         name: name.to_owned(),
         display: display.to_owned(),
@@ -2328,8 +2331,11 @@ fn unsaved_words(editor: &Editor) -> String {
         + list.changed.len()
         + list.lit.len();
     let mut parts = Vec::new();
-    if editor.session.changed() {
+    if editor.session.changed() && edits > 0 {
         parts.push(count(edits, "stage edit"));
+    }
+    if editor.road_work_unsaved {
+        parts.push("the roads laid by Apply".to_owned());
     }
     if editor.modes.document_dirty() {
         parts.push("the mod mode's document".to_owned());
@@ -2353,10 +2359,11 @@ fn unsaved_words(editor: &Editor) -> String {
     } else {
         format!(" (into the mod {})", editor.mod_id.trim())
     };
-    format!(
-        "Stage {}: {what} not saved{into}.",
-        super::words::stage(editor.stage)
-    )
+    let stage = match &editor.target {
+        Target::Stage(target) => target.display.clone(),
+        _ => super::words::stage(editor.stage),
+    };
+    format!("Stage {stage}: {what} not saved{into}.")
 }
 
 /// The question asked when a way out is taken with edits unsaved: Save (then close), Don't save

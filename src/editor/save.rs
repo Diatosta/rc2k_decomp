@@ -270,14 +270,14 @@ pub fn save_stage(
     WROTE.store(true, Ordering::Relaxed);
     // The sizes are for the log; the line tells the player what was kept.
     crate::program_log::log(&format!(
-        "editor: stage {id}:{name} saved: course {} bytes, lines {} bytes, map {} bytes",
+        "editor: stage {id}:{name} (made from stage {}) saved: course {} bytes, lines {} bytes, map {} bytes",
+        super::words::stage(base),
         course.len(),
         lines.map_or(0, |l| l.base.len() + l.list.len()),
         map.map_or(0, <[u8]>::len)
     ));
-    let base = super::words::stage(base);
     Ok(format!(
-        "saved the stage {id}:{name} (made from stage {base}) in mods/{id}{}{}{}",
+        "saved the stage {id}:{name} in mods/{id}{}{}{}",
         if lines.is_some() {
             ", with its lines kept"
         } else {

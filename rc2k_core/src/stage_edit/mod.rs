@@ -6,6 +6,7 @@
 //! stage and reads and writes the files.
 
 pub mod apply_history;
+pub mod box_place;
 pub mod build;
 pub mod camera_view;
 pub mod check;
@@ -114,7 +115,7 @@ impl EditError {
 
     /// What a build that stopped without telling why is refused with.
     pub fn ended_without_answer() -> Self {
-        Self::new("the road build ended without an answer")
+        Self::new("the road build stopped without finishing: build again")
     }
 
     /// A refusal that is about a place of a road line (the reason tells it in words too).

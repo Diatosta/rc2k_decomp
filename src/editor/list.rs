@@ -191,6 +191,10 @@ pub fn pick(
     crate::screens::best_scores::set_list_pages(Some(all.len().div_ceil(PER_PAGE) as u32));
     let slot = crate::menu::replay_slot_loop::replay_slot_loop(o, false);
     crate::screens::best_scores::set_list_pages(None);
+    // The slots the list had greyed are the replays' again.
+    for item in 1..=PER_PAGE as u32 {
+        crate::menu::disable_item::set_item(o.menus, item, true)?;
+    }
     replays.names.write(&held.0);
     replays.kinds.write(&held.1);
     labels.set(held.2);
