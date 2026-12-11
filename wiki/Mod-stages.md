@@ -650,7 +650,7 @@ never written).
 - A stage's own picture, `stages/<id>/tx09NN.pcx`: "Add it as a texture". A PCX.
 - Sections, `stages/<id>/sections.toml` and `<name>.look` (for a game stage in `srclvls/level<NN>/`): Save (Ctrl+S) in
   the Sections window; a stage with no sections has neither file. By hand: the toml; a look is a copy of `localdat`.
-- Lines of a stage, `stage_lines/<id>/lines.base`, `lines.toml` and `lines.laid` (what the road lines laid at the last Apply, a course file, which hand work is told from; not needed to open the stage): with the course, when the stage has lines. Not by
+- Lines of a stage, `stage_lines/<id>/lines.base`, `lines.toml` and `lines.laid` (what the road lines laid at the last Apply, a course file, which hand work is told from): with the course, when the stage has lines. Not by
   hand: the first line of `lines.toml` is a check number of the course. A wall line with a pattern of pictures along it has a `pattern` table in its settings
   (the columns, the textures of the columns after the first by layer, and the orders of the pictures).
 - Reference pictures are not written into a mod at all: they may hold personal things, so the editor keeps the list and

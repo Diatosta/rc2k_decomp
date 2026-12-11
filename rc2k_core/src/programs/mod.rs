@@ -17,6 +17,8 @@ pub mod key;
 pub mod limits;
 pub mod output;
 pub mod prepared;
+pub mod race_events;
+pub mod race_setup;
 pub mod reads;
 pub mod record;
 pub mod route_fit;

@@ -15,6 +15,10 @@ pub fn race_rivals(
     vars: &RaceVars,
     tables: &crate::saves::best_times::BestTables,
 ) -> Result<Vec<Rival>, Refused> {
+    // A program's field for this race is the table, whole.
+    if let Some(field) = crate::programs::race_setup::rivals() {
+        return Ok(field);
+    }
     let mut rivals: Vec<Rival> = (0..RIVALS as u32)
         .map(|c| {
             let (time, car, name) = default_rival(c);
