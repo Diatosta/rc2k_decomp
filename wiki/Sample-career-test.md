@@ -51,13 +51,14 @@ is only for the session's last race.
 
 | File | Holds |
 | --- | --- |
-| `tools/programs/career_test/mod/mod.toml` | the manifest: one interface program, `api = 2` |
+| `mods/career_test/mod.toml` | the manifest: one interface program, `api = 2` |
 | `tools/programs/career_test/src/rules.rs` | the arithmetic (prices, modifiers, prizes, places, repair costs), pure, with tests |
 | `tools/programs/career_test/src/career.rs` | the career in the store: one key for each part (`career`, `money`, `car`, `ups`, `damage`, `last`, `races`, `wins`) |
 | `tools/programs/career_test/src/program.rs` | the entry, the pages, what a change on a page does, `StartRace`, the race events |
-| `tools/programs/career_test/build.sh` | builds `mod/programs/career_test.wasm` (the game's pinned toolchain) |
+| `tools/programs/career_test/build.sh` | builds `mods/career_test/programs/career_test.wasm` (the game's pinned toolchain) |
 
-To try it: build it, copy `tools/programs/career_test/mod` (with its `programs/`) to the game's `mods/career_test`, and
+It comes with the game's builds, in `mods/career_test` (`./build.sh` builds its program). To try it from the source:
+`tools/programs/career_test/build.sh`, copy `mods/career_test` (with its `programs/`) to the game's `mods` folder, and
 switch it on at options, mods, then pick Career in the rally modes menu. The career is saved in `var/mods/career_test/program.rc2m`; take that file away to
 start from nothing.
 
