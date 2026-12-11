@@ -329,6 +329,26 @@ pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
         super::commands::run(editor, Cmd::ReverseLine);
         return editor.message.clone();
     }
+    // `join N` joins the line being edited with line N by the ends that meet; `join-end N` by its
+    // chosen end point.
+    if let Some(n) = what.strip_prefix("join-end ") {
+        match n.trim().parse() {
+            Ok(id) => super::lines_join_ui::join_with(editor, id, true),
+            Err(_) => return "join-end LINE".to_owned(),
+        }
+        return editor.message.clone();
+    }
+    if let Some(n) = what.strip_prefix("join ") {
+        match n.trim().parse() {
+            Ok(id) => super::lines_join_ui::join_with(editor, id, false),
+            Err(_) => return "join LINE".to_owned(),
+        }
+        return editor.message.clone();
+    }
+    if what == "join" {
+        super::commands::run(editor, Cmd::JoinLines);
+        return editor.message.clone();
+    }
     if what == "forget" {
         forget_carried(editor);
         return editor.message.clone();
@@ -1452,6 +1472,7 @@ pub(super) fn actions(ui: &Ui, editor: &mut Editor) {
     if ui.button("Take the line away") {
         remove_current(editor);
     }
+    super::lines_join_ui::buttons(ui, editor, &line);
     // The status keeps a place of two lines, so that nothing below it moves when it changes; the
     // whole of a longer text is in its hover.
     let (colour, text) = match line.problem() {
