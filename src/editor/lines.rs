@@ -2240,7 +2240,7 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
             WARNING,
             format!("The preview shows the last road that could be made; the road as it is now cannot: {why}"),
         );
-        super::problem_spot::button(ui, editor);
+        super::problem_spot::button(ui, editor, "problem_road");
     }
     if editor.lines.preview.on
         && let Some(progress) = editor.lines.jobs.preview_progress()
@@ -3364,7 +3364,7 @@ fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usi
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_colored(WARNING, format!("The road cannot be made as it is: {why}"));
-        super::problem_spot::button(ui, editor);
+        super::problem_spot::button(ui, editor, "problem_section");
     }
     if ui.button("Remove the section") {
         edit(editor, |l, _| {
