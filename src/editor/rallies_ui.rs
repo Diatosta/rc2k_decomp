@@ -216,13 +216,13 @@ pub(super) fn body(ui: &Ui, editor: &mut Editor) {
     if editor.rallies.draft.is_some() {
         rally(ui, editor, mod_id);
     } else {
-        list(ui, editor);
+        list(ui, editor, &mod_id);
     }
     delete_question(ui, editor);
 }
 
 /// The rallies of the mod, and the form for a new one.
-fn list(ui: &Ui, editor: &mut Editor) {
+fn list(ui: &Ui, editor: &mut Editor, mod_id: &ModId) {
     if editor.rallies.rows.is_empty() {
         ui.text_disabled("The mod has no rallies yet.");
     }
@@ -287,12 +287,31 @@ fn list(ui: &Ui, editor: &mut Editor) {
     if let Some(why) = &problem {
         ui.text_colored(PROBLEM, why);
     }
+    // The stage being edited starts the new rally in its first slot; a rally is never made
+    // and left unsaved, so the one button makes it and saves it when the rally can be saved.
+    let this = this_stage(editor, mod_id);
+    let this_held = this.as_ref().is_some_and(|this| {
+        Stages::of(editor, mod_id.clone())
+            .held()
+            .iter()
+            .any(|id| Place::Mod(id.clone()) == *this)
+    });
     let go = super::greyed::unless(ui, problem.as_deref(), || {
-        ui.button_with_size("Make the rally", [ui.content_region_avail()[0], 0.0])
+        ui.button_with_size(
+            if this_held {
+                "Make and save the rally"
+            } else {
+                "Make the rally"
+            },
+            [ui.content_region_avail()[0], 0.0],
+        )
     });
     if go {
-        let draft = Draft::new(&editor.rallies.new_id, editor.rallies.new_name.trim());
-        editor.rallies.slot = 0;
+        let mut draft = Draft::new(&editor.rallies.new_id, editor.rallies.new_name.trim());
+        if let Some(this) = this {
+            draft.set(0, this);
+        }
+        editor.rallies.slot = draft.filled().min(STAGES - 1);
         editor.rallies.filter.clear();
         editor.rallies.draft = Some(Open {
             saved: Draft::new("", ""),
@@ -303,6 +322,9 @@ fn list(ui: &Ui, editor: &mut Editor) {
         editor.rallies.new_name.clear();
         editor.rallies.new_id.clear();
         editor.rallies.id_typed = false;
+        if this_held {
+            save_now_or_ask(editor);
+        }
     }
 }
 

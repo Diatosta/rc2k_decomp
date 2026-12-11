@@ -474,6 +474,27 @@ pub fn start_place() -> Point {
     [checkpoint_x(0) * UNIT, HEIGHT * UNIT, 0]
 }
 
+/// The folder name a new stage's name gives it until the player types one: lower-case letters and
+/// digits, the other characters (in runs) a hyphen, no longer than a content name may be. A name
+/// with no letter or digit gives `new-stage`.
+pub fn folder_name_of(name: &str) -> String {
+    let mut folder = String::new();
+    for c in name.trim().chars().map(|c| c.to_ascii_lowercase()) {
+        if c.is_ascii_lowercase() || c.is_ascii_digit() {
+            folder.push(c);
+        } else if !folder.is_empty() && !folder.ends_with('-') {
+            folder.push('-');
+        }
+    }
+    folder.truncate(crate::mods::id::MOST_NAME_LEN);
+    let folder = folder.trim_end_matches('-');
+    if folder.is_empty() {
+        "new-stage".to_owned()
+    } else {
+        folder.to_owned()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::check::{course_problem, route};
@@ -715,5 +736,18 @@ mod tests {
         assert_eq!((r, g), (road, ground));
         assert_ne!(v.texture, 81);
         assert_ne!(g.texture, 81);
+    }
+
+    #[test]
+    fn a_stage_folder_follows_its_name() {
+        assert_eq!(folder_name_of("Glen Ford"), "glen-ford");
+        assert_eq!(folder_name_of("  Isle -- of  Man! "), "isle-of-man");
+        assert_eq!(folder_name_of("Stage 7"), "stage-7");
+        assert_eq!(folder_name_of("???"), "new-stage");
+        assert_eq!(folder_name_of(""), "new-stage");
+        let long = folder_name_of(&"ab ".repeat(100));
+        assert!(long.len() <= crate::mods::id::MOST_NAME_LEN);
+        assert!(!long.ends_with('-'));
+        assert!(crate::mods::id::check_name(&long).is_ok());
     }
 }

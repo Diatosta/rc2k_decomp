@@ -100,6 +100,8 @@ mod rallies_ui;
 mod road_job;
 #[cfg(debug_ui)]
 mod road_preview;
+mod steps;
+mod test_drive;
 // Only the remote test driver asks the editor questions.
 #[cfg(all(debug_ui, feature = "remote"))]
 mod probe;

@@ -259,6 +259,7 @@ fn windows(ui: &Ui, editor: &mut Editor) {
     if editor.panels.item {
         item(ui, editor, &frame, refit);
     }
+    super::steps::window(ui, editor, &frame);
     editor.texture_pick.forget_given();
     super::paint::window(ui, editor);
     super::point_box::windows(ui, editor);

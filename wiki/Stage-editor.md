@@ -122,7 +122,8 @@ are remembered with the debug window's own (`var/imgui.ini`). Each of the three 
     **Place the car.** P enters place mode (the status bar and the top right of the view say so; the shelf's button does the same), a click on the ground or the road puts the car there, then leaves place mode. P again or Escape leaves it without placing. See [Placing the car](#placing-the-car).
 10. **New stage.** Choose "new stage" in the list, name it in the form and create it.
 11. **Put it in a rally.** (A stage of a mod appears in the menus only through a rally file of the mod.) Open the **Rallies** window (the shelf's Stage and mod group, or Ctrl+Space and "Rallies") and add the stage to a rally of the mod: see [Rallies](#rallies).
-12. **Race it.** A mod's stage is raced through a rally of the mod, not on its own: save the stage, make a rally with it in the Rallies window (step 11), close the editor (Esc), switch the mod on, and choose the rally in the stage choice.
+12. **Try it.** **Test drive** (F9, the shelf's File group, or step 6 of the [next-step strip](#the-next-step-strip)) saves the stage and races it as a time trial; Escape comes back ([Test drive](#test-drive)).
+13. **Race it.** A mod's stage is raced through a rally of the mod, not on its own: save the stage, make a rally with it in the Rallies window (step 11), close the editor (Esc), and choose the rally in the stage choice (a mod the editor made is switched on already).
 
 ### Size of the interface and compact mode
 
@@ -246,7 +247,7 @@ The **Rallies** window (the shelf's Stage and mod group, or the command palette'
 makes the rallies of the mod named in the shelf's Mod box, so a stage made here can be raced in a rally without writing
 a file by hand. It lists the mod's `rallies/` files (a file the game cannot read is red, and a hover says why), makes a new
 rally (a **name**, which the stage choice shows, and an **id**, which is the file's name and follows the name until it is typed),
-and opens one. An open rally shows its stages (up to six) in order by their names, with one row more, "(add a stage)", while there is room: the game's stages as their menu names (`21 Port Soderick`),
+and opens one. A new rally starts with the stage being edited in its first slot, and **Make and save the rally** does both steps at once when that stage is saved in the mod (without it, the button only makes the rally, and the problem is told). An open rally shows its stages (up to six) in order by their names, with one row more, "(add a stage)", while there is room: the game's stages as their menu names (`21 Port Soderick`),
 a stage of the mod as `its folder name: its name` (`line-stage: Line Stage`) and a stage of another mod with that mod's id in front.
 
 - **Fill a slot.** Click a slot, or the "(add a stage)" row (it turns blue), then **Add this stage** (the stage being edited; greyed until the stage is saved in
@@ -265,16 +266,35 @@ a stage of the mod as `its folder name: its name` (`line-stage: Line Stage`) and
 
 A rally built by a course program or made of drives (the connected rally, say) is the mod author's: it is listed but not changed here.
 
+### The next-step strip
+
+On a stage of a mod a thin strip along the top of the view, between the shelf and the Item panel, lists the six jobs that make a stage that can be raced:
+**1 Road**, **2 Details**, **3 Map**, **4 Rally**, **5 Mod on**, **6 Test drive**. Each is a button that opens the right tool or window: 1 puts the Lines tool up, 2 and 3 open
+Stage details (the map is its "Make the map" button), 4 opens the Rallies window, 5 switches the mod on (when the editor is closed, as a mod the editor made is), 6 is the
+[test drive](#test-drive). A job that is done is green and ticked `[x]`, and the next one that is not is blue. What counts is what is saved in the mod: a main road applied
+(built), the stage's `stage.toml` setting a detail (a description with text, a length ...), the stage's own `map.sq`, a rally of the mod naming the stage, the mod on. The test
+drive is never ticked: it is done each time. **Fold** shortens the strip to a line saying the next step; **Hide** takes it away. The strip's state is kept in
+`var/rc2k_editor_ui.toml` (`steps_hidden`, `steps_folded` in `windows_open`); the shelf's Interface group has a **Next-step strip** tick and the command palette a
+"Next-step strip" command to bring it back.
+
+### Test drive
+
+**Test drive** (F9, the "6 Test drive" button of the strip, or the command palette) saves the stage, closes the editor, races the stage as a time trial and opens the editor
+again on it, at the camera and with the tool it had, when Escape leaves the race (Escape leaves at once, without the quit question; the undo history starts again from the
+saved stage). The car starts from the checkpoint nearest where the camera looks when that is within 60 m of the road, else from the start line. The race is the
+game's own on the saved files (a mod the editor made is switched on for it); it makes no record. It is refused with the reason for a stage not made yet, a mod that is
+switched off (press "5 Mod on") and a course a mod's program builds.
+
 ## Opening it
 
 In the game's menus choose Options, then "advanced": the first page's last row is "stage editor" (the builds that have no
 editor have no such row). Enter (or the left or right key, or a tap) shows
 the list of stages, on the screen of the replay slots: every stage at once, twenty to a page, in two columns. The
 game's stages come first, each with its course number (the first digit is the rally, `41 Clocaenog centro`), then the
-stages the mods in force have (`Flat (sample)`: the stage and its mod), then the targets the mods' editor modes have in their folders (`wales_fwd - Connected rally joins`: the mode and the target of its document, one for each file of the document's folder; a mod in an archive has none here, its own menus open them), then "new stage". A target opens the editor on that mode as the mods page does. The up and down keys, the
+stages the mods in force have (`Flat (sample)`: the stage and its mod), then the targets the mods' editor modes have in their folders (`wales_fwd - Connected rally joins`: the mode and the target of its document, one for each file of the document's folder; a mod in an archive has none here, its own menus open them). "New stage" is the list's **first** row, one key press from where the list starts. A target opens the editor on that mode as the mods page does. The up and down keys, the
 pad's stick and the mouse move the highlight; the page between the arrows (`2/3`: the page and how many
 there are, and no more pages than the stages need) turns with the left and right keys; Enter, a click or the pad's confirm button opens the editor on the highlighted stage, and Escape (or "back")
-leaves the list without opening it. The list opens on the page of the stage chosen last. The stage loads as for a
+leaves the list without opening it. The list opens on the page of the stage opened last: a stage of a mod too (found by its name, so a stage made or a mod switched on since does not move it), and a stage made in the editor is the one it opens on next time. The stage loads as for a
 race, with its loading picture, then the editor draws it (a stage of a mod opens as the mod has it, with what was saved into it). "New stage" opens the editor on a blank flat stage, in the look of the last course of the game
 opened from the list, with the panel's new stage form already open (see [New stages](#new-stages)).
 
@@ -1277,9 +1297,9 @@ wall too, where its other neighbour has the other bit.
 The panel's "Mod" field names the folder `mods/<name>/` the edits are saved into: the mod that
 already holds an edit list of this stage (if one is in force), else `stage_edits`. "Save into the
 mod" writes the stage's edit list there. A folder that is not there is made, with a `mod.toml`; a
-new mod is off until it is switched on on the mods page (options, mods). When the editor is closed the game reads the `mods`
+new mod is switched on when the editor is closed (it holds only what was just made; a mod you switched off stays off, and the "5 Mod on" step of the strip switches it on). When the editor is closed the game reads the `mods`
 folder again, so what was saved is in force at once, with no restart (a rally of the mod that names a saved stage
-can be raced from the menus; a mod folder made by other means, outside the game, is still found at the next start). A mod that is a `.zip` is refused: archives are read, never written. A folder that exists but was not made by the editor (its `mod.toml` does not have the editor's author line, like a sample or downloaded mod) is asked about before the first save into it in a session: "Save into it anyway", "Choose another name" or "Cancel". After every save the panel's line names the mod's folder and display name, and when the mod is off (a new mod always is) says so: switch it on in the options menu's mods page to race it or open it in the editor. The list is the
+can be raced from the menus; a mod folder made by other means, outside the game, is still found at the next start). A mod that is a `.zip` is refused: archives are read, never written. A folder that exists but was not made by the editor (its `mod.toml` does not have the editor's author line, like a sample or downloaded mod) is asked about before the first save into it in a session: "Save into it anyway", "Choose another name" or "Cancel". After every save the panel's line names the mod's folder and display name, and when the mod is off says so: switch it on in the options menu's mods page to race it or open it in the editor (a new mod says it is switched on when the editor is closed). The list is the
 whole of the stage's edits, so a face put back after an earlier save disappears from the file at the
 next save, and a list with nothing in it removes the file. The saved list says what it holds: faces taken away,
 points moved, faces and points added, looks changed. A point added for a face that was deleted again is left
@@ -1326,7 +1346,7 @@ or opened again in the editor (the stage choice lists the stages of the mods aft
 `mod:name (41)`). The files are part of the mod's fingerprint: a replay made on the stage says so, and the replay checker
 names the stage.
 
-**Making one.** Choose "new stage" in the list of stages ([Opening it](#opening-it)): the editor opens on a blank flat stage (not on a stage of the game) with the form (a window of its own, "New stage of a mod") open. "Look from" names the game's stage whose textures, sky, light and weather the new stage has (they are its base stage's): choosing another opens the blank stage again in that look, and the scene shown is the preview. Choose the mod in the **Mod** list: the mods of the mods folder, the ones the editor made first and then the others marked "(not made by the editor)", each as its id with the mod's name beside it, so a stage is added to a mod that is there in two clicks; the list opens on the mod the last stage was made in (`last_stage_mod` of the [interface settings](#size-of-the-interface-and-compact-mode)), or on the tool shelf's Mod field's mod when that is one of the list. The last entry, "(a new mod...)", shows a field for the id of a mod to make. A mod the editor did not make is asked about before the stage is written into it (as Save asks), and a stage name the mod has already is refused with the reason. Give the stage a name and a "shown as" and press "Create the stage in the mod" (the mod is the list's, which is also the tool shelf's "Mod" field). Saving (Ctrl+S) before that opens the form and says what to fill in (the stage's name; the form has the same "Mod" field as the tool shelf). The same form is opened by the shelf's "New stage..." button (under the Mod field) and by the Item panel's "New stage of a mod from this one..." button on any stage of the game opened from the list, to make a copy of it. It is a window of its own with each label beside its field. When the stage is made, the form closes, the camera stands behind the car (not where it was in the old stage), the Lines tool is up and the status line says to draw the road:
+**Making one.** Choose "new stage" in the list of stages ([Opening it](#opening-it)): the editor opens on a blank flat stage (not on a stage of the game) with the form (a window of its own, "New stage of a mod") open. "Look from" names the game's stage whose textures, sky, light and weather the new stage has (they are its base stage's): choosing another opens the blank stage again in that look, and the scene shown is the preview. Choose the mod in the **Mod** list: the mods of the mods folder, the ones the editor made first and then the others marked "(not made by the editor)", each as its id with the mod's name beside it, so a stage is added to a mod that is there in two clicks; the list opens on the mod the last stage was made in (`last_stage_mod` of the [interface settings](#size-of-the-interface-and-compact-mode)), or on the tool shelf's Mod field's mod when that is one of the list. The entry "(a new mod...)" shows a field for the id of a mod to make; it is the list's first entry while the editor has made no mod yet, and the last once it has. A mod the editor did not make is asked about before the stage is written into it (as Save asks), and a stage name the mod has already is refused with the reason. Give the stage a **Name** (the one field: the stage page and the lists show it) and press "Create the stage in the mod" (the mod is the list's, which is also the tool shelf's "Mod" field). The stage's folder name follows the name (`Glen Ford` is `glen-ford`) until you press **Type a folder name** and type your own. The stage's description starts empty, not the base stage's text, and the stage page shows none until one is typed in Stage details ("Use the base stage's text" brings the base's back). Saving (Ctrl+S) before that opens the form and says what to fill in (the stage's name; the form has the same "Mod" field as the tool shelf). The same form is opened by the shelf's "New stage..." button (under the Mod field) and by the Item panel's "New stage of a mod from this one..." button on any stage of the game opened from the list, to make a copy of it. It is a window of its own with each label beside its field. When the stage is made, the form closes, the camera stands behind the car (not where it was in the old stage), the Lines tool is up and the status line says to draw the road:
 
 - *Flat ground with a straight road*: tiles of 8 units, six tiles of ground each side of an eight-unit road, a
   route of checkpoints along it both ways (seven checkpoints to the start line, a split about every 30
@@ -1337,7 +1357,7 @@ names the stage.
 - *A copy of this stage as it is now*, with the edits made so far in it. The copy holds the game's own course data
   (made from the player's own files): keep it to yourself and do not share a mod that has one.
 
-The stage is written into the mod (a mod that is not there is made, off until it is switched on on the mods page (options, mods)), refused if the mod already has a stage of that name, and the editor goes
+The stage is written into the mod (a mod that is not there is made, and switched on when the editor is closed), refused if the mod already has a stage of that name, and the editor goes
 on in it, loaded again from the saved file: from then on the panel saves the **whole course** ("Save the
 stage"), with every edit in it (faces taken away left out), and undo starts again from the saved file.
 

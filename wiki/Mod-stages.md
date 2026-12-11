@@ -81,7 +81,7 @@ refuses the stage (TOML's own words, for example `unknown field ...`), as does a
 | --- | --- | --- | --- |
 | `name` | text | 1 to 28 characters, plain ASCII, no control characters | What the stage is called: the stage page's heading ("es 1/1: Flat Test") and the stage's results lines show it, not the base stage's name. |
 | `base` | number | one of the 36 course numbers above | The game stage it is driven as. |
-| `description` | text | 1 to 400 characters; `\n` is a line break | The stage page's text. |
+| `description` | text | 0 to 400 characters; `\n` is a line break | The stage page's text. Left out, the base stage's text; `""` (empty) shows no text, which is how the editor starts a new stage. |
 | `length_m` | number | 100 to 500000 | The page's length, in metres (the page shows the player's units). Left out, it is the stage's own route, measured from the start line to the finish (the figure the editor's "Use the route's length" gives), never the base stage's; a stage whose course has no timed route, or that a program builds, has the base's. Everything that follows the length follows it: the page's extension, the fitted class times, the total, the rivals' times and the arcade's clock. |
 | `surfaces` | four numbers | each 0 to 100, adding up to 100 | Per cent of tarmac, gravel, mud and snow. Left out, the page shows the shares of the stage's own route (below), not the base stage's. |
 | `temperature` | number | -40 to 60 | The page's temperature, degrees Celsius. |
@@ -189,8 +189,6 @@ The words of the refusals:
   `` `name` holds a character the game's menus cannot draw (plain ASCII only) ``
 - `base` is not a course number:
   `` `base` 40 is not one of the game's 36 stages ``
-- A blank description (leave the key out instead):
-  `` `description` is empty ``
 - A long description:
   `` `description` is longer than 400 characters ``
 - A control character other than the line break:

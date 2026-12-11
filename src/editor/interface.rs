@@ -356,6 +356,16 @@ pub(super) fn group(ui: &Ui) {
             "Tighter spacing between the controls, and the grey help notes shortened to a mark: hover it for the note.",
         );
     }
+    let mut strip = !super::steps::hidden();
+    if ui.checkbox("Next-step strip", &mut strip) {
+        super::steps::set_hidden(!strip);
+    }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "The strip along the top of the view for a stage of a mod: road, details, map, rally, mod on, test drive.",
+        );
+    }
     ui.text_disabled(format!("Text is {:.0} pixels high", ui.current_font_size()));
     if let Some(why) = refused.or(problem) {
         let _wrap = ui.push_text_wrap_pos(0.0);

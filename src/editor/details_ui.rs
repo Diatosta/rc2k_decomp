@@ -44,6 +44,9 @@ pub struct Base {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct State {
     pub open: bool,
+    /// The description is the stage's own even when it is empty: the stage page shows no text,
+    /// where a blank description otherwise is the base stage's (a new stage starts so).
+    pub own_description: bool,
     pub description: String,
     pub length: String,
     /// The four surfaces' shares, in the order of `SURFACES`.
@@ -127,6 +130,7 @@ impl State {
     pub fn of(details: &StageDetails) -> Self {
         Self {
             open: false,
+            own_description: details.description.as_deref() == Some(""),
             description: details.description.clone().unwrap_or_default(),
             length: details.length_m.map_or_else(String::new, |m| m.to_string()),
             surfaces: std::array::from_fn(|k| {
@@ -181,7 +185,9 @@ impl State {
                 *field = now.to_owned();
             }
         };
-        fill(&mut self.description, &old.description, &base.description);
+        if !self.own_description {
+            fill(&mut self.description, &old.description, &base.description);
+        }
         let (length_was, length_now) = (self.basis_length(&old), self.basis_length(&base));
         fill(&mut self.length, &length_was, &length_now);
         fill(&mut self.temperature, &old.temperature, &base.temperature);
@@ -376,8 +382,13 @@ impl State {
 
     /// The details typed; the reason when they are not a stage's.
     pub fn details(&self) -> Result<StageDetails, String> {
-        let description = self.setting(&self.description, |b| &b.description).trim();
-        let description = (!description.is_empty()).then(|| description.to_owned());
+        let description = if self.own_description {
+            self.description.trim()
+        } else {
+            self.setting(&self.description, |b| &b.description).trim()
+        };
+        let description =
+            (!description.is_empty() || self.own_description).then(|| description.to_owned());
         let basis_length = self.base.as_ref().map(|(_, b)| self.basis_length(b));
         let length_m = number(
             match &basis_length {
@@ -567,6 +578,18 @@ pub(super) fn body(ui: &Ui, editor: &mut Editor) {
     .build();
     let length = editor.details.description.chars().count();
     ui.text_disabled(format!("{length} of {MOST_DESCRIPTION_LEN} characters"));
+    if editor.details.own_description {
+        ui.text_disabled("The stage page shows no text until one is typed.");
+        if let Some(base) = &basis
+            && ui.small_button("Use the base stage's text")
+        {
+            editor.details.description.clone_from(&base.description);
+            editor.details.own_description = false;
+        }
+    } else if ui.small_button("Show no description") {
+        editor.details.description.clear();
+        editor.details.own_description = true;
+    }
     ui.separator();
     let route = rc2k_core::stage_edit::check::timing(&editor.image)
         .and_then(|ways| ways.last().copied())
@@ -1091,6 +1114,28 @@ mod tests {
         assert_eq!(state.length, "5000");
         assert_eq!(state.surfaces[1], "30");
         assert_eq!(state.details(), Ok(StageDetails::default()));
+    }
+
+    #[test]
+    fn a_new_stages_description_starts_empty_and_does_not_take_the_bases() {
+        let new = StageDetails {
+            description: Some(String::new()),
+            ..StageDetails::default()
+        };
+        let mut state = State::of(&new);
+        state.follow_base(7, base("5000"));
+        assert_eq!(state.description, "");
+        assert_eq!(state.details().unwrap().description, Some(String::new()));
+        state.description = "Mud.".to_owned();
+        assert_eq!(
+            state.details().unwrap().description.as_deref(),
+            Some("Mud.")
+        );
+        // A stage that sets none shows the base's, and saves as none.
+        let mut plain = State::of(&StageDetails::default());
+        plain.follow_base(7, base("5000"));
+        assert_eq!(plain.description, "A road.");
+        assert_eq!(plain.details().unwrap().description, None);
     }
 
     #[test]

@@ -366,7 +366,7 @@ fn save_edits_and_document(editor: &mut Editor) -> bool {
     if editor.blank {
         editor.form.show = true;
         editor.refuse(format!(
-            "not saved: this is a new stage that is not made yet: fill in its name in the Item panel's form (Stage name) and press Create; it goes into the mod \"{}\" (the Mod field)",
+            "not saved: this is a new stage that is not made yet: fill in its name in the Item panel's form (Name) and press Create; it goes into the mod \"{}\" (the Mod field)",
             editor.mod_id
         ));
         return false;
