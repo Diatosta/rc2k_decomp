@@ -89,7 +89,10 @@ pub fn draw_stage_results(o: Owners<'static>, canvas: &mut dyn Canvas) -> Result
     };
     let both_off =
         (champ.read().switches.records_set ^ 1) & (champ.read().switches.records_alt ^ 1);
-    let fastest = if both_off == 1 {
+    // The rallies of the mods have their holders in their own records, which the game's search of
+    // the championship's table would not find.
+    let game_rally = champ.read().shown_stage.group < rc2k_core::menu::steps::GAME_RALLIES;
+    let fastest = if both_off == 1 && game_rally {
         crate::records::find_stage_record::find_stage_record(
             &o.system.records().stage_tables(),
             stages.championship(),

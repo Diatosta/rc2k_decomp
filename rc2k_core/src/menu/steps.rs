@@ -179,15 +179,60 @@ pub fn previous_mode(mode: i32, count: i32) -> i32 {
     if n < 0 { count.wrapping_sub(1) } else { n }
 }
 
-/// The best scores' page on (11 back to 0) or back (below 0 to 10), signed.
-pub fn scores_page(page: u32, up: bool) -> u32 {
+/// The best scores screen's pages the game has: five of best scores, then six levels' scores.
+pub const GAME_SCORES_PAGES: u32 = 11;
+
+/// The best scores' page on (past the last back to 0) or back (below 0 to the last), signed, with
+/// a page after the game's for each of `mod_rallies` rallies of the mods in force.
+pub fn scores_page_among(page: u32, up: bool, mod_rallies: usize) -> u32 {
+    let pages = GAME_SCORES_PAGES + mod_rallies as u32;
     if up {
         let v = page.wrapping_add(1);
-        if (v as i32) < 11 { v } else { 0 }
+        if (v as i32) < pages as i32 { v } else { 0 }
     } else {
         let v = page.wrapping_sub(1);
-        if (v as i32) < 0 { 10 } else { v }
+        if (v as i32) < 0 { pages - 1 } else { v }
     }
+}
+
+/// The rally of the mods a best scores page shows (its place among them), when it is one of the
+/// pages after the game's.
+pub fn mod_rally_of_scores_page(page: u32, mod_rallies: usize) -> Option<usize> {
+    let k = page.checked_sub(GAME_SCORES_PAGES)? as usize;
+    (k < mod_rallies).then_some(k)
+}
+
+/// A best scores page kept to the pages there are: a page of a rally of the mods that are no
+/// longer in force is the first page.
+pub fn kept_scores_page(page: u32, mod_rallies: usize) -> u32 {
+    if page < GAME_SCORES_PAGES + mod_rallies as u32 {
+        page
+    } else {
+        0
+    }
+}
+
+/// The game's rallies a stage group counter of the best times screen counts (0 .. 5).
+pub const GAME_RALLIES: u32 = 6;
+
+/// The highest rally the best times screen shows: the game's six, then the mods' (from 0).
+pub fn highest_rally(mod_rallies: usize) -> u32 {
+    GAME_RALLIES - 1 + mod_rallies as u32
+}
+
+/// The best times screen's rally kept to the rallies there are: past the last is the first.
+pub fn kept_rally(rally: u32, mod_rallies: usize) -> u32 {
+    if rally > highest_rally(mod_rallies) {
+        0
+    } else {
+        rally
+    }
+}
+
+/// The best times screen's stage (from 1) kept to its rally's `stages` (at least one): past the
+/// last is the last.
+pub fn kept_stage(stage: u32, stages: u32) -> u32 {
+    stage.clamp(1, stages.max(1))
 }
 
 /// A list's pages (0 .. `pages`) on (past the last to 0) or back (below 0 to the last): a list
@@ -386,13 +431,42 @@ mod tests {
     fn pages_and_ranges() {
         assert_eq!(
             (
-                scores_page(10, true),
-                scores_page(0, false),
-                scores_page(3, true)
+                scores_page_among(10, true, 0),
+                scores_page_among(0, false, 0),
+                scores_page_among(3, true, 0)
             ),
             (0, 10, 4)
         );
-        assert_eq!(scores_page(0x8000_0000, false), 0x7FFF_FFFF);
+        assert_eq!(scores_page_among(0x8000_0000, false, 0), 0x7FFF_FFFF);
+    }
+
+    #[test]
+    fn the_mods_rallies_add_scores_pages() {
+        assert_eq!(scores_page_among(10, true, 2), 11);
+        assert_eq!(scores_page_among(12, true, 2), 0);
+        assert_eq!(scores_page_among(0, false, 2), 12);
+        assert_eq!(scores_page_among(11, false, 2), 10);
+        assert_eq!(scores_page_among(10, true, 0), 0);
+        assert_eq!(mod_rally_of_scores_page(10, 2), None);
+        assert_eq!(mod_rally_of_scores_page(11, 2), Some(0));
+        assert_eq!(mod_rally_of_scores_page(12, 2), Some(1));
+        assert_eq!(mod_rally_of_scores_page(13, 2), None);
+        assert_eq!(kept_scores_page(12, 2), 12);
+        assert_eq!(kept_scores_page(12, 1), 0);
+        assert_eq!(kept_scores_page(10, 0), 10);
+    }
+
+    #[test]
+    fn the_best_times_screen_keeps_to_what_there_is() {
+        assert_eq!(highest_rally(0), 5);
+        assert_eq!(highest_rally(3), 8);
+        assert_eq!(kept_rally(8, 3), 8);
+        assert_eq!(kept_rally(8, 2), 0);
+        assert_eq!(kept_rally(5, 0), 5);
+        assert_eq!(kept_stage(4, 6), 4);
+        assert_eq!(kept_stage(5, 2), 2);
+        assert_eq!(kept_stage(0, 1), 1);
+        assert_eq!(kept_stage(3, 0), 1);
     }
 
     #[test]
