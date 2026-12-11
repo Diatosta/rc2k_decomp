@@ -366,6 +366,15 @@ pub fn rival_table(set: &StageTimes, places: usize) -> Result<Option<Vec<Vec<u32
         }
         table[r.rival as usize] = r.at.clone();
     }
+    // The rivals are in finishing order: the list's ten best times are the first ten rows.
+    if let Some(k) = (1..table.len()).find(|&k| table[k].last() < table[k - 1].last()) {
+        return Err(format!(
+            "rival {k}'s finish ({}) is before rival {}'s ({}): the rivals' finishes rise from the fastest rival to the slowest, so move or change the rows set by hand",
+            table[k].last().copied().unwrap_or(0),
+            k - 1,
+            table[k - 1].last().copied().unwrap_or(0)
+        ));
+    }
     Ok(Some(table))
 }
 
@@ -477,5 +486,13 @@ mod tests {
         let set = parse("fastest = [12000]").unwrap();
         assert_eq!(rival_table(&set, 1).unwrap().unwrap()[1], [13000]);
         assert_eq!(rival_table(&StageTimes::default(), 3).unwrap(), None);
+        // A row set by hand whose finish passes the next rival's is refused.
+        let set = parse("fastest = [1500, 3100, 4727]\ngap = 20\n[[rival]]\nrival = 2\nat = [1600, 3300, 6000]\n")
+            .unwrap();
+        let why = rival_table(&set, 3).unwrap_err();
+        assert!(why.contains("rival 3's finish (4787) is before rival 2's (6000)"), "{why}");
+        // The same finish as the next is allowed (a gap of 0 gives that too).
+        let set = parse("fastest = [1500, 3100, 4727]\ngap = 0").unwrap();
+        assert!(rival_table(&set, 3).is_ok());
     }
 }
