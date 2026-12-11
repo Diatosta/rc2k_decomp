@@ -57,6 +57,11 @@ const EXTENDED_COURSE_MAGIC: &[u8] = b"RC2X";
 /// The most stages a course is built from.
 pub const MOST_STAGES: usize = 64;
 
+/// The most bytes of the stages' courses a build reads in all: each is read whole and then held
+/// with its shape, profile and plan, so the sum is what the program's memory must hold several
+/// times over. A course over it is refused with the reason, not run out of memory.
+pub const MOST_COURSE_BYTES: usize = 96 << 20;
+
 /// Where a stage's files are.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StageSource {
@@ -313,7 +318,7 @@ fn reaches(source: &mut dyn Source, files: &[StageFiles]) -> Result<ModelReaches
 /// The game's records of the texture kinds, from its three info files.
 fn kind_records(source: &mut dyn Source) -> Result<KindRecords, String> {
     let a = must(source, "files/a/textinfo")?;
-    let marks = may(source, "files/m/markinfo")?.unwrap_or_default();
+    let marks = must(source, "files/m/markinfo")?;
     let b = must(source, "files/b/textinfo")?;
     Ok(KindRecords::of_files(&a, &marks, &b))
 }
@@ -324,6 +329,7 @@ fn kind_records(source: &mut dyn Source) -> Result<KindRecords, String> {
 pub fn build(source: &mut dyn Source, request: &Request, entries: &str) -> Result<Built, String> {
     let total = request.places.len() as u32 + 3;
     source.progress(0, total)?;
+    let mut course_bytes = 0usize;
     let files = request
         .places
         .iter()
@@ -331,7 +337,15 @@ pub fn build(source: &mut dyn Source, request: &Request, entries: &str) -> Resul
         .enumerate()
         .map(|(n, (&number, from))| {
             source.progress(n as u32, total)?;
-            stage_files(source, number, from)
+            let files = stage_files(source, number, from)?;
+            course_bytes = course_bytes.saturating_add(files.course.len());
+            if course_bytes > MOST_COURSE_BYTES {
+                return Err(format!(
+                    "the stages' courses are {course_bytes} bytes by the {} stage, more than the {MOST_COURSE_BYTES} the builder takes in all",
+                    n + 1
+                ));
+            }
+            Ok(files)
         })
         .collect::<Result<Vec<_>, _>>()?;
     let mut joins = String::from_utf8(must(source, JOINS_FILE)?)
@@ -1309,6 +1323,29 @@ pub fn second_numbered(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A source whose every file is `size` bytes of zeros.
+    struct Zeros(usize);
+
+    impl Source for Zeros {
+        fn read(&mut self, _key: &str) -> Result<Vec<u8>, ReadError> {
+            Ok(vec![0; self.0])
+        }
+
+        fn progress(&mut self, _done: u32, _total: u32) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn courses_past_the_byte_limit_are_refused_with_the_reason_before_they_are_built() {
+        let request = Request::game(vec![1, 2, 3], Direction::Forward);
+        let why = build(&mut Zeros(MOST_COURSE_BYTES / 2 + 1), &request, "").unwrap_err();
+        assert!(
+            why.contains("more than the") && why.contains("2 stage"),
+            "{why}"
+        );
+    }
 
     #[test]
     fn the_second_phases_edits_are_counted_with_the_first_phases_in_one_line() {
