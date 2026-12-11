@@ -1553,6 +1553,40 @@ struct Clash {
     overlap: f64,
 }
 
+/// The meetings of one hub sorted into one per road.
+#[derive(Debug, PartialEq, Eq)]
+struct Repeats {
+    /// The first meeting of each road.
+    kept: Vec<usize>,
+    /// The later meetings of a road already met.
+    dropped: Vec<usize>,
+    /// The roads that had later meetings, each once, in the order they were first repeated.
+    roads: Vec<usize>,
+}
+
+/// `meetings` cut to the first of each road (`road_of` gives a meeting's road).
+fn split_repeats(meetings: &[usize], road_of: impl Fn(usize) -> usize) -> Repeats {
+    let mut repeats = Repeats {
+        kept: Vec::new(),
+        dropped: Vec::new(),
+        roads: Vec::new(),
+    };
+    let mut seen: Vec<usize> = Vec::new();
+    for &meeting in meetings {
+        let road = road_of(meeting);
+        if !seen.contains(&road) {
+            seen.push(road);
+            repeats.kept.push(meeting);
+        } else {
+            repeats.dropped.push(meeting);
+            if !repeats.roads.contains(&road) {
+                repeats.roads.push(road);
+            }
+        }
+    }
+    repeats
+}
+
 /// The hubs laid once, each at the squeeze its group is given (the steps of `SQUEEZES`; a group
 /// not yet listed has the first), and the hubs that are too near one another along a road.
 fn hubs_once(
@@ -1620,23 +1654,21 @@ fn hubs_once(
     }
     // A road found meeting the hub more than once (its line meets the host's twice, or along it) is one leg.
     for g in &mut groups {
-        let mut seen: Vec<usize> = Vec::new();
-        let mut dropped: Vec<usize> = Vec::new();
-        g.arms.retain(|&fi| {
-            let arm = found[fi].arm;
-            let new = !seen.contains(&arm);
-            seen.push(arm);
-            if !new {
-                dropped.push(fi);
-            }
-            new
-        });
-        for fi in dropped {
+        let repeats = split_repeats(&g.arms, |fi| found[fi].arm);
+        g.arms = repeats.kept;
+        for fi in repeats.dropped {
             found[fi].dup = true;
-            out.notes.push(format!(
+        }
+        // One note for a road, however many extra meetings it had here (and not again when another
+        // group of the same place already told it).
+        for arm in repeats.roads {
+            let note = format!(
                 "{} meets {} more than once at the junction at {:.0} m, {:.0} m: it is joined there once, by its first meeting",
-                preps[found[fi].arm].label, preps[g.host].label, g.centre[0], g.centre[1]
-            ));
+                preps[arm].label, preps[g.host].label, g.centre[0], g.centre[1]
+            );
+            if !out.notes.contains(&note) {
+                out.notes.push(note);
+            }
         }
     }
     if groups.len() > MOST_HUBS {
@@ -4930,6 +4962,17 @@ mod tests {
             "{heights:?}"
         );
         assert_eq!(cracks(&built, Band::Road), 0);
+    }
+
+    #[test]
+    fn a_road_meeting_a_hub_several_times_is_one_leg_and_noted_once() {
+        let road = [5, 5, 5, 6, 5, 6];
+        let repeats = split_repeats(&[0, 1, 2, 3, 4, 5], |m| road[m]);
+        assert_eq!(repeats.kept, [0, 3]);
+        assert_eq!(repeats.dropped, [1, 2, 4, 5]);
+        assert_eq!(repeats.roads, [5, 6]);
+        let once = split_repeats(&[0, 3], |m| road[m]);
+        assert!(once.dropped.is_empty() && once.roads.is_empty());
     }
 
     #[test]
