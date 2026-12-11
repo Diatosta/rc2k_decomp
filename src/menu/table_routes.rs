@@ -261,11 +261,17 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
             toggle_repair_choice::toggle_repair_choice(menus, data).map(|_| ())
         }
         ItemFn::NextScoresPage => {
-            player_actions::next_scores_page(&menus.tables);
+            player_actions::next_scores_page(
+                &menus.tables,
+                o.system.records().stage_tables().mod_rally_count(),
+            );
             Ok(())
         }
         ItemFn::PreviousScoresPage => {
-            player_actions::previous_scores_page(&menus.tables);
+            player_actions::previous_scores_page(
+                &menus.tables,
+                o.system.records().stage_tables().mod_rally_count(),
+            );
             Ok(())
         }
         ItemFn::SavegamePage { up, using } => {
@@ -642,6 +648,7 @@ pub(super) fn screen_fn(o: Owners<'static>, f: ScreenFn) -> Result<(), Refused> 
             o.string_owners(),
             &menus.lists,
             &menus.tables.pages,
+            &o.system.records().stage_tables(),
             &menus.text_buffers,
         )
         .map(|_| ()),

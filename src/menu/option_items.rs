@@ -308,24 +308,56 @@ pub fn switch(o: Owners<'static>, which: OptionSwitch) -> Result<(), Refused> {
     option_item(o, Item { var, kind })
 }
 
-/// `ItemFn::StageCounter { which, up }`: the stage group (0 .. 5) or the stage in its group
-/// (1 .. 6) shown by the stage pages, one less or one more, past an end the other end.
+/// `ItemFn::StageCounter { which, up }`: the rally (0 .. 5 the game's, then each rally of the mods
+/// in force) or the stage in its rally (1 .. 6, or as many as the mod's rally shows) shown by the
+/// stage pages, one less or one more, past an end the other end. A new rally keeps the stage
+/// number it can.
 pub(super) fn stage_counter(
     o: Owners<'static>,
     which: StageCounter,
     up: bool,
 ) -> Result<(), Refused> {
-    let (var, low, high) = match which {
-        StageCounter::Group => (var!(@plain menus.play.champ_view; shown_stage.group), 0, 5),
-        StageCounter::InGroup => (var!(@plain menus.play.champ_view; shown_stage.number), 1, 6),
+    let view = &o.menus.play.champ_view;
+    let (set, rally) = {
+        let v = view.read();
+        (v.switches.records_set, v.shown_stage.group)
     };
+    let stages = o.system.records().stage_tables();
+    let (var, low, high) = match which {
+        StageCounter::Group => (
+            var!(@plain menus.play.champ_view; shown_stage.group),
+            0,
+            rc2k_core::menu::steps::highest_rally(stages.mod_rally_count()) as i32,
+        ),
+        StageCounter::InGroup => (
+            var!(@plain menus.play.champ_view; shown_stage.number),
+            1,
+            stages.stages_in(set, rally) as i32,
+        ),
+    };
+    drop(stages);
     option_item(
         o,
         Item {
             var,
             kind: Kind::Counter { up, low, high },
         },
-    )
+    )?;
+    if which == StageCounter::Group {
+        let (set, rally, stage) = {
+            let v = view.read();
+            (
+                v.switches.records_set,
+                v.shown_stage.group,
+                v.shown_stage.number,
+            )
+        };
+        let stages = o.system.records().stage_tables();
+        let kept = rc2k_core::menu::steps::kept_stage(stage, stages.stages_in(set, rally));
+        drop(stages);
+        view.write().shown_stage.number = kept;
+    }
+    Ok(())
 }
 
 option_item!(
