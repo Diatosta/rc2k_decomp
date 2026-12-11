@@ -423,6 +423,12 @@ pub mod id {
     pub const MODS_DEFAULTS_ASK: u32 = FIRST + 0x1FE;
     /// The notice of a mod's picture the game cannot hold ("{}" the mod, the picture and why).
     pub const MOD_PICTURE_LOST: u32 = FIRST + 0x1FF;
+    /// A mod program's page: what the keys do (the help line under the rows), the line that names
+    /// the mod the page is the program of ("{}" the mod's name) and the button to the next rows of
+    /// a page that has more than fit.
+    pub const PAGE_HELP: u32 = FIRST + 0x22;
+    pub const PAGE_MOD: u32 = FIRST + 0x23;
+    pub const PAGE_MORE: u32 = FIRST + 0x24;
     /// The line that names the mods whose edits a built course includes ("Built with the edits
     /// of:"), and the words "stage" and "stages" after a mod's name in it.
     pub const BUILT_EDITS: u32 = FIRST + 0x1EB;
@@ -622,6 +628,9 @@ pub const KEYS: &[(&str, u32)] = &[
     ("advanced.mods_menu", id::MODS_MENU),
     ("advanced.mods_menu_count", id::MODS_MENU_COUNT),
     ("advanced.mods_menu_help", id::MODS_MENU_HELP),
+    ("advanced.page_help", id::PAGE_HELP),
+    ("advanced.page_mod", id::PAGE_MOD),
+    ("advanced.page_more", id::PAGE_MORE),
     ("stage_page.drive_no_record", id::DRIVE_NO_RECORD),
     ("stage_page.drive_stages", id::DRIVE_STAGES),
     ("stage_page.building", id::STAGE_PAGE_BUILDING),

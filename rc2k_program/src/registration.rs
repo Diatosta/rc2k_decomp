@@ -39,6 +39,10 @@ pub enum Param {
     Place(Place),
     /// The HUD piece's id (a manifest's `[[hud_pieces]]`).
     Piece(String),
+    /// For a race event: the program is told of every race, not only the ones it started (the
+    /// menus', other mods' and championships' too). Without it a race event is for the races
+    /// the program's own `StartRace` made.
+    AllRaces,
 }
 
 impl Param {
@@ -47,6 +51,7 @@ impl Param {
             Param::None => ParamKind::None,
             Param::Place(_) => ParamKind::Place,
             Param::Piece(_) => ParamKind::Piece,
+            Param::AllRaces => ParamKind::AllRaces,
         }
     }
 }
@@ -67,6 +72,7 @@ impl Registration {
             Param::None => out.u8(0),
             Param::Place(place) => out.u8(1).u32(place.code()),
             Param::Piece(piece) => out.u8(2).text(piece),
+            Param::AllRaces => out.u8(3),
         };
     }
 
@@ -77,6 +83,7 @@ impl Registration {
             0 => Param::None,
             1 => Param::Place(Place::from_code(f.u32()?)?),
             2 => Param::Piece(String::from(f.text()?)),
+            3 => Param::AllRaces,
             _ => return None,
         };
         Some(Registration {

@@ -41,8 +41,21 @@ pub fn draw_highlighted_caption(
     if !(1..=ITEMS).contains(&item) {
         return Err(BadInput("a highlighted item outside the lists of captions").into());
     }
-    let id: u32 = menus.tables.captions.read().caption_lists[list + item as usize - 1];
-    let caption = string_text(o.string_owners(), id)?;
+    // A program's entry in the rally modes is named by its own label.
+    let entry = (menu == CarouselMenu::StartRally)
+        .then(|| crate::menu::rally_modes::entry_of(item))
+        .flatten();
+    let caption = match entry {
+        Some(row) => {
+            let mut bytes = crate::files::ansi_bytes(&crate::menu::rally_modes::caption(&row));
+            bytes.push(0);
+            bytes
+        }
+        None => {
+            let id: u32 = menus.tables.captions.read().caption_lists[list + item as usize - 1];
+            string_text(o.string_owners(), id)?
+        }
+    };
     if caption.len() > CAPTION_LEN {
         return Err(BadInput("a caption longer than its place").into());
     }

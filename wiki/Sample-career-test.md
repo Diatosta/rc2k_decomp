@@ -11,18 +11,21 @@ shipped with the game's sample mods (`mods/`): its source and its mod folder are
 | A career needs | The API piece it uses |
 | --- | --- |
 | Money, a car and upgrades that stay between sessions | the program's [own store](Program-interface#the-programs-own-store) (`store_get`, `store_put`) |
-| Screens | the entries of the mod's page in the Mods list (`menu.entries`, `menu.pick`); the list is asked for again after each pick, so a label follows the state |
+| A way in | one entry, "Career", in the rally modes menu (`menu.entries` for `rally.modes`, `menu.pick` answered with `OpenPage`) |
+| Screens | the program's own [pages](Program-interface#pages): home, garage, events, a question and the last race's results (`page.build`, `page.event`); the game asks for the page again after each change, so a figure follows the state |
 | A race with the car's upgrades, the damage it carries and a field of rivals | `StartRace`: power, grip and brakes [modifiers](Program-interface#start-state-modifiers-and-opponents), a start state, 1 to 7 rivals of a skill |
 | The fee, the prize, the damage | `race.started` and `race.finished` with the race's token (the event's number) |
+| The result on show | `race.finished` answered with `OpenPage`: the results page is shown when the player is back from the race |
 | The cars and the events | the queries `Cars`, `Rallies` and `Stages` |
 
 ## Where it is, and how it plays
 
-Switch the mod on, then open its page in the Mods list (options, mods, the mod, **menu entries**). The page is a few
-screens that one entry opens and a **< Back** entry closes (the game has no screen for a program's own pages yet, so
-the page is the list of entries; a line that is only told shows greyed with its value beside it).
+Switch the mod on (options, mods), then pick **Career** in the rally modes menu (main menu, start rally: it is the object
+after the time trial). The career's pages open on the game's list screen with the mod's name under the title; Escape
+closes a page, and the **< Back** buttons do the same. A line that is only told (money, the car, the condition) is
+a fact: the moves pass it by, and a button or a list row that cannot be used is grey with its reason beside it.
 
-1. **New career** gives 20000 to spend and no car.
+1. **New career** (the first page, for a player who has none) gives 20000 to spend and no car.
 2. **Garage**: buy one of the three cheapest cars of the game (a base price and more for the engine's bhp; a new car
    comes new, with no upgrades), and upgrade **power**, **grip** and **brakes** (3 levels each, 1000, 2000 and 3000;
    each level is 6 per cent of the car's figure, so at most 1180 of the game's 800 to 1250).
@@ -39,8 +42,10 @@ the page is the list of entries; a line that is only told shows greyed with its 
 The place is worked out by the program, not read from the game: the results of a race of one car say position 1, and
 the rivals are not cars of the results, so the program ranks the player's time against its own field's times, made
 from the stage's length (a query), the event's skill and the rival's number. A race left, retired or crashed out pays
-nothing. The message the program returns after a result is shown as a race notice (over the next race's frames), as a
-program's notices are: the career's page has the result in its **Last race** line at once.
+nothing. The program answers the race's end with `OpenPage` for its **Results** page (the event, the result, the prize, the repairs and
+the money): the game shows it, on top of the career's pages, when the player is back from the race, and **Back to the
+career** goes to the home page. The home page's **Last race** line keeps the result between sessions; the results page
+is only for the session's last race.
 
 ## The files
 
@@ -49,11 +54,11 @@ program's notices are: the career's page has the result in its **Last race** lin
 | `tools/programs/career_test/mod/mod.toml` | the manifest: one interface program, `api = 2` |
 | `tools/programs/career_test/src/rules.rs` | the arithmetic (prices, modifiers, prizes, places, repair costs), pure, with tests |
 | `tools/programs/career_test/src/career.rs` | the career in the store: one key for each part (`career`, `money`, `car`, `ups`, `damage`, `last`, `races`, `wins`) |
-| `tools/programs/career_test/src/program.rs` | the entries of each screen, what a pick does, `StartRace`, the race events |
+| `tools/programs/career_test/src/program.rs` | the entry, the pages, what a change on a page does, `StartRace`, the race events |
 | `tools/programs/career_test/build.sh` | builds `mod/programs/career_test.wasm` (the game's pinned toolchain) |
 
 To try it: build it, copy `tools/programs/career_test/mod` (with its `programs/`) to the game's `mods/career_test`, and
-switch it on at options, mods. The career is saved in `var/mods/career_test/program.rc2m`; take that file away to
+switch it on at options, mods, then pick Career in the rally modes menu. The career is saved in `var/mods/career_test/program.rc2m`; take that file away to
 start from nothing.
 
 ## What it leaves out

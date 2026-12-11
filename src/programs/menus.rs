@@ -120,6 +120,58 @@ pub(crate) fn entries_of(o: Owners<'static>, mod_id: &str, place: Place) -> Vec<
     resolved.rows
 }
 
+/// The entries the mods' programs add to the rally modes menu, in the mods' order: every program
+/// in force is asked once, with the game's own rows (`labels`, one for each of
+/// `places::RALLY_MODES`, as the player reads them) to order its entries against. The game's own
+/// rows are not in the answer: the menu has them already.
+pub(crate) fn rally_mode_rows(o: Owners<'static>, labels: &[String]) -> Vec<Row> {
+    let base: Vec<BaseEntry> = rc2k_core::menu::places::base_keys(Place::RallyModes)
+        .iter()
+        .zip(labels)
+        .map(|(key, label)| BaseEntry {
+            key: (*key).to_owned(),
+            label: label.clone(),
+        })
+        .collect();
+    let contributions: Vec<Contribution> = programs_in_force()
+        .into_iter()
+        .filter_map(|(id, name)| ask_entries(o, &id, &name, Place::RallyModes, &base))
+        .collect();
+    let resolved = resolve(Place::RallyModes, &base, &contributions);
+    report(Place::RallyModes, &resolved);
+    resolved
+        .rows
+        .into_iter()
+        .filter(|row| row.origin != Origin::Base)
+        .collect()
+}
+
+/// The entries the programs have in the rally modes menu now (`rally_mode_rows` of the menu's last
+/// opening), kept for the screen that draws them and the carousel that has an object for each.
+static RALLY_MODE_ROWS: std::sync::Mutex<Vec<Row>> = std::sync::Mutex::new(Vec::new());
+
+fn kept_rally_mode_rows() -> std::sync::MutexGuard<'static, Vec<Row>> {
+    RALLY_MODE_ROWS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The rally modes menu opens: its entries are asked for and kept.
+pub(crate) fn ask_rally_modes(o: Owners<'static>, labels: &[String]) {
+    let rows = rally_mode_rows(o, labels);
+    *kept_rally_mode_rows() = rows;
+}
+
+/// How many entries the programs have in the rally modes menu.
+pub(crate) fn rally_mode_count() -> usize {
+    kept_rally_mode_rows().len()
+}
+
+/// The entry `at` (from 0) of the rally modes menu, if there is one.
+pub(crate) fn rally_mode_row(at: usize) -> Option<Row> {
+    kept_rally_mode_rows().get(at).cloned()
+}
+
 /// What picking a row came to.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Picked {
@@ -130,6 +182,10 @@ pub(crate) enum Picked {
     Done,
     /// The program asked to open its own settings: the caller shows them.
     OpenSettings,
+    /// The program asked to open its page `n`: the caller shows it.
+    OpenPage(u32),
+    /// The program asked to close the page it answered from (a pick from a menu has none open).
+    ClosePage,
 }
 
 /// The player picked `row` of `place` on page `page`: the mod's program is asked what to do and
@@ -179,18 +235,32 @@ pub(crate) fn pick(
     let CallResult::Reply(Decoded::Action(action)) = result else {
         return Ok(Picked::NotAnEntry);
     };
-    run(o, mod_id, mod_name, action)
+    let picked = run(o, mod_id, mod_name, action)?;
+    // The mod's settings are shown by the Mods page, which only its own list opens.
+    if picked == Picked::OpenSettings && place != Place::ModsPages {
+        let why = format!(
+            "asked to open its settings from {}, which only the Mods page does",
+            place.name()
+        );
+        log(&format!("{mod_id}: {why}"));
+        super::session::refuse(mod_id, &why);
+        return Ok(Picked::Done);
+    }
+    Ok(picked)
 }
 
-/// Runs the action a program answered a pick with.
-fn run(
+/// Runs the action a program answered a pick (or a page's event) with. A page is the caller's to
+/// show or close: it is only said which.
+pub(super) fn run(
     o: Owners<'static>,
     mod_id: &str,
     mod_name: &str,
     action: Action,
 ) -> Result<Picked, Refused> {
     match action {
-        Action::Nothing | Action::ClosePage => Ok(Picked::Done),
+        Action::Nothing => Ok(Picked::Done),
+        Action::ClosePage => Ok(Picked::ClosePage),
+        Action::OpenPage(page) => Ok(Picked::OpenPage(page)),
         Action::ShowMessage { text, .. } => {
             crate::error_dialog::notice(&format!("{mod_name}: {text}"));
             Ok(Picked::Done)
@@ -239,8 +309,6 @@ fn run(
             }
             Ok(Picked::Done)
         }
-        // A page has its own lane; the decoder lets it through, so the game says no here.
-        // lanes); the decoder lets them through, so the game says no here.
         Action::StartRace(spec) => {
             // Every id and number is looked up again now; a description the game cannot start as
             // it says is refused with the reason, and the program is told off.
@@ -263,20 +331,11 @@ fn run(
                 log(&format!("{mod_id}: starts a race ({})", spec.token));
                 // The race that the menus' flow makes first is this one; one the player makes
                 // after it, or none if the flow ends before, is the game's own.
-                super::race_setup::wait_for_start(setup);
+                super::race_setup::wait_for_start(setup, mod_id);
                 let ran = crate::menu::launch::run_asked(o, &launch);
                 super::race_setup::stop_waiting();
                 ran?;
             }
-            Ok(Picked::Done)
-        }
-        Action::OpenPage(_) => {
-            let why = format!(
-                "asked for {:?}, which a menu entry cannot do yet",
-                action.verb()
-            );
-            log(&format!("{mod_id}: {why}"));
-            super::session::refuse(mod_id, &why);
             Ok(Picked::Done)
         }
     }

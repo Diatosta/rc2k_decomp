@@ -830,6 +830,53 @@ mod tests {
         assert_eq!(player_hud_bits(&p), 0x40);
     }
 
+    /// A program's start state reaches the settings the race takes the car's damage and wear from:
+    /// each of the 43 gauges the game keeps from one race to the next sets its own word and no other,
+    /// and the eight it does not keep (heats, fade, dampers, the failure flag, the neutral gear) set
+    /// nothing.
+    #[test]
+    fn a_start_gauge_sets_its_own_setting_and_the_gauges_the_game_does_not_keep_set_none() {
+        const SENTINEL: u32 = 7;
+        let fresh = || {
+            let mut car = crate::race::state_store::starting_car(0x61);
+            car.damage = [SENTINEL; 13];
+            car.wear = [SENTINEL; 36];
+            car
+        };
+        let words = |car: &RaceCar| -> Vec<u32> {
+            car.damage.iter().chain(car.wear.iter()).copied().collect()
+        };
+        let mut kept = 0;
+        let mut set_words = std::collections::BTreeSet::new();
+        for place in 0..51 {
+            let mut car = fresh();
+            set_start_gauges(&mut car, &[(place, 55)]);
+            let changed: Vec<usize> = words(&car)
+                .iter()
+                .enumerate()
+                .filter(|&(_, &w)| w != SENTINEL)
+                .map(|(k, _)| k)
+                .collect();
+            assert!(changed.len() <= 1, "gauge {place} set {changed:?}");
+            if let Some(&k) = changed.first() {
+                assert_eq!(words(&car)[k], 55, "gauge {place}");
+                assert!(set_words.insert(k), "word {k} is two gauges'");
+                kept += 1;
+            }
+        }
+        assert_eq!(kept, 43, "the gauges the game keeps");
+        // All together: each kept gauge its own value; nothing else touched.
+        let mut car = fresh();
+        let writes: Vec<(usize, u32)> = (0..51).map(|p| (p, 10 + p as u32)).collect();
+        set_start_gauges(&mut car, &writes);
+        let untouched = words(&car).iter().filter(|&&w| w == SENTINEL).count();
+        assert_eq!(untouched, 49 - 43, "49 words in all, 43 of them set");
+        // No writes: the car is as it was.
+        let mut car = fresh();
+        set_start_gauges(&mut car, &[]);
+        assert_eq!(words(&car), words(&fresh()));
+    }
+
     /// A log and routine calls captured as text (floats by their bits).
     #[derive(Default, PartialEq, Debug)]
     struct Capture(Vec<String>);

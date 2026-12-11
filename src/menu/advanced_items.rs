@@ -37,6 +37,16 @@ pub fn hud_open() -> bool {
     HUD_OPEN.load(Ordering::Relaxed)
 }
 
+/// The text id of the screen's title (the label at the top right), which a program's page leaves
+/// blank to draw its own.
+fn set_title(o: Owners<'static>, string: u32) {
+    let title = &o.menus.tables.menus.labels.advanced_labels;
+    title.set(crate::menu::menus_store::LabelData {
+        string,
+        ..title.get()
+    });
+}
+
 /// The menu entries the open mod's program adds to the mods' page (`Place::ModsPages`): asked when
 /// the mod's page opens and again after each pick, shown on a page of their own.
 struct ModMenu {
@@ -94,6 +104,9 @@ pub fn open_mod() -> Option<usize> {
 /// Escape: on a mod's settings page, back to the list (true: the key is used); anywhere else it
 /// is the screen's own (false).
 pub(super) fn escape_goes_back(o: Owners<'static>) -> Result<bool, Refused> {
+    if crate::menu::program_page::is_open() {
+        return Ok(crate::menu::program_page::escape(o));
+    }
     if REMOVING.swap(false, Ordering::Relaxed) {
         return Ok(true);
     }
@@ -109,6 +122,7 @@ pub(super) fn escape_goes_back(o: Owners<'static>) -> Result<bool, Refused> {
 
 /// The screen has been left: no mod's page stays open for the next screen's Escape.
 pub(super) fn close() {
+    crate::menu::program_page::close();
     HUD_OPEN.store(false, Ordering::Relaxed);
     *mod_menu() = ModMenu {
         rows: Vec::new(),
@@ -122,6 +136,10 @@ pub(super) fn close() {
 /// The page shows its next part (the first after the last); on a mod's settings, the list again,
 /// on the part the mod is on.
 pub(super) fn turn_page(o: Owners<'static>) -> Result<(), Refused> {
+    if crate::menu::program_page::is_open() {
+        crate::menu::program_page::turn_screen(o);
+        return Ok(());
+    }
     // The removal in wait stays on across the list's parts: only the Escape key (above) ends it.
     if close_hud(o) {
         return Ok(());
@@ -215,6 +233,33 @@ fn highlight(o: Owners<'static>, item: u32) {
         .set_current(crate::menu::screen_items_store::slot::ADVANCED, item);
 }
 
+/// The highlight put on the row slot `slot` (from 0) of the screen.
+pub(super) fn highlight_row(o: Owners<'static>, slot: usize) {
+    highlight(o, FIRST_ROW_ITEM + slot as u32);
+}
+
+/// A program's page opened from the open mod's menu entries ends: the entries are shown again, asked
+/// for again as the program may have changed them, with the title the Mods page has.
+pub(super) fn back_to_mod_menu(o: Owners<'static>) {
+    set_title(o, rc2k_core::strings::own::id::MODS_BUTTON);
+    refresh_menu(o);
+    highlight(o, FIRST_ROW_ITEM);
+}
+
+/// The screen opened on the pages of the mod's program, from page `page` (the rally modes' entry
+/// of the mod was picked). False: the program gave no page.
+pub(super) fn open_page(o: Owners<'static>, mod_id: &str, mod_name: &str, page: u32) -> bool {
+    open(o, false);
+    set_title(o, rc2k_core::strings::own::id::BLANK);
+    crate::menu::program_page::open(
+        o,
+        mod_id,
+        mod_name,
+        page,
+        crate::menu::program_page::Origin::RallyModes,
+    )
+}
+
 /// What the page shows and what the game and the files have been given so far.
 struct State {
     shown: Values,
@@ -289,15 +334,14 @@ pub(super) fn open(o: Owners<'static>, mods: bool) {
     OPEN_MOD.store(NO_MOD, Ordering::Relaxed);
     HUD_OPEN.store(false, Ordering::Relaxed);
     REMOVING.store(false, Ordering::Relaxed);
-    let title = &o.menus.tables.menus.labels.advanced_labels;
-    title.set(crate::menu::menus_store::LabelData {
-        string: if mods {
+    set_title(
+        o,
+        if mods {
             rc2k_core::strings::own::id::MODS_BUTTON
         } else {
             rc2k_core::strings::own::id::ADVANCED
         },
-        ..title.get()
-    });
+    );
     if let Ok(mut state) = STATE.lock() {
         *state = None;
     }
@@ -323,6 +367,9 @@ pub fn shown(o: Owners<'static>) -> Values {
 /// start at its first; on the mods' part the mod moves one place earlier (left) or later
 /// (right) in the order they are looked in, at once; on a mod's own page, a setting is stepped.
 pub fn step(o: Owners<'static>, row: u8, up: bool) -> Result<(), Refused> {
+    if crate::menu::program_page::is_open() {
+        return crate::menu::program_page::step(o, row, up);
+    }
     let first = match part(page()) {
         Part::Settings(n) => rows_on_page(n, caps::STAGE_EDITOR, caps::SHARE_SHEET).start,
         Part::Mods(_) if open_mod().is_some() => return step_open_mod(o, row, up),
@@ -499,7 +546,26 @@ fn pick_entry(o: Owners<'static>, row: u8) -> Result<(), Refused> {
         Picked::OpenSettings => {
             close_menu(o);
         }
-        Picked::Done | Picked::NotAnEntry => refresh_menu(o),
+        Picked::OpenPage(first) => {
+            if let rc2k_core::menu::places::Origin::Mod {
+                mod_id, mod_name, ..
+            } = &entry.origin
+            {
+                set_title(o, rc2k_core::strings::own::id::BLANK);
+                if !crate::menu::program_page::open(
+                    o,
+                    mod_id,
+                    mod_name,
+                    first,
+                    crate::menu::program_page::Origin::ModsPage,
+                ) {
+                    set_title(o, rc2k_core::strings::own::id::MODS_BUTTON);
+                    refresh_menu(o);
+                }
+            }
+        }
+        // No page is open to close.
+        Picked::Done | Picked::NotAnEntry | Picked::ClosePage => refresh_menu(o),
     }
     reload_background(o)
 }
@@ -529,7 +595,7 @@ fn apply_mods(o: Owners<'static>) -> Result<(), Refused> {
 }
 
 /// The page's background loaded again.
-fn reload_background(o: Owners<'static>) -> Result<(), Refused> {
+pub(super) fn reload_background(o: Owners<'static>) -> Result<(), Refused> {
     crate::menu::load_background::load_background_in(
         &o.menus.texts.visual_options_picture,
         &mut crate::text::draw_text::GameCanvas::new(o.gfx),
@@ -546,6 +612,9 @@ pub const FIRST_ROW_ITEM: u32 = 2;
 /// and deletes (the settings' other rows are stepped with the left and right keys, so nothing
 /// here); on the mods' part, the mod is switched on or off at once.
 pub(super) fn choose(o: Owners<'static>, row: u8) -> Result<(), Refused> {
+    if crate::menu::program_page::is_open() {
+        return crate::menu::program_page::choose(o, row);
+    }
     match part(page()) {
         Part::Settings(n) => {
             let at =
@@ -663,6 +732,10 @@ pub fn toggle_rain_and_snow(o: Owners<'static>) -> Result<(), Refused> {
 /// Makes the changed rows real. On a mod's own page (its settings or its HUD pieces) the button
 /// is "defaults": it asks and sets the mod's values back to the defaults.
 pub fn apply(o: Owners<'static>) -> Result<(), Refused> {
+    // A program's page has no such button.
+    if crate::menu::program_page::is_open() {
+        return Ok(());
+    }
     if let Some(place) = open_mod()
         && !menu_open()
     {

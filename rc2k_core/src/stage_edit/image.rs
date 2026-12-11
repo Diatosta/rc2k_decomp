@@ -262,6 +262,13 @@ impl CourseImage {
         (0..count).any(|k| named(k) >= self.points.len())
     }
 
+    /// Whether a drawn face names a fourth corner point the course does not have (and not the
+    /// third again, which is how a triangle is written): the game draws it as a triangle.
+    pub fn has_missing_fourth_corner(&self, face: &FaceBytes) -> bool {
+        let named = |k: usize| dword(face, 4 + 4 * k) as usize;
+        named(3) != named(2) && named(3) >= self.points.len()
+    }
+
     /// A drawn face's corners: three for a triangle, four for a quad.
     pub fn corners(&self, face: &FaceBytes) -> Vec<Point> {
         self.corner_numbers(face)

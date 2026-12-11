@@ -26,6 +26,38 @@ pub fn take_wrote() -> bool {
     WROTE.swap(false, Ordering::Relaxed)
 }
 
+/// The mods to switch on when the mods are next read (their ids): those the editor made, being
+/// only what the player just made, and those the player asked the editor to switch on.
+static SWITCH_ON: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// The mod `id` is to be switched on when the mods are next read.
+pub(super) fn switch_on_when_read(id: &str) {
+    let mut ids = SWITCH_ON
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if !ids.iter().any(|m| m == id) {
+        ids.push(id.to_owned());
+    }
+}
+
+/// The mods to switch on, taken: asked once, when the mods are read.
+pub fn take_switch_on() -> Vec<String> {
+    std::mem::take(
+        &mut *SWITCH_ON
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    )
+}
+
+/// Whether the mod `id` is to be switched on when the mods are next read.
+pub(super) fn switch_on_pending(id: &str) -> bool {
+    SWITCH_ON
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .iter()
+        .any(|m| m == id)
+}
+
 /// The most bytes of a mod's own file of play data the editor reads whole (a course).
 pub(super) const MOST_FILE_BYTES: u64 = rc2k_core::programs::limits::MAX_FILE_BYTES;
 
@@ -127,6 +159,7 @@ pub(super) fn open_mod(mod_id: &str) -> Result<Opened, String> {
             .and_then(|()| write_atomic(&manifest, manifest_text(&id)))
             .map_err(|e| format!("mods/{id} cannot be made: {e}"))?;
         made = true;
+        switch_on_when_read(id.as_str());
     }
     Ok(Opened {
         id,
@@ -139,7 +172,7 @@ pub(super) fn open_mod(mod_id: &str) -> Result<Opened, String> {
 /// What the player is told after a save, about when the game sees it.
 fn seen_note(made: bool) -> &'static str {
     if made {
-        " (a new mod, off: switch it on in the options' mods page)"
+        " (a new mod, switched on: the game sees it when the editor is closed)"
     } else {
         " (the game sees it when the editor is closed)"
     }

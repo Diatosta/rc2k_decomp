@@ -332,7 +332,7 @@ pub struct Drive {
 pub const MOST_ARCADE_RIVALS: u32 = 89;
 /// The shares of its pace a computer driver of the arcade may start with, in thousandths (the game's
 /// own levels run from 0.6 to 1.0).
-pub const ARCADE_PACE: std::ops::RangeInclusive<u32> = 500..=1000;
+pub const ARCADE_PACE: std::ops::RangeInclusive<u32> = 600..=1000;
 
 /// What a rally of a mod sets of its arcade level's rivals (`[arcade]` of the rally's file); what it
 /// leaves out is the game's arcade level of the rally its first stage is in.
@@ -1018,7 +1018,7 @@ mod arcade_tests {
         assert!(why("[arcade]\nrivals = 0").contains("1 to 89 rivals"));
         assert!(why("[arcade]\nrivals = 90").contains("1 to 89 rivals"));
         assert!(why("[arcade]\npace_first = 0.9").contains("come together"));
-        assert!(why("[arcade]\npace_first = 1.2\npace_last = 0.7").contains("0.5 to 1"));
+        assert!(why("[arcade]\npace_first = 1.2\npace_last = 0.7").contains("0.6 to 1"));
         assert!(why("[arcade]\npace_first = 0.6\npace_last = 0.8").contains("strongest"));
         assert!(why("[arcade]\nspeed = 1").contains("unknown field"));
         let fields = ["x".to_owned(), String::new(), String::new()];
