@@ -1269,12 +1269,13 @@ fn cross_section(
     }
 }
 
-/// The fade of the picture over the strip of band `band`.
-fn strip_fade(fades: &Fades, band: Band) -> Fade {
+/// The fade of the picture over the strip of band `band` on `side` of the road (0 the driver's right).
+fn strip_fade(cross: &Cross, band: Band, side: usize) -> Fade {
+    let fades = &cross.fades;
     match band {
         Band::Road => fades.road,
         Band::Verge => fades.verge,
-        Band::Sidewalk => fades.sidewalk,
+        Band::Sidewalk => cross.sides[side].fade,
         Band::Ground => fades.ground,
         Band::Kerb | Band::Water => Fade::default(),
     }
@@ -2217,10 +2218,11 @@ pub(super) fn lay(
                 }),
                 sidewalk: cross[i].sides.map(|s| s.look),
                 verge_turn: cross[i].turns.verge,
-                sidewalk_turn: cross[i].turns.sidewalk,
-                kerb_turn: cross[i].turns.kerb,
+                sidewalk_turn: cross[i].sides.map(|s| s.turn),
+                kerb_turn: cross[i].sides.map(|s| s.kerb_turn),
                 ground_turn: cross[i].turns.ground,
                 fades: cross[i].fades,
+                sidewalk_fade: cross[i].sides.map(|s| s.fade),
             };
             stations.push((
                 z,
@@ -2317,7 +2319,9 @@ pub(super) fn lay(
             ];
             // The picture over the strip fades from the edge nearer the road to the one farther
             // from it (the road's own, from its left edge to its right).
-            let fade = strip_fade(&cross[i].fades, what);
+            // The bands before the road's are the left side's.
+            let side = usize::from(band < layout.road_band);
+            let fade = strip_fade(&cross[i], what, side);
             let (near, far) = (fade.at(false), fade.at(true));
             let mut opacity = if band >= layout.road_band {
                 [far, far, near, near]
@@ -2379,8 +2383,8 @@ pub(super) fn lay(
                     };
                     let turn = match what {
                         Band::Verge => turns.verge,
-                        Band::Sidewalk => turns.sidewalk,
-                        _ => turns.kerb,
+                        Band::Sidewalk => cross[i].sides[side].turn,
+                        _ => cross[i].sides[side].kerb_turn,
                     };
                     // An upright kerb is turned in its own plane, the others on the ground.
                     let order = if what == Band::Kerb {
@@ -4104,6 +4108,7 @@ mod tests {
                 width: 2000,
                 look: section_look(0x60),
                 kerb_look: None,
+                left: None,
             },
             ground_right: super::super::road_sections::DEFAULT_GROUND,
             ground_left: super::super::road_sections::DEFAULT_GROUND,
@@ -4247,6 +4252,47 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn sidewalks_that_differ_are_laid_with_each_sides_pictures() {
+        let mut section = town();
+        section.set_sides_differ(true);
+        let mut left = section.walk(1);
+        left.look = section_look(0x62);
+        left.kerb_look = Some(section_look(0x63));
+        section.set_walk(1, left);
+        let mut l = line(&[(0, 0), (200, 0), (400, 0), (600, 0)]);
+        l.points[1].section = Some(section);
+        l.points[2].section = Some(RoadSection::of_road(&settings()));
+        let made = built(&l);
+        assert_eq!(course_problem(&made.image.pack()), None);
+        // In the town, the right side (z > 0) has the shared pictures and the left side its own.
+        let mut seen = std::collections::BTreeSet::new();
+        for band in [Band::Sidewalk, Band::Kerb] {
+            for face in faces_of(&made, band) {
+                let corners = made.image.corners(&face);
+                let x_in = corners
+                    .iter()
+                    .all(|p| (230.0..390.0).contains(&(f64::from(p[0]) / f64::from(UNIT))));
+                if !x_in {
+                    continue;
+                }
+                let right = corners.iter().all(|p| p[2] > 0);
+                seen.insert((band == Band::Sidewalk, right, Look::of(&face).texture));
+            }
+        }
+        assert_eq!(
+            seen,
+            [
+                (true, true, 0x60),
+                (true, false, 0x62),
+                (false, true, 0x60),
+                (false, false, 0x63)
+            ]
+            .into_iter()
+            .collect()
+        );
     }
 
     #[test]

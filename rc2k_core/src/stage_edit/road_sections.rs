@@ -15,8 +15,8 @@
 
 use super::look::Look;
 use super::road_line::Road;
-use super::road_looks::PictureTurns;
-use super::road_over::{DEFAULT_KERB_ANGLE, Fades};
+use super::road_looks::{PictureTurn, PictureTurns};
+use super::road_over::{DEFAULT_KERB_ANGLE, Fade, Fades};
 use serde::{Deserialize, Serialize};
 
 /// Millimetres in a metre.
@@ -93,6 +93,48 @@ pub struct Sidewalks {
     /// The kerb's upright face: the sidewalk's own picture until one is chosen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kerb_look: Option<Look>,
+    /// The left side's own sidewalk when the two sides differ: the fields above (with the section's
+    /// fade and turns of the sidewalk) are then the right side's. `None`: both sides are alike.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left: Option<SideWalk>,
+}
+
+/// One side's sidewalk: what the section's `Sidewalks` (with the fade and the turns of the sidewalk
+/// the section holds) say for both sides, or for the right one when the sides differ.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SideWalk {
+    pub kerb: i32,
+    pub kerb_angle: i32,
+    pub width: i32,
+    /// The sidewalk's top, with the picture over it.
+    pub look: Look,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kerb_look: Option<Look>,
+    /// How the picture over the top fades.
+    #[serde(default)]
+    pub fade: Fade,
+    /// How the top's and the kerb's pictures are turned against the road.
+    #[serde(default)]
+    pub turn: PictureTurn,
+    #[serde(default)]
+    pub kerb_turn: PictureTurn,
+}
+
+impl SideWalk {
+    /// The look of the kerb's face.
+    pub fn kerb_face(&self) -> Look {
+        self.kerb_look.unwrap_or(self.look)
+    }
+
+    /// The same with the looks of both pictures changed by `f`.
+    pub fn map_looks(self, mut f: impl FnMut(Look) -> Look) -> Self {
+        Self {
+            look: f(self.look),
+            kerb_look: self.kerb_look.map(f),
+            ..self
+        }
+    }
 }
 
 fn default_kerb_angle() -> i32 {
@@ -115,6 +157,7 @@ impl Default for Sidewalks {
             width: 2000,
             look: Look::default(),
             kerb_look: None,
+            left: None,
         }
     }
 }
@@ -153,7 +196,85 @@ impl RoadSection {
     pub fn verge_looks_like_sidewalk(&self) -> bool {
         self.sidewalks.sides != Sides::None
             && self.verge.texture != 0
-            && self.verge.texture == self.sidewalks.look.texture
+            && (0..2).any(|n| {
+                self.sidewalks.sides.has(n) && self.verge.texture == self.walk(n).look.texture
+            })
+    }
+
+    /// The sidewalk of `side` (0 the driver's right, 1 the left): its own when the sides differ,
+    /// else the one the section has for both.
+    pub fn walk(&self, side: usize) -> SideWalk {
+        let shared = SideWalk {
+            kerb: self.sidewalks.kerb,
+            kerb_angle: self.sidewalks.kerb_angle,
+            width: self.sidewalks.width,
+            look: self.sidewalks.look,
+            kerb_look: self.sidewalks.kerb_look,
+            fade: self.fades.sidewalk,
+            turn: self.turns.sidewalk,
+            kerb_turn: self.turns.kerb,
+        };
+        if side == 1 {
+            self.sidewalks.left.unwrap_or(shared)
+        } else {
+            shared
+        }
+    }
+
+    /// Whether the two sides have sidewalks of their own.
+    pub fn sides_differ(&self) -> bool {
+        self.sidewalks.left.is_some()
+    }
+
+    /// `walk` given to `side`: the left side's own block when the sides differ (else the left is
+    /// the right, so the one block); the right side's is the section's own fields.
+    pub fn set_walk(&mut self, side: usize, walk: SideWalk) {
+        if side == 1 {
+            if self.sides_differ() {
+                self.sidewalks.left = Some(walk);
+            } else {
+                self.put_shared(walk);
+            }
+        } else {
+            self.put_shared(walk);
+        }
+    }
+
+    fn put_shared(&mut self, walk: SideWalk) {
+        self.sidewalks.kerb = walk.kerb;
+        self.sidewalks.kerb_angle = walk.kerb_angle;
+        self.sidewalks.width = walk.width;
+        self.sidewalks.look = walk.look;
+        self.sidewalks.kerb_look = walk.kerb_look;
+        self.fades.sidewalk = walk.fade;
+        self.turns.sidewalk = walk.turn;
+        self.turns.kerb = walk.kerb_turn;
+    }
+
+    /// The sides made to differ (the left starts as a copy of the right) or alike again (the left's
+    /// own is dropped: both have the right's).
+    pub fn set_sides_differ(&mut self, differ: bool) {
+        self.sidewalks.left = differ.then(|| self.walk(0));
+    }
+
+    /// The section as a driver going the other way along the road has it: what was the right side's
+    /// sidewalk is the left's, and the other way round.
+    pub fn swap_sides(&mut self) {
+        let (right, left) = (self.walk(0), self.walk(1));
+        let differ = self.sides_differ();
+        self.put_shared(left);
+        self.sidewalks.left = differ.then_some(right);
+    }
+
+    /// Whether any sidewalk of the section has its pictures turned against the road or a kerb
+    /// picture of its own.
+    pub fn has_turned_walk_pictures(&self) -> bool {
+        (0..2).any(|n| {
+            let w = self.walk(n);
+            w.turn != PictureTurn::default()
+                || w.kerb_turn != PictureTurn::default()
+                || w.kerb_look.is_some()
+        })
     }
 
     /// The section that is what a line's own settings are (no sidewalks).
@@ -203,38 +324,62 @@ impl RoadSection {
                 ));
             }
         }
-        let walks = &self.sidewalks;
-        if walks.sides != Sides::None {
-            if walks.look.texture == 0 {
-                return Some(format!("{label}: choose the sidewalk's picture first"));
+        if self.sidewalks.sides != Sides::None {
+            for side in 0..2 {
+                if !self.sidewalks.sides.has(side) {
+                    continue;
+                }
+                let walks = self.walk(side);
+                // The sides are named only when they differ.
+                let label = if self.sides_differ() {
+                    format!(
+                        "{label}, {} sidewalk",
+                        if side == 0 { "right" } else { "left" }
+                    )
+                } else {
+                    label.to_owned()
+                };
+                if let Some(why) = walks.problem(&label) {
+                    return Some(why);
+                }
             }
-            if walks.kerb_look.is_some_and(|k| k.texture == 0) {
-                return Some(format!("{label}: choose the kerb's picture first"));
-            }
-            if !KERBS.contains(&walks.kerb) {
-                return Some(format!(
-                    "{label}: the kerb is {} mm high, it must be {} to {}",
-                    walks.kerb,
-                    KERBS.start(),
-                    KERBS.end()
-                ));
-            }
-            if !super::road_over::KERB_ANGLES.contains(&walks.kerb_angle) {
-                return Some(format!(
-                    "{label}: the kerb's angle is {} degrees, it must be {} to {}",
-                    walks.kerb_angle,
-                    super::road_over::KERB_ANGLES.start(),
-                    super::road_over::KERB_ANGLES.end()
-                ));
-            }
-            if !SIDEWALKS.contains(&walks.width) {
-                return Some(format!(
-                    "{label}: the sidewalk is {} mm wide, it must be {} to {}",
-                    walks.width,
-                    SIDEWALKS.start(),
-                    SIDEWALKS.end()
-                ));
-            }
+        }
+        None
+    }
+}
+
+impl SideWalk {
+    /// Why the sidewalk cannot be built, if it cannot (`label` names it).
+    fn problem(&self, label: &str) -> Option<String> {
+        if self.look.texture == 0 {
+            return Some(format!("{label}: choose the sidewalk's picture first"));
+        }
+        if self.kerb_look.is_some_and(|k| k.texture == 0) {
+            return Some(format!("{label}: choose the kerb's picture first"));
+        }
+        if !KERBS.contains(&self.kerb) {
+            return Some(format!(
+                "{label}: the kerb is {} mm high, it must be {} to {}",
+                self.kerb,
+                KERBS.start(),
+                KERBS.end()
+            ));
+        }
+        if !super::road_over::KERB_ANGLES.contains(&self.kerb_angle) {
+            return Some(format!(
+                "{label}: the kerb's angle is {} degrees, it must be {} to {}",
+                self.kerb_angle,
+                super::road_over::KERB_ANGLES.start(),
+                super::road_over::KERB_ANGLES.end()
+            ));
+        }
+        if !SIDEWALKS.contains(&self.width) {
+            return Some(format!(
+                "{label}: the sidewalk is {} mm wide, it must be {} to {}",
+                self.width,
+                SIDEWALKS.start(),
+                SIDEWALKS.end()
+            ));
         }
         None
     }
@@ -252,6 +397,10 @@ pub struct SideCross {
     /// The sidewalk's top and the kerb's face.
     pub look: Look,
     pub kerb_look: Look,
+    /// The fade of the picture over the top, and the turns of the top's and the kerb's pictures.
+    pub fade: Fade,
+    pub turn: PictureTurn,
+    pub kerb_turn: PictureTurn,
 }
 
 /// The road's cross-section at a place: the looks and the measures in metres. The sides are the
@@ -389,24 +538,28 @@ impl Along {
         };
         let easing = k > 0 && piece_mid < ease_from + ease;
         let side = |n: usize| -> SideCross {
-            let (a, b) = (&before.sidewalks, &now.sidewalks);
-            let (has_a, has_b) = (a.sides.has(n), b.sides.has(n));
-            let measure = |w: &Sidewalks, has: bool| {
+            let (a, b) = (before.walk(n), now.walk(n));
+            let (has_a, has_b) = (before.sidewalks.sides.has(n), now.sidewalks.sides.has(n));
+            let measure = |w: &SideWalk, has: bool| {
                 if has {
                     (f64::from(w.kerb) / MM, f64::from(w.width) / MM)
                 } else {
                     (0.0, 0.0)
                 }
             };
-            let (ka, wa) = measure(a, has_a);
-            let (kb, wb) = measure(b, has_b);
+            let (ka, wa) = measure(&a, has_a);
+            let (kb, wb) = measure(&b, has_b);
+            let shown = if has_b { b } else { a };
             SideCross {
                 present: has_b || (easing && has_a),
                 kerb: mix(ka, kb, t),
-                angle: if has_b { b.kerb_angle } else { a.kerb_angle },
+                angle: shown.kerb_angle,
                 width: mix(wa, wb, t),
-                look: if has_b { b.look } else { a.look },
-                kerb_look: if has_b { b.kerb_face() } else { a.kerb_face() },
+                look: shown.look,
+                kerb_look: shown.kerb_face(),
+                fade: shown.fade,
+                turn: shown.turn,
+                kerb_turn: shown.kerb_turn,
             }
         };
         Cross {
@@ -494,6 +647,7 @@ mod tests {
                 width: 2000,
                 look: look(12),
                 kerb_look: None,
+                left: None,
             },
             ground_right: DEFAULT_GROUND,
             ground_left: DEFAULT_GROUND,
@@ -513,6 +667,116 @@ mod tests {
         assert_eq!(along.at(50.0, 50.0).turns, r.turns);
         assert_eq!(along.at(150.0, 150.0).turns.verge, PictureTurn::Across);
         assert_eq!(along.at(250.0, 250.0).turns, PictureTurns::default());
+    }
+
+    #[test]
+    fn sides_that_differ_each_take_their_own_sidewalk_looks() {
+        use super::super::road_looks::PictureTurn;
+        let mut section = town();
+        // Alike: both sides read the one block.
+        assert!(!section.sides_differ());
+        assert_eq!(section.walk(0), section.walk(1));
+        section.set_sides_differ(true);
+        assert_eq!(section.walk(0), section.walk(1), "starts as a copy");
+        let mut left = section.walk(1);
+        left.look = look(21);
+        left.kerb_look = Some(look(22));
+        left.width = 3000;
+        left.kerb = 200;
+        left.fade = Fade {
+            inner: 10,
+            outer: 20,
+        };
+        left.turn = PictureTurn::Across;
+        left.kerb_turn = PictureTurn::AlongMirrored;
+        section.set_walk(1, left);
+        assert_eq!(section.walk(0).look, look(12), "the right keeps its own");
+        let at = Along::new(&road(), &[(0.0, section)]).at(50.0, 50.0);
+        let (right, left_side) = (at.sides[0], at.sides[1]);
+        assert_eq!((right.look, right.kerb_look), (look(12), look(12)));
+        assert_eq!((left_side.look, left_side.kerb_look), (look(21), look(22)));
+        assert_eq!((right.width, left_side.width), (2.0, 3.0));
+        assert_eq!((right.kerb, left_side.kerb), (0.15, 0.2));
+        assert_eq!(right.turn, PictureTurn::Along);
+        assert_eq!(
+            (left_side.fade, left_side.turn, left_side.kerb_turn),
+            (
+                Fade {
+                    inner: 10,
+                    outer: 20
+                },
+                PictureTurn::Across,
+                PictureTurn::AlongMirrored
+            )
+        );
+        // Alike again: the left is the right.
+        section.set_sides_differ(false);
+        assert_eq!(section.walk(1), section.walk(0));
+    }
+
+    #[test]
+    fn a_section_edited_while_the_sides_are_alike_changes_both_sides() {
+        let mut section = town();
+        let mut walk = section.walk(0);
+        walk.look = look(30);
+        section.set_walk(1, walk);
+        assert_eq!(
+            (section.walk(0).look, section.walk(1).look),
+            (look(30), look(30))
+        );
+    }
+
+    #[test]
+    fn turning_the_road_round_swaps_the_sides_blocks() {
+        let mut section = town();
+        section.set_sides_differ(true);
+        let mut left = section.walk(1);
+        left.look = look(21);
+        section.set_walk(1, left);
+        let (right_before, left_before) = (section.walk(0), section.walk(1));
+        section.swap_sides();
+        assert_eq!(
+            (section.walk(0), section.walk(1)),
+            (left_before, right_before)
+        );
+        section.swap_sides();
+        assert_eq!(
+            (section.walk(0), section.walk(1)),
+            (right_before, left_before)
+        );
+        // Alike: nothing to swap.
+        let mut same = town();
+        let before = same;
+        same.swap_sides();
+        assert_eq!(same, before);
+    }
+
+    #[test]
+    fn a_missing_left_block_means_the_sides_are_alike() {
+        let text = toml::to_string(&town()).unwrap();
+        assert!(!text.contains("sidewalks.left"), "{text}");
+        let back: RoadSection = toml::from_str(&text).unwrap();
+        assert_eq!(back, town());
+        let mut differ = town();
+        differ.set_sides_differ(true);
+        let text = toml::to_string(&differ).unwrap();
+        assert!(text.contains("sidewalks.left"), "{text}");
+        assert_eq!(toml::from_str::<RoadSection>(&text).unwrap(), differ);
+    }
+
+    #[test]
+    fn each_sides_sidewalk_is_checked_when_the_sides_differ() {
+        let mut section = town();
+        section.set_sides_differ(true);
+        assert_eq!(section.problem("s"), None);
+        let mut left = section.walk(1);
+        left.width = 100;
+        section.set_walk(1, left);
+        let why = section.problem("s").unwrap();
+        assert!(why.contains("left sidewalk"), "{why}");
+        // A side with no sidewalk is not asked for one.
+        section.sidewalks.sides = Sides::Right;
+        assert_eq!(section.problem("s"), None);
     }
 
     #[test]

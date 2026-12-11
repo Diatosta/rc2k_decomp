@@ -563,6 +563,23 @@ impl Line {
                         h.int(9);
                         hash_fades(&mut h, &section.fades);
                     }
+                    if let Some(left) = section.sidewalks.left {
+                        h.int(10);
+                        for look in [left.look, left.kerb_face()] {
+                            h.int(i64::from(look.kind));
+                            h.int(i64::from(look.texture));
+                            h.int(i64::from(look.switches));
+                            h.int(i64::from(look.second_kind));
+                            h.int(i64::from(look.second_texture));
+                        }
+                        for value in [left.kerb, left.kerb_angle, left.width] {
+                            h.int(i64::from(value));
+                        }
+                        h.int(i64::from(left.fade.inner));
+                        h.int(i64::from(left.fade.outer));
+                        h.int(left.turn as i64);
+                        h.int(left.kerb_turn as i64);
+                    }
                 }
                 for (n, ford) in self
                     .points
