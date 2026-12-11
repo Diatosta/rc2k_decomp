@@ -38,6 +38,13 @@ use super::road_work::RoadWork;
 use crate::math::portable;
 use std::collections::{HashMap, HashSet};
 
+/// A refusal about road `prep`, `way` metres along it: its place goes with the reason, which is
+/// told with the place in words.
+pub(super) fn refused(prep: &Prep, way: f64, reason: impl std::fmt::Display) -> EditError {
+    let spot = prep.centre.spot(way).on(prep.id);
+    EditError::at(spot, format!("{reason} ({}, {})", prep.label, spot.say()))
+}
+
 /// The smallest angle, in degrees, two roads may meet at.
 pub const LEAST_ANGLE: f64 = 40.0;
 /// How far a road that ends on another is taken on to find where its centre meets the other's, in
@@ -661,12 +668,16 @@ fn meetings(
                             continue;
                         }
                         (true, true) => {
-                            return Err(EditError::new(format!(
-                                "{} and {} both end where they meet, {:.0} m from the first's start: one of them must go on past the other",
-                                preps[i].label,
-                                preps[j].label,
-                                wi.clamp(0.0, preps[i].length)
-                            )));
+                            return Err(refused(
+                                &preps[i],
+                                wi,
+                                format!(
+                                    "{} and {} both end where they meet, {:.0} m from the first's start: one of them must go on past the other",
+                                    preps[i].label,
+                                    preps[j].label,
+                                    wi.clamp(0.0, preps[i].length)
+                                ),
+                            ));
                         }
                         (true, false) => (j, i),
                         _ => (i, j),
@@ -684,12 +695,16 @@ fn meetings(
                     claim(&preps[host], way_host.clamp(0.0, preps[host].length)),
                 );
                 if corner.is_some() && !arm_ends {
-                    return Err(EditError::new(format!(
-                        "{} crosses {} at its square corner {:.0} m along it: a road may only start or end at a square corner",
-                        preps[arm].label,
-                        preps[host].label,
-                        way_host.clamp(0.0, preps[host].length)
-                    )));
+                    return Err(refused(
+                        &preps[host],
+                        way_host,
+                        format!(
+                            "{} crosses {} at its square corner {:.0} m along it: a road may only start or end at a square corner",
+                            preps[arm].label,
+                            preps[host].label,
+                            way_host.clamp(0.0, preps[host].length)
+                        ),
+                    ));
                 }
                 let sine = if corner.is_some() {
                     1.0
@@ -697,13 +712,17 @@ fn meetings(
                     let cosine = (ti[0] * tj[0] + ti[1] * tj[1]).abs();
                     let degrees = portable::atan2(sine, cosine).to_degrees();
                     if degrees < LEAST_ANGLE {
-                        return Err(EditError::new(format!(
-                            "{} meets {} at {:.0} degrees, {:.0} m along it: a junction needs at least {LEAST_ANGLE:.0} degrees (turn the road to leave at a wider angle)",
-                            preps[arm].label,
-                            preps[host].label,
-                            degrees,
-                            (if host == i { wj } else { wi }).clamp(0.0, preps[arm].length)
-                        )));
+                        return Err(refused(
+                            &preps[arm],
+                            if host == i { wj } else { wi },
+                            format!(
+                                "{} meets {} at {:.0} degrees, {:.0} m along it: a junction needs at least {LEAST_ANGLE:.0} degrees (turn the road to leave at a wider angle)",
+                                preps[arm].label,
+                                preps[host].label,
+                                degrees,
+                                (if host == i { wj } else { wi }).clamp(0.0, preps[arm].length)
+                            ),
+                        ));
                     }
                     sine
                 };
@@ -752,13 +771,17 @@ pub(super) fn plan(
     // A junction laid by claims (not as a hub) takes a stretch of each road: not too long a one.
     for m in found.iter().filter(|m| !m.hub) {
         if m.zone > MOST_ZONE {
-            return Err(EditError::new(format!(
-                "{} meets {} {:.0} m along it so slantwise that the junction would take {:.0} m of road: the most is {MOST_ZONE:.0} m (meet at a wider angle or narrow the roads)",
-                preps[m.arm].label,
-                preps[m.host].label,
-                m.way_arm.clamp(0.0, preps[m.arm].length),
-                m.zone
-            )));
+            return Err(refused(
+                &preps[m.arm],
+                m.way_arm,
+                format!(
+                    "{} meets {} {:.0} m along it so slantwise that the junction would take {:.0} m of road: the most is {MOST_ZONE:.0} m (meet at a wider angle or narrow the roads)",
+                    preps[m.arm].label,
+                    preps[m.host].label,
+                    m.way_arm.clamp(0.0, preps[m.arm].length),
+                    m.zone
+                ),
+            ));
         }
     }
     // A ford is not laid where roads meet: its dip and its water would run into the junction.
@@ -767,15 +790,19 @@ pub(super) fn plan(
             for ford in &preps[road].fords {
                 let (first, last) = ford.dip.span();
                 if way + m.zone > first - FORD_CLEAR && way - m.zone < last + FORD_CLEAR {
-                    return Err(EditError::new(format!(
-                        "{} has a ford {:.0} m to {:.0} m along it where {} meets it {:.0} m along it: a ford is not laid on a junction, move the ford (it needs {FORD_CLEAR:.0} m clear of the junction's {:.0} m each side) or the road",
-                        preps[road].label,
-                        first.max(0.0),
-                        last,
-                        preps[other].label,
-                        way.clamp(0.0, preps[road].length),
-                        m.zone
-                    )));
+                    return Err(refused(
+                        &preps[road],
+                        way,
+                        format!(
+                            "{} has a ford {:.0} m to {:.0} m along it where {} meets it {:.0} m along it: a ford is not laid on a junction, move the ford (it needs {FORD_CLEAR:.0} m clear of the junction's {:.0} m each side) or the road",
+                            preps[road].label,
+                            first.max(0.0),
+                            last,
+                            preps[other].label,
+                            way.clamp(0.0, preps[road].length),
+                            m.zone
+                        ),
+                    ));
                 }
             }
         }
@@ -794,10 +821,14 @@ pub(super) fn plan(
     let ranges: &[(f64, f64, f64)] = ranges;
     for m in found.iter().filter(|m| !m.hub) {
         if out.hosts[m.arm][m.host] {
-            return Err(EditError::new(format!(
-                "{} and {} each go on past the other where they meet: one of them must end there",
-                preps[m.host].label, preps[m.arm].label
-            )));
+            return Err(refused(
+                &preps[m.arm],
+                m.way_arm,
+                format!(
+                    "{} and {} each go on past the other where they meet: one of them must end there",
+                    preps[m.host].label, preps[m.arm].label
+                ),
+            ));
         }
         out.hosts[m.host][m.arm] = true;
     }
@@ -835,25 +866,33 @@ pub(super) fn plan(
             for d in [-m.zone, m.zone] {
                 let h = host.profile.at(m.way_host + d);
                 if (h - height).abs() > LEVEL {
-                    return Err(EditError::new(format!(
-                        "{} is not level where {} meets it {:.0} m along it ({:.2} m higher or lower within {:.0} m): fix its heights level there, and end the reach of a bump that eases in that far before the junction",
-                        host.label,
-                        preps[arm].label,
-                        m.way_host.clamp(0.0, host.length),
-                        (h - height).abs(),
-                        m.zone
-                    )));
+                    return Err(refused(
+                        host,
+                        m.way_host,
+                        format!(
+                            "{} is not level where {} meets it {:.0} m along it ({:.2} m higher or lower within {:.0} m): fix its heights level there, and end the reach of a bump that eases in that far before the junction",
+                            host.label,
+                            preps[arm].label,
+                            m.way_host.clamp(0.0, host.length),
+                            (h - height).abs(),
+                            m.zone
+                        ),
+                    ));
                 }
             }
             if (height - base).abs() > LEAST_FLAT {
-                return Err(EditError::new(format!(
-                    "{} is {:.1} m {} the stage's flat ground where {} meets it {:.0} m along it: a junction is laid where the road is within {LEAST_FLAT} m of it",
-                    host.label,
-                    (height - base).abs(),
-                    if height > base { "above" } else { "below" },
-                    preps[arm].label,
-                    m.way_host.clamp(0.0, host.length)
-                )));
+                return Err(refused(
+                    host,
+                    m.way_host,
+                    format!(
+                        "{} is {:.1} m {} the stage's flat ground where {} meets it {:.0} m along it: a junction is laid where the road is within {LEAST_FLAT} m of it",
+                        host.label,
+                        (height - base).abs(),
+                        if height > base { "above" } else { "below" },
+                        preps[arm].label,
+                        m.way_host.clamp(0.0, host.length)
+                    ),
+                ));
             }
             zones.push((m.way_arm, m.zone, height));
         }
@@ -863,12 +902,16 @@ pub(super) fn plan(
         zones.sort_by(|a, b| a.0.total_cmp(&b.0));
         for w in zones.windows(2) {
             if w[1].0 - w[1].1 < w[0].0 + w[0].1 {
-                return Err(EditError::new(format!(
-                    "{}: two junctions are {:.0} m apart along it, they need {:.0} m",
-                    preps[arm].label,
-                    w[1].0 - w[0].0,
-                    w[0].1 + w[1].1
-                )));
+                return Err(refused(
+                    &preps[arm],
+                    w[1].0,
+                    format!(
+                        "{}: two junctions are {:.0} m apart along it, they need {:.0} m",
+                        preps[arm].label,
+                        w[1].0 - w[0].0,
+                        w[0].1 + w[1].1
+                    ),
+                ));
             }
         }
         preps[arm].profile =
@@ -1028,7 +1071,7 @@ fn hub_is_crooked(preps: &[Prep], hub: &Hub) -> bool {
 /// Makes every leg of the hub straight for as far as it reaches (and a little beyond, where the
 /// direction is measured). The reason, naming the road, the junction and the point in the way, when
 /// a point is too near.
-fn straighten_legs(preps: &mut [Prep], hub: &Hub) -> Result<(), String> {
+fn straighten_legs(preps: &mut [Prep], hub: &Hub) -> Result<(), EditError> {
     // Worked on copies, so that a refusal leaves the roads as drawn.
     let mut centres: Vec<(usize, Centre)> = Vec::new();
     for (leg, z) in hub.legs.iter().zip(&hub.zones) {
@@ -1059,14 +1102,20 @@ fn straighten_legs(preps: &mut [Prep], hub: &Hub) -> Result<(), String> {
                 let what = b
                     .point
                     .map_or("a bend with a radius".to_string(), |k| format!("point {}", k + 1));
-                format!(
+                let reason = format!(
                     "{}: the junction {:.0} m along it needs the road straight for {:.0} m and then a bend into the drawn curve: {what} is {:.0} m from it, so move it at least {:.0} m further away",
                     prep.label,
                     way,
                     length,
                     b.gap,
                     b.need - b.gap
-                )
+                );
+                // The place is the point in the way, or the junction when it is a bend's arc.
+                let spot = match b.point {
+                    Some(k) => prep.centre.point_spot(k),
+                    None => prep.centre.spot(way),
+                };
+                EditError::at(spot.on(prep.id), reason)
             })?;
     }
     for (road, centre) in centres {
@@ -1244,13 +1293,17 @@ fn hubs_of(
         }
         if !more {
             let c = &clashes[0];
-            return Err(EditError::new(format!(
-                "{}: the junctions {:.0} m and {:.0} m along it are too close, even with the least ground and the smallest kerbs: move one of them at least {:.0} m further from the other",
-                preps[c.road].label,
+            return Err(refused(
+                &preps[c.road],
                 c.ways.0,
-                c.ways.1,
-                c.overlap + 1.0
-            )));
+                format!(
+                    "{}: the junctions {:.0} m and {:.0} m along it are too close, even with the least ground and the smallest kerbs: move one of them at least {:.0} m further from the other",
+                    preps[c.road].label,
+                    c.ways.0,
+                    c.ways.1,
+                    c.overlap + 1.0
+                ),
+            ));
         }
     }
 }
@@ -1383,18 +1436,26 @@ fn hubs_once(
             let off = ((g.centre[0] - a[0]) * t[1] - (g.centre[1] - a[1]) * t[0]).abs();
             if off > AT_CENTRE {
                 if g.mitre.is_some() {
-                    return Err(EditError::new(format!(
-                        "{} starts {off:.1} m from the square corner of {} it leaves: start it exactly at the corner's point",
-                        arm.label, host.label
-                    )));
+                    return Err(refused(
+                        arm,
+                        way,
+                        format!(
+                            "{} starts {off:.1} m from the square corner of {} it leaves: start it exactly at the corner's point",
+                            arm.label, host.label
+                        ),
+                    ));
                 }
                 if !m.arm_ends {
-                    return Err(EditError::new(format!(
-                        "{} crosses {} {:.0} m along it but not through its middle ({off:.1} m off): lay the road straight across",
-                        arm.label,
-                        host.label,
-                        g.way.clamp(0.0, host.length)
-                    )));
+                    return Err(refused(
+                        arm,
+                        way,
+                        format!(
+                            "{} crosses {} {:.0} m along it but not through its middle ({off:.1} m off): lay the road straight across",
+                            arm.label,
+                            host.label,
+                            g.way.clamp(0.0, host.length)
+                        ),
+                    ));
                 }
                 out.notes.push(format!(
                     "{} meets {} {:.0} m along it {off:.1} m off its middle: that junction is laid by claims, not as a curved hub (end the road at the middle of {})",
@@ -1428,6 +1489,7 @@ fn hubs_once(
             g.way.clamp(0.0, preps[g.host].length)
         );
         let why_not = std::cell::RefCell::new(String::new());
+        let hub_spot = preps[g.host].centre.spot(g.way).on(preps[g.host].id);
         let solve = |cap: f64, curves: Option<Vec<road_hub::LegCurve>>| match Hub::solve(
             g.centre,
             legs.clone(),
@@ -1441,7 +1503,7 @@ fn hubs_once(
                 *why_not.borrow_mut() = e.0;
                 Ok(None)
             }
-            Err(e) => Err(e),
+            Err(e) => Err(e.or_at(hub_spot)),
         };
         let Some(mut hub) = solve(FAR_CAP, None)? else {
             out.notes.push(format!(
@@ -1470,7 +1532,7 @@ fn hubs_once(
                     ));
                     continue;
                 }
-                return Err(EditError::new(why));
+                return Err(why);
             }
             let curves = curves_of(preps, &narrow);
             let Some(bent) = solve(FAR_CAP, Some(curves))? else {
@@ -1512,10 +1574,14 @@ fn hubs_once(
                     (range.0, leg.way - z.near)
                 };
                 if to - from < LEAST_LEG {
-                    return Err(EditError::new(format!(
-                        "{} is too short beyond the junction it crosses: its {:.0} m next to the junction belong to it",
-                        preps[leg.road].label, z.near
-                    )));
+                    return Err(refused(
+                        &preps[leg.road],
+                        leg.way,
+                        format!(
+                            "{} is too short beyond the junction it crosses: its {:.0} m next to the junction belong to it",
+                            preps[leg.road].label, z.near
+                        ),
+                    ));
                 }
             } else if leg.forward {
                 range.0 = range.0.max(leg.way + z.near);
@@ -1523,10 +1589,14 @@ fn hubs_once(
                 range.1 = range.1.min(leg.way - z.near);
             }
             if !through && range.1 - range.0 < LEAST_LEG {
-                return Err(EditError::new(format!(
-                    "{} is too short for the junction it leaves: its first {:.0} m belong to the junction",
-                    preps[leg.road].label, z.near
-                )));
+                return Err(refused(
+                    &preps[leg.road],
+                    leg.way,
+                    format!(
+                        "{} is too short for the junction it leaves: its first {:.0} m belong to the junction",
+                        preps[leg.road].label, z.near
+                    ),
+                ));
             }
             if !roads.contains(&leg.road) {
                 roads.push(leg.road);
@@ -1606,6 +1676,31 @@ fn hubs_once(
                 .find(|l| l.road == road)
                 .map_or(0.0, |l| l.way);
             spans.push((gi, road, way, way - reach(false), way + reach(true)));
+        }
+        // The roads that meet here differ in having sidewalks: the kerb comes down round the corner.
+        let (mut with, mut without): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
+        for road in roads_of(&hub) {
+            let way = hub
+                .legs
+                .iter()
+                .find(|l| l.road == road)
+                .map_or(0.0, |l| l.way)
+                .clamp(0.0, preps[road].length);
+            let cross = preps[road].sections.at(way, way);
+            let list = if cross.sides.iter().any(|s| s.present) {
+                &mut with
+            } else {
+                &mut without
+            };
+            list.push(preps[road].label.clone());
+        }
+        if !with.is_empty() && !without.is_empty() {
+            out.notes.push(format!(
+                "{where_}: {} has sidewalks and {} has none, so the kerb and the sidewalk come down to nothing round the corners (start a section with sidewalks on {} to carry them round)",
+                with.join(", "),
+                without.join(", "),
+                without.join(", ")
+            ));
         }
         out.hubs.push(HubPlan { hub, refs });
     }
@@ -1796,12 +1891,16 @@ fn mouth_faces(host: &Prep, arm: &Prep, m: &Meeting, radius: f64) -> Result<Mout
             [x[0] + toward[0] * reach, x[1] + toward[1] * reach],
         );
         if !on_edge(on_host) {
-            return Err(EditError::new(format!(
-                "{} leaves {} {:.0} m along it with a kerb radius of {radius:.1} m: the radius is too big for the edge of the road where the arc would touch it (the host's edge is not straight that far): make it smaller",
-                arm.label,
-                host.label,
-                m.way_host.clamp(0.0, host.length)
-            )));
+            return Err(refused(
+                arm,
+                m.way_arm,
+                format!(
+                    "{} leaves {} {:.0} m along it with a kerb radius of {radius:.1} m: the radius is too big for the edge of the road where the arc would touch it (the host's edge is not straight that far): make it smaller",
+                    arm.label,
+                    host.label,
+                    m.way_host.clamp(0.0, host.length)
+                ),
+            ));
         }
         let bisector = unit_of([out[0] + toward[0], out[1] + toward[1]]);
         let centre_at = radius / portable::sin(wedge / 2.0);
@@ -1908,17 +2007,21 @@ fn level_at(prep: &Prep, zones: &[(f64, f64, f64)], base: f64) -> Result<Profile
                 .iter()
                 .any(|z| (k.0 - z.0).abs() < z.1 && (k.1 - z.2).abs() > LEVEL)
         {
-            return Err(EditError::new(format!(
-                "{}: a point {:.0} m along it fixes a height of {:.2} m where it meets another road, which is at {:.2} m there: take the height off the point or move it",
-                prep.label,
+            return Err(refused(
+                prep,
                 k.0,
-                k.1 - base,
-                zones
-                    .iter()
-                    .find(|z| (k.0 - z.0).abs() < z.1)
-                    .map_or(0.0, |z| z.2)
-                    - base
-            )));
+                format!(
+                    "{}: a point {:.0} m along it fixes a height of {:.2} m where it meets another road, which is at {:.2} m there: take the height off the point or move it",
+                    prep.label,
+                    k.0,
+                    k.1 - base,
+                    zones
+                        .iter()
+                        .find(|z| (k.0 - z.0).abs() < z.1)
+                        .map_or(0.0, |z| z.2)
+                        - base
+                ),
+            ));
         }
     }
     knots.retain(|k| !inside(k.0));
@@ -2092,13 +2195,17 @@ fn check_apart(
                 let wh = claim_road(&preps[host], way);
                 let wa = claim_road(&preps[arm], w.clamp(0.0, preps[arm].length));
                 if d < wh + wa - 0.5 {
-                    return Err(EditError::new(format!(
-                        "{} runs along {}: at {:.0} m along it the roads are {d:.1} m apart (their roads need {:.1} m between their middles, or a junction where they meet)",
-                        preps[arm].label,
-                        preps[host].label,
-                        w.clamp(0.0, preps[arm].length),
-                        wh + wa
-                    )));
+                    return Err(refused(
+                        &preps[arm],
+                        w,
+                        format!(
+                            "{} runs along {}: at {:.0} m along it the roads are {d:.1} m apart (their roads need {:.1} m between their middles, or a junction where they meet)",
+                            preps[arm].label,
+                            preps[host].label,
+                            w.clamp(0.0, preps[arm].length),
+                            wh + wa
+                        ),
+                    ));
                 }
             }
         }
@@ -3897,5 +4004,232 @@ mod tests {
                 assert!(kerb_height(&k) < 0.15 + 1.0e-3, "{k:?}");
             }
         }
+    }
+
+    /// The road faces of the stage that have a centre inside the box, as (centre, picture right,
+    /// picture down) on the ground.
+    fn road_pictures(
+        built: &Built,
+        x: (f64, f64),
+        z: (f64, f64),
+    ) -> Vec<([f64; 2], [f64; 2], [f64; 2])> {
+        let mut out = Vec::new();
+        for (n, &band) in built.bands.iter().enumerate() {
+            let face = &built.image.faces[n];
+            if band != Band::Road || !is_drawn(face) {
+                continue;
+            }
+            let corners = built.image.corners(face);
+            let Ok(c4) = <[Point; 4]>::try_from(corners.clone()) else {
+                continue;
+            };
+            let at: Vec<[f64; 3]> = c4.iter().map(|&p| metres(p)).collect();
+            let c = [
+                at.iter().map(|p| p[0]).sum::<f64>() / 4.0,
+                at.iter().map(|p| p[2]).sum::<f64>() / 4.0,
+            ];
+            if c[0] < x.0 || c[0] > x.1 || c[1] < z.0 || c[1] > z.1 {
+                continue;
+            }
+            if let Some((u, v)) = crate::stage_edit::placement::directions_of(face[0] & 7, c4) {
+                out.push((c, u, v));
+            }
+        }
+        out
+    }
+
+    fn agreement(a: ([f64; 2], [f64; 2]), b: ([f64; 2], [f64; 2])) -> f64 {
+        a.0[0] * b.0[0] + a.0[1] * b.0[1] + a.1[0] * b.1[0] + a.1[1] * b.1[1]
+    }
+
+    /// A line through `metres` turned `degrees` about the origin.
+    fn turned_line(id: u32, metres: &[(f64, f64)], degrees: f64, main: bool) -> (Line, Road) {
+        let (s, c) = (
+            portable::sin(degrees.to_radians()),
+            portable::cos(degrees.to_radians()),
+        );
+        let road = settings(main);
+        let mut l = Line::new(id, Spec::Road(road));
+        l.points = metres
+            .iter()
+            .map(|&(x, z)| {
+                LinePoint::new(
+                    ((x * c - z * s) * 1000.0).round() as i32,
+                    ((x * s + z * c) * 1000.0).round() as i32,
+                )
+            })
+            .collect();
+        (l, road)
+    }
+
+    /// How a picture right and down lie against another's: 2 when both agree, -2 when both oppose.
+    fn turned_about(degrees: f64, p: [f64; 2]) -> [f64; 2] {
+        let (s, c) = (
+            portable::sin(degrees.to_radians()),
+            portable::cos(degrees.to_radians()),
+        );
+        [p[0] * c - p[1] * s, p[0] * s + p[1] * c]
+    }
+
+    #[test]
+    fn the_centre_of_a_t_has_its_road_picture_along_the_road_that_goes_on() {
+        for degrees in [0.0, 30.0, 117.0, 200.0, 300.0] {
+            let roads = [
+                turned_line(1, &[(0.0, 0.0), (300.0, 0.0), (600.0, 0.0)], degrees, true),
+                turned_line(2, &[(300.0, 150.0), (300.0, 2.0)], degrees, false),
+            ];
+            let built = stage(&roads).unwrap();
+            let at = |x: f64, z: f64| turned_about(degrees, [x, z]);
+            let near = |p: [f64; 2], r: f64| {
+                let c = (p[0] - r, p[0] + r, p[1] - r, p[1] + r);
+                road_pictures(&built, (c.0, c.1), (c.2, c.3))
+            };
+            let through = near(at(100.0, 0.0), 6.0);
+            let reference = (through[0].1, through[0].2);
+            let centre = near(at(300.0, 0.0), 3.0);
+            assert!(!centre.is_empty());
+            for (c, u, v) in centre {
+                // (The eight orders turn a picture a quarter at a time: the best of them agrees
+                // within 45 degrees each way, so by about 1.41 in all.)
+                assert!(
+                    agreement(reference, (u, v)) > 1.4,
+                    "{degrees}: {c:?} {u:?} {v:?}"
+                );
+            }
+            // The side road's mouth lies along the side road.
+            let side = near(at(300.0, 65.0), 6.0);
+            let side_ref = (side[0].1, side[0].2);
+            let mouth = near(at(300.0, 8.0), 3.0);
+            assert!(!mouth.is_empty());
+            for (c, u, v) in mouth {
+                assert!(
+                    agreement(side_ref, (u, v)) > 1.4,
+                    "{degrees}: {c:?} {u:?} {v:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_two_halves_of_a_square_corner_lie_each_along_its_own_leg() {
+        for degrees in [0.0, 30.0, 117.0, 200.0] {
+            let mut main = turned_line(
+                1,
+                &[(0.0, 0.0), (300.0, 0.0), (300.0, 300.0)],
+                degrees,
+                true,
+            );
+            main.0.points[1].corner = Some(0);
+            let built = stage(&[main]).unwrap();
+            let at = |x: f64, z: f64| turned_about(degrees, [x, z]);
+            let near = |p: [f64; 2], r: f64| {
+                road_pictures(&built, (p[0] - r, p[0] + r), (p[1] - r, p[1] + r))
+            };
+            let (first, second) = (near(at(100.0, 0.0), 6.0), near(at(300.0, 100.0), 6.0));
+            let (first, second) = ((first[0].1, first[0].2), (second[0].1, second[0].2));
+            let (mut near_first, mut near_second) = (0, 0);
+            for (c, u, v) in near(at(300.0, 0.0), 12.0) {
+                // The corner's centre is (300, 0) before the turn: the leg to the first road lies
+                // towards smaller x, the other towards larger z.
+                let back = turned_about(-degrees, c);
+                let (dx, dz) = (back[0] - 300.0, back[1]);
+                let want = if -dx > dz {
+                    near_first += 1;
+                    first
+                } else {
+                    near_second += 1;
+                    second
+                };
+                assert!(
+                    agreement(want, (u, v)) > 1.4,
+                    "{degrees}: {c:?} {u:?} {v:?}"
+                );
+            }
+            assert!(near_first > 0 && near_second > 0);
+        }
+    }
+
+    #[test]
+    fn the_sidewalk_round_a_corner_arc_lies_along_the_arc_and_fades_from_the_kerb() {
+        let faded = |mut l: (Line, Road)| {
+            let section = l.0.points[0].section.as_mut().unwrap();
+            section.sidewalks.look.second_texture = 0x70;
+            section.fades.sidewalk = crate::stage_edit::road_over::SIDEWALK_FADE;
+            l
+        };
+        let mut side = faded(with_sidewalks(line(2, &[(300, 2), (300, 150)], false)));
+        side.0.points[0].corner = Some(6000);
+        let built = stage(&[faded(with_sidewalks(main_road())), side]).unwrap();
+        let centre = [310.0, 10.0];
+        let mut seen = 0;
+        for (n, &band) in built.bands.iter().enumerate() {
+            let face = &built.image.faces[n];
+            if band != Band::Sidewalk || !is_drawn(face) {
+                continue;
+            }
+            let Ok(c4) = <[Point; 4]>::try_from(built.image.corners(face)) else {
+                continue;
+            };
+            let at: Vec<[f64; 3]> = c4.iter().map(|&p| metres(p)).collect();
+            let radius =
+                |p: &[f64; 3]| ((p[0] - centre[0]).powi(2) + (p[2] - centre[1]).powi(2)).sqrt();
+            // A face of the arc: all its corners are on the kerb's arc or the sidewalk's own, in the
+            // quarter the arc is in.
+            if !at.iter().all(|p| {
+                p[0] < centre[0] + 0.01
+                    && p[2] < centre[1] + 0.01
+                    && ((radius(p) - 5.9).abs() < 0.15 || (radius(p) - 4.0).abs() < 0.1)
+            }) {
+                continue;
+            }
+            seen += 1;
+            let mid = [
+                at.iter().map(|p| p[0]).sum::<f64>() / 4.0 - centre[0],
+                at.iter().map(|p| p[2]).sum::<f64>() / 4.0 - centre[1],
+            ];
+            let long = (mid[0] * mid[0] + mid[1] * mid[1]).sqrt();
+            let tangent = [-mid[1] / long, mid[0] / long];
+            let (u, _) = crate::stage_edit::placement::directions_of(face[0] & 7, c4).unwrap();
+            assert!(
+                (u[0] * tangent[0] + u[1] * tangent[1]).abs() > 0.9,
+                "{mid:?} {u:?}"
+            );
+            let opacity = crate::stage_edit::over::opacity_of(face);
+            for (k, p) in at.iter().enumerate() {
+                // Clear at the kerb's top, 144 at the sidewalk's outer edge.
+                let want = if radius(p) > 5.0 { 0.0 } else { 144.0 };
+                let want = if k == 3 {
+                    f64::from((want as u8) & !crate::stage_edit::over::WAY_BITS)
+                } else {
+                    want
+                };
+                assert!(
+                    (f64::from(opacity[k]) - want).abs() < 4.0,
+                    "corner {k}: {} for {want}",
+                    opacity[k]
+                );
+            }
+        }
+        assert!(seen >= 2, "{seen} sidewalk faces on the arc");
+    }
+
+    #[test]
+    fn a_junction_of_a_road_with_sidewalks_and_one_without_is_noted() {
+        let built = stage(&[
+            with_sidewalks(main_road()),
+            line(2, &[(300, 150), (300, 2)], false),
+        ])
+        .unwrap();
+        assert!(
+            built.notes.iter().any(|n| n.contains("has sidewalks")),
+            "{:?}",
+            built.notes
+        );
+        let both = stage(&[
+            with_sidewalks(main_road()),
+            with_sidewalks(line(2, &[(300, 150), (300, 2)], false)),
+        ])
+        .unwrap();
+        assert!(both.notes.is_empty(), "{:?}", both.notes);
     }
 }

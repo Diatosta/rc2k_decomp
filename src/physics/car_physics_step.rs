@@ -66,6 +66,12 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
         &mut race.shared.car_mut(),
         &mut race.gear_mut(),
     )?;
+    // A race a program started may change the car's figures (`programs::race_setup`); a race
+    // with no change leaves them as the spec's.
+    crate::programs::race_setup::boost_car(
+        race.shared.work().current_car as usize,
+        &mut race.shared.physics_tables_mut(),
+    );
     ph::make_gear_ratios::make_gear_ratios(
         &race.shared.car(),
         &mut race.shared.physics_tables_mut(),
@@ -344,6 +350,15 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
 pub fn car_physics_step(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refused> {
     if race.shared.work().current_car > 7 {
         return Err(BadInput("a current car past 7 (the per-car table's room)").into());
+    }
+    // A course with no drawn face has no ground and no edge to cross: the cars stand where they
+    // were put.
+    if !race
+        .shared
+        .ground_present
+        .load(std::sync::atomic::Ordering::Relaxed)
+    {
+        return Ok(());
     }
     steps(o, race)
 }

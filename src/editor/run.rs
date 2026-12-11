@@ -456,7 +456,15 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
                         made.def.base_course,
                         target,
                         Some(made.content_id.mod_id.to_string()),
-                        made.def.details.clone(),
+                        // A length that is the route's is no setting of the stage's own.
+                        rc2k_core::mods::stage::StageDetails {
+                            length_m: made
+                                .def
+                                .details
+                                .length_m
+                                .filter(|_| !made.length_from_route),
+                            ..made.def.details.clone()
+                        },
                     )
                 }
             };
@@ -777,7 +785,6 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         carry_stuck: Vec::new(),
         laid_reference: kept_laid,
         build_notes: Vec::new(),
-        leave_hand_work: false,
         laying: None,
         moving: Vec::new(),
         line_entries: std::collections::BTreeMap::new(),
@@ -2693,6 +2700,7 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
                         // The new stage is shown from behind its car, with the Lines tool up to
                         // draw its road.
                         editor.form.show = false;
+                        super::interface::set_last_stage_mod(&editor.mod_id);
                         editor.fresh_blank = true;
                         editor.tool = Tool::Line;
                         format!(

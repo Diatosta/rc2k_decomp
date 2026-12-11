@@ -58,7 +58,7 @@ pub fn read_png(file: &[u8]) -> Result<RoutePicture, &'static str> {
 #[cfg(test)]
 mod tests {
     use super::super::route_map::{Land, RouteDrawn, frame_for, picture_with_land};
-    use super::super::top_view::{LAND, Material, Patch};
+    use super::super::top_view::{GRASS, Material, Patch};
     use super::*;
 
     /// A map of a route across a lake and the land round it, with a side road.
@@ -77,6 +77,17 @@ mod tests {
             count: 4,
             material: Material::Water,
             height: 0.0,
+            heights: [0.0; 4],
+        };
+        let grass = Patch {
+            corners: [
+                [-100.0, -100.0],
+                [2000.0, -100.0],
+                [-100.0, 1500.0],
+                [2000.0, 1500.0],
+            ],
+            material: Material::Grass,
+            ..lake
         };
         let timed = [route[0], route[60]];
         picture_with_land(
@@ -86,7 +97,7 @@ mod tests {
                 timed: &timed,
             },
             &Land {
-                patches: &[lake],
+                patches: &[grass, lake],
                 roads: &[vec![[0.0, 900.0], [1500.0, 0.0]]],
             },
         )
@@ -112,7 +123,7 @@ mod tests {
                     && b.abs_diff(u32::from(c[2])) < 6
             }
         };
-        assert!(has(&near(LAND)));
+        assert!(has(&near(GRASS)));
         assert!(has(&|r, g, b| b > 200 && r < 150 && g < 200));
         assert!(has(&|r, g, b| r > 190 && g < 110 && b < 100));
         assert!(picture.alpha.contains(&0));

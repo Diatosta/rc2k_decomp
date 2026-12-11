@@ -67,6 +67,17 @@ impl PictureTurn {
         }
     }
 
+    /// The turn that lays the picture the same way on the ground when the road is driven the
+    /// other way: along the road is reversed, so the mirroring along it is toggled.
+    pub fn reversed_along(self) -> PictureTurn {
+        match self {
+            PictureTurn::Along => PictureTurn::AlongMirrored,
+            PictureTurn::AlongMirrored => PictureTurn::Along,
+            PictureTurn::Across => PictureTurn::AcrossMirrored,
+            PictureTurn::AcrossMirrored => PictureTurn::Across,
+        }
+    }
+
     fn mirrored(self) -> bool {
         matches!(
             self,
@@ -156,6 +167,16 @@ impl Strip {
 }
 
 impl PictureTurns {
+    /// The turns when the road is driven the other way (`PictureTurn::reversed_along`).
+    pub fn reversed_along(self) -> Self {
+        Self {
+            verge: self.verge.reversed_along(),
+            sidewalk: self.sidewalk.reversed_along(),
+            ground: self.ground.reversed_along(),
+            kerb: self.kerb.reversed_along(),
+        }
+    }
+
     /// The turn of `strip`'s picture.
     pub fn of(&self, strip: Strip) -> PictureTurn {
         match strip {

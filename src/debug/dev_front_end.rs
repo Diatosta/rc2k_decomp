@@ -192,6 +192,8 @@ pub(crate) fn run_stage(
         set_up_race(race)?;
         crate::race::race_cars::set_up_arcade_cars(race)?;
         race_shell::set_start_states(race, &o.net.race_slot)?;
+        // The course may be this one loaded again with edits: its faces are numbered anew.
+        crate::race::course_data::forget_ground(race);
         stage_loading::load_stage(race, o)?;
         race_end::record_replay_header(race);
         replay::open_replay(race, o)?;

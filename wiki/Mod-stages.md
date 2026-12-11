@@ -79,13 +79,14 @@ refuses the stage (TOML's own words, for example `unknown field ...`), as does a
 
 | Key | Type | Range | Meaning |
 | --- | --- | --- | --- |
-| `name` | text | 1 to 28 characters, plain ASCII, no control characters | What the stage is called. |
+| `name` | text | 1 to 28 characters, plain ASCII, no control characters | What the stage is called: the stage page's heading ("es 1/1: Flat Test") and the stage's results lines show it, not the base stage's name. |
 | `base` | number | one of the 36 course numbers above | The game stage it is driven as. |
 | `description` | text | 1 to 400 characters; `\n` is a line break | The stage page's text. |
-| `length_m` | number | 100 to 500000 | The page's length, in metres (the page shows the player's units). |
-| `surfaces` | four numbers | each 0 to 100, adding up to 100 | Per cent of tarmac, gravel, mud and snow. |
+| `length_m` | number | 100 to 500000 | The page's length, in metres (the page shows the player's units). Left out, it is the stage's own route, measured from the start line to the finish (the figure the editor's "Use the route's length" gives), never the base stage's; a stage whose course has no timed route, or that a program builds, has the base's. Everything that follows the length follows it: the page's extension, the fitted class times, the total, the rivals' times and the arcade's clock. |
+| `surfaces` | four numbers | each 0 to 100, adding up to 100 | Per cent of tarmac, gravel, mud and snow. Left out, the page shows the shares of the stage's own route (below), not the base stage's. |
 | `temperature` | number | -40 to 60 | The page's temperature, degrees Celsius. |
 | `start` | text | `"H:MM"`, hours 0-23, minutes 0-59 | The time of day it starts at (the page's times follow). |
+| `duration` | text or number | `"H:MM"`, or whole minutes; 1 minute to under 24 hours | The page's **total** time, and the finish time is the start plus it. Left out, it is made from the stage's class times (below), not the base stage's. |
 
 <!-- example: stage mod=my_stages id=flat -->
 
@@ -97,15 +98,19 @@ length_m = 960
 surfaces = [90, 10, 0, 0]
 temperature = 12
 start = "16:20"
+duration = "0:25"
 ```
+
+**The total time.** The game's own stages' totals are a fixed table (14 minutes for a stage whose slowest class takes 9 minutes 18 seconds); a stage of a mod has no table entry, so unless it sets `duration` the page's total is made the way the game's follow their class times: the slowest of the stage's four class times (`[times]`, or the base stage's fitted to `length_m`) times one and a half, to the nearest minute (at least one). A 10 km stage with class times of 14 minutes at the slowest shows a total of 0:21, and its finish is the start plus that.
+
+**The road's surfaces.** Unless `surfaces` is set, the page shows the share of the stage's route on each surface, worked out from the faces the route is driven on: each stretch between two route markers, from the start line to the finish, lies on the face the first marker names, and the face's texture has a surface in each of its four cells (each counts a quarter). Tarmac is tarmac; gravel, dust, rough ground and cattle grids are gravel; mud is mud; snow, thick snow, snow gravel and ice are snow; water, grass and no surface count for nothing. The shares are rounded to whole per cents that add up to 100 (the largest remainders take the extra cents). A stage with no route on a road surface, or whose course a program builds, shows the base stage's. The stage editor's Stage details shows the figures and a **Fill from the road** button that writes them into `stage.toml`.
 
 ### The computer drivers' times (`[times]`)
 
 A stage is driven as its base stage, and the computer drivers' times are the base stage's **fitted to the stage's
 length**: each of the base's four class times (the pace of each class of driver) is multiplied by `length_m` over the
 base's length. They make the stage's ten made-up best times (the lists of the single rally and the time trial: the first class time
-plus a slack of 4 minutes that is scaled by the length the same way) and are the computer drivers' stage times where a championship uses them. A stage that sets no `length_m` has the base's times as
-they are. The optional table `[times]` sets them by hand: the rivals by timed place, whose first ten rows are the stage's ten best
+plus a slack of 4 minutes that is scaled by the length the same way) and are the computer drivers' stage times where a championship uses them. A stage that sets no `length_m` is as long as its route, so its times are fitted to that. The optional table `[times]` sets them by hand: the rivals by timed place, whose first ten rows are the stage's ten best
 times (the finish time of a row and, in a time trial, the car's time against it at each timed place). **All times are in
 hundredths of a second** (a car's stage time: a 1657 m stage takes about 5400), each 100 to 8640000, and a row of times rises from
 one timed place to the next.
@@ -170,6 +175,8 @@ The words of the refusals:
   `` `temperature` is 80: between -40 and 60 degrees Celsius ``
 - `start` is not a time of day:
   `` `start`: "25:00" is not a time of day (hours:minutes, like 16:20) ``
+- `duration` is not a time, or is out of range:
+  `` `duration`: "0:00" is 0 minutes: a stage's total is 1 to 1439 minutes ``
 
 ## `cdat00c`: the course
 
@@ -216,7 +223,7 @@ shorter than 8300 bytes sets only the fields it reaches. The stage editor does n
 green, red; [the layout](Map-files)). While the stage is selected the game reads it in place of the base stage's map.
 Where the car is on the map comes from the places the course's route markers carry, so a map is right only for the
 course it was made for. A file the game cannot read shows no map. The stage editor writes one for a stage made around
-a road line, and "Make the map" in its Stage details window draws it fuller: paper land, the water and woods of the stage's faces, the side roads yellow with a black casing, and the route red with a yellow glow, as the game's own maps draw theirs ([Stage editor](Stage-editor#the-stages-map)).
+a road line, and "Make the map" in its Stage details window draws it fuller: coloured land (grass, rough ground, gravel, snow and so on as the game's minimaps colour them), contour lines from the stage's heights, the water of the stage's faces, the side roads yellow with a black casing, and the route red with a yellow glow, as the game's own maps draw theirs ([Stage editor](Stage-editor#the-stages-map)).
 
 ## `menu.png`: the stage's picture on the stage page
 
@@ -642,7 +649,7 @@ never written).
 - A stage's own picture, `stages/<id>/tx09NN.pcx`: "Add it as a texture". A PCX.
 - Sections, `stages/<id>/sections.toml` and `<name>.look` (for a game stage in `srclvls/level<NN>/`): Save (Ctrl+S) in
   the Sections window; a stage with no sections has neither file. By hand: the toml; a look is a copy of `localdat`.
-- Lines of a stage, `stage_lines/<id>/lines.base`, `lines.toml` and `lines.laid` (what the road lines laid at the last Apply, a course file, which hand work is told from; not needed to open the stage): with the course, when the stage has lines. Not by
+- Lines of a stage, `stage_lines/<id>/lines.base`, `lines.toml` and `lines.laid` (what the road lines laid at the last Apply, a course file, which hand work is told from): with the course, when the stage has lines. Not by
   hand: the first line of `lines.toml` is a check number of the course. A wall line with a pattern of pictures along it has a `pattern` table in its settings
   (the columns, the textures of the columns after the first by layer, and the orders of the pictures).
 - Reference pictures are not written into a mod at all: they may hold personal things, so the editor keeps the list and

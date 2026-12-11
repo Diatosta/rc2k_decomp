@@ -19,6 +19,8 @@ pub enum Material {
     Ice,
     Dust,
     Water,
+    /// Tarmac that is not a road (a car park, a town's ground).
+    Tarmac,
     /// A surface the road has (tarmac, gravel, dust, cattle grid): not drawn by its faces (a road is
     /// drawn from its line, in the style of the game's maps).
     Road,
@@ -33,7 +35,7 @@ impl Material {
     pub fn of_surface(kind: u8, is_road: bool) -> Self {
         match kind & 0xF {
             1 | 10 if is_road => Self::Road,
-            1 | 10 => Self::Other,
+            1 | 10 => Self::Tarmac,
             2 if is_road => Self::Road,
             6 if is_road => Self::Road,
             2 => Self::Gravel,
@@ -48,18 +50,20 @@ impl Material {
         }
     }
 
+    /// The colour of the surface on the map, as the game's own minimaps draw it: pale green
+    /// grass, a yellower green for rough ground, buff gravel and dust, brown mud, white snow,
+    /// blue water and grey town ground.
     pub fn colour(self) -> [u8; 3] {
         match self {
-            Self::Grass => LAND,
-            Self::Rough => [196, 218, 164],
-            Self::Gravel => [196, 178, 138],
-            Self::Mud => [140, 108, 74],
-            Self::Snow => [238, 242, 248],
-            Self::Ice => [196, 224, 238],
-            Self::Dust => [210, 190, 148],
-            Self::Water => [128, 176, 228],
-            Self::Road => LAND,
-            Self::Other => LAND,
+            Self::Grass | Self::Road | Self::Other => GRASS,
+            Self::Rough => [214, 224, 162],
+            Self::Gravel => [226, 212, 170],
+            Self::Mud => [176, 148, 108],
+            Self::Snow => [250, 250, 246],
+            Self::Ice => [214, 232, 242],
+            Self::Dust => [232, 218, 176],
+            Self::Water => [150, 192, 226],
+            Self::Tarmac => [208, 206, 198],
         }
     }
 
@@ -81,6 +85,8 @@ pub struct Patch {
     pub count: usize,
     pub material: Material,
     pub height: f64,
+    /// How high each corner is, in metres (the height field the contours come from).
+    pub heights: [f64; 4],
 }
 
 /// Which pixel a place of the stage is: x along x, z up the picture.
@@ -137,8 +143,10 @@ pub const SIDE_ROAD: RoadStyle = RoadStyle {
     body_radius: 0.6,
 };
 
-/// The colour of the land: the paper of the game's maps.
+/// The colour of the land where the stage has none: the paper of the game's maps.
 pub const LAND: [u8; 3] = [228, 234, 190];
+/// Open grass, the pale green of the game's maps.
+pub const GRASS: [u8; 3] = [204, 224, 160];
 
 /// A picture of `size` pixels being drawn into: its colours, and where a face or a line has been
 /// drawn (what the menu picture keeps and fades the rest of).
@@ -149,6 +157,8 @@ pub struct Raster {
     pub covered: Vec<bool>,
     /// How much wider than the styles say lines are drawn (a map that is shrunk to the page).
     pub line_scale: f64,
+    /// How far apart the stamps of a line are, in pixels.
+    pub step: f64,
 }
 
 impl Raster {
@@ -158,6 +168,7 @@ impl Raster {
             rgb: vec![colour; size[0] * size[1]],
             covered: vec![false; size[0] * size[1]],
             line_scale: 1.0,
+            step: STEP,
         }
     }
 
@@ -170,6 +181,12 @@ impl Raster {
             self.rgb[at][k] =
                 ((u32::from(under[k]) * (255 - o) + u32::from(colour[k]) * o + 127) / 255) as u8;
         }
+    }
+
+    /// A pixel mixed with `colour` by `cover` of 1.
+    pub fn tint(&mut self, x: usize, y: usize, colour: [u8; 3], cover: f64) {
+        self.mix(x, y, colour, (cover.clamp(0.0, 1.0) * 255.0).round() as u8);
+        self.covered[y * self.size[0] + x] = true;
     }
 
     /// A disc of `radius` pixels at the pixel place `at`, mixed in by `opacity`.
@@ -247,7 +264,7 @@ impl Raster {
         for pair in path.windows(2) {
             let (a, b) = (pair[0], pair[1]);
             let length = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
-            let n = ((length / STEP).ceil() as usize).max(1);
+            let n = ((length / self.step).ceil() as usize).max(1);
             for k in 0..n {
                 let t = k as f64 / n as f64;
                 self.disc(
@@ -285,6 +302,16 @@ impl Raster {
     /// The patches, land first and the road faces last, each a filled face (a face smaller than a
     /// pixel is still marked, so a road narrower than a pixel is a line of dots).
     pub fn patches(&mut self, view: &View, patches: &[Patch]) {
+        self.patches_where(view, patches, |_| true);
+    }
+
+    /// The patches whose material `keep` says yes to, drawn as `patches` does.
+    pub fn patches_where(
+        &mut self,
+        view: &View,
+        patches: &[Patch],
+        keep: impl Fn(Material) -> bool,
+    ) {
         let mut order: Vec<&Patch> = patches.iter().collect();
         order.sort_by(|a, b| {
             a.material
@@ -292,7 +319,10 @@ impl Raster {
                 .cmp(&b.material.rank())
                 .then(a.height.total_cmp(&b.height))
         });
-        for patch in order.into_iter().filter(|p| p.material != Material::Road) {
+        for patch in order
+            .into_iter()
+            .filter(|p| p.material != Material::Road && keep(p.material))
+        {
             let c: Vec<[f64; 2]> = patch.corners[..patch.count]
                 .iter()
                 .map(|&p| view.pixel(p))
@@ -319,6 +349,98 @@ impl Raster {
         }
     }
 
+    /// A capsule (the pixels within `radius` of the segment `a` to `b`, round at both ends) filled
+    /// with `colour`.
+    pub fn capsule(&mut self, a: [f64; 2], b: [f64; 2], radius: f64, colour: [u8; 3]) {
+        if self.size[0] == 0 || self.size[1] == 0 {
+            return;
+        }
+        let low = |v: f64| v.floor().max(0.0) as usize;
+        let (x0, y0) = (low(a[0].min(b[0]) - radius), low(a[1].min(b[1]) - radius));
+        let x1 = ((a[0].max(b[0]) + radius).ceil().max(0.0) as usize).min(self.size[0] - 1);
+        let y1 = ((a[1].max(b[1]) + radius).ceil().max(0.0) as usize).min(self.size[1] - 1);
+        let along = [b[0] - a[0], b[1] - a[1]];
+        let length2 = along[0] * along[0] + along[1] * along[1];
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                let p = [x as f64 + 0.5 - a[0], y as f64 + 0.5 - a[1]];
+                let t = if length2 > 0.0 {
+                    ((p[0] * along[0] + p[1] * along[1]) / length2).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                let (dx, dy) = (p[0] - along[0] * t, p[1] - along[1] * t);
+                if dx * dx + dy * dy <= radius * radius {
+                    let at = y * self.size[0] + x;
+                    self.rgb[at] = colour;
+                    self.covered[at] = true;
+                }
+            }
+        }
+    }
+
+    /// The picture blurred by a box of `radius` pixels each way (twice over, so the soft edge
+    /// is bell-shaped): the colours of the land run into each other as a printed map's do.
+    pub fn blur(&mut self, radius: usize) {
+        let [w, h] = self.size;
+        if radius == 0 || w == 0 || h == 0 {
+            return;
+        }
+        for _ in 0..2 {
+            let mut line: Vec<[u8; 3]> = Vec::new();
+            for y in 0..h {
+                line.clear();
+                line.extend_from_slice(&self.rgb[y * w..(y + 1) * w]);
+                box_row(&line, &mut self.rgb[y * w..(y + 1) * w], radius, w);
+            }
+            let mut column: Vec<[u8; 3]> = vec![[0; 3]; h];
+            let mut out: Vec<[u8; 3]> = vec![[0; 3]; h];
+            for x in 0..w {
+                for y in 0..h {
+                    column[y] = self.rgb[y * w + x];
+                }
+                box_row(&column, &mut out, radius, h);
+                for y in 0..h {
+                    self.rgb[y * w + x] = out[y];
+                }
+            }
+        }
+    }
+
+    /// The picture shrunk by `factor` each way: every pixel the average of its block, in linear
+    /// light so that a thin line's edge pixels are as light as the line's coverage says.
+    pub fn downsample(&self, factor: usize) -> Raster {
+        let size = [self.size[0] / factor, self.size[1] / factor];
+        let mut out = Raster::filled(size, [0; 3]);
+        out.line_scale = self.line_scale;
+        let table = linear_table();
+        let weight = 1.0 / (factor * factor) as f32;
+        for y in 0..size[1] {
+            for x in 0..size[0] {
+                let mut sum = [0.0f32; 3];
+                let mut covered = false;
+                for sy in 0..factor {
+                    let row = (y * factor + sy) * self.size[0] + x * factor;
+                    for sx in 0..factor {
+                        let c = self.rgb[row + sx];
+                        for k in 0..3 {
+                            sum[k] += table[usize::from(c[k])];
+                        }
+                        covered |= self.covered[row + sx];
+                    }
+                }
+                let at = y * size[0] + x;
+                out.rgb[at] = [
+                    encode(sum[0] * weight),
+                    encode(sum[1] * weight),
+                    encode(sum[2] * weight),
+                ];
+                out.covered[at] = covered;
+            }
+        }
+        out
+    }
+
     /// The roads (stage places) drawn in the `SIDE_ROAD` style.
     pub fn roads(&mut self, view: &View, roads: &[Vec<[f64; 2]>]) {
         let paths: Vec<Vec<[f64; 2]>> = roads
@@ -335,6 +457,55 @@ impl Raster {
     }
 }
 
+/// `src` averaged over a window of `radius` either side (the edges repeat), into `out`.
+fn box_row(src: &[[u8; 3]], out: &mut [[u8; 3]], radius: usize, n: usize) {
+    let r = radius as i64;
+    let width = (2 * r + 1) as u32;
+    let at = |i: i64| src[i.clamp(0, n as i64 - 1) as usize];
+    let mut sum = [0u32; 3];
+    for i in -r..=r {
+        let c = at(i);
+        for k in 0..3 {
+            sum[k] += u32::from(c[k]);
+        }
+    }
+    for i in 0..n as i64 {
+        for k in 0..3 {
+            out[i as usize][k] = ((sum[k] + width / 2) / width) as u8;
+        }
+        let (gone, come) = (at(i - r), at(i + r + 1));
+        for k in 0..3 {
+            sum[k] = sum[k] + u32::from(come[k]) - u32::from(gone[k]);
+        }
+    }
+}
+
+/// An sRGB byte's linear light.
+fn linear_table() -> &'static [f32; 256] {
+    static TABLE: std::sync::OnceLock<[f32; 256]> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| {
+        std::array::from_fn(|n| {
+            let c = n as f32 / 255.0;
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                crate::math::portable::powf((c + 0.055) / 1.055, 2.4)
+            }
+        })
+    })
+}
+
+/// A linear light as an sRGB byte.
+fn encode(linear: f32) -> u8 {
+    let l = linear.clamp(0.0, 1.0);
+    let c = if l <= 0.003_130_8 {
+        l * 12.92
+    } else {
+        1.055 * crate::math::portable::powf(l, 1.0 / 2.4) - 0.055
+    };
+    (c * 255.0 + 0.5) as u8
+}
+
 /// How far apart the stamps of a line are, in pixels.
 const STEP: f64 = 0.5;
 
@@ -348,6 +519,7 @@ mod tests {
             count,
             material,
             height: 0.0,
+            heights: [0.0; 4],
         }
     }
 
@@ -361,7 +533,7 @@ mod tests {
         assert_eq!(Material::of_surface(7, false), Material::Grass);
         assert_eq!(Material::of_surface(5, false), Material::Water);
         assert_eq!(Material::of_surface(1, true), Material::Road);
-        assert_eq!(Material::of_surface(1, false), Material::Other);
+        assert_eq!(Material::of_surface(1, false), Material::Tarmac);
         assert_eq!(Material::of_surface(2, false), Material::Gravel);
         assert_eq!(Material::of_surface(2, true), Material::Road);
         assert_eq!(Material::of_surface(12, false), Material::Snow);
@@ -387,7 +559,7 @@ mod tests {
             ],
         );
         let at = |x: usize, y: usize| raster.rgb[y * 100 + x];
-        assert_eq!(at(5, 95), LAND);
+        assert_eq!(at(5, 95), GRASS);
         assert_eq!(at(15, 85), Material::Water.colour());
         assert_eq!(at(60, 40), [0, 0, 0]);
         assert!(raster.covered[95 * 100 + 5] && !raster.covered[40 * 100 + 60]);
@@ -427,10 +599,10 @@ mod tests {
         assert_eq!(at(46, 20), ROUTE.body);
         assert_eq!(at(10, 100 - 41), SIDE_ROAD.body);
         assert_eq!(at(10, 100 - 41 - 2), SIDE_ROAD.edge);
-        assert_eq!(at(10, 100 - 70), LAND);
+        assert_eq!(at(10, 100 - 70), GRASS);
         // The glow tints the land beside the route and not the land far off.
-        assert_ne!(at(46 + 2, 20), LAND);
-        assert_eq!(at(46 + 9, 20), LAND);
+        assert_ne!(at(46 + 2, 20), GRASS);
+        assert_eq!(at(46 + 9, 20), GRASS);
     }
 
     #[test]

@@ -202,6 +202,22 @@ impl StageTimes {
         Ok(self)
     }
 
+    /// Why the times cannot follow the stage's race direction being reversed, if they cannot: the
+    /// fastest times and the rivals' own are times at timed places counted from the start, and the
+    /// places of the reversed road are not those of the road (the spacing starts at the other end),
+    /// so they cannot be mapped. The class times and the gap are for the whole stage and stay.
+    pub fn why_not_reversed(fastest_set: bool, rivals_set: bool) -> Option<String> {
+        let what = match (fastest_set, rivals_set) {
+            (false, false) => return None,
+            (true, false) => "the fastest times",
+            (false, true) => "the times set by hand for single rivals",
+            (true, true) => "the fastest times and the times set by hand for single rivals",
+        };
+        Some(format!(
+            "the stage's computer drivers' times include {what}, per timed place from the start, which cannot be mapped onto the reversed road's places: clear them in Stage details first (and type them again after)"
+        ))
+    }
+
     /// Whether nothing is set.
     pub fn is_empty(&self) -> bool {
         *self == StageTimes::default()

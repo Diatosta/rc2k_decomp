@@ -42,7 +42,7 @@ struct Running {
 struct Ready {
     inputs: Inputs,
     purpose: Purpose,
-    result: Result<Output, String>,
+    result: Result<Output, EditError>,
 }
 
 /// The editor's road builds: the one running and the one finished, if any.
@@ -77,21 +77,21 @@ impl RoadJobs {
     /// The finished build of these inputs for Apply, if there is one: `Some(Err)` is why it was
     /// refused. A finished build of other inputs (the roads changed while it ran) is dropped and
     /// told as a refusal.
-    pub(super) fn take_apply(&mut self, inputs: &Inputs) -> Option<Result<Output, String>> {
+    pub(super) fn take_apply(&mut self, inputs: &Inputs) -> Option<Result<Output, EditError>> {
         let ready = self
             .ready
             .take_if(|r| matches!(r.purpose, Purpose::Apply(_)))?;
         if ready.inputs == *inputs {
             Some(ready.result)
         } else {
-            Some(Err(
-                "the roads changed while they were being built: Apply again".to_owned(),
-            ))
+            Some(Err(EditError::new(
+                "the roads changed while they were being built: Apply again",
+            )))
         }
     }
 
     /// The finished preview build of these inputs, if there is one.
-    pub(super) fn take_preview(&mut self, inputs: &Inputs) -> Option<Result<Output, String>> {
+    pub(super) fn take_preview(&mut self, inputs: &Inputs) -> Option<Result<Output, EditError>> {
         let ready = self
             .ready
             .take_if(|r| r.purpose == Purpose::Preview && r.inputs == *inputs)?;
@@ -157,9 +157,7 @@ pub(super) fn poll(editor: &mut Editor) {
     let finished = match run.result.try_recv() {
         Ok(result) => Some(result),
         Err(TryRecvError::Empty) => None,
-        Err(TryRecvError::Disconnected) => Some(Err(EditError(
-            "the road build ended without an answer".to_owned(),
-        ))),
+        Err(TryRecvError::Disconnected) => Some(Err(EditError::ended_without_answer())),
     };
     let Some(result) = finished else { return };
     let Some(run) = jobs.running.take() else {
@@ -181,7 +179,7 @@ pub(super) fn poll(editor: &mut Editor) {
     jobs.ready = Some(Ready {
         inputs: run.inputs,
         purpose: run.purpose,
-        result: result.map_err(|e| e.0),
+        result,
     });
     if let Purpose::Apply(id) = run.purpose {
         super::lines::apply(editor, id);

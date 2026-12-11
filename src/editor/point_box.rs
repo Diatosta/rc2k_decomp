@@ -182,12 +182,12 @@ fn fields(ui: &Ui, editor: &mut Editor) {
     let mut settings = super::interface::settings();
     if editor.lines.point_box.focus && !settings.point_box_open {
         settings.point_box_open = true;
-        super::interface::change(settings);
+        super::interface::change(settings.clone());
     }
     if !settings.point_box_open {
         if tab(ui, place, &values.label) {
             settings.point_box_open = true;
-            super::interface::change(settings);
+            super::interface::change(settings.clone());
             editor.lines.point_box.focus = true;
         }
         return;
@@ -277,7 +277,7 @@ fn fields(ui: &Ui, editor: &mut Editor) {
                 edits.push(Edit::Width(metres));
             }
             // The picture turns by band, in one table of labels and combos.
-            if let Some(_table) = super::lines_over_ui::band(ui, "Picture turn") {
+            if let Some(_table) = super::lines_over_ui::band(ui, "box", "Picture turn") {
                 for (label, strip) in [
                     ("Verge", Strip::Verge),
                     ("Sidewalk", Strip::Sidewalk),
@@ -315,7 +315,7 @@ fn fields(ui: &Ui, editor: &mut Editor) {
     if !open {
         super::interface::change(UiSettings {
             point_box_open: false,
-            ..settings
+            ..settings.clone()
         });
     }
     editor.lines.point_box.drag = drag;

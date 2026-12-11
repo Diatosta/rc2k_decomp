@@ -15,12 +15,20 @@ use rc2k_core::stage_edit::road_over::{Fade, KERB_ANGLES};
 /// Width of the labels' column of a band's table, in font sizes.
 const LABEL_COLUMN: f32 = 8.0;
 
-/// The header of a band of looks (road, verge, sidewalk, ground), open unless it was folded (the
-/// window keeps that), and the two-column table under it: labels, then widgets. `None` when it is
+/// The header of a band of looks (road, verge, sidewalk, ground) of the panel's `context` (line,
+/// section or box), open unless it was folded (the interface settings keep that), and the two-column table under it: labels, then widgets. `None` when it is
 /// folded. The caller pushes an id of its own context, so that the same band of the Item panel and
 /// of the point's section are two.
-pub(super) fn band<'ui>(ui: &'ui Ui, title: &str) -> Option<TableToken<'ui>> {
-    if !ui.collapsing_header(title, TreeNodeFlags::DEFAULT_OPEN) {
+pub(super) fn band<'ui>(ui: &'ui Ui, context: &str, title: &str) -> Option<TableToken<'ui>> {
+    // Folded or unfolded as the interface settings have it; a click is kept there.
+    let name = format!("{context} {title}");
+    let was = super::interface::band_open(&name);
+    ui.set_next_item_open(was);
+    let open = ui.collapsing_header(title, TreeNodeFlags::empty());
+    if open != was {
+        super::interface::set_band_open(&name, open);
+    }
+    if !open {
         return None;
     }
     let table = ui.begin_table(title, 2)?;

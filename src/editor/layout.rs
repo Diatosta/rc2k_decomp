@@ -12,7 +12,7 @@ use super::state::{self, Editor, Target, Tool};
 use super::{help, item_panel};
 use crate::owners::Owners;
 use crate::platform::ffi::imgui::ui::{
-    Condition, ItemHoveredFlags, StyleColor, TreeNodeFlags, Ui, WindowFlags,
+    Condition, ItemHoveredFlags, MouseButton, StyleColor, TreeNodeFlags, Ui, WindowFlags,
 };
 use rc2k_core::stage_edit::camera_view;
 use rc2k_core::stage_edit::commands::Cmd;
@@ -215,6 +215,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
         super::boxsel::draw(ui, &screen, editor);
         super::inset::marks(ui, &screen, editor);
         super::status::draw_rings(ui, &screen, editor);
+        super::problem_spot::draw(ui, &screen, editor);
     }
     super::details_ui::refresh_base(o, editor);
     super::overview_map::prepare(o, editor);
@@ -960,6 +961,10 @@ fn status_bar(ui: &Ui, editor: &mut Editor, frame: &Frame) {
             };
             let shown = fitted(ui, line, room);
             ui.text_colored(colour, &shown);
+            // A refusal that names a place on a road line: a click shows it, a right click opens
+            // the history (any other message: a click opens the history).
+            let place = refused.and(editor.status.place);
+            let shown_place = place.is_some();
             // The whole line on hover when it was cut; a click opens the history.
             if ui.is_item_hovered() {
                 let cut = shown != line;
@@ -970,16 +975,30 @@ fn status_bar(ui: &Ui, editor: &mut Editor, frame: &Frame) {
                         ui.text(&full);
                         ui.separator();
                     }
-                    ui.text_disabled("Click: the messages so far");
+                    if shown_place {
+                        ui.text_disabled(
+                            "Click: show the problem | right click: the messages so far",
+                        );
+                    } else {
+                        ui.text_disabled("Click: the messages so far");
+                    }
                 });
             }
-            let opened = ui.is_item_clicked();
+            let show = shown_place && ui.is_item_clicked();
+            let opened = if shown_place {
+                ui.is_item_hovered() && ui.is_mouse_clicked(MouseButton::Right)
+            } else {
+                ui.is_item_clicked()
+            };
             if editor.unsaved() {
                 ui.same_line_with_pos(wide - ui.calc_text_size(mark)[0]);
                 ui.text_colored(UNSAVED, mark);
             }
             if opened {
                 editor.status.window = !editor.status.window;
+            }
+            if show && let Some(place) = place {
+                super::problem_spot::show_again(editor, place);
             }
             // The place under the mouse and the chosen road point at the right, the keys in the rest.
             let place = super::hover::text(editor);

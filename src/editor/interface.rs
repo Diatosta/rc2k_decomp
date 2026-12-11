@@ -6,7 +6,8 @@
 
 use crate::platform::ffi::imgui::ui::{StyleStackToken, StyleVar, Ui};
 use rc2k_core::stage_edit::ui_scale::{
-    COMPACT_PADDING, COMPACT_SPACING, LEAST_SCALE, MOST_SCALE, SHELF_GROUPS, UiSettings, WINDOWS,
+    BANDS, COMPACT_PADDING, COMPACT_SPACING, LEAST_SCALE, MOST_SCALE, SHELF_GROUPS, UiSettings,
+    WINDOWS,
 };
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
@@ -75,7 +76,7 @@ fn store() -> MutexGuard<'static, Option<Store>> {
 pub(super) fn settings() -> UiSettings {
     store()
         .as_ref()
-        .map_or_else(UiSettings::default, |s| s.settings)
+        .map_or_else(UiSettings::default, |s| s.settings.clone())
 }
 
 /// Whether the compact mode is on.
@@ -89,7 +90,7 @@ pub(super) fn change(settings: UiSettings) {
     let Some(store) = guard.as_mut() else {
         return;
     };
-    store.settings = settings;
+    store.settings = settings.clone();
     store.dragging = None;
     if store.refused.is_some() {
         return;
@@ -149,7 +150,10 @@ pub(super) fn remember(editor: &super::state::Editor) {
             set.with(&WINDOWS, name, open)
         });
     if windows != now.windows {
-        change(UiSettings { windows, ..now });
+        change(UiSettings {
+            windows,
+            ..now.clone()
+        });
     }
 }
 
@@ -164,7 +168,26 @@ pub(super) fn set_window_open(name: &str, open: bool) {
     let now = settings();
     let windows = now.windows.with(&WINDOWS, name, open);
     if windows != now.windows {
-        change(UiSettings { windows, ..now });
+        change(UiSettings {
+            windows,
+            ..now.clone()
+        });
+    }
+}
+
+/// The mod the new-stage form last put a stage into.
+pub(super) fn last_stage_mod() -> Option<String> {
+    settings().last_stage_mod
+}
+
+/// The mod a stage was just made in, kept to open the new-stage form on it next time.
+pub(super) fn set_last_stage_mod(id: &str) {
+    let now = settings();
+    if now.last_stage_mod.as_deref() != Some(id) {
+        change(UiSettings {
+            last_stage_mod: Some(id.to_owned()),
+            ..now
+        });
     }
 }
 
@@ -178,7 +201,24 @@ pub(super) fn set_group_open(title: &str, open: bool) {
     let now = settings();
     let shelf = now.shelf.with(&SHELF_GROUPS, title, open);
     if shelf != now.shelf {
-        change(UiSettings { shelf, ..now });
+        change(UiSettings {
+            shelf,
+            ..now.clone()
+        });
+    }
+}
+
+/// Whether the band of looks `name` (of `BANDS`) is unfolded.
+pub(super) fn band_open(name: &str) -> bool {
+    settings().bands.has(&BANDS, name)
+}
+
+/// The band of looks `name` unfolded or folded, and kept so.
+pub(super) fn set_band_open(name: &str, open: bool) {
+    let now = settings();
+    let bands = now.bands.with(&BANDS, name, open);
+    if bands != now.bands {
+        change(UiSettings { bands, ..now });
     }
 }
 
@@ -262,7 +302,7 @@ pub(super) fn group(ui: &Ui) {
             return;
         };
         (
-            store.settings,
+            store.settings.clone(),
             store.dragging.unwrap_or(store.settings.scale),
             store.refused.clone(),
             store.problem.clone(),
@@ -287,14 +327,14 @@ pub(super) fn group(ui: &Ui) {
     if released {
         change(UiSettings {
             scale: UiSettings::snapped(size),
-            ..now
+            ..now.clone()
         });
     }
     let mut follow = now.follow_height;
     if ui.checkbox("Follow the window's height", &mut follow) {
         change(UiSettings {
             follow_height: follow,
-            ..now
+            ..now.clone()
         });
     }
     if ui.is_item_hovered() {
@@ -305,7 +345,10 @@ pub(super) fn group(ui: &Ui) {
     }
     let mut compact = now.compact;
     if ui.checkbox("Compact", &mut compact) {
-        change(UiSettings { compact, ..now });
+        change(UiSettings {
+            compact,
+            ..now.clone()
+        });
     }
     if ui.is_item_hovered() {
         super::hint::tip(

@@ -47,8 +47,8 @@ use super::look::Look;
 use super::placement;
 use super::road_junction::LEAST_ANGLE;
 use super::road_line::{Band, Laid, LaidFace, V2, fixed_point};
-use super::road_looks::PictureTurn;
-use super::road_over::Fades;
+use super::road_looks::{self, PictureTurn};
+use super::road_over::{Fade, Fades};
 use crate::math::portable;
 use std::collections::HashMap;
 
@@ -530,10 +530,13 @@ pub(super) struct Looks {
     /// How the pictures of the verge, the sidewalk and the ground are turned against the road.
     pub verge_turn: PictureTurn,
     pub sidewalk_turn: [PictureTurn; 2],
+    pub kerb_turn: [PictureTurn; 2],
     pub ground_turn: PictureTurn,
     /// How the pictures over the strips fade (a junction's faces take the opacity in the middle of
     /// the fade).
     pub fades: Fades,
+    /// The fade of the picture over the sidewalk's top on each side (the positive offsets' first).
+    pub sidewalk_fade: [Fade; 2],
 }
 
 /// One line of a cross-section: its distance from the road's middle, its height, and the band that
@@ -665,6 +668,7 @@ impl Builder {
         look: Look,
         band: Band,
         want: Option<(V2, V2)>,
+        opacity: Option<&dyn Fn(&Vert) -> u8>,
     ) -> Result<(), EditError> {
         let mut ids: Vec<u32> = Vec::with_capacity(4);
         let mut kept: Vec<Vert> = Vec::with_capacity(4);
@@ -680,22 +684,6 @@ impl Builder {
             kept.pop();
         }
         if ids.len() < 3 {
-            return Ok(());
-        }
-        if band == Band::Kerb {
-            // A kerb's face stands upright, two-sided: it has no area seen from above and no side
-            // to face.
-            let corners = if ids.len() == 3 {
-                [ids[0], ids[1], ids[2], ids[2]]
-            } else {
-                [ids[0], ids[1], ids[3], ids[2]]
-            };
-            self.faces.push(LaidFace {
-                corners,
-                look,
-                band,
-                opacity: [0; 4],
-            });
             return Ok(());
         }
         let area = |r: &[Vert]| -> f64 {
@@ -739,8 +727,8 @@ impl Builder {
                     })
                     .map_or(0, |k| (k + 1) % 4);
                 let v = |m: usize| kept[(reflex + m) % 4];
-                self.face(&[v(0), v(1), v(2)], look, band, want)?;
-                return self.face(&[v(0), v(2), v(3)], look, band, want);
+                self.face(&[v(0), v(1), v(2)], look, band, want, opacity)?;
+                return self.face(&[v(0), v(2), v(3)], look, band, want, opacity);
             }
         }
         // The outline runs clockwise seen from above (x to the right, z up) for a face that faces up.
@@ -784,11 +772,41 @@ impl Builder {
             band,
             opacity: if look.second_texture == 0 {
                 [0; 4]
+            } else if let Some(of) = opacity {
+                // (The corners' order: the quad's 0, 1, 3, 2.)
+                if kept.len() == 3 {
+                    [of(&kept[0]), of(&kept[1]), of(&kept[2]), of(&kept[2])]
+                } else {
+                    [of(&kept[0]), of(&kept[1]), of(&kept[3]), of(&kept[2])]
+                }
             } else {
                 [self.over; 4]
             },
         });
         Ok(())
+    }
+
+    /// An upright kerb face with the corners as listed (a triangle when two are one place): its
+    /// picture is laid by `look`, the order of the corners being the face's own.
+    fn kerb_face(&mut self, listing: &[Vert], look: Look) {
+        let mut ids: Vec<u32> = Vec::with_capacity(4);
+        for v in listing {
+            let id = self.point(v);
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        let corners = match ids.len() {
+            4 => [ids[0], ids[1], ids[2], ids[3]],
+            3 => [ids[0], ids[1], ids[2], ids[2]],
+            _ => return,
+        };
+        self.faces.push(LaidFace {
+            corners,
+            look,
+            band: Band::Kerb,
+            opacity: [0; 4],
+        });
     }
 }
 
@@ -798,6 +816,24 @@ pub(super) struct LegStations {
 }
 
 impl Hub {
+    /// The leg a face of the hub's core lies along: the road that goes on through a hub of three
+    /// legs or more, else (a square corner) the leg the face is nearer in angle.
+    fn core_leg(&self, face: &[Vert]) -> usize {
+        if self.legs.len() != 2 {
+            return 0;
+        }
+        let n = face.len() as f64;
+        let at = [
+            face.iter().map(|v| v.at[0]).sum::<f64>() / n - self.centre[0],
+            face.iter().map(|v| v.at[1]).sum::<f64>() / n - self.centre[1],
+        ];
+        let along = |leg: usize| {
+            let d = self.legs[leg].dir();
+            at[0] * d[0] + at[1] * d[1]
+        };
+        usize::from(along(1) > along(0))
+    }
+
     fn near(&self, leg: usize) -> f64 {
         self.zones[leg].near
     }
@@ -1272,13 +1308,24 @@ impl Hub {
             };
             for (m, w) in positions.windows(2).enumerate() {
                 let band = Self::line_at(station, si, w[0]).band;
+                // Where this band lies in its cross-section band (a wide one is cut in parts), for
+                // the fade of the picture over it: nothing to the road's side, whole beyond.
+                let first = w[0].floor();
+                let shares = (w[0] - first, w[1] - first);
+                let sharp = band == Band::Sidewalk
+                    && (matches!(turns[m], Turn::Sharp { .. })
+                        || matches!(turns[m + 1], Turn::Sharp { .. }));
                 let rings = if band == Band::Kerb {
                     strip_raw(&chains[m], &chains[m + 1])
+                } else if sharp {
+                    strip(&chains[m], &chains[m + 1])
                 } else {
                     into_quads(strip(&chains[m], &chains[m + 1]))
                 };
                 for ring in rings {
-                    let leg = if ring.iter().all(|v| v.key.0 == FROM) {
+                    let leg = if band == Band::Sidewalk {
+                        leg_of(&ring, i, j, corner)
+                    } else if ring.iter().all(|v| v.key.0 == FROM) {
                         i
                     } else if ring.iter().all(|v| v.key.0 == TO) {
                         j
@@ -1286,31 +1333,104 @@ impl Hub {
                         corner
                     };
                     let side = if leg == i { si } else { sj };
-                    let (look, turn) = match band {
-                        Band::Kerb => (looks[leg].kerb[side], PictureTurn::default()),
-                        Band::Sidewalk => {
-                            (looks[leg].sidewalk[side], looks[leg].sidewalk_turn[side])
+                    let along_leg = |part: u8| match part {
+                        FROM => !self.legs[i].forward,
+                        TO => self.legs[j].forward,
+                        _ => {
+                            if corner == i {
+                                !self.legs[i].forward
+                            } else {
+                                self.legs[j].forward
+                            }
                         }
-                        Band::Road | Band::Verge => (looks[leg].verge, looks[leg].verge_turn),
-                        _ => (looks[leg].ground, looks[leg].ground_turn),
+                    };
+                    if band == Band::Kerb {
+                        let base = if side == 0 {
+                            road_looks::ROAD_SIDE_ORDER
+                        } else {
+                            road_looks::FAR_SIDE_ORDER
+                        };
+                        let order = looks[leg].kerb_turn[side].order_in_face(base);
+                        let look = Look {
+                            kind: placement::kind_with_order(looks[leg].kerb[side].kind, order),
+                            ..looks[leg].kerb[side]
+                        };
+                        if let [f0, f1, t1, t0] = ring[..] {
+                            // As the strip lists a kerb: the top's corners then the foot's, along
+                            // the road's way (the foot's then the top's on the other side).
+                            let with_way = along_leg(f0.key.0);
+                            let (a0, a1, b0, b1) = if with_way {
+                                (t0, t1, f0, f1)
+                            } else {
+                                (t1, t0, f1, f0)
+                            };
+                            if side == 0 {
+                                b.kerb_face(&[a0, a1, b0, b1], look);
+                            } else {
+                                b.kerb_face(&[b0, b1, a0, a1], look);
+                            }
+                        } else {
+                            b.kerb_face(&ring, look);
+                        }
+                        continue;
+                    }
+                    let (look, turn, fade) = match band {
+                        Band::Sidewalk => (
+                            looks[leg].sidewalk[side],
+                            looks[leg].sidewalk_turn[side],
+                            looks[leg].sidewalk_fade[side],
+                        ),
+                        Band::Road | Band::Verge => (
+                            looks[leg].verge,
+                            looks[leg].verge_turn,
+                            looks[leg].fades.verge,
+                        ),
+                        _ => (
+                            looks[leg].ground,
+                            looks[leg].ground_turn,
+                            looks[leg].fades.ground,
+                        ),
                     };
                     let band = if band == Band::Road {
                         Band::Verge
                     } else {
                         band
                     };
-                    let want = if band == Band::Kerb {
-                        None
-                    } else {
-                        turned_directions(&chains[0], &ring, side == 0, band, turn)
+                    // A picture follows its own leg's edge round a sharp corner.
+                    let own: Vec<Vert>;
+                    let edge: &[Vert] = match ring.iter().map(|v| v.key.0).min() {
+                        Some(part) if sharp && ring.iter().all(|v| v.key.0 == part) => {
+                            own = chains[0]
+                                .iter()
+                                .filter(|v| v.key.0 == part)
+                                .copied()
+                                .collect();
+                            &own
+                        }
+                        _ => &chains[0],
                     };
-                    let fade = if matches!(band, Band::Ground) {
-                        looks[leg].fades.ground
-                    } else {
-                        looks[leg].fades.verge
+                    let want = turned_directions(edge, &ring, side == 0, band, turn);
+                    let near = fade.at(false);
+                    let span = fade.at(true);
+                    let sidewalk = band == Band::Sidewalk;
+                    let of = |v: &Vert| -> u8 {
+                        if !sidewalk {
+                            return fade.middle();
+                        }
+                        let on = |chain: &[Vert]| {
+                            chain
+                                .iter()
+                                .any(|c| same_key(c.key, v.key) && same_place(c, v))
+                        };
+                        let share = if on(&chains[m + 1]) && !on(&chains[m]) {
+                            shares.1
+                        } else {
+                            shares.0
+                        };
+                        (f64::from(near) + (f64::from(span) - f64::from(near)) * share).round()
+                            as u8
                     };
-                    b.over = fade.middle();
-                    b.face(&ring, look, band, want)?;
+                    b.face(&ring, look, band, want, Some(&of))?;
                 }
             }
             // The road's edge between the two near mouths, and where in it each leg's part ends: at
@@ -1350,7 +1470,10 @@ impl Hub {
         }
         // The road: each leg's part between its near mouth and its throat, and the core between the
         // throats.
-        let mut road: Vec<Vec<Vert>> = Vec::new();
+        // Each part's faces lie along the road they continue: a leg's part along its leg, the core of
+        // a hub along the road that goes on through it, and the two halves of a square corner's
+        // core, split at its diagonal, each along its own leg.
+        let mut road: Vec<(usize, Vec<Vec<Vert>>)> = Vec::new();
         for leg in 0..self.legs.len() {
             let mut ring: Vec<Vert> = Vec::new();
             for (gap, side) in self.gaps.iter().zip(&sides) {
@@ -1361,7 +1484,7 @@ impl Hub {
                     ring.extend(side[1].iter().copied());
                 }
             }
-            road.extend(cut_up(&outline(ring), None));
+            road.push((leg, cut_up(&outline(ring), None)));
         }
         let core = outline(cores.concat());
         if !core.is_empty() {
@@ -1370,11 +1493,24 @@ impl Hub {
                 at: self.centre,
                 up: core.iter().map(|v| v.up).sum::<f64>() / core.len() as f64,
             };
-            road.extend(cut_up(&core, Some(hub)));
+            let mut halves: Vec<(usize, Vec<Vec<Vert>>)> = Vec::new();
+            for face in cut_up(&core, Some(hub)) {
+                let leg = self.core_leg(&face);
+                match halves.iter_mut().find(|h| h.0 == leg) {
+                    Some(h) => h.1.push(face),
+                    None => halves.push((leg, vec![face])),
+                }
+            }
+            road.extend(halves);
         }
         b.over = looks.first().map_or(0, |l| l.fades.road.middle());
-        for ring in into_quads(road) {
-            b.face(&ring, road_look, Band::Road, None)?;
+        let tagged: Vec<(usize, Vec<Vert>)> = road
+            .into_iter()
+            .flat_map(|(leg, faces)| faces.into_iter().map(move |f| (leg, f)))
+            .collect();
+        for (leg, ring) in into_quads_tagged(tagged, self.legs.len() == 2) {
+            let want = road_picture(self.legs[leg].tangent, road_look);
+            b.face(&ring, road_look, Band::Road, want, None)?;
         }
         Ok(Laid {
             points: b.points,
@@ -1386,6 +1522,25 @@ impl Hub {
             stations: Vec::new(),
         })
     }
+}
+
+/// Where the picture of a road face lies when it lies along a road that runs along `tangent` (the
+/// way of larger ways): its right and down, as the road's own strip lays its faces with the picture's
+/// order `look` has.
+pub(super) fn road_picture(tangent: V2, look: Look) -> Option<(V2, V2)> {
+    let side = [-tangent[1], tangent[0]];
+    let at = |along: f64, across: f64| -> Point {
+        fixed_point(
+            [
+                100.0 + tangent[0] * along + side[0] * across,
+                100.0 + tangent[1] * along + side[1] * across,
+            ],
+            0.0,
+        )
+    };
+    // The strip lists a road face's corners as its right edge's two (along the way), then its left's.
+    let corners = [at(0.0, 4.0), at(8.0, 4.0), at(0.0, -4.0), at(8.0, -4.0)];
+    placement::directions_of(look.kind & 7, corners)
 }
 
 /// Where the picture of a strip's face lies: its right and down on the ground `ring` beside the road's edge
@@ -1540,6 +1695,19 @@ fn quad_score(ring: &[Vert; 4]) -> Option<f64> {
 /// The faces with their triangles joined in pairs into quadrilaterals where two that share an edge
 /// make a good one, the squarest pairs first.
 fn into_quads(faces: Vec<Vec<Vert>>) -> Vec<Vec<Vert>> {
+    into_quads_tagged(faces.into_iter().map(|f| ((), f)).collect(), false)
+        .into_iter()
+        .map(|(_, f)| f)
+        .collect()
+}
+
+/// `into_quads` for faces that each carry a tag: a pair of triangles takes the first's, and with
+/// `same` only triangles with one tag are paired.
+fn into_quads_tagged<T: Copy + PartialEq>(
+    tagged: Vec<(T, Vec<Vert>)>,
+    same: bool,
+) -> Vec<(T, Vec<Vert>)> {
+    let (tags, faces): (Vec<T>, Vec<Vec<Vert>>) = tagged.into_iter().unzip();
     let mut pairs: Vec<(f64, usize, usize, [Vert; 4])> = Vec::new();
     for (m, first) in faces.iter().enumerate() {
         if first.len() != 3 {
@@ -1562,6 +1730,9 @@ fn into_quads(faces: Vec<Vec<Vert>>) -> Vec<Vec<Vert>> {
                 }
                 found
             };
+            if same && tags[m] != tags[n] {
+                continue;
+            }
             let (Some(a), Some(c)) = (alone(first, second), alone(second, first)) else {
                 continue;
             };
@@ -1584,9 +1755,9 @@ fn into_quads(faces: Vec<Vec<Vert>>) -> Vec<Vec<Vert>> {
     let mut out = Vec::with_capacity(faces.len());
     for (k, face) in faces.into_iter().enumerate() {
         match joined[k] {
-            Some(ring) => out.push(ring.to_vec()),
+            Some(ring) => out.push((tags[k], ring.to_vec())),
             None if taken[k] => {}
-            None => out.push(face),
+            None => out.push((tags[k], face)),
         }
     }
     out
@@ -1715,6 +1886,26 @@ fn strip(inner: &[Vert], outer: &[Vert]) -> Vec<Vec<Vert>> {
         .collect()
 }
 
+/// The leg a face laid round a gap follows: the one all its corners (the places it has more than
+/// once aside) are on, else the gap's `corner` leg.
+fn leg_of(ring: &[Vert], i: usize, j: usize, corner: usize) -> usize {
+    let mut parts = ring
+        .iter()
+        .enumerate()
+        .filter(|(n, v)| {
+            ring.iter()
+                .enumerate()
+                .all(|(m, o)| m == *n || !same_place(v, o) || o.key.0 == v.key.0)
+        })
+        .map(|(_, v)| v.key.0);
+    let first = parts.next();
+    match first {
+        Some(FROM) if parts.all(|p| p == FROM) => i,
+        Some(TO) if parts.all(|p| p == TO) => j,
+        _ => corner,
+    }
+}
+
 /// The faces between two lines of vertices as `strip` makes them, each as it comes (a kerb's
 /// faces stand upright or lean, and have no worth-while area seen from above).
 fn strip_raw(inner: &[Vert], outer: &[Vert]) -> Vec<Vec<Vert>> {
@@ -1748,4 +1939,28 @@ fn strip_raw(inner: &[Vert], outer: &[Vert]) -> Vec<Vec<Vert>> {
         out.push(ring);
     }
     out
+}
+
+#[cfg(test)]
+mod picture_tests {
+    use super::*;
+
+    #[test]
+    fn a_road_picture_runs_along_the_way_it_is_laid_for() {
+        let look = Look::default();
+        for tangent in [[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0], [0.6, 0.8]] {
+            let (u, v) = road_picture(tangent, look).expect("a road face has axes");
+            // The picture's right or its down runs along the road, the other across it.
+            let along = |d: V2| (d[0] * tangent[0] + d[1] * tangent[1]).abs();
+            assert!(
+                (along(u) > 0.99 && along(v) < 0.01) || (along(v) > 0.99 && along(u) < 0.01),
+                "{tangent:?}: {u:?} {v:?}"
+            );
+        }
+        // Turned a quarter, the same road's picture runs the other way.
+        assert_ne!(
+            road_picture([1.0, 0.0], look),
+            road_picture([0.0, 1.0], look)
+        );
+    }
 }

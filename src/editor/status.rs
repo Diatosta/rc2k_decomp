@@ -8,6 +8,7 @@ use super::state::Editor;
 use crate::platform::ffi::imgui::ui::{Condition, Ui, WindowFlags};
 use rc2k_core::stage_edit::image::Point;
 use rc2k_core::stage_edit::message_log::MessageLog;
+use rc2k_core::stage_edit::trouble::Where;
 use std::time::{Duration, Instant};
 
 /// How long a refusal stays beside the mouse, and the last part of it in which it fades.
@@ -37,6 +38,8 @@ pub(super) struct Status {
     pub toast: Option<Toast>,
     /// The places the refusal on show is about (ringed in the view while it shows).
     pub rings: Vec<Point>,
+    /// The place on a road line the last refusal is about.
+    pub place: Option<Where>,
     /// How many refusals there have been (a step that may refuse sees whether it did).
     pub refusals: u32,
 }
@@ -49,8 +52,9 @@ fn clock() -> [u8; 3] {
 
 impl Status {
     /// An attempt that did not happen.
-    pub fn refused(&mut self, why: &str) {
-        self.log.push(clock(), why, true);
+    pub fn refused(&mut self, why: &str, place: Option<Where>) {
+        self.log.push_at(clock(), why, true, place);
+        self.place = place;
         self.log.saw(why);
         self.toast = Some(Toast {
             text: why.to_owned(),
@@ -208,11 +212,23 @@ pub(super) fn window(ui: &Ui, editor: &mut Editor, frame: &Frame) {
             ));
             ui.separator();
             let _wrap = ui.push_text_wrap_pos(0.0);
-            for entry in editor.status.log.newest_first() {
+            let mut again = None;
+            for (n, entry) in editor.status.log.newest_first().enumerate() {
+                let _id = ui.push_id(n as i32);
                 ui.text_colored(TIME, entry.time());
                 ui.same_line();
                 let colour = if entry.refused { REFUSED } else { MESSAGE };
                 ui.text_colored(colour, &entry.text);
+                // A refusal about a place on a road line: its place is shown again from here.
+                if let Some(place) = entry.place {
+                    ui.same_line();
+                    if ui.small_button("Show the problem") {
+                        again = Some(place);
+                    }
+                }
+            }
+            if let Some(place) = again {
+                super::problem_spot::show_again(editor, place);
             }
         });
     if !open {

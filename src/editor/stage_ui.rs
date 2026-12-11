@@ -4,7 +4,14 @@
 use super::layout::Frame;
 use super::state::{Editor, NewKind, Target};
 use crate::platform::ffi::imgui::ui::{Condition, Ui, WindowFlags};
+use rc2k_core::mods::id::ModId;
+use rc2k_core::mods::manifest::Manifest;
+use rc2k_core::stage_edit::mod_choice::{self, ModEntry};
+use rc2k_core::stage_edit::mod_folder::made_by_editor;
 use rc2k_core::stage_edit::new_stage::{LEAST_SPAN, MOST_SPAN};
+
+/// The list's entry for a mod that is not there yet.
+const NEW_MOD: &str = "(a new mod...)";
 
 /// The room a field's label has at the right of it, in font sizes.
 const LABEL_EMS: f32 = 11.0;
@@ -43,6 +50,7 @@ pub(super) fn form_applies(editor: &Editor) -> bool {
 /// for their labels there).
 pub(super) fn window(ui: &Ui, editor: &mut Editor, frame: &Frame) {
     if !editor.form.show {
+        editor.form.mods_read = false;
         return;
     }
     if !form_applies(editor) {
@@ -113,12 +121,7 @@ fn form(ui: &Ui, editor: &mut Editor) {
             NewKind::Copy
         };
     }
-    ui.input_text("Mod", &mut editor.mod_id).build();
-    super::hint::note(
-        ui,
-        "The mod the stage goes into.",
-        "The mod the stage goes into (the tool shelf's Mod field is this one); one that is not there is made.",
-    );
+    mod_choice_fields(ui, editor);
     ui.input_text("Stage name", &mut editor.form.name).build();
     ui.input_text("Shown as", &mut editor.form.display).build();
     if editor.form.kind == NewKind::Flat {
@@ -146,5 +149,95 @@ fn form(ui: &Ui, editor: &mut Editor) {
         .then_some("name the stage first (Stage name)");
     if super::greyed::unless(ui, create_off, || ui.button("Create the stage in the mod")) {
         editor.form.create = true;
+    }
+}
+
+/// The mods in the mods folder the editor can write into: the folders with a manifest it can read.
+fn installed_mods() -> Vec<ModEntry> {
+    let Ok(root) = super::save::mods_root() else {
+        return Vec::new();
+    };
+    let Ok(folders) = std::fs::read_dir(&root) else {
+        return Vec::new();
+    };
+    let found = folders
+        .filter_map(Result::ok)
+        .filter(|f| f.path().is_dir())
+        .filter_map(|f| {
+            let id = f.file_name().into_string().ok()?;
+            ModId::new(&id).ok()?;
+            let text = super::save::read_text_limited(
+                &f.path().join("mod.toml"),
+                rc2k_core::mods::MOST_MANIFEST_BYTES as u64,
+            )
+            .ok()?;
+            let manifest = Manifest::parse(&text).ok()?;
+            Some(ModEntry {
+                id,
+                name: manifest.name,
+                by_editor: made_by_editor(&text),
+            })
+        })
+        .collect();
+    mod_choice::ordered(found)
+}
+
+/// The Mod field: a list of the mods that are there (the last one the form put a stage into
+/// chosen first) and an entry for a new mod, whose id is then typed.
+fn mod_choice_fields(ui: &Ui, editor: &mut Editor) {
+    if !editor.form.mods_read {
+        editor.form.mods_read = true;
+        editor.form.mods = installed_mods();
+        let chosen = mod_choice::preselected(
+            &editor.form.mods,
+            super::interface::last_stage_mod().as_deref(),
+            &editor.mod_id,
+        );
+        editor.form.new_mod = chosen.is_none();
+        if let Some(n) = chosen {
+            editor.mod_id.clone_from(&editor.form.mods[n].id);
+        }
+    }
+    let mut labels: Vec<String> = editor.form.mods.iter().map(ModEntry::label).collect();
+    labels.push(NEW_MOD.to_owned());
+    let shown = if editor.form.new_mod {
+        editor.form.mods.len()
+    } else {
+        editor
+            .form
+            .mods
+            .iter()
+            .position(|m| m.id == editor.mod_id)
+            .unwrap_or(editor.form.mods.len())
+    };
+    let mut pick = shown;
+    if ui.combo_simple_string("Mod", &mut pick, &labels) && pick != shown {
+        match editor.form.mods.get(pick) {
+            Some(entry) => {
+                editor.form.new_mod = false;
+                editor.mod_id.clone_from(&entry.id);
+            }
+            None => {
+                editor.form.new_mod = true;
+                // A new mod needs an id of its own: not that of the mod that was chosen.
+                if editor.form.mods.iter().any(|m| m.id == editor.mod_id) {
+                    editor.mod_id.clear();
+                }
+            }
+        }
+    }
+    if pick == editor.form.mods.len() {
+        ui.input_text("New mod's id", &mut editor.mod_id).build();
+        super::hint::note(
+            ui,
+            "The id of the mod to make.",
+            "Lower-case letters, digits, - and _. The mod is made with the stage (the tool shelf's Mod field is this one).",
+        );
+    } else {
+        super::hint::note(
+            ui,
+            "The mod the stage goes into.",
+            "The mods in the mods folder (the ones the editor made first). A mod the editor did not make is asked about before the stage is written into it; a stage name the mod has already is refused.",
+        );
     }
 }

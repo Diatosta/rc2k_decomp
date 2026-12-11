@@ -15,6 +15,7 @@ pub mod install;
 pub mod online;
 pub mod pick;
 mod reload;
+pub mod road_surfaces;
 mod scan;
 pub mod stage_redirect;
 pub mod store;
@@ -1286,6 +1287,8 @@ pub struct ModStage {
     /// `mod:stage`.
     pub content_id: ContentId,
     pub def: StageDef,
+    /// Whether `def`'s length is the stage's route's (its manifest sets none).
+    pub length_from_route: bool,
     /// The behaviour fingerprint of the mod it comes from.
     pub fingerprint: Fingerprint,
     /// Whether the mod is an archive (its files are inside the `.zip`).
@@ -1340,6 +1343,7 @@ fn stages_in(folders: &[Folder], in_force: &[String], values: &Values) -> Vec<Mo
             accepted.stages.iter().map(move |def| ModStage {
                 content_id: def.content_id(&accepted.manifest.id),
                 def: def.clone(),
+                length_from_route: false,
                 fingerprint: fingerprint_in(accepted, values),
                 archive: accepted.archive,
                 under: under.to_owned(),
@@ -1362,7 +1366,20 @@ fn stages_in(folders: &[Folder], in_force: &[String], values: &Values) -> Vec<Mo
                 pictures: stage_pictures(accepted, def, values),
             })
         })
+        .map(with_route_length)
         .collect()
+}
+
+/// `stage` with the length of its route as its length when its manifest sets none: the page's
+/// extension, the fitted class times, the total and the rivals' times follow from it.
+fn with_route_length(mut stage: ModStage) -> ModStage {
+    if stage.def.details.length_m.is_none()
+        && let Some(metres) = road_surfaces::route_length_of(&stage)
+    {
+        stage.def.details.length_m = Some(metres);
+        stage.length_from_route = true;
+    }
+    stage
 }
 
 /// The stages of the mods in force in the menus, in the mods' order and each mod's by name.

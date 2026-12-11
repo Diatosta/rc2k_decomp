@@ -242,8 +242,8 @@ pub(super) fn probe_choose_point(editor: &mut Editor, n: usize, last: Option<usi
     }
 }
 
-/// A button of the Item panel pressed by the remote: `section` (Start a section here, at the
-/// chosen point), `leave-hand-work` (the checkbox of the Lines panel), `forget` (Forget these) or `pick TARGET` (a Pick... button, TARGET in kebab-case as `PickTarget::by_name`), `sides-differ` (the Sides differ box of the chosen point's section) or `give N`
+/// A button of the Item panel pressed by the remote: `reverse` (Reverse the race direction), `section` (Start a section here, at the
+/// chosen point), `forget` (Forget these), `sides-differ` (the Sides differ box of the chosen point's section) or `pick TARGET` (a Pick... button, TARGET in kebab-case as `PickTarget::by_name`) or `give N`
 /// (texture N clicked in the browser).
 pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
     if what == "section" {
@@ -261,9 +261,9 @@ pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
         });
         return format!("section started at point {}", k + 1);
     }
-    if what == "leave-hand-work" {
-        editor.leave_hand_work = !editor.leave_hand_work;
-        return format!("leave the hand work out: {}", editor.leave_hand_work);
+    if what == "reverse" {
+        super::commands::run(editor, Cmd::ReverseLine);
+        return editor.message.clone();
     }
     if what == "forget" {
         forget_carried(editor);
@@ -1187,7 +1187,9 @@ pub(super) fn build_made(editor: &Editor, id: u32) -> Result<(Made, Extras, Vec<
 pub(super) fn apply(editor: &mut Editor, id: u32) {
     let refusals = editor.status.refusals;
     apply_built(editor, id);
+    // A refusal that names its place is marked there; one that does not rings the line's points.
     if editor.status.refusals != refusals
+        && editor.status.place.is_none()
         && let Some(points) = editor.session.line(id).map(|l| l.points.clone())
     {
         let ground = ground_of(editor);
@@ -1294,7 +1296,7 @@ fn apply_road(editor: &mut Editor, line: &Line) {
     let output = match editor.lines.jobs.take_apply(&inputs) {
         Some(Ok(output)) => output,
         Some(Err(why)) => {
-            editor.refuse(format!("not applied: {why}"));
+            editor.refuse_at(format!("not applied: {}", why.0), why.1);
             return;
         }
         None => {
@@ -1328,11 +1330,6 @@ fn apply_road(editor: &mut Editor, line: &Line) {
         output.built,
         output.before,
         stored,
-        if editor.leave_hand_work {
-            road_apply::HandWork::Leave
-        } else {
-            road_apply::HandWork::Carry
-        },
     );
     // The stage as it is now, to give back when the Apply is undone.
     let snapshot = match snapshot_of(editor) {
@@ -1352,6 +1349,7 @@ fn apply_road(editor: &mut Editor, line: &Line) {
             return;
         }
     };
+    editor.lines.preview.set_place(None);
     let dropped = editor.apply_history.applied(snapshot);
     super::panel::sync_timeline(editor);
     editor
@@ -1366,7 +1364,6 @@ fn apply_road(editor: &mut Editor, line: &Line) {
     editor.rebase = Some(finished.file);
     editor.rebase_lines = finished.side;
     editor.keep_message = true;
-    editor.leave_hand_work = false;
     editor.carry_notes = laid.carried.unplaced;
     editor.carry_count = laid.carried.unplaced_count;
     editor.carry_stuck = laid.carried.stuck;
@@ -1675,19 +1672,20 @@ fn set_main(editor: &mut Editor, id: u32) {
     set_lines(editor, lines);
 }
 
-/// Why the line being edited cannot be turned round, if it cannot.
+/// Why the race direction of the line being edited cannot be reversed, if it cannot.
 pub(super) fn why_not_reversed(editor: &Editor) -> Option<String> {
     let Some(id) = editor.lines.current else {
         return Some("no line is chosen".to_owned());
     };
     let line = editor.session.lines().iter().find(|l| l.id == id)?;
-    line_tool::why_not_reversed(line)
+    line_tool::why_not_reversed(line).or_else(|| editor.details.why_not_reversed())
 }
 
-/// Turns the line being edited round (one step): its last point becomes its first.
+/// Reverses the race direction of the main road being edited (one step): its last point becomes
+/// its first.
 pub(super) fn reverse_current(editor: &mut Editor) {
     if let Some(why) = why_not_reversed(editor) {
-        editor.message = format!("the line is not turned round: {why}");
+        editor.message = format!("the race direction is not reversed: {why}");
         return;
     }
     edit(editor, |line, selected| {
@@ -2022,8 +2020,25 @@ fn pole_options(ui: &Ui, editor: &mut Editor, line: &Line, poles: Poles) {
 /// The settings of the road line: the three looks, the widths and the spacing of the splits.
 fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
     if road.main {
-        let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text("Main road: the stage's route, timed places, cameras and map are its.");
+        {
+            let _wrap = ui.push_text_wrap_pos(0.0);
+            ui.text("Main road: the stage's route, timed places, cameras and map are its.");
+        }
+        let why = super::commands::why_not(editor, Cmd::ReverseLine);
+        let off = ui.begin_disabled_with_cond(why.is_some());
+        if ui.button("Reverse the race direction##roadreverse") {
+            super::commands::run(editor, Cmd::ReverseLine);
+        }
+        drop(off);
+        if ui.is_item_hovered() {
+            match &why {
+                Some(why) => super::hint::tip(ui, format!("Not now: {why}")),
+                None => super::hint::tip(
+                    ui,
+                    "Turns the main road round: its last point becomes its first, so the start and the finish swap. The splits, checkpoints, cameras and route follow when the road is applied again; sections swap their sides and mirror their picture turns, and the kerb radii, fords, heights and gaps go with their points.",
+                ),
+            }
+        }
     } else {
         {
             let _wrap = ui.push_text_wrap_pos(0.0);
@@ -2044,22 +2059,6 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
                 ui,
                 "The stage has one main road (its route, timed places, cameras, map and the computer drivers' line); the road that is now the main one becomes secondary.",
             );
-        }
-        ui.same_line();
-        let why = super::commands::why_not(editor, Cmd::ReverseLine);
-        let off = ui.begin_disabled_with_cond(why.is_some());
-        if ui.button("Reverse the line##roadreverse") {
-            super::commands::run(editor, Cmd::ReverseLine);
-        }
-        drop(off);
-        if ui.is_item_hovered() {
-            match &why {
-                Some(why) => super::hint::tip(ui, format!("Not now: {why}")),
-                None => super::hint::tip(
-                    ui,
-                    "Turns the road round: its last point becomes its first, so the end that meets a road becomes the start (the kerb radius and the heights go with their points).",
-                ),
-            }
         }
     }
     {
@@ -2093,6 +2092,7 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
             WARNING,
             format!("The preview shows the last road that could be made; the road as it is now cannot: {why}"),
         );
+        super::problem_spot::button(ui, editor);
     }
     if editor.lines.preview.on
         && let Some(progress) = editor.lines.jobs.preview_progress()
@@ -2112,17 +2112,6 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
                 editor.apply_history.dropped(),
                 editor.apply_history.budget() >> 20
             ),
-        );
-    }
-    if editor.laid_reference.is_none() && line.built_from.is_some() {
-        let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_colored(
-            WARNING,
-            "This stage kept no record of what its roads laid: an Apply tells hand work from the roads built again now, so faces an older editor laid may show as hand work.",
-        );
-        ui.checkbox(
-            "Leave the stage's hand work out of the next Apply",
-            &mut editor.leave_hand_work,
         );
     }
     if editor.carry_count > 0 {
@@ -2154,10 +2143,7 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_colored(
             WARNING,
-            format!(
-                "{} junction(s) laid by claims where a curved hub was tried:",
-                editor.build_notes.len()
-            ),
+            format!("{} note(s) about junctions:", editor.build_notes.len()),
         );
         for note in &editor.build_notes {
             ui.text_colored(WARNING, format!("- {note}"));
@@ -2315,12 +2301,12 @@ fn road_bands(ui: &Ui, editor: &mut Editor, road: Road) {
         // The sidewalk's pictures are the sections' (the line's turns for them are what a section
         // starts with): its band sits between the verge and the ground.
         if n == 2
-            && let Some(_table) = band(ui, "Sidewalk")
+            && let Some(_table) = band(ui, "line", "Sidewalk")
         {
             turn(ui, editor, "Top turn", Strip::Sidewalk);
             turn(ui, editor, "Kerb turn", Strip::Kerb);
         }
-        let Some(_table) = band(ui, b.title) else {
+        let Some(_table) = band(ui, "line", b.title) else {
             continue;
         };
         texture_row(
@@ -2354,7 +2340,7 @@ fn section_bands(ui: &Ui, editor: &mut Editor, section: &RoadSection, set: SetSe
     use super::lines_over_ui::{band, fade_rows, over_rows, texture_row, turn_row};
     use rc2k_core::stage_edit::road_looks::Strip;
     let _id = ui.push_id("section bands");
-    if let Some(_table) = band(ui, "Road") {
+    if let Some(_table) = band(ui, "section", "Road") {
         texture_row(
             ui,
             editor,
@@ -2386,7 +2372,7 @@ fn section_bands(ui: &Ui, editor: &mut Editor, section: &RoadSection, set: SetSe
             set(editor, &|s| s.turns = s.turns.with(strip, turn));
         }
     };
-    if let Some(_table) = band(ui, "Verge") {
+    if let Some(_table) = band(ui, "section", "Verge") {
         texture_row(
             ui,
             editor,
@@ -2409,7 +2395,7 @@ fn section_bands(ui: &Ui, editor: &mut Editor, section: &RoadSection, set: SetSe
         turn(ui, editor, Strip::Verge);
     }
     // The section sets no ground picture (the line's is the ground's): its fade and turn are here.
-    if let Some(_table) = band(ui, "Ground") {
+    if let Some(_table) = band(ui, "section", "Ground") {
         if let Some(fade) = fade_rows(ui, "Ground", section.fades.ground) {
             set(editor, &|s| s.fades.ground = fade);
         }
@@ -2422,7 +2408,7 @@ fn section_bands(ui: &Ui, editor: &mut Editor, section: &RoadSection, set: SetSe
 fn sidewalk_band(ui: &Ui, editor: &mut Editor, section: &RoadSection, set: SetSection) {
     use super::lines_over_ui::{band, row};
     let _id = ui.push_id("section sidewalk band");
-    let Some(_table) = band(ui, "Sidewalk") else {
+    let Some(_table) = band(ui, "section", "Sidewalk") else {
         return;
     };
     row(ui, "Sides differ", || {
@@ -3185,6 +3171,7 @@ fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usi
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_colored(WARNING, format!("The road cannot be made as it is: {why}"));
+        super::problem_spot::button(ui, editor);
     }
     if ui.button("Remove the section") {
         edit(editor, |l, _| {

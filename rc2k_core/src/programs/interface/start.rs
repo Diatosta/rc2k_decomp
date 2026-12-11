@@ -5,7 +5,8 @@
 
 use crate::content::registry::Registry;
 use crate::menu::launch::{Choice, Launch, MOST_PLAYERS, Mode as LaunchMode, Stage, Then, Tune};
-use rc2k_program::action::{CourseRef, Environment, Mode, Modifiers, Rules, StartSpec};
+use crate::programs::race_setup::{CarSetup, RaceSetup, boosts_of, field_of, start_gauges};
+use rc2k_program::action::{CourseRef, Environment, Mode, Rules, StartSpec};
 
 /// The most players a race started by a spec has (the single rally's split screen).
 fn most_players(mode: Mode) -> u32 {
@@ -16,11 +17,12 @@ fn most_players(mode: Mode) -> u32 {
     }
 }
 
-/// The launch that starts `spec`. Refused, in words: an id the game has not, a mode the course may
-/// not be raced in, more players than the mode has, and every part of the description the engine
-/// does not apply yet (the course as a stage or a list of stages or a source, the cars' set-up,
-/// modifiers and start state, the conditions, the opponents, the rules).
-pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<Launch, String> {
+/// The launch that starts `spec`, and what the race asks of its cars and its field. Refused, in
+/// words: an id the game has not, a mode the course may not be raced in, more players than the
+/// mode has, a modifier, a start state or a field outside the game's limits (`race_setup`), and
+/// every part of the description the engine does not apply yet (the course as a stage or a list
+/// of stages or a source, the cars' set-up, the conditions, the rules).
+pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceSetup), String> {
     let mode = match spec.mode {
         Mode::SingleRally => LaunchMode::Single,
         Mode::TimeTrial => LaunchMode::TimeTrial,
@@ -60,6 +62,7 @@ pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<Launch, String
         ));
     }
     let mut cars: [Option<Choice>; MOST_PLAYERS as usize] = Default::default();
+    let mut setups = Vec::new();
     for (n, player) in spec.players.iter().enumerate() {
         if !player.car.is_empty() {
             let car = registry
@@ -70,23 +73,29 @@ pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<Launch, String
         if !player.setup.is_empty() {
             return Err("a car's set-up is not applied yet".into());
         }
-        if player.modifiers != Modifiers::NEUTRAL {
-            return Err("a car's modifiers are not applied yet".into());
-        }
-        if player.start_state.is_some() {
-            return Err("a car's start state is not applied yet".into());
-        }
+        let who = |why: String| format!("player {}: {why}", n + 1);
+        setups.push(CarSetup {
+            boosts: boosts_of(&player.modifiers).map_err(who)?,
+            start: match &player.start_state {
+                Some(state) => {
+                    start_gauges(state).map_err(|why| format!("player {}: {why}", n + 1))?
+                }
+                None => Vec::new(),
+            },
+        });
     }
     if spec.environment != Environment::default() {
         return Err("the weather, time of day, surface and laps are not applied yet".into());
     }
-    if spec.opponents.is_some() {
-        return Err("the opponents are not applied yet".into());
-    }
+    let field = spec
+        .opponents
+        .as_ref()
+        .map(|o| field_of(o, |id| registry.cars().iter().position(|c| c.id == id)))
+        .transpose()?;
     if spec.rules != Rules::default() {
         return Err("the rules are not applied yet".into());
     }
-    Ok(Launch {
+    let launch = Launch {
         mode,
         stage: Some(Stage::Place {
             rally: place,
@@ -100,14 +109,22 @@ pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<Launch, String
         players,
         seed: None,
         then: Then::Menus,
-    })
+    };
+    Ok((
+        launch,
+        RaceSetup {
+            token: spec.token,
+            cars: setups,
+            field,
+        },
+    ))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::content::registry::{GameCar, GameContent, GameStage, ModRows};
-    use rc2k_program::action::{Opponents, PlayerSpec, StartState};
+    use rc2k_program::action::{Modifiers, Opponents, PlayerSpec, StartState};
 
     fn registry() -> Registry {
         let game = GameContent {
@@ -158,7 +175,9 @@ mod tests {
         let registry = registry();
         let mut spec = spec();
         spec.players[0].car = id_of_car(&registry, 5);
-        let launch = launch_of(&spec, &registry).unwrap();
+        let (launch, setup) = launch_of(&spec, &registry).unwrap();
+        assert!(setup.is_plain());
+        assert_eq!(setup.token, 7);
         assert_eq!(launch.mode, LaunchMode::Single);
         assert_eq!(launch.stage, Some(Stage::Place { rally: 3, stage: 1 }));
         assert_eq!(launch.players, 1);
@@ -167,7 +186,7 @@ mod tests {
         assert_eq!(launch.then, Then::Menus);
         // No car named: the player's own.
         spec.players[0].car.clear();
-        assert_eq!(launch_of(&spec, &registry).unwrap().cars[0], None);
+        assert_eq!(launch_of(&spec, &registry).unwrap().0.cars[0], None);
         // Its own records key is allowed.
         spec.records_key = "game:2".into();
         assert!(launch_of(&spec, &registry).is_ok());
@@ -246,7 +265,7 @@ mod tests {
                     }),
                     ..ok(spec())
                 },
-                "opponents",
+                "1 to 7",
             ),
             (
                 StartSpec {
@@ -266,23 +285,75 @@ mod tests {
         let mut with = ok(spec());
         with.players[0].car = "game:no".into();
         assert!(launch_of(&with, &registry).unwrap_err().contains("car"));
+        let mut with = ok(spec());
+        with.players[0].setup.push((1, 2));
+        assert!(
+            launch_of(&with, &registry)
+                .unwrap_err()
+                .contains("not applied")
+        );
+    }
+
+    #[test]
+    fn a_start_state_modifiers_and_opponents_make_the_setup_and_a_bad_one_is_refused() {
+        let registry = registry();
+        let mut full = spec();
+        full.players[0].car = id_of_car(&registry, 5);
+        full.players[0].modifiers.power = 1100;
+        full.players[0].start_state = Some(StartState {
+            damage: vec![],
+            tyre_wear: Some([10, 20, 30, 40]),
+        });
+        full.opponents = Some(Opponents {
+            cars: vec![id_of_car(&registry, 2), id_of_car(&registry, 9)],
+            skill: 70,
+        });
+        let (_, setup) = launch_of(&full, &registry).unwrap();
+        assert!(!setup.is_plain());
+        assert_eq!(setup.cars[0].boosts.power, 1100);
+        assert_eq!(setup.cars[0].start.len(), 5);
+        assert_eq!(setup.field.as_ref().unwrap().cars, [2, 9]);
+        assert_eq!(setup.play_record().boosts.len(), 1);
+        // Each part alone makes the race another one.
         for change in [
-            |p: &mut PlayerSpec| p.setup.push((1, 2)),
-            |p: &mut PlayerSpec| p.modifiers.power = 1100,
-            |p: &mut PlayerSpec| {
-                p.start_state = Some(StartState {
+            |s: &mut StartSpec| s.players[0].modifiers.grip = 900,
+            |s: &mut StartSpec| {
+                s.players[0].start_state = Some(StartState {
                     damage: vec![],
-                    tyre_wear: None,
+                    tyre_wear: Some([1, 0, 0, 0]),
+                });
+            },
+            |s: &mut StartSpec| {
+                s.opponents = Some(Opponents {
+                    cars: vec!["game:1".into()],
+                    skill: 0,
                 });
             },
         ] {
-            let mut with = ok(spec());
-            change(&mut with.players[0]);
-            assert!(
-                launch_of(&with, &registry)
-                    .unwrap_err()
-                    .contains("not applied")
-            );
+            let mut one = spec();
+            one.players[0].car = id_of_car(&registry, 5);
+            change(&mut one);
+            assert!(!launch_of(&one, &registry).unwrap().1.is_plain());
         }
+        // Out of range, named by player and by what.
+        let mut bad = full.clone();
+        bad.players[0].modifiers.brakes = 2000;
+        let why = launch_of(&bad, &registry).unwrap_err();
+        assert!(
+            why.starts_with("player 1:") && why.contains("brakes"),
+            "{why}"
+        );
+        let mut bad = full.clone();
+        bad.players[0].modifiers.mass = 900;
+        assert!(launch_of(&bad, &registry).unwrap_err().contains("mass"));
+        let mut bad = full.clone();
+        bad.players[0].start_state = Some(StartState {
+            damage: vec![101; 51],
+            tyre_wear: None,
+        });
+        assert!(launch_of(&bad, &registry).unwrap_err().contains("0 to 100"));
+        let mut bad = full;
+        bad.opponents.as_mut().unwrap().skill = 101;
+        assert!(launch_of(&bad, &registry).unwrap_err().contains("skill"));
     }
 }
