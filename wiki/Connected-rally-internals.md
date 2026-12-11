@@ -61,7 +61,13 @@ would be streaks of the picture, a metre across and eight long. Behind a stage's
 floor lies from the
 first row, before the road's backdrop that stands behind it from the first metre: left out as far as the
 stage's own wall
-stands, it would leave a hole behind the wall through which the void shows. Behind the one backdrop the land rises in two
+stands, it would leave a hole behind the wall through which the void shows. Where the stage the road is nearer has a dense layer behind its tree wall (`Profile::dense`: the tall one-sided faces, kind without
+the two-sided bit, at the wall's place or behind it, at least 7 m tall and at least five of them; their commonest picture
+and its variants), the backdrop is stacked of those faces (as many as make the wall's height of the faces' own height, the
+variants going round the columns as a wall's do) instead of the wall's see-through rows, and where it is at least 7 m tall at both ends of a
+row no floor, hill or land is made beyond it: it is opaque. A stage end with a tree wall and no dense layer found keeps the
+wall's rows for the backdrop and the land beyond it, and the build's log says so on that end's look line.
+Behind the one backdrop the land rises in two
 stretches that close the view; there
 is no second backdrop. The land beyond the backdrop's foot (the 6 m behind it and the two 40 m stretches that rise) is made of large
 faces, and a face's picture is stretched over the whole face, which would make those pictures huge. Their pictures are
