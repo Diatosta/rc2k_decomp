@@ -34,6 +34,44 @@ fn store_course_header(course: &Course, header: &[u32; HEADER_WORDS]) {
     work.place_z = header[51];
 }
 
+/// Forgets what the cars knew of the course before it: each probe point's face (the ground search
+/// starts from it) and the probes' lists. The faces of a course loaded again with the editor's
+/// edits are numbered anew, so the old numbers name other faces, or none.
+#[cfg(debug_ui)]
+pub fn forget_ground(race: &Race) {
+    *race.physics.probes().borrow_mut() = crate::physics::contact_store::ProbeLists::new();
+    for car in &mut race.car_blocks_mut().cars[..8] {
+        car.probe_point_face = [0; 64];
+    }
+    race.shared.car_mut().probe_point_face = [0; 64];
+}
+
+/// Notes whether the course just loaded has ground for the cars (a drawn face): the editor can
+/// take every drawn face away, and a car over a course of markers only would touch an edge of a
+/// face that has none.
+pub fn note_ground(race: &Race) -> Result<(), Refused> {
+    let course = &race.course;
+    let count: u32 = course.course.borrow().course_face_count;
+    let present = count != 0
+        && rc2k_core::race::faces::has_ground(&crate::race::course_places::faces_table(
+            course, count,
+        )?);
+    race.shared
+        .ground_present
+        .store(present, std::sync::atomic::Ordering::Relaxed);
+    if !present && !crate::race::frame_draw::FREE_VIEW.load(std::sync::atomic::Ordering::Relaxed) {
+        // Only the stage editor may hold a stage with no ground (to build it again).
+        return Err(crate::errors::BadInput(
+            "the stage has no drawn face: there is no ground to race on (open it in the stage editor)",
+        )
+        .into());
+    }
+    if !present {
+        crate::program_log::log("race: the course has no drawn face: the cars are not stepped");
+    }
+    Ok(())
+}
+
 /// Sets the lit faces' count to 0.
 fn clear_lit_faces(physics: &Physics) {
     physics.lit_faces.borrow_mut().count = 0;

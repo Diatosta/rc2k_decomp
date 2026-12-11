@@ -345,6 +345,15 @@ pub fn car_physics_step(o: crate::owners::Owners<'static>, race: &Race) -> Resul
     if race.shared.work().current_car > 7 {
         return Err(BadInput("a current car past 7 (the per-car table's room)").into());
     }
+    // A course with no drawn face has no ground and no edge to cross: the cars stand where they
+    // were put.
+    if !race
+        .shared
+        .ground_present
+        .load(std::sync::atomic::Ordering::Relaxed)
+    {
+        return Ok(());
+    }
     steps(o, race)
 }
 
