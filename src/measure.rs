@@ -231,6 +231,10 @@ pub fn progress_file(result: &Path) -> PathBuf {
 
 /// What a result file says.
 #[derive(Debug, PartialEq, Eq)]
+#[cfg_attr(
+    not(debug_ui),
+    allow(dead_code, reason = "only the stage editor reads a result")
+)]
 pub enum Outcome {
     /// The stage times at the splits and the finish, in hundredths of a second, and the
     /// checkpoints the driver got stuck at for good (it was moved on from each).
@@ -240,6 +244,10 @@ pub enum Outcome {
 }
 
 /// The result file's text read.
+#[cfg_attr(
+    not(debug_ui),
+    allow(dead_code, reason = "only the stage editor reads a result")
+)]
 pub fn parse_result(text: &str) -> std::result::Result<Outcome, String> {
     let text = text.trim();
     if let Some(why) = text.strip_prefix("failed ") {
