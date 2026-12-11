@@ -2137,10 +2137,7 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_colored(
             WARNING,
-            format!(
-                "{} note(s) about junctions:",
-                editor.build_notes.len()
-            ),
+            format!("{} note(s) about junctions:", editor.build_notes.len()),
         );
         for note in &editor.build_notes {
             ui.text_colored(WARNING, format!("- {note}"));

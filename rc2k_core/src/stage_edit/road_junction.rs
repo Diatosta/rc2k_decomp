@@ -3961,7 +3961,10 @@ mod tests {
 
     /// A line through `metres` turned `degrees` about the origin.
     fn turned_line(id: u32, metres: &[(f64, f64)], degrees: f64, main: bool) -> (Line, Road) {
-        let (s, c) = (degrees.to_radians().sin(), degrees.to_radians().cos());
+        let (s, c) = (
+            portable::sin(degrees.to_radians()),
+            portable::cos(degrees.to_radians()),
+        );
         let road = settings(main);
         let mut l = Line::new(id, Spec::Road(road));
         l.points = metres
@@ -3978,7 +3981,10 @@ mod tests {
 
     /// How a picture right and down lie against another's: 2 when both agree, -2 when both oppose.
     fn turned_about(degrees: f64, p: [f64; 2]) -> [f64; 2] {
-        let (s, c) = (degrees.to_radians().sin(), degrees.to_radians().cos());
+        let (s, c) = (
+            portable::sin(degrees.to_radians()),
+            portable::cos(degrees.to_radians()),
+        );
         [p[0] * c - p[1] * s, p[0] * s + p[1] * c]
     }
 
