@@ -71,6 +71,7 @@ pub mod road_line;
 pub mod road_looks;
 pub mod road_over;
 pub mod road_sections;
+pub mod road_surfaces;
 pub mod road_work;
 pub mod route_map;
 pub mod sculpt;

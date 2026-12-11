@@ -15,6 +15,7 @@ pub mod install;
 pub mod online;
 pub mod pick;
 mod reload;
+pub mod road_surfaces;
 mod scan;
 pub mod stage_redirect;
 pub mod store;

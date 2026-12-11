@@ -110,6 +110,9 @@ pub struct StageDetails {
     pub temperature: Option<i32>,
     /// The time of day the stage starts at, as hours * 100 + minutes.
     pub start: Option<u32>,
+    /// The stage's total time in minutes (the page's "total", and the finish is the start plus
+    /// it); none is made from the stage's class times (`duration_minutes`).
+    pub duration: Option<u32>,
     /// The computer drivers' times the stage sets itself (`stage_times`); none set is the base's,
     /// fitted to the stage's length.
     pub times: super::stage_times::StageTimes,
@@ -119,6 +122,8 @@ pub struct StageDetails {
 pub const LENGTH_M: std::ops::RangeInclusive<u32> = 100..=500_000;
 /// The coldest and the hottest temperature the page may show, in degrees Celsius.
 pub const TEMPERATURE: std::ops::RangeInclusive<i32> = -40..=60;
+/// The fewest and the most minutes a stage's total time may be (under a day).
+pub const DURATION: std::ops::RangeInclusive<u32> = 1..=1439;
 /// The names of the four surfaces, in the order of `StageDetails::surfaces`.
 pub const SURFACES: [&str; 4] = ["Tarmac", "Gravel", "Mud", "Snow"];
 
@@ -170,6 +175,65 @@ pub fn parse_start(text: &str) -> Result<u32, String> {
     Ok(hours * 100 + minutes)
 }
 
+/// A total time typed as `1:30` (or `0:07`) in hours and minutes, or as whole minutes; in minutes,
+/// the reason it is not one a stage may have.
+pub fn parse_duration(text: &str) -> Result<u32, String> {
+    let text = text.trim();
+    let bad = || format!("\"{text}\" is not a time (hours:minutes, like 1:30, or whole minutes)");
+    let digits = |t: &str| {
+        (!t.is_empty() && t.len() <= 4 && t.chars().all(|c| c.is_ascii_digit()))
+            .then(|| t.parse::<u32>().ok())
+            .flatten()
+    };
+    let minutes = match text.split_once(':') {
+        Some((hours, minutes)) => {
+            let (hours, minutes) = (
+                digits(hours).ok_or_else(bad)?,
+                digits(minutes).filter(|&m| m <= 59).ok_or_else(bad)?,
+            );
+            hours * 60 + minutes
+        }
+        None => digits(text).ok_or_else(bad)?,
+    };
+    if DURATION.contains(&minutes) {
+        Ok(minutes)
+    } else {
+        Err(format!(
+            "{text} is {minutes} minutes: a stage's total is {} to {} minutes",
+            DURATION.start(),
+            DURATION.end()
+        ))
+    }
+}
+
+/// A total time in minutes as the editor shows it (`1:30`).
+pub fn duration_text(minutes: u32) -> String {
+    format!("{}:{:02}", minutes / 60, minutes % 60)
+}
+
+/// The slowest class's pace as a share of the total time the game's stages allow: the 36 stages'
+/// totals are the slowest class time divided by about 0.66.
+const TOTAL_PER_PACE: f64 = 1.5;
+
+/// The stage's total time in minutes: its own, else made from its class times the way the game's
+/// stages' totals follow them (the slowest class time, over about two thirds), never under a
+/// minute. `class` is in hundredths of a second.
+pub fn duration_minutes(own: Option<u32>, class: [u32; 4]) -> u32 {
+    own.unwrap_or_else(|| {
+        let slowest = f64::from(class.into_iter().max().unwrap_or(0));
+        let minutes = (slowest * TOTAL_PER_PACE / 6000.0).round() as u32;
+        minutes.clamp(*DURATION.start(), *DURATION.end())
+    })
+}
+
+/// A stage's total time as its manifest writes it: text, or whole minutes.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum RawDuration {
+    Minutes(u32),
+    Text(String),
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Raw {
@@ -180,6 +244,7 @@ struct Raw {
     surfaces: Option<[u32; 4]>,
     temperature: Option<i32>,
     start: Option<String>,
+    duration: Option<RawDuration>,
     times: Option<super::stage_times::Raw>,
 }
 
@@ -218,12 +283,20 @@ fn details_of(raw: &mut Raw) -> Result<StageDetails, String> {
         .as_deref()
         .map(|text| parse_start(text).map_err(|e| format!("`start`: {e}")))
         .transpose()?;
+    let duration = match raw.duration.take() {
+        None => None,
+        Some(RawDuration::Minutes(m)) => Some(parse_duration(&m.to_string())),
+        Some(RawDuration::Text(text)) => Some(parse_duration(&text)),
+    }
+    .transpose()
+    .map_err(|e| format!("`duration`: {e}"))?;
     Ok(StageDetails {
         description,
         length_m: raw.length_m,
         surfaces: raw.surfaces,
         temperature: raw.temperature,
         start,
+        duration,
         times: match raw.times.take() {
             Some(times) => {
                 super::stage_times::StageTimes::of(times).map_err(|e| format!("`[times]`: {e}"))?
@@ -368,6 +441,9 @@ impl StageDef {
         if let Some(start) = details.start {
             text.push_str(&format!("start = \"{}\"\n", start_text(start)));
         }
+        if let Some(minutes) = details.duration {
+            text.push_str(&format!("duration = \"{}\"\n", duration_text(minutes)));
+        }
         text.push_str(&details.times.manifest_text());
         text
     }
@@ -460,6 +536,7 @@ mod tests {
             surfaces: Some([90, 10, 0, 0]),
             temperature: Some(-3),
             start: Some(905),
+            duration: Some(95),
             times: Default::default(),
         };
         let made = StageDef::manifest_with("Flat Test", 41, &details);
@@ -472,6 +549,50 @@ mod tests {
         assert_eq!(s.details.description, None);
         let plain = StageDef::manifest_with("x", 41, &StageDetails::default());
         assert_eq!(plain, StageDef::manifest_text("x", 41));
+    }
+
+    #[test]
+    fn a_total_time_is_typed_as_hours_and_minutes_or_minutes() {
+        assert_eq!(parse_duration("1:30"), Ok(90));
+        assert_eq!(parse_duration(" 0:07 "), Ok(7));
+        assert_eq!(parse_duration("12"), Ok(12));
+        for bad in ["", "0:00", "0", "1:60", "24:00", "x", "1:2:3", "-5", "1.5"] {
+            assert!(parse_duration(bad).is_err(), "{bad}");
+        }
+        assert_eq!(duration_text(95), "1:35");
+        let s = StageDef::parse(&modid(), "f", "name = \"x\"\nbase = 41\nduration = 25\n").unwrap();
+        assert_eq!(s.details.duration, Some(25));
+        let s = StageDef::parse(
+            &modid(),
+            "f",
+            "name = \"x\"\nbase = 41\nduration = \"0:25\"\n",
+        )
+        .unwrap();
+        assert_eq!(s.details.duration, Some(25));
+        let why = StageDef::parse(
+            &modid(),
+            "f",
+            "name = \"x\"\nbase = 41\nduration = \"0:00\"\n",
+        )
+        .unwrap_err();
+        assert!(why.contains("`duration`"), "{why}");
+    }
+
+    #[test]
+    fn a_total_time_follows_the_class_times_as_the_games_do() {
+        // The game's stages: (total minutes, class times).
+        for (total, class) in [
+            (14, [50903, 53115, 54300, 55783]),
+            (31, [113260, 121830, 124338, 125447]),
+            (23, [78274, 88988, 93792, 91519]),
+            (3, [9287, 10004, 10545, 10823]),
+            (5, [17921, 20454, 21456, 21402]),
+            (30, [103000, 110400, 115500, 120000]),
+        ] {
+            assert_eq!(duration_minutes(None, class), total);
+        }
+        assert_eq!(duration_minutes(Some(40), [1; 4]), 40);
+        assert_eq!(duration_minutes(None, [1; 4]), 1);
     }
 
     #[test]

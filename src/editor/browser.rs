@@ -13,7 +13,7 @@ use crate::platform::ffi::imgui::ui::{Condition, Ui, WindowFlags};
 use rc2k_core::math::portable;
 use rc2k_core::mods::stage::PICTURES;
 use rc2k_core::race::faces::{second_texture_of, texture_of};
-use rc2k_core::race::stage_files::{CourseInfo, KIND_RECORD, TEXTURE_INFO_A, TEXTURE_INFO_B};
+use rc2k_core::race::stage_files::KIND_RECORD;
 use rc2k_core::stage_edit::default_lists::{DefaultList, Facts, surfaces_of};
 use rc2k_core::stage_edit::describe::surface_name;
 use rc2k_core::stage_edit::texture_catalogue::{Catalogue, Entry, Scope, rally_of};
@@ -108,21 +108,6 @@ fn read_sets() -> (TextureSets, Option<String>) {
     }
 }
 
-/// The game's texture info (the records the textures' surfaces are in), when its files can be read.
-fn course_info() -> Option<Vec<u8>> {
-    let mut info = CourseInfo::new();
-    for (path, part) in [
-        (&b"files\\a\\textinfo"[..], TEXTURE_INFO_A),
-        (&b"files\\b\\textinfo"[..], TEXTURE_INFO_B),
-    ] {
-        let mut file = vec![0u8; part.1];
-        let read = crate::files::read_whole_file::read_whole_file_len(path, &mut file).ok()?;
-        info.lay_file(part, &file[..read]).ok()?;
-    }
-    info.finish_texture_info();
-    Some(info.bytes().to_vec())
-}
-
 /// The game's textures from the stages' settings, and the pictures of the stages of the mods in
 /// force.
 fn build_catalogue() -> Catalogue {
@@ -137,7 +122,7 @@ fn build_catalogue() -> Catalogue {
         }
     }
     let mut catalogue = Catalogue::of_game(&tables);
-    let info = course_info();
+    let info = crate::mods::road_surfaces::texture_info();
     for entry in &mut catalogue.entries {
         if let TextureId::Game(kind) = entry.id {
             entry.facts = Facts {

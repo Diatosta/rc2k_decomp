@@ -143,13 +143,19 @@ pub(super) fn draw_stage_body_in(
     // not what its first stage is.
     let drive = drive_page(o, record, group)?;
     // A stage of a mod shows what its manifest sets in place of its base stage's.
-    let own = o
-        .system
-        .records()
-        .stage_tables()
-        .mod_stage_of(record)
-        .map(|made| made.def.details)
+    let made_stage = o.system.records().stage_tables().mod_stage_of(record);
+    let own = made_stage
+        .as_ref()
+        .map(|made| made.def.details.clone())
         .unwrap_or_default();
+    // The road's shares when the stage sets none: its route's, worked out from its faces.
+    let road_surfaces = made_stage
+        .as_ref()
+        .filter(|_| own.surfaces.is_none() && drive.is_none())
+        .and_then(crate::mods::road_surfaces::of_stage);
+    let class_times = record
+        .record(&o.system.records().stage_tables())?
+        .class_times();
     let own_description = own.description.as_deref().map(|text| {
         rc2k_core::mods::drive_figures::description_text(&rc2k_core::files::ansi::ansi_bytes(text))
     });
@@ -189,11 +195,19 @@ pub(super) fn draw_stage_body_in(
             },
             None => made,
         };
+        // The total of a stage of a mod is its own, or follows its class times (a made-up one is
+        // as long as the stage); a game stage's is the table's.
+        let duration = if made_stage.is_some() && drive.is_none() {
+            rc2k_core::mods::stage::duration_minutes(own.duration, class_times)
+        } else {
+            made.duration
+        };
         Ok(Entry {
+            duration,
             length: own
                 .length_m
                 .map_or(made.length, |m| hundredths_of_a_mile(f64::from(m))),
-            surfaces: own.surfaces.unwrap_or(made.surfaces),
+            surfaces: own.surfaces.or(road_surfaces).unwrap_or(made.surfaces),
             temperature: own.temperature.unwrap_or(made.temperature),
             ..made
         })

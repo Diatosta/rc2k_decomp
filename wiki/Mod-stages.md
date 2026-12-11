@@ -83,9 +83,10 @@ refuses the stage (TOML's own words, for example `unknown field ...`), as does a
 | `base` | number | one of the 36 course numbers above | The game stage it is driven as. |
 | `description` | text | 1 to 400 characters; `\n` is a line break | The stage page's text. |
 | `length_m` | number | 100 to 500000 | The page's length, in metres (the page shows the player's units). |
-| `surfaces` | four numbers | each 0 to 100, adding up to 100 | Per cent of tarmac, gravel, mud and snow. |
+| `surfaces` | four numbers | each 0 to 100, adding up to 100 | Per cent of tarmac, gravel, mud and snow. Left out, the page shows the shares of the stage's own route (below), not the base stage's. |
 | `temperature` | number | -40 to 60 | The page's temperature, degrees Celsius. |
 | `start` | text | `"H:MM"`, hours 0-23, minutes 0-59 | The time of day it starts at (the page's times follow). |
+| `duration` | text or number | `"H:MM"`, or whole minutes; 1 minute to under 24 hours | The page's **total** time, and the finish time is the start plus it. Left out, it is made from the stage's class times (below), not the base stage's. |
 
 <!-- example: stage mod=my_stages id=flat -->
 
@@ -97,7 +98,12 @@ length_m = 960
 surfaces = [90, 10, 0, 0]
 temperature = 12
 start = "16:20"
+duration = "0:25"
 ```
+
+**The total time.** The game's own stages' totals are a fixed table (14 minutes for a stage whose slowest class takes 9 minutes 18 seconds); a stage of a mod has no table entry, so unless it sets `duration` the page's total is made the way the game's follow their class times: the slowest of the stage's four class times (`[times]`, or the base stage's fitted to `length_m`) times one and a half, to the nearest minute (at least one). A 10 km stage with class times of 14 minutes at the slowest shows a total of 0:21, and its finish is the start plus that.
+
+**The road's surfaces.** Unless `surfaces` is set, the page shows the share of the stage's route on each surface, worked out from the faces the route is driven on: each stretch between two route markers, from the start line to the finish, lies on the face the first marker names, and the face's texture has a surface in each of its four cells (each counts a quarter). Tarmac is tarmac; gravel, dust, rough ground and cattle grids are gravel; mud is mud; snow, thick snow, snow gravel and ice are snow; water, grass and no surface count for nothing. The shares are rounded to whole per cents that add up to 100 (the largest remainders take the extra cents). A stage with no route on a road surface, or whose course a program builds, shows the base stage's. The stage editor's Stage details shows the figures and a **Fill from the road** button that writes them into `stage.toml`.
 
 ### The computer drivers' times (`[times]`)
 
@@ -170,6 +176,8 @@ The words of the refusals:
   `` `temperature` is 80: between -40 and 60 degrees Celsius ``
 - `start` is not a time of day:
   `` `start`: "25:00" is not a time of day (hours:minutes, like 16:20) ``
+- `duration` is not a time, or is out of range:
+  `` `duration`: "0:00" is 0 minutes: a stage's total is 1 to 1439 minutes ``
 
 ## `cdat00c`: the course
 
