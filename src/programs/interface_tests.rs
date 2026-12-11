@@ -2294,7 +2294,7 @@ mod store {
             host.call("stored", &closing_call(), &mut sources),
             CallResult::Reply(Decoded::Nothing)
         );
-        let store = StoreFile::at(file.clone()).open().unwrap();
+        let (store, _) = StoreFile::at(file.clone()).open("The probe mod").unwrap();
         assert_eq!(store.lock().get(b"n"), Ok(&b"a"[..]));
         assert_eq!(
             store.lock().get(b"s"),
@@ -2306,7 +2306,7 @@ mod store {
             next.call("stored", &closing_call(), &mut sources),
             CallResult::Reply(Decoded::Nothing)
         );
-        let store = StoreFile::at(file).open().unwrap();
+        let (store, _) = StoreFile::at(file).open("The probe mod").unwrap();
         assert_eq!(store.lock().get(b"s"), Ok(&b"a"[..]));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2322,7 +2322,7 @@ mod store {
         let mut host = host_with(&file);
         host.call("stored", &closing_call(), &mut sources);
         let n_of = || {
-            let store = StoreFile::at(file.clone()).open().unwrap();
+            let (store, _) = StoreFile::at(file.clone()).open("The probe mod").unwrap();
             let n = store.lock().get(b"n").map(<[u8]>::to_vec);
             n
         };
@@ -2349,7 +2349,7 @@ mod store {
             CallResult::Off
         );
         assert!(matches!(host.status("stored"), Some(Status::Stopped(_))));
-        let store = StoreFile::at(file).open().unwrap();
+        let (store, _) = StoreFile::at(file).open("The probe mod").unwrap();
         assert_eq!(store.lock().get(b"n"), Ok(&b"a"[..]));
         let _ = std::fs::remove_dir_all(&dir);
     }
