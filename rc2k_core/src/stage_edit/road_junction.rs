@@ -1071,6 +1071,12 @@ pub(super) fn plan(
         let Some(radius) = arm.mouth[end].filter(|&r| r > 0.0) else {
             continue;
         };
+        // Two mouths close together along a road share the room between them: each kerb's arc
+        // takes no more than half of it, so that the two arcs never lie over one another.
+        let radius = radius.min(room_between_mouths(preps, &found, m) / 2.0);
+        if radius < LEAST_MOUTH_RADIUS {
+            continue;
+        }
         let host = &preps[m.host];
         let way = m.way_arm.clamp(0.0, arm.length);
         let (triangles, verge) = mouth_faces(host, arm, m, radius)?;
@@ -1090,6 +1096,44 @@ pub(super) fn plan(
         p.cuts.dedup_by(|a, b| (*a - *b).abs() < SAME_CUT);
     }
     Ok(out)
+}
+
+/// The least kerb radius a mouth is laid with, in metres: a smaller arc is not worth its faces.
+const LEAST_MOUTH_RADIUS: f64 = 0.05;
+
+/// The metres of the host's edge between the road surface of the arm of `m` and that of the nearest
+/// other side road laid by claims on the same side of the same host (infinite if there is none).
+fn room_between_mouths(preps: &[Prep], found: &[Meeting], m: &Meeting) -> f64 {
+    let host = &preps[m.host];
+    let side_of = |n: &Meeting| {
+        let arm = &preps[n.arm];
+        let at = n.way_arm.clamp(0.0, arm.length);
+        let t = arm.centre.tangent(at);
+        let out = if n.way_arm >= arm.length / 2.0 {
+            [-t[0], -t[1]]
+        } else {
+            t
+        };
+        let h = host.centre.tangent(n.way_host.clamp(0.0, host.length));
+        (h[0] * out[1] - h[1] * out[0]).signum()
+    };
+    let half = |n: &Meeting| {
+        let arm = &preps[n.arm];
+        claim_road(arm, n.way_arm.clamp(0.0, arm.length))
+    };
+    found
+        .iter()
+        .filter(|n| {
+            !n.hub
+                && !n.dup
+                && !n.fork
+                && n.host == m.host
+                && !std::ptr::eq(*n, m)
+                && n.arm != m.arm
+                && side_of(n) == side_of(m)
+        })
+        .map(|n| (n.way_host - m.way_host).abs() - half(n) - half(m))
+        .fold(f64::INFINITY, f64::min)
 }
 
 /// Where a fork's kerbs come down: the stretch of each road from the fork's start to the end of the
@@ -1495,8 +1539,10 @@ fn hubs_of(
         }
         let mut more = false;
         for c in &clashes {
-            for g in [c.groups.0, c.groups.1] {
-                if squeeze[g] + 1 < SQUEEZES.len() {
+            for (k, g) in [c.groups.0, c.groups.1].into_iter().enumerate() {
+                // After the last squeeze a hub of a T of side roads is given up for the claims.
+                let last = SQUEEZES.len() - 1;
+                if squeeze[g] < last || (squeeze[g] == last && c.claimable[k]) {
                     squeeze[g] += 1;
                     more = true;
                 }
@@ -1545,6 +1591,9 @@ struct Clash {
     ways: (f64, f64),
     /// By how many metres the spans overlap.
     overlap: f64,
+    /// Whether each of the two hubs can be laid by claims instead (a T of side roads that end on
+    /// the road).
+    claimable: [bool; 2],
 }
 
 /// The hubs laid once, each at the squeeze its group is given (the steps of `SQUEEZES`; a group
@@ -1642,8 +1691,20 @@ fn hubs_once(
     }
     squeeze.resize(groups.len(), 0);
     let hubs = groups.len();
+    let claimable: Vec<bool> = groups
+        .iter()
+        .map(|g| g.mitre.is_none() && g.arms.iter().all(|&fi| found[fi].arm_ends))
+        .collect();
     for (gi, g) in groups.into_iter().enumerate() {
         work.along(gi, hubs)?;
+        if squeeze[gi] >= SQUEEZES.len() {
+            out.notes.push(format!(
+                "the junction on {} {:.0} m along it is laid by claims, not as a curved hub: another junction is too near for a hub's ground",
+                preps[g.host].label,
+                g.way.clamp(0.0, preps[g.host].length)
+            ));
+            continue;
+        }
         let (far_cap, least_ground, most_kerb) = SQUEEZES[squeeze[gi]];
         let host = &preps[g.host];
         let mut legs: Vec<LegSpec> = Vec::new();
@@ -1753,6 +1814,7 @@ fn hubs_once(
         // the drawn curve), and the ground beyond follows the bending roads out to its full width:
         // the lines of two legs meet where the bent roads' lines cross.
         let narrowed = hub_is_crooked(preps, &hub);
+        let mut straightened = false;
         if narrowed {
             let Some(narrow) = solve(BENT_FAR_CAP, None)? else {
                 out.notes.push(format!(
@@ -1769,6 +1831,7 @@ fn hubs_once(
                 Err(why) if g.mitre.is_some() || crossing => return Err(why),
                 Err(_) => false,
             };
+            straightened = straight;
             // A bend's arc inside the hub's reach is laid by claims: the hub needs the roads
             // smooth there.
             if !straight && arc_in_reach(preps, &narrow) {
@@ -1962,7 +2025,20 @@ fn hubs_once(
                 .iter()
                 .find(|l| l.road == road)
                 .map_or(0.0, |l| l.way);
-            spans.push((gi, road, way, way - reach(false), way + reach(true)));
+            // A road made straight for the hub is blended back into its drawn curve beyond the
+            // straight run: no other hub's straight run or blend may lie over that.
+            let blend = if straightened {
+                STRAIGHT_MARGIN + super::road_line::MOST_BLEND
+            } else {
+                0.0
+            };
+            spans.push((
+                gi,
+                road,
+                way,
+                way - reach(false) - blend,
+                way + reach(true) + blend,
+            ));
         }
         // The roads that meet here differ in having sidewalks: the kerb comes down round the corner.
         let (mut with, mut without): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
@@ -1998,7 +2074,7 @@ fn hubs_once(
             if x.0 == y.0 || x.1 != y.1 {
                 continue;
             }
-            let overlap = x.4.min(y.4) - x.3.max(y.3);
+            let overlap = x.4.min(y.4) - x.3.max(y.3) + CLASH_APART;
             if overlap > CLASH_LEAST {
                 let (first, second) = if x.2 <= y.2 { (x, y) } else { (y, x) };
                 clashes.push(Clash {
@@ -2006,12 +2082,17 @@ fn hubs_once(
                     road: x.1,
                     ways: (first.2, second.2),
                     overlap,
+                    claimable: [claimable[x.0], claimable[y.0]],
                 });
             }
         }
     }
     Ok(clashes)
 }
+
+/// How far apart two hubs' spans along a road are to be, in metres: the cuts across the road at
+/// their far mouths must not be on one another.
+const CLASH_APART: f64 = 4.0;
 
 /// The least overlap of two hubs' spans along a road that is one, in metres.
 const CLASH_LEAST: f64 = 1.0e-3;

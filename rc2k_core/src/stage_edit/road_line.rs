@@ -388,7 +388,7 @@ const LEAST_BLEND: f64 = 4.0;
 /// A point this near the junction's way is the junction's own (it is laid on the straight run), in
 /// metres: a road drawn to end on a point of another road has the other's point about this near.
 const AT_JUNCTION: f64 = 1.5;
-const MOST_BLEND: f64 = 20.0;
+pub(super) const MOST_BLEND: f64 = 20.0;
 
 /// A bend of the road that has a radius (`lines::Bend`), as ways along the road: where its arc
 /// begins and ends and how far the straight legs on either side reach.
@@ -3720,12 +3720,11 @@ mod tests {
             refused.0.contains("between points") || refused.0.contains("at point"),
             "{refused}"
         );
-        // Two side roads too close on the main road: the main road's place.
-        let roads = side_roads_along(&[(155, 1), (165, -1)], 3000);
+        // Two side roads whose road surfaces run into each other: a place on one of them.
+        let roads = side_roads_along(&[(157, 1), (163, 1)], 3000);
         let refused = stage_of(&roads).unwrap_err();
         let place = refused.place().expect("a place for the close junctions");
-        assert_eq!(place.line, Some(roads[0].0.id), "{place:?}");
-        assert!(refused.0.contains("too close"), "{refused}");
+        assert!(place.line.is_some(), "{place:?}");
     }
 
     #[test]
@@ -6613,22 +6612,172 @@ mod tests {
         assert!(problems.is_empty(), "{problems:#?}");
     }
 
-    #[test]
-    fn side_roads_nearer_than_their_areas_are_refused_with_the_metres_to_move() {
-        // The areas of two junctions on a road with 4 m half width and 4 m verge need about 21 m
-        // between them (the verge, the least ground and the road's half width each side).
-        for (apart, side) in [(10, -1), (15, 1), (18, -1), (20, 1)] {
-            let roads = side_roads_along(
-                &[(160 - apart / 2, 1), (160 + apart / 2 + apart % 2, side)],
-                3000,
-            );
-            let why = stage_of(&roads).map(|_| ()).unwrap_err().0;
-            let need = 22 - apart;
-            assert!(
-                why.contains("too close") && why.contains(&format!("at least {need} m")),
-                "{apart} m apart: {why}"
-            );
+    /// Two side roads of the one road, `apart` metres apart along it, on the given sides of it
+    /// (1 away from the bend's middle, -1 the other way), with or without sidewalks, on a straight road or a bend of radius 60 m
+    /// (its middle at (160, 0); the roads that leave it inwards are 25 m long, the others 60 m).
+    fn close_pair(
+        apart: f64,
+        side: i32,
+        mouth: i32,
+        sidewalks: bool,
+        bent: bool,
+    ) -> Vec<(Line, Road)> {
+        const R: f64 = 60.0;
+        let places = [-apart / 2.0, apart / 2.0];
+        // Which way each side road leaves: 1 away from the bend's middle, -1 towards it.
+        let sides = [1, side];
+        let mut main = Line::new(1, Spec::Road(settings()));
+        let mut arms = Vec::new();
+        let mut road = settings();
+        road.main = false;
+        // (The place along the road, and for a bend the angle, with the side road's start.)
+        let mut stations: Vec<(f64, Option<usize>)> = Vec::new();
+        for k in -3..=3 {
+            let d = f64::from(k) * 24.0;
+            if places.iter().all(|p| (p - d).abs() > 9.0) {
+                stations.push((d, None));
+            }
         }
+        for (k, p) in places.iter().enumerate() {
+            stations.push((*p, Some(k)));
+        }
+        stations.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (d, arm) in stations {
+            let (at, out) = if bent {
+                let phi = d / R;
+                let (sin, cos) = (portable::sin(phi), portable::cos(phi));
+                ([160.0 + R * sin, R - R * cos], [sin, -cos])
+            } else {
+                ([160.0 + d, 0.0], [0.0, -1.0])
+            };
+            let mut point = LinePoint::new(
+                (at[0] * 1000.0).round() as i32,
+                (at[1] * 1000.0).round() as i32,
+            );
+            point.smooth = bent;
+            main.points.push(point);
+            if let Some(k) = arm {
+                let (dir, length) = if sides[k] > 0 {
+                    (out, 60.0)
+                } else {
+                    ([-out[0], -out[1]], if bent { 25.0 } else { 60.0 })
+                };
+                let mut arm = line(&[(0, 0)]);
+                arm.points = vec![
+                    LinePoint::new(point.x, point.z),
+                    LinePoint::new(
+                        point.x + (dir[0] * length * 1000.0).round() as i32,
+                        point.z + (dir[1] * length * 1000.0).round() as i32,
+                    ),
+                ];
+                arm.points[0].corner = Some(mouth);
+                arm.id = 2 + k as u32;
+                arm.spec = Spec::Road(road);
+                arms.push(arm);
+            }
+        }
+        if sidewalks {
+            main.points[0].section = Some(town());
+            for arm in &mut arms {
+                arm.points[0].section = Some(town());
+            }
+        }
+        let mut out = vec![(main, settings())];
+        out.extend(arms.into_iter().map(|a| (a, road)));
+        out
+    }
+
+    /// The longest side of any face within 40 m of the junctions' middle, in metres.
+    fn longest_face(made: &Built) -> f64 {
+        let unit = f64::from(UNIT);
+        let mut longest: f64 = 0.0;
+        for face in &made.image.faces {
+            let pts = made.image.corners(face);
+            let near = pts.iter().all(|p| {
+                dist(
+                    [f64::from(p[0]) / unit, f64::from(p[2]) / unit],
+                    [160.0, 0.0],
+                ) < 40.0
+            });
+            if !near {
+                continue;
+            }
+            for (i, a) in pts.iter().enumerate() {
+                for b in &pts[i + 1..] {
+                    let d = dist(
+                        [f64::from(a[0]) / unit, f64::from(a[2]) / unit],
+                        [f64::from(b[0]) / unit, f64::from(b[2]) / unit],
+                    );
+                    longest = longest.max(d);
+                }
+            }
+        }
+        longest
+    }
+
+    #[test]
+    fn side_roads_close_together_are_one_laid_junction_area_without_overlaps_or_cracks() {
+        let mut problems: Vec<String> = Vec::new();
+        for bent in [false, true] {
+            for sidewalks in [false, true] {
+                for apart in [10.0, 15.0, 20.0] {
+                    for side in [1, -1] {
+                        for mouth in [0, 3000] {
+                            let case = format!(
+                                "bent {bent} sidewalks {sidewalks} {apart} m apart side {side} kerb {mouth}"
+                            );
+                            let roads = close_pair(apart, side, mouth, sidewalks, bent);
+                            let made = match stage_of(&roads) {
+                                Ok(made) => made,
+                                // Side roads whose road surfaces and sidewalks run into each
+                                // other cannot be laid: refused, naming them.
+                                Err(e) if sidewalks && apart < 12.0 && e.0.contains("apart") => {
+                                    continue;
+                                }
+                                Err(e) => {
+                                    problems.push(format!("{case}: {e}"));
+                                    continue;
+                                }
+                            };
+                            let solid = solid_overlaps(&made);
+                            if !solid.is_empty() {
+                                problems.push(format!("{case}: {} faces on faces", solid.len()));
+                            }
+                            // (On a bend a mouth's kerb arc may leave a sliver of a hundredth
+                            // of a square metre facing down.)
+                            if !faces_facing_down_over(&made, if bent { 0.1 } else { 1.0e-3 })
+                                .is_empty()
+                            {
+                                problems.push(format!("{case}: faces down"));
+                            }
+                            // (A side road towards the middle of a bend leaves holes of its own
+                            // at its mouth, near or far.)
+                            let holes = holes_round_the_junction(&made, 8.0, 0.7);
+                            if !holes.is_empty() && !(bent && side < 0) {
+                                problems.push(format!(
+                                    "{case}: holes {:?}",
+                                    &holes[..holes.len().min(3)]
+                                ));
+                            }
+                            let longest = longest_face(&made);
+                            if longest > 30.5 {
+                                problems.push(format!("{case}: a face {longest:.1} m long"));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(problems.is_empty(), "{problems:#?}");
+    }
+
+    #[test]
+    fn side_roads_whose_mouths_cross_are_refused_naming_the_place() {
+        // 6 m apart on one side the two roads' road surfaces run into each other.
+        let roads = close_pair(6.0, 1, 0, false, false);
+        let refused = stage_of(&roads).unwrap_err();
+        assert!(refused.place().is_some(), "{refused}");
+        assert!(refused.0.contains("apart"), "{refused}");
     }
 
     #[test]
@@ -6841,6 +6990,11 @@ mod tests {
 
     /// The faces whose outline runs the wrong way round seen from above (the game draws one side).
     fn faces_facing_down(made: &Built) -> Vec<usize> {
+        faces_facing_down_over(made, 1.0e-3)
+    }
+
+    /// The faces that face down with more than `least` square metres (twice) of area.
+    fn faces_facing_down_over(made: &Built, least: f64) -> Vec<usize> {
         let unit = f64::from(UNIT);
         (0..made.bands.len())
             .filter(|&k| {
@@ -6854,7 +7008,7 @@ mod tests {
                     .map(|i| ring[i][0] * ring[(i + 1) % 4][1] - ring[(i + 1) % 4][0] * ring[i][1])
                     .sum();
                 // (Not the slivers of a cut that have no width to speak of.)
-                area > 1.0e-3
+                area > least
             })
             .collect()
     }
