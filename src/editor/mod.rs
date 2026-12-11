@@ -65,6 +65,8 @@ mod lines_tie_ui;
 mod list;
 pub mod load;
 #[cfg(debug_ui)]
+mod measure_ui;
+#[cfg(debug_ui)]
 mod menu_picture;
 #[cfg(debug_ui)]
 mod mod_overlays;

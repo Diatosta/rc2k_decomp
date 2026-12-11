@@ -151,6 +151,28 @@ at = [1700, 3500, 5200]
 - A rival whose finish is before the one above it: `` `[times]`: rival 3's finish (4787) is before rival 2's (6000): ... ``
 - A table that does not fit the stage's course (read with the mod, not when the stage is raced): `` `[times]`: `fastest` has 4 times and the stage has 3 timed places (its splits and its finish) ``. A course whose timed places lie at one point (a leg of no length) is refused too.
 
+### What the stage editor measured (`[measured]`)
+
+The stage editor's "Measure with the game's driver" (Stage details) drives the stage with the game's own computer driver and keeps the times it took, so the run is not made again. The table is written by the editor; the game reads it only to check it, and a stage works the same without it.
+
+| Key | Value | Meaning |
+| --- | --- | --- |
+| `forward` | 1 to 15 times (hundredths of a second), rising | The driver's stage time at each split and the finish, as a single rally drives the stage. |
+| `arcade` | as many times as `forward` | The same as the arcade drives the stage (the other way round). |
+
+<!-- example: stage mod=my_stages id=measured -->
+
+```toml
+name = "Measured Test"
+base = 21
+
+[measured]
+forward = [1500, 3100, 5400]
+arcade = [1480, 3050, 5300]
+```
+
+- `forward` and `arcade` of different lengths: `` `[measured]`: `forward` has 3 times and `arcade` 2: both are for the same splits and finish ``
+
 ### The arcade clock (`[arcade]`)
 
 The arcade gives a stage a start time and, at each split, more time: the stage's own line of numbers in the game's cars data text (the start time, then the extension each split gives, in seconds; the difficulty adds its percentage to the start time). A game stage's line fits its own length and splits, so a stage of a mod, driven as its base, would be given a clock that fits neither its length nor its number of splits. Unless the stage says otherwise its numbers are made from its route: the base stage's seconds a metre (its whole line over its length) laid over each **leg** of the stage (the start line to the first split, each split to the next, the last split to the finish line), each rounded and kept to 1 to 999. The optional table `[arcade]` sets them by hand:

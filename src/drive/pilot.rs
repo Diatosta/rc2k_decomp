@@ -47,7 +47,7 @@ pub fn on() -> bool {
     not(any(debug_ui, feature = "remote")),
     allow(
         dead_code,
-        reason = "only the debug window and the test driver switch it"
+        reason = "only the debug window, the test driver and the stage measure switch it"
     )
 )]
 pub fn set_on(on: bool) {
@@ -148,6 +148,9 @@ pub fn driver_keys(race: &Race, checkpoint: u32) -> u32 {
             crate::program_log::log(&format!(
                 "drive: stalled again at checkpoint {checkpoint}: the car put on checkpoint {on}"
             ));
+            if crate::measure::active() {
+                crate::measure::stalled(checkpoint, on);
+            }
             crate::drive::teleport::request(on);
             return 0;
         }
