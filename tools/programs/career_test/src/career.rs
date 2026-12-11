@@ -4,7 +4,7 @@
 //! says there is a career at all. A value that does not read as it was written is refused with
 //! its key's name: the program is not started again from nothing in its place.
 
-use crate::rules::{GAUGES, START_MONEY, UPGRADES};
+use crate::rules::{GAUGES, MOST_MONEY, START_MONEY, UPGRADES};
 use rc2k_program::guest::{Failure, store_delete, store_get, store_put};
 
 /// The most bytes of a value this program reads.
@@ -75,6 +75,12 @@ pub fn load() -> Result<Option<Career>, Failure> {
     }
     let mut career = Career::new();
     career.money = number("money")?.ok_or_else(|| Failure("the store has no `money`".into()))?;
+    if !(0..=MOST_MONEY).contains(&career.money) {
+        return Err(Failure(format!(
+            "the store's `money` {} is not between 0 and {MOST_MONEY}",
+            career.money
+        )));
+    }
     career.car = text("car")?.filter(|id| !id.is_empty());
     if let Some(ups) = get("ups")? {
         if ups.len() != UPGRADES || ups.iter().any(|&u| u > crate::rules::MAX_LEVEL) {
