@@ -241,7 +241,7 @@ next ones a twelfth of it further each; the table's other rows are given a day's
 The table is kept in the replay as it always was.
 
 **Records.** A race with a modifier, a start state or opponents is not the game's race of its rally: its time is not
-entered in the stage's best times (a line says so in the log). The program has the time in the results.
+entered in the stage's best times, does not qualify for them and shows no best-times page (lines say so in the log). The program has the time in the results.
 
 The race starts at the rally's first stage, through the menus' own flow, as the command line's `--mode`, `--stage`
 and `--car` start one: its records and its replay come out as any race's.

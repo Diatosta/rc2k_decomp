@@ -117,10 +117,10 @@ one timed place to the next.
 
 | Key | Value | Meaning |
 | --- | --- | --- |
-| `class` | four times | The class times, in place of the base's fitted. |
+| `class` | four times | The class times, in place of the base's fitted; they rise from the fastest class to the slowest (an equal or falling pair is refused). |
 | `fastest` | 1 to 15 times | The fastest rival's time at each timed place of the stage, the splits in order and the finish last. The other 89 rivals follow it. |
 | `gap` | 0 to 60000 | The step between two rivals next to each other, after `fastest` (not without it). Blank: a twelfth of the finish time, the proportion of the game's own rivals (12000 and a step of 1000). |
-| `[[times.rival]]` | `rival` (0 to 89) and `at` (one time for each timed place) | One rival's own times, laid over the ones `fastest` and `gap` make. A rival is set once. |
+| `[[times.rival]]` | `rival` (0 to 89) and `at` (one time for each timed place) | One rival's own times, laid over the ones `fastest` and `gap` make. A rival is set once, and its finish may not be before the finish of the rival above it (the rivals finish in order: a row set by hand that passes the next rival's finish refuses the stage). |
 
 With `fastest`, the rivals' rows are the table's: its first ten rows make the stage's ten best times (a row's last time is the
 best time's, the others its time at each timed place), instead of the made-up ones. The number of times must be the number of timed places
@@ -148,6 +148,7 @@ at = [1700, 3500, 5200]
 - A row with no time or more than 15: `` `[times]`: `fastest` has 0 times: one for each timed place of the stage, 1 to 15 (the splits and the finish) ``
 - `gap` without `fastest`: `` `[times]`: `gap` is the step after `fastest`, which is not there ``
 - A rival past the 90, or set twice, or a row of another length than the others.
+- A rival whose finish is before the one above it: `` `[times]`: rival 3's finish (4787) is before rival 2's (6000): ... ``
 - A table that does not fit the stage's course (read with the mod, not when the stage is raced): `` `[times]`: `fastest` has 4 times and the stage has 3 timed places (its splits and its finish) ``. A course whose timed places lie at one point (a leg of no length) is refused too.
 
 ### The arcade clock (`[arcade]`)
