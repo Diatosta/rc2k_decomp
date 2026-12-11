@@ -152,7 +152,7 @@ pub fn on_plane(origin: [f64; 3], direction: [f64; 3], height: f64) -> Option<[i
 /// Line `line`'s wall settings when it is a wall that snaps to the ground's corners.
 pub fn snapping(line: &Line) -> Option<Wall> {
     match line.spec {
-        Spec::Wall(f) if f.snap => Some(f),
+        Spec::Wall(f) if f.snap && line.tie.is_none() => Some(f),
         _ => None,
     }
 }
@@ -297,10 +297,32 @@ pub fn put_point(
     let count = line.points.len();
     let k = inside.unwrap_or(count);
     line.points.insert(k, point);
+    if inside.is_some() {
+        keep_stretch_height(line, k);
+    }
     *selected = BTreeSet::from([k]);
     match inside {
         Some(k) => format!("point {} put into the line", k + 1),
         None => format!("point {} added at the line's end", count + 1),
+    }
+}
+
+/// A point just put into a road line (at `k`) between two bump points takes the height the road has
+/// there, as a bump of the same stretch: left free it would cut the stretch in two, and the road
+/// would ease back to the ground between them.
+fn keep_stretch_height(line: &mut Line, k: usize) {
+    let Spec::Road(road) = line.spec else { return };
+    let bump_at = |at: Option<usize>| {
+        at.and_then(|i| line.points.get(i))
+            .is_some_and(|p| p.height.is_some() && p.bump)
+    };
+    if !bump_at(k.checked_sub(1)) || !bump_at(Some(k + 1)) || line.points[k].height.is_some() {
+        return;
+    }
+    if let Some(facts) = road_line::point_facts(line, &road, k) {
+        let point = &mut line.points[k];
+        point.height = Some(typed_millimetres(facts.height));
+        point.bump = true;
     }
 }
 
@@ -945,6 +967,39 @@ mod tests {
         .unwrap();
         let session = Session::new(EditList::new(3), Base::of(&image));
         (image, session)
+    }
+
+    #[test]
+    fn a_point_put_between_two_bumps_takes_the_height_there() {
+        let mut line = Line::new(1, Spec::Road(Road::default()));
+        line.points = [0, 40_000, 120_000, 160_000]
+            .iter()
+            .map(|&x| LinePoint::new(x, 0))
+            .collect();
+        for k in [1, 2] {
+            line.points[k].height = Some(6000);
+            line.points[k].bump = true;
+        }
+        let Spec::Road(road) = line.spec else {
+            unreachable!()
+        };
+        let mut chosen = BTreeSet::new();
+        // Into the middle, between the two bump points: the stretch goes on through it.
+        put_point(&mut line, &mut chosen, LinePoint::new(80_000, 0), Some(2));
+        let facts = road_line::point_facts(&line, &road, 2).unwrap();
+        assert_eq!(line.points[2].height, Some(typed_millimetres(facts.height)));
+        assert!(line.points[2].bump);
+        assert!(
+            facts.height > 5.0,
+            "the road stays up there: {}",
+            facts.height
+        );
+        // At the line's end, or beside only one bump point, nothing is fixed.
+        put_point(&mut line, &mut chosen, LinePoint::new(10_000, 0), Some(1));
+        assert_eq!(line.points[1].height, None);
+        assert_eq!(line.points[2].height, Some(6000));
+        put_point(&mut line, &mut chosen, LinePoint::new(200_000, 0), None);
+        assert_eq!(line.points.last().unwrap().height, None);
     }
 
     fn wall_line(wall: Wall, points: &[(i32, i32)]) -> Line {
