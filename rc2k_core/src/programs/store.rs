@@ -341,7 +341,7 @@ mod tests {
             t.commit();
         }
         t.begin_call();
-        assert_eq!(t.put(b"over", &vec![0; 64]), Err(HostError::TooBig));
+        assert_eq!(t.put(b"over", &[0; 64]), Err(HostError::TooBig));
     }
 
     #[test]
