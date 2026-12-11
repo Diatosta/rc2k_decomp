@@ -34,6 +34,7 @@ mod language;
 mod logfile;
 #[cfg(test)]
 mod made_text_tests;
+mod measure;
 mod menu;
 mod mods;
 mod net;

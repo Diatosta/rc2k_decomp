@@ -63,6 +63,9 @@ pub fn tick_count(picture_clock: &PictureClock) -> Millis {
     if let Some(video) = VIDEO_CLOCK.get().and_then(|source| source()) {
         return Millis::new(video);
     }
+    if let Some(measured) = crate::measure::clock() {
+        return Millis::new(measured);
+    }
     if let Some(held) = crate::remote::held_clock() {
         return Millis::new(held);
     }
@@ -75,6 +78,7 @@ pub fn tick_count(picture_clock: &PictureClock) -> Millis {
 /// time (not a video's clock, a held race's or the picture clock's override).
 pub fn follows_machine_clock(picture_clock: &PictureClock) -> bool {
     VIDEO_CLOCK.get().and_then(|source| source()).is_none()
+        && crate::measure::clock().is_none()
         && crate::remote::held_clock().is_none()
         && picture_clock.time().is_none()
 }

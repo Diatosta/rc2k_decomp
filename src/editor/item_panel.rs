@@ -31,9 +31,22 @@ pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
     header(ui, editor);
     actions(ui, editor);
     ui.separator();
+    // A line being edited has tabs under the action row, each scrolling on its own.
+    if editor.tool == Tool::Line && super::lines::tabs(ui, editor, &mut line_tail) {
+        return;
+    }
     ui.child_window("item body")
         .size([0.0, 0.0])
         .build(ui, || body(ui, editor));
+}
+
+/// What follows a line's own settings: the properties of the kind in hand, a mod's sections and the
+/// stage.
+fn line_tail(ui: &Ui, editor: &mut Editor) {
+    super::kind_props::section(ui, editor);
+    super::mod_panel::sections(ui, editor);
+    ui.separator();
+    stage_ui::stage_ui(ui, editor);
 }
 
 /// The scrolling part.

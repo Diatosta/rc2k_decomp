@@ -65,3 +65,18 @@ fn miles() {
     assert_eq!(miles_to_km(MAX_MILES + 1), None);
     assert!(miles_to_km(MAX_MILES).unwrap() >= u32::MAX - 1);
 }
+
+#[test]
+fn minutes_make_hhmm_and_back() {
+    for (minutes, hhmm) in [
+        (0, 0),
+        (59, 59),
+        (60, 100),
+        (80, 120),
+        (120, 200),
+        (1439, 2359),
+    ] {
+        assert_eq!(minutes_to_hhmm(minutes), hhmm);
+        assert_eq!(hhmm_to_minutes(hhmm), minutes);
+    }
+}

@@ -257,10 +257,12 @@ pub enum Cmd {
     ResetInterface,
     TestDrive,
     NextSteps,
+    ResetWindows,
+    ObjectsWindow,
 }
 
 /// How many commands there are.
-pub const COUNT: usize = Cmd::NextSteps as usize + 1;
+pub const COUNT: usize = Cmd::ObjectsWindow as usize + 1;
 
 use Group::{Camera, Edit, File, Interface, Light, Picture, Tools, View, Windows};
 
@@ -688,10 +690,10 @@ pub const TABLE: [Info; COUNT] = [
     ),
     info(
         Cmd::JunctionsWindow,
-        "Junctions window",
+        "Junctions row",
         Windows,
         None,
-        "shows or hides the palette that places a T, a crossroads, a square corner or a bend on the chosen road point",
+        "opens or folds the row of the Item panel's Point tab that places a T, a crossroads, a square corner or a bend on the chosen road point",
     ),
     info(
         Cmd::NewStageWindow,
@@ -769,6 +771,20 @@ pub const TABLE: [Info; COUNT] = [
         Windows,
         None,
         "shows or hides the strip along the top of the view: road, details, map, rally, mod on, test drive",
+    ),
+    info(
+        Cmd::ResetWindows,
+        "Reset the windows",
+        Windows,
+        None,
+        "puts every window back at its first place and size (none covers another), as on a first run",
+    ),
+    info(
+        Cmd::ObjectsWindow,
+        "Objects window",
+        Windows,
+        None,
+        "shows or hides the window of objects to put down (a filter and groups: this stage's, trees, buildings, signs, people)",
     ),
 ];
 

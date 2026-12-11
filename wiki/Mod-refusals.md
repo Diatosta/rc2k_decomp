@@ -188,7 +188,7 @@ A stage is `stages/<id>/` in the mod ([Mod stages](Mod-stages), [Course files](C
 | --- | --- |
 | `<key> is not inside a stage's folder (stages/<name>/...)` | A file directly in `stages/`. |
 | `` <key> is not a file of a stage (a stage has stage.toml, cdat00c, localdat, map.sq, menu.png, sections.toml, looks `name.look` and pictures tx0902.pcx, tx0904.pcx ... tx0988.pcx) `` | A stray file in a stage's folder. The picture numbers are even, 902 to 988. |
-| `<key> is a list of reference pictures, which are kept on the player's machine and not in a mod (they may hold personal things): open the stage in the stage editor, which moves it to var/editor/reference, or take the file out` | A `views.toml` or `*.views.toml` in a mod. |
+| `<key> is a list of reference pictures, which are kept on the player's machine and not in a mod (they may hold personal things): take the file out of the mod (the editor keeps its reference pictures in var/editor/reference)` | A `views.toml` or `*.views.toml` in a mod. |
 | `the stage <id> has no stage.toml` | A stage folder without its manifest. |
 | `the stage <id> has no cdat00c` | A stage folder without its course. |
 | `stages/<id>/stage.toml: the stage's name: <id message>` | The folder's name is not a valid content name (lower-case letters, digits, `_` and `-`, at most 48). |

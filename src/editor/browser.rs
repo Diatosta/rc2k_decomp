@@ -346,7 +346,8 @@ pub(super) fn wanted(editor: &Editor) -> bool {
     use super::state::Tool;
     match editor.tool {
         Tool::Object | Tool::Sculpt => false,
-        Tool::Line => true,
+        // A line of poles has no pictures: its objects are chosen in the Objects window.
+        Tool::Line => !super::lines::poles_up(editor),
         Tool::Move | Tool::Face | Tool::Mod => {
             let objects = super::panel::selected_objects(editor).len();
             !(objects > 0 && objects == editor.selected.len())
@@ -378,7 +379,7 @@ pub(super) fn window(ui: &Ui, editor: &mut Editor, frame: &super::layout::Frame,
         .flags(flags)
         .size(size, grown)
         .position(at, put)
-        .bg_alpha(0.94)
+        .bg_alpha(1.0)
         .build(|| {
             editor.panels.browser_at.track(ui);
             body(ui, editor);

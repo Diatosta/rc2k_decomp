@@ -188,7 +188,7 @@ pub(super) fn draw_stage_body_in(
         fault.check()?;
         let made = match &drive {
             Some(drive) => Entry {
-                duration: drive.figures.duration,
+                duration: rc2k_core::math::units::minutes_to_hhmm(drive.figures.duration),
                 length: drive.figures.length,
                 surfaces: drive.figures.surfaces,
                 ..made
@@ -198,7 +198,10 @@ pub(super) fn draw_stage_body_in(
         // The total of a stage of a mod is its own, or follows its class times (a made-up one is
         // as long as the stage); a game stage's is the table's.
         let duration = if made_stage.is_some() && drive.is_none() {
-            rc2k_core::mods::stage::duration_minutes(own.duration, class_times)
+            rc2k_core::math::units::minutes_to_hhmm(rc2k_core::mods::stage::duration_minutes(
+                own.duration,
+                class_times,
+            ))
         } else {
             made.duration
         };

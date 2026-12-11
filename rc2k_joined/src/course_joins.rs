@@ -60,11 +60,10 @@ pub fn ends_of(first: Direction, second: Direction) -> Ends {
     [End::left_by(first), End::entered_by(second)]
 }
 
-/// The ends a join has when a document names it by its first stage alone (the documents before
-/// joins were named by their ends): in a document driven forwards the first stage's finish and
+/// The ends a join has when a document names it by its first stage alone: in a document driven forwards the first stage's finish and
 /// the second's start, in one driven backwards (each stage reversed) the first's start and the
 /// second's finish.
-pub fn legacy_ends(way: Direction) -> Ends {
+pub fn plain_ends(way: Direction) -> Ends {
     ends_of(way, way)
 }
 
@@ -151,8 +150,8 @@ pub fn first_of_each(joins: &[JoinId]) -> Vec<usize> {
 
 /// Whether a course needs its stages' ways told in the labels of where its faces came from: it
 /// takes a stage more than once, or its stages do not all go one way. A course of each stage once,
-/// all going one way, has the labels it always had, and its join is named by its first stage alone
-/// where the editor writes one (`legacy_ends`).
+/// all going one way, has plain labels, and its join is named by its first stage alone
+/// where the editor writes one (`plain_ends`).
 pub fn is_extended(ids: &[u32], ways: &[Direction]) -> bool {
     ids.iter().enumerate().any(|(n, id)| ids[..n].contains(id))
         || ways.iter().any(|&w| w != ways[0])
@@ -256,8 +255,8 @@ mod tests {
         assert_eq!(ends_of(Backward, Backward), [End::Start, End::Finish]);
         assert_eq!(ends_of(Forward, Backward), [End::Finish, End::Finish]);
         assert_eq!(ends_of(Backward, Forward), [End::Start, End::Start]);
-        assert_eq!(legacy_ends(Forward), ALL_ENDS[0]);
-        assert_eq!(legacy_ends(Backward), ALL_ENDS[1]);
+        assert_eq!(plain_ends(Forward), ALL_ENDS[0]);
+        assert_eq!(plain_ends(Backward), ALL_ENDS[1]);
     }
 
     #[test]

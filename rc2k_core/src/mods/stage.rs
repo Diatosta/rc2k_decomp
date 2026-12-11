@@ -120,6 +120,9 @@ pub struct StageDetails {
     /// The arcade's clock the stage sets itself (`stage_arcade`); none set is the base's line
     /// fitted to the stage's legs.
     pub arcade: Option<super::stage_arcade::StageArcade>,
+    /// What the computer driver took on the stage when the editor last measured it
+    /// (`stage_measure`): the baseline the times were filled from, kept so it is not run again.
+    pub measured: Option<super::stage_measure::Measured>,
 }
 
 /// The shortest and the longest length a stage may have, in metres.
@@ -257,6 +260,7 @@ struct Raw {
     duration: Option<RawDuration>,
     times: Option<super::stage_times::Raw>,
     arcade: Option<super::stage_arcade::Raw>,
+    measured: Option<super::stage_measure::Raw>,
 }
 
 /// The details a manifest's `raw` sets, checked; the reason one is not right.
@@ -324,6 +328,14 @@ fn details_of(raw: &mut Raw) -> Result<StageDetails, String> {
             .take()
             .map(|arcade| {
                 super::stage_arcade::StageArcade::of(arcade).map_err(|e| format!("`[arcade]`: {e}"))
+            })
+            .transpose()?,
+        measured: raw
+            .measured
+            .take()
+            .map(|measured| {
+                super::stage_measure::Measured::of(measured)
+                    .map_err(|e| format!("`[measured]`: {e}"))
             })
             .transpose()?,
     })
@@ -470,6 +482,9 @@ impl StageDef {
         text.push_str(&details.times.manifest_text());
         if let Some(arcade) = &details.arcade {
             text.push_str(&arcade.manifest_text());
+        }
+        if let Some(measured) = &details.measured {
+            text.push_str(&measured.manifest_text());
         }
         text
     }
@@ -639,6 +654,10 @@ mod tests {
             duration: Some(95),
             times: Default::default(),
             arcade: None,
+            measured: Some(crate::mods::stage_measure::Measured {
+                forward: vec![1500, 3100],
+                arcade: vec![1400, 3000],
+            }),
         };
         let made = StageDef::manifest_with("Flat Test", 41, &details);
         let s = StageDef::parse(&modid(), "flat", &made).unwrap();

@@ -3,8 +3,11 @@
 //! (`--allow-another`), or runs as a numbered instance with its own saved state (`--instance`). The words after the program's own name, as `menu::launch` takes them.
 
 /// The switches that take a value (the next word, or after `=`).
-pub(crate) const VALUED: [&str; 13] = [
+pub(crate) const VALUED: [&str; 16] = [
     "renderer",
+    "measure-stage",
+    "stage-id",
+    "only-mod",
     "pointer",
     "instance",
     "game-data",
@@ -50,6 +53,15 @@ pub struct Switches {
     /// `--encoder`: whether a hardware encoder may be used (`automatic`) or only the software
     /// one (`software`).
     pub encoder: Option<crate::race::render_dialog::VideoEncoder>,
+    /// `--measure-stage`: the file a run of the stage chosen by the launch switches writes the
+    /// times of the computer driver in (the race is driven by the computer, on a clock of its own,
+    /// with no picture or sound, and ends at the finish).
+    pub measure_stage: Option<String>,
+    /// `--stage-id`: with `--measure-stage` and `--only-mod`, the stage of that mod to measure
+    /// (its folder's name in `stages/`).
+    pub stage_id: Option<String>,
+    /// `--only-mod`: the one mod in force for this run, whatever the player's list says.
+    pub only_mod: Option<String>,
     /// `--mod-dev`: the mods' program files are watched, and one that changes is loaded again.
     pub mod_dev: bool,
     /// `--mod-hud`: a render of a replay (`--render-replay`) draws the mods' HUD; without it the
@@ -147,6 +159,12 @@ impl Switches {
                 found.game_data = Some(value);
             } else if key == "render-replay" {
                 found.render_replay = Some(value);
+            } else if key == "measure-stage" {
+                found.measure_stage = Some(value);
+            } else if key == "stage-id" {
+                found.stage_id = Some(value);
+            } else if key == "only-mod" {
+                found.only_mod = Some(value);
             } else if key == "out" {
                 found.out = Some(value);
             } else if key == "size" {
@@ -225,6 +243,28 @@ mod tests {
         let s = Switches::from_args(&["--renderer=gpu", "--renderer", "software"]).unwrap();
         assert_eq!(s.renderer.as_deref(), Some("software"));
         assert!(!s.allow_another);
+    }
+
+    #[test]
+    fn the_measure_switches_are_read_with_their_values() {
+        let s = Switches::from_args(&[
+            "--only-mod",
+            "my_stages",
+            "--stage-id=flat",
+            "--measure-stage",
+            "out.txt",
+            "--stage",
+            "7-1",
+        ])
+        .unwrap();
+        assert_eq!(s.only_mod.as_deref(), Some("my_stages"));
+        assert_eq!(s.stage_id.as_deref(), Some("flat"));
+        assert_eq!(s.measure_stage.as_deref(), Some("out.txt"));
+        assert!(Switches::from_args(&["--measure-stage"]).is_err());
+        assert_eq!(
+            Switches::from_args(&["--stage", "7-1"]),
+            Ok(Switches::default())
+        );
     }
 
     #[test]
