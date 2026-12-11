@@ -74,8 +74,11 @@ const SAME_CUT: f64 = 0.25;
 const SAME_STEP: f64 = 1.0e-6;
 /// A part of a face smaller than this, in square metres, is dropped.
 const LEAST_AREA: f64 = 1.0e-4;
+/// How near the line from the corner of a mouth's fan to the point before it a point of the fan is
+/// to be on the line, in metres.
+const SLIVER: f64 = 0.01;
 /// A corner of a cut face within this of a point of the roads, in metres, is that point.
-const SNAP: f64 = 0.06;
+const SNAP: f64 = 0.03;
 /// The heights within which a snapped corner takes the point, in metres.
 const SNAP_HEIGHT: f64 = 0.25;
 /// The metres of an edge within which a road's own faces are not told apart from a claim's.
@@ -2275,9 +2278,29 @@ fn mouth_faces(host: &Prep, arm: &Prep, m: &Meeting, radius: f64) -> Result<Mout
         outline.extend_from_slice(&arc[1..]);
         // (A vertex within a hair of the one before is the same.)
         outline.dedup_by(|b, a| dist(*a, *b) < FILLET_SAME);
-        for pair in outline.windows(2) {
-            out_triangles.push([x, pair[0], pair[1]]);
+        // A corner within a hair of the line from the fan's centre to the one before it is on that
+        // line (the fan's triangle there would be a needle of no width along the host's edge,
+        // with all the points of the edge to be put in its side).
+        for k in 1..outline.len() {
+            let (from, to) = (sub(outline[k - 1], x), sub(outline[k], x));
+            let reach2 = from[0] * from[0] + from[1] * from[1];
+            if reach2 > 0.0 && (from[0] * to[1] - from[1] * to[0]).abs() / reach2.sqrt() < SLIVER {
+                let along = (from[0] * to[0] + from[1] * to[1]) / reach2;
+                outline[k] = [x[0] + from[0] * along, x[1] + from[1] * along];
+            }
         }
+        // Where the arc starts by turning back along the edge, its first step is a fan triangle
+        // turned the other way that lies on the ones before it: it is left out (the fan covers
+        // the same ground without it).
+        let turn = |t: &[V2; 3]| {
+            (t[1][0] - t[0][0]) * (t[2][1] - t[0][1]) - (t[1][1] - t[0][1]) * (t[2][0] - t[0][0])
+        };
+        let fan: Vec<[V2; 3]> = outline
+            .windows(2)
+            .map(|pair| [x, pair[0], pair[1]])
+            .collect();
+        let net: f64 = fan.iter().map(turn).sum();
+        out_triangles.extend(fan.into_iter().filter(|t| turn(t) * net > 0.0));
         // The verge wraps the arc at its full width where the arc is wider than the verge.
         if radius > verge {
             let k = (radius - verge) / radius;
@@ -2606,9 +2629,9 @@ pub(super) struct Resolved {
 fn rank(band: Band) -> Option<u8> {
     match band {
         Band::Ground => Some(0),
-        Band::Verge | Band::Sidewalk => Some(1),
+        Band::Verge | Band::Sidewalk | Band::Kerb => Some(1),
         Band::Road => Some(2),
-        Band::Kerb | Band::Water => None,
+        Band::Water => None,
     }
 }
 
@@ -2834,8 +2857,9 @@ struct Places {
     points: Vec<Point>,
     cells: HashMap<(i32, i32), Vec<u32>>,
     exact: HashMap<Point, u32>,
-    /// How thin a triangle may be, as its height over its longest side in metres, before it is no
-    /// face (a corner on a straight edge): none unless the stage has corners at junction mouths.
+    /// How thin a triangle may be, as its greatest height (over its shortest side) in metres, before
+    /// it is no face (its corners are on a line): none unless the stage has corners at junction
+    /// mouths. (A long needle with a wide enough base has an area to cover.)
     thin: f64,
 }
 
@@ -2923,7 +2947,7 @@ pub(super) fn resolve(
     // which come out as they always did.
     let mouths = patches > 0 || claimed;
     if mouths {
-        places.thin = ON_EDGE;
+        places.thin = SLIVER;
     }
     // A corner of a mouth's fan within a hair of a point of a road's faces is that point: the edges
     // of the two meet at shared points, with no sliver between.
@@ -3088,8 +3112,10 @@ pub(super) fn resolve(
     let mut made_from = first_made;
     for _ in 0..if mouths { REPAIR_PASSES } else { 1 } {
         let before = places.points.len();
-        out = repair(out, &mut places, made_from, &hot);
-        if places.points.len() == before {
+        let (faces, split) = repair(out, &mut places, made_from, &hot);
+        out = faces;
+        // (A split makes new edges, too: looked at again while there are any.)
+        if !split {
             break;
         }
         made_from = before;
@@ -3112,7 +3138,8 @@ fn repair(
     places: &mut Places,
     first_made: usize,
     hot: &HashSet<(i32, i32)>,
-) -> Vec<(LaidFace, (usize, usize))> {
+) -> (Vec<(LaidFace, (usize, usize))>, bool) {
+    let mut split = false;
     let mut wanted = vec![false; places.points.len()];
     wanted[first_made..].fill(true);
     for (f, _) in &faces {
@@ -3130,8 +3157,28 @@ fn repair(
                 .push(id as u32);
         }
     }
+    // The faces by the edges they have: a corner that a face on the other side of an edge has as
+    // well is not in the middle of that edge (a thin needle's neighbours share its long edges and
+    // their corners).
+    let edge_key = |a: u32, b: u32| (a.min(b), a.max(b));
+    let mut sharing: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
+    for (n, (f, _)) in faces.iter().enumerate() {
+        let k = if f.corners[2] == f.corners[3] { 3 } else { 4 };
+        let ring: Vec<u32> = if k == 3 {
+            f.corners[..3].to_vec()
+        } else {
+            vec![f.corners[0], f.corners[1], f.corners[3], f.corners[2]]
+        };
+        for j in 0..ring.len() {
+            sharing
+                .entry(edge_key(ring[j], ring[(j + 1) % ring.len()]))
+                .or_default()
+                .push(n);
+        }
+    }
+    let corners_of: Vec<[u32; 4]> = faces.iter().map(|(f, _)| f.corners).collect();
     let mut out = Vec::with_capacity(faces.len());
-    for (face, source) in faces {
+    for (number, (face, source)) in faces.into_iter().enumerate() {
         let in_reach = || {
             let seen: Vec<P2> = face
                 .corners
@@ -3184,6 +3231,15 @@ fn repair(
                             if id == ids[j] || id == ids[k] {
                                 continue;
                             }
+                            let neighbour_has =
+                                sharing.get(&edge_key(ids[j], ids[k])).is_some_and(|users| {
+                                    users
+                                        .iter()
+                                        .any(|&u| u != number && corners_of[u].contains(&id))
+                                });
+                            if neighbour_has {
+                                continue;
+                            }
                             let q = metres(places.points[id as usize]);
                             let t = ((q[0] - a[0]) * (b[0] - a[0]) + (q[2] - a[2]) * (b[2] - a[2]))
                                 / len2;
@@ -3221,6 +3277,7 @@ fn repair(
             }
         }
         if changed {
+            split = true;
             for (corners, look) in pieces {
                 out.push((
                     LaidFace {
@@ -3236,7 +3293,7 @@ fn repair(
             out.push((face, source));
         }
     }
-    out
+    (out, split)
 }
 
 /// Whether the face with these corners (four in the game's order, or three when `triangle`) covers
@@ -3409,10 +3466,10 @@ fn triangles(
     // on a straight edge) has no area to make a face of.
     let area_of = |places: &Places, a: u32, b: u32, c: u32| -> f64 {
         let area = twice(places, a, b, c) / 2.0;
-        let longest = dist(at(places, a), at(places, b))
-            .max(dist(at(places, b), at(places, c)))
-            .max(dist(at(places, c), at(places, a)));
-        if longest > 0.0 && 2.0 * area / longest < places.thin {
+        let shortest = dist(at(places, a), at(places, b))
+            .min(dist(at(places, b), at(places, c)))
+            .min(dist(at(places, c), at(places, a)));
+        if shortest > 0.0 && 2.0 * area / shortest < places.thin {
             0.0
         } else {
             area
@@ -3460,7 +3517,13 @@ fn triangles(
         Some(best) => fans.swap_remove(best).1,
         None => {
             let ids: Vec<u32> = corner.iter().map(|c| c.0).collect();
-            clip_corners(&ids, |a, b, c| area_of(places, a, b, c))
+            let clipped = clip_corners(&ids, |a, b, c| area_of(places, a, b, c));
+            // A part that cannot be cut into triangles that all have a width is a needle too thin
+            // to be a face with all the points along its edges: it is left out (a hair of width).
+            if clipped.len() + 2 < n {
+                return;
+            }
+            clipped
         }
     };
     {
@@ -3773,39 +3836,65 @@ mod tests {
             .count()
     }
 
-    /// The corners of road faces that lie in the middle of an edge of another face of the band (a
-    /// crack the faces' shared points would not have).
-    fn cracks(b: &Built, band: Band) -> usize {
-        let faces = band_faces(b, band);
-        let at = |p: &[f64; 3]| [p[0], p[2]];
-        let mut count = 0;
-        for f in &faces {
-            let ring: Vec<P2> = if f.len() == 4 && f[2] != f[3] {
-                vec![at(&f[0]), at(&f[1]), at(&f[3]), at(&f[2])]
-            } else {
-                f[..3].iter().map(at).collect()
-            };
+    /// The outline of a drawn face in metres (x, z, up), in the order round its edge.
+    fn ring_of(c: &[[f64; 3]]) -> Vec<[f64; 3]> {
+        if c.len() == 4 && c[2] != c[3] {
+            vec![c[0], c[1], c[3], c[2]]
+        } else {
+            c[..3].to_vec()
+        }
+    }
+
+    /// The corners of faces that lie in the middle of an edge of another face, at the same height (a
+    /// crack the faces' shared points would not have): the number of the face with the edge, of the
+    /// face with the corner, and the corner. A corner of the face itself is no crack on its edge,
+    /// and nor is one that a face on the other side of the edge has too (a thin needle's neighbour
+    /// shares the edge and the corner both).
+    fn t_vertices(rings: &[Vec<[f64; 3]>]) -> Vec<(usize, usize, [f64; 3])> {
+        let same = |p: [f64; 3], q: [f64; 3]| (p[0] - q[0]).hypot(p[2] - q[2]) < 1.0e-4;
+        let has = |ring: &[[f64; 3]], p: [f64; 3]| ring.iter().any(|&q| same(p, q));
+        let mut found = Vec::new();
+        for (n, ring) in rings.iter().enumerate() {
             for k in 0..ring.len() {
                 let (a, c) = (ring[k], ring[(k + 1) % ring.len()]);
-                let len = ((c[0] - a[0]).powi(2) + (c[1] - a[1]).powi(2)).sqrt();
-                if len < 0.05 {
+                let len2 = (c[0] - a[0]).powi(2) + (c[2] - a[2]).powi(2);
+                if len2 < 0.0025 {
                     continue;
                 }
-                for g in &faces {
-                    for q in g.iter().map(at) {
-                        let t = ((q[0] - a[0]) * (c[0] - a[0]) + (q[1] - a[1]) * (c[1] - a[1]))
-                            / (len * len);
-                        let off = ((q[0] - a[0]) * (c[1] - a[1]) - (q[1] - a[1]) * (c[0] - a[0]))
+                for (m, other) in rings.iter().enumerate() {
+                    if m == n || (has(other, a) && has(other, c)) {
+                        continue;
+                    }
+                    for &q in other {
+                        if has(ring, q) {
+                            continue;
+                        }
+                        let t =
+                            ((q[0] - a[0]) * (c[0] - a[0]) + (q[2] - a[2]) * (c[2] - a[2])) / len2;
+                        let off = ((q[0] - a[0]) * (c[2] - a[2]) - (q[2] - a[2]) * (c[0] - a[0]))
                             .abs()
-                            / len;
-                        if t > 0.001 && t < 0.999 && off < 0.002 {
-                            count += 1;
+                            / len2.sqrt();
+                        let up = a[1] + (c[1] - a[1]) * t;
+                        if t > 0.001 && t < 0.999 && off < 0.002 && (q[1] - up).abs() < 0.05 {
+                            let shared = rings
+                                .iter()
+                                .enumerate()
+                                .any(|(g, r)| g != n && has(r, a) && has(r, c) && has(r, q));
+                            if !shared {
+                                found.push((n, m, q));
+                            }
                         }
                     }
                 }
             }
         }
-        count
+        found
+    }
+
+    /// The cracks among the faces of a band.
+    fn cracks(b: &Built, band: Band) -> usize {
+        let rings: Vec<Vec<[f64; 3]>> = band_faces(b, band).iter().map(|f| ring_of(f)).collect();
+        t_vertices(&rings).len()
     }
 
     #[test]
@@ -4798,9 +4887,9 @@ mod tests {
             s += 0.9;
         }
         Ok((
-            overlaps(&b, at(middle), 40.0),
+            overlaps(&b, at(middle), 40.0) + all_overlaps(&b).len(),
             gaps,
-            cracks(&b, Band::Road),
+            cracks_above_ground(&b),
             b.notes.clone(),
         ))
     }
@@ -4829,10 +4918,7 @@ mod tests {
                             .unwrap_or_else(|e| panic!("{what}: {}", e.0));
                     assert_eq!(overlap, 0, "{what}: overlaps");
                     assert_eq!(gaps, 0, "{what}: gaps");
-                    // (A tight bend's claims keep a few T-vertices at the corner's fan.)
-                    if radius >= 30.0 {
-                        assert_eq!(cracked, 0, "{what}: cracks");
-                    }
+                    assert_eq!(cracked, 0, "{what}: cracks");
                 }
             }
         }
@@ -4921,9 +5007,11 @@ mod tests {
             assert_eq!(course_problem(&built.image.pack()), None, "{what}");
             assert!(built.notes.is_empty(), "{what}: {:?}", built.notes);
             assert_eq!(overlaps(&built, [330.0, 10.0], 60.0), 0, "{what}: overlaps");
-            // (At 5 degrees the nose's wedge is a needle some tens of metres long.)
-            let most = if degrees < 10.0 { 40 } else { 0 };
-            assert!(cracks(&built, Band::Road) <= most, "{what}: cracks");
+            assert!(
+                all_overlaps(&built).is_empty(),
+                "{what}: overlaps of any band"
+            );
+            assert_eq!(cracks_above_ground(&built), 0, "{what}: cracks");
             // The host's and the side road's centre lines are road all along.
             let a = f64::from(degrees as f32).to_radians();
             let host = (0..80).map(|k| [270.0 + f64::from(k) * 0.9, 0.0]);
@@ -4981,10 +5069,9 @@ mod tests {
                 let what = format!("bend {radius} m turning {turn}, fork at {angle}");
                 let (overlap, gaps, cracked, _) = bent_junction_flaws(radius, turn, angle, 3000)
                     .unwrap_or_else(|e| panic!("{what}: {}", e.0));
-                // (One place of the grid at most: a sliver of the corner's fan along a curved edge.)
-                assert!(overlap <= 1, "{what}: {overlap} overlapping places");
+                assert_eq!(overlap, 0, "{what}: overlapping places");
                 assert_eq!(gaps, 0, "{what}: gaps");
-                assert!(cracked <= 40, "{what}: cracks");
+                assert_eq!(cracked, 0, "{what}: cracks");
             }
         }
     }
@@ -5036,5 +5123,110 @@ mod tests {
             !far.is_empty() && far.iter().all(|&h| h > 0.14 - 1.0e-3),
             "{far:?}"
         );
+    }
+
+    /// The host of the proof stage (a bent road with sidewalks) and a 15 degree fork road leaving
+    /// at its bend, in millimetres.
+    fn proof_roads() -> Vec<(Line, Road)> {
+        let host: [(i32, i32); 6] = [
+            (93067, 392352),
+            (64826, 452160),
+            (35531, 546183),
+            (-141431, 573301),
+            (-299587, 528169),
+            (-429438, 453743),
+        ];
+        let mut main = line(1, &[], true);
+        main.0.points = host
+            .iter()
+            .map(|&(x, z)| {
+                let mut p = LinePoint::new(x, z);
+                p.smooth = true;
+                p
+            })
+            .collect();
+        let mut main = with_sidewalks(main);
+        if let Some(s) = main.0.points[0].section.as_mut() {
+            s.verge_width = 4000;
+        }
+        let mut side = line(2, &[], false);
+        side.0.points = [(-141431, 573301), (-239281, 593921)]
+            .iter()
+            .map(|&(x, z)| {
+                let mut p = LinePoint::new(x, z);
+                p.smooth = true;
+                p
+            })
+            .collect();
+        side.0.points[0].corner = Some(3000);
+        vec![main, side]
+    }
+
+    /// The places where two drawn faces of any band lie on each other (the editor's Overlaps view's
+    /// rule), over the whole stage.
+    fn all_overlaps(b: &Built) -> Vec<crate::stage_edit::overlaps::Overlap> {
+        let faces: Vec<u32> = (0..b.image.faces.len() as u32)
+            .filter(|&n| is_drawn(&b.image.faces[n as usize]))
+            .collect();
+        crate::stage_edit::overlaps::overlaps(&b.image, (0.0, 0.0), f64::INFINITY, &faces)
+    }
+
+    /// The cracks among the faces of every band but the ground's, which the junctions leave
+    /// triangulated as they come.
+    fn cracks_above_ground(b: &Built) -> usize {
+        [Band::Road, Band::Verge, Band::Sidewalk, Band::Kerb]
+            .iter()
+            .map(|&band| cracks(b, band))
+            .sum()
+    }
+
+    #[test]
+    fn a_fork_on_the_proof_stages_bent_road_with_sidewalks_is_laid_without_overlaps_or_cracks() {
+        let b = stage(&proof_roads()).unwrap();
+        assert_eq!(course_problem(&b.image.pack()), None);
+        assert!(b.notes.is_empty(), "{:?}", b.notes);
+        let found = all_overlaps(&b);
+        assert!(found.is_empty(), "overlaps: {found:?}");
+        assert_eq!(cracks_above_ground(&b), 0);
+    }
+
+    #[test]
+    fn forks_and_bent_junctions_of_every_kind_have_no_overlap_in_any_band_and_no_crack() {
+        let mut stages: Vec<(String, Vec<(Line, Road)>)> = Vec::new();
+        for degrees in [5.0, 10.0, 15.0, 20.0, 35.0] {
+            for kerb in [0, 3000] {
+                stages.push((
+                    format!("fork {degrees} degrees, kerb {kerb}"),
+                    fork_roads(degrees, kerb),
+                ));
+            }
+        }
+        for (radius, turn, angles) in [
+            (1000.0, 4.0, [15.0, -15.0]),
+            (100.0, 40.0, [-15.0, -25.0]),
+            (40.0, 40.0, [-15.0, -25.0]),
+            (100.0, 60.0, [-15.0, -25.0]),
+            (20.0, 30.0, [-60.0, 60.0]),
+            (5.0, 30.0, [-60.0, 60.0]),
+            (40.0, 60.0, [-60.0, 60.0]),
+            (100.0, 60.0, [-60.0, 60.0]),
+        ] {
+            for angle in angles {
+                for kerb in [0, 3000] {
+                    stages.push((
+                        format!(
+                            "bend {radius} m turning {turn}, side road at {angle}, kerb {kerb}"
+                        ),
+                        bent_host_with_side(radius, turn, angle, kerb),
+                    ));
+                }
+            }
+        }
+        for (what, roads) in stages {
+            let b = stage(&roads).unwrap_or_else(|e| panic!("{what}: {}", e.0));
+            let found = all_overlaps(&b);
+            assert!(found.is_empty(), "{what}: overlaps {found:?}");
+            assert_eq!(cracks_above_ground(&b), 0, "{what}: cracks");
+        }
     }
 }
