@@ -709,6 +709,17 @@ impl Line {
                 if let Some(why) = r.problem(&self.label()) {
                     return Some(why);
                 }
+                // The timed places are the main road's: a split mark on a secondary road would
+                // never be used.
+                if !r.main
+                    && let Some(n) = self.points.iter().position(|p| p.split)
+                {
+                    return Some(format!(
+                        "{}, point {}: a split mark is on a secondary road, and only the main road has splits (take the mark off, or make this the main road)",
+                        self.label(),
+                        n + 1
+                    ));
+                }
                 for (n, p) in self.points.iter().enumerate() {
                     if let Some(why) = p.section.and_then(|s| {
                         s.problem(&format!("{}, the section at point {}", self.label(), n + 1))

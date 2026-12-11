@@ -1387,6 +1387,21 @@ fn apply_road(editor: &mut Editor, line: &Line) {
     editor.carry_count = laid.carried.unplaced_count;
     editor.carry_stuck = laid.carried.stuck;
     editor.build_notes = laid.built.notes;
+    // A junction laid by claims may look wrong at the corner: each is in the Messages window too,
+    // and the stage still saves.
+    for note in &editor.build_notes {
+        editor.status.noted(&format!("Warning: {note}"));
+    }
+    let claimed = editor
+        .build_notes
+        .iter()
+        .filter(|n| n.contains("laid by claims"))
+        .count();
+    if claimed > 0 {
+        editor.message.push_str(&format!(
+            " - WARNING: {claimed} junction(s) laid by claims, not as a curved hub (see the Lines panel and the Messages window)"
+        ));
+    }
     editor.reapply_lines = finished.others;
     editor.refusal = None;
 }
@@ -2224,7 +2239,10 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_colored(
             WARNING,
-            format!("{} note(s) about junctions:", editor.build_notes.len()),
+            format!(
+                "Warning: {} note(s) about junctions (one laid by claims, not as a curved hub, may look wrong at its corner; the stage still saves):",
+                editor.build_notes.len()
+            ),
         );
         for note in &editor.build_notes {
             ui.text_colored(WARNING, format!("- {note}"));

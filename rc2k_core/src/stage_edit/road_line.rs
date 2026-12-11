@@ -80,8 +80,9 @@ const ROUTE_RADIUS: f64 = 8.0;
 const ROUTE_ROOM: f64 = 0.4;
 /// The most a square junction corner may turn, in radians (a mitre is that much wider than the road).
 pub const MOST_MITRE_TURN: f64 = 2.4;
-/// How far from the road the ground of a bend's legs reaches at the most, in metres (the widest
-/// road, verge and skirt), and the most run of leg either side of a bend whose ground meets.
+/// How far from the road the ground of a bend's legs reaches at the least, in metres (a road of the
+/// usual widths, its verge and its skirt; a section wider than that widens the zone, `widen_zones`),
+/// and the most run of leg either side of a bend whose ground meets.
 const ZONE_REACH: f64 = SKIRT + 12.0;
 const MOST_ZONE_RUN: f64 = 150.0;
 /// The least the inner edge of the road at a bend is from the bend's centre, in metres (the road's
@@ -406,7 +407,30 @@ pub(super) struct Arc {
     pub zone: (f64, f64),
 }
 
+impl Arc {
+    /// The zone of the bend's legs where the ground reaches `ground_reach` metres from the road:
+    /// the run of each leg beyond the arc to where the ground of the two legs meets along the line
+    /// that halves the bend.
+    fn set_zone(&mut self, ground_reach: f64) {
+        let run =
+            (ground_reach * portable::tan(self.turn / 2.0) - self.reach).clamp(0.0, MOST_ZONE_RUN);
+        self.zone = (self.from - run, self.to + run);
+    }
+}
+
 impl Centre {
+    /// Widens the zone of each bend whose stretch of road has ground that reaches farther than
+    /// `ZONE_REACH` (a wide road, verge, sidewalk and ground): the legs' ground then still meets
+    /// along the halving line, not in doubled faces.
+    pub(super) fn widen_zones(&mut self, sections: &Along) {
+        for arc in &mut self.arcs {
+            let reach = sections
+                .widest_reach(arc.zone.0, arc.zone.1)
+                .max(ZONE_REACH);
+            arc.set_zone(reach);
+        }
+    }
+
     /// The centre line of the road a line's points make.
     fn of(points: &[LinePoint]) -> Option<Self> {
         let (poly, tags) = curve_tagged(points);
@@ -440,33 +464,33 @@ impl Centre {
                     centre.along[vertex_of(b.to)?],
                 );
                 // The legs' ground meets along the halving line as far as the ground reaches.
-                let reach = b.radius * portable::tan(b.sweep.abs() / 2.0);
-                let run = (ZONE_REACH * portable::tan(b.sweep.abs() / 2.0) - reach)
-                    .clamp(0.0, MOST_ZONE_RUN);
-                Some(Arc {
+                let mut arc = Arc {
                     from,
                     to,
                     radius: b.radius,
-                    reach: (b.radius * portable::tan(b.sweep.abs() / 2.0)),
+                    reach: b.radius * portable::tan(b.sweep.abs() / 2.0),
                     turn: b.sweep.abs(),
                     inside: usize::from(b.sweep < 0.0),
-                    zone: (from - run, to + run),
-                })
+                    zone: (from, to),
+                };
+                arc.set_zone(ZONE_REACH);
+                Some(arc)
             })
             .collect();
         // A square corner is a bend of no radius: the ground of its legs meets along the line that
         // halves it.
         for m in &centre.mitres {
-            let run = (ZONE_REACH * portable::tan(m.turn / 2.0)).clamp(0.0, MOST_ZONE_RUN);
-            arcs.push(Arc {
+            let mut arc = Arc {
                 from: m.way,
                 to: m.way,
                 radius: 0.0,
                 reach: 0.0,
                 turn: m.turn,
                 inside: m.inside(),
-                zone: (m.way - run, m.way + run),
-            });
+                zone: (m.way, m.way),
+            };
+            arc.set_zone(ZONE_REACH);
+            arcs.push(arc);
         }
         arcs.sort_by(|a, b| a.from.total_cmp(&b.from));
         centre.arcs = arcs;
@@ -1655,7 +1679,7 @@ impl Prep {
                 ..*p
             })
             .collect();
-        let centre = Centre::of(&points)
+        let mut centre = Centre::of(&points)
             .ok_or_else(|| EditError::new(format!("{label}: its points are all in one place")))?;
         // Before anything is worked out a metre at a time along the road: a road that would need
         // more cuts across it than the game can hold is refused by its length. The main road is
@@ -1688,6 +1712,7 @@ impl Prep {
         let fords = fords_of(&label, &points, &centre, &profile)?;
         let profile = profile.with_dips(fords.iter().map(|f| f.dip).collect());
         let sections = Along::new(road, &section_ways(&points, &centre));
+        centre.widen_zones(&sections);
         let length = centre.total;
         let placed_splits = point_ways(&points, &centre)
             .into_iter()
@@ -5255,6 +5280,58 @@ mod tests {
         ));
         l.points[4].radius = radius.map(|r| (r * 1000.0).ceil() as i32);
         l
+    }
+
+    /// A section as wide as a road gets: 10 m of road, 10 m of verge, sidewalks and 48 m of ground.
+    fn widest() -> RoadSection {
+        let mut section = town();
+        section.half_width = 10_000;
+        section.verge_width = 10_000;
+        section.sidewalks.width = 8000;
+        section.ground_right = 48_000;
+        section.ground_left = 48_000;
+        section
+    }
+
+    #[test]
+    fn the_zone_of_a_bend_follows_the_widest_section_round_it() {
+        let mut l = corner(120.0, Some(10.0));
+        let plain = Centre::of(&l.points).unwrap();
+        let [arc] = plain.arcs.as_slice() else {
+            panic!("one bend")
+        };
+        let run = |a: &Arc| a.zone.1 - a.to;
+        l.points[0].section = Some(widest());
+        let mut wide = Centre::of(&l.points).unwrap();
+        // The zone is the usual one until the sections are looked at, then it is the widest's.
+        assert_eq!(wide.arcs[0].zone, arc.zone);
+        let sections = Along::new(&settings(), &section_ways(&l.points, &wide));
+        wide.widen_zones(&sections);
+        assert!(
+            run(&wide.arcs[0]) > run(arc) + 10.0,
+            "{:?} {:?}",
+            wide.arcs[0].zone,
+            arc.zone
+        );
+        // A road of the usual widths keeps its zone.
+        let mut usual = Centre::of(&l.points).unwrap();
+        l.points[0].section = Some(town());
+        usual.widen_zones(&Along::new(&settings(), &section_ways(&l.points, &usual)));
+        assert_eq!(usual.arcs[0].zone, arc.zone);
+    }
+
+    #[test]
+    fn a_bend_on_a_road_wider_than_the_zone_is_clean_ground() {
+        // 10 m of road, 10 m of verge, 8 m of sidewalk and 36 m of ground: 64 m from the centre.
+        for turn in [60.0, 90.0] {
+            let mut l = corner(turn, Some(25.0));
+            let mut section = widest();
+            section.ground_right = 36_000;
+            section.ground_left = 36_000;
+            l.points[0].section = Some(section);
+            let made = built(&l);
+            assert_eq!(doubled(&made), vec![], "turn {turn}: faces on faces");
+        }
     }
 
     #[test]

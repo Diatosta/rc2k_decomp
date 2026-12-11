@@ -416,7 +416,9 @@ mod tests {
     #[test]
     fn class_times_must_rise() {
         let why = |t: &str| parse(t).unwrap_err();
-        assert!(why("class = [5000, 4000, 6000, 7000]").contains("class 2 (4000) is not after class 1"));
+        assert!(
+            why("class = [5000, 4000, 6000, 7000]").contains("class 2 (4000) is not after class 1")
+        );
         assert!(why("class = [4000, 5000, 5000, 7000]").contains("class 3"));
         assert!(parse("class = [4000, 5000, 6000, 7000]").is_ok());
     }
@@ -471,13 +473,13 @@ mod tests {
 
     #[test]
     fn the_table_is_the_quick_mode_with_the_rows_laid_over() {
-        let set = parse("fastest = [1500, 3100, 4727]\ngap = 20\n[[rival]]\nrival = 2\nat = [1600, 3300, 5000]\n")
+        let set = parse("fastest = [1500, 3100, 4727]\ngap = 20\n[[rival]]\nrival = 2\nat = [1600, 3300, 4770]\n")
             .unwrap();
         let table = rival_table(&set, 3).unwrap().unwrap();
         assert_eq!(table.len(), RIVALS);
         assert_eq!(table[0], [1500, 3100, 4727]);
         assert_eq!(table[1], [1520, 3120, 4747]);
-        assert_eq!(table[2], [1600, 3300, 5000]);
+        assert_eq!(table[2], [1600, 3300, 4770]);
         assert_eq!(table[89][2], 4727 + 89 * 20);
         // The stage's own count of places must be the file's.
         let why = rival_table(&set, 4).unwrap_err();
@@ -490,7 +492,10 @@ mod tests {
         let set = parse("fastest = [1500, 3100, 4727]\ngap = 20\n[[rival]]\nrival = 2\nat = [1600, 3300, 6000]\n")
             .unwrap();
         let why = rival_table(&set, 3).unwrap_err();
-        assert!(why.contains("rival 3's finish (4787) is before rival 2's (6000)"), "{why}");
+        assert!(
+            why.contains("rival 3's finish (4787) is before rival 2's (6000)"),
+            "{why}"
+        );
         // The same finish as the next is allowed (a gap of 0 gives that too).
         let set = parse("fastest = [1500, 3100, 4727]\ngap = 0").unwrap();
         assert!(rival_table(&set, 3).is_ok());
