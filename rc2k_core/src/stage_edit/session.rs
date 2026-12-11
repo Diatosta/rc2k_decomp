@@ -1236,6 +1236,63 @@ impl Session {
         })
     }
 
+    /// Line `second` taken into `joined`, which stands in the place of line `first` (one step): what
+    /// both lines made is taken away (but for the faces edited by hand, which stay), and the joined
+    /// line is to be applied again. `None` when `first` or `second` is not a line.
+    pub fn join_lines(
+        &mut self,
+        image: &mut CourseImage,
+        first: u32,
+        second: u32,
+        joined: Line,
+    ) -> Option<Applied> {
+        let (a, b) = (self.line(first)?.clone(), self.line(second)?.clone());
+        let mut kept = self.edited_by_hand(image, &a);
+        kept.extend(self.edited_by_hand(image, &b));
+        let mut deleted: Vec<u32> = a
+            .owned
+            .iter()
+            .chain(&b.owned)
+            .map(|o| o.face)
+            .filter(|f| !kept.contains(f) && (*f as usize) < image.faces.len())
+            .collect();
+        deleted.sort_unstable();
+        deleted.dedup();
+        let after: Vec<Line> = self
+            .list
+            .lines
+            .iter()
+            .filter(|l| l.id != second)
+            .map(|l| {
+                if l.id == first {
+                    joined.clone()
+                } else {
+                    l.after_deleting(&deleted)
+                }
+            })
+            .collect();
+        let mut steps = Vec::new();
+        if !deleted.is_empty() {
+            steps.push(Step::RemoveMany(
+                deleted
+                    .iter()
+                    .map(|&f| (f, image.faces[f as usize]))
+                    .collect(),
+            ));
+        }
+        steps.push(Step::Lines {
+            before: self.list.lines.clone(),
+            after,
+        });
+        let changed = self.push(image, Step::Group(steps));
+        Some(Applied {
+            changed,
+            made: 0,
+            replaced: deleted.len(),
+            kept,
+        })
+    }
+
     pub fn undo(&mut self, image: &mut CourseImage) -> Option<Changed> {
         let step = self.undo.pop()?;
         self.redo.push(step.clone());

@@ -502,6 +502,12 @@ pub fn reverse(line: &mut Line) -> Result<(), String> {
     if let Some(why) = why_not_reversed(line) {
         return Err(why);
     }
+    turn_round(line)
+}
+
+/// A road line with its points the other way round (`reverse` without the main road's rule: a
+/// secondary road is turned round to be joined to another line).
+pub(super) fn turn_round(line: &mut Line) -> Result<(), String> {
     let Spec::Road(mut road) = line.spec else {
         return Err(NOT_A_ROAD.to_owned());
     };

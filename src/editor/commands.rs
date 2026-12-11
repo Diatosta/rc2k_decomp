@@ -125,6 +125,7 @@ pub(super) fn why_not(editor: &Editor, cmd: Cmd) -> Option<String> {
             .is_empty()
             .then(|| "select faces first (a wall's faces, or the ground's)".to_owned()),
         Cmd::ReverseLine => super::lines::why_not_reversed(editor),
+        Cmd::JoinLines => super::lines_join_ui::why_not_joined(editor),
         Cmd::TestDrive => super::steps::test_drive_why(editor),
         Cmd::PaintMode | Cmd::Eyedropper => None,
         Cmd::Darken | Cmd::Lighten => {
@@ -235,6 +236,7 @@ pub(super) fn run(editor: &mut Editor, cmd: Cmd) {
             }
         }
         Cmd::ReverseLine => super::lines::reverse_current(editor),
+        Cmd::JoinLines => super::lines_join_ui::join_current(editor),
         Cmd::PaintMode => {
             editor.message =
                 "hold X and sweep the left button over the faces (the wheel sets the brush)"
