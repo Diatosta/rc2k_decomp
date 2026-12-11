@@ -99,7 +99,8 @@ pub struct StageDef {
 /// of day it starts. A detail left out is the base's.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StageDetails {
-    /// The stage page's description (up to `MOST_DESCRIPTION_LEN` characters, lines joined by `\n`).
+    /// The stage page's description (up to `MOST_DESCRIPTION_LEN` characters, lines joined by `\n`);
+    /// an empty one shows no text, where one that is left out shows the base stage's.
     pub description: Option<String>,
     /// The stage's length in metres.
     pub length_m: Option<u32>,
@@ -260,7 +261,12 @@ struct Raw {
 
 /// The details a manifest's `raw` sets, checked; the reason one is not right.
 fn details_of(raw: &mut Raw) -> Result<StageDetails, String> {
-    let description = checked_description(raw.description.as_deref(), "")?;
+    // An empty description is a setting too: the stage's page then shows no text (a description
+    // left out shows the base stage's).
+    let description = match raw.description.as_deref() {
+        Some(text) if text.trim().is_empty() => Some(String::new()),
+        other => checked_description(other, "")?,
+    };
     if let Some(length) = raw.length_m
         && !LENGTH_M.contains(&length)
     {
@@ -591,6 +597,20 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_description_is_kept_as_a_setting_that_shows_no_text() {
+        let details = StageDetails {
+            description: Some(String::new()),
+            ..StageDetails::default()
+        };
+        let made = StageDef::manifest_with("x", 41, &details);
+        assert!(made.contains("description = \"\""), "{made}");
+        assert_eq!(
+            StageDef::parse(&modid(), "flat", &made).unwrap().details,
+            details
+        );
+    }
+
+    #[test]
     fn a_stage_with_no_length_has_its_routes_within_the_stage_range() {
         assert_eq!(route_length_m(1968.947), 1969);
         assert_eq!(route_length_m(12.0), 100);
@@ -663,7 +683,6 @@ mod tests {
             ("surfaces = [1, 2, 3]", "length 4"),
             ("temperature = 99", "temperature"),
             ("start = \"25:00\"", "start"),
-            ("description = \"\"", "empty"),
         ];
         for (extra, want) in cases {
             let text = format!("name = \"x\"\nbase = 41\n{extra}\n");

@@ -56,6 +56,9 @@ static WANTED: AtomicU32 = AtomicU32::new(0);
 /// no splits: the third is the game's own fatal error 0x80601843.
 const FIRST_RACED: usize = 0x15;
 
+/// The settings' mode of a time trial (single, simulation, arcade, time trial, editor free play).
+const TIME_TRIAL_MODE: u32 = 3;
+
 const TEST: u32 = 1;
 const FINISH: u32 = 2;
 const CREDITS: u32 = 3;
@@ -202,6 +205,19 @@ pub(crate) fn run_stage(
         replay::close_replay(race, o.system)?;
         race_end::tidy_everything(race, o)
     })
+}
+
+/// `run_stage` as a time trial: the car is the player's alone on the stage, the clock runs from
+/// the start (the stage editor's test drive).
+pub(crate) fn run_time_trial(
+    o: Owners<'static>,
+    course: u32,
+    play: &dyn Fn(&'static Race, Owners<'static>) -> Result<(), Refused>,
+) -> Result<(), Refused> {
+    let kept = SETTINGS.mode.swap(TIME_TRIAL_MODE, Relaxed);
+    let result = run_stage(o, course, play);
+    SETTINGS.mode.store(kept, Relaxed);
+    result
 }
 
 /// The finish sequence, for the course's index (0 .. 5) and the car.

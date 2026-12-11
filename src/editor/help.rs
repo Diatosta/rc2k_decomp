@@ -296,7 +296,7 @@ const TOPICS: [Topic; 21] = [
             "The game sees it when the editor is closed.",
             "A new stage not made yet is made first (New stage, below).",
             "A mod the editor did not make (a folder that is not from its own saves) is asked about first: save into it anyway, choose another name, or cancel.",
-            "The line after a save names the mod's folder and name, and says when the mod is off: switch it on in the options menu's mods page to race it or open it in the editor.",
+            "The line after a save names the mod's folder and name, and says when the mod is off (a mod the editor makes is switched on when the editor is closed; one you switched off stays off).",
         ])],
     },
     Topic {
@@ -311,8 +311,9 @@ const TOPICS: [Topic; 21] = [
     Topic {
         name: "Race it",
         blocks: &[Block::Bullets(&[
-            "Close the editor (Esc) and switch the mod on in the options menu's mods page.",
-            "A stage of a mod is raced through a rally of the mod: make one in the Rallies window (Add this stage, Save the rally), then choose it in the game's rally menu.",
+            "Test drive (F9) saves and races the stage as a time trial; Escape comes back to the editor where you were.",
+            "Or close the editor (Esc): a mod the editor made is switched on already (one switched off is switched on in the options menu's mods page).",
+            "A stage of a mod is raced through a rally of the mod: make one in the Rallies window (Make and save the rally), then choose it in the game's rally menu.",
         ])],
     },
     Topic {
