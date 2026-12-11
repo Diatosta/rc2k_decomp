@@ -715,6 +715,7 @@ pub(super) fn window(ui: &Ui, editor: &mut Editor, layout: &super::layout::Frame
         (layout.width - size[0]) / 2.0,
         (layout.height - size[1]) / 2.0,
     ];
+    let (at, size) = layout.first_of("help", at, size);
     let (at, put) = layout.place(&editor.panels.help_at, ui, at, Condition::Appearing);
     let (size, grown) = layout.sized(&editor.panels.help_at, size, Condition::Appearing);
     let drawn = ui

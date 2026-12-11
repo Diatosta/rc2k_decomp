@@ -106,6 +106,7 @@ pub mod wall_preset;
 pub mod weld;
 pub mod wheel;
 pub mod window_fit;
+pub mod window_places;
 pub mod workspaces;
 
 /// Why an edit, a list or a file is refused.

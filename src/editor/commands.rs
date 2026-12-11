@@ -315,6 +315,7 @@ pub(super) fn run(editor: &mut Editor, cmd: Cmd) {
         Cmd::ResetInterface => super::interface::reset_size(),
         Cmd::ObjectsWindow => editor.objects_window.open = !editor.objects_window.open,
         Cmd::ResetWindows => {
+            super::interface::forget_places(editor);
             editor.panels.refit = true;
             editor.message = "the windows are back at their first places".to_owned();
         }

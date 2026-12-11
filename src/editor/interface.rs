@@ -166,6 +166,73 @@ pub(super) fn remember(editor: &super::state::Editor) {
     }
 }
 
+/// The movable windows' floats by the names of `window_places::NAMES`.
+fn floats(editor: &mut super::state::Editor) -> [(&'static str, &mut super::float::Float); 11] {
+    let p = &mut editor.panels;
+    [
+        ("shelf", &mut p.shelf_at),
+        ("item", &mut p.item_at),
+        ("browser", &mut p.browser_at),
+        ("objects", &mut p.objects_at),
+        ("help", &mut p.help_at),
+        ("sections", &mut p.sections_at),
+        ("details", &mut p.details_at),
+        ("outliner", &mut p.outliner_at),
+        ("rallies", &mut p.rallies_at),
+        ("map", &mut editor.overview_map.at),
+        ("messages", &mut p.messages_at),
+    ]
+}
+
+/// Keeps the places the player moved or resized windows to, written as soon as they let go.
+pub(super) fn remember_places(editor: &mut super::state::Editor) {
+    let now = settings();
+    let places = floats(editor)
+        .into_iter()
+        .fold(now.places, |places, (name, float)| {
+            float
+                .take_settled()
+                .map_or(places, |place| places.with(name, place))
+        });
+    if places != now.places {
+        change(UiSettings { places, ..now });
+    }
+}
+
+/// Forgets every remembered place (Reset the windows): they open at the layout's first places.
+pub(super) fn forget_places(editor: &mut super::state::Editor) {
+    for (_, float) in floats(editor) {
+        float.forget_settled();
+    }
+    let now = settings();
+    if now.places != Default::default() {
+        change(UiSettings {
+            places: Default::default(),
+            ..now
+        });
+    }
+}
+
+/// Where the window `name` is first put and how large: the place the player left it at, kept on the
+/// display, or else `first`.
+pub(super) fn opening(
+    name: &str,
+    first: ([f32; 2], [f32; 2]),
+    display: [f32; 2],
+    bottom: f32,
+) -> ([f32; 2], [f32; 2]) {
+    let place = rc2k_core::stage_edit::window_places::opening(
+        settings().places.get(name),
+        rc2k_core::stage_edit::window_places::Place {
+            at: first.0,
+            size: first.1,
+        },
+        display,
+        bottom,
+    );
+    (place.at, place.size)
+}
+
 /// Whether a window of the table `WINDOWS` that the editor does not hold itself (the Junctions
 /// palette) was left open.
 pub(super) fn window_open(name: &str) -> bool {
