@@ -14,6 +14,8 @@ pub fn close_viewed_replay(race: &Race) -> Result<(), Refused> {
         if let Some(file) = file {
             crate::files::handle::close(file);
         }
+        // The changes a replay brought to its cars end with it.
+        crate::programs::race_setup::race_over();
     }
     Ok(())
 }

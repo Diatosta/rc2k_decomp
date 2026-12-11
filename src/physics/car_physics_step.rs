@@ -66,6 +66,12 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
         &mut race.shared.car_mut(),
         &mut race.gear_mut(),
     )?;
+    // A race a program started may change the car's figures (`programs::race_setup`); a race
+    // with no change leaves them as the spec's.
+    crate::programs::race_setup::boost_car(
+        race.shared.work().current_car as usize,
+        &mut race.shared.physics_tables_mut(),
+    );
     ph::make_gear_ratios::make_gear_ratios(
         &race.shared.car(),
         &mut race.shared.physics_tables_mut(),

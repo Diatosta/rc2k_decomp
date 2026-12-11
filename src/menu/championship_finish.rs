@@ -16,5 +16,8 @@ use crate::menu::finish_calls::Game;
 use rc2k_core::menu::finish;
 
 pub fn championship_finish(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
-    Game::run(o, finish::championship_finish)
+    Game::run(o, finish::championship_finish)?;
+    // The rally is over: the programs that registered for it are told.
+    crate::programs::race_events::rally_ended(o);
+    Ok(())
 }
