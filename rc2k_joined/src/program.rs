@@ -108,7 +108,7 @@ impl Request {
     }
 
     /// The way the document is of (its ending: `_fwd`, `_back`), which says what a join named by
-    /// its first stage alone is (`course_joins::legacy_ends`); a request that names no document
+    /// its first stage alone is (`course_joins::plain_ends`); a request that names no document
     /// has the way its stages go, forwards when they go both.
     pub fn document_way(&self) -> Direction {
         if let Some(way) = self.direction() {
@@ -129,8 +129,9 @@ impl Request {
     }
 
     /// The request an input block makes. Refused: a block that is not one, another revision, fewer
-    /// than two stages or more than `MOST_STAGES`, a place that is no course number, a stage of the
-    /// game twice, or stages that do not all go one way.
+    /// than two stages or more than `MOST_STAGES`, a place that is no course number, or a stage that
+    /// follows itself. `places` of the request holds the stages' tags (a stage that comes again is
+    /// told from its first time by its tag).
     pub fn parse(input: &[u8]) -> Result<Request, String> {
         let block = Block::parse(input).map_err(|e| format!("the input is not a block: {e}"))?;
         let revision = block

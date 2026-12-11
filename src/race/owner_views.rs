@@ -16,7 +16,6 @@ use crate::scene::faces_store::FacesRef;
 use crate::scene::polygon_store::PolygonTablesRef;
 use std::cell::{Ref, RefMut};
 
-#[allow(dead_code, reason = "the call sites move to it in the M6 rounds")]
 impl Race {
     /// The ten cars' blocks.
     pub fn car_blocks(&self) -> std::cell::Ref<'_, CarBlocks> {

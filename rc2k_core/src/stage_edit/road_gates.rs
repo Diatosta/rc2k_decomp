@@ -11,7 +11,7 @@
 
 use super::EditError;
 use super::check::{CHECK, MOST_FACES, TIMED, route};
-use super::image::{CHAIN, CourseImage, FACE, FaceBytes, Point, UNIT, dword};
+use super::image::{CHAIN, CourseImage, FaceBytes, Point, UNIT, dword};
 use super::look::{OBJECT_GROUND, OBJECT_YAW};
 use crate::math::portable;
 
@@ -96,7 +96,6 @@ pub fn place(image: &mut CourseImage, kit: &GateKit, half_width: i32) -> Result<
     }
     let count = posts.len();
     for (mut record, point, yaw, ground) in posts {
-        debug_assert_eq!(record.len(), FACE);
         record[4..8].copy_from_slice(&(image.points.len() as u32).to_le_bytes());
         record[OBJECT_YAW] = yaw;
         record[OBJECT_GROUND..OBJECT_GROUND + 4].copy_from_slice(&ground.to_le_bytes());
@@ -104,4 +103,85 @@ pub fn place(image: &mut CourseImage, kit: &GateKit, half_width: i32) -> Result<
         image.faces.push(record);
     }
     Ok(count)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::image::FACE;
+    use super::super::look::Look;
+    use super::super::new_stage::{FlatSpec, flat};
+    use super::*;
+
+    fn post(slot: u8) -> FaceBytes {
+        let mut record = [0u8; FACE];
+        record[0] = super::super::image::MARKER;
+        record[1] = slot;
+        record
+    }
+
+    fn kit() -> GateKit {
+        GateKit {
+            start: post(40),
+            split: post(41),
+        }
+    }
+
+    fn stage() -> CourseImage {
+        let look = |texture| Look {
+            kind: 4,
+            texture,
+            ..Look::default()
+        };
+        flat(FlatSpec {
+            road: look(0x44),
+            ground: look(0x57),
+            span: 40,
+        })
+        .unwrap()
+    }
+
+    /// Two posts stand at each timed place, each beyond the road's edge on its own side, and the
+    /// count told is the posts laid.
+    #[test]
+    fn two_posts_stand_at_each_timed_place() {
+        let mut image = stage();
+        let timed = {
+            let chain = route(&image, CHAIN);
+            chain
+                .iter()
+                .filter(|&&n| image.faces[n as usize][CHECK] == TIMED)
+                .count()
+        };
+        assert!(timed >= 2, "a stage has at least a start and a finish");
+        let faces = image.faces.len();
+        let count = place(&mut image, &kit(), 4000).unwrap();
+        assert_eq!(count, 2 * timed);
+        assert_eq!(image.faces.len(), faces + count);
+        // The start's and the finish's posts are of the start kind, turned half a turn apart.
+        let laid = &image.faces[faces..];
+        assert_eq!(laid.iter().filter(|f| f[1] == 40).count(), 4);
+        assert_eq!(
+            laid[0][OBJECT_YAW].wrapping_add(128),
+            laid[laid.len() - 1][OBJECT_YAW]
+        );
+        // The two of a pair are on opposite sides of the road's middle.
+        let (a, b) = (
+            image.points[dword(&laid[0], 4) as usize],
+            image.points[dword(&laid[1], 4) as usize],
+        );
+        assert_ne!((a[0], a[2]), (b[0], b[2]));
+    }
+
+    /// A course that would hold more faces than the game allows is refused, with nothing laid.
+    #[test]
+    fn posts_that_would_overfill_the_course_are_refused() {
+        let mut image = stage();
+        while image.faces.len() + 2 <= MOST_FACES {
+            image.faces.push(post(40));
+        }
+        let faces = image.faces.len();
+        let why = place(&mut image, &kit(), 4000).unwrap_err();
+        assert!(why.0.contains("faces"), "{}", why.0);
+        assert_eq!(image.faces.len(), faces);
+    }
 }

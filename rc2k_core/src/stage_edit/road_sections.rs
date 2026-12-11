@@ -112,12 +112,9 @@ pub struct SideWalk {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kerb_look: Option<Look>,
     /// How the picture over the top fades.
-    #[serde(default)]
     pub fade: Fade,
     /// How the top's and the kerb's pictures are turned against the road.
-    #[serde(default)]
     pub turn: PictureTurn,
-    #[serde(default)]
     pub kerb_turn: PictureTurn,
 }
 
@@ -173,9 +170,7 @@ pub struct RoadSection {
     pub sidewalks: Sidewalks,
     /// The width in millimetres of the flat ground beyond the verge, on the driver's right and on
     /// the left (0 is none).
-    #[serde(default = "default_ground")]
     pub ground_right: i32,
-    #[serde(default = "default_ground")]
     pub ground_left: i32,
     /// How the pictures of the verge, the sidewalks and the ground are turned against the road from
     /// here on.
@@ -184,10 +179,6 @@ pub struct RoadSection {
     /// How the pictures over the road, the verge, the sidewalk's top and the ground fade.
     #[serde(default, skip_serializing_if = "Fades::is_default")]
     pub fades: Fades,
-}
-
-fn default_ground() -> i32 {
-    DEFAULT_GROUND
 }
 
 impl RoadSection {

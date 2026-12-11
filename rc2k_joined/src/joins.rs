@@ -780,7 +780,7 @@ pub fn plan(source: &str, images: &[CourseImage], course: &Course) -> Result<Pla
         let wanted = join_ends(join)
             .map_err(|why| BuildError::new(format!("{here}: {why}")))?
             .unwrap_or_else(|| {
-                course_joins::legacy_ends(match join.direction {
+                course_joins::plain_ends(match join.direction {
                     DirectionText::Forward => Direction::Forward,
                     DirectionText::Backward => Direction::Backward,
                 })
@@ -807,7 +807,11 @@ pub fn plan(source: &str, images: &[CourseImage], course: &Course) -> Result<Pla
             .into_iter()
             .filter(|&n| course_joins[n].ends == wanted)
         {
-            let shift = course.shifts.get(first).copied().unwrap_or_default();
+            let shift = course.shifts.get(first).copied().ok_or_else(|| {
+                BuildError::new(format!(
+                    "{here}: the course has no shift for the join at place {first}"
+                ))
+            })?;
             let at = |n: u32, what: &str, l: usize| -> Result<usize, BuildError> {
                 // A stage is named by its own number or by its tag (the editor names the faces of a
                 // stage that comes again by the tag its faces carry there).

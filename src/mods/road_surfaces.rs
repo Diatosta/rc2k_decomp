@@ -120,6 +120,14 @@ pub fn route_length_of(stage: &ModStage) -> Option<u32> {
     let length = super::stage_redirect::Selected::of(stage)
         .read_file(rc2k_core::mods::stage::COURSE)
         .and_then(|course| CourseImage::parse_file(&course).map_err(|e| e.0))
+        .inspect_err(|why| {
+            // Once for each version of the mod (the answer is kept): the stage keeps the base
+            // stage's length and times.
+            crate::program_log::log(&format!(
+                "mods: the course of {} has no route length: {why}",
+                stage.content_id
+            ));
+        })
         .ok()
         .and_then(|(image, _)| rc2k_core::stage_edit::check::timing(&image))
         .and_then(|ways| ways.last().copied())

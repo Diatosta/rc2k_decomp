@@ -109,7 +109,7 @@ pub const F_TEXTURE_RECORD: u16 = 53;
 /// The second stage of the join an entry belongs to, and the ends the join joins (`finish_start`,
 /// `start_finish`, `finish_finish`, `start_start`: the end of the first stage it leaves at and the
 /// end of the second it enters at). An entry that has neither names its join by its first stage
-/// alone, as the documents did before a course could drive a stage backwards or twice.
+/// alone: the form of a course that takes each stage once, going one way.
 pub const F_JOIN_TO: u16 = 54;
 pub const F_JOIN_ENDS: u16 = 55;
 /// The highest stage number a join may be named by (the game's stages are 1 to 99; a stage of a
@@ -821,7 +821,7 @@ pub struct JoinTo {
 pub struct DocEntry {
     pub join: u32,
     /// None: the join is the one after stage `join` that the document's way makes
-    /// (`course_joins::legacy_ends`).
+    /// (`course_joins::plain_ends`).
     pub to: Option<JoinTo>,
     pub entry: Entry,
 }

@@ -274,6 +274,27 @@ pub fn fit(time: u32, base_hundredths: u32, length_m: u32) -> u32 {
     fitted.clamp(u64::from(least), u64::from(*TIME.end())) as u32
 }
 
+/// A made-up best time (a game stage's class time plus the fixed slack) of a stage of another length:
+/// the slack is the one for the base stage's length, so the stage has the slack of the same pace
+/// over its own. A stage with no length of its own keeps `time`.
+pub fn fit_made_up(time: u32, slack: u32, base_hundredths: u32, length_m: Option<u32>) -> u32 {
+    let Some(length_m) = length_m else {
+        return time;
+    };
+    let fitted =
+        i64::from(time) + i64::from(fit(slack, base_hundredths, length_m)) - i64::from(slack);
+    fitted.clamp(0, i64::from(u32::MAX)) as u32
+}
+
+/// Whether the times a stage sets for each timed place from its start (`StageTimes::places`) are
+/// laid in the table of stage set `set` (0 .. 3: the first group's stage page, the second's, then
+/// the times a race of each group sets) for the stage a rally lists as `listed`: only where the
+/// stage is driven the way the road was built, because the timed places of the reversed road are
+/// not those counted from the start. The other tables have the class times' fitted ones.
+pub fn per_place_in_set(listed: super::rally::Direction, set: usize) -> bool {
+    super::rally::direction_in_group(listed, set as u32) == 0
+}
+
 /// The four class times a stage has: its own `class`, else the base's fitted to its length (the
 /// base's when it sets no length).
 pub fn class_times(
@@ -358,6 +379,27 @@ mod tests {
     fn parse(text: &str) -> Result<StageTimes, String> {
         let raw: Raw = toml::from_str(text).map_err(|e| e.to_string())?;
         StageTimes::of(raw)
+    }
+
+    #[test]
+    fn the_made_up_slack_follows_the_stages_length() {
+        // A stage of the base's length, or of none, keeps its time; a longer one gets more slack.
+        assert_eq!(fit_made_up(5000, 24000, 1000, None), 5000);
+        // (Rounded to the nearest hundredth.)
+        assert!(fit_made_up(5000, 24000, 1000, Some(16093)).abs_diff(5000) <= 1);
+        let longer = fit_made_up(5000, 24000, 1000, Some(32187));
+        assert!(longer.abs_diff(5000 + 24000) <= 2, "{longer}");
+    }
+
+    #[test]
+    fn the_per_place_times_go_only_where_the_stage_is_driven_forward() {
+        use super::super::rally::Direction::{Forward, Reverse};
+        // A stage listed forward: the first group's tables (0, 2) have it forward, the second's
+        // (1, 3: the arcade) reversed; a stage listed reverse is the other way round.
+        let forward: Vec<bool> = (0..4).map(|set| per_place_in_set(Forward, set)).collect();
+        assert_eq!(forward, [true, false, true, false]);
+        let reverse: Vec<bool> = (0..4).map(|set| per_place_in_set(Reverse, set)).collect();
+        assert_eq!(reverse, [false, true, false, true]);
     }
 
     #[test]

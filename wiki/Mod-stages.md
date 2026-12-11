@@ -683,11 +683,9 @@ never written).
   picture files; the place is `stage-<id>`, `level<NN>` or `course-<mode>-<target>`; `game` stands for no mod). A
   `views.toml` (`stages/<id>/views.toml`, `srclvls/level<NN>/cdat00c.views.toml`, `editor/<mode>/<target>.views.toml`)
   found in a mod is a refusal: ``<key> is a list of reference pictures, which are kept on the player's machine and not
-  in a mod (they may hold personal things): open the stage in the stage editor, which moves it to
-  var/editor/reference, or take the file out``. The program moves such a list out of a mod's folder by itself when it
-  scans the mods (and the editor does when it opens the stage): the list moves and only the pictures that lie inside the mod's own folder are copied there (a path outside the mod, an absolute one above all, is never read by the program: its entry is kept in the list as "not copied: <file name> - choose the picture again (Choose...) to copy it", and the player's own Choose... copies it in; a list already there is never overwritten: the mod's is saved beside it as `references-from-mod.toml`; a
-  picture that cannot be copied is named in the editor's message) and takes the file out of the mod. A picture that
-  lay inside the mod's folder is copied, not moved: take the original out before the mod is shared.
+  in a mod (they may hold personal things): take the file out of the mod (the editor keeps its reference pictures in
+  var/editor/reference)``. Nothing moves such a list for you: take the file out of the mod's folder (a picture that lay
+  inside the mod's folder is a copy to take out before the mod is shared).
 
 The `mod.toml` the editor makes is:
 

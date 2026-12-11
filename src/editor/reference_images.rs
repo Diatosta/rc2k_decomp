@@ -279,30 +279,9 @@ fn folder_of(editor: &Editor) -> PathBuf {
     super::reference_move::folder_for(&editor.mod_id, &slot_of(editor))
 }
 
-/// Where an older version kept this place's list: inside the mod's folder.
-fn old_file_of(editor: &Editor) -> Result<PathBuf, String> {
-    let mut path = super::save::mods_root()?.join(&editor.mod_id);
-    path.extend(slot_of(editor).old_file());
-    Ok(path)
-}
-
-/// The list read from this place's folder. A list an older version kept in the mod is moved here
-/// first (`move_out_of_the_mod`); what it did is told in the editor's message.
+/// The list read from this place's folder.
 pub(super) fn load(editor: &mut Editor) {
     editor.refs = State::new();
-    let moved = old_file_of(editor).ok().and_then(|old| {
-        let mod_folder = super::save::mods_root().ok()?.join(&editor.mod_id);
-        super::reference_move::move_old_list(&old, &folder_of(editor), &mod_folder)
-    });
-    if let Some(told) = moved {
-        crate::program_log::log(&format!("editor: {told}"));
-        editor.message = if editor.message.is_empty() {
-            told
-        } else {
-            format!("{}; {told}", editor.message)
-        };
-        editor.keep_message = true;
-    }
     let file = folder_of(editor).join(LIST_FILE);
     match super::save::read_text_limited(
         &file,

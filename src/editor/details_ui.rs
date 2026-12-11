@@ -764,7 +764,13 @@ fn times_section(ui: &Ui, editor: &mut Editor) {
     let Some((_, base)) = editor.details.base.clone() else {
         return;
     };
-    let ways = rc2k_core::stage_edit::check::timing(&editor.image).unwrap_or_default();
+    let timing = rc2k_core::stage_edit::check::timing(&editor.image);
+    if timing.is_none() {
+        ui.text_disabled(
+            "The course has no route yet: the times at its timed places wait for one.",
+        );
+    }
+    let ways = timing.unwrap_or_default();
     let route = ways.last().copied();
     let length_text = editor.details.length.trim().to_owned();
     let length_m = length_text.parse::<u32>().ok();
@@ -905,8 +911,15 @@ fn arcade_section(ui: &Ui, editor: &mut Editor) {
             base.hundredths,
         )),
         &legs,
-    )
-    .unwrap_or_default();
+    );
+    let fitted = match fitted {
+        Ok(fitted) => fitted,
+        Err(why) => {
+            // The fields stay (the clock can be typed) with no pace to show as their hint.
+            ui.text_disabled(format!("No pace to show as hints: {why}"));
+            Vec::new()
+        }
+    };
     ui.text_disabled(format!(
         "The route has {} split(s): the clock is the start time and one extension for each split, the time given for the way to the next place ({}). Blank is the base's pace over each leg; the difficulty adds its share to the start time.",
         legs.len() - 1,
