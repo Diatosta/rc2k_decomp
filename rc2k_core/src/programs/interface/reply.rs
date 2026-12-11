@@ -78,10 +78,7 @@ mod tests {
 
     fn context() -> ReplyContext {
         ReplyContext {
-            draw: DrawContext {
-                pictures: 0,
-                fonts: 1,
-            },
+            draw: DrawContext { fonts: 1 },
         }
     }
 
@@ -90,14 +87,14 @@ mod tests {
         let empty = BlockWriter::new().finish();
         let entries = decode_reply(
             Event::MenuEntries,
-            &Param::Place(Place::SingleRallies),
+            &Param::Place(Place::RallyModes),
             &empty,
             &context(),
         );
         assert_eq!(entries, Ok(Decoded::Entries(EntriesOut::default())));
         assert!(decode_reply(Event::MenuPick, &Param::None, &empty, &context()).is_err());
         assert_eq!(
-            decode_reply(Event::ProfileLoaded, &Param::None, &empty, &context()),
+            decode_reply(Event::RallyFinished, &Param::None, &empty, &context()),
             Ok(Decoded::Action(Action::Nothing))
         );
         assert!(matches!(

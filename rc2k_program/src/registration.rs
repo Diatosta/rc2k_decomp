@@ -1,5 +1,5 @@
 //! What a program says at start-up: which handlers it registers (for which events, with which
-//! parameter) and which pictures it will draw; and what it is told when it starts.
+//! parameter) and which editor modes; and what it is told when it starts.
 
 use crate::block::{BlockError, BlockWriter, Fields};
 use crate::editor::mode::ModeSpec;
@@ -94,12 +94,10 @@ impl Registration {
     }
 }
 
-/// The answer to `rc2k_init`: the handlers and the pictures.
+/// The answer to `rc2k_init`: the handlers and the editor modes.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct InitOut {
     pub registrations: Vec<Registration>,
-    /// The pictures, by their paths (the game's or the mod's own), numbered in this order.
-    pub resources: Vec<String>,
     /// The editor modes the program registers (`editor::mode`), written as the registration's
     /// last records.
     pub modes: Vec<ModeSpec>,
@@ -111,11 +109,6 @@ impl InitOut {
             let mut out = Out::new(1);
             registration.write(&mut out);
             block.record_out(tag::OUT_REGISTER, out)?;
-        }
-        for path in &self.resources {
-            let mut out = Out::new(1);
-            out.text(path);
-            block.record_out(tag::OUT_RESOURCE, out)?;
         }
         for mode in &self.modes {
             let mut out = Out::new(1);
@@ -139,7 +132,7 @@ mod tests {
             Registration {
                 event: Event::MenuEntries,
                 handler: 1,
-                param: Param::Place(Place::SingleRallies),
+                param: Param::Place(Place::RallyModes),
             },
             Registration {
                 event: Event::HudFrame,
@@ -179,7 +172,6 @@ mod tests {
                 handler: 7,
                 param: Param::None,
             }],
-            resources: vec!["hud\\gauge.pcx".into()],
             modes: Vec::new(),
         };
         let mut block = BlockWriter::new();
@@ -187,7 +179,6 @@ mod tests {
         let bytes = block.finish();
         let block = Block::parse(&bytes).unwrap();
         assert_eq!(block.all(tag::OUT_REGISTER).count(), 1);
-        assert_eq!(block.all(tag::OUT_RESOURCE).count(), 1);
     }
 
     #[test]

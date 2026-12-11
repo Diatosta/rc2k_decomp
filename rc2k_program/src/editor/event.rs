@@ -13,8 +13,6 @@ pub enum EditorEvent {
     Open = 32,
     /// The text of a document is turned into entries.
     DocParse = 33,
-    /// The entries are turned into the text of a document.
-    DocWrite = 34,
     /// The active tool gets a click, a key, a confirm or a cancel.
     Tool = 35,
     /// A command runs.
@@ -40,10 +38,9 @@ pub struct EditorLimits {
 }
 
 impl EditorEvent {
-    pub const ALL: [EditorEvent; 10] = [
+    pub const ALL: [EditorEvent; 9] = [
         EditorEvent::Open,
         EditorEvent::DocParse,
-        EditorEvent::DocWrite,
         EditorEvent::Tool,
         EditorEvent::Command,
         EditorEvent::MenuPick,
@@ -65,7 +62,6 @@ impl EditorEvent {
         match self {
             EditorEvent::Open => "editor.open",
             EditorEvent::DocParse => "editor.doc_parse",
-            EditorEvent::DocWrite => "editor.doc_write",
             EditorEvent::Tool => "editor.tool",
             EditorEvent::Command => "editor.command",
             EditorEvent::MenuPick => "editor.menu_pick",
@@ -92,26 +88,20 @@ impl EditorEvent {
 
     /// Whether the event is the document's codec (its own allowance, no queries).
     pub const fn is_codec(self) -> bool {
-        matches!(self, EditorEvent::DocParse | EditorEvent::DocWrite)
+        matches!(self, EditorEvent::DocParse)
     }
 
     /// What a call of the event is held to.
     pub const fn limits(self) -> EditorLimits {
-        let output_bytes = match self {
-            // A document's text is the largest thing a handler returns.
-            EditorEvent::DocWrite => MAX_EDITOR_DOCUMENT_BYTES as usize,
-            _ => MAX_EDITOR_OUTPUT_BYTES,
-        };
+        let output_bytes = MAX_EDITOR_OUTPUT_BYTES;
         match self {
             // A tool's edit made entries (a long fence is hundreds of faces' records and corners
             // written as text) takes what a document's text does.
-            EditorEvent::DocParse | EditorEvent::DocWrite | EditorEvent::Translate => {
-                EditorLimits {
-                    fuel: EDITOR_FUEL_CODEC,
-                    millis: EDITOR_MILLIS_CODEC,
-                    output_bytes,
-                }
-            }
+            EditorEvent::DocParse | EditorEvent::Translate => EditorLimits {
+                fuel: EDITOR_FUEL_CODEC,
+                millis: EDITOR_MILLIS_CODEC,
+                output_bytes,
+            },
             EditorEvent::Overlay => EditorLimits {
                 fuel: EDITOR_FUEL_OVERLAY,
                 millis: EDITOR_MILLIS_OVERLAY,
@@ -156,9 +146,8 @@ mod tests {
         assert!(!EditorEvent::Overlay.may_return_ops());
         assert!(!EditorEvent::Panel.may_return_ops());
         assert!(EditorEvent::Tool.may_return_ops());
-        assert!(EditorEvent::DocWrite.limits().fuel > EditorEvent::Tool.limits().fuel);
+        assert!(EditorEvent::DocParse.limits().fuel > EditorEvent::Tool.limits().fuel);
         assert!(EditorEvent::Overlay.limits().fuel < EditorEvent::Tool.limits().fuel);
-        assert!(EditorEvent::DocWrite.limits().output_bytes >= MAX_EDITOR_DOCUMENT_BYTES as usize);
         assert!(EditorEvent::DocParse.is_codec() && !EditorEvent::Open.is_codec());
         assert_eq!(EditorEvent::names().len(), EditorEvent::ALL.len());
     }

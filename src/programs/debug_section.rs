@@ -76,10 +76,7 @@ fn make(o: Owners<'static>, checkpoints: u32) -> Vec<Section> {
                 param: Param::None,
                 input: &input,
                 context: ReplyContext {
-                    draw: DrawContext {
-                        pictures: 0,
-                        fonts: 0,
-                    },
+                    draw: DrawContext { fonts: 0 },
                 },
                 menu_state: None,
             },

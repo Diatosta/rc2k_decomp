@@ -70,9 +70,6 @@ pub const MAX_DRAW_TEXT_CHARS: usize = 64;
 /// The height of a line of drawn text, in HUD units: not less, not more.
 pub const MIN_TEXT_SIZE: f32 = 6.0;
 pub const MAX_TEXT_SIZE: f32 = 200.0;
-/// The most pictures a program lists at its start, and the longest side of one.
-pub const MAX_RESOURCES: usize = 32;
-pub const MAX_PICTURE_SIDE: u32 = 1024;
 /// A coordinate or size in a draw list is within this either way (HUD units).
 pub const MAX_COORDINATE: f32 = 4096.0;
 /// The steps a full turn of an arc is cut into (an arc's cost in vertices follows from it).

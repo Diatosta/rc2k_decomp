@@ -346,7 +346,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rc2k_read_picture_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let ok = dir.join("ok.png");
-        std::fs::write(&ok, rc2k_core::gfx::png_write::encode_rgb(2, 2, &[7; 12])).unwrap();
+        std::fs::write(
+            &ok,
+            rc2k_core::gfx::png_write::encode_rgb(2, 2, &[7; 12]).unwrap(),
+        )
+        .unwrap();
         assert!(read_picture(&ok).is_ok());
         let mut bomb = rc2k_core::gfx::png::SIGNATURE.to_vec();
         bomb.extend(13u32.to_be_bytes());
@@ -371,7 +375,7 @@ mod tests {
     /// alpha of its own takes the mask's.
     #[test]
     fn a_copy_is_shrunk_and_takes_the_masks_alpha_where_the_file_has_none() {
-        let file = rc2k_core::gfx::png_write::encode_rgb(8, 8, &[0x40; 8 * 8 * 3]);
+        let file = rc2k_core::gfx::png_write::encode_rgb(8, 8, &[0x40; 8 * 8 * 3]).unwrap();
         let plain = make_copy(&file, (4, 4), None).unwrap();
         assert_eq!(plain.size, (8, 8));
         assert_eq!(plain.pixels, vec![0xFF40_4040; 16]);

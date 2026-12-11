@@ -38,7 +38,6 @@ const SLACK: f32 = 1e-3;
 pub enum ViewMode {
     Race = 0,
     Replay = 1,
-    Paused = 2,
 }
 
 impl ViewMode {
@@ -46,7 +45,6 @@ impl ViewMode {
         match code {
             0 => Some(ViewMode::Race),
             1 => Some(ViewMode::Replay),
-            2 => Some(ViewMode::Paused),
             _ => None,
         }
     }
@@ -479,7 +477,7 @@ mod tests {
             CarState::read(&mut Rec::open(&bytes[..bytes.len() - 1]).unwrap().fields),
             None
         );
-        assert_eq!(ViewMode::from_code(3), None);
+        assert_eq!(ViewMode::from_code(2), None);
     }
 
     #[test]

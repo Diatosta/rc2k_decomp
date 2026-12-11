@@ -603,12 +603,11 @@ impl InterfaceHost {
             format!("it registered an editor mode the game does not take: it {why}")
         })?;
         log(&format!(
-            "{}: interface program {} {} registered {} handlers, {} pictures ({} instructions, {} KB)",
+            "{}: interface program {} {} registered {} handlers ({} instructions, {} KB)",
             spec.mod_id,
             spec.file,
             spec.hash.prefix(8),
             registered.registrations.len(),
-            registered.resources.len(),
             output.stats.fuel,
             output.stats.memory >> 10,
         ));
@@ -853,8 +852,7 @@ impl InterfaceHost {
         live.calls += 1;
         let run = live.instance.call_raw(Kind::Interface, handler, call.input);
         let mut abandoned = None;
-        let mut context = call.context;
-        context.draw.pictures = live.registered.resources.len();
+        let context = call.context;
         let (outcome, reply, lines) = match run {
             Ok(output) => {
                 let reply = decode_reply(call.event, &call.param, &output.bytes, &context);

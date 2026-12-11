@@ -37,6 +37,14 @@ fn check_entry(entry: &Entry) -> Result<(), Refusal> {
 /// or labels, an entry key twice, an entry ordered against itself, a base entry hidden or replaced
 /// twice (or both), a base entry the game keeps out of reach (`is_protected`).
 pub fn decode_entries(bytes: &[u8], place: Place) -> Result<EntriesOut, Refusal> {
+    decode_entries_with(bytes, &|key| is_protected(place, key))
+}
+
+/// `decode_entries` with the rule of which base entries may not be hidden or replaced given.
+fn decode_entries_with(
+    bytes: &[u8],
+    protected: &dyn Fn(&str) -> bool,
+) -> Result<EntriesOut, Refusal> {
     let block = open_block(bytes, MAX_INTERFACE_OUTPUT_BYTES, tag::ENTRIES_TAGS)?;
     let mut out = EntriesOut::default();
     let mut keys = HashSet::new();
@@ -57,7 +65,7 @@ pub fn decode_entries(bytes: &[u8], place: Place) -> Result<EntriesOut, Refusal>
     }
     let mut target = |key: &str| -> Result<(), Refusal> {
         check_id("a base entry key", key, MAX_ID_BYTES)?;
-        if is_protected(place, key) {
+        if protected(key) {
             return Err(Refusal::new(format!(
                 "hides or replaces the base entry {key}, which the game keeps"
             )));
@@ -120,6 +128,11 @@ mod tests {
         out.block().unwrap()
     }
 
+    /// The answer decoded where a program may hide and replace any base entry.
+    fn open(bytes: &[u8]) -> Result<EntriesOut, Refusal> {
+        decode_entries_with(bytes, &|_| false)
+    }
+
     #[test]
     fn a_good_answer_passes_in_full() {
         let out = EntriesOut {
@@ -137,24 +150,20 @@ mod tests {
                 entry: entry("new6"),
             }],
         };
+        assert_eq!(open(&build(&out)).unwrap(), out);
         assert_eq!(
-            decode_entries(&build(&out), Place::SingleRallies).unwrap(),
-            out
-        );
-        assert_eq!(
-            decode_entries(&build(&EntriesOut::default()), Place::MainModes).unwrap(),
+            open(&build(&EntriesOut::default())).unwrap(),
             EntriesOut::default()
         );
     }
 
     #[test]
     fn repeats_and_odd_entries_are_refused() {
-        let place = Place::SingleRallies;
         let twice = EntriesOut {
             add: vec![entry("a"), entry("a")],
             ..Default::default()
         };
-        assert!(decode_entries(&build(&twice), place).is_err());
+        assert!(open(&build(&twice)).is_err());
         let against_itself = EntriesOut {
             add: vec![Entry {
                 order: Order::After("a".into()),
@@ -162,7 +171,7 @@ mod tests {
             }],
             ..Default::default()
         };
-        assert!(decode_entries(&build(&against_itself), place).is_err());
+        assert!(open(&build(&against_itself)).is_err());
         let hidden_and_replaced = EntriesOut {
             hide: vec!["g".into()],
             replace: vec![Replacement {
@@ -171,7 +180,7 @@ mod tests {
             }],
             ..Default::default()
         };
-        assert!(decode_entries(&build(&hidden_and_replaced), place).is_err());
+        assert!(open(&build(&hidden_and_replaced)).is_err());
         let replaced_key_clash = EntriesOut {
             add: vec![entry("h")],
             replace: vec![Replacement {
@@ -180,7 +189,7 @@ mod tests {
             }],
             ..Default::default()
         };
-        assert!(decode_entries(&build(&replaced_key_clash), place).is_err());
+        assert!(open(&build(&replaced_key_clash)).is_err());
         for bad in [
             Entry {
                 label: "a\u{202E}b".into(),
@@ -203,27 +212,37 @@ mod tests {
                 add: vec![bad],
                 ..Default::default()
             };
-            assert!(decode_entries(&build(&out), place).is_err());
+            assert!(open(&build(&out)).is_err());
         }
     }
 
     #[test]
-    fn the_mods_page_and_the_off_switch_cannot_be_touched() {
+    fn the_rows_of_the_games_places_cannot_be_touched() {
         let hide = |key: &str| EntriesOut {
             hide: vec![key.into()],
             ..Default::default()
         };
-        assert!(decode_entries(&build(&hide("main.options")), Place::MainModes).is_err());
-        assert!(decode_entries(&build(&hide("anything")), Place::ModsPages).is_err());
         let replace = EntriesOut {
             replace: vec![Replacement {
-                target: "options.mods".into(),
+                target: "rally.arcade".into(),
                 entry: entry("x"),
             }],
             ..Default::default()
         };
-        assert!(decode_entries(&build(&replace), Place::OptionsPages).is_err());
-        assert!(decode_entries(&build(&hide("main.single")), Place::MainModes).is_ok());
+        for place in Place::ALL {
+            assert!(decode_entries(&build(&hide("anything")), place).is_err());
+            assert!(decode_entries(&build(&replace), place).is_err());
+            assert!(decode_entries(&build(&entry_only()), place).is_ok());
+        }
+        // The rule is the caller's: a row it does not protect can be hidden.
+        assert!(open(&build(&hide("anything"))).is_ok());
+    }
+
+    fn entry_only() -> EntriesOut {
+        EntriesOut {
+            add: vec![entry("x")],
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -234,30 +253,27 @@ mod tests {
                 .collect(),
             ..Default::default()
         };
-        assert!(decode_entries(&build(&many), Place::MainModes).is_err());
+        assert!(open(&build(&many)).is_err());
         let many = EntriesOut {
             hide: (0..=MAX_ENTRIES_PER_CALL)
                 .map(|n| format!("g{n}"))
                 .collect(),
             ..Default::default()
         };
-        assert!(decode_entries(&build(&many), Place::MainModes).is_err());
+        assert!(open(&build(&many)).is_err());
         let mut block = BlockWriter::new();
         block.record(tag::OUT_ACTION, &[1, 0, 0]).unwrap();
-        assert!(decode_entries(&block.finish(), Place::MainModes).is_err());
+        assert!(open(&block.finish()).is_err());
         let mut block = BlockWriter::new();
         block.record(tag::OUT_ENTRY_ADD, &[1, 0, 1]).unwrap();
-        assert!(decode_entries(&block.finish(), Place::MainModes).is_err());
+        assert!(open(&block.finish()).is_err());
         let mut o = Out::new(1);
         entry("a").write(&mut o);
         let mut bytes = o.finish().unwrap();
         bytes.push(0);
         let mut block = BlockWriter::new();
         block.record(tag::OUT_ENTRY_ADD, &bytes).unwrap();
-        assert!(
-            decode_entries(&block.finish(), Place::MainModes).is_err(),
-            "trailing byte"
-        );
+        assert!(open(&block.finish()).is_err(), "trailing byte");
     }
 
     /// A fixed-seed stand-in for the fuzz target: bytes cut and flipped from valid answers are
@@ -294,14 +310,14 @@ mod tests {
                 }
             }
             let place = Place::ALL[round % Place::ALL.len()];
-            let Ok(out) = decode_entries(&bytes, place) else {
+            let Ok(out) = decode_entries_with(&bytes, &|k| k == "g") else {
                 continue;
             };
             accepted += 1;
             assert!(out.add.len() <= MAX_ENTRIES_PER_CALL);
-            assert!(out.hide.iter().all(|k| !is_protected(place, k)));
-            assert!(out.replace.iter().all(|r| !is_protected(place, &r.target)));
-            let base = base_list(place, &[], str::to_owned);
+            assert!(out.hide.iter().all(|k| k != "g"));
+            assert!(out.replace.iter().all(|r| r.target != "g"));
+            let base = base_list(place, str::to_owned);
             let contribution = Contribution {
                 mod_id: "m".into(),
                 mod_name: "M".into(),

@@ -160,9 +160,6 @@ pub mod interface {
 
     /// Output of `rc2k_init`, once per handler the program registers.
     pub const OUT_REGISTER: u16 = 0x0281;
-    /// Output of `rc2k_init`, once per picture the program will draw, in the order of their
-    /// numbers.
-    pub const OUT_RESOURCE: u16 = 0x0282;
     /// Output of `menu.entries`: an entry to add.
     pub const OUT_ENTRY_ADD: u16 = 0x0283;
     /// Output of `menu.entries`: the key of a base entry to hide.
@@ -190,7 +187,6 @@ pub mod interface {
     pub const OUT_DRAW_LINE: u16 = 0x0293;
     pub const OUT_DRAW_POLY: u16 = 0x0294;
     pub const OUT_DRAW_ARC: u16 = 0x0295;
-    pub const OUT_DRAW_SPRITE: u16 = 0x0296;
     pub const OUT_DRAW_TEXT: u16 = 0x0297;
     pub const OUT_DRAW_CLIP: u16 = 0x0298;
     pub const OUT_DRAW_END_CLIP: u16 = 0x0299;
@@ -202,8 +198,6 @@ pub mod interface {
     pub const OUT_EDITOR_OP: u16 = 0x02A1;
     /// Output of `editor.doc_parse`, once per entry, in the document's order.
     pub const OUT_EDITOR_ENTRY: u16 = 0x02A2;
-    /// Output of `editor.doc_write`, once: the document's text (UTF-8).
-    pub const OUT_EDITOR_TEXT: u16 = 0x02A3;
 
     /// Output of `debug.section`: the section's title, once; then a button and a mark each.
     pub const OUT_DEBUG_TITLE: u16 = 0x02B0;
@@ -219,10 +213,9 @@ pub mod interface {
     pub const OUT_OVERLAY_LABEL: u16 = 0x02A8;
 
     /// Every tag a program may output, by the reply it belongs to.
-    pub const REGISTRATION_TAGS: &[u16] = &[OUT_REGISTER, OUT_RESOURCE, OUT_EDITOR_MODE];
+    pub const REGISTRATION_TAGS: &[u16] = &[OUT_REGISTER, OUT_EDITOR_MODE];
     pub const EDITOR_OPS_TAGS: &[u16] = &[OUT_EDITOR_OP];
     pub const EDITOR_PARSE_TAGS: &[u16] = &[OUT_EDITOR_ENTRY];
-    pub const EDITOR_WRITE_TAGS: &[u16] = &[OUT_EDITOR_TEXT];
     pub const EDITOR_OVERLAY_TAGS: &[u16] = &[
         OUT_OVERLAY_ORIGIN,
         OUT_OVERLAY_LINE,
@@ -250,7 +243,6 @@ pub mod interface {
         OUT_DRAW_LINE,
         OUT_DRAW_POLY,
         OUT_DRAW_ARC,
-        OUT_DRAW_SPRITE,
         OUT_DRAW_TEXT,
         OUT_DRAW_CLIP,
         OUT_DRAW_END_CLIP,
@@ -266,11 +258,6 @@ pub mod query {
     pub const ANSWER_MODE: u16 = 0x0304;
     pub const ANSWER_SETTING: u16 = 0x0305;
     pub const ANSWER_MENU_STATE: u16 = 0x0306;
-    pub const ANSWER_RALLY_PROGRESS: u16 = 0x0307;
-    pub const ANSWER_RECORD: u16 = 0x0308;
-    pub const ANSWER_STANDING: u16 = 0x0309;
-    pub const ANSWER_PROFILE: u16 = 0x030A;
-    pub const ANSWER_STATS: u16 = 0x030B;
 
     /// The answers of the editor's topics (`editor::query`): a header, then one record per item.
     pub const ANSWER_EDITOR_HEADER: u16 = 0x0320;
@@ -370,7 +357,6 @@ mod tests {
             DEBUG_TAGS,
             EDITOR_OPS_TAGS,
             EDITOR_PARSE_TAGS,
-            EDITOR_WRITE_TAGS,
             EDITOR_OVERLAY_TAGS,
         ] {
             outputs.extend_from_slice(set);
@@ -397,11 +383,6 @@ mod tests {
             ANSWER_MODE,
             ANSWER_SETTING,
             ANSWER_MENU_STATE,
-            ANSWER_RALLY_PROGRESS,
-            ANSWER_RECORD,
-            ANSWER_STANDING,
-            ANSWER_PROFILE,
-            ANSWER_STATS,
             ANSWER_EDITOR_HEADER,
             ANSWER_EDITOR_INFO,
             ANSWER_EDITOR_FACE,
