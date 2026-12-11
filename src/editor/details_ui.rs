@@ -14,7 +14,8 @@ use rc2k_core::files::ansi::ansi_text;
 use rc2k_core::mods::drive_figures::DESCRIPTION_LINES;
 use rc2k_core::mods::rally::MOST_DESCRIPTION_LEN;
 use rc2k_core::mods::stage::{
-    LENGTH_M, SURFACES, StageDetails, TEMPERATURE, parse_start, start_text,
+    DURATION, LENGTH_M, SURFACES, StageDetails, TEMPERATURE, duration_minutes, duration_text,
+    parse_duration, parse_start, start_text,
 };
 use rc2k_core::mods::stage_times::{self, StageTimes};
 use std::collections::BTreeMap;
@@ -46,6 +47,18 @@ pub struct State {
     pub surfaces: [String; 4],
     pub temperature: String,
     pub start: String,
+    /// The total time as typed (blank: made from the class times).
+    pub duration: String,
+    /// The shares of the stage's route on the four surfaces, as its faces work them out (none:
+    /// the course has no route on a road surface); they are what the surfaces are while the stage
+    /// sets none.
+    pub road: Option<[u32; 4]>,
+    /// The length of the stage's route in metres (none: no timed route yet): what the length is
+    /// while the stage sets none.
+    pub route: Option<u32>,
+    /// Whether the surfaces are the stage's own setting even when they equal the road's (the
+    /// stage's file sets them, or the player filled them from the road).
+    pub surfaces_set: bool,
     /// The four class times as typed (blank: the base's, fitted to the length).
     pub class: [String; 4],
     /// The fastest rival's time at each timed place as typed (all blank: none set).
@@ -59,6 +72,15 @@ pub struct State {
     pub editing: Option<(u32, Vec<String>)>,
     /// The base stage's values the fields were filled from, and the stage they are those of.
     pub base: Option<(u32, Base)>,
+}
+
+/// The surfaces a stage has while it sets none: its route's shares when there are any, else the
+/// base stage's.
+fn basis_surfaces(base: &Base, road: Option<[u32; 4]>) -> [String; 4] {
+    match road {
+        Some(road) => road.map(|c| c.to_string()),
+        None => base.surfaces.clone(),
+    }
 }
 
 /// `field` is `base`'s value, or blank.
@@ -110,6 +132,10 @@ impl State {
                 .temperature
                 .map_or_else(String::new, |t| t.to_string()),
             start: details.start.map_or_else(String::new, start_text),
+            duration: details.duration.map_or_else(String::new, duration_text),
+            road: None,
+            route: None,
+            surfaces_set: details.surfaces.is_some(),
             class: std::array::from_fn(|k| {
                 details
                     .times
@@ -147,13 +173,89 @@ impl State {
             }
         };
         fill(&mut self.description, &old.description, &base.description);
-        fill(&mut self.length, &old.length, &base.length);
+        let (length_was, length_now) = (self.basis_length(&old), self.basis_length(&base));
+        fill(&mut self.length, &length_was, &length_now);
         fill(&mut self.temperature, &old.temperature, &base.temperature);
         fill(&mut self.start, &old.start, &base.start);
-        for k in 0..4 {
-            fill(&mut self.surfaces[k], &old.surfaces[k], &base.surfaces[k]);
+        let (was, now) = (
+            basis_surfaces(&old, self.road),
+            basis_surfaces(&base, self.road),
+        );
+        if !self.surfaces_set {
+            for k in 0..4 {
+                fill(&mut self.surfaces[k], &was[k], &now[k]);
+            }
         }
         self.base = Some((stage, base));
+    }
+
+    /// The shares of the route `road` (the course changed): the surfaces that were the road's (or
+    /// the base's, while there was no road) are the new ones.
+    pub fn follow_road(&mut self, road: Option<[u32; 4]>) {
+        if road == self.road {
+            return;
+        }
+        let base = self
+            .base
+            .as_ref()
+            .map(|(_, b)| b.clone())
+            .unwrap_or_default();
+        let (was, now) = (
+            basis_surfaces(&base, self.road),
+            basis_surfaces(&base, road),
+        );
+        self.road = road;
+        if self.base.is_some() && !self.surfaces_set {
+            for k in 0..4 {
+                if is_base(&self.surfaces[k], &was[k]) {
+                    self.surfaces[k] = now[k].clone();
+                }
+            }
+        }
+    }
+
+    /// The length the stage has when it sets none: its route's, else `base`'s.
+    fn basis_length(&self, base: &Base) -> String {
+        self.route
+            .map_or_else(|| base.length.clone(), |m| m.to_string())
+    }
+
+    /// The route's length `route` (the course changed): a length that was the route's (or the
+    /// base's, while there was no route) is the new one.
+    pub fn follow_route(&mut self, route: Option<u32>) {
+        if route == self.route {
+            return;
+        }
+        let Some((_, base)) = self.base.clone() else {
+            self.route = route;
+            return;
+        };
+        let was = self.basis_length(&base);
+        self.route = route;
+        let now = self.basis_length(&base);
+        if is_base(&self.length, &was) {
+            self.length = now;
+        }
+    }
+
+    /// The surfaces the stage has when it sets none, as the fields show them.
+    fn basis(&self) -> [String; 4] {
+        let base = self.base.as_ref().map(|(_, b)| b.clone());
+        basis_surfaces(&base.unwrap_or_default(), self.road)
+    }
+
+    /// Makes the surfaces the stage's own: the road's shares (the "Fill from the road" button).
+    pub fn fill_from_road(&mut self) {
+        if let Some(road) = self.road {
+            self.surfaces = road.map(|c| c.to_string());
+            self.surfaces_set = true;
+        }
+    }
+
+    /// Gives the surfaces back to the road's (or the base's when the course has no road).
+    pub fn surfaces_from_road(&mut self) {
+        self.surfaces_set = false;
+        self.surfaces = self.basis();
     }
 
     /// The field's text as a setting: blank when it is the base's.
@@ -232,18 +334,24 @@ impl State {
     pub fn details(&self) -> Result<StageDetails, String> {
         let description = self.setting(&self.description, |b| &b.description).trim();
         let description = (!description.is_empty()).then(|| description.to_owned());
+        let basis_length = self.base.as_ref().map(|(_, b)| self.basis_length(b));
         let length_m = number(
-            self.setting(&self.length, |b| &b.length),
+            match &basis_length {
+                Some(basis) if self.length.trim() == basis => "",
+                _ => &self.length,
+            },
             "Length",
             &LENGTH_M,
         )?;
         // The four surfaces are one setting: all equal to the base's is none.
-        let own_surfaces = !self.base.as_ref().is_some_and(|(_, b)| {
-            self.surfaces
-                .iter()
-                .zip(&b.surfaces)
-                .all(|(field, base)| field.trim() == base)
-        });
+        let basis = self.basis();
+        let own_surfaces = self.surfaces_set
+            || !(self.base.is_some()
+                && self
+                    .surfaces
+                    .iter()
+                    .zip(&basis)
+                    .all(|(field, base)| field.trim() == base));
         let surfaces_typed: [&str; 4] = std::array::from_fn(|k| {
             if own_surfaces {
                 self.surfaces[k].as_str()
@@ -283,12 +391,17 @@ impl State {
             "" => None,
             text => Some(parse_start(text).map_err(|e| format!("Start: {e}"))?),
         };
+        let duration = match self.duration.trim() {
+            "" => None,
+            text => Some(parse_duration(text).map_err(|e| format!("Total: {e}"))?),
+        };
         Ok(StageDetails {
             description,
             length_m,
             surfaces,
             temperature,
             start,
+            duration,
             times: self.times()?,
         })
     }
@@ -396,12 +509,23 @@ pub(super) fn body(ui: &Ui, editor: &mut Editor) {
     let length = editor.details.description.chars().count();
     ui.text_disabled(format!("{length} of {MOST_DESCRIPTION_LEN} characters"));
     ui.separator();
+    let route = rc2k_core::stage_edit::check::timing(&editor.image)
+        .and_then(|ways| ways.last().copied())
+        .map(rc2k_core::mods::stage::route_length_m)
+        .filter(|_| own);
+    editor.details.follow_route(route);
+    let basis_length = basis.map(|b| editor.details.basis_length(b));
     field(
         ui,
         "Length (metres)",
         &mut editor.details.length,
-        basis.map(|b| b.length.as_str()),
+        basis_length.as_deref(),
     );
+    if route.is_some() {
+        ui.text_disabled(
+            "Left as it is, the length is the stage's route, from the start line to the finish.",
+        );
+    }
     field(
         ui,
         "Temperature (C)",
@@ -414,15 +538,8 @@ pub(super) fn body(ui: &Ui, editor: &mut Editor) {
         &mut editor.details.start,
         basis.map(|b| b.start.as_str()),
     );
-    ui.text("Road surface (per cent, adding up to 100)");
-    for (k, name) in SURFACES.iter().enumerate() {
-        field(
-            ui,
-            name,
-            &mut editor.details.surfaces[k],
-            basis.map(|b| b.surfaces[k].as_str()),
-        );
-    }
+    surfaces_section(ui, editor);
+    total_section(ui, editor);
     ui.separator();
     times_section(ui, editor);
     ui.separator();
@@ -463,6 +580,105 @@ fn pictures_section(ui: &Ui, editor: &mut Editor) {
          map fitted to the page with a fading edge; the stage must be saved first. Needs the places \
          a road line's route carries.",
     );
+}
+
+/// The route's shares on the four surfaces from the course being edited: none when the game's
+/// texture records do not read or the route has no road surface.
+fn road_shares(editor: &Editor) -> Option<[u32; 4]> {
+    static INFO: std::sync::OnceLock<Option<Vec<u8>>> = std::sync::OnceLock::new();
+    let info = INFO
+        .get_or_init(crate::mods::road_surfaces::texture_info)
+        .as_deref()?;
+    rc2k_core::stage_edit::road_surfaces::route_per_cents(
+        &editor.image,
+        &editor.texture_table(),
+        info,
+    )
+}
+
+/// The road surface boxes, with the shares the stage's route works out to (the page shows them
+/// while the stage sets none) and the button that makes them the stage's own.
+fn surfaces_section(ui: &Ui, editor: &mut Editor) {
+    let road = road_shares(editor);
+    editor.details.follow_road(road);
+    ui.text("Road surface (per cent, adding up to 100)");
+    let basis = editor.details.basis();
+    for (k, name) in SURFACES.iter().enumerate() {
+        field(
+            ui,
+            name,
+            &mut editor.details.surfaces[k],
+            Some(basis[k].as_str()),
+        );
+    }
+    match road {
+        Some(road) => {
+            ui.text_disabled(format!(
+                "The stage's road: {}. While the surfaces are not set here, the page shows these.",
+                SURFACES
+                    .iter()
+                    .zip(road)
+                    .map(|(name, share)| format!("{name} {share}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+            if ui.button("Fill from the road") {
+                editor.details.fill_from_road();
+            }
+            if editor.details.surfaces_set {
+                ui.same_line();
+                if ui.button("Back to the road's##details_surfaces_road") {
+                    editor.details.surfaces_from_road();
+                }
+            }
+        }
+        None => ui.text_disabled(
+            "The stage's route has no road surface to count yet (a route from the start line to the finish, on road textures): the page shows the base stage's.",
+        ),
+    }
+}
+
+/// The class times the stage has as the window has them: the four typed, else the base's fitted
+/// to the length typed.
+fn class_now(editor: &Editor) -> Option<[u32; 4]> {
+    let (_, base) = editor.details.base.as_ref()?;
+    let typed: Vec<u32> = editor
+        .details
+        .class
+        .iter()
+        .filter_map(|t| t.trim().parse().ok())
+        .collect();
+    if let Ok(own) = <[u32; 4]>::try_from(typed) {
+        return Some(own);
+    }
+    Some(stage_times::class_times(
+        &StageTimes::default(),
+        base.class,
+        base.hundredths,
+        editor.details.length.trim().parse().ok(),
+    ))
+}
+
+/// The total time box: blank is made from the class times, as the game's stages' totals follow
+/// theirs.
+fn total_section(ui: &Ui, editor: &mut Editor) {
+    let made = class_now(editor).map(|class| duration_minutes(None, class));
+    let hint = made.map_or_else(String::new, duration_text);
+    let set = !editor.details.duration.trim().is_empty();
+    let colour = set.then(|| ui.push_style_color(StyleColor::Text, EDITED));
+    ui.input_text(
+        "Total time (H:MM)###details_total",
+        &mut editor.details.duration,
+    )
+    .hint(hint)
+    .build();
+    drop(colour);
+    editor.details.duration.truncate(8);
+    ui.text_disabled(format!(
+        "The stage page's total, and the finish is the start plus it. Blank is made from the class times below ({} to {} minutes allowed).",
+        DURATION.start(),
+        DURATION.end()
+    ));
 }
 
 /// The seconds a time of hundredths is, as the section writes it beside the number.
@@ -777,5 +993,76 @@ mod tests {
         state.surfaces[0] = "50".to_owned();
         state.surfaces[1] = "50".to_owned();
         assert_eq!(state.details().unwrap().surfaces, Some([50, 50, 0, 0]));
+    }
+
+    #[test]
+    fn the_surfaces_follow_the_road_until_they_are_set() {
+        let mut state = State::of(&StageDetails::default());
+        state.follow_base(7, base("5000"));
+        assert_eq!(state.surfaces[0], "70");
+        // The route's shares are what the page shows while none are set.
+        state.follow_road(Some([100, 0, 0, 0]));
+        assert_eq!(state.surfaces[0], "100");
+        assert_eq!(state.details().unwrap().surfaces, None);
+        state.follow_road(Some([60, 40, 0, 0]));
+        assert_eq!(state.surfaces[1], "40");
+        assert_eq!(state.details().unwrap().surfaces, None);
+        // Filled from the road: set though equal to it, and kept when the road changes.
+        state.fill_from_road();
+        assert_eq!(state.details().unwrap().surfaces, Some([60, 40, 0, 0]));
+        state.follow_road(Some([10, 90, 0, 0]));
+        assert_eq!(state.details().unwrap().surfaces, Some([60, 40, 0, 0]));
+        // Given back: the road's again, none set.
+        state.surfaces_from_road();
+        assert_eq!(state.surfaces[1], "90");
+        assert_eq!(state.details().unwrap().surfaces, None);
+        // A route with no road surface goes back to the base's.
+        state.follow_road(None);
+        assert_eq!(state.surfaces[0], "70");
+    }
+
+    #[test]
+    fn a_stages_own_surfaces_are_set_when_it_is_opened() {
+        let own = StageDetails {
+            surfaces: Some([100, 0, 0, 0]),
+            ..StageDetails::default()
+        };
+        let mut state = State::of(&own);
+        state.follow_base(7, base("5000"));
+        state.follow_road(Some([100, 0, 0, 0]));
+        assert_eq!(state.details().unwrap().surfaces, Some([100, 0, 0, 0]));
+    }
+
+    #[test]
+    fn a_typed_total_is_the_stages_and_a_wrong_one_is_refused() {
+        let mut state = State::of(&StageDetails::default());
+        assert_eq!(state.details().unwrap().duration, None);
+        state.duration = "0:25".to_owned();
+        assert_eq!(state.details().unwrap().duration, Some(25));
+        state.duration = "0:00".to_owned();
+        assert!(state.details().unwrap_err().starts_with("Total: "));
+    }
+
+    #[test]
+    fn the_length_follows_the_route_until_it_is_typed() {
+        let mut state = State::of(&StageDetails::default());
+        state.follow_base(7, base("5000"));
+        assert_eq!(state.length, "5000");
+        state.follow_route(Some(1969));
+        assert_eq!(state.length, "1969");
+        assert_eq!(state.details().unwrap().length_m, None);
+        state.follow_route(Some(2100));
+        assert_eq!(state.length, "2100");
+        // Typed: kept when the route changes, and saved.
+        state.length = "3000".to_owned();
+        state.follow_route(Some(2200));
+        assert_eq!(state.length, "3000");
+        assert_eq!(state.details().unwrap().length_m, Some(3000));
+        // No route: the base's again.
+        let mut state = State::of(&StageDetails::default());
+        state.follow_base(7, base("5000"));
+        state.follow_route(Some(1969));
+        state.follow_route(None);
+        assert_eq!(state.length, "5000");
     }
 }
