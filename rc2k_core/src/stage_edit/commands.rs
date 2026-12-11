@@ -207,6 +207,7 @@ pub enum Cmd {
     CopyPicture,
     WallLineFromFaces,
     ReverseLine,
+    JoinLines,
     PaintMode,
     Eyedropper,
     LayFromAbove,
@@ -422,6 +423,13 @@ pub const TABLE: [Info; COUNT] = [
         Edit,
         None,
         "turns the main road line round: its last point becomes its first, so the start and the finish swap (the route, splits, checkpoints and cameras follow on the next Apply; main road only)",
+    ),
+    edit(
+        Cmd::JoinLines,
+        "Join these lines",
+        Edit,
+        None,
+        "joins the line being edited with the line of its kind whose end meets one of its ends (within 1 m) into one line",
     ),
     held(
         Cmd::PaintMode,
