@@ -299,6 +299,79 @@ pub fn iso_lines(v: &[f64], size: [usize; 2], level: f64) -> Vec<[[f64; 2]; 2]> 
     out
 }
 
+/// The line segments of `iso_lines` joined end to end into polylines (a closed one ends where it
+/// began), each rounded by `passes` of corner cutting so it reads as a curve without corners.
+pub fn iso_curves(v: &[f64], size: [usize; 2], level: f64, passes: usize) -> Vec<Vec<[f64; 2]>> {
+    let segments = iso_lines(v, size, level);
+    // The shared end of two segments is computed from the same two nodes, so the keys agree.
+    let key = |p: [f64; 2]| ((p[0] * 1e6).round() as i64, (p[1] * 1e6).round() as i64);
+    let mut at_end: std::collections::HashMap<(i64, i64), Vec<usize>> =
+        std::collections::HashMap::new();
+    for (n, s) in segments.iter().enumerate() {
+        at_end.entry(key(s[0])).or_default().push(n);
+        at_end.entry(key(s[1])).or_default().push(n);
+    }
+    let mut used = vec![false; segments.len()];
+    let mut curves = Vec::new();
+    for first in 0..segments.len() {
+        if used[first] {
+            continue;
+        }
+        used[first] = true;
+        let mut line = vec![segments[first][0], segments[first][1]];
+        // Grow at the tail, then at the head (the line was started in the middle of its curve).
+        for _ in 0..2 {
+            while let Some(&tail) = line.last() {
+                let next = at_end
+                    .get(&key(tail))
+                    .and_then(|list| list.iter().copied().find(|&n| !used[n]));
+                let Some(n) = next else {
+                    break;
+                };
+                used[n] = true;
+                let s = segments[n];
+                line.push(if key(s[0]) == key(tail) { s[1] } else { s[0] });
+            }
+            line.reverse();
+        }
+        let closed = key(line[0]) == key(line[line.len() - 1]);
+        curves.push(chaikin(&line, closed, passes));
+    }
+    curves
+}
+
+/// `passes` of corner cutting: each segment is replaced by the points a quarter and three quarters
+/// along it, which rounds every corner (the ends of an open line stay).
+pub fn chaikin(line: &[[f64; 2]], closed: bool, passes: usize) -> Vec<[f64; 2]> {
+    let mut line = line.to_vec();
+    for _ in 0..passes {
+        if line.len() < 3 {
+            break;
+        }
+        let at =
+            |a: [f64; 2], b: [f64; 2], t: f64| [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+        let mut out = Vec::with_capacity(line.len() * 2 + 2);
+        if closed {
+            // The first point repeats the last: leave one of the two out of the turns.
+            let n = line.len() - 1;
+            for i in 0..n {
+                out.push(at(line[i], line[i + 1], 0.25));
+                out.push(at(line[i], line[i + 1], 0.75));
+            }
+            out.push(out[0]);
+        } else {
+            out.push(line[0]);
+            for pair in line.windows(2) {
+                out.push(at(pair[0], pair[1], 0.25));
+                out.push(at(pair[0], pair[1], 0.75));
+            }
+            out.push(line[line.len() - 1]);
+        }
+        line = out;
+    }
+    line
+}
+
 /// Each cell the average of the cells round it, `passes` times (the edges repeat).
 pub fn smooth_heights(v: &mut [f64], size: [usize; 2], passes: usize) {
     let [w, h] = size;
@@ -489,6 +562,30 @@ fn segments(at: [f64; 2], v: [f64; 4], level: f64, push: &mut dyn FnMut([[f64; 2
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_closed_iso_line_is_one_rounded_curve() {
+        let size = [20, 20];
+        let v: Vec<f64> = (0..400)
+            .map(|n| {
+                if (5..15).contains(&(n % 20)) && (5..15).contains(&(n / 20)) {
+                    1.0
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+        let curves = iso_curves(&v, size, 0.5, 2);
+        assert_eq!(curves.len(), 1);
+        let curve = &curves[0];
+        assert_eq!(curve.first(), curve.last());
+        // The square's corner (4.5, 4.5) is cut off.
+        assert!(
+            curve
+                .iter()
+                .all(|p| (p[0] - 4.5).abs() > 0.2 || (p[1] - 4.5).abs() > 0.2)
+        );
+    }
 
     #[test]
     fn marching_squares_on_a_cone_gives_a_circle() {

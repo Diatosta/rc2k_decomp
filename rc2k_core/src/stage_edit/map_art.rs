@@ -6,7 +6,7 @@
 //! a face's edge at any angle has its pixels in between, not steps; the colours of the land are
 //! also blurred a little before the lines go on.
 
-use super::map_terrain::{BOLD_EVERY, Terrain, iso_lines};
+use super::map_terrain::{BOLD_EVERY, Terrain, iso_curves};
 use super::top_view::{LAND, Material, Patch, Raster, View};
 
 /// The most pixels the picture drawn large may have, which bounds how much it is enlarged.
@@ -25,7 +25,9 @@ const GRID_COLOUR: [u8; 3] = [200, 218, 214];
 const BLUR: f64 = 2.0;
 /// How far the water's coverage is blurred before its shore is taken, in pixels of the picture:
 /// the shore is smooth at any size of the faces under it.
-const WATER_SIGMA: f64 = 3.0;
+const WATER_SIGMA: f64 = 8.0;
+/// How many times the shore's corners are cut so that it is an organic curve.
+const SHORE_ROUNDING: usize = 2;
 /// The water's shore line: a darker blue, and its radius in pixels of the picture at the scale
 /// of its lines.
 const SHORE: [u8; 3] = [92, 146, 196];
@@ -171,8 +173,15 @@ fn water(raster: &mut Raster, view: &View, terrain: &Terrain, display_scale: f64
         }
     }
     let pixel = |node: [f64; 2]| view.pixel(terrain.place(node));
-    for [a, b] in iso_lines(&field, terrain.size, 0.5) {
-        raster.capsule(pixel(a), pixel(b), SHORE_RADIUS * line_scale, SHORE);
+    for curve in iso_curves(&field, terrain.size, 0.5, SHORE_ROUNDING) {
+        for pair in curve.windows(2) {
+            raster.capsule(
+                pixel(pair[0]),
+                pixel(pair[1]),
+                SHORE_RADIUS * line_scale,
+                SHORE,
+            );
+        }
     }
 }
 
@@ -357,22 +366,25 @@ mod tests {
         assert!(under.rgb[48 * 96 + 48] == Material::Water.colour());
     }
 
-    #[test]
-    fn a_lakes_diagonal_shore_has_no_stair_steps() {
-        let size = [64, 64];
-        let mut lake = flat_patch(Material::Water);
-        lake.corners = [
-            [-200.0, -200.0],
-            [200.0, -200.0],
-            [200.0, 200.0],
-            [0.0, 0.0],
+    /// A picture of a lake (its first `count` corners) on grass, and how much of each pixel is water
+    /// (the darker shore line counts as water).
+    fn lake_picture(corners: [[f64; 2]; 4], count: usize) -> (usize, Vec<f64>) {
+        let size = [160, 160];
+        let mut ground = flat_patch(Material::Grass);
+        ground.corners = [
+            [-1000.0, -1000.0],
+            [1000.0, -1000.0],
+            [-1000.0, 1000.0],
+            [1000.0, 1000.0],
         ];
-        lake.count = 3;
+        let mut lake = flat_patch(Material::Water);
+        lake.corners = corners;
+        lake.count = count;
         let raster = paint(
             size,
             &view(size),
             &Subject {
-                patches: &[flat_patch(Material::Grass), lake],
+                patches: &[ground, lake],
                 roads: &[],
                 route: &[],
             },
@@ -380,25 +392,56 @@ mod tests {
             None,
         );
         let (grass, water) = (Material::Grass.colour(), Material::Water.colour());
-        // How much of each row is water (the darker shore line counts as water).
-        let covered: Vec<f64> = (0..size[1])
-            .map(|y| {
-                (0..size[0])
-                    .map(|x| {
-                        let r = f64::from(raster.rgb[y * size[0] + x][0]);
-                        ((f64::from(grass[0]) - r) / f64::from(grass[0] - water[0])).clamp(0.0, 1.0)
-                    })
-                    .sum()
+        let cover = raster
+            .rgb
+            .iter()
+            .map(|c| {
+                ((f64::from(grass[0]) - f64::from(c[0])) / f64::from(grass[0] - water[0]))
+                    .clamp(0.0, 1.0)
             })
             .collect();
-        // The shore moves one pixel a row: the coverage rises steadily, with no jumps of a step.
-        for y in 24..40 {
-            let rise = covered[y + 1] - covered[y];
+        (size[0], cover)
+    }
+
+    #[test]
+    fn a_lakes_diagonal_shore_has_no_stair_steps() {
+        let (width, cover) = lake_picture(
+            [
+                [-700.0, -700.0],
+                [700.0, -700.0],
+                [700.0, 700.0],
+                [0.0, 0.0],
+            ],
+            3,
+        );
+        // How much of each row is water: the shore moves one pixel a row, so the coverage rises
+        // steadily, with no jumps of a step.
+        let rows: Vec<f64> = cover.chunks(width).map(|r| r.iter().sum()).collect();
+        for y in 60..100 {
+            let rise = rows[y + 1] - rows[y];
             assert!(
-                (rise - (covered[y] - covered[y - 1])).abs() < 0.25
-                    && (0.5..1.5).contains(&rise.abs()),
-                "row {y}: {covered:?}"
+                (rise - (rows[y] - rows[y - 1])).abs() < 0.25 && (0.5..1.5).contains(&rise.abs()),
+                "row {y}: {rows:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_square_lakes_corners_are_rounded() {
+        let (width, cover) = lake_picture(
+            [
+                [-500.0, -500.0],
+                [500.0, -500.0],
+                [-500.0, 500.0],
+                [500.0, 500.0],
+            ],
+            4,
+        );
+        // The lake is pixels 30 to 130 each way. A pixel two pixels in from a corner along its
+        // diagonal is land (a corner rounded by a radius of 5 pixels or more), the middle of a
+        // side and the middle of the lake are water.
+        assert!(cover[32 * width + 32] < 0.5, "{}", cover[32 * width + 32]);
+        assert!(cover[128 * width + 128] < 0.5);
+        assert!(cover[80 * width + 32] > 0.5 && cover[80 * width + 80] > 0.99);
     }
 }
