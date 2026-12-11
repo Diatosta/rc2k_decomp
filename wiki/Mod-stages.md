@@ -79,7 +79,7 @@ refuses the stage (TOML's own words, for example `unknown field ...`), as does a
 
 | Key | Type | Range | Meaning |
 | --- | --- | --- | --- |
-| `name` | text | 1 to 28 characters, plain ASCII, no control characters | What the stage is called. |
+| `name` | text | 1 to 28 characters, plain ASCII, no control characters | What the stage is called: the stage page's heading ("es 1/1: Flat Test") and the stage's results lines show it, not the base stage's name. |
 | `base` | number | one of the 36 course numbers above | The game stage it is driven as. |
 | `description` | text | 1 to 400 characters; `\n` is a line break | The stage page's text. |
 | `length_m` | number | 100 to 500000 | The page's length, in metres (the page shows the player's units). |
@@ -216,7 +216,7 @@ shorter than 8300 bytes sets only the fields it reaches. The stage editor does n
 green, red; [the layout](Map-files)). While the stage is selected the game reads it in place of the base stage's map.
 Where the car is on the map comes from the places the course's route markers carry, so a map is right only for the
 course it was made for. A file the game cannot read shows no map. The stage editor writes one for a stage made around
-a road line, and "Make the map" in its Stage details window draws it fuller: paper land, the water and woods of the stage's faces, the side roads yellow with a black casing, and the route red with a yellow glow, as the game's own maps draw theirs ([Stage editor](Stage-editor#the-stages-map)).
+a road line, and "Make the map" in its Stage details window draws it fuller: coloured land (grass, rough ground, gravel, snow and so on as the game's minimaps colour them), contour lines from the stage's heights, the water of the stage's faces, the side roads yellow with a black casing, and the route red with a yellow glow, as the game's own maps draw theirs ([Stage editor](Stage-editor#the-stages-map)).
 
 ## `menu.png`: the stage's picture on the stage page
 

@@ -181,27 +181,41 @@ pub fn body<S: Screen<Font = Font, Work = Work>>(
     Ok(())
 }
 
+/// The name a stage line shows: a string of the game's (the track pack's), or a text of its own (a
+/// stage of a mod names itself).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StageName {
+    Text(u32),
+    Own(Vec<u8>),
+}
+
 /// A stage line: string `label`, " ", the stage's number of `of` (6, or 1 for a mod's rally of one
-/// drive), ": ", the stage's name (string `name`, looked up in the track pack after the rest),
-/// without a NUL. With `of` 0 (a drive that is a whole race of its own, not a stage of a count)
+/// drive), ": ", the stage's name (a string looked up in the track pack after the rest, or its own
+/// text), without a NUL. With `of` 0 (a drive that is a whole race of its own, not a stage of a count)
 /// the line is the name alone.
 pub fn stage_line<E>(
     strings: &mut dyn FnMut(u32) -> Vec<u8>,
     label: u32,
     number: u32,
     of: u32,
-    name: &dyn Fn() -> Result<u32, E>,
+    name: &dyn Fn() -> Result<StageName, E>,
 ) -> Result<Vec<u8>, E> {
+    fn text(strings: &mut dyn FnMut(u32) -> Vec<u8>, name: StageName) -> Vec<u8> {
+        match name {
+            StageName::Text(id) => strings(id),
+            StageName::Own(bytes) => bytes,
+        }
+    }
     if of == 0 {
         let name = name()?;
-        return Ok(strings(name));
+        return Ok(text(strings, name));
     }
     let mut line = strings(label);
     line.push(b' ');
     line.extend(fraction(number, of));
     line.extend(b": ");
     let name = name()?;
-    line.extend(strings(name));
+    line.extend(text(strings, name));
     Ok(line)
 }
 
@@ -211,7 +225,7 @@ pub fn heading<S: Screen<Font = Font>>(
     s: &mut S,
     number: u32,
     of: u32,
-    name: &dyn Fn() -> Result<u32, S::Error>,
+    name: &dyn Fn() -> Result<StageName, S::Error>,
 ) -> Result<bool, S::Error> {
     let line = stage_line(&mut |id| s.string_bytes(id), 0x481, number, of, name)?;
     Ok(s.line(Font::Title, &line, 0x2EB, 0x91)?.too_wide)
@@ -292,11 +306,15 @@ mod tests {
     fn stage_lines() {
         let mut strings = |id: u32| format!("<{id}>").into_bytes();
         let mut line = |of| {
-            stage_line::<()>(&mut strings, 1, 2, of, &|| Ok(7))
+            stage_line::<()>(&mut strings, 1, 2, of, &|| Ok(StageName::Text(7)))
                 .map(|l| String::from_utf8(l).unwrap())
         };
         assert_eq!(line(6), Ok("<1> 2/6: <7>".to_string()));
         assert_eq!(line(0), Ok("<7>".to_string()));
+        let own = stage_line::<()>(&mut strings, 1, 2, 6, &|| {
+            Ok(StageName::Own(b"My Stage".to_vec()))
+        });
+        assert_eq!(own, Ok(b"<1> 2/6: My Stage".to_vec()));
     }
 
     #[derive(Default)]
@@ -422,7 +440,7 @@ mod tests {
     #[test]
     fn records_and_heading() {
         let mut s = Record::default();
-        heading(&mut s, 3, 6, &|| Ok(0x99)).unwrap();
+        heading(&mut s, 3, 6, &|| Ok(StageName::Text(0x99))).unwrap();
         assert_eq!(s.0, ["Title \"<481> 3/6: <99>\\0\" 0x2eb 0x91"]);
         let best = Holder {
             nation: 1,

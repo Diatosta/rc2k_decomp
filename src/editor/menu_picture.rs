@@ -84,8 +84,10 @@ fn gather(race: &Race, editor: &Editor) -> Result<Gathered, String> {
         let material = surface.map_or(Material::Other, |s| Material::of_surface(s, is_road));
         let count = shown.len().min(4);
         let mut corners = [[0.0; 2]; 4];
+        let mut heights = [0.0; 4];
         for (k, p) in shown[..count].iter().enumerate() {
             corners[k] = xz(*p);
+            heights[k] = f64::from(p[1]) / unit;
         }
         let height = shown.iter().map(|p| f64::from(p[1])).sum::<f64>() / shown.len() as f64 / unit;
         patches.push(Patch {
@@ -93,6 +95,7 @@ fn gather(race: &Race, editor: &Editor) -> Result<Gathered, String> {
             count,
             material,
             height,
+            heights,
         });
     }
     let roads = super::lines::road_lines(editor)

@@ -36,6 +36,8 @@ pub mod lines_tie;
 pub mod list;
 pub mod look;
 mod look_along;
+pub mod map_art;
+pub mod map_terrain;
 pub mod map_window;
 pub mod menu_picture;
 pub mod merge;
