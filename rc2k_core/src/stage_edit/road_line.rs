@@ -1884,7 +1884,7 @@ pub(super) fn lay(
         return Err(EditError::at(
             spot,
             format!(
-                "{label} climbs or falls at {:.0}%, {}: the most is {:.0}%; space the points that fix its heights further apart or fix them nearer each other in height",
+                "{label} climbs or falls at {:.0}%, {}: the most is {:.0}%; make the climb gentler: raise the Reach before or after of the bump (point box or Item panel), space the points that fix a height further apart, or fix them nearer in height",
                 steepest.0 * 100.0,
                 spot.say(),
                 MOST_GRADE * 100.0
