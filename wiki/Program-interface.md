@@ -269,7 +269,8 @@ input to a race or a replay: what a program says here cannot change a race, and 
 that returns something the checks refuse is stopped as for any event. `progress.changed` is not sent yet.
 
 `tools/programs/career_probe` is a small program that starts a race with a start state, modifiers and two rivals
-from an entry on the mods page and shows the results message.
+from an entry on the mods page and shows the results message. `tools/programs/career_test` uses all of it, with the
+store, as a small career: see [Sample: career test](Sample-career-test).
 
 ## The program's own store
 

@@ -1,0 +1,62 @@
+# Sample: career test
+
+*Category: [Modding](Modding)*
+
+`career_test` is a small career built on the [interface programs'](Program-interface) API. It is a test, not a
+game mode: it shows that the pieces a career needs work together, so that a modder can start from it. It is not
+shipped with the game's sample mods (`mods/`): its source and its mod folder are in the repository's `tools/programs/career_test/`.
+
+## What it shows
+
+| A career needs | The API piece it uses |
+| --- | --- |
+| Money, a car and upgrades that stay between sessions | the program's [own store](Program-interface#the-programs-own-store) (`store_get`, `store_put`) |
+| Screens | the entries of the mod's page in the Mods list (`menu.entries`, `menu.pick`); the list is asked for again after each pick, so a label follows the state |
+| A race with the car's upgrades, the damage it carries and a field of rivals | `StartRace`: power, grip and brakes [modifiers](Program-interface#start-state-modifiers-and-opponents), a start state, 1 to 7 rivals of a skill |
+| The fee, the prize, the damage | `race.started` and `race.finished` with the race's token (the event's number) |
+| The cars and the events | the queries `Cars`, `Rallies` and `Stages` |
+
+## Where it is, and how it plays
+
+Switch the mod on, then open its page in the Mods list (options, mods, the mod, **menu entries**). The page is a few
+screens that one entry opens and a **< Back** entry closes (the game has no screen for a program's own pages yet, so
+the page is the list of entries; a line that is only told shows greyed with its value beside it).
+
+1. **New career** gives 20000 to spend and no car.
+2. **Garage**: buy one of the three cheapest cars of the game (a base price and more for the engine's bhp; a new car
+   comes new, with no upgrades), and upgrade **power**, **grip** and **brakes** (3 levels each, 1000, 2000 and 3000;
+   each level is 6 per cent of the car's figure, so at most 1180 of the game's 800 to 1250).
+3. **Events**: five single stages (the first stage of five of the game's rallies, raced as a single rally), each with an
+   entry fee, 300 and 200 more at each, rivals that are 3 at the first, one more at each, and a skill that rises 15 at
+   each (20 to 80). Raising the fee, the skill and the prize makes a calendar. The fee is paid when the race starts.
+4. After the race: the **prize** by place (five fees for a win, then three, two, one, none), the damage the car ended
+   with kept for the next race (it is the next race's start state), and the page's lines (**Money**,
+   **Condition**: what the repairs would cost, **Last race**). **Repair the car** (the body gauges) and **New tyres** are
+   paid from the money and clear that part of the damage.
+5. **Continue**: nothing to do; the store is read again when the page opens, so the career is where it was left.
+   **Start a new career** asks first, and then clears the store.
+
+The place is worked out by the program, not read from the game: the results of a race of one car say position 1, and
+the rivals are not cars of the results, so the program ranks the player's time against its own field's times, made
+from the stage's length (a query), the event's skill and the rival's number. A race left, retired or crashed out pays
+nothing. The message the program returns after a result is shown as a race notice (over the next race's frames), as a
+program's notices are: the career's page has the result in its **Last race** line at once.
+
+## The files
+
+| File | Holds |
+| --- | --- |
+| `tools/programs/career_test/mod/mod.toml` | the manifest: one interface program, `api = 2` |
+| `tools/programs/career_test/src/rules.rs` | the arithmetic (prices, modifiers, prizes, places, repair costs), pure, with tests |
+| `tools/programs/career_test/src/career.rs` | the career in the store: one key for each part (`career`, `money`, `car`, `ups`, `damage`, `last`, `races`, `wins`) |
+| `tools/programs/career_test/src/program.rs` | the entries of each screen, what a pick does, `StartRace`, the race events |
+| `tools/programs/career_test/build.sh` | builds `mod/programs/career_test.wasm` (the game's pinned toolchain) |
+
+To try it: build it, copy `tools/programs/career_test/mod` (with its `programs/`) to the game's `mods/career_test`, and
+switch it on at options, mods. The career is saved in `var/mods/career_test/program.rc2m`; take that file away to
+start from nothing.
+
+## What it leaves out
+
+No profiles (one career for the install), no championship, no service between stages, no sponsors, no pictures, no
+standings; a car's mass and durability have no figure in the game to change, so the upgrades are the three that have.
