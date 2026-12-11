@@ -15,6 +15,7 @@ wiki's pages [Making a mod](../wiki/Making-a-mod.md), [Mods](../wiki/Mods.md) an
 | `connected` | The connected rally: its road builder (a course builder program) and its join editor (a mode of the stage editor). | `tools/programs/connected_builder`, `tools/programs/connected_editor` |
 | `hires_sample` | One 2048 x 2048 test card replacing a texture seen at a stage's start, to see what a high-resolution texture is. | `tools/hires_sample/make_picture.py` (the picture is kept in the mod) |
 | `rc2k_test_pack` | An asset pack: three models (a crate, a traffic cone, a sign board on a post) a car hits, and three pictures (a checker, stripes, an arrow), for the stage editor's New object list and texture browser. | `tools/test_assets/make_pack.py` (Blender; the made files are kept in the mod) |
+| `career_test` | A small career on the programs' API: a Career entry in the rally modes, money, a car and upgrades kept in the program's store, events with prizes, repair costs from the damage carried over. | `tools/programs/career_test` |
 
 ## The programs
 

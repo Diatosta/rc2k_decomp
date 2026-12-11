@@ -48,6 +48,16 @@ pub(super) fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
         if settings.main {
             split_option(ui, editor, line, &chosen);
         }
+        if chosen.len() == 1 && ui.button("Point box (F2)##openbox") {
+            crate::editor::commands::run(editor, Cmd::PointBox);
+        }
+        if ui.is_item_hovered() {
+            crate::editor::hint::tip(
+                ui,
+                "Opens the little box beside the point in the view with its height, bend radius, kerb radius and road width. Folded, it lets clicks through to the road.",
+            );
+        }
+        crate::editor::point_box::junction_row(ui, editor);
     }
     let none_fixed = chosen
         .iter()
@@ -102,8 +112,13 @@ pub(super) fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
     }
     if let (Spec::Road(settings), [k]) = (line.spec, chosen.as_slice()) {
         side_road_options(ui, editor, line, settings, *k);
-        section_options(ui, editor, line, settings, *k);
-        ford_options(ui, editor, line, *k);
+        // A section or a ford that is there has its own tab; here is where one is made.
+        if line.points.get(*k).is_some_and(|p| p.section.is_none()) {
+            start_section(ui, editor, line, settings, *k);
+        }
+        if line.points.get(*k).is_some_and(|p| p.ford.is_none()) {
+            make_ford(ui, editor, *k);
+        }
     }
     let _wrap = ui.push_text_wrap_pos(0.0);
     if road {
@@ -364,33 +379,32 @@ pub(super) fn split_option(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[
 
 use rc2k_core::stage_edit::line_tool::SLIDER_MOST_RADIUS;
 
-/// The chosen point's section of a road line: the button that starts one (from what is in force
-/// there) or its looks, widths and sidewalks, and the button that takes it away.
-pub(super) fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usize) {
+/// The button that starts a section at the chosen point of a road line (it begins as what is in
+/// force there), with a note that none starts there.
+fn start_section(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usize) {
     ui.separator();
+    crate::editor::hint::note(
+        ui,
+        "No section starts at this point.",
+        "No section starts at this point: the road is as the point before it (or the line) has it.",
+    );
+    if ui.button("Start a section here") {
+        let now = line_tool::section_in_force(line, road, k);
+        edit(editor, |l, _| {
+            if let Some(p) = l.points.get_mut(k) {
+                p.section = Some(now);
+            }
+        });
+    }
+}
+
+/// The section that starts at the chosen point of a road line (the Section tab): its looks, widths
+/// and sidewalks, and the button that takes it away.
+pub(super) fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usize) {
     let Some(section) = line.points.get(k).and_then(|p| p.section) else {
-        crate::editor::hint::note(
-            ui,
-            "No section starts at this point.",
-            "No section starts at this point: the road is as the point before it (or the line) has it.",
-        );
-        if ui.button("Start a section here") {
-            let now = line_tool::section_in_force(line, road, k);
-            edit(editor, |l, _| {
-                if let Some(p) = l.points.get_mut(k) {
-                    p.section = Some(now);
-                }
-            });
-        }
         return;
     };
-    // The section's own tables are under their own header, so that they are not taken for the line's.
-    if !ui.collapsing_header(
-        format!("Section from point {}##section_header", k + 1),
-        TreeNodeFlags::DEFAULT_OPEN,
-    ) {
-        return;
-    }
+    ui.text(format!("Section from point {}", k + 1));
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
         crate::editor::hint::note(
@@ -526,39 +540,44 @@ pub(super) fn side_road_options(ui: &Ui, editor: &mut Editor, line: &Line, road:
     );
 }
 
-/// The chosen point's ford of a road line: the button that makes one (the road dips under water
-/// there) or its length, depth, bank and water, and the button that takes it away.
-pub(super) fn ford_options(ui: &Ui, editor: &mut Editor, line: &Line, k: usize) {
+/// The button that makes a ford at the chosen point of a road line (the road dips under water
+/// there), with a note that none is there.
+fn make_ford(ui: &Ui, editor: &mut Editor, k: usize) {
     ui.separator();
-    let Some(ford) = line.points.get(k).and_then(|p| p.ford) else {
-        crate::editor::hint::note(
+    crate::editor::hint::note(
+        ui,
+        "No ford at this point.",
+        "A ford dips the road under flat water as the game's fords do: the bed flat for the bottom's length at the depth, eased over a ramp each side, the water at the road's level over the road, the verges and a bank. It is refused when too deep, too steep or uneven, on a junction, beside a sidewalk or too near the road's end.",
+    );
+    if ui.button("Make a ford here") {
+        // The water's picture starts from one of the stage's own water textures, if it has one.
+        let texture = crate::editor::browser::water_texture(editor).unwrap_or(0);
+        let ford = Ford {
+            water: Look {
+                kind: 4,
+                texture,
+                ..Look::default()
+            },
+            ..Ford::default()
+        };
+        edit(editor, |l, _| {
+            if let Some(p) = l.points.get_mut(k) {
+                p.ford = Some(ford);
+            }
+        });
+    }
+    if ui.is_item_hovered() {
+        crate::editor::hint::tip(
             ui,
-            "No ford at this point.",
-            "A ford dips the road under flat water as the game's fords do: the bed flat for the bottom's length at the depth, eased over a ramp each side, the water at the road's level over the road, the verges and a bank. It is refused when too deep, too steep or uneven, on a junction, beside a sidewalk or too near the road's end.",
+            "The road dips under water here, as the game's fords do: the road's bed goes down, flat water is laid at the road's level over it and the verges, and the faces under the water are wet for the wheels (the game's splash, sound and slowing). Not on a junction, a sidewalk or a steep road.",
         );
-        if ui.button("Make a ford here") {
-            // The water's picture starts from one of the stage's own water textures, if it has one.
-            let texture = crate::editor::browser::water_texture(editor).unwrap_or(0);
-            let ford = Ford {
-                water: Look {
-                    kind: 4,
-                    texture,
-                    ..Look::default()
-                },
-                ..Ford::default()
-            };
-            edit(editor, |l, _| {
-                if let Some(p) = l.points.get_mut(k) {
-                    p.ford = Some(ford);
-                }
-            });
-        }
-        if ui.is_item_hovered() {
-            crate::editor::hint::tip(
-                ui,
-                "The road dips under water here, as the game's fords do: the road's bed goes down, flat water is laid at the road's level over it and the verges, and the faces under the water are wet for the wheels (the game's splash, sound and slowing). Not on a junction, a sidewalk or a steep road.",
-            );
-        }
+    }
+}
+
+/// The ford at the chosen point of a road line (the Ford tab): its length, depth, bank and water,
+/// and the button that takes it away.
+pub(super) fn ford_options(ui: &Ui, editor: &mut Editor, line: &Line, k: usize) {
+    let Some(ford) = line.points.get(k).and_then(|p| p.ford) else {
         return;
     };
     ui.text(format!("A ford at point {}:", k + 1));

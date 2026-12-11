@@ -11,13 +11,14 @@ use super::lines_over_ui::Change;
 use super::panel::{Screen, along, game_place, outline, said, units_text};
 use super::state::{Editor, Tool};
 use super::texture_pick::PickTarget;
-use crate::platform::ffi::imgui::ui::{MouseButton, StyleColor, TreeNodeFlags, Ui};
+use crate::platform::ffi::imgui::ui::{MouseButton, StyleColor, TabItemFlags, TreeNodeFlags, Ui};
 use rc2k_core::race::extended_course::Extras;
 use rc2k_core::stage_edit::build::TWO_SIDED;
 use rc2k_core::stage_edit::commands::Cmd;
 use rc2k_core::stage_edit::handle::{self, Axis};
 use rc2k_core::stage_edit::image::CourseImage;
 use rc2k_core::stage_edit::image::{Point, UNIT, is_drawn};
+use rc2k_core::stage_edit::item_tabs::{self, Chosen as TabChosen, Kind as TabKind, Tab, Tabs};
 use rc2k_core::stage_edit::line_tool::{self, Dragged, ReachSide, corner_of, snapping};
 use rc2k_core::stage_edit::lines::{
     Ground, Line, LinePoint, Made, Poles, Spec, Wall, WallPreset, in_world_box, resample, runs,
@@ -153,6 +154,8 @@ pub struct LineTool {
     pub presets: super::wall_presets::PresetPanel,
     /// The box of the chosen road point's fields and the junction palette.
     pub point_box: super::point_box::PointBox,
+    /// The Item panel's tab for each kind of line.
+    pub tabs: Tabs,
 }
 
 /// The road line's textures' records kept, for `apply_road` and the panel's note. Run with the
@@ -1146,8 +1149,9 @@ pub(super) fn escape(editor: &mut Editor) {
     }
 }
 
-/// The tool's part of the Item panel.
-pub(super) fn options(ui: &Ui, editor: &mut Editor) {
+/// The tool's own part of the Item panel: the kind the next click starts and the buttons that make a
+/// line from faces or list the lines.
+fn options_head(ui: &Ui, editor: &mut Editor) {
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
         super::hint::note(
@@ -1220,50 +1224,147 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
             );
         }
     }
-    let Some(line) = current(editor).cloned() else {
-        // The look of the next wall is chosen before its first click, whatever lines the stage has.
-        if !editor.lines.poles && !editor.lines.road {
-            {
-                let _wrap = ui.push_text_wrap_pos(0.0);
-                ui.text_disabled("Click the ground to start a wall; choose its look below.");
-            }
-            super::wall_presets::section(ui, editor, None);
-        }
+}
+
+/// Whether a line of poles is what the Lines tool is on: the line being edited is one, or none is
+/// and the next click starts one.
+pub(super) fn poles_up(editor: &Editor) -> bool {
+    match current(editor) {
+        Some(line) => matches!(line.spec, Spec::Poles(_)),
+        None => editor.lines.poles && !editor.lines.road,
+    }
+}
+
+/// The tool's part of the Item panel when no line is being edited: the tool's own part, and the look
+/// of the next wall (chosen before its first click, whatever lines the stage has). With a line the
+/// panel shows the line's tabs (`tabs`).
+pub(super) fn options(ui: &Ui, editor: &mut Editor) {
+    options_head(ui, editor);
+    if current(editor).is_some() {
         return;
+    }
+    if !editor.lines.poles && !editor.lines.road {
+        {
+            let _wrap = ui.push_text_wrap_pos(0.0);
+            ui.text_disabled("Click the ground to start a wall; choose its look below.");
+        }
+        super::wall_presets::section(ui, editor, None);
+    }
+}
+
+/// The kind of line `spec` is, as the tabs have it.
+fn tab_kind(spec: &Spec) -> TabKind {
+    match spec {
+        Spec::Wall(_) => TabKind::Wall,
+        Spec::Poles(_) => TabKind::Poles,
+        Spec::Road(_) => TabKind::Road,
+    }
+}
+
+/// The tabs of the line being edited in the Item panel, pinned under the action row: the chosen
+/// points (Point), the section that starts at the chosen point, the line's own settings and the ford
+/// at the point for a road; Point, Look, Wall and Along the road for a wall. The tab chosen is kept
+/// for the kind of line. `tail` is the rest of the panel (a mod's sections, the stage), drawn at the
+/// end of the line's own settings tab. False when no line is being edited (nothing is drawn).
+pub(super) fn tabs(ui: &Ui, editor: &mut Editor, tail: &mut dyn FnMut(&Ui, &mut Editor)) -> bool {
+    let Some(line) = current(editor).cloned() else {
+        editor.lines.tabs.forget_drawn();
+        return false;
     };
-    ui.separator();
-    let _id = ui.push_id("line");
-    ui.text(format!(
-        "{}: {}",
-        line.label(),
-        super::words::count(line.points.len(), "point")
-    ));
-    // A wall or a row of poles beside a road is most often tied to it: the way to is at the top.
-    super::lines_tie_ui::tie_buttons(ui, editor, &line);
-    // On a road the chosen point's block, the part used most, comes before the line's own settings.
-    let road = matches!(line.spec, Spec::Road(_));
-    if road && line.tie.is_none() {
-        points_options(ui, editor, &line);
-        ui.separator();
+    let kind = tab_kind(&line.spec);
+    let road = kind == TabKind::Road;
+    let chosen: Vec<usize> = editor.lines.selected.iter().copied().collect();
+    // A tied wall's points follow the road it is tied to: they are not the player's to move.
+    let own_points = road || line.tie.is_none();
+    let one = match chosen.as_slice() {
+        [k] if road => line.points.get(*k),
+        _ => None,
+    };
+    let facts = TabChosen {
+        points: !chosen.is_empty() && own_points,
+        section: one.is_some_and(|p| p.section.is_some()),
+        ford: one.is_some_and(|p| p.ford.is_some()),
+    };
+    let available = item_tabs::tabs(kind, facts);
+    let Some(plan) = editor.lines.tabs.plan(kind, &available) else {
+        return false;
+    };
+    let mut clicked = None;
+    let _id = ui.push_id("line tabs");
+    if let Some(_bar) = ui.tab_bar("##line_tabs") {
+        for &tab in &available {
+            let flags = if plan.put_up && tab == plan.shown {
+                TabItemFlags::SET_SELECTED
+            } else {
+                TabItemFlags::NONE
+            };
+            if let Some(_item) = ui.tab_item_with_flags(tab.label(), None, flags) {
+                // The tab that is up is the one the player chose, unless the line put another up.
+                if tab != plan.shown && !plan.put_up {
+                    clicked = Some(tab);
+                }
+                ui.child_window("item body")
+                    .size([0.0, 0.0])
+                    .build(ui, || tab_body(ui, editor, &line, kind, tab, tail));
+            }
+        }
     }
-    match line.spec {
-        Spec::Wall(f) => wall_options(ui, editor, f),
-        Spec::Poles(p) => pole_options(ui, editor, p),
-        Spec::Road(r) => road_options(ui, editor, &line, r),
+    if let Some(tab) = clicked {
+        editor.lines.tabs.chose(kind, tab);
     }
-    if !road {
-        super::lines_tie_ui::options(ui, editor, &line);
-    }
-    if !road && line.tie.is_none() {
-        points_options(ui, editor, &line);
-    }
-    if !matches!(line.spec, Spec::Road(_)) {
-        let hand = editor.session.edited_by_hand(&editor.image, &line);
-        ui.text(format!(
-            "Faces made: {} ({} edited by hand, flagged red)",
-            line.owned.len(),
-            hand.len()
-        ));
+    true
+}
+
+/// The contents of one tab of the line being edited.
+fn tab_body(
+    ui: &Ui,
+    editor: &mut Editor,
+    line: &Line,
+    kind: TabKind,
+    tab: Tab,
+    tail: &mut dyn FnMut(&Ui, &mut Editor),
+) {
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    match (tab, line.spec) {
+        (Tab::Point, _) => points_options(ui, editor, line),
+        (Tab::Section, Spec::Road(road)) => {
+            if let [k] = editor.lines.selected.iter().copied().collect::<Vec<_>>()[..] {
+                section_options(ui, editor, line, road, k);
+            }
+        }
+        (Tab::Ford, _) => {
+            if let [k] = editor.lines.selected.iter().copied().collect::<Vec<_>>()[..] {
+                ford_options(ui, editor, line, k);
+            }
+        }
+        (Tab::Look, Spec::Wall(wall)) => wall_look(ui, editor, wall),
+        (Tab::Along, _) => {
+            // A wall or a row of poles beside a road is most often tied to it: the way to is at the top.
+            super::lines_tie_ui::tie_buttons(ui, editor, line);
+            super::lines_tie_ui::options(ui, editor, line);
+        }
+        (Tab::Line | Tab::Wall | Tab::Poles, spec) => {
+            if ui.collapsing_header("Tool: Lines###tool", TreeNodeFlags::DEFAULT_OPEN) {
+                options_head(ui, editor);
+            }
+            ui.separator();
+            match spec {
+                Spec::Road(road) => road_options(ui, editor, line, road),
+                Spec::Wall(wall) => wall_customised(ui, editor, wall),
+                Spec::Poles(poles) => pole_options(ui, editor, poles),
+            }
+            if kind != TabKind::Road {
+                let hand = editor.session.edited_by_hand(&editor.image, line);
+                ui.text(format!(
+                    "Faces made: {} ({} edited by hand, flagged red)",
+                    line.owned.len(),
+                    hand.len()
+                ));
+            }
+            tail(ui, editor);
+        }
+        // A tab the line's kind does not have is not drawn.
+        _ => {}
     }
 }
 

@@ -30,20 +30,17 @@ pub(in crate::editor) fn put_texture_on_fence(editor: &mut Editor, texture: u16)
     true
 }
 
-pub(super) fn wall_options(ui: &Ui, editor: &mut Editor, fence: Wall) {
-    // The quick way first: a look chosen by its picture; the settings by hand are under Customise.
+/// The look of a wall line: the quick way, a look chosen by its picture (the settings by hand are in
+/// the Wall tab).
+pub(super) fn wall_look(ui: &Ui, editor: &mut Editor, fence: Wall) {
     crate::editor::wall_presets::section(ui, editor, Some(fence));
     if fence.texture == 0 {
-        let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_colored(
             WARNING,
             "This wall has no picture yet. Choose a look above, or pick the wall to copy (Move tool, its faces) and press \
              \"Take the layers from the picked wall\", or press a \
-             \"Pick...\" button under Customise and click a texture in the Textures window.",
+             \"Pick...\" button in the Wall tab and click a texture in the Textures window.",
         );
-    }
-    if ui.collapsing_header("Customise the wall", TreeNodeFlags::empty()) {
-        wall_customised(ui, editor, fence);
     }
 }
 
@@ -300,7 +297,7 @@ pub(super) fn pole_options(ui: &Ui, editor: &mut Editor, poles: Poles) {
         None => format!("Object: {}", poles.kind),
     });
     if let Some(kind) = editor.objects.kind.filter(|&k| k != poles.kind)
-        && ui.button(format!("Use object {kind} (chosen below)"))
+        && ui.button(format!("Use object {kind} (chosen in the Objects window)"))
     {
         edit(editor, |l, _| {
             l.spec = Spec::Poles(Poles { kind, ..poles });
@@ -334,7 +331,7 @@ pub(super) fn pole_options(ui: &Ui, editor: &mut Editor, poles: Poles) {
         });
     }
     ui.separator();
-    crate::editor::tool_ui::object_grid(ui, editor);
+    crate::editor::objects_ui::item_part(ui, editor);
 }
 
 /// A fence's bands above the first, one row each (height in metres, texture), and the button that
