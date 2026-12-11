@@ -141,6 +141,7 @@ pub(crate) fn step_while_paused(
 static LEAVE_ON_ESCAPE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Sets whether Escape leaves the race at once (the editor's test drive).
+#[cfg(debug_ui)]
 pub(crate) fn leave_on_escape(on: bool) {
     LEAVE_ON_ESCAPE.store(on, std::sync::atomic::Ordering::Relaxed);
 }
