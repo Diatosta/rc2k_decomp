@@ -217,7 +217,9 @@ pub(super) fn next_light_chunk(editor: &mut Editor) {
     {
         return;
     }
-    let (faces, edit) = editor.paint.pending_light.remove(0);
+    let Some((faces, edit)) = editor.paint.pending_light.pop_front() else {
+        return;
+    };
     ask_light(editor, faces, edit);
 }
 
@@ -240,11 +242,12 @@ fn light(editor: &mut Editor, faces: &[u32], edit: LightEdit) -> bool {
         return false;
     }
     let mut points: Vec<u32> = Vec::new();
+    let mut seen: std::collections::HashSet<u32> = std::collections::HashSet::new();
     for &face in faces {
         let bytes = &editor.image.faces[face as usize];
         if is_drawn(bytes) {
             for p in corner_points(bytes) {
-                if !points.contains(&p) {
+                if seen.insert(p) {
                     points.push(p);
                 }
             }
