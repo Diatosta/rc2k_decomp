@@ -14,7 +14,7 @@ use rc2k_core::mods::id::{ContentId, ModId};
 use rc2k_core::mods::rally::ArcadeRivals;
 use rc2k_core::mods::rally::{Direction, ENDING, Place, Rally, STAGES};
 use rc2k_core::stage_edit::rally_draft::{
-    Draft, filter, game_stages, label, new_rally_problem, suggest_id,
+    Draft, filter, game_stages, label, new_rally_problem, suggest_id, suggest_name,
 };
 use std::time::{Duration, Instant};
 
@@ -73,6 +73,8 @@ pub struct State {
     own_unread: Vec<(String, String)>,
     draft: Option<Open>,
     new_name: String,
+    /// The suggestion last put into the name box: the box still holding it was not typed in.
+    name_suggested: String,
     new_id: String,
     id_typed: bool,
     filter: String,
@@ -284,6 +286,7 @@ fn list(ui: &Ui, editor: &mut Editor, mod_id: &ModId) {
     }
     ui.separator();
     ui.text("New rally");
+    suggest_new_name(editor);
     ui.set_next_item_width(ui.content_region_avail()[0]);
     if ui
         .input_text("##rally_name", &mut editor.rallies.new_name)
@@ -344,11 +347,35 @@ fn list(ui: &Ui, editor: &mut Editor, mod_id: &ModId) {
             arcade_text: Default::default(),
         });
         editor.rallies.new_name.clear();
+        editor.rallies.name_suggested = suggested_name(editor);
         editor.rallies.new_id.clear();
         editor.rallies.id_typed = false;
         if this_held {
             save_now_or_ask(editor);
         }
+    }
+}
+
+/// The name suggested for a new rally: from the stage being edited.
+fn suggested_name(editor: &Editor) -> String {
+    match &editor.target {
+        Target::Stage(target) => suggest_name(&target.display),
+        _ => String::new(),
+    }
+}
+
+/// Puts the suggested name into the New rally box when the box was not typed in (it is empty at
+/// the start, or still holds the last suggestion), and the id with it unless the id was typed.
+fn suggest_new_name(editor: &mut Editor) {
+    let suggestion = suggested_name(editor);
+    let state = &mut editor.rallies;
+    if suggestion == state.name_suggested || state.new_name != state.name_suggested {
+        return;
+    }
+    state.new_name = suggestion.clone();
+    state.name_suggested = suggestion;
+    if !state.id_typed {
+        state.new_id = suggest_id(&state.new_name);
     }
 }
 
