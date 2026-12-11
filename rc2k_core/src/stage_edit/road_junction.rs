@@ -1607,6 +1607,31 @@ fn hubs_once(
                 .map_or(0.0, |l| l.way);
             spans.push((gi, road, way, way - reach(false), way + reach(true)));
         }
+        // The roads that meet here differ in having sidewalks: the kerb comes down round the corner.
+        let (mut with, mut without): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
+        for road in roads_of(&hub) {
+            let way = hub
+                .legs
+                .iter()
+                .find(|l| l.road == road)
+                .map_or(0.0, |l| l.way)
+                .clamp(0.0, preps[road].length);
+            let cross = preps[road].sections.at(way, way);
+            let list = if cross.sides.iter().any(|s| s.present) {
+                &mut with
+            } else {
+                &mut without
+            };
+            list.push(preps[road].label.clone());
+        }
+        if !with.is_empty() && !without.is_empty() {
+            out.notes.push(format!(
+                "{where_}: {} has sidewalks and {} has none, so the kerb and the sidewalk come down to nothing round the corners (start a section with sidewalks on {} to carry them round)",
+                with.join(", "),
+                without.join(", "),
+                without.join(", ")
+            ));
+        }
         out.hubs.push(HubPlan { hub, refs });
     }
     found.retain(|m| !m.dup);
@@ -3896,5 +3921,226 @@ mod tests {
                 assert!(kerb_height(&k) < 0.15 + 1.0e-3, "{k:?}");
             }
         }
+    }
+
+    /// The road faces of the stage that have a centre inside the box, as (centre, picture right,
+    /// picture down) on the ground.
+    fn road_pictures(
+        built: &Built,
+        x: (f64, f64),
+        z: (f64, f64),
+    ) -> Vec<([f64; 2], [f64; 2], [f64; 2])> {
+        let mut out = Vec::new();
+        for (n, &band) in built.bands.iter().enumerate() {
+            let face = &built.image.faces[n];
+            if band != Band::Road || !is_drawn(face) {
+                continue;
+            }
+            let corners = built.image.corners(face);
+            let Ok(c4) = <[Point; 4]>::try_from(corners.clone()) else {
+                continue;
+            };
+            let at: Vec<[f64; 3]> = c4.iter().map(|&p| metres(p)).collect();
+            let c = [
+                at.iter().map(|p| p[0]).sum::<f64>() / 4.0,
+                at.iter().map(|p| p[2]).sum::<f64>() / 4.0,
+            ];
+            if c[0] < x.0 || c[0] > x.1 || c[1] < z.0 || c[1] > z.1 {
+                continue;
+            }
+            if let Some((u, v)) = crate::stage_edit::placement::directions_of(face[0] & 7, c4) {
+                out.push((c, u, v));
+            }
+        }
+        out
+    }
+
+    fn agreement(a: ([f64; 2], [f64; 2]), b: ([f64; 2], [f64; 2])) -> f64 {
+        a.0[0] * b.0[0] + a.0[1] * b.0[1] + a.1[0] * b.1[0] + a.1[1] * b.1[1]
+    }
+
+    /// A line through `metres` turned `degrees` about the origin.
+    fn turned_line(id: u32, metres: &[(f64, f64)], degrees: f64, main: bool) -> (Line, Road) {
+        let (s, c) = (degrees.to_radians().sin(), degrees.to_radians().cos());
+        let road = settings(main);
+        let mut l = Line::new(id, Spec::Road(road));
+        l.points = metres
+            .iter()
+            .map(|&(x, z)| {
+                LinePoint::new(
+                    ((x * c - z * s) * 1000.0).round() as i32,
+                    ((x * s + z * c) * 1000.0).round() as i32,
+                )
+            })
+            .collect();
+        (l, road)
+    }
+
+    /// How a picture right and down lie against another's: 2 when both agree, -2 when both oppose.
+    fn turned_about(degrees: f64, p: [f64; 2]) -> [f64; 2] {
+        let (s, c) = (degrees.to_radians().sin(), degrees.to_radians().cos());
+        [p[0] * c - p[1] * s, p[0] * s + p[1] * c]
+    }
+
+    #[test]
+    fn the_centre_of_a_t_has_its_road_picture_along_the_road_that_goes_on() {
+        for degrees in [0.0, 30.0, 117.0, 200.0, 300.0] {
+            let roads = [
+                turned_line(1, &[(0.0, 0.0), (300.0, 0.0), (600.0, 0.0)], degrees, true),
+                turned_line(2, &[(300.0, 150.0), (300.0, 2.0)], degrees, false),
+            ];
+            let built = stage(&roads).unwrap();
+            let at = |x: f64, z: f64| turned_about(degrees, [x, z]);
+            let near = |p: [f64; 2], r: f64| {
+                let c = (p[0] - r, p[0] + r, p[1] - r, p[1] + r);
+                road_pictures(&built, (c.0, c.1), (c.2, c.3))
+            };
+            let through = near(at(100.0, 0.0), 6.0);
+            let reference = (through[0].1, through[0].2);
+            let centre = near(at(300.0, 0.0), 3.0);
+            assert!(!centre.is_empty());
+            for (c, u, v) in centre {
+                // (The eight orders turn a picture a quarter at a time: the best of them agrees
+                // within 45 degrees each way, so by about 1.41 in all.)
+                assert!(
+                    agreement(reference, (u, v)) > 1.4,
+                    "{degrees}: {c:?} {u:?} {v:?}"
+                );
+            }
+            // The side road's mouth lies along the side road.
+            let side = near(at(300.0, 65.0), 6.0);
+            let side_ref = (side[0].1, side[0].2);
+            let mouth = near(at(300.0, 8.0), 3.0);
+            assert!(!mouth.is_empty());
+            for (c, u, v) in mouth {
+                assert!(
+                    agreement(side_ref, (u, v)) > 1.4,
+                    "{degrees}: {c:?} {u:?} {v:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_two_halves_of_a_square_corner_lie_each_along_its_own_leg() {
+        for degrees in [0.0, 30.0, 117.0, 200.0] {
+            let mut main = turned_line(
+                1,
+                &[(0.0, 0.0), (300.0, 0.0), (300.0, 300.0)],
+                degrees,
+                true,
+            );
+            main.0.points[1].corner = Some(0);
+            let built = stage(&[main]).unwrap();
+            let at = |x: f64, z: f64| turned_about(degrees, [x, z]);
+            let near = |p: [f64; 2], r: f64| {
+                road_pictures(&built, (p[0] - r, p[0] + r), (p[1] - r, p[1] + r))
+            };
+            let (first, second) = (near(at(100.0, 0.0), 6.0), near(at(300.0, 100.0), 6.0));
+            let (first, second) = ((first[0].1, first[0].2), (second[0].1, second[0].2));
+            let (mut near_first, mut near_second) = (0, 0);
+            for (c, u, v) in near(at(300.0, 0.0), 12.0) {
+                // The corner's centre is (300, 0) before the turn: the leg to the first road lies
+                // towards smaller x, the other towards larger z.
+                let back = turned_about(-degrees, c);
+                let (dx, dz) = (back[0] - 300.0, back[1]);
+                let want = if -dx > dz {
+                    near_first += 1;
+                    first
+                } else {
+                    near_second += 1;
+                    second
+                };
+                assert!(
+                    agreement(want, (u, v)) > 1.4,
+                    "{degrees}: {c:?} {u:?} {v:?}"
+                );
+            }
+            assert!(near_first > 0 && near_second > 0);
+        }
+    }
+
+    #[test]
+    fn the_sidewalk_round_a_corner_arc_lies_along_the_arc_and_fades_from_the_kerb() {
+        let faded = |mut l: (Line, Road)| {
+            let section = l.0.points[0].section.as_mut().unwrap();
+            section.sidewalks.look.second_texture = 0x70;
+            section.fades.sidewalk = crate::stage_edit::road_over::SIDEWALK_FADE;
+            l
+        };
+        let mut side = faded(with_sidewalks(line(2, &[(300, 2), (300, 150)], false)));
+        side.0.points[0].corner = Some(6000);
+        let built = stage(&[faded(with_sidewalks(main_road())), side]).unwrap();
+        let centre = [310.0, 10.0];
+        let mut seen = 0;
+        for (n, &band) in built.bands.iter().enumerate() {
+            let face = &built.image.faces[n];
+            if band != Band::Sidewalk || !is_drawn(face) {
+                continue;
+            }
+            let Ok(c4) = <[Point; 4]>::try_from(built.image.corners(face)) else {
+                continue;
+            };
+            let at: Vec<[f64; 3]> = c4.iter().map(|&p| metres(p)).collect();
+            let radius =
+                |p: &[f64; 3]| ((p[0] - centre[0]).powi(2) + (p[2] - centre[1]).powi(2)).sqrt();
+            // A face of the arc: all its corners are on the kerb's arc or the sidewalk's own, in the
+            // quarter the arc is in.
+            if !at.iter().all(|p| {
+                p[0] < centre[0] + 0.01
+                    && p[2] < centre[1] + 0.01
+                    && ((radius(p) - 5.9).abs() < 0.15 || (radius(p) - 4.0).abs() < 0.1)
+            }) {
+                continue;
+            }
+            seen += 1;
+            let mid = [
+                at.iter().map(|p| p[0]).sum::<f64>() / 4.0 - centre[0],
+                at.iter().map(|p| p[2]).sum::<f64>() / 4.0 - centre[1],
+            ];
+            let long = (mid[0] * mid[0] + mid[1] * mid[1]).sqrt();
+            let tangent = [-mid[1] / long, mid[0] / long];
+            let (u, _) = crate::stage_edit::placement::directions_of(face[0] & 7, c4).unwrap();
+            assert!(
+                (u[0] * tangent[0] + u[1] * tangent[1]).abs() > 0.9,
+                "{mid:?} {u:?}"
+            );
+            let opacity = crate::stage_edit::over::opacity_of(face);
+            for (k, p) in at.iter().enumerate() {
+                // Clear at the kerb's top, 144 at the sidewalk's outer edge.
+                let want = if radius(p) > 5.0 { 0.0 } else { 144.0 };
+                let want = if k == 3 {
+                    f64::from((want as u8) & !crate::stage_edit::over::WAY_BITS)
+                } else {
+                    want
+                };
+                assert!(
+                    (f64::from(opacity[k]) - want).abs() < 4.0,
+                    "corner {k}: {} for {want}",
+                    opacity[k]
+                );
+            }
+        }
+        assert!(seen >= 2, "{seen} sidewalk faces on the arc");
+    }
+
+    #[test]
+    fn a_junction_of_a_road_with_sidewalks_and_one_without_is_noted() {
+        let built = stage(&[
+            with_sidewalks(main_road()),
+            line(2, &[(300, 150), (300, 2)], false),
+        ])
+        .unwrap();
+        assert!(
+            built.notes.iter().any(|n| n.contains("has sidewalks")),
+            "{:?}",
+            built.notes
+        );
+        let both = stage(&[
+            with_sidewalks(main_road()),
+            with_sidewalks(line(2, &[(300, 150), (300, 2)], false)),
+        ])
+        .unwrap();
+        assert!(both.notes.is_empty(), "{:?}", both.notes);
     }
 }

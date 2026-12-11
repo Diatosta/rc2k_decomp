@@ -2138,7 +2138,7 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
         ui.text_colored(
             WARNING,
             format!(
-                "{} junction(s) laid by claims where a curved hub was tried:",
+                "{} note(s) about junctions:",
                 editor.build_notes.len()
             ),
         );
