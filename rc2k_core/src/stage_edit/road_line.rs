@@ -47,7 +47,7 @@ use super::road_rivals::{Footprint, Rivals};
 use super::road_sections::{Along, Cross, EASE, RoadSection};
 use super::road_work::RoadWork;
 use super::route_map::{self, RouteDrawn};
-use super::trouble::Where;
+use super::trouble::{HeightTrouble, Where};
 use crate::math::portable;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -821,7 +821,7 @@ impl Profile {
     }
 
     /// The grade at `s` (rise over the way along).
-    fn slope(&self, s: f64) -> f64 {
+    pub(super) fn slope(&self, s: f64) -> f64 {
         self.dips
             .iter()
             .fold(self.base_slope(s), |g, d| g - d.slope(s))
@@ -858,6 +858,14 @@ fn profile_of(points: &[LinePoint], centre: &Centre) -> Result<Profile, EditErro
     if !points.iter().any(|p| p.height.is_some()) {
         return Ok(Profile::new(vec![(0.0, base)]));
     }
+    Ok(road_height::profile(&height_spots(points, centre)?, base))
+}
+
+/// What each point of the line fixes of the road's height, with its way along the road.
+fn height_spots(
+    points: &[LinePoint],
+    centre: &Centre,
+) -> Result<Vec<road_height::Spot>, EditError> {
     let ways = point_ways(points, centre);
     if ways.len() != points.len() {
         return Err(EditError::new(format!(
@@ -867,7 +875,7 @@ fn profile_of(points: &[LinePoint], centre: &Centre) -> Result<Profile, EditErro
         )));
     }
     let reach = |mm: Option<i32>| f64::from(mm.unwrap_or(road_height::DEFAULT_REACH)) / MM;
-    let spots: Vec<road_height::Spot> = points
+    Ok(points
         .iter()
         .zip(ways)
         .map(|(p, way)| road_height::Spot {
@@ -876,8 +884,34 @@ fn profile_of(points: &[LinePoint], centre: &Centre) -> Result<Profile, EditErro
             bump: p.bump,
             reach: [reach(p.reach_before), reach(p.reach_after)],
         })
+        .collect())
+}
+
+/// What the road line's heights are made of, for mending them or drawing them side-on: its points'
+/// fixed heights in the order of the line, the road's length and the stage's flat height.
+pub(super) struct HeightView {
+    pub spots: Vec<road_height::Spot>,
+    pub length: f64,
+    pub base: f64,
+}
+
+/// The heights of road line `line`; none for a line that has no road (all its points in one place)
+/// or whose points the centre line has no place for.
+pub(super) fn height_view(line: &Line) -> Option<HeightView> {
+    let points: Vec<LinePoint> = line
+        .points
+        .iter()
+        .map(|p| LinePoint {
+            smooth: p.corner.is_none(),
+            ..*p
+        })
         .collect();
-    Ok(road_height::profile(&spots, base))
+    let centre = Centre::of(&points)?;
+    Some(HeightView {
+        spots: height_spots(&points, &centre).ok()?,
+        length: centre.total,
+        base: f64::from(HEIGHT),
+    })
 }
 
 /// The cuts across the road: the way along each, from the run-up's start to the run-out's end.
@@ -1919,7 +1953,9 @@ pub(super) fn lay(
         }
     }
     if steepest.0 > MOST_GRADE {
-        let spot = centre.spot(steepest.1);
+        let spot = centre.spot(steepest.1).with_height(HeightTrouble::Steep {
+            grade: (steepest.0 * 1000.0).round().min(f64::from(u16::MAX)) as u16,
+        });
         return Err(EditError::at(
             spot,
             format!(
