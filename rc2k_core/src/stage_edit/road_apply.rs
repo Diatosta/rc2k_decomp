@@ -562,7 +562,7 @@ pub fn message(label: &str, laid: &Laid, finished: &Finished) -> String {
         kept
     } else {
         format!(
-            "{kept}; {} junction(s) laid by claims where a curved hub was tried (listed in the Lines panel)",
+            "{kept}; {} junction(s) could not be laid as curved hubs and are plainer (why: the Lines panel)",
             laid.built.notes.len()
         )
     };

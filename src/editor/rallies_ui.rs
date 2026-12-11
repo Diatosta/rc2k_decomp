@@ -216,13 +216,13 @@ pub(super) fn body(ui: &Ui, editor: &mut Editor) {
     if editor.rallies.draft.is_some() {
         rally(ui, editor, mod_id);
     } else {
-        list(ui, editor);
+        list(ui, editor, mod_id);
     }
     delete_question(ui, editor);
 }
 
 /// The rallies of the mod, and the form for a new one.
-fn list(ui: &Ui, editor: &mut Editor) {
+fn list(ui: &Ui, editor: &mut Editor, mod_id: ModId) {
     if editor.rallies.rows.is_empty() {
         ui.text_disabled("The mod has no rallies yet.");
     }
@@ -284,14 +284,27 @@ fn list(ui: &Ui, editor: &mut Editor) {
     }
     let taken: Vec<String> = editor.rallies.rows.iter().map(|r| r.id.clone()).collect();
     let problem = new_rally_problem(&editor.rallies.new_id, &editor.rallies.new_name, &taken);
-    if let Some(why) = &problem {
+    // Nothing typed yet is no fault to write in red: the greyed button says what is missing.
+    if let Some(why) = problem
+        .as_ref()
+        .filter(|_| !editor.rallies.new_name.trim().is_empty())
+    {
         ui.text_colored(PROBLEM, why);
     }
     let go = super::greyed::unless(ui, problem.as_deref(), || {
         ui.button_with_size("Make the rally", [ui.content_region_avail()[0], 0.0])
     });
     if go {
-        let draft = Draft::new(&editor.rallies.new_id, editor.rallies.new_name.trim());
+        let mut draft = Draft::new(&editor.rallies.new_id, editor.rallies.new_name.trim());
+        // The stage being edited is the rally's first, once the mod holds it.
+        if let Some(this) = this_stage(editor, &mod_id)
+            && Stages::of(editor, mod_id.clone())
+                .held()
+                .iter()
+                .any(|id| Place::Mod(id.clone()) == this)
+        {
+            draft.push(this);
+        }
         editor.rallies.slot = 0;
         editor.rallies.filter.clear();
         editor.rallies.draft = Some(Open {

@@ -45,6 +45,31 @@ const RELOAD_AFTER: f64 = 1.2;
 static LAST: std::sync::Mutex<list::Choice> =
     std::sync::Mutex::new(list::Choice::Game(FIRST_STAGE));
 
+/// The stage of a mod the list was left on, or a new stage was saved as, by its mod and its folder
+/// name (the list's numbers change when the mods are read again): where the list opens next time
+/// when it is set.
+static LAST_MOD: std::sync::Mutex<Option<(String, String)>> = std::sync::Mutex::new(None);
+
+/// A stage of a mod was opened or saved: the list opens on it next time.
+pub(super) fn remember_mod_stage(mod_id: &str, stage: &str) {
+    *LAST_MOD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) =
+        Some((mod_id.to_owned(), stage.to_owned()));
+}
+
+/// The place in the list of the stage of a mod last opened or saved, when it is still there.
+fn last_mod_choice() -> Option<list::Choice> {
+    let (mod_id, name) = LAST_MOD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()?;
+    crate::mods::stages()
+        .iter()
+        .position(|s| s.content_id.mod_id.to_string() == mod_id && s.def.id == name)
+        .map(list::Choice::Mod)
+}
+
 /// The last course of the game opened: the stage a new stage takes its road and ground from.
 static LOOK: AtomicU32 = AtomicU32::new(FIRST_STAGE);
 
@@ -396,15 +421,30 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
         };
         opening
     } else {
-        let last = *LAST
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let last = last_mod_choice().unwrap_or_else(|| {
+            *LAST
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+        });
         let Some(choice) = list::pick(o, present_courses(o), last)? else {
             return Ok(true);
         };
         *LAST
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = choice;
+        match choice {
+            list::Choice::Mod(k) => {
+                if let Some(made) = crate::mods::stages().get(k) {
+                    remember_mod_stage(&made.content_id.mod_id.to_string(), &made.def.id);
+                }
+            }
+            // Another kind of choice is where the list opens next time.
+            _ => {
+                *LAST_MOD
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            }
+        }
         if let list::Choice::Mode(k) = choice {
             let Some(target) = list::mode_targets(o).into_iter().nth(k) else {
                 crate::program_log::log("editor: the mode's target chosen is not there any more");
@@ -780,6 +820,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         rebase_lines: None,
         reapply_lines: Vec::new(),
         apply_history: Default::default(),
+        road_work_unsaved: false,
         carry_notes: Vec::new(),
         carry_count: 0,
         carry_stuck: Vec::new(),
@@ -1082,10 +1123,11 @@ fn start_blank(editor: &mut Editor, opening: &Opening) {
         Ok(file) => {
             editor.rebase = Some(file);
             editor.blank = true;
+            super::reference_images::start_blank(editor);
             editor.fresh_blank = true;
             editor.keep_message = true;
             format!(
-                "a new stage: blank flat ground in the look of stage {}; choose the look, name it and create it in the Item panel's form",
+                "a new stage: blank flat ground in the look of stage {}; choose the look, name it and create it in the New stage window",
                 super::words::stage(opening.stage)
             )
         }

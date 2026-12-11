@@ -87,7 +87,7 @@ impl Refused {
     pub fn message(&self) -> String {
         if self.first == self.last {
             format!(
-                "no corner of the ground near point {}: move it, widen Reach or turn Snap off",
+                "no corner of the ground near point {}: move the point, widen Reach or turn Snap off",
                 self.first + 1
             )
         } else {

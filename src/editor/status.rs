@@ -90,7 +90,8 @@ pub(super) fn draw_rings(ui: &Ui, screen: &Screen, editor: &Editor) {
     if fade <= 0.0 || editor.status.rings.is_empty() {
         return;
     }
-    let list = ui.get_foreground_draw_list();
+    // Under the windows: a ring is not to cover what is written on them.
+    let list = ui.get_background_draw_list();
     let r = ui.current_font_size() * 0.9;
     let colour = [RING[0], RING[1], RING[2], fade];
     for &place in &editor.status.rings {
@@ -116,6 +117,11 @@ pub(super) fn draw_toast(ui: &Ui, editor: &mut Editor) {
     if fade <= 0.0 {
         editor.status.toast = None;
         editor.status.rings.clear();
+        return;
+    }
+    // A refusal about a place is ringed there, and it is in the status line and the panel: the box
+    // at the mouse is for the one that has no place.
+    if !editor.status.rings.is_empty() || editor.status.place.is_some() {
         return;
     }
     let size = ui.current_font_size();

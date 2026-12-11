@@ -160,11 +160,12 @@ fn header(ui: &Ui, editor: &mut Editor) {
     let list = editor.session.list();
     let _wrap = ui.push_text_wrap_pos(0.0);
     ui.group(|| {
-        ui.text(open_name(editor));
+        // The mark comes first: a title that wraps cannot squeeze it.
         if unsaved {
-            ui.same_line();
             ui.text_colored(UNSAVED, "unsaved *");
+            ui.same_line();
         }
+        ui.text(open_name(editor));
         ui.text_colored(NOTICE, selection_line(editor));
     });
     if ui.is_item_hovered() {
