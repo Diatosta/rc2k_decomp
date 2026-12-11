@@ -257,8 +257,18 @@ pub fn check_png_header(head: &[u8]) -> Result<(), Invalid> {
     Ok(())
 }
 
-/// A PNG file read.
+/// A PNG file read (a pixel without alpha is keyed as a PCX's: magenta is transparent).
 pub fn decode_png(file: &[u8]) -> Result<BigPicture, Invalid> {
+    decode_png_keyed(file, true)
+}
+
+/// A PNG file read as it is: no colour is a transparent one, and a pixel with no alpha is opaque.
+pub fn decode_png_unkeyed(file: &[u8]) -> Result<BigPicture, Invalid> {
+    decode_png_keyed(file, false)
+}
+
+/// `decode_png`, magenta keyed as transparent in a pixel of no alpha when `keying`.
+fn decode_png_keyed(file: &[u8], keying: bool) -> Result<BigPicture, Invalid> {
     if !file.starts_with(&super::png::SIGNATURE) {
         return Err(Invalid("a file that is not a PNG"));
     }
@@ -330,6 +340,13 @@ pub fn decode_png(file: &[u8]) -> Result<BigPicture, Invalid> {
     };
     // A PNG without alpha is keyed as a PCX is: magenta is the picture's transparent colour.
     let opaque = transparency.is_empty();
+    let keyed = |r: u8, g: u8, b: u8| {
+        if keying {
+            keyed(r, g, b)
+        } else {
+            argb(255, r, g, b)
+        }
+    };
     let mut pixels = pixel_room(count)?;
     for row in raw.chunks_exact(stride) {
         let row = &row[1..];

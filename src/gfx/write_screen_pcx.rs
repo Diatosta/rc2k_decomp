@@ -169,5 +169,5 @@ fn picture(
         width,
         rows.count(),
         &rgb,
-    )))
+    )?))
 }

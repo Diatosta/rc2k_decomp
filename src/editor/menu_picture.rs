@@ -8,13 +8,13 @@
 use super::state::{Editor, Target};
 use crate::platform::ffi::imgui::ui::{
     Context, Key, ManagedTextureId, OwnedTextureData, TextureFormat, TextureRegion,
-    TextureSubresource, Ui,
+    TextureSubresource, Ui, WindowFlags,
 };
 use crate::race::owner::Race;
 use rc2k_core::mods::stage;
 use rc2k_core::stage_edit::check::{CHECK, FIRST, TIMED, route};
-use rc2k_core::stage_edit::describe::{Class, classify};
-use rc2k_core::stage_edit::image::{CHAIN, UNIT, dword, is_drawn};
+use rc2k_core::stage_edit::describe::Class;
+use rc2k_core::stage_edit::image::{CHAIN, UNIT, dword};
 use rc2k_core::stage_edit::menu_picture;
 use rc2k_core::stage_edit::route_map::{self, Land, RouteDrawn};
 use rc2k_core::stage_edit::top_view::{Material, Patch};
@@ -46,8 +46,11 @@ struct Made {
 /// The window's state in an editor.
 #[derive(Default)]
 pub struct State {
-    /// A button was pressed: the run loop makes the picture.
+    /// A button was pressed: the run loop shows the working message, then makes the picture.
     pub ask: bool,
+    /// The working message is up (a frame is drawn with it before the picture is made, which
+    /// takes seconds on a big stage).
+    working: bool,
     made: Option<Made>,
 }
 
@@ -68,28 +71,29 @@ fn gather(race: &Race, editor: &Editor) -> Result<Gathered, String> {
         |p: rc2k_core::stage_edit::image::Point| [f64::from(p[0]) / unit, f64::from(p[2]) / unit];
     let mut patches = Vec::new();
     for (n, face) in editor.image.faces.iter().enumerate() {
-        if editor.session.is_removed(n as u32) || !is_drawn(face) {
+        if editor.session.is_removed(n as u32) {
             continue;
         }
-        let shown = editor.shown_corners(face);
-        if shown.len() < 3 {
+        let Some(seen) = super::overview::seen(editor, face, &mut |face| {
+            super::run::first_surface(race, face)
+        }) else {
+            continue;
+        };
+        if !matches!(seen.class, Class::Road | Class::Ground | Class::Scenery) {
             continue;
         }
-        let surface = super::run::first_surface(race, face);
-        let class = classify(&editor.image, face, surface);
-        let is_road = class == Class::Road;
-        if !matches!(class, Class::Road | Class::Ground | Class::Scenery) {
-            continue;
-        }
-        let material = surface.map_or(Material::Other, |s| Material::of_surface(s, is_road));
-        let count = shown.len().min(4);
+        let is_road = seen.class == Class::Road;
+        let material = seen
+            .surface
+            .map_or(Material::Other, |s| Material::of_surface(s, is_road));
+        let count = seen.count;
         let mut corners = [[0.0; 2]; 4];
         let mut heights = [0.0; 4];
-        for (k, p) in shown[..count].iter().enumerate() {
+        for (k, p) in seen.corners[..count].iter().enumerate() {
             corners[k] = xz(*p);
             heights[k] = f64::from(p[1]) / unit;
         }
-        let height = shown.iter().map(|p| f64::from(p[1])).sum::<f64>() / shown.len() as f64 / unit;
+        let height = seen.height;
         patches.push(Patch {
             corners,
             count,
@@ -143,7 +147,12 @@ fn gather(race: &Race, editor: &Editor) -> Result<Gathered, String> {
 /// The map made for the stage, and kept for the player's answer. Called by the run loop after the
 /// button asked.
 pub(super) fn make(race: &Race, editor: &mut Editor) {
-    if !std::mem::take(&mut editor.pictures.ask) {
+    if std::mem::take(&mut editor.pictures.ask) {
+        // The message is drawn in this iteration's frame; the picture is made in the next.
+        editor.pictures.working = true;
+        return;
+    }
+    if !std::mem::take(&mut editor.pictures.working) {
         return;
     }
     match try_make(race, editor) {
@@ -213,7 +222,7 @@ fn try_make(race: &Race, editor: &Editor) -> Result<Made, String> {
     STORE.with_borrow_mut(|store| store.pending = Some((width, height, rgba)));
     Ok(Made {
         stage: name,
-        page: menu_picture::png_of(&picture),
+        page: menu_picture::png_of(&picture).map_err(|e| e.0)?,
         map: made.file,
         size: [width, height],
         replaces,
@@ -288,6 +297,7 @@ pub fn forget() {
 /// The question that shows the picture made: write it into the mod, or leave it. Run with the
 /// editor's other popups.
 pub(super) fn question(ui: &Ui, editor: &mut Editor) {
+    working(ui, editor);
     const TITLE: &str = "The picture made";
     if editor.pictures.made.is_some() && !ui.is_popup_open(TITLE) {
         ui.open_popup(TITLE);
@@ -365,4 +375,20 @@ pub(super) fn question(ui: &Ui, editor: &mut Editor) {
         Err(why) => format!("the map was not saved: {why}"),
     };
     crate::program_log::log(&format!("editor: {}", editor.message));
+}
+
+/// The message that stands while the map is being made (the editor does not answer meanwhile).
+fn working(ui: &Ui, editor: &Editor) {
+    const TITLE: &str = "Making the map";
+    if editor.pictures.working && !ui.is_popup_open(TITLE) {
+        ui.open_popup(TITLE);
+    }
+    let flags = WindowFlags::NO_SAVED_SETTINGS | WindowFlags::ALWAYS_AUTO_RESIZE;
+    if let Some(_open) = ui.begin_modal_popup_config(TITLE).flags(flags).begin() {
+        if editor.pictures.working {
+            ui.text("Making the map of the stage: drawing it from above, a moment.");
+        } else {
+            ui.close_current_popup();
+        }
+    }
 }

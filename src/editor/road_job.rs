@@ -31,6 +31,8 @@ pub(super) struct Output {
 }
 
 struct Running {
+    /// Asked to stop for the build that comes next (`RoadJobs::next`): its answer is not kept.
+    superseded: bool,
     inputs: Inputs,
     purpose: Purpose,
     works: Vec<Arc<RoadWork>>,
@@ -44,28 +46,36 @@ struct Ready {
     result: Result<Output, EditError>,
 }
 
-/// The editor's road builds: the one running and the one finished, if any.
+/// The editor's road builds: the one running, the one that waits for it to end, and the one
+/// finished, if any. One build thread runs at a time: a new ask stops the running build and
+/// starts its own when that has ended.
 #[derive(Default)]
 pub struct RoadJobs {
     running: Option<Running>,
+    next: Option<(Inputs, Purpose)>,
     ready: Option<Ready>,
 }
 
 impl RoadJobs {
     /// How far the running build is, from 0 to 1, when one is running for Apply.
     pub(super) fn apply_progress(&self) -> Option<f32> {
+        if let Some((_, Purpose::Apply(_))) = &self.next {
+            return Some(0.0);
+        }
         let run = self.running.as_ref()?;
-        matches!(run.purpose, Purpose::Apply(_)).then(|| progress_of(run))
+        (matches!(run.purpose, Purpose::Apply(_)) && !run.superseded).then(|| progress_of(run))
     }
 
     /// How far the running preview build is, when one is.
     pub(super) fn preview_progress(&self) -> Option<f32> {
         let run = self.running.as_ref()?;
-        (run.purpose == Purpose::Preview).then(|| progress_of(run))
+        (run.purpose == Purpose::Preview && !run.superseded && self.next.is_none())
+            .then(|| progress_of(run))
     }
 
-    /// Asks the running build to stop.
+    /// Asks the running build to stop, and the build waiting for it is not started.
     pub(super) fn cancel(&mut self) {
+        self.next = None;
         if let Some(run) = &self.running {
             for work in &run.works {
                 work.cancel();
@@ -99,16 +109,30 @@ impl RoadJobs {
 
     /// Whether a build of these inputs for this purpose is already running.
     pub(super) fn is_running(&self, inputs: &Inputs, purpose: Purpose) -> bool {
-        self.running
-            .as_ref()
-            .is_some_and(|r| r.purpose == purpose && r.inputs == *inputs)
+        match &self.next {
+            Some((next, wanted)) => *wanted == purpose && next == inputs,
+            None => self
+                .running
+                .as_ref()
+                .is_some_and(|r| !r.superseded && r.purpose == purpose && r.inputs == *inputs),
+        }
     }
 
-    /// Starts the build of `inputs` on a thread of its own; a build running for something else
-    /// is stopped.
+    /// Asks for the build of `inputs` on a thread of its own. A build running for something else is
+    /// stopped, and this one starts when it has ended (`poll`): two build threads never run at once.
     pub(super) fn start(&mut self, inputs: Inputs, purpose: Purpose) {
-        self.cancel();
         self.ready = None;
+        if let Some(run) = &mut self.running {
+            run.superseded = true;
+            self.cancel();
+            self.next = Some((inputs, purpose));
+            return;
+        }
+        self.spawn(inputs, purpose);
+    }
+
+    /// Starts the build of `inputs` on a thread of its own (none is running).
+    fn spawn(&mut self, inputs: Inputs, purpose: Purpose) {
         let phases = 1 + usize::from(inputs.was.is_some());
         let works: Vec<Arc<RoadWork>> = (0..phases).map(|_| Arc::new(RoadWork::new())).collect();
         let (send, result) = std::sync::mpsc::channel();
@@ -128,6 +152,7 @@ impl RoadJobs {
             let _ = send.send(output);
         });
         self.running = Some(Running {
+            superseded: false,
             inputs,
             purpose,
             works,
@@ -160,6 +185,13 @@ pub(super) fn poll(editor: &mut Editor) {
         run.purpose,
         run.started.elapsed().as_millis()
     ));
+    // A build that was stopped for the next one: its answer is not wanted, and the next starts.
+    if run.superseded {
+        if let Some((inputs, purpose)) = jobs.next.take() {
+            jobs.spawn(inputs, purpose);
+        }
+        return;
+    }
     if let Err(why) = &result
         && was_cancelled(why)
     {
@@ -238,5 +270,27 @@ mod tests {
         if let Ok(output) = answer {
             assert!(output.before.is_none());
         }
+    }
+
+    /// A build asked for while one runs waits for it: one thread at a time, and the waiting build
+    /// is the one `is_running` and the progress speak of.
+    #[test]
+    fn a_build_asked_while_one_runs_waits_for_it() {
+        let inputs = || Inputs {
+            now: Vec::new(),
+            was: None,
+            gates: None,
+        };
+        let mut jobs = RoadJobs::default();
+        jobs.start(inputs(), Purpose::Preview);
+        jobs.start(inputs(), Purpose::Apply(1));
+        assert!(jobs.running.as_ref().is_some_and(|r| r.superseded));
+        assert!(jobs.is_running(&inputs(), Purpose::Apply(1)));
+        assert!(!jobs.is_running(&inputs(), Purpose::Preview));
+        assert_eq!(jobs.apply_progress(), Some(0.0));
+        assert_eq!(jobs.preview_progress(), None);
+        jobs.cancel();
+        assert!(jobs.next.is_none());
+        assert_eq!(jobs.apply_progress(), None);
     }
 }

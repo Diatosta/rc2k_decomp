@@ -226,37 +226,12 @@ impl Raster {
 
     /// A triangle of pixel places filled with `colour`: the pixels whose centres it holds.
     pub fn triangle(&mut self, a: [f64; 2], b: [f64; 2], c: [f64; 2], colour: [u8; 3]) {
-        if self.size[0] == 0 || self.size[1] == 0 {
-            return;
-        }
-        let low = [a[0].min(b[0]).min(c[0]), a[1].min(b[1]).min(c[1])];
-        let high = [a[0].max(b[0]).max(c[0]), a[1].max(b[1]).max(c[1])];
-        if high[0] < 0.0 || high[1] < 0.0 {
-            return;
-        }
-        let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-        if area == 0.0 {
-            return;
-        }
-        let (x0, y0) = (
-            low[0].floor().max(0.0) as usize,
-            low[1].floor().max(0.0) as usize,
-        );
-        let x1 = (high[0].ceil() as usize).min(self.size[0] - 1);
-        let y1 = (high[1].ceil() as usize).min(self.size[1] - 1);
-        for y in y0..=y1 {
-            for x in x0..=x1 {
-                let p = [x as f64 + 0.5, y as f64 + 0.5];
-                let edge = |u: [f64; 2], v: [f64; 2]| {
-                    ((v[0] - u[0]) * (p[1] - u[1]) - (v[1] - u[1]) * (p[0] - u[0])) / area
-                };
-                if edge(a, b) >= 0.0 && edge(b, c) >= 0.0 && edge(c, a) >= 0.0 {
-                    let at = y * self.size[0] + x;
-                    self.rgb[at] = colour;
-                    self.covered[at] = true;
-                }
-            }
-        }
+        let width = self.size[0];
+        super::raster::cover([a, b, c], self.size, 0.5, |x, y, _| {
+            let at = y * width + x;
+            self.rgb[at] = colour;
+            self.covered[at] = true;
+        });
     }
 
     /// A line of pixel places stamped with discs every half pixel. Only the part of a segment that
@@ -339,14 +314,12 @@ impl Raster {
                 .map(|&p| view.pixel(p))
                 .collect();
             let colour = patch.material.colour();
-            match c[..] {
-                [a, b, d] => self.triangle(a, b, d, colour),
-                // A quad's corners are in a Z: round it they are 0, 1, 3, 2.
-                [a, b, d, e] => {
-                    self.triangle(a, b, e, colour);
-                    self.triangle(a, e, d, colour);
-                }
-                _ => continue,
+            let triangles = super::raster::face_triangles(c.len());
+            if triangles.is_empty() {
+                continue;
+            }
+            for [i, j, k] in triangles {
+                self.triangle(c[*i], c[*j], c[*k], colour);
             }
             // A face smaller than a pixel holds no pixel's centre: its corners and middle are set
             // so that a stage of many small faces is not left bare.

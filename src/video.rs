@@ -1037,8 +1037,13 @@ fn write_pictures(
                     };
                     let png = frame_png(&pixels, width, height);
                     keep_buffer(pixels);
-                    if let Err(e) = std::fs::write(folder.join(picture_name(number)), png) {
-                        log(&format!("{}: {e}", folder.display()));
+                    let written_ok = match png {
+                        Ok(png) => std::fs::write(folder.join(picture_name(number)), png)
+                            .map_err(|e| format!("{}: {e}", folder.display())),
+                        Err(why) => Err(format!("frame {number}: {}", why.0)),
+                    };
+                    if let Err(why) = written_ok {
+                        log(&why);
                         failed.store(true, Relaxed);
                         break;
                     }
@@ -1057,7 +1062,7 @@ fn picture_name(number: u32) -> String {
 
 /// A frame as a PNG file's bytes. A frame the card converted (an encoder was expected) is NV12 at
 /// the even size; any other is 32 bits a pixel, blue first.
-fn frame_png(pixels: &[u8], width: u32, height: u32) -> Vec<u8> {
+fn frame_png(pixels: &[u8], width: u32, height: u32) -> Result<Vec<u8>, rc2k_core::Invalid> {
     let (rgb, (width, height)): (Vec<u8>, _) =
         if pixels.len() == width as usize * height as usize * 4 {
             let rgb = pixels
@@ -1227,7 +1232,11 @@ mod tests {
         assert_eq!(writer.join().unwrap(), 40);
         for n in 1..=40u8 {
             let written = std::fs::read(folder.join(picture_name(u32::from(n)))).unwrap();
-            assert_eq!(written, frame_png(&frame(n), width, height), "frame {n}");
+            assert_eq!(
+                written,
+                frame_png(&frame(n), width, height).unwrap(),
+                "frame {n}"
+            );
         }
         assert!(!folder.join(picture_name(41)).exists());
         let _ = std::fs::remove_dir_all(&folder);
@@ -1236,8 +1245,8 @@ mod tests {
     #[test]
     fn the_picture_has_the_colours_the_other_way_round() {
         // Blue first in the frame, red first in the picture.
-        let png = frame_png(&[1, 2, 3, 255], 1, 1);
-        let plain = rc2k_core::gfx::png_write::encode_rgb_fast(1, 1, &[3, 2, 1]);
+        let png = frame_png(&[1, 2, 3, 255], 1, 1).unwrap();
+        let plain = rc2k_core::gfx::png_write::encode_rgb_fast(1, 1, &[3, 2, 1]).unwrap();
         assert_eq!(png, plain);
         assert_eq!(picture_name(7), "frame_000007.png");
     }
