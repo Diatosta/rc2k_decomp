@@ -1756,6 +1756,17 @@ impl RoadSide {
     }
 }
 
+/// A ford of a road as a line crossing the road needs it: the ways along the road the water (with its
+/// ramps) lies between, the width of its bank beyond the road's edge, and the height of its water
+/// in metres.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FordSpan {
+    pub from: f64,
+    pub to: f64,
+    pub bank: f64,
+    pub level: f64,
+}
+
 /// A road worked out far enough for a line tied to it (`lines_tie`): where its edges are along it,
 /// and the stretches where a line may not run (a junction's mouth, a ford).
 #[derive(Clone, Debug)]
@@ -1788,9 +1799,30 @@ impl TieRoad {
         [at[0] + across[0] * off, at[1] + across[1] * off]
     }
 
+    /// How far the road's built width reaches from its centre at the way `s`, on `side`: the road, its
+    /// verge and its sidewalk (what a ford's water covers; the ground beyond is the stage's).
+    pub fn built_edge(&self, side: RoadSide, s: f64) -> f64 {
+        let cross = self.prep.sections.at(s, s);
+        let walk = cross.sides[side as usize];
+        cross.half + cross.verge_width + if walk.present { walk.width } else { 0.0 }
+    }
+
     /// The way along the road nearest to the place `at`, and how far it lies from the road's edge
     /// (beyond it is positive) on the side it is on.
     pub fn nearest(&self, at: [f64; 2]) -> (f64, RoadSide, f64) {
+        self.nearest_by(at, |side, way| self.edge(side, way))
+    }
+
+    /// `nearest`, with the distance taken from the edge of the road's built width (`built_edge`).
+    pub fn nearest_built(&self, at: [f64; 2]) -> (f64, RoadSide, f64) {
+        self.nearest_by(at, |side, way| self.built_edge(side, way))
+    }
+
+    fn nearest_by(
+        &self,
+        at: [f64; 2],
+        edge: impl Fn(RoadSide, f64) -> f64,
+    ) -> (f64, RoadSide, f64) {
         let centre = &self.prep.centre;
         let mut best = (f64::INFINITY, 0.0, 0.0);
         for (k, pair) in centre.poly.windows(2).enumerate() {
@@ -1809,7 +1841,25 @@ impl TieRoad {
         } else {
             RoadSide::Left
         };
-        (way, side, lateral.abs() - self.edge(side, way))
+        (way, side, lateral.abs() - edge(side, way))
+    }
+
+    /// The road's fords: where the water lies along the road and how far beyond the road's edge the
+    /// ford's bank reaches.
+    pub fn fords(&self) -> Vec<FordSpan> {
+        self.prep
+            .fords
+            .iter()
+            .map(|f| {
+                let (from, to) = f.dip.span();
+                FordSpan {
+                    from,
+                    to,
+                    bank: f.bank,
+                    level: f.level,
+                }
+            })
+            .collect()
     }
 
     /// The stretches, as `(from, to)` ways ascending, where a line along the road is cut: the
@@ -2916,6 +2966,10 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
     for face in &resolved.faces {
         let mut added = AddedFace::new(over_laid(plain(face.look)), face.corners, None);
         added.fog = road_over::face_bytes(face.opacity);
+        // The faces under a ford's water are dimly lit, as the game's fords' are.
+        if face.look.switches & switch::WET != 0 {
+            added.lights = [road_ford::BED_LIGHT; 4];
+        }
         image.faces.push(added.to_bytes());
         bands.push(face.band);
     }
@@ -2927,6 +2981,7 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
             let corners = face.corners.map(|c| c + first);
             let mut water = AddedFace::new(plain(face.look), corners, None);
             water.fog = [road_ford::OPAQUE; 4];
+            water.lights = [road_ford::WATER_LIGHT; 4];
             image.faces.push(water.to_bytes());
             bands.push(Band::Water);
         }
@@ -2966,10 +3021,6 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
                         at(corners[3]),
                     ],
                     corners[2] == corners[3],
-        // The faces under a ford's water are dimly lit, as the game's fords' are.
-        if face.look.switches & switch::WET != 0 {
-            added.lights = [road_ford::BED_LIGHT; 4];
-        }
                     m,
                 )
             });
@@ -2981,7 +3032,6 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
     let checkpoint_way = |k: usize| (k as f64 - RUN_UP as f64) * step;
     // The road's face under a way along (the one after the last cut at or before it; at a junction's
     // hub, the hub's road face under the place).
-            water.lights = [road_ford::WATER_LIGHT; 4];
     // The road faces of the junctions' hubs, the ones a place with no road face of the main road's
     // own is looked for among.
     let hub_road_faces: Vec<usize> = (0..resolved.faces.len())
@@ -4884,6 +4934,8 @@ mod tests {
             assert_eq!(super::super::over::opacity_of(face)[0], 0xFF);
             assert_eq!(face[2] as u16 & 0x80, 0x80);
             assert_eq!(face[2] as u16 & 0x1000, 0, "the water is not a wet face");
+            // Shaded as the game's water is: lit in full it shows as plain white.
+            assert_eq!(super::super::look::lights_of(face), [0x50; 4]);
         }
         // The water covers the road's width and the verge's and the bank's: 4 + 4 + 3 m each side.
         let (low, high) = water
@@ -4934,8 +4986,6 @@ mod tests {
     }
 
     #[test]
-            // Shaded as the game's water is: lit in full it shows as plain white.
-            assert_eq!(super::super::look::lights_of(face), [0x50; 4]);
     fn the_faces_under_the_water_are_wet_and_no_others() {
         let made = build(&forded(), &forded_road()).unwrap();
         let wet = |f: &FaceBytes| u16::from_le_bytes([f[2], f[3]]) & 0x1000 != 0;
@@ -4952,6 +5002,9 @@ mod tests {
                         assert!(wet(face), "a road face under the water is wet");
                         under += 1;
                     }
+                    // A wet face is dimly lit as the game's fords' beds are; the others are not.
+                    let lit = super::super::look::lights_of(face);
+                    assert_eq!(wet(face), lit == [road_ford::BED_LIGHT; 4], "road {k}");
                 }
                 Band::Water => assert!(!wet(face)),
                 _ => {}
@@ -5002,9 +5055,6 @@ mod tests {
         assert!((verge_edge.1 + 0.8).abs() < 1.0e-3, "{verge_edge:?}");
         let top = cut.iter().find(|p| (p.0 - 11.0).abs() < 0.01).unwrap();
         assert!(top.1.abs() < 1.0e-3, "{top:?}");
-                    // A wet face is dimly lit as the game's fords' beds are; the others are not.
-                    let lit = super::super::look::lights_of(face);
-                    assert_eq!(wet(face), lit == [road_ford::BED_LIGHT; 4], "road {k}");
         let far_edge = |cut: &[(f64, f64)]| *cut.last().unwrap();
         assert_eq!(far_edge(&cut), far_edge(&at(&plain.image, 296.0)));
     }

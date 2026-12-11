@@ -252,6 +252,7 @@ pub enum Cmd {
     StartRoad,
     StartWalls,
     StartPoles,
+    StartStream,
     BiggerInterface,
     SmallerInterface,
     ResetInterface,
@@ -732,6 +733,13 @@ pub const TABLE: [Info; COUNT] = [
         Tools,
         None,
         "the Lines tool is up and the next click starts a row of poles",
+    ),
+    info(
+        Cmd::StartStream,
+        "Next line is a stream",
+        Tools,
+        None,
+        "the Lines tool is up and the next click starts a stream line (a channel cut into the ground and laid with water)",
     ),
     info(
         Cmd::BiggerInterface,

@@ -19,6 +19,7 @@ use super::road_looks::{PictureTurn, Strip};
 use super::road_over;
 use super::road_sections::{RoadSection, Sides};
 use super::session::{Applied, Session};
+use super::stream::{RoadRef, Stream, build_stream};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 /// Millimetres in a metre.
@@ -247,6 +248,10 @@ pub fn move_points(
 /// The points of `heights` (each with the height it was shown at, millimetres) fixed `lift` metres
 /// higher; a road's points keep to the heights a road may have.
 pub fn raise_points(line: &mut Line, heights: &[(usize, i32)], lift: f64, road: bool) {
+    // A stream's water follows the ground: its points fix no height.
+    if matches!(line.spec, Spec::Stream(_)) {
+        return;
+    }
     for &(k, from) in heights {
         if let Some(p) = line.points.get_mut(k) {
             let mut now = lifted(from, lift);
@@ -376,6 +381,10 @@ pub fn set_smooth(line: &mut Line, selected: &BTreeSet<usize>, smooth: bool) {
 /// The chosen points' heights are fixed at `height` millimetres, or follow the ground (`None`).
 pub fn set_height(line: &mut Line, selected: &BTreeSet<usize>, height: Option<i32>) {
     let road = matches!(line.spec, Spec::Road(_));
+    // A stream's water follows the ground: its points fix no height.
+    if height.is_some() && matches!(line.spec, Spec::Stream(_)) {
+        return;
+    }
     each_chosen(line, selected, |p| match height {
         Some(mm) => fix_height(p, mm, road),
         None => {
@@ -894,6 +903,27 @@ pub fn wall_made(
         .map(|b| dword(b, 0x3C))
         .collect();
     build_wall(line, wall, &ground, image, &cuttable, &named).map_err(|e| e.0)
+}
+
+/// What stream line `line` (its settings `stream`) makes on the stage as the editor holds it: the
+/// channel and the ground it takes away, with `roads` (the stage's roads) deciding where it may pass
+/// a road.
+pub fn stream_made(
+    image: &CourseImage,
+    session: &Session,
+    line: &Line,
+    stream: &Stream,
+    roads: &[RoadRef<'_>],
+) -> Result<Made, String> {
+    let ground = ground_for(image, session, line);
+    let cuttable = cuttable(image, session, line);
+    let named: HashSet<u32> = image
+        .faces
+        .iter()
+        .filter(|b| b[0] == MARKER)
+        .map(|b| dword(b, 0x3C))
+        .collect();
+    build_stream(line, stream, &ground, image, &cuttable, &named, roads).map_err(|e| e.0)
 }
 
 /// What line `line` of poles (its settings `poles`, its object's marker `record`) makes on the

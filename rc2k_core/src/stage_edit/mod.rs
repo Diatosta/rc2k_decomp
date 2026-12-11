@@ -84,6 +84,7 @@ pub mod sculpt;
 pub mod sections;
 pub mod selection;
 pub mod session;
+pub mod stream;
 pub mod texture_catalogue;
 pub mod texture_sets;
 pub mod thick_wall;

@@ -171,6 +171,11 @@ fn build_catalogue() -> Catalogue {
 }
 
 impl Browser {
+    /// Lists the game's water pictures (for a ford's or a stream's water to be picked from).
+    pub fn show_water(&mut self) {
+        self.scope = Scope::Default(DefaultList::Water);
+    }
+
     /// A browser with its lists read and its catalogue made (as the editor opens, which takes a
     /// moment already, rather than in the frame the panel is first drawn).
     pub fn made() -> Self {
