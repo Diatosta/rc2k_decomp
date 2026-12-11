@@ -30,6 +30,7 @@ use rc2k_joined::join_edit::{
 };
 use rc2k_joined::joins::ObjectText;
 use rc2k_joined::sculpt_edit::{self, SculptMove};
+use rc2k_joined::stage_names::StageNames;
 use rc2k_program::action::Action;
 use rc2k_program::block::BlockWriter;
 use rc2k_program::editor::calls::{
@@ -228,9 +229,12 @@ fn info() -> Result<Info, String> {
     let bytes = ask(&EditorQuery::Info).map_err(|e| format!("the course: {e}"))?;
     let (_, mut items) = read_answer(&bytes, EditorTopic::Info, Info::read)
         .ok_or("the course's counts do not read")?;
-    items
+    let info = items
         .pop()
-        .ok_or_else(|| "the course has no counts".to_owned())
+        .ok_or_else(|| "the course has no counts".to_owned())?;
+    // The document names a mod's stages by their ids: the course says which numbers they have now.
+    StageNames::of_labels(info.sources.iter().map(String::as_str))?.put_in_force();
+    Ok(info)
 }
 
 fn selection() -> Result<SelectionRecord, String> {
@@ -1859,6 +1863,8 @@ fn drawing() -> Result<Vec<u8>, String> {
     SOURCES.with(|s| {
         if *s.borrow() != stages {
             *s.borrow_mut() = stages;
+            // What an entry names may be another stage now (the numbers follow the course).
+            READ.with(|r| r.borrow_mut().clear());
             CENTRES.with(|c| c.borrow_mut().clear());
             EPOCH.with(|g| g.set(g.get() + 1));
         }

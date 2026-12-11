@@ -263,7 +263,7 @@ fn run(
                 log(&format!("{mod_id}: starts a race ({})", spec.token));
                 // The race that the menus' flow makes first is this one; one the player makes
                 // after it, or none if the flow ends before, is the game's own.
-                super::race_setup::wait_for_start(setup);
+                super::race_setup::wait_for_start(setup, mod_id);
                 let ran = crate::menu::launch::run_asked(o, &launch);
                 super::race_setup::stop_waiting();
                 ran?;

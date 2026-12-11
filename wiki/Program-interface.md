@@ -68,7 +68,10 @@ rc2k_program::interface_program!(init, call);
 | `resources` | Paths of pictures, numbered in this order (at most 32). See [Texts and pictures](#texts-and-pictures). |
 | `modes` | Editor modes ([Program editor modes](Program-editor-modes)). |
 
-`param` is `Param::None`, `Param::Place(place)` for `menu.entries` or `Param::Piece("id")` for `hud.frame`.
+`param` is `Param::None`, `Param::Place(place)` for `menu.entries`, `Param::Piece("id")` for `hud.frame`, or
+`Param::AllRaces` for a race event (below). A race event registered with `Param::None` is told only of the races the
+program started; with `Param::AllRaces` it is told of every race. A race event registered both ways is refused (the
+same event with the same purpose twice), and so is `Param::AllRaces` for any other event.
 A registration is refused (the program does not start) for: an event of the other kind of program, a handler number
 twice, the same event with the same place or piece twice, more than 256 registrations, or a picture path that is not
 a relative game path (no drive, no leading slash, no `..`).
@@ -94,10 +97,10 @@ in an output is refused.
 | `debug.section` | 6 | presentation | none | the Teleport tab |
 | `profile.loaded` | 16 | presentation | none | never |
 | `profile.closing` | 17 | presentation | none | never |
-| `race.started` | 18 | presentation | none | before each race loads (any mode) |
-| `stage.finished` | 19 | presentation | none | after every race, each stage of a championship included |
-| `race.finished` | 20 | presentation | none | after a race that is the whole event (single stage, time trial, arcade level) |
-| `rally.finished` | 21 | presentation | none | when a championship's finish is run |
+| `race.started` | 18 | presentation | none or `Param::AllRaces` | before each race loads (any mode) |
+| `stage.finished` | 19 | presentation | none or `Param::AllRaces` | after every race, each stage of a championship included |
+| `race.finished` | 20 | presentation | none or `Param::AllRaces` | after a race that is the whole event (single stage, time trial, arcade level) |
+| `rally.finished` | 21 | presentation | none or `Param::AllRaces` | when a championship's finish is run |
 | `progress.changed` | 22 | presentation | none | never |
 | `course.build` | 64 | play | none | when a race or the editor builds a course |
 
@@ -249,8 +252,13 @@ and `--car` start one: its records and its replay come out as any race's.
 ## Race events
 
 `race.started` is called as a race is about to load, with `StartedIn { token }` (`rc2k_program::results`): the token
-the program gave `StartRace`, 0 for a race the player started in the menus. Every program that registered gets it.
-`stage.finished` follows every race when it is over, `race.finished` too for a race that is the whole event (a
+the program gave `StartRace`, 0 for a race the player started in the menus. **A program is told only of the races it
+started** (the game remembers which mod's program asked for the race): a race of the menus, of a championship, of another mod's program
+or a replay is not told to it, so it cannot be fed another mod's results by a token that happens to be the same. A
+program that wants every race registers its race events with `Param::AllRaces`;
+it then checks the `token` (0 for the menus' races) to tell the races apart. A program registers for all or for
+its own races, not both.
+`stage.finished` follows every race (told to the programs above) when it is over, `race.finished` too for a race that is the whole event (a
 single stage, a time trial, an arcade level), `rally.finished` when a championship's finish is run. The three take
 `ResultsIn { results }`:
 
@@ -276,8 +284,12 @@ store, as a small career: see [Sample: career test](Sample-career-test).
 
 An interface program keeps what must outlive the session (a player's progress, a count, a choice) in its own store:
 keys and values it writes with `store_put` and reads with `store_get` ([The API](Program-API)). The game keeps the
-store in a file of its own, `var/mods/<mod id>/program.rc2m`, one for each mod; a program never sees a path and
-sees no other mod's store.
+store in a file of its own, `var/mods/<mod id>/program.rc2m`, one for each mod id; a program never sees a path and
+sees no other mod's store. The file names the mod (its name in `mod.toml`) that wrote it. A mod keeps its data when it
+is updated, so a store belongs to the id, not to one copy of the mod; but if a mod of another name but the same id
+opens a store, the game uses it and tells the player in a notice (naming both mods) once, and writes the new name, so
+two mods that clash show it and one of them can take another id. A file written by an older game has no name and
+belongs to the first mod that opens it. The file stays when the mod is taken away.
 
 | Rule | Value |
 | --- | --- |
