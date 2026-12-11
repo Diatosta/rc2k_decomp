@@ -30,6 +30,9 @@ pub const BOLD_EVERY: i64 = 5;
 /// Box smoothing passes over the heights before the contours are traced.
 const SMOOTH_PASSES: usize = 2;
 
+/// One contour line segment: the number of its level in intervals, and its two ends in grid nodes.
+pub type Contour = (i64, [[f64; 2]; 2]);
+
 /// The ground over a rectangle of the stage (x, z in metres) in square cells.
 #[derive(Clone, Debug)]
 pub struct Terrain {
@@ -194,7 +197,7 @@ impl Terrain {
     /// The contour lines of the stage: their interval in metres, and each line segment with the
     /// number of its level in intervals (in grid nodes; `place` gives the stage place of a node).
     /// None when the stage has no ground or is flat.
-    pub fn contours(&self) -> Option<(f64, Vec<(i64, [[f64; 2]; 2])>)> {
+    pub fn contours(&self) -> Option<(f64, Vec<Contour>)> {
         let mut low = f64::MAX;
         let mut high = f64::MIN;
         for (v, _) in self.height.iter().zip(&self.known).filter(|(_, k)| **k) {
@@ -354,7 +357,7 @@ pub fn marching_squares(v: &[f64], size: [usize; 2], interval: f64) -> Vec<(i64,
             for k in first..=last {
                 let level = k as f64 * interval;
                 segments([i as f64, j as f64], [a, b, c, d], level, &mut |s| {
-                    out.push((k, s))
+                    out.push((k, s));
                 });
             }
         }

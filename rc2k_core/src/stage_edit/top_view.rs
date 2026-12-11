@@ -483,7 +483,7 @@ fn linear_table() -> &'static [f32; 256] {
             if c <= 0.04045 {
                 c / 12.92
             } else {
-                ((c + 0.055) / 1.055).powf(2.4)
+                crate::math::portable::powf((c + 0.055) / 1.055, 2.4)
             }
         })
     })
@@ -495,7 +495,7 @@ fn encode(linear: f32) -> u8 {
     let c = if l <= 0.003_130_8 {
         l * 12.92
     } else {
-        1.055 * l.powf(1.0 / 2.4) - 0.055
+        1.055 * crate::math::portable::powf(l, 1.0 / 2.4) - 0.055
     };
     (c * 255.0 + 0.5) as u8
 }
