@@ -548,6 +548,7 @@ whole-stage view.
 | Redo | Ctrl+Y | puts the step back (Ctrl+Shift+Z does too) |
 | Help | F1 | opens the help |
 | Close the editor |  | closes the editor (it asks about edits not saved); Esc lets go first |
+| Test drive | F9 | saves, then races the stage as a time trial from the checkpoint nearest the camera (the start line when the camera is away from the road); Esc comes back to the editor |
 | Make the stage's map |  | draws the stage from above as the game's maps are drawn and shows it (the stage must be saved to write it) |
 
 **Tools**
@@ -645,6 +646,7 @@ whole-stage view.
 | Messages window |  | shows or hides the window with the editor's last messages and refusals |
 | Junctions window |  | shows or hides the palette that places a T, a crossroads, a square corner or a bend on the chosen road point |
 | New stage window |  | shows or hides the window that makes a new stage of a mod from the stage open |
+| Next-step strip |  | shows or hides the strip along the top of the view: road, details, map, rally, mod on, test drive |
 
 **Interface**
 
