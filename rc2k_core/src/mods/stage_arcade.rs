@@ -83,15 +83,6 @@ impl StageArcade {
             .collect()
     }
 
-    /// The clock of a stage whose line of numbers is `numbers` (at least the start time).
-    pub fn of_numbers(numbers: &[u32]) -> Option<StageArcade> {
-        let (&start, extensions) = numbers.split_first()?;
-        Some(StageArcade {
-            start,
-            extensions: extensions.to_vec(),
-        })
-    }
-
     /// The `[arcade]` table as text, for a manifest.
     pub fn manifest_text(&self) -> String {
         let list = self

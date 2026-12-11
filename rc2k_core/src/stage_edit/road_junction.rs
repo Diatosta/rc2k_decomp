@@ -1968,8 +1968,7 @@ fn arm_sides(host: &Prep, m: &Meeting, arm_line: &[(f64, V2)]) -> [bool; 2] {
     let claim_here = claim(host, m.way_host.clamp(0.0, host.length));
     let centre = host.centre.at(m.way_host);
     let a = side_of(host.centre.tangent(m.way_host));
-    for &(w, p) in arm_line.iter().filter(|(w, _)| *w >= from && *w <= to) {
-        let _ = w;
+    for &(_, p) in arm_line.iter().filter(|(w, _)| *w >= from && *w <= to) {
         let o = (p[0] - centre[0]) * a[0] + (p[1] - centre[1]) * a[1];
         if o > claim_here * 0.5 {
             sides[0] = true;

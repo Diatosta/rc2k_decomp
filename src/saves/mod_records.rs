@@ -287,11 +287,10 @@ fn made_up(o: &Owners<'static>, k: usize, table: &ModRallyTable) -> Result<(), R
     // A stage whose course a program builds covers all six of its stages: its made-up times are
     // those of their sum, not of a first stage that no whole drive could ever beat.
     for (n, record) in six.iter_mut().enumerate().take(table.stage_count) {
-        let Some(drive) = table.rally.rally.drive(n) else {
+        if table.rally.rally.drive(n).is_none() {
             continue;
-        };
+        }
         let mut length = 0u32;
-        let _ = drive;
         for stage in table.rally.course_stages.get(n).into_iter().flatten() {
             let track = stage.track;
             let set =

@@ -182,11 +182,6 @@ impl Budget {
     pub fn queries_left(&self) -> u32 {
         self.queries
     }
-
-    /// The bytes left.
-    pub fn bytes_left(&self) -> usize {
-        self.bytes
-    }
 }
 
 /// The items of `all` the arguments pick: all with no id, else those named, in the order named.

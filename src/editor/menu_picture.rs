@@ -157,8 +157,7 @@ pub(super) fn make(race: &Race, editor: &mut Editor) {
 
 /// The remote driver's way of pressing the button: the map made, and written at once when `save`
 /// (else left on the question). The answer says what happened.
-// Only the remote driver's probe calls it, and a build without the `remote` feature has no probe.
-#[cfg_attr(not(feature = "remote"), allow(dead_code))]
+#[cfg(feature = "remote")]
 pub(super) fn remote(race: &Race, editor: &mut Editor, save: bool) -> String {
     let made = match try_make(race, editor) {
         Ok(made) => made,
@@ -266,8 +265,14 @@ pub fn feed(context: &mut Context) {
             id
         }
     };
-    let Ok(region) = TextureRegion::new(0, 0, width, height) else {
-        return;
+    let region = match TextureRegion::new(0, 0, width, height) {
+        Ok(region) => region,
+        Err(e) => {
+            crate::program_log::log(&format!(
+                "editor: the preview of {width} x {height} is not stored: {e}"
+            ));
+            return;
+        }
     };
     let update = TextureSubresource::new(region, width as usize * 4, &pixels);
     if let Err(e) = context.try_with_texture_mut(texture, |mut t| t.update_subresource(update)) {

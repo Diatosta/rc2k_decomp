@@ -266,17 +266,6 @@ impl RoadSection {
         self.sidewalks.left = differ.then_some(right);
     }
 
-    /// Whether any sidewalk of the section has its pictures turned against the road or a kerb
-    /// picture of its own.
-    pub fn has_turned_walk_pictures(&self) -> bool {
-        (0..2).any(|n| {
-            let w = self.walk(n);
-            w.turn != PictureTurn::default()
-                || w.kerb_turn != PictureTurn::default()
-                || w.kerb_look.is_some()
-        })
-    }
-
     /// The section that is what a line's own settings are (no sidewalks).
     pub fn of_road(road: &Road) -> Self {
         Self {
