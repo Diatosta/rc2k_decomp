@@ -183,6 +183,12 @@ impl Raster {
         }
     }
 
+    /// A pixel mixed with `colour` by `cover` of 1.
+    pub fn tint(&mut self, x: usize, y: usize, colour: [u8; 3], cover: f64) {
+        self.mix(x, y, colour, (cover.clamp(0.0, 1.0) * 255.0).round() as u8);
+        self.covered[y * self.size[0] + x] = true;
+    }
+
     /// A disc of `radius` pixels at the pixel place `at`, mixed in by `opacity`.
     pub fn disc(&mut self, at: [f64; 2], radius: f64, colour: [u8; 3], opacity: u8) {
         if self.size[0] == 0 || self.size[1] == 0 {

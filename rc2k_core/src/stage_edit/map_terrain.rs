@@ -47,6 +47,9 @@ pub struct Terrain {
     pub known: Vec<bool>,
     /// The colour of each cell's surface, continued and faded where no face has one.
     pub colour: Vec<[u8; 3]>,
+    /// 1 where a water face covers the cell, else 0 (the land's colour is not the water's: the
+    /// water is drawn as a smooth area from this, `smoothed_water`).
+    pub water: Vec<f64>,
 }
 
 impl Terrain {
@@ -66,6 +69,7 @@ impl Terrain {
             height: vec![0.0; size[0] * size[1]],
             known: vec![false; size[0] * size[1]],
             colour: vec![LAND; size[0] * size[1]],
+            water: vec![0.0; size[0] * size[1]],
         };
         let mut seen = vec![false; size[0] * size[1]];
         let mut order: Vec<&Patch> = patches.iter().collect();
@@ -117,7 +121,8 @@ impl Terrain {
             _ => return,
         };
         let colour = patch.material.colour();
-        let coloured = !matches!(patch.material, Material::Road);
+        let coloured = !matches!(patch.material, Material::Road | Material::Water);
+        let watery = patch.material == Material::Water;
         for t in tris {
             let (a, b, d) = (c[t[0]], c[t[1]], c[t[2]]);
             let area = (b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]);
@@ -146,6 +151,9 @@ impl Terrain {
                     if coloured {
                         self.colour[at] = colour;
                         seen[at] = true;
+                    }
+                    if watery {
+                        self.water[at] = 1.0;
                     }
                 }
             }
@@ -194,6 +202,12 @@ impl Terrain {
         }
     }
 
+    /// The water coverage blurred by a Gaussian of `sigma` cells (the edges repeat), so that a
+    /// shore drawn at 0.5 is smooth whatever the shapes of the faces and the cells.
+    pub fn smoothed_water(&self, sigma: f64) -> Vec<f64> {
+        gaussian(&self.water, self.size, sigma)
+    }
+
     /// The contour lines of the stage: their interval in metres, and each line segment with the
     /// number of its level in intervals (in grid nodes; `place` gives the stage place of a node).
     /// None when the stage has no ground or is flat.
@@ -222,6 +236,67 @@ pub fn interval_for(range: f64) -> f64 {
         .copied()
         .find(|i| range / i <= MOST_LEVELS)
         .unwrap_or(INTERVALS[INTERVALS.len() - 1])
+}
+
+/// `v` blurred by a Gaussian of `sigma` cells along each axis in turn (the edges repeat).
+pub fn gaussian(v: &[f64], size: [usize; 2], sigma: f64) -> Vec<f64> {
+    let [w, h] = size;
+    if w == 0 || h == 0 || sigma <= 0.0 {
+        return v.to_vec();
+    }
+    let reach = (sigma * 3.0).ceil() as i64;
+    let mut kernel: Vec<f64> = (-reach..=reach)
+        .map(|k| {
+            crate::math::portable::exp2(
+                -((k * k) as f64) / (2.0 * sigma * sigma) * std::f64::consts::LOG2_E,
+            )
+        })
+        .collect();
+    let total: f64 = kernel.iter().sum();
+    kernel.iter_mut().for_each(|k| *k /= total);
+    let mut across = vec![0.0; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            across[y * w + x] = kernel
+                .iter()
+                .zip(-reach..=reach)
+                .map(|(k, d)| k * v[y * w + (x as i64 + d).clamp(0, w as i64 - 1) as usize])
+                .sum();
+        }
+    }
+    let mut out = vec![0.0; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            out[y * w + x] = kernel
+                .iter()
+                .zip(-reach..=reach)
+                .map(|(k, d)| k * across[(y as i64 + d).clamp(0, h as i64 - 1) as usize * w + x])
+                .sum();
+        }
+    }
+    out
+}
+
+/// The line segments where the grid's surface crosses `level`, in node coordinates (the surface
+/// between nodes is bilinear, so the line is placed between the cells).
+pub fn iso_lines(v: &[f64], size: [usize; 2], level: f64) -> Vec<[[f64; 2]; 2]> {
+    let [w, h] = size;
+    let mut out = Vec::new();
+    if w < 2 || h < 2 {
+        return out;
+    }
+    for j in 0..h - 1 {
+        for i in 0..w - 1 {
+            let corners = [
+                v[j * w + i],
+                v[j * w + i + 1],
+                v[(j + 1) * w + i],
+                v[(j + 1) * w + i + 1],
+            ];
+            segments([i as f64, j as f64], corners, level, &mut |s| out.push(s));
+        }
+    }
+    out
 }
 
 /// Each cell the average of the cells round it, `passes` times (the edges repeat).

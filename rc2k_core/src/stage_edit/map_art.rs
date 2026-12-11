@@ -6,7 +6,7 @@
 //! a face's edge at any angle has its pixels in between, not steps; the colours of the land are
 //! also blurred a little before the lines go on.
 
-use super::map_terrain::{BOLD_EVERY, Terrain};
+use super::map_terrain::{BOLD_EVERY, Terrain, iso_lines};
 use super::top_view::{LAND, Material, Patch, Raster, View};
 
 /// The most pixels the picture drawn large may have, which bounds how much it is enlarged.
@@ -22,7 +22,14 @@ const CONTOUR_BOLD_RADIUS: f64 = 0.5;
 /// The faint blue grid over the land.
 const GRID_COLOUR: [u8; 3] = [200, 218, 214];
 /// How far the land's colours are blurred, in pixels of the picture.
-const BLUR: f64 = 1.0;
+const BLUR: f64 = 2.0;
+/// How far the water's coverage is blurred before its shore is taken, in pixels of the picture:
+/// the shore is smooth at any size of the faces under it.
+const WATER_SIGMA: f64 = 3.0;
+/// The water's shore line: a darker blue, and its radius in pixels of the picture at the scale
+/// of its lines.
+const SHORE: [u8; 3] = [92, 146, 196];
+const SHORE_RADIUS: f64 = 0.4;
 
 /// A grid over the picture: a line at every `every` pixels of the map, the picture's top left being
 /// `shift` pixels into the map.
@@ -81,7 +88,13 @@ pub fn paint(
         grid_lines(&mut raster, g, ss);
     }
     contours(&mut raster, &big, &terrain, line_scale * ss as f64);
-    raster.patches_where(&big, subject.patches, |m| m == Material::Water);
+    water(
+        &mut raster,
+        &big,
+        &terrain,
+        view.scale,
+        line_scale * ss as f64,
+    );
     raster.roads(&big, subject.roads);
     raster.route(&big, subject.route);
     raster.downsample(ss)
@@ -99,6 +112,67 @@ fn background(raster: &mut Raster, view: &View, terrain: &Terrain, low: [f64; 2]
             let col = (((at - low[0]) / terrain.cell).floor().max(0.0) as usize).min(cols - 1);
             raster.rgb[y * w + x] = terrain.colour[row * cols + col];
         }
+    }
+}
+
+/// The water as smooth areas: the coverage of the water faces is blurred and the shore is where it
+/// crosses a half. Each pixel is filled by its distance from the shore, so the edge is anti-aliased
+/// whatever its angle, and a thin darker line follows the shore.
+fn water(raster: &mut Raster, view: &View, terrain: &Terrain, display_scale: f64, line_scale: f64) {
+    if !terrain.water.iter().any(|&c| c > 0.0) {
+        return;
+    }
+    let sigma = (WATER_SIGMA / (terrain.cell * display_scale)).max(0.8);
+    let field = terrain.smoothed_water(sigma);
+    let [cols, rows] = terrain.size;
+    let at = |i: i64, j: i64| {
+        field[j.clamp(0, rows as i64 - 1) as usize * cols + i.clamp(0, cols as i64 - 1) as usize]
+    };
+    // The field's bilinear value at a node place.
+    let sample = |u: f64, v: f64| {
+        let (i, j) = (u.floor(), v.floor());
+        let (fx, fy) = (u - i, v - j);
+        let (i, j) = (i as i64, j as i64);
+        let low = at(i, j) * (1.0 - fx) + at(i + 1, j) * fx;
+        let high = at(i, j + 1) * (1.0 - fx) + at(i + 1, j + 1) * fx;
+        low * (1.0 - fy) + high * fy
+    };
+    let [w, h] = raster.size;
+    // A pixel's step in nodes.
+    let step = 1.0 / (view.scale * terrain.cell);
+    let colour = Material::Water.colour();
+    for y in 0..h {
+        let z = (view.origin[1] - (y as f64 + 0.5)) / view.scale;
+        let v = (z - terrain.low[1]) / terrain.cell - 0.5;
+        for x in 0..w {
+            let place = (x as f64 + 0.5 - view.origin[0]) / view.scale;
+            let u = (place - terrain.low[0]) / terrain.cell - 0.5;
+            let value = sample(u, v);
+            if value < 0.02 {
+                continue;
+            }
+            let (gx, gy) = (
+                (sample(u + step, v) - sample(u - step, v)) / (2.0 * step),
+                (sample(u, v + step) - sample(u, v - step)) / (2.0 * step),
+            );
+            // The distance to the shore in pixels (positive inside the water).
+            let slope = (gx * gx + gy * gy).sqrt() * step;
+            let inside = if slope > 1e-9 {
+                (value - 0.5) / slope
+            } else if value >= 0.5 {
+                1.0
+            } else {
+                -1.0
+            };
+            let cover = (inside + 0.5).clamp(0.0, 1.0);
+            if cover > 0.0 {
+                raster.tint(x, y, colour, cover);
+            }
+        }
+    }
+    let pixel = |node: [f64; 2]| view.pixel(terrain.place(node));
+    for [a, b] in iso_lines(&field, terrain.size, 0.5) {
+        raster.capsule(pixel(a), pixel(b), SHORE_RADIUS * line_scale, SHORE);
     }
 }
 
@@ -281,5 +355,50 @@ mod tests {
             None,
         );
         assert!(under.rgb[48 * 96 + 48] == Material::Water.colour());
+    }
+
+    #[test]
+    fn a_lakes_diagonal_shore_has_no_stair_steps() {
+        let size = [64, 64];
+        let mut lake = flat_patch(Material::Water);
+        lake.corners = [
+            [-200.0, -200.0],
+            [200.0, -200.0],
+            [200.0, 200.0],
+            [0.0, 0.0],
+        ];
+        lake.count = 3;
+        let raster = paint(
+            size,
+            &view(size),
+            &Subject {
+                patches: &[flat_patch(Material::Grass), lake],
+                roads: &[],
+                route: &[],
+            },
+            1.0,
+            None,
+        );
+        let (grass, water) = (Material::Grass.colour(), Material::Water.colour());
+        // How much of each row is water (the darker shore line counts as water).
+        let covered: Vec<f64> = (0..size[1])
+            .map(|y| {
+                (0..size[0])
+                    .map(|x| {
+                        let r = f64::from(raster.rgb[y * size[0] + x][0]);
+                        ((f64::from(grass[0]) - r) / f64::from(grass[0] - water[0])).clamp(0.0, 1.0)
+                    })
+                    .sum()
+            })
+            .collect();
+        // The shore moves one pixel a row: the coverage rises steadily, with no jumps of a step.
+        for y in 24..40 {
+            let rise = covered[y + 1] - covered[y];
+            assert!(
+                (rise - (covered[y] - covered[y - 1])).abs() < 0.25
+                    && (0.5..1.5).contains(&rise.abs()),
+                "row {y}: {covered:?}"
+            );
+        }
     }
 }
