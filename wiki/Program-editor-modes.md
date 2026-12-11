@@ -148,7 +148,6 @@ The editor's events are numbered 32 to 41 and are of the presentation class. The
 | --- | --- | --- | --- |
 | `editor.open` | 32 | `OpenIn`: the mode, the target, how many faces the course has | ops |
 | `editor.doc_parse` | 33 | `DocParseIn`: document, target, the text of an old file | the document's entries |
-| `editor.doc_write` | 34 | not called: the game writes every document itself | |
 | `editor.tool` | 35 | `ToolIn`: the tool and `ToolEvent` (Activate, Deactivate, Click, Confirm, Cancel) | ops |
 | `editor.command` | 36 | `CommandIn`: the command, the modifier bits, the entries chosen | ops |
 | `editor.menu_pick` | 37 | `MenuPickIn`: the command, the token of the popup item picked, the entries chosen | ops |

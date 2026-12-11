@@ -261,15 +261,6 @@ pub fn entries_reply(entries: &[ParsedEntry]) -> Result<Vec<u8>, BlockError> {
     Ok(block.finish())
 }
 
-/// The reply of `editor.doc_write`: a block with the document's text.
-pub fn text_reply(text: &str) -> Result<Vec<u8>, BlockError> {
-    let mut block = BlockWriter::new();
-    let mut out = Out::new(1);
-    out.blob(text.as_bytes());
-    block.record_out(tag::OUT_EDITOR_TEXT, out)?;
-    Ok(block.finish())
-}
-
 /// An entry a document's `parse` gives, and its `write` is given: the kind and the payload.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParsedEntry {

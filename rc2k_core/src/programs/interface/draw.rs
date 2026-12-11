@@ -18,8 +18,6 @@ use rc2k_program::tags::interface as tag;
 /// What the game knows when it checks a draw list.
 #[derive(Clone, Copy, Debug)]
 pub struct DrawContext {
-    /// How many pictures the program listed.
-    pub pictures: usize,
     /// How many fonts the game has for it (a font number is below this).
     pub fonts: u8,
 }
@@ -224,19 +222,6 @@ fn check_command(
             coordinate("angle", *a1)?;
             arc_vertices(*a0, *a1).ok_or_else(|| Refusal::new("has an arc of no size"))?
         }
-        DrawCmd::Sprite {
-            picture, src, dst, ..
-        } => {
-            if usize::from(*picture) >= context.pictures {
-                return Err(Refusal::new(format!(
-                    "draws picture {picture}, of the {} the program listed",
-                    context.pictures
-                )));
-            }
-            rect(src)?;
-            rect(dst)?;
-            4
-        }
         DrawCmd::Text {
             font,
             text,
@@ -290,10 +275,7 @@ mod tests {
     use rc2k_program::block::BlockWriter;
     use rc2k_program::draw::{Anchor, Blend, HAnchor, TextAlign, VAnchor, write_draw_list};
 
-    const CONTEXT: DrawContext = DrawContext {
-        pictures: 2,
-        fonts: 3,
-    };
+    const CONTEXT: DrawContext = DrawContext { fonts: 3 };
 
     fn bytes(commands: &[DrawCmd]) -> Vec<u8> {
         let mut block = BlockWriter::new();
@@ -353,23 +335,6 @@ mod tests {
                 align: TextAlign::Left,
                 color: [9; 4],
             },
-            DrawCmd::Sprite {
-                picture: 1,
-                src: RectF {
-                    x: 0.0,
-                    y: 0.0,
-                    w: 8.0,
-                    h: 8.0,
-                },
-                dst: RectF {
-                    x: 0.0,
-                    y: 0.0,
-                    w: 8.0,
-                    h: 8.0,
-                },
-                tint: [255; 4],
-                flip: 0,
-            },
             DrawCmd::Meta {
                 valid: Valid::UntilChange(1),
                 rate_divisor: 2,
@@ -377,7 +342,7 @@ mod tests {
         ];
         let list = decode_draw_list(&bytes(&commands), &CONTEXT).unwrap();
         assert_eq!(list.commands, commands);
-        assert_eq!(list.vertices, 4 + 4 + 12 + 4);
+        assert_eq!(list.vertices, 4 + 4 + 12);
         assert_eq!(list.valid, Valid::UntilChange(1));
         assert_eq!(list.rate_divisor, 2);
         let empty = decode_draw_list(&bytes(&[]), &CONTEXT).unwrap();
@@ -493,26 +458,7 @@ mod tests {
     }
 
     #[test]
-    fn pictures_fonts_and_text_must_exist_and_be_plain() {
-        let sprite = |picture| DrawCmd::Sprite {
-            picture,
-            src: RectF {
-                x: 0.0,
-                y: 0.0,
-                w: 1.0,
-                h: 1.0,
-            },
-            dst: RectF {
-                x: 0.0,
-                y: 0.0,
-                w: 1.0,
-                h: 1.0,
-            },
-            tint: [0; 4],
-            flip: 0,
-        };
-        assert!(!refused(&[sprite(1)]));
-        assert!(refused(&[sprite(2)]));
+    fn fonts_and_text_must_exist_and_be_plain() {
         let text = |font, t: &str| DrawCmd::Text {
             font,
             text: t.into(),

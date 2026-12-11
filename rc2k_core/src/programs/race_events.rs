@@ -70,11 +70,9 @@ pub fn results_of(token: u64, cars: &[CarEnd]) -> Result<RaceResults, String> {
                 position,
                 total_ms: if finished(n) { ms(car.time) } else { 0 },
                 splits: car.splits.iter().take(MAX_SPLITS).map(|&t| ms(t)).collect(),
-                penalty_ms: 0,
                 retirement: ended[n].1,
                 damage: car.gauges.to_vec(),
                 tyre_wear: tyre_wear(&car.gauges),
-                points: 0,
             }
         })
         .collect();

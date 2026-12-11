@@ -24,19 +24,12 @@ pub struct Fill {
     pub points: Vec<[f32; 2]>,
 }
 
-/// What the list asked for that the game does not draw yet.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct NotDrawn {
-    pub sprites: u32,
-}
-
 /// A list as shapes.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Shapes {
     pub fills: Vec<Fill>,
     /// The texts, in the order of the list; the game draws them over the fills.
     pub texts: Vec<TextRun>,
-    pub not_drawn: NotDrawn,
 }
 
 /// The points of `rect`, clockwise from its corner.
@@ -199,7 +192,6 @@ impl Builder<'_> {
                 a1,
                 color,
             } => self.arc(*centre, *r0, *r1, *a0, *a1, *color),
-            DrawCmd::Sprite { .. } => self.out.not_drawn.sprites += 1,
             DrawCmd::Text {
                 font,
                 text,
@@ -462,7 +454,7 @@ mod tests {
     }
 
     #[test]
-    fn invisible_and_empty_things_make_no_shape_and_sprites_are_counted() {
+    fn invisible_and_empty_things_make_no_shape() {
         let list = [
             DrawCmd::Rect {
                 rect: rect(0.0, 0.0, 10.0, 10.0),
@@ -477,13 +469,6 @@ mod tests {
                 to: Point { x: 1.0, y: 1.0 },
                 width: 3.0,
                 color: [1, 1, 1, 255],
-            },
-            DrawCmd::Sprite {
-                picture: 0,
-                src: rect(0.0, 0.0, 1.0, 1.0),
-                dst: rect(0.0, 0.0, 1.0, 1.0),
-                tint: [255; 4],
-                flip: 0,
             },
             DrawCmd::Text {
                 font: 0,
@@ -501,7 +486,6 @@ mod tests {
         let shapes = shapes_of(&list, &view(), &Style::PLAIN);
         assert!(shapes.fills.is_empty());
         assert!(shapes.texts.is_empty());
-        assert_eq!(shapes.not_drawn, NotDrawn { sprites: 1 });
     }
 
     #[test]

@@ -129,7 +129,6 @@ fn init() -> Result<InitOut, Failure> {
             handler: HELLO,
             param: Param::Piece("hello".into()), // the id of the piece in mod.toml
         }],
-        resources: Vec::new(),
         modes: Vec::new(),
     })
 }

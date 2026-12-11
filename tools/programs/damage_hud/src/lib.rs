@@ -29,7 +29,6 @@ fn init() -> Result<InitOut, Failure> {
             handler: HANDLER,
             param: Param::Piece(PIECE.into()),
         }],
-        resources: Vec::new(),
         modes: Vec::new(),
     })
 }

@@ -11,7 +11,7 @@
 use super::interface::{InterfaceHost, OverlayResult, Spec};
 use super::interpreter::Interpreter;
 use rc2k_core::content::registry::{GameCar, GameContent, GameStage, ModRows, Registry};
-use rc2k_core::programs::answers::{Progress, Sources};
+use rc2k_core::programs::answers::Sources;
 use rc2k_core::programs::editor::queries::{DocumentEntries, EditorSnapshot, Revisions};
 use rc2k_core::programs::host::{FileError, Files};
 use rc2k_core::programs::key::Digest;
@@ -64,11 +64,7 @@ fn sources(_: &str) -> Result<Arc<Sources>, String> {
             .collect(),
     };
     let registry = Registry::build(&game, &ModRows::default()).unwrap();
-    Ok(Arc::new(Sources::new(
-        registry,
-        Vec::new(),
-        Progress::default(),
-    )))
+    Ok(Arc::new(Sources::new(registry, Vec::new())))
 }
 
 /// A stage of quads in a row, each with points of its own.

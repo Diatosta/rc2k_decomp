@@ -41,13 +41,11 @@ pub struct CarResult {
     pub position: u8,
     pub total_ms: u32,
     pub splits: Vec<u32>,
-    pub penalty_ms: u32,
     /// Why the car retired (the game's own cause number), 0 for none.
     pub retirement: u8,
     /// The damage gauges it ended with.
     pub damage: Vec<u32>,
     pub tyre_wear: [u8; WHEELS],
-    pub points: u32,
 }
 
 /// The results of a race.
@@ -71,16 +69,13 @@ impl RaceResults {
             for split in &car.splits {
                 out.u32(*split);
             }
-            out.u32(car.penalty_ms)
-                .u8(car.retirement)
-                .count(car.damage.len());
+            out.u8(car.retirement).count(car.damage.len());
             for gauge in &car.damage {
                 out.u32(*gauge);
             }
             for wear in car.tyre_wear {
                 out.u8(wear);
             }
-            out.u32(car.points);
         }
     }
 
@@ -104,7 +99,6 @@ impl RaceResults {
             for _ in 0..n {
                 splits.push(f.u32()?);
             }
-            let penalty_ms = f.u32()?;
             let retirement = f.u8()?;
             let n = usize::from(f.u16()?);
             if n != 0 && n != DAMAGE_GAUGES {
@@ -122,11 +116,9 @@ impl RaceResults {
                 position,
                 total_ms,
                 splits,
-                penalty_ms,
                 retirement,
                 damage,
                 tyre_wear,
-                points: f.u32()?,
             });
         }
         Some(RaceResults {
@@ -201,21 +193,17 @@ mod tests {
                     position: 1,
                     total_ms: 123_456,
                     splits: alloc::vec![1000, 2000],
-                    penalty_ms: 0,
                     retirement: 0,
                     damage: alloc::vec![7; DAMAGE_GAUGES],
                     tyre_wear: [10, 20, 30, 40],
-                    points: 10,
                 },
                 CarResult {
                     position: 2,
                     total_ms: 0,
                     splits: alloc::vec![],
-                    penalty_ms: 3000,
                     retirement: 4,
                     damage: alloc::vec![],
                     tyre_wear: [0; WHEELS],
-                    points: 0,
                 },
             ],
         }

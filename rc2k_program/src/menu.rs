@@ -16,16 +16,6 @@ use alloc::vec::Vec;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u32)]
 pub enum Place {
-    /// The main menu's modes.
-    MainModes = 1,
-    /// The rallies of a single rally.
-    SingleRallies = 2,
-    /// The rallies of a time trial.
-    TimeTrialRallies = 3,
-    /// The rallies of the arcade mode.
-    ArcadeRallies = 4,
-    /// The pages of the options.
-    OptionsPages = 5,
     /// The Mods page's own list.
     ModsPages = 6,
     /// The rally modes' menu, the one that lists a single rally, the simulation, the arcade and
@@ -34,15 +24,7 @@ pub enum Place {
 }
 
 impl Place {
-    pub const ALL: [Place; 7] = [
-        Place::MainModes,
-        Place::SingleRallies,
-        Place::TimeTrialRallies,
-        Place::ArcadeRallies,
-        Place::OptionsPages,
-        Place::ModsPages,
-        Place::RallyModes,
-    ];
+    pub const ALL: [Place; 2] = [Place::ModsPages, Place::RallyModes];
 
     pub const fn code(self) -> u32 {
         self as u32
@@ -55,11 +37,6 @@ impl Place {
     /// The name of the place in a manifest and in logs.
     pub const fn name(self) -> &'static str {
         match self {
-            Place::MainModes => "main.modes",
-            Place::SingleRallies => "single.rallies",
-            Place::TimeTrialRallies => "time_trial.rallies",
-            Place::ArcadeRallies => "arcade.rallies",
-            Place::OptionsPages => "options.pages",
             Place::ModsPages => "mods.pages",
             Place::RallyModes => "rally.modes",
         }
@@ -70,14 +47,11 @@ impl Place {
     }
 }
 
-/// The base entries no program may hide or replace: the ways to the Mods page (the main menu's
-/// options and the options' mods), so a player can always get to the mods and switch them off.
-/// The Mods page's own rows and the rally modes' are the game's alone: a program only adds there.
-pub const PROTECTED_BASE_KEYS: &[&str] = &["main.options", "options.mods"];
-
-/// Whether a program may not hide or replace the base entry `key` of `place`.
-pub fn is_protected(place: Place, key: &str) -> bool {
-    matches!(place, Place::ModsPages | Place::RallyModes) || PROTECTED_BASE_KEYS.contains(&key)
+/// Whether a program may not hide or replace the base entry `key` of `place`. The rows of both
+/// places are the game's alone (the ways to the mods stay, the rally modes' rows are fixed): a
+/// program only adds there.
+pub fn is_protected(place: Place, _key: &str) -> bool {
+    matches!(place, Place::ModsPages | Place::RallyModes)
 }
 
 /// Where an entry goes among the place's.
@@ -399,6 +373,9 @@ mod tests {
         }
         assert_eq!(Place::from_code(0), None);
         assert_eq!(Place::from_code(8), None);
+        for retired in 1..=5 {
+            assert_eq!(Place::from_code(retired), None);
+        }
     }
 
     #[test]
@@ -406,8 +383,6 @@ mod tests {
         assert!(is_protected(Place::ModsPages, "anything"));
         // The rally modes' rows are the game's alone as well.
         assert!(is_protected(Place::RallyModes, "rally.arcade"));
-        assert!(is_protected(Place::MainModes, "main.options"));
-        assert!(!is_protected(Place::MainModes, "main.single"));
     }
 
     #[test]
@@ -486,7 +461,7 @@ mod tests {
     #[test]
     fn a_pick_and_a_base_entry_round_trip_and_bad_codes_are_refused() {
         let pick = Pick {
-            place: Place::ArcadeRallies,
+            place: Place::RallyModes,
             key: "joined:game:3".into(),
             player: 1,
             page: 2,
