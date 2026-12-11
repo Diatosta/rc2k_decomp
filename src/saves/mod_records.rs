@@ -313,26 +313,28 @@ fn made_up(o: &Owners<'static>, k: usize, table: &ModRallyTable) -> Result<(), R
     )?;
     // A stage of a mod that sets the rivals' times (`[times]`) has its ten best times made from the
     // first ten rivals' rows: each time the row's finish, each checkpoint the row's time there.
+    // The rows are times at the timed places counted from the start, so only the tables in which
+    // the stage is driven the way its road was built have them; the others have the class times'
+    // fitted ones.
+    let slack = rc2k_core::saves::defaults::SLACK;
+    let mut by_table: Vec<_> = (0..SETS).map(|_| filled.clone()).collect();
     for (n, block) in filled.blocks.iter_mut().enumerate().take(table.stage_count) {
         let Some(made) = table.mod_stages[n].as_ref() else {
             continue;
         };
         // The slack the made-up times are slower than the class time by is for a game stage's
         // length: a stage of another length has the slack of the same pace over it.
-        if let Some(length) = made.def.details.length_m {
-            let base = stages
-                .trak_pak
-                .tracks
-                .get(made.def.base_track as usize)
-                .map_or(0, |e| {
-                    e.get(crate::records::stages_store::TrackField::Length)
-                });
-            let slack = rc2k_core::saves::defaults::SLACK;
-            let fitted = rc2k_core::mods::stage_times::fit(slack, base, length);
-            for entry in &mut block.entries {
-                let time = i64::from(entry.time) + i64::from(fitted) - i64::from(slack);
-                entry.time = time.clamp(0, i64::from(u32::MAX)) as u32;
-            }
+        let base = stages.track_length(made.def.base_track);
+        for entry in &mut block.entries {
+            entry.time = rc2k_core::mods::stage_times::fit_made_up(
+                entry.time,
+                slack,
+                base,
+                made.def.details.length_m,
+            );
+        }
+        for copy in &mut by_table {
+            copy.blocks[n].entries = block.entries.clone();
         }
         let times = &made.def.details.times;
         let Some(places) = times.places() else {
@@ -344,23 +346,35 @@ fn made_up(o: &Owners<'static>, k: usize, table: &ModRallyTable) -> Result<(), R
                 BadInput("a stage's [times] that the stage's times table cannot be made from")
             })?
             .unwrap_or_default();
-        for (entry, row) in block.entries.iter_mut().zip(&rows) {
-            entry.time = *row.last().expect("a table row has a time");
-            let mut checkpoints = [0; rc2k_core::saves::defaults::CHECKPOINTS];
-            for (put, &time) in checkpoints.iter_mut().zip(row) {
-                *put = time;
+        let listed = if table.rally.rally.follows_set() {
+            Direction::Forward
+        } else {
+            table.directions[n]
+        };
+        for (set, copy) in by_table.iter_mut().enumerate() {
+            if !rc2k_core::mods::stage_times::per_place_in_set(listed, set) {
+                continue;
             }
-            entry.checkpoints = Some(checkpoints);
+            for (entry, row) in copy.blocks[n].entries.iter_mut().zip(&rows) {
+                entry.time = *row.last().expect("a table row has a time");
+                let mut checkpoints = [0; rc2k_core::saves::defaults::CHECKPOINTS];
+                for (put, &time) in checkpoints.iter_mut().zip(row) {
+                    *put = time;
+                }
+                entry.checkpoints = Some(checkpoints);
+            }
         }
     }
-    for (n, block) in filled.blocks.iter_mut().enumerate() {
-        block.first = (table.first_slot as usize + n) * PER_LIST;
+    for copy in &mut by_table {
+        for (n, block) in copy.blocks.iter_mut().enumerate() {
+            block.first = (table.first_slot as usize + n) * PER_LIST;
+        }
     }
-    for t in tables(o) {
+    for (t, copy) in tables(o).into_iter().zip(&by_table) {
         put(
             &o.menus.screens,
             o.race,
-            &filled,
+            copy,
             &[crate::saves::default_times::Target::Stages(t)],
         )?;
     }

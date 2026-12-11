@@ -137,6 +137,8 @@ pub struct LineTool {
     /// The info records of the road line's three textures, by texture number, read where the
     /// course is at hand (`note_records`).
     records: Vec<(u16, [u8; 0x80])>,
+    /// The textures whose record could not be read (told once, not tried again every frame).
+    unreadable_records: Vec<u16>,
     /// The wall presets' panel.
     pub presets: super::wall_presets::PresetPanel,
     /// The box of the chosen road point's fields and the junction palette.
@@ -161,17 +163,29 @@ pub(super) fn note_records(race: &crate::race::owner::Race, editor: &mut Editor)
     if wanted.is_empty() {
         return;
     }
-    if wanted
-        .iter()
-        .all(|t| editor.lines.records.iter().any(|(n, _)| n == t))
-        && editor.lines.records.len() == wanted.len()
+    let known = |editor: &Editor, t: &u16| {
+        editor.lines.records.iter().any(|(n, _)| n == t)
+            || editor.lines.unreadable_records.contains(t)
+    };
+    if wanted.iter().all(|t| known(editor, t))
+        && editor.lines.records.iter().all(|(n, _)| wanted.contains(n))
     {
         return;
     }
     let mut records = Vec::new();
     for t in wanted {
-        if let Ok(record) = super::run::template_record(race, editor, t) {
-            records.push((t, record));
+        if editor.lines.unreadable_records.contains(&t) {
+            continue;
+        }
+        match super::run::template_record(race, editor, t) {
+            Ok(record) => records.push((t, record)),
+            Err(why) => {
+                editor.message = format!(
+                    "the record of texture {t} cannot be read, so its picture is laid as if it were not mapped from the world: {why}"
+                );
+                crate::program_log::log(&format!("editor: {}", editor.message));
+                editor.lines.unreadable_records.push(t);
+            }
         }
     }
     editor.lines.records = records;
@@ -1363,6 +1377,7 @@ fn apply_road(editor: &mut Editor, line: &Line) {
         }
         None => None,
     };
+    let before_failed = output.before_failed;
     let laid = road_apply::lay_from(
         &editor.image,
         &editor.session,
@@ -1404,6 +1419,11 @@ fn apply_road(editor: &mut Editor, line: &Line) {
         road_apply::message(&label, &laid, &finished),
         dropped.note(editor.apply_history.budget())
     );
+    if let Some(why) = before_failed {
+        editor.message.push_str(&format!(
+            " (the roads as they were could not be built, so hand work was told without them and may include what the roads laid: {why})"
+        ));
+    }
     editor.rebase = Some(finished.file);
     editor.road_work_unsaved = true;
     editor.rebase_lines = finished.side;
@@ -1514,8 +1534,13 @@ fn forget_carried(editor: &mut Editor) {
     }
     let count = faces.len();
     let did = editor.session.set_removed(&mut editor.image, &faces, true);
+    let taken = did.is_some();
     said(editor, did, "nothing to take out");
-    editor.message = format!("{count} piece(s) of hand work not placed taken out of the stage");
+    if taken {
+        editor.message = format!(
+            "{count} piece(s) of hand work not placed taken out of the stage (the list is cleared; Ctrl+Z puts the faces back, not the list)"
+        );
+    }
 }
 
 /// The stage as it is now, the way a Save would write it.
@@ -1939,13 +1964,15 @@ pub(super) fn reverse_current(editor: &mut Editor) {
         editor.message = format!("the race direction is not reversed: {why}");
         return;
     }
-    edit(editor, |line, selected| {
-        // (Refused above if it cannot be turned.)
-        if line_tool::reverse(line).is_ok() {
-            // The numbers of the chosen points are the other way round now.
-            selected.clear();
-        }
+    let mut refused = None;
+    edit(editor, |line, selected| match line_tool::reverse(line) {
+        // The numbers of the chosen points are the other way round now.
+        Ok(()) => selected.clear(),
+        Err(why) => refused = Some(why),
     });
+    if let Some(why) = refused {
+        editor.refuse(format!("the line is not reversed: {why}"));
+    }
 }
 
 /// A number of metres typed in place, taken when the field is left; `Some` when it was.
@@ -3315,10 +3342,20 @@ fn default_sidewalk_pictures(editor: &mut Editor) -> Option<line_tool::SidewalkP
         }
     }
     // The grass over the sidewalk: its kind is the game stage's table's, found there.
-    let over_kind = super::load::stage_prefs_file(from)
-        .ok()
-        .and_then(|prefs| prefs.texture_kinds().get(OVER_FROM).copied())
-        .filter(|&kind| kind != 0);
+    let over_kind = match super::load::stage_prefs_file(from) {
+        Ok(prefs) => prefs
+            .texture_kinds()
+            .get(OVER_FROM)
+            .copied()
+            .filter(|&kind| kind != 0),
+        Err(why) => {
+            // The sidewalk is made without the grass over it, and the player is told.
+            editor.refuse(format!(
+                "the grass over the sidewalk is left out: the settings of stage {from} cannot be read ({why:?}; see rc2k.log)"
+            ));
+            None
+        }
+    };
     let over = over_kind.and_then(|kind| {
         if slot_of(editor, kind).is_none() {
             super::run::add_texture(editor, from, OVER_FROM as u32);

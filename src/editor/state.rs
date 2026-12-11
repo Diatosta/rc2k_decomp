@@ -347,6 +347,9 @@ pub struct Editor {
     /// The lines of the stage just saved (kept beside the course `rebase` holds): the editor goes on
     /// with them.
     pub rebase_lines: Option<rc2k_core::stage_edit::line_sidecar::Sidecar>,
+    /// The stage whose lines on the disk could not be opened (they are the player's work and are
+    /// never written over or taken away while they are unread).
+    pub lines_unread: Option<String>,
     /// Lines to apply again once the stage rebuilt by the road line is the editor's course.
     pub reapply_lines: Vec<u32>,
     /// The stage as it was before each road line Apply that is still to be undone, and as it was

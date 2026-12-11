@@ -580,8 +580,8 @@ pub fn set_car_times(race: &Race, scene: &crate::scene::owner::Scene) -> Result<
     Ok(())
 }
 
-/// The room `arcade_car_kinds` has (`number_before_first` follows it).
-const MOST_ARCADE_CARS: u32 = 89;
+/// The room `arcade_car_kinds` has (`number_before_first` follows it): a rival's place.
+const MOST_ARCADE_CARS: u32 = rc2k_core::mods::rally::MOST_ARCADE_RIVALS;
 /// "ARCADE GAME MODE INIT", "rallynum", "stagenum", "NUM arcadecars", "bestpos", "arc start pos
 /// (1-n)", "numcarsbehind", " - cartypes ".
 const ARCADE_WORDS: [&std::ffi::CStr; 8] = [

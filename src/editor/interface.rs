@@ -92,7 +92,14 @@ pub(super) fn change(settings: UiSettings) {
     };
     store.settings = settings.clone();
     store.dragging = None;
-    if store.refused.is_some() {
+    if let Some(why) = &store.refused {
+        // The change holds for this session; the file is left as it is, and the window says so.
+        if store.problem.is_none() {
+            crate::program_log::log(&format!(
+                "editor: a changed setting is not written (the settings file was refused): {why}"
+            ));
+            store.problem = Some(format!("not written: {why}"));
+        }
         return;
     }
     store.problem = settings

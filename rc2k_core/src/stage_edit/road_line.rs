@@ -431,8 +431,9 @@ impl Centre {
         }
     }
 
-    /// The centre line of the road a line's points make.
-    fn of(points: &[LinePoint]) -> Option<Self> {
+    /// The centre line of the road a line's points make; the reason when it has none (every point
+    /// in one place) or a point is nowhere on it.
+    fn of(points: &[LinePoint]) -> Result<Self, String> {
         let (poly, tags) = curve_tagged(points);
         let mut vertex = 0;
         let mut point_vertex = Vec::with_capacity(points.len());
@@ -449,10 +450,16 @@ impl Centre {
                         .filter(|&v| tags[v] == k)
                         .min_by(|&a, &b| dist(poly[a], place).total_cmp(&dist(poly[b], place)))
                 })
-                .unwrap_or(vertex);
+                .ok_or_else(|| {
+                    format!(
+                        "point {} of the line is neither on the road's centre line nor on a bend's arc",
+                        k + 1
+                    )
+                })?;
             point_vertex.push(vertex);
         }
-        let mut centre = Self::new(poly)?;
+        let mut centre =
+            Self::new(poly).ok_or_else(|| "its points are all in one place".to_owned())?;
         centre.mitres = centre.mitres_of(points, &point_vertex);
         centre.point_vertex = point_vertex;
         let vertex_of = |p: V2| centre.poly.iter().position(|&v| v == p);
@@ -494,7 +501,7 @@ impl Centre {
         }
         arcs.sort_by(|a, b| a.from.total_cmp(&b.from));
         centre.arcs = arcs;
-        Some(centre)
+        Ok(centre)
     }
 
     /// The square corners of the points (those with a `corner` that turn at all).
@@ -1172,7 +1179,7 @@ pub fn point_facts(line: &Line, road: &Road, k: usize) -> Option<PointFacts> {
             ..*p
         })
         .collect();
-    let centre = Centre::of(&points)?;
+    let centre = Centre::of(&points).ok()?;
     let profile = profile_of(&points, &centre).ok()?;
     let way = *point_ways(&points, &centre).get(k)?;
     let sections = Along::new(road, &section_ways(&points, &centre));
@@ -1730,8 +1737,8 @@ impl Prep {
                 ..*p
             })
             .collect();
-        let mut centre = Centre::of(&points)
-            .ok_or_else(|| EditError::new(format!("{label}: its points are all in one place")))?;
+        let mut centre =
+            Centre::of(&points).map_err(|why| EditError::new(format!("{label}: {why}")))?;
         // Before anything is worked out a metre at a time along the road: a road that would need
         // more cuts across it than the game can hold is refused by its length. The main road is
         // also bound by the checkpoints a stage has.
@@ -3067,7 +3074,7 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
     let hub_road_faces: Vec<usize> = (0..resolved.faces.len())
         .filter(|&k| resolved.sources[k].0 >= roads && resolved.faces[k].band == Band::Road)
         .collect();
-    let road_face_under = |s: f64| -> u32 {
+    let road_face_under = |s: f64| -> Result<u32, EditError> {
         let cut = along.partition_point(|&a| a <= s).clamp(1, n - 1) - 1;
         road_face[cut]
             .or_else(|| {
@@ -3096,7 +3103,36 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
                     })
                     .map(|k| k as u32)
             })
-            .unwrap_or(0)
+            .or_else(|| {
+                // Where the place is in no road face (a mitred corner's hub has its own), the road
+                // face whose middle is nearest to it.
+                let at = centre.route_at(s);
+                let scale = f64::from(UNIT);
+                let spot = [at[0] * scale, at[1] * scale];
+                let middle = |k: usize| {
+                    let face = &resolved.faces[k];
+                    let sum = face.corners.iter().fold([0.0, 0.0], |acc, &c| {
+                        let p = resolved.points[c as usize];
+                        [acc[0] + f64::from(p[0]), acc[1] + f64::from(p[2])]
+                    });
+                    let n = face.corners.len() as f64;
+                    [sum[0] / n, sum[1] / n]
+                };
+                hub_road_faces
+                    .iter()
+                    .copied()
+                    .min_by(|&a, &b| {
+                        dist(middle(a), spot).total_cmp(&dist(middle(b), spot))
+                    })
+                    .map(|k| k as u32)
+            })
+            .ok_or_else(|| {
+                let at = centre.route_at(s);
+                EditError::new(format!(
+                    "{label}: no face of the road is under the place {:.1} m, {:.1} m (a marker of the route needs one)",
+                    at[0], at[1]
+                ))
+            })
     };
     let timed = timed_places(
         span,
@@ -3112,7 +3148,7 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
     let timed_places_xz: Vec<V2> = timed.iter().map(|&k| chain_places[k]).collect();
     let frame = route_map::frame_for(&chain_places)?;
     let anchor = |k: usize| k == 0 || k + 1 == count || k.is_multiple_of(MAP_ANCHOR_EVERY);
-    let route = |image: &mut CourseImage, kind: u8, order: &[usize]| {
+    let route = |image: &mut CourseImage, kind: u8, order: &[usize]| -> Result<(), EditError> {
         let timed_in_order: Vec<usize> = order
             .iter()
             .enumerate()
@@ -3127,7 +3163,7 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
                 profile.at(checkpoint_way(k)) - f64::from(HEIGHT),
             ));
             let point = (image.points.len() - 1) as u32;
-            let mut face = marker(kind, point, road_face_under(checkpoint_way(k)));
+            let mut face = marker(kind, point, road_face_under(checkpoint_way(k))?);
             face[BEND] = STRAIGHT;
             face[BEND + 1] = STRAIGHT;
             face[0x18] = MARK_18;
@@ -3150,11 +3186,12 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
             }
             image.faces.push(face);
         }
+        Ok(())
     };
     let forward: Vec<usize> = (0..count).collect();
     let backward: Vec<usize> = (0..count).rev().collect();
-    route(&mut image, CHAIN, &forward);
-    route(&mut image, CHAIN_BACK, &backward);
+    route(&mut image, CHAIN, &forward)?;
+    route(&mut image, CHAIN_BACK, &backward)?;
     // The cameras: both sets beside the road every `CAMERA_EVERY` checkpoints.
     for k in (0..count).step_by(CAMERA_EVERY) {
         let s = checkpoint_way(k);
@@ -3166,7 +3203,7 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
             let up = profile.at(s) - f64::from(HEIGHT) + f64::from(CAMERA_HEIGHT);
             image.points.push(fixed(at, up));
             let point = (image.points.len() - 1) as u32;
-            image.faces.push(marker(kind, point, road_face_under(s)));
+            image.faces.push(marker(kind, point, road_face_under(s)?));
         }
     }
     if image.faces.len() > MOST_FACES {
@@ -3402,7 +3439,7 @@ mod tests {
             .count();
         assert_eq!(timed, made.splits + 2);
         assert!(made.splits >= plain.splits);
-        // A line file with no `split` reads as before, and one with it round-trips.
+        // A line file with no `split` has none, and one with it round-trips.
         let text = toml::to_string(&l.points[6]).unwrap();
         assert!(text.contains("split = true"), "{text}");
         let back: LinePoint = toml::from_str(&text).unwrap();
@@ -3909,7 +3946,7 @@ mod tests {
         let text = toml::to_string(&super::super::lines::LineText::of(&main)).unwrap();
         assert!(
             !text.contains("main"),
-            "a list written before secondary roads reads the same: {text}"
+            "a main road writes no `main` key: {text}"
         );
         let mut side = s_bend();
         let Spec::Road(mut r) = side.spec else {
@@ -4199,7 +4236,7 @@ mod tests {
     }
 
     #[test]
-    fn a_line_without_heights_is_flat_as_it_was() {
+    fn a_line_without_heights_is_flat() {
         let mut l = s_bend();
         // Fixing every point at the flat height changes nothing at all.
         let flat = built(&l).image.pack();
@@ -4654,14 +4691,14 @@ mod tests {
     }
 
     #[test]
-    fn sections_round_trip_through_the_edit_lists_text_and_old_lines_read_unchanged() {
+    fn sections_round_trip_through_the_edit_lists_text() {
         let mut l = gravel_town_gravel();
         l.made_for = Some(l.fingerprint());
         let text = toml::to_string(&super::super::lines::LineText::of(&l)).unwrap();
         assert!(text.contains("sidewalks"), "{text}");
         let back: super::super::lines::LineText = toml::from_str(&text).unwrap();
         assert_eq!(back.into_line(0..0).unwrap(), l);
-        // A line with no section writes none, and a text written before sections reads as it did.
+        // A line with no section writes none.
         let plain = line(&[(0, 0), (200, 0)]);
         let text = toml::to_string(&super::super::lines::LineText::of(&plain)).unwrap();
         assert!(!text.contains("section"), "{text}");
@@ -4781,7 +4818,7 @@ mod tests {
         assert!(text.contains("built_from"), "{text}");
         let back: super::super::lines::LineText = toml::from_str(&text).unwrap();
         assert_eq!(back.into_line(0..0).unwrap(), l);
-        // A list written before heights existed has none, and still opens.
+        // A list with no heights opens as it is.
         let mut old = l.clone();
         old.built_from = None;
         let text = toml::to_string(&super::super::lines::LineText::of(&old)).unwrap();
@@ -4800,9 +4837,8 @@ mod tests {
     }
 
     #[test]
-    fn roads_made_before_secondary_roads_are_made_the_same_bytes() {
-        // (course, map, faces, banded faces) of the roads as they were laid before a stage could
-        // have secondary roads.
+    fn main_roads_are_made_the_same_bytes() {
+        // (course, map, faces, banded faces) of the main roads laid alone.
         type Made = (u64, u64, usize, usize);
         let golden: [(&str, Line, Made); 4] = [
             (
@@ -5900,7 +5936,7 @@ mod tests {
         section.turns.verge = PictureTurn::Across;
         section.turns.ground = PictureTurn::AlongMirrored;
         l.points[1].section = Some(section);
-        // From the second point on the turn holds; the first stretch is as before.
+        // From the second point on the turn holds; the first stretch has none.
         let mut plain = settings();
         let orders = |b: &Built, band: Band, from: f64, to: f64| -> Vec<u8> {
             b.bands
@@ -6730,7 +6766,7 @@ mod tests {
     }
 
     #[test]
-    fn the_legs_of_a_roads_own_u_turn_are_laid_as_before() {
+    fn the_legs_of_a_roads_own_u_turn_do_not_overlap() {
         // (One road's own legs are not rivals of each other: the hairpin's rule holds.)
         let made = build(&hairpin(), &settings()).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(solid_overlaps(&made), vec![]);
