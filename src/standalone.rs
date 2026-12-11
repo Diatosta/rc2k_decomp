@@ -568,6 +568,7 @@ fn run_main_loop(o: Owners<'static>) {
 /// after-exit script, the error mode and the fatal report. `gfx::release_screens`,
 /// `sound::close_cd_audio` and `system::drain_messages` are SDL's (`SDL_DOES`).
 fn shut_down(o: Owners<'static>) {
+    crate::programs::session::flush_stores();
     rust("net::shut_down");
     if let Err(e) =
         crate::net::shut_down::shut_down(o, &crate::race::viewer_screen_store::NET_TEXTS)

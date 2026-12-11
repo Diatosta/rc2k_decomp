@@ -24,6 +24,7 @@ pub mod record;
 pub mod route_fit;
 pub mod route_picture;
 pub mod route_resample;
+pub mod save_pace;
 pub mod sheets;
 pub mod store;
 

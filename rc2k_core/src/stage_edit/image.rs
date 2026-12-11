@@ -65,9 +65,15 @@ pub fn cell_key(x: i32, z: i32) -> u32 {
     (((z >> CELL_SHIFT) as u32 & 0x7FF) << 11) | ((x >> CELL_SHIFT) as u32 & 0x7FF)
 }
 
+/// Whether a face of this kind (its first byte) is drawn, a triangle or a quad, not a marker: only
+/// such a face has corners, edges and ground.
+pub fn is_drawn_kind(kind: u8) -> bool {
+    kind < DRAWN_BELOW
+}
+
 /// Whether a face is drawn (a triangle or quad), not a marker.
 pub fn is_drawn(face: &FaceBytes) -> bool {
-    face[0] < DRAWN_BELOW
+    is_drawn_kind(face[0])
 }
 
 /// A face's switches word.

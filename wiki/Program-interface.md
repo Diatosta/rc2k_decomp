@@ -289,7 +289,7 @@ sees no other mod's store.
 
 Anything over a limit is answered with an error code (`BadArgument` for a key, `TooBig` for a size, `Quota` for the
 writes) and changes nothing. The store is read from its file when the program's instance is made, so `rc2k_init` can
-read it (`profile.loaded` is not sent yet), and it is written, whole or not at all, when a call that wrote ends well.
+read it (`profile.loaded` is not sent yet), and it is written, whole or not at all, after a call that wrote ends well: the first write at once, then at most once in five seconds (a handler that writes every frame costs the disk a write each few seconds, not each frame), and what is still waiting is written when the mods are read again, when the program stops and when the game ends. A write that fails is tried again later (after five seconds, then twice as long each time up to five minutes) and told to the player once for the whole run of failures.
 
 - **A call is all or nothing.** The writes of a call stay only if the call ends well and its reply is accepted. A
   trap, running out of instructions or time, or a reply the game refuses undoes them, and the file is not touched.

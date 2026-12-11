@@ -52,10 +52,15 @@ pub fn forget_ground(race: &Race) {
 pub fn note_ground(race: &Race) -> Result<(), Refused> {
     let course = &race.course;
     let count: u32 = course.course.borrow().course_face_count;
-    let present = count != 0
-        && rc2k_core::race::faces::has_ground(&crate::race::course_places::faces_table(
-            course, count,
-        )?);
+    // The faces are looked at one by one, up to the first drawn one: the table is not copied.
+    let mut present = false;
+    for face in 0..count {
+        let kind = crate::race::course_places::face_field::<u8>(course.reads(), face, 0)?;
+        if rc2k_core::race::faces::is_drawn_kind(kind) {
+            present = true;
+            break;
+        }
+    }
     race.shared
         .ground_present
         .store(present, std::sync::atomic::Ordering::Relaxed);

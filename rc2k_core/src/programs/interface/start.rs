@@ -68,6 +68,21 @@ pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceS
             let car = registry
                 .car(&player.car)
                 .ok_or_else(|| format!("the car {:?} is not there", player.car))?;
+            // A race finds the car by its name, so the name must be this car's alone.
+            let alike: Vec<&str> = registry
+                .cars()
+                .iter()
+                .filter(|c| Choice::names_alike(&c.record.name, &car.record.name))
+                .map(|c| c.id.as_str())
+                .collect();
+            if alike.len() != 1 {
+                return Err(format!(
+                    "the car {:?} is named {:?}, as are {}: a race picks a car by its name, so it cannot tell them apart",
+                    player.car,
+                    car.record.name,
+                    alike.join(", ")
+                ));
+            }
             cars[n] = Some(Choice::Name(car.record.name.clone()));
         }
         if !player.setup.is_empty() {
@@ -127,6 +142,10 @@ mod tests {
     use rc2k_program::action::{Modifiers, Opponents, PlayerSpec, StartState};
 
     fn registry() -> Registry {
+        registry_with(&ModRows::default())
+    }
+
+    fn registry_with(rows: &ModRows) -> Registry {
         let game = GameContent {
             rally_names: (0..6).map(|n| format!("Rally {n}")).collect(),
             stages: (0..36)
@@ -145,7 +164,7 @@ mod tests {
                 })
                 .collect(),
         };
-        Registry::build(&game, &ModRows::default()).unwrap()
+        Registry::build(&game, rows).unwrap()
     }
 
     fn spec() -> StartSpec {
@@ -189,6 +208,37 @@ mod tests {
         assert_eq!(launch_of(&spec, &registry).unwrap().0.cars[0], None);
         // Its own records key is allowed.
         spec.records_key = "game:2".into();
+        assert!(launch_of(&spec, &registry).is_ok());
+    }
+
+    #[test]
+    fn a_car_named_as_another_is_refused_not_raced_as_the_other() {
+        use crate::mods::id::{ContentId, ModId};
+        use crate::race::car_def::CarFile;
+        use crate::race::car_def::ModCar;
+        let mod_id = ModId::new("pack").unwrap();
+        let twin = ModCar {
+            id: ContentId::new(mod_id, "twin").unwrap(),
+            car: match CarFile::parse("twin", "[car]\nname = \"car 3\"\nmodel = 7\n").unwrap() {
+                CarFile::New(car) => car,
+                CarFile::Patch(_) => unreachable!(),
+            },
+        };
+        let registry = registry_with(&ModRows {
+            cars: vec![twin],
+            ..ModRows::default()
+        });
+        let mut spec = spec();
+        spec.players[0].car = "pack:twin".into();
+        let why = launch_of(&spec, &registry).unwrap_err();
+        assert!(why.contains("pack:twin") && why.contains("game:3"), "{why}");
+        spec.players[0].car = "game:3".into();
+        assert!(
+            launch_of(&spec, &registry)
+                .unwrap_err()
+                .contains("pack:twin")
+        );
+        spec.players[0].car = "game:4".into();
         assert!(launch_of(&spec, &registry).is_ok());
     }
 
