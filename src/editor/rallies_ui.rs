@@ -340,8 +340,8 @@ fn rally(ui: &Ui, editor: &mut Editor, mod_id: ModId) {
     let size = ui.current_font_size();
     for (k, (label, hint)) in [
         ("Rivals##arcade_rivals", "1 to 89"),
-        ("Pace of the first##arcade_first", "0.5 to 1"),
-        ("Pace of the last##arcade_last", "0.5 to 1"),
+        ("Pace of the first##arcade_first", "0.6 to 1"),
+        ("Pace of the last##arcade_last", "0.6 to 1"),
     ]
     .into_iter()
     .enumerate()

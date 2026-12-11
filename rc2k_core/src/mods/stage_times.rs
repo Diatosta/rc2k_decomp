@@ -115,6 +115,21 @@ fn rising_problem(what: &str, row: &[u32]) -> Option<String> {
     None
 }
 
+/// Four class times that do not rise from the fastest class to the slowest.
+fn class_order_problem(class: &[u32; 4]) -> Option<String> {
+    (1..class.len())
+        .find(|&c| class[c] <= class[c - 1])
+        .map(|c| {
+            format!(
+                "`class`: class {} ({}) is not after class {} ({}): the class times rise from the fastest class to the slowest",
+                c + 1,
+                class[c],
+                c,
+                class[c - 1]
+            )
+        })
+}
+
 impl StageTimes {
     /// The times a manifest's `[times]` table sets, checked; the reason when they are not a
     /// stage's.
@@ -147,6 +162,9 @@ impl StageTimes {
                 if let Some(why) = time_problem(&format!("`class`, class {}", c + 1), t) {
                     return Err(why);
                 }
+            }
+            if let Some(why) = class_order_problem(&class) {
+                return Err(why);
             }
         }
         if let Some(fastest) = &self.fastest
@@ -384,6 +402,14 @@ mod tests {
             ..none
         };
         assert_eq!(class_times(&own, base, 1200, Some(9656)), [1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn class_times_must_rise() {
+        let why = |t: &str| parse(t).unwrap_err();
+        assert!(why("class = [5000, 4000, 6000, 7000]").contains("class 2 (4000) is not after class 1"));
+        assert!(why("class = [4000, 5000, 5000, 7000]").contains("class 3"));
+        assert!(parse("class = [4000, 5000, 6000, 7000]").is_ok());
     }
 
     #[test]

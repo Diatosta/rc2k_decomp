@@ -117,7 +117,7 @@ one timed place to the next.
 
 | Key | Value | Meaning |
 | --- | --- | --- |
-| `class` | four times | The class times, in place of the base's fitted. |
+| `class` | four times | The class times, in place of the base's fitted; they rise from the fastest class to the slowest (an equal or falling pair is refused). |
 | `fastest` | 1 to 15 times | The fastest rival's time at each timed place of the stage, the splits in order and the finish last. The other 89 rivals follow it. |
 | `gap` | 0 to 60000 | The step between two rivals next to each other, after `fastest` (not without it). Blank: a twelfth of the finish time, the proportion of the game's own rivals (12000 and a step of 1000). |
 | `[[times.rival]]` | `rival` (0 to 89) and `at` (one time for each timed place) | One rival's own times, laid over the ones `fastest` and `gap` make. A rival is set once. |
