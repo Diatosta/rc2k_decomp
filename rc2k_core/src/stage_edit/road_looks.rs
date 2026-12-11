@@ -134,13 +134,9 @@ impl PictureTurn {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PictureTurns {
-    #[serde(default)]
     pub verge: PictureTurn,
-    #[serde(default)]
     pub sidewalk: PictureTurn,
-    #[serde(default)]
     pub ground: PictureTurn,
-    #[serde(default)]
     pub kerb: PictureTurn,
 }
 

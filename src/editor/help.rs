@@ -54,7 +54,7 @@ const TOPICS: [Topic; 21] = [
             Block::Heading("Reference pictures"),
             Block::Bullets(&[
                 "The shelf's \"Reference pictures\" section lists the six sides (front, back, right, left, top, bottom), in any view, the view's own side first and open. Each takes a picture file (PNG, JPEG or PCX; a large one is shrunk to 4096 pixels): a map or a photograph to trace a road from.",
-                "A picture lies on its side's plane and stays where it is in the course: its middle, its width in metres, its turn and its plane are set in its fold-out, each with a typed field and a drag box (drag to change live; Shift finer, Alt faster; Ctrl+click or double-click to type), so that pictures can be lined up from the perspective view. Its opacity is a slider.",
+                "A picture lies on its side's plane and stays where it is in the course: its middle, its width in metres, its turn and its plane are set in its fold-out, each one drag box that also takes a typed number (drag to change live; Shift finer, Alt faster; click without moving or Ctrl+click to type), so that pictures can be lined up from the perspective view. Its opacity is a slider.",
                 "\"In front of the scene\" draws the picture over the scene (under the editor's windows). \"Behind the faces\" draws it in the 3D scene at the far end of the view: the stage's faces hide it and it is seen where no face is (the sky's place), and with the wireframe (Z) on it is seen between the lines. \"Also in perspective\" lays it on its plane (\"Plane at\") in the world in the perspective views, hidden by the faces before it. The opacity counts in all of them.",
                 "The pictures are saved with the edits (Ctrl+S): a file beside the stage's edit list, or the mod's own document of the mode. The picture files are not copied: a path inside the mod's folder is kept relative to it.",
             ]),
@@ -153,7 +153,7 @@ const TOPICS: [Topic; 21] = [
         name: "New objects",
         blocks: &[
             Block::Text(
-                "The tool lists the objects of every stage of the game, each with a picture of its model and its kind (right-click one: the camera flies to one the stage has). Choose one and click the ground: it stands on the face under the click, and a ghost of it follows the mouse before the click. An object of a kind the stage has not takes a free slot of the stage's table of objects; with none free the tool says so. With the Move tool a click picks an object of the course (a stage's own or one put): G, the arrows and Delete move and take it away, R and Shift + wheel turn it, each one step of undo.",
+                "The Objects window (docked under the view like the Textures window; the Objects button of the shelf's Stage and mod group, or the Item panel's button, opens and closes it) lists the objects of every stage of the game, each with a picture of its model and its kind or name: a filter, and the tabs This stage's, All, Trees, Buildings, Signs, People and Others (right-click one: the camera flies to one the stage has). The objects the game's files could not give are named once in the Messages window. Choose one and click the ground: it stands on the face under the click, and a ghost of it follows the mouse before the click. An object of a kind the stage has not takes a free slot of the stage's table of objects; with none free the tool says so. With the Move tool a click picks an object of the course (a stage's own or one put): G, the arrows and Delete move and take it away, R and Shift + wheel turn it, each one step of undo.",
             ),
             Block::Keys(&[
                 (
@@ -244,11 +244,15 @@ const TOPICS: [Topic; 21] = [
             ),
             Block::Heading("The box at the chosen point"),
             Block::Text(
-                "Choose one point of a road line: a small box opens beside it in the view and follows it. It holds the point's Height, its Bend radius (or, at a square corner or a side road's first point, its Kerb radius) and the Road width from there on (typing a width starts a section at the point). Type a number and press Tab for the next field (the sliders are for the mouse) or Enter to set it; Escape gives the typing up; F2 puts the cursor in the first field. Values are kept to what the road can have, as in the Item panel, whose fields stay. The box stands across the road from the point, away from the road ahead, and stays clear of the panels; a refusal is told in the status line and ringed in the view, not in the box. The x closes the box until another point is chosen.",
+                "Choose one point of a road line: a small label beside it in the view says its box is there (F2 opens it, or the Point box button of the Point tab) and the box follows the point. It holds the point's Height, its Bend radius (or, at a square corner or a side road's first point, its Kerb radius) and the Road width from there on (typing a width starts a section at the point). Each is a slider that also takes a typed number: drag it, or Ctrl+click it (Tab reaches it too) and type, then press Tab for the next one or Enter to set it (a drag is set when let go); Escape gives the typing up; F2 puts the cursor in the first field. Values are kept to what the road can have, as in the Item panel, whose fields stay. The box stands across the road from the point, away from the road ahead, and stays clear of the panels; a refusal is told in the status line and ringed in the view, not in the box. The x folds the box back into its label; the folded label takes no clicks, so a click on it is a click on the road under it.",
             ),
-            Block::Heading("The Junctions palette"),
+            Block::Heading("The Junctions row"),
             Block::Text(
-                "The Junctions window has a T, a Crossroads, a Square corner and a Bend: choose one point between the road's ends and press one, and it is placed there in one step (Ctrl+Z takes it back). A T on a straight road starts a side road on the side chosen under the buttons; on a road that turns at the point the point becomes a square corner and the side road goes straight on. A Crossroads starts side roads on both sides of a straight road. A side road starts with a length of 40 m: its far end point is chosen, drag it where the road should go. The kerb radius field is the radius of the corners. A button that cannot be used is greyed and its hover says why (a wedge between two roads under 40 degrees, a road that turns where a crossroads is wanted, another road at the point already); what only the builder can tell (a point too near the junction) shows in red at the point with the preview. Start a side road here and the Square junction corner box in the Item panel do the same, one by one.",
+                "The Junctions row of the Item panel's Point tab (a fold-out: the Point tab shows with a point chosen) has a T, a Crossroads, a Square corner and a Bend: choose one point between the road's ends and press one, and it is placed there in one step (Ctrl+Z takes it back). A T on a straight road starts a side road on the side chosen under the buttons; on a road that turns at the point the point becomes a square corner and the side road goes straight on. A Crossroads starts side roads on both sides of a straight road. A side road starts with a length of 40 m: its far end point is chosen, drag it where the road should go. The kerb radius field is the radius of the corners. A button that cannot be used is greyed and its hover says why (a wedge between two roads under 40 degrees, a road that turns where a crossroads is wanted, another road at the point already); what only the builder can tell (a point too near the junction) shows in red at the point with the preview. Start a side road here and the Square junction corner box in the Item panel do the same, one by one.",
+            ),
+            Block::Heading("Tabs of the Item panel"),
+            Block::Text(
+                "A line being edited has tabs under the Apply row, each scrolling on its own. A road line: Point (the chosen points: bend, corner, split, height, reach, a side road, the Junctions row, and the buttons that start a section or make a ford), Section (only where a section starts at the chosen point), Line (the road's looks and widths, the tool's options) and Ford (only where a ford is). A wall line: Point, Look (the presets), Wall (the wall's settings by hand) and Along the road. A line of poles: Point, Poles and Along the road. The tab chosen is kept for the kind of line; a tab the chosen point does not have is left for the first one, and comes back when the point has it again.",
             ),
             Block::Heading("Sections"),
             Block::Text(
@@ -296,7 +300,7 @@ const TOPICS: [Topic; 21] = [
             "The game sees it when the editor is closed.",
             "A new stage not made yet is made first (New stage, below).",
             "A mod the editor did not make (a folder that is not from its own saves) is asked about first: save into it anyway, choose another name, or cancel.",
-            "The line after a save names the mod's folder and name, and says when the mod is off: switch it on in the options menu's mods page to race it or open it in the editor.",
+            "The line after a save names the mod's folder and name, and says when the mod is off (a mod the editor makes is switched on when the editor is closed; one you switched off stays off).",
         ])],
     },
     Topic {
@@ -311,8 +315,9 @@ const TOPICS: [Topic; 21] = [
     Topic {
         name: "Race it",
         blocks: &[Block::Bullets(&[
-            "Close the editor (Esc) and switch the mod on in the options menu's mods page.",
-            "A stage of a mod is raced through a rally of the mod: make one in the Rallies window (Add this stage, Save the rally), then choose it in the game's rally menu.",
+            "Test drive (F9) saves and races the stage as a time trial; Escape comes back to the editor where you were.",
+            "Or close the editor (Esc): a mod the editor made is switched on already (one switched off is switched on in the options menu's mods page).",
+            "A stage of a mod is raced through a rally of the mod: make one in the Rallies window (Make and save the rally), then choose it in the game's rally menu.",
         ])],
     },
     Topic {

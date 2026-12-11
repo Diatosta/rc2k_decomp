@@ -5,9 +5,9 @@
 use super::lines::{current, edit, ground_click, ground_of, set_lines, world};
 use super::panel::Screen;
 use super::state::Editor;
-use crate::platform::ffi::imgui::ui::Ui;
+use crate::platform::ffi::imgui::ui::{Condition, Ui, WindowFlags};
 use rc2k_core::stage_edit::lines::{Line, LinePoint, Spec};
-use rc2k_core::stage_edit::lines_tie::{MOST_DISTANCE, Tie, retie};
+use rc2k_core::stage_edit::lines_tie::{MOST_DISTANCE, Tie, lies_along, retie};
 use rc2k_core::stage_edit::new_stage;
 use rc2k_core::stage_edit::road_line::{Road, RoadSide, TieRoad, tie_roads};
 use std::sync::Arc;
@@ -43,6 +43,18 @@ pub struct TieTool {
     /// from (found again when a road line changes).
     roads: Option<(u64, Result<Worked, String>)>,
     pub drag: Option<TieDrag>,
+    /// The question "Along Road line 1?" being asked of the wall or pole line just given its second
+    /// point.
+    asking: Option<Ask>,
+}
+
+/// The question whether a new line goes along a road: the line, its two points as they were
+/// asked about (the question goes when they change) and the road.
+#[derive(Clone, Copy, Debug)]
+struct Ask {
+    line: u32,
+    points: [(i32, i32); 2],
+    road: u32,
 }
 
 /// The road lines as they were last applied (or as they are, when never applied and fit to be):
@@ -218,6 +230,7 @@ fn tied_current(editor: &mut Editor) -> Option<(Line, Tie, Worked)> {
 
 /// The handles of the line being edited, drawn.
 pub(super) fn draw(ui: &Ui, screen: &Screen, editor: &mut Editor) {
+    question(ui, editor);
     let Some((_, tie, roads)) = tied_current(editor) else {
         return;
     };
@@ -357,6 +370,128 @@ pub(super) fn cancel(editor: &mut Editor) -> bool {
     editor.lines.tie.drag.take().is_some()
 }
 
+/// How a road line is named on the buttons that tie a line to it.
+fn road_name(editor: &Editor, id: u32) -> String {
+    editor
+        .session
+        .line(id)
+        .map_or_else(|| format!("road line {id}"), Line::label)
+}
+
+/// The "Tie along the road" buttons at the top of the panel of an untied wall or pole line, one for
+/// each road line: a click ties the line along that road, from where it is.
+pub(super) fn tie_buttons(ui: &Ui, editor: &mut Editor, line: &Line) {
+    if line.tie.is_some() || matches!(line.spec, Spec::Road(_)) || !available(editor) {
+        return;
+    }
+    let Ok(roads) = roads(editor) else {
+        return;
+    };
+    for (id, road) in roads.iter() {
+        let label = road_name(editor, *id);
+        if ui.button(format!("Tie along the road ({label})##tie{id}")) {
+            set_tie(editor, line.id, first_tie(line, *id, road));
+        }
+        if ui.is_item_hovered() {
+            super::hint::tip(
+                ui,
+                "Keep the line beside this road: its points are worked out from the road, and it is \
+                 made again along the road when the road is applied again.",
+            );
+        }
+    }
+}
+
+/// A wall or pole line has just been given a second point: when both of its points lie beside a
+/// road, the editor asks whether the line goes along it (`question`).
+pub(super) fn ask_if_beside(editor: &mut Editor) {
+    editor.lines.tie.asking = None;
+    let Some(line) = current(editor) else {
+        return;
+    };
+    if matches!(line.spec, Spec::Road(_)) || line.tie.is_some() || !available(editor) {
+        return;
+    }
+    let [first, second] = line.points[..] else {
+        return;
+    };
+    let id = line.id;
+    let Ok(roads) = roads(editor) else {
+        return;
+    };
+    let nearest = roads
+        .iter()
+        .filter_map(|(road, worked)| {
+            Some((*road, lies_along(worked, first.metres(), second.metres())?))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1));
+    editor.lines.tie.asking = nearest.map(|(road, _)| Ask {
+        line: id,
+        points: [(first.x, first.z), (second.x, second.z)],
+        road,
+    });
+}
+
+/// The question "Along Road line 1?" of a line just given its second point beside a road: Yes ties
+/// the line along the road (from where it is), No leaves it as it is. It goes when the line or its
+/// points change.
+fn question(ui: &Ui, editor: &mut Editor) {
+    let Some(ask) = editor.lines.tie.asking else {
+        return;
+    };
+    let line = current(editor).filter(|l| {
+        l.id == ask.line
+            && l.tie.is_none()
+            && l.points.len() == 2
+            && l.points
+                .iter()
+                .zip(ask.points)
+                .all(|(p, (x, z))| (p.x, p.z) == (x, z))
+    });
+    let Some(line) = line.cloned() else {
+        editor.lines.tie.asking = None;
+        return;
+    };
+    let size = ui.current_font_size();
+    let display = ui.io().display_size();
+    let mut answer = None;
+    ui.window("##tie_question")
+        .flags(
+            WindowFlags::NO_SAVED_SETTINGS
+                | WindowFlags::ALWAYS_AUTO_RESIZE
+                | WindowFlags::NO_COLLAPSE
+                | WindowFlags::NO_TITLE_BAR,
+        )
+        .position(
+            [display[0] * 0.5 - size * 8.0, display[1] * 0.45],
+            Condition::Appearing,
+        )
+        .build(|| {
+            ui.text(format!("Along {}?", road_name(editor, ask.road)));
+            let wide = [size * 7.0, size * 1.8];
+            if ui.button_with_size("Yes##tie_yes", wide) {
+                answer = Some(true);
+            }
+            ui.same_line();
+            if ui.button_with_size("No##tie_no", wide) {
+                answer = Some(false);
+            }
+        });
+    let Some(yes) = answer else {
+        return;
+    };
+    editor.lines.tie.asking = None;
+    if !yes {
+        return;
+    }
+    let Ok(roads) = roads(editor) else {
+        return;
+    };
+    if let Some(road) = roads.iter().find(|r| r.0 == ask.road).map(|r| &r.1) {
+        set_tie(editor, line.id, first_tie(&line, ask.road, road));
+    }
+}
+
 /// The "Along the road" part of the panel of a wall or a pole line: tie it to a road line, or say
 /// what it is tied to and change that.
 pub(super) fn options(ui: &Ui, editor: &mut Editor, line: &Line) {
@@ -386,15 +521,7 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor, line: &Line) {
              is cut where a road meets the road and at a ford.",
         );
         drop(_wrap);
-        for (id, road) in roads.iter() {
-            let label = editor
-                .session
-                .line(*id)
-                .map_or_else(|| format!("road line {id}"), Line::label);
-            if ui.button(format!("Tie along {label}##tie{id}")) {
-                set_tie(editor, line.id, first_tie(line, *id, road));
-            }
-        }
+        ui.text_disabled("The \"Tie along the road\" button at the top of the panel ties it.");
         return;
     };
     let road_label = editor

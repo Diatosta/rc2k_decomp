@@ -430,14 +430,6 @@ impl Fnv {
     }
 }
 
-/// The fades of a road's strips into a check number.
-fn hash_fades(h: &mut Fnv, fades: &super::road_over::Fades) {
-    for fade in [fades.road, fades.verge, fades.sidewalk, fades.ground] {
-        h.int(i64::from(fade.inner));
-        h.int(i64::from(fade.outer));
-    }
-}
-
 impl Line {
     pub fn new(id: u32, spec: Spec) -> Self {
         Self {
@@ -457,184 +449,28 @@ impl Line {
         format!("{} line {}", self.spec.name(), self.id)
     }
 
-    /// A number for the points and settings, to tell whether what the line made is of them.
+    /// A number for the points and settings, to tell whether what the line made is of them: the
+    /// check number of everything the line is made from (its points with all they set, its kind's
+    /// settings and its tie), as the lines file writes it, so that a setting added later is in it
+    /// without a line here.
     pub fn fingerprint(&self) -> u32 {
+        #[derive(Serialize)]
+        struct MadeFrom<'a> {
+            points: &'a [LinePoint],
+            spec: &'a Spec,
+            tie: &'a Option<Tie>,
+        }
+        let text = toml::to_string(&MadeFrom {
+            points: &self.points,
+            spec: &self.spec,
+            tie: &self.tie,
+        })
+        // Plain numbers and words always serialize; were it to fail, the text of the failure is
+        // what is hashed, which no line made earlier matches, so the line reads as not built.
+        .unwrap_or_else(|e| e.to_string());
         let mut h = Fnv::new();
-        for p in &self.points {
-            h.int(i64::from(p.x));
-            h.int(i64::from(p.z));
-            h.int(p.height.map_or(i64::MIN, i64::from));
-            // A line with no bump hashes as it did before bumps were.
-            if p.bump || p.reach_before.is_some() || p.reach_after.is_some() {
-                h.int(i64::from(p.bump));
-                h.int(p.reach_before.map_or(i64::MIN, i64::from));
-                h.int(p.reach_after.map_or(i64::MIN, i64::from));
-            }
-            h.int(i64::from(p.smooth));
-            if p.gap {
-                h.int(7);
-            }
-        }
-        if let Some(t) = self.tie {
-            h.int(8);
-            for v in [
-                t.road,
-                t.side as u32,
-                t.from as u32,
-                t.to as u32,
-                t.distance as u32,
-            ] {
-                h.int(i64::from(v));
-            }
-        }
-        match self.spec {
-            Spec::Wall(f) => {
-                h.int(1);
-                h.int(i64::from(f.texture));
-                h.int(i64::from(f.height));
-                h.int(i64::from(f.spacing));
-                h.int(i64::from(f.solid));
-                if f.snap {
-                    h.int(i64::from(f.reach));
-                }
-                h.int(i64::from(f.thickness));
-                h.int(i64::from(f.top_texture));
-                h.int(f.stands as i64);
-                for band in &f.more {
-                    h.int(i64::from(band.height));
-                    h.int(i64::from(band.texture));
-                }
-                if !f.pattern.is_plain() {
-                    h.int(9);
-                    h.int(i64::from(f.pattern.columns));
-                    for t in f.pattern.across.iter().flatten() {
-                        h.int(i64::from(*t));
-                    }
-                    for o in f.pattern.orders.iter().flatten() {
-                        h.int(i64::from(*o));
-                    }
-                }
-            }
-            Spec::Poles(p) => {
-                h.int(2);
-                h.int(i64::from(p.kind));
-                h.int(i64::from(p.spacing));
-                h.int(i64::from(p.offset));
-                h.int(i64::from(p.turn));
-                h.int(i64::from(p.across));
-            }
-            Spec::Stream(t) => {
-                h.int(6);
-                for v in [t.width, t.depth, t.bank, t.sink] {
-                    h.int(i64::from(v));
-                }
-                for look in [t.water, t.bed] {
-                    h.int(i64::from(look.kind));
-                    h.int(i64::from(look.texture));
-                    h.int(i64::from(look.switches));
-                    h.int(i64::from(look.second_kind));
-                    h.int(i64::from(look.second_texture));
-                }
-            }
-            Spec::Road(r) => {
-                h.int(3);
-                for look in [r.road, r.verge, r.ground] {
-                    h.int(i64::from(look.kind));
-                    h.int(i64::from(look.texture));
-                    h.int(i64::from(look.switches));
-                    h.int(i64::from(look.second_kind));
-                    h.int(i64::from(look.second_texture));
-                }
-                h.int(i64::from(r.half_width));
-                h.int(i64::from(r.verge_width));
-                h.int(i64::from(r.split_every));
-                if !r.main {
-                    h.int(5);
-                }
-                if !r.fades.is_default() {
-                    h.int(7);
-                    hash_fades(&mut h, &r.fades);
-                }
-                for (n, section) in self
-                    .points
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(n, p)| p.section.map(|s| (n, s)))
-                {
-                    h.int(4);
-                    h.int(n as i64);
-                    for look in [
-                        section.road,
-                        section.verge,
-                        section.sidewalks.look,
-                        section.sidewalks.kerb_face(),
-                    ] {
-                        h.int(i64::from(look.kind));
-                        h.int(i64::from(look.texture));
-                        h.int(i64::from(look.switches));
-                        h.int(i64::from(look.second_kind));
-                        h.int(i64::from(look.second_texture));
-                    }
-                    h.int(i64::from(section.half_width));
-                    h.int(i64::from(section.verge_width));
-                    h.int(section.sidewalks.sides as i64);
-                    h.int(i64::from(section.sidewalks.kerb));
-                    h.int(i64::from(section.sidewalks.width));
-                    if section.sidewalks.kerb_angle != super::road_over::DEFAULT_KERB_ANGLE {
-                        h.int(8);
-                        h.int(i64::from(section.sidewalks.kerb_angle));
-                    }
-                    if !section.fades.is_default() {
-                        h.int(9);
-                        hash_fades(&mut h, &section.fades);
-                    }
-                    if let Some(left) = section.sidewalks.left {
-                        h.int(10);
-                        for look in [left.look, left.kerb_face()] {
-                            h.int(i64::from(look.kind));
-                            h.int(i64::from(look.texture));
-                            h.int(i64::from(look.switches));
-                            h.int(i64::from(look.second_kind));
-                            h.int(i64::from(look.second_texture));
-                        }
-                        for value in [left.kerb, left.kerb_angle, left.width] {
-                            h.int(i64::from(value));
-                        }
-                        h.int(i64::from(left.fade.inner));
-                        h.int(i64::from(left.fade.outer));
-                        h.int(left.turn as i64);
-                        h.int(left.kerb_turn as i64);
-                    }
-                }
-                for (n, ford) in self
-                    .points
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(n, p)| p.ford.map(|f| (n, f)))
-                {
-                    h.int(6);
-                    h.int(n as i64);
-                    h.int(i64::from(ford.bottom));
-                    h.int(i64::from(ford.depth));
-                    h.int(i64::from(ford.bank));
-                    let look = ford.water;
-                    h.int(i64::from(look.kind));
-                    h.int(i64::from(look.texture));
-                    h.int(i64::from(look.switches));
-                    h.int(i64::from(look.second_kind));
-                    h.int(i64::from(look.second_texture));
-                }
-                // A placed split (nothing is hashed for a road without one, as before).
-                for n in self
-                    .points
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(n, p)| p.split.then_some(n))
-                {
-                    h.int(7);
-                    h.int(n as i64);
-                }
-            }
+        for byte in text.bytes() {
+            h.byte(byte);
         }
         h.0
     }
@@ -750,6 +586,17 @@ impl Line {
                 }
                 if let Some(why) = r.problem(&self.label()) {
                     return Some(why);
+                }
+                // The timed places are the main road's: a split mark on a secondary road would
+                // never be used.
+                if !r.main
+                    && let Some(n) = self.points.iter().position(|p| p.split)
+                {
+                    return Some(format!(
+                        "{}, point {}: a split mark is on a secondary road, and only the main road has splits (take the mark off, or make this the main road)",
+                        self.label(),
+                        n + 1
+                    ));
                 }
                 for (n, p) in self.points.iter().enumerate() {
                     if let Some(why) = p.section.and_then(|s| {
@@ -2195,6 +2042,35 @@ mod tests {
         );
         line.points = points.iter().map(|&(x, z)| LinePoint::new(x, z)).collect();
         line
+    }
+
+    /// Every setting of a line is in its check number: a changed bend radius, corner, turn, gate
+    /// flag or ground width makes what the line made out of date.
+    #[test]
+    fn every_setting_of_a_line_changes_its_fingerprint() {
+        let mut road = line(&[(0, 0), (20_000, 0), (40_000, 0)]);
+        road.spec = Spec::Road(Road::default());
+        let plain = road.fingerprint();
+        assert_eq!(plain, road.fingerprint());
+        let mut radius = road.clone();
+        radius.points[1].radius = Some(20_000);
+        let mut wider = radius.clone();
+        wider.points[1].radius = Some(40_000);
+        assert_ne!(plain, radius.fingerprint());
+        assert_ne!(radius.fingerprint(), wider.fingerprint());
+        let mut corner = road.clone();
+        corner.points[1].corner = Some(3000);
+        assert_ne!(plain, corner.fingerprint());
+        let mut gates = road.clone();
+        if let Spec::Road(r) = &mut gates.spec {
+            r.gates = false;
+        }
+        assert_ne!(plain, gates.fingerprint());
+        let mut turned = road.clone();
+        if let Spec::Road(r) = &mut turned.spec {
+            r.turns.ground = crate::stage_edit::road_looks::PictureTurn::Across;
+        }
+        assert_ne!(plain, turned.fingerprint());
     }
 
     #[test]

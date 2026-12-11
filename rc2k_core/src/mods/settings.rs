@@ -55,6 +55,18 @@ impl ModList {
         ModList { list }
     }
 
+    /// The list with the mods of `ids` that it names switched on (a mod the editor made, or one the
+    /// player asked the editor to switch on).
+    pub fn switched_on(&self, ids: &[String]) -> ModList {
+        let mut out = self.clone();
+        for entry in &mut out.list {
+            if ids.contains(&entry.id) {
+                entry.enabled = true;
+            }
+        }
+        out
+    }
+
     /// The mod at `place` switched.
     pub fn toggled(&self, place: usize) -> ModList {
         let mut out = self.clone();
@@ -101,6 +113,21 @@ impl ModList {
         out
     }
 
+    /// The list with only the mod `id` switched on (a run that is for one mod's stage: the
+    /// others' changes to the game stay out of it).
+    pub fn only(&self, id: &str) -> ModList {
+        ModList {
+            list: self
+                .list
+                .iter()
+                .map(|e| Entry {
+                    id: e.id.clone(),
+                    enabled: e.id == id,
+                })
+                .collect(),
+        }
+    }
+
     /// The ids switched on, in order.
     pub fn enabled(&self) -> impl Iterator<Item = &str> {
         self.list
@@ -113,6 +140,17 @@ impl ModList {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_one_mod_is_on_in_a_list_made_for_it() {
+        let l = list(&[("a", true), ("b", false), ("c", true)]);
+        let one = l.only("b");
+        assert_eq!(one.enabled().collect::<Vec<_>>(), vec!["b"]);
+        assert_eq!(one.list.len(), 3);
+        // The list it was made from is as it was.
+        assert_eq!(l.enabled().collect::<Vec<_>>(), vec!["a", "c"]);
+        assert_eq!(l.only("x").enabled().count(), 0);
+    }
 
     fn list(items: &[(&str, bool)]) -> ModList {
         ModList {
@@ -137,6 +175,15 @@ mod tests {
         assert_eq!(
             now,
             list(&[("b", true), ("a", false), ("c", false), ("d", false)])
+        );
+    }
+
+    #[test]
+    fn the_mods_asked_for_are_switched_on_and_the_rest_keep_their_switch() {
+        let l = list(&[("a", false), ("b", false), ("c", true)]);
+        assert_eq!(
+            l.switched_on(&ids(&["b", "c", "absent"])),
+            list(&[("a", false), ("b", true), ("c", true)])
         );
     }
 

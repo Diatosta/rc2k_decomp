@@ -662,7 +662,8 @@ pub fn first_sidewalk(section: &RoadSection, sides: Sides) -> bool {
     sides != Sides::None && section.sidewalks.look.texture == 0
 }
 
-/// Road line `id` made the stage's main road and every other road line a secondary road.
+/// Road line `id` made the stage's main road and every other road line a secondary road. A road
+/// that is no longer the main one gives up its split marks (only the main road has splits).
 pub fn set_main(lines: &mut [Line], id: u32) {
     for l in lines {
         if let Spec::Road(r) = l.spec {
@@ -670,6 +671,11 @@ pub fn set_main(lines: &mut [Line], id: u32) {
                 main: l.id == id,
                 ..r
             });
+            if l.id != id {
+                for p in &mut l.points {
+                    p.split = false;
+                }
+            }
         }
     }
 }
@@ -1434,6 +1440,38 @@ mod tests {
             .collect();
         assert_eq!(mains, vec![false, true]);
         assert!(matches!(lines[1].spec, Spec::Wall(_)));
+    }
+
+    #[test]
+    fn only_the_main_road_has_split_marks() {
+        let (image, _) = stage();
+        let mut road = new_road(&image, &[]);
+        road.main = true;
+        let mut a = Line::new(1, Spec::Road(road));
+        let mut b = Line::new(
+            2,
+            Spec::Road(Road {
+                main: false,
+                ..road
+            }),
+        );
+        for l in [&mut a, &mut b] {
+            l.points = vec![LinePoint::new(0, 0), LinePoint::new(50_000, 0)];
+            l.points[1].split = true;
+        }
+        // A mark on a secondary road is refused with its point.
+        let why = b.problem().unwrap();
+        assert!(
+            why.contains("point 2") && why.contains("only the main road has splits"),
+            "{why}"
+        );
+        assert!(a.problem().is_none_or(|w| !w.contains("split")));
+        // The road made secondary gives up its marks.
+        let mut lines = vec![a, b];
+        lines[1].points[1].split = false;
+        set_main(&mut lines, 2);
+        assert!(!lines[0].points[1].split);
+        assert!(lines[0].problem().is_none_or(|w| !w.contains("split")));
     }
 
     #[test]

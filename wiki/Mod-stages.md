@@ -81,7 +81,7 @@ refuses the stage (TOML's own words, for example `unknown field ...`), as does a
 | --- | --- | --- | --- |
 | `name` | text | 1 to 28 characters, plain ASCII, no control characters | What the stage is called: the stage page's heading ("es 1/1: Flat Test") and the stage's results lines show it, not the base stage's name. |
 | `base` | number | one of the 36 course numbers above | The game stage it is driven as. |
-| `description` | text | 1 to 400 characters; `\n` is a line break | The stage page's text. |
+| `description` | text | 0 to 400 characters; `\n` is a line break | The stage page's text. Left out, the base stage's text; `""` (empty) shows no text, which is how the editor starts a new stage. |
 | `length_m` | number | 100 to 500000 | The page's length, in metres (the page shows the player's units). Left out, it is the stage's own route, measured from the start line to the finish (the figure the editor's "Use the route's length" gives), never the base stage's; a stage whose course has no timed route, or that a program builds, has the base's. Everything that follows the length follows it: the page's extension, the fitted class times, the total, the rivals' times and the arcade's clock. |
 | `surfaces` | four numbers | each 0 to 100, adding up to 100 | Per cent of tarmac, gravel, mud and snow. Left out, the page shows the shares of the stage's own route (below), not the base stage's. |
 | `temperature` | number | -40 to 60 | The page's temperature, degrees Celsius. |
@@ -117,10 +117,10 @@ one timed place to the next.
 
 | Key | Value | Meaning |
 | --- | --- | --- |
-| `class` | four times | The class times, in place of the base's fitted. |
+| `class` | four times | The class times, in place of the base's fitted; they rise from the fastest class to the slowest (an equal or falling pair is refused). |
 | `fastest` | 1 to 15 times | The fastest rival's time at each timed place of the stage, the splits in order and the finish last. The other 89 rivals follow it. |
 | `gap` | 0 to 60000 | The step between two rivals next to each other, after `fastest` (not without it). Blank: a twelfth of the finish time, the proportion of the game's own rivals (12000 and a step of 1000). |
-| `[[times.rival]]` | `rival` (0 to 89) and `at` (one time for each timed place) | One rival's own times, laid over the ones `fastest` and `gap` make. A rival is set once. |
+| `[[times.rival]]` | `rival` (0 to 89) and `at` (one time for each timed place) | One rival's own times, laid over the ones `fastest` and `gap` make. A rival is set once, and its finish may not be before the finish of the rival above it (the rivals finish in order: a row set by hand that passes the next rival's finish refuses the stage). |
 
 With `fastest`, the rivals' rows are the table's: its first ten rows make the stage's ten best times (a row's last time is the
 best time's, the others its time at each timed place), instead of the made-up ones. The number of times must be the number of timed places
@@ -148,7 +148,30 @@ at = [1700, 3500, 5200]
 - A row with no time or more than 15: `` `[times]`: `fastest` has 0 times: one for each timed place of the stage, 1 to 15 (the splits and the finish) ``
 - `gap` without `fastest`: `` `[times]`: `gap` is the step after `fastest`, which is not there ``
 - A rival past the 90, or set twice, or a row of another length than the others.
+- A rival whose finish is before the one above it: `` `[times]`: rival 3's finish (4787) is before rival 2's (6000): ... ``
 - A table that does not fit the stage's course (read with the mod, not when the stage is raced): `` `[times]`: `fastest` has 4 times and the stage has 3 timed places (its splits and its finish) ``. A course whose timed places lie at one point (a leg of no length) is refused too.
+
+### What the stage editor measured (`[measured]`)
+
+The stage editor's "Measure with the game's driver" (Stage details) drives the stage with the game's own computer driver and keeps the times it took, so the run is not made again. The table is written by the editor; the game reads it only to check it, and a stage works the same without it.
+
+| Key | Value | Meaning |
+| --- | --- | --- |
+| `forward` | 1 to 15 times (hundredths of a second), rising | The driver's stage time at each split and the finish, as a single rally drives the stage. |
+| `arcade` | as many times as `forward` | The same as the arcade drives the stage (the other way round). |
+
+<!-- example: stage mod=my_stages id=measured -->
+
+```toml
+name = "Measured Test"
+base = 21
+
+[measured]
+forward = [1500, 3100, 5400]
+arcade = [1480, 3050, 5300]
+```
+
+- `forward` and `arcade` of different lengths: `` `[measured]`: `forward` has 3 times and `arcade` 2: both are for the same splits and finish ``
 
 ### The arcade clock (`[arcade]`)
 
@@ -189,8 +212,6 @@ The words of the refusals:
   `` `name` holds a character the game's menus cannot draw (plain ASCII only) ``
 - `base` is not a course number:
   `` `base` 40 is not one of the game's 36 stages ``
-- A blank description (leave the key out instead):
-  `` `description` is empty ``
 - A long description:
   `` `description` is longer than 400 characters ``
 - A control character other than the line break:
@@ -685,11 +706,9 @@ never written).
   picture files; the place is `stage-<id>`, `level<NN>` or `course-<mode>-<target>`; `game` stands for no mod). A
   `views.toml` (`stages/<id>/views.toml`, `srclvls/level<NN>/cdat00c.views.toml`, `editor/<mode>/<target>.views.toml`)
   found in a mod is a refusal: ``<key> is a list of reference pictures, which are kept on the player's machine and not
-  in a mod (they may hold personal things): open the stage in the stage editor, which moves it to
-  var/editor/reference, or take the file out``. The program moves such a list out of a mod's folder by itself when it
-  scans the mods (and the editor does when it opens the stage): the list moves and only the pictures that lie inside the mod's own folder are copied there (a path outside the mod, an absolute one above all, is never read by the program: its entry is kept in the list as "not copied: <file name> - choose the picture again (Choose...) to copy it", and the player's own Choose... copies it in; a list already there is never overwritten: the mod's is saved beside it as `references-from-mod.toml`; a
-  picture that cannot be copied is named in the editor's message) and takes the file out of the mod. A picture that
-  lay inside the mod's folder is copied, not moved: take the original out before the mod is shared.
+  in a mod (they may hold personal things): take the file out of the mod (the editor keeps its reference pictures in
+  var/editor/reference)``. Nothing moves such a list for you: take the file out of the mod's folder (a picture that lay
+  inside the mod's folder is a copy to take out before the mod is shared).
 
 The `mod.toml` the editor makes is:
 

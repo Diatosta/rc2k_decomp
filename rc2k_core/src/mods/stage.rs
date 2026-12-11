@@ -99,7 +99,8 @@ pub struct StageDef {
 /// of day it starts. A detail left out is the base's.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StageDetails {
-    /// The stage page's description (up to `MOST_DESCRIPTION_LEN` characters, lines joined by `\n`).
+    /// The stage page's description (up to `MOST_DESCRIPTION_LEN` characters, lines joined by `\n`);
+    /// an empty one shows no text, where one that is left out shows the base stage's.
     pub description: Option<String>,
     /// The stage's length in metres.
     pub length_m: Option<u32>,
@@ -119,6 +120,9 @@ pub struct StageDetails {
     /// The arcade's clock the stage sets itself (`stage_arcade`); none set is the base's line
     /// fitted to the stage's legs.
     pub arcade: Option<super::stage_arcade::StageArcade>,
+    /// What the computer driver took on the stage when the editor last measured it
+    /// (`stage_measure`): the baseline the times were filled from, kept so it is not run again.
+    pub measured: Option<super::stage_measure::Measured>,
 }
 
 /// The shortest and the longest length a stage may have, in metres.
@@ -256,11 +260,17 @@ struct Raw {
     duration: Option<RawDuration>,
     times: Option<super::stage_times::Raw>,
     arcade: Option<super::stage_arcade::Raw>,
+    measured: Option<super::stage_measure::Raw>,
 }
 
 /// The details a manifest's `raw` sets, checked; the reason one is not right.
 fn details_of(raw: &mut Raw) -> Result<StageDetails, String> {
-    let description = checked_description(raw.description.as_deref(), "")?;
+    // An empty description is a setting too: the stage's page then shows no text (a description
+    // left out shows the base stage's).
+    let description = match raw.description.as_deref() {
+        Some(text) if text.trim().is_empty() => Some(String::new()),
+        other => checked_description(other, "")?,
+    };
     if let Some(length) = raw.length_m
         && !LENGTH_M.contains(&length)
     {
@@ -318,6 +328,14 @@ fn details_of(raw: &mut Raw) -> Result<StageDetails, String> {
             .take()
             .map(|arcade| {
                 super::stage_arcade::StageArcade::of(arcade).map_err(|e| format!("`[arcade]`: {e}"))
+            })
+            .transpose()?,
+        measured: raw
+            .measured
+            .take()
+            .map(|measured| {
+                super::stage_measure::Measured::of(measured)
+                    .map_err(|e| format!("`[measured]`: {e}"))
             })
             .transpose()?,
     })
@@ -465,6 +483,9 @@ impl StageDef {
         if let Some(arcade) = &details.arcade {
             text.push_str(&arcade.manifest_text());
         }
+        if let Some(measured) = &details.measured {
+            text.push_str(&measured.manifest_text());
+        }
         text
     }
 
@@ -566,6 +587,62 @@ mod tests {
         );
     }
 
+    /// Extreme numbers in `[times]` and `[arcade]` end in a reason naming the file and the table,
+    /// never in a panic or a wrapped number; the largest the tables take are taken.
+    #[test]
+    fn the_times_and_the_arcade_clock_hold_extreme_numbers_to_their_limits() {
+        let parse = |tables: &str| {
+            StageDef::parse(
+                &modid(),
+                "flat",
+                &format!("name = \"x\"\nbase = 21\n{tables}"),
+            )
+        };
+        let mut bad = vec![
+            "[times]\nclass = [4294967295, 4294967295, 4294967295, 4294967295]".to_owned(),
+            "[times]\nclass = [0, 0, 0, 0]".to_owned(),
+            "[times]\nclass = [-1, 5, 6, 7]".to_owned(),
+            "[times]\nclass = [4294967296, 5, 6, 7]".to_owned(),
+            "[times]\nfastest = [8640001]".to_owned(),
+            "[times]\nfastest = [100, 100]".to_owned(),
+            "[times]\nfastest = []".to_owned(),
+            "[times]\ngap = 60001".to_owned(),
+            "[times]\ngap = 4294967295".to_owned(),
+            "[times]\nfastest = [1e9]".to_owned(),
+            "[[times.rival]]\nrival = 4294967295\nat = [100]".to_owned(),
+            "[[times.rival]]\nrival = 90\nat = [100]".to_owned(),
+            "[[times.rival]]\nrival = 1\nat = []".to_owned(),
+            "[arcade]\nstart = 0".to_owned(),
+            "[arcade]\nstart = 1000".to_owned(),
+            "[arcade]\nstart = 4294967295".to_owned(),
+            "[arcade]\nstart = 70\nextensions = [0]".to_owned(),
+            "[arcade]\nstart = 70\nextensions = [4294967295]".to_owned(),
+        ];
+        // More times than a stage has timed places.
+        let many: Vec<String> = (1..=16).map(|n| (n * 100).to_string()).collect();
+        bad.push(format!("[times]\nfastest = [{}]", many.join(", ")));
+        bad.push(format!(
+            "[arcade]\nstart = 70\nextensions = [{}]",
+            vec!["30"; 64].join(", ")
+        ));
+        for tables in &bad {
+            let why = parse(tables).unwrap_err();
+            assert!(
+                why.starts_with("stages/flat/stage.toml"),
+                "{tables:?}: {why}"
+            );
+        }
+        let top: Vec<String> = (1..=15).map(|n| (n * 570_000).to_string()).collect();
+        assert!(
+            parse(&format!(
+                "[times]\nclass = [100, 4000000, 6000000, 8640000]\nfastest = [{}]\ngap = 60000",
+                top.join(", ")
+            ))
+            .is_ok()
+        );
+        assert!(parse("[arcade]\nstart = 999\nextensions = [999, 999]").is_ok());
+    }
+
     #[test]
     fn a_stage_sets_its_own_details() {
         let details = StageDetails {
@@ -577,6 +654,10 @@ mod tests {
             duration: Some(95),
             times: Default::default(),
             arcade: None,
+            measured: Some(crate::mods::stage_measure::Measured {
+                forward: vec![1500, 3100],
+                arcade: vec![1400, 3000],
+            }),
         };
         let made = StageDef::manifest_with("Flat Test", 41, &details);
         let s = StageDef::parse(&modid(), "flat", &made).unwrap();
@@ -588,6 +669,20 @@ mod tests {
         assert_eq!(s.details.description, None);
         let plain = StageDef::manifest_with("x", 41, &StageDetails::default());
         assert_eq!(plain, StageDef::manifest_text("x", 41));
+    }
+
+    #[test]
+    fn an_empty_description_is_kept_as_a_setting_that_shows_no_text() {
+        let details = StageDetails {
+            description: Some(String::new()),
+            ..StageDetails::default()
+        };
+        let made = StageDef::manifest_with("x", 41, &details);
+        assert!(made.contains("description = \"\""), "{made}");
+        assert_eq!(
+            StageDef::parse(&modid(), "flat", &made).unwrap().details,
+            details
+        );
     }
 
     #[test]
@@ -663,7 +758,6 @@ mod tests {
             ("surfaces = [1, 2, 3]", "length 4"),
             ("temperature = 99", "temperature"),
             ("start = \"25:00\"", "start"),
-            ("description = \"\"", "empty"),
         ];
         for (extra, want) in cases {
             let text = format!("name = \"x\"\nbase = 41\n{extra}\n");

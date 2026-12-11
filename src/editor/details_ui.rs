@@ -18,6 +18,7 @@ use rc2k_core::mods::stage::{
     parse_duration, parse_start, start_text,
 };
 use rc2k_core::mods::stage_arcade::{self, StageArcade};
+use rc2k_core::mods::stage_measure::{self, Measured};
 use rc2k_core::mods::stage_times::{self, StageTimes};
 use std::collections::BTreeMap;
 
@@ -44,6 +45,9 @@ pub struct Base {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct State {
     pub open: bool,
+    /// The description is the stage's own even when it is empty: the stage page shows no text,
+    /// where a blank description otherwise is the base stage's (a new stage starts so).
+    pub own_description: bool,
     pub description: String,
     pub length: String,
     /// The four surfaces' shares, in the order of `SURFACES`.
@@ -73,6 +77,9 @@ pub struct State {
     /// The arcade clock as typed: the start time, then each split's extension (none typed: the
     /// base's pace over each leg).
     pub arcade: Vec<String>,
+    /// What the game's computer driver took on the stage when it was last measured
+    /// (`measure_ui`).
+    pub measured: Option<Measured>,
     /// Whether the table of all the rivals' times is shown, and the row being typed in it.
     pub table: bool,
     pub editing: Option<(u32, Vec<String>)>,
@@ -127,6 +134,7 @@ impl State {
     pub fn of(details: &StageDetails) -> Self {
         Self {
             open: false,
+            own_description: details.description.as_deref() == Some(""),
             description: details.description.clone().unwrap_or_default(),
             length: details.length_m.map_or_else(String::new, |m| m.to_string()),
             surfaces: std::array::from_fn(|k| {
@@ -166,10 +174,33 @@ impl State {
             arcade: details.arcade.as_ref().map_or_else(Vec::new, |a| {
                 a.numbers().iter().map(u32::to_string).collect()
             }),
+            measured: details.measured.clone(),
             table: false,
             editing: None,
             base: None,
         }
+    }
+
+    /// The times filled from `measured`, the driver's run of the stage (`stage_measure::fill`):
+    /// the class times, the fastest rival's times at each place with the gap, and the arcade's
+    /// clock, replacing what was typed. False (nothing changed) when the base stage `course` has
+    /// no driver time to fit the class times by.
+    pub fn fill_from_measure(&mut self, measured: &Measured, course: u32) -> bool {
+        let (Some((_, base)), Some(base_driver)) = (&self.base, stage_measure::base_driver(course))
+        else {
+            return false;
+        };
+        let Ok(filled) = stage_measure::fill(measured, base.class, base_driver) else {
+            return false;
+        };
+        self.class = filled.class.map(|t| t.to_string());
+        self.fastest = filled.fastest.iter().map(u32::to_string).collect();
+        self.gap = filled.gap.to_string();
+        self.hand.clear();
+        self.editing = None;
+        self.arcade = filled.arcade.iter().map(u32::to_string).collect();
+        self.measured = Some(measured.clone());
+        true
     }
 
     /// The fields filled from the base stage `stage`'s values `base`: a blank field, and a field
@@ -181,7 +212,9 @@ impl State {
                 *field = now.to_owned();
             }
         };
-        fill(&mut self.description, &old.description, &base.description);
+        if !self.own_description {
+            fill(&mut self.description, &old.description, &base.description);
+        }
         let (length_was, length_now) = (self.basis_length(&old), self.basis_length(&base));
         fill(&mut self.length, &length_was, &length_now);
         fill(&mut self.temperature, &old.temperature, &base.temperature);
@@ -379,8 +412,13 @@ impl State {
 
     /// The details typed; the reason when they are not a stage's.
     pub fn details(&self) -> Result<StageDetails, String> {
-        let description = self.setting(&self.description, |b| &b.description).trim();
-        let description = (!description.is_empty()).then(|| description.to_owned());
+        let description = if self.own_description {
+            self.description.trim()
+        } else {
+            self.setting(&self.description, |b| &b.description).trim()
+        };
+        let description =
+            (!description.is_empty() || self.own_description).then(|| description.to_owned());
         let basis_length = self.base.as_ref().map(|(_, b)| self.basis_length(b));
         let length_m = number(
             match &basis_length {
@@ -451,6 +489,7 @@ impl State {
             duration,
             times: self.times()?,
             arcade: self.arcade()?,
+            measured: self.measured.clone(),
         })
     }
 }
@@ -570,6 +609,18 @@ pub(super) fn body(ui: &Ui, editor: &mut Editor) {
     .build();
     let length = editor.details.description.chars().count();
     ui.text_disabled(format!("{length} of {MOST_DESCRIPTION_LEN} characters"));
+    if editor.details.own_description {
+        ui.text_disabled("The stage page shows no text until one is typed.");
+        if let Some(base) = &basis
+            && ui.small_button("Use the base stage's text")
+        {
+            editor.details.description.clone_from(&base.description);
+            editor.details.own_description = false;
+        }
+    } else if ui.small_button("Show no description") {
+        editor.details.description.clear();
+        editor.details.own_description = true;
+    }
     ui.separator();
     let route = rc2k_core::stage_edit::check::timing(&editor.image)
         .and_then(|ways| ways.last().copied())
@@ -781,10 +832,17 @@ const LABEL_WIDTH: f32 = 9.0;
 fn times_section(ui: &Ui, editor: &mut Editor) {
     let _wrap = ui.push_text_wrap_pos(0.0);
     ui.text("Computer drivers' times");
+    super::measure_ui::section(ui, editor);
     let Some((_, base)) = editor.details.base.clone() else {
         return;
     };
-    let ways = rc2k_core::stage_edit::check::timing(&editor.image).unwrap_or_default();
+    let timing = rc2k_core::stage_edit::check::timing(&editor.image);
+    if timing.is_none() {
+        ui.text_disabled(
+            "The course has no route yet: the times at its timed places wait for one.",
+        );
+    }
+    let ways = timing.unwrap_or_default();
     let route = ways.last().copied();
     let length_text = editor.details.length.trim().to_owned();
     let length_m = length_text.parse::<u32>().ok();
@@ -909,6 +967,12 @@ fn arcade_section(ui: &Ui, editor: &mut Editor) {
         ui.text_disabled("The course has no route yet.");
         return;
     };
+    if editor.details.measured.is_none() {
+        ui.text_colored(
+            [1.0, 0.8, 0.4, 1.0],
+            "The clock below is an estimate from the length of each leg: a driver may run out of time on it. \"Measure with the game's driver\" (Computer drivers' times, above) fits it to this road.",
+        );
+    }
     let legs = stage_arcade::legs_of(&ways);
     let fitted = stage_arcade::derived(
         &base.numbers,
@@ -916,8 +980,15 @@ fn arcade_section(ui: &Ui, editor: &mut Editor) {
             base.hundredths,
         )),
         &legs,
-    )
-    .unwrap_or_default();
+    );
+    let fitted = match fitted {
+        Ok(fitted) => fitted,
+        Err(why) => {
+            // The fields stay (the clock can be typed) with no pace to show as their hint.
+            ui.text_disabled(format!("No pace to show as hints: {why}"));
+            Vec::new()
+        }
+    };
     ui.text_disabled(format!(
         "The route has {} split(s): the clock is the start time and one extension for each split, the time given for the way to the next place ({}). Blank is the base's pace over each leg; the difficulty adds its share to the start time.",
         legs.len() - 1,
@@ -1055,6 +1126,46 @@ mod tests {
     }
 
     #[test]
+    fn a_measure_fills_every_time_and_is_kept_with_the_details() {
+        let measured = Measured {
+            forward: vec![1500, 3100, 5400],
+            arcade: vec![1480, 3050, 5300],
+        };
+        let mut state = State::of(&StageDetails::default());
+        // Course 21 has a driver time measured; the class times come from the base's.
+        let with_classes = Base {
+            class: [25031, 26128, 27189, 28661],
+            hundredths: 632,
+            ..base("5000")
+        };
+        // Without the base's values the window cannot fit anything: nothing changes.
+        assert!(!state.fill_from_measure(&measured, 21));
+        assert_eq!(state.measured, None);
+        state.follow_base(21, with_classes);
+        // A course with no driver time (not one of the game's) fills nothing.
+        assert!(!state.fill_from_measure(&measured, 5));
+        assert!(state.fill_from_measure(&measured, 21));
+        let made = state.details().unwrap();
+        // The driver took 5400 where it took longer on the base: the classes keep the proportion.
+        let class = made.times.class.unwrap();
+        let base_driver = u64::from(stage_measure::base_driver(21).unwrap());
+        let margin = 100 + u64::from(stage_measure::CLASS_MARGIN_PERCENT);
+        assert_eq!(
+            class[0],
+            ((25031u64 * 5400 + base_driver / 2) / base_driver * margin / 100) as u32
+        );
+        assert!(class.windows(2).all(|w| w[0] < w[1]));
+        let fastest = made.times.fastest.clone().unwrap();
+        assert_eq!(fastest.len(), 3);
+        assert_eq!(*fastest.last().unwrap(), class[0]);
+        assert_eq!(made.arcade.as_ref().unwrap().numbers(), vec![20, 21, 30]);
+        assert_eq!(made.measured, Some(measured.clone()));
+        // The measure comes back with the stage's manifest.
+        let back = State::of(&made);
+        assert_eq!(back.measured, Some(measured));
+    }
+
+    #[test]
     fn typed_times_become_the_stages_times_or_are_refused_with_the_reason() {
         let own = StageDetails {
             times: StageTimes {
@@ -1102,6 +1213,28 @@ mod tests {
         assert_eq!(state.length, "5000");
         assert_eq!(state.surfaces[1], "30");
         assert_eq!(state.details(), Ok(StageDetails::default()));
+    }
+
+    #[test]
+    fn a_new_stages_description_starts_empty_and_does_not_take_the_bases() {
+        let new = StageDetails {
+            description: Some(String::new()),
+            ..StageDetails::default()
+        };
+        let mut state = State::of(&new);
+        state.follow_base(7, base("5000"));
+        assert_eq!(state.description, "");
+        assert_eq!(state.details().unwrap().description, Some(String::new()));
+        state.description = "Mud.".to_owned();
+        assert_eq!(
+            state.details().unwrap().description.as_deref(),
+            Some("Mud.")
+        );
+        // A stage that sets none shows the base's, and saves as none.
+        let mut plain = State::of(&StageDetails::default());
+        plain.follow_base(7, base("5000"));
+        assert_eq!(plain.description, "A road.");
+        assert_eq!(plain.details().unwrap().description, None);
     }
 
     #[test]

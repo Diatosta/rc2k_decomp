@@ -4,7 +4,7 @@
 use super::browser::surface_words;
 use super::panel::{make_new, units_text};
 use super::state::{Editor, Tool};
-use crate::platform::ffi::imgui::ui::{MouseButton, Ui};
+use crate::platform::ffi::imgui::ui::Ui;
 use rc2k_core::stage_edit::build::Corner;
 use rc2k_core::stage_edit::thick_wall::Stands;
 
@@ -104,16 +104,8 @@ pub(super) fn face_actions(ui: &Ui, editor: &mut Editor) {
     }
 }
 
-/// The colours of the object grid: the chosen object's frame, the hovered one's, a picture not made yet.
-const CHOSEN: [f32; 4] = [1.0, 0.8, 0.2, 1.0];
-const HOVERED: [f32; 4] = [0.9, 0.9, 1.0, 0.9];
-const BACK: [f32; 4] = [0.1, 0.1, 0.12, 1.0];
-/// The grid's cell side in pixels at the standard font size, and the room it is given in rows.
-const OBJECT_CELL: f32 = 5.2;
-const OBJECT_ROWS: f32 = 4.5;
-
-/// The New object tool's part of the window: the objects of the game's stages (a picture and the kind
-/// of each), the one chosen, the way it is turned.
+/// The New object tool's part of the window: the object chosen (in the Objects window), the way it is
+/// turned.
 fn object_tool(ui: &Ui, editor: &mut Editor) {
     use super::objects::{DEGREES_PER_NOTCH, kinds_here};
     {
@@ -121,7 +113,7 @@ fn object_tool(ui: &Ui, editor: &mut Editor) {
         super::hint::note(
             ui,
             "Choose an object, turn it, click the ground.",
-            "1. Choose an object below (any stage's). 2. Turn it: the slider, R and the mouse (Enter or a click keeps \
+            "1. Choose an object in the Objects window (any stage's). 2. Turn it: the slider, R and the mouse (Enter or a click keeps \
              it, Esc gives it back, type degrees), or Shift and the wheel. 3. Click the ground: the object stands \
              on the face under the click. Ctrl+Z takes it back.",
         );
@@ -183,133 +175,11 @@ fn object_tool(ui: &Ui, editor: &mut Editor) {
     } else if ui.button("Turn with the mouse (R)") {
         super::panel::begin_turn(editor);
     }
-    object_grid(ui, editor);
-}
-
-/// The grid of the game's objects (a picture each): the one clicked is the chosen object.
-pub(super) fn object_grid(ui: &Ui, editor: &mut Editor) {
-    let here = super::objects::kinds_here(editor);
-    ui.checkbox("Only this stage's objects", &mut editor.objects.only_here);
-    ui.separator();
-    let cell = ui.current_font_size() * OBJECT_CELL;
-    let mut chosen = None;
-    let mut fly_to = None;
-    ui.child_window("object grid")
-        .size([0.0, cell * OBJECT_ROWS])
-        .border(true)
-        .build(ui, || {
-            let origin = ui.cursor_screen_pos();
-            let columns = ((ui.content_region_avail_width() / cell) as usize).max(1);
-            let side = cell - 4.0;
-            let shown = editor.objects.catalogue.entries.iter().filter(|e| {
-                !editor.objects.only_here || here.contains_key(&e.choice.kind)
-            });
-            let mut count = 0;
-            for (at, entry) in shown.enumerate() {
-                count = at + 1;
-                let pos = [
-                    origin[0] + (at % columns) as f32 * cell,
-                    origin[1] + (at / columns) as f32 * cell,
-                ];
-                let _id = ui.push_id(at);
-                ui.set_cursor_screen_pos(pos);
-                match super::thumbs::look_object(entry.choice.kind, &entry.thumb) {
-                    super::thumbs::Look::Ready {
-                        page,
-                        top_left,
-                        bottom_right,
-                    } => {
-                        ui.image_config(page, [side, side])
-                            .uv0(top_left)
-                            .uv1(bottom_right)
-                            .build();
-                    }
-                    _ => {
-                        ui.dummy([side, side]);
-                        let (a, b) = (ui.item_rect_min(), ui.item_rect_max());
-                        ui.get_window_draw_list()
-                            .add_rect(a, b, BACK)
-                            .filled(true)
-                            .build();
-                    }
-                }
-                ui.set_cursor_screen_pos(pos);
-                let pressed = ui.invisible_button("##object", [side, side]);
-                let hovered = ui.is_item_hovered();
-                let marked = editor.objects.kind == Some(entry.choice.kind);
-                if marked || hovered {
-                    ui.get_window_draw_list()
-                        .add_rect(
-                            pos,
-                            [pos[0] + side, pos[1] + side],
-                            if marked { CHOSEN } else { HOVERED },
-                        )
-                        .thickness(2.0)
-                        .build();
-                }
-                if hovered {
-                    ui.tooltip(|| {
-                        ui.text(entry.name());
-                        ui.text_disabled(format!(
-                            "{:.1} m across, {:.1} m high; {}",
-                            entry.size.0,
-                            entry.size.1,
-                            entry.where_it_is()
-                        ));
-                        ui.text_disabled(match &entry.from_mod {
-                            Some((id, _)) => format!("Added by a mod: {id}"),
-                            None => format!(
-                                "Drawn with the pictures of stage {} (a stage keeps its own where it has one)",
-                                super::words::stage(entry.source)
-                            ),
-                        });
-                        if let Some(n) = here.get(&entry.choice.kind) {
-                            ui.text(format!("{n} in this stage (right-click: show one)"));
-                        }
-                    });
-                }
-                if pressed {
-                    chosen = Some(entry.choice.kind);
-                }
-                if hovered && ui.is_mouse_clicked(MouseButton::Right) {
-                    fly_to = Some(entry.choice.kind);
-                }
-            }
-            if count == 0 && editor.objects.catalogue.is_ready() {
-                ui.text_disabled("No object matches.");
-            }
-            let rows = count.div_ceil(columns);
-            ui.set_cursor_screen_pos([origin[0], origin[1] + rows as f32 * cell - 1.0]);
-            ui.dummy([1.0, 1.0]);
-        });
-    if let Some(kind) = chosen {
-        editor.objects.kind = Some(kind);
-    }
-    if let Some(kind) = fly_to {
-        look_at_kind(editor, kind);
-    }
-    let unreadable = &editor.objects.catalogue.unreadable;
-    if !unreadable.is_empty() {
-        // One line; the list is what hovering it shows.
-        ui.text_colored(
-            WARNING,
-            format!(
-                "{} of the game could not be read (hover; rc2k.log)",
-                super::words::count(unreadable.len(), "object")
-            ),
-        );
-        if ui.is_item_hovered() {
-            ui.tooltip(|| {
-                for line in unreadable {
-                    ui.text_disabled(line);
-                }
-            });
-        }
-    }
+    super::objects_ui::item_part(ui, editor);
 }
 
 /// Flies the camera to an object of kind `kind` the stage has, if it has one.
-fn look_at_kind(editor: &mut Editor, kind: u32) {
+pub(super) fn look_at_kind(editor: &mut Editor, kind: u32) {
     let Some(prefs) = super::objects::stage_prefs(editor) else {
         return;
     };

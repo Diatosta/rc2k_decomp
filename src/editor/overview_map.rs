@@ -301,7 +301,7 @@ pub(super) fn window(ui: &Ui, editor: &mut Editor, layout: &super::layout::Frame
         .flags(flags)
         .size(size, grown)
         .position(at, put)
-        .bg_alpha(0.94)
+        .bg_alpha(1.0)
         .build(|| {
             editor.overview_map.at.track(ui);
             body(ui, editor);
@@ -585,7 +585,13 @@ fn picture_file(editor: &mut Editor, path: &str) -> Option<PathBuf> {
         .as_ref()
         .is_some_and(|(p, _)| p == path);
     if !known {
-        let file = super::reference_images::resolve(editor, path).ok();
+        let file = super::reference_images::resolve(editor, path)
+            .inspect_err(|why| {
+                crate::program_log::log(&format!(
+                    "editor: the overview map's picture {path} is not shown: {why}"
+                ));
+            })
+            .ok();
         editor.overview_map.picture = Some((path.to_owned(), file));
     }
     editor

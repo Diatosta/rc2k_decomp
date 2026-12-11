@@ -7,7 +7,10 @@
 
 use super::panel::Screen;
 use super::state::{Editor, Tool};
-use crate::platform::ffi::imgui::ui::{Condition, ItemFlags, ItemHoveredFlags, Ui, WindowFlags};
+use super::value_field::{Field, Format, Scale};
+use crate::platform::ffi::imgui::ui::{
+    Condition, ItemHoveredFlags, TreeNodeFlags, Ui, WindowFlags,
+};
 use rc2k_core::stage_edit::box_place;
 use rc2k_core::stage_edit::junction_place::{self, Junction, KERB_RADIUS, Side};
 use rc2k_core::stage_edit::line_tool::{self, ReachSide};
@@ -20,12 +23,9 @@ use rc2k_core::stage_edit::ui_scale::UiSettings;
 /// How far from the point the box stands, in font heights, and its width (the display edge keeps it).
 const OFFSET: f32 = 1.4;
 const WIDTH: f32 = 22.0;
-const HEIGHT: f32 = 10.5 + 4.0 * SLIDER_LINE + 3.0 * TURN_LINE;
+const HEIGHT: f32 = 10.5 + 3.0 * TURN_LINE;
 /// The room a picture turn's choice takes, in font heights.
 const TURN_LINE: f32 = 1.7;
-/// The room a slider under a field takes, in font heights, and its width.
-const SLIDER_LINE: f32 = 1.7;
-const SLIDER_WIDTH: f32 = 18.0;
 
 /// The state of the box and the palette.
 pub struct PointBox {
@@ -38,8 +38,6 @@ pub struct PointBox {
     /// The side a T's side road leaves on, and the kerb radius a junction is given, in metres.
     side: Side,
     kerb: f64,
-    /// The slider being dragged (its id) and where it stands, in metres, until it is let go.
-    drag: Option<(&'static str, f32)>,
 }
 
 impl Default for PointBox {
@@ -50,7 +48,6 @@ impl Default for PointBox {
             focus: false,
             side: Side::Right,
             kerb: f64::from(KERB_RADIUS) / 1000.0,
-            drag: None,
         }
     }
 }
@@ -95,12 +92,11 @@ pub(super) fn track(screen: &Screen, editor: &mut Editor) {
     editor.lines.point_box.heading = found.map_or([0.0; 2], |f| f.1);
 }
 
-/// The two windows.
+/// The box beside the chosen point (the junction palette is a row of the Item panel's Point tab).
 pub(super) fn windows(ui: &Ui, editor: &mut Editor, free: box_place::Area) {
     if editor.tool != Tool::Line {
         return;
     }
-    palette(ui, editor);
     fields(ui, editor, free);
 }
 
@@ -172,16 +168,11 @@ fn fields(ui: &Ui, editor: &mut Editor, free: box_place::Area) {
         super::interface::change(settings.clone());
     }
     if !settings.point_box_open {
-        if tab(ui, place, &values.label) {
-            settings.point_box_open = true;
-            super::interface::change(settings.clone());
-            editor.lines.point_box.focus = true;
-        }
+        tab(ui, place, &values.label);
         return;
     }
     let mut open = true;
     let mut edits: Vec<Edit> = Vec::new();
-    let mut drag = editor.lines.point_box.drag;
     let focus = std::mem::take(&mut editor.lines.point_box.focus);
     ui.window(format!("{}###edit_point_box", values.label))
         .opened(&mut open)
@@ -197,12 +188,10 @@ fn fields(ui: &Ui, editor: &mut Editor, free: box_place::Area) {
             if focus {
                 ui.set_keyboard_focus_here();
             }
-            let _width = ui.push_item_width(size * 7.0);
-            if let Some(metres) = field(ui, "Height (m)##boxh", values.height, 2) {
-                edits.push(Edit::Height(Some(line_tool::typed_millimetres(metres))));
-            }
+            let _width = ui.push_item_width(size * 14.0);
             let (low, high) = line_tool::SLIDER_HEIGHTS;
-            if let Some(metres) = slider(ui, &mut drag, "boxh", values.height, (low, high), |m| m) {
+            let height = Field::new("Height##boxh", Scale::Slider { low, high }, Format::metres(2));
+            if let Some(metres) = height.finished(ui, values.height) {
                 edits.push(Edit::Height(Some(line_tool::typed_millimetres(metres))));
             }
             if values.fixed {
@@ -214,12 +203,12 @@ fn fields(ui: &Ui, editor: &mut Editor, free: box_place::Area) {
                     super::hint::tip(ui, "Let the height go: the road's height is worked out again.");
                 }
                 let mut slope = !values.bump;
-                if ui.checkbox("Slope to the next##boxslope", &mut slope) {
+                if ui.checkbox("Part of the road's long slope##boxslope", &mut slope) {
                     edits.push(Edit::Bump(!slope));
                 }
                 if ui.is_item_hovered() {
                     super::hint::tip(ui,
-                        "On: the road runs smoothly through this height to the next points that fix one. Off (a bump): the height eases back to what the road would have without it, over the reach each side.",
+                        "On: the road runs smoothly through this height to the next points that fix one. Off: a bump here only: the height eases back to what the road would have without it, over the reach each side.",
                     );
                 }
                 if !slope {
@@ -233,34 +222,31 @@ fn fields(ui: &Ui, editor: &mut Editor, free: box_place::Area) {
                     }
                 }
             }
-            if let Some(radius) = values.radius
-                && let Some(metres) = field(ui, "Bend radius (m)##boxr", radius, 1)
-            {
-                edits.push(Edit::Radius(line_tool::typed_radius(metres)));
-            }
             if let Some(radius) = values.radius {
-                let range = (0.0, line_tool::SLIDER_MOST_RADIUS);
+                let scale = Scale::Slider {
+                    low: 0.0,
+                    high: line_tool::SLIDER_MOST_RADIUS,
+                };
                 let least = values.least_radius as f32;
-                let rest = |m: f32| line_tool::slider_rest(m, least);
-                if let Some(metres) = slider(ui, &mut drag, "boxr", radius, range, rest) {
+                let rest = |m: f64| f64::from(line_tool::slider_rest(m as f32, least));
+                let field = Field::new("Bend radius##boxr", scale, Format::metres(1)).rest(&rest);
+                if let Some(metres) = field.finished(ui, radius) {
                     edits.push(Edit::Radius(line_tool::typed_radius(metres)));
                 }
             }
-            if let Some(kerb) = values.kerb
-                && let Some(metres) = field(ui, "Kerb radius (m)##boxk", kerb, 1)
-            {
-                edits.push(Edit::Kerb(line_tool::typed_kerb(metres)));
-            }
             if let Some(kerb) = values.kerb {
-                let range = (0.0, line_tool::SLIDER_MOST_RADIUS);
-                if let Some(metres) = slider(ui, &mut drag, "boxk", kerb, range, |m| m) {
+                let scale = Scale::Slider {
+                    low: 0.0,
+                    high: line_tool::SLIDER_MOST_RADIUS,
+                };
+                let field = Field::new("Kerb radius##boxk", scale, Format::metres(1));
+                if let Some(metres) = field.finished(ui, kerb) {
                     edits.push(Edit::Kerb(line_tool::typed_kerb(metres)));
                 }
             }
-            if let Some(metres) = field(ui, "Road width (m)##boxw", values.width, 1) {
-                edits.push(Edit::Width(metres));
-            }
-            if let Some(metres) = slider(ui, &mut drag, "boxw", values.width, line_tool::slider_widths(), |m| m) {
+            let (low, high) = line_tool::slider_widths();
+            let width = Field::new("Road width##boxw", Scale::Slider { low, high }, Format::metres(1));
+            if let Some(metres) = width.finished(ui, values.width) {
                 edits.push(Edit::Width(metres));
             }
             // The picture turns by band, in one table of labels and combos.
@@ -301,33 +287,27 @@ fn fields(ui: &Ui, editor: &mut Editor, free: box_place::Area) {
             ..settings.clone()
         });
     }
-    editor.lines.point_box.drag = drag;
     let k = values.k;
     for edit in edits {
         apply(editor, k, edit);
     }
 }
 
-/// The collapsed box: a small tab at `place`, true when it is clicked.
-fn tab(ui: &Ui, place: [f32; 2], label: &str) -> bool {
-    let mut clicked = false;
+/// The collapsed box: a small label at `place` that takes no input at all, so that a click on it
+/// goes to the road under it (F2 or the Item panel's button opens the box).
+fn tab(ui: &Ui, place: [f32; 2], label: &str) {
     ui.window("###edit_point_tab")
         .flags(
             WindowFlags::NO_SAVED_SETTINGS
                 | WindowFlags::ALWAYS_AUTO_RESIZE
                 | WindowFlags::NO_FOCUS_ON_APPEARING
                 | WindowFlags::NO_COLLAPSE
-                | WindowFlags::NO_TITLE_BAR,
+                | WindowFlags::NO_TITLE_BAR
+                | WindowFlags::NO_MOUSE_INPUTS,
         )
         .position(place, Condition::Always)
         .bg_alpha(0.8)
-        .build(|| {
-            clicked = ui.small_button(format!("{label} +##opentab"));
-            if ui.is_item_hovered() {
-                super::hint::tip(ui, "Open the box with this point's numbers (F2).");
-            }
-        });
-    clicked
+        .build(|| ui.text(format!("{label} (F2: its numbers)")));
 }
 
 enum Edit {
@@ -339,39 +319,6 @@ enum Edit {
     Width(f64),
     Split(bool),
     Turn(Strip, PictureTurn),
-}
-
-/// A slider under a field over `range` (metres): dragging shows the value on it, and letting go
-/// gives the value to set (one undo step). `rest` is the rule that settles a dragged value, as
-/// the Item panel's slider has it.
-fn slider(
-    ui: &Ui,
-    drag: &mut Option<(&'static str, f32)>,
-    id: &'static str,
-    shown: f64,
-    range: (f64, f64),
-    rest: impl Fn(f32) -> f32,
-) -> Option<f64> {
-    let mut value = match *drag {
-        Some((now, v)) if now == id => v,
-        _ => shown.clamp(range.0, range.1) as f32,
-    };
-    ui.set_next_item_width(ui.current_font_size() * SLIDER_WIDTH);
-    // Tab goes from field to field: a slider reached by Tab would turn into a text box holding the
-    // rounded old value and write it back.
-    let _no_tab = ui.push_item_flag(ItemFlags::NO_TAB_STOP, true);
-    let moved = ui
-        .slider_config(format!("##{id}slider"), range.0 as f32, range.1 as f32)
-        .try_display_format("%.1f m")
-        .is_ok_and(|slider| slider.build(&mut value));
-    if moved {
-        *drag = Some((id, rest(value)));
-    }
-    if ui.is_item_deactivated_after_edit() {
-        let set = drag.take().map_or(value, |(_, v)| v);
-        return Some(f64::from(set));
-    }
-    None
 }
 
 /// One field: its new value in metres when it was typed and left (Enter, Tab or a click elsewhere)
@@ -406,8 +353,9 @@ fn apply(editor: &mut Editor, k: usize, edit: Edit) {
     });
 }
 
-/// The junction palette: a button for each thing, working on the chosen road point.
-fn palette(ui: &Ui, editor: &mut Editor) {
+/// The junction palette, a fold-out row of the Item panel's Point tab: a button for each thing,
+/// working on the chosen road point. Folded or open as the player left it.
+pub(super) fn junction_row(ui: &Ui, editor: &mut Editor) {
     let Some(line) = super::lines::current(editor) else {
         return;
     };
@@ -419,63 +367,62 @@ fn palette(ui: &Ui, editor: &mut Editor) {
     let mut chosen: Option<Junction> = None;
     let state = &mut editor.lines.point_box;
     let (mut side, mut kerb) = (state.side, state.kerb);
-    // Folded or open as the player left it (the fold arrow is the window's own).
-    let drawn = ui
-        .window("Junctions##edit_junctions")
-        .flags(WindowFlags::NO_SAVED_SETTINGS | WindowFlags::ALWAYS_AUTO_RESIZE)
-        .collapsed(
-            !super::interface::window_open("junctions"),
-            Condition::Always,
-        )
-        .position([size * 16.0, size * 3.0], Condition::FirstUseEver)
-        .build(|| {
-            ui.text_disabled(match target {
-                Some((_, k)) => format!("Place on point {}:", k + 1),
-                None => "Choose one point of the road line to place on.".to_owned(),
-            });
-            for junction in Junction::ALL {
-                let reason = match target {
-                    None => Some("choose one point of the road line first".to_owned()),
-                    Some((id, k)) => {
-                        junction_place::refusal(editor.session.lines(), id, k, junction, side)
-                    }
-                };
-                let off = ui.begin_disabled_with_cond(reason.is_some());
-                let pressed = ui.button_with_size(
-                    format!("{}##junction_{}", junction.name(), junction.name()),
-                    [size * 7.0, size * 2.0],
-                );
-                drop(off);
-                if let Some(why) = &reason
-                    && ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED)
-                {
-                    super::hint::tip(ui, why);
-                } else if reason.is_none() && ui.is_item_hovered() {
-                    super::hint::tip(ui, describe(junction));
-                }
-                if pressed && reason.is_none() {
-                    chosen = Some(junction);
-                }
-                ui.same_line();
-            }
-            ui.new_line();
-            ui.text("A T or a fork on a straight road leaves on");
-            for (s, name) in [(Side::Left, "Left"), (Side::Right, "Right")] {
-                ui.same_line();
-                if ui.radio_button_bool(format!("{name}##junction_side"), side == s) {
-                    side = s;
-                }
-            }
-            ui.set_next_item_width(size * 7.0);
-            if let Ok(input) = ui
-                .input_double_config("Kerb radius (m)##junction_kerb")
-                .try_display_format("%.1f")
-            {
-                input.build(&mut kerb);
-            }
-            kerb = kerb.max(0.0);
+    let was = super::interface::window_open("junctions");
+    ui.set_next_item_open(was);
+    let open = ui.collapsing_header("Junctions##junction_row", TreeNodeFlags::empty());
+    if open != was {
+        super::interface::set_window_open("junctions", open);
+    }
+    if open {
+        ui.text_disabled(match target {
+            Some((_, k)) => format!("Place on point {}:", k + 1),
+            None => "Choose one point of the road line to place on.".to_owned(),
         });
-    super::interface::set_window_open("junctions", drawn.is_some());
+        let mut flow = super::flow::Flow::of_window(ui);
+        for junction in Junction::ALL {
+            let reason = match target {
+                None => Some("choose one point of the road line first".to_owned()),
+                Some((id, k)) => {
+                    junction_place::refusal(editor.session.lines(), id, k, junction, side)
+                }
+            };
+            flow.next_label(ui, junction.name());
+            let off = ui.begin_disabled_with_cond(reason.is_some());
+            let pressed = ui.button(format!("{}##junction_{}", junction.name(), junction.name()));
+            drop(off);
+            if let Some(why) = &reason
+                && ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED)
+            {
+                super::hint::tip(ui, why);
+            } else if reason.is_none() && ui.is_item_hovered() {
+                super::hint::tip(ui, describe(junction));
+            }
+            if pressed && reason.is_none() {
+                chosen = Some(junction);
+            }
+        }
+        ui.text("A T or a fork on a straight road leaves on");
+        for (n, (s, name)) in [(Side::Left, "Left"), (Side::Right, "Right")]
+            .into_iter()
+            .enumerate()
+        {
+            if n > 0 {
+                ui.same_line();
+            }
+            if ui.radio_button_bool(format!("{name}##junction_side"), side == s) {
+                side = s;
+            }
+        }
+        ui.set_next_item_width(size * 7.0);
+        if let Ok(input) = ui
+            .input_double_config("Kerb radius (m)##junction_kerb")
+            .try_display_format("%.1f")
+        {
+            input.build(&mut kerb);
+        }
+        kerb = kerb.max(0.0);
+        ui.separator();
+    }
     let state = &mut editor.lines.point_box;
     state.side = side;
     state.kerb = kerb;

@@ -559,6 +559,15 @@ pub fn carry_work(
             ));
             continue;
         }
+        // A fourth corner that is not there is read as the game reads it, a triangle; the player
+        // is told which face.
+        if old.has_missing_fourth_corner(&record) {
+            carried.note(format!(
+                "face {} (at {}) names a fourth corner the stage does not have: it is kept as a triangle",
+                s.face,
+                name(s.centre)
+            ));
+        }
         let numbers = old.corner_numbers(&record);
         let mut stuck = false;
         for (k, &p) in numbers.iter().enumerate() {
@@ -589,6 +598,13 @@ pub fn carry_work(
     carried.faces = put_faces.len();
     for &(mut record, at) in &made_objects {
         let (place, stuck, on) = seat.corner(at, true);
+        let Some(on) = on else {
+            carried.note(format!(
+                "an object you put at {} has no ground near it in the new stage: it is not carried",
+                name([metres(at[0]), metres(at[2])])
+            ));
+            continue;
+        };
         if stuck {
             carried.note(format!(
                 "an object you put at {} is where the new road or the edge of the ground is: kept as it was",
@@ -699,16 +715,15 @@ impl Seat<'_> {
 
     /// A point of the old stage as it stands in the new one: the place, whether it is where the new
     /// road or the edge of the ground is (it is then kept as it was), and the new ground face
-    /// under it. A point standing on the old ground stands on the new; a point of an object (which
+    /// under it (none when the new stage has no ground near). A point standing on the old ground stands on the new; a point of an object (which
     /// keeps its height over the ground) is taken to stand wherever there is ground.
-    fn corner(&self, p: Point, keeps_height: bool) -> (Point, bool, u32) {
+    fn corner(&self, p: Point, keeps_height: bool) -> (Point, bool, Option<u32>) {
         let (x, z) = (metres(p[0]), metres(p[2]));
         let height = metres(p[1]);
         let here = self.new_surface.at(x, z);
         let near = || {
             here.map(|(_, f)| f)
                 .or_else(|| self.new_surface.near(x, z).first().copied())
-                .unwrap_or_default()
         };
         let standing = self
             .old_surface
@@ -727,7 +742,7 @@ impl Seat<'_> {
                 } else {
                     fixed(h)
                 };
-                ([p[0], y, p[2]], false, face)
+                ([p[0], y, p[2]], false, Some(face))
             }
             _ => (p, true, near()),
         }
@@ -944,6 +959,41 @@ mod tests {
                 .unplaced
                 .iter()
                 .any(|line| line.contains("a corner the stage does not have")),
+            "{:?}",
+            carried.unplaced
+        );
+    }
+
+    /// A quad whose fourth corner is not there is kept as the triangle the game reads, and the face
+    /// is named in a note.
+    #[test]
+    fn a_face_with_no_fourth_corner_is_kept_as_a_triangle_and_told() {
+        let reference = field(7, 10.0);
+        let mut old = reference.clone();
+        let base = old.points.len() as u32;
+        old.points.extend([
+            at(8.0, 10.0, 28.0),
+            at(24.0, 10.0, 28.0),
+            at(8.0, 13.0, 28.0),
+        ]);
+        old.faces
+            .push(AddedFace::new(GRAVEL, [base + 2, base, base + 1, base + 900], None).to_bytes());
+        let face = old.faces.len() - 1;
+        let mut new = field(2, 10.0);
+        let carried = carry_work(
+            &old,
+            &nothing_skipped,
+            &reference,
+            (GROUND, GROUND),
+            &mut new,
+        );
+        assert_eq!(carried.faces, 1);
+        assert!(
+            carried
+                .unplaced
+                .iter()
+                .any(|line| line.contains(&format!("face {face} (at"))
+                    && line.contains("kept as a triangle")),
             "{:?}",
             carried.unplaced
         );

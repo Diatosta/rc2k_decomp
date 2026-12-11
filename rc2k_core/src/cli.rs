@@ -323,6 +323,24 @@ pub const SWITCHES: &[Switch] = &[
         Group::Machine,
     ),
     switch(
+        "--measure-stage",
+        Some("<file>"),
+        "with --stage and --mode single: drive the stage with the computer driver, with no window or sound and on a clock of its own, write its times at the splits and the finish into the file, and end (what the stage editor's \"Measure with the game's driver\" starts)",
+        Group::Machine,
+    ),
+    switch(
+        "--stage-id",
+        Some("<id>"),
+        "with --measure-stage and --only-mod: the stage of that mod to drive (its folder's name in stages/); the run lists it as the first stage of a rally of its own, so --stage 7-1 chooses it",
+        Group::Machine,
+    ),
+    switch(
+        "--only-mod",
+        Some("<id>"),
+        "only that mod is in force for this run, whatever the mods page says (it is not changed)",
+        Group::Machine,
+    ),
+    switch(
         "--instance",
         Some("<1 .. 8>"),
         "run as that instance of this folder, beside the others: its own var and savedata folders (instances/<n>/, the first start copying var), log and lock; --instance 1 is the folder's own",

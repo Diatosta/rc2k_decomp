@@ -30,6 +30,10 @@ mod give;
 #[cfg(debug_ui)]
 mod greyed;
 #[cfg(debug_ui)]
+mod height_offer;
+#[cfg(debug_ui)]
+mod height_strip;
+#[cfg(debug_ui)]
 mod help;
 #[cfg(debug_ui)]
 mod hint;
@@ -61,6 +65,8 @@ mod lines_tie_ui;
 mod list;
 pub mod load;
 #[cfg(debug_ui)]
+mod measure_ui;
+#[cfg(debug_ui)]
 mod menu_picture;
 #[cfg(debug_ui)]
 mod mod_overlays;
@@ -72,6 +78,8 @@ mod mod_ui;
 mod mode;
 #[cfg(debug_ui)]
 mod objects;
+#[cfg(debug_ui)]
+mod objects_ui;
 #[cfg(debug_ui)]
 mod outliner;
 #[cfg(debug_ui)]
@@ -100,6 +108,10 @@ mod rallies_ui;
 mod road_job;
 #[cfg(debug_ui)]
 mod road_preview;
+#[cfg(debug_ui)]
+mod steps;
+#[cfg(debug_ui)]
+mod test_drive;
 // Only the remote test driver asks the editor questions.
 #[cfg(all(debug_ui, feature = "remote"))]
 mod probe;
@@ -109,6 +121,7 @@ mod problem_spot;
 mod program;
 #[cfg(debug_ui)]
 mod reference_images;
+#[cfg(debug_ui)]
 pub mod reference_move;
 #[cfg(debug_ui)]
 mod reference_scene;
@@ -136,6 +149,8 @@ mod thumbs;
 mod tool_ui;
 #[cfg(debug_ui)]
 mod tour;
+#[cfg(debug_ui)]
+mod value_field;
 #[cfg(debug_ui)]
 mod views;
 #[cfg(debug_ui)]

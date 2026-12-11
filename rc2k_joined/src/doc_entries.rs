@@ -8,7 +8,7 @@
 //! where the builder made it along the road (`face_text`, `parse_face`).
 
 use crate::Direction;
-use crate::course_joins::{ALL_ENDS, Ends, ends_word};
+use crate::course_joins::{self, ALL_ENDS, Ends, REPEAT_STEP, ends_word};
 use crate::join_doc::{Entry, JoinEntries};
 use crate::join_edit::{
     ANY_KIND, AnchorText, CornerLightText, CornerRefText, CornerText, FaceRef, FacesOverText,
@@ -18,6 +18,7 @@ use crate::join_edit::{
 use crate::joins::{
     GroundText, LightText, ObjectText, PictureText, RunText, SideText, TreeWallText,
 };
+use crate::stage_names::{self, MOST_STAGE_TEXT_CHARS};
 use rc2k_program::editor::entry::{
     EntryKind, Field, FieldType, Phase, Value, decode_payload, encode_payload,
 };
@@ -109,12 +110,17 @@ pub const F_TEXTURE_RECORD: u16 = 53;
 /// The second stage of the join an entry belongs to, and the ends the join joins (`finish_start`,
 /// `start_finish`, `finish_finish`, `start_start`: the end of the first stage it leaves at and the
 /// end of the second it enters at). An entry that has neither names its join by its first stage
-/// alone, as the documents did before a course could drive a stage backwards or twice.
+/// alone: the form of a course that takes each stage once, going one way.
 pub const F_JOIN_TO: u16 = 54;
 pub const F_JOIN_ENDS: u16 = 55;
-/// The highest stage number a join may be named by (the game's stages are 1 to 99; a stage of a
-/// mod has its place in the course from `program::MOD_STAGE_NUMBER_FROM`).
-const MOST_STAGE_NUMBER: i32 = 200;
+/// A stage of a mod named by its id: in a document it stands where the number of a stage of the
+/// game is (`join`, `join_to`, `stage`), whose own field is then not there (`stage_names`).
+pub const F_JOIN_ID: u16 = 56;
+pub const F_JOIN_TO_ID: u16 = 57;
+pub const F_STAGE_ID: u16 = 58;
+/// The highest stage number a document names a stage of the game by (a stage of a mod is named by
+/// its id).
+const MOST_STAGE_NUMBER: i32 = 99;
 /// The longest texture record text.
 const TEXTURE_RECORD_CHARS: u16 = 256;
 /// How far from the origin an object may stand, in thousandths of a metre.
@@ -237,21 +243,35 @@ fn kind(id: u16, name: &str, phase: Phase, face_refs: u8, mut fields: Vec<Field>
             field(
                 F_JOIN,
                 "join",
-                "Join (first stage)",
+                "Join (first stage, of the game)",
                 FieldType::Int {
                     min: 1,
                     max: MOST_STAGE_NUMBER,
                 },
-                true,
+                false,
+            ),
+            field(
+                F_JOIN_ID,
+                "join_id",
+                "Join (first stage, of a mod: its id)",
+                text(MOST_STAGE_TEXT_CHARS),
+                false,
             ),
             field(
                 F_JOIN_TO,
                 "join_to",
-                "Join (second stage)",
+                "Join (second stage, of the game)",
                 FieldType::Int {
                     min: 1,
                     max: MOST_STAGE_NUMBER,
                 },
+                false,
+            ),
+            field(
+                F_JOIN_TO_ID,
+                "join_to_id",
+                "Join (second stage, of a mod: its id)",
+                text(MOST_STAGE_TEXT_CHARS),
                 false,
             ),
             field(
@@ -282,12 +302,19 @@ fn stretch() -> Vec<Field> {
         field(
             F_STAGE,
             "stage",
-            "Stage whose end it is at",
+            "Stage whose end it is at (of the game)",
             FieldType::Int {
                 min: 1,
                 max: MOST_STAGE_NUMBER,
             },
-            true,
+            false,
+        ),
+        field(
+            F_STAGE_ID,
+            "stage_id",
+            "Stage whose end it is at (of a mod: its id)",
+            text(MOST_STAGE_TEXT_CHARS),
+            false,
         ),
         field(F_SIDE, "side", "Side", side_type(), true),
         field(
@@ -821,7 +848,7 @@ pub struct JoinTo {
 pub struct DocEntry {
     pub join: u32,
     /// None: the join is the one after stage `join` that the document's way makes
-    /// (`course_joins::legacy_ends`).
+    /// (`course_joins::plain_ends`).
     pub to: Option<JoinTo>,
     pub entry: Entry,
 }
@@ -902,10 +929,14 @@ pub fn face_text(face: &FaceRef) -> Result<String, String> {
             face.centre,
         ) {
             (Some(stage), Some(number), ..) if face.kind == ANY_KIND => {
-                format!("stage {stage} face {number}")
+                format!("stage {} face {number}", stage_names::text_of(stage)?)
             }
             (Some(stage), Some(number), ..) => {
-                format!("stage {stage} face {number} kind {}", face.kind)
+                format!(
+                    "stage {} face {number} kind {}",
+                    stage_names::text_of(stage)?,
+                    face.kind
+                )
             }
             (_, _, Some(at), Some(side), Some(out), Some(up), _) => format!(
                 "at {at} {} out {out} up {up} kind {}",
@@ -968,7 +999,7 @@ impl<'a> Words<'a> {
 fn face_of(w: &mut Words<'_>) -> Result<FaceRef, String> {
     let face = if w.peek_is("stage") {
         w.expect("stage")?;
-        let stage = w.number("the stage")?;
+        let stage = stage_names::tag_of(w.word("the stage")?)?;
         w.expect("face")?;
         let number = w.number("the face")?;
         let kind = if w.peek_is("kind") {
@@ -1127,11 +1158,57 @@ fn push_faces(v: &mut Vec<(u16, Value)>, faces: &[FaceRef]) -> Result<(), String
 
 type Values = Vec<(u16, Value)>;
 
+/// A stage's number as the document holds it: a stage of the game by its number in `number_tag`, a
+/// stage of a mod by its id in `id_tag` (the course in hand names it: `stage_names`).
+fn push_stage(v: &mut Values, number_tag: u16, id_tag: u16, stage: u32) -> Result<(), String> {
+    if stage_names::is_mod_number(course_joins::identity_of(stage)) {
+        v.push((id_tag, Value::Text(stage_names::text_of(stage)?)));
+    } else {
+        v.push((
+            number_tag,
+            Value::Int(i32::try_from(stage).map_err(|_| "a stage's number")?),
+        ));
+    }
+    Ok(())
+}
+
+/// The stage's number a document names in `number_tag` or in `id_tag`, one of the two.
+fn stage_in(v: &[(u16, Value)], number_tag: u16, id_tag: u16, what: &str) -> Result<u32, String> {
+    match (get(v, number_tag), get(v, id_tag)) {
+        (Some(Value::Int(n)), None) => {
+            let n = u32::try_from(*n).map_err(|_| format!("{what} is not a stage's number"))?;
+            if stage_names::is_mod_number(course_joins::identity_of(n)) {
+                return Err(format!(
+                    "{what} is {n}, the number of a stage of a mod: name the stage by its id"
+                ));
+            }
+            Ok(n)
+        }
+        (None, Some(Value::Text(id))) => {
+            let n = stage_names::tag_of(id).map_err(|e| format!("{what}: {e}"))?;
+            if !stage_names::is_mod_number(course_joins::identity_of(n)) {
+                return Err(format!(
+                    "{what} is `{id}`: a stage of the game has a number"
+                ));
+            }
+            if n >= REPEAT_STEP {
+                return Err(format!(
+                    "{what} is `{id}`: a join is of a stage, not of one of its repeats"
+                ));
+            }
+            Ok(n)
+        }
+        (Some(_), Some(_)) => Err(format!("{what} is named twice, by number and by id")),
+        _ => Err(format!("{what} is missing")),
+    }
+}
+
 /// The values of an entry's fields, in the order of the kind's fields.
 pub fn values_of(doc: &DocEntry) -> Result<Values, String> {
-    let mut v: Values = vec![(F_JOIN, Value::Int(doc.join as i32))];
+    let mut v: Values = Vec::new();
+    push_stage(&mut v, F_JOIN, F_JOIN_ID, doc.join)?;
     if let Some(to) = doc.to {
-        v.push((F_JOIN_TO, Value::Int(to.stage as i32)));
+        push_stage(&mut v, F_JOIN_TO, F_JOIN_TO_ID, to.stage)?;
         let at = ALL_ENDS
             .iter()
             .position(|e| *e == to.ends)
@@ -1255,7 +1332,7 @@ pub fn values_of(doc: &DocEntry) -> Result<Values, String> {
             push_faces(&mut v, &f.faces)?;
         }
         Entry::Run(r) => {
-            v.push((F_STAGE, Value::Int(r.stage as i32)));
+            push_stage(&mut v, F_STAGE, F_STAGE_ID, r.stage)?;
             v.push((F_SIDE, side(r.side)));
             v.push(m(F_FROM, r.from)?);
             v.push(m(F_TO, r.to)?);
@@ -1272,7 +1349,7 @@ pub fn values_of(doc: &DocEntry) -> Result<Values, String> {
             }
         }
         Entry::Ground(g) => {
-            v.push((F_STAGE, Value::Int(g.stage as i32)));
+            push_stage(&mut v, F_STAGE, F_STAGE_ID, g.stage)?;
             v.push((F_SIDE, side(g.side)));
             v.push(m(F_FROM, g.from)?);
             v.push(m(F_TO, g.to)?);
@@ -1280,7 +1357,7 @@ pub fn values_of(doc: &DocEntry) -> Result<Values, String> {
             v.push(m(F_LOWER, g.lower)?);
         }
         Entry::TreeWall(w) => {
-            v.push((F_STAGE, Value::Int(w.stage as i32)));
+            push_stage(&mut v, F_STAGE, F_STAGE_ID, w.stage)?;
             v.push((F_SIDE, side(w.side)));
             v.push(m(F_FROM, w.from)?);
             v.push(m(F_TO, w.to)?);
@@ -1308,7 +1385,7 @@ pub fn values_of(doc: &DocEntry) -> Result<Values, String> {
             }
         }
         Entry::Light(l) => {
-            v.push((F_STAGE, Value::Int(l.stage as i32)));
+            push_stage(&mut v, F_STAGE, F_STAGE_ID, l.stage)?;
             v.push((F_SIDE, side(l.side)));
             v.push(m(F_FROM, l.from)?);
             v.push(m(F_TO, l.to)?);
@@ -1437,11 +1514,12 @@ pub fn decode(id: u16, payload: &[u8]) -> Result<DocEntry, String> {
 
 /// The entry that values of kind `id`'s fields make.
 pub fn from_values(id: u16, v: &[(u16, Value)]) -> Result<DocEntry, String> {
-    let join = u32::try_from(int_of(v, F_JOIN, "the join")?).map_err(|_| "the join")?;
-    let to = match (get(v, F_JOIN_TO), choice_of(v, F_JOIN_ENDS)) {
-        (None, None) => None,
-        (Some(Value::Int(stage)), Some(ends)) => Some(JoinTo {
-            stage: u32::try_from(*stage).map_err(|_| "the join's second stage")?,
+    let join = stage_in(v, F_JOIN, F_JOIN_ID, "the join")?;
+    let has_to = get(v, F_JOIN_TO).is_some() || get(v, F_JOIN_TO_ID).is_some();
+    let to = match (has_to, choice_of(v, F_JOIN_ENDS)) {
+        (false, None) => None,
+        (true, Some(ends)) => Some(JoinTo {
+            stage: stage_in(v, F_JOIN_TO, F_JOIN_TO_ID, "the join's second stage")?,
             ends: *ALL_ENDS.get(usize::from(ends)).ok_or("the join's ends")?,
         }),
         _ => {
@@ -1450,9 +1528,7 @@ pub fn from_values(id: u16, v: &[(u16, Value)]) -> Result<DocEntry, String> {
             );
         }
     };
-    let stage = |v: &[(u16, Value)]| -> Result<u32, String> {
-        u32::try_from(int_of(v, F_STAGE, "the stage")?).map_err(|_| "the stage".to_owned())
-    };
+    let stage = |v: &[(u16, Value)]| stage_in(v, F_STAGE, F_STAGE_ID, "the stage");
     let entry = match id {
         KIND_HIDE => Entry::Hide(parse_face(text_of(v, F_FACE, "the face")?)?),
         KIND_CORNER => Entry::Corner(CornerText {
@@ -2571,5 +2647,72 @@ mod tests {
         // Only one of the two is given: refused.
         let half = text.replace("join_ends = \"start_start\"\n", "");
         assert!(parse_document(&half).is_err());
+    }
+
+    #[test]
+    fn a_mod_stage_is_named_by_its_id_in_the_document_whatever_place_the_course_gives_it() {
+        use crate::course_joins::End;
+        use crate::stage_names::StageNames;
+        let entries = |night: u32| {
+            vec![
+                DocEntry {
+                    join: 41,
+                    to: Some(JoinTo {
+                        stage: night,
+                        ends: [End::Finish, End::Start],
+                    }),
+                    entry: Entry::Hide(stage_face(night + 1000, 7, 3)),
+                },
+                DocEntry {
+                    join: night,
+                    to: None,
+                    entry: Entry::Hide(stage_face(41, 8, 3)),
+                },
+            ]
+        };
+        // `night` is the second place of this course.
+        let here = StageNames::of_course(&[None, Some("night")]).unwrap();
+        let text = here
+            .clone()
+            .in_force(|| document_text(&entries(102)))
+            .unwrap();
+        assert!(text.contains("join_to_id = \"night\""), "{text}");
+        assert!(text.contains("join_id = \"night\""), "{text}");
+        assert!(text.contains("stage night#1 face 7"), "{text}");
+        assert!(!text.contains("102") && !text.contains("1102"), "{text}");
+        assert_eq!(
+            here.in_force(|| parse_document(&text)).unwrap(),
+            entries(102)
+        );
+        // The rally file is reordered: `night` is the fourth place now; the same document reads as
+        // the same stage.
+        let later = StageNames::of_course(&[None, None, None, Some("night")]).unwrap();
+        assert_eq!(
+            later.in_force(|| parse_document(&text)).unwrap(),
+            entries(104)
+        );
+        // A course without that stage refuses the document; so does a reading with no table, and
+        // the number of a mod stage in its old place.
+        let without = StageNames::of_course(&[None, None]).unwrap();
+        let why = without.in_force(|| parse_document(&text)).unwrap_err();
+        assert!(why.contains("night"), "{why}");
+        assert!(parse_document(&text).is_err());
+        let by_number = text.replace("join_id = \"night\"", "join = 102");
+        assert!(by_number.contains("join = 102"));
+        assert!(
+            StageNames::of_course(&[None, Some("night")])
+                .unwrap()
+                .in_force(|| parse_document(&by_number))
+                .is_err(),
+            "a mod stage's number is not a name"
+        );
+        // Both an id and a number for one stage is refused.
+        let twice = text.replace("join_id = \"night\"", "join_id = \"night\"\njoin = 41");
+        assert!(
+            StageNames::of_course(&[None, Some("night")])
+                .unwrap()
+                .in_force(|| parse_document(&twice))
+                .is_err()
+        );
     }
 }

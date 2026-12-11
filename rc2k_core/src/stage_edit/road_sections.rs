@@ -112,12 +112,9 @@ pub struct SideWalk {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kerb_look: Option<Look>,
     /// How the picture over the top fades.
-    #[serde(default)]
     pub fade: Fade,
     /// How the top's and the kerb's pictures are turned against the road.
-    #[serde(default)]
     pub turn: PictureTurn,
-    #[serde(default)]
     pub kerb_turn: PictureTurn,
 }
 
@@ -173,9 +170,7 @@ pub struct RoadSection {
     pub sidewalks: Sidewalks,
     /// The width in millimetres of the flat ground beyond the verge, on the driver's right and on
     /// the left (0 is none).
-    #[serde(default = "default_ground")]
     pub ground_right: i32,
-    #[serde(default = "default_ground")]
     pub ground_left: i32,
     /// How the pictures of the verge, the sidewalks and the ground are turned against the road from
     /// here on.
@@ -184,10 +179,6 @@ pub struct RoadSection {
     /// How the pictures over the road, the verge, the sidewalk's top and the ground fade.
     #[serde(default, skip_serializing_if = "Fades::is_default")]
     pub fades: Fades,
-}
-
-fn default_ground() -> i32 {
-    DEFAULT_GROUND
 }
 
 impl RoadSection {
@@ -488,6 +479,39 @@ impl Along {
             .map(|st| st.ease / EASE_CUTS)
     }
 
+    /// The widest the road's ground reaches from the centre line anywhere in the stretch from the
+    /// way `from` to the way `to` (the sections in force there, and the one an ease is leaving), in
+    /// metres: the half width, the verge, the widest sidewalk and the ground beyond.
+    pub fn widest_reach(&self, from: f64, to: f64) -> f64 {
+        let mut widest = 0.0f64;
+        let mut count = |section: &RoadSection| {
+            let walk = (0..2)
+                .filter(|&n| section.sidewalks.sides.has(n))
+                .map(|n| f64::from(section.walk(n).width))
+                .fold(0.0, f64::max);
+            let reach = f64::from(
+                section.half_width
+                    + section.verge_width
+                    + section.ground_right.max(section.ground_left),
+            ) + walk;
+            widest = widest.max(reach / MM);
+        };
+        let first_end = self.starts.first().map(|st| st.way + st.ease);
+        if first_end.is_none_or(|end| end > from) {
+            count(&self.base);
+        }
+        for (k, st) in self.starts.iter().enumerate() {
+            let end = self
+                .starts
+                .get(k + 1)
+                .map_or(f64::INFINITY, |next| next.way + next.ease);
+            if st.way < to && end > from {
+                count(&st.section);
+            }
+        }
+        widest
+    }
+
     /// The ways the road changes at, ascending: where each section starts and where its ease ends.
     /// A cut across the road is laid at each of them.
     pub fn breaks(&self) -> Vec<f64> {
@@ -542,7 +566,13 @@ impl Along {
             SideCross {
                 present: has_b || (easing && has_a),
                 kerb: mix(ka, kb, t),
-                angle: shown.kerb_angle,
+                // The kerb's angle eases with the measures when the sidewalk goes on through the
+                // section's start; a sidewalk that starts or ends has the angle it has.
+                angle: if has_a && has_b {
+                    mix(f64::from(a.kerb_angle), f64::from(b.kerb_angle), t).round() as i32
+                } else {
+                    shown.kerb_angle
+                },
                 width: mix(wa, wb, t),
                 look: shown.look,
                 kerb_look: shown.kerb_face(),
@@ -906,6 +936,40 @@ mod tests {
         assert_eq!(after.ground, [0.0, 10.0]);
         section.ground_left = 49_000;
         assert!(section.problem("s").unwrap().contains("ground"));
+    }
+
+    #[test]
+    fn the_kerbs_angle_eases_with_the_measures_where_the_sidewalk_goes_on() {
+        let mut section = town();
+        section.sidewalks.kerb_angle = 60;
+        let mut first = town();
+        first.sidewalks.kerb_angle = 90;
+        let along = Along::new(&road(), &[(0.0, first), (100.0, section)]);
+        assert_eq!(along.at(50.0, 50.0).sides[0].angle, 90);
+        let half = along.at(100.0 + EASE / 2.0, 101.0).sides[0].angle;
+        assert!(half < 90 && half > 60, "{half}");
+        assert_eq!(
+            along.at(100.0 + EASE, 100.0 + EASE + 1.0).sides[0].angle,
+            60
+        );
+        // A sidewalk that starts has its own angle from the first cut.
+        let mut bare = town();
+        bare.sidewalks.sides = Sides::None;
+        let along = Along::new(&road(), &[(0.0, bare), (100.0, section)]);
+        assert_eq!(along.at(100.0, 101.0).sides[0].angle, 60);
+    }
+
+    #[test]
+    fn the_widest_reach_is_of_the_sections_in_force() {
+        let mut wide = town();
+        wide.ground_right = 48_000;
+        let along = Along::new(&road(), &[(100.0, wide), (300.0, town())]);
+        // The road's own: 4 + 3 + 32; the town: 5 + 1 + 2 + 32; the wide one: 5 + 1 + 2 + 48.
+        assert_eq!(along.widest_reach(0.0, 50.0), 39.0);
+        assert_eq!(along.widest_reach(150.0, 200.0), 56.0);
+        assert_eq!(along.widest_reach(350.0, 400.0), 40.0);
+        // The ease out of a section still has some of it.
+        assert_eq!(along.widest_reach(300.0 + 1.0, 301.0), 56.0);
     }
 
     #[test]

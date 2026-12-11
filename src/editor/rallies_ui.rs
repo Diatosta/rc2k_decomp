@@ -69,6 +69,8 @@ pub struct State {
     rows: Vec<Row>,
     /// The stages in the mod's folder: name and display name.
     own: Vec<(String, String)>,
+    /// The stages in the mod's folder whose manifest could not be read: name and the reason.
+    own_unread: Vec<(String, String)>,
     draft: Option<Open>,
     new_name: String,
     new_id: String,
@@ -92,6 +94,7 @@ fn reread(editor: &mut Editor) {
     let Ok(id) = ModId::new(&mod_id) else {
         editor.rallies.rows.clear();
         editor.rallies.own.clear();
+        editor.rallies.own_unread.clear();
         editor.rallies.read = Some((mod_id, Instant::now()));
         return;
     };
@@ -102,7 +105,17 @@ fn reread(editor: &mut Editor) {
             id: rally,
         })
         .collect();
-    editor.rallies.own = super::save::read_own_stages(&mod_id);
+    let (own, unread): (Vec<_>, Vec<_>) = super::save::read_own_stages(&mod_id)
+        .into_iter()
+        .partition(|(_, shown)| shown.is_ok());
+    editor.rallies.own = own
+        .into_iter()
+        .filter_map(|(name, shown)| Some((name, shown.ok()?)))
+        .collect();
+    editor.rallies.own_unread = unread
+        .into_iter()
+        .filter_map(|(name, why)| Some((name, why.err()?)))
+        .collect();
     editor.rallies.read = Some((mod_id, Instant::now()));
 }
 
@@ -212,17 +225,23 @@ pub(super) fn body(ui: &Ui, editor: &mut Editor) {
         return;
     };
     ui.text_disabled("Saved into the mod named in the shelf's Mod box.");
+    for (name, why) in &editor.rallies.own_unread {
+        ui.text_colored(
+            PROBLEM,
+            format!("the stage {name} is left out of the list: {why}"),
+        );
+    }
     ui.separator();
     if editor.rallies.draft.is_some() {
         rally(ui, editor, mod_id);
     } else {
-        list(ui, editor, mod_id);
+        list(ui, editor, &mod_id);
     }
     delete_question(ui, editor);
 }
 
 /// The rallies of the mod, and the form for a new one.
-fn list(ui: &Ui, editor: &mut Editor, mod_id: ModId) {
+fn list(ui: &Ui, editor: &mut Editor, mod_id: &ModId) {
     if editor.rallies.rows.is_empty() {
         ui.text_disabled("The mod has no rallies yet.");
     }
@@ -291,21 +310,32 @@ fn list(ui: &Ui, editor: &mut Editor, mod_id: ModId) {
     {
         ui.text_colored(PROBLEM, why);
     }
+    // The stage being edited starts the new rally in its first slot; a rally is never made
+    // and left unsaved, so the one button makes it and saves it when the rally can be saved.
+    let this = this_stage(editor, mod_id);
+    let this_held = this.as_ref().is_some_and(|this| {
+        Stages::of(editor, mod_id.clone())
+            .held()
+            .iter()
+            .any(|id| Place::Mod(id.clone()) == *this)
+    });
     let go = super::greyed::unless(ui, problem.as_deref(), || {
-        ui.button_with_size("Make the rally", [ui.content_region_avail()[0], 0.0])
+        ui.button_with_size(
+            if this_held {
+                "Make and save the rally"
+            } else {
+                "Make the rally"
+            },
+            [ui.content_region_avail()[0], 0.0],
+        )
     });
     if go {
         let mut draft = Draft::new(&editor.rallies.new_id, editor.rallies.new_name.trim());
         // The stage being edited is the rally's first, once the mod holds it.
-        if let Some(this) = this_stage(editor, &mod_id)
-            && Stages::of(editor, mod_id.clone())
-                .held()
-                .iter()
-                .any(|id| Place::Mod(id.clone()) == this)
-        {
+        if this_held && let Some(this) = this {
             draft.push(this);
         }
-        editor.rallies.slot = 0;
+        editor.rallies.slot = draft.filled().min(STAGES - 1);
         editor.rallies.filter.clear();
         editor.rallies.draft = Some(Open {
             saved: Draft::new("", ""),
@@ -316,6 +346,9 @@ fn list(ui: &Ui, editor: &mut Editor, mod_id: ModId) {
         editor.rallies.new_name.clear();
         editor.rallies.new_id.clear();
         editor.rallies.id_typed = false;
+        if this_held {
+            save_now_or_ask(editor);
+        }
     }
 }
 
@@ -353,8 +386,8 @@ fn rally(ui: &Ui, editor: &mut Editor, mod_id: ModId) {
     let size = ui.current_font_size();
     for (k, (label, hint)) in [
         ("Rivals##arcade_rivals", "1 to 89"),
-        ("Pace of the first##arcade_first", "0.5 to 1"),
-        ("Pace of the last##arcade_last", "0.5 to 1"),
+        ("Pace of the first##arcade_first", "0.6 to 1"),
+        ("Pace of the last##arcade_last", "0.6 to 1"),
     ]
     .into_iter()
     .enumerate()

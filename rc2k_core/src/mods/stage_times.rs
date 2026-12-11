@@ -115,6 +115,21 @@ fn rising_problem(what: &str, row: &[u32]) -> Option<String> {
     None
 }
 
+/// Four class times that do not rise from the fastest class to the slowest.
+fn class_order_problem(class: &[u32; 4]) -> Option<String> {
+    (1..class.len())
+        .find(|&c| class[c] <= class[c - 1])
+        .map(|c| {
+            format!(
+                "`class`: class {} ({}) is not after class {} ({}): the class times rise from the fastest class to the slowest",
+                c + 1,
+                class[c],
+                c,
+                class[c - 1]
+            )
+        })
+}
+
 impl StageTimes {
     /// The times a manifest's `[times]` table sets, checked; the reason when they are not a
     /// stage's.
@@ -147,6 +162,9 @@ impl StageTimes {
                 if let Some(why) = time_problem(&format!("`class`, class {}", c + 1), t) {
                     return Err(why);
                 }
+            }
+            if let Some(why) = class_order_problem(&class) {
+                return Err(why);
             }
         }
         if let Some(fastest) = &self.fastest
@@ -315,6 +333,27 @@ pub fn fit(time: u32, base_hundredths: u32, length_m: u32) -> u32 {
     fitted.clamp(u64::from(least), u64::from(*TIME.end())) as u32
 }
 
+/// A made-up best time (a game stage's class time plus the fixed slack) of a stage of another length:
+/// the slack is the one for the base stage's length, so the stage has the slack of the same pace
+/// over its own. A stage with no length of its own keeps `time`.
+pub fn fit_made_up(time: u32, slack: u32, base_hundredths: u32, length_m: Option<u32>) -> u32 {
+    let Some(length_m) = length_m else {
+        return time;
+    };
+    let fitted =
+        i64::from(time) + i64::from(fit(slack, base_hundredths, length_m)) - i64::from(slack);
+    fitted.clamp(0, i64::from(u32::MAX)) as u32
+}
+
+/// Whether the times a stage sets for each timed place from its start (`StageTimes::places`) are
+/// laid in the table of stage set `set` (0 .. 3: the first group's stage page, the second's, then
+/// the times a race of each group sets) for the stage a rally lists as `listed`: only where the
+/// stage is driven the way the road was built, because the timed places of the reversed road are
+/// not those counted from the start. The other tables have the class times' fitted ones.
+pub fn per_place_in_set(listed: super::rally::Direction, set: usize) -> bool {
+    super::rally::direction_in_group(listed, set as u32) == 0
+}
+
 /// The four class times a stage has: its own `class`, else the base's fitted to its length (the
 /// base's when it sets no length).
 pub fn class_times(
@@ -389,6 +428,15 @@ pub fn rival_table(set: &StageTimes, places: usize) -> Result<Option<Vec<Vec<u32
         }
         table[r.rival as usize] = r.at.clone();
     }
+    // The rivals are in finishing order: the list's ten best times are the first ten rows.
+    if let Some(k) = (1..table.len()).find(|&k| table[k].last() < table[k - 1].last()) {
+        return Err(format!(
+            "rival {k}'s finish ({}) is before rival {}'s ({}): the rivals' finishes rise from the fastest rival to the slowest, so move or change the rows set by hand",
+            table[k].last().copied().unwrap_or(0),
+            k - 1,
+            table[k - 1].last().copied().unwrap_or(0)
+        ));
+    }
     Ok(Some(table))
 }
 
@@ -419,6 +467,27 @@ mod tests {
     }
 
     #[test]
+    fn the_made_up_slack_follows_the_stages_length() {
+        // A stage of the base's length, or of none, keeps its time; a longer one gets more slack.
+        assert_eq!(fit_made_up(5000, 24000, 1000, None), 5000);
+        // (Rounded to the nearest hundredth.)
+        assert!(fit_made_up(5000, 24000, 1000, Some(16093)).abs_diff(5000) <= 1);
+        let longer = fit_made_up(5000, 24000, 1000, Some(32187));
+        assert!(longer.abs_diff(5000 + 24000) <= 2, "{longer}");
+    }
+
+    #[test]
+    fn the_per_place_times_go_only_where_the_stage_is_driven_forward() {
+        use super::super::rally::Direction::{Forward, Reverse};
+        // A stage listed forward: the first group's tables (0, 2) have it forward, the second's
+        // (1, 3: the arcade) reversed; a stage listed reverse is the other way round.
+        let forward: Vec<bool> = (0..4).map(|set| per_place_in_set(Forward, set)).collect();
+        assert_eq!(forward, [true, false, true, false]);
+        let reverse: Vec<bool> = (0..4).map(|set| per_place_in_set(Reverse, set)).collect();
+        assert_eq!(reverse, [false, true, false, true]);
+    }
+
+    #[test]
     fn a_time_keeps_its_pace_over_another_length() {
         // A stage of 1200 hundredths of a mile is 19312 m: the same stage is the same time.
         assert_eq!(fit(55100, 1200, 19312), 55100);
@@ -442,6 +511,16 @@ mod tests {
             ..none
         };
         assert_eq!(class_times(&own, base, 1200, Some(9656)), [1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn class_times_must_rise() {
+        let why = |t: &str| parse(t).unwrap_err();
+        assert!(
+            why("class = [5000, 4000, 6000, 7000]").contains("class 2 (4000) is not after class 1")
+        );
+        assert!(why("class = [4000, 5000, 5000, 7000]").contains("class 3"));
+        assert!(parse("class = [4000, 5000, 6000, 7000]").is_ok());
     }
 
     #[test]
@@ -494,13 +573,13 @@ mod tests {
 
     #[test]
     fn the_table_is_the_quick_mode_with_the_rows_laid_over() {
-        let set = parse("fastest = [1500, 3100, 4727]\ngap = 20\n[[rival]]\nrival = 2\nat = [1600, 3300, 5000]\n")
+        let set = parse("fastest = [1500, 3100, 4727]\ngap = 20\n[[rival]]\nrival = 2\nat = [1600, 3300, 4770]\n")
             .unwrap();
         let table = rival_table(&set, 3).unwrap().unwrap();
         assert_eq!(table.len(), RIVALS);
         assert_eq!(table[0], [1500, 3100, 4727]);
         assert_eq!(table[1], [1520, 3120, 4747]);
-        assert_eq!(table[2], [1600, 3300, 5000]);
+        assert_eq!(table[2], [1600, 3300, 4770]);
         assert_eq!(table[89][2], 4727 + 89 * 20);
         // The stage's own count of places must be the file's.
         let why = rival_table(&set, 4).unwrap_err();
@@ -509,5 +588,16 @@ mod tests {
         let set = parse("fastest = [12000]").unwrap();
         assert_eq!(rival_table(&set, 1).unwrap().unwrap()[1], [13000]);
         assert_eq!(rival_table(&StageTimes::default(), 3).unwrap(), None);
+        // A row set by hand whose finish passes the next rival's is refused.
+        let set = parse("fastest = [1500, 3100, 4727]\ngap = 20\n[[rival]]\nrival = 2\nat = [1600, 3300, 6000]\n")
+            .unwrap();
+        let why = rival_table(&set, 3).unwrap_err();
+        assert!(
+            why.contains("rival 3's finish (4787) is before rival 2's (6000)"),
+            "{why}"
+        );
+        // The same finish as the next is allowed (a gap of 0 gives that too).
+        let set = parse("fastest = [1500, 3100, 4727]\ngap = 0").unwrap();
+        assert!(rival_table(&set, 3).is_ok());
     }
 }

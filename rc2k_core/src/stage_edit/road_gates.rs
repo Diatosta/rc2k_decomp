@@ -33,8 +33,8 @@ pub struct GateKit {
 }
 
 /// The posts of a stage whose route is `image`'s, for a road `half_width` millimetres wide: two at
-/// each timed place, standing on the road's level. The count of the posts laid. Refused when they
-/// would make more faces than a course holds.
+/// each timed place, standing on the road's level. The count of the posts laid. Refused when a
+/// timed place has no heading, or when they would make more faces than a course holds.
 pub fn place(image: &mut CourseImage, kit: &GateKit, half_width: i32) -> Result<usize, EditError> {
     let chain = route(image, CHAIN);
     let timed: Vec<usize> = (0..chain.len())
@@ -57,7 +57,12 @@ pub fn place(image: &mut CourseImage, kit: &GateKit, half_width: i32) -> Result<
         );
         let length = (dx * dx + dz * dz).sqrt();
         if length == 0.0 {
-            continue;
+            return Err(EditError::new(format!(
+                "the gate at timed place {} of the route (the start is 1; at x {:.1} m, z {:.1} m) has no heading: the route's markers before and after it are at one point, so its gate cannot be turned along the road; move the road's points apart there or take the gates off",
+                n + 1,
+                f64::from(here[0]) / f64::from(UNIT),
+                f64::from(here[2]) / f64::from(UNIT)
+            )));
         }
         let (tx, tz) = (dx / length, dz / length);
         let last = n + 1 == timed.len();
@@ -103,4 +108,65 @@ pub fn place(image: &mut CourseImage, kit: &GateKit, half_width: i32) -> Result<
         image.faces.push(record);
     }
     Ok(count)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stage_edit::check::{FIRST, NEXT};
+    use crate::stage_edit::image::{FACE, HEADER, MARKER};
+
+    /// A route of markers at the given points, all timed, each naming the next.
+    fn route_image(points: &[Point]) -> CourseImage {
+        let mut image = CourseImage {
+            header: [0; HEADER],
+            points: points.to_vec(),
+            faces: Vec::new(),
+        };
+        for k in 0..points.len() {
+            let mut face = [0u8; FACE];
+            face[0] = MARKER;
+            face[1] = CHAIN;
+            face[4..8].copy_from_slice(&(k as u32).to_le_bytes());
+            face[NEXT..NEXT + 4].copy_from_slice(&(k as u32 + 1).to_le_bytes());
+            face[CHECK] = if k == 0 { FIRST } else { TIMED };
+            image.faces.push(face);
+        }
+        image
+    }
+
+    fn kit() -> GateKit {
+        GateKit {
+            start: [0; FACE],
+            split: [0; FACE],
+        }
+    }
+
+    #[test]
+    fn a_gate_with_a_heading_is_laid_and_one_without_is_refused_with_its_place() {
+        let m = UNIT;
+        let mut apart = route_image(&[[0, 0, 0], [0, 0, 10 * m], [0, 0, 20 * m]]);
+        assert_eq!(place(&mut apart, &kit(), 5000), Ok(4));
+        // The markers before and after the middle timed place are at one point.
+        let mut same = route_image(&[[0, 0, 0], [0, 0, 10 * m], [0, 0, 0]]);
+        let why = place(&mut same, &kit(), 5000).unwrap_err().0;
+        assert!(
+            why.contains("timed place 1") && why.contains("z 10.0 m"),
+            "{why}"
+        );
+    }
+
+    /// A course that would hold more faces than the game allows is refused, with nothing laid.
+    #[test]
+    fn posts_that_would_overfill_the_course_are_refused() {
+        let m = UNIT;
+        let mut image = route_image(&[[0, 0, 0], [0, 0, 10 * m], [0, 0, 20 * m]]);
+        while image.faces.len() + 2 <= MOST_FACES {
+            image.faces.push([0u8; FACE]);
+        }
+        let faces = image.faces.len();
+        let why = place(&mut image, &kit(), 5000).unwrap_err();
+        assert!(why.0.contains("faces"), "{}", why.0);
+        assert_eq!(image.faces.len(), faces);
+    }
 }

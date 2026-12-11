@@ -291,7 +291,9 @@ impl Files for BuilderFiles {
             crate::program_log::log(&format!(
                 "race::program_course: the edit lists of stage {stage} do not fit its course: {why}"
             ));
-            FileError::NotFound
+            FileError::Failed(format!(
+                "the edit lists of stage {stage} do not fit its course: {why}"
+            ))
         })?;
         if edited.len() as u64 > most {
             return Err(FileError::TooBig);

@@ -2,6 +2,7 @@
 //! there) gets the stage's edit list, or, for a stage of the mod's own, its course file. A mod that
 //! is an archive is refused: archives are read, never written.
 
+use crate::files::write_file::{GroupStep, write_group_atomic};
 use rc2k_core::mods::id::ModId;
 use rc2k_core::mods::overlay::FOLDER;
 use rc2k_core::mods::stage::{self, StageDef, StageDetails};
@@ -24,6 +25,38 @@ static WROTE: AtomicBool = AtomicBool::new(false);
 /// then (`mods::rescan`).
 pub fn take_wrote() -> bool {
     WROTE.swap(false, Ordering::Relaxed)
+}
+
+/// The mods to switch on when the mods are next read (their ids): those the editor made, being
+/// only what the player just made, and those the player asked the editor to switch on.
+static SWITCH_ON: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// The mod `id` is to be switched on when the mods are next read.
+pub(super) fn switch_on_when_read(id: &str) {
+    let mut ids = SWITCH_ON
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if !ids.iter().any(|m| m == id) {
+        ids.push(id.to_owned());
+    }
+}
+
+/// The mods to switch on, taken: asked once, when the mods are read.
+pub fn take_switch_on() -> Vec<String> {
+    std::mem::take(
+        &mut *SWITCH_ON
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    )
+}
+
+/// Whether the mod `id` is to be switched on when the mods are next read.
+pub(super) fn switch_on_pending(id: &str) -> bool {
+    SWITCH_ON
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .iter()
+        .any(|m| m == id)
 }
 
 /// The most bytes of a mod's own file of play data the editor reads whole (a course).
@@ -127,6 +160,7 @@ pub(super) fn open_mod(mod_id: &str) -> Result<Opened, String> {
             .and_then(|()| write_atomic(&manifest, manifest_text(&id)))
             .map_err(|e| format!("mods/{id} cannot be made: {e}"))?;
         made = true;
+        switch_on_when_read(id.as_str());
     }
     Ok(Opened {
         id,
@@ -139,7 +173,7 @@ pub(super) fn open_mod(mod_id: &str) -> Result<Opened, String> {
 /// What the player is told after a save, about when the game sees it.
 fn seen_note(made: bool) -> &'static str {
     if made {
-        " (a new mod, off: switch it on in the options' mods page)"
+        " (a new mod, switched on: the game sees it when the editor is closed)"
     } else {
         " (the game sees it when the editor is closed)"
     }
@@ -214,41 +248,80 @@ pub fn save_stage(
     }
     std::fs::create_dir_all(&stage_folder)
         .map_err(|e| format!("{}: {e}", stage_folder.display()))?;
-    // A manifest the player wrote by hand is kept unless what it says differs from the editor's.
+    // A manifest the player wrote by hand is kept unless what it says differs from the editor's;
+    // one that cannot be read is not written over.
     let manifest_file = stage_folder.join(stage::MANIFEST);
-    let held = read_text_limited(&manifest_file, rc2k_core::mods::MOST_TEXT_BYTES as u64)
-        .ok()
-        .and_then(|text| StageDef::parse(&id, name, &text).ok());
-    if held.as_ref() != Some(&wanted) {
-        write_atomic(&manifest_file, manifest)
+    let held = if manifest_file.exists() {
+        let text = read_text_limited(&manifest_file, rc2k_core::mods::MOST_TEXT_BYTES as u64)
             .map_err(|e| format!("{}: {e}", manifest_file.display()))?;
+        let held = StageDef::parse(&id, name, &text)
+            .map_err(|e| format!("{} is not saved over: {e}", manifest_file.display()))?;
+        Some(held)
+    } else {
+        None
+    };
+    let lines_folder = folder.join(LINES_FOLDER).join(name);
+    // Every file is made beside its place first and they take their places together, the course
+    // first: a save that cannot finish changes nothing, and one a rename stops leaves the new
+    // course with the old lines, which the next open reports, never new lines with an old course.
+    let mut steps = vec![(stage_folder.join(stage::COURSE), GroupStep::Write(course))];
+    if held.as_ref() != Some(&wanted) {
+        steps.push((
+            stage_folder.join(stage::MANIFEST),
+            GroupStep::Write(manifest.as_bytes()),
+        ));
     }
-    write_lines(&folder.join(LINES_FOLDER).join(name), lines)?;
+    let lines_text;
+    match lines {
+        LinesSave::Write(side) => {
+            std::fs::create_dir_all(&lines_folder)
+                .map_err(|e| format!("{}: {e}", lines_folder.display()))?;
+            // The first line is the check number of the course the pair goes with.
+            lines_text = format!("# check {}\n{}", side.check, side.list);
+            steps.push((lines_folder.join(LINES_BASE), GroupStep::Write(&side.base)));
+            steps.push((
+                lines_folder.join(LINES_FILE),
+                GroupStep::Write(lines_text.as_bytes()),
+            ));
+            steps.push((
+                lines_folder.join(LINES_LAID),
+                side.laid
+                    .as_deref()
+                    .map_or(GroupStep::Remove, GroupStep::Write),
+            ));
+        }
+        LinesSave::Remove => {
+            for file in [LINES_BASE, LINES_FILE, LINES_LAID] {
+                steps.push((lines_folder.join(file), GroupStep::Remove));
+            }
+        }
+        LinesSave::Keep => {}
+    }
     if let Some(map) = map {
         // The stage's own route map (a stage with none is shown the base stage's).
-        let file = stage_folder.join(stage::MAP);
-        write_atomic(&file, map).map_err(|e| format!("{}: {e}", file.display()))?;
+        steps.push((stage_folder.join(stage::MAP), GroupStep::Write(map)));
     }
-    // The course goes last: the lines and the manifest are those that pair with it, so a save that
-    // stops earlier leaves the old course with its old lines, never a new course with old lines
-    // (which applying again would double).
-    let course_file = stage_folder.join(stage::COURSE);
-    write_atomic(&course_file, course).map_err(|e| format!("{}: {e}", course_file.display()))?;
+    let steps: Vec<_> = steps.iter().map(|(p, s)| (p.as_path(), *s)).collect();
+    write_group_atomic(&steps).map_err(|e| e.to_string())?;
     WROTE.store(true, Ordering::Relaxed);
     // The sizes are for the log; the line tells the player what was kept.
     crate::program_log::log(&format!(
         "editor: stage {id}:{name} (made from stage {}) saved: course {} bytes, lines {} bytes, map {} bytes",
         super::words::stage(base),
         course.len(),
-        lines.map_or(0, |l| l.base.len() + l.list.len()),
+        match lines {
+            LinesSave::Write(l) => l.base.len() + l.list.len(),
+            LinesSave::Remove | LinesSave::Keep => 0,
+        },
         map.map_or(0, <[u8]>::len)
     ));
     Ok(format!(
         "saved the stage {id}:{name} in mods/{id}{}{}{}",
-        if lines.is_some() {
-            ", with its lines kept"
-        } else {
-            ""
+        match lines {
+            LinesSave::Write(_) => ", with its lines kept",
+            LinesSave::Remove => "",
+            LinesSave::Keep =>
+                ", its lines on the disk (which could not be opened) left as they are",
         },
         if map.is_some() {
             ", and its route map"
@@ -259,13 +332,25 @@ pub fn save_stage(
     ))
 }
 
+/// What a save does with the lines kept beside a stage's course.
+#[derive(Clone, Copy)]
+pub enum LinesSave<'a> {
+    /// These lines are written (and replace the earlier ones).
+    Write(&'a Sidecar),
+    /// The stage has no lines: an earlier pair is taken away.
+    Remove,
+    /// The lines on the disk could not be opened (the player has not chosen what to do with
+    /// them): they are left as they are.
+    Keep,
+}
+
 /// What a stage of a mod is saved with besides its names.
 #[derive(Clone, Copy)]
 pub struct StageFiles<'a> {
     /// The whole course file.
     pub course: &'a [u8],
-    /// The lines kept beside the course.
-    pub lines: Option<&'a Sidecar>,
+    /// What becomes of the lines kept beside the course.
+    pub lines: LinesSave<'a>,
     /// The stage's own route map (`map.sq`), when it has one.
     pub map: Option<&'a [u8]>,
     /// What the stage's manifest sets over its base stage's.
@@ -307,33 +392,6 @@ const LINES_LAID: &str = "lines.laid";
 /// The file that has the edit list over it, after a first line with the check number of the stage's
 /// course.
 const LINES_FILE: &str = "lines.toml";
-
-/// The lines of a stage written into its folder, or an earlier pair taken away when there are none.
-fn write_lines(stage_folder: &std::path::Path, lines: Option<&Sidecar>) -> Result<(), String> {
-    let (base, file) = (stage_folder.join(LINES_BASE), stage_folder.join(LINES_FILE));
-    let laid = stage_folder.join(LINES_LAID);
-    let Some(side) = lines else {
-        for path in [&base, &file, &laid] {
-            if path.exists() {
-                std::fs::remove_file(path).map_err(|e| format!("{}: {e}", path.display()))?;
-            }
-        }
-        return Ok(());
-    };
-    // The first line is the check number of the course the pair goes with; the rest is the list.
-    let text = format!("# check {}\n{}", side.check, side.list);
-    std::fs::create_dir_all(stage_folder)
-        .and_then(|()| write_atomic(&base, &side.base))
-        .and_then(|()| write_atomic(&file, text))
-        .map_err(|e| format!("{}: {e}", stage_folder.display()))?;
-    match &side.laid {
-        Some(bytes) => write_atomic(&laid, bytes).map_err(|e| format!("{}: {e}", laid.display())),
-        None if laid.exists() => {
-            std::fs::remove_file(&laid).map_err(|e| format!("{}: {e}", laid.display()))
-        }
-        None => Ok(()),
-    }
-}
 
 /// The lines kept beside the stage `name` of the mod `mod_id`, if it has any. Refused, with the
 /// reason, a pair that cannot be read.
@@ -419,8 +477,12 @@ pub fn save_stage_picture(
 /// Whether the stage's folder in the mod `mod_id` holds `file`. Refused: the stage is not saved in the
 /// mod yet.
 pub fn stage_file_exists(mod_id: &str, stage_name: &str, file: &str) -> Result<bool, String> {
-    let Opened { folder, .. } = open_mod(mod_id)?;
-    let stage_folder = folder.join("stages").join(stage_name);
+    // Only looked at: a mod that is not there is not made for the question.
+    let id = ModId::new(mod_id).map_err(|e| format!("the mod's name: {e}"))?;
+    let stage_folder = mods_root()?
+        .join(id.to_string())
+        .join("stages")
+        .join(stage_name);
     if !stage_folder.is_dir() {
         return Err(format!(
             "the stage {stage_name} is not saved in mods/{mod_id} yet: save it first"
@@ -429,17 +491,24 @@ pub fn stage_file_exists(mod_id: &str, stage_name: &str, file: &str) -> Result<b
     Ok(stage_folder.join(file).is_file())
 }
 
-/// A file of the stage's folder in the mod `mod_id` written (its menu picture, its route map).
-pub fn save_stage_file(
+/// Files of the stage's folder in the mod `mod_id` written together (its menu picture and its route
+/// map): all take their places, or none does.
+pub fn save_stage_files(
     mod_id: &str,
     stage_name: &str,
-    file: &str,
-    bytes: &[u8],
+    files: &[(&str, &[u8])],
 ) -> Result<(), String> {
-    stage_file_exists(mod_id, stage_name, file)?;
+    for (file, _) in files {
+        stage_file_exists(mod_id, stage_name, file)?;
+    }
     let Opened { folder, .. } = open_mod(mod_id)?;
-    let path = folder.join("stages").join(stage_name).join(file);
-    write_atomic(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    let stage_folder = folder.join("stages").join(stage_name);
+    let steps: Vec<_> = files
+        .iter()
+        .map(|(file, bytes)| (stage_folder.join(file), GroupStep::Write(bytes)))
+        .collect();
+    let steps: Vec<_> = steps.iter().map(|(p, s)| (p.as_path(), *s)).collect();
+    write_group_atomic(&steps).map_err(|e| e.to_string())?;
     WROTE.store(true, Ordering::Relaxed);
     // The stage page may hold the old picture.
     crate::menu::route_page::forget_menu_pictures();
@@ -564,8 +633,9 @@ pub(super) fn read_rally_files(mod_id: &str) -> Vec<(String, Result<String, Stri
 }
 
 /// The stages the mod `mod_id` holds in its `stages/` folder, read from the files whether the mod
-/// is switched on or not: each stage's name inside the mod and its display name.
-pub(super) fn read_own_stages(mod_id: &str) -> Vec<(String, String)> {
+/// is switched on or not: each stage's name inside the mod and its display name, or why its
+/// manifest could not be read.
+pub(super) fn read_own_stages(mod_id: &str) -> Vec<(String, Result<String, String>)> {
     let (Ok(id), Ok(root)) = (ModId::new(mod_id), mods_root()) else {
         return Vec::new();
     };
@@ -573,20 +643,21 @@ pub(super) fn read_own_stages(mod_id: &str) -> Vec<(String, String)> {
     let Ok(entries) = std::fs::read_dir(&folder) else {
         return Vec::new();
     };
-    let mut found: Vec<(String, String)> = entries
+    let mut found: Vec<(String, Result<String, String>)> = entries
         .filter_map(Result::ok)
         .filter_map(|entry| {
             let name = entry.file_name().into_string().ok()?;
-            let text = read_text_limited(
-                &entry.path().join(stage::MANIFEST),
-                rc2k_core::mods::MOST_TEXT_BYTES as u64,
-            )
-            .ok()?;
-            let def = StageDef::parse(&id, &name, &text).ok()?;
-            Some((name, def.name))
+            let manifest = entry.path().join(stage::MANIFEST);
+            let def = read_text_limited(&manifest, rc2k_core::mods::MOST_TEXT_BYTES as u64)
+                .map_err(|e| format!("{}: {e}", manifest.display()))
+                .and_then(|text| {
+                    StageDef::parse(&id, &name, &text)
+                        .map_err(|e| format!("{}: {e}", manifest.display()))
+                });
+            Some((name, def.map(|def| def.name)))
         })
         .collect();
-    found.sort();
+    found.sort_by(|a, b| a.0.cmp(&b.0));
     found
 }
 

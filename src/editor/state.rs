@@ -258,7 +258,11 @@ pub enum NewKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewStageForm {
     pub kind: NewKind,
+    /// The stage's folder name: it follows the shown name until the player types one.
     pub name: String,
+    /// The folder name was typed (it no longer follows the shown name).
+    pub name_typed: bool,
+    /// The stage's name as the game shows it: the one name the form asks for.
     pub display: String,
     /// The checkpoints between the start line and the finish line, for a flat stage.
     pub span: i32,
@@ -282,7 +286,8 @@ impl Default for NewStageForm {
     fn default() -> Self {
         Self {
             kind: NewKind::Flat,
-            name: "new-stage".to_owned(),
+            name: rc2k_core::stage_edit::new_stage::folder_name_of("New Stage"),
+            name_typed: false,
             display: "New Stage".to_owned(),
             span: 120,
             create: false,
@@ -327,6 +332,8 @@ pub struct Editor {
     pub details_save: bool,
     /// The menu picture and the minimap of the stage (the Stage details window's buttons).
     pub pictures: super::menu_picture::State,
+    /// The stage's measure with the game's driver (the Stage details window's button).
+    pub measure: super::measure_ui::State,
     /// The course is a new stage's, flat and not yet made into a stage of a mod: saving asks for the
     /// form first.
     pub blank: bool,
@@ -340,6 +347,9 @@ pub struct Editor {
     /// The lines of the stage just saved (kept beside the course `rebase` holds): the editor goes on
     /// with them.
     pub rebase_lines: Option<rc2k_core::stage_edit::line_sidecar::Sidecar>,
+    /// The stage whose lines on the disk could not be opened (they are the player's work and are
+    /// never written over or taken away while they are unread).
+    pub lines_unread: Option<String>,
     /// Lines to apply again once the stage rebuilt by the road line is the editor's course.
     pub reapply_lines: Vec<u32>,
     /// The stage as it was before each road line Apply that is still to be undone, and as it was
@@ -483,6 +493,8 @@ pub struct Editor {
     pub new_corners: Vec<Corner>,
     /// The New object tool: the object it puts down, the way it is turned, the game's objects.
     pub objects: super::objects::ObjectTool,
+    /// The Objects window: its filter and group.
+    pub objects_window: super::objects_ui::ObjectsWindow,
     /// The Lines tool: the line being edited and its chosen points.
     pub lines: super::lines::LineTool,
     /// The place under the mouse (the status bar tells its height).
@@ -608,6 +620,10 @@ pub struct Editor {
     pub outliner: super::outliner::State,
     /// The Rallies window: the rallies of the mod the edits are saved into.
     pub rallies: super::rallies_ui::State,
+    /// The "next step" strip's progress.
+    pub steps: super::steps::State,
+    /// A test drive was asked for: the frame saves, and the editor closes to race the stage.
+    pub test_drive: bool,
     /// The second view (F3).
     pub inset: super::inset::State,
     /// The first-run tour's notes and where the controls they point at were drawn.
@@ -642,6 +658,7 @@ pub struct Panels {
     pub details_at: super::float::Float,
     pub outliner_at: super::float::Float,
     pub rallies_at: super::float::Float,
+    pub objects_at: super::float::Float,
 }
 
 impl Default for Panels {
@@ -663,6 +680,7 @@ impl Default for Panels {
             details_at: Default::default(),
             outliner_at: Default::default(),
             rallies_at: Default::default(),
+            objects_at: Default::default(),
         }
     }
 }

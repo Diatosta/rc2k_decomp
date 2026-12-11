@@ -55,6 +55,8 @@ pub enum ParamKind {
     Place,
     /// The HUD piece the handler draws.
     Piece,
+    /// The race event is for every race.
+    AllRaces,
 }
 
 /// An event. The codes are part of the API and never change or come back.
@@ -187,6 +189,15 @@ impl Event {
             Event::HudFrame => ParamKind::Piece,
             _ => ParamKind::None,
         }
+    }
+
+    /// Whether the event is told of a race (`race.started`, `stage.finished`, `race.finished`,
+    /// `rally.finished`): by default only of the races the program started.
+    pub const fn is_race_event(self) -> bool {
+        matches!(
+            self,
+            Event::RaceStarted | Event::StageFinished | Event::RaceFinished | Event::RallyFinished
+        )
     }
 
     /// Whether events of this kind of program are of the class (no program has events of both).

@@ -35,6 +35,8 @@ pub mod rally_map;
 pub mod road;
 pub mod road_map;
 pub mod sculpt_edit;
+pub mod stage_move;
+pub mod stage_names;
 
 pub(crate) use rc2k_roadkit::RoadPoint;
 pub(crate) use rc2k_roadkit::cut::CUT_FROM;

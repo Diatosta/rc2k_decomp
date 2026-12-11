@@ -92,7 +92,14 @@ pub(super) fn change(settings: UiSettings) {
     };
     store.settings = settings.clone();
     store.dragging = None;
-    if store.refused.is_some() {
+    if let Some(why) = &store.refused {
+        // The change holds for this session; the file is left as it is, and the window says so.
+        if store.problem.is_none() {
+            crate::program_log::log(&format!(
+                "editor: a changed setting is not written (the settings file was refused): {why}"
+            ));
+            store.problem = Some(format!("not written: {why}"));
+        }
         return;
     }
     store.problem = settings
@@ -109,7 +116,7 @@ pub(super) fn change(settings: UiSettings) {
 }
 
 /// The windows' open state as the editor has it now, by the names of `WINDOWS`.
-fn open_windows(editor: &super::state::Editor) -> [(&'static str, bool); 10] {
+fn open_windows(editor: &super::state::Editor) -> [(&'static str, bool); 11] {
     [
         ("item", editor.panels.item),
         ("browser", editor.panels.browser),
@@ -121,6 +128,7 @@ fn open_windows(editor: &super::state::Editor) -> [(&'static str, bool); 10] {
         ("messages", editor.status.window),
         ("paint", editor.paint.open),
         ("rallies", editor.rallies.open),
+        ("objects", editor.objects_window.open),
     ]
 }
 
@@ -138,6 +146,7 @@ pub(super) fn restore(editor: &mut super::state::Editor) {
     editor.status.window = on("messages");
     editor.paint.open = on("paint");
     editor.rallies.open = on("rallies");
+    editor.objects_window.open = on("objects");
 }
 
 /// Keeps the windows' open state in the file when it changed (each frame; a workspace put on
@@ -354,6 +363,16 @@ pub(super) fn group(ui: &Ui) {
         super::hint::tip(
             ui,
             "Tighter spacing between the controls, and the grey help notes shortened to a mark: hover it for the note.",
+        );
+    }
+    let mut strip = !super::steps::hidden();
+    if ui.checkbox("Next-step strip", &mut strip) {
+        super::steps::set_hidden(!strip);
+    }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "The strip along the top of the view for a stage of a mod: road, details, map, rally, mod on, test drive.",
         );
     }
     ui.text_disabled(format!("Text is {:.0} pixels high", ui.current_font_size()));

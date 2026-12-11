@@ -588,7 +588,7 @@ pub fn start() {
         log(&format!("no mods: {why}"));
         Vec::new()
     });
-    let folders: Vec<Folder> = found
+    let mut folders: Vec<Folder> = found
         .into_iter()
         .map(|f| Folder {
             id: f.name,
@@ -599,6 +599,7 @@ pub fn start() {
         })
         .collect();
     let names: Vec<String> = folders.iter().map(|f| f.id.clone()).collect();
+    put_measure_rally(&mut folders);
     // The list is kept whole even when nothing could be read, so saving the options never
     // drops the player's list.
     let list = saved_list().arranged(&names);
@@ -607,8 +608,13 @@ pub fn start() {
     for note in notes {
         log(&note);
     }
-    let chosen = chosen_by(&folders, &list, &values);
-    for row in rows_of(&folders, &list, &chosen.ids, &chosen.left_out) {
+    // A run made for one mod (`--only-mod`) has that one in force; the saved list stays as it was.
+    let in_play = match crate::platform::os::program_switches().only_mod.as_deref() {
+        Some(id) => list.only(id),
+        None => list.clone(),
+    };
+    let chosen = chosen_by(&folders, &in_play, &values);
+    for row in rows_of(&folders, &in_play, &chosen.ids, &chosen.left_out) {
         log(&describe(&row));
     }
     if !chosen.overlay.is_empty() {
@@ -645,6 +651,32 @@ pub fn start() {
     });
     crate::programs::session::reload(specs);
 }
+
+/// A run that measures a stage (`--measure-stage`, `--only-mod <mod> --stage-id <stage>`): the
+/// stage is put first in a rally of its own, the mod's first (the stage choice lists it as 7-1),
+/// since a stage of a mod is raced as a stage of a rally. The mod's folder is not changed.
+fn put_measure_rally(folders: &mut [Folder]) {
+    let switches = crate::platform::os::program_switches();
+    let (Some(mod_id), Some(stage)) = (switches.only_mod.as_deref(), switches.stage_id.as_deref())
+    else {
+        return;
+    };
+    let Some(Ok(accepted)) = folders
+        .iter_mut()
+        .find(|f| f.id == mod_id)
+        .map(|f| &mut f.result)
+    else {
+        return;
+    };
+    let text = format!("name = \"Measure\"\n[[stage]]\nstage = \"{stage}\"\n");
+    match rc2k_core::mods::rally::Rally::parse(&accepted.manifest.id, MEASURE_RALLY, &text) {
+        Ok(rally) => accepted.rallies.insert(0, rally),
+        Err(why) => log(&format!("the rally of the stage to measure: {why}")),
+    }
+}
+
+/// The name of the rally a measure run puts its stage in.
+const MEASURE_RALLY: &str = "measure-run";
 
 /// The archives in force, to read files out of (`read_archived`).
 struct Archives {
@@ -2148,6 +2180,12 @@ pub fn apply_values(o: Owners<'static>) -> Result<(), Refused> {
 /// files were read for is read again, those of a mod whose files are not what they were included.
 /// Nothing while a replay's or a saved game's mods are in force or an event is played.
 pub fn rescan(o: Owners<'static>) -> Result<(), Refused> {
+    rescan_switching_on(o, &[])
+}
+
+/// `rescan`, where the mods of `on` are switched on (the editor made them, and they hold only what
+/// the player just made, or the player asked the editor to switch them on).
+pub fn rescan_switching_on(o: Owners<'static>, on: &[String]) -> Result<(), Refused> {
     {
         let guard = state();
         let Some(s) = guard.as_ref() else {
@@ -2180,7 +2218,7 @@ pub fn rescan(o: Owners<'static>) -> Result<(), Refused> {
         };
         let names: Vec<String> = folders.iter().map(|f| f.id.clone()).collect();
         let content = changed_content(&s.folders, &folders);
-        s.list = s.list.arranged(&names);
+        s.list = s.list.arranged(&names).switched_on(on);
         s.folders = folders;
         let values = resolved_values(&s.folders, &s.saved).0;
         (chosen_by(&s.folders, &s.list, &values), content)

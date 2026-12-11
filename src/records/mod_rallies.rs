@@ -146,13 +146,7 @@ fn made_words(
     // The class times a stage of a mod sets, or the base's fitted to the stage's length
     // (`rc2k_core::mods::stage_times`).
     if let Some(made) = &stage.mod_stage {
-        let base_length = stages
-            .trak_pak
-            .tracks
-            .get(stage.track as usize)
-            .map_or(0, |entry| {
-                entry.get(crate::records::stages_store::TrackField::Length)
-            });
+        let base_length = stages.track_length(stage.track);
         let times = rc2k_core::mods::stage_times::class_times(
             &made.def.details.times,
             original.class_times(),

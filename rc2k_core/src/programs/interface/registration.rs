@@ -42,6 +42,13 @@ pub fn decode_registrations(bytes: &[u8], kind: Kind) -> Result<Registered, Refu
         if let Param::Piece(piece) = &registration.param {
             check_name("a HUD piece", piece)?;
         }
+        if registration.param == Param::AllRaces && !event.is_race_event() {
+            return Err(Refusal::new(format!(
+                "registers {} for all races, which only the race events (race.started, \
+                 stage.finished, race.finished, rally.finished) can be",
+                event.name()
+            )));
+        }
         if !handlers.insert(registration.handler) {
             return Err(Refusal::new(format!(
                 "registers handler {} twice",
@@ -56,6 +63,7 @@ pub fn decode_registrations(bytes: &[u8], kind: Kind) -> Result<Registered, Refu
                     Param::None => "purpose",
                     Param::Place(_) => "place",
                     Param::Piece(_) => "piece",
+                    Param::AllRaces => "purpose",
                 }
             )));
         }
@@ -98,6 +106,8 @@ fn param_key(param: &Param) -> (u8, String) {
         Param::None => (0, String::new()),
         Param::Place(place) => (1, place.name().to_string()),
         Param::Piece(piece) => (2, piece.clone()),
+        // A race event is for the program's own races or for all, not both.
+        Param::AllRaces => (0, String::new()),
     }
 }
 
@@ -178,6 +188,28 @@ mod tests {
             decode_registrations(&bytes(&init), Kind::Interface).is_err(),
             "same place"
         );
+
+        let mut init = good();
+        init.registrations
+            .push(reg(Event::RaceFinished, 8, Param::None));
+        init.registrations
+            .push(reg(Event::RaceFinished, 9, Param::AllRaces));
+        assert!(
+            decode_registrations(&bytes(&init), Kind::Interface).is_err(),
+            "own races and all races of one event"
+        );
+
+        let mut init = good();
+        init.registrations[0].param = Param::AllRaces;
+        assert!(
+            decode_registrations(&bytes(&init), Kind::Interface).is_err(),
+            "all races for a menu event"
+        );
+
+        let mut init = good();
+        init.registrations
+            .push(reg(Event::StageFinished, 8, Param::AllRaces));
+        assert!(decode_registrations(&bytes(&init), Kind::Interface).is_ok());
 
         let mut init = good();
         init.registrations[3].param = Param::Piece("bad name".into());

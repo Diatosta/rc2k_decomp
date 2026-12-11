@@ -1129,6 +1129,17 @@ impl EditList {
 
 #[cfg(test)]
 mod tests {
+    /// A lines file the editor wrote (a road with sections, sidewalks and fades) is read whole, and
+    /// written again it is read as the same lines.
+    #[test]
+    fn a_lines_file_the_editor_wrote_is_read() {
+        let text = include_str!("testdata/amazing_stage_lines.toml");
+        let list = EditList::parse(text).unwrap();
+        assert!(!list.lines.is_empty());
+        let again = EditList::parse(&list.to_text()).unwrap();
+        assert_eq!(again.lines, list.lines);
+    }
+
     use super::super::image::tests::straight;
     use super::super::image::{UNIT, dword};
     use super::*;
