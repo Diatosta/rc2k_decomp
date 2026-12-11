@@ -54,7 +54,7 @@ const TOPICS: [Topic; 21] = [
             Block::Heading("Reference pictures"),
             Block::Bullets(&[
                 "The shelf's \"Reference pictures\" section lists the six sides (front, back, right, left, top, bottom), in any view, the view's own side first and open. Each takes a picture file (PNG, JPEG or PCX; a large one is shrunk to 4096 pixels): a map or a photograph to trace a road from.",
-                "A picture lies on its side's plane and stays where it is in the course: its middle, its width in metres, its turn and its plane are set in its fold-out, each with a typed field and a drag box (drag to change live; Shift finer, Alt faster; Ctrl+click or double-click to type), so that pictures can be lined up from the perspective view. Its opacity is a slider.",
+                "A picture lies on its side's plane and stays where it is in the course: its middle, its width in metres, its turn and its plane are set in its fold-out, each one drag box that also takes a typed number (drag to change live; Shift finer, Alt faster; click without moving or Ctrl+click to type), so that pictures can be lined up from the perspective view. Its opacity is a slider.",
                 "\"In front of the scene\" draws the picture over the scene (under the editor's windows). \"Behind the faces\" draws it in the 3D scene at the far end of the view: the stage's faces hide it and it is seen where no face is (the sky's place), and with the wireframe (Z) on it is seen between the lines. \"Also in perspective\" lays it on its plane (\"Plane at\") in the world in the perspective views, hidden by the faces before it. The opacity counts in all of them.",
                 "The pictures are saved with the edits (Ctrl+S): a file beside the stage's edit list, or the mod's own document of the mode. The picture files are not copied: a path inside the mod's folder is kept relative to it.",
             ]),
@@ -244,7 +244,7 @@ const TOPICS: [Topic; 21] = [
             ),
             Block::Heading("The box at the chosen point"),
             Block::Text(
-                "Choose one point of a road line: a small label beside it in the view says its box is there (F2 opens it, or the Point box button of the Point tab) and the box follows the point. It holds the point's Height, its Bend radius (or, at a square corner or a side road's first point, its Kerb radius) and the Road width from there on (typing a width starts a section at the point). Type a number and press Tab for the next field (the sliders are for the mouse) or Enter to set it; Escape gives the typing up; F2 puts the cursor in the first field. Values are kept to what the road can have, as in the Item panel, whose fields stay. The box stands across the road from the point, away from the road ahead, and stays clear of the panels; a refusal is told in the status line and ringed in the view, not in the box. The x folds the box back into its label; the folded label takes no clicks, so a click on it is a click on the road under it.",
+                "Choose one point of a road line: a small label beside it in the view says its box is there (F2 opens it, or the Point box button of the Point tab) and the box follows the point. It holds the point's Height, its Bend radius (or, at a square corner or a side road's first point, its Kerb radius) and the Road width from there on (typing a width starts a section at the point). Each is a slider that also takes a typed number: drag it, or Ctrl+click it (Tab reaches it too) and type, then press Tab for the next one or Enter to set it (a drag is set when let go); Escape gives the typing up; F2 puts the cursor in the first field. Values are kept to what the road can have, as in the Item panel, whose fields stay. The box stands across the road from the point, away from the road ahead, and stays clear of the panels; a refusal is told in the status line and ringed in the view, not in the box. The x folds the box back into its label; the folded label takes no clicks, so a click on it is a click on the road under it.",
             ),
             Block::Heading("The Junctions row"),
             Block::Text(
@@ -715,6 +715,7 @@ pub(super) fn window(ui: &Ui, editor: &mut Editor, layout: &super::layout::Frame
         (layout.width - size[0]) / 2.0,
         (layout.height - size[1]) / 2.0,
     ];
+    let (at, size) = layout.first_of("help", at, size);
     let (at, put) = layout.place(&editor.panels.help_at, ui, at, Condition::Appearing);
     let (size, grown) = layout.sized(&editor.panels.help_at, size, Condition::Appearing);
     let drawn = ui

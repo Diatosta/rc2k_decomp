@@ -69,6 +69,8 @@ pub struct State {
     rows: Vec<Row>,
     /// The stages in the mod's folder: name and display name.
     own: Vec<(String, String)>,
+    /// The stages in the mod's folder whose manifest could not be read: name and the reason.
+    own_unread: Vec<(String, String)>,
     draft: Option<Open>,
     new_name: String,
     new_id: String,
@@ -92,6 +94,7 @@ fn reread(editor: &mut Editor) {
     let Ok(id) = ModId::new(&mod_id) else {
         editor.rallies.rows.clear();
         editor.rallies.own.clear();
+        editor.rallies.own_unread.clear();
         editor.rallies.read = Some((mod_id, Instant::now()));
         return;
     };
@@ -102,7 +105,17 @@ fn reread(editor: &mut Editor) {
             id: rally,
         })
         .collect();
-    editor.rallies.own = super::save::read_own_stages(&mod_id);
+    let (own, unread): (Vec<_>, Vec<_>) = super::save::read_own_stages(&mod_id)
+        .into_iter()
+        .partition(|(_, shown)| shown.is_ok());
+    editor.rallies.own = own
+        .into_iter()
+        .filter_map(|(name, shown)| Some((name, shown.ok()?)))
+        .collect();
+    editor.rallies.own_unread = unread
+        .into_iter()
+        .filter_map(|(name, why)| Some((name, why.err()?)))
+        .collect();
     editor.rallies.read = Some((mod_id, Instant::now()));
 }
 
@@ -212,6 +225,12 @@ pub(super) fn body(ui: &Ui, editor: &mut Editor) {
         return;
     };
     ui.text_disabled("Saved into the mod named in the shelf's Mod box.");
+    for (name, why) in &editor.rallies.own_unread {
+        ui.text_colored(
+            PROBLEM,
+            format!("the stage {name} is left out of the list: {why}"),
+        );
+    }
     ui.separator();
     if editor.rallies.draft.is_some() {
         rally(ui, editor, mod_id);

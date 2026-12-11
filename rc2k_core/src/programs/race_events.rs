@@ -9,8 +9,6 @@ use rc2k_program::results::{CarResult, Outcome, RETIRED_BROKEN, RETIRED_STOPPED,
 
 /// A stage time and a split are kept in hundredths of a second; a program is told milliseconds.
 const MS_PER_TICK: u32 = 10;
-/// The race's word for a car that crossed the line.
-const CROSSED_THE_LINE: u32 = 2;
 
 /// What one car's end of a race left, as the game holds it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,7 +33,7 @@ pub struct CarEnd {
 pub fn outcome_of(outcome: RaceOutcome, broken: bool) -> (Outcome, u8) {
     match outcome {
         RaceOutcome::Left => (Outcome::Quit, 0),
-        RaceOutcome::Finished(CROSSED_THE_LINE) => (Outcome::Finished, 0),
+        RaceOutcome::CROSSED_THE_LINE => (Outcome::Finished, 0),
         _ if broken => (Outcome::CrashedOut, RETIRED_BROKEN),
         _ => (Outcome::Retired, RETIRED_STOPPED),
     }

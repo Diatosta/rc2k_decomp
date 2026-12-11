@@ -78,7 +78,8 @@ pub(super) fn window(ui: &Ui, editor: &mut Editor, frame: &super::layout::Frame,
     } else {
         Condition::FirstUseEver
     };
-    let (first_at, first_size) = frame.browser_place(editor.panels.shelf, editor.panels.item);
+    let (dock_at, dock_size) = frame.browser_place(editor.panels.shelf, editor.panels.item);
+    let (first_at, first_size) = frame.first_of("objects", dock_at, dock_size);
     let (at, put) = frame.place(&editor.panels.objects_at, ui, first_at, when);
     let (size, grown) = frame.sized(&editor.panels.objects_at, first_size, when);
     let flags = editor.panels.objects_at.flags()

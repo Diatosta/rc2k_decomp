@@ -779,6 +779,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
     // and the list that adds it (and takes away what they cut) over it.
     let mut kept_lines = None;
     let mut lines_note = None;
+    let mut lines_unread = None;
     let mut kept_laid = None;
     if let (Target::Stage(of), Some(mod_id)) = (target, mod_id) {
         let found = super::save::read_lines(mod_id, &of.name);
@@ -790,11 +791,20 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
                     kept_laid = side.laid.clone();
                 }
                 Err(why) => {
-                    lines_note = Some(format!("the stage's lines were not opened: {}", why.0));
+                    lines_note = Some(format!(
+                        "the stage's lines were not opened (a save leaves them on the disk as they are): {}",
+                        why.0
+                    ));
+                    lines_unread = Some(of.name.clone());
                 }
             },
             Ok(None) => {}
-            Err(why) => lines_note = Some(format!("the stage's lines were not opened: {why}")),
+            Err(why) => {
+                lines_note = Some(format!(
+                    "the stage's lines were not opened (a save leaves them on the disk as they are): {why}"
+                ));
+                lines_unread = Some(of.name.clone());
+            }
         }
     }
     let base = Base::of(&image);
@@ -866,11 +876,13 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         details: super::details_ui::State::of(&opening.details),
         details_save: false,
         pictures: Default::default(),
+        measure: Default::default(),
         blank: false,
         fresh_blank: false,
         rebase: None,
         rebase_unpacked: false,
         rebase_lines: None,
+        lines_unread,
         reapply_lines: Vec::new(),
         apply_history: Default::default(),
         road_work_unsaved: false,
@@ -2795,6 +2807,7 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
                 return Ok(());
             }
             super::menu_picture::make(race, editor);
+            super::measure_ui::tick(editor);
             if std::mem::take(&mut editor.details_save) {
                 editor.message = match save_details(editor) {
                     Ok(done) => done,

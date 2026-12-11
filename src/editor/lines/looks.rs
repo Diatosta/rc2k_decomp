@@ -403,10 +403,20 @@ pub(super) fn default_sidewalk_pictures(
         }
     }
     // The grass over the sidewalk: its kind is the game stage's table's, found there.
-    let over_kind = crate::editor::load::stage_prefs_file(from)
-        .ok()
-        .and_then(|prefs| prefs.texture_kinds().get(OVER_FROM).copied())
-        .filter(|&kind| kind != 0);
+    let over_kind = match crate::editor::load::stage_prefs_file(from) {
+        Ok(prefs) => prefs
+            .texture_kinds()
+            .get(OVER_FROM)
+            .copied()
+            .filter(|&kind| kind != 0),
+        Err(why) => {
+            // The sidewalk is made without the grass over it, and the player is told.
+            editor.refuse(format!(
+                "the grass over the sidewalk is left out: the settings of stage {from} cannot be read ({why:?}; see rc2k.log)"
+            ));
+            None
+        }
+    };
     let over = over_kind.and_then(|kind| {
         if slot_of(editor, kind).is_none() {
             crate::editor::run::add_texture(editor, from, OVER_FROM as u32);

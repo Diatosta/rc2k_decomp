@@ -20,6 +20,9 @@ pub(super) fn keep_split_time(
 ) -> Result<(), crate::errors::BadInput> {
     let current = shared.work().current_car as usize;
     let mut car = shared.car_mut();
+    if current == 0 {
+        crate::measure::note_place(car.stage_time);
+    }
     if crate::race::program_course::is_active() {
         crate::race::course_splits::record(current, split, car.stage_time, figure);
         if let Some(cell) = car.split_times.get_mut(split) {

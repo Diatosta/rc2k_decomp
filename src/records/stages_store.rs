@@ -791,6 +791,17 @@ impl rc2k_core::strings::bytes::Bytes for BytesOn<'_> {
 }
 
 impl StageTables {
+    /// The length the stage table has for track `track`, in hundredths of a mile (0 for a track
+    /// the table does not have).
+    pub fn track_length(&self, track: u32) -> u32 {
+        self.trak_pak
+            .tracks
+            .get(track as usize)
+            .map_or(0, |entry| entry.get(TrackField::Length))
+    }
+}
+
+impl StageTables {
     pub const fn new() -> Self {
         let mut events = [EventRecords::new([Record::EMPTY; 7]); 12];
         let mut n = 0;

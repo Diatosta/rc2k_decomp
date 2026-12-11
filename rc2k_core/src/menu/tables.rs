@@ -121,7 +121,7 @@ mod tests {
     // text differs; the list screens' page steps name what the screen is for); every item's words were compared with the numbers the table had before and
     // are the same. It changed again with the graphics page's added items (anisotropic filtering,
     // anti-aliasing and sharp scaling rows, the button to the page's second part) and the buttons
-    // pages' default controls item. The lists' hash is as it was. Then the arcade menu got six
+    // pages' default controls item. The lists' hash did not change. Then the arcade menu got six
     // more items, for the mods' rallies, and the options menu one, the mods' page. It changed again with
     // the video card row's keys (previous and next card), and again with the mods' six arcade items
     // taking Up and Down as the level choice's page steps. Then the rally modes menu got three

@@ -233,6 +233,7 @@ pub(super) fn apply_road(editor: &mut Editor, line: &Line) {
         }
         None => None,
     };
+    let before_failed = output.before_failed;
     let laid = road_apply::lay_from(
         &editor.image,
         &editor.session,
@@ -274,6 +275,11 @@ pub(super) fn apply_road(editor: &mut Editor, line: &Line) {
         road_apply::message(&label, &laid, &finished),
         dropped.note(editor.apply_history.budget())
     );
+    if let Some(why) = before_failed {
+        editor.message.push_str(&format!(
+            " (the roads as they were could not be built, so hand work was told without them and may include what the roads laid: {why})"
+        ));
+    }
     editor.rebase = Some(finished.file);
     editor.road_work_unsaved = true;
     editor.rebase_lines = finished.side;
@@ -384,8 +390,13 @@ pub(super) fn forget_carried(editor: &mut Editor) {
     }
     let count = faces.len();
     let did = editor.session.set_removed(&mut editor.image, &faces, true);
+    let taken = did.is_some();
     said(editor, did, "nothing to take out");
-    editor.message = format!("{count} piece(s) of hand work not placed taken out of the stage");
+    if taken {
+        editor.message = format!(
+            "{count} piece(s) of hand work not placed taken out of the stage (the list is cleared; Ctrl+Z puts the faces back, not the list)"
+        );
+    }
 }
 
 /// The stage as it is now, the way a Save would write it.

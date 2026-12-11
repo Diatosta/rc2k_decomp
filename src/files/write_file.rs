@@ -103,6 +103,80 @@ pub fn write_whole_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Resu
     written
 }
 
+/// What happens to one file of a group written together.
+#[cfg(debug_ui)]
+#[derive(Clone, Copy)]
+pub enum GroupStep<'a> {
+    /// The file takes these bytes.
+    Write(&'a [u8]),
+    /// The file is taken away (nothing happens when it is not there).
+    Remove,
+}
+
+/// Several host files written as one: every new content is first made, and made sure to be on the
+/// disk, in a file beside its place; only when all of them are, they take their places, in the
+/// order given (put the file that the others depend on first), and the removals follow. A failure
+/// while the new contents are made leaves every file as it was; one while they take their places
+/// (a rename the system refuses) leaves the files renamed before it new, and the error names the
+/// file. The folders must be there.
+#[cfg(debug_ui)]
+pub fn write_group_atomic(steps: &[(&std::path::Path, GroupStep<'_>)]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut made: Vec<(std::path::PathBuf, std::path::PathBuf)> = Vec::new();
+    let mut result = Ok(());
+    for (path, step) in steps {
+        let GroupStep::Write(bytes) = step else {
+            continue;
+        };
+        let wrote = temporary_beside(path).and_then(|(mut file, temporary)| {
+            let done = file.write_all(bytes).and_then(|()| file.sync_all());
+            drop(file);
+            match done {
+                Ok(()) => {
+                    made.push((temporary, path.to_path_buf()));
+                    Ok(())
+                }
+                Err(e) => {
+                    let _ = std::fs::remove_file(&temporary);
+                    Err(e)
+                }
+            }
+        });
+        if let Err(e) = wrote {
+            result = Err(std::io::Error::new(
+                e.kind(),
+                format!("{}: {e}", path.display()),
+            ));
+            break;
+        }
+    }
+    if result.is_ok() {
+        for (temporary, path) in &made {
+            if let Err(e) = std::fs::rename(temporary, path) {
+                result = Err(std::io::Error::new(
+                    e.kind(),
+                    format!("{}: {e}", path.display()),
+                ));
+                break;
+            }
+        }
+    }
+    if result.is_err() {
+        // The temporaries still there (all of them, or those after the failed rename) go.
+        for (temporary, _) in &made {
+            let _ = std::fs::remove_file(temporary);
+        }
+        return result;
+    }
+    for (path, step) in steps {
+        if matches!(step, GroupStep::Remove) && path.exists() {
+            std::fs::remove_file(path)
+                .map_err(|e| std::io::Error::new(e.kind(), format!("{}: {e}", path.display())))?;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -158,6 +232,37 @@ mod tests {
         assert_eq!(std::fs::read(path.join("kept")).unwrap(), b"old");
         // A folder that is not there is not made.
         assert!(write_whole_atomic(&dir.join("none/list.toml"), b"new").is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(debug_ui)]
+    #[test]
+    fn a_group_takes_its_places_together_or_not_at_all() {
+        let dir = folder("group");
+        let (a, b, c) = (dir.join("a"), dir.join("b"), dir.join("c"));
+        std::fs::write(&a, b"old a").unwrap();
+        std::fs::write(&b, b"old b").unwrap();
+        std::fs::write(&c, b"old c").unwrap();
+        write_group_atomic(&[
+            (&a, GroupStep::Write(b"new a")),
+            (&b, GroupStep::Write(b"new b")),
+            (&c, GroupStep::Remove),
+        ])
+        .unwrap();
+        assert_eq!(std::fs::read(&a).unwrap(), b"new a");
+        assert_eq!(std::fs::read(&b).unwrap(), b"new b");
+        assert!(!c.exists());
+        // A file that cannot be made (its folder is not there) leaves the others as they were.
+        let lost = dir.join("none/d");
+        assert!(
+            write_group_atomic(&[
+                (&a, GroupStep::Write(b"newer a")),
+                (&lost, GroupStep::Write(b"d")),
+            ])
+            .is_err()
+        );
+        assert_eq!(std::fs::read(&a).unwrap(), b"new a");
+        assert_eq!(names(&dir), ["a", "b"]);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -155,4 +155,18 @@ mod tests {
             "{why}"
         );
     }
+
+    /// A course that would hold more faces than the game allows is refused, with nothing laid.
+    #[test]
+    fn posts_that_would_overfill_the_course_are_refused() {
+        let m = UNIT;
+        let mut image = route_image(&[[0, 0, 0], [0, 0, 10 * m], [0, 0, 20 * m]]);
+        while image.faces.len() + 2 <= MOST_FACES {
+            image.faces.push([0u8; FACE]);
+        }
+        let faces = image.faces.len();
+        let why = place(&mut image, &kit(), 5000).unwrap_err();
+        assert!(why.0.contains("faces"), "{}", why.0);
+        assert_eq!(image.faces.len(), faces);
+    }
 }

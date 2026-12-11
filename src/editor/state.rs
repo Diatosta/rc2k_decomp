@@ -332,6 +332,8 @@ pub struct Editor {
     pub details_save: bool,
     /// The menu picture and the minimap of the stage (the Stage details window's buttons).
     pub pictures: super::menu_picture::State,
+    /// The stage's measure with the game's driver (the Stage details window's button).
+    pub measure: super::measure_ui::State,
     /// The course is a new stage's, flat and not yet made into a stage of a mod: saving asks for the
     /// form first.
     pub blank: bool,
@@ -345,6 +347,9 @@ pub struct Editor {
     /// The lines of the stage just saved (kept beside the course `rebase` holds): the editor goes on
     /// with them.
     pub rebase_lines: Option<rc2k_core::stage_edit::line_sidecar::Sidecar>,
+    /// The stage whose lines on the disk could not be opened (they are the player's work and are
+    /// never written over or taken away while they are unread).
+    pub lines_unread: Option<String>,
     /// Lines to apply again once the stage rebuilt by the road line is the editor's course.
     pub reapply_lines: Vec<u32>,
     /// The stage as it was before each road line Apply that is still to be undone, and as it was
@@ -654,6 +659,7 @@ pub struct Panels {
     pub outliner_at: super::float::Float,
     pub rallies_at: super::float::Float,
     pub objects_at: super::float::Float,
+    pub messages_at: super::float::Float,
 }
 
 impl Default for Panels {
@@ -676,6 +682,7 @@ impl Default for Panels {
             outliner_at: Default::default(),
             rallies_at: Default::default(),
             objects_at: Default::default(),
+            messages_at: Default::default(),
         }
     }
 }

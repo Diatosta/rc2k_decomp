@@ -11,6 +11,7 @@ use super::lines_over_ui::Change;
 use super::panel::{Screen, along, game_place, outline, said, units_text};
 use super::state::{Editor, Tool};
 use super::texture_pick::PickTarget;
+use super::value_field::{Field, Format, Scale};
 use crate::platform::ffi::imgui::ui::{MouseButton, StyleColor, TabItemFlags, TreeNodeFlags, Ui};
 use rc2k_core::race::extended_course::Extras;
 use rc2k_core::stage_edit::build::TWO_SIDED;
@@ -141,8 +142,6 @@ pub struct LineTool {
     graph: Option<(u32, u32, Arc<CornerGraph>)>,
     /// The height typed for a point, in metres.
     pub height: f64,
-    /// The bend radius being dragged on its slider, in metres, until the button is let go.
-    radius_drag: Option<f32>,
     /// The road line's preview (before Apply): switch and what was built.
     pub preview: super::road_preview::Preview,
     /// The road builds that run on a thread of their own.
@@ -150,6 +149,8 @@ pub struct LineTool {
     /// The info records of the road line's three textures, by texture number, read where the
     /// course is at hand (`note_records`).
     records: Vec<(u16, [u8; 0x80])>,
+    /// The textures whose record could not be read (told once, not tried again every frame).
+    unreadable_records: Vec<u16>,
     /// The wall presets' panel.
     pub presets: super::wall_presets::PresetPanel,
     /// The box of the chosen road point's fields and the junction palette.
@@ -174,17 +175,29 @@ pub(super) fn note_records(race: &crate::race::owner::Race, editor: &mut Editor)
     if wanted.is_empty() {
         return;
     }
-    if wanted
-        .iter()
-        .all(|t| editor.lines.records.iter().any(|(n, _)| n == t))
-        && editor.lines.records.len() == wanted.len()
+    let known = |editor: &Editor, t: &u16| {
+        editor.lines.records.iter().any(|(n, _)| n == t)
+            || editor.lines.unreadable_records.contains(t)
+    };
+    if wanted.iter().all(|t| known(editor, t))
+        && editor.lines.records.iter().all(|(n, _)| wanted.contains(n))
     {
         return;
     }
     let mut records = Vec::new();
     for t in wanted {
-        if let Ok(record) = super::run::template_record(race, editor, t) {
-            records.push((t, record));
+        if editor.lines.unreadable_records.contains(&t) {
+            continue;
+        }
+        match super::run::template_record(race, editor, t) {
+            Ok(record) => records.push((t, record)),
+            Err(why) => {
+                editor.message = format!(
+                    "the record of texture {t} cannot be read, so its picture is laid as if it were not mapped from the world: {why}"
+                );
+                crate::program_log::log(&format!("editor: {}", editor.message));
+                editor.lines.unreadable_records.push(t);
+            }
         }
     }
     editor.lines.records = records;
@@ -1451,13 +1464,15 @@ pub(super) fn reverse_current(editor: &mut Editor) {
         editor.message = format!("the race direction is not reversed: {why}");
         return;
     }
-    edit(editor, |line, selected| {
-        // (Refused above if it cannot be turned.)
-        if line_tool::reverse(line).is_ok() {
-            // The numbers of the chosen points are the other way round now.
-            selected.clear();
-        }
+    let mut refused = None;
+    edit(editor, |line, selected| match line_tool::reverse(line) {
+        // The numbers of the chosen points are the other way round now.
+        Ok(()) => selected.clear(),
+        Err(why) => refused = Some(why),
     });
+    if let Some(why) = refused {
+        editor.refuse(format!("the line is not reversed: {why}"));
+    }
 }
 
 /// A number of metres typed in place, taken when the field is left; `Some` when it was.

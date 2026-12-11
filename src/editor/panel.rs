@@ -491,6 +491,21 @@ pub(super) fn put_stage(
     lines: Option<rc2k_core::stage_edit::line_sidecar::Sidecar>,
     map: Option<&[u8]>,
 ) -> Result<String, String> {
+    // The lines on the disk that could not be opened are the player's: they are left alone, and
+    // lines made now would write over them.
+    let unread = editor.lines_unread.as_deref() == Some(name);
+    let lines_save = match (&lines, unread) {
+        (Some(_), true) => {
+            return Err(format!(
+                "the lines of {name} on the disk could not be opened, so lines made now would write over them: \
+                 move the files of mods/{}/stage_lines/{name} away (or put back what the stage was made from), then open the stage again",
+                editor.mod_id
+            ));
+        }
+        (None, true) => save::LinesSave::Keep,
+        (Some(side), false) => save::LinesSave::Write(side),
+        (None, false) => save::LinesSave::Remove,
+    };
     // The sections are checked before anything is written.
     let sections = super::sections_ui::plan(editor)?;
     let details = super::details_ui::details_of(editor)?;
@@ -501,7 +516,7 @@ pub(super) fn put_stage(
         editor.stage,
         save::StageFiles {
             course: &file,
-            lines: lines.as_ref(),
+            lines: lines_save,
             map,
             details: &details,
         },

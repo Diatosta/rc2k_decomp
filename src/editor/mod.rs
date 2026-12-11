@@ -65,6 +65,8 @@ mod lines_tie_ui;
 mod list;
 pub mod load;
 #[cfg(debug_ui)]
+mod measure_ui;
+#[cfg(debug_ui)]
 mod menu_picture;
 #[cfg(debug_ui)]
 mod mod_overlays;
@@ -119,6 +121,7 @@ mod problem_spot;
 mod program;
 #[cfg(debug_ui)]
 mod reference_images;
+#[cfg(debug_ui)]
 pub mod reference_move;
 #[cfg(debug_ui)]
 mod reference_scene;
@@ -146,6 +149,8 @@ mod thumbs;
 mod tool_ui;
 #[cfg(debug_ui)]
 mod tour;
+#[cfg(debug_ui)]
+mod value_field;
 #[cfg(debug_ui)]
 mod views;
 #[cfg(debug_ui)]

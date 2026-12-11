@@ -780,7 +780,7 @@ pub fn plan(source: &str, images: &[CourseImage], course: &Course) -> Result<Pla
         let wanted = join_ends(join)
             .map_err(|why| BuildError::new(format!("{here}: {why}")))?
             .unwrap_or_else(|| {
-                course_joins::legacy_ends(match join.direction {
+                course_joins::plain_ends(match join.direction {
                     DirectionText::Forward => Direction::Forward,
                     DirectionText::Backward => Direction::Backward,
                 })

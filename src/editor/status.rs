@@ -191,27 +191,38 @@ pub(super) fn wrap(ui: &Ui, text: &str, wide: f32) -> Vec<String> {
 }
 
 /// The Messages window: the last messages, newest first, each with its time; refusals in red.
-pub(super) fn window(ui: &Ui, editor: &mut Editor, frame: &Frame) {
+pub(super) fn window(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
     if !editor.status.window {
         return;
     }
+    let when = if refit {
+        Condition::Always
+    } else {
+        Condition::Appearing
+    };
     let mut open = true;
     let size = [
         (frame.width * 0.5).min(frame.scale * 720.0),
         frame.height * 0.4,
     ];
-    ui.window("Messages##edit_messages")
+    let (first_at, first_size) = frame.first_of(
+        "messages",
+        [
+            frame.width * 0.25,
+            frame.height - size[1] - frame.scale * 70.0,
+        ],
+        size,
+    );
+    let (at, put) = frame.place(&editor.panels.messages_at, ui, first_at, when);
+    let (size, grown) = frame.sized(&editor.panels.messages_at, first_size, when);
+    let drawn = ui
+        .window("Messages##edit_messages")
         .opened(&mut open)
-        .flags(WindowFlags::NO_SAVED_SETTINGS)
-        .size(size, Condition::Appearing)
-        .position(
-            [
-                frame.width * 0.25,
-                frame.height - size[1] - frame.scale * 70.0,
-            ],
-            Condition::Appearing,
-        )
+        .flags(WindowFlags::NO_SAVED_SETTINGS | editor.panels.messages_at.flags())
+        .size(size, grown)
+        .position(at, put)
         .build(|| {
+            editor.panels.messages_at.track(ui);
             ui.text_disabled(format!(
                 "The last {} things the editor said, newest first.",
                 editor.status.log.len()
@@ -237,6 +248,7 @@ pub(super) fn window(ui: &Ui, editor: &mut Editor, frame: &Frame) {
                 super::problem_spot::show_again(editor, place);
             }
         });
+    editor.panels.messages_at.collapsed = drawn.is_none();
     if !open {
         editor.status.window = false;
     }
