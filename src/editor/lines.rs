@@ -111,6 +111,9 @@ pub struct LineTool {
     pub poles: bool,
     /// Whether it starts the stage's road line (which wins over `poles`).
     pub road: bool,
+    /// Whether the player chose what the next click starts: until then a stage with no road line
+    /// has the road as the thing to start.
+    pub kind_chosen: bool,
     /// The roads worked out for the lines tied to them, and the drag of a handle.
     pub tie: super::lines_tie_ui::TieTool,
     /// The ground, as the course was when it was found.
@@ -436,6 +439,16 @@ pub(super) fn shown_points(editor: &Editor, line: &Line) -> Vec<LinePoint> {
 pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
     if editor.tool != Tool::Line {
         return;
+    }
+    // A stage with no road yet starts with the road: it is what has to be drawn first.
+    if !editor.lines.kind_chosen
+        && editor.lines.current.is_none()
+        && !editor.lines.road
+        && !editor.lines.poles
+        && road_unavailable(editor).is_none()
+        && road_lines(editor).is_empty()
+    {
+        editor.lines.road = true;
     }
     let ground = ground_of(editor);
     // The faces kept after hand edits are flagged in red (each outline takes the draw list itself).
@@ -960,7 +973,7 @@ fn choose_line_by_curve(editor: &mut Editor, screen: &Screen, place: [i32; 2], f
 
 /// Why a road line cannot be started on this stage, when it cannot (the road kind is greyed out
 /// with it).
-fn road_unavailable(editor: &Editor) -> Option<&'static str> {
+pub(super) fn road_unavailable(editor: &Editor) -> Option<&'static str> {
     if !new_stage::made_here(&editor.image) {
         return Some(
             "road lines are for a stage made with New stage, which they rebuild whole; \
@@ -1379,6 +1392,7 @@ fn apply_road(editor: &mut Editor, line: &Line) {
         dropped.note(editor.apply_history.budget())
     );
     editor.rebase = Some(finished.file);
+    editor.road_work_unsaved = true;
     editor.rebase_lines = finished.side;
     editor.keep_message = true;
     editor.carry_notes = laid.carried.unplaced;
@@ -1493,6 +1507,7 @@ fn snapshot_of(editor: &Editor) -> Result<super::state::ApplySnapshot, String> {
 /// The editor goes on from `snapshot`, a stage as it was (the road line's Apply undone or redone).
 fn go_to(editor: &mut Editor, snapshot: super::state::ApplySnapshot, message: &str) {
     editor.rebase = Some(snapshot.file);
+    editor.road_work_unsaved = true;
     editor.rebase_lines = snapshot.lines;
     editor.reapply_lines.clear();
     editor.carry_notes.clear();
@@ -1620,11 +1635,13 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
     ui.text("The next click starts:");
     flow.next_label(ui, "walls");
     if ui.radio_button_bool("walls", !editor.lines.poles && !editor.lines.road) {
+        editor.lines.kind_chosen = true;
         editor.lines.poles = false;
         editor.lines.road = false;
     }
     flow.next_label(ui, "poles");
     if ui.radio_button_bool("poles", editor.lines.poles && !editor.lines.road) {
+        editor.lines.kind_chosen = true;
         editor.lines.poles = true;
         editor.lines.road = false;
     }
@@ -1633,6 +1650,7 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
         ui.radio_button_bool("the road", editor.lines.road)
     });
     if chose {
+        editor.lines.kind_chosen = true;
         editor.lines.road = true;
     }
     if ui.button("Wall line from the picked faces' corners") {
@@ -1649,13 +1667,6 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
     let lines = editor.session.lines().len();
     if lines == 0 {
         ui.text_disabled("No lines yet.");
-        if !editor.lines.poles && !editor.lines.road {
-            {
-                let _wrap = ui.push_text_wrap_pos(0.0);
-                ui.text_disabled("Click the ground to start a wall; choose its look below.");
-            }
-            super::wall_presets::section(ui, editor, None);
-        }
     } else {
         if ui.button(format!(
             "{} in the outliner (F4)",
@@ -1673,6 +1684,14 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
         }
     }
     let Some(line) = current(editor).cloned() else {
+        // The look of the next wall is chosen before its first click, whatever lines the stage has.
+        if !editor.lines.poles && !editor.lines.road {
+            {
+                let _wrap = ui.push_text_wrap_pos(0.0);
+                ui.text_disabled("Click the ground to start a wall; choose its look below.");
+            }
+            super::wall_presets::section(ui, editor, None);
+        }
         return;
     };
     ui.separator();
@@ -1682,15 +1701,21 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
         line.label(),
         super::words::count(line.points.len(), "point")
     ));
+    // On a road the chosen point's block, the part used most, comes before the line's own settings.
+    let road = matches!(line.spec, Spec::Road(_));
+    if road && line.tie.is_none() {
+        points_options(ui, editor, &line);
+        ui.separator();
+    }
     match line.spec {
         Spec::Wall(f) => wall_options(ui, editor, &line, f),
         Spec::Poles(p) => pole_options(ui, editor, &line, p),
         Spec::Road(r) => road_options(ui, editor, &line, r),
     }
-    if !matches!(line.spec, Spec::Road(_)) {
+    if !road {
         super::lines_tie_ui::options(ui, editor, &line);
     }
-    if line.tie.is_none() {
+    if !road && line.tie.is_none() {
         points_options(ui, editor, &line);
     }
     if !matches!(line.spec, Spec::Road(_)) {
@@ -1735,16 +1760,33 @@ pub(super) fn actions(ui: &Ui, editor: &mut Editor) {
     if ui.button("Take the line away") {
         remove_current(editor);
     }
-    let _wrap = ui.push_text_wrap_pos(0.0);
-    if let Some(why) = line.problem() {
-        ui.text_colored(WARNING, why);
-    } else if !line.is_built() {
-        ui.text_colored(
-            WARNING,
-            "Not applied: the faces are of older points or settings.",
-        );
-    }
+    // The status keeps a place of two lines, so that nothing below it moves when it changes; the
+    // whole of a longer text is in its hover.
+    let (colour, text) = match line.problem() {
+        Some(why) => (Some(WARNING), why),
+        None if !line.is_built() => (
+            Some(WARNING),
+            "Not applied: the faces are of older points or settings.".to_owned(),
+        ),
+        None => (None, "Applied.".to_owned()),
+    };
+    let height = ui.text_line_height_with_spacing() * STATUS_LINES;
+    ui.child_window("##line_status")
+        .size([0.0, height])
+        .build(ui, || {
+            let _wrap = ui.push_text_wrap_pos(0.0);
+            match colour {
+                Some(colour) => ui.text_colored(colour, &text),
+                None => ui.text_disabled(&text),
+            }
+            if ui.is_window_hovered() {
+                super::hint::tip(ui, &text);
+            }
+        });
 }
+
+/// The lines the Item panel's status under Apply has room for.
+const STATUS_LINES: f32 = 2.0;
 
 /// Makes road line `id` the stage's main road and every other road line a secondary road (one step).
 fn set_main(editor: &mut Editor, id: u32) {
@@ -2433,7 +2475,13 @@ type SetSection<'a> = &'a dyn Fn(&mut Editor, &dyn Fn(&mut RoadSection));
 
 /// The looks of a section by band (the sidewalk's is `sidewalk_band`): under each band's header its
 /// texture, its picture over with the fade, and the turn of its picture.
-fn section_bands(ui: &Ui, editor: &mut Editor, section: &RoadSection, set: SetSection) {
+fn section_bands(
+    ui: &Ui,
+    editor: &mut Editor,
+    section: &RoadSection,
+    ground_over: bool,
+    set: SetSection,
+) {
     use super::lines_over_ui::{band, fade_rows, over_rows, texture_row, turn_row};
     use rc2k_core::stage_edit::road_looks::Strip;
     let _id = ui.push_id("section bands");
@@ -2493,7 +2541,8 @@ fn section_bands(ui: &Ui, editor: &mut Editor, section: &RoadSection, set: SetSe
     }
     // The section sets no ground picture (the line's is the ground's): its fade and turn are here.
     if let Some(_table) = band(ui, "section", "Ground") {
-        if let Some(fade) = fade_rows(ui, "Ground", section.fades.ground) {
+        // The fade is of the picture over the ground, which the line's ground look has or has not.
+        if ground_over && let Some(fade) = fade_rows(ui, "Ground", section.fades.ground) {
             set(editor, &|s| s.fades.ground = fade);
         }
         turn(ui, editor, Strip::Ground);
@@ -2771,7 +2820,8 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
             edit(editor, |l, s| line_tool::set_smooth(l, s, false));
         }
         if ui.is_item_hovered() {
-            ui.tooltip_text(
+            super::hint::tip(
+                ui,
                 "Make the chosen points corners: the line runs straight into and out of each. A wall that snaps to the ground's corners always runs straight along ground edges.",
             );
         }
@@ -2780,7 +2830,8 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
             edit(editor, |l, s| line_tool::set_smooth(l, s, true));
         }
         if ui.is_item_hovered() {
-            ui.tooltip_text(
+            super::hint::tip(
+                ui,
                 "Make the chosen points curves: the line bends smoothly through each (a wall that snaps to the ground's corners keeps to the ground's edges instead).",
             );
         }
@@ -2808,11 +2859,14 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
         },
     );
     if !none_fixed && ui.is_item_hovered() {
-        ui.tooltip_text(if road {
-            "Let the chosen points' heights go: the road's height is worked out again."
-        } else {
-            "Let the chosen points' fixed heights go: they stand on the ground again (the wall's foot follows the ground's height there)."
-        });
+        super::hint::tip(
+            ui,
+            if road {
+                "Let the chosen points' heights go: the road's height is worked out again."
+            } else {
+                "Let the chosen points' fixed heights go: they stand on the ground again (the wall's foot follows the ground's height there)."
+            },
+        );
     }
     if release {
         edit(editor, |l, s| line_tool::set_height(l, s, None));
@@ -2884,6 +2938,11 @@ fn bend_radius_options(ui: &Ui, editor: &mut Editor, line: &Line, road: &Road, c
         .radius_drag
         .unwrap_or(typed.min(SLIDER_MOST_RADIUS) as f32);
     ui.set_next_item_width(ui.current_font_size() * 14.0);
+    // Tab goes on to the next field, not into the slider (which would write back the old value).
+    let no_tab = ui.push_item_flag(
+        crate::platform::ffi::imgui::ui::ItemFlags::NO_TAB_STOP,
+        true,
+    );
     let moved = ui
         .slider_config("Drag##pointradiusslider", 0.0f32, SLIDER_MOST_RADIUS as f32)
         .try_display_format("%.1f m")
@@ -2893,6 +2952,7 @@ fn bend_radius_options(ui: &Ui, editor: &mut Editor, line: &Line, road: &Road, c
         dragged = line_tool::slider_rest(dragged, least as f32);
         editor.lines.radius_drag = Some(dragged);
     }
+    drop(no_tab);
     if ui.is_item_deactivated_after_edit() {
         typed = f64::from(dragged);
         changed = true;
@@ -3018,7 +3078,8 @@ fn bump_options(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[usize]) {
         edit(editor, |l, s| line_tool::set_bump(l, s, !slope));
     }
     if ui.is_item_hovered() {
-        ui.tooltip_text(
+        super::hint::tip(
+            ui,
             "On: the road runs smoothly through this height to the next points that fix one (the \
              line's ends are at the flat ground). Off (a bump): the height eases back to what the \
              road would have without it, over the reach each side.",
@@ -3174,7 +3235,13 @@ fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usi
         }
         return;
     };
-    ui.text(format!("A section starts at point {}:", k + 1));
+    // The section's own tables are under their own header, so that they are not taken for the line's.
+    if !ui.collapsing_header(
+        format!("Section from point {}##section_header", k + 1),
+        TreeNodeFlags::DEFAULT_OPEN,
+    ) {
+        return;
+    }
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
         super::hint::note(
@@ -3190,7 +3257,7 @@ fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usi
             }
         });
     };
-    section_bands(ui, editor, &section, &set);
+    section_bands(ui, editor, &section, road.ground.second_texture != 0, &set);
     if let Some(mm) = metres_field(ui, "Road half width (m)##secroadh", section.half_width) {
         set(editor, &|s| s.half_width = mm);
     }

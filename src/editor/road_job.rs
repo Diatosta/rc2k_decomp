@@ -5,7 +5,7 @@
 //! A finished build is kept until the one who asked for it takes it, found by its inputs.
 
 use super::state::Editor;
-use crate::platform::ffi::imgui::ui::{Key, Ui, WindowFlags};
+use crate::platform::ffi::imgui::ui::{ItemFlags, Key, Ui, WindowFlags};
 use rc2k_core::stage_edit::EditError;
 use rc2k_core::stage_edit::image::CourseImage;
 use rc2k_core::stage_edit::road_line::Built;
@@ -186,6 +186,8 @@ pub(super) fn question(ui: &Ui, editor: &mut Editor) {
         ui.open_popup(TITLE);
     }
     let flags = WindowFlags::NO_SAVED_SETTINGS | WindowFlags::ALWAYS_AUTO_RESIZE;
+    // Only Cancel and Escape cancel: a window that went away for another reason (a window taking
+    // the focus closes it) is opened again while the build runs.
     let mut cancelled = false;
     if let Some(_open) = ui.begin_modal_popup_config(TITLE).flags(flags).begin() {
         let Some(progress) = progress else {
@@ -196,17 +198,45 @@ pub(super) fn question(ui: &Ui, editor: &mut Editor) {
             "The stage's roads are being laid: {:.0}%",
             progress * 100.0
         ));
-        if ui.button("Cancel") || ui.is_key_pressed(Key::Escape) {
+        // The Enter that started the build must not press Cancel: the button is for the mouse (and
+        // Escape is the key).
+        let no_nav = ui.push_item_flag(ItemFlags::NO_NAV, true);
+        let pressed = ui.button("Cancel");
+        drop(no_nav);
+        if pressed || ui.is_key_pressed(Key::Escape) {
             cancelled = true;
             ui.close_current_popup();
         }
     }
-    if progress.is_some() && !cancelled && !ui.is_popup_open(TITLE) {
-        // Closed by the popup's own Escape.
-        cancelled = true;
-    }
     if cancelled {
         editor.lines.jobs.cancel();
         editor.escape_eaten = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    /// A build with no earlier roads to compare (the usual first Apply) answers, and does not end
+    /// the build thread without an answer.
+    #[test]
+    fn a_build_with_no_earlier_roads_answers() {
+        let mut jobs = RoadJobs::default();
+        let inputs = Inputs {
+            now: Vec::new(),
+            was: None,
+            gates: None,
+        };
+        jobs.start(inputs, Purpose::Apply(1));
+        let run = jobs.running.as_ref().expect("the build is running");
+        let answer = run
+            .result
+            .recv_timeout(Duration::from_secs(30))
+            .expect("the build thread answered");
+        if let Ok(output) = answer {
+            assert!(output.before.is_none());
+        }
     }
 }

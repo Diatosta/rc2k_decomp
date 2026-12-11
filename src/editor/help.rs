@@ -229,7 +229,7 @@ const TOPICS: [Topic; 21] = [
         blocks: &[
             Block::Heading("The road line"),
             Block::Text(
-                "In a stage made with New stage, \"the road\" starts the road line: Apply makes the whole stage again around it, road, verges, ground, route, cameras and map, keeping what you did by hand (objects, faces, looks, removed faces; what cannot be placed is listed in red) and Ctrl+Z takes it back (Save keeps it). A road line's points can fix heights (the Item panel's Fixed height, or Alt or Ctrl and drag a chosen point up or down): the road climbs smoothly through them, no steeper than 20%; Clear height lets go of the chosen points' fixed heights (greyed out while none has one).",
+                "In a stage made with New stage, \"the road\" starts the road line: Apply makes the whole stage again around it, road, verges, ground, route, cameras and map, keeping what you did by hand (objects, faces, looks, removed faces; what cannot be placed is listed in red) and Ctrl+Z takes it back (Save keeps it).",
             ),
             Block::Heading("Heights"),
             Block::Text(
@@ -244,7 +244,7 @@ const TOPICS: [Topic; 21] = [
             ),
             Block::Heading("The box at the chosen point"),
             Block::Text(
-                "Choose one point of a road line: a small box opens beside it in the view and follows it. It holds the point's Height, its Bend radius (or, at a square corner or a side road's first point, its Kerb radius) and the Road width from there on (typing a width starts a section at the point). Type a number and press Tab for the next field or Enter to set it; Escape gives the typing up; F2 puts the cursor in the first field. Values are kept to what the road can have, as in the Item panel, whose fields stay. A refusal of the road as it is now (or of a junction the pointer is on in the palette) is written in red under the fields; the x closes the box until another point is chosen.",
+                "Choose one point of a road line: a small box opens beside it in the view and follows it. It holds the point's Height, its Bend radius (or, at a square corner or a side road's first point, its Kerb radius) and the Road width from there on (typing a width starts a section at the point). Type a number and press Tab for the next field (the sliders are for the mouse) or Enter to set it; Escape gives the typing up; F2 puts the cursor in the first field. Values are kept to what the road can have, as in the Item panel, whose fields stay. The box stands across the road from the point, away from the road ahead, and stays clear of the panels; a refusal is told in the status line and ringed in the view, not in the box. The x closes the box until another point is chosen.",
             ),
             Block::Heading("The Junctions palette"),
             Block::Text(
@@ -294,7 +294,7 @@ const TOPICS: [Topic; 21] = [
             "Name the mod (the tool shelf) and press Save (Ctrl+S).",
             "The edits go into the mod as an edit list, or, for a stage of the mod's own, as the whole course.",
             "The game sees it when the editor is closed.",
-            "On a new stage not made yet, Save opens the Item panel's form: fill in the stage's name (and the mod, the same Mod field) and press Create.",
+            "A new stage not made yet is made first (New stage, below).",
             "A mod the editor did not make (a folder that is not from its own saves) is asked about first: save into it anyway, choose another name, or cancel.",
             "The line after a save names the mod's folder and name, and says when the mod is off: switch it on in the options menu's mods page to race it or open it in the editor.",
         ])],
@@ -303,16 +303,16 @@ const TOPICS: [Topic; 21] = [
         name: "New stage",
         blocks: &[Block::Bullets(&[
             "On the advanced page open the list of stages and choose \"new stage\".",
-            "The editor opens on blank flat ground, in the look (textures, sky, light, weather) of a game stage; the Item panel's form has \"Look from\" to choose that stage (the scene is the preview).",
-            "Name it in the form, and create it: flat ground with a straight road, or a copy of the blank stage as it is now.",
+            "The editor opens on blank flat ground, in the look (textures, sky, light, weather) of a game stage; the New stage window has \"Look from\" to choose that stage (the scene is the preview).",
+            "Name it in the window, and create it: flat ground with a straight road, or a copy of the blank stage as it is now. The Lines tool is then up, ready for the road.",
             "It is saved in the mod at once. The Tools window's \"Stage details\" shows what its page shows (description, length, road surfaces, temperature) and the time of day it starts at, from the stage itself or its base stage, and the figures that differ from the base's are set.",
         ])],
     },
     Topic {
         name: "Race it",
         blocks: &[Block::Bullets(&[
-            "Close the editor (Esc), switch the mod on in the options menu's mods page and choose the stage (or a rally of the mod) in the stage choice.",
-            "A new stage is raced like any other.",
+            "Close the editor (Esc) and switch the mod on in the options menu's mods page.",
+            "A stage of a mod is raced through a rally of the mod: make one in the Rallies window (Add this stage, Save the rally), then choose it in the game's rally menu.",
         ])],
     },
     Topic {
