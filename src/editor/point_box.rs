@@ -7,8 +7,9 @@
 
 use super::panel::Screen;
 use super::state::{Editor, Tool};
+use super::value_field::{Field, Format, Scale};
 use crate::platform::ffi::imgui::ui::{
-    Condition, ItemFlags, ItemHoveredFlags, TreeNodeFlags, Ui, WindowFlags,
+    Condition, ItemHoveredFlags, TreeNodeFlags, Ui, WindowFlags,
 };
 use rc2k_core::stage_edit::box_place;
 use rc2k_core::stage_edit::junction_place::{self, Junction, KERB_RADIUS, Side};
@@ -22,12 +23,9 @@ use rc2k_core::stage_edit::ui_scale::UiSettings;
 /// How far from the point the box stands, in font heights, and its width (the display edge keeps it).
 const OFFSET: f32 = 1.4;
 const WIDTH: f32 = 22.0;
-const HEIGHT: f32 = 10.5 + 4.0 * SLIDER_LINE + 3.0 * TURN_LINE;
+const HEIGHT: f32 = 10.5 + 3.0 * TURN_LINE;
 /// The room a picture turn's choice takes, in font heights.
 const TURN_LINE: f32 = 1.7;
-/// The room a slider under a field takes, in font heights, and its width.
-const SLIDER_LINE: f32 = 1.7;
-const SLIDER_WIDTH: f32 = 18.0;
 
 /// The state of the box and the palette.
 pub struct PointBox {
@@ -40,8 +38,6 @@ pub struct PointBox {
     /// The side a T's side road leaves on, and the kerb radius a junction is given, in metres.
     side: Side,
     kerb: f64,
-    /// The slider being dragged (its id) and where it stands, in metres, until it is let go.
-    drag: Option<(&'static str, f32)>,
 }
 
 impl Default for PointBox {
@@ -52,7 +48,6 @@ impl Default for PointBox {
             focus: false,
             side: Side::Right,
             kerb: f64::from(KERB_RADIUS) / 1000.0,
-            drag: None,
         }
     }
 }
@@ -178,7 +173,6 @@ fn fields(ui: &Ui, editor: &mut Editor, free: box_place::Area) {
     }
     let mut open = true;
     let mut edits: Vec<Edit> = Vec::new();
-    let mut drag = editor.lines.point_box.drag;
     let focus = std::mem::take(&mut editor.lines.point_box.focus);
     ui.window(format!("{}###edit_point_box", values.label))
         .opened(&mut open)
@@ -194,12 +188,10 @@ fn fields(ui: &Ui, editor: &mut Editor, free: box_place::Area) {
             if focus {
                 ui.set_keyboard_focus_here();
             }
-            let _width = ui.push_item_width(size * 7.0);
-            if let Some(metres) = field(ui, "Height (m)##boxh", values.height, 2) {
-                edits.push(Edit::Height(Some(line_tool::typed_millimetres(metres))));
-            }
+            let _width = ui.push_item_width(size * 14.0);
             let (low, high) = line_tool::SLIDER_HEIGHTS;
-            if let Some(metres) = slider(ui, &mut drag, "boxh", values.height, (low, high), |m| m) {
+            let height = Field::new("Height##boxh", Scale::Slider { low, high }, Format::metres(2));
+            if let Some(metres) = height.finished(ui, values.height) {
                 edits.push(Edit::Height(Some(line_tool::typed_millimetres(metres))));
             }
             if values.fixed {
@@ -230,34 +222,31 @@ fn fields(ui: &Ui, editor: &mut Editor, free: box_place::Area) {
                     }
                 }
             }
-            if let Some(radius) = values.radius
-                && let Some(metres) = field(ui, "Bend radius (m)##boxr", radius, 1)
-            {
-                edits.push(Edit::Radius(line_tool::typed_radius(metres)));
-            }
             if let Some(radius) = values.radius {
-                let range = (0.0, line_tool::SLIDER_MOST_RADIUS);
+                let scale = Scale::Slider {
+                    low: 0.0,
+                    high: line_tool::SLIDER_MOST_RADIUS,
+                };
                 let least = values.least_radius as f32;
-                let rest = |m: f32| line_tool::slider_rest(m, least);
-                if let Some(metres) = slider(ui, &mut drag, "boxr", radius, range, rest) {
+                let rest = |m: f64| f64::from(line_tool::slider_rest(m as f32, least));
+                let field = Field::new("Bend radius##boxr", scale, Format::metres(1)).rest(&rest);
+                if let Some(metres) = field.finished(ui, radius) {
                     edits.push(Edit::Radius(line_tool::typed_radius(metres)));
                 }
             }
-            if let Some(kerb) = values.kerb
-                && let Some(metres) = field(ui, "Kerb radius (m)##boxk", kerb, 1)
-            {
-                edits.push(Edit::Kerb(line_tool::typed_kerb(metres)));
-            }
             if let Some(kerb) = values.kerb {
-                let range = (0.0, line_tool::SLIDER_MOST_RADIUS);
-                if let Some(metres) = slider(ui, &mut drag, "boxk", kerb, range, |m| m) {
+                let scale = Scale::Slider {
+                    low: 0.0,
+                    high: line_tool::SLIDER_MOST_RADIUS,
+                };
+                let field = Field::new("Kerb radius##boxk", scale, Format::metres(1));
+                if let Some(metres) = field.finished(ui, kerb) {
                     edits.push(Edit::Kerb(line_tool::typed_kerb(metres)));
                 }
             }
-            if let Some(metres) = field(ui, "Road width (m)##boxw", values.width, 1) {
-                edits.push(Edit::Width(metres));
-            }
-            if let Some(metres) = slider(ui, &mut drag, "boxw", values.width, line_tool::slider_widths(), |m| m) {
+            let (low, high) = line_tool::slider_widths();
+            let width = Field::new("Road width##boxw", Scale::Slider { low, high }, Format::metres(1));
+            if let Some(metres) = width.finished(ui, values.width) {
                 edits.push(Edit::Width(metres));
             }
             // The picture turns by band, in one table of labels and combos.
@@ -298,7 +287,6 @@ fn fields(ui: &Ui, editor: &mut Editor, free: box_place::Area) {
             ..settings.clone()
         });
     }
-    editor.lines.point_box.drag = drag;
     let k = values.k;
     for edit in edits {
         apply(editor, k, edit);
@@ -331,39 +319,6 @@ enum Edit {
     Width(f64),
     Split(bool),
     Turn(Strip, PictureTurn),
-}
-
-/// A slider under a field over `range` (metres): dragging shows the value on it, and letting go
-/// gives the value to set (one undo step). `rest` is the rule that settles a dragged value, as
-/// the Item panel's slider has it.
-fn slider(
-    ui: &Ui,
-    drag: &mut Option<(&'static str, f32)>,
-    id: &'static str,
-    shown: f64,
-    range: (f64, f64),
-    rest: impl Fn(f32) -> f32,
-) -> Option<f64> {
-    let mut value = match *drag {
-        Some((now, v)) if now == id => v,
-        _ => shown.clamp(range.0, range.1) as f32,
-    };
-    ui.set_next_item_width(ui.current_font_size() * SLIDER_WIDTH);
-    // Tab goes from field to field: a slider reached by Tab would turn into a text box holding the
-    // rounded old value and write it back.
-    let _no_tab = ui.push_item_flag(ItemFlags::NO_TAB_STOP, true);
-    let moved = ui
-        .slider_config(format!("##{id}slider"), range.0 as f32, range.1 as f32)
-        .try_display_format("%.1f m")
-        .is_ok_and(|slider| slider.build(&mut value));
-    if moved {
-        *drag = Some((id, rest(value)));
-    }
-    if ui.is_item_deactivated_after_edit() {
-        let set = drag.take().map_or(value, |(_, v)| v);
-        return Some(f64::from(set));
-    }
-    None
 }
 
 /// One field: its new value in metres when it was typed and left (Enter, Tab or a click elsewhere)
