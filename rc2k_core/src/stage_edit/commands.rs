@@ -402,10 +402,10 @@ pub const TABLE: [Info; COUNT] = [
     ),
     edit(
         Cmd::ReverseLine,
-        "Reverse the line",
+        "Reverse the race direction",
         Edit,
         None,
-        "turns the chosen secondary road line round: its last point becomes its first (the main road keeps its direction)",
+        "turns the main road line round: its last point becomes its first, so the start and the finish swap (the route, splits, checkpoints and cameras follow on the next Apply; main road only)",
     ),
     held(
         Cmd::PaintMode,

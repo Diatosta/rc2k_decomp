@@ -164,6 +164,14 @@ impl State {
         }
     }
 
+    /// Why the stage's race direction cannot be reversed with the times typed, if it cannot.
+    pub fn why_not_reversed(&self) -> Option<String> {
+        StageTimes::why_not_reversed(
+            self.fastest.iter().any(|t| !t.trim().is_empty()),
+            !self.hand.is_empty(),
+        )
+    }
+
     /// The computer drivers' times typed; the reason when they are not a stage's.
     fn times(&self) -> Result<StageTimes, String> {
         let whole = |what: String, text: &str| -> Result<u32, String> {

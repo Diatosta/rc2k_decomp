@@ -240,7 +240,7 @@ pub(super) fn probe_choose_point(editor: &mut Editor, n: usize, last: Option<usi
     }
 }
 
-/// A button of the Item panel pressed by the remote: `section` (Start a section here, at the
+/// A button of the Item panel pressed by the remote: `reverse` (Reverse the race direction), `section` (Start a section here, at the
 /// chosen point), `forget` (Forget these) or `pick TARGET` (a Pick... button, TARGET in kebab-case as `PickTarget::by_name`) or `give N`
 /// (texture N clicked in the browser).
 pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
@@ -258,6 +258,10 @@ pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
             }
         });
         return format!("section started at point {}", k + 1);
+    }
+    if what == "reverse" {
+        super::commands::run(editor, Cmd::ReverseLine);
+        return editor.message.clone();
     }
     if what == "forget" {
         forget_carried(editor);
@@ -1651,19 +1655,20 @@ fn set_main(editor: &mut Editor, id: u32) {
     set_lines(editor, lines);
 }
 
-/// Why the line being edited cannot be turned round, if it cannot.
+/// Why the race direction of the line being edited cannot be reversed, if it cannot.
 pub(super) fn why_not_reversed(editor: &Editor) -> Option<String> {
     let Some(id) = editor.lines.current else {
         return Some("no line is chosen".to_owned());
     };
     let line = editor.session.lines().iter().find(|l| l.id == id)?;
-    line_tool::why_not_reversed(line)
+    line_tool::why_not_reversed(line).or_else(|| editor.details.why_not_reversed())
 }
 
-/// Turns the line being edited round (one step): its last point becomes its first.
+/// Reverses the race direction of the main road being edited (one step): its last point becomes
+/// its first.
 pub(super) fn reverse_current(editor: &mut Editor) {
     if let Some(why) = why_not_reversed(editor) {
-        editor.message = format!("the line is not turned round: {why}");
+        editor.message = format!("the race direction is not reversed: {why}");
         return;
     }
     edit(editor, |line, selected| {
@@ -1998,8 +2003,25 @@ fn pole_options(ui: &Ui, editor: &mut Editor, line: &Line, poles: Poles) {
 /// The settings of the road line: the three looks, the widths and the spacing of the splits.
 fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
     if road.main {
-        let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text("Main road: the stage's route, timed places, cameras and map are its.");
+        {
+            let _wrap = ui.push_text_wrap_pos(0.0);
+            ui.text("Main road: the stage's route, timed places, cameras and map are its.");
+        }
+        let why = super::commands::why_not(editor, Cmd::ReverseLine);
+        let off = ui.begin_disabled_with_cond(why.is_some());
+        if ui.button("Reverse the race direction##roadreverse") {
+            super::commands::run(editor, Cmd::ReverseLine);
+        }
+        drop(off);
+        if ui.is_item_hovered() {
+            match &why {
+                Some(why) => super::hint::tip(ui, format!("Not now: {why}")),
+                None => super::hint::tip(
+                    ui,
+                    "Turns the main road round: its last point becomes its first, so the start and the finish swap. The splits, checkpoints, cameras and route follow when the road is applied again; sections swap their sides and mirror their picture turns, and the kerb radii, fords, heights and gaps go with their points.",
+                ),
+            }
+        }
     } else {
         {
             let _wrap = ui.push_text_wrap_pos(0.0);
@@ -2020,22 +2042,6 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
                 ui,
                 "The stage has one main road (its route, timed places, cameras, map and the computer drivers' line); the road that is now the main one becomes secondary.",
             );
-        }
-        ui.same_line();
-        let why = super::commands::why_not(editor, Cmd::ReverseLine);
-        let off = ui.begin_disabled_with_cond(why.is_some());
-        if ui.button("Reverse the line##roadreverse") {
-            super::commands::run(editor, Cmd::ReverseLine);
-        }
-        drop(off);
-        if ui.is_item_hovered() {
-            match &why {
-                Some(why) => super::hint::tip(ui, format!("Not now: {why}")),
-                None => super::hint::tip(
-                    ui,
-                    "Turns the road round: its last point becomes its first, so the end that meets a road becomes the start (the kerb radius and the heights go with their points).",
-                ),
-            }
         }
     }
     {
