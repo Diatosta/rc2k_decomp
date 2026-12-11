@@ -777,7 +777,6 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         carry_stuck: Vec::new(),
         laid_reference: kept_laid,
         build_notes: Vec::new(),
-        leave_hand_work: false,
         laying: None,
         moving: Vec::new(),
         line_entries: std::collections::BTreeMap::new(),
