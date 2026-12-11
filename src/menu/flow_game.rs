@@ -519,6 +519,11 @@ impl flow::Game for Game<'_> {
             C::SingleRallyOverallResults => {
                 self.screen(ScreenId::SingleRallyOverallResults)?;
             }
+            // A race a program changed the cars or the field of is not a time for the game's
+            // best times (the program has it in the race's results).
+            C::KeepStageBest if crate::programs::race_setup::records_apart() => {
+                crate::program_log::log("menu: a changed race's time is not kept as a stage best");
+            }
             C::KeepStageBest => {
                 m::keep_stage_best::keep_stage_best(menus, self.owners.system, self.owners.data)?;
             }
@@ -536,6 +541,11 @@ impl flow::Game for Game<'_> {
                     self.owners.system,
                     tables,
                 )?;
+            }
+            C::EnterTimeTrialBest if crate::programs::race_setup::records_apart() => {
+                crate::program_log::log(
+                    "menu: a changed race's time is not entered in the best times",
+                );
             }
             C::EnterTimeTrialBest => {
                 m::enter_time_trial_best::enter_time_trial_best(

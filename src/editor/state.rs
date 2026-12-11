@@ -347,8 +347,6 @@ pub struct Editor {
     pub laid_reference: Option<Vec<u8>>,
     /// The junctions the last Apply laid by claims where a curved hub was tried, with the reasons.
     pub build_notes: Vec<String>,
-    /// The next Apply carries no hand work (a stage that kept no record of what its roads laid).
-    pub leave_hand_work: bool,
     /// Objects a step moved that the course does not show moved yet: (where the course shows it,
     /// where the steps asked so far put it).
     pub moving: Vec<([i32; 3], [i32; 3])>,

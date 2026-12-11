@@ -2,7 +2,7 @@
 //! - the current player's settings: keep the key copy (the bindings), lower the dead
 //!   zones (`end_zone_pct`, `centre_dead_zone_pct`), step the `strength` (by ten, 0 .. 100), turn
 //!   the `controller_mode`'s bit 0;
-//! - the best scores' page (`pages.scores_page`, 0 .. 10) and the replays' range
+//! - the best scores' page (`pages.scores_page`, 0 .. 10 and the mods' rallies' pages after) and the replays' range
 //!   (`pages.replay_page`, 0 .. 5; 0 .. 4 on a saving screen) one more or less, wrapping, then the
 //!   replays' caption;
 //! - `menu::player_N_car_specs`: `menu::show_car_specs` for player N (0 .. 3);
@@ -74,13 +74,16 @@ pub fn lower_strength(
     with_player(menus, |p| p.step_strength(false), data)
 }
 
-pub fn next_scores_page(tables: &Tables) {
-    let value = steps::scores_page(tables.pages.read().scores_page, true);
+/// The best scores' page after this one: the game's, then a page for each rally of the mods
+/// (`mod_rallies`) in force.
+pub fn next_scores_page(tables: &Tables, mod_rallies: usize) {
+    let value = steps::scores_page_among(tables.pages.read().scores_page, true, mod_rallies);
     tables.pages.write().scores_page = value;
 }
 
-pub fn previous_scores_page(tables: &Tables) {
-    let value = steps::scores_page(tables.pages.read().scores_page, false);
+/// The best scores' page before this one.
+pub fn previous_scores_page(tables: &Tables, mod_rallies: usize) {
+    let value = steps::scores_page_among(tables.pages.read().scores_page, false, mod_rallies);
     tables.pages.write().scores_page = value;
 }
 

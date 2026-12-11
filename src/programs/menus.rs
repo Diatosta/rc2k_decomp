@@ -33,7 +33,7 @@ fn state_of(entry: &str) -> MenuState {
     }
 }
 
-fn context() -> ReplyContext {
+pub(super) fn context() -> ReplyContext {
     ReplyContext {
         draw: DrawContext {
             pictures: 0,
@@ -43,7 +43,7 @@ fn context() -> ReplyContext {
 }
 
 /// The mods in force that have an interface program, as `(id, name)`.
-fn programs_in_force() -> Vec<(String, String)> {
+pub(super) fn programs_in_force() -> Vec<(String, String)> {
     crate::mods::rows()
         .into_iter()
         .filter(|row| row.in_force && matches!(row.status, crate::mods::Status::On))
@@ -244,7 +244,7 @@ fn run(
         Action::StartRace(spec) => {
             // Every id and number is looked up again now; a description the game cannot start as
             // it says is refused with the reason, and the program is told off.
-            let launch = super::content::registry(o)
+            let started = super::content::registry(o)
                 .and_then(|registry| {
                     rc2k_core::programs::interface::start::launch_of(&spec, &registry)
                 })
@@ -253,9 +253,14 @@ fn run(
                     log(&format!("{mod_id}: {why}"));
                     super::session::refuse(mod_id, &why);
                 });
-            if let Ok(launch) = launch {
+            if let Ok((launch, setup)) = started {
                 log(&format!("{mod_id}: starts a race ({})", spec.token));
-                crate::menu::launch::run_asked(o, &launch)?;
+                // The race that the menus' flow makes first is this one; one the player makes
+                // after it, or none if the flow ends before, is the game's own.
+                super::race_setup::wait_for_start(setup);
+                let ran = crate::menu::launch::run_asked(o, &launch);
+                super::race_setup::stop_waiting();
+                ran?;
             }
             Ok(Picked::Done)
         }

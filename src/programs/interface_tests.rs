@@ -2085,3 +2085,130 @@ mod editor_markers {
         ));
     }
 }
+
+/// The race events and the race a program starts, against a program written in Rust
+/// (`tools/programs/career_probe`) and built for the module's target.
+mod career_probe {
+    use super::*;
+    use rc2k_core::programs::interface::reply::Decoded;
+    use rc2k_core::programs::race_events::CarEnd;
+    use rc2k_core::race::outcome::RaceOutcome;
+    use rc2k_program::results::{ResultsIn, StartedIn};
+
+    fn probe() -> InterfaceHost {
+        host("probe", super::super::tests::built_program("career_probe"))
+    }
+
+    fn call<'a>(event: Event, input: &'a [u8]) -> EventCall<'a> {
+        EventCall {
+            event,
+            param: Param::None,
+            input,
+            ..hud_call()
+        }
+    }
+
+    fn message(result: CallResult) -> String {
+        match result {
+            CallResult::Reply(Decoded::Action(Action::ShowMessage { text, .. })) => text,
+            other => panic!("not a message: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_pick_starts_a_race_with_the_start_state_modifiers_and_rivals_the_game_checks() {
+        let mut host = probe();
+        let input = rc2k_program::menu::PickIn {
+            pick: Pick {
+                place: Place::ModsPages,
+                key: "probe_race".into(),
+                player: 0,
+                page: 0,
+            },
+            state: MenuState {
+                page: 0,
+                entry: String::new(),
+                players: 1,
+                cars: Vec::new(),
+            },
+        }
+        .block()
+        .unwrap();
+        let result = host.call("probe", &call(Event::MenuPick, &input), &mut sources);
+        let CallResult::Reply(Decoded::Action(Action::StartRace(spec))) = result else {
+            panic!("no race: {result:?} {:?}", host.status("probe"));
+        };
+        assert_eq!(spec.token, 4242);
+        // What the game's own check of the description makes of it.
+        let (launch, setup) =
+            rc2k_core::programs::interface::start::launch_of(&spec, &registry()).unwrap();
+        assert_eq!(launch.players, 1);
+        assert!(!setup.is_plain());
+        assert_eq!(setup.cars[0].boosts.power, 1100);
+        assert_eq!(setup.cars[0].start.len(), 5);
+        assert_eq!(setup.field.unwrap().cars, [3, 7]);
+    }
+
+    #[test]
+    fn the_race_events_reach_the_program_with_the_token_and_the_results() {
+        let mut host = probe();
+        let started = StartedIn { token: 4242 }.block().unwrap();
+        assert_eq!(
+            host.call("probe", &call(Event::RaceStarted, &started), &mut sources),
+            CallResult::Reply(Decoded::Nothing)
+        );
+        let cars = [CarEnd {
+            outcome: RaceOutcome::CROSSED_THE_LINE,
+            broken: false,
+            time: 6150,
+            splits: vec![1000, 2000],
+            gauges: std::array::from_fn(|k| {
+                if (46..50).contains(&k) {
+                    10 * (k as u32 - 45)
+                } else {
+                    0
+                }
+            }),
+        }];
+        let results = rc2k_core::programs::race_events::results_of(4242, &cars).unwrap();
+        let input = ResultsIn { results }.block().unwrap();
+        for (event, name) in [
+            (Event::StageFinished, "stage.finished"),
+            (Event::RaceFinished, "race.finished"),
+            (Event::RallyFinished, "rally.finished"),
+        ] {
+            let text = message(host.call("probe", &call(event, &input), &mut sources));
+            assert!(text.starts_with(name), "{text}");
+            assert!(text.contains("outcome=Finished token=4242"), "{text}");
+            assert!(
+                text.contains("ms=61500 place=1 tyres=[10, 20, 30, 40]"),
+                "{text}"
+            );
+            assert!(text.contains("gauges=51"), "{text}");
+        }
+        // The token of the start was seen by the first finish only.
+        let again = message(host.call("probe", &call(Event::RaceFinished, &input), &mut sources));
+        assert!(again.contains("started_token=None"), "{again}");
+    }
+
+    #[test]
+    fn an_input_that_is_not_the_events_stops_the_program_not_the_game() {
+        let mut host = probe();
+        // A results block where the token is expected: the program says so and is stopped.
+        let results = rc2k_core::programs::race_events::results_of(
+            1,
+            &[CarEnd {
+                outcome: RaceOutcome::Left,
+                broken: false,
+                time: 0,
+                splits: Vec::new(),
+                gauges: [0; 51],
+            }],
+        )
+        .unwrap();
+        let wrong = ResultsIn { results }.block().unwrap();
+        let result = host.call("probe", &call(Event::RaceStarted, &wrong), &mut sources);
+        assert_eq!(result, CallResult::Off);
+        assert!(stopped(&host, "probe").contains("race.started"));
+    }
+}

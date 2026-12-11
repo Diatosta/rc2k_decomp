@@ -156,15 +156,8 @@ pub(super) fn draw_scores(
                 .saves
                 .best_tables
                 .level_scores
-                .with(|s| {
-                    // The page of an arcade level's own scores (`MARKED_CLASS_TIMES`) is the only
-                    // one with a group of its own: a mod's rally has its list apart from the file's.
-                    if t.group_at.is_some() {
-                        s.arcade_list(group as usize).copied()
-                    } else {
-                        s.levels.get(group as usize).copied()
-                    }
-                })?
+                // A mod's rally has its list apart from the file's.
+                .with(|s| s.arcade_list(group as usize).copied())?
                 .ok_or(BadInput("a group past the levels' seven"))?
                 .map(|e| HeldRow {
                     name: e.name_text(),
@@ -230,12 +223,40 @@ fn draw_held_rows(
     drawn
 }
 
-/// The best scores for pages up to 4, else the class times.
+/// The rally of the mods in force the best scores page shows, when it is one of the pages after
+/// the game's.
+fn mod_rally_of_page(
+    pages: &MenuPages,
+    stages: &crate::records::stages_store::StageTables,
+) -> Option<usize> {
+    rc2k_core::menu::steps::mod_rally_of_scores_page(
+        pages.read().scores_page,
+        stages.mod_rally_count(),
+    )
+}
+
+/// The best scores for pages up to 4, then the class times, then each rally of the mods' ten best
+/// arcade scores (those of the rally's first arcade level).
 pub fn draw_best_scores_page(
     o: crate::owners::Owners<'static>,
     canvas: &mut dyn Canvas,
 ) -> Result<(), Refused> {
     let pages = &o.menus.tables.pages;
+    let (rally, level) = {
+        let stages = o.system.records().stage_tables();
+        let rally = mod_rally_of_page(pages, &stages);
+        (rally, rally.and_then(|k| stages.first_level_of_rally(k)))
+    };
+    if rally.is_some() {
+        let level = level.ok_or(BadInput(
+            "a mod rally on the best scores screen has no arcade level",
+        ))?;
+        let table = Table {
+            group_fixed: Some(rc2k_core::menu::arcade::FIRST_MOD_LEVEL + level as u32),
+            ..CLASS_TIMES
+        };
+        return draw_scores(o, &table, canvas);
+    }
     if (pages.read().scores_page as i32) <= 4 {
         draw_scores(o, &BEST_SCORES, canvas)
     } else {
@@ -243,16 +264,21 @@ pub fn draw_best_scores_page(
     }
 }
 
-/// The caption string from the page's entry of the caption list and its NUL.
+/// The caption string from the page's entry of the caption list (a mod's rally's name on its
+/// page) and its NUL.
 pub fn best_scores_caption(
     so: crate::strings::append_string_by_id::StringOwners<'_>,
     lists: &crate::menu::lists_store::MenuLists,
     pages: &MenuPages,
+    stages: &crate::records::stages_store::StageTables,
     text: &crate::screens::text_buffers_store::TextBuffers,
 ) -> Result<(), Refused> {
     // The logic is in `rc2k_core::screens::captions::fit` (through `car_caption::put_string`);
     // refused when the caption would pass 0x100 bytes.
-    let id = page_title(&lists.read().page_titles_a, pages)?;
+    let id = match mod_rally_of_page(pages, stages) {
+        Some(k) => stages.mod_rally(k).name_id,
+        None => page_title(&lists.read().page_titles_a, pages)?,
+    };
     crate::screens::car_caption::put_string(so, id, &text.caption, 0x100)
 }
 

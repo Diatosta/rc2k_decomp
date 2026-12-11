@@ -1,0 +1,23 @@
+[package]
+name = "career_probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# A test mod written in Rust: one entry on the mods page starts a race the way a career would
+# (a start state, upgrade modifiers, rivals), and the race events tell it how the race ended.
+# Build it with `build.sh`; `mod/` is the mod's folder, the `.wasm` goes in its `programs/`.
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rc2k_program = { path = "../../../rc2k_program", features = ["guest"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+
+# Not a member of the game's workspace.
+[workspace]

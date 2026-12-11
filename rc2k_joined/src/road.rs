@@ -14,7 +14,8 @@ use super::land::{LAND_FACE, Land, RIPPLE_GROWS, smooth};
 use super::laying::Laying;
 use super::maths;
 use super::profile::{
-    Alternate, BANDS, Barrier, FENCE_HEIGHT, Profile, Style, WALL_ROWS, pattern_place,
+    Alternate, BANDS, Barrier, FENCE_HEIGHT, Profile, Style, TREE_WALL_LEAST, WALL_ROWS,
+    pattern_place,
 };
 use super::roadside::{Rng, least_offset, mix};
 use super::sides::{HILL_SCALE, Spread, Wander, Waves, normal, unit};
@@ -376,6 +377,9 @@ const SINK: f64 = 0.1;
 const BACK_GAP: f64 = 6.0;
 const BACK_SCALE: f64 = 1.5;
 const BACK_LEAST: f64 = 14.0;
+/// A backdrop of a stage's dense layer this tall (metres) or taller is opaque to the eye: nothing
+/// is laid beyond it.
+const OPAQUE_BACK_LEAST: f64 = TREE_WALL_LEAST;
 /// The land beyond the backdrop: this many stretches of this many metres, each rising by the
 /// slope (metres per metre).
 const HILL_STEPS: u32 = 2;
@@ -1096,6 +1100,17 @@ impl<'a> Terrain<'a> {
                 .filter(|b| b.height <= FENCE_HEIGHT)
                 .map_or(0.0, |b| b.kept)
         })
+    }
+
+    /// Whether the stage nearer `along` metres has a dense layer to its tree wall: the backdrop's
+    /// lowest row is laid in that layer's faces there.
+    fn has_dense_at(&self, along: f64) -> bool {
+        let near = if self.later(along) < 0.5 {
+            self.from
+        } else {
+            self.to
+        };
+        near.dense.is_some()
     }
 
     /// The share (0 to 1) of the second stage's look at `along` metres: the first's alone before
@@ -1929,6 +1944,12 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
         } else {
             spec.from_profile
         };
+        // The dense layer the backdrop is laid in along this row: both of its ends have it.
+        let dense_row = dominant.dense.as_ref().filter(|_| {
+            [r, r + 1]
+                .into_iter()
+                .all(|row| terrain.has_dense_at(row as f64 * row_length))
+        });
         let mid = spec
             .fade
             .then(|| middle_share((r as f64 + 0.5) * row_length, total))
@@ -1941,6 +1962,16 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
             // The floor between a backdrop's foot and the foot before it.
             if matches!(band, Band::Gap | Band::Floor) {
                 if let Some((lo, hi)) = floor_between(&grid_sections[r], b, centre_band) {
+                    // Nothing is laid beyond a backdrop of the stage's dense layer: it is opaque.
+                    if dense_row.is_some()
+                        && is_beyond_backdrop(&grid_sections[r], (lo, hi), b, centre_band)
+                        && [r, r + 1].into_iter().all(|row| {
+                            back_height(&grid_sections[row], grid_sections[r][outer].left > 0.0)
+                                >= OPAQUE_BACK_LEAST
+                        })
+                    {
+                        continue;
+                    }
                     // Where the tree wall behind a fence still stands there is no floor behind it,
                     // as the stages have none; a stage's wall that is its tree wall has the road's
                     // backdrop behind it from the first metre, and the floor lies before that.
@@ -2002,6 +2033,12 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                 Band::Gap | Band::Floor => continue,
                 Band::Wall | Band::Back => match grid_sections[r][outer].fence {
                     Some(fence) => (fence, false, None),
+                    None if band == Band::Back
+                        && grid_sections[r][outer].row == 0
+                        && let Some(layer) = dense_row =>
+                    {
+                        (layer.style, false, Some(dominant))
+                    }
                     None => {
                         // One kind of wall stands at any place: the nearer stage's whole
                         // stack (the rows' heights follow the same half), the other's only for
@@ -2175,6 +2212,14 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                 if band == Band::Verge {
                     let draw = unit(&[seed, ALTERNATE, r as u64, outer as u64, b as u64]);
                     return pick_alternate(profile.alternates.verge.as_slice(), draw)
+                        .map(|a| (profile, *a, None));
+                }
+                // The dense layer's pictures go round its columns as a wall's do.
+                if band == Band::Back
+                    && grid_sections[r][outer].row == 0
+                    && let Some(layer) = dense_row
+                {
+                    return wall_alternate(std::slice::from_ref(&layer.alternates), 0, r)
                         .map(|a| (profile, *a, None));
                 }
                 // A wall's variant belongs to the column of faces (its row along the road, the
@@ -2843,6 +2888,24 @@ fn is_beyond_backdrop(
     stations[inner].inward == Band::Gap
 }
 
+/// The height of the backdrop's lowest row on a side at a cross-section (0 where it has none):
+/// from its foot to its top.
+fn back_height(stations: &[Station], left: bool) -> f64 {
+    let back = stations
+        .iter()
+        .filter(|s| s.inward == Band::Back && s.row == 0 && (s.left > 0.0) == left);
+    let Some(top) = back.map(|s| s.up).reduce(f64::max) else {
+        return 0.0;
+    };
+    let foot = stations
+        .iter()
+        .filter(|s| s.inward == Band::Gap && (s.left > 0.0) == left)
+        .map(|s| s.up)
+        .reduce(f64::min)
+        .unwrap_or(top);
+    top - foot
+}
+
 /// The cross-section's height above the road at `left` metres, between its stations.
 fn height_between(stations: &[Station], left: f64) -> f64 {
     for w in stations.windows(2) {
@@ -2874,7 +2937,7 @@ mod tests {
 
     use super::*;
     use crate::course::{dword, tests::straight};
-    use crate::profile::{Barrier, End, SideLand, measure};
+    use crate::profile::{Barrier, Dense, End, SideLand, measure};
     use crate::roadside::{Cell, Item, Roadside};
     use crate::sides::Hills;
 
@@ -4861,6 +4924,51 @@ mod tests {
                 "no floor behind the tree wall on the side {side}"
             );
         }
+    }
+
+    #[test]
+    fn a_backdrop_of_a_dense_layer_is_laid_in_its_pictures_and_has_no_land_beyond() {
+        let mut p = walled(31);
+        let mut dense = p.terrain;
+        dense.texture = 77;
+        dense.template[1] = 77;
+        p.dense = Some(Dense {
+            style: dense,
+            alternates: Vec::new(),
+        });
+        let (image, from) = built(&p, &p, false);
+        // Away from the joins the faces beyond the wall's gap are the dense layer's pictures...
+        let away = |f: &[[f64; 3]; 4]| (1200.0..1300.0).contains(&f[0][0]);
+        let back = |f: &[[f64; 3]; 4]| f.iter().all(|c| c[2].abs() > p.wall_left + BACK_GAP - 1.0);
+        let standing = faces_of(&image, from, 77);
+        assert!(
+            standing.iter().filter(|f| away(f) && back(f)).count() > 0,
+            "the backdrop is the dense layer's"
+        );
+        let plain = faces_of(&image, from, 31);
+        assert!(
+            plain.iter().all(|f| !(away(f) && back(f))),
+            "no backdrop of the wall's pictures"
+        );
+        // ... and no land lies beyond them: the ground ends at the backdrop's foot.
+        let beyond: Vec<_> = faces_of(&image, from, p.verge.texture)
+            .into_iter()
+            .filter(|f| away(f) && f.iter().all(|c| c[2].abs() > p.wall_left + BACK_GAP + 1.0))
+            .collect();
+        assert!(beyond.is_empty(), "{beyond:?}");
+    }
+
+    #[test]
+    fn a_backdrop_with_no_dense_layer_keeps_the_walls_pictures_and_the_land_beyond() {
+        let p = walled(31);
+        assert!(p.dense.is_none());
+        let (image, from) = built(&p, &p, false);
+        let beyond = faces_of(&image, from, p.verge.texture)
+            .iter()
+            .filter(|f| (1200.0..1300.0).contains(&f[0][0]))
+            .filter(|f| f.iter().all(|c| c[2].abs() > p.wall_left + BACK_GAP + 1.0))
+            .count();
+        assert!(beyond > 0, "the land runs on beyond the backdrop");
     }
 
     #[test]

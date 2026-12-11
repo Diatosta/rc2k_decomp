@@ -1,10 +1,16 @@
 //! A race's results, as the program that started it (or any program) is told: the outcome and,
 //! for each car, the figures and the state it ended in.
 
-use crate::block::Fields;
+use crate::block::{Block, BlockError, BlockWriter, Fields};
 use crate::limits::{DAMAGE_GAUGES, MAX_HUD_CARS, MAX_SPLITS, WHEELS};
-use crate::wire::Out;
+use crate::tags::interface as tag;
+use crate::wire::{Out, Rec};
 use alloc::vec::Vec;
+
+/// A car's `retirement` when it stood still too long (no time, not broken).
+pub const RETIRED_STOPPED: u8 = 1;
+/// A car's `retirement` when a drive train gauge reached its top: the car is broken.
+pub const RETIRED_BROKEN: u8 = 2;
 
 /// How a race ended for the player.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,10 +137,60 @@ impl RaceResults {
     }
 }
 
+/// The input of `race.started`: the token the program gave the race (0 for a race the player
+/// started from the game's own menus).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StartedIn {
+    pub token: u64,
+}
+
+impl StartedIn {
+    pub fn block(&self) -> Result<Vec<u8>, BlockError> {
+        let mut out = Out::new(1);
+        out.u64(self.token);
+        let mut block = BlockWriter::new();
+        block.record(tag::IN_TOKEN, &out.finish()?)?;
+        Ok(block.finish())
+    }
+
+    /// The input a `race.started` call got, read back (a program's side).
+    pub fn parse(bytes: &[u8]) -> Option<StartedIn> {
+        let block = Block::parse(bytes).ok()?;
+        let mut rec = Rec::open(block.required(tag::IN_TOKEN).ok()?)?;
+        Some(StartedIn {
+            token: rec.fields.u64()?,
+        })
+    }
+}
+
+/// The input of `stage.finished`, `race.finished` and `rally.finished`: the results.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResultsIn {
+    pub results: RaceResults,
+}
+
+impl ResultsIn {
+    pub fn block(&self) -> Result<Vec<u8>, BlockError> {
+        let mut out = Out::new(1);
+        self.results.write(&mut out);
+        let mut block = BlockWriter::new();
+        block.record(tag::IN_RESULTS, &out.finish()?)?;
+        Ok(block.finish())
+    }
+
+    /// The input a race event got, read back (a program's side).
+    pub fn parse(bytes: &[u8]) -> Option<ResultsIn> {
+        let block = Block::parse(bytes).ok()?;
+        let mut rec = Rec::open(block.required(tag::IN_RESULTS).ok()?)?;
+        Some(ResultsIn {
+            results: RaceResults::read(&mut rec.fields)?,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wire::Rec;
 
     fn sample() -> RaceResults {
         RaceResults {
@@ -174,6 +230,22 @@ mod tests {
         let mut rec = Rec::open(&bytes).unwrap();
         assert_eq!(RaceResults::read(&mut rec.fields), Some(results));
         assert!(rec.ends(1));
+    }
+
+    #[test]
+    fn the_race_events_inputs_round_trip() {
+        let started = StartedIn {
+            token: u64::MAX - 3,
+        };
+        assert_eq!(StartedIn::parse(&started.block().unwrap()), Some(started));
+        let results = ResultsIn { results: sample() };
+        assert_eq!(
+            ResultsIn::parse(&results.block().unwrap()),
+            Some(results.clone())
+        );
+        // One event's input is not the other's.
+        assert_eq!(ResultsIn::parse(&started.block().unwrap()), None);
+        assert_eq!(StartedIn::parse(&results.block().unwrap()), None);
     }
 
     #[test]

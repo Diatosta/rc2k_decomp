@@ -23,6 +23,10 @@ use crate::race::extended_course::Extras;
 use crate::race::loading::FIRST_PART;
 use std::collections::HashSet;
 
+/// Why a road line is not applied on a stage whose roads were laid before and whose lines kept no
+/// record of it.
+pub const NO_RECORD: &str =
+    "this stage's lines have no record of what they laid; make the lines again";
 /// Why a road line is not applied on a stage the editor did not make from nothing.
 pub const NOT_MADE_HERE: &str =
     "a road line rebuilds a stage made with New stage, and this one is not";
@@ -238,21 +242,6 @@ pub struct Laid {
     /// What the builder laid, before sculpting and hand work were put on it: kept with the stage as
     /// what the next Apply tells the player's hand work from.
     pub generated: CourseImage,
-    /// Whether what hand work is told from was built again now (the stage kept none), so that a
-    /// builder that changed since the last Apply shows its changes as hand work.
-    pub rebuilt_reference: bool,
-    /// Whether the hand work was left out because the player asked (`HandWork::Leave`).
-    pub left_out: bool,
-}
-
-/// What an Apply does with the hand work of the old stage.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HandWork {
-    /// Told from what the roads laid and laid on the new stage.
-    Carry,
-    /// Not carried: the player says the old stage has none (for a stage that kept no record of what
-    /// its roads laid, whose hand work cannot be told from an older builder's faces).
-    Leave,
 }
 
 /// What an Apply of a road line builds from: the roads as they are laid now and (when the main
@@ -300,6 +289,9 @@ pub fn plan(
     if !new_stage::made_here(image) {
         return Err(NOT_MADE_HERE.to_owned());
     }
+    if !has_laid && session.lines().iter().any(|l| l.built_from.is_some()) {
+        return Err(NO_RECORD.to_owned());
+    }
     let (roads, waiting) = roads_to_lay(session.lines(), applied);
     let Some((main_line, road)) = main_road(&roads) else {
         return Err(NO_MAIN_ROAD.to_owned());
@@ -340,9 +332,7 @@ pub fn lay_from(
     mut built: Built,
     before_built: Option<CourseImage>,
     laid: Option<CourseImage>,
-    hand_work_is: HandWork,
 ) -> Laid {
-    let rebuilt_reference = laid.is_none() && before_built.is_some();
     let before = before_of(image, laid.or(before_built), plan.was_main);
     let generated = built.image.clone();
     let skip = hand_work(session);
@@ -354,12 +344,7 @@ pub fn lay_from(
         &plan.new_ground,
         &mut built.image,
     );
-    let carried = match hand_work_is {
-        HandWork::Carry => {
-            carry_hand_work(image, &skip, &before, plan.new_ground, &mut built.image)
-        }
-        HandWork::Leave => Carried::default(),
-    };
+    let carried = carry_hand_work(image, &skip, &before, plan.new_ground, &mut built.image);
     Laid {
         roads: plan.roads,
         now: plan.now,
@@ -368,8 +353,6 @@ pub fn lay_from(
         sculpted,
         carried,
         generated,
-        rebuilt_reference,
-        left_out: hand_work_is == HandWork::Leave,
     }
 }
 
@@ -382,7 +365,6 @@ pub fn lay(
     textures: &mut Textures,
     applied: u32,
     laid: Option<CourseImage>,
-    hand_work_is: HandWork,
 ) -> Result<Laid, String> {
     let plan = plan(image, session, textures, applied, laid.is_some())?;
     let for_build: Vec<(&Line, Road)> = plan.now.iter().map(|(l, r)| (l, *r)).collect();
@@ -391,15 +373,7 @@ pub fn lay(
         .was_main
         .filter(|_| laid.is_none())
         .and_then(|_| built_image(&plan.was));
-    Ok(lay_from(
-        image,
-        session,
-        plan,
-        built,
-        before_built,
-        laid,
-        hand_work_is,
-    ))
+    Ok(lay_from(image, session, plan, built, before_built, laid))
 }
 
 /// The stage the roads `was` build, if they can still be built.
@@ -544,18 +518,6 @@ pub fn message(label: &str, laid: &Laid, finished: &Finished) -> String {
         String::new()
     } else {
         format!("; {}", laid.carried.summary())
-    };
-    let kept = if laid.left_out {
-        format!("{kept}; the stage's hand work was not carried, as you asked")
-    } else {
-        kept
-    };
-    let kept = if laid.rebuilt_reference && !laid.carried.is_empty() {
-        format!(
-            "{kept}; this stage kept no record of what its roads laid, so what the builder has changed since may be listed as hand work (the Lines panel can apply such a stage with its hand work left out)"
-        )
-    } else {
-        kept
     };
     let kept = if laid.built.notes.is_empty() {
         kept
@@ -732,7 +694,7 @@ mod tests {
             extras: &mut extras,
             listed: &[],
         };
-        let laid = lay(image, session, &mut textures, id, laid, HandWork::Carry)?;
+        let laid = lay(image, session, &mut textures, id, laid)?;
         let label = session.line(id).map(Line::label).unwrap_or_default();
         let carried = Extras {
             textures: extras.clone(),
@@ -1098,37 +1060,13 @@ mod tests {
         )
         .unwrap();
         assert!(again.laid.carried.is_empty(), "{:?}", again.laid.carried);
-        assert!(!again.laid.rebuilt_reference);
-        // With no record of what was laid, the old builder's faces are taken for the player's.
-        let legacy =
-            apply_laid(&old_image, &old_session, &[], first.extras.clone(), 1, None).unwrap();
-        assert!(legacy.laid.carried.looks > 0, "{:?}", legacy.laid.carried);
-        assert!(legacy.laid.rebuilt_reference);
-        assert!(message("Road line 1", &legacy.laid, &legacy.finished).contains("kept no record"));
-        // The player may say the old stage has no hand work: none is carried, and it is said.
-        let plan_now = {
-            let mut base = vec![0u32; BYTE_TEXTURES];
-            for (n, kind) in base.iter_mut().enumerate() {
-                *kind = 1000 + n as u32;
-            }
-            let mut extras = first.extras.clone();
-            let mut textures = Textures {
-                records: &[],
-                base: &base,
-                extras: &mut extras,
-                listed: &[],
-            };
-            lay(
-                &old_image,
-                &old_session,
-                &mut textures,
-                1,
-                None,
-                HandWork::Leave,
-            )
-            .unwrap()
-        };
-        assert!(plan_now.carried.is_empty() && plan_now.left_out);
+        // A stage whose roads were laid before and that kept no record of it is refused.
+        assert_eq!(
+            apply_laid(&old_image, &old_session, &[], first.extras.clone(), 1, None)
+                .err()
+                .unwrap(),
+            NO_RECORD
+        );
         // What the player changed is still carried: one face given a look of their own.
         let (mut hand_image, mut hand_session) = (old_image.clone(), old_session);
         let theirs = hand_image
