@@ -53,14 +53,15 @@ fn deliver(o: Owners<'static>, event: Event, owner: Option<&str>, input: &[u8]) 
     }
 }
 
-/// The notice an event's answer is: a message; a page is not opened over a race's end yet, and
-/// the program is told off for asking.
+/// The notice an event's answer is: a message, or a page of the program's to show when the player
+/// is back on the program's pages (`pages::ask_to_show`). Any other verb is refused.
 fn notice(mod_id: &str, mod_name: &str, event: Event, action: Action) {
     match action {
         Action::Nothing => {}
         Action::ShowMessage { text, .. } => {
             crate::error_dialog::notice(&format!("{mod_name}: {text}"));
         }
+        Action::OpenPage(page) => super::pages::ask_to_show(mod_id, page),
         other => {
             let why = format!(
                 "asked for {:?} after {}, which a notice cannot do yet",
@@ -76,6 +77,8 @@ fn notice(mod_id: &str, mod_name: &str, event: Event, action: Action) {
 /// A race is about to start: `race.started` with the token of the race (0 when the game's menus
 /// started it).
 pub(crate) fn race_started(o: Owners<'static>) {
+    // A page asked for after an earlier race is not for this one's end.
+    super::pages::forget_asked();
     let token = super::race_setup::token();
     match (StartedIn { token }).block() {
         Ok(input) => deliver(

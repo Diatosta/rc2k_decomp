@@ -36,6 +36,21 @@ pub const OPTIONS_PAGES: [&str; 9] = [
     "options.mods",
 ];
 
+/// The rally modes menu's items, in the order of its table: the simple rally, the two
+/// simulations (the one open to start and the one that opens with the first), the arcade and the
+/// time trial. A program's entries go after them.
+pub const RALLY_MODES: [&str; 5] = [
+    "rally.simple",
+    "rally.simulation",
+    "rally.simulation_next",
+    "rally.arcade",
+    "rally.time_trial",
+];
+
+/// How many entries the programs may add to the rally modes menu in all: the menu has room for
+/// this many objects after the game's own.
+pub const MOST_RALLY_MODE_ENTRIES: usize = 3;
+
 /// The rows of the mods' page that are the page's own: add a mod, add a folder, look again, remove.
 pub const MODS_PAGES: [&str; 4] = ["mods.add", "mods.add_folder", "mods.rescan", "mods.remove"];
 
@@ -46,6 +61,7 @@ pub fn base_keys(place: Place) -> &'static [&'static str] {
         Place::MainModes => &MAIN_MODES,
         Place::OptionsPages => &OPTIONS_PAGES,
         Place::ModsPages => &MODS_PAGES,
+        Place::RallyModes => &RALLY_MODES,
         Place::SingleRallies | Place::TimeTrialRallies | Place::ArcadeRallies => &[],
     }
 }
@@ -267,6 +283,14 @@ fn apply(
     let mut seen = std::collections::HashSet::new();
     if let Some(row) = next.iter().find(|r| !seen.insert(r.id.as_str())) {
         return Err(format!("has the entry {} twice in the place", row.id));
+    }
+    if place == Place::RallyModes {
+        let added = next.iter().filter(|r| r.origin != Origin::Base).count();
+        if added > MOST_RALLY_MODE_ENTRIES {
+            return Err(format!(
+                "makes {added} entries in all in the rally modes, which have room for {MOST_RALLY_MODE_ENTRIES}"
+            ));
+        }
     }
     for key in targets {
         taken_targets.insert(key, c.mod_name.clone());
@@ -598,11 +622,51 @@ mod tests {
                 let leads_to_mods = matches!(*key, "main.options" | "options.mods");
                 assert_eq!(
                     is_protected(place, key),
-                    leads_to_mods || place == Place::ModsPages,
+                    leads_to_mods || matches!(place, Place::ModsPages | Place::RallyModes),
                     "{key}"
                 );
             }
         }
+    }
+
+    #[test]
+    fn the_rally_modes_take_a_few_entries_and_no_program_touches_the_games() {
+        let b = base_list(Place::RallyModes, &[], str::to_owned);
+        assert_eq!(b.len(), RALLY_MODES.len());
+        let one = |mod_id: &str, keys: &[&str]| {
+            from(
+                mod_id,
+                EntriesOut {
+                    add: keys.iter().map(|k| entry(k, Order::Last)).collect(),
+                    ..Default::default()
+                },
+            )
+        };
+        let r = resolve(
+            Place::RallyModes,
+            &b,
+            &[one("a", &["x", "y"]), one("b", &["z"])],
+        );
+        assert!(r.problems.is_empty(), "{:?}", r.problems);
+        assert_eq!(ids(&r)[5..], ["a:x", "a:y", "b:z"]);
+        // The fourth entry overflows: the program that made it is left out whole.
+        let r = resolve(
+            Place::RallyModes,
+            &b,
+            &[one("a", &["x", "y"]), one("b", &["z", "w"])],
+        );
+        assert_eq!(r.problems.len(), 1);
+        assert_eq!(r.problems[0].mod_id, "b");
+        assert_eq!(ids(&r)[5..], ["a:x", "a:y"]);
+        // The game's rows are not hidden or replaced.
+        let hide = from(
+            "a",
+            EntriesOut {
+                hide: vec!["rally.arcade".into()],
+                ..Default::default()
+            },
+        );
+        assert_eq!(resolve(Place::RallyModes, &b, &[hide]).problems.len(), 1);
     }
 
     #[test]
