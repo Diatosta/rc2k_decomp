@@ -633,9 +633,29 @@ pub(super) fn built_program(name: &str) -> Vec<u8> {
         .clone()
 }
 
+/// The folder of ready-built test programs (`<name>.wasm`) that `RC2K_TEST_PROGRAMS` names. A run
+/// that cannot start cargo (the tests under Wine) is given the programs built beforehand on the
+/// host, so it tests the same programs; a program missing from the folder fails its test.
+const PREBUILT_PROGRAMS_VAR: &str = "RC2K_TEST_PROGRAMS";
+
+/// The program `name` from the prebuilt folder, when the run has one.
+fn prebuilt_program(name: &str) -> Option<Vec<u8>> {
+    let dir = std::env::var_os(PREBUILT_PROGRAMS_VAR)?;
+    let wasm = std::path::Path::new(&dir).join(format!("{name}.wasm"));
+    Some(std::fs::read(&wasm).unwrap_or_else(|e| {
+        panic!(
+            "{PREBUILT_PROGRAMS_VAR} is set but the test program {name} is unreadable at {}: {e}",
+            wasm.display()
+        )
+    }))
+}
+
 /// One run of cargo for the program `name`; a build that fails is told once more (another test
 /// binary may be building into the same folder at the same moment).
 fn build_program(name: &str) -> Vec<u8> {
+    if let Some(wasm) = prebuilt_program(name) {
+        return wasm;
+    }
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join(format!("tools/programs/{name}/Cargo.toml"));
     assert!(
