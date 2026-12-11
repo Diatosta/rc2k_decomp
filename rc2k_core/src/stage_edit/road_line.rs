@@ -2130,6 +2130,7 @@ pub(super) fn lay(
                 sidewalk: cross[i].sides.map(|s| s.look),
                 verge_turn: cross[i].turns.verge,
                 sidewalk_turn: cross[i].turns.sidewalk,
+                kerb_turn: cross[i].turns.kerb,
                 ground_turn: cross[i].turns.ground,
                 fades: cross[i].fades,
             };
