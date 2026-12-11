@@ -87,9 +87,7 @@ pub fn route_lengths(image: &CourseImage, table: &[u32], info: &[u8]) -> [f64; 4
             continue;
         };
         let texture = usize::from(texture_of(face));
-        let Some(record) = table.get(texture).and_then(|&kind| {
-            info.get(kind as usize * KIND_RECORD..(kind as usize + 1) * KIND_RECORD)
-        }) else {
+        let Some(record) = table.get(texture).and_then(|&kind| kind_record(info, kind)) else {
             continue;
         };
         let cells: Vec<usize> = record[CELLS]
@@ -102,6 +100,13 @@ pub fn route_lengths(image: &CourseImage, table: &[u32], info: &[u8]) -> [f64; 4
         // A cell on no road surface leaves its quarter out: the shares are of the road's own.
     }
     lengths
+}
+
+/// The record of the texture kind `kind` in the kinds' table `info`: none for a kind the table has
+/// no room for (a kind of a mod's stage is any number; the product must not wrap on a 32-bit build).
+fn kind_record(info: &[u8], kind: u32) -> Option<&[u8]> {
+    let from = usize::try_from(kind).ok()?.checked_mul(KIND_RECORD)?;
+    info.get(from..from.checked_add(KIND_RECORD)?)
 }
 
 /// The page's surface shares of a stage's route, in per cent: tarmac, gravel, mud, snow. None when
@@ -182,5 +187,14 @@ mod tests {
         assert_eq!(route_per_cents(&image, &table, &info), Some([25, 75, 0, 0]));
         // A texture the table has no record for counts for nothing.
         assert_eq!(route_per_cents(&image, &table, &[]), None);
+    }
+
+    #[test]
+    fn a_texture_kind_past_the_table_has_no_record() {
+        let info = vec![0u8; KIND_RECORD * 3];
+        assert!(kind_record(&info, 2).is_some());
+        assert!(kind_record(&info, 3).is_none());
+        assert!(kind_record(&info, u32::MAX).is_none());
+        assert!(kind_record(&info, 0x1000_0000).is_none());
     }
 }

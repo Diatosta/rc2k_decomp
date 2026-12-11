@@ -4,7 +4,7 @@
 //! empty store in its place.
 
 use rc2k_core::mods::id::ModId;
-use rc2k_core::programs::store::{ModStore, SharedStore};
+use rc2k_core::programs::store::{MAX_FILE_BYTES, ModStore, SharedStore};
 use std::path::PathBuf;
 
 /// The folder of the mods' own data, as the game's path to it.
@@ -36,7 +36,7 @@ impl StoreFile {
     /// The store the file holds: empty when there is no file. Refused, with the reason and the
     /// file's name, when it cannot be read or is not a store.
     pub(crate) fn open(&self) -> Result<SharedStore, String> {
-        let bytes = match std::fs::read(&self.path) {
+        let bytes = match crate::files::capped_read::read_capped(&self.path, MAX_FILE_BYTES) {
             Ok(bytes) => bytes,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 return Ok(SharedStore::new(ModStore::new()));
@@ -63,14 +63,20 @@ impl StoreFile {
             store.saved();
             store.to_bytes()
         };
-        let fail = |e: std::io::Error| format!("{}: {e}", self.path.display());
-        let folder = self.path.parent().ok_or("the store file has no folder")?;
-        std::fs::create_dir_all(folder).map_err(fail)?;
-        crate::files::write_file::write_whole_atomic(&self.path, &bytes).map_err(|e| {
-            // Still behind the store: the next call tries again.
+        let written = self
+            .path
+            .parent()
+            .ok_or_else(|| "the store file has no folder".to_owned())
+            .and_then(|folder| {
+                std::fs::create_dir_all(folder)
+                    .and_then(|()| crate::files::write_file::write_whole_atomic(&self.path, &bytes))
+                    .map_err(|e| format!("{}: {e}", self.path.display()))
+            });
+        if written.is_err() {
+            // Still behind the store: it is tried again.
             store.lock().mark_unsaved();
-            fail(e)
-        })
+        }
+        written
     }
 }
 
@@ -106,6 +112,36 @@ mod tests {
         let why = file.open().unwrap_err();
         assert!(why.contains("damaged") && why.contains(FILE), "{why}");
         assert_eq!(std::fs::read(&file.path).unwrap(), bytes);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_store_file_past_the_largest_store_is_refused_unread() {
+        let dir = folder("cap");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = StoreFile::at(dir.join(FILE));
+        std::fs::write(&file.path, vec![0u8; MAX_FILE_BYTES as usize + 1]).unwrap();
+        let why = file.open().unwrap_err();
+        assert!(why.contains("longer"), "{why}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_made_leaves_the_store_to_be_saved_again() {
+        let dir = folder("nofolder");
+        std::fs::create_dir_all(&dir).unwrap();
+        // A file where the folder should be.
+        std::fs::write(dir.join("mod"), b"x").unwrap();
+        let file = StoreFile::at(dir.join("mod").join(FILE));
+        let shared = SharedStore::new(ModStore::new());
+        {
+            let mut store = shared.lock();
+            store.begin_call();
+            store.put(b"k", b"v").unwrap();
+            store.commit();
+        }
+        assert!(file.save(&shared).is_err());
+        assert!(shared.lock().is_unsaved());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

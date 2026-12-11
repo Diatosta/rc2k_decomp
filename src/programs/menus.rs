@@ -248,6 +248,12 @@ fn run(
                 .and_then(|registry| {
                     rc2k_core::programs::interface::start::launch_of(&spec, &registry)
                 })
+                .and_then(|(launch, setup)| {
+                    match crate::menu::launch::stage_record_problem(o, &launch) {
+                        Some(why) => Err(why),
+                        None => Ok((launch, setup)),
+                    }
+                })
                 .map_err(|why| {
                     let why = format!("asked for a race the game cannot start: {why}");
                     log(&format!("{mod_id}: {why}"));

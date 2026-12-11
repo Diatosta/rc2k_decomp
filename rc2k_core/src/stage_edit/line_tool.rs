@@ -36,9 +36,15 @@ pub const NEW_LAYER: i32 = 1000;
 /// The way a new sidewalk's pictures are laid: along the road.
 const ALONG_THE_ROAD: u8 = 4;
 
-/// The number a new line takes: one past the highest among `lines`.
+/// The number a new line takes: one past the highest among `lines` (a file's lines are held to
+/// `lines::MOST_ID`, so this does not run over).
 pub fn next_id(lines: &[Line]) -> u32 {
-    lines.iter().map(|l| l.id).max().unwrap_or(0) + 1
+    lines
+        .iter()
+        .map(|l| l.id)
+        .max()
+        .unwrap_or(0)
+        .saturating_add(1)
 }
 
 /// Millimetres as the course's fixed-point units.

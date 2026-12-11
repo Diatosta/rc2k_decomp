@@ -76,6 +76,12 @@ impl Choice {
             .collect()
     }
 
+    /// Whether two names are one to a choice by name (the same letters and digits, whatever the
+    /// case and the marks between them).
+    pub fn names_alike(a: &str, b: &str) -> bool {
+        Self::fold(a.bytes()) == Self::fold(b.bytes())
+    }
+
     /// Which of `shown` (names as the game draws them; `None` where there is none) this choice
     /// names: by number its place (1-based); by name the one named whole, else the one name it
     /// is a part of.

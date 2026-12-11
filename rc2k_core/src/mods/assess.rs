@@ -511,6 +511,9 @@ fn stages_of(
             if let Some(why) = crate::stage_edit::check::course_problem(course) {
                 return Err(format!("{course_key}: {why}"));
             }
+            if let Some(why) = super::stage_timing::problem(&def.details, course) {
+                return Err(format!("{}: {why}", stage::key(id, stage::MANIFEST)));
+            }
             if let Some(why) = own_picture_problem(id, course, keyed) {
                 return Err(format!("{course_key}: {why}"));
             }

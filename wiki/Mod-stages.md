@@ -148,6 +148,7 @@ at = [1700, 3500, 5200]
 - A row with no time or more than 15: `` `[times]`: `fastest` has 0 times: one for each timed place of the stage, 1 to 15 (the splits and the finish) ``
 - `gap` without `fastest`: `` `[times]`: `gap` is the step after `fastest`, which is not there ``
 - A rival past the 90, or set twice, or a row of another length than the others.
+- A table that does not fit the stage's course (read with the mod, not when the stage is raced): `` `[times]`: `fastest` has 4 times and the stage has 3 timed places (its splits and its finish) ``. A course whose timed places lie at one point (a leg of no length) is refused too.
 
 ### The arcade clock (`[arcade]`)
 
@@ -174,6 +175,7 @@ This stage has two splits (four timed places: the start line, the two splits and
 
 - A number out of range: `` `[arcade]`: `start` is 0: a time is 1 to 999 seconds ``
 - More than 14 extensions: `` `[arcade]`: `extensions` has 15 numbers: a stage has at most 14 splits ``
+- Another number of extensions than the stage has splits (checked against the stage's course when the mod is read): `` `[arcade]`: the arcade clock gives 3 extension(s) but the stage has 2 split(s): give the start time and one extension for each split ``
 
 The words of the refusals:
 

@@ -259,13 +259,24 @@ impl Raster {
         }
     }
 
-    /// A line of pixel places stamped with discs every half pixel.
+    /// A line of pixel places stamped with discs every half pixel. Only the part of a segment that
+    /// can reach the raster is walked: a segment kilometres past it costs what its visible part does.
     fn stamp(&mut self, path: &[[f64; 2]], radius: f64, colour: [u8; 3], opacity: u8) {
+        let size = [self.size[0] as f64, self.size[1] as f64];
         for pair in path.windows(2) {
             let (a, b) = (pair[0], pair[1]);
             let length = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+            if !length.is_finite() {
+                continue;
+            }
+            let Some((from, to)) = visible_span(a, b, size, radius + 1.0) else {
+                continue;
+            };
+            // The discs are where they would be along the whole segment, `n` steps of it.
             let n = ((length / self.step).ceil() as usize).max(1);
-            for k in 0..n {
+            let first = (from * n as f64).floor() as usize;
+            let last = ((to * n as f64).ceil() as usize).min(n - 1);
+            for k in first..=last {
                 let t = k as f64 / n as f64;
                 self.disc(
                     [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t],
@@ -509,6 +520,26 @@ fn encode(linear: f32) -> u8 {
 /// How far apart the stamps of a line are, in pixels.
 const STEP: f64 = 0.5;
 
+/// The part of the segment `a` to `b` (as the shares 0 to 1 of its length) that lies within `pad`
+/// pixels of a raster of `size`, or none when no part does.
+fn visible_span(a: [f64; 2], b: [f64; 2], size: [f64; 2], pad: f64) -> Option<(f64, f64)> {
+    let (mut from, mut to) = (0.0_f64, 1.0_f64);
+    for axis in 0..2 {
+        let (low, high) = (-pad, size[axis] + pad);
+        let d = b[axis] - a[axis];
+        if d == 0.0 {
+            if a[axis] < low || a[axis] > high {
+                return None;
+            }
+            continue;
+        }
+        let (t0, t1) = ((low - a[axis]) / d, (high - a[axis]) / d);
+        from = from.max(t0.min(t1));
+        to = to.min(t0.max(t1));
+    }
+    (from <= to).then_some((from, to))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -527,6 +558,30 @@ mod tests {
         origin: [0.0, 100.0],
         scale: 1.0,
     };
+
+    #[test]
+    fn a_segment_is_walked_only_where_it_can_touch_the_raster() {
+        let size = [100.0, 100.0];
+        // Across the raster from far left to far right: the visible part is a sliver of it.
+        let (from, to) = visible_span([-1.0e6, 50.0], [1.0e6, 50.0], size, 3.0).unwrap();
+        assert!((to - from) * 2.0e6 < 110.0);
+        // Wholly beside it, or off in a corner.
+        assert!(visible_span([-10.0, -10.0], [-5.0, 400.0], size, 3.0).is_none());
+        assert!(visible_span([-1.0e6, -1.0e6], [-1.0e6, 1.0e6], size, 3.0).is_none());
+        // Inside: all of it.
+        assert_eq!(
+            visible_span([10.0, 10.0], [20.0, 20.0], size, 3.0),
+            Some((0.0, 1.0))
+        );
+    }
+
+    #[test]
+    fn a_line_of_enormous_segments_is_drawn_where_it_crosses_and_fast() {
+        let mut raster = Raster::filled([100, 100], LAND);
+        raster.lines(&[vec![[-1.0e9, 50.0], [1.0e9, 50.0]]], &ROUTE);
+        assert!(raster.covered[50 * 100 + 50]);
+        assert!(!raster.covered[10 * 100 + 50]);
+    }
 
     #[test]
     fn surfaces_are_told_apart_and_a_driven_on_gravel_is_a_road() {
