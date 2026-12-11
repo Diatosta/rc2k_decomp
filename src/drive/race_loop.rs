@@ -155,6 +155,7 @@ pub fn race_loop(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
     system.window_loop().paused.set(0);
     race.shared.vars_mut().scene_switch = false;
     crate::remote::race_loop_begins();
+    crate::measure::race_loop_begins();
     restart_clock(race, &system.session.picture_clock);
     let _racing = crate::race::blend::Racing::begin(race);
     race.frame.clock_ticks_mut().sound_tick_last = race.shared.run().scene_clock;
@@ -276,7 +277,12 @@ pub fn race_loop(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
                 }
                 return Ok(());
             }
-            race_frame(race, o)?;
+            // A measured stage is not drawn: the frame is a tick of the measure's clock.
+            if crate::measure::active() {
+                crate::measure::frame(race, o)?;
+            } else {
+                race_frame(race, o)?;
+            }
         };
         if !paused {
             continue;

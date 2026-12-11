@@ -28,6 +28,8 @@ pub(super) struct Output {
     pub built: Built,
     /// The course of the roads as they were (Apply's zero), when there were such roads.
     pub before: Option<CourseImage>,
+    /// Why the roads as they were could not be built (hand work is then told without them).
+    pub before_failed: Option<String>,
 }
 
 struct Running {
@@ -116,13 +118,19 @@ impl RoadJobs {
         std::thread::spawn(move || {
             let (inputs, works) = job;
             let output = inputs.build_now(&works[0]).and_then(|built| {
-                // No build of the roads as they were (none yet), or one that cannot be made: no zero then.
-                let before = match works.get(1).and_then(|w| inputs.build_was(w)) {
-                    Some(Ok(b)) => Some(b.image),
+                // No build of the roads as they were (none yet), or one that cannot be made: no zero
+                // then, and the reason goes to the player.
+                let (before, before_failed) = match works.get(1).and_then(|w| inputs.build_was(w)) {
+                    Some(Ok(b)) => (Some(b.image), None),
                     Some(Err(why)) if was_cancelled(&why) => return Err(why),
-                    Some(Err(_)) | None => None,
+                    Some(Err(why)) => (None, Some(why.0)),
+                    None => (None, None),
                 };
-                Ok(Output { built, before })
+                Ok(Output {
+                    built,
+                    before,
+                    before_failed,
+                })
             });
             // The editor may have gone on without waiting: nobody to tell is no fault.
             let _ = send.send(output);

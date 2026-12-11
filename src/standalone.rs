@@ -254,6 +254,7 @@ pub fn leave_on_close(o: Owners<'static>) -> ! {
     let tables = &saves.best_times;
     // A render made the program's own way of drawing (its size, its clock): it saves nothing.
     if !crate::video::active()
+        && !crate::measure::active()
         && !crate::saves::delete_all::deleted()
         && tables.is_ready()
         && let Err(e) = crate::saves::save_game_data::save_game_data_to_files(o)
@@ -692,6 +693,10 @@ pub fn run(log_file: &Path, frames: u32) -> ! {
     // Absolute: the installer changes the current folder (`install::folders::set_cd`).
     let switches = crate::platform::os::program_switches();
     if let Err(why) = crate::video::begin(switches) {
+        refuse_second_copy(&why);
+    }
+    if let Err(why) = crate::measure::begin(switches, &std::env::args().skip(1).collect::<Vec<_>>())
+    {
         refuse_second_copy(&why);
     }
     crate::programs::session::set_watching(switches.mod_dev);

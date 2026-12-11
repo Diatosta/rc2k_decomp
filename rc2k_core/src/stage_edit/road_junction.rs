@@ -1676,6 +1676,10 @@ fn hubs_once(
         });
         for fi in dropped {
             found[fi].dup = true;
+            out.notes.push(format!(
+                "{} meets {} more than once at the junction at {:.0} m, {:.0} m: it is joined there once, by its first meeting",
+                preps[found[fi].arm].label, preps[g.host].label, g.centre[0], g.centre[1]
+            ));
         }
     }
     if groups.len() > MOST_HUBS {

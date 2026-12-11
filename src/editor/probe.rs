@@ -70,6 +70,8 @@ pub enum Request {
     Map(Option<bool>),
     /// A picture made as its button does, and written at once when asked.
     MakePicture(bool),
+    /// The stage's measure with the game's driver: started, stopped or asked how it stands.
+    Measure(super::measure_ui::Ask),
     /// The camera put behind a checkpoint of the route, looking along the route, for the sections'
     /// preview; the answer is where the checkpoint is (metres).
     Checkpoint(u32),
@@ -210,6 +212,12 @@ pub fn parse(words: &[&str]) -> Result<Request, String> {
             Some(other) => Err(format!("map: open or close expected, not {other}")),
         },
         Some("makepicture") => Ok(Request::MakePicture(words.get(1) == Some(&"save"))),
+        Some("measure") => match words.get(1) {
+            None => Ok(Request::Measure(super::measure_ui::Ask::Status)),
+            Some(&"start") => Ok(Request::Measure(super::measure_ui::Ask::Start)),
+            Some(&"cancel") => Ok(Request::Measure(super::measure_ui::Ask::Cancel)),
+            Some(other) => Err(format!("measure: start or cancel expected, not {other}")),
+        },
         Some("checkpoint") => words
             .get(1)
             .and_then(|w| w.parse().ok())
@@ -720,6 +728,7 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
         }
         Request::Map(open) => super::overview_map::ask(editor, *open),
         Request::MakePicture(save) => super::menu_picture::remote(o.race, editor, *save),
+        Request::Measure(ask) => super::measure_ui::remote(editor, *ask),
         Request::Info => {
             let c = editor.camera;
             let tool = match editor.tool {

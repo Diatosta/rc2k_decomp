@@ -322,8 +322,6 @@ pub struct ObjectTool {
     pub degrees: f32,
     pub turning: Option<Turning>,
     pub catalogue: Catalogue,
-    /// Only the objects the stage being edited has.
-    pub only_here: bool,
     /// The turn the slider of the selected objects is dragged to, kept until it is let go.
     pub slide: Option<i32>,
     /// The kind and the face of the object the list's "show one" flew to last (the next click shows

@@ -180,8 +180,11 @@ pub(super) fn remote(race: &Race, editor: &mut Editor, save: bool) -> String {
 }
 
 fn write(mod_id: &str, made: &Made) -> Result<(), String> {
-    super::save::save_stage_file(mod_id, &made.stage, stage::MENU_PICTURE, &made.page)?;
-    super::save::save_stage_file(mod_id, &made.stage, stage::MAP, &made.map)
+    super::save::save_stage_files(
+        mod_id,
+        &made.stage,
+        &[(stage::MENU_PICTURE, &made.page), (stage::MAP, &made.map)],
+    )
 }
 
 fn try_make(race: &Race, editor: &Editor) -> Result<Made, String> {
