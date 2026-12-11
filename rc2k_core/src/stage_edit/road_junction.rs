@@ -3085,7 +3085,6 @@ pub(super) fn resolve(
         }
     }
     // The points a split makes may lie on edges of faces already looked at: looked at again for them.
-    let mut out = out;
     let mut made_from = first_made;
     for _ in 0..if mouths { REPAIR_PASSES } else { 1 } {
         let before = places.points.len();
@@ -4988,37 +4987,6 @@ mod tests {
                 assert!(cracked <= 40, "{what}: cracks");
             }
         }
-    }
-
-    /// The places of the stage near `at` that two faces of one band cover, per band.
-    fn band_overlaps(b: &Built, at: [f64; 2], reach: f64) -> Vec<(Band, usize)> {
-        [
-            Band::Road,
-            Band::Verge,
-            Band::Ground,
-            Band::Sidewalk,
-            Band::Kerb,
-        ]
-        .into_iter()
-        .map(|band| {
-            let faces = band_faces(b, band);
-            let mut n = 0;
-            let mut x = at[0] - reach;
-            while x < at[0] + reach {
-                let mut z = at[1] - reach;
-                while z < at[1] + reach {
-                    let k = faces.iter().filter(|f| inside_face(f, x, z)).count();
-                    let k1 = faces.iter().filter(|f| inside_face(f, x + 0.01, z)).count();
-                    if k > 1 && k1 > 1 {
-                        n += 1;
-                    }
-                    z += 0.73;
-                }
-                x += 0.73;
-            }
-            (band, n)
-        })
-        .collect()
     }
 
     /// The kerb faces along the line z = `z` (within `reach` metres of it) between the two x, with
