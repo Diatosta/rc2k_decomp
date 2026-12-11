@@ -92,7 +92,7 @@ pub fn beyond(line: &Line) -> Option<String> {
     let own = match line.spec {
         Spec::Wall(w) => wall_beyond(&w, &label),
         Spec::Poles(p) => poles_beyond(&p, &label),
-        Spec::Road(_) => None,
+        Spec::Road(r) => r.limit_problem(&label),
     };
     spacing.or(own).or_else(|| {
         let tie = line.tie?;
@@ -135,12 +135,24 @@ fn poles_beyond(p: &Poles, label: &str) -> Option<String> {
 mod tests {
     use super::*;
     use crate::stage_edit::lines::{LinePoint, WallBand};
-    use crate::stage_edit::road_line::RoadSide;
+    use crate::stage_edit::road_line::{Road, RoadSide};
 
     fn wall_line(wall: Wall) -> Line {
         let mut line = Line::new(1, Spec::Wall(Wall { texture: 3, ..wall }));
         line.points = vec![LinePoint::new(0, 0), LinePoint::new(10_000, 0)];
         line
+    }
+
+    #[test]
+    fn a_road_with_numbers_past_the_limits_is_refused_when_read() {
+        let mut road = Road::default();
+        let mut line = Line::new(1, Spec::Road(road));
+        line.points = vec![LinePoint::new(0, 0), LinePoint::new(10_000, 0)];
+        assert!(beyond(&line).is_none(), "no pictures yet is still read");
+        road.half_width = i32::MAX;
+        let mut wide = line.clone();
+        wide.spec = Spec::Road(road);
+        assert!(beyond(&wide).unwrap().contains("half width"));
     }
 
     #[test]

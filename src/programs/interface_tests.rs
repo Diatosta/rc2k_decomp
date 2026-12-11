@@ -2238,6 +2238,8 @@ mod store {
              (if (i32.eq (local.get $handler) (i32.const 4)) (then
                (drop (call $store_put (i32.const 100) (i32.const 1) (i32.const 102) (i32.const 1)))
                unreachable))
+             (if (i32.eq (local.get $handler) (i32.const 5)) (then
+               (drop (call $store_put (i32.const 100) (i32.const 1) (i32.const 102) (i32.const 1)))))
              {}",
             gives(&empty_block())
         );
@@ -2245,6 +2247,7 @@ mod store {
             &registrations(&[
                 (Event::ProfileClosing, 3, Param::None),
                 (Event::ProfileLoaded, 4, Param::None),
+                (Event::RaceStarted, 5, Param::None),
             ]),
             &empty_block(),
             init,
@@ -2265,6 +2268,13 @@ mod store {
     fn loaded_call() -> EventCall<'static> {
         EventCall {
             event: Event::ProfileLoaded,
+            ..closing_call()
+        }
+    }
+
+    fn started_call() -> EventCall<'static> {
+        EventCall {
+            event: Event::RaceStarted,
             ..closing_call()
         }
     }
@@ -2298,6 +2308,33 @@ mod store {
         );
         let store = StoreFile::at(file).open().unwrap();
         assert_eq!(store.lock().get(b"s"), Ok(&b"a"[..]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[allow(
+        clippy::let_and_return,
+        reason = "the guard must end before the store it borrows does"
+    )]
+    fn writes_are_saved_at_most_every_few_seconds_and_at_the_end() {
+        let dir = folder("pace");
+        let file = dir.join("program.rc2m");
+        let mut host = host_with(&file);
+        host.call("stored", &closing_call(), &mut sources);
+        let n_of = || {
+            let store = StoreFile::at(file.clone()).open().unwrap();
+            let n = store.lock().get(b"n").map(<[u8]>::to_vec);
+            n
+        };
+        assert_eq!(n_of(), Ok(b"a".to_vec()));
+        // The next change is held back: the file keeps the first value for a while.
+        host.call("stored", &started_call(), &mut sources);
+        assert_eq!(n_of(), Ok(b"a".to_vec()));
+        host.save_due();
+        assert_eq!(n_of(), Ok(b"a".to_vec()));
+        // The game ends, or the mods are read again: it is written.
+        host.flush_stores();
+        assert_eq!(n_of(), Ok(b"b".to_vec()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

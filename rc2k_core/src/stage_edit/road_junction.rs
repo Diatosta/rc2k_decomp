@@ -767,7 +767,7 @@ pub(super) fn plan(
     let n = preps.len();
     let mut found = meetings(preps, main, ranges, work)?;
     let mut out = Junctions::none(n);
-    hubs_of(preps, &mut found, ranges, &mut out)?;
+    hubs_of(preps, &mut found, ranges, &mut out, work)?;
     // A junction laid by claims (not as a hub) takes a stretch of each road: not too long a one.
     for m in found.iter().filter(|m| !m.hub) {
         if m.zone > MOST_ZONE {
@@ -1259,11 +1259,13 @@ fn hubs_of(
     found: &mut Vec<Meeting>,
     ranges: &mut [(f64, f64, f64)],
     out: &mut Junctions,
+    work: &RoadWork,
 ) -> Result<(), EditError> {
     // Hubs that come too near one another along a road are laid again, each with less ground
     // and then smaller kerbs, until their spans along the road are apart.
     let mut squeeze: Vec<usize> = Vec::new();
     loop {
+        work.look()?;
         let mut tried_preps = preps.to_vec();
         let mut tried_found = found.clone();
         let mut tried_ranges = ranges.to_vec();
@@ -1274,6 +1276,7 @@ fn hubs_of(
             &mut tried_ranges,
             &mut tried_out,
             &mut squeeze,
+            work,
         )?;
         if clashes.is_empty() {
             preps.clone_from_slice(&tried_preps);
@@ -1308,6 +1311,10 @@ fn hubs_of(
     }
 }
 
+/// The most hubs (junction places) one build lays: each is solved up to three times, and the whole
+/// pass is laid again while hubs are too close.
+const MOST_HUBS: usize = 512;
+
 /// How a hub is squeezed to fit the room it has along its roads: the most the far mouths of a
 /// leg may be from the centre, the least ground laid beside the junction and the largest kerb
 /// radius, each in metres. Each step is tighter than the one before.
@@ -1340,6 +1347,7 @@ fn hubs_once(
     ranges: &mut [(f64, f64, f64)],
     out: &mut Junctions,
     squeeze: &mut Vec<usize>,
+    work: &RoadWork,
 ) -> Result<Vec<Clash>, EditError> {
     let mut spans: Vec<(usize, usize, f64, f64, f64)> = Vec::new();
     let mut groups: Vec<Group> = Vec::new();
@@ -1414,8 +1422,21 @@ fn hubs_once(
             ));
         }
     }
+    if groups.len() > MOST_HUBS {
+        let host = &preps[groups[0].host];
+        return Err(refused(
+            host,
+            groups[0].way,
+            format!(
+                "the roads meet in {} places that need a hub, more than the {MOST_HUBS} one build lays: join fewer roads, or join them in fewer places",
+                groups.len()
+            ),
+        ));
+    }
     squeeze.resize(groups.len(), 0);
+    let hubs = groups.len();
     for (gi, g) in groups.into_iter().enumerate() {
+        work.along(gi, hubs)?;
         let (far_cap, least_ground, most_kerb) = SQUEEZES[squeeze[gi]];
         let host = &preps[g.host];
         let mut legs: Vec<LegSpec> = Vec::new();

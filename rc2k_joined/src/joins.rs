@@ -807,11 +807,12 @@ pub fn plan(source: &str, images: &[CourseImage], course: &Course) -> Result<Pla
             .into_iter()
             .filter(|&n| course_joins[n].ends == wanted)
         {
-            let shift = course.shifts.get(first).copied().ok_or_else(|| {
-                BuildError::new(format!(
-                    "{here}: the course has no shift for the join at place {first}"
-                ))
-            })?;
+            let Some(&shift) = course.shifts.get(first) else {
+                return Err(BuildError::new(format!(
+                    "{here}: the course has no shift for its join {}: the builder's own list is short",
+                    first + 1
+                )));
+            };
             let at = |n: u32, what: &str, l: usize| -> Result<usize, BuildError> {
                 // A stage is named by its own number or by its tag (the editor names the faces of a
                 // stage that comes again by the tag its faces carry there).
@@ -1124,6 +1125,14 @@ pub fn plan(source: &str, images: &[CourseImage], course: &Course) -> Result<Pla
                 });
             }
         }
+        // A join met at many places of a course lays its objects and edits at each of them.
+        if out.objects.len() > MOST_OBJECTS || out.edits.len() > MOST_EDITS {
+            return Err(BuildError::new(format!(
+                "{here}: with the places it is met at, the course has {} objects and {} edits, more than the {MOST_OBJECTS} and {MOST_EDITS} a build takes",
+                out.objects.len(),
+                out.edits.len()
+            )));
+        }
     }
     // The edits are applied by their kinds, in their order in the file. A face the builder made is
     // named by its picture as the editor showed it, so where an entry changes pictures (the faces'
@@ -1145,6 +1154,10 @@ pub fn plan(source: &str, images: &[CourseImage], course: &Course) -> Result<Pla
     Ok(out)
 }
 
+/// The most objects a build lays, with a join's objects counted once for each place it is met at.
+pub const MOST_OBJECTS: usize = 8192;
+/// The most edits a build applies, counted the same way.
+pub const MOST_EDITS: usize = 32_768;
 /// The most faces a `cut_faces` range holds, less one.
 const MOST_RANGE: usize = 999;
 /// The most metres a `ground` entry widens the land by.

@@ -195,6 +195,13 @@ pub(crate) fn retry_stopped() {
     }
 }
 
+/// Writes the programs' stores that are behind their files (the game ends).
+pub fn flush_stores() {
+    if let Some(host) = host().as_mut() {
+        host.flush_stores();
+    }
+}
+
 /// Whether the program files are watched (`--mod-dev`).
 pub fn set_watching(on: bool) {
     WATCH.store(on, Ordering::Relaxed);
@@ -221,6 +228,7 @@ pub fn frame() {
         if WATCH.load(Ordering::Relaxed) {
             host.poll_files(now);
         }
+        host.save_due();
         host.take_notices()
     };
     if notices.is_empty() {

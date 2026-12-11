@@ -32,6 +32,9 @@ const MM: f64 = 1000.0;
 pub const MOST_POINTS: usize = 4096;
 /// The most lines a stage has.
 pub const MOST_LINES: usize = 256;
+/// The highest number a line of a file may have (new lines are numbered one past the highest, so
+/// a number must leave room).
+pub const MOST_ID: u32 = 1 << 24;
 /// The least and the most spacing of posts or poles, in millimetres.
 pub const LEAST_SPACING: i32 = 500;
 pub const MOST_SPACING: i32 = 200_000;
@@ -545,6 +548,13 @@ impl Line {
                 }
             }
             Spec::Road(r) => {
+                if let Some(km) = road_line::chords_too_long(&self.points) {
+                    return Some(format!(
+                        "{} is at least {km:.1} km long between its points: it needs more cuts across it than a road has (it can be about {:.0} km)",
+                        self.label(),
+                        road_line::MOST_ROAD_KM
+                    ));
+                }
                 if let Some(why) = r.problem(&self.label()) {
                     return Some(why);
                 }
@@ -1890,6 +1900,12 @@ impl LineText {
     /// The line this is. Refused: faces and check numbers that do not match, a face past the
     /// `faces` the list has.
     pub fn into_line(self, added: std::ops::Range<u32>) -> Result<Line, EditError> {
+        if self.id > MOST_ID {
+            return Err(EditError::new(format!(
+                "the edit list's line {} has a number past the most a line may have ({MOST_ID})",
+                self.id
+            )));
+        }
         if let Some(face) = self.replaced.iter().find(|&&f| f >= added.start) {
             return Err(EditError::new(format!(
                 "the edit list's line {} cut face {face}, which is not a face of the stage's file",
@@ -2668,6 +2684,17 @@ mod tests {
         assert_eq!(back.into_line(0..20).unwrap(), l);
         let bad: LineText = toml::from_str(&text).unwrap();
         assert!(bad.into_line(0..8).is_err());
+    }
+
+    #[test]
+    fn a_line_number_past_the_most_is_refused_when_read() {
+        let mut text = LineText::of(&line(&[(0, 0), (1000, 0)]));
+        text.id = MOST_ID;
+        assert!(text.into_line(0..0).is_ok());
+        let mut text = LineText::of(&line(&[(0, 0), (1000, 0)]));
+        text.id = u32::MAX;
+        let why = text.into_line(0..0).unwrap_err().to_string();
+        assert!(why.contains("past the most"), "{why}");
     }
 
     /// A wall line of a file whose snap reach is past the limits is refused when it is read,

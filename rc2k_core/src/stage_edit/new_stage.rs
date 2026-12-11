@@ -512,6 +512,15 @@ mod tests {
     }
 
     #[test]
+    fn a_course_of_markers_only_is_refused_as_having_no_ground() {
+        let mut image = flat(spec(120)).unwrap();
+        image.faces.retain(|f| !super::super::image::is_drawn(f));
+        assert!(!image.faces.is_empty());
+        let why = course_problem(&image.pack()).unwrap();
+        assert!(why.contains("only markers"), "{why}");
+    }
+
+    #[test]
     fn the_route_has_a_start_splits_and_a_finish_both_ways() {
         let image = flat(spec(120)).unwrap();
         let again = CourseImage::parse(&image.pack()).unwrap();

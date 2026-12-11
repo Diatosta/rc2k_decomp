@@ -24,6 +24,9 @@ pub const MAX_KEY_BYTES: usize = 64;
 pub const MAX_VALUE_BYTES: usize = 16 << 10;
 /// The most bytes of keys and values in all (the file is a little more).
 pub const MAX_TOTAL_BYTES: usize = 64 << 10;
+/// The longest a store's file can be: the header, a key's and a value's lengths (5 bytes) for each
+/// key, the keys and values, and the hash.
+pub const MAX_FILE_BYTES: u64 = (12 + MAX_KEYS * 5 + MAX_TOTAL_BYTES + HASH_BYTES) as u64;
 /// The most writes (`put` and `delete`) one call makes.
 pub const MAX_WRITES_PER_CALL: u32 = 64;
 
@@ -47,8 +50,11 @@ pub fn valid_key(key: &[u8]) -> bool {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ModStore {
     entries: BTreeMap<String, Vec<u8>>,
-    /// The entries as they were when the call began (set by `begin_call`).
-    before: Option<BTreeMap<String, Vec<u8>>>,
+    /// The entries (and whether the file was behind) as they were before the current call's first
+    /// write: taken at that write, so a call that only reads copies nothing.
+    before: Option<(BTreeMap<String, Vec<u8>>, bool)>,
+    /// A call is running (`begin_call` .. `commit` / `rollback`).
+    in_call: bool,
     writes: u32,
     /// What the file does not have yet.
     unsaved: bool,
@@ -94,11 +100,16 @@ impl ModStore {
 
     /// A call starts: its writes are counted from here and can be undone.
     pub fn begin_call(&mut self) {
-        self.before = Some(self.entries.clone());
+        self.before = None;
+        self.in_call = true;
         self.writes = 0;
     }
 
+    /// The call's first write: the entries are kept as they are, to be given back by `rollback`.
     fn count_write(&mut self) -> Result<(), HostError> {
+        if self.in_call && self.before.is_none() {
+            self.before = Some((self.entries.clone(), self.unsaved));
+        }
         if self.writes >= MAX_WRITES_PER_CALL {
             return Err(HostError::Quota);
         }
@@ -149,18 +160,22 @@ impl ModStore {
     /// The call ended well: its writes stay.
     pub fn commit(&mut self) {
         self.before = None;
+        self.in_call = false;
     }
 
     /// The call did not end well: its writes are undone.
     pub fn rollback(&mut self) {
-        if let Some(before) = self.before.take() {
-            self.entries = before;
+        if let Some((entries, unsaved)) = self.before.take() {
+            self.entries = entries;
+            // A write that is undone leaves the file as it was: nothing new to save.
+            self.unsaved = unsaved;
         }
+        self.in_call = false;
     }
 
     /// Whether the file is behind the store (there were writes since it was last `saved`).
     pub fn is_unsaved(&self) -> bool {
-        self.unsaved && self.before.is_none()
+        self.unsaved && !self.in_call
     }
 
     /// The file has the store as it is.
@@ -372,6 +387,26 @@ mod tests {
         assert_eq!(s.get(b"money"), Ok(&b"1"[..]));
         assert_eq!(s.get(b"car"), Err(HostError::NotFound));
         assert_eq!(s.len(), 1);
+    }
+
+    #[test]
+    fn a_call_that_only_reads_copies_nothing_and_an_undone_write_leaves_the_file_current() {
+        let mut s = ModStore::new();
+        s.begin_call();
+        s.put(b"money", b"1").unwrap();
+        s.commit();
+        s.saved();
+        s.begin_call();
+        assert!(s.get(b"money").is_ok());
+        assert!(s.before.is_none());
+        s.commit();
+        assert!(!s.is_unsaved());
+        s.begin_call();
+        s.put(b"money", b"2").unwrap();
+        assert!(s.before.is_some());
+        s.rollback();
+        assert!(!s.is_unsaved(), "nothing is new to the file");
+        assert_eq!(s.get(b"money"), Ok(&b"1"[..]));
     }
 
     #[test]

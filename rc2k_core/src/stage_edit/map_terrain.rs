@@ -229,13 +229,13 @@ impl Terrain {
 }
 
 /// The contour interval for a height range: the least of the usual intervals that cuts it into
-/// few enough lines.
+/// few enough lines; a range past them all is cut into `MOST_LEVELS` equal steps.
 pub fn interval_for(range: f64) -> f64 {
     INTERVALS
         .iter()
         .copied()
         .find(|i| range / i <= MOST_LEVELS)
-        .unwrap_or(INTERVALS[INTERVALS.len() - 1])
+        .unwrap_or_else(|| (range / MOST_LEVELS).ceil())
 }
 
 /// `v` blurred by a Gaussian of `sigma` cells along each axis in turn (the edges repeat).
@@ -647,7 +647,11 @@ mod tests {
     fn the_interval_follows_the_height_range() {
         assert_eq!(interval_for(30.0), 5.0);
         assert_eq!(interval_for(200.0), 10.0);
-        assert_eq!(interval_for(5000.0), 200.0);
+        assert_eq!(interval_for(4800.0), 200.0);
+        assert_eq!(interval_for(5000.0), 209.0);
+        // Past the usual intervals the lines are still at most MOST_LEVELS.
+        let range = 65_000.0;
+        assert!(range / interval_for(range) <= MOST_LEVELS);
     }
 
     #[test]

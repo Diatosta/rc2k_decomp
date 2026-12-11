@@ -102,6 +102,12 @@ pub fn course_problem(file: &[u8]) -> Option<String> {
             image.faces.len()
         ));
     }
+    if !image.faces.iter().any(super::image::is_drawn) {
+        return Some(
+            "the course has only markers, no drawn face (a triangle or quad): there is no ground to race on"
+                .to_owned(),
+        );
+    }
     for (kind, name) in [(CHAIN, "forwards"), (CHAIN_BACK, "backwards")] {
         let chain = route(&image, kind);
         if chain.len() < 2 {

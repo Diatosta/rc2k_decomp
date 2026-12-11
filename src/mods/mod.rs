@@ -1140,6 +1140,17 @@ fn interface_specs(
         {
             let (load, watch) = module_loader(folder, &program.file);
             let place = place.clone();
+            let store = match crate::programs::store_file::StoreFile::of(id) {
+                Ok(store) => store,
+                Err(why) => {
+                    // The id passed the manifest's check, so this does not happen; a program with
+                    // no store would run where it expects one, so it is not made.
+                    crate::programs::session::notice(&format!(
+                        "The mod {id}'s program is not started: no place for its data ({why})."
+                    ));
+                    continue;
+                }
+            };
             specs.push(crate::programs::interface::Spec {
                 mod_id: id.clone(),
                 mod_name: accepted.manifest.name.clone(),
@@ -1158,8 +1169,7 @@ fn interface_specs(
                     .iter()
                     .map(|p| p.id.clone())
                     .collect(),
-                // The mod's id passed the manifest's check, so it names a store.
-                store: crate::programs::store_file::StoreFile::of(id).ok(),
+                store: Some(store),
             });
         }
     }
@@ -1518,7 +1528,7 @@ pub fn drive_documents(program_mod: &str) -> Vec<DriveDocumentOf> {
     let Ok(program_mod) = rc2k_core::mods::id::ModId::new(program_mod) else {
         return Vec::new();
     };
-    rallies()
+    let mut found: Vec<DriveDocumentOf> = rallies()
         .into_iter()
         .flat_map(|rally| {
             rally
@@ -1531,7 +1541,34 @@ pub fn drive_documents(program_mod: &str) -> Vec<DriveDocumentOf> {
                 })
                 .collect::<Vec<_>>()
         })
-        .collect()
+        .collect();
+    // Two drives of one document would save over each other's joins: the later is left out, and the
+    // player told (once) which two they are.
+    let repeats = rc2k_core::mods::drive_documents::repeated(
+        found.iter().map(|d| d.document.target.as_str()),
+    );
+    for &(first, later) in repeats.iter().rev() {
+        tell_repeated_document(&found[first], &found[later]);
+        found.remove(later);
+    }
+    found
+}
+
+/// Tells (once for the pair, and in the log) that the drive `later` has the document of `first`.
+fn tell_repeated_document(first: &DriveDocumentOf, later: &DriveDocumentOf) {
+    static TOLD: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+    let (a, b) = (first.rally.id.to_string(), later.rally.id.to_string());
+    let mut told = TOLD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if told.iter().any(|(x, y)| *x == a && *y == b) {
+        return;
+    }
+    told.push((a.clone(), b.clone()));
+    crate::programs::session::notice(&format!(
+        "The rallies {a} and {b} have one joins document, {}: the second is left out of the editor. Name one of them apart with `document` in its file.",
+        later.document.target
+    ));
 }
 
 /// Whether the mod changes how the game's own stages and cars play (`play_set`).

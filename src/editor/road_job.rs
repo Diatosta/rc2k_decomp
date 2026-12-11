@@ -118,8 +118,9 @@ impl RoadJobs {
         std::thread::spawn(move || {
             let (inputs, works) = job;
             let output = inputs.build_now(&works[0]).and_then(|built| {
-                // The roads as they were may no longer be buildable: no zero then.
-                let (before, before_failed) = match inputs.build_was(&works[1]) {
+                // No build of the roads as they were (none yet), or one that cannot be made: no zero
+                // then, and the reason goes to the player.
+                let (before, before_failed) = match works.get(1).and_then(|w| inputs.build_was(w)) {
                     Some(Ok(b)) => (Some(b.image), None),
                     Some(Err(why)) if was_cancelled(&why) => return Err(why),
                     Some(Err(why)) => (None, Some(why.0)),
