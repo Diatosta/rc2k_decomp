@@ -1296,20 +1296,26 @@ fn straighten_legs(preps: &mut [Prep], hub: &Hub) -> Result<(), EditError> {
         if straight {
             continue;
         }
-        let length = z.far + STRAIGHT_MARGIN;
         centre
-            .straighten(way, leg.forward, length, leg.tangent)
+            .straighten(
+                way,
+                leg.forward,
+                z.far,
+                z.far + STRAIGHT_MARGIN,
+                leg.tangent,
+            )
             .map_err(|b| {
                 let what = b
                     .point
                     .map_or("a bend with a radius".to_string(), |k| format!("point {}", k + 1));
                 let reason = format!(
-                    "{}: the junction {:.0} m along it needs the road straight for {:.0} m and then a bend into the drawn curve: {what} is {:.0} m from it, so move it at least {:.0} m further away",
+                    "{}: the junction {:.0} m along it needs the road straight for {:.0} m and then a bend into the drawn curve: {what} is {:.0} m from it, so move it at least {:.0} m from the junction ({:.0} m further away)",
                     prep.label,
                     way,
-                    length,
+                    z.far,
                     b.gap,
-                    b.need - b.gap
+                    b.need,
+                    (b.need - b.gap).max(0.0)
                 );
                 // The place is the point in the way, or the junction when it is a bend's arc.
                 let spot = match b.point {
@@ -1987,7 +1993,7 @@ fn hubs_once(
         }
         if !with.is_empty() && !without.is_empty() {
             out.notes.push(format!(
-                "{where_}: {} has sidewalks and {} has none, so the kerb and the sidewalk come down to nothing round the corners (start a section with sidewalks on {} to carry them round)",
+                "{where_}: {} has sidewalks and {} has none, so the kerb and the sidewalk follow the corners and come down in a ramp at its mouth (start a section with sidewalks on {} to carry them along it)",
                 with.join(", "),
                 without.join(", "),
                 without.join(", ")
@@ -4188,7 +4194,7 @@ mod tests {
     }
 
     #[test]
-    fn a_side_road_with_no_sidewalk_takes_the_kerb_down_round_the_corner() {
+    fn a_side_road_with_no_sidewalk_has_the_kerb_come_down_in_a_ramp_at_its_mouth() {
         let built = stage(&[
             with_sidewalks(main_road()),
             line(2, &[(300, 150), (300, 2)], false),
@@ -4196,11 +4202,15 @@ mod tests {
         .unwrap();
         assert_eq!(course_problem(&built.image.pack()), None);
         let kerbs = band_faces(&built, Band::Kerb);
-        // Far up the main road the kerb is whole; round the corner it comes down to nothing.
+        // Far up the main road the kerb is whole; at the corner's end on the side road it has come
+        // down to nothing.
         assert!(kerbs.iter().any(|k| (kerb_height(k) - 0.15).abs() < 1.0e-3));
         let low = kerbs
             .iter()
-            .filter(|k| k.iter().all(|p| p[0] > 303.5 && p[0] < 304.5 && p[2] > 4.0))
+            .filter(|k| {
+                k.iter()
+                    .all(|p| p[0] > 303.5 && p[0] < 304.5 && p[2] > 4.0 + ARM_KERB + 0.1)
+            })
             .count();
         assert_eq!(low, 0, "no kerb stands along a side road with no sidewalk");
     }
@@ -4833,6 +4843,93 @@ mod tests {
             }
         }
         assert!(seen >= 2, "{seen} sidewalk faces on the arc");
+    }
+
+    /// A main road with sidewalks and a side road with none (or the other way round), the side road
+    /// leaving at `degrees` from the main road's direction with `kerb` mm of kerb radius.
+    fn mixed_walks(degrees: f64, kerb: i32, side_has_walks: bool) -> Vec<(Line, Road)> {
+        let a = degrees.to_radians();
+        let end = (
+            300 + (150.0 * portable::cos(a)).round() as i32,
+            2 + (150.0 * portable::sin(a)).round() as i32,
+        );
+        let mut side = line(2, &[(300, 2), end], false);
+        side.0.points[0].corner = Some(kerb);
+        let (main, side) = if side_has_walks {
+            (main_road(), with_sidewalks(side))
+        } else {
+            (with_sidewalks(main_road()), side)
+        };
+        vec![main, side]
+    }
+
+    #[test]
+    fn a_junction_with_a_sidewalk_on_one_road_only_has_no_gap_or_overlap() {
+        for side_has_walks in [false, true] {
+            for degrees in [90.0, 60.0, 120.0, 45.0] {
+                for kerb in [1000, 3000, 6000] {
+                    let case =
+                        format!("walks on side {side_has_walks}, {degrees} degrees, kerb {kerb}");
+                    let b = stage(&mixed_walks(degrees, kerb, side_has_walks))
+                        .unwrap_or_else(|e| panic!("{case}: {}", e.0));
+                    assert_eq!(course_problem(&b.image.pack()), None, "{case}");
+                    let found = all_overlaps(&b);
+                    assert!(found.is_empty(), "{case}: overlaps {found:?}");
+                    assert_eq!(cracks_above_ground(&b), 0, "{case}");
+                    // Every face has a picture (a leg with no sidewalk has no looks to lend).
+                    for (n, &band) in b.bands.iter().enumerate() {
+                        if band != Band::Road && is_drawn(&b.image.faces[n]) {
+                            let look = super::super::look::Look::of(&b.image.faces[n]);
+                            assert_ne!(
+                                look.texture, 0,
+                                "{case}: a {band:?} face {n} has no picture"
+                            );
+                        }
+                    }
+                    let faces: Vec<u32> = (0..b.image.faces.len() as u32)
+                        .filter(|&n| is_drawn(&b.image.faces[n as usize]))
+                        .collect();
+                    let gaps = crate::stage_edit::gaps::gaps(&b.image, (300.0, 0.0), 30.0, &faces);
+                    assert!(gaps.is_empty(), "{case}: gaps {gaps:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_kerb_keeps_its_height_round_a_corner_and_comes_down_in_a_ramp_at_the_bare_road() {
+        // The side road has no sidewalk: the main road's kerb and sidewalk follow the 6 m arc
+        // (centre (310, 10)) and come down over its last metres.
+        let mut side = line(2, &[(300, 2), (300, 150)], false);
+        side.0.points[0].corner = Some(6000);
+        let built = stage(&[with_sidewalks(main_road()), side]).unwrap();
+        let on_arc = |p: &[f64; 3]| {
+            (((p[0] - 310.0).powi(2) + (p[2] - 10.0).powi(2)).sqrt() - 6.0).abs() < 0.05
+        };
+        // The distance of a point of the arc from the side road's end of it, along the arc.
+        let from_mouth = |p: &[f64; 3]| 6.0 * portable::atan2(p[2] - 10.0, 310.0 - p[0]).abs();
+        let mut heights: Vec<(f64, f64)> = Vec::new();
+        for k in band_faces(&built, Band::Kerb) {
+            let low = k.iter().map(|p| p[1]).fold(f64::MAX, f64::min);
+            let foot: Vec<&[f64; 3]> = k.iter().filter(|p| p[1] < low + 1.0e-6).collect();
+            if foot.len() >= 2 && foot.iter().all(|p| on_arc(p)) {
+                let far = foot.iter().map(|p| from_mouth(p)).fold(0.0, f64::max);
+                heights.push((far, kerb_height(&k)));
+            }
+        }
+        assert!(heights.len() >= 8, "{heights:?}");
+        // Whole beyond the ramp (a quarter of the arc, 2.4 m, from the side road), coming down to
+        // nothing at the side road.
+        for (far, height) in &heights {
+            if *far > 3.5 {
+                assert!((height - 0.15).abs() < 1.0e-3, "{far}: {height}");
+            }
+        }
+        assert!(
+            heights.iter().any(|(far, h)| *far < 1.0 && *h < 0.1),
+            "{heights:?}"
+        );
+        assert_eq!(cracks(&built, Band::Road), 0);
     }
 
     #[test]

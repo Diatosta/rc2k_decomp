@@ -300,11 +300,15 @@ pub(super) fn run(editor: &mut Editor, cmd: Cmd) {
                 super::lines::apply(editor, id);
             }
         }
-        Cmd::StartRoad | Cmd::StartWalls | Cmd::StartPoles => {
+        Cmd::StartRoad | Cmd::StartWalls | Cmd::StartPoles | Cmd::StartStream => {
             editor.tool = Tool::Line;
             editor.lines.kind_chosen = true;
-            editor.lines.road = cmd == Cmd::StartRoad;
-            editor.lines.poles = cmd == Cmd::StartPoles;
+            editor.lines.next = match cmd {
+                Cmd::StartRoad => super::lines::NewLine::Road,
+                Cmd::StartPoles => super::lines::NewLine::Poles,
+                Cmd::StartStream => super::lines::NewLine::Stream,
+                _ => super::lines::NewLine::Walls,
+            };
         }
         Cmd::BiggerInterface => super::interface::step_size(1),
         Cmd::SmallerInterface => super::interface::step_size(-1),

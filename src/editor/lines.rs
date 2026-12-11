@@ -45,6 +45,7 @@ use rc2k_core::stage_edit::road_sections::{
     GROUNDS, KERBS, RoadSection, SIDEWALKS, SideWalk, Sides,
 };
 use rc2k_core::stage_edit::selection::{Combine, Rect};
+use rc2k_core::stage_edit::stream::{self as stream_rules, RoadRef, Stream};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -112,6 +113,20 @@ pub struct Vertical {
     pub lift: f64,
 }
 
+/// What the next click that starts a line starts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum NewLine {
+    /// A wall line (a fence, a wall, stands or a tree wall).
+    #[default]
+    Walls,
+    /// A line of poles (objects along it).
+    Poles,
+    /// The stage's road line.
+    Road,
+    /// A stream: a channel cut into the ground and laid with water.
+    Stream,
+}
+
 /// The tool's state.
 #[derive(Default)]
 pub struct LineTool {
@@ -122,10 +137,8 @@ pub struct LineTool {
     pub drag: Option<PointDrag>,
     /// The G grab of the chosen points.
     pub grab: Option<super::line_grab::LineGrab>,
-    /// Whether the next click that starts a line starts a line of poles (else a fence).
-    pub poles: bool,
-    /// Whether it starts the stage's road line (which wins over `poles`).
-    pub road: bool,
+    /// What the next click that starts a line starts.
+    pub next: NewLine,
     /// Whether the player chose what the next click starts: until then a stage with no road line
     /// has the road as the thing to start.
     pub kind_chosen: bool,
@@ -237,7 +250,7 @@ pub(super) fn road_mode(editor: &Editor) -> bool {
             .session
             .line(id)
             .is_some_and(|l| matches!(l.spec, Spec::Road(_))),
-        None => editor.lines.road,
+        None => editor.lines.next == NewLine::Road,
     }
 }
 
@@ -299,6 +312,18 @@ pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
             }
         });
         return format!("section started at point {}", k + 1);
+    }
+    // The kind the next click starts: `next walls | poles | road | stream`.
+    if let Some(kind) = what.strip_prefix("next ") {
+        let cmd = match kind {
+            "walls" => Cmd::StartWalls,
+            "poles" => Cmd::StartPoles,
+            "road" => Cmd::StartRoad,
+            "stream" => Cmd::StartStream,
+            _ => return "next walls | poles | road | stream".to_owned(),
+        };
+        super::commands::run(editor, cmd);
+        return editor.message.clone();
     }
     if what == "reverse" {
         super::commands::run(editor, Cmd::ReverseLine);
@@ -478,12 +503,11 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
     // A stage with no road yet starts with the road: it is what has to be drawn first.
     if !editor.lines.kind_chosen
         && editor.lines.current.is_none()
-        && !editor.lines.road
-        && !editor.lines.poles
+        && editor.lines.next == NewLine::Walls
         && road_unavailable(editor).is_none()
         && road_lines(editor).is_empty()
     {
-        editor.lines.road = true;
+        editor.lines.next = NewLine::Road;
     }
     let ground = ground_of(editor);
     // The faces kept after hand edits are flagged in red (each outline takes the draw list itself).
@@ -870,6 +894,12 @@ pub(super) fn release(editor: &mut Editor) {
         }
         let count = up.heights.len();
         let road = road_mode(editor);
+        if current(editor).is_some_and(|l| matches!(l.spec, Spec::Stream(_))) {
+            editor.refuse(
+                "not raised: a stream's water follows the ground, its points have no height",
+            );
+            return;
+        }
         edit(editor, |line, _| {
             line_tool::raise_points(line, &up.heights, up.lift, road);
         });
@@ -950,23 +980,24 @@ pub(super) fn click(editor: &mut Editor, screen: &Screen, at: [f32; 2], font: f3
     }
     let id = line_tool::next_id(editor.session.lines());
     let mut took_wall = None;
-    let spec = if editor.lines.road {
-        match road_spec(editor) {
+    let spec = match editor.lines.next {
+        NewLine::Road => match road_spec(editor) {
             Ok(spec) => spec,
             Err(why) => {
                 editor.refuse(why);
                 return;
             }
-        }
-    } else if editor.lines.poles {
-        Spec::Poles(Poles {
+        },
+        NewLine::Poles => Spec::Poles(Poles {
             kind: editor.objects.kind.unwrap_or(0),
             ..Poles::default()
-        })
-    } else {
-        let (wall, took) = new_wall(editor);
-        took_wall = took;
-        Spec::Wall(wall)
+        }),
+        NewLine::Stream => Spec::Stream(new_stream(editor)),
+        NewLine::Walls => {
+            let (wall, took) = new_wall(editor);
+            took_wall = took;
+            Spec::Wall(wall)
+        }
     };
     let mut line = Line::new(id, spec);
     if let Some(fence) = snapping(&line) {
@@ -1179,33 +1210,39 @@ fn options_head(ui: &Ui, editor: &mut Editor) {
         );
     }
     let road_off = road_unavailable(editor);
-    if road_off.is_some() {
+    if road_off.is_some() && editor.lines.next == NewLine::Road {
         // A kind that cannot be started is not the one the next click starts.
-        editor.lines.road = false;
+        editor.lines.next = NewLine::Walls;
     }
     // The kinds a click can start break onto lines where the panel is narrow.
     let mut flow = super::flow::Flow::of_window(ui);
     flow.next_label(ui, "The next click starts:");
     ui.text("The next click starts:");
-    flow.next_label(ui, "walls");
-    if ui.radio_button_bool("walls", !editor.lines.poles && !editor.lines.road) {
-        editor.lines.kind_chosen = true;
-        editor.lines.poles = false;
-        editor.lines.road = false;
+    for (kind, name) in [(NewLine::Walls, "walls"), (NewLine::Poles, "poles")] {
+        flow.next_label(ui, name);
+        if ui.radio_button_bool(name, editor.lines.next == kind) {
+            editor.lines.kind_chosen = true;
+            editor.lines.next = kind;
+        }
     }
-    flow.next_label(ui, "poles");
-    if ui.radio_button_bool("poles", editor.lines.poles && !editor.lines.road) {
+    flow.next_label(ui, "streams");
+    if ui.radio_button_bool("streams", editor.lines.next == NewLine::Stream) {
         editor.lines.kind_chosen = true;
-        editor.lines.poles = true;
-        editor.lines.road = false;
+        editor.lines.next = NewLine::Stream;
+    }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "A stream is a channel cut into the ground along the line and laid with water, as the game's streams are: its banks, bed and the water's picture are set once the line is there. Where it meets a road, the road needs a ford.",
+        );
     }
     flow.next_label(ui, "the road");
     let chose = super::greyed::unless(ui, road_off, || {
-        ui.radio_button_bool("the road", editor.lines.road)
+        ui.radio_button_bool("the road", editor.lines.next == NewLine::Road)
     });
     if chose {
         editor.lines.kind_chosen = true;
-        editor.lines.road = true;
+        editor.lines.next = NewLine::Road;
     }
     if ui.button("Wall line from the picked faces' corners") {
         wall_from_faces(editor);
@@ -1244,7 +1281,7 @@ fn options_head(ui: &Ui, editor: &mut Editor) {
 pub(super) fn poles_up(editor: &Editor) -> bool {
     match current(editor) {
         Some(line) => matches!(line.spec, Spec::Poles(_)),
-        None => editor.lines.poles && !editor.lines.road,
+        None => editor.lines.next == NewLine::Poles,
     }
 }
 
@@ -1256,7 +1293,7 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
     if current(editor).is_some() {
         return;
     }
-    if !editor.lines.poles && !editor.lines.road {
+    if editor.lines.next == NewLine::Walls {
         {
             let _wrap = ui.push_text_wrap_pos(0.0);
             ui.text_disabled("Click the ground to start a wall; choose its look below.");
@@ -1271,6 +1308,7 @@ fn tab_kind(spec: &Spec) -> TabKind {
         Spec::Wall(_) => TabKind::Wall,
         Spec::Poles(_) => TabKind::Poles,
         Spec::Road(_) => TabKind::Road,
+        Spec::Stream(_) => TabKind::Stream,
     }
 }
 
@@ -1356,7 +1394,7 @@ fn tab_body(
             super::lines_tie_ui::tie_buttons(ui, editor, line);
             super::lines_tie_ui::options(ui, editor, line);
         }
-        (Tab::Line | Tab::Wall | Tab::Poles, spec) => {
+        (Tab::Line | Tab::Wall | Tab::Poles | Tab::Stream, spec) => {
             if ui.collapsing_header("Tool: Lines###tool", TreeNodeFlags::DEFAULT_OPEN) {
                 options_head(ui, editor);
             }
@@ -1365,6 +1403,7 @@ fn tab_body(
                 Spec::Road(road) => road_options(ui, editor, line, road),
                 Spec::Wall(wall) => wall_customised(ui, editor, wall),
                 Spec::Poles(poles) => pole_options(ui, editor, poles),
+                Spec::Stream(stream) => stream_options(ui, editor, stream),
             }
             if kind != TabKind::Road {
                 let hand = editor.session.edited_by_hand(&editor.image, line);
@@ -1486,6 +1525,89 @@ pub(super) fn metres_field(ui: &Ui, label: &str, millimetres: i32) -> Option<i32
         .then(|| line_tool::typed_millimetres(typed))
 }
 
+/// The settings of a new stream line: the water's picture starts from one of the stage's own water
+/// textures, if it has one.
+fn new_stream(editor: &Editor) -> Stream {
+    Stream {
+        water: Look {
+            kind: 4,
+            texture: super::browser::water_texture(editor).unwrap_or(0),
+            ..Look::default()
+        },
+        ..Stream::default()
+    }
+}
+
+/// The settings of a stream line: the widths, the water's depth below the ground and the pictures.
+fn stream_options(ui: &Ui, editor: &mut Editor, stream: Stream) {
+    super::hint::note(
+        ui,
+        "A channel is cut along the line and laid with water.",
+        "The channel is cut into the ground along the line and laid as the game's streams are: the water is flat at its level with a water picture over it, the bed below is wet for the wheels (splash, sound, slowing), and the banks rise from the water's edge to the ground. The water lies under the lowest ground beside it by the sink and follows the ground along the line; the channel closes to the ground at both ends. Where the line comes near a road, the road needs a ford there (the stream stops short of the ford's banks); a road with none refuses the stream, naming the place.",
+    );
+    let set = |editor: &mut Editor, change: &dyn Fn(&mut Stream)| {
+        edit(editor, |l, _| {
+            if let Spec::Stream(mut s) = l.spec {
+                change(&mut s);
+                l.spec = Spec::Stream(s);
+            }
+        });
+    };
+    let clamp =
+        |mm: i32, range: &std::ops::RangeInclusive<i32>| mm.clamp(*range.start(), *range.end());
+    if let Some(mm) = metres_field(ui, "Water width (m)##streamwidth", stream.width) {
+        set(editor, &|s| s.width = clamp(mm, &stream_rules::WIDTHS));
+    }
+    if let Some(mm) = metres_field(ui, "Depth of the bed (m)##streamdepth", stream.depth) {
+        set(editor, &|s| s.depth = clamp(mm, &stream_rules::DEPTHS));
+    }
+    if let Some(mm) = metres_field(ui, "Bank each side (m)##streambank", stream.bank) {
+        set(editor, &|s| s.bank = clamp(mm, &stream_rules::BANKS));
+    }
+    if let Some(mm) = metres_field(ui, "Water below the ground (m)##streamsink", stream.sink) {
+        set(editor, &|s| s.sink = clamp(mm, &stream_rules::SINKS));
+    }
+    {
+        let _id = ui.push_id("stream water");
+        look_picker(
+            ui,
+            editor,
+            PickTarget::StreamWater,
+            "Water",
+            "none chosen",
+            stream.water,
+            |editor, look| set(editor, &|s| s.water = look),
+        );
+    }
+    {
+        let _id = ui.push_id("stream bed");
+        look_picker(
+            ui,
+            editor,
+            PickTarget::StreamBed,
+            "Bed and banks",
+            "the ground's own",
+            stream.bed,
+            |editor, look| set(editor, &|s| s.bed = look),
+        );
+        if stream.bed.texture != 0 && ui.button("Use the ground's own picture") {
+            set(editor, &|s| s.bed = Look::default());
+        }
+    }
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    ui.text_disabled(format!(
+        "Width {} to {} m, depth {} to {} m, bank {} to {} m, sink {} to {} m.",
+        f64::from(*stream_rules::WIDTHS.start()) / 1000.0,
+        f64::from(*stream_rules::WIDTHS.end()) / 1000.0,
+        f64::from(*stream_rules::DEPTHS.start()) / 1000.0,
+        f64::from(*stream_rules::DEPTHS.end()) / 1000.0,
+        f64::from(*stream_rules::BANKS.start()) / 1000.0,
+        f64::from(*stream_rules::BANKS.end()) / 1000.0,
+        f64::from(*stream_rules::SINKS.start()) / 1000.0,
+        f64::from(*stream_rules::SINKS.end()) / 1000.0,
+    ));
+}
+
 /// The settings of the road line: the three looks, the widths and the spacing of the splits.
 fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
     if road.main {
@@ -1561,7 +1683,7 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
             WARNING,
             format!("The preview shows the last road that could be made; the road as it is now cannot: {why}"),
         );
-        super::problem_spot::button(ui, editor);
+        super::problem_spot::button(ui, editor, "problem_road");
     }
     if editor.lines.preview.on
         && let Some(progress) = editor.lines.jobs.preview_progress()

@@ -1806,14 +1806,14 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
     editor.reload = false;
     editor.stale = false;
     editor.chosen_texture = None;
-    let tool = (editor.lines.current, editor.lines.poles, editor.lines.road);
+    let tool = (editor.lines.current, editor.lines.next);
     // A wall preset waiting for the textures this course was built with is still to be laid.
     let waiting = super::wall_presets::take_waiting(editor);
     editor.lines = super::lines::LineTool::default();
     super::wall_presets::give_waiting(editor, waiting);
     if lines.is_some() {
         // The line being edited stays the one (the road line's Apply rebuilds the stage under it).
-        (editor.lines.current, editor.lines.poles, editor.lines.road) = tool;
+        (editor.lines.current, editor.lines.next) = tool;
         editor.lines.current = editor
             .lines
             .current

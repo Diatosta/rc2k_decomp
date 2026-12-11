@@ -285,6 +285,10 @@ pub(in crate::editor) fn look_picker(
         if pick_button(ui, editor, target, "Pick...") {
             editor.texture_pick.toggle(target);
             editor.panels.browser = true;
+            // The water pictures come from the water list.
+            if matches!(target, PickTarget::FordWater | PickTarget::StreamWater) {
+                editor.browser.show_water();
+            }
         }
     });
     take_picked(editor, target, look, &mut set);

@@ -59,6 +59,11 @@ pub(super) fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
         }
         crate::editor::point_box::junction_row(ui, editor);
     }
+    if matches!(line.spec, Spec::Stream(_)) {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_disabled("The water follows the ground: a stream's points have no height.");
+        return;
+    }
     let none_fixed = chosen
         .iter()
         .all(|&k| line.points.get(k).is_none_or(|p| p.height.is_none()));
@@ -478,7 +483,7 @@ pub(super) fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: R
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_colored(WARNING, format!("The road cannot be made as it is: {why}"));
-        crate::editor::problem_spot::button(ui, editor);
+        crate::editor::problem_spot::button(ui, editor, "problem_section");
     }
     if ui.button("Remove the section") {
         edit(editor, |l, _| {

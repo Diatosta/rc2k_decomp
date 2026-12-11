@@ -607,13 +607,32 @@ enum Turn {
     Sharp { at: V2, ends: [f64; 2] },
 }
 
+/// Where a corner's kerb and sidewalk come down to the road: a corner between a leg with a kerb
+/// and sidewalk on its side and a leg with none keeps them whole round the arc and brings them down
+/// over the last `chords` chords of the arc, at the bare leg's end.
+#[derive(Clone, Copy, Debug)]
+struct Ramp {
+    /// How many chords of the arc the ramp takes.
+    chords: usize,
+    /// The end of the arc (0 the first leg's) that has the bare leg.
+    bare: usize,
+}
+
+/// How long a ramp is to be, in metres of the arc, and how many chords it has.
+const RAMP_LENGTH: f64 = 3.0;
+const RAMP_CHORDS: usize = 3;
+/// The most of an arc a ramp takes.
+const MOST_RAMP_SHARE: f64 = 0.5;
+/// The most chords a corner with a ramp has.
+const MOST_RAMP_STEPS: usize = 24;
+
 /// The place `w` of the way round an arc about `centre` from the spoke `spokes[0]` to `spokes[1]`
-/// (0 at the first), its radius going from `radius[0]` to `radius[1]`.
-fn arc_place(centre: V2, spokes: [V2; 2], radius: [f64; 2], w: f64) -> V2 {
+/// (0 at the first), its radius `blend` of the way from `radius[0]` to `radius[1]`.
+fn arc_place(centre: V2, spokes: [V2; 2], radius: [f64; 2], w: f64, blend: f64) -> V2 {
     let [a, b] = spokes;
     let turned = w * portable::atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]);
     let (cs, sn) = (portable::cos(turned), portable::sin(turned));
-    let r = radius[0] + w * (radius[1] - radius[0]);
+    let r = radius[0] + blend * (radius[1] - radius[0]);
     [
         centre[0] + (a[0] * cs - a[1] * sn) * r,
         centre[1] + (a[0] * sn + a[1] * cs) * r,
@@ -1091,6 +1110,7 @@ impl Hub {
         levels: [&Levels; 2],
         keys: [Option<f64>; 2],
         steps: usize,
+        ramp: Option<Ramp>,
     ) -> Result<Vec<Vert>, EditError> {
         let (i, j) = (gap.from, gap.to);
         let (si, sj) = (self.legs[i].ccw_side(), 1 - self.legs[j].ccw_side());
@@ -1120,10 +1140,20 @@ impl Hub {
                 let (up_i, up_j) = (up_at(i, si)?, up_at(j, sj)?);
                 for k in 1..steps {
                     let w = k as f64 / steps as f64;
+                    // How far the line has come from the first leg's cross-section to the second's:
+                    // all along the arc, or only over the ramp's chords.
+                    let blend = match ramp {
+                        None => w,
+                        Some(r) => {
+                            let share = r.chords as f64 / steps as f64;
+                            let along = if r.bare == 1 { w - (1.0 - share) } else { w };
+                            (along / share).clamp(0.0, 1.0)
+                        }
+                    };
                     out.push(Vert {
                         key: (TURN, w),
-                        at: arc_place(centre, spokes, radius, w),
-                        up: up_i + w * (up_j - up_i),
+                        at: arc_place(centre, spokes, radius, w, blend),
+                        up: up_i + blend * (up_j - up_i),
                     });
                 }
                 out.push(self.leg_vertex(cuts, j, sj, l, kj, (TO, kj))?);
@@ -1166,6 +1196,7 @@ impl Hub {
 
     /// The hub laid, from the cuts the legs' strips were laid with.
     pub fn build(&self, cuts: &[LegStations]) -> Result<Laid, EditError> {
+        let bare = bare_sides(cuts);
         let padded = pad_walks(cuts);
         let cuts = padded.as_slice();
         let mut b = Builder {
@@ -1282,7 +1313,24 @@ impl Hub {
                 self.levels(cuts, i, top(&self.zones[i], si), &leaves(0), &feet_i);
             let (levels_j, keys_j) =
                 self.levels(cuts, j, top(&self.zones[j], sj), &leaves(1), &feet_j);
-            let steps = arc_steps(gap.radius, std::f64::consts::PI - gap.angle);
+            let sweep = std::f64::consts::PI - gap.angle;
+            let mut steps = arc_steps(gap.radius, sweep);
+            // A corner between a leg with a kerb and sidewalk and one with none: they stay whole
+            // round the arc and come down in a ramp at the bare leg's end.
+            let ramp = match (bare[i][si], bare[j][sj]) {
+                (a, b) if a != b && gap.radius > 0.0 => {
+                    let share = (RAMP_LENGTH / (gap.radius * sweep)).clamp(0.0, MOST_RAMP_SHARE);
+                    let wanted = (RAMP_CHORDS as f64 / share.max(f64::EPSILON)).ceil() as usize;
+                    steps = steps
+                        .max((wanted + wanted % 2).min(MOST_RAMP_STEPS))
+                        .max(2 * RAMP_CHORDS);
+                    Some(Ramp {
+                        chords: RAMP_CHORDS,
+                        bare: usize::from(b),
+                    })
+                }
+                _ => None,
+            };
             let mut chains: Vec<Vec<Vert>> = Vec::with_capacity(positions.len());
             for (p, &l) in positions.iter().enumerate() {
                 // (A line that runs straight on has vertices at every level.)
@@ -1298,6 +1346,7 @@ impl Hub {
                     [&levels_i, &levels_j],
                     keys,
                     steps,
+                    ramp,
                 )?);
             }
             // Round the corner the bands take the looks of the leg whose road is the junction's.
@@ -1333,6 +1382,22 @@ impl Hub {
                         corner
                     };
                     let side = if leg == i { si } else { sj };
+                    // A leg with no kerb and sidewalk has no looks for them: the faces of its flat
+                    // padding take those of the leg that has them.
+                    let (leg, side) =
+                        if matches!(band, Band::Kerb | Band::Sidewalk) && bare[leg][side] {
+                            let other = if leg == i { (j, sj) } else { (i, si) };
+                            let any = (0..self.legs.len())
+                                .flat_map(|l| [(l, 0), (l, 1)])
+                                .find(|&(l, n)| !bare[l][n]);
+                            if bare[other.0][other.1] {
+                                any.unwrap_or(other)
+                            } else {
+                                other
+                            }
+                        } else {
+                            (leg, side)
+                        };
                     let along_leg = |part: u8| match part {
                         FROM => !self.legs[i].forward,
                         TO => self.legs[j].forward,
@@ -1834,6 +1899,28 @@ fn triangulate(ring: &[Vert]) -> Vec<[usize; 3]> {
 
 /// The faces between two lines of vertices, matched by their keys: a quadrilateral where both
 /// lines go on to vertices of one key, else a triangle to the line that is behind.
+/// For each leg and side, whether it has no kerb and sidewalk where another side of the junction has
+/// them (`pad_walks` gives it flat ones).
+fn bare_sides(cuts: &[LegStations]) -> Vec<[bool; 2]> {
+    let has = |lines: &[Line]| lines.first().is_some_and(|l| l.band == Band::Kerb);
+    let any = cuts
+        .iter()
+        .flat_map(|c| &c.stations)
+        .any(|st| st.lines.iter().any(|l| has(l)));
+    cuts.iter()
+        .map(|c| {
+            let side = |n: usize| {
+                any && c
+                    .stations
+                    .iter()
+                    .max_by(|a, b| a.s.total_cmp(&b.s))
+                    .is_some_and(|st| !has(&st.lines[n]))
+            };
+            [side(0), side(1)]
+        })
+        .collect()
+}
+
 /// The legs' stations with a kerb and a sidewalk of no height and no width on every side that has
 /// none, where any other side of the junction has one: all the lines of a gap's two sides then
 /// pair, and a kerb that one leg has is brought down to the road's edge round the corner by the

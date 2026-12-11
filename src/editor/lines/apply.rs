@@ -73,6 +73,18 @@ pub(in crate::editor) fn build_made(
             let made = line_tool::poles_made(&editor.image, &editor.session, &line, &p, &record)?;
             (made, tables, notes)
         }
+        Spec::Stream(t) => {
+            let worked = crate::editor::lines_tie_ui::roads_for_stream(editor)?;
+            let roads: Vec<RoadRef<'_>> = worked
+                .iter()
+                .map(|(label, road)| RoadRef {
+                    label: label.clone(),
+                    road,
+                })
+                .collect();
+            let made = line_tool::stream_made(&editor.image, &editor.session, &line, &t, &roads)?;
+            (made, Extras::default(), Vec::new())
+        }
         Spec::Road(_) => return Err(line_tool::ROAD_BUILDS_A_STAGE.to_owned()),
     };
     notes.extend(made.notes.iter().cloned());
