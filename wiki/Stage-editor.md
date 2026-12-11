@@ -528,6 +528,7 @@ whole-stage view.
 | Redo | Ctrl+Y | puts the step back (Ctrl+Shift+Z does too) |
 | Help | F1 | opens the help |
 | Close the editor |  | closes the editor (it asks about edits not saved); Esc lets go first |
+| Make the stage's map |  | draws the stage from above as the game's maps are drawn and shows it (the stage must be saved to write it) |
 
 **Tools**
 
@@ -537,6 +538,10 @@ whole-stage view.
 | New face tool | 2 | click corners to make a face |
 | New object tool | 3 | puts objects on the ground |
 | Lines tool | 4 | walls, fences, poles and roads drawn as lines |
+| Apply the line |  | builds the line being edited (the Lines tool; Enter does it in the view) |
+| Next line is the road |  | the Lines tool is up and the next click starts the road line |
+| Next line is a wall |  | the Lines tool is up and the next click starts a wall line |
+| Next line is poles |  | the Lines tool is up and the next click starts a row of poles |
 | Sculpt tool | 5 | raises and lowers the ground |
 
 **Edit**
@@ -614,6 +619,12 @@ whole-stage view.
 | Tool shelf | T | shows or hides the tool shelf |
 | Textures window | K | shows or hides the textures window |
 | Rallies window |  | shows or hides the window that makes the mod's rallies (the stages of each, in order) |
+| Stage details window |  | shows or hides the window with the stage's page, times and classes |
+| Sections window |  | shows or hides the window with the stage's look along its route (light, fog, weather, sky) |
+| Outliner |  | shows or hides the outliner (F4): everything made, by group |
+| Messages window |  | shows or hides the window with the editor's last messages and refusals |
+| Junctions window |  | shows or hides the palette that places a T, a crossroads, a square corner or a bend on the chosen road point |
+| New stage window |  | shows or hides the window that makes a new stage of a mod from the stage open |
 
 **Interface**
 
