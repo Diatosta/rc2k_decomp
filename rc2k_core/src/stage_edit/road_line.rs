@@ -2916,7 +2916,13 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
             }
         }
     }
-    let resolved = road_junction::resolve(&laid, &hosts, roads)?;
+    let resolved = road_junction::resolve(
+        &laid,
+        &hosts,
+        roads,
+        junctions.patches.len(),
+        junctions.claimed,
+    )?;
     let (centre, profile, road, along) = (
         &preps[main].centre,
         &preps[main].profile,
@@ -5822,22 +5828,22 @@ mod tests {
     }
 
     #[test]
-    fn a_side_road_from_a_square_corner_point_on_a_straight_road_is_a_hub_or_refused_plainly() {
+    fn a_side_road_from_a_square_corner_point_on_a_straight_road_is_a_hub_or_a_fork() {
         // The owner's layout: the main road's point has the square corner flag on a straight
         // stretch and a side road starts there and leaves slantwise.
         for leave in [90.0, 60.0, 45.0, 41.0, 35.0, 30.0] {
             let mut roads = crossroads(&[leave], 0);
             roads[0].0.points[4].corner = Some(0);
-            let made = stage_of(&roads);
+            // (Under 40 degrees the side road forks off the road instead of meeting it as a T.)
+            let made = stage_of(&roads).unwrap_or_else(|e| panic!("leaving {leave}: {e}"));
+            let doubled = doubled(&made);
             if leave >= 40.0 {
-                let made = made.unwrap_or_else(|e| panic!("leaving {leave}: {e}"));
-                assert_eq!(doubled(&made), vec![], "leaving {leave}");
+                assert_eq!(doubled, vec![], "leaving {leave}");
             } else {
-                let why = made.unwrap_err().0;
-                assert!(
-                    why.contains("degrees") && !why.contains("slantwise"),
-                    "leaving {leave}: {why}"
-                );
+                // (A fork's claims may leave a sliver of one face over another's: under half a
+                // square metre.)
+                let area: f64 = doubled.iter().map(|o| o.area).sum();
+                assert!(area < 0.5, "leaving {leave}: {doubled:?}");
             }
         }
     }
@@ -6912,16 +6918,21 @@ mod tests {
     }
 
     #[test]
-    fn a_side_road_too_slantwise_to_a_street_corner_is_refused_with_the_angle() {
-        // A bend of 60 degrees: the side road straight on meets the road's middle at 30 degrees.
+    fn a_side_road_slantwise_to_a_street_corner_is_a_fork_and_one_under_five_degrees_is_refused() {
+        // A bend of 60 degrees: the side road straight on meets the road's middle at 30 degrees,
+        // a fork.
         let (main, side) = street(60.0, 10.0);
         let mut road = settings();
         road.main = false;
+        let made = build_stage(&[(&main, settings()), (&side, road)]).unwrap();
+        assert_eq!(doubled(&made), vec![]);
+        // A bend of 8 degrees leaves it at 4: refused with the angle.
+        let (main, side) = street(8.0, 10.0);
         let why = build_stage(&[(&main, settings()), (&side, road)])
             .unwrap_err()
             .0;
         assert!(
-            why.contains("30 degrees") || why.contains("degrees"),
+            why.contains("degrees") && why.contains("at least 5"),
             "{why}"
         );
     }
@@ -7037,12 +7048,12 @@ mod tests {
 
     #[test]
     fn a_road_ending_on_another_too_sharply_is_refused_with_the_angle() {
-        let why = stage_of(&ending(25.0, Some(3000)))
+        let why = stage_of(&ending(3.0, Some(3000)))
             .map(|_| ())
             .unwrap_err()
             .0;
         assert!(
-            why.contains("at 25 degrees") && why.contains("at least 40"),
+            why.contains("at 3 degrees") && why.contains("at least 5"),
             "{why}"
         );
     }
