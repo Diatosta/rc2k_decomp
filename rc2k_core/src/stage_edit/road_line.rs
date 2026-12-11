@@ -2795,7 +2795,13 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
             hosts[roads + k][road] = true;
         }
     }
-    let resolved = road_junction::resolve(&laid, &hosts, roads)?;
+    let resolved = road_junction::resolve(
+        &laid,
+        &hosts,
+        roads,
+        junctions.patches.len(),
+        junctions.claimed,
+    )?;
     let (centre, profile, road, along) = (
         &preps[main].centre,
         &preps[main].profile,
