@@ -67,6 +67,7 @@ pub mod right_click;
 pub mod road_apply;
 pub mod road_carry;
 pub mod road_ford;
+pub mod road_gates;
 pub mod road_height;
 pub mod road_hub;
 pub mod road_junction;

@@ -116,6 +116,9 @@ pub struct StageDetails {
     /// The computer drivers' times the stage sets itself (`stage_times`); none set is the base's,
     /// fitted to the stage's length.
     pub times: super::stage_times::StageTimes,
+    /// The arcade's clock the stage sets itself (`stage_arcade`); none set is the base's line
+    /// fitted to the stage's legs.
+    pub arcade: Option<super::stage_arcade::StageArcade>,
 }
 
 /// The shortest and the longest length a stage may have, in metres.
@@ -252,6 +255,7 @@ struct Raw {
     start: Option<String>,
     duration: Option<RawDuration>,
     times: Option<super::stage_times::Raw>,
+    arcade: Option<super::stage_arcade::Raw>,
 }
 
 /// The details a manifest's `raw` sets, checked; the reason one is not right.
@@ -309,6 +313,13 @@ fn details_of(raw: &mut Raw) -> Result<StageDetails, String> {
             }
             None => Default::default(),
         },
+        arcade: raw
+            .arcade
+            .take()
+            .map(|arcade| {
+                super::stage_arcade::StageArcade::of(arcade).map_err(|e| format!("`[arcade]`: {e}"))
+            })
+            .transpose()?,
     })
 }
 
@@ -451,6 +462,9 @@ impl StageDef {
             text.push_str(&format!("duration = \"{}\"\n", duration_text(minutes)));
         }
         text.push_str(&details.times.manifest_text());
+        if let Some(arcade) = &details.arcade {
+            text.push_str(&arcade.manifest_text());
+        }
         text
     }
 
@@ -535,6 +549,24 @@ mod tests {
     }
 
     #[test]
+    fn a_stage_sets_its_arcade_clock_and_it_is_written_back() {
+        let text = "name = \"x\"\nbase = 21\n\n[arcade]\nstart = 70\nextensions = [45, 60]\n";
+        let s = StageDef::parse(&modid(), "flat", text).unwrap();
+        assert_eq!(
+            s.details.arcade.as_ref().unwrap().numbers(),
+            vec![70, 45, 60]
+        );
+        let made = StageDef::manifest_with("x", 21, &s.details);
+        assert_eq!(StageDef::parse(&modid(), "flat", &made).unwrap(), s);
+        let bad = "name = \"x\"\nbase = 21\n[arcade]\nstart = 0\n";
+        let why = StageDef::parse(&modid(), "flat", bad).unwrap_err();
+        assert!(
+            why.contains("stages/flat/stage.toml: `[arcade]`: `start` is 0"),
+            "{why}"
+        );
+    }
+
+    #[test]
     fn a_stage_sets_its_own_details() {
         let details = StageDetails {
             description: Some("A flat test.\nTwo \"lines\".".to_owned()),
@@ -544,6 +576,7 @@ mod tests {
             start: Some(905),
             duration: Some(95),
             times: Default::default(),
+            arcade: None,
         };
         let made = StageDef::manifest_with("Flat Test", 41, &details);
         let s = StageDef::parse(&modid(), "flat", &made).unwrap();

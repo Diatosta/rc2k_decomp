@@ -243,6 +243,19 @@ const KIND_TIME_FACTORS: [f32; 23] = [
     1.1, 1.09, 1.13, 1.14, 1.1, 1.15, 1.03,
 ];
 
+/// The line of numbers the cars data text has for `stage` (its start time, then each split's
+/// extension, in seconds); none when the text has no line for it.
+#[cfg(debug_ui)]
+pub(crate) fn base_car_numbers(stage: u32) -> Vec<u32> {
+    let text: Vec<u8> = CAR_DATA_TEXT
+        .iter()
+        .flat_map(|word| word.to_le_bytes())
+        .collect();
+    rc2k_core::race::stage::stage_car_numbers(&text[..], text.len() as u32, stage)
+        .map(|found| found.numbers)
+        .unwrap_or_default()
+}
+
 /// The starting values of `car_data_text`.
 #[rustfmt::skip]
 const CAR_DATA_TEXT: [u32; 450] = [

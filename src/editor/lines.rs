@@ -31,6 +31,7 @@ use rc2k_core::stage_edit::pick::pick;
 use rc2k_core::stage_edit::road_apply;
 use rc2k_core::stage_edit::road_carry;
 use rc2k_core::stage_edit::road_ford::{BANKS, BOTTOMS, DEPTHS, Ford};
+use rc2k_core::stage_edit::road_gates;
 use rc2k_core::stage_edit::road_height;
 use rc2k_core::stage_edit::road_line::{self, Road};
 use rc2k_core::stage_edit::road_looks::{self, Textures};
@@ -1253,6 +1254,18 @@ fn apply_road(editor: &mut Editor, line: &Line) {
     } else {
         Vec::new()
     };
+    // The posts of the gates, with the tables the stage needs to draw them.
+    let gates = if road_apply::needs_gate_kit(editor.session.lines(), line.id) {
+        match gate_kit(editor) {
+            Ok(kit) => Some(kit),
+            Err(why) => {
+                editor.refuse(format!("not applied: the gates' posts: {why}"));
+                return;
+            }
+        }
+    } else {
+        None
+    };
     let mut textures = Textures {
         records: &editor.lines.records,
         base: &editor.base_table,
@@ -1265,6 +1278,7 @@ fn apply_road(editor: &mut Editor, line: &Line) {
         &mut textures,
         line.id,
         editor.laid_reference.is_some(),
+        gates.as_ref().map(|(kit, _)| kit.clone()),
     ) {
         Ok(plan) => plan,
         Err(why) => {
@@ -1322,7 +1336,10 @@ fn apply_road(editor: &mut Editor, line: &Line) {
             return;
         }
     };
-    let finished = editor.extras_to_save().and_then(|extras| {
+    let finished = editor.extras_to_save().and_then(|mut extras| {
+        if let Some((_, tables)) = &gates {
+            merge_tables(&mut extras, tables);
+        }
         road_apply::finish(&laid, editor.session.lines(), editor.stage, &extras, &label)
     });
     let finished = match finished {
@@ -1353,6 +1370,70 @@ fn apply_road(editor: &mut Editor, line: &Line) {
     editor.build_notes = laid.built.notes;
     editor.reapply_lines = finished.others;
     editor.refusal = None;
+}
+
+/// The posts of the gates (`road_gates`) as the stage can stand them: their records, with the slots
+/// of the stage's table of objects that hold their kinds, and the tables (a slot, pictures) the
+/// stage still needs to draw them.
+fn gate_kit(editor: &Editor) -> Result<(road_gates::GateKit, Extras), String> {
+    let kinds = [road_gates::START_POST, road_gates::SPLIT_POST];
+    let entries = super::objects::entries_of(editor.stage, &kinds)?;
+    let mut prefs = super::objects::stage_prefs(editor)
+        .ok_or_else(|| "the stage's settings are not known".to_owned())?;
+    let face = editor
+        .image
+        .faces
+        .iter()
+        .position(is_drawn)
+        .ok_or_else(|| "the course has no drawn face".to_owned())?;
+    let mut tables = Extras::default();
+    let mut records = Vec::new();
+    for entry in &entries {
+        let plan = objects::plan(
+            &editor.image,
+            &prefs,
+            &entry.choice,
+            &entry.skins,
+            &entry.places,
+            [0; 3],
+            0,
+            face as u32,
+        )
+        .map_err(|e| e.0)?;
+        records.push(
+            plan.face
+                .marker
+                .ok_or_else(|| "the object has no record".to_owned())?,
+        );
+        // The next post knows the slot and the pictures this one takes.
+        prefs
+            .add_objects(&plan.tables)
+            .map_err(|e| e.0.to_owned())?;
+        merge_tables(&mut tables, &plan.tables);
+    }
+    let [start, split] = records[..] else {
+        return Err("the posts' records are not two".to_owned());
+    };
+    Ok((road_gates::GateKit { start, split }, tables))
+}
+
+/// The tables `from` has laid over `into`'s: what `into` has stays.
+fn merge_tables(into: &mut Extras, from: &Extras) {
+    for &(slot, kind) in &from.object_slots {
+        if !into.object_slots.iter().any(|&(s, _)| s == slot) {
+            into.object_slots.push((slot, kind));
+        }
+    }
+    for &(kind, picture) in &from.skins {
+        if !into.skins.iter().any(|&(k, _)| k == kind) {
+            into.skins.push((kind, picture));
+        }
+    }
+    for &picture in &from.pictures {
+        if !into.pictures.contains(&picture) {
+            into.pictures.push(picture);
+        }
+    }
 }
 
 /// The hand work the last Apply could not place is forgotten: what was kept where it was is taken
@@ -2284,6 +2365,22 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
                 }
                 l.spec = Spec::Road(now);
             });
+        }
+    }
+    // The posts at the start line, the splits and the finish line are the main road's.
+    if road.main {
+        let mut gates = road.gates;
+        if ui.checkbox(
+            "Gates: posts at the start, splits and finish##roadgates",
+            &mut gates,
+        ) {
+            edit(editor, |l, _| l.spec = Spec::Road(Road { gates, ..road }));
+        }
+        if ui.is_item_hovered() {
+            super::hint::tip(
+                ui,
+                "Apply stands the game's own posts each side of the road at the start line, at every split and at the finish line, as its stages have them. They are the road line's: Apply puts them again where the timed places are; one you move or take away stays as you left it.",
+            );
         }
     }
 }

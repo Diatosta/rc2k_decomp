@@ -7,6 +7,7 @@
 //! (`retied`, `marked_built`) and what is told (`message`). `lay` runs the steps up to the built
 //! stage, `finish` the rest once the stage's extras are known.
 
+use super::EditError;
 use super::edits::EditList;
 use super::image::{CourseImage, UNIT};
 use super::line_sidecar::{self, Sidecar};
@@ -15,8 +16,10 @@ use super::lines_tie::retie;
 use super::look::Look;
 use super::new_stage::{self, FlatSpec, HEIGHT, RUN_OUT, RUN_UP};
 use super::road_carry::{self, Carried};
+use super::road_gates::{self, GateKit};
 use super::road_line::{self, Built, Road};
 use super::road_looks::{Textures, strip_look};
+use super::road_work::RoadWork;
 use super::session::Session;
 use super::{check, sculpt};
 use crate::race::extended_course::Extras;
@@ -142,14 +145,8 @@ pub struct Before {
     pub ground: Option<Look>,
 }
 
-/// The stage before this Apply: what `was` (the roads as made last time) built when the main road
-/// (made from `was_main` last time) was made by a road line, the flat stage otherwise.
-pub fn before(image: &CourseImage, was: &[(Line, Road)], was_main: Option<Road>) -> Before {
-    before_of(image, was_main.and_then(|_| built_image(was)), was_main)
-}
-
-/// `before`, with the stage `was` built given (`None` when the main road was not made by a road
-/// line, or `was` cannot be built).
+/// The stage before this Apply, with the stage the roads made last time built given (`None` when
+/// the main road was not made by a road line, or those roads cannot be built any more).
 pub fn before_of(
     image: &CourseImage,
     built: Option<CourseImage>,
@@ -250,6 +247,47 @@ pub struct Laid {
 pub struct Inputs {
     pub now: Vec<(Line, Road)>,
     pub was: Option<Vec<(Line, Road)>>,
+    /// The posts of the gates (`road_gates`), for the roads whose main road has them.
+    pub gates: Option<GateKit>,
+}
+
+impl Inputs {
+    /// The stage the roads `now` build, with the gates the main road asks for.
+    pub fn build_now(&self, work: &RoadWork) -> Result<Built, EditError> {
+        build_gated(&self.now, self.gates.as_ref(), work)
+    }
+
+    /// The stage the roads as they were made last time build (`None` when the main road was not
+    /// made by a road line).
+    pub fn build_was(&self, work: &RoadWork) -> Option<Result<Built, EditError>> {
+        let was = self.was.as_ref()?;
+        Some(build_gated(was, self.gates.as_ref(), work))
+    }
+}
+
+/// The stage `roads` build, with the main road's gates when it has them and the posts to make them of
+/// are given (`kit`; a preview of the roads has none).
+fn build_gated(
+    roads: &[(Line, Road)],
+    kit: Option<&GateKit>,
+    work: &RoadWork,
+) -> Result<Built, EditError> {
+    let refs: Vec<(&Line, Road)> = roads.iter().map(|(l, r)| (l, *r)).collect();
+    let mut built = road_line::build_stage_with(&refs, work)?;
+    if let (Some(kit), Some((_, main))) = (kit, roads.iter().find(|(_, r)| r.main))
+        && main.gates
+    {
+        road_gates::place(&mut built.image, kit, main.half_width)?;
+    }
+    Ok(built)
+}
+
+/// Whether an Apply of line `applied` needs the posts of the gates: the main road has them now, or
+/// had when it was last built (they are then in the stage's zero).
+pub fn needs_gate_kit(lines: &[Line], applied: u32) -> bool {
+    let (roads, _) = roads_to_lay(lines, applied);
+    main_road(&roads)
+        .is_some_and(|(l, r)| r.gates || l.built_from.as_ref().is_some_and(|w| w.road.gates))
 }
 
 /// An Apply worked out up to the building of the roads, which takes a while for a long road and is
@@ -262,6 +300,7 @@ pub struct Plan {
     was_main: Option<Road>,
     road: Road,
     new_ground: Look,
+    gates: Option<GateKit>,
     /// What the last Apply laid is kept with the stage: it need not be built again.
     has_laid: bool,
 }
@@ -272,19 +311,22 @@ impl Plan {
         Inputs {
             now: self.now.clone(),
             was: (self.was_main.is_some() && !self.has_laid).then(|| self.was.clone()),
+            gates: self.gates.clone(),
         }
     }
 }
 
 /// The Apply of road line `applied` worked out up to the build. The textures the looks need are
 /// added to `textures` (also when the roads are refused). `has_laid`: the stage keeps what its last
-/// Apply laid (`lay_from`'s `laid`). Refused with the reason.
+/// Apply laid (`lay_from`'s `laid`); `gates` are the posts of the gates (`needs_gate_kit`). Refused
+/// with the reason.
 pub fn plan(
     image: &CourseImage,
     session: &Session,
     textures: &mut Textures,
     applied: u32,
     has_laid: bool,
+    gates: Option<GateKit>,
 ) -> Result<Plan, String> {
     if !new_stage::made_here(image) {
         return Err(NOT_MADE_HERE.to_owned());
@@ -317,6 +359,7 @@ pub fn plan(
         road,
         new_ground,
         has_laid,
+        gates,
     })
 }
 
@@ -365,21 +408,17 @@ pub fn lay(
     textures: &mut Textures,
     applied: u32,
     laid: Option<CourseImage>,
+    gates: Option<GateKit>,
 ) -> Result<Laid, String> {
-    let plan = plan(image, session, textures, applied, laid.is_some())?;
-    let for_build: Vec<(&Line, Road)> = plan.now.iter().map(|(l, r)| (l, *r)).collect();
-    let built = road_line::build_stage(&for_build).map_err(|e| e.0)?;
-    let before_built = plan
-        .was_main
-        .filter(|_| laid.is_none())
-        .and_then(|_| built_image(&plan.was));
+    let plan = plan(image, session, textures, applied, laid.is_some(), gates)?;
+    let inputs = plan.inputs();
+    let work = RoadWork::new();
+    let built = inputs.build_now(&work).map_err(|e| e.0)?;
+    let before_built = inputs
+        .build_was(&work)
+        .and_then(Result::ok)
+        .map(|b| b.image);
     Ok(lay_from(image, session, plan, built, before_built, laid))
-}
-
-/// The stage the roads `was` build, if they can still be built.
-fn built_image(was: &[(Line, Road)]) -> Option<CourseImage> {
-    let refs: Vec<(&Line, Road)> = was.iter().map(|(l, r)| (l, *r)).collect();
-    road_line::build_stage(&refs).ok().map(|b| b.image)
 }
 
 /// The course file of the new stage; refused when it is larger than the game's room for a course
@@ -536,7 +575,7 @@ pub fn message(label: &str, laid: &Laid, finished: &Finished) -> String {
 #[cfg(test)]
 mod tests {
     use super::super::edits::Base;
-    use super::super::image::{Point, is_drawn};
+    use super::super::image::{FaceBytes, Point, is_drawn};
     use super::super::lines::{Ground, LinePoint, Wall, build_wall};
     use super::*;
     use crate::race::extended_course::ExtraTexture;
@@ -671,7 +710,23 @@ mod tests {
         extras: Vec<ExtraTexture>,
         id: u32,
     ) -> Result<Applied, String> {
-        apply_laid(image, session, records, extras, id, None)
+        apply_laid(image, session, records, extras, id, None, None)
+    }
+
+    /// An Apply with the gates' posts, after `before` (the Apply the stage came from, if any: its
+    /// laid record is kept with the stage).
+    fn apply_gated(
+        image: &CourseImage,
+        session: &Session,
+        before: Option<&Applied>,
+        id: u32,
+        kit: Option<GateKit>,
+    ) -> Result<Applied, String> {
+        let laid = before.map(|b| {
+            let kept = b.finished.side.as_ref().unwrap().laid.clone().unwrap();
+            CourseImage::parse_file(&kept).unwrap().0
+        });
+        apply_laid(image, session, &[], Vec::new(), id, laid, kit)
     }
 
     /// An Apply with what the stage's last Apply laid (`laid`) kept with it.
@@ -682,6 +737,7 @@ mod tests {
         extras: Vec<ExtraTexture>,
         id: u32,
         laid: Option<CourseImage>,
+        kit: Option<GateKit>,
     ) -> Result<Applied, String> {
         let mut base = vec![0u32; BYTE_TEXTURES];
         for (n, kind) in base.iter_mut().enumerate() {
@@ -694,7 +750,7 @@ mod tests {
             extras: &mut extras,
             listed: &[],
         };
-        let laid = lay(image, session, &mut textures, id, laid)?;
+        let laid = lay(image, session, &mut textures, id, laid, kit)?;
         let label = session.line(id).map(Line::label).unwrap_or_default();
         let carried = Extras {
             textures: extras.clone(),
@@ -809,6 +865,77 @@ mod tests {
         );
     }
 
+    fn post(slot: u8) -> FaceBytes {
+        let mut record = [0u8; super::super::image::FACE];
+        record[0] = super::super::image::MARKER;
+        record[1] = slot;
+        record
+    }
+
+    fn posts(image: &CourseImage) -> Vec<FaceBytes> {
+        image
+            .faces
+            .iter()
+            .filter(|f| super::super::look::is_object(f))
+            .copied()
+            .collect()
+    }
+
+    #[test]
+    fn gates_are_the_roads_own_and_a_moved_post_is_hand_work() {
+        let kit = GateKit {
+            start: post(40),
+            split: post(41),
+        };
+        let (image, session) = stage(vec![curved()]);
+        let first = apply_gated(&image, &session, None, 1, Some(kit.clone())).unwrap();
+        // Two posts at the start line, at each split and at the finish line.
+        let made = posts(&first.laid.built.image);
+        let splits = first.laid.built.splits;
+        assert_eq!(made.len(), 2 * (splits + 2));
+        assert_eq!(made.iter().filter(|r| r[1] == 40).count(), 4);
+        assert_eq!(made.iter().filter(|r| r[1] == 41).count(), 2 * splits);
+        // The start pair and the finish pair are turned half a turn apart.
+        let yaws: Vec<u8> = made.iter().filter(|r| r[1] == 40).map(|r| r[8]).collect();
+        assert_eq!(yaws[0], yaws[1]);
+        assert_eq!(yaws[2], yaws[3]);
+        assert!(yaws[0].wrapping_add(128).abs_diff(yaws[2]) < 64);
+        // Applied again with nothing moved: the posts are the road's, none is hand work.
+        let (image, session) = go_on(&first);
+        let again = apply_gated(&image, &session, Some(&first), 1, Some(kit.clone())).unwrap();
+        assert_eq!(again.laid.carried.objects, 0, "{:?}", again.laid.carried);
+        assert_eq!(posts(&again.laid.built.image).len(), made.len());
+        // A post the player moved stays where it was put; the road's own is not made twice.
+        let (mut image, mut session) = go_on(&first);
+        let moved = image
+            .faces
+            .iter()
+            .position(|f| super::super::look::is_object(f) && f[1] == 41)
+            .unwrap();
+        let point = super::super::image::dword(&image.faces[moved], 4) as usize;
+        let was = image.points[point];
+        session
+            .move_points(
+                &mut image,
+                &[(point as u32, [was[0] + 5 * UNIT, was[1], was[2]])],
+            )
+            .unwrap();
+        let after = apply_gated(&image, &session, Some(&first), 1, Some(kit.clone())).unwrap();
+        assert_eq!(after.laid.carried.objects, 1, "{:?}", after.laid.carried);
+        assert_eq!(posts(&after.laid.built.image).len(), made.len() - 1 + 1);
+        // Gates off: the posts the line made are taken away, none is carried.
+        let mut off = session.line(1).unwrap().clone();
+        let Spec::Road(r) = off.spec else {
+            unreachable!()
+        };
+        off.spec = Spec::Road(Road { gates: false, ..r });
+        let (mut image, mut session) = go_on(&first);
+        session.set_lines(&mut image, vec![off]);
+        let gone = apply_gated(&image, &session, Some(&first), 1, Some(kit)).unwrap();
+        assert!(posts(&gone.laid.built.image).is_empty());
+        assert_eq!(gone.laid.carried.objects, 0);
+    }
+
     #[test]
     fn a_road_left_out_is_told_and_stays_unbuilt() {
         let (image, session) = stage(vec![curved(), road_line(2, false, &[(160, 0)])]);
@@ -871,7 +998,7 @@ mod tests {
         session.set_lines(&mut image, lines);
         let kept = first.finished.side.as_ref().unwrap().laid.clone().unwrap();
         let laid = CourseImage::parse_file(&kept).unwrap().0;
-        let again = apply_laid(&image, &session, &[], Vec::new(), 1, Some(laid)).unwrap();
+        let again = apply_laid(&image, &session, &[], Vec::new(), 1, Some(laid), None).unwrap();
         assert_eq!(
             again.pin,
             Pin {
@@ -1027,7 +1154,7 @@ mod tests {
         let mut lines = session.lines().to_vec();
         lines[0].points[1].z = 30_000;
         session.set_lines(&mut image, lines);
-        let again = apply_laid(&image, &session, &[], Vec::new(), 1, Some(laid)).unwrap();
+        let again = apply_laid(&image, &session, &[], Vec::new(), 1, Some(laid), None).unwrap();
         let (mut image, mut session) = go_on(&again);
         put_fence(&mut image, &mut session);
         let after = region_of(&image, by_far_road);
@@ -1057,14 +1184,23 @@ mod tests {
             first.extras.clone(),
             1,
             Some(laid.clone()),
+            None,
         )
         .unwrap();
         assert!(again.laid.carried.is_empty(), "{:?}", again.laid.carried);
         // A stage whose roads were laid before and that kept no record of it is refused.
         assert_eq!(
-            apply_laid(&old_image, &old_session, &[], first.extras.clone(), 1, None)
-                .err()
-                .unwrap(),
+            apply_laid(
+                &old_image,
+                &old_session,
+                &[],
+                first.extras.clone(),
+                1,
+                None,
+                None
+            )
+            .err()
+            .unwrap(),
             NO_RECORD
         );
         // What the player changed is still carried: one face given a look of their own.
@@ -1093,6 +1229,7 @@ mod tests {
             first.extras.clone(),
             1,
             Some(laid),
+            None,
         )
         .unwrap();
         assert_eq!(

@@ -477,6 +477,7 @@ mod tests {
             main: true,
             turns: PictureTurns::default(),
             fades: Fades::default(),
+            gates: true,
         }
     }
 

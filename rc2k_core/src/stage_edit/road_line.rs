@@ -161,6 +161,10 @@ pub struct Road {
     /// them (until a section says otherwise).
     #[serde(default, skip_serializing_if = "Fades::is_default")]
     pub fades: Fades,
+    /// Whether the stage's timed places are given the game's own posts (`road_gates`): this road's
+    /// start line, splits and finish line, when it is the main road.
+    #[serde(default = "is_main_by_default")]
+    pub gates: bool,
 }
 
 fn is_main_by_default() -> bool {
@@ -183,6 +187,7 @@ impl Default for Road {
             main: true,
             turns: PictureTurns::default(),
             fades: Fades::default(),
+            gates: true,
         }
     }
 }
