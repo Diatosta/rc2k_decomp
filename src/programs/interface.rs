@@ -14,6 +14,7 @@
 //! a build that fails shows its own notice.
 
 use super::runtime::{Limits, ProgramError, ProgramInstance, ProgramRuntime};
+use super::store_file::StoreFile;
 use rc2k_core::content::registry::CONTENT_VERSION;
 use rc2k_core::programs::answers::{QueryService, Sources};
 use rc2k_core::programs::control::Control;
@@ -29,6 +30,7 @@ use rc2k_core::programs::interface::registration::{Registered, decode_registrati
 use rc2k_core::programs::interface::reply::{Decoded, ReplyContext, decode_reply};
 use rc2k_core::programs::key::{Digest, ModuleHash};
 use rc2k_core::programs::limits::{MAX_LOG_LINE_BYTES, MAX_LOG_LINES};
+use rc2k_core::programs::store::SharedStore;
 use rc2k_program::api::{API_VERSION, log_level};
 use rc2k_program::editor::calls::EditorCallIn;
 use rc2k_program::editor::event::EditorEvent;
@@ -81,12 +83,16 @@ pub(crate) struct Spec {
     /// The HUD pieces the mod's manifest lists: the program registers a `hud.frame` handler for
     /// each of these and for no other.
     pub pieces: Vec<String>,
+    /// Where the program's own store is kept (none: the program has no store).
+    pub store: Option<StoreFile>,
 }
 
 /// A program that runs.
 struct Live {
     instance: Box<dyn ProgramInstance>,
     sources: Arc<Sources>,
+    /// The program's own store (what its `store_*` calls reach).
+    store: Option<SharedStore>,
     registered: Registered,
     health: Health,
     /// The editor modes the program registered.
@@ -393,6 +399,34 @@ impl InterfaceHost {
         self.notify(text);
     }
 
+    /// A call of the program `n` ended: its writes to its store stay (and are saved) when `keep`,
+    /// else they are undone.
+    fn settle_store(&mut self, n: usize, keep: bool) {
+        let program = &self.programs[n];
+        let State::Running(live) = &program.state else {
+            return;
+        };
+        let Some(store) = &live.store else {
+            return;
+        };
+        if !keep {
+            store.lock().rollback();
+            return;
+        }
+        store.lock().commit();
+        let Some(file) = &program.spec.store else {
+            return;
+        };
+        if let Err(why) = file.save(store) {
+            let text = format!(
+                "The mod {}'s data could not be saved: {why}",
+                program.spec.mod_name
+            );
+            log(&format!("{}: {text}", program.spec.mod_id));
+            self.notify(text);
+        }
+    }
+
     /// Throws away the instance of the program `n` after a call was abandoned in the middle of a
     /// function (its allowance of instructions or time ran out): what the program held in memory
     /// is half-changed and cannot be trusted, so the next call makes a fresh instance. The player
@@ -455,6 +489,16 @@ impl InterfaceHost {
         let sources =
             sources(&spec.mod_id).map_err(|e| format!("the game's content cannot be read: {e}"))?;
         let mut host = Host::new((spec.files)(), Arc::new(Control::new()));
+        let store = match &spec.store {
+            Some(file) => Some(
+                file.open()
+                    .map_err(|why| format!("the mod's data is refused: {why}"))?,
+            ),
+            None => None,
+        };
+        if let Some(store) = &store {
+            host.set_store(store.clone());
+        }
         let editor = EditorQueryHandle::default();
         host.set_queries(Box::new(EditorQueries::new(
             Box::new(QueryService::new(sources.clone(), Class::Presentation)),
@@ -484,12 +528,20 @@ impl InterfaceHost {
         let output = match run {
             Ok(output) => output,
             Err(e) => {
+                if let Some(store) = &store {
+                    store.lock().rollback();
+                }
                 write_log(&spec.mod_id, &mut 0, &lines);
                 return Err(format!("it did not start: it {e}"));
             }
         };
         let mut kept = 0;
         write_log(&spec.mod_id, &mut kept, &lines);
+        if let (Some(store), Some(file)) = (&store, &spec.store) {
+            store.lock().commit();
+            file.save(store)
+                .map_err(|why| format!("the mod's data cannot be saved: {why}"))?;
+        }
         let registered = decode_registrations(&output.bytes, Kind::Interface)
             .map_err(|why| format!("it registered what the game does not take: it {why}"))?;
         check_pieces(&spec.pieces, &registered)?;
@@ -509,6 +561,7 @@ impl InterfaceHost {
         Ok(Live {
             instance,
             sources,
+            store,
             registered,
             health: Health::new(),
             modes,
@@ -640,6 +693,11 @@ impl InterfaceHost {
         live.calls += 1;
         let run = live.instance.call_raw(Kind::Interface, handler, &block);
         live.editor.end_call();
+        let ran = run.is_ok();
+        self.settle_store(n, ran);
+        let State::Running(live) = &mut self.programs[n].state else {
+            return EditorCall::Off;
+        };
         let mut late = None;
         let mut abandoned = None;
         let (reply, lines) = match run {
@@ -764,7 +822,10 @@ impl InterfaceHost {
             return CallResult::Off;
         };
         write_log(&id, &mut live.log_lines, &lines);
-        match (live.health.record(call.event, outcome), reply) {
+        let fine = matches!(outcome, Outcome::Fine) && reply.is_some();
+        let verdict = live.health.record(call.event, outcome);
+        self.settle_store(n, fine && matches!(verdict, Verdict::Keep));
+        match (verdict, reply) {
             (Verdict::Keep, Some(reply)) => CallResult::Reply(reply),
             (Verdict::Stop(why), _) => {
                 self.stop(n, &format!("its {} {why}", call.event.name()));

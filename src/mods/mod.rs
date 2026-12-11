@@ -1158,6 +1158,8 @@ fn interface_specs(
                     .iter()
                     .map(|p| p.id.clone())
                     .collect(),
+                // The mod's id passed the manifest's check, so it names a store.
+                store: crate::programs::store_file::StoreFile::of(id).ok(),
             });
         }
     }

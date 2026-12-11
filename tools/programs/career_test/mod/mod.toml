@@ -1,0 +1,11 @@
+id = "career_test"
+name = "Career test"
+version = "1.0.0"
+author = "Sample"
+description = "A small career on the programs' API: money, a car and upgrades kept in the program's store, events with prizes and repairs. Open its page in the Mods list."
+game = ">= 0.1"
+
+[[programs]]
+file = "programs/career_test.wasm"
+api = 2
+kind = "interface"
