@@ -178,9 +178,10 @@ pub(super) fn strip(ui: &Ui, editor: &mut Editor, line: &Line) {
         .iter()
         .map(|h| {
             let at = plot.place(h);
-            (h, (at[0] - mouse[0]).hypot(at[1] - mouse[1]))
+            let (dx, dy) = (at[0] - mouse[0], at[1] - mouse[1]);
+            (h, dx * dx + dy * dy)
         })
-        .filter(|(_, d)| *d <= size * TAKE)
+        .filter(|(_, d2)| *d2 <= size * TAKE * size * TAKE)
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(h, _)| *h);
     if hovered && let Some(h) = near {

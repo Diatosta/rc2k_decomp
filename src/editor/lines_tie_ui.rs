@@ -395,9 +395,8 @@ pub(super) fn ask_if_beside(editor: &mut Editor) {
     if matches!(line.spec, Spec::Road(_)) || line.tie.is_some() || !available(editor) {
         return;
     }
-    let [first, second] = match line.points[..] {
-        [a, b] => [a, b],
-        _ => return,
+    let [first, second] = line.points[..] else {
+        return;
     };
     let id = line.id;
     let Ok(roads) = roads(editor) else {
