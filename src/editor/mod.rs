@@ -30,6 +30,10 @@ mod give;
 #[cfg(debug_ui)]
 mod greyed;
 #[cfg(debug_ui)]
+mod height_offer;
+#[cfg(debug_ui)]
+mod height_strip;
+#[cfg(debug_ui)]
 mod help;
 #[cfg(debug_ui)]
 mod hint;

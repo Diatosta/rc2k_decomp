@@ -28,7 +28,7 @@ const SAME_PLACE: f64 = 1.0e-6;
 
 /// What the road line has at one of its points, for the height.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Spot {
+pub struct Spot {
     /// The way along the road, in metres.
     pub way: f64,
     /// The height the point fixes, in metres.

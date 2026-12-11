@@ -35,6 +35,7 @@ use super::road_line::{
 use super::road_looks::{self, PictureTurn};
 use super::road_over::{self, Fades};
 use super::road_work::RoadWork;
+use super::trouble::HeightTrouble;
 use crate::math::portable;
 use std::collections::{HashMap, HashSet};
 
@@ -42,6 +43,18 @@ use std::collections::{HashMap, HashSet};
 /// told with the place in words.
 pub(super) fn refused(prep: &Prep, way: f64, reason: impl std::fmt::Display) -> EditError {
     let spot = prep.centre.spot(way).on(prep.id);
+    EditError::at(spot, format!("{reason} ({}, {})", prep.label, spot.say()))
+}
+
+/// A refusal about road `prep`'s height `way` metres along it, with the trouble it is (the editor
+/// offers its mending).
+fn refused_height(
+    prep: &Prep,
+    way: f64,
+    reason: impl std::fmt::Display,
+    trouble: HeightTrouble,
+) -> EditError {
+    let spot = prep.centre.spot(way).on(prep.id).with_height(trouble);
     EditError::at(spot, format!("{reason} ({}, {})", prep.label, spot.say()))
 }
 
@@ -59,7 +72,7 @@ const REACH: f64 = 40.0;
 const SAMPLE: f64 = 1.0;
 /// The most a host may climb or fall over a junction, in metres, and the most it may be from the
 /// stage's flat height there.
-const LEVEL: f64 = 0.10;
+pub(super) const LEVEL: f64 = 0.10;
 const LEAST_FLAT: f64 = 0.5;
 /// How far over its end a road must be to be an end at another road, beyond the other road's
 /// width, in metres.
@@ -947,7 +960,7 @@ pub(super) fn plan(
             for d in [-m.zone, m.zone] {
                 let h = host.profile.at(m.way_host + d);
                 if (h - height).abs() > LEVEL {
-                    return Err(refused(
+                    return Err(refused_height(
                         host,
                         m.way_host,
                         format!(
@@ -958,6 +971,9 @@ pub(super) fn plan(
                             (h - height).abs(),
                             m.zone
                         ),
+                        HeightTrouble::Uneven {
+                            zone_mm: (m.zone * 1000.0).round() as u32,
+                        },
                     ));
                 }
             }
