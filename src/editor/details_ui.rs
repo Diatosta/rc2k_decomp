@@ -18,6 +18,7 @@ use rc2k_core::mods::stage::{
     parse_duration, parse_start, start_text,
 };
 use rc2k_core::mods::stage_arcade::{self, StageArcade};
+use rc2k_core::mods::stage_measure::{self, Measured};
 use rc2k_core::mods::stage_times::{self, StageTimes};
 use std::collections::BTreeMap;
 
@@ -73,6 +74,9 @@ pub struct State {
     /// The arcade clock as typed: the start time, then each split's extension (none typed: the
     /// base's pace over each leg).
     pub arcade: Vec<String>,
+    /// What the game's computer driver took on the stage when it was last measured
+    /// (`measure_ui`).
+    pub measured: Option<Measured>,
     /// Whether the table of all the rivals' times is shown, and the row being typed in it.
     pub table: bool,
     pub editing: Option<(u32, Vec<String>)>,
@@ -166,10 +170,33 @@ impl State {
             arcade: details.arcade.as_ref().map_or_else(Vec::new, |a| {
                 a.numbers().iter().map(u32::to_string).collect()
             }),
+            measured: details.measured.clone(),
             table: false,
             editing: None,
             base: None,
         }
+    }
+
+    /// The times filled from `measured`, the driver's run of the stage (`stage_measure::fill`):
+    /// the class times, the fastest rival's times at each place with the gap, and the arcade's
+    /// clock, replacing what was typed. False (nothing changed) when the base stage `course` has
+    /// no driver time to fit the class times by.
+    pub fn fill_from_measure(&mut self, measured: &Measured, course: u32) -> bool {
+        let (Some((_, base)), Some(base_driver)) = (&self.base, stage_measure::base_driver(course))
+        else {
+            return false;
+        };
+        let Ok(filled) = stage_measure::fill(measured, base.class, base_driver) else {
+            return false;
+        };
+        self.class = filled.class.map(|t| t.to_string());
+        self.fastest = filled.fastest.iter().map(u32::to_string).collect();
+        self.gap = filled.gap.to_string();
+        self.hand.clear();
+        self.editing = None;
+        self.arcade = filled.arcade.iter().map(u32::to_string).collect();
+        self.measured = Some(measured.clone());
+        true
     }
 
     /// The fields filled from the base stage `stage`'s values `base`: a blank field, and a field
@@ -451,6 +478,7 @@ impl State {
             duration,
             times: self.times()?,
             arcade: self.arcade()?,
+            measured: self.measured.clone(),
         })
     }
 }
@@ -781,6 +809,7 @@ const LABEL_WIDTH: f32 = 9.0;
 fn times_section(ui: &Ui, editor: &mut Editor) {
     let _wrap = ui.push_text_wrap_pos(0.0);
     ui.text("Computer drivers' times");
+    super::measure_ui::section(ui, editor);
     let Some((_, base)) = editor.details.base.clone() else {
         return;
     };
@@ -909,6 +938,12 @@ fn arcade_section(ui: &Ui, editor: &mut Editor) {
         ui.text_disabled("The course has no route yet.");
         return;
     };
+    if editor.details.measured.is_none() {
+        ui.text_colored(
+            [1.0, 0.8, 0.4, 1.0],
+            "The clock below is an estimate from the length of each leg: a driver may run out of time on it. \"Measure with the game's driver\" (Computer drivers' times, above) fits it to this road.",
+        );
+    }
     let legs = stage_arcade::legs_of(&ways);
     let fitted = stage_arcade::derived(
         &base.numbers,
@@ -1052,6 +1087,46 @@ mod tests {
             start: "9:30".to_owned(),
             ..Base::default()
         }
+    }
+
+    #[test]
+    fn a_measure_fills_every_time_and_is_kept_with_the_details() {
+        let measured = Measured {
+            forward: vec![1500, 3100, 5400],
+            arcade: vec![1480, 3050, 5300],
+        };
+        let mut state = State::of(&StageDetails::default());
+        // Course 21 has a driver time measured; the class times come from the base's.
+        let with_classes = Base {
+            class: [25031, 26128, 27189, 28661],
+            hundredths: 632,
+            ..base("5000")
+        };
+        // Without the base's values the window cannot fit anything: nothing changes.
+        assert!(!state.fill_from_measure(&measured, 21));
+        assert_eq!(state.measured, None);
+        state.follow_base(21, with_classes);
+        // A course with no driver time (not one of the game's) fills nothing.
+        assert!(!state.fill_from_measure(&measured, 5));
+        assert!(state.fill_from_measure(&measured, 21));
+        let made = state.details().unwrap();
+        // The driver took 5400 where it took longer on the base: the classes keep the proportion.
+        let class = made.times.class.unwrap();
+        let base_driver = u64::from(stage_measure::base_driver(21).unwrap());
+        let margin = 100 + u64::from(stage_measure::CLASS_MARGIN_PERCENT);
+        assert_eq!(
+            class[0],
+            ((25031u64 * 5400 + base_driver / 2) / base_driver * margin / 100) as u32
+        );
+        assert!(class.windows(2).all(|w| w[0] < w[1]));
+        let fastest = made.times.fastest.clone().unwrap();
+        assert_eq!(fastest.len(), 3);
+        assert_eq!(*fastest.last().unwrap(), class[0]);
+        assert_eq!(made.arcade.as_ref().unwrap().numbers(), vec![20, 21, 30]);
+        assert_eq!(made.measured, Some(measured.clone()));
+        // The measure comes back with the stage's manifest.
+        let back = State::of(&made);
+        assert_eq!(back.measured, Some(measured));
     }
 
     #[test]

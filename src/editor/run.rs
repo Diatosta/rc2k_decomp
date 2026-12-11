@@ -813,6 +813,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         details: super::details_ui::State::of(&opening.details),
         details_save: false,
         pictures: Default::default(),
+        measure: Default::default(),
         blank: false,
         fresh_blank: false,
         rebase: None,
@@ -2727,6 +2728,7 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
                 return Ok(());
             }
             super::menu_picture::make(race, editor);
+            super::measure_ui::tick(editor);
             if std::mem::take(&mut editor.details_save) {
                 editor.message = match save_details(editor) {
                     Ok(done) => done,
