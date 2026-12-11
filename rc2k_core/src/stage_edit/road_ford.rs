@@ -45,6 +45,14 @@ pub const MOST_LIFT: f64 = 0.6;
 /// The opacity of the water's picture over its face: it shows whole.
 pub(super) const OPAQUE: u8 = 0xFF;
 
+/// The light of a water face's corners: the game shades its water to about a third (the water pictures
+/// are pale, made to be dimmed), where the ground and the roads a new stage makes are lit in full.
+pub(super) const WATER_LIGHT: u8 = 0x50;
+
+/// The light of the corners of a face under water: the game's fords have their beds dimly lit, and the
+/// water's picture, which washes a bright bed out to white, shows its ripples over it.
+pub(super) const BED_LIGHT: u8 = 0x40;
+
 /// The share of the way through an ease: smooth, level at both ends.
 pub(super) fn smooth(t: f64) -> f64 {
     t * t * (3.0 - 2.0 * t)

@@ -93,6 +93,7 @@ pub fn beyond(line: &Line) -> Option<String> {
         Spec::Wall(w) => wall_beyond(&w, &label),
         Spec::Poles(p) => poles_beyond(&p, &label),
         Spec::Road(r) => r.limit_problem(&label),
+        Spec::Stream(t) => t.limit_problem(&label),
     };
     spacing.or(own).or_else(|| {
         let tie = line.tie?;
@@ -247,5 +248,30 @@ mod tests {
         .clamped();
         assert!(short.problem("t").is_none());
         assert_eq!(clamp_tie_to(0, -4), LEAST_STRETCH);
+    }
+
+    #[test]
+    fn a_stream_with_no_picture_is_read_but_one_with_numbers_past_the_limits_is_not() {
+        use crate::stage_edit::stream::{DEPTHS, Stream, WIDTHS};
+        let mut stream = Stream::default();
+        let mut line = Line::new(1, Spec::Stream(stream));
+        line.points = vec![LinePoint::new(0, 0), LinePoint::new(10_000, 0)];
+        assert!(stream.problem("s").is_some(), "no picture yet");
+        assert!(
+            beyond(&line).is_none(),
+            "a stream with no picture is still read"
+        );
+        for (width, depth) in [
+            (*WIDTHS.start(), *DEPTHS.start()),
+            (*WIDTHS.end(), *DEPTHS.end()),
+        ] {
+            stream.width = width;
+            stream.depth = depth;
+            line.spec = Spec::Stream(stream);
+            assert!(beyond(&line).is_none(), "{width} {depth}");
+        }
+        stream.width = WIDTHS.end() + 1;
+        line.spec = Spec::Stream(stream);
+        assert!(beyond(&line).unwrap().contains("width"));
     }
 }

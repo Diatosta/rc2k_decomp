@@ -113,6 +113,23 @@ pub(super) fn roads(editor: &mut Editor) -> Result<Worked, String> {
     found
 }
 
+/// The stage's roads worked out for a stream to meet, each with its name (none when the stage has no
+/// road line): refused, with the reason, when they cannot be worked out.
+pub(super) fn roads_for_stream(editor: &Editor) -> Result<Vec<(String, TieRoad)>, String> {
+    let set = road_set(editor);
+    if set.is_empty() {
+        return Ok(Vec::new());
+    }
+    let list: Vec<(&Line, Road)> = set.iter().map(|(l, r)| (l, *r)).collect();
+    let worked = tie_roads(&list).map_err(|e| {
+        format!(
+            "the stage's roads cannot be worked out for the stream: {}",
+            e.0
+        )
+    })?;
+    Ok(set.iter().map(|(l, _)| l.label()).zip(worked).collect())
+}
+
 /// Whether the lines can be tied to a road in this stage (a stage made with New stage that has a
 /// road line with points).
 pub(super) fn available(editor: &Editor) -> bool {

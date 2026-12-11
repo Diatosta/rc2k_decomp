@@ -22,6 +22,7 @@ use super::road_ford::Ford;
 use super::road_height;
 use super::road_line::{self, Road};
 use super::road_sections::RoadSection;
+use super::stream::Stream;
 use crate::math::portable;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -349,6 +350,8 @@ pub enum Spec {
     Poles(Poles),
     /// The road of a stage made by the editor (`road_line`): the line is the road's centre.
     Road(Road),
+    /// A stream: a channel cut into the ground along the line and laid with water (`stream`).
+    Stream(Stream),
 }
 
 impl Spec {
@@ -357,7 +360,7 @@ impl Spec {
         match self {
             Spec::Wall(f) => Some(f.spacing),
             Spec::Poles(p) => Some(p.spacing),
-            Spec::Road(_) => None,
+            Spec::Road(_) | Spec::Stream(_) => None,
         }
     }
 
@@ -367,6 +370,7 @@ impl Spec {
             Spec::Poles(_) => "Poles",
             Spec::Road(r) if r.main => "Road",
             Spec::Road(_) => "Secondary road",
+            Spec::Stream(_) => "Stream",
         }
     }
 }
@@ -508,10 +512,15 @@ impl Line {
             ));
         }
         if let Some(tie) = self.tie {
-            if matches!(self.spec, Spec::Road(_)) {
+            if matches!(self.spec, Spec::Road(_) | Spec::Stream(_)) {
                 return Some(format!(
-                    "{}: a road line cannot be tied to a road",
-                    self.label()
+                    "{}: a {} line cannot be tied to a road",
+                    self.label(),
+                    if matches!(self.spec, Spec::Road(_)) {
+                        "road"
+                    } else {
+                        "stream"
+                    }
                 ));
             }
             if let Some(why) = tie.problem(&self.label()) {
@@ -550,6 +559,21 @@ impl Line {
                         "{}: the offset is over {MOST_OFFSET} mm",
                         self.label()
                     ));
+                }
+            }
+            Spec::Stream(t) => {
+                if let Some(why) = t.problem(&self.label()) {
+                    return Some(why);
+                }
+                if let Some(n) = self.points.iter().position(|p| p.height.is_some()) {
+                    return Some(format!(
+                        "{}: point {} has a height, but a stream's water follows the ground (clear the height)",
+                        self.label(),
+                        n + 1
+                    ));
+                }
+                if self.points.iter().any(|p| p.gap) {
+                    return Some(format!("{} has a gap, a stream is one piece", self.label()));
                 }
             }
             Spec::Road(r) => {

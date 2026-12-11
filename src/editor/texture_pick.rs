@@ -26,6 +26,8 @@ pub enum PickTarget {
     FenceSides,
     FenceTop,
     FordWater,
+    StreamWater,
+    StreamBed,
     WallLayer,
 }
 
@@ -53,6 +55,8 @@ impl PickTarget {
             "fence-sides" => Self::FenceSides,
             "fence-top" => Self::FenceTop,
             "ford-water" => Self::FordWater,
+            "stream-water" => Self::StreamWater,
+            "stream-bed" => Self::StreamBed,
             "wall-layer" => Self::WallLayer,
             _ => return None,
         })
@@ -80,6 +84,8 @@ impl PickTarget {
             Self::FenceSides => "the wall's sides",
             Self::FenceTop => "the wall's top",
             Self::FordWater => "the ford's water",
+            Self::StreamWater => "the stream's water",
+            Self::StreamBed => "the stream's bed and banks",
             Self::WallLayer => "a new wall layer",
         }
     }
