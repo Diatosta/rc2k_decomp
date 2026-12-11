@@ -604,6 +604,8 @@ fn nearest(line: &[(f64, V2)], p: V2) -> (f64, f64) {
     best
 }
 
+/// A road's end is at a point of the host when it is this near it, in metres.
+const TO_POINT: f64 = 1.0;
 /// A road meets a square corner of the host when its centre is this near the corner, in metres.
 const CORNER_AT: f64 = 2.0;
 
@@ -633,6 +635,7 @@ fn meetings(
             work.look()?;
             let mut hits = polylines_meet(&samples[i], &samples[j], work)?;
             hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let sightings = hits.clone();
             let mut last: Option<(f64, f64)> = None;
             for (wi, wj, at) in hits {
                 let (ti, tj) = (preps[i].centre.tangent(wi), preps[j].centre.tangent(wj));
@@ -706,17 +709,53 @@ fn meetings(
                         ),
                     ));
                 }
+                // A road that leaves a square corner is not also met along the host's leg beyond it
+                // (its end taken on past the corner crosses the leg again where the leg curves).
+                let end_side = way_arm >= preps[arm].length / 2.0;
+                if corner.is_none()
+                    && sightings.iter().any(|&(a, b, _)| {
+                        let (on_host, on_arm) = if host == i { (a, b) } else { (b, a) };
+                        (on_arm >= preps[arm].length / 2.0) == end_side
+                            && preps[host]
+                                .centre
+                                .mitres
+                                .iter()
+                                .any(|m| (on_host - m.way).abs() <= CORNER_AT)
+                    })
+                {
+                    continue;
+                }
                 let sine = if corner.is_some() {
                     1.0
                 } else {
                     let cosine = (ti[0] * tj[0] + ti[1] * tj[1]).abs();
                     let degrees = portable::atan2(sine, cosine).to_degrees();
                     if degrees < LEAST_ANGLE {
+                        // A road that starts at a point of the host where it turns sharply, and
+                        // runs along one of its legs, is a T the host's point can make.
+                        let end = if host == i { wj } else { wi };
+                        let end_at = preps[arm].centre.at(if end < preps[arm].length / 2.0 {
+                            0.0
+                        } else {
+                            preps[arm].length
+                        });
+                        let offer = preps[host]
+                            .drawn
+                            .iter()
+                            .position(|&p| dist(p, end_at) <= TO_POINT)
+                            .map(|n| {
+                                format!(
+                                    ": it leaves point {} of {}, so make that point a square junction corner (Item panel) for a T with the road's two legs as stem and crossing",
+                                    n + 1,
+                                    preps[host].label
+                                )
+                            })
+                            .unwrap_or_default();
                         return Err(refused(
                             &preps[arm],
                             if host == i { wj } else { wi },
                             format!(
-                                "{} meets {} at {:.0} degrees, {:.0} m along it: a junction needs at least {LEAST_ANGLE:.0} degrees (turn the road to leave at a wider angle)",
+                                "{} meets {} at {:.0} degrees, {:.0} m along it: a junction needs at least {LEAST_ANGLE:.0} degrees (turn the road to leave at a wider angle){offer}",
                                 preps[arm].label,
                                 preps[host].label,
                                 degrees,
