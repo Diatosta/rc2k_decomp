@@ -1052,6 +1052,9 @@ pub(super) fn plan(
             });
         }
     }
+    for plan in &mut out.plans {
+        merge_fades(&mut plan.fades);
+    }
     // The lines across an arm at its cuts meet its hosts' edges: the hosts are cut there too (an
     // arm first, then the road it ends on, since a road's cuts follow the cuts it is asked for).
     for &arm in order.iter().rev() {
@@ -1098,6 +1101,41 @@ pub(super) fn plan(
     Ok(out)
 }
 
+/// The corners of a face (`off` the number of its road's first point among `points`, all the
+/// roads') with each point moved onto the one it is welded to (`weld`). A thin face whose corner
+/// is moved by a weld may come out turned the other way (facing down, which no car or camera
+/// sees): a triangle is laid with two corners swapped.
+fn welded_corners(
+    corners: [u32; 4],
+    band: Band,
+    off: u32,
+    weld: &[u32],
+    points: &[Point],
+) -> [u32; 4] {
+    let was = corners.map(|c| c + off);
+    let now = was.map(|c| weld[c as usize]);
+    if now == was {
+        return now;
+    }
+    let turn = |ids: [u32; 4]| -> f64 {
+        // The outline of a quad runs through its corners 0, 1, 3, 2 (a triangle repeats its third).
+        let at = |k: usize| {
+            let m = metres(points[ids[k] as usize]);
+            [m[0], m[2]]
+        };
+        let ring = [at(0), at(1), at(3), at(2)];
+        (0..4)
+            .map(|k| ring[k][0] * ring[(k + 1) % 4][1] - ring[(k + 1) % 4][0] * ring[k][1])
+            .sum()
+    };
+    // (A kerb stands upright: it has no way up in the plan.)
+    if corners[2] == corners[3] && band != Band::Kerb && turn(now) > 0.0 {
+        [now[1], now[0], now[3], now[2]]
+    } else {
+        now
+    }
+}
+
 /// The least kerb radius a mouth is laid with, in metres: a smaller arc is not worth its faces.
 const LEAST_MOUTH_RADIUS: f64 = 0.05;
 
@@ -1134,6 +1172,39 @@ fn room_between_mouths(preps: &[Prep], found: &[Meeting], m: &Meeting) -> f64 {
         })
         .map(|n| (n.way_host - m.way_host).abs() - half(n) - half(m))
         .fold(f64::INFINITY, f64::min)
+}
+
+/// The least stretch of kerb and sidewalk left standing between two junctions' stretches where
+/// they come down, in metres: with less the two are one stretch and the sidewalk comes down
+/// along all of it (a hump of kerb a few metres long between two ramps is not worth its faces).
+const LEAST_KEPT: f64 = 4.0;
+
+/// Fades of the same sides that leave less than `LEAST_KEPT` of full kerb between their ramps
+/// are made one fade, from the first one's start to the last one's end. Where more is left, each
+/// keeps its own ramp and the kerb and sidewalk stand between them.
+fn merge_fades(fades: &mut Vec<Fade>) {
+    fades.sort_by(|a, b| a.middle.total_cmp(&b.middle));
+    let mut merged: Vec<Fade> = Vec::with_capacity(fades.len());
+    for fade in fades.drain(..) {
+        let joined = merged.iter_mut().rev().find(|last| {
+            last.sides == fade.sides
+                && (fade.middle - fade.half - fade.ramp) - (last.middle + last.half + last.ramp)
+                    < LEAST_KEPT
+        });
+        match joined {
+            Some(last) => {
+                let (from, to) = (
+                    (last.middle - last.half).min(fade.middle - fade.half),
+                    (last.middle + last.half).max(fade.middle + fade.half),
+                );
+                last.middle = (from + to) / 2.0;
+                last.half = (to - from) / 2.0;
+                last.ramp = last.ramp.max(fade.ramp);
+            }
+            None => merged.push(fade),
+        }
+    }
+    *fades = merged;
 }
 
 /// Where a fork's kerbs come down: the stretch of each road from the fork's start to the end of the
@@ -3163,11 +3234,11 @@ pub(super) fn resolve(
         .enumerate()
         .flat_map(|(road, l)| {
             let off = offsets[road];
-            let weld = &weld;
+            let (weld, points) = (&weld, &places.points);
             l.faces.iter().enumerate().map(move |(face, f)| Entry {
                 road,
                 face,
-                corners: f.corners.map(|c| weld[(c + off) as usize]),
+                corners: welded_corners(f.corners, f.band, off, weld, points),
                 look: f.look,
                 band: f.band,
                 opacity: f.opacity,
@@ -3891,6 +3962,31 @@ pub(super) fn picture_cosines(built: &super::road_line::Built) -> Vec<Vec<f64>> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn two_stretches_of_kerb_that_leave_too_little_standing_between_them_are_one() {
+        let fade = |middle: f64, sides: [bool; 2]| Fade {
+            middle,
+            half: 6.0,
+            ramp: FADE,
+            sides,
+        };
+        // 12 m of kerb comes down at each, ramps of 8 m: at 33 m between the middles (33 - 12 - 16)
+        // the kerb stands 5 m between the ramps.
+        let mut kept = vec![fade(100.0, [true, false]), fade(133.0, [true, false])];
+        merge_fades(&mut kept);
+        assert_eq!(kept.len(), 2);
+        // 22 m between the middles leaves nothing standing: one stretch from the first's start to
+        // the last's end (94 to 128).
+        let mut one = vec![fade(122.0, [true, false]), fade(100.0, [true, false])];
+        merge_fades(&mut one);
+        assert_eq!(one.len(), 1);
+        assert!((one[0].middle - 111.0).abs() < 1.0e-9 && (one[0].half - 17.0).abs() < 1.0e-9);
+        // Stretches of other sides are never one.
+        let mut apart = vec![fade(100.0, [true, false]), fade(104.0, [false, true])];
+        merge_fades(&mut apart);
+        assert_eq!(apart.len(), 2);
+    }
+
     use super::super::check::{course_problem, route};
     use super::super::image::{CHAIN, CourseImage, dword, is_drawn};
     use super::super::lines::{Line, LinePoint, Spec};

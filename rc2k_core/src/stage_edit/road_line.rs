@@ -937,7 +937,7 @@ pub(super) fn height_view(line: &Line) -> Option<HeightView> {
             ..*p
         })
         .collect();
-    let centre = Centre::of(&points)?;
+    let centre = Centre::of(&points).ok()?;
     Some(HeightView {
         spots: height_spots(&points, &centre).ok()?,
         length: centre.total,
@@ -6756,7 +6756,7 @@ mod tests {
         let mut problems: Vec<String> = Vec::new();
         for bent in [false, true] {
             for sidewalks in [false, true] {
-                for apart in [10.0, 15.0, 20.0] {
+                for apart in [10.0, 15.0, 20.0, 30.0] {
                     for side in [1, -1] {
                         for mouth in [0, 3000] {
                             let case = format!(
@@ -6779,17 +6779,11 @@ mod tests {
                             if !solid.is_empty() {
                                 problems.push(format!("{case}: {} faces on faces", solid.len()));
                             }
-                            // (On a bend a mouth's kerb arc may leave a sliver of a hundredth
-                            // of a square metre facing down.)
-                            if !faces_facing_down_over(&made, if bent { 0.1 } else { 1.0e-3 })
-                                .is_empty()
-                            {
+                            if !faces_facing_down(&made).is_empty() {
                                 problems.push(format!("{case}: faces down"));
                             }
-                            // (A side road towards the middle of a bend leaves holes of its own
-                            // at its mouth, near or far.)
                             let holes = holes_round_the_junction(&made, 8.0, 0.7);
-                            if !holes.is_empty() && !(bent && side < 0) {
+                            if !holes.is_empty() {
                                 problems.push(format!(
                                     "{case}: holes {:?}",
                                     &holes[..holes.len().min(3)]
@@ -6805,6 +6799,55 @@ mod tests {
             }
         }
         assert!(problems.is_empty(), "{problems:#?}");
+    }
+
+    /// The stretches of the host's kerb on its far side (z about -5) that are missing between the
+    /// first and the last kerb face, as (from, to) along the road.
+    fn kerb_gaps(made: &Built) -> Vec<(f64, f64)> {
+        let unit = f64::from(UNIT);
+        let mut spans: Vec<(f64, f64)> = Vec::new();
+        for k in 0..made.bands.len() {
+            if made.bands[k] != Band::Kerb {
+                continue;
+            }
+            let c: Vec<[f64; 2]> = made
+                .image
+                .corners(&made.image.faces[k])
+                .iter()
+                .map(|p| [f64::from(p[0]) / unit, f64::from(p[2]) / unit])
+                .collect();
+            if c.iter().all(|p| p[1] < -4.0 && p[1] > -6.0) {
+                let lo = c.iter().map(|p| p[0]).fold(f64::MAX, f64::min);
+                let hi = c.iter().map(|p| p[0]).fold(f64::MIN, f64::max);
+                spans.push((lo, hi));
+            }
+        }
+        spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+        spans
+            .windows(2)
+            .filter(|w| w[1].0 > w[0].1 + 0.01)
+            .map(|w| (w[0].1, w[1].0))
+            .collect()
+    }
+
+    #[test]
+    fn the_kerb_between_two_close_mouths_comes_down_once_along_both() {
+        // Side roads with sidewalks 15 and 20 m apart on one side of a road with sidewalks: the
+        // kerb comes down along both mouths as one stretch (a hump of kerb a few metres long
+        // between two ramps is not laid), and stands again beyond.
+        for apart in [15.0, 20.0] {
+            let roads = close_pair(apart, 1, 3000, true, false);
+            let made = stage_of(&roads).unwrap_or_else(|e| panic!("{apart} m apart: {e}"));
+            let gaps = kerb_gaps(&made);
+            assert_eq!(gaps.len(), 1, "{apart} m apart: {gaps:?}");
+            let (from, to) = gaps[0];
+            assert!(
+                from < 160.0 - apart / 2.0 && to > 160.0 + apart / 2.0,
+                "{apart} m apart: {gaps:?}"
+            );
+            assert!(solid_overlaps(&made).is_empty(), "{apart} m apart");
+            assert!(faces_facing_down(&made).is_empty(), "{apart} m apart");
+        }
     }
 
     #[test]
@@ -7049,6 +7092,9 @@ mod tests {
             .collect()
     }
 
+    /// How wide a bare strip between faces is a hole and not their edges not quite meeting, in metres.
+    const CRACK: f64 = 0.05;
+
     /// The places round the junction at (160, 0), within `reach` metres of it, no face of the road covers
     /// (a hole in the ground), on a grid of `step` metres.
     fn holes_round_the_junction(made: &Built, reach: f64, step: f64) -> Vec<[f64; 2]> {
@@ -7074,9 +7120,18 @@ mod tests {
                     160.0 - reach + f64::from(i) * step,
                     -reach + f64::from(j) * step,
                 ];
-                if !faces
-                    .iter()
-                    .any(|(c, triangle)| super::road_junction::covers(c, *triangle, at))
+                // (A crack narrower than `CRACK` between two faces is the faces' edges not meeting
+                // to a few centimetres, not a hole: a place is a hole when the places a little
+                // way to each side are bare as well.)
+                let bare = |p: [f64; 2]| {
+                    !faces
+                        .iter()
+                        .any(|(c, triangle)| super::road_junction::covers(c, *triangle, p))
+                };
+                if bare(at)
+                    && [[CRACK, 0.0], [-CRACK, 0.0], [0.0, CRACK], [0.0, -CRACK]]
+                        .iter()
+                        .all(|d| bare([at[0] + d[0], at[1] + d[1]]))
                 {
                     holes.push(at);
                 }
