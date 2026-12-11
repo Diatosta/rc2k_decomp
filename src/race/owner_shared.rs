@@ -58,6 +58,9 @@ pub struct RaceShared {
     pub every_car_heard: std::sync::atomic::AtomicBool,
     /// Whether a free play race starts its car at the start line (`race::free_play_start`).
     pub free_play_at_start: std::sync::atomic::AtomicBool,
+    /// Whether the course loaded has ground for the cars (a drawn face): the physics does not
+    /// step the cars on a course without (`race::course_data::note_ground`).
+    pub ground_present: std::sync::atomic::AtomicBool,
     main: GameThread<SharedMain>,
     /// The random numbers: the main generator and the sounds' and drawing's own streams. Drawing
     /// threads draw from it in the list's order (`Randoms::next_drawing`).
@@ -103,6 +106,7 @@ impl RaceShared {
             heard_turn: GameThread::new(crate::race::heard_turn::HeardTurn::new()),
             every_car_heard: std::sync::atomic::AtomicBool::new(false),
             free_play_at_start: std::sync::atomic::AtomicBool::new(false),
+            ground_present: std::sync::atomic::AtomicBool::new(true),
             random: crate::math::next_random::Randoms::new(),
             main: GameThread::new(SharedMain {
                 tables: RefCell::new(RaceTables::new()),

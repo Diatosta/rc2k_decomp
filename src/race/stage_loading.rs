@@ -100,6 +100,7 @@ pub fn load_stage(race: &'static Race, o: crate::owners::Owners<'static>) -> Res
     log();
     indent(3);
     crate::logfile::load_times::phase("load_stage: race init");
+    crate::race::course_data::note_ground(race)?;
     crate::drive::race_init::race_init(o, race)?;
     crate::logfile::load_times::phase("load_stage: starting values");
     crate::scene::restart_clock::restart_clock(
