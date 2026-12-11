@@ -13,7 +13,7 @@ use rc2k_core::menu::items::Look;
 use rc2k_core::options::advanced::{
     Kind, MENU_CARET_X, MOD_LINE_CHARS, MODS_PER_PAGE, ModsAction, ModsView, Part, ROW_SLOTS, ROWS,
     Renderer, menu_text_room, mods_action, mods_parts, mods_view, part, rows_on_page, shorten,
-    shorten_words_to_width, wrap_note,
+    shorten_to_width, shorten_words_to_width, wrap_note,
 };
 use rc2k_core::screens::menus::Behind;
 use rc2k_core::screens::settings_pages::SPLIT_LEFT_CHARS;
@@ -70,6 +70,9 @@ pub fn draw_advanced(
     o: crate::owners::Owners<'static>,
     canvas: &mut dyn Canvas,
 ) -> Result<(), Refused> {
+    if let Some(view) = crate::menu::program_page::view() {
+        return draw_program_page(o, canvas, &view);
+    }
     match part(advanced_items::page()) {
         Part::Settings(n) => draw_settings(o, canvas, n),
         Part::Mods(n) => draw_mods(o, canvas, n),
@@ -78,9 +81,29 @@ pub fn draw_advanced(
 
 /// The button between the parts: its text says where it goes.
 fn set_turn_button(o: crate::owners::Owners<'static>, text: u32) -> Result<(), Refused> {
-    crate::menu::item_at::item_at(o.menus, 2 + ROW_SLOTS as u32 + 1)?
-        .string_id()
-        .set(text);
+    set_turn_button_shown(o, text, true)
+}
+
+/// The same, hidden (`shown` false) on a page that has no further part.
+fn set_turn_button_shown(
+    o: crate::owners::Owners<'static>,
+    text: u32,
+    shown: bool,
+) -> Result<(), Refused> {
+    let number = 2 + ROW_SLOTS as u32 + 1;
+    let behind = crate::menu::item_at::item_at(o.menus, number)?
+        .fixed()
+        .behind;
+    set_look(
+        o.menus,
+        number,
+        Look {
+            string: text,
+            passed_over: false,
+            behind,
+        },
+        !shown,
+    )?;
     Ok(())
 }
 
@@ -465,6 +488,117 @@ fn draw_mod_menu(
     // The help line goes under the last row shown, whatever their number.
     let under = shown_rows.saturating_sub(NOTES_BASE_ROWS);
     rc2k_core::screens::settings_pages::advanced_notes_below(&mut screen, &notes, under)?;
+    Ok(())
+}
+
+/// The game's own text (Windows-1252 bytes) as text, to be shortened and encoded again.
+fn latin1(bytes: &[u8]) -> String {
+    bytes.iter().map(|&b| char::from(b)).collect()
+}
+
+/// A program's page: its title at the top right with the mod's name under it, a row for each line
+/// of the screen's rows (what a widget says on the left, what it is set to on the right), and what
+/// the keys do under the rows.
+fn draw_program_page(
+    o: crate::owners::Owners<'static>,
+    canvas: &mut dyn Canvas,
+    view: &crate::menu::program_page::View,
+) -> Result<(), Refused> {
+    use crate::screens::game_screen::SettingsScreen;
+    use rc2k_core::programs::interface::page_rows::{Act, Row};
+    use rc2k_core::screens::settings_pages::{
+        PAGE_HEAD_RIGHT, PAGE_TITLE_ROOM, advanced_notes_below, advanced_split_marked, page_head,
+    };
+    let own = |n: u32| own_text(o.strings, n);
+    for slot in 0..ROW_SLOTS {
+        let row = view.rows.get(slot);
+        let look = Look {
+            string: id::BLANK,
+            passed_over: row.is_none_or(Row::is_static),
+            behind: Behind::NothingEither,
+        };
+        set_look(o.menus, 2 + slot as u32, look, row.is_none())?;
+        let sprite = match row.map(|row| &row.act) {
+            None | Some(Act::None) => ItemSprite::None,
+            Some(Act::Button { .. } | Act::ListRow { .. }) => ItemSprite::Sprite(ACTION_SPRITE),
+            Some(Act::Toggle { .. } | Act::Choice { .. } | Act::Number { .. }) => {
+                ItemSprite::Sprite(SETTING_SPRITE)
+            }
+        };
+        let item = crate::menu::item_at::item_at(o.menus, 2 + slot as u32)?;
+        item.update(|item| {
+            item.sprites = sprite;
+            item.sprite_x = Some(MENU_CARET_X);
+        });
+    }
+    set_apply_button(o, false, id::APPLY)?;
+    set_turn_button_shown(o, id::PAGE_MORE, view.screens > 1)?;
+    let mut width = |text: &str| -> i32 {
+        crate::text::measure_text::text_width(
+            crate::gfx::typefaces::fonts::LIST,
+            &crate::files::ansi_bytes(text),
+            canvas,
+        )
+    };
+    let mut values: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+    for row in &view.rows {
+        let right = match &row.act {
+            Act::Toggle { on, .. } => Some(latin1(&own(if *on { id::ON } else { id::OFF }))),
+            _ if row.right.is_empty() => None,
+            _ => Some(row.right.clone()),
+        };
+        let (left_room, right_room) = menu_text_room(right.is_some());
+        values.push((
+            crate::files::ansi_bytes(&shorten_words_to_width(&row.left, left_room, &mut width)),
+            right.map_or_else(Vec::new, |text| {
+                crate::files::ansi_bytes(&shorten_words_to_width(&text, right_room, &mut width))
+            }),
+        ));
+    }
+    // The rows the program switched off are grey, a font that ends its text where it is drawn.
+    let grey: Vec<Option<(i32, i32)>> = view
+        .rows
+        .iter()
+        .zip(&values)
+        .map(|(row, (left, right))| {
+            (!row.enabled).then(|| {
+                let font = crate::gfx::typefaces::fonts::ITEM_GREY;
+                (
+                    crate::text::measure_text::text_width(font, left, canvas),
+                    crate::text::measure_text::text_width(font, right, canvas),
+                )
+            })
+        })
+        .collect();
+    // The title, as long as its room, and the mod's line, each ending at the screen's right margin.
+    let mut head = |font: crate::gfx::typefaces::FontId, text: &str, room: i32| -> (Vec<u8>, i32) {
+        let bytes = crate::files::ansi_bytes(&shorten_to_width(text, room, |t| {
+            crate::text::measure_text::text_width(font, &crate::files::ansi_bytes(t), canvas)
+        }));
+        let at = PAGE_HEAD_RIGHT - crate::text::measure_text::text_width(font, &bytes, canvas);
+        (bytes, at)
+    };
+    // The screens' own titles are in capitals.
+    let title = head(
+        crate::gfx::typefaces::fonts::HEAD,
+        &view.title.to_uppercase(),
+        PAGE_TITLE_ROOM,
+    );
+    let mut by_text = latin1(&own(id::PAGE_MOD)).replace("{}", &view.mod_name);
+    if view.screens > 1 {
+        by_text.push_str(&format!("   {}/{}", view.screen + 1, view.screens));
+    }
+    let by = head(
+        crate::gfx::typefaces::fonts::SMALL,
+        &by_text,
+        PAGE_TITLE_ROOM,
+    );
+    let notes = vec![own(id::PAGE_HELP)];
+    let under = view.rows.len().saturating_sub(NOTES_BASE_ROWS);
+    let mut screen = SettingsScreen::new(canvas, o);
+    page_head(&mut screen, (&title.0, title.1), (&by.0, by.1))?;
+    advanced_split_marked(&mut screen, &values, &grey)?;
+    advanced_notes_below(&mut screen, &notes, under)?;
     Ok(())
 }
 

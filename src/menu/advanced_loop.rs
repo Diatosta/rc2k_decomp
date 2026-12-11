@@ -57,3 +57,20 @@ pub fn run_mods(o: crate::owners::Owners<'static>) -> Result<(), crate::errors::
     crate::menu::advanced_items::close();
     result
 }
+
+/// Opens the same screen on the pages of the mod's program, from page `page` (the mod's entry in
+/// the rally modes was picked). Nothing is shown when the program gives no page.
+pub fn run_page(
+    o: crate::owners::Owners<'static>,
+    mod_id: &str,
+    mod_name: &str,
+    page: u32,
+) -> Result<(), crate::errors::Refused> {
+    if !crate::menu::advanced_items::open_page(o, mod_id, mod_name, page) {
+        crate::menu::advanced_items::close();
+        return Ok(());
+    }
+    let result = screen_entry(o, ScreenId::Advanced);
+    crate::menu::advanced_items::close();
+    result
+}

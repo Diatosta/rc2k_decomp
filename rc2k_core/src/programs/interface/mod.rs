@@ -13,6 +13,7 @@ pub mod debug;
 pub mod draw;
 pub mod entries;
 pub mod page;
+pub mod page_rows;
 pub mod query;
 pub mod registration;
 pub mod reply;

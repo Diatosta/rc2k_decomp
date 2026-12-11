@@ -102,6 +102,10 @@ const LEVEL_KINDS: [u32; 6] = [0x259, 0x25A, 0x25B, 0x25C, 0x25D, 0x25E];
 /// The object of the options menu's mods item, the same as the save code item's before it.
 const MODS_KIND: u32 = 0x268;
 
+/// The object of an entry a mod's program has in the rally modes menu: the time trial's, whose
+/// textures the menu already holds.
+const RALLY_MODE_KIND: u32 = 0x26B;
+
 /// The six kinds of the fixed-cars menu.
 const FIXED_KINDS: [u32; 6] = [0x195, 0x199, 0x19F, 0x1A5, 0x1AD, 0x1BD];
 
@@ -270,6 +274,19 @@ pub fn set_up_carousel(
                     carousel.kinds[back + 1] = carousel.kinds[back];
                     carousel.kinds[back] = MODS_KIND;
                     carousel.count += 1;
+                }
+                // The rally modes menu has an object for each entry of the mods' programs before
+                // the way back's.
+                if menu == CarouselMenu::StartRally {
+                    let mut carousel = parts.carousel.write();
+                    let back = carousel.count as usize - 1;
+                    let entries = crate::menu::rally_modes::count();
+                    let way_back = carousel.kinds[back];
+                    for k in 0..entries {
+                        carousel.kinds[back + k] = RALLY_MODE_KIND;
+                    }
+                    carousel.kinds[back + entries] = way_back;
+                    carousel.count += entries as u32;
                 }
                 // The arcade's level choice has an object for each of the mods' levels on its page, a
                 // number like the game's levels', before the way back's.

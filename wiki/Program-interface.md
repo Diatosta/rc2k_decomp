@@ -3,7 +3,7 @@
 *Category: [Modding](Modding)*
 
 An interface program is a WebAssembly module that adds to the game's screens: entries in the Mods list, pieces of
-HUD in a race, buttons in the debug window, and (in the stage editor) modes. This page is the reference for the
+HUD in a race, entries in the rally modes menu, pages of its own, buttons in the debug window, and (in the stage editor) modes. This page is the reference for the
 events it registers, the answers it gives, the limits the game holds it to, and two complete examples. The sandbox,
 the imports and the block format are on [Program API](Program-API); the first program is on
 [Mod programs](Mod-programs). The editor modes have their own page, [Program editor modes](Program-editor-modes).
@@ -14,15 +14,16 @@ A program of this kind is presentation only. It cannot change a race, and nothin
 
 | What | Event | Where it shows today |
 | --- | --- | --- |
-| A mod's own entries | `menu.entries`, `menu.pick` | The mod's page of the Mods list (place `mods.pages`) |
+| A mod's own entries | `menu.entries`, `menu.pick` | The mod's page of the Mods list (place `mods.pages`) and the rally modes menu (place `rally.modes`) |
+| A mod's own pages | `page.build`, `page.event` | The page screen, opened by `OpenPage` ([Pages](#pages)) |
 | A piece of HUD | `hud.frame` | Each frame of a race or a replay, for each player's view |
 | A section of the debug window | `debug.section` | The Teleport tab, in builds that have the debug window |
 | An editor mode | the editor events | The stage editor, in builds that have it |
 
-The other events of the list below (`page.build`, `page.event`, `profile.*`, `race.*`, `stage.finished`,
-`rally.finished`, `progress.changed`) can be registered and their answers are checked, but the game calls none of
-them. The menus of the other places (`main.modes`, `single.rallies`, `time_trial.rallies`, `arcade.rallies`,
-`options.pages`) keep the game's own screens: an entry a program adds there is not shown.
+The other events of the list below (`profile.*`, `progress.changed`) can be registered and their answers are
+checked, but the game calls none of them. The menus of the other places (`main.modes`, `single.rallies`,
+`time_trial.rallies`, `arcade.rallies`, `options.pages`) keep the game's own screens: an entry a program adds there
+is not shown.
 
 ## The manifest
 
@@ -86,10 +87,10 @@ in an output is refused.
 
 | Event | Code | Class | Registration | Called today |
 | --- | --- | --- | --- | --- |
-| `menu.entries` | 1 | presentation | `Param::Place` | `mods.pages` |
-| `menu.pick` | 2 | presentation | none | `mods.pages` |
-| `page.build` | 3 | presentation | none | never |
-| `page.event` | 4 | presentation | none | never |
+| `menu.entries` | 1 | presentation | `Param::Place` | `mods.pages`, `rally.modes` |
+| `menu.pick` | 2 | presentation | none | `mods.pages`, `rally.modes` |
+| `page.build` | 3 | presentation | none | when a page of the program is shown, and again after each change on it |
+| `page.event` | 4 | presentation | none | when the player works a widget of a page |
 | `hud.frame` | 5 | presentation | `Param::Piece` | every frame, for each piece |
 | `debug.section` | 6 | presentation | none | the Teleport tab |
 | `profile.loaded` | 16 | presentation | none | never |
@@ -107,7 +108,7 @@ What each is given and what it answers:
 | --- | --- | --- |
 | `menu.entries` | `EntriesIn`: the place, its own rows, `MenuState` | `EntriesOut` |
 | `menu.pick` | `PickIn`: `Pick { place, key, player, page }`, `MenuState` | one verb, required |
-| `page.build` | the page's number | a `Page` |
+| `page.build` | `PageBuildIn { page }`: the page's number | a `Page` |
 | `page.event` | `PageEventIn`: page, widget token, new `PageValue` | one verb, required |
 | `hud.frame` | `HudFrameIn` | a draw list |
 | `debug.section` | `CourseIn` (the timed places, no cars) | a `DebugSection` |
@@ -130,12 +131,20 @@ A place is a named list the game fills. The place names are the strings in the f
 | --- | --- | --- |
 | `mods.pages` | The mod's own page of the Mods list | Yes |
 | `main.modes` | The main menu's modes | No |
+| `rally.modes` | The rally modes menu (single rally, simulations, arcade, time trial) | Yes |
 | `single.rallies` | The rallies of a single rally | No |
 | `time_trial.rallies` | The rallies of a time trial | No |
 | `arcade.rallies` | The rallies of the arcade mode | No |
 | `options.pages` | The pages of the options | No |
 
-The game asks `menu.entries` when a menu opens, not every frame. A mod whose program adds entries at `mods.pages`
+The game asks `menu.entries` when a menu opens, not every frame. The rally modes menu (the "start rally" screen the main menu's first item opens) shows an entry of a program as one more
+object of its carousel after the game's own, named at the bottom by its label (with its reason when it is locked),
+and Enter on it picks it: the program usually answers with `OpenPage`, which shows its first page ([Pages](#pages)).
+The place has room for **3 entries in all** (every mod's together; the game's own rows cannot be hidden or replaced
+there, and a `hide` or `replace` is refused). A program whose entries would make a fourth is refused whole, with the
+reason, and the mods before it keep theirs. The entries are asked when the menu opens.
+
+A mod whose program adds entries at `mods.pages`
 has a row "menu entries" on its page of the Mods list (after its settings and its HUD row), with the number of entries
 as its value. Enter opens the entries, ten to a page; the button under the rows goes on to the next page and Escape goes
 back. A locked entry shows its reason in the value column and cannot be picked. A mod with entries, settings or HUD
@@ -170,8 +179,8 @@ A pick (`menu.pick`, `page.event`) answers with one verb. The closed list:
 | --- | --- |
 | `Nothing` | Yes: nothing happens. |
 | `ShowMessage { text, kind }` | From `menu.pick`: the game's message box, "mod name: text" (`Info` or `Warning`). |
-| `OpenPage(n)` | No: no screen shows a program's page. |
-| `ClosePage` | From `menu.pick`: nothing happens (no page is open). |
+| `OpenPage(n)` | Yes: the page screen shows the program's page `n` ([Pages](#pages)). From a result event it is asked for and shown when the player is back on that program's pages. |
+| `ClosePage` | From `page.event`: the page shown is closed. From `menu.pick`: nothing happens (no page is open). |
 | `OpenModSettings` | Yes: the mod's own settings page. |
 | `SetOwnSetting { name, value }` | Yes. |
 | `StartRace(spec)` | In part: a rally by its id, in the single rally or the time trial, with the cars named, a start state, modifiers and opponents (below). |
@@ -180,8 +189,8 @@ A pick (`menu.pick`, `page.event`) answers with one verb. The closed list:
 What the game refuses (the verb is not carried out, a line goes to the log and the program is stopped with a notice):
 
 - `ShowMessage`: a text that is empty or over 512 characters.
-- `OpenPage` from `menu.pick`: "asked for OpenPage, which a menu entry cannot do yet".
-- `OpenModSettings`: a mod that has no settings.
+- `OpenPage`: more than 16 pages open at once ("has more than 16 pages open"); a page the program does not build (no `page.build` handler, or an answer the checks refuse) stops it as for any event.
+- `OpenModSettings`: a mod that has no settings; from `page.event` or from a place other than `mods.pages` ("asked to open its settings from ..., which only the Mods page does").
 - `SetOwnSetting`: a name that is not one of the mod's own settings, or a value that is not one of its values. The value
   is a switch's 0 or 1, a slider's value or a choice's place in its list; it is kept like a step on the settings page.
 - `StartRace`: a description the game cannot start as described (below).
@@ -264,13 +273,17 @@ single stage, a time trial, an arcade level), `rally.finished` when a championsh
 | `damage`, `tyre_wear` | the 51 gauges (whole numbers) and the four tyres, as the race left them; a rally's are 0 |
 | `penalty_ms`, `points` | 0: penalties are in the time, the game keeps no points per stage |
 
-The answer may be `Nothing` or `ShowMessage`; `OpenPage` is refused ("which a notice cannot do yet"). Events are not
+The answer may be `Nothing`, `ShowMessage` or `OpenPage` (any other verb is refused: "which a notice cannot do yet").
+An `OpenPage` is not shown over the race: it is kept, and shown when the player is back on that mod's pages, that is, when
+the race was started from one of its pages (`StartRace` from `page.event`). A page asked for in a race the program's pages
+did not start is not shown, and a new race forgets one still waiting. Events are not
 input to a race or a replay: what a program says here cannot change a race, and a replay never calls one. A program
 that returns something the checks refuse is stopped as for any event. `progress.changed` is not sent yet.
 
 `tools/programs/career_probe` is a small program that starts a race with a start state, modifiers and two rivals
 from an entry on the mods page and shows the results message. `tools/programs/career_test` uses all of it, with the
-store, as a small career: see [Sample: career test](Sample-career-test).
+store, as a small career with its own pages, opened from an entry in the rally modes menu and showing the results
+when the player is back from a race: see [Sample: career test](Sample-career-test).
 
 ## The program's own store
 
@@ -307,6 +320,8 @@ read it (`profile.loaded` is not sent yet), and it is written, whole or not at a
 ## Pages
 
 A page is data: a title and widgets, laid out by the game in its own style under the mod's name. No text input.
+A program makes its pages when the game asks (`page.build`, given the page's number) and opens one with the verb
+`OpenPage(n)` from the pick of its entry, from a change on a page or from a result event.
 
 | Widget | Fields |
 | --- | --- |
@@ -320,9 +335,49 @@ A page is data: a title and widgets, laid out by the game in its own style under
 
 A number's `min`, `max`, `step` and `value` are whole counts of the least unit shown: 12.50 with 2 decimals is 1250. A
 page has at most 64 widgets, 512 list items in all and 4096 bytes of text; labels are at most 64 characters; the
-tokens are unique in the page. The game has no screen that shows a page built by an interface program: `page.build`
-and `page.event` are never called, and `OpenPage` from a menu pick stops the program. The same widgets are the stage
+tokens are unique in the page. The same widgets are the stage
 editor's panel sections ([Program editor modes](Program-editor-modes#tools-commands-panels-and-overlays)), where they are shown.
+
+### The page screen
+
+A page is shown on a list screen in the game's menu style and font (the one the Mods page uses): the page's title at
+the top right with the line "mod: <the mod's name>" under it (a page cannot pass for the game's own), then a row for
+each line of the widgets, ten rows to a screen. A page of more rows has a button, **more**, that goes on to the next
+screen of rows (the first after the last) and a "n/m" after the mod's name; the highlight starts on the first row that
+can be worked.
+
+| Widget | Row | Keys |
+| --- | --- | --- |
+| `Text` | its lines, cut to the row's width (a blank line stays a blank row) | none: the moves pass it |
+| `Fact` | label on the left, value on the right | none: the moves pass it |
+| `List` | a row for each item: label, value | Enter picks the row (`page.event` with the item's token and its place in the list, `PageValue::Index`); a row with `enabled: false` is grey and the moves pass it |
+| `Button` | its label | Enter (`PageValue::None`) |
+| `Toggle` | label, "on" or "off" | Enter, left or right turn it over (`PageValue::Bool`) |
+| `Choice` | the selected option and "n/m" | Enter and right: the next option, left: the one before, round the ends (`PageValue::Index`) |
+| `Number` | label, the number with its decimals ("12.50") | right: up one `step`, left: down one, held at `min` and `max` (a key that changes nothing tells the program nothing); Enter: up, and from the top round to `min` (`PageValue::Int`) |
+
+The pad works as the keys (the d-pad moves, the south button is Enter, the east button Escape); the game's menus take no
+pointer, so the page does not either.
+Escape closes the page shown (from the first page it leaves, as the bottom-left button does at any time: back to
+the rally modes menu, or to the options from the Mods page). After
+**every** change the program answers with its verb, and the game asks it for the page again (`page.build`), so what the
+program says drives what is shown: a program that ignores a change shows the same page. The verbs on a page:
+
+- `Nothing`: the page is built again.
+- `OpenPage(n)`: page `n` is put on top of the open ones and shown from its first row. A page that is open already is gone
+  back to, closing those opened after it (so a program that opens its home page from a deeper one does not pile pages up);
+  16 pages at most.
+- `ClosePage`: the page shown is closed and the one under it built again; when it is the first, the pages end and the
+  rally modes menu (or the mod's entries on the Mods page) is shown.
+- `StartRace`, `ShowMessage`, `SetOwnSetting`, `OpenEditor`: as from a menu entry; after a race the page is built again,
+  and the page a result event asked for (`OpenPage` from `race.finished`) is shown on top. A race started from a page
+  ends back on that page, also when the player chose the main menu on the race's own screens.
+- `OpenModSettings`: refused.
+
+An entry of the mod's page in the Mods list can open pages too (`OpenPage` from its pick); Escape from the first page
+goes back to the entries. The sandbox limits hold: a `page.build` or `page.event` call is a menu call (20 million
+instructions, 0.5 s, 256 KB), the page has at most 64 widgets, 512 list items and 4096 bytes of text, and a program
+whose page is refused is stopped with the reason.
 
 ## Queries
 
@@ -573,6 +628,8 @@ cap of 1.5 ms.
 | Setting or HUD piece name | 32 bytes |
 | HUD pieces of a mod | 3 |
 | Page widgets, list items, text bytes | 64, 512, 4096 |
+| Pages open at once | 16 |
+| Entries of all mods in the rally modes menu | 3 |
 | Options of a choice | 64 |
 | Query arguments, argument bytes | 8 of each kind, 1024 |
 | Queries a call, bytes a call | 8, 256 KB |

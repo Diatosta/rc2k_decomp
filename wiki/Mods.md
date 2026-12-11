@@ -74,7 +74,7 @@ Enter on a mod that offers something opens its page:
 | the mod itself | Enter, left or right switch it on or off. |
 | a row for each setting | Left and right (or Enter) step the value: a switch turns over, a slider stops at its ends, a choice goes round. |
 | "HUD pieces" ("1 of 1 shown") | For a mod that draws HUD: Enter opens the page of its pieces (who sees each, and the size and place of those that offer them). |
-| "menu entries" ("5 entries") | For a mod whose program adds entries: Enter opens a page of them, ten to a page. Enter on an entry does what the mod's program answers. A locked entry shows its reason and cannot be picked. |
+| "menu entries" ("5 entries") | For a mod whose program adds entries: Enter opens a page of them, ten to a page. Enter on an entry does what the mod's program answers (it may open a page of its own, which Escape closes). A locked entry shows its reason and cannot be picked. |
 
 - The mod's description is under the rows, in at most three lines.
 - The button "defaults", on a mod's page and on its HUD page, asks, then sets every setting and HUD choice
