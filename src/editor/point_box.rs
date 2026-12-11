@@ -464,7 +464,7 @@ fn palette(ui: &Ui, editor: &mut Editor) {
                 ui.same_line();
             }
             ui.new_line();
-            ui.text("A T on a straight road leaves on");
+            ui.text("A T or a fork on a straight road leaves on");
             for (s, name) in [(Side::Left, "Left"), (Side::Right, "Right")] {
                 ui.same_line();
                 if ui.radio_button_bool(format!("{name}##junction_side"), side == s) {
@@ -497,6 +497,9 @@ fn describe(junction: Junction) -> &'static str {
     match junction {
         Junction::T => {
             "A side road leaves the chosen point. On a straight road it leaves to the side chosen below; on a road that turns here the point is a square corner and the side road goes straight on. Drag its end point to lead it where you want."
+        }
+        Junction::Fork => {
+            "A side road peels off a straight road at a shallow angle and runs beside it: the two share a widening carriageway and part round the rounded nose of a gore. Drag its end point to lead it where you want."
         }
         Junction::Crossroads => {
             "Side roads leave both sides of the chosen point of a road that is straight there. Drag their end points."

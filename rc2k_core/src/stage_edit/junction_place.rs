@@ -8,7 +8,7 @@
 //! another road already starting at the point.
 
 use super::lines::{Line, LinePoint, Spec};
-use super::road_junction::LEAST_ANGLE;
+use super::road_junction::{LEAST_ANGLE, LEAST_FORK_ANGLE};
 use super::road_line::{Road, least_radius};
 use crate::math::portable;
 
@@ -18,6 +18,9 @@ pub enum Junction {
     /// A side road on one side of a road that goes on through the point (on a road that turns
     /// there, the side road goes straight on and the point is a square corner).
     T,
+    /// A side road that peels off a straight road at a shallow angle (`FORK_ANGLE`) and runs beside
+    /// it: the two share a widening carriageway and part round the nose of a gore.
+    Fork,
     /// Side roads on both sides of a road that goes straight through the point.
     Crossroads,
     /// The road turns at the point with a square outer corner.
@@ -27,8 +30,9 @@ pub enum Junction {
 }
 
 impl Junction {
-    pub const ALL: [Junction; 4] = [
+    pub const ALL: [Junction; 5] = [
         Junction::T,
+        Junction::Fork,
         Junction::Crossroads,
         Junction::SquareCorner,
         Junction::Bend,
@@ -37,6 +41,7 @@ impl Junction {
     pub fn name(self) -> &'static str {
         match self {
             Junction::T => "T",
+            Junction::Fork => "Fork",
             Junction::Crossroads => "Crossroads",
             Junction::SquareCorner => "Square corner",
             Junction::Bend => "Bend",
@@ -64,6 +69,8 @@ pub struct Placed {
     pub sides: Vec<Line>,
 }
 
+/// The angle, in degrees, a fork's side road leaves at.
+pub const FORK_ANGLE: f64 = 15.0;
 /// The length a side road is given, in millimetres.
 pub const SIDE_ROAD_LENGTH: i32 = 40_000;
 /// The kerb radius a junction starts with, in millimetres.
@@ -116,9 +123,9 @@ fn least_wedge(directions: &[V2]) -> f64 {
     least
 }
 
-fn narrow(least: f64) -> String {
+fn narrow(least: f64, most_narrow: f64) -> String {
     format!(
-        "the roads would meet at {least:.0} degrees there: every wedge between two roads needs at least {LEAST_ANGLE:.0}"
+        "the roads would meet at {least:.0} degrees there: every wedge between two roads needs at least {most_narrow:.0}"
     )
 }
 
@@ -177,6 +184,23 @@ fn plan(lines: &[Line], id: u32, k: usize, junction: Junction, side: Side) -> Re
             Side::Right => right,
             Side::Left => left,
         }),
+        Junction::Fork => {
+            if !straight {
+                return Err(format!(
+                    "a fork needs the road straight through the point: it turns {turn:.0} degrees here (a T takes a turn)"
+                ));
+            }
+            let (s, c) = (
+                portable::sin(FORK_ANGLE.to_radians()),
+                portable::cos(FORK_ANGLE.to_radians()),
+            );
+            // The road's heading turned towards the chosen side.
+            let sign = if side == Side::Right { 1.0 } else { -1.0 };
+            plan.arms.push([
+                h_in[0] * c + sign * h_in[1] * s,
+                h_in[1] * c - sign * h_in[0] * s,
+            ]);
+        }
         Junction::T => {
             // A road that turns: the side road goes straight on, the point is a square corner.
             plan.arms.push(h_in);
@@ -203,8 +227,12 @@ fn plan(lines: &[Line], id: u32, k: usize, junction: Junction, side: Side) -> Re
     let mut all = vec![[-h_in[0], -h_in[1]], h_out];
     all.extend(plan.arms.iter().copied());
     let least = least_wedge(&all);
-    if !plan.bend && least < LEAST_ANGLE {
-        return Err(narrow(least));
+    let fork = junction == Junction::Fork;
+    if !plan.bend && !fork && least < LEAST_ANGLE {
+        return Err(narrow(least, LEAST_ANGLE));
+    }
+    if fork && least < LEAST_FORK_ANGLE {
+        return Err(narrow(least, LEAST_FORK_ANGLE));
     }
     Ok(plan)
 }
@@ -453,5 +481,24 @@ mod tests {
         assert!((least - 90.0).abs() < 1.0e-9);
         let least = least_wedge(&[d(0.0), d(30.0), d(200.0)]);
         assert!((least - 30.0).abs() < 1.0e-9);
+    }
+
+    #[test]
+    fn a_fork_leaves_a_straight_road_at_a_shallow_angle_on_the_chosen_side() {
+        let lines = [straight()];
+        for (side, sign) in [(Side::Right, -1.0), (Side::Left, 1.0)] {
+            let placed = place(&lines, 1, 4, Junction::Fork, side, KERB_RADIUS, 2).unwrap();
+            let s = &placed.sides[0];
+            let (dx, dz) = (
+                f64::from(s.points[1].x - s.points[0].x),
+                f64::from(s.points[1].z - s.points[0].z),
+            );
+            let degrees = portable::atan2(dz.abs(), dx).to_degrees();
+            assert!((degrees - FORK_ANGLE).abs() < 0.01, "{degrees}");
+            assert_eq!(dz.signum(), sign);
+            build(&placed).unwrap();
+        }
+        let why = place(&[turning(90.0)], 1, 4, Junction::Fork, Side::Left, 0, 2).unwrap_err();
+        assert!(why.contains("straight through the point"), "{why}");
     }
 }

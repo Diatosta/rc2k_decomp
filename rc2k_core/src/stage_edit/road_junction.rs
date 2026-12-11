@@ -45,8 +45,13 @@ pub(super) fn refused(prep: &Prep, way: f64, reason: impl std::fmt::Display) -> 
     EditError::at(spot, format!("{reason} ({}, {})", prep.label, spot.say()))
 }
 
-/// The smallest angle, in degrees, two roads may meet at.
+/// The smallest angle, in degrees, two roads may meet at as a T (a hub), and the smallest a side road
+/// may leave a road at as a fork (`Meeting::fork`).
 pub const LEAST_ANGLE: f64 = 40.0;
+pub const LEAST_FORK_ANGLE: f64 = 5.0;
+/// How far under the least a fork's angle may be to be taken as it (the roads' places are whole
+/// millimetres), in degrees.
+const FORK_ANGLE_SLACK: f64 = 0.01;
 /// How far a road that ends on another is taken on to find where its centre meets the other's, in
 /// metres.
 const REACH: f64 = 40.0;
@@ -467,6 +472,9 @@ struct Meeting {
     arm_ends: bool,
     /// Whether the junction is laid as a hub (`road_hub`) and not by claims.
     hub: bool,
+    /// Whether the arm leaves the host at under `LEAST_ANGLE`: a fork, laid by claims (the two
+    /// roads share a widening carriageway, then part round the gore's nose).
+    fork: bool,
     /// Whether the meeting is another sighting of one already found (it is dropped).
     dup: bool,
 }
@@ -706,24 +714,43 @@ fn meetings(
                         ),
                     ));
                 }
+                let mut fork = false;
                 let sine = if corner.is_some() {
                     1.0
                 } else {
                     let cosine = (ti[0] * tj[0] + ti[1] * tj[1]).abs();
                     let degrees = portable::atan2(sine, cosine).to_degrees();
-                    if degrees < LEAST_ANGLE {
+                    // A road that goes on across needs the T's angle; one that ends on the other may
+                    // fork off it at less.
+                    let least = if arm_ends {
+                        LEAST_FORK_ANGLE - FORK_ANGLE_SLACK
+                    } else {
+                        LEAST_ANGLE
+                    };
+                    let least_shown = if arm_ends {
+                        LEAST_FORK_ANGLE
+                    } else {
+                        LEAST_ANGLE
+                    };
+                    let degrees_shown = if (degrees - degrees.round()).abs() < 0.05 {
+                        format!("{degrees:.0}")
+                    } else {
+                        format!("{degrees:.1}")
+                    };
+                    if degrees < least {
                         return Err(refused(
                             &preps[arm],
                             if host == i { wj } else { wi },
                             format!(
-                                "{} meets {} at {:.0} degrees, {:.0} m along it: a junction needs at least {LEAST_ANGLE:.0} degrees (turn the road to leave at a wider angle)",
+                                "{} meets {} at {degrees_shown} degrees, {:.0} m along it: a junction needs at least {least_shown:.0} degrees (turn the road to leave at a wider angle)",
                                 preps[arm].label,
                                 preps[host].label,
-                                degrees,
                                 (if host == i { wj } else { wi }).clamp(0.0, preps[arm].length)
                             ),
                         ));
                     }
+                    // Under the T's angle the junction is a fork.
+                    fork = degrees < LEAST_ANGLE;
                     sine
                 };
                 let zone = if corner.is_some() {
@@ -747,6 +774,7 @@ fn meetings(
                     corner,
                     arm_ends,
                     hub: false,
+                    fork,
                     dup: false,
                 });
             }
@@ -769,7 +797,7 @@ pub(super) fn plan(
     let mut out = Junctions::none(n);
     hubs_of(preps, &mut found, ranges, &mut out)?;
     // A junction laid by claims (not as a hub) takes a stretch of each road: not too long a one.
-    for m in found.iter().filter(|m| !m.hub) {
+    for m in found.iter().filter(|m| !m.hub && !m.fork) {
         if m.zone > MOST_ZONE {
             return Err(refused(
                 &preps[m.arm],
@@ -989,6 +1017,10 @@ pub(super) fn plan(
 /// point has none set (the radius a junction from the palette starts with).
 const ARM_KERB: f64 = junction_place::KERB_RADIUS as f64 / 1000.0;
 
+/// The farthest a leg's far mouth may be from a hub's centre where its roads are laid as drawn,
+/// bending, in metres.
+const BENT_HUB_REACH: f64 = 25.0;
+
 /// The metres within which a side road's centre line must pass the centre of the hub it ends at.
 const AT_CENTRE: f64 = 0.3;
 
@@ -1068,6 +1100,27 @@ fn hub_is_crooked(preps: &[Prep], hub: &Hub) -> bool {
         .any(|(leg, z)| !straight_for(&preps[leg.road], leg.way, leg.forward, z.far, leg.tangent))
 }
 
+/// The smallest radius, in metres, of a bend's arc a hub may be laid on (a tighter bend within the
+/// hub's reach leaves the junction to claims).
+const LEAST_HUB_BEND: f64 = 30.0;
+
+/// Whether a bend with a radius under `LEAST_HUB_BEND` lies within `BENT_HUB_REACH` of the centre of
+/// the hub along one of its legs.
+fn arc_in_reach(preps: &[Prep], hub: &Hub) -> bool {
+    hub.legs.iter().any(|leg| {
+        let prep = &preps[leg.road];
+        let (lo, hi) = if leg.forward {
+            (leg.way, leg.way + BENT_HUB_REACH)
+        } else {
+            (leg.way - BENT_HUB_REACH, leg.way)
+        };
+        prep.centre
+            .arcs
+            .iter()
+            .any(|a| a.radius > 0.0 && a.radius < LEAST_HUB_BEND && a.to > lo && a.from < hi)
+    })
+}
+
 /// Makes every leg of the hub straight for as far as it reaches (and a little beyond, where the
 /// direction is measured). The reason, naming the road, the junction and the point in the way, when
 /// a point is too near.
@@ -1130,6 +1183,8 @@ const PARTING_REACH: f64 = 150.0;
 const PARTING_STEP: f64 = 4.0;
 /// The metres the ground keeps off the line where it is as near another leg as its own.
 const PARTING_MARGIN: f64 = 0.5;
+/// The most the ground's width beyond a bent junction grows by for each metre along the leg.
+const PARTING_RATE: f64 = 2.0;
 /// How many times the last metre of a width is halved to find it.
 const PARTING_HALVINGS: usize = 5;
 
@@ -1218,6 +1273,11 @@ fn parting_widths(
         // goes on from the junction's corner without a step.
         if out.is_empty() {
             width = hub_width;
+        }
+        // The ground's edge goes out no faster than a face may be wide: where the legs part more
+        // quickly it stays nearer the road (a bare place beside it), and widens over the next steps.
+        if let Some(&(last_d, last_width)) = out.last() {
+            width = width.min(last_width + PARTING_RATE * (d - last_d));
         }
         out.push((d, width));
         d += PARTING_STEP;
@@ -1359,6 +1419,9 @@ fn hubs_once(
         // end: a road that leaves the host at a corner and comes back to end on it elsewhere
         // meets it at its other end too).
         let end_of = |m: &Meeting| m.way_arm >= preps[m.arm].length / 2.0;
+        if m.fork {
+            continue;
+        }
         if m.corner.is_none()
             && found.iter().any(|o| {
                 o.corner.is_some() && o.host == m.host && o.arm == m.arm && end_of(o) == end_of(m)
@@ -1490,20 +1553,24 @@ fn hubs_once(
         );
         let why_not = std::cell::RefCell::new(String::new());
         let hub_spot = preps[g.host].centre.spot(g.way).on(preps[g.host].id);
-        let solve = |cap: f64, curves: Option<Vec<road_hub::LegCurve>>| match Hub::solve(
-            g.centre,
-            legs.clone(),
-            &host_label,
-            cap.min(far_cap),
-            least_ground,
-            curves,
-        ) {
-            Ok(hub) => Ok(Some(hub)),
-            Err(e) if g.mitre.is_none() && !crossing => {
-                *why_not.borrow_mut() = e.0;
-                Ok(None)
-            }
-            Err(e) => Err(e.or_at(hub_spot)),
+        let solve_with =
+            |cap: f64, ground: f64, curves: Option<Vec<road_hub::LegCurve>>| match Hub::solve(
+                g.centre,
+                legs.clone(),
+                &host_label,
+                cap.min(far_cap),
+                ground,
+                curves,
+            ) {
+                Ok(hub) => Ok(Some(hub)),
+                Err(e) if g.mitre.is_none() && !crossing => {
+                    *why_not.borrow_mut() = e.0;
+                    Ok(None)
+                }
+                Err(e) => Err(e.or_at(hub_spot)),
+            };
+        let solve = |cap: f64, curves: Option<Vec<road_hub::LegCurve>>| {
+            solve_with(cap, least_ground, curves)
         };
         let Some(mut hub) = solve(FAR_CAP, None)? else {
             out.notes.push(format!(
@@ -1525,17 +1592,54 @@ fn hubs_once(
                 ));
                 continue;
             };
-            if let Err(why) = straighten_legs(preps, &narrow) {
-                if g.mitre.is_none() && !crossing {
-                    out.notes.push(format!(
-                        "{where_} is laid by claims, not as a curved hub: {why}"
-                    ));
-                    continue;
-                }
-                return Err(why);
+            // Where the roads cannot be made straight (a point of the line or a bend's arc is in the
+            // way) the hub is laid on the roads as drawn: its kerb arcs are tangent to their curved edges.
+            let straight = match straighten_legs(preps, &narrow) {
+                Ok(()) => true,
+                // A square corner and a crossing need their roads straight.
+                Err(why) if g.mitre.is_some() || crossing => return Err(why),
+                Err(_) => false,
+            };
+            // A bend's arc inside the hub's reach is laid by claims: the hub needs the roads
+            // smooth there.
+            if !straight && arc_in_reach(preps, &narrow) {
+                out.notes.push(format!(
+                    "{where_} is laid by claims, not as a curved hub: a bend with a radius under {LEAST_HUB_BEND:.0} m is within {BENT_HUB_REACH:.0} m of it"
+                ));
+                continue;
             }
             let curves = curves_of(preps, &narrow);
-            let Some(bent) = solve(FAR_CAP, Some(curves))? else {
+            // The ground beyond the road follows the bending roads out as far as their lines meet:
+            // where they do not, less ground is laid, down to the least the squeeze allows.
+            let mut bent = None;
+            let squeezed = (0.0, road_hub::SQUEEZED_GROUND.min(least_ground));
+            let tries = if straight {
+                vec![
+                    (FAR_CAP, least_ground),
+                    (BENT_FAR_CAP, least_ground),
+                    squeezed,
+                ]
+            } else {
+                vec![squeezed]
+            };
+            for (cap, ground) in tries {
+                bent = solve_with(cap, ground, Some(curves.clone()))?;
+                // On roads that stay bent, a corner whose lines meet far out has faces too long to
+                // lay: that junction goes by claims.
+                if !straight
+                    && let Some(h) = &bent
+                    && h.zones.iter().any(|z| z.far > BENT_HUB_REACH)
+                {
+                    *why_not.borrow_mut() = format!(
+                        "the roads bend away from each other, so the corner's lines meet more than {BENT_HUB_REACH:.0} m out"
+                    );
+                    bent = None;
+                }
+                if bent.is_some() {
+                    break;
+                }
+            }
+            let Some(bent) = bent else {
                 out.notes.push(format!(
                     "{where_} is laid by claims, not as a curved hub: the roads' bends leave no room for it ({})",
                     why_not.borrow()
@@ -1651,6 +1755,20 @@ fn hubs_once(
                 for side in 0..2 {
                     if z.inside[side] {
                         let widths = parting_widths(preps, &hub, leg, z, side);
+                        // The ground widens as the legs part: it is cut across every step of the
+                        // widths until it is as wide as the junction laid it, so that no face of
+                        // it is too long.
+                        let full = leg.half + leg.reach[side][road_hub::LINES - 1];
+                        for &(d, width) in &widths {
+                            out.plans[leg.road].cuts.push(if leg.forward {
+                                leg.way + d
+                            } else {
+                                leg.way - d
+                            });
+                            if width >= full {
+                                break;
+                            }
+                        }
                         out.plans[leg.road].partings.push(Parting {
                             way: leg.way,
                             forward: leg.forward,
@@ -1778,6 +1896,132 @@ fn host_edge_at(host: &Prep, s: f64, lateral: f64) -> V2 {
     [p[0] + a[0] * lateral * reach, p[1] + a[1] * lateral * reach]
 }
 
+/// A side road's edge where it leaves the host's edge, with what the corner's arc is fitted to.
+struct Corner<'a> {
+    /// A point of the arm's edge, and the direction along it away from the host.
+    arm_edge: V2,
+    out: V2,
+    /// The direction the host's edge runs from the corner towards this side of the arm.
+    toward: V2,
+    /// Where the arm's edge meets the host's edge.
+    x: V2,
+    /// The host's edge on the corner's side, as sampled along it, and the sample the corner is on.
+    edge: &'a [(f64, V2)],
+    /// How far along the arm's edge, each way, the fillet's centre is looked for.
+    reach: f64,
+    seg: usize,
+    /// The side of the host that edge is on (1 for the positive offsets).
+    lateral: f64,
+    host: &'a Prep,
+}
+
+/// The arc that rounds a corner: its centre, where it touches the arm's edge, the host's edge from
+/// the corner to where the arc touches it (the corner first), and the arc's distance from the centre
+/// at the host's edge.
+struct Fillet {
+    centre: V2,
+    on_arm: V2,
+    chain: Vec<V2>,
+    radius_host: f64,
+}
+
+impl Corner<'_> {
+    /// The circle of `radius` tangent to the arm's edge and to the host's edge, which may be
+    /// curved: its centre is where the arm's edge pushed out by the radius meets the host's edge
+    /// pushed out by it, nearest the corner.
+    fn fit(&self, radius: f64) -> Option<Fillet> {
+        let inward = {
+            let along = self.toward[0] * self.out[0] + self.toward[1] * self.out[1];
+            unit_of([
+                self.toward[0] - self.out[0] * along,
+                self.toward[1] - self.out[1] * along,
+            ])
+        };
+        let from = [
+            self.arm_edge[0] + inward[0] * radius - self.out[0] * self.reach,
+            self.arm_edge[1] + inward[1] * radius - self.out[1] * self.reach,
+        ];
+        let to = [
+            self.arm_edge[0] + inward[0] * radius + self.out[0] * self.reach,
+            self.arm_edge[1] + inward[1] * radius + self.out[1] * self.reach,
+        ];
+        // The host's edge pushed out (away from the host) by the radius, vertex by vertex.
+        let pushed: Vec<V2> = self
+            .edge
+            .iter()
+            .map(|&(w, p)| {
+                let n = side_of(self.host.centre.tangent(w));
+                [
+                    p[0] + n[0] * self.lateral * radius,
+                    p[1] + n[1] * self.lateral * radius,
+                ]
+            })
+            .collect();
+        // The run of the host's edge from the corner toward the arm's side, as indices.
+        let forward = {
+            let d = sub(self.edge[self.seg + 1].1, self.edge[self.seg].1);
+            d[0] * self.toward[0] + d[1] * self.toward[1] >= 0.0
+        };
+        let mut best: Option<(f64, V2, usize, f64)> = None;
+        for k in 0..pushed.len() - 1 {
+            let Some((_, u)) = segments_meet(from, to, pushed[k], pushed[k + 1]) else {
+                continue;
+            };
+            let c = [
+                pushed[k][0] + (pushed[k + 1][0] - pushed[k][0]) * u,
+                pushed[k][1] + (pushed[k + 1][1] - pushed[k][1]) * u,
+            ];
+            // The centre lies on the corner's side: out of the host along the arm's edge, and
+            // from the corner toward the arm.
+            let ahead = (c[0] - self.x[0]) * self.toward[0] + (c[1] - self.x[1]) * self.toward[1];
+            let beyond = (c[0] - self.x[0]) * self.out[0] + (c[1] - self.x[1]) * self.out[1];
+            if ahead < -1.0e-9 || beyond < -1.0e-9 {
+                continue;
+            }
+            let d = dist(c, self.x);
+            if best.is_none_or(|(b, ..)| d < b) {
+                best = Some((d, c, k, u));
+            }
+        }
+        let (_, centre, k, u) = best?;
+        let a = self.edge[k].1;
+        let b = self.edge[k + 1].1;
+        let foot = [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
+        let radius_host = dist(centre, foot);
+        // The host's edge from the corner's sample to the foot, in the order it is walked.
+        let mut chain = vec![self.x];
+        if forward && k > self.seg {
+            chain.extend(self.edge[self.seg + 1..=k].iter().map(|&(_, p)| p));
+        } else if !forward && k < self.seg {
+            chain.extend(self.edge[k + 1..=self.seg].iter().rev().map(|&(_, p)| p));
+        }
+        chain.push(foot);
+        Some(Fillet {
+            centre,
+            on_arm: [
+                centre[0] - inward[0] * radius,
+                centre[1] - inward[1] * radius,
+            ],
+            chain,
+            radius_host,
+        })
+    }
+
+    /// The largest radius, at most `radius`, a circle can have here, to a few centimetres.
+    fn largest(&self, radius: f64) -> f64 {
+        let (mut lo, mut hi) = (0.0, radius);
+        for _ in 0..24 {
+            let mid = (lo + hi) / 2.0;
+            if self.fit(mid).is_some() {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        (lo * 10.0).floor() / 10.0
+    }
+}
+
 /// The triangles of a mouth's road and the quads of its verge.
 type MouthFaces = (Vec<[V2; 3]>, Vec<[V2; 4]>);
 
@@ -1795,6 +2039,9 @@ fn mouth_faces(host: &Prep, arm: &Prep, m: &Meeting, radius: f64) -> Result<Mout
     let across = side_of(out);
     let start = arm.centre.at(at_arm);
     let half_arm = claim_road(arm, at_arm);
+    // How far along the arm's edge the host's edge is looked for: the arm of a fork meets the edge
+    // of the host far from where it starts.
+    let reach = MOUTH_REACH.max(m.zone);
     // The host's edges, both sides, as polylines along it.
     let from = (m.way_host - MOUTH_REACH - m.zone).max(0.0);
     let to = (m.way_host + MOUTH_REACH + m.zone).min(host.length);
@@ -1837,36 +2084,24 @@ fn mouth_faces(host: &Prep, arm: &Prep, m: &Meeting, radius: f64) -> Result<Mout
             start[1] + across[1] * side * half_arm,
         ];
         let ray = [
-            (
-                0.0,
-                [
-                    base[0] - out[0] * MOUTH_REACH,
-                    base[1] - out[1] * MOUTH_REACH,
-                ],
-            ),
-            (
-                1.0,
-                [
-                    base[0] + out[0] * MOUTH_REACH,
-                    base[1] + out[1] * MOUTH_REACH,
-                ],
-            ),
+            (0.0, [base[0] - out[0] * reach, base[1] - out[1] * reach]),
+            (1.0, [base[0] + out[0] * reach, base[1] + out[1] * reach]),
         ];
         // Where the arm's edge meets the host's edges: the one farthest out along the arm.
-        let mut best: Option<(f64, V2, V2)> = None;
-        for edge in &edges {
-            for w in edge.windows(2) {
+        let mut best: Option<(f64, V2, V2, usize, usize)> = None;
+        for (e, edge) in edges.iter().enumerate() {
+            for (k, w) in edge.windows(2).enumerate() {
                 if let Some((t, u)) = segments_meet(ray[0].1, ray[1].1, w[0].1, w[1].1) {
-                    let along = t * 2.0 * MOUTH_REACH;
-                    if best.is_none_or(|(b, _, _)| along > b) {
+                    let along = t * 2.0 * reach;
+                    if best.is_none_or(|(b, ..)| along > b) {
                         let d = sub(w[1].1, w[0].1);
                         let at = [w[0].1[0] + d[0] * u, w[0].1[1] + d[1] * u];
-                        best = Some((along, at, unit_of(d)));
+                        best = Some((along, at, unit_of(d), e, k));
                     }
                 }
             }
         }
-        let Some((_, x, along_host)) = best else {
+        let Some((_, x, along_host, e, seg)) = best else {
             continue;
         };
         // The host's edge runs from there toward the side of the arm this corner is on.
@@ -1879,35 +2114,45 @@ fn mouth_faces(host: &Prep, arm: &Prep, m: &Meeting, radius: f64) -> Result<Mout
         if !on_edge([x[0] + toward[0] * EDGE_PROBE, x[1] + toward[1] * EDGE_PROBE]) {
             continue;
         }
-        let sine = (out[0] * toward[1] - out[1] * toward[0]).abs();
-        let cosine = out[0] * toward[0] + out[1] * toward[1];
-        let wedge = portable::atan2(sine, cosine);
-        if !(0.05..=std::f64::consts::PI - 0.05).contains(&wedge) {
-            continue;
-        }
-        let reach = radius / portable::tan(wedge / 2.0);
-        let (on_arm, on_host) = (
-            [x[0] + out[0] * reach, x[1] + out[1] * reach],
-            [x[0] + toward[0] * reach, x[1] + toward[1] * reach],
-        );
-        if !on_edge(on_host) {
-            return Err(refused(
-                arm,
-                m.way_arm,
-                format!(
-                    "{} leaves {} {:.0} m along it with a kerb radius of {radius:.1} m: the radius is too big for the edge of the road where the arc would touch it (the host's edge is not straight that far): make it smaller",
-                    arm.label,
-                    host.label,
-                    m.way_host.clamp(0.0, host.length)
-                ),
-            ));
-        }
-        let bisector = unit_of([out[0] + toward[0], out[1] + toward[1]]);
-        let centre_at = radius / portable::sin(wedge / 2.0);
-        let centre = [
-            x[0] + bisector[0] * centre_at,
-            x[1] + bisector[1] * centre_at,
-        ];
+        let corner = Corner {
+            arm_edge: base,
+            out,
+            toward,
+            x,
+            edge: &edges[e],
+            reach,
+            seg,
+            lateral: [1.0, -1.0][e],
+            host,
+        };
+        let fillet = match corner.fit(radius) {
+            Some(f) => f,
+            None => {
+                let largest = corner.largest(radius);
+                return Err(refused(
+                    arm,
+                    m.way_arm,
+                    format!(
+                        "{} leaves {} {:.0} m along it with a kerb radius of {radius:.1} m: no arc of that radius is tangent to both the side road's edge and the host's edge here ({}): the largest that fits is {largest:.1} m, make it that or smaller",
+                        arm.label,
+                        host.label,
+                        m.way_host.clamp(0.0, host.length),
+                        if largest > 0.0 {
+                            "the host's edge ends or bends away first"
+                        } else {
+                            "the roads do not meet at an angle a corner can be rounded at"
+                        }
+                    ),
+                ));
+            }
+        };
+        let Fillet {
+            centre,
+            on_arm,
+            chain,
+            radius_host,
+        } = fillet;
+        let on_host = chain[chain.len() - 1];
         let first = portable::atan2(on_host[1] - centre[1], on_host[0] - centre[0]);
         let last = portable::atan2(on_arm[1] - centre[1], on_arm[0] - centre[0]);
         let mut sweep = last - first;
@@ -1918,32 +2163,35 @@ fn mouth_faces(host: &Prep, arm: &Prep, m: &Meeting, radius: f64) -> Result<Mout
             sweep += std::f64::consts::TAU;
         }
         let steps = ((radius * sweep.abs() / ARC_STEP).ceil() as usize).max(2);
-        let arc: Vec<V2> = (0..=steps)
-            .map(|k| {
-                if k == 0 {
-                    on_host
-                } else if k == steps {
-                    on_arm
-                } else {
-                    let angle = first + sweep * k as f64 / steps as f64;
-                    [
-                        centre[0] + radius * portable::cos(angle),
-                        centre[1] + radius * portable::sin(angle),
-                    ]
-                }
-            })
-            .collect();
-        for pair in arc.windows(2) {
+        // The road surface is a fan from the corner round the host's edge up to where the arc
+        // touches it, and along the arc.
+        let mut ring: Vec<V2> = chain;
+        ring.extend((1..=steps).map(|k| {
+            if k == steps {
+                on_arm
+            } else {
+                let angle = first + sweep * k as f64 / steps as f64;
+                let r = radius_host + (radius - radius_host) * k as f64 / steps as f64;
+                [
+                    centre[0] + r * portable::cos(angle),
+                    centre[1] + r * portable::sin(angle),
+                ]
+            }
+        }));
+        for pair in ring.windows(2) {
             out_triangles.push([x, pair[0], pair[1]]);
-            // The verge wraps the arc at its full width where the arc is wider than the verge.
-            if radius > verge {
-                let in_from = |p: V2| {
-                    let k = (radius - verge) / radius;
-                    [
-                        centre[0] + (p[0] - centre[0]) * k,
-                        centre[1] + (p[1] - centre[1]) * k,
-                    ]
-                };
+        }
+        // The verge wraps the arc at its full width where the arc is wider than the verge.
+        if radius > verge {
+            let k = (radius - verge) / radius;
+            let in_from = |p: V2| {
+                [
+                    centre[0] + (p[0] - centre[0]) * k,
+                    centre[1] + (p[1] - centre[1]) * k,
+                ]
+            };
+            let arc = &ring[ring.len() - steps - 1..];
+            for pair in arc.windows(2) {
                 verge_quads.push([pair[0], pair[1], in_from(pair[0]), in_from(pair[1])]);
             }
         }
@@ -3681,8 +3929,8 @@ mod tests {
 
     #[test]
     fn a_junction_that_cannot_be_made_is_refused_with_the_reason() {
-        // Too shallow an angle.
-        let shallow = [main_road(), line(2, &[(380, 30), (300, 2)], false)];
+        // Too shallow an angle (under a fork's).
+        let shallow = [main_road(), line(2, &[(380, 3), (300, 0)], false)];
         let why = stage(&shallow).unwrap_err().0;
         assert!(why.contains("degrees"), "{why}");
         // Two main roads, none.
@@ -4230,5 +4478,313 @@ mod tests {
         ])
         .unwrap();
         assert!(both.notes.is_empty(), "{:?}", both.notes);
+    }
+
+    /// The centre line of a host `(0,0) .. corner .. corner + 150 m at `turn` degrees`, with a bend of
+    /// `radius` metres at the corner: the place `s` metres along it, and the way `s` the arc is
+    /// at its middle.
+    fn bent_centre(radius: f64, turn: f64) -> (impl Fn(f64) -> [f64; 2], f64) {
+        let t = turn.to_radians();
+        let tangent_length = radius * portable::tan(t / 2.0);
+        let corner = [150.0, 0.0];
+        let arc_length = radius * t;
+        let first = 150.0 - tangent_length;
+        let centre_of_arc = [first, radius];
+        let at = move |s: f64| -> [f64; 2] {
+            if s <= first {
+                [s, 0.0]
+            } else if s <= first + arc_length {
+                let a = (s - first) / radius;
+                [
+                    centre_of_arc[0] + radius * portable::sin(a),
+                    centre_of_arc[1] - radius * portable::cos(a),
+                ]
+            } else {
+                let past = s - first - arc_length;
+                let end = [
+                    centre_of_arc[0] + radius * portable::sin(t),
+                    centre_of_arc[1] - radius * portable::cos(t),
+                ];
+                [
+                    end[0] + past * portable::cos(t),
+                    end[1] + past * portable::sin(t),
+                ]
+            }
+        };
+        let _ = corner;
+        (at, first + arc_length / 2.0)
+    }
+
+    /// A host with a bend of `radius` metres turning `turn` degrees, and a side road leaving it at
+    /// the middle of the bend at `angle` degrees to the host's direction there (negative to the
+    /// right), with kerbs of `kerb` millimetres.
+    fn bent_host_with_side(radius: f64, turn: f64, angle: f64, kerb: i32) -> Vec<(Line, Road)> {
+        let t = turn.to_radians();
+        let corner = [150.0, 0.0];
+        let end = [
+            corner[0] + 150.0 * portable::cos(t),
+            corner[1] + 150.0 * portable::sin(t),
+        ];
+        let mut main = line(1, &[(0, 0)], true);
+        for p in [corner, end] {
+            main.0.points.push(LinePoint::new(
+                (p[0] * 1000.0) as i32,
+                (p[1] * 1000.0) as i32,
+            ));
+        }
+        main.0.points[1].radius = Some((radius * 1000.0) as i32);
+        let (at, middle) = bent_centre(radius, turn);
+        let m = at(middle);
+        let aim = t / 2.0 + angle.to_radians();
+        let mut side = line(2, &[], false);
+        for p in [
+            m,
+            [
+                m[0] + 200.0 * portable::cos(aim),
+                m[1] + 200.0 * portable::sin(aim),
+            ],
+        ] {
+            side.0.points.push(LinePoint::new(
+                (p[0] * 1000.0).round() as i32,
+                (p[1] * 1000.0).round() as i32,
+            ));
+        }
+        side.0.points[0].corner = Some(kerb);
+        vec![main, side]
+    }
+
+    /// Faces over a place of a band beyond one, over a grid of the stage near `at`.
+    fn overlaps(b: &Built, at: [f64; 2], reach: f64) -> usize {
+        let mut count = 0;
+        for band in [Band::Road, Band::Verge, Band::Ground, Band::Sidewalk] {
+            let faces = band_faces(b, band);
+            let mut x = at[0] - reach;
+            while x <= at[0] + reach {
+                let mut z = at[1] - reach;
+                while z <= at[1] + reach {
+                    // (A place on the shared edge of two faces is not an overlap.)
+                    let strictly =
+                        |x: f64, z: f64| faces.iter().filter(|f| inside_face(f, x, z)).count();
+                    let near = [(0.01, 0.0), (-0.01, 0.0), (0.0, 0.01), (0.0, -0.01)];
+                    if strictly(x, z) > 1
+                        && near.iter().all(|(dx, dz)| strictly(x + dx, z + dz) > 1)
+                    {
+                        count += 1;
+                    }
+                    z += 0.73;
+                }
+                x += 0.73;
+            }
+        }
+        count
+    }
+
+    /// Builds the host and side road, and counts what is wrong with the road faces round the
+    /// junction: places two faces of a band cover, and places of the host's centre line, ±30 m of
+    /// the junction, that no road face covers. The notes say whether a hub or claims laid it.
+    fn bent_junction_flaws(
+        radius: f64,
+        turn: f64,
+        angle: f64,
+        kerb: i32,
+    ) -> Result<(usize, usize, usize, Vec<String>), EditError> {
+        let b = stage(&bent_host_with_side(radius, turn, angle, kerb))?;
+        assert_eq!(course_problem(&b.image.pack()), None);
+        let (at, middle) = bent_centre(radius, turn);
+        let mut gaps = 0;
+        let mut s = middle - 30.0;
+        while s < middle + 30.0 {
+            let p = at(s);
+            if covering(&b, Band::Road, p[0], p[1]) == 0 {
+                gaps += 1;
+            }
+            s += 0.9;
+        }
+        Ok((
+            overlaps(&b, at(middle), 40.0),
+            gaps,
+            cracks(&b, Band::Road),
+            b.notes.clone(),
+        ))
+    }
+
+    #[test]
+    fn a_side_road_on_a_bent_host_is_laid_without_overlaps_or_gaps() {
+        // Hosts that bend smoothly (an arc of a radius): at 60 degrees to the host on either
+        // side, with and without kerbs. Gentle bends are laid as hubs, whose kerb arcs are tangent
+        // to the bent roads' edges and which have no crack; tighter ones by claims.
+        for (radius, turn) in [
+            (1000.0, 4.0),
+            (5.0, 30.0),
+            (20.0, 30.0),
+            (40.0, 40.0),
+            (100.0, 40.0),
+            (40.0, 60.0),
+            (100.0, 60.0),
+        ] {
+            for angle in [60.0, -60.0] {
+                for kerb in [0, 3000] {
+                    let what = format!(
+                        "bend {radius} m turning {turn} degrees, side road at {angle}, kerb {kerb}"
+                    );
+                    let (overlap, gaps, cracked, notes) =
+                        bent_junction_flaws(radius, turn, angle, kerb)
+                            .unwrap_or_else(|e| panic!("{what}: {}", e.0));
+                    assert_eq!(overlap, 0, "{what}: overlaps");
+                    assert_eq!(gaps, 0, "{what}: gaps");
+                    if !notes.iter().any(|n| n.contains("laid by claims")) {
+                        assert_eq!(cracked, 0, "{what}: cracks");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_hub_is_laid_on_a_host_that_bends_gently() {
+        for (radius, turn) in [(40.0, 40.0), (100.0, 40.0), (100.0, 60.0)] {
+            let (.., notes) = bent_junction_flaws(radius, turn, -60.0, 3000).unwrap();
+            assert!(
+                !notes.iter().any(|n| n.contains("laid by claims")),
+                "bend {radius}: {notes:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_kerb_too_big_for_the_bend_is_refused_with_the_largest_that_fits() {
+        // A 20 m bend of 60 degrees with the side road leaving on its inside: the host's edge turns
+        // toward the side road, so a 3 m arc does not fit; the reason gives the radius that does.
+        let reason = bent_junction_flaws(20.0, 60.0, 60.0, 3000)
+            .map(|_| ())
+            .expect_err("the kerb is too big")
+            .0;
+        let at = reason.find("the largest that fits is ").expect(&reason)
+            + "the largest that fits is ".len();
+        let largest: f64 = reason[at..]
+            .split(' ')
+            .next()
+            .unwrap()
+            .trim_end_matches(" m,")
+            .parse()
+            .unwrap();
+        assert!(largest > 0.0 && largest < 3.0, "{reason}");
+        let fits = bent_junction_flaws(20.0, 60.0, 60.0, (largest * 1000.0) as i32);
+        assert!(fits.is_ok(), "{largest}: {:?}", fits.err().map(|e| e.0));
+    }
+
+    /// A road with a plain section: 4 m half width, 3 m verge, no sidewalks.
+    fn plain(mut l: (Line, Road)) -> (Line, Road) {
+        l.0.points[0].section = Some(RoadSection {
+            road: look(0x44),
+            verge: look(0x50),
+            half_width: 4000,
+            verge_width: 3000,
+            sidewalks: Sidewalks::default(),
+            ground_right: crate::stage_edit::road_sections::DEFAULT_GROUND,
+            ground_left: crate::stage_edit::road_sections::DEFAULT_GROUND,
+            turns: Default::default(),
+            fades: Default::default(),
+        });
+        l
+    }
+
+    /// A straight host along x with a side road leaving its middle at `degrees` (towards +z).
+    fn fork_roads(degrees: f64, kerb: i32) -> Vec<(Line, Road)> {
+        let a = degrees.to_radians();
+        let mut side = line(2, &[], false);
+        for p in [
+            [300.0, 0.0],
+            [300.0 + 200.0 * portable::cos(a), 200.0 * portable::sin(a)],
+        ] {
+            side.0.points.push(LinePoint::new(
+                (p[0] * 1000.0).round() as i32,
+                (p[1] * 1000.0).round() as i32,
+            ));
+        }
+        side.0.points[0].corner = Some(kerb);
+        vec![plain(main_road()), plain(side)]
+    }
+
+    /// The road faces that cover a place: none where the road has a gap.
+    fn road_gaps(b: &Built, places: impl Iterator<Item = [f64; 2]>) -> usize {
+        places
+            .filter(|p| covering(b, Band::Road, p[0], p[1]) == 0)
+            .count()
+    }
+
+    #[test]
+    fn a_side_road_leaving_at_a_shallow_angle_is_a_fork_with_its_gore_nose_rounded() {
+        let kerb = 3.0;
+        for degrees in [5.0, 10.0, 15.0, 20.0, 35.0] {
+            let built =
+                stage(&fork_roads(degrees, 3000)).unwrap_or_else(|e| panic!("{degrees}: {}", e.0));
+            let what = format!("fork at {degrees} degrees");
+            assert_eq!(course_problem(&built.image.pack()), None, "{what}");
+            assert!(built.notes.is_empty(), "{what}: {:?}", built.notes);
+            assert_eq!(overlaps(&built, [330.0, 10.0], 60.0), 0, "{what}: overlaps");
+            // The host's and the side road's centre lines are road all along.
+            let a = f64::from(degrees as f32).to_radians();
+            let host = (0..80).map(|k| [270.0 + f64::from(k) * 0.9, 0.0]);
+            let arm = (0..70).map(|k| {
+                let d = 1.0 + f64::from(k);
+                [300.0 + d * portable::cos(a), d * portable::sin(a)]
+            });
+            assert_eq!(road_gaps(&built, host.chain(arm)), 0, "{what}: gaps");
+            // The gore: the edges (host 4 m out, the side road's near edge) cross at the nose, and
+            // the road fills the wedge from there up to the arc of the kerb radius.
+            let (s, c) = (portable::sin(a), portable::cos(a));
+            let t = (4.0 + 4.0 * c) / s;
+            let nose = [300.0 + t * c + 4.0 * s, 4.0];
+            let apex = kerb / portable::sin(a / 2.0) - kerb;
+            let along = |d: f64| {
+                [
+                    nose[0] + d * portable::cos(a / 2.0),
+                    nose[1] + d * portable::sin(a / 2.0),
+                ]
+            };
+            let inside = along(apex * 0.5);
+            let beyond = along(apex + 1.0);
+            assert!(
+                covering(&built, Band::Road, inside[0], inside[1]) >= 1,
+                "{what}: the gore is filled up to the arc"
+            );
+            assert_eq!(
+                covering(&built, Band::Road, beyond[0], beyond[1]),
+                0,
+                "{what}: the gore is open past the arc"
+            );
+        }
+    }
+
+    #[test]
+    fn a_side_road_under_the_fork_angle_is_refused_with_the_angle() {
+        let why = stage(&fork_roads(4.0, 3000)).err().expect("4 degrees").0;
+        assert!(
+            why.contains("at 4 degrees") && why.contains("at least 5"),
+            "{why}"
+        );
+    }
+
+    #[test]
+    fn a_fork_on_a_bent_host_follows_the_hosts_curve() {
+        // (A straight side road on the inside of a bend is crossed by the host's curve a few tens
+        // of metres on: those are forks on the outside, and on a bend that is nearly straight.)
+        for (radius, turn, angles) in [
+            (1000.0, 4.0, [15.0, -15.0]),
+            (100.0, 40.0, [-15.0, -25.0]),
+            (40.0, 40.0, [-15.0, -25.0]),
+            (100.0, 60.0, [-15.0, -25.0]),
+        ] {
+            for angle in angles {
+                let what = format!("bend {radius} m turning {turn}, fork at {angle}");
+                let (overlap, gaps, _, _) = bent_junction_flaws(radius, turn, angle, 3000)
+                    .unwrap_or_else(|e| panic!("{what}: {}", e.0));
+                // (The corner's fan along a curved edge may lie a sliver over the host's face: a
+                // place or two of the grid, never a patch.)
+                assert!(overlap <= 2, "{what}: {overlap} overlapping places");
+                assert_eq!(gaps, 0, "{what}: gaps");
+            }
+        }
     }
 }
