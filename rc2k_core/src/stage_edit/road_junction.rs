@@ -1052,6 +1052,9 @@ pub(super) fn plan(
             });
         }
     }
+    for plan in &mut out.plans {
+        merge_fades(&mut plan.fades);
+    }
     // The lines across an arm at its cuts meet its hosts' edges: the hosts are cut there too (an
     // arm first, then the road it ends on, since a road's cuts follow the cuts it is asked for).
     for &arm in order.iter().rev() {
@@ -1071,6 +1074,12 @@ pub(super) fn plan(
         let Some(radius) = arm.mouth[end].filter(|&r| r > 0.0) else {
             continue;
         };
+        // Two mouths close together along a road share the room between them: each kerb's arc
+        // takes no more than half of it, so that the two arcs never lie over one another.
+        let radius = radius.min(room_between_mouths(preps, &found, m) / 2.0);
+        if radius < LEAST_MOUTH_RADIUS {
+            continue;
+        }
         let host = &preps[m.host];
         let way = m.way_arm.clamp(0.0, arm.length);
         let (triangles, verge) = mouth_faces(host, arm, m, radius)?;
@@ -1090,6 +1099,112 @@ pub(super) fn plan(
         p.cuts.dedup_by(|a, b| (*a - *b).abs() < SAME_CUT);
     }
     Ok(out)
+}
+
+/// The corners of a face (`off` the number of its road's first point among `points`, all the
+/// roads') with each point moved onto the one it is welded to (`weld`). A thin face whose corner
+/// is moved by a weld may come out turned the other way (facing down, which no car or camera
+/// sees): a triangle is laid with two corners swapped.
+fn welded_corners(
+    corners: [u32; 4],
+    band: Band,
+    off: u32,
+    weld: &[u32],
+    points: &[Point],
+) -> [u32; 4] {
+    let was = corners.map(|c| c + off);
+    let now = was.map(|c| weld[c as usize]);
+    if now == was {
+        return now;
+    }
+    let turn = |ids: [u32; 4]| -> f64 {
+        // The outline of a quad runs through its corners 0, 1, 3, 2 (a triangle repeats its third).
+        let at = |k: usize| {
+            let m = metres(points[ids[k] as usize]);
+            [m[0], m[2]]
+        };
+        let ring = [at(0), at(1), at(3), at(2)];
+        (0..4)
+            .map(|k| ring[k][0] * ring[(k + 1) % 4][1] - ring[(k + 1) % 4][0] * ring[k][1])
+            .sum()
+    };
+    // (A kerb stands upright: it has no way up in the plan.)
+    if corners[2] == corners[3] && band != Band::Kerb && turn(now) > 0.0 {
+        [now[1], now[0], now[3], now[2]]
+    } else {
+        now
+    }
+}
+
+/// The least kerb radius a mouth is laid with, in metres: a smaller arc is not worth its faces.
+const LEAST_MOUTH_RADIUS: f64 = 0.05;
+
+/// The metres of the host's edge between the road surface of the arm of `m` and that of the nearest
+/// other side road laid by claims on the same side of the same host (infinite if there is none).
+fn room_between_mouths(preps: &[Prep], found: &[Meeting], m: &Meeting) -> f64 {
+    let host = &preps[m.host];
+    let side_of = |n: &Meeting| {
+        let arm = &preps[n.arm];
+        let at = n.way_arm.clamp(0.0, arm.length);
+        let t = arm.centre.tangent(at);
+        let out = if n.way_arm >= arm.length / 2.0 {
+            [-t[0], -t[1]]
+        } else {
+            t
+        };
+        let h = host.centre.tangent(n.way_host.clamp(0.0, host.length));
+        (h[0] * out[1] - h[1] * out[0]).signum()
+    };
+    let half = |n: &Meeting| {
+        let arm = &preps[n.arm];
+        claim_road(arm, n.way_arm.clamp(0.0, arm.length))
+    };
+    found
+        .iter()
+        .filter(|n| {
+            !n.hub
+                && !n.dup
+                && !n.fork
+                && n.host == m.host
+                && !std::ptr::eq(*n, m)
+                && n.arm != m.arm
+                && side_of(n) == side_of(m)
+        })
+        .map(|n| (n.way_host - m.way_host).abs() - half(n) - half(m))
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// The least stretch of kerb and sidewalk left standing between two junctions' stretches where
+/// they come down, in metres: with less the two are one stretch and the sidewalk comes down
+/// along all of it (a hump of kerb a few metres long between two ramps is not worth its faces).
+const LEAST_KEPT: f64 = 4.0;
+
+/// Fades of the same sides that leave less than `LEAST_KEPT` of full kerb between their ramps
+/// are made one fade, from the first one's start to the last one's end. Where more is left, each
+/// keeps its own ramp and the kerb and sidewalk stand between them.
+fn merge_fades(fades: &mut Vec<Fade>) {
+    fades.sort_by(|a, b| a.middle.total_cmp(&b.middle));
+    let mut merged: Vec<Fade> = Vec::with_capacity(fades.len());
+    for fade in fades.drain(..) {
+        let joined = merged.iter_mut().rev().find(|last| {
+            last.sides == fade.sides
+                && (fade.middle - fade.half - fade.ramp) - (last.middle + last.half + last.ramp)
+                    < LEAST_KEPT
+        });
+        match joined {
+            Some(last) => {
+                let (from, to) = (
+                    (last.middle - last.half).min(fade.middle - fade.half),
+                    (last.middle + last.half).max(fade.middle + fade.half),
+                );
+                last.middle = (from + to) / 2.0;
+                last.half = (to - from) / 2.0;
+                last.ramp = last.ramp.max(fade.ramp);
+            }
+            None => merged.push(fade),
+        }
+    }
+    *fades = merged;
 }
 
 /// Where a fork's kerbs come down: the stretch of each road from the fork's start to the end of the
@@ -1501,8 +1616,10 @@ fn hubs_of(
         }
         let mut more = false;
         for c in &clashes {
-            for g in [c.groups.0, c.groups.1] {
-                if squeeze[g] + 1 < SQUEEZES.len() {
+            for (k, g) in [c.groups.0, c.groups.1].into_iter().enumerate() {
+                // After the last squeeze a hub of a T of side roads is given up for the claims.
+                let last = SQUEEZES.len() - 1;
+                if squeeze[g] < last || (squeeze[g] == last && c.claimable[k]) {
                     squeeze[g] += 1;
                     more = true;
                 }
@@ -1551,6 +1668,9 @@ struct Clash {
     ways: (f64, f64),
     /// By how many metres the spans overlap.
     overlap: f64,
+    /// Whether each of the two hubs can be laid by claims instead (a T of side roads that end on
+    /// the road).
+    claimable: [bool; 2],
 }
 
 /// The hubs laid once, each at the squeeze its group is given (the steps of `SQUEEZES`; a group
@@ -1652,8 +1772,20 @@ fn hubs_once(
     }
     squeeze.resize(groups.len(), 0);
     let hubs = groups.len();
+    let claimable: Vec<bool> = groups
+        .iter()
+        .map(|g| g.mitre.is_none() && g.arms.iter().all(|&fi| found[fi].arm_ends))
+        .collect();
     for (gi, g) in groups.into_iter().enumerate() {
         work.along(gi, hubs)?;
+        if squeeze[gi] >= SQUEEZES.len() {
+            out.notes.push(format!(
+                "the junction on {} {:.0} m along it is laid by claims, not as a curved hub: another junction is too near for a hub's ground",
+                preps[g.host].label,
+                g.way.clamp(0.0, preps[g.host].length)
+            ));
+            continue;
+        }
         let (far_cap, least_ground, most_kerb) = SQUEEZES[squeeze[gi]];
         let host = &preps[g.host];
         let mut legs: Vec<LegSpec> = Vec::new();
@@ -1763,6 +1895,7 @@ fn hubs_once(
         // the drawn curve), and the ground beyond follows the bending roads out to its full width:
         // the lines of two legs meet where the bent roads' lines cross.
         let narrowed = hub_is_crooked(preps, &hub);
+        let mut straightened = false;
         if narrowed {
             let Some(narrow) = solve(BENT_FAR_CAP, None)? else {
                 out.notes.push(format!(
@@ -1779,6 +1912,7 @@ fn hubs_once(
                 Err(why) if g.mitre.is_some() || crossing => return Err(why),
                 Err(_) => false,
             };
+            straightened = straight;
             // A bend's arc inside the hub's reach is laid by claims: the hub needs the roads
             // smooth there.
             if !straight && arc_in_reach(preps, &narrow) {
@@ -1972,7 +2106,20 @@ fn hubs_once(
                 .iter()
                 .find(|l| l.road == road)
                 .map_or(0.0, |l| l.way);
-            spans.push((gi, road, way, way - reach(false), way + reach(true)));
+            // A road made straight for the hub is blended back into its drawn curve beyond the
+            // straight run: no other hub's straight run or blend may lie over that.
+            let blend = if straightened {
+                STRAIGHT_MARGIN + super::road_line::MOST_BLEND
+            } else {
+                0.0
+            };
+            spans.push((
+                gi,
+                road,
+                way,
+                way - reach(false) - blend,
+                way + reach(true) + blend,
+            ));
         }
         // The roads that meet here differ in having sidewalks: the kerb comes down round the corner.
         let (mut with, mut without): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
@@ -2008,7 +2155,7 @@ fn hubs_once(
             if x.0 == y.0 || x.1 != y.1 {
                 continue;
             }
-            let overlap = x.4.min(y.4) - x.3.max(y.3);
+            let overlap = x.4.min(y.4) - x.3.max(y.3) + CLASH_APART;
             if overlap > CLASH_LEAST {
                 let (first, second) = if x.2 <= y.2 { (x, y) } else { (y, x) };
                 clashes.push(Clash {
@@ -2016,12 +2163,17 @@ fn hubs_once(
                     road: x.1,
                     ways: (first.2, second.2),
                     overlap,
+                    claimable: [claimable[x.0], claimable[y.0]],
                 });
             }
         }
     }
     Ok(clashes)
 }
+
+/// How far apart two hubs' spans along a road are to be, in metres: the cuts across the road at
+/// their far mouths must not be on one another.
+const CLASH_APART: f64 = 4.0;
 
 /// The least overlap of two hubs' spans along a road that is one, in metres.
 const CLASH_LEAST: f64 = 1.0e-3;
@@ -3088,11 +3240,11 @@ pub(super) fn resolve(
         .enumerate()
         .flat_map(|(road, l)| {
             let off = offsets[road];
-            let weld = &weld;
+            let (weld, points) = (&weld, &places.points);
             l.faces.iter().enumerate().map(move |(face, f)| Entry {
                 road,
                 face,
-                corners: f.corners.map(|c| weld[(c + off) as usize]),
+                corners: welded_corners(f.corners, f.band, off, weld, points),
                 look: f.look,
                 band: f.band,
                 opacity: f.opacity,
@@ -3816,6 +3968,31 @@ pub(super) fn picture_cosines(built: &super::road_line::Built) -> Vec<Vec<f64>> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn two_stretches_of_kerb_that_leave_too_little_standing_between_them_are_one() {
+        let fade = |middle: f64, sides: [bool; 2]| Fade {
+            middle,
+            half: 6.0,
+            ramp: FADE,
+            sides,
+        };
+        // 12 m of kerb comes down at each, ramps of 8 m: at 33 m between the middles (33 - 12 - 16)
+        // the kerb stands 5 m between the ramps.
+        let mut kept = vec![fade(100.0, [true, false]), fade(133.0, [true, false])];
+        merge_fades(&mut kept);
+        assert_eq!(kept.len(), 2);
+        // 22 m between the middles leaves nothing standing: one stretch from the first's start to
+        // the last's end (94 to 128).
+        let mut one = vec![fade(122.0, [true, false]), fade(100.0, [true, false])];
+        merge_fades(&mut one);
+        assert_eq!(one.len(), 1);
+        assert!((one[0].middle - 111.0).abs() < 1.0e-9 && (one[0].half - 17.0).abs() < 1.0e-9);
+        // Stretches of other sides are never one.
+        let mut apart = vec![fade(100.0, [true, false]), fade(104.0, [false, true])];
+        merge_fades(&mut apart);
+        assert_eq!(apart.len(), 2);
+    }
+
     use super::super::check::{course_problem, route};
     use super::super::image::{CHAIN, CourseImage, dword, is_drawn};
     use super::super::lines::{Line, LinePoint, Spec};

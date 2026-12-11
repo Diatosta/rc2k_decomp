@@ -392,7 +392,7 @@ const LEAST_BEND_RADIUS: f64 = 6.0;
 /// A point this near the junction's way is the junction's own (it is laid on the straight run), in
 /// metres: a road drawn to end on a point of another road has the other's point about this near.
 const AT_JUNCTION: f64 = 1.5;
-const MOST_BLEND: f64 = 20.0;
+pub(super) const MOST_BLEND: f64 = 20.0;
 
 /// A bend of the road that has a radius (`lines::Bend`), as ways along the road: where its arc
 /// begins and ends and how far the straight legs on either side reach.
@@ -3837,12 +3837,11 @@ mod tests {
             refused.0.contains("between points") || refused.0.contains("at point"),
             "{refused}"
         );
-        // Two side roads too close on the main road: the main road's place.
-        let roads = side_roads_along(&[(155, 1), (165, -1)], 3000);
+        // Two side roads whose road surfaces run into each other: a place on one of them.
+        let roads = side_roads_along(&[(157, 1), (163, 1)], 3000);
         let refused = stage_of(&roads).unwrap_err();
         let place = refused.place().expect("a place for the close junctions");
-        assert_eq!(place.line, Some(roads[0].0.id), "{place:?}");
-        assert!(refused.0.contains("too close"), "{refused}");
+        assert!(place.line.is_some(), "{place:?}");
     }
 
     #[test]
@@ -6772,22 +6771,215 @@ mod tests {
         assert!(problems.is_empty(), "{problems:#?}");
     }
 
-    #[test]
-    fn side_roads_nearer_than_their_areas_are_refused_with_the_metres_to_move() {
-        // The areas of two junctions on a road with 4 m half width and 4 m verge need about 21 m
-        // between them (the verge, the least ground and the road's half width each side).
-        for (apart, side) in [(10, -1), (15, 1), (18, -1), (20, 1)] {
-            let roads = side_roads_along(
-                &[(160 - apart / 2, 1), (160 + apart / 2 + apart % 2, side)],
-                3000,
-            );
-            let why = stage_of(&roads).map(|_| ()).unwrap_err().0;
-            let need = 22 - apart;
-            assert!(
-                why.contains("too close") && why.contains(&format!("at least {need} m")),
-                "{apart} m apart: {why}"
-            );
+    /// Two side roads of the one road, `apart` metres apart along it, on the given sides of it
+    /// (1 away from the bend's middle, -1 the other way), with or without sidewalks, on a straight road or a bend of radius 60 m
+    /// (its middle at (160, 0); the roads that leave it inwards are 25 m long, the others 60 m).
+    fn close_pair(
+        apart: f64,
+        side: i32,
+        mouth: i32,
+        sidewalks: bool,
+        bent: bool,
+    ) -> Vec<(Line, Road)> {
+        const R: f64 = 60.0;
+        let places = [-apart / 2.0, apart / 2.0];
+        // Which way each side road leaves: 1 away from the bend's middle, -1 towards it.
+        let sides = [1, side];
+        let mut main = Line::new(1, Spec::Road(settings()));
+        let mut arms = Vec::new();
+        let mut road = settings();
+        road.main = false;
+        // (The place along the road, and for a bend the angle, with the side road's start.)
+        let mut stations: Vec<(f64, Option<usize>)> = Vec::new();
+        for k in -3..=3 {
+            let d = f64::from(k) * 24.0;
+            if places.iter().all(|p| (p - d).abs() > 9.0) {
+                stations.push((d, None));
+            }
         }
+        for (k, p) in places.iter().enumerate() {
+            stations.push((*p, Some(k)));
+        }
+        stations.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (d, arm) in stations {
+            let (at, out) = if bent {
+                let phi = d / R;
+                let (sin, cos) = (portable::sin(phi), portable::cos(phi));
+                ([160.0 + R * sin, R - R * cos], [sin, -cos])
+            } else {
+                ([160.0 + d, 0.0], [0.0, -1.0])
+            };
+            let mut point = LinePoint::new(
+                (at[0] * 1000.0).round() as i32,
+                (at[1] * 1000.0).round() as i32,
+            );
+            point.smooth = bent;
+            main.points.push(point);
+            if let Some(k) = arm {
+                let (dir, length) = if sides[k] > 0 {
+                    (out, 60.0)
+                } else {
+                    ([-out[0], -out[1]], if bent { 25.0 } else { 60.0 })
+                };
+                let mut arm = line(&[(0, 0)]);
+                arm.points = vec![
+                    LinePoint::new(point.x, point.z),
+                    LinePoint::new(
+                        point.x + (dir[0] * length * 1000.0).round() as i32,
+                        point.z + (dir[1] * length * 1000.0).round() as i32,
+                    ),
+                ];
+                arm.points[0].corner = Some(mouth);
+                arm.id = 2 + k as u32;
+                arm.spec = Spec::Road(road);
+                arms.push(arm);
+            }
+        }
+        if sidewalks {
+            main.points[0].section = Some(town());
+            for arm in &mut arms {
+                arm.points[0].section = Some(town());
+            }
+        }
+        let mut out = vec![(main, settings())];
+        out.extend(arms.into_iter().map(|a| (a, road)));
+        out
+    }
+
+    /// The longest side of any face within 40 m of the junctions' middle, in metres.
+    fn longest_face(made: &Built) -> f64 {
+        let unit = f64::from(UNIT);
+        let mut longest: f64 = 0.0;
+        for face in &made.image.faces {
+            let pts = made.image.corners(face);
+            let near = pts.iter().all(|p| {
+                dist(
+                    [f64::from(p[0]) / unit, f64::from(p[2]) / unit],
+                    [160.0, 0.0],
+                ) < 40.0
+            });
+            if !near {
+                continue;
+            }
+            for (i, a) in pts.iter().enumerate() {
+                for b in &pts[i + 1..] {
+                    let d = dist(
+                        [f64::from(a[0]) / unit, f64::from(a[2]) / unit],
+                        [f64::from(b[0]) / unit, f64::from(b[2]) / unit],
+                    );
+                    longest = longest.max(d);
+                }
+            }
+        }
+        longest
+    }
+
+    #[test]
+    fn side_roads_close_together_are_one_laid_junction_area_without_overlaps_or_cracks() {
+        let mut problems: Vec<String> = Vec::new();
+        for bent in [false, true] {
+            for sidewalks in [false, true] {
+                for apart in [10.0, 15.0, 20.0, 30.0] {
+                    for side in [1, -1] {
+                        for mouth in [0, 3000] {
+                            let case = format!(
+                                "bent {bent} sidewalks {sidewalks} {apart} m apart side {side} kerb {mouth}"
+                            );
+                            let roads = close_pair(apart, side, mouth, sidewalks, bent);
+                            let made = match stage_of(&roads) {
+                                Ok(made) => made,
+                                // Side roads whose road surfaces and sidewalks run into each
+                                // other cannot be laid: refused, naming them.
+                                Err(e) if sidewalks && apart < 12.0 && e.0.contains("apart") => {
+                                    continue;
+                                }
+                                Err(e) => {
+                                    problems.push(format!("{case}: {e}"));
+                                    continue;
+                                }
+                            };
+                            let solid = solid_overlaps(&made);
+                            if !solid.is_empty() {
+                                problems.push(format!("{case}: {} faces on faces", solid.len()));
+                            }
+                            if !faces_facing_down(&made).is_empty() {
+                                problems.push(format!("{case}: faces down"));
+                            }
+                            let holes = holes_round_the_junction(&made, 8.0, 0.7);
+                            if !holes.is_empty() {
+                                problems.push(format!(
+                                    "{case}: holes {:?}",
+                                    &holes[..holes.len().min(3)]
+                                ));
+                            }
+                            let longest = longest_face(&made);
+                            if longest > 30.5 {
+                                problems.push(format!("{case}: a face {longest:.1} m long"));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(problems.is_empty(), "{problems:#?}");
+    }
+
+    /// The stretches of the host's kerb on its far side (z about -5) that are missing between the
+    /// first and the last kerb face, as (from, to) along the road.
+    fn kerb_gaps(made: &Built) -> Vec<(f64, f64)> {
+        let unit = f64::from(UNIT);
+        let mut spans: Vec<(f64, f64)> = Vec::new();
+        for k in 0..made.bands.len() {
+            if made.bands[k] != Band::Kerb {
+                continue;
+            }
+            let c: Vec<[f64; 2]> = made
+                .image
+                .corners(&made.image.faces[k])
+                .iter()
+                .map(|p| [f64::from(p[0]) / unit, f64::from(p[2]) / unit])
+                .collect();
+            if c.iter().all(|p| p[1] < -4.0 && p[1] > -6.0) {
+                let lo = c.iter().map(|p| p[0]).fold(f64::MAX, f64::min);
+                let hi = c.iter().map(|p| p[0]).fold(f64::MIN, f64::max);
+                spans.push((lo, hi));
+            }
+        }
+        spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+        spans
+            .windows(2)
+            .filter(|w| w[1].0 > w[0].1 + 0.01)
+            .map(|w| (w[0].1, w[1].0))
+            .collect()
+    }
+
+    #[test]
+    fn the_kerb_between_two_close_mouths_comes_down_once_along_both() {
+        // Side roads with sidewalks 15 and 20 m apart on one side of a road with sidewalks: the
+        // kerb comes down along both mouths as one stretch (a hump of kerb a few metres long
+        // between two ramps is not laid), and stands again beyond.
+        for apart in [15.0, 20.0] {
+            let roads = close_pair(apart, 1, 3000, true, false);
+            let made = stage_of(&roads).unwrap_or_else(|e| panic!("{apart} m apart: {e}"));
+            let gaps = kerb_gaps(&made);
+            assert_eq!(gaps.len(), 1, "{apart} m apart: {gaps:?}");
+            let (from, to) = gaps[0];
+            assert!(
+                from < 160.0 - apart / 2.0 && to > 160.0 + apart / 2.0,
+                "{apart} m apart: {gaps:?}"
+            );
+            assert!(solid_overlaps(&made).is_empty(), "{apart} m apart");
+            assert!(faces_facing_down(&made).is_empty(), "{apart} m apart");
+        }
+    }
+
+    #[test]
+    fn side_roads_whose_mouths_cross_are_refused_naming_the_place() {
+        // 6 m apart on one side the two roads' road surfaces run into each other.
+        let roads = close_pair(6.0, 1, 0, false, false);
+        let refused = stage_of(&roads).unwrap_err();
+        assert!(refused.place().is_some(), "{refused}");
+        assert!(refused.0.contains("apart"), "{refused}");
     }
 
     #[test]
@@ -7000,6 +7192,11 @@ mod tests {
 
     /// The faces whose outline runs the wrong way round seen from above (the game draws one side).
     fn faces_facing_down(made: &Built) -> Vec<usize> {
+        faces_facing_down_over(made, 1.0e-3)
+    }
+
+    /// The faces that face down with more than `least` square metres (twice) of area.
+    fn faces_facing_down_over(made: &Built, least: f64) -> Vec<usize> {
         let unit = f64::from(UNIT);
         (0..made.bands.len())
             .filter(|&k| {
@@ -7013,10 +7210,13 @@ mod tests {
                     .map(|i| ring[i][0] * ring[(i + 1) % 4][1] - ring[(i + 1) % 4][0] * ring[i][1])
                     .sum();
                 // (Not the slivers of a cut that have no width to speak of.)
-                area > 1.0e-3
+                area > least
             })
             .collect()
     }
+
+    /// How wide a bare strip between faces is a hole and not their edges not quite meeting, in metres.
+    const CRACK: f64 = 0.05;
 
     /// The places round the junction at (160, 0), within `reach` metres of it, no face of the road covers
     /// (a hole in the ground), on a grid of `step` metres.
@@ -7043,9 +7243,18 @@ mod tests {
                     160.0 - reach + f64::from(i) * step,
                     -reach + f64::from(j) * step,
                 ];
-                if !faces
-                    .iter()
-                    .any(|(c, triangle)| super::road_junction::covers(c, *triangle, at))
+                // (A crack narrower than `CRACK` between two faces is the faces' edges not meeting
+                // to a few centimetres, not a hole: a place is a hole when the places a little
+                // way to each side are bare as well.)
+                let bare = |p: [f64; 2]| {
+                    !faces
+                        .iter()
+                        .any(|(c, triangle)| super::road_junction::covers(c, *triangle, p))
+                };
+                if bare(at)
+                    && [[CRACK, 0.0], [-CRACK, 0.0], [0.0, CRACK], [0.0, -CRACK]]
+                        .iter()
+                        .all(|d| bare([at[0] + d[0], at[1] + d[1]]))
                 {
                     holes.push(at);
                 }

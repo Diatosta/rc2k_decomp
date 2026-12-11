@@ -1158,9 +1158,23 @@ impl Hub {
                 }
                 out.push(self.leg_vertex(cuts, j, sj, l, kj, (TO, kj))?);
             }
-            (Turn::Sharp { at, .. }, [Some(ki), Some(kj)]) => {
+            (Turn::Sharp { at, ends }, [Some(ki), Some(kj)]) => {
                 // The corner is the last vertex of the first leg's part and the first of the second's.
                 let up = (up_at(i, si)? + up_at(j, sj)?) / 2.0;
+                // A corner that took the level of a cut of the strip further out than itself
+                // (`LEVEL_SNAP`) is moved onto the line's vertex at the cut, so that the band
+                // reaches the strip's cut and no hole is left between the corner and the cut.
+                // (A line that is a part of a wide band keeps its corner: its faces beside the
+                // others' would be thin.)
+                let is_cut = |l: &Levels, k: f64| l.cuts.iter().any(|c| (c - k).abs() < SAME);
+                let mut at = at;
+                if l.fract() == 0.0 {
+                    if is_cut(levels[1], kj) && kj - ends[1] > SAME {
+                        at = self.leg_vertex(cuts, j, sj, l, kj, (TO, kj))?.at;
+                    } else if is_cut(levels[0], ki) && ki - ends[0] > SAME {
+                        at = self.leg_vertex(cuts, i, si, l, ki, (FROM, -ki))?.at;
+                    }
+                }
                 for key in [(FROM, -ki), (TO, kj)] {
                     out.push(Vert { key, at, up });
                 }
