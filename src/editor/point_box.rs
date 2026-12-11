@@ -9,8 +9,9 @@ use super::panel::Screen;
 use super::state::{Editor, Tool};
 use crate::platform::ffi::imgui::ui::{Condition, ItemHoveredFlags, Ui, WindowFlags};
 use rc2k_core::stage_edit::junction_place::{self, Junction, KERB_RADIUS, Side};
-use rc2k_core::stage_edit::line_tool;
+use rc2k_core::stage_edit::line_tool::{self, ReachSide};
 use rc2k_core::stage_edit::lines::{Line, Spec};
+use rc2k_core::stage_edit::road_height;
 use rc2k_core::stage_edit::road_line::{self, Road, point_facts};
 use rc2k_core::stage_edit::road_looks::{PictureTurn, PictureTurns, Strip};
 use rc2k_core::stage_edit::ui_scale::UiSettings;
@@ -98,6 +99,9 @@ struct Values {
     label: String,
     height: f64,
     fixed: bool,
+    /// Whether the fixed height is a bump, and its reach before and after, in metres.
+    bump: bool,
+    reach: [f64; 2],
     radius: Option<f64>,
     kerb: Option<f64>,
     /// Whether the point is a split, for a point of the main road between its ends.
@@ -118,6 +122,9 @@ fn values_of(line: &Line, road: Road, k: usize) -> Option<Values> {
         label: format!("Point {} of {}", k + 1, line.label()),
         height: facts.height,
         fixed: p.height.is_some(),
+        bump: p.bump,
+        reach: [p.reach_before, p.reach_after]
+            .map(|r| f64::from(r.unwrap_or(road_height::DEFAULT_REACH)) / 1000.0),
         // A bend and a square corner are one or the other, never on an end.
         radius: (p.corner.is_none() && !ends)
             .then(|| p.radius.map_or(0.0, |r| f64::from(r) / 1000.0)),
@@ -219,6 +226,25 @@ fn fields(ui: &Ui, editor: &mut Editor) {
                 if ui.is_item_hovered() {
                     ui.tooltip_text("Let the height go: the road's height is worked out again.");
                 }
+                let mut slope = !values.bump;
+                if ui.checkbox("Slope to the next##boxslope", &mut slope) {
+                    edits.push(Edit::Bump(!slope));
+                }
+                if ui.is_item_hovered() {
+                    ui.tooltip_text(
+                        "On: the road runs smoothly through this height to the next points that fix one. Off (a bump): the height eases back to what the road would have without it, over the reach each side.",
+                    );
+                }
+                if !slope {
+                    for (label, side, reach) in [
+                        ("Reach before (m)##boxreachb", ReachSide::Before, values.reach[0]),
+                        ("Reach after (m)##boxreacha", ReachSide::After, values.reach[1]),
+                    ] {
+                        if let Some(metres) = field(ui, label, reach, 1) {
+                            edits.push(Edit::Reach(side, line_tool::typed_reach(metres)));
+                        }
+                    }
+                }
             }
             if let Some(radius) = values.radius
                 && let Some(metres) = field(ui, "Bend radius (m)##boxr", radius, 1)
@@ -312,6 +338,8 @@ fn tab(ui: &Ui, place: [f32; 2], label: &str) -> bool {
 
 enum Edit {
     Height(Option<i32>),
+    Bump(bool),
+    Reach(ReachSide, i32),
     Radius(i32),
     Kerb(i32),
     Width(f64),
@@ -371,6 +399,8 @@ fn apply(editor: &mut Editor, k: usize, edit: Edit) {
     let only = std::collections::BTreeSet::from([k]);
     super::lines::edit(editor, |line, _| match edit {
         Edit::Height(h) => line_tool::set_height(line, &only, h),
+        Edit::Bump(bump) => line_tool::set_bump(line, &only, bump),
+        Edit::Reach(side, mm) => line_tool::set_reach(line, &only, side, mm),
         Edit::Radius(mm) => line_tool::set_radius(line, &only, mm),
         Edit::Kerb(mm) => line_tool::set_corner(line, &only, true, mm),
         Edit::Width(metres) => line_tool::set_road_width(line, road, k, metres),

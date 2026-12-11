@@ -38,6 +38,7 @@ use super::new_stage::{
 };
 use super::placement;
 use super::road_ford::{self, Dip, FordPlan, MOST_LIFT, WET_FROM};
+use super::road_height;
 use super::road_hub;
 use super::road_junction::{self, Plan};
 use super::road_looks::{self, PictureTurns};
@@ -160,9 +161,8 @@ pub struct Road {
     #[serde(default, skip_serializing_if = "Fades::is_default")]
     pub fades: Fades,
     /// Whether the stage's timed places are given the game's own posts (`road_gates`): this road's
-    /// start line, splits and finish line, when it is the main road. A line file with no setting is
-    /// one made before the posts were: it has none.
-    #[serde(default)]
+    /// start line, splits and finish line, when it is the main road.
+    #[serde(default = "is_main_by_default")]
     pub gates: bool,
 }
 
@@ -693,6 +693,9 @@ pub(super) struct Profile {
     slopes: Vec<f64>,
     /// The dips of the road's bed below the knots' curve (fords).
     pub(super) dips: Vec<Dip>,
+    /// Whether the slopes were given (a road with bumps: `road_height`), not worked out from the
+    /// knots.
+    pub(super) eased: bool,
 }
 
 impl Profile {
@@ -714,7 +717,24 @@ impl Profile {
             knots,
             slopes,
             dips: Vec::new(),
+            eased: false,
         }
+    }
+
+    /// The profile through `knots` (the way along, the height) with the slope at each given.
+    pub(super) fn with_slopes(knots: Vec<(f64, f64)>, slopes: Vec<f64>) -> Self {
+        debug_assert_eq!(knots.len(), slopes.len());
+        Self {
+            knots,
+            slopes,
+            dips: Vec::new(),
+            eased: true,
+        }
+    }
+
+    /// The slope at each knot.
+    pub(super) fn knot_slopes(&self) -> &[f64] {
+        &self.slopes
     }
 
     /// The profile with the bed dipped by `dips`.
@@ -763,7 +783,7 @@ impl Profile {
             .fold(self.base_slope(s), |g, d| g - d.slope(s))
     }
 
-    fn base_slope(&self, s: f64) -> f64 {
+    pub(super) fn base_slope(&self, s: f64) -> f64 {
         let Some(k) = self.segment(s) else {
             return 0.0;
         };
@@ -784,40 +804,36 @@ impl Profile {
     }
 }
 
-/// The road's height profile: the line's points that fix a height are its knots, and the first and
-/// last point are at the stage's flat height unless they fix one. A line with none fixed is flat.
-/// Points that fix a height at one place (the same way along) keep the last. A point is where the
+/// The road's height profile (`road_height`): the line's points that fix a height slope or bump, and
+/// the first and last point are at the stage's flat height unless they slope to another. A line with
+/// none fixed is flat. Points that fix a height at one place (the same way along) keep the last. A point is where the
 /// centre line has it (`point_ways`: a bend with a radius at the middle of its arc), as for the
 /// sections and the fords; a point the centre line has no place for is refused.
 fn profile_of(points: &[LinePoint], centre: &Centre) -> Result<Profile, EditError> {
     let base = f64::from(HEIGHT);
-    let mut knots: Vec<(f64, f64)> = Vec::new();
-    if points.iter().any(|p| p.height.is_some()) {
-        let ways = point_ways(points, centre);
-        if ways.len() != points.len() {
-            return Err(EditError::new(format!(
-                "the road's heights cannot be placed: {} of its {} points are on its centre line",
-                ways.len(),
-                points.len()
-            )));
-        }
-        let last = points.len() - 1;
-        for (n, (p, way)) in points.iter().zip(ways).enumerate() {
-            let height = match p.height {
-                Some(mm) => f64::from(mm) / MM,
-                None if n == 0 || n == last => base,
-                None => continue,
-            };
-            match knots.last_mut() {
-                Some(k) if way - k.0 < 1.0e-6 => k.1 = height,
-                _ => knots.push((way, height)),
-            }
-        }
+    if !points.iter().any(|p| p.height.is_some()) {
+        return Ok(Profile::new(vec![(0.0, base)]));
     }
-    if knots.is_empty() {
-        knots.push((0.0, base));
+    let ways = point_ways(points, centre);
+    if ways.len() != points.len() {
+        return Err(EditError::new(format!(
+            "the road's heights cannot be placed: {} of its {} points are on its centre line",
+            ways.len(),
+            points.len()
+        )));
     }
-    Ok(Profile::new(knots))
+    let reach = |mm: Option<i32>| f64::from(mm.unwrap_or(road_height::DEFAULT_REACH)) / MM;
+    let spots: Vec<road_height::Spot> = points
+        .iter()
+        .zip(ways)
+        .map(|(p, way)| road_height::Spot {
+            way,
+            height: p.height.map(|mm| f64::from(mm) / MM),
+            bump: p.bump,
+            reach: [reach(p.reach_before), reach(p.reach_after)],
+        })
+        .collect();
+    Ok(road_height::profile(&spots, base))
 }
 
 /// The cuts across the road: the way along each, from the run-up's start to the run-out's end.
@@ -6543,6 +6559,20 @@ mod tests {
         // end with none set is the 3 m one.
         assert_ne!(faces_by_place(&sharp), faces_by_place(&round));
         assert_eq!(faces_by_place(&unset), faces_by_place(&round));
+    }
+
+    #[test]
+    fn a_road_turned_round_keeps_its_bumps_with_the_reaches_turned() {
+        let mut roads = loop_road(Some(3000));
+        let (arm, _) = &mut roads[1];
+        arm.points[2].height = Some(12_000);
+        arm.points[2].bump = true;
+        arm.points[2].reach_before = Some(20_000);
+        let last = arm.points.len() - 1;
+        line_tool::reverse(arm).unwrap();
+        let p = arm.points[last - 2];
+        assert_eq!((p.height, p.bump), (Some(12_000), true));
+        assert_eq!((p.reach_before, p.reach_after), (None, Some(20_000)));
     }
 
     #[test]

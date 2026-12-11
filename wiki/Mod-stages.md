@@ -625,6 +625,8 @@ Keys of a point (`[[line.points]]`):
 | --- | --- |
 | `x`, `z` | The place on the ground (needed). |
 | `height` | The height, when the point fixes it; else the ground's height. |
+| `bump` | A road's point with a `height`: the height is a bump, which eases back to the height the road would have without it over `reach_before` and `reach_after`; with `bump` false (or missing) the road slopes smoothly through it to the next fixed height. The stage editor sets it for a newly fixed height. Points with `bump` next to each other make one raised stretch. |
+| `reach_before`, `reach_after` | A bump's reach before and after the point, in millimetres, 1000 to 1000000 (30000 when missing). A stretch's ends use its first point's `reach_before` and its last point's `reach_after`. |
 | `smooth` | The line curves through the point (else a corner). |
 | `radius` | The radius of a bend made through the point (not on the ends). |
 | `corner` | A road's square junction corner, with the kerb's radius (not with `radius`, not on the ends). |
