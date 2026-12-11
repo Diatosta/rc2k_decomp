@@ -488,6 +488,8 @@ pub struct Editor {
     pub new_corners: Vec<Corner>,
     /// The New object tool: the object it puts down, the way it is turned, the game's objects.
     pub objects: super::objects::ObjectTool,
+    /// The Objects window: its filter and group.
+    pub objects_window: super::objects_ui::ObjectsWindow,
     /// The Lines tool: the line being edited and its chosen points.
     pub lines: super::lines::LineTool,
     /// The place under the mouse (the status bar tells its height).
@@ -651,6 +653,7 @@ pub struct Panels {
     pub details_at: super::float::Float,
     pub outliner_at: super::float::Float,
     pub rallies_at: super::float::Float,
+    pub objects_at: super::float::Float,
 }
 
 impl Default for Panels {
@@ -672,6 +675,7 @@ impl Default for Panels {
             details_at: Default::default(),
             outliner_at: Default::default(),
             rallies_at: Default::default(),
+            objects_at: Default::default(),
         }
     }
 }

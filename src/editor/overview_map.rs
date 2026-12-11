@@ -301,7 +301,7 @@ pub(super) fn window(ui: &Ui, editor: &mut Editor, layout: &super::layout::Frame
         .flags(flags)
         .size(size, grown)
         .position(at, put)
-        .bg_alpha(0.94)
+        .bg_alpha(1.0)
         .build(|| {
             editor.overview_map.at.track(ui);
             body(ui, editor);

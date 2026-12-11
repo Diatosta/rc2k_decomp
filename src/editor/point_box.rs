@@ -7,7 +7,9 @@
 
 use super::panel::Screen;
 use super::state::{Editor, Tool};
-use crate::platform::ffi::imgui::ui::{Condition, ItemFlags, ItemHoveredFlags, Ui, WindowFlags};
+use crate::platform::ffi::imgui::ui::{
+    Condition, ItemFlags, ItemHoveredFlags, TreeNodeFlags, Ui, WindowFlags,
+};
 use rc2k_core::stage_edit::box_place;
 use rc2k_core::stage_edit::junction_place::{self, Junction, KERB_RADIUS, Side};
 use rc2k_core::stage_edit::line_tool::{self, ReachSide};
@@ -95,12 +97,11 @@ pub(super) fn track(screen: &Screen, editor: &mut Editor) {
     editor.lines.point_box.heading = found.map_or([0.0; 2], |f| f.1);
 }
 
-/// The two windows.
+/// The box beside the chosen point (the junction palette is a row of the Item panel's Point tab).
 pub(super) fn windows(ui: &Ui, editor: &mut Editor, free: box_place::Area) {
     if editor.tool != Tool::Line {
         return;
     }
-    palette(ui, editor);
     fields(ui, editor, free);
 }
 
@@ -172,11 +173,7 @@ fn fields(ui: &Ui, editor: &mut Editor, free: box_place::Area) {
         super::interface::change(settings.clone());
     }
     if !settings.point_box_open {
-        if tab(ui, place, &values.label) {
-            settings.point_box_open = true;
-            super::interface::change(settings.clone());
-            editor.lines.point_box.focus = true;
-        }
+        tab(ui, place, &values.label);
         return;
     }
     let mut open = true;
@@ -308,26 +305,21 @@ fn fields(ui: &Ui, editor: &mut Editor, free: box_place::Area) {
     }
 }
 
-/// The collapsed box: a small tab at `place`, true when it is clicked.
-fn tab(ui: &Ui, place: [f32; 2], label: &str) -> bool {
-    let mut clicked = false;
+/// The collapsed box: a small label at `place` that takes no input at all, so that a click on it
+/// goes to the road under it (F2 or the Item panel's button opens the box).
+fn tab(ui: &Ui, place: [f32; 2], label: &str) {
     ui.window("###edit_point_tab")
         .flags(
             WindowFlags::NO_SAVED_SETTINGS
                 | WindowFlags::ALWAYS_AUTO_RESIZE
                 | WindowFlags::NO_FOCUS_ON_APPEARING
                 | WindowFlags::NO_COLLAPSE
-                | WindowFlags::NO_TITLE_BAR,
+                | WindowFlags::NO_TITLE_BAR
+                | WindowFlags::NO_MOUSE_INPUTS,
         )
         .position(place, Condition::Always)
         .bg_alpha(0.8)
-        .build(|| {
-            clicked = ui.small_button(format!("{label} +##opentab"));
-            if ui.is_item_hovered() {
-                super::hint::tip(ui, "Open the box with this point's numbers (F2).");
-            }
-        });
-    clicked
+        .build(|| ui.text(format!("{label} (F2: its numbers)")));
 }
 
 enum Edit {
@@ -406,8 +398,9 @@ fn apply(editor: &mut Editor, k: usize, edit: Edit) {
     });
 }
 
-/// The junction palette: a button for each thing, working on the chosen road point.
-fn palette(ui: &Ui, editor: &mut Editor) {
+/// The junction palette, a fold-out row of the Item panel's Point tab: a button for each thing,
+/// working on the chosen road point. Folded or open as the player left it.
+pub(super) fn junction_row(ui: &Ui, editor: &mut Editor) {
     let Some(line) = super::lines::current(editor) else {
         return;
     };
@@ -419,63 +412,62 @@ fn palette(ui: &Ui, editor: &mut Editor) {
     let mut chosen: Option<Junction> = None;
     let state = &mut editor.lines.point_box;
     let (mut side, mut kerb) = (state.side, state.kerb);
-    // Folded or open as the player left it (the fold arrow is the window's own).
-    let drawn = ui
-        .window("Junctions##edit_junctions")
-        .flags(WindowFlags::NO_SAVED_SETTINGS | WindowFlags::ALWAYS_AUTO_RESIZE)
-        .collapsed(
-            !super::interface::window_open("junctions"),
-            Condition::Always,
-        )
-        .position([size * 16.0, size * 3.0], Condition::FirstUseEver)
-        .build(|| {
-            ui.text_disabled(match target {
-                Some((_, k)) => format!("Place on point {}:", k + 1),
-                None => "Choose one point of the road line to place on.".to_owned(),
-            });
-            for junction in Junction::ALL {
-                let reason = match target {
-                    None => Some("choose one point of the road line first".to_owned()),
-                    Some((id, k)) => {
-                        junction_place::refusal(editor.session.lines(), id, k, junction, side)
-                    }
-                };
-                let off = ui.begin_disabled_with_cond(reason.is_some());
-                let pressed = ui.button_with_size(
-                    format!("{}##junction_{}", junction.name(), junction.name()),
-                    [size * 7.0, size * 2.0],
-                );
-                drop(off);
-                if let Some(why) = &reason
-                    && ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED)
-                {
-                    super::hint::tip(ui, why);
-                } else if reason.is_none() && ui.is_item_hovered() {
-                    super::hint::tip(ui, describe(junction));
-                }
-                if pressed && reason.is_none() {
-                    chosen = Some(junction);
-                }
-                ui.same_line();
-            }
-            ui.new_line();
-            ui.text("A T or a fork on a straight road leaves on");
-            for (s, name) in [(Side::Left, "Left"), (Side::Right, "Right")] {
-                ui.same_line();
-                if ui.radio_button_bool(format!("{name}##junction_side"), side == s) {
-                    side = s;
-                }
-            }
-            ui.set_next_item_width(size * 7.0);
-            if let Ok(input) = ui
-                .input_double_config("Kerb radius (m)##junction_kerb")
-                .try_display_format("%.1f")
-            {
-                input.build(&mut kerb);
-            }
-            kerb = kerb.max(0.0);
+    let was = super::interface::window_open("junctions");
+    ui.set_next_item_open(was);
+    let open = ui.collapsing_header("Junctions##junction_row", TreeNodeFlags::empty());
+    if open != was {
+        super::interface::set_window_open("junctions", open);
+    }
+    if open {
+        ui.text_disabled(match target {
+            Some((_, k)) => format!("Place on point {}:", k + 1),
+            None => "Choose one point of the road line to place on.".to_owned(),
         });
-    super::interface::set_window_open("junctions", drawn.is_some());
+        let mut flow = super::flow::Flow::of_window(ui);
+        for junction in Junction::ALL {
+            let reason = match target {
+                None => Some("choose one point of the road line first".to_owned()),
+                Some((id, k)) => {
+                    junction_place::refusal(editor.session.lines(), id, k, junction, side)
+                }
+            };
+            flow.next_label(ui, junction.name());
+            let off = ui.begin_disabled_with_cond(reason.is_some());
+            let pressed = ui.button(format!("{}##junction_{}", junction.name(), junction.name()));
+            drop(off);
+            if let Some(why) = &reason
+                && ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED)
+            {
+                super::hint::tip(ui, why);
+            } else if reason.is_none() && ui.is_item_hovered() {
+                super::hint::tip(ui, describe(junction));
+            }
+            if pressed && reason.is_none() {
+                chosen = Some(junction);
+            }
+        }
+        ui.text("A T or a fork on a straight road leaves on");
+        for (n, (s, name)) in [(Side::Left, "Left"), (Side::Right, "Right")]
+            .into_iter()
+            .enumerate()
+        {
+            if n > 0 {
+                ui.same_line();
+            }
+            if ui.radio_button_bool(format!("{name}##junction_side"), side == s) {
+                side = s;
+            }
+        }
+        ui.set_next_item_width(size * 7.0);
+        if let Ok(input) = ui
+            .input_double_config("Kerb radius (m)##junction_kerb")
+            .try_display_format("%.1f")
+        {
+            input.build(&mut kerb);
+        }
+        kerb = kerb.max(0.0);
+        ui.separator();
+    }
     let state = &mut editor.lines.point_box;
     state.side = side;
     state.kerb = kerb;
