@@ -357,8 +357,12 @@ fn race(career: &Career, catalog: &Catalog, n: usize) -> Result<StartSpec, Strin
         return Err("not enough money for the fee".into());
     }
     let rivals: Vec<String> = (0..event.terms.rivals)
-        .map(|j| catalog.rivals[(2 * n + 3 * j) % catalog.rivals.len()].clone())
-        .collect();
+        .map(|j| {
+            rules::rival_slot(n, j, catalog.rivals.len())
+                .map(|k| catalog.rivals[k].clone())
+                .ok_or("the game has no cars to race against")
+        })
+        .collect::<Result<_, _>>()?;
     Ok(StartSpec {
         mode: Mode::SingleRally,
         course: CourseRef::Rally(event.rally.clone()),
@@ -484,7 +488,7 @@ fn started(input: &[u8]) -> Result<Vec<u8>, Failure> {
         return nothing();
     };
     let fee = with_catalog(|c| c.events.get(n).map(|e| e.terms.fee))?.unwrap_or(0);
-    career.money = (career.money - fee).max(0);
+    career.money = career.money.saturating_sub(fee).max(0);
     career::save(&career)?;
     log(Level::Info, &format!("event {n}: fee {fee} paid"));
     nothing()
@@ -506,14 +510,14 @@ fn finished(input: &[u8]) -> Result<Vec<u8>, Failure> {
     if car.damage.len() == rules::GAUGES {
         career.damage = car.damage.clone();
     }
-    career.races += 1;
+    career.races = career.races.saturating_add(1);
     let (body, tyres) = rules::repair_costs(&career.damage);
     let (text, last) = match results.outcome {
         Outcome::Finished => {
             let place = rules::place_of(car.total_ms, event.length_m, event.terms);
             let prize = rules::prize(place, event.terms.fee);
-            career.money += prize;
-            career.wins += u32::from(place == 1);
+            career.money = rules::paid(career.money, prize);
+            career.wins = career.wins.saturating_add(u32::from(place == 1));
             (
                 format!(
                     "{}: {} in {}, prize {prize}. Repairs {body}, tyres {tyres}.",

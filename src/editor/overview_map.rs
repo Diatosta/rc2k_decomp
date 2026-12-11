@@ -181,7 +181,10 @@ impl State {
     fn set_open(&mut self, open: bool) {
         self.open = open;
         let text = rc2k_core::stage_edit::map_window::prefs_text(open);
-        if let Err(e) = std::fs::write(crate::files::host_path(PREFS_FILE), text) {
+        if let Err(e) = crate::files::write_file::write_whole_atomic(
+            &crate::files::host_path(PREFS_FILE),
+            text.as_bytes(),
+        ) {
             crate::program_log::log(&format!(
                 "editor: the map window's setting is not kept: {e}"
             ));

@@ -8,10 +8,22 @@
 
 use std::fmt;
 
+// The limits as macros, so that the messages that tell them are made from the same numbers.
+macro_rules! most_id_len {
+    () => {
+        32
+    };
+}
+macro_rules! most_name_len {
+    () => {
+        48
+    };
+}
+
 /// The most characters of a mod's id.
-pub const MOST_ID_LEN: usize = 32;
+pub const MOST_ID_LEN: usize = most_id_len!();
 /// The most characters of a content name.
-pub const MOST_NAME_LEN: usize = 48;
+pub const MOST_NAME_LEN: usize = most_name_len!();
 
 /// Why a text is not an id or a name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,8 +61,12 @@ impl Kind {
 
     fn too_long_message(self) -> &'static str {
         match self {
-            Kind::ModId => "an id is at most 32 characters",
-            Kind::ContentName => "a content name is at most 48 characters",
+            Kind::ModId => concat!("an id is at most ", most_id_len!(), " characters"),
+            Kind::ContentName => concat!(
+                "a content name is at most ",
+                most_name_len!(),
+                " characters"
+            ),
         }
     }
 }

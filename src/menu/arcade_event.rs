@@ -196,6 +196,9 @@ impl arcade::Arcade for Game<'_> {
                     0,
                     rc2k_core::menu::flow::RaceKind::Arcade.word(),
                 )?;
+                // The level's rivals and table shift are for this race only.
+                crate::race::arcade_shift::clear();
+                crate::race::arcade_rivals::clear();
             }
             Step::ScoreStage => a::score_arcade_stage(menus, self.owners.data)?,
             Step::ResultsLoop => self.screen(ScreenId::ArcadeResults)?,

@@ -167,13 +167,34 @@ pub fn stage_label(tag: u32, way: Direction, extended: bool) -> String {
     }
 }
 
-/// The stage's tag and way a label names (`stage_label`). None: not a stage's label.
+/// What a label of a stage that is not driven in the course has after the stage's number: faces
+/// of such a stage may still be in the course (a join's corrections name them), and the places
+/// of the course are the labels listed without it.
+const OUTSIDE: &str = " outside the course";
+
+/// The label of the faces that came from stage `tag`, which the course does not drive
+/// (`stage 41 outside the course`).
+pub fn outside_label(tag: u32) -> String {
+    format!("stage {tag}{OUTSIDE}")
+}
+
+/// The stage's tag and way a label names (`stage_label`, `outside_label`). None: not a stage's label.
 pub fn parse_label(label: &str) -> Option<(u32, Direction)> {
+    let label = label.strip_suffix(OUTSIDE).unwrap_or(label);
     let rest = label.strip_prefix("stage ")?;
     match rest.strip_suffix(" reversed") {
         Some(tag) => Some((tag.parse().ok()?, Direction::Backward)),
         None => Some((rest.parse().ok()?, Direction::Forward)),
     }
+}
+
+/// The place a label stands for in the course driven (`stage_label`): None for a label of a stage
+/// the course does not drive, and for any other label.
+pub fn course_place(label: &str) -> Option<(u32, Direction)> {
+    if label.ends_with(OUTSIDE) {
+        return None;
+    }
+    parse_label(label)
 }
 
 /// Refused, in words: a course in which a stage follows itself (the join's two ends would be one
@@ -256,6 +277,10 @@ mod tests {
         }
         assert_eq!(parse_label("made by the builder"), None);
         assert_eq!(parse_label("stage x"), None);
+        // A stage the course does not drive names its faces, but is no place of the course.
+        assert_eq!(parse_label(&outside_label(43)), Some((43, Forward)));
+        assert_eq!(course_place(&outside_label(43)), None);
+        assert_eq!(course_place("stage 43 reversed"), Some((43, Backward)));
     }
 
     #[test]

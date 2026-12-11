@@ -571,11 +571,18 @@ impl Centre {
         }
         let blend = (gap - length).min(MOST_BLEND);
         let pivot = self.at(way);
-        for (i, a) in self.along.iter().enumerate() {
+        // The points within the run and the blend (the ways ascend, so they are one stretch).
+        let reach = length + blend;
+        let stretch = if forward {
+            self.along.partition_point(|a| a - way <= 0.0)
+                ..self.along.partition_point(|a| a - way < reach)
+        } else {
+            self.along.partition_point(|a| way - a >= reach)
+                ..self.along.partition_point(|a| way - a > 0.0)
+        };
+        for i in stretch {
+            let a = &self.along[i];
             let d = if forward { a - way } else { way - a };
-            if d <= 0.0 || d >= length + blend {
-                continue;
-            }
             let straight = [
                 pivot[0] + tangent[0] * (a - way),
                 pivot[1] + tangent[1] * (a - way),
@@ -596,7 +603,11 @@ impl Centre {
 
     /// The corner the way `s` is at, or within `reach` metres of.
     fn mitre_near(&self, s: f64, reach: f64) -> Option<&Mitre> {
-        self.mitres.iter().find(|m| (s - m.way).abs() <= reach)
+        // The corners are in order along the road: the first not wholly behind `s`.
+        let first = self.mitres.partition_point(|m| s - m.way > reach);
+        self.mitres
+            .get(first)
+            .filter(|m| (s - m.way).abs() <= reach)
     }
 
     /// The place the route takes `s` metres along the road: the centre line, but round a square
@@ -1533,6 +1544,12 @@ fn fords_of(
 /// side road's mouth on the outside of a street corner), and the bend is a street corner (`CORNER_EDGE`).
 fn preps_of(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Vec<Prep>, EditError> {
     let mut lines: Vec<Line> = roads.iter().map(|(line, _)| (*line).clone()).collect();
+    // The bends of each road as drawn, worked out once (only a secondary road's ends ask).
+    let drawn_bends: Vec<Vec<_>> = if roads.iter().any(|r| !r.1.main) {
+        roads.iter().map(|(line, _)| bends(&line.points)).collect()
+    } else {
+        Vec::new()
+    };
     for k in 0..roads.len() {
         if roads[k].1.main {
             continue;
@@ -1541,14 +1558,11 @@ fn preps_of(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Vec<Prep>, EditE
             let Some(here) = lines[k].points.get(end).map(LinePoint::metres) else {
                 continue;
             };
-            for (j, (other, _)) in roads.iter().enumerate() {
+            for (j, others) in drawn_bends.iter().enumerate() {
                 if j == k {
                     continue;
                 }
-                if let Some(bend) = bends(&other.points)
-                    .into_iter()
-                    .find(|b| dist(b.at, here) <= STREET_REACH)
-                {
+                if let Some(bend) = others.iter().find(|b| dist(b.at, here) <= STREET_REACH) {
                     let middle = bend.middle();
                     lines[k].points[end].x = (middle[0] * MM).round() as i32;
                     lines[k].points[end].z = (middle[1] * MM).round() as i32;
@@ -2926,15 +2940,20 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
     }
     // The face under each cut: a road face that was split at a corner has several, one of which is
     // under the middle of the road.
+    // The faces each road face of the main road was split into, found in one pass.
+    let mut derived_of: HashMap<usize, Vec<usize>> = HashMap::new();
+    for (k, source) in resolved.sources.iter().enumerate() {
+        if source.0 == main {
+            derived_of.entry(source.1).or_default().push(k);
+        }
+    }
     let road_face: Vec<Option<u32>> = laid[main]
         .road_face
         .iter()
         .enumerate()
         .map(|(cut, face)| {
             let f = (*face)?;
-            let derived: Vec<usize> = (0..resolved.faces.len())
-                .filter(|&k| resolved.sources[k] == (main, f))
-                .collect();
+            let derived: &[usize] = derived_of.get(&f).map_or(&[], Vec::as_slice);
             let middle = preps[main]
                 .centre
                 .at(0.5 * (along[cut] + along[(cut + 1).min(along.len() - 1)]));
@@ -2965,6 +2984,11 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
     let checkpoint_way = |k: usize| (k as f64 - RUN_UP as f64) * step;
     // The road's face under a way along (the one after the last cut at or before it; at a junction's
     // hub, the hub's road face under the place).
+    // The road faces of the junctions' hubs, the ones a place with no road face of the main road's
+    // own is looked for among.
+    let hub_road_faces: Vec<usize> = (0..resolved.faces.len())
+        .filter(|&k| resolved.sources[k].0 >= roads && resolved.faces[k].band == Band::Road)
+        .collect();
     let road_face_under = |s: f64| -> Result<u32, EditError> {
         let cut = along.partition_point(|&a| a <= s).clamp(1, n - 1) - 1;
         road_face[cut]
@@ -2972,25 +2996,25 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
                 let at = centre.route_at(s);
                 let scale = f64::from(UNIT);
                 let m = [at[0] * scale, at[1] * scale];
-                (0..resolved.faces.len())
+                hub_road_faces
+                    .iter()
+                    .copied()
                     .find(|&k| {
                         let face = &resolved.faces[k];
                         let p = |c: u32| {
                             let p = resolved.points[c as usize];
                             [f64::from(p[0]), f64::from(p[2])]
                         };
-                        resolved.sources[k].0 >= roads
-                            && face.band == Band::Road
-                            && road_junction::covers(
-                                &[
-                                    p(face.corners[0]),
-                                    p(face.corners[1]),
-                                    p(face.corners[2]),
-                                    p(face.corners[3]),
-                                ],
-                                face.corners[2] == face.corners[3],
-                                m,
-                            )
+                        road_junction::covers(
+                            &[
+                                p(face.corners[0]),
+                                p(face.corners[1]),
+                                p(face.corners[2]),
+                                p(face.corners[3]),
+                            ],
+                            face.corners[2] == face.corners[3],
+                            m,
+                        )
                     })
                     .map(|k| k as u32)
             })
@@ -3009,10 +3033,9 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
                     let n = face.corners.len() as f64;
                     [sum[0] / n, sum[1] / n]
                 };
-                (0..resolved.faces.len())
-                    .filter(|&k| {
-                        resolved.sources[k].0 >= roads && resolved.faces[k].band == Band::Road
-                    })
+                hub_road_faces
+                    .iter()
+                    .copied()
                     .min_by(|&a, &b| {
                         dist(middle(a), spot).total_cmp(&dist(middle(b), spot))
                     })
