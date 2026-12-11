@@ -104,6 +104,7 @@ pub fn write_whole_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Resu
 }
 
 /// What happens to one file of a group written together.
+#[cfg(debug_ui)]
 #[derive(Clone, Copy)]
 pub enum GroupStep<'a> {
     /// The file takes these bytes.
@@ -118,6 +119,7 @@ pub enum GroupStep<'a> {
 /// while the new contents are made leaves every file as it was; one while they take their places
 /// (a rename the system refuses) leaves the files renamed before it new, and the error names the
 /// file. The folders must be there.
+#[cfg(debug_ui)]
 pub fn write_group_atomic(steps: &[(&std::path::Path, GroupStep<'_>)]) -> std::io::Result<()> {
     use std::io::Write;
     let mut made: Vec<(std::path::PathBuf, std::path::PathBuf)> = Vec::new();
@@ -233,6 +235,7 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    #[cfg(debug_ui)]
     #[test]
     fn a_group_takes_its_places_together_or_not_at_all() {
         let dir = folder("group");

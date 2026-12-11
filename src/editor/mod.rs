@@ -109,6 +109,7 @@ mod problem_spot;
 mod program;
 #[cfg(debug_ui)]
 mod reference_images;
+#[cfg(debug_ui)]
 pub mod reference_move;
 #[cfg(debug_ui)]
 mod reference_scene;
