@@ -286,6 +286,11 @@ fn old_file_of(editor: &Editor) -> Result<PathBuf, String> {
     Ok(path)
 }
 
+/// A new stage not made yet has no reference pictures: the base stage's are not its own.
+pub(super) fn start_blank(editor: &mut Editor) {
+    editor.refs = State::new();
+}
+
 /// The list read from this place's folder. A list an older version kept in the mod is moved here
 /// first (`move_out_of_the_mod`); what it did is told in the editor's message.
 pub(super) fn load(editor: &mut Editor) {

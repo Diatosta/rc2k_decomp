@@ -259,6 +259,47 @@ impl StageTimes {
     }
 }
 
+/// A time as the editor reads it, in hundredths of a second: a whole number of hundredths
+/// (`8345`), or minutes and seconds as written (`1:23.45`, `1:23`, `83.45`). `None` when it is
+/// none of them.
+pub fn parse_time(text: &str) -> Option<u32> {
+    let text = text.trim();
+    if text.is_empty() {
+        return None;
+    }
+    if text.bytes().all(|b| b.is_ascii_digit()) {
+        return text.parse().ok();
+    }
+    let (minutes, seconds) = match text.split_once(':') {
+        Some((m, s)) => (m.parse::<u32>().ok()?, s),
+        None => (0, text),
+    };
+    let (whole, fraction) = seconds.split_once('.').unwrap_or((seconds, ""));
+    let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+    if whole.is_empty() || !digits(whole) || !digits(fraction) || fraction.len() > 2 {
+        return None;
+    }
+    let hundredths = match fraction.len() {
+        0 => 0,
+        1 => fraction.parse::<u32>().ok()? * 10,
+        _ => fraction.parse::<u32>().ok()?,
+    };
+    minutes
+        .checked_mul(6000)?
+        .checked_add(whole.parse::<u32>().ok()?.checked_mul(100)?)?
+        .checked_add(hundredths)
+}
+
+/// A time of hundredths of a second as it is shown: `m:ss.cc`.
+pub fn clock(hundredths: u32) -> String {
+    format!(
+        "{}:{:02}.{:02}",
+        hundredths / 6000,
+        hundredths / 100 % 60,
+        hundredths % 100
+    )
+}
+
 /// A time scaled to a stage of `length_m` metres from one of `base_hundredths` hundredths of a
 /// mile (the stage table's unit): the same pace over the other distance, rounded to the nearest
 /// hundredth and kept to `TIME`. A base of no length leaves the time as it is.
@@ -354,6 +395,23 @@ pub fn rival_table(set: &StageTimes, places: usize) -> Result<Option<Vec<Vec<u32
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn times_are_read_as_hundredths_or_as_minutes_and_seconds() {
+        assert_eq!(parse_time("8345"), Some(8345));
+        assert_eq!(parse_time(" 1:23.45 "), Some(8345));
+        assert_eq!(parse_time("1:23"), Some(8300));
+        assert_eq!(parse_time("83.4"), Some(8340));
+        assert_eq!(parse_time("0:05.07"), Some(507));
+        assert_eq!(parse_time("1:23.456"), None);
+        assert_eq!(parse_time("a"), None);
+        assert_eq!(parse_time(""), None);
+        assert_eq!(parse_time("1:"), None);
+        assert_eq!(parse_time("99999999999"), None);
+        assert_eq!(clock(8345), "1:23.45");
+        assert_eq!(clock(507), "0:05.07");
+        assert_eq!(parse_time(&clock(123_456)), Some(123_456));
+    }
 
     fn parse(text: &str) -> Result<StageTimes, String> {
         let raw: Raw = toml::from_str(text).map_err(|e| e.to_string())?;
