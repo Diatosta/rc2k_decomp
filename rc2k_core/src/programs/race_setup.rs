@@ -1,0 +1,532 @@
+//! What a program-started race (`Action::StartRace`) asks of its cars beyond a rally and a car:
+//! a start state (damage gauges and tyre wear the car begins with), upgrade modifiers (bounded
+//! multipliers on a closed list of the car's figures) and the field of rivals the race ranks the
+//! player against. Pure rules: the limits, the validation with its reasons, the figures the game
+//! applies, and the record a replay keeps of what changes the play.
+//!
+//! Every limit is the game's: a gauge runs 0 to 100 as the damage model holds it, a modifier
+//! stays within 20 % below and 25 % above the car as it is (`MODIFIER_RANGE`), the field is up to
+//! `MAX_OPPONENTS` of the game's own cars. What cannot be applied is refused with the reason.
+
+use crate::race::snapshot::{GAUGES, TYRE_GAUGES};
+use rc2k_program::action::{Modifiers, Opponents, StartState};
+use rc2k_program::limits::{DAMAGE_GAUGES, MAX_OPPONENTS, MAX_SKILL, MODIFIER_NEUTRAL, WHEELS};
+use std::ops::RangeInclusive;
+
+/// The highest a damage gauge or a tyre's wear runs (the damage model's `gauge_top`).
+pub const GAUGE_TOP: u32 = 100;
+
+/// What a modifier may be, in thousandths of the car's own figure: a fifth less to a quarter
+/// more. Wider would make a race no longer the game's race, whatever the car.
+pub const MODIFIER_RANGE: RangeInclusive<u16> = 800..=1250;
+
+/// The cars a rival may drive: the game's own 34 (a mod's car has no place in a rival's row).
+pub const RIVAL_CARS: usize = 34;
+
+/// The longest a rival's time is (a day, in hundredths of a second): the rows past the field's
+/// size are given it, so that no player's time ranks behind them.
+pub const ABSENT_RIVAL_TIME: u32 = 8_640_000;
+
+/// The rows of the table of rivals (`physics::splits::RIVALS`).
+pub const RIVAL_ROWS: usize = 90;
+
+/// The multipliers of one car, in thousandths, by the figure they change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Boosts {
+    /// The engine's torque.
+    pub power: u16,
+    /// Both grips (driving and sideways).
+    pub grip: u16,
+    /// The brakes' force and the handbrake's.
+    pub brakes: u16,
+}
+
+impl Boosts {
+    pub const NEUTRAL: Boosts = Boosts {
+        power: MODIFIER_NEUTRAL,
+        grip: MODIFIER_NEUTRAL,
+        brakes: MODIFIER_NEUTRAL,
+    };
+
+    pub fn is_neutral(&self) -> bool {
+        *self == Self::NEUTRAL
+    }
+
+    /// `figure` times `thousandths` over a thousand, in double precision and rounded once to a
+    /// float: the same on every machine.
+    pub fn scale(figure: f32, thousandths: u16) -> f32 {
+        (f64::from(figure) * f64::from(thousandths) / 1000.0) as f32
+    }
+}
+
+/// The boosts the modifiers ask for. Refused: a figure outside `MODIFIER_RANGE`, and the two the
+/// game has no figure for (the car's mass is not one of its spec's; damage is not scaled per car).
+pub fn boosts_of(m: &Modifiers) -> Result<Boosts, String> {
+    for (name, value) in [("power", m.power), ("grip", m.grip), ("brakes", m.brakes)] {
+        if !MODIFIER_RANGE.contains(&value) {
+            return Err(format!(
+                "a {name} modifier of {value}: it may be {} to {} (a thousand is the car as it is)",
+                MODIFIER_RANGE.start(),
+                MODIFIER_RANGE.end()
+            ));
+        }
+    }
+    for (name, value) in [("mass", m.mass), ("durability", m.durability)] {
+        if value != MODIFIER_NEUTRAL {
+            return Err(format!(
+                "a {name} modifier of {value}: the game has no {name} figure to change yet, leave it at {MODIFIER_NEUTRAL}"
+            ));
+        }
+    }
+    Ok(Boosts {
+        power: m.power,
+        grip: m.grip,
+        brakes: m.brakes,
+    })
+}
+
+/// The gauges a start state sets, as (the gauge's place among the 51, its value). Refused: a
+/// gauge above `GAUGE_TOP`, a tyre's wear above it, tyre wear that disagrees with the tyre gauges
+/// of the damage list.
+pub fn start_gauges(state: &StartState) -> Result<Vec<(usize, u32)>, String> {
+    let mut set: Vec<(usize, u32)> = Vec::new();
+    if !state.damage.is_empty() {
+        if state.damage.len() != DAMAGE_GAUGES {
+            return Err(format!(
+                "{} damage gauges, not {DAMAGE_GAUGES}",
+                state.damage.len()
+            ));
+        }
+        for (k, &value) in state.damage.iter().enumerate() {
+            if value > GAUGE_TOP {
+                return Err(format!(
+                    "the gauge {} at {value}: a gauge runs 0 to {GAUGE_TOP}",
+                    GAUGES[k].name
+                ));
+            }
+            set.push((k, value));
+        }
+    }
+    if let Some(wear) = state.tyre_wear {
+        for (n, &w) in wear.iter().enumerate() {
+            if u32::from(w) > GAUGE_TOP {
+                return Err(format!("a tyre's wear of {w}: it runs 0 to {GAUGE_TOP}"));
+            }
+            let place = TYRE_GAUGES.start + n;
+            match set.iter_mut().find(|(k, _)| *k == place) {
+                Some((_, value)) if *value != u32::from(w) => {
+                    return Err(format!(
+                        "tyre {} is {} in the damage list and {w} in the tyre wear: say it once",
+                        n + 1,
+                        value
+                    ));
+                }
+                Some(_) => {}
+                None => set.push((place, u32::from(w))),
+            }
+        }
+        // The overall tyre gauge is the mean of the four unless the damage list gave it.
+        let overall = TYRE_GAUGES.end;
+        if !set.iter().any(|(k, _)| *k == overall) {
+            let mean = wear.iter().map(|&w| u32::from(w)).sum::<u32>() / WHEELS as u32;
+            set.push((overall, mean));
+        }
+    }
+    set.sort_unstable();
+    Ok(set)
+}
+
+/// The field a race ranks the player against: the cars (by their number) and the skill.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Field {
+    pub cars: Vec<u32>,
+    pub skill: u8,
+}
+
+/// The field `opponents` ask for, their cars given as numbers by `number_of` (None: the car is
+/// not there). Refused: no rival or too many, a skill past `MAX_SKILL`, a car that is not one of
+/// the game's own.
+pub fn field_of(
+    opponents: &Opponents,
+    number_of: impl Fn(&str) -> Option<usize>,
+) -> Result<Field, String> {
+    if opponents.cars.is_empty() || opponents.cars.len() > MAX_OPPONENTS {
+        return Err(format!(
+            "{} opponents, not 1 to {MAX_OPPONENTS}",
+            opponents.cars.len()
+        ));
+    }
+    if opponents.skill > MAX_SKILL {
+        return Err(format!(
+            "an opponents' skill of {}, not 0 to {MAX_SKILL}",
+            opponents.skill
+        ));
+    }
+    let mut cars = Vec::new();
+    for id in &opponents.cars {
+        let number =
+            number_of(id).ok_or_else(|| format!("the opponent's car {id:?} is not there"))?;
+        if number >= RIVAL_CARS {
+            return Err(format!(
+                "the opponent's car {id:?} is a mod's: a rival drives one of the game's {RIVAL_CARS} cars"
+            ));
+        }
+        cars.push(number as u32);
+    }
+    Ok(Field {
+        cars,
+        skill: opponents.skill,
+    })
+}
+
+/// The finish times, in hundredths of a second, of the field's rivals on a stage whose four
+/// classes' times are `classes` (the fastest first): the first rival's time lies from the
+/// slowest class's (skill 0) to the fastest class's (`MAX_SKILL`), the next ones a twelfth of it
+/// further each, as the game spaces its own computer drivers.
+pub fn rival_times(field: &Field, classes: [u32; 4]) -> Vec<u32> {
+    let (fastest, slowest) = (
+        u64::from(classes.iter().copied().min().unwrap_or(0)),
+        u64::from(classes.iter().copied().max().unwrap_or(0)),
+    );
+    let skill = u64::from(field.skill.min(MAX_SKILL));
+    let first = slowest - (slowest - fastest) * skill / u64::from(MAX_SKILL);
+    let gap = (first / 12).max(1);
+    (0..field.cars.len() as u64)
+        .map(|n| (first + n * gap).min(u64::from(ABSENT_RIVAL_TIME - 1)) as u32)
+        .collect()
+}
+
+/// What one player's car is given.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CarSetup {
+    pub boosts: Boosts,
+    /// The gauges the car starts with, by their place among the 51 (none: as the game has them).
+    pub start: Vec<(usize, u32)>,
+}
+
+/// Everything a program-started race asks of its cars and its field, checked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RaceSetup {
+    /// What the program called the race, told back in its events.
+    pub token: u64,
+    /// One per player.
+    pub cars: Vec<CarSetup>,
+    pub field: Option<Field>,
+}
+
+impl RaceSetup {
+    /// Whether the race is the game's own race of its rally: nothing about the cars or the field
+    /// is changed, so its times are the game's records' times. Any other race's are not kept
+    /// there (the program has them in the results).
+    pub fn is_plain(&self) -> bool {
+        self.field.is_none()
+            && self
+                .cars
+                .iter()
+                .all(|c| c.boosts.is_neutral() && c.start.is_empty())
+    }
+
+    /// What a replay of the race keeps.
+    pub fn play_record(&self) -> PlayRecord {
+        PlayRecord {
+            boosts: self.cars.iter().map(|c| c.boosts).collect(),
+        }
+    }
+}
+
+/// What changes the play of a race, which a replay keeps to play it as it was: each car's boosts.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PlayRecord {
+    pub boosts: Vec<Boosts>,
+}
+
+const RECORD_VERSION: u32 = 1;
+
+impl PlayRecord {
+    /// Whether any car is changed (a race with none is recorded as it always was).
+    pub fn changes_play(&self) -> bool {
+        self.boosts.iter().any(|b| !b.is_neutral())
+    }
+
+    /// The record's bytes: a version, the number of cars and the three boosts of each.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut out = RECORD_VERSION.to_le_bytes().to_vec();
+        out.extend((self.boosts.len() as u32).to_le_bytes());
+        for b in &self.boosts {
+            for v in [b.power, b.grip, b.brakes] {
+                out.extend(v.to_le_bytes());
+            }
+        }
+        out
+    }
+
+    /// The record from its bytes; None when it is not one this game reads (a version it does not
+    /// know, a number of cars past the race's, a boost outside `MODIFIER_RANGE`): the replay is
+    /// then refused rather than played with other figures.
+    pub fn from_bytes(bytes: &[u8]) -> Option<PlayRecord> {
+        let word = |at: usize| Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
+        if word(0)? != RECORD_VERSION {
+            return None;
+        }
+        let n = word(4)? as usize;
+        if n > rc2k_program::limits::MAX_HUD_CARS || bytes.len() != 8 + 6 * n {
+            return None;
+        }
+        let mut boosts = Vec::new();
+        for k in 0..n {
+            let v = |m: usize| {
+                let at = 8 + 6 * k + 2 * m;
+                Some(u16::from_le_bytes(bytes.get(at..at + 2)?.try_into().ok()?))
+            };
+            let b = Boosts {
+                power: v(0)?,
+                grip: v(1)?,
+                brakes: v(2)?,
+            };
+            if [b.power, b.grip, b.brakes]
+                .iter()
+                .any(|m| !MODIFIER_RANGE.contains(m))
+            {
+                return None;
+            }
+            boosts.push(b);
+        }
+        Some(PlayRecord { boosts })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn modifiers() -> Modifiers {
+        Modifiers::NEUTRAL
+    }
+
+    #[test]
+    fn modifiers_stay_in_their_range_and_the_unsupported_two_stay_neutral() {
+        let ok = Modifiers {
+            power: 1250,
+            grip: 800,
+            brakes: 1100,
+            ..modifiers()
+        };
+        assert_eq!(
+            boosts_of(&ok).unwrap(),
+            Boosts {
+                power: 1250,
+                grip: 800,
+                brakes: 1100
+            }
+        );
+        assert!(boosts_of(&modifiers()).unwrap().is_neutral());
+        for (what, m) in [
+            (
+                "power",
+                Modifiers {
+                    power: 1251,
+                    ..modifiers()
+                },
+            ),
+            (
+                "grip",
+                Modifiers {
+                    grip: 799,
+                    ..modifiers()
+                },
+            ),
+            (
+                "brakes",
+                Modifiers {
+                    brakes: 4000,
+                    ..modifiers()
+                },
+            ),
+            (
+                "mass",
+                Modifiers {
+                    mass: 900,
+                    ..modifiers()
+                },
+            ),
+            (
+                "durability",
+                Modifiers {
+                    durability: 1100,
+                    ..modifiers()
+                },
+            ),
+        ] {
+            let why = boosts_of(&m).unwrap_err();
+            assert!(why.contains(what), "{why}");
+        }
+    }
+
+    #[test]
+    fn a_boost_scales_in_double_precision_and_rounds_once() {
+        assert_eq!(Boosts::scale(2.0, 1250), 2.5);
+        assert_eq!(Boosts::scale(1.0, 1000), 1.0);
+        assert_eq!(Boosts::scale(0.5, 800), 0.4);
+    }
+
+    #[test]
+    fn a_start_state_sets_gauges_within_the_game_s_range() {
+        let mut damage = vec![0; DAMAGE_GAUGES];
+        damage[7] = 40;
+        let state = StartState {
+            damage,
+            tyre_wear: None,
+        };
+        let set = start_gauges(&state).unwrap();
+        assert_eq!(set.len(), DAMAGE_GAUGES);
+        assert!(set.contains(&(7, 40)));
+        let mut high = state.clone();
+        high.damage[9] = 101;
+        assert!(start_gauges(&high).unwrap_err().contains("turbo"));
+        let short = StartState {
+            damage: vec![0; 3],
+            tyre_wear: None,
+        };
+        assert!(
+            start_gauges(&short)
+                .unwrap_err()
+                .contains("3 damage gauges")
+        );
+    }
+
+    #[test]
+    fn tyre_wear_alone_sets_the_four_tyres_and_their_mean() {
+        let state = StartState {
+            damage: Vec::new(),
+            tyre_wear: Some([10, 20, 30, 41]),
+        };
+        let set = start_gauges(&state).unwrap();
+        assert_eq!(set, vec![(46, 10), (47, 20), (48, 30), (49, 41), (50, 25)]);
+        let too_worn = StartState {
+            damage: Vec::new(),
+            tyre_wear: Some([0, 0, 0, 101]),
+        };
+        assert!(start_gauges(&too_worn).is_err());
+    }
+
+    #[test]
+    fn tyre_wear_and_the_damage_list_may_not_disagree() {
+        let mut damage = vec![0; DAMAGE_GAUGES];
+        damage[46] = 5;
+        let clash = StartState {
+            damage: damage.clone(),
+            tyre_wear: Some([6, 0, 0, 0]),
+        };
+        assert!(start_gauges(&clash).unwrap_err().contains("tyre 1"));
+        let same = StartState {
+            damage,
+            tyre_wear: Some([5, 0, 0, 0]),
+        };
+        assert!(start_gauges(&same).is_ok());
+    }
+
+    fn numbers(id: &str) -> Option<usize> {
+        id.strip_prefix("game:")?.parse().ok()
+    }
+
+    #[test]
+    fn a_field_is_one_to_seven_of_the_games_cars_with_a_skill() {
+        let field = field_of(
+            &Opponents {
+                cars: vec!["game:3".into(), "game:21".into()],
+                skill: 80,
+            },
+            numbers,
+        )
+        .unwrap();
+        assert_eq!(field.cars, [3, 21]);
+        for (why, o) in [
+            (
+                "1 to 7",
+                Opponents {
+                    cars: vec![],
+                    skill: 1,
+                },
+            ),
+            (
+                "1 to 7",
+                Opponents {
+                    cars: vec!["game:1".into(); 8],
+                    skill: 1,
+                },
+            ),
+            (
+                "skill",
+                Opponents {
+                    cars: vec!["game:1".into()],
+                    skill: 101,
+                },
+            ),
+            (
+                "not there",
+                Opponents {
+                    cars: vec!["x".into()],
+                    skill: 1,
+                },
+            ),
+            (
+                "mod's",
+                Opponents {
+                    cars: vec!["game:34".into()],
+                    skill: 1,
+                },
+            ),
+        ] {
+            let e = field_of(&o, numbers).unwrap_err();
+            assert!(e.contains(why), "{e}");
+        }
+    }
+
+    #[test]
+    fn rivals_are_faster_with_more_skill_and_spaced_by_a_twelfth() {
+        let classes = [5000, 5200, 5400, 5600];
+        let field = |skill| Field {
+            cars: vec![1, 2, 3],
+            skill,
+        };
+        assert_eq!(rival_times(&field(100), classes), [5000, 5416, 5832]);
+        assert_eq!(rival_times(&field(0), classes), [5600, 6066, 6532]);
+        let mid = rival_times(&field(50), classes);
+        assert_eq!(mid[0], 5300);
+        assert!(mid.windows(2).all(|w| w[0] < w[1]));
+    }
+
+    #[test]
+    fn the_play_record_round_trips_and_a_damaged_one_is_refused() {
+        let record = PlayRecord {
+            boosts: vec![
+                Boosts {
+                    power: 1100,
+                    grip: 900,
+                    brakes: 1000,
+                },
+                Boosts::NEUTRAL,
+            ],
+        };
+        assert!(record.changes_play());
+        assert!(
+            !PlayRecord {
+                boosts: vec![Boosts::NEUTRAL]
+            }
+            .changes_play()
+        );
+        let bytes = record.to_bytes();
+        assert_eq!(PlayRecord::from_bytes(&bytes), Some(record));
+        assert_eq!(PlayRecord::from_bytes(&bytes[..bytes.len() - 1]), None);
+        let mut other_version = bytes.clone();
+        other_version[0] = 2;
+        assert_eq!(PlayRecord::from_bytes(&other_version), None);
+        let mut wild = bytes.clone();
+        wild[8] = 0xFF;
+        wild[9] = 0xFF;
+        assert_eq!(PlayRecord::from_bytes(&wild), None);
+        let mut many = bytes;
+        many[4] = 200;
+        assert_eq!(PlayRecord::from_bytes(&many), None);
+    }
+}

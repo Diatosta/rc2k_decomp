@@ -677,6 +677,33 @@ const GAUGES: [(CarFloat, SettingWord); 43] = [
     (|c| &mut c.tyre_wears[3], |r| &mut r.wear[34]),
 ];
 
+/// A program's start state (gauges by their place among the 51 a HUD sees, as whole numbers)
+/// written into player `car`'s settings, where the race takes the car's damage and wear from.
+/// Only the gauges the game keeps from one race to the next have a settings word (the 43 of
+/// `GAUGES`); the heats, the brake fade, the dampers' wear and the failure flag are the race's
+/// own and start as it starts them.
+pub(crate) fn set_start_gauges(car: &mut RaceCar, writes: &[(usize, u32)]) {
+    use crate::physics::reset_car_grades::gauge_words;
+    // No gauge's float is this pattern (a NaN no write makes): it marks the places not written.
+    const UNWRITTEN: u32 = u32::MAX;
+    let mut scratch = Car::new();
+    {
+        let mut words = gauge_words(&mut scratch);
+        for word in &mut words {
+            word.set_bits(UNWRITTEN);
+        }
+        for &(place, value) in writes {
+            words[place].set_bits((value as f32).to_bits());
+        }
+    }
+    for (gauge, setting) in GAUGES {
+        let value = *gauge(&mut scratch);
+        if value.to_bits() != UNWRITTEN {
+            *setting(car) = value as u32;
+        }
+    }
+}
+
 /// The log names of the gauges in `GAUGES` (`[carN.name]`).
 const GAUGE_NAMES: [&str; 43] = [
     "dam_engine",

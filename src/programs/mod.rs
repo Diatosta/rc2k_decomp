@@ -35,6 +35,8 @@ pub(crate) mod interface;
 mod interface_tests;
 pub(crate) mod interpreter;
 pub(crate) mod menus;
+pub(crate) mod race_events;
+pub(crate) mod race_setup;
 #[cfg(test)]
 mod rebuild_test;
 pub(crate) mod runtime;

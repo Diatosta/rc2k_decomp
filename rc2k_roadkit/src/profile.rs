@@ -147,6 +147,16 @@ pub struct Alternates {
     pub wall: Vec<Vec<Alternate>>,
 }
 
+/// The dense layer of a stage's tree wall: the opaque faces behind its see-through ones, which the
+/// lowest row of a road's backdrop is laid in (what stands behind it is not seen through it).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dense {
+    /// The layer's commonest picture.
+    pub style: Style,
+    /// The layer's other pictures, which its columns take in turn.
+    pub alternates: Vec<Alternate>,
+}
+
 /// A picture of the road is one of its variants when this share of the faces under its
 /// checkpoints have it.
 const ROAD_ALTERNATE_LEAST: f64 = 0.25;
@@ -407,6 +417,8 @@ pub struct Profile {
     /// The faces stacked above the wall's first (its crown): each one's style and height.
     pub crown: Vec<(Style, f64)>,
     pub wall_left: f64,
+    /// The opaque layer the stage's tree wall has at and behind the wall, where it has one.
+    pub dense: Option<Dense>,
     /// How the land rises beside the ground's edge, before the wall: (metres from the edge, metres
     /// above the road), the middle of what both sides show, nearest first.
     pub shoulder: Vec<(f64, f64)>,
@@ -446,6 +458,23 @@ impl Profile {
                 self.wall_left
             )
         });
+        let dense = match (&self.dense, self.tree_wall()) {
+            (Some(d), _) => format!(
+                "dense layer {}, other pictures [{}]",
+                style(&d.style),
+                d.alternates
+                    .iter()
+                    .map(|a| format!("{}:{:.0}%", a.texture, a.share * 100.0))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            ),
+            (None, true) => {
+                "no dense layer found (a backdrop keeps the wall's pictures, and the land beyond it)"
+                    .to_string()
+            }
+            (None, false) => "no dense layer (no wall of trees)".to_string(),
+        };
+        let wall = format!("{wall}, {dense}");
         let rise: Vec<String> = self
             .shoulder
             .iter()
@@ -586,6 +615,7 @@ impl Profile {
         styles.extend(self.edge_cycle.iter_mut().flatten());
         styles.extend(self.wall.as_mut());
         styles.extend(self.crown.iter_mut().map(|c| &mut c.0));
+        styles.extend(self.dense.iter_mut().map(|d| &mut d.style));
         // The barriers the join's sides have (a fence, the tree wall behind it): their pictures
         // are the stage's own, in its table, like the rest.
         for side in &mut self.meeting.sides {
@@ -634,6 +664,7 @@ impl Profile {
             wall_total: 0.0,
             crown: Vec::new(),
             wall_left: 0.0,
+            dense: None,
             shoulder: vec![(1.0, 0.3)],
             ripple: 0.3,
             alternates: Alternates::default(),
@@ -869,6 +900,9 @@ fn measure_between(
     let mut wall_heights = Vec::new();
     let mut wall_lefts = Vec::new();
     let mut wall_faces: Vec<WallFace> = Vec::new();
+    // The tall faces of one side only (not two-sided, so not the see-through foliage) standing
+    // beside the route, with their metres from it: where a stage's tree wall has its opaque layer.
+    let mut dense_seen: Vec<(Sample, f64)> = Vec::new();
     // The places on the plan at the foot of the walls (the two lowest corners of each wall face):
     // the land's corners there carry the stage's baked shade. By side, the left's first.
     let mut foot_places: [HashSet<(i32, i32)>; 2] = [HashSet::new(), HashSet::new()];
@@ -993,6 +1027,9 @@ fn measure_between(
                 && span >= WALL_FACE_LEAST
             {
                 sample.5 = across(true);
+                if face[0] & TWO_SIDED == 0 && highest - lowest >= TREE_WALL_LEAST {
+                    dense_seen.push((sample, extent));
+                }
                 wall_styles.push(sample);
                 wall_heights.push(highest - lowest);
                 wall_lefts.push(extent);
@@ -1136,6 +1173,7 @@ fn measure_between(
         }
         foot
     });
+    let dense = wall.and_then(|_| dense_layer(&dense_seen, wall_place, &terrain));
     let ground_half = median(ground_extent)
         .unwrap_or(road_half + 2.0)
         .clamp(road_half + 1.0, GROUND_REACH);
@@ -1204,6 +1242,7 @@ fn measure_between(
         wall_total,
         crown,
         wall_left,
+        dense,
         shoulder,
         ripple,
         alternates: Alternates {
@@ -1263,7 +1302,38 @@ fn measure_between(
     let measured = measure_hills(&land, &all, &window, ground_half, hills_limit);
     let (ripple, lumps) = (profile.ripple, profile.land.roughness.unwrap_or(0.0));
     profile.hills = measured.beyond(|offset| land_spread(ripple, lumps, offset));
+    // Only a wall of trees has a backdrop to lay in it; behind a hedge or a low wall the tall
+    // faces are something else (a building, a rock face).
+    if !profile.tree_wall() {
+        profile.dense = None;
+    }
     Some(profile)
+}
+
+/// The kind bit of a face drawn from both sides: the see-through pictures of foliage.
+const TWO_SIDED: u8 = 0x08;
+
+/// The least faces of a stage's dense layer that make it one.
+const DENSE_FACES_LEAST: usize = 5;
+
+/// The dense layer of a tree wall: the opaque (one-sided) tall faces seen at the wall's place
+/// (`wall_place`, metres from the route) or behind it. None where there are too few of them, as
+/// where the stage's tree wall has only see-through faces.
+fn dense_layer(seen: &[(Sample, f64)], wall_place: Option<f64>, terrain: &Style) -> Option<Dense> {
+    let place = wall_place?;
+    let behind: Vec<&(Sample, f64)> = seen
+        .iter()
+        .filter(|(_, extent)| *extent >= place - MEET_WALL_BAND)
+        .collect();
+    if behind.len() < DENSE_FACES_LEAST {
+        return None;
+    }
+    let samples: Vec<Sample> = behind.iter().map(|d| d.0).collect();
+    let style = style_of(&samples, *terrain);
+    Some(Dense {
+        style,
+        alternates: alternates_of(&samples, &style),
+    })
 }
 
 /// A face of a wall seen beside the route.

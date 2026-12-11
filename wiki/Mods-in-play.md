@@ -155,6 +155,17 @@ keeps this for each of its stages; of its arcade levels the file keeps the score
 The game's own `hst.dat` and options are never touched by a mod's rally. The file is written with the
 game's other records.
 
+### Seeing a mod's records
+
+The info menu shows them. On **Best times**, the rally counter (the arrows by the rally's name) goes on
+past the game's six rallies to each rally of the mods in force, and the stage counter follows the rally's
+own stages (a rally of drives shows its drives); the two stage-set switches and the time trial / alternative
+switch work as for the game's rallies, and the stage's ten times and its record holder are those the rally
+keeps. On **Best scores**, the pages go on past the game's eleven with a page for each rally, named by it,
+that shows the rally's ten best arcade scores (a rally of drives shows those of its first level, the
+ones the file keeps). The keys and pad turn pages and rallies as they do on the game's. A rally is there only
+while its mod is in force; the game's own entries and their order do not change.
+
 ### The game's own records
 
 A mod **changes the game's own play** when it holds a behaviour file that is not a rally file, a file of

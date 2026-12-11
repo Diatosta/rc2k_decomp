@@ -94,10 +94,10 @@ in an output is refused.
 | `debug.section` | 6 | presentation | none | the Teleport tab |
 | `profile.loaded` | 16 | presentation | none | never |
 | `profile.closing` | 17 | presentation | none | never |
-| `race.started` | 18 | presentation | none | never |
-| `stage.finished` | 19 | presentation | none | never |
-| `race.finished` | 20 | presentation | none | never |
-| `rally.finished` | 21 | presentation | none | never |
+| `race.started` | 18 | presentation | none | before each race loads (any mode) |
+| `stage.finished` | 19 | presentation | none | after every race, each stage of a championship included |
+| `race.finished` | 20 | presentation | none | after a race that is the whole event (single stage, time trial, arcade level) |
+| `rally.finished` | 21 | presentation | none | when a championship's finish is run |
 | `progress.changed` | 22 | presentation | none | never |
 | `course.build` | 64 | play | none | when a race or the editor builds a course |
 
@@ -112,9 +112,10 @@ What each is given and what it answers:
 | `hud.frame` | `HudFrameIn` | a draw list |
 | `debug.section` | `CourseIn` (the timed places, no cars) | a `DebugSection` |
 | `profile.loaded` | no input record is defined | an optional verb (notices: below) |
-| `stage.finished`, `race.finished` | no input record is defined | an optional verb (notices) |
-| `rally.finished`, `progress.changed` | no input record is defined | an optional verb (notices) |
-| `profile.closing`, `race.started` | no input record is defined | nothing |
+| `stage.finished`, `race.finished`, `rally.finished` | `ResultsIn`: the race's `RaceResults` (below) | an optional verb (notices) |
+| `progress.changed` | no input record is defined; the game does not send it yet | an optional verb (notices) |
+| `race.started` | `StartedIn { token }` | nothing |
+| `profile.closing` | no input record is defined | nothing |
 | `course.build` | the build's input | a course |
 
 `course.build` belongs to the other kind of program, the course builder
@@ -173,7 +174,7 @@ A pick (`menu.pick`, `page.event`) answers with one verb. The closed list:
 | `ClosePage` | From `menu.pick`: nothing happens (no page is open). |
 | `OpenModSettings` | Yes: the mod's own settings page. |
 | `SetOwnSetting { name, value }` | Yes. |
-| `StartRace(spec)` | In part: a rally by its id, in the single rally or the time trial, with the cars named (below). |
+| `StartRace(spec)` | In part: a rally by its id, in the single rally or the time trial, with the cars named, a start state, modifiers and opponents (below). |
 | `OpenEditor { mode, target }` | Yes, in builds that have the stage editor (below). |
 
 What the game refuses (the verb is not carried out, a line goes to the log and the program is stopped with a notice):
@@ -209,12 +210,66 @@ is the race the program described; anything else is refused with its reason, nev
 | Course | `CourseRef::Rally(id)`, a rally of the game (`game:N`) or of a mod (`modid:name`) | a stage, a list of stages, a course source: "only a rally can be started by its id so far ..."; an id that is not there; a rally the mode does not list |
 | Players | 1 to 4 in the single rally, 1 or 2 in the time trial | "N players: the mode has 1 to M" |
 | A player's car | a car id, or empty for the player's own choice | "the car ... is not there" |
-| Set-up, modifiers, start state | left empty, neutral, none | "a car's set-up is not applied yet" (and the like) |
-| Conditions, opponents, rules | left at their defaults | "the weather, time of day, surface and laps are not applied yet", "the opponents are not applied yet", "the rules are not applied yet" |
+| Set-up | left empty | "a car's set-up is not applied yet" |
+| Modifiers | `power`, `grip`, `brakes` from 800 to 1250 (thousandths of the car's own figure, 1000 is as it is); `mass` and `durability` stay 1000 | "player 1: a power modifier of N: it may be 800 to 1250 ...", "a mass modifier of N: the game has no mass figure to change yet ..." |
+| Start state | the gauges and the tyres' wear the car starts with (below) | "the gauge G at N: a gauge runs 0 to 100", "tyre 1 is 5 in the damage list and 6 in the tyre wear: say it once" |
+| Opponents | 1 to 7 of the game's own cars and a skill 0 to 100 (below) | "N opponents, not 1 to 7", "an opponents' skill of N", "the opponent's car ... is a mod's: ..." |
+| Conditions, rules | left at their defaults | "the weather, time of day, surface and laps are not applied yet", "the rules are not applied yet" |
 | Records key | empty, or the rally's own | "the records key ... is not the rally's own (...)" |
+
+### Start state, modifiers and opponents
+
+**Start state.** `StartState { damage, tyre_wear }`: `damage` is empty or the 51 gauges in the order of
+`rc2k_core::race::snapshot::GAUGES` (the same order the HUD's damage input and the results use), each 0 to 100;
+`tyre_wear` is the four tyres' wear (0 to 100), with the overall tyre gauge the mean of them. The two may both name a
+tyre, but not differently. A gauge the game does not keep from one race to the next (the heats, the brake fade, the
+dampers' wear, the failure flag, the neutral gear) has nothing to set and starts as the race starts it; the results'
+damage list can therefore be handed straight back as the next start state. The gauges are the player's record's,
+set after the game's own repair, so a start state is what the car begins with whatever the service area did.
+
+**Modifiers.** Each of `power` (the engine's torque), `grip` (driving and sideways grip) and `brakes` (the brakes'
+force and the handbrake's) is a multiplier in thousandths, 800 to 1250, applied to the car's figures every physics
+step of that player's car; `mass` and `durability` have no figure in the game's car spec to change, so anything but
+1000 is refused. The multipliers are kept in the race's replay (a `PLAY` section; a file that has one has the
+modded version number, so a program that does not know it refuses it) and a replay plays with them whether or not
+the program is there.
+
+**Opponents.** `Opponents { cars, skill }`: the rivals the player's time is ranked against at every split (the
+single rally's and the time trial's own place-among-rivals display), 1 to 7, each driving one of the game's 34 cars.
+The first rival's finish time lies from the stage's slowest class time (skill 0) to its fastest (skill 100), the
+next ones a twelfth of it further each; the table's other rows are given a day's time, so no player ranks behind them.
+The table is kept in the replay as it always was.
+
+**Records.** A race with a modifier, a start state or opponents is not the game's race of its rally: its time is not
+entered in the stage's best times (a line says so in the log). The program has the time in the results.
 
 The race starts at the rally's first stage, through the menus' own flow, as the command line's `--mode`, `--stage`
 and `--car` start one: its records and its replay come out as any race's.
+
+## Race events
+
+`race.started` is called as a race is about to load, with `StartedIn { token }` (`rc2k_program::results`): the token
+the program gave `StartRace`, 0 for a race the player started in the menus. Every program that registered gets it.
+`stage.finished` follows every race when it is over, `race.finished` too for a race that is the whole event (a
+single stage, a time trial, an arcade level), `rally.finished` when a championship's finish is run. The three take
+`ResultsIn { results }`:
+
+| Field | Meaning |
+| --- | --- |
+| `outcome` | the first car's: `Finished` (crossed the line), `Quit` (the player left), `Retired` (no result, stood still too long), `CrashedOut` (no result, a drive train gauge at its top) |
+| `token` | the race's token |
+| per car: `position` | the place among the cars that finished by time, 1 first; 0 for a car that did not finish (and for every car of a rally) |
+| `total_ms`, `splits` | the time and the times at the splits passed, in milliseconds; 0 for a car that did not finish |
+| `retirement` | 0, 1 (stood still) or 2 (broken) |
+| `damage`, `tyre_wear` | the 51 gauges (whole numbers) and the four tyres, as the race left them; a rally's are 0 |
+| `penalty_ms`, `points` | 0: penalties are in the time, the game keeps no points per stage |
+
+The answer may be `Nothing` or `ShowMessage`; `OpenPage` is refused ("which a notice cannot do yet"). Events are not
+input to a race or a replay: what a program says here cannot change a race, and a replay never calls one. A program
+that returns something the checks refuse is stopped as for any event. `progress.changed` is not sent yet.
+
+`tools/programs/career_probe` is a small program that starts a race with a start state, modifiers and two rivals
+from an entry on the mods page and shows the results message.
 
 ## Pages
 

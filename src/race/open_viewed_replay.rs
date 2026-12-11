@@ -149,6 +149,16 @@ pub fn open_viewed_replay(
         };
         replay.v2().lock().ext = Some(extension);
     }
+    // A race a program changed the cars of plays with the same changes (none for any other).
+    crate::programs::race_setup::replay_opened(
+        replay
+            .v2()
+            .lock()
+            .ext
+            .as_ref()
+            .and_then(|e| e.play.clone())
+            .as_ref(),
+    );
     // The mods the replay was made with must be installed as they were: it plays with exactly those.
     let made_with = replay
         .v2()
