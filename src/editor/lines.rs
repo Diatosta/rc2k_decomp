@@ -129,6 +129,10 @@ pub struct LineTool {
     pub kind_chosen: bool,
     /// The roads worked out for the lines tied to them, and the drag of a handle.
     pub tie: super::lines_tie_ui::TieTool,
+    /// The side-on height strip's handle being dragged.
+    pub strip: super::height_strip::StripState,
+    /// What the editor offers for a refusal about heights.
+    pub offers: super::height_offer::OfferCache,
     /// The ground, as the course was when it was found.
     ground: Option<(u32, Arc<Ground>)>,
     /// The ground's corners and edges for a line that snaps to them: the course's revision and the
@@ -698,6 +702,7 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
     drop(list);
     super::line_grab::draw(ui, screen, editor);
     super::lines_tie_ui::draw(ui, screen, editor);
+    super::height_offer::window(ui, editor);
 }
 
 /// The window's pixels the mouse must be within to take a point or a curve.
@@ -922,6 +927,9 @@ pub(super) fn click(editor: &mut Editor, screen: &Screen, at: [f32; 2], font: f3
             said = line_tool::put_point(line, selected, point, inside);
         });
         editor.message = said;
+        if inside.is_none() {
+            super::lines_tie_ui::ask_if_beside(editor);
+        }
         return;
     }
     let id = line_tool::next_id(editor.session.lines());
@@ -1230,6 +1238,8 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
         line.label(),
         super::words::count(line.points.len(), "point")
     ));
+    // A wall or a row of poles beside a road is most often tied to it: the way to is at the top.
+    super::lines_tie_ui::tie_buttons(ui, editor, &line);
     // On a road the chosen point's block, the part used most, comes before the line's own settings.
     let road = matches!(line.spec, Spec::Road(_));
     if road && line.tie.is_none() {

@@ -98,6 +98,7 @@ pub(super) fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
     }
     if road {
         bump_options(ui, editor, line, &chosen);
+        super::super::height_strip::strip(ui, editor, line);
     }
     if let (Spec::Road(settings), [k]) = (line.spec, chosen.as_slice()) {
         side_road_options(ui, editor, line, settings, *k);
@@ -285,15 +286,15 @@ pub(super) fn bump_options(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[
     let p = line.points[first];
     let mut slope = !p.bump;
     ui.new_line();
-    if ui.checkbox("Slope to the next##pointslope", &mut slope) {
+    if ui.checkbox("Part of the road's long slope##pointslope", &mut slope) {
         edit(editor, |l, s| line_tool::set_bump(l, s, !slope));
     }
     if ui.is_item_hovered() {
         crate::editor::hint::tip(
             ui,
             "On: the road runs smoothly through this height to the next points that fix one (the \
-             line's ends are at the flat ground). Off (a bump): the height eases back to what the \
-             road would have without it, over the reach each side.",
+             line's ends are at the flat ground). Off: a bump here only: the height eases back to \
+             what the road would have without it, over the reach each side.",
         );
     }
     if slope {

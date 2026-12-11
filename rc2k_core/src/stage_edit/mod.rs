@@ -20,6 +20,7 @@ pub mod dropper;
 pub mod edits;
 pub mod gaps;
 pub mod handle;
+pub mod height_fix;
 pub mod image;
 pub mod inset;
 pub mod junction_place;
