@@ -822,6 +822,7 @@ mod tests {
         .unwrap();
         let mut rally = table([Direction::Forward; STAGES]).rally;
         rally.stages[0].mod_stage = Some(ModStage {
+            length_from_route: false,
             content_id: def.content_id(&mod_id),
             def,
             fingerprint: Fingerprint(1),

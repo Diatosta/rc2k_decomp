@@ -456,7 +456,15 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
                         made.def.base_course,
                         target,
                         Some(made.content_id.mod_id.to_string()),
-                        made.def.details.clone(),
+                        // A length that is the route's is no setting of the stage's own.
+                        rc2k_core::mods::stage::StageDetails {
+                            length_m: made
+                                .def
+                                .details
+                                .length_m
+                                .filter(|_| !made.length_from_route),
+                            ..made.def.details.clone()
+                        },
                     )
                 }
             };

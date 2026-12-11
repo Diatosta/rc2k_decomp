@@ -192,6 +192,7 @@ mod tests {
         let id: rc2k_core::mods::id::ModId = "flats".parse().unwrap();
         let def = StageDef::parse(&id, "flat", "name = \"Flat\"\nbase = 41\n").unwrap();
         ModStage {
+            length_from_route: false,
             under: String::new(),
             content_id: def.content_id(&id),
             def,

@@ -82,7 +82,7 @@ refuses the stage (TOML's own words, for example `unknown field ...`), as does a
 | `name` | text | 1 to 28 characters, plain ASCII, no control characters | What the stage is called. |
 | `base` | number | one of the 36 course numbers above | The game stage it is driven as. |
 | `description` | text | 1 to 400 characters; `\n` is a line break | The stage page's text. |
-| `length_m` | number | 100 to 500000 | The page's length, in metres (the page shows the player's units). |
+| `length_m` | number | 100 to 500000 | The page's length, in metres (the page shows the player's units). Left out, it is the stage's own route, measured from the start line to the finish (the figure the editor's "Use the route's length" gives), never the base stage's; a stage whose course has no timed route, or that a program builds, has the base's. Everything that follows the length follows it: the page's extension, the fitted class times, the total, the rivals' times and the arcade's clock. |
 | `surfaces` | four numbers | each 0 to 100, adding up to 100 | Per cent of tarmac, gravel, mud and snow. Left out, the page shows the shares of the stage's own route (below), not the base stage's. |
 | `temperature` | number | -40 to 60 | The page's temperature, degrees Celsius. |
 | `start` | text | `"H:MM"`, hours 0-23, minutes 0-59 | The time of day it starts at (the page's times follow). |
@@ -110,8 +110,7 @@ duration = "0:25"
 A stage is driven as its base stage, and the computer drivers' times are the base stage's **fitted to the stage's
 length**: each of the base's four class times (the pace of each class of driver) is multiplied by `length_m` over the
 base's length. They make the stage's ten made-up best times (the lists of the single rally and the time trial: the first class time
-plus a slack of 4 minutes that is scaled by the length the same way) and are the computer drivers' stage times where a championship uses them. A stage that sets no `length_m` has the base's times as
-they are. The optional table `[times]` sets them by hand: the rivals by timed place, whose first ten rows are the stage's ten best
+plus a slack of 4 minutes that is scaled by the length the same way) and are the computer drivers' stage times where a championship uses them. A stage that sets no `length_m` is as long as its route, so its times are fitted to that. The optional table `[times]` sets them by hand: the rivals by timed place, whose first ten rows are the stage's ten best
 times (the finish time of a row and, in a time trial, the car's time against it at each timed place). **All times are in
 hundredths of a second** (a car's stage time: a 1657 m stage takes about 5400), each 100 to 8640000, and a row of times rises from
 one timed place to the next.

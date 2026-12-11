@@ -122,6 +122,12 @@ pub struct StageDetails {
 pub const LENGTH_M: std::ops::RangeInclusive<u32> = 100..=500_000;
 /// The coldest and the hottest temperature the page may show, in degrees Celsius.
 pub const TEMPERATURE: std::ops::RangeInclusive<i32> = -40..=60;
+/// The length a stage that sets no `length_m` has: its route's, from the start line to the finish
+/// (`metres`), rounded to whole metres and kept within `LENGTH_M`.
+pub fn route_length_m(metres: f64) -> u32 {
+    (metres.round().max(0.0) as u32).clamp(*LENGTH_M.start(), *LENGTH_M.end())
+}
+
 /// The fewest and the most minutes a stage's total time may be (under a day).
 pub const DURATION: std::ops::RangeInclusive<u32> = 1..=1439;
 /// The names of the four surfaces, in the order of `StageDetails::surfaces`.
@@ -549,6 +555,14 @@ mod tests {
         assert_eq!(s.details.description, None);
         let plain = StageDef::manifest_with("x", 41, &StageDetails::default());
         assert_eq!(plain, StageDef::manifest_text("x", 41));
+    }
+
+    #[test]
+    fn a_stage_with_no_length_has_its_routes_within_the_stage_range() {
+        assert_eq!(route_length_m(1968.947), 1969);
+        assert_eq!(route_length_m(12.0), 100);
+        assert_eq!(route_length_m(f64::MAX), 500_000);
+        assert_eq!(route_length_m(f64::NAN), 100);
     }
 
     #[test]

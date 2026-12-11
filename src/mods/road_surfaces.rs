@@ -100,3 +100,33 @@ pub fn of_stage(stage: &ModStage) -> Option<[u32; 4]> {
     known.push((key, shares));
     shares
 }
+
+/// The routes' lengths kept: a stage's key and its route's length in metres (none: no route, or
+/// the files do not read).
+static LENGTHS: Mutex<Vec<(String, Option<u32>)>> = Mutex::new(Vec::new());
+
+/// The length of the route of the stage `stage` as its folder holds it, from the start line to the
+/// finish, in metres: what a stage that sets no `length_m` is (rounded, at least the shortest
+/// length a stage may have). Kept while the mod is as it was; none when the stage has no course
+/// in a file (a program builds it) or the course has no timed route.
+pub fn route_length_of(stage: &ModStage) -> Option<u32> {
+    let key = format!("{}#{:?}", stage.content_id, stage.fingerprint);
+    let mut known = LENGTHS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((_, length)) = known.iter().find(|(kept, _)| *kept == key) {
+        return *length;
+    }
+    let length = super::stage_redirect::Selected::of(stage)
+        .read_file(rc2k_core::mods::stage::COURSE)
+        .and_then(|course| CourseImage::parse_file(&course).map_err(|e| e.0))
+        .ok()
+        .and_then(|(image, _)| rc2k_core::stage_edit::check::timing(&image))
+        .and_then(|ways| ways.last().copied())
+        .map(rc2k_core::mods::stage::route_length_m);
+    if known.len() == KEPT {
+        known.remove(0);
+    }
+    known.push((key, length));
+    length
+}

@@ -53,6 +53,9 @@ pub struct State {
     /// the course has no route on a road surface); they are what the surfaces are while the stage
     /// sets none.
     pub road: Option<[u32; 4]>,
+    /// The length of the stage's route in metres (none: no timed route yet): what the length is
+    /// while the stage sets none.
+    pub route: Option<u32>,
     /// Whether the surfaces are the stage's own setting even when they equal the road's (the
     /// stage's file sets them, or the player filled them from the road).
     pub surfaces_set: bool,
@@ -131,6 +134,7 @@ impl State {
             start: details.start.map_or_else(String::new, start_text),
             duration: details.duration.map_or_else(String::new, duration_text),
             road: None,
+            route: None,
             surfaces_set: details.surfaces.is_some(),
             class: std::array::from_fn(|k| {
                 details
@@ -169,7 +173,8 @@ impl State {
             }
         };
         fill(&mut self.description, &old.description, &base.description);
-        fill(&mut self.length, &old.length, &base.length);
+        let (length_was, length_now) = (self.basis_length(&old), self.basis_length(&base));
+        fill(&mut self.length, &length_was, &length_now);
         fill(&mut self.temperature, &old.temperature, &base.temperature);
         fill(&mut self.start, &old.start, &base.start);
         let (was, now) = (
@@ -206,6 +211,30 @@ impl State {
                     self.surfaces[k] = now[k].clone();
                 }
             }
+        }
+    }
+
+    /// The length the stage has when it sets none: its route's, else `base`'s.
+    fn basis_length(&self, base: &Base) -> String {
+        self.route
+            .map_or_else(|| base.length.clone(), |m| m.to_string())
+    }
+
+    /// The route's length `route` (the course changed): a length that was the route's (or the
+    /// base's, while there was no route) is the new one.
+    pub fn follow_route(&mut self, route: Option<u32>) {
+        if route == self.route {
+            return;
+        }
+        let Some((_, base)) = self.base.clone() else {
+            self.route = route;
+            return;
+        };
+        let was = self.basis_length(&base);
+        self.route = route;
+        let now = self.basis_length(&base);
+        if is_base(&self.length, &was) {
+            self.length = now;
         }
     }
 
@@ -297,8 +326,12 @@ impl State {
     pub fn details(&self) -> Result<StageDetails, String> {
         let description = self.setting(&self.description, |b| &b.description).trim();
         let description = (!description.is_empty()).then(|| description.to_owned());
+        let basis_length = self.base.as_ref().map(|(_, b)| self.basis_length(b));
         let length_m = number(
-            self.setting(&self.length, |b| &b.length),
+            match &basis_length {
+                Some(basis) if self.length.trim() == basis => "",
+                _ => &self.length,
+            },
             "Length",
             &LENGTH_M,
         )?;
@@ -468,12 +501,23 @@ pub(super) fn body(ui: &Ui, editor: &mut Editor) {
     let length = editor.details.description.chars().count();
     ui.text_disabled(format!("{length} of {MOST_DESCRIPTION_LEN} characters"));
     ui.separator();
+    let route = rc2k_core::stage_edit::check::timing(&editor.image)
+        .and_then(|ways| ways.last().copied())
+        .map(rc2k_core::mods::stage::route_length_m)
+        .filter(|_| own);
+    editor.details.follow_route(route);
+    let basis_length = basis.map(|b| editor.details.basis_length(b));
     field(
         ui,
         "Length (metres)",
         &mut editor.details.length,
-        basis.map(|b| b.length.as_str()),
+        basis_length.as_deref(),
     );
+    if route.is_some() {
+        ui.text_disabled(
+            "Left as it is, the length is the stage's route, from the start line to the finish.",
+        );
+    }
     field(
         ui,
         "Temperature (C)",
@@ -989,5 +1033,28 @@ mod tests {
         assert_eq!(state.details().unwrap().duration, Some(25));
         state.duration = "0:00".to_owned();
         assert!(state.details().unwrap_err().starts_with("Total: "));
+    }
+
+    #[test]
+    fn the_length_follows_the_route_until_it_is_typed() {
+        let mut state = State::of(&StageDetails::default());
+        state.follow_base(7, base("5000"));
+        assert_eq!(state.length, "5000");
+        state.follow_route(Some(1969));
+        assert_eq!(state.length, "1969");
+        assert_eq!(state.details().unwrap().length_m, None);
+        state.follow_route(Some(2100));
+        assert_eq!(state.length, "2100");
+        // Typed: kept when the route changes, and saved.
+        state.length = "3000".to_owned();
+        state.follow_route(Some(2200));
+        assert_eq!(state.length, "3000");
+        assert_eq!(state.details().unwrap().length_m, Some(3000));
+        // No route: the base's again.
+        let mut state = State::of(&StageDetails::default());
+        state.follow_base(7, base("5000"));
+        state.follow_route(Some(1969));
+        state.follow_route(None);
+        assert_eq!(state.length, "5000");
     }
 }
