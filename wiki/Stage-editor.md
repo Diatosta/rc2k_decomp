@@ -597,6 +597,7 @@ whole-stage view.
 | Command | Key | Does |
 | --- | --- | --- |
 | Frame the picked face | F | the camera in front of the picked face |
+| Show the problem | Shift+P | the camera at the place a refused road line is at fault |
 | Camera behind the car | C | puts the camera behind the car |
 | Place the car | P | click the ground or the road to put the car there; P or Escape leaves |
 | Fly faster | Keypad + | the next flying speed |
@@ -980,6 +981,8 @@ ford is marked with a blue circle and "ford", and the preview shows the water in
 sidewalks, the verges and the ground beside them laid over the stage where Apply would put them (the road grey, the verge and ground green, the sidewalk
 cream and the kerb orange); it is built again when a line or its settings change, which is when a point is let go (not while one is dragged). The **Preview before Apply**
 switch of the road line's panel turns it off; a line that cannot be built shows the reason there instead. A line that was applied and not changed has no preview: it is the stage.
+
+**Where a refusal is.** Every refusal of the road builder names its place: the line, how far along it and the points either side ("Road line 1 bends with a radius of 5.0 m, 943 m along it, between points 9 and 10: a bend needs the road's half width (4.0 m) and its sidewalk, plus 1 m"). In the view the place is a **red ring** with a short red stretch of the line round it, drawn over everything in every view, and the stretch of the preview's road at fault (15 m each side) is drawn red while the rest keeps its colours. The **Show the problem** button under the reason (also **Shift+P**, and a click on the red message in the status bar) puts the camera there: a top or other orthographic view keeps its direction and looks at the place, a perspective camera looks at it from a little above. The Messages window keeps the place with each such refusal and has a **Show the problem** button on its entry, so an old refusal can be shown again. (A click on the status bar's message opens the Messages window when the message has no place; right click opens it always.) A refusal about a junction names the road and the place along it; a bend-radius refusal names the point.
 
 **Secondary roads and junctions.** The first road line of a stage is its **main road**: the route, the timed places, the replay cameras, the map and the computer drivers'
 line are its. Every road line after it is a **secondary road**: the same road, verges and ground (and its own sections and sidewalks), laid beside the main road with **no route**.

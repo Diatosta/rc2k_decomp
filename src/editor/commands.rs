@@ -139,6 +139,8 @@ pub(super) fn why_not(editor: &Editor, cmd: Cmd) -> Option<String> {
             .picked_face()
             .is_none()
             .then(|| "no face is picked".to_owned()),
+        Cmd::ShowProblem => (!super::problem_spot::has_place(editor))
+            .then(|| "no refusal of a road line has a place to show".to_owned()),
         Cmd::PointBox => (editor.tool != Tool::Line)
             .then(|| "the Lines tool (4) has the road point's box".to_owned()),
         cmd => match op_of(cmd) {
@@ -257,6 +259,7 @@ pub(super) fn run(editor: &mut Editor, cmd: Cmd) {
         Cmd::WholeStage => editor.toggle_map(),
         Cmd::MapWindow => editor.overview_map.toggle(),
         Cmd::FrameFace => editor.look_at = editor.picked_face(),
+        Cmd::ShowProblem => super::problem_spot::show(editor),
         Cmd::BehindCar => editor.behind_car = true,
         Cmd::PlaceCar => super::place_car::toggle(editor),
         Cmd::FasterFlying => editor.step_speed(1),

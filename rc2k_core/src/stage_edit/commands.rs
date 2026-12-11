@@ -231,6 +231,7 @@ pub enum Cmd {
     WholeStage,
     MapWindow,
     FrameFace,
+    ShowProblem,
     BehindCar,
     PlaceCar,
     FasterFlying,
@@ -573,6 +574,13 @@ pub const TABLE: [Info; COUNT] = [
         Camera,
         Some(Chord::plain("F")),
         "the camera in front of the picked face",
+    ),
+    info(
+        Cmd::ShowProblem,
+        "Show the problem",
+        Camera,
+        Some(Chord::shift("P")),
+        "the camera at the place a refused road line is at fault",
     ),
     info(
         Cmd::BehindCar,

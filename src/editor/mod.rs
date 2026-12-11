@@ -104,6 +104,8 @@ mod road_preview;
 #[cfg(all(debug_ui, feature = "remote"))]
 mod probe;
 #[cfg(debug_ui)]
+mod problem_spot;
+#[cfg(debug_ui)]
 mod program;
 #[cfg(debug_ui)]
 mod reference_images;

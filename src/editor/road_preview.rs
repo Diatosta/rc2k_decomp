@@ -7,9 +7,11 @@
 use super::panel::Screen;
 use super::state::{Editor, Tool};
 use crate::platform::ffi::imgui::ui::Ui;
+use rc2k_core::stage_edit::EditError;
 use rc2k_core::stage_edit::image::{Point, is_drawn};
 use rc2k_core::stage_edit::lines::{Line, Spec};
 use rc2k_core::stage_edit::road_line::Band;
+use rc2k_core::stage_edit::trouble::Where;
 
 /// How much of its colour a face of the preview shows.
 const FILL: f32 = 0.62;
@@ -28,6 +30,10 @@ struct Piece {
     band: Band,
 }
 
+/// A face of the preview as it is drawn: its depth, its corners in the window, how lit it is, its
+/// band and whether it is in the stretch at fault.
+type Shown = (f64, Vec<[f32; 2]>, f32, Band, bool);
+
 /// The preview's state: whether it is on, and what was built for which line.
 pub struct Preview {
     pub on: bool,
@@ -36,6 +42,9 @@ pub struct Preview {
     pieces: Vec<Piece>,
     /// Why the roads as they are now cannot be previewed: the pieces are then the last that could.
     problem: Option<String>,
+    /// The place the problem (the preview's or Apply's refusal) is at: marked in every view, and the
+    /// stretch of road round it drawn in red.
+    place: Option<Where>,
 }
 
 impl Default for Preview {
@@ -45,6 +54,7 @@ impl Default for Preview {
             built_for: None,
             pieces: Vec::new(),
             problem: None,
+            place: None,
         }
     }
 }
@@ -53,6 +63,16 @@ impl Preview {
     /// Why the road line cannot be previewed, if it cannot (shown in the panel).
     pub fn problem(&self) -> Option<&str> {
         self.problem.as_deref()
+    }
+
+    /// The place on a road line the problem is at, when the refusal told one.
+    pub fn place(&self) -> Option<Where> {
+        self.place
+    }
+
+    /// Sets the place the problem is at (none when there is none or it is mended).
+    pub fn set_place(&mut self, place: Option<Where>) {
+        self.place = place;
     }
 }
 
@@ -113,7 +133,7 @@ pub(super) fn refresh(editor: &mut Editor) {
         return;
     }
     let pieces = match roads.iter().find_map(Line::problem) {
-        Some(why) => Err(why),
+        Some(why) => Err(EditError::new(why)),
         None => {
             let inputs = super::road_job::Inputs {
                 now: roads
@@ -164,8 +184,12 @@ pub(super) fn refresh(editor: &mut Editor) {
         Ok(pieces) => {
             preview.pieces = pieces;
             preview.problem = None;
+            preview.place = None;
         }
-        Err(why) => preview.problem = Some(why),
+        Err(why) => {
+            preview.problem = Some(why.0);
+            preview.place = why.1;
+        }
     }
 }
 
@@ -176,7 +200,8 @@ pub(super) fn draw(ui: &Ui, screen: &Screen, editor: &Editor) {
         return;
     }
     let display = ui.io().display_size();
-    let mut shown: Vec<(f64, Vec<[f32; 2]>, f32, Band)> = Vec::new();
+    let place = preview.place();
+    let mut shown: Vec<Shown> = Vec::new();
     for piece in &preview.pieces {
         let seen: Option<Vec<[f64; 3]>> = piece
             .corners
@@ -201,7 +226,9 @@ pub(super) fn draw(ui: &Ui, screen: &Screen, editor: &Editor) {
             continue;
         }
         let depth = seen.iter().map(|p| p[2]).sum::<f64>() / seen.len() as f64;
-        shown.push((depth, corners, shade(&seen), piece.band));
+        let red =
+            place.is_some_and(|place| super::problem_spot::in_stretch(&place, &piece.corners));
+        shown.push((depth, corners, shade(&seen), piece.band, red));
     }
     if shown.len() > MOST_DRAWN {
         shown.select_nth_unstable_by(MOST_DRAWN, |a, b| a.0.total_cmp(&b.0));
@@ -209,8 +236,17 @@ pub(super) fn draw(ui: &Ui, screen: &Screen, editor: &Editor) {
     }
     shown.sort_by(|a, b| b.0.total_cmp(&a.0));
     let list = ui.get_background_draw_list();
-    for (_, corners, light, band) in &shown {
-        let c = colour(*band);
+    for (_, corners, light, band, red) in &shown {
+        // The stretch of road at fault is red, the rest keeps the bands' colours.
+        let c = if *red {
+            [
+                super::problem_spot::RED[0],
+                super::problem_spot::RED[1],
+                super::problem_spot::RED[2],
+            ]
+        } else {
+            colour(*band)
+        };
         let fill = [c[0] * light, c[1] * light, c[2] * light, FILL];
         // A quadrilateral of the course is two triangles (0 1 2) and (1 3 2).
         if let [a, b, c2, d] = corners[..] {
