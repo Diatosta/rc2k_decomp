@@ -276,12 +276,23 @@ fn fields(ui: &Ui, editor: &mut Editor) {
             if let Some(metres) = slider(ui, &mut drag, "boxw", values.width, line_tool::slider_widths(), |m| m) {
                 edits.push(Edit::Width(metres));
             }
-            ui.text_disabled("Picture turn");
-            for strip in Strip::ALL {
-                if let Some(turn) =
-                    super::lines::turn_combo(ui, strip, values.turns.of(strip), "boxturn")
-                {
-                    edits.push(Edit::Turn(strip, turn));
+            // The picture turns by band, in one table of labels and combos.
+            if let Some(_table) = super::lines_over_ui::band(ui, "Picture turn") {
+                for (label, strip) in [
+                    ("Verge", Strip::Verge),
+                    ("Sidewalk", Strip::Sidewalk),
+                    ("Kerb", Strip::Kerb),
+                    ("Ground", Strip::Ground),
+                ] {
+                    if let Some(turn) = super::lines_over_ui::turn_row(
+                        ui,
+                        label,
+                        strip,
+                        values.turns.of(strip),
+                        "boxturn",
+                    ) {
+                        edits.push(Edit::Turn(strip, turn));
+                    }
                 }
             }
             if let Some(mut on) = values.split

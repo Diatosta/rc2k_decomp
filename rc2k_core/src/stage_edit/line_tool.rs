@@ -435,7 +435,7 @@ pub fn why_not_reversed(line: &Line) -> Option<String> {
     }
     if line.points.iter().any(|p| {
         p.section
-            .is_some_and(|s| !s.turns.is_default() || s.sidewalks.kerb_look.is_some())
+            .is_some_and(|s| !s.turns.is_default() || s.has_turned_walk_pictures())
     }) {
         return Some(
             "a section of the road turns its pictures against the road or has its own kerb picture, which would face the wrong way if the road were turned round: reset the pictures' turns first"
@@ -449,6 +449,7 @@ pub fn why_not_reversed(line: &Line) -> Option<String> {
 /// on the left are on the right.
 fn mirrored_section(mut s: RoadSection) -> RoadSection {
     std::mem::swap(&mut s.ground_left, &mut s.ground_right);
+    s.swap_sides();
     s.sidewalks.sides = match s.sidewalks.sides {
         Sides::Left => Sides::Right,
         Sides::Right => Sides::Left,

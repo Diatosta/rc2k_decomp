@@ -529,7 +529,7 @@ pub(super) struct Looks {
     pub sidewalk: [Look; 2],
     /// How the pictures of the verge, the sidewalk and the ground are turned against the road.
     pub verge_turn: PictureTurn,
-    pub sidewalk_turn: PictureTurn,
+    pub sidewalk_turn: [PictureTurn; 2],
     pub ground_turn: PictureTurn,
     /// How the pictures over the strips fade (a junction's faces take the opacity in the middle of
     /// the fade).
@@ -1288,7 +1288,9 @@ impl Hub {
                     let side = if leg == i { si } else { sj };
                     let (look, turn) = match band {
                         Band::Kerb => (looks[leg].kerb[side], PictureTurn::default()),
-                        Band::Sidewalk => (looks[leg].sidewalk[side], looks[leg].sidewalk_turn),
+                        Band::Sidewalk => {
+                            (looks[leg].sidewalk[side], looks[leg].sidewalk_turn[side])
+                        }
                         Band::Road | Band::Verge => (looks[leg].verge, looks[leg].verge_turn),
                         _ => (looks[leg].ground, looks[leg].ground_turn),
                     };
