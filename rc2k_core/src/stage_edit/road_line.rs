@@ -2195,7 +2195,7 @@ pub(super) fn lay(
                     spot,
                     match why {
                         Limit::Bend(radius) => format!(
-                            "{label} bends with a radius of {radius:.1} m, {}: the road and its verge need a radius of {:.1} m (to make a tight corner, give its point a bend radius of at least {:.1} m)",
+                            "{label} bends with a radius of {radius:.1} m, {}: the road and its verge need a radius of {:.1} m (to make a tight corner, give its point a bend radius of at least {:.1} m, or make it a square junction corner)",
                             spot.say(),
                             (inner + LEAST_GROUND) / INSIDE_SHARE,
                             cross[i].half + CORNER_EDGE
@@ -5917,14 +5917,19 @@ mod tests {
 
     #[test]
     fn a_side_road_in_line_with_a_leg_of_a_turn_without_a_square_corner_offers_one() {
-        // A main road that turns 45 degrees at its fifth point (a smooth bend), and a side road that
-        // starts half a metre from it and runs in line with the second leg, reversed.
-        let mut roads = vec![(corner(45.0, None), settings())];
+        // A main road that turns 8 degrees at its fifth point (a smooth bend, which the side road
+        // meets at half that), and a side road that starts half a metre from the point and runs
+        // in line with the second leg, reversed.
+        let mut roads = vec![(corner(8.0, None), settings())];
         let mut arm = line(&[]);
         arm.id = 2;
+        let a = 8.0_f64.to_radians();
         arm.points = vec![
             LinePoint::new(160_400, -300),
-            LinePoint::new(117_600, -42_400),
+            LinePoint::new(
+                160_400 - (50_000.0 * portable::cos(a)).round() as i32,
+                -300 - (50_000.0 * portable::sin(a)).round() as i32,
+            ),
         ];
         let mut road = settings();
         road.main = false;
