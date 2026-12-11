@@ -4907,7 +4907,7 @@ mod tests {
             (((p[0] - 310.0).powi(2) + (p[2] - 10.0).powi(2)).sqrt() - 6.0).abs() < 0.05
         };
         // The distance of a point of the arc from the side road's end of it, along the arc.
-        let from_mouth = |p: &[f64; 3]| 6.0 * (p[2] - 10.0).atan2(310.0 - p[0]).abs();
+        let from_mouth = |p: &[f64; 3]| 6.0 * portable::atan2(p[2] - 10.0, 310.0 - p[0]).abs();
         let mut heights: Vec<(f64, f64)> = Vec::new();
         for k in band_faces(&built, Band::Kerb) {
             let low = k.iter().map(|p| p[1]).fold(f64::MAX, f64::min);
