@@ -6558,7 +6558,7 @@ mod tests {
     #[test]
     fn a_road_turned_round_keeps_its_bumps_with_the_reaches_turned() {
         let mut roads = loop_road(Some(3000));
-        let (arm, _) = &mut roads[1];
+        let (arm, _) = &mut roads[0];
         arm.points[2].height = Some(12_000);
         arm.points[2].bump = true;
         arm.points[2].reach_before = Some(20_000);
