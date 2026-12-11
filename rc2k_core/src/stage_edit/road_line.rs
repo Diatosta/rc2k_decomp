@@ -2966,6 +2966,10 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
                         at(corners[3]),
                     ],
                     corners[2] == corners[3],
+        // The faces under a ford's water are dimly lit, as the game's fords' are.
+        if face.look.switches & switch::WET != 0 {
+            added.lights = [road_ford::BED_LIGHT; 4];
+        }
                     m,
                 )
             });
@@ -2977,6 +2981,7 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
     let checkpoint_way = |k: usize| (k as f64 - RUN_UP as f64) * step;
     // The road's face under a way along (the one after the last cut at or before it; at a junction's
     // hub, the hub's road face under the place).
+            water.lights = [road_ford::WATER_LIGHT; 4];
     // The road faces of the junctions' hubs, the ones a place with no road face of the main road's
     // own is looked for among.
     let hub_road_faces: Vec<usize> = (0..resolved.faces.len())
@@ -4929,6 +4934,8 @@ mod tests {
     }
 
     #[test]
+            // Shaded as the game's water is: lit in full it shows as plain white.
+            assert_eq!(super::super::look::lights_of(face), [0x50; 4]);
     fn the_faces_under_the_water_are_wet_and_no_others() {
         let made = build(&forded(), &forded_road()).unwrap();
         let wet = |f: &FaceBytes| u16::from_le_bytes([f[2], f[3]]) & 0x1000 != 0;
@@ -4995,6 +5002,9 @@ mod tests {
         assert!((verge_edge.1 + 0.8).abs() < 1.0e-3, "{verge_edge:?}");
         let top = cut.iter().find(|p| (p.0 - 11.0).abs() < 0.01).unwrap();
         assert!(top.1.abs() < 1.0e-3, "{top:?}");
+                    // A wet face is dimly lit as the game's fords' beds are; the others are not.
+                    let lit = super::super::look::lights_of(face);
+                    assert_eq!(wet(face), lit == [road_ford::BED_LIGHT; 4], "road {k}");
         let far_edge = |cut: &[(f64, f64)]| *cut.last().unwrap();
         assert_eq!(far_edge(&cut), far_edge(&at(&plain.image, 296.0)));
     }
