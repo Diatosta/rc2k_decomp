@@ -329,6 +329,9 @@ pub(super) struct Centre {
     pub(super) arcs: Vec<Arc>,
     /// The square junction corners, where each is along the road.
     pub(super) mitres: Vec<Mitre>,
+    /// The stretches made straight for a junction (`straighten`), as ways along the road: no other
+    /// junction's blend may bend them again.
+    runs: Vec<(f64, f64)>,
 }
 
 /// A square junction corner of the road (`LinePoint::corner`): the strips of the two legs run
@@ -371,11 +374,21 @@ impl Mitre {
     }
 }
 
-/// A point of a line that is too near a junction for the road to be made straight to it.
+/// What is too near a junction for the road to be made straight to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Blocker {
+    /// A point of the line (counted from 0).
+    Point(usize),
+    /// The arc of a bend with a radius.
+    Arc,
+    /// The stretch another junction on the road needs straight.
+    Junction,
+}
+
+/// Something along a road that is too near a junction for the road to be made straight to it.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Blocked {
-    /// The point (counted from 0) in the way, none for the arc of a bend with a radius.
-    pub point: Option<usize>,
+    pub what: Blocker,
     /// How far the point is along the road from the junction, in metres.
     pub gap: f64,
     /// How far it must be, in metres.
@@ -389,6 +402,8 @@ const LEAST_BLEND: f64 = 4.0;
 /// tightest radius a blend may bend the road with.
 const LEAST_SHORT_BLEND: f64 = 1.5;
 const LEAST_BEND_RADIUS: f64 = 6.0;
+/// The tightest radius a blend may bend the road with where another junction's stretch is within reach.
+const GENTLE_BEND_RADIUS: f64 = 30.0;
 /// A point this near the junction's way is the junction's own (it is laid on the straight run), in
 /// metres: a road drawn to end on a point of another road has the other's point about this near.
 const AT_JUNCTION: f64 = 1.5;
@@ -552,7 +567,9 @@ impl Centre {
     /// the points and of everything laid along the road stay where they are, and the road still
     /// passes through every point. Refused, with what is in the way and the nearest it may be, where
     /// a point of the line is nearer than the straight run and the shortest blend the drawn curve's
-    /// distance from the straight allows.
+    /// distance from the straight allows. The run and its blend reach no farther than `limit`
+    /// metres (where the stretch of the next junction on the road begins), nor into a stretch
+    /// already made straight for another junction.
     pub(super) fn straighten(
         &mut self,
         way: f64,
@@ -560,6 +577,7 @@ impl Centre {
         least: f64,
         most: f64,
         tangent: V2,
+        limit: f64,
     ) -> Result<(), Blocked> {
         let blocking = self
             .point_vertex
@@ -587,12 +605,30 @@ impl Centre {
                 }
             })
             .min_by(f64::total_cmp);
-        let (point, gap) = match (blocking, arc) {
-            (Some((_, g)), Some(a)) if a < g => (None, a),
-            (Some((k, g)), _) => (Some(k), g),
-            (None, Some(a)) => (None, a),
-            (None, None) => (None, f64::INFINITY),
-        };
+        // Another junction's straight stretch is not bent again: the nearest one ahead, or the
+        // limit the caller gives for a junction that is still to be made straight.
+        let junction = self
+            .runs
+            .iter()
+            .filter_map(|&(lo, hi)| {
+                if forward {
+                    (lo >= way).then(|| lo - way)
+                } else {
+                    (hi <= way).then(|| way - hi)
+                }
+            })
+            .fold(limit, f64::min);
+        let (what, gap) = [
+            blocking.map(|(k, g)| (Blocker::Point(k), g)),
+            arc.map(|a| (Blocker::Arc, a)),
+            junction
+                .is_finite()
+                .then_some((Blocker::Junction, junction)),
+        ]
+        .into_iter()
+        .flatten()
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .unwrap_or((Blocker::Arc, f64::INFINITY));
         let pivot = self.at(way);
         // How far the drawn road is from the straight run at `d` metres from the junction.
         let off_straight = |d: f64| {
@@ -608,6 +644,21 @@ impl Centre {
                 .sqrt()
                 .clamp(LEAST_SHORT_BLEND, LEAST_BLEND)
         };
+        // Where another junction's stretch is within reach the blend is a gentle one, whatever
+        // ends it: the two junctions' faces lie along it, and a tight bend would fold them over
+        // each other.
+        let crowded = junction <= most + MOST_BLEND;
+        let needed = |d: f64| {
+            if crowded {
+                needed(d).max(
+                    (6.0 * off_straight(d) * GENTLE_BEND_RADIUS)
+                        .sqrt()
+                        .min(MOST_BLEND),
+                )
+            } else {
+                needed(d)
+            }
+        };
         // The longest straight run that leaves room for its blend (a run of `most` where there is).
         let fits = |length: f64| {
             let blend = (gap - length).min(MOST_BLEND);
@@ -615,7 +666,7 @@ impl Centre {
         };
         let Some((length, blend)) = fits(most).or_else(|| fits(least)) else {
             return Err(Blocked {
-                point,
+                what,
                 gap,
                 need: least + needed(gap.min(most + MOST_BLEND)),
             });
@@ -647,7 +698,18 @@ impl Centre {
         let reach = 1.0f64.min(self.total / 2.0);
         self.head = unit(sub(self.at(reach), self.at(0.0)));
         self.tail = unit(sub(self.at(self.total), self.at(self.total - reach)));
+        self.keep_straight(way, forward, length);
         Ok(())
+    }
+
+    /// Notes that the road runs straight for `length` metres from the way `way` for a junction
+    /// there, so that no later blend bends it.
+    pub(super) fn keep_straight(&mut self, way: f64, forward: bool, length: f64) {
+        self.runs.push(if forward {
+            (way, way + length)
+        } else {
+            (way - length, way)
+        });
     }
 
     /// The corner the way `s` is at, or within `reach` metres of.
@@ -702,6 +764,7 @@ impl Centre {
             point_vertex: Vec::new(),
             arcs: Vec::new(),
             mitres: Vec::new(),
+            runs: Vec::new(),
         };
         let reach = 1.0f64.min(total / 2.0);
         centre.head = unit(sub(centre.at(reach), centre.at(0.0)));
@@ -2179,7 +2242,7 @@ pub(super) fn lay(
     for (i, here) in room.iter_mut().enumerate() {
         for (side, limit) in here.iter_mut().enumerate() {
             for j in [i.saturating_sub(1), (i + 1).min(n - 1)] {
-                if bends[j][side].0 < limit.0 {
+                if matches!(bends[j][side].1, Limit::Bend(_)) && bends[j][side].0 < limit.0 {
                     *limit = bends[j][side];
                 }
             }
@@ -2191,6 +2254,11 @@ pub(super) fn lay(
             continue;
         };
         if in_zone[i].is_some() {
+            continue;
+        }
+        // (A junction's corner whose ground a near junction cut back unevenly parts its ground
+        // by its own line.)
+        if a.radius == 0.0 && plan.uneven_corner(a.from) {
             continue;
         }
         let cap = if s < a.from {
@@ -2242,6 +2310,30 @@ pub(super) fn lay(
         }
         inner[i][side] = inner[i][side].min(cap);
         cross[i].ground[side] = 0.0;
+    }
+    // Just beyond a junction's leg its straight run turns back into the drawn road, in a bend
+    // that may be tighter than the verge allows: inside it the verge is as wide as the bend
+    // leaves, and the ground is none (as inside a corner with a radius), where the road's edge
+    // (and its sidewalk) and a little more still fit.
+    for i in 0..n {
+        if in_zone[i].is_some() || !plan.beyond_leg(along[i]) {
+            continue;
+        }
+        for side in 0..2 {
+            let (cap, why) = room[i][side];
+            if !matches!(why, Limit::Bend(_)) || cap >= inner[i][side] + LEAST_GROUND {
+                continue;
+            }
+            let walk = if cross[i].sides[side].present {
+                cross[i].sides[side].width
+            } else {
+                0.0
+            };
+            if cap >= cross[i].half + walk + CORNER_EDGE {
+                inner[i][side] = inner[i][side].min(cap);
+                cross[i].ground[side] = 0.0;
+            }
+        }
     }
     let skirts: Vec<f64> = cross.iter().map(|c| c.ground[0].max(c.ground[1])).collect();
     let reach_all = widest
@@ -2330,7 +2422,7 @@ pub(super) fn lay(
             }
             // (Beside a squeezed junction the ground may be as narrow as the junction lays it.)
             let least = match why {
-                Limit::Free => road_hub::SQUEEZED_GROUND,
+                Limit::Free => road_hub::TIGHT_GROUND,
                 _ => LEAST_GROUND,
             }
             .min(want);
@@ -7691,5 +7783,47 @@ mod tests {
         assert_eq!(hub_legs(&roads)[1], 1);
         let made = stage_of(&roads).unwrap();
         assert_eq!(solid_overlaps(&made), vec![]);
+    }
+
+    /// The roads of the owner's track of 2026-12-12 (`road_junction`'s tests lay them).
+    fn owner_1212_roads() -> Vec<(Line, Road)> {
+        let text = include_str!("testdata/owner_track_1212_lines.toml");
+        let list = super::super::edits::EditList::parse(text).unwrap();
+        list.lines
+            .iter()
+            .filter_map(|l| match &l.spec {
+                Spec::Road(r) => Some((l.clone(), *r)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn every_junction_of_the_owners_track_is_a_hub_with_rounded_kerbs_on_every_corner() {
+        let roads = owner_1212_roads();
+        let refs: Vec<(&Line, Road)> = roads.iter().map(|(l, r)| (l, *r)).collect();
+        let work = RoadWork::new();
+        let mut preps = preps_of(&refs, &work).unwrap();
+        let main = refs.iter().position(|r| r.1.main).unwrap();
+        let step = preps[main].length / (preps[main].length / CHECKPOINT_STEP).round().max(1.0);
+        let mut ranges = laying_ranges(&preps, main, step);
+        let plans = road_junction::plan(&mut preps, main, &mut ranges, &work).unwrap();
+        // The fork, the corner next to it, the square corner and the three T's.
+        assert_eq!(plans.hubs.len(), 6, "{:?}", plans.notes);
+        for h in &plans.hubs {
+            // (A road that goes through a junction with a slight bend has no corner to round.)
+            let corners: Vec<(f64, f64)> = h
+                .hub
+                .corners()
+                .into_iter()
+                .filter(|&(turn, _)| turn > 20.0)
+                .collect();
+            assert!(!corners.is_empty());
+            assert!(
+                corners.iter().all(|&(_, radius)| radius > 0.0),
+                "a sharp corner at {:?}: {corners:?}",
+                h.hub.centre
+            );
+        }
     }
 }

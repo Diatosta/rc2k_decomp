@@ -563,12 +563,23 @@ pub fn message(label: &str, laid: &Laid, finished: &Finished) -> String {
     } else {
         format!("; {}", laid.carried.summary())
     };
+    // (Only the notes of junctions laid by claims tell of a plainer junction.)
+    let plainer = laid
+        .built
+        .notes
+        .iter()
+        .filter(|n| n.contains("laid by claims"))
+        .count();
     let kept = if laid.built.notes.is_empty() {
         kept
+    } else if plainer == 0 {
+        format!(
+            "{kept}; {} note(s) about junctions (the Lines panel)",
+            laid.built.notes.len()
+        )
     } else {
         format!(
-            "{kept}; {} junction(s) could not be laid as curved hubs and are plainer (why: the Lines panel)",
-            laid.built.notes.len()
+            "{kept}; {plainer} junction(s) could not be laid as curved hubs and are plainer (why: the Lines panel)"
         )
     };
     format!(
@@ -864,8 +875,8 @@ mod tests {
         assert_eq!(
             applied.pin,
             Pin {
-                bytes: 77232,
-                check: 370_009_650,
+                bytes: 81936,
+                check: 3_213_413_734,
                 message: "Road line 1 built: the stage is made again, 480 m between the start line and the finish line, 60 checkpoints, 1 split(s); the stage's other 1 line(s) are applied again on the new ground (Ctrl+Z takes it back)".to_owned(),
             }
         );
