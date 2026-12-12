@@ -165,6 +165,36 @@ pub fn query(
     Ok(answer)
 }
 
+/// How wide each of `texts` is when drawn in game font `font` (as a draw list names it), as the
+/// shares of the line's height the game measures (`TextWidthRecord::units` turns one into a width
+/// for a size): in the same order. Handlers of presentation events only (API version 2). Asks for
+/// a few texts at once: a call may make few queries.
+pub fn text_widths(font: u8, texts: &[&str]) -> Result<Vec<crate::query::TextWidthRecord>, Error> {
+    use crate::query::{QueryArgs, TextWidthRecord, Topic};
+    let args = QueryArgs {
+        ids: texts.iter().map(|t| String::from(*t)).collect(),
+        ints: std::vec![i64::from(font)],
+    };
+    let topic = Topic::TextWidth;
+    // A record is a tag, a length, a version and four bytes: 16 is room enough for each.
+    let room = 16 * texts.len().max(1) + 16;
+    let bytes = query(topic.code(), u32::from(topic.latest_version()), &args, room)?;
+    let block = crate::block::Block::parse(&bytes).map_err(|_| Error::Unexpected)?;
+    let widths: Vec<TextWidthRecord> = block
+        .all(topic.answer_tag())
+        .map(|data| {
+            crate::wire::Rec::open(data)
+                .and_then(|mut rec| TextWidthRecord::read(&mut rec.fields))
+                .ok_or(Error::Unexpected)
+        })
+        .collect::<Result<_, _>>()?;
+    if widths.len() == texts.len() {
+        Ok(widths)
+    } else {
+        Err(Error::Unexpected)
+    }
+}
+
 /// The value of a key of the mod's own store (API version 2, interface programs): `None` when
 /// there is no such key. `room` bounds the value's length; the game's most is 16 KB.
 #[allow(

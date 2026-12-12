@@ -9,7 +9,7 @@ The size and the place are the player's (Mods page > Damage HUD > HUD: who sees 
 - `mod.toml`: one `[[programs]]` entry (`kind = "interface"`, `api = 2`, `hud_inputs = ["damage"]`: only the
   damage gauges are copied into the call) and one `[[hud_pieces]]` entry (`per_player`, `default_on`).
 - `programs/damage_hud.wasm`: built from this folder (`build.sh`; `wasm32-unknown-unknown`, the game's
-  pinned toolchain). `build.sh demo` builds a test variant with a made-up damage pattern.
+  pinned toolchain). `build.sh OUT demo` builds a test variant with a made-up damage pattern (`demo_zero`, `demo_full`: no damage, all of it).
 
 ## How the program is built (`src/lib.rs`)
 - `rc2k_program::interface_program!(init, call)` exports the five functions for API 2. `init` returns an
@@ -28,6 +28,12 @@ The size and the place are the player's (Mods page > Damage HUD > HUD: who sees 
     at 4:3, wide and in 2 to 4 player splits.
   - `Rect` and convex `Poly` for the parts; `Text { font: 1, size: 14, align, color }` for labels. Fonts: 0 the
     race's notice font, 1 the same letters, brighter; letters are capitals, digits and punctuation of ASCII.
+- The plate behind the labels is as wide as the labels are: the program asks the game how wide its texts are
+  (`rc2k_program::guest::text_widths(font, texts)`, the `text_width` topic of `query`; the answer is a share of the
+  line's height, `TextWidthRecord::units(size)` makes it units) for each label with the widest figure ("BODY 100")
+  and for a wheel's figure, and `layout::plate` gives the plate's left edge and width with a margin each side. The
+  game's font is not monospaced, and the labels can be in another language: only the measured width is right.
+  The pure rule is in `src/layout.rs` (tests run on the host: `cargo test`); `src/program.rs` is the wasm part.
 - Budget: about 100 vertices of rectangles and polygons and about 60 letters (4 vertices each) of the 512 a view
   may cost; 40 commands of 256.
 

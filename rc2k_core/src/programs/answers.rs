@@ -8,6 +8,7 @@
 //! empty.
 
 use super::host::{Queries, QueryFailure};
+use super::hud::measure::TextFonts;
 use super::interface::query::{Query, QueryRefusal, check_query};
 use crate::content::registry::Registry;
 use crate::mods::setting_def::{Def, Kind, Value};
@@ -20,7 +21,7 @@ use rc2k_program::limits::{
     MAX_NAME_BYTES, MAX_QUERIES_PER_CALL, MAX_QUERIES_PER_INIT, MAX_QUERY_BYTES_PER_CALL,
     MAX_QUERY_BYTES_PER_INIT,
 };
-use rc2k_program::query::{MenuState, QueryArgs, SettingRecord, Topic};
+use rc2k_program::query::{MenuState, QueryArgs, SettingRecord, TextWidthRecord, Topic};
 use rc2k_program::tags::course_builder::{SETTING_BOOL, SETTING_CHOICE, SETTING_INT};
 use rc2k_program::wire::Out;
 use std::fmt;
@@ -71,6 +72,8 @@ pub struct Content<'a> {
     pub settings: &'a [SettingRecord],
     /// Where the menus are; none outside the menus.
     pub menu_state: Option<&'a MenuState>,
+    /// The game's fonts, to measure texts in; none while the game has not set them.
+    pub text_fonts: Option<&'a TextFonts>,
 }
 
 /// Why a query is not answered.
@@ -282,6 +285,34 @@ pub fn answer(
             let state = content.menu_state.ok_or(AnswerError::NotKept(topic))?;
             block(topic, version, 1, |_, out| state.write(out))?
         }
+        Topic::TextWidth => {
+            let fonts = content.text_fonts.ok_or(AnswerError::NotKept(topic))?;
+            let [font] = args.ints[..] else {
+                return Err(AnswerError::BadArguments(
+                    topic,
+                    "do not name exactly one font number",
+                ));
+            };
+            if args.ids.is_empty() {
+                return Err(AnswerError::BadArguments(topic, "name no text"));
+            }
+            let font = u8::try_from(font)
+                .map_err(|_| AnswerError::BadArguments(topic, "name a font that is none"))?;
+            let widths = args
+                .ids
+                .iter()
+                .map(|text| {
+                    fonts
+                        .thousandths(font, text)
+                        .map(|thousandths| TextWidthRecord { thousandths })
+                        .ok_or(AnswerError::BadArguments(
+                            topic,
+                            "name a font that is none, or a text the font cannot measure",
+                        ))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            block(topic, version, widths.len(), |n, out| widths[n].write(out))?
+        }
     };
     budget.take(bytes.len())?;
     Ok(bytes)
@@ -324,10 +355,12 @@ impl Sources {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
+        let text_fonts = super::hud::measure::fonts();
         let content = Content {
             registry: &self.registry,
             settings: &self.settings,
             menu_state: menu_state.as_ref(),
+            text_fonts: text_fonts.as_deref(),
         };
         answer(query, &content, budget)
     }
@@ -444,6 +477,7 @@ mod tests {
             registry,
             settings: &[],
             menu_state: None,
+            text_fonts: None,
         }
     }
 
@@ -534,6 +568,7 @@ mod tests {
             registry: &registry,
             settings: &settings,
             menu_state: Some(&state),
+            text_fonts: None,
         };
         let mut budget = Budget::per_init();
         let n = |topic, ids: &[&str], ints: &[i64], budget: &mut Budget| {
@@ -643,6 +678,81 @@ mod tests {
                 assert_eq!(a, b);
             }
         }
+    }
+
+    #[test]
+    fn text_widths_are_answered_in_the_order_asked_and_widest_is_found_by_comparing() {
+        use crate::programs::hud::measure::FontMetrics;
+        use crate::strings::text::Font;
+        let mut table: Vec<u8> = (0..3u32).flat_map(|i| (12 + i * 4).to_le_bytes()).collect();
+        for w in [5u8, 6, 7] {
+            table.extend_from_slice(&[0, 0, w, 0]);
+        }
+        let font = FontMetrics::new(
+            Font {
+                first_char: b'A',
+                last_char: b'C',
+                spacing: 1,
+                line_height: 10,
+                ..Font::default()
+            },
+            Arc::new(table),
+            0,
+        );
+        let fonts = TextFonts::new([font.clone(), font]);
+        let registry = registry();
+        let measuring = Content {
+            text_fonts: Some(&fonts),
+            ..content(&registry)
+        };
+        let ask = |ids: &[&str], ints: &[i64]| {
+            answer(
+                &query(Topic::TextWidth, ids, ints),
+                &measuring,
+                &mut Budget::per_call(),
+            )
+        };
+        let widths = |bytes: Vec<u8>| -> Vec<u32> {
+            rc2k_program::block::Block::parse(&bytes)
+                .unwrap()
+                .all(Topic::TextWidth.answer_tag())
+                .map(|data| {
+                    let mut rec = rc2k_program::wire::Rec::open(data).unwrap();
+                    TextWidthRecord::read(&mut rec.fields).unwrap().thousandths
+                })
+                .collect()
+        };
+        assert_eq!(
+            widths(ask(&["ABC", "AB", "A"], &[1]).unwrap()),
+            [2000, 1200, 500]
+        );
+        assert!(matches!(
+            ask(&["A"], &[]),
+            Err(AnswerError::BadArguments(..))
+        ));
+        assert!(matches!(
+            ask(&["A"], &[0, 1]),
+            Err(AnswerError::BadArguments(..))
+        ));
+        assert!(matches!(
+            ask(&["A"], &[2]),
+            Err(AnswerError::BadArguments(..))
+        ));
+        assert!(matches!(
+            ask(&["A"], &[-1]),
+            Err(AnswerError::BadArguments(..))
+        ));
+        assert!(matches!(ask(&[], &[0]), Err(AnswerError::BadArguments(..))));
+        // Before the game has its fonts there is nothing to measure in.
+        let none = content(&registry);
+        assert_eq!(
+            answer(
+                &query(Topic::TextWidth, &["A"], &[0]),
+                &none,
+                &mut Budget::per_call()
+            ),
+            Err(AnswerError::NotKept(Topic::TextWidth))
+        );
     }
 
     #[test]

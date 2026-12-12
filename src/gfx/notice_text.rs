@@ -474,6 +474,30 @@ fn peak(o: Owners<'static>, object: usize) -> Option<u32> {
     Some(brightest)
 }
 
+/// The fonts a mod's text may be drawn in, as measuring needs them (`measure`): none while the
+/// game's fonts are not loaded or their glyph tables are not held as bytes.
+pub fn measuring_fonts(o: Owners<'static>) -> Option<rc2k_core::programs::hud::measure::TextFonts> {
+    use crate::gfx::glyph_store::{self, Glyphs};
+    use rc2k_core::programs::hud::measure::{FontMetrics, TextFonts};
+    use rc2k_core::programs::hud::text::{FONTS, GameFont};
+    let metrics = |number: u8| -> Option<FontMetrics> {
+        let object = GameFont::of_number(number)?.object();
+        let font = o.gfx.fonts.font_block.game_fonts[object].get();
+        match glyph_store::bytes(
+            &o.gfx.fonts,
+            font.glyph_table,
+            "a mod text font's glyph table",
+        )
+        .ok()?
+        {
+            Glyphs::Held(bytes, from) => Some(FontMetrics::new(font, bytes, from)),
+            _ => None,
+        }
+    };
+    let fonts: Vec<FontMetrics> = (0..FONTS).map(metrics).collect::<Option<_>>()?;
+    Some(TextFonts::new(fonts.try_into().ok()?))
+}
+
 /// Draws a mod's text `run` (`rc2k_core::programs::hud::text`) in the game's font, `run.height`
 /// pixels to a line, in the run's colour and strength, cut to its clip. A screen that is not 32 bits
 /// draws the font's own colours, whole. The surface must be locked.
