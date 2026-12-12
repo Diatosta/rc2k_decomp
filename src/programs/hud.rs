@@ -445,6 +445,14 @@ pub(crate) fn draw(
                         continue;
                     }
                 };
+                // The program may ask how wide its texts are: the game's fonts, as they are now
+                // (the language and the screen's colour depth may change them between calls).
+                if let Some(fonts) = crate::gfx::notice_text::measuring_fonts(o) {
+                    let held = rc2k_core::programs::hud::measure::fonts();
+                    if !held.is_some_and(|held| held.same(&fonts)) {
+                        rc2k_core::programs::hud::measure::set_fonts(Arc::new(fonts));
+                    }
+                }
                 let started = Instant::now();
                 let result = super::session::call(
                     o,

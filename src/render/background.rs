@@ -315,6 +315,9 @@ mod tests {
 
     #[test]
     fn a_background_takes_a_copy_before_its_buffer_changes() {
+        // The noted background is one for the program: tests that change picture buffers take the
+        // same lock.
+        let _lock = crate::test_support::test_lock();
         clear();
         *PENDING.lock().unwrap() = Some(Pending::Buffer {
             handle: 2,
@@ -339,6 +342,9 @@ mod tests {
 
     #[test]
     fn a_rescaled_background_shares_its_pixels_and_keeps_its_generation() {
+        // The noted background is one for the program: tests that change picture buffers take the
+        // same lock.
+        let _lock = crate::test_support::test_lock();
         clear();
         let pixels = std::sync::Arc::new(vec![3u8; 4]);
         *PENDING.lock().unwrap() = Some(Pending::Rescaled {

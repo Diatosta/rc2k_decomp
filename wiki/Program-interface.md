@@ -387,12 +387,24 @@ newer version only appends fields. The topics:
 | 4 | `Modes` | yes | mode numbers (1 single rally, 2 time trial, 3 arcade) |
 | 5 | `Settings` | yes: the mod's own settings and the gameplay options a start may name | names |
 | 6 | `MenuState` | in `menu.entries` and `menu.pick` calls only | none |
+| 7 | `TextWidth` | in presentation calls (not the course builder's); refused (-8) until the game has its fonts | the texts as ids, and the font as the one number |
 
 Rallies, stages, cars and modes are the game's own with the mods' after them, in the order the menus show them. A
 game row is `game:N` (its place in the game's table, from 0); a mod's is `modid:name`. Lengths are metres, power
 bhp, mass kilograms; a car's class is `class0` to `class3`. `MenuState` holds the page open, the key of the entry the
 player is on, the number of players and the cars chosen so far. A topic the game has no data for is refused with -8,
-never answered empty. Play handlers (the course builder) may ask only topics 1 to 5. Topics 7 to 11 do not exist.
+never answered empty. Play handlers (the course builder) may ask only topics 1 to 5. Topics 8 to 11 do not exist.
+
+`TextWidth` tells how wide texts are when the game draws them, so a program can size what lies behind a text (a
+panel, a button) to the text: the fonts are not monospaced (an "I" is narrower than a "W"), and a label in another
+language is not as long as the English one. The ids are not names here but the texts themselves (up to 8 of up to 64
+characters, letters, digits, punctuation and spaces of ASCII, as a draw list may draw them; no other character is
+accepted), the number is the font (`DrawCmd::Text`'s `font`, 0 or 1). The answer has one record per text, in the
+order asked, each a share of the line's height in thousandths (`TextWidthRecord`): a text drawn `size` units high is
+`thousandths / 1000 * size` units wide (`TextWidthRecord::units(size)`); the width is the one the drawing gives, kerning
+and spacing included, so it also holds at any screen size and split. In a program, `guest::text_widths(font, &texts)`
+asks and reads the answer. Ask once for every text the layout needs (a call may make 8 queries), and for the widest value
+a text can have ("BODY 100") rather than the one it has now, so the layout does not move as the figures change.
 
 A refused query gives the program a negative code and a line in the log; it never traps the program.
 

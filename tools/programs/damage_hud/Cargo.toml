@@ -7,6 +7,8 @@ publish = false
 [features]
 # Test builds only: a made-up damage pattern instead of the car's own, to see every colour.
 demo = []
+demo_zero = []
+demo_full = []
 
 [lib]
 crate-type = ["cdylib"]
