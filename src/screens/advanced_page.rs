@@ -468,11 +468,7 @@ fn draw_mod_menu(
         };
         let (left_room, right_room) = menu_text_room(right.is_some());
         values.push((
-            crate::files::ansi_bytes(&shorten_words_to_width(
-                &row.shown_label(),
-                left_room,
-                &mut width,
-            )),
+            crate::files::ansi_bytes(&shorten_words_to_width(&row.label, left_room, &mut width)),
             right.map_or_else(Vec::new, |text| {
                 crate::files::ansi_bytes(&shorten_words_to_width(&text, right_room, &mut width))
             }),

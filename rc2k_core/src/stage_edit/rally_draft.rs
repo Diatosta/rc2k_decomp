@@ -172,6 +172,17 @@ fn toml_string(text: &str) -> String {
     toml::Value::String(text.to_owned()).to_string()
 }
 
+/// The name a new rally starts with for the stage being edited ("<stage> rally"); empty when the
+/// stage has no name to go by.
+pub fn suggest_name(stage: &str) -> String {
+    let stage = stage.trim();
+    if stage.is_empty() {
+        String::new()
+    } else {
+        format!("{stage} rally")
+    }
+}
+
 /// A rally id made from a name: lower-case letters and digits, the rest `_`.
 pub fn suggest_id(name: &str) -> String {
     let mut id = String::new();
@@ -460,6 +471,8 @@ mod tests {
         assert_eq!(suggest_id("Grand Tour!"), "grand_tour");
         assert_eq!(suggest_id("  "), "rally");
         assert!(crate::mods::id::check_name(&suggest_id("My Rally 2")).is_ok());
+        assert_eq!(suggest_name(" Wales 3 "), "Wales 3 rally");
+        assert_eq!(suggest_name(" "), "");
         assert!(new_rally_problem("a", "", &[]).is_some());
         assert!(new_rally_problem("A B", "x", &[]).is_some());
         assert!(new_rally_problem("a", "x", &["a".to_owned()]).is_some());

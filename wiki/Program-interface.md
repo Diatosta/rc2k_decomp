@@ -131,8 +131,8 @@ A place is a named list the game fills. The place names are the strings in the f
 The game asks `menu.entries` when a menu opens, not every frame. The rally modes menu (the "start rally" screen the main menu's first item opens) shows an entry of a program as one more
 object of its carousel after the game's own, named at the bottom by its label (with its reason when it is locked),
 and Enter on it picks it: the program usually answers with `OpenPage`, which shows its first page ([Pages](#pages)).
-The place has room for **3 entries in all** (every mod's together; the game's own rows cannot be hidden or replaced
-there, and a `hide` or `replace` is refused). A program whose entries would make a fourth is refused whole, with the
+The place has room for **3 entries in all** (every mod's together; the game's own rows stay as they are: a program only
+adds). A program whose entries would make a fourth is refused whole, with the
 reason, and the mods before it keep theirs. The entries are asked when the menu opens.
 
 A mod whose program adds entries at `mods.pages`
@@ -141,13 +141,7 @@ as its value. Enter opens the entries, ten to a page; the button under the rows 
 back. A locked entry shows its reason in the value column and cannot be picked. A mod with entries, settings or HUD
 pieces opens its own page; a mod with none of them is switched on and off by Enter.
 
-`EntriesOut` has three lists, each at most 64 entries a call (at most 512 entries from one mod in one place):
-
-| List | Does |
-| --- | --- |
-| `add` | New `Entry { key, label, order, enabled, visibility }`. |
-| `hide` | Keys of the game's own rows to take out of the list. |
-| `replace` | `Replacement { target, entry }`: the game's row `target` shows as `entry`, the mod's name after it. |
+`EntriesOut` has one list, `add`: new `Entry { key, label, order, enabled, visibility }`, at most 64 entries a call (at most 512 entries from one mod in one place).
 
 - `key`: lower-case letters, digits and `_ . : / -`, at most 48 bytes. The game's id of the entry is `modid:key`.
 - `label`: at most 64 characters, not empty.
@@ -157,9 +151,8 @@ pieces opens its own page; a mod with none of them is switched on and off by Ent
 - `enabled: false` shows the entry greyed.
 
 The game's rows come with the call (`EntriesIn::base`: key and label). The final list is the game's rows with every
-mod's answer put on, in the mods' order. Both places keep the game's rows: none of them can be hidden or
-replaced, so `hide` and `replace` are refused in every place today. An answer the game cannot put on the list (a row that is not there, an order key that is not
-there, the same entry key twice, a row hidden or replaced twice) is refused whole: the program is stopped with a
+mod's answer put on, in the mods' order. The game's rows are never hidden or replaced. An answer the game cannot put on the list (an order key that is not
+there, the same entry key twice) is refused whole: the program is stopped with a
 notice.
 
 ## Verbs
@@ -608,7 +601,7 @@ cap of 1.5 ms.
 | Limit | Value |
 | --- | --- |
 | Registrations | 256 |
-| Entries added, hidden or replaced in one call | 64 each |
+| Entries added in one call | 64 |
 | Entries of one mod in one place | 512 |
 | Entry key, id | 48 bytes, 80 bytes |
 | Label | 64 characters |

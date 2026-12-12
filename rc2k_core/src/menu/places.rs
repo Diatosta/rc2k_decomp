@@ -4,13 +4,12 @@
 //! The game's own rows of a place are its *base list* (`base_keys`): rows with keys,
 //! given with the labels the player sees. `resolve` puts the programs' answers on a base list and
 //! gives the rows a screen is built from; with no program that is the base list unchanged, so the
-//! screens look as they always did. A program may add entries, hide the base game's and replace
-//! them, except the rows of a place the game keeps (`is_protected`). An answer that cannot be put on
-//! the list is left out whole, with the reason: nothing is guessed in its place.
+//! screens look as they always did. A program only adds entries; the game's own rows stay. An
+//! answer that cannot be put on the list is left out whole, with the reason: nothing is guessed in
+//! its place.
 
 use rc2k_program::limits::MAX_ENTRIES_PER_PLACE;
-use rc2k_program::menu::{BaseEntry, EntriesOut, Entry, Order, Place, Visibility, is_protected};
-use std::collections::HashMap;
+use rc2k_program::menu::{BaseEntry, EntriesOut, Entry, Order, Place, Visibility};
 use std::ops::Range;
 
 /// The rally modes menu's items, in the order of its table: the simple rally, the two
@@ -55,7 +54,7 @@ pub fn base_list(place: Place, label: impl Fn(&str) -> String) -> Vec<BaseEntry>
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Contribution {
     pub mod_id: String,
-    /// The mod's name, which a replaced row shows.
+    /// The mod's name.
     pub mod_name: String,
     pub out: EntriesOut,
 }
@@ -65,13 +64,12 @@ pub struct Contribution {
 pub enum Origin {
     /// The game's own row.
     Base,
-    /// A program's entry; `replaces` the game's row it stands in for, if it does.
+    /// A program's entry.
     Mod {
         mod_id: String,
         mod_name: String,
         /// The program's key for the entry (the one `menu.pick` is told).
         key: String,
-        replaces: Option<String>,
     },
 }
 
@@ -91,19 +89,6 @@ impl Row {
     /// Whether the player can pick the row.
     pub fn pickable(&self) -> bool {
         self.enabled && self.locked.is_none()
-    }
-
-    /// The label as a screen shows it: the entry that stands in for a row of the game has the
-    /// mod's name after it, so it cannot pass for the game's own.
-    pub fn shown_label(&self) -> String {
-        match &self.origin {
-            Origin::Mod {
-                mod_name,
-                replaces: Some(_),
-                ..
-            } => format!("{} ({mod_name})", self.label),
-            _ => self.label.clone(),
-        }
     }
 }
 
@@ -136,7 +121,7 @@ fn base_row(entry: &BaseEntry) -> Row {
     }
 }
 
-fn mod_row(c: &Contribution, entry: &Entry, replaces: Option<String>) -> Option<Row> {
+fn mod_row(c: &Contribution, entry: &Entry) -> Option<Row> {
     let locked = match &entry.visibility {
         Visibility::Hidden => return None,
         Visibility::Shown => None,
@@ -149,7 +134,6 @@ fn mod_row(c: &Contribution, entry: &Entry, replaces: Option<String>) -> Option<
             mod_id: c.mod_id.clone(),
             mod_name: c.mod_name.clone(),
             key: entry.key.clone(),
-            replaces,
         },
         enabled: entry.enabled,
         locked,
@@ -158,60 +142,17 @@ fn mod_row(c: &Contribution, entry: &Entry, replaces: Option<String>) -> Option<
 
 /// Puts one program's answer on `rows`, or says why it cannot be. The rows are left as they were
 /// on a refusal.
-fn apply(
-    place: Place,
-    rows: &mut Vec<Row>,
-    c: &Contribution,
-    taken_targets: &mut HashMap<String, String>,
-    protected: &dyn Fn(Place, &str) -> bool,
-) -> Result<(), String> {
+fn apply(place: Place, rows: &mut Vec<Row>, c: &Contribution) -> Result<(), String> {
     let out = &c.out;
-    if out.add.len() + out.replace.len() > MAX_ENTRIES_PER_PLACE {
+    if out.add.len() > MAX_ENTRIES_PER_PLACE {
         return Err(format!(
             "gives {} entries to one place, more than the {MAX_ENTRIES_PER_PLACE} allowed",
-            out.add.len() + out.replace.len()
+            out.add.len()
         ));
     }
     let mut next = rows.clone();
-    let mut targets = Vec::new();
-    for key in out.hide.iter().chain(out.replace.iter().map(|r| &r.target)) {
-        if protected(place, key) {
-            return Err(format!(
-                "hides or replaces the base entry {key}, which the game keeps"
-            ));
-        }
-        if !next
-            .iter()
-            .any(|r| r.origin == Origin::Base && r.id == *key)
-        {
-            return Err(format!(
-                "hides or replaces the base entry {key}, which the place does not have"
-            ));
-        }
-        if let Some(other) = taken_targets.get(key) {
-            return Err(format!(
-                "hides or replaces the base entry {key}, which {other} already did"
-            ));
-        }
-        targets.push(key.clone());
-    }
-    for replacement in &out.replace {
-        let at = next
-            .iter()
-            .position(|r| r.origin == Origin::Base && r.id == replacement.target)
-            .expect("looked up above");
-        match mod_row(c, &replacement.entry, Some(replacement.target.clone())) {
-            Some(row) => next[at] = row,
-            None => {
-                next.remove(at);
-            }
-        }
-    }
-    for key in &out.hide {
-        next.retain(|r| !(r.origin == Origin::Base && r.id == *key));
-    }
     for entry in &out.add {
-        let Some(row) = mod_row(c, entry, None) else {
+        let Some(row) = mod_row(c, entry) else {
             continue;
         };
         let at = match &entry.order {
@@ -244,9 +185,6 @@ fn apply(
             ));
         }
     }
-    for key in targets {
-        taken_targets.insert(key, c.mod_name.clone());
-    }
     *rows = next;
     Ok(())
 }
@@ -259,26 +197,13 @@ fn position_of(rows: &[Row], mod_id: &str, key: &str) -> Option<usize> {
 }
 
 /// The final list of `place`: `base` with each program's answer put on it, in the order of the
-/// answers (the mods' order). An answer that cannot be put on (a protected row hidden, a row the
-/// place has not, an ordering key it has not, an entry twice, too many entries) is left out whole
-/// and listed in `problems`.
+/// answers (the mods' order). An answer that cannot be put on (an ordering key the place has not,
+/// an entry twice, too many entries) is left out whole and listed in `problems`.
 pub fn resolve(place: Place, base: &[BaseEntry], contributions: &[Contribution]) -> Resolved {
-    resolve_with(place, base, contributions, &is_protected)
-}
-
-/// `resolve` with the rule of which base rows a program may not hide or replace given (the game's
-/// own is `is_protected`).
-fn resolve_with(
-    place: Place,
-    base: &[BaseEntry],
-    contributions: &[Contribution],
-    protected: &dyn Fn(Place, &str) -> bool,
-) -> Resolved {
     let mut rows: Vec<Row> = base.iter().map(base_row).collect();
     let mut problems = Vec::new();
-    let mut taken = HashMap::new();
     for c in contributions {
-        if let Err(reason) = apply(place, &mut rows, c, &mut taken, protected) {
+        if let Err(reason) = apply(place, &mut rows, c) {
             problems.push(Problem {
                 mod_id: c.mod_id.clone(),
                 reason,
@@ -324,7 +249,6 @@ pub fn clamp_page(page: usize, count: usize, per_page: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rc2k_program::menu::Replacement;
 
     fn base(keys: &[&str]) -> Vec<BaseEntry> {
         keys.iter()
@@ -353,9 +277,8 @@ mod tests {
         }
     }
 
-    /// A place whose base rows a program may hide and replace.
     fn open(base: &[BaseEntry], contributions: &[Contribution]) -> Resolved {
-        resolve_with(Place::ModsPages, base, contributions, &|_, _| false)
+        resolve(Place::ModsPages, base, contributions)
     }
 
     fn ids(r: &Resolved) -> Vec<&str> {
@@ -373,7 +296,7 @@ mod tests {
                 .iter()
                 .all(|row| row.origin == Origin::Base && row.pickable())
         );
-        assert_eq!(r.rows[1].shown_label(), "B");
+        assert_eq!(r.rows[1].label, "B");
         let empty = from("m", EntriesOut::default());
         assert_eq!(open(&b, &[empty]), r);
     }
@@ -388,16 +311,12 @@ mod tests {
                 entry("z", Order::After("x".into())),
                 entry("w", Order::After("a".into())),
             ],
-            ..Default::default()
         };
         let r = open(&b, &[from("m", out)]);
         assert_eq!(ids(&r), ["m:y", "a", "m:w", "b", "m:x", "m:z"]);
         assert!(r.problems.is_empty());
         match &r.rows[0].origin {
-            Origin::Mod { key, replaces, .. } => {
-                assert_eq!(key, "y");
-                assert_eq!(*replaces, None);
-            }
+            Origin::Mod { key, .. } => assert_eq!(key, "y"),
             Origin::Base => panic!("not a program's entry"),
         }
     }
@@ -409,14 +328,12 @@ mod tests {
             "one",
             EntriesOut {
                 add: vec![entry("x", Order::Last)],
-                ..Default::default()
             },
         );
         let second = from(
             "two",
             EntriesOut {
                 add: vec![entry("y", Order::Before("one:x".into()))],
-                ..Default::default()
             },
         );
         let r = open(&b, &[first, second]);
@@ -424,110 +341,21 @@ mod tests {
     }
 
     #[test]
-    fn a_hidden_row_is_gone_and_a_replaced_one_names_the_mod_in_its_place() {
-        let b = base(&["a", "b", "c"]);
-        let out = EntriesOut {
-            hide: vec!["a".into()],
-            replace: vec![Replacement {
-                target: "b".into(),
-                entry: entry("nb", Order::Last),
-            }],
-            ..Default::default()
-        };
-        let r = open(&b, &[from("m", out)]);
-        assert_eq!(ids(&r), ["m:nb", "c"]);
-        assert_eq!(r.rows[0].shown_label(), "Label nb (Mod m)");
-        assert_eq!(r.rows[1].shown_label(), "C");
-    }
-
-    #[test]
-    fn the_rows_that_lead_to_the_mods_stay_and_the_answer_that_hides_one_is_left_out() {
-        let b = base(&["main.single", "main.options"]);
-        let bad = from(
-            "m",
-            EntriesOut {
-                hide: vec!["main.options".into()],
-                add: vec![entry("x", Order::Last)],
-                ..Default::default()
-            },
-        );
-        let good = from(
-            "n",
-            EntriesOut {
-                add: vec![entry("y", Order::Last)],
-                ..Default::default()
-            },
-        );
-        let keep_options = |_: Place, key: &str| key == "main.options";
-        let r = resolve_with(Place::ModsPages, &b, &[bad, good], &keep_options);
-        assert_eq!(ids(&r), ["main.single", "main.options", "n:y"]);
-        assert_eq!(r.problems.len(), 1);
-        assert_eq!(r.problems[0].mod_id, "m");
-        assert!(r.problems[0].reason.contains("main.options"));
-        // Nothing of the mods' own page can be hidden.
-        let b = base(&["mods.add"]);
-        let hide = from(
-            "m",
-            EntriesOut {
-                hide: vec!["mods.add".into()],
-                ..Default::default()
-            },
-        );
-        assert_eq!(resolve(Place::ModsPages, &b, &[hide]).problems.len(), 1);
-    }
-
-    #[test]
-    fn a_row_that_is_not_there_or_taken_twice_and_a_clash_are_refused_whole() {
+    fn an_ordering_key_that_is_not_there_and_an_entry_twice_are_refused_whole() {
         let b = base(&["a", "b"]);
-        let unknown_hide = from(
-            "m",
-            EntriesOut {
-                hide: vec!["nope".into()],
-                ..Default::default()
-            },
-        );
-        let r = open(&b, &[unknown_hide]);
-        assert_eq!(r.problems.len(), 1);
-        assert_eq!(ids(&r), ["a", "b"]);
-
         let unknown_anchor = from(
             "m",
             EntriesOut {
                 add: vec![entry("x", Order::After("nope".into()))],
-                ..Default::default()
             },
         );
         assert_eq!(open(&b, &[unknown_anchor]).problems.len(), 1);
-
-        let first = from(
-            "m",
-            EntriesOut {
-                hide: vec!["a".into()],
-                ..Default::default()
-            },
-        );
-        let second = from(
-            "n",
-            EntriesOut {
-                replace: vec![Replacement {
-                    target: "a".into(),
-                    entry: entry("x", Order::Last),
-                }],
-                add: vec![entry("y", Order::Last)],
-                ..Default::default()
-            },
-        );
-        let r = open(&b, &[first, second]);
-        assert_eq!(ids(&r), ["b"]);
-        assert_eq!(r.problems.len(), 1);
-        assert_eq!(r.problems[0].mod_id, "n");
 
         // The same entry twice.
         let clash = from(
             "m",
             EntriesOut {
                 add: vec![entry("x", Order::Last), entry("x", Order::Last)],
-                ..Default::default()
             },
         );
         assert_eq!(open(&b, &[clash]).problems.len(), 1);
@@ -544,7 +372,6 @@ mod tests {
         off.enabled = false;
         let out = EntriesOut {
             add: vec![hidden, locked, off],
-            ..Default::default()
         };
         let r = open(&b, &[from("m", out)]);
         assert_eq!(ids(&r), ["a", "m:l", "m:o"]);
@@ -559,7 +386,6 @@ mod tests {
                 add: (0..=MAX_ENTRIES_PER_PLACE)
                     .map(|n| entry(&format!("e{n}"), Order::Last))
                     .collect(),
-                ..Default::default()
             },
         );
         assert_eq!(open(&b, &[many]).problems.len(), 1);
@@ -572,16 +398,10 @@ mod tests {
         assert_eq!(rally[0].label, "<rally.simple>");
         let mods = base_list(Place::ModsPages, str::to_owned);
         assert_eq!(mods.len(), MODS_PAGES.len());
-        // Both places' rows are the game's alone.
-        for place in Place::ALL {
-            for key in base_keys(place) {
-                assert!(is_protected(place, key), "{key}");
-            }
-        }
     }
 
     #[test]
-    fn the_rally_modes_take_a_few_entries_and_no_program_touches_the_games() {
+    fn the_rally_modes_take_a_few_entries() {
         let b = base_list(Place::RallyModes, str::to_owned);
         assert_eq!(b.len(), RALLY_MODES.len());
         let one = |mod_id: &str, keys: &[&str]| {
@@ -589,7 +409,6 @@ mod tests {
                 mod_id,
                 EntriesOut {
                     add: keys.iter().map(|k| entry(k, Order::Last)).collect(),
-                    ..Default::default()
                 },
             )
         };
@@ -609,15 +428,6 @@ mod tests {
         assert_eq!(r.problems.len(), 1);
         assert_eq!(r.problems[0].mod_id, "b");
         assert_eq!(ids(&r)[5..], ["a:x", "a:y"]);
-        // The game's rows are not hidden or replaced.
-        let hide = from(
-            "a",
-            EntriesOut {
-                hide: vec!["rally.arcade".into()],
-                ..Default::default()
-            },
-        );
-        assert_eq!(resolve(Place::RallyModes, &b, &[hide]).problems.len(), 1);
     }
 
     #[test]

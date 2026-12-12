@@ -1,8 +1,7 @@
 //! Menu places and the entries a program puts in them (`menu.entries`, `menu.pick`).
 //!
 //! A place is a list the game fills: the base game's own rows, then what the programs add. A
-//! program may add entries, hide the base game's and replace them; the game keeps what makes the
-//! mods manageable out of reach (`is_protected`).
+//! program only adds entries; the game's own rows stay as they are.
 
 use crate::block::{Block, BlockError, BlockWriter, Fields};
 use crate::limits::{MAX_DRIVE_DOCUMENTS, MAX_ENTRIES_PER_PLACE};
@@ -45,13 +44,6 @@ impl Place {
     pub fn from_name(name: &str) -> Option<Place> {
         Self::ALL.into_iter().find(|p| p.name() == name)
     }
-}
-
-/// Whether a program may not hide or replace the base entry `key` of `place`. The rows of both
-/// places are the game's alone (the ways to the mods stay, the rally modes' rows are fixed): a
-/// program only adds there.
-pub fn is_protected(place: Place, _key: &str) -> bool {
-    matches!(place, Place::ModsPages | Place::RallyModes)
 }
 
 /// Where an entry goes among the place's.
@@ -135,21 +127,10 @@ impl Entry {
     }
 }
 
-/// A base entry replaced by another.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Replacement {
-    /// The base entry's key.
-    pub target: String,
-    pub entry: Entry,
-}
-
 /// What a `menu.entries` call returns.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EntriesOut {
     pub add: Vec<Entry>,
-    /// Keys of base entries to hide.
-    pub hide: Vec<String>,
-    pub replace: Vec<Replacement>,
 }
 
 impl EntriesOut {
@@ -161,17 +142,6 @@ impl EntriesOut {
             let mut out = Out::new(1);
             entry.write(&mut out);
             block.record(tag::OUT_ENTRY_ADD, &out.finish()?)?;
-        }
-        for key in &self.hide {
-            let mut out = Out::new(1);
-            out.text(key);
-            block.record(tag::OUT_ENTRY_HIDE, &out.finish()?)?;
-        }
-        for replacement in &self.replace {
-            let mut out = Out::new(1);
-            out.text(&replacement.target);
-            replacement.entry.write(&mut out);
-            block.record(tag::OUT_ENTRY_REPLACE, &out.finish()?)?;
         }
         Ok(block.finish())
     }
@@ -201,7 +171,7 @@ impl BaseEntry {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pick {
     pub place: Place,
-    /// The key of the entry (the program's own key, or the base entry's it replaced).
+    /// The key of the entry (the program's own key).
     pub key: String,
     /// The player who picked (0 to 3).
     pub player: u8,
@@ -376,13 +346,6 @@ mod tests {
         for retired in 1..=5 {
             assert_eq!(Place::from_code(retired), None);
         }
-    }
-
-    #[test]
-    fn the_mods_page_and_the_off_switch_are_protected() {
-        assert!(is_protected(Place::ModsPages, "anything"));
-        // The rally modes' rows are the game's alone as well.
-        assert!(is_protected(Place::RallyModes, "rally.arcade"));
     }
 
     #[test]

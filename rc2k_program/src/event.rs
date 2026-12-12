@@ -31,7 +31,7 @@ pub enum ActionRights {
 /// What an event's output holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reply {
-    /// Entries to add, hide or replace.
+    /// Entries to add.
     Entries,
     /// One verb: required (a pick must say what it does) or not (nothing means no verb).
     Action { required: bool },
@@ -63,9 +63,9 @@ pub enum ParamKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[repr(u32)]
 pub enum Event {
-    /// A menu is built: the program adds, hides or replaces entries of a place.
+    /// A menu is built: the program adds entries to a place.
     MenuEntries = 1,
-    /// The player picks an entry the program owns (or replaced): one verb.
+    /// The player picks an entry the program owns: one verb.
     MenuPick = 2,
     /// A page of the program's is opened: the page.
     PageBuild = 3,
