@@ -6356,7 +6356,7 @@ mod tests {
     /// the two faces: the picture repeats from face to face, so its place itself is not compared).
     fn picture_breaks(b: &Built, x: f64, z: f64, reach: f64) -> (usize, usize) {
         let key = |p: [f64; 3]| ((p[0] * 100.0).round() as i64, (p[2] * 100.0).round() as i64);
-        let mut seen: HashMap<[(i64, i64); 2], Vec<[[f64; 2]; 2]>> = HashMap::new();
+        let mut seen: HashMap<[(i64, i64); 2], Vec<[f64; 2]>> = HashMap::new();
         for (n, &band) in b.bands.iter().enumerate() {
             let face = &b.image.faces[n];
             if band != Band::Road || !is_drawn(face) {
@@ -6390,7 +6390,7 @@ mod tests {
                 };
                 seen.entry(ends)
                     .or_default()
-                    .push([[to[0] - from[0], to[1] - from[1]], [0.0, 0.0]]);
+                    .push([to[0] - from[0], to[1] - from[1]]);
             }
         }
         for (e, v) in &seen {

@@ -175,7 +175,7 @@ pub(super) fn ladder(
                 let o = points[r];
                 let t = (((o[0] - p[0]) * d[0] + (o[2] - p[2]) * d[1]) / len2).clamp(0.0, 1.0);
                 let near = [p[0] + d[0] * t - o[0], p[2] + d[1] * t - o[2]];
-                near[0].hypot(near[1]) >= ON_EDGE
+                (near[0] * near[0] + near[1] * near[1]).sqrt() >= ON_EDGE
             })
         })
     });
@@ -301,7 +301,9 @@ mod tests {
                         let t = (((o[0] - p[0]) * d[0] + (o[2] - p[2]) * d[1])
                             / (d[0] * d[0] + d[1] * d[1]))
                             .clamp(0.0, 1.0);
-                        let near = (p[0] + d[0] * t - o[0]).hypot(p[2] + d[1] * t - o[2]);
+                        let near = ((p[0] + d[0] * t - o[0]).powi(2)
+                            + (p[2] + d[1] * t - o[2]).powi(2))
+                        .sqrt();
                         assert!(near >= ON_EDGE, "point {r} on an edge of {c:?}");
                     }
                 }
