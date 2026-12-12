@@ -93,7 +93,8 @@ targets = ["wales_fwd", "wales_back"]
 | `name` | yes | 1 to 200 characters, no control character. The mods page has room for 30; a longer one ends with two dots there. |
 | `version` | yes | Three numbers, `major.minor.patch`. Nothing else: no `v`, no `-beta`. |
 | `author` | yes | 1 to 200 characters, no control character. |
-| `description` | no | Up to 200 characters, no control character. The mod's page wraps it into at most three lines. |
+| `default_language` | no | The language of `lang/` shown to a player whose own the mod lacks (default `en`); it needs a file ([Mod texts](Mod-texts)). |
+| `description` | no | Up to 200 characters, no control character. The mod's page wraps it into at most three lines. `name` and `description` may name a key of the mod's texts (`text:name`, see [Mod texts](Mod-texts)). |
 | `game` | no | `">= 0.1"` or `">= 0.1.2"`: the least version of the game. A part left out is 0. |
 | `depends` | no | A table of mod ids, each with `">= major.minor"` or `">= major.minor.patch"`; 32 at most. |
 

@@ -398,10 +398,20 @@ pub enum CarFile {
 impl CarFile {
     /// The file `cars/<stem>.toml` in `text`: a patch when its stem is two digits, else a new car.
     pub fn parse(stem: &str, text: &str) -> Result<CarFile, String> {
+        Self::parse_with(stem, text, &|text| Ok(text.to_owned()))
+    }
+
+    /// The same, a new car's name and description lines put through `resolve` first (a mod's
+    /// texts in the player's language) and then held to the rules of a plain text.
+    pub fn parse_with(
+        stem: &str,
+        text: &str,
+        resolve: &dyn Fn(&str) -> Result<String, String>,
+    ) -> Result<CarFile, String> {
         if stem.len() == 2 && stem.bytes().all(|b| b.is_ascii_digit()) {
             CarPatch::parse(stem, text).map(CarFile::Patch)
         } else {
-            NewCar::parse(stem, text).map(CarFile::New)
+            NewCar::parse_with(stem, text, resolve).map(CarFile::New)
         }
     }
 }
@@ -416,6 +426,15 @@ impl NewCar {
     /// The car in `text`, the file `cars/<stem>.toml` (a stem that is not two digits); or the reason
     /// it is not one.
     pub fn parse(stem: &str, text: &str) -> Result<NewCar, String> {
+        Self::parse_with(stem, text, &|text| Ok(text.to_owned()))
+    }
+
+    /// The same, the name and description lines put through `resolve` first.
+    pub fn parse_with(
+        stem: &str,
+        text: &str,
+        resolve: &dyn Fn(&str) -> Result<String, String>,
+    ) -> Result<NewCar, String> {
         let file = format!("{FOLDER}{stem}{ENDING}");
         let fail = |why: String| format!("{file}: {why}");
         let id_ok = !stem.is_empty()
@@ -431,8 +450,16 @@ impl NewCar {
                  cars/my_rally_car.toml"
             )));
         }
-        let raw: RawNew =
+        let mut raw: RawNew =
             toml::from_str(text).map_err(|e| fail(crate::mods::toml_error::first_line(&e)))?;
+        raw.car.name = resolve(&raw.car.name).map_err(&fail)?;
+        raw.car.description = raw
+            .car
+            .description
+            .iter()
+            .map(|line| resolve(line))
+            .collect::<Result<_, _>>()
+            .map_err(&fail)?;
         let name = raw.car.name;
         if name.is_empty()
             || name.len() > NAME_LENGTH

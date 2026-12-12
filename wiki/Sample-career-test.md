@@ -51,7 +51,8 @@ is only for the session's last race.
 
 | File | Holds |
 | --- | --- |
-| `mods/career_test/mod.toml` | the manifest: one interface program, `api = 2` |
+| `mods/career_test/mod.toml` | the manifest: one interface program, `api = 2`; its name and description are keys |
+| `mods/career_test/lang/en.toml`, `pt.toml` | the program's words in English and Portuguese: the program sends `text:<key>` and the game puts the player's language in ([Mod texts](Mod-texts)) |
 | `tools/programs/career_test/src/rules.rs` | the arithmetic (prices, modifiers, prizes, places, repair costs), pure, with tests |
 | `tools/programs/career_test/src/career.rs` | the career in the store: one key for each part (`career`, `money`, `car`, `ups`, `damage`, `last`, `races`, `wins`) |
 | `tools/programs/career_test/src/program.rs` | the entry, the pages, what a change on a page does, `StartRace`, the race events |

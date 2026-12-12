@@ -72,6 +72,15 @@ impl State {
             return Ok(None);
         };
         let rivals = setup.field.as_ref().map(rivals).transpose()?;
+        if let (Some(field), Some(rows)) = (&setup.field, &rivals) {
+            crate::program_log::log(&format!(
+                "mods: race {}: ranked against {} rivals of skill {}, the first's time {} cs",
+                setup.token,
+                field.cars.len(),
+                field.skill,
+                rows.first().map_or(0, |r| r.time)
+            ));
+        }
         self.apart = !setup.is_plain();
         self.active = Some(Active {
             token: setup.token,

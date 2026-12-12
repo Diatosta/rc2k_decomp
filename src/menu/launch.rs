@@ -139,6 +139,8 @@ pub fn race_over(o: Owners<'static>) {
 /// The race a mod's program asked for (`programs::menus`), started as a launch is: the menus' own
 /// event with the choices answered, after the game has checked every part of it.
 pub(crate) fn run_asked(o: Owners<'static>, launch: &Launch) -> Result<(), Refused> {
+    // The page that asked is open under the race's screens, whose keys are their own.
+    let _handed_over = crate::menu::advanced_items::HandedOver::begin();
     run(o, launch)
 }
 
@@ -185,7 +187,7 @@ fn run_rounds(o: Owners<'static>, launch: &Launch) -> Result<(), Refused> {
     };
     let players = launch.players;
     Game::new(o).run(|game| {
-        let mut launched = Launched::new(game, answers, players);
+        let mut launched = Launched::new(game, answers, players).ending(launch.then);
         match (launch.mode, players) {
             (Mode::TimeTrial, 1) => rc2k_core::menu::rounds::time_trial_one(&mut launched),
             (Mode::TimeTrial, _) => rc2k_core::menu::rounds::time_trial_split(&mut launched),

@@ -26,6 +26,7 @@
   [Course builders](Program-course-builders), [Interface programs](Program-interface),
   [Editor modes](Program-editor-modes), [Sample: career test](Sample-career-test),
   [The connected rally, internals](Connected-rally-internals)
+- [Mod texts in several languages](Mod-texts)
 - [Packaging and sharing](Packaging-a-mod)
 - [Testing a mod](Testing-a-mod)
 - [Why a mod is refused](Mod-refusals)

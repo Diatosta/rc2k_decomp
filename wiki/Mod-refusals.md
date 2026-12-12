@@ -60,6 +60,21 @@ a part that varies, the part is written between `<` and `>`.
 | `mod.toml: the mod's page has room for 12 rows; its <n> settings and the HUD row need <r>` | The mod's page holds 12 rows: one for the switch, one for each setting and one for the HUD pieces. |
 | `` mod.toml: legacy_import: `<from>`: <reason> `` | `[[legacy_import]]` is for the connected rally's old file only: `from` must be `var/<name>` of the game's short list, 1 to 64 `targets`, at most 2 files, none twice, and an interface program that reads it. |
 
+## Texts in several languages
+
+See [Mod texts](Mod-texts). Messages begin with `lang/<code>.toml:` for a file's own problem.
+
+| Message | Cause and fix |
+| --- | --- |
+| `the text key `<key>` is in none of the mod's languages` | A `text:<key>` of `mod.toml`, a rally or a car names a key no `lang/` file has. Add it, or fix its spelling. |
+| `the text key `<key>` is used and the mod has no lang/ folder` | The mod names a key and has no language files. |
+| `the default language is `<code>` and the mod has no lang/<code>.toml` | The `default_language` (or `en`, when it says none) has no file. |
+| `mod.toml: default_language `<code>`: the mod has no lang/ folder` | The manifest names a default language and the mod has no `lang/`. |
+| `lang/<code>.toml: the file is longer than 65536 bytes` / `more than 1000 keys` / `the text of `<key>` is longer than 400 characters` | A file past the limits. Split the mod's words or shorten them. |
+| `lang/<code>.toml: the text of `<key>` holds a control character` / `begins with `text:`` / `` `<key>` is not a text `` | A text must be plain, and not name another key. |
+| `` the key `<key>` is not lower-case letters, digits, _, - and . `` | A key of a language file or a `text:` has a character outside those. |
+| `lang/: at most 32 languages` | More files than the limit. |
+
 ## Settings and variants
 
 A mod has at most 5 settings ([Mod settings](Mod-settings)). The messages begin `mod.toml:`.

@@ -90,3 +90,15 @@ fn timers() {
     assert_eq!(timer_rate(false, 0.5), 1.0);
     assert_eq!(timer_rate(true, 0.5), 0.5);
 }
+
+#[test]
+fn a_programs_field_is_ranked_against_in_every_mode_but_the_arcade() {
+    use super::split_figure_with_field as with_field;
+    for mode in [0, 1, 3] {
+        assert_eq!(with_field(mode, true), SplitFigure::Rank, "mode {mode}");
+    }
+    assert_eq!(with_field(2, true), SplitFigure::Place);
+    for mode in 0..4 {
+        assert_eq!(with_field(mode, false), split_figure(mode), "mode {mode}");
+    }
+}

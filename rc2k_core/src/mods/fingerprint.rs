@@ -28,7 +28,7 @@ pub enum Area {
     Music,
     Films,
     Maps,
-    /// The language's files.
+    /// The language's files, and a mod's own texts per language (`lang/`).
     Language,
     /// Record tables, car and stage data, times, effects: anything else.
     Tables,
@@ -103,7 +103,7 @@ impl Area {
             Area::Music
         } else if under("files/maps/") {
             Area::Maps
-        } else if under("files/locale/") {
+        } else if under("files/locale/") || under(super::texts::FOLDER) {
             Area::Language
         } else if under(super::added::PICTURES_FOLDER) {
             Area::AddedPictures

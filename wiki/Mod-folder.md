@@ -35,6 +35,7 @@ mods/
 | `stages/<id>/localdat`, `map.sq`, `sections.toml`, `<name>.look`, `tx0902.pcx` .. `tx0988.pcx` | the stage's settings, route map, sections, looks and own pictures | behaviour | [Stages of a mod](Mod-stages) |
 | `rallies/<id>.toml` | a rally | behaviour, of the rally only | [Rallies and cars](Mod-rallies-and-cars) |
 | `cars/<NN>.toml`, `cars/<id>.toml` | a changed car, a new car (with a model of its own: [Making a car](Making-a-car)) | behaviour | [Car files](Car-files) |
+| `lang/<code>.toml` | the mod's texts in one language | neither (a look) | [Mod texts](Mod-texts) |
 | `assets.toml`, `models/`, `pictures/` | added models and pictures | behaviour | [Asset packs](Adding-models-and-pictures) |
 | a `.wasm` file a `[[programs]]` table names | a program | a course builder: behaviour; an interface program: neither | [Mod programs](Mod-programs) |
 | other files under `programs/` | data a program of the mod reads, and the documents of its editor modes | behaviour | [Editor modes](Program-editor-modes) |
@@ -105,7 +106,7 @@ and whether the game's own records stay in use ([Mods in play](Mods-in-play)).
 | Music | `files/music/**` | look | tunes |
 | Films | `.mpg`, `.avi` | look | films |
 | In-race maps | `files/maps/**` | look | maps |
-| Language texts | `files/locale/**` | look | language files |
+| Language texts | `files/locale/**`, `lang/*.toml` | look | language files |
 | Models of the menus | `.ro3` outside the folders below | look | menu models |
 | The other copies of models | `.lwo`, `.ro4` | nothing (the game never opens them) | unused files |
 | An interface program | the `.wasm` of a `kind = "interface"` table | nothing | interface programs |
