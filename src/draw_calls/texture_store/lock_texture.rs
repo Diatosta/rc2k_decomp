@@ -2,7 +2,7 @@
 //! With no surface nothing; locked already: fatal error 0x8021A171; a failure to lock is fatal
 //! error 0x8021A172.
 //!
-//! Refuses a texture past the pool's 0x140, before anything.
+//! Refuses a texture past the pool's size, before anything.
 
 use crate::draw_calls::texture_store::texture_lock::*;
 use crate::errors::{BadInput, Refused};

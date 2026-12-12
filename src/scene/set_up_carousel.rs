@@ -183,18 +183,20 @@ fn cars(
             if car == carousel::END {
                 break;
             }
-            // A car a mod adds is shown as its model.
-            let first = crate::race::active_cars::model_of(
-                crate::game_data::cars_store::description(&parts.cars.table, car)?.car,
-            );
+            // A car a mod adds is shown as its model, or as its own model.
+            let number = crate::game_data::cars_store::description(&parts.cars.table, car)?.car;
+            let first = crate::race::active_cars::model_of(number);
             // `car_kinds` has 35 entries; a number past them is refused (fixed: "Four tables
             // read past their end" in `wiki/Fixed-bugs.md`).
-            let kind = *parts
-                .lists
-                .read()
-                .car_kinds
-                .get(first as usize)
-                .ok_or(BadInput("a car past the 35 car kinds"))?;
+            let kind = match crate::race::active_cars::own_record_of(number) {
+                Some(_) => crate::race::active_cars::kinds().known_object_kinds[number as usize],
+                None => *parts
+                    .lists
+                    .read()
+                    .car_kinds
+                    .get(first as usize)
+                    .ok_or(BadInput("a car past the 35 car kinds"))?,
+            };
             parts.carousel.write().kinds[n] = kind;
             n += 1;
         }

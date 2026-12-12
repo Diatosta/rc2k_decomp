@@ -508,6 +508,7 @@ mod tests {
                 CarFile::New(car) => car,
                 CarFile::Patch(_) => unreachable!(),
             },
+            own: None,
         };
         let rows = ModRows {
             stages: vec![(mod_id("pack"), stage)],

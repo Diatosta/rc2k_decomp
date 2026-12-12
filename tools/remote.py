@@ -39,6 +39,7 @@
     remote.py steer N|off                the computer driver's steering word forced (-512 .. 511: a car put on a kerb at an angle), or given back
     remote.py drive on|off               the game's computer driver at the player's wheel, or not
     remote.py speed N                    the game's clock speed, 1 to 16 times the wall clock (the debug window's game speed)
+    remote.py hurt [SHARE]               the viewed car hurt: its four parts that fall when hit come off and its eight dent marks are put at SHARE (0 to 1, default 0.8)
     remote.py teleport N                 the first player's car put on checkpoint N (the debug window's teleport)
     remote.py debugui                    the debug window shown or hidden (Ctrl+F11)
     remote.py editor MOD MODE TARGET     the stage editor opened on a mode of a mod and a target its program builds the course of, from any menu
@@ -328,6 +329,29 @@ def set_network_port(path, port):
     open(path, 'w').write(text)
 
 
+def lock_free(seconds):
+    """Waits up to `seconds` for the game folder's single-copy lock (rc2k.lock) to be let go, as it
+    is when a copy ends; a copy whose main thread is gone but whose other threads still wind up
+    (shown as a zombie) holds it, and a new copy started then is refused. True when it is free
+    (or cannot be looked at: a device, Wine, Darling)."""
+    if HOST or WINE or DARLING:
+        return True
+    import fcntl
+    path = GAME + '/rc2k.lock'
+    end = time.time() + seconds
+    while True:
+        try:
+            with open(path, 'w') as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return True
+        except BlockingIOError:
+            if time.time() >= end:
+                return False
+            time.sleep(0.1)
+        except OSError:
+            return True
+
+
 def start(software, fresh, profile=False, game_args=()):
     renderer = 'RC2K_RENDERER=software ' if software else ''
     if os.environ.get('RC2K_FAIL_RENDERER'):  # start-up steps made to fail, to test the fallbacks
@@ -377,6 +401,8 @@ def start(software, fresh, profile=False, game_args=()):
         if begun.returncode != 0:
             sys.exit(f'not started: {begun.stdout.decode(errors="replace").strip()}')
     else:
+        if not lock_free(15):
+            sys.exit(f'not started: a copy still holds {GAME}/rc2k.lock (stop it first)')
         shutil.rmtree(FOLDER, ignore_errors=True)
         os.makedirs(FOLDER)
         if not os.path.exists(GAME + '/files'):
@@ -459,6 +485,10 @@ def stop():
             pass
         if DARLING and (pid := darling_game()):
             os.kill(pid, 15)
+        # Gone for the next start in the folder: the lock is let go with the last thread, not with
+        # the main one.
+        if not lock_free(10):
+            print(f'{GAME}/rc2k.lock is still held after the stop', file=sys.stderr)
     print('stopped')
 
 
@@ -579,6 +609,8 @@ def main():
         print(ask('drive ' + rest[0]))
     elif command == 'speed' and len(rest) == 1:
         print(ask('speed ' + rest[0]))
+    elif command == 'hurt' and len(rest) <= 1:
+        print(ask('hurt ' + ' '.join(rest)))
     elif command == 'teleport' and len(rest) == 1:
         print(ask('teleport ' + rest[0]))
     elif command == 'wait':

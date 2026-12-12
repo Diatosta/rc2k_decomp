@@ -95,7 +95,11 @@ fn settings(
         kind: screens.carousel.read().kinds[entry as usize],
         object: 0,
     };
-    if let Some(own) = own_place_number(set.kind) {
+    // A car with a model of its own is a kind in the range of the own places, but has none.
+    let own_number = (!crate::race::active_cars::active().is_own_kind(set.kind))
+        .then(|| own_place_number(set.kind))
+        .flatten();
+    if let Some(own) = own_number {
         if own >= OWN {
             return Err(BadInput("a kind past the records of the kinds' own places"));
         }

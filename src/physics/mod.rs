@@ -85,7 +85,7 @@ mod drive_grip_forces;
 pub(crate) mod drive_torque_share;
 mod drive_wheels_step;
 mod drop_broken_parts;
-mod drop_hit_parts;
+pub(crate) mod drop_hit_parts;
 mod drop_to_neutral;
 mod ease_car_value;
 mod ease_low_speed_forces;

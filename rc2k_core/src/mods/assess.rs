@@ -382,6 +382,7 @@ pub fn assess_in(
     let (cars, new_cars) = cars_of(&behaviour, &resolve)?;
     let programs = programs_of(&manifest, &behaviour)?;
     let added = added_of(&manifest.id, &behaviour, &own)?;
+    car_models_problem(&new_cars, &added, &behaviour)?;
     let mut holds: Vec<(Area, usize)> = Vec::new();
     let stand_for = variant_files.iter().map(|f| &f.key);
     for key in own.iter().map(|(_, k)| *k).chain(stand_for) {
@@ -736,6 +737,51 @@ fn cars_of(
         }
     }
     Ok((patches, added))
+}
+
+/// The first reason a new car's `[model]` cannot be used: a model or picture of the mod's own that its
+/// `assets.toml` does not list, or a model file that does not fit the car (`car_model::check_files`).
+fn car_models_problem(
+    cars: &[NewCar],
+    added: &super::added::Added,
+    behaviour: &[(String, Vec<u8>)],
+) -> Result<(), String> {
+    for car in cars {
+        let Some(spec) = &car.own else { continue };
+        let fail = |why: String| format!("cars/{}.toml: model: {why}", car.id);
+        let file = |name: &str, what: &str| -> Result<&[u8], String> {
+            let model = added
+                .models
+                .iter()
+                .find(|m| m.name == name)
+                .ok_or_else(|| {
+                    fail(format!(
+                        "the {what} `{name}` is not a model of the mod's assets.toml"
+                    ))
+                })?;
+            behaviour
+                .iter()
+                .find(|(key, _)| *key == model.file)
+                .map(|(_, bytes)| bytes.as_slice())
+                .ok_or_else(|| fail(format!("the {what}'s file {} is not read", model.file)))
+        };
+        for name in &spec.pictures {
+            if !name.contains('/') && !added.pictures.iter().any(|p| p.name == *name) {
+                return Err(fail(format!(
+                    "the picture `{name}` is not a picture of the mod's assets.toml"
+                )));
+            }
+        }
+        let body = file(&spec.body, "body")?;
+        let dented = spec
+            .dented
+            .as_deref()
+            .map(|n| file(n, "dented body"))
+            .transpose()?;
+        let hull = file(&spec.hull, "hull")?;
+        super::super::race::car_model::check_files(spec, body, dented, hull).map_err(fail)?;
+    }
+    Ok(())
 }
 
 /// "3 pictures, 1 course files": the kinds a mod holds, for a line.

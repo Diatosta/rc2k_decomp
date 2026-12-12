@@ -40,8 +40,8 @@ pub fn update(
         if record == 0 {
             return Err(BadInput("a carousel entry without its record"));
         }
-        // A car a mod adds shows the pictures of its model.
-        wanted[n] = crate::race::active_cars::model_of(
+        // A car a mod adds shows the pictures of its model, or its own.
+        wanted[n] = crate::race::active_cars::front_place_of(
             crate::game_data::cars_store::description(cars, record)?.car,
         );
     }

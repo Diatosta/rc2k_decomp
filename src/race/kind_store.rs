@@ -8,6 +8,9 @@ use rc2k_core::race::car_def::MAX_CARS;
 pub struct KindTables {
     /// A known kind's first picture, the cars (`scene::known_kind_picture`).
     pub known_kind_pictures: [u32; MAX_CARS],
+    /// Each car's eight pictures (`race::set_all_plates`, `scene::set_up_front_end_scene`): the first
+    /// and the seven after it for the game's cars, the eight the mod gave for a car of its own model.
+    pub car_pictures: [[u32; 8]; MAX_CARS],
     /// The known kinds of the cars (`scene::known_kind`, `scene::load_object`,
     /// `scene::list_object_face`).
     pub known_object_kinds: [u32; MAX_CARS],
@@ -47,6 +50,16 @@ impl KindTables {
         };
         KindTables {
             known_kind_pictures: column(|k| k.picture),
+            car_pictures: {
+                let mut rows = [[0; 8]; MAX_CARS];
+                for (to, car) in rows.iter_mut().zip(cars) {
+                    *to = car.own.map_or_else(
+                        || rc2k_core::race::stage_objects::car_pictures(car.kinds.picture),
+                        |own| own.pictures,
+                    );
+                }
+                rows
+            },
             known_object_kinds: column(|k| k.object),
             kind_10_table: column(|k| k.table_10),
             kind_11_table: column(|k| k.table_11),

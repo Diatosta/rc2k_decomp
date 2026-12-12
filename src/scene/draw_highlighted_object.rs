@@ -44,7 +44,10 @@ pub fn draw_highlighted(
         return Err(BadInput("a highlighted item of 0 or past the carousel's kinds").into());
     }
     let kind = screens.carousel.read().kinds[item as usize];
-    let own = own_place_number(kind);
+    // A car with a model of its own is a kind in the range of the own places, but has none.
+    let own = (!crate::race::active_cars::active().is_own_kind(kind))
+        .then(|| own_place_number(kind))
+        .flatten();
     if own.is_some_and(|own| own >= OWN) {
         return Err(BadInput("a kind past the records of the kinds' own places").into());
     }

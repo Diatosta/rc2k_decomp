@@ -96,7 +96,18 @@ pub fn copy_lights_data(race: &Race) -> Result<(), BadInput> {
             *word = u32::from_le_bytes(*bytes);
         }
     }
+    lay_own_records(&mut records);
     Ok(())
+}
+
+/// The records of the cars with a model of their own, made from their base cars' (as the lights'
+/// data left them) and the model's figures.
+pub fn lay_own_records(records: &mut crate::race::light_records_store::LightRecords) {
+    for car in &crate::race::active_cars::active().cars {
+        if let Some(own) = &car.own {
+            records.lay_own(car.model, own);
+        }
+    }
 }
 
 /// `race::load_lights_data`: reads `files\s\data\ldata` (0x1320 bytes at most) into the lights'

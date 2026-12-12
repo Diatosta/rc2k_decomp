@@ -332,6 +332,7 @@ mod tests {
                 CarFile::New(car) => car,
                 CarFile::Patch(_) => unreachable!(),
             },
+            own: None,
         };
         let registry = registry_with(&ModRows {
             cars: vec![twin],

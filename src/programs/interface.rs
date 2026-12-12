@@ -245,6 +245,8 @@ pub(crate) struct InterfaceHost {
     programs: Vec<Program>,
     notices: VecDeque<String>,
     last_watch: Option<Instant>,
+    /// The start the stores' save pace counts its times from.
+    epoch: Instant,
     /// The programs (mod id and file) whose restart the player was told of in this run.
     restart_told: HashSet<(String, String)>,
     /// Tests only: the shortest time an editor call may have, so a loaded machine does not run a
@@ -260,6 +262,7 @@ impl InterfaceHost {
             programs: Vec::new(),
             notices: VecDeque::new(),
             last_watch: None,
+            epoch: Instant::now(),
             restart_told: HashSet::new(),
             #[cfg(test)]
             editor_time_floor: Duration::ZERO,
@@ -431,7 +434,7 @@ impl InterfaceHost {
     /// Writes the store of the program `n` when the file is behind it and `force` or the pace
     /// allows. A failure is told once for a run of them (and logged), and tried again later.
     fn save_store(&mut self, n: usize, force: bool) {
-        let now = Instant::now();
+        let now = self.epoch.elapsed();
         let program = &mut self.programs[n];
         let State::Running(live) = &program.state else {
             return;

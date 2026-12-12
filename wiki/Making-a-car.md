@@ -1,0 +1,123 @@
+# Making a car
+
+*Category: [Modding](Modding)*
+
+A mod can add a car that has a **model of its own**: its body, its wheels, the parts that fall off, its pictures,
+modelled in Blender and added to the game as a mod's new car. This page is the whole route, from Blender to the
+game. A car that only changes figures, or that borrows one of the game's models, needs no Blender: see
+[Car files](Car-files).
+
+The sample mod `rc2k_test_car` (in the repository's `mods/`) is a made-up boxy car made by a script,
+`tools/test_assets/make_car.py` (`blender -b --python tools/test_assets/make_car.py -- <folder>/rc2k_test_car`), which
+is the shortest example of everything below.
+
+## 1. Model the car in Blender
+
+Metres, the ground at z = 0, the car's **front towards -Y**, its right side +X, up Z. Make one mesh object a part
+and **name it by its role** (anything after the role, `wheel_fl.001`, is fine; a mesh with none of these names is
+part of the body):
+
+| Name begins | Group | What it is | Needed |
+| --- | --- | --- | --- |
+| `body` | 0 | the shell: whatever stays on the car | yes |
+| `interior` | 1 | seats, dashboard: drawn only near and from inside | no |
+| `windows` | 2 | the glass, drawn see-through | no |
+| `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` | 3 to 6 | the wheels (front or rear, left is -X), centred on their axles | yes |
+| `front_bumper` | 7 | comes off when the car is damaged | no |
+| `bonnet` | 8 | comes off | no |
+| `rear_bumper` | 9 | comes off | no |
+| `spoiler` | 10 | comes off | no |
+| `lamps` | 11 | the lamp unit, comes off | no |
+| `mirror_a`, `mirror_b` | 12, 13 | the mirrors, come off; drawn from inside | no |
+| `hull` | | the collision points (see below) | no |
+
+The wheels turn about their axles and steer, so a wheel mesh is centred on its axle (the game's wheel is a short
+cylinder along X). The add-on measures the axles from the four wheel meshes: the left ones at -X, the front ones at -Y.
+A part that is missing is simply not on the car, and so cannot fall off.
+
+- **Pictures**: UV-unwrap and give each face a material whose Image Texture node feeds Base Color. The car may use up
+  to 8 different images (scaled to 256 x 256, PCX).
+- **Damage**: the body can be crumpled where the car is hit. Give any mesh a **shape key named `dent`** (the car as it
+  looks crumpled; the same points and faces, moved). The game blends from the whole shape to the dent by the damage,
+  front, back and sides separately. A car without a `dent` key does not crumple.
+- **Hull**: a mesh named `hull` with 2 to 64 vertices and at least one face. These points are what the car hits
+  walls and scenery with (the game's own hulls have about 30). With no hull the body's bounding box is used.
+- **Limits**: at most 4096 points and 4096 faces in the body, faces of at most 64 corners (triangles and quads),
+  a file of at most 262144 bytes.
+
+On the collection that holds the car (or the scene's), custom properties: `rc2k_name` (the name in the menus, up to 21
+characters), `rc2k_base` (the game's car, 0 to 33, whose sounds, lights and menu pages it takes; default 3), and,
+optionally, `rc2k_driver_eye` and `rc2k_interior_eye` (x, y, z in metres, the driver's and the interior views' eye).
+
+## 2. Export
+
+Install `tools/blender/rc2k_car.py` (Edit > Preferences > Add-ons > Install from disk). Select the car's meshes and
+choose **File > Export > Rally Championship car**; name the file `cars/<id>.toml` inside the mod's folder, `<id>` being
+lower-case letters, digits, `_` and `-`. The add-on checks the limits first and refuses with the reason (a missing
+wheel, a wheel on the wrong side, more than 8 images, too many points). It writes:
+
+```
+mods/<mod>/
+  mod.toml                    when the folder has none
+  assets.toml                 the car's models and pictures are added to the list
+  cars/<id>.toml              the car
+  models/<id>_body.ro3        the body
+  models/<id>_dent.ro3        the crumpled body (with a dent key)
+  models/<id>_hull.ro3        the hull
+  pictures/<id>_<image>.pcx   the images
+```
+
+## 3. The car's file
+
+The exporter writes `cars/<id>.toml`; its `[model]` is what makes it a car with a model of its own (the rest is as in
+[Car files](Car-files#new-cars)):
+
+<!-- example: car name=box_racer -->
+```toml
+[car]
+name = "Box Racer"
+model = 3                  # the game's car whose sounds, lights, mud-less spec and menu pages it takes
+
+[model]
+body = "box_body"          # models of the mod's assets.toml (bare names are the mod's own)
+dented = "box_dent"        # optional: the same points and faces, moved
+hull = "box_hull"
+pictures = ["box_paint", "box_tyre", "box_tyre", "box_tyre", "box_tyre", "box_tyre", "box_tyre", "box_tyre"]
+
+[model.wheels]             # metres
+track = 0.8                # a wheel's distance from the middle, sideways
+front = 1.3                # the front axle ahead of the middle
+rear = 1.3                 # the rear axle behind it
+height = 0.3               # the wheels' centres above the ground
+
+[model.views]              # optional, metres: x sideways, y above the ground, z forward
+driver_eye = [-0.37, 1.08, -0.2]
+interior_eye = [0.0, 1.1, -0.1]
+```
+
+`pictures` lists exactly 8 pictures of the mod's `assets.toml` (or a pack's, `pack/name`): a face of the model names
+its picture by the place, 0 to 7, in this list (the exporter does it); a number from 1000 on is a picture of the game.
+The model files are `assets.toml` models ([Asset packs](Adding-models-and-pictures)), numbered by the game, so they
+appear in the stage editor's list of new objects too.
+
+What the car keeps from its base car (`model`): the sounds, the figures of `[spec]` and `[flags]` (the car's `[spec]`
+and `[flags]` write over them as usual), where the lights' flares are drawn, the icon and the menu pages' pictures. The
+parts' layout is the table above: the game reads the groups of the faces, so the model needs no table of its own.
+
+## 4. What the game checks
+
+Every file is checked when the mod is found, and a bad one refuses the whole mod with the reason on the mods page:
+the size and counts of the model files, the names the car's file gives (each must be in `assets.toml`), exactly 8
+pictures, wheels within the ranges (track 0.3 to 1.5 m, axles 0.1 to 3 m, height 0.1 to 0.8 m), a body with the
+needed parts and no face of group 31, no face with a variant, every face's picture 0 to 7 or 1000 to 3999, the dented
+body with as many points and faces as the body, a hull of 2 to 64 points, every wheel's group centred within 0.25 m of
+its axle, finite eyes within 5 m, no `gets_mud = true` (the game's mud masks fit the game's pictures). At most 6 cars
+with a model of their own can be in force together (the menus hold their pictures), and a mod that would go past that is
+left out with the reason.
+
+## 5. In the game
+
+The car is in the car choice with its own model and pictures, drives with its wheels, loses its parts and crumples
+in a crash, and a replay made with it plays with the same model, as any mod's car does
+([Mods in play](Mods-in-play)): the model files and pictures are part of the mod's fingerprint, so a replay or a saved
+game is played only with the same files.

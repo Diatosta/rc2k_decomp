@@ -578,6 +578,27 @@ fn run(o: &Owners<'static>, line: &str) {
             set_driven_stage_time(o.race, course, n);
             "ok".to_string()
         }),
+        // The viewed car hurt, so a test can see its parts come off and its body crumple: the four
+        // parts that fall when hit come off at the coming steps, and the eight octant marks are put
+        // at the given share (0 to 1, default 0.8), `tools/remote.py hurt`.
+        ("hurt", args) if args.len() <= 1 => {
+            let share = args.first().map_or(Some(0.8), |w| w.parse::<f32>().ok());
+            share.filter(|s| (0.0..=1.0).contains(s)).map(|share| {
+                let viewed = crate::race::blocks_store::CarBlocks::index_of(
+                    o.race.shared.view().view_blocks[0],
+                );
+                match viewed {
+                    Some(n) if course.in_race() => {
+                        let mut blocks = o.race.car_blocks_mut();
+                        let car = &mut blocks.cars[n];
+                        crate::physics::drop_hit_parts::force_drops(4);
+                        car.impact_octant_marks = [share; 8];
+                        format!("ok car {} parts {:#x}", car.car_kind, car.parts_present)
+                    }
+                    _ => "error: no race".to_string(),
+                }
+            })
+        }
         // `ctrl+S`: the key with Ctrl held, as a keyboard's chord.
         ("key", [chord, tail @ ..]) if chord.to_ascii_lowercase().starts_with("ctrl+") => {
             let name = &chord["ctrl+".len()..];

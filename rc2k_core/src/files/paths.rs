@@ -23,6 +23,16 @@ pub fn file_name(path: &[u8]) -> &[u8] {
     &path[last_separator(path).map_or(0, |k| k + 1)..]
 }
 
+/// The last part of a path (either kind of slash, also a leading one), as text, for a message
+/// that names a file.
+pub fn shown_file_name(path: &[u8]) -> String {
+    let name = path
+        .rsplit(|&b| b == b'\\' || b == b'/')
+        .next()
+        .unwrap_or(path);
+    crate::files::ansi::ansi_text(name)
+}
+
 /// The template with `number` written over its last `!!`, or if there is none its last `00`:
 /// two digits, zero-padded (a larger number's last two). `Ok(None)` without either marker; an
 /// empty template is refused.

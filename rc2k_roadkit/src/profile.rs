@@ -148,14 +148,20 @@ pub struct Alternates {
     pub wall: Vec<Vec<Alternate>>,
 }
 
-/// The dense layer of a stage's tree wall: the opaque faces behind its see-through ones, which the
-/// lowest row of a road's backdrop is laid in (what stands behind it is not seen through it).
+/// The dense layer of a stage's tree wall: the opaque faces behind its see-through ones, which a
+/// road's backdrop is laid in (what stands behind it is not seen through it), with the crown the
+/// stage stacks over it, as that end of the stage has it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Dense {
     /// The layer's commonest picture.
     pub style: Style,
     /// The layer's other pictures, which its columns take in turn.
     pub alternates: Vec<Alternate>,
+    /// How tall the layer's faces are (metres, their median): the first row of the road's backdrop.
+    pub height: f64,
+    /// The rows the stage stacks over the layer, lowest first, each with its picture and height:
+    /// the crown of a tree wall that has one at this end (many ends of a stage have none).
+    pub crown: Vec<(Style, f64)>,
 }
 
 /// A picture of the road is one of its variants when this share of the faces under its
@@ -420,6 +426,9 @@ pub struct Profile {
     pub wall_left: f64,
     /// The opaque layer the stage's tree wall has at and behind the wall, where it has one.
     pub dense: Option<Dense>,
+    /// How many tree walls stand one behind another beside the road at this end of the stage
+    /// (`tree_walls`): 0 where it has none, 1 or 2.
+    pub walls: u8,
     /// How the land rises beside the ground's edge, before the wall: (metres from the edge, metres
     /// above the road), the middle of what both sides show, nearest first.
     pub shoulder: Vec<(f64, f64)>,
@@ -461,11 +470,18 @@ impl Profile {
         });
         let dense = match (&self.dense, self.tree_wall()) {
             (Some(d), _) => format!(
-                "dense layer {}, other pictures [{}]",
+                "{} tree wall(s), dense layer {} {:.1} m, other pictures [{}], crown rows [{}]",
+                self.walls,
                 style(&d.style),
+                d.height,
                 d.alternates
                     .iter()
                     .map(|a| format!("{}:{:.0}%", a.texture, a.share * 100.0))
+                    .collect::<Vec<_>>()
+                    .join(","),
+                d.crown
+                    .iter()
+                    .map(|(c, height)| format!("{} {height:.1} m", c.texture))
                     .collect::<Vec<_>>()
                     .join(",")
             ),
@@ -616,7 +632,10 @@ impl Profile {
         styles.extend(self.edge_cycle.iter_mut().flatten());
         styles.extend(self.wall.as_mut());
         styles.extend(self.crown.iter_mut().map(|c| &mut c.0));
-        styles.extend(self.dense.iter_mut().map(|d| &mut d.style));
+        if let Some(dense) = &mut self.dense {
+            styles.push(&mut dense.style);
+            styles.extend(dense.crown.iter_mut().map(|c| &mut c.0));
+        }
         // The barriers the join's sides have (a fence, the tree wall behind it): their pictures
         // are the stage's own, in its table, like the rest.
         for side in &mut self.meeting.sides {
@@ -666,6 +685,7 @@ impl Profile {
             crown: Vec::new(),
             wall_left: 0.0,
             dense: None,
+            walls: 0,
             shoulder: vec![(1.0, 0.3)],
             ripple: 0.3,
             alternates: Alternates::default(),
@@ -811,6 +831,7 @@ pub fn measure(image: &CourseImage, chain: &[usize], end: End, furniture: &HashS
     let Some(mut profile) = measure_between(image, chain, end, furniture, (SKIP, WINDOW)) else {
         return Profile::plain(1);
     };
+    profile.walls = tree_walls(image, chain, end).count();
     if let Some(rim) = measure_between(image, chain, end, furniture, (0.0, RIM_WINDOW)) {
         let styles = rim.styles();
         profile.rim = std::array::from_fn(|band| styles[band].copied());
@@ -903,7 +924,9 @@ fn measure_between(
     let mut wall_faces: Vec<WallFace> = Vec::new();
     // The tall faces of one side only (not two-sided, so not the see-through foliage) standing
     // beside the route, with their metres from it: where a stage's tree wall has its opaque layer.
-    let mut dense_seen: Vec<(Sample, f64)> = Vec::new();
+    let mut dense_seen: Vec<Upright> = Vec::new();
+    // The see-through faces of the same wall pieces, where a crown over the dense layer is found.
+    let mut crown_seen: Vec<Upright> = Vec::new();
     // The places on the plan at the foot of the walls (the two lowest corners of each wall face):
     // the land's corners there carry the stage's baked shade. By side, the left's first.
     let mut foot_places: [HashSet<(i32, i32)>; 2] = [HashSet::new(), HashSet::new()];
@@ -1028,8 +1051,16 @@ fn measure_between(
                 && span >= WALL_FACE_LEAST
             {
                 sample.5 = across(true);
-                if face[0] & TWO_SIDED == 0 && highest - lowest >= TREE_WALL_LEAST {
-                    dense_seen.push((sample, extent));
+                let upright = Upright {
+                    sample,
+                    extent,
+                    height: highest - lowest,
+                    foot: lowest - r.height,
+                };
+                if face[0] & TWO_SIDED != 0 {
+                    crown_seen.push(upright);
+                } else if highest - lowest >= TREE_WALL_LEAST {
+                    dense_seen.push(upright);
                 }
                 wall_styles.push(sample);
                 wall_heights.push(highest - lowest);
@@ -1174,7 +1205,7 @@ fn measure_between(
         }
         foot
     });
-    let dense = wall.and_then(|_| dense_layer(&dense_seen, wall_place, &terrain));
+    let dense = wall.and_then(|_| dense_layer(&dense_seen, &crown_seen, wall_place, &terrain));
     let ground_half = median(ground_extent)
         .unwrap_or(road_half + 2.0)
         .clamp(road_half + 1.0, GROUND_REACH);
@@ -1244,6 +1275,7 @@ fn measure_between(
         crown,
         wall_left,
         dense,
+        walls: 0,
         shoulder,
         ripple,
         alternates: Alternates {
@@ -1317,23 +1349,80 @@ const TWO_SIDED: u8 = 0x08;
 /// The least faces of a stage's dense layer that make it one.
 const DENSE_FACES_LEAST: usize = 5;
 
+/// How far (metres) the foot of a crown row may lie under the top of the dense layer under it, and
+/// over it: a see-through face standing against the layer's face is not stacked on it.
+const CROWN_UNDER: f64 = 1.0;
+const CROWN_OVER: f64 = 8.0;
+
+/// The metres of foot within which see-through faces are one row of the crown.
+const CROWN_ROW: f64 = 2.0;
+
+/// The least faces of one crown row.
+const CROWN_FACES_LEAST: usize = 5;
+
+/// An upright face of a wall seen beside the route.
+#[derive(Clone, Copy)]
+struct Upright {
+    sample: Sample,
+    /// Its metres from the route.
+    extent: f64,
+    height: f64,
+    /// Its foot over the route's height there.
+    foot: f64,
+}
+
 /// The dense layer of a tree wall: the opaque (one-sided) tall faces seen at the wall's place
-/// (`wall_place`, metres from the route) or behind it. None where there are too few of them, as
-/// where the stage's tree wall has only see-through faces.
-fn dense_layer(seen: &[(Sample, f64)], wall_place: Option<f64>, terrain: &Style) -> Option<Dense> {
+/// (`wall_place`, metres from the route) or behind it, with the crown over them: the see-through
+/// faces that stand stacked on the layer's faces (their foot at the layer's top) at the layer's
+/// own distance. None where there are too few dense faces, as where the stage's tree wall has only
+/// see-through faces.
+fn dense_layer(
+    seen: &[Upright],
+    crowns: &[Upright],
+    wall_place: Option<f64>,
+    terrain: &Style,
+) -> Option<Dense> {
     let place = wall_place?;
-    let behind: Vec<&(Sample, f64)> = seen
+    let behind: Vec<&Upright> = seen
         .iter()
-        .filter(|(_, extent)| *extent >= place - MEET_WALL_BAND)
+        .filter(|d| d.extent >= place - MEET_WALL_BAND)
         .collect();
     if behind.len() < DENSE_FACES_LEAST {
         return None;
     }
-    let samples: Vec<Sample> = behind.iter().map(|d| d.0).collect();
+    let samples: Vec<Sample> = behind.iter().map(|d| d.sample).collect();
     let style = style_of(&samples, *terrain);
+    let height = median(behind.iter().map(|d| d.height).collect()).unwrap_or(TREE_WALL_LEAST);
+    let extent = median(behind.iter().map(|d| d.extent).collect()).unwrap_or(place);
+    let top = median(behind.iter().map(|d| d.foot + d.height).collect()).unwrap_or(height);
+    // The see-through faces stacked on the layer, in rows by foot.
+    let mut over: Vec<&Upright> = crowns
+        .iter()
+        .filter(|c| (c.extent - extent).abs() <= 2.0 * MEET_WALL_BAND)
+        .filter(|c| (top - CROWN_UNDER..=top + CROWN_OVER).contains(&c.foot))
+        .collect();
+    over.sort_by(|a, b| a.foot.total_cmp(&b.foot));
+    let mut crown: Vec<(Style, f64)> = Vec::new();
+    let mut start = 0;
+    while start < over.len() && crown.len() + 1 < WALL_ROWS {
+        let first = over[start].foot;
+        let end = over[start..]
+            .iter()
+            .position(|c| c.foot - first > CROWN_ROW)
+            .map_or(over.len(), |n| start + n);
+        let row = &over[start..end];
+        if row.len() >= CROWN_FACES_LEAST {
+            let samples: Vec<Sample> = row.iter().map(|c| c.sample).collect();
+            let height = median(row.iter().map(|c| c.height).collect()).unwrap_or(0.0);
+            crown.push((style_of(&samples, *terrain), height.clamp(0.5, WALL_MOST)));
+        }
+        start = end;
+    }
     Some(Dense {
         style,
         alternates: alternates_of(&samples, &style),
+        height: height.clamp(TREE_WALL_LEAST, WALL_MOST),
+        crown,
     })
 }
 
@@ -1970,6 +2059,172 @@ fn barrier(pieces: &[Piece]) -> Option<Barrier> {
         style: style_of(&samples, fallback),
         kept,
     })
+}
+
+/// The metres from the stage's end where its tree walls are counted: past the very end, where the
+/// stages' roads open and close, to well inside it.
+const STANDS_WINDOW: (f64, f64) = (80.0, 500.0);
+
+/// How far from the route (metres) a face may stand to be part of a tree wall.
+const STANDS_REACH: f64 = 80.0;
+
+/// The least height (metres over the route) of a face of a tree wall.
+const STANDS_HEIGHT_LEAST: f64 = 3.5;
+
+/// The metres of route that make one stretch the walls are counted in.
+const STANDS_STRETCH: f64 = 20.0;
+
+/// The most (metres) that the distances of one wall's faces lie apart where the next face of the
+/// same wall is: a larger gap between two faces is the space between two walls.
+const STANDS_GAP: f64 = 6.0;
+
+/// The fewest faces a wall has in a stretch.
+const STANDS_FACES_LEAST: usize = 3;
+
+/// The share of the stretches with a wall that have two (or more) of them, from which a side of
+/// the road counts as having two tree walls.
+const STANDS_TWO_SHARE: f64 = 0.35;
+
+/// The share of the stretches that must have a wall for a side of the road to count as having one.
+const STANDS_ANY_SHARE: f64 = 0.5;
+
+/// One tree wall of a stretch: its median distance from the route and the foot and the top of its
+/// faces over the route.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stand {
+    pub distance: f64,
+    pub foot: f64,
+    pub top: f64,
+}
+
+/// The tree walls one side of the road has at an end of a stage, counted by stretches of road.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SideStands {
+    /// How many stretches had none, one, two, three or more walls.
+    pub stretches: [usize; 4],
+    /// The nearest wall of each stretch that had one, and the second nearest of each that had two.
+    pub near: Vec<Stand>,
+    pub far: Vec<Stand>,
+}
+
+impl SideStands {
+    /// How many walls this side has: 0 when most stretches have none, 2 when enough of those that
+    /// have a wall have two, else 1.
+    pub fn count(&self) -> u8 {
+        let walled: usize = self.stretches[1..].iter().sum();
+        let total = walled + self.stretches[0];
+        if total == 0 || (walled as f64) < STANDS_ANY_SHARE * total as f64 {
+            return 0;
+        }
+        let two: usize = self.stretches[2..].iter().sum();
+        if two as f64 >= STANDS_TWO_SHARE * walled as f64 {
+            2
+        } else {
+            1
+        }
+    }
+}
+
+/// The tree walls at an end of a stage, by side (the left's first).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Stands {
+    pub sides: [SideStands; 2],
+}
+
+impl Stands {
+    /// How many tree walls stand one behind another at this end: the greater of the sides' counts.
+    pub fn count(&self) -> u8 {
+        self.sides.iter().map(SideStands::count).max().unwrap_or(0)
+    }
+}
+
+/// Counts the tree walls beside the route near `end`: in each stretch of the route and on each
+/// side the tall upright faces (as tall as a wall of trees is) are grouped by their distance from
+/// the route, a group being faces no more than a few metres from the next, and each group of
+/// enough faces is a wall.
+pub fn tree_walls(image: &CourseImage, chain: &[usize], end: End) -> Stands {
+    let all = route(image, chain);
+    let cum = distances(&all);
+    let length = cum.last().copied().unwrap_or(0.0);
+    let from_end = |i: usize| match end {
+        End::Start => cum[i],
+        End::Finish => length - cum[i],
+    };
+    let skip = STANDS_WINDOW.0.min(length * 0.3);
+    let span = (STANDS_WINDOW.1 - STANDS_WINDOW.0).min(length - skip);
+    let window: Vec<usize> = (0..all.len())
+        .filter(|&i| (skip..=skip + span).contains(&from_end(i)))
+        .collect();
+    let stretches = (span / STANDS_STRETCH) as usize;
+    if stretches == 0 || window.is_empty() {
+        return Stands::default();
+    }
+    let nearby = Nearby::new(&all, window.iter().copied(), STANDS_REACH);
+    // Per side and stretch: each face's distance, foot and top.
+    let mut seen: [Vec<Vec<(f64, f64, f64)>>; 2] =
+        [vec![Vec::new(); stretches], vec![Vec::new(); stretches]];
+    for face in image
+        .faces
+        .iter()
+        .filter(|f| is_geometry(f) && !is_ground(f))
+    {
+        let corners: Vec<[i32; 3]> = (0..4).map(|k| image.corner(face, k)).collect();
+        if steepness(&corners) >= WALL_STEEPNESS {
+            continue;
+        }
+        let middle = (
+            corners.iter().map(|&c| plan(c).0).sum::<f64>() / 4.0,
+            corners.iter().map(|&c| plan(c).1).sum::<f64>() / 4.0,
+        );
+        let Some((i, _)) = nearby.nearest(middle, STANDS_REACH) else {
+            continue;
+        };
+        let r = &all[i];
+        let distance = maths::hypot(middle.0 - r.place.0, middle.1 - r.place.1);
+        if distance > STANDS_REACH {
+            continue;
+        }
+        let foot = corners.iter().map(|&c| height(c)).fold(f64::MAX, f64::min) - r.height;
+        let top = corners.iter().map(|&c| height(c)).fold(f64::MIN, f64::max) - r.height;
+        if top - foot < STANDS_HEIGHT_LEAST {
+            continue;
+        }
+        let stretch = ((from_end(i) - skip) / STANDS_STRETCH) as usize;
+        if stretch >= stretches {
+            continue;
+        }
+        let left =
+            -(middle.0 - r.place.0) * r.tangent.1 + (middle.1 - r.place.1) * r.tangent.0 > 0.0;
+        seen[usize::from(!left)][stretch].push((distance, foot, top));
+    }
+    let mut out = Stands::default();
+    for (side, per_stretch) in seen.iter_mut().enumerate() {
+        for faces in per_stretch.iter_mut() {
+            faces.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut groups: Vec<Vec<(f64, f64, f64)>> = Vec::new();
+            for &f in faces.iter() {
+                match groups.last_mut() {
+                    Some(g) if f.0 - g.last().map_or(f.0, |l| l.0) <= STANDS_GAP => g.push(f),
+                    _ => groups.push(vec![f]),
+                }
+            }
+            groups.retain(|g| g.len() >= STANDS_FACES_LEAST);
+            out.sides[side].stretches[groups.len().min(3)] += 1;
+            for (n, g) in groups.iter().enumerate().take(2) {
+                let stand = Stand {
+                    distance: median(g.iter().map(|f| f.0).collect()).unwrap_or(0.0),
+                    foot: median(g.iter().map(|f| f.1).collect()).unwrap_or(0.0),
+                    top: median(g.iter().map(|f| f.2).collect()).unwrap_or(0.0),
+                };
+                if n == 0 {
+                    out.sides[side].near.push(stand);
+                } else {
+                    out.sides[side].far.push(stand);
+                }
+            }
+        }
+    }
+    out
 }
 
 /// How level a quad lies (the vertical share of its normal, 0 for a wall, 1 for flat ground).
@@ -2648,6 +2903,53 @@ mod tests {
 #[cfg(test)]
 mod pattern_tests {
     use super::*;
+
+    fn upright(kind: u8, texture: u8, extent: f64, foot: f64, height: f64) -> Upright {
+        Upright {
+            sample: (kind, texture, 0, 0, [0; FACE], None),
+            extent,
+            height,
+            foot,
+        }
+    }
+
+    #[test]
+    fn a_dense_layer_has_the_crown_the_stage_stacks_over_it_and_none_where_the_end_has_none() {
+        let terrain = Style {
+            kind: 0,
+            texture: 0,
+            switches: 0,
+            light: 0,
+            template: [0; FACE],
+            pattern: 0,
+        };
+        let layer: Vec<Upright> = (0..8).map(|_| upright(0, 10, 12.0, 0.0, 9.0)).collect();
+        let crown: Vec<Upright> = (0..8).map(|_| upright(8, 20, 12.0, 9.0, 4.5)).collect();
+        // A wall of one row: no see-through faces stand on the layer.
+        let one = dense_layer(&layer, &[], Some(12.0), &terrain).unwrap();
+        assert!(one.crown.is_empty());
+        assert!((one.height - 9.0).abs() < 1e-9);
+        // A wall of two: the see-through row at the layer's top is its crown.
+        let two = dense_layer(&layer, &crown, Some(12.0), &terrain).unwrap();
+        assert_eq!(two.crown.len(), 1);
+        assert_eq!(two.crown[0].0.texture, 20);
+        assert!((two.crown[0].1 - 4.5).abs() < 1e-9);
+        // See-through faces beside the layer, or floating well above it, are not its crown.
+        let beside: Vec<Upright> = (0..8).map(|_| upright(8, 20, 40.0, 9.0, 4.5)).collect();
+        let high: Vec<Upright> = (0..8).map(|_| upright(8, 20, 12.0, 30.0, 4.5)).collect();
+        assert!(
+            dense_layer(&layer, &beside, Some(12.0), &terrain)
+                .unwrap()
+                .crown
+                .is_empty()
+        );
+        assert!(
+            dense_layer(&layer, &high, Some(12.0), &terrain)
+                .unwrap()
+                .crown
+                .is_empty()
+        );
+    }
 
     #[test]
     fn corners_are_told_by_where_they_lie() {

@@ -6,6 +6,7 @@ pub mod car_data;
 pub mod car_def;
 pub mod car_item;
 pub mod car_marks;
+pub mod car_model;
 pub mod car_parts;
 pub mod cars;
 pub mod checkpoints;
