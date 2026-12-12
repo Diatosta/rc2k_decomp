@@ -23,6 +23,8 @@ use serde::{Deserialize, Serialize};
 const MM: f64 = 1000.0;
 /// The metres over which a section's measures ease in from the section before it, at the most.
 pub const EASE: f64 = 12.0;
+/// How near a way is to a section's start to be the same place, in metres.
+const ABRUPT_START: f64 = 1.0e-3;
 /// The cuts across the road an ease has, at least.
 const EASE_CUTS: f64 = 4.0;
 /// The pictures a new sidewalk starts with, as Port Soderick's town has them: picture 542 in the
@@ -454,6 +456,20 @@ impl Along {
             })
             .collect();
         Self { base, starts }
+    }
+
+    /// These sections with the ease of every section that starts within a hair of one of `ways`
+    /// taken away: the road takes its measures in full from there. A junction's corner is such a
+    /// place: the hub lays what the corner turns into (a sidewalk that ends there is brought down
+    /// round it), and an ease on the leg beyond it would taper the sidewalk a second time along the
+    /// leg's edge.
+    pub fn with_abrupt_starts_at(mut self, ways: &[f64]) -> Self {
+        for start in &mut self.starts {
+            if ways.iter().any(|w| (w - start.way).abs() < ABRUPT_START) {
+                start.ease = 0.0;
+            }
+        }
+        self
     }
 
     /// Whether there is no section at all (the road is what the line's settings make).

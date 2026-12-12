@@ -33,7 +33,9 @@ use super::road_line::{
     Band, Centre, Laid, LaidFace, Prep, Profile, V2, dist, fixed_point, side_of, sub,
 };
 use super::road_looks::{self, PictureTurn};
+use super::road_mouth::{self, MouthFace};
 use super::road_over::{self, Fades};
+use super::road_retri;
 use super::road_work::RoadWork;
 use super::trouble::HeightTrouble;
 use crate::math::portable;
@@ -334,15 +336,21 @@ impl Plan {
 }
 
 /// A rounded corner at a junction's mouth: the road surface between a side road's edge, the host's
-/// edge and the kerb's arc, as triangles, and the height and look it is laid with.
+/// edge and the kerb's arc, as faces along the two roads (`road_mouth`), and the height and looks it
+/// is laid with.
 #[derive(Clone, Debug)]
 pub(super) struct Patch {
-    pub triangles: Vec<[V2; 3]>,
+    pub faces: Vec<MouthFace>,
     /// The verge round the kerb's arc, as quads (the arc's points, then the same angles at the
     /// verge's width in from it).
     pub verge: Vec<[V2; 4]>,
     pub level: f64,
+    /// The road's look along the side road and along the host, and where the picture of each lies
+    /// on the ground there (its right and down), which the faces of that half follow.
     pub look: Look,
+    pub host_look: Look,
+    pub arm_picture: Option<(V2, V2)>,
+    pub host_picture: Option<(V2, V2)>,
     pub verge_look: Look,
     /// How the verge's picture is turned against the road.
     pub verge_turn: PictureTurn,
@@ -366,17 +374,42 @@ impl Patch {
                 .sum::<f64>()
                 <= 0.0
         };
-        for t in &self.triangles {
-            let t = if clockwise(t) { *t } else { [t[0], t[2], t[1]] };
+        for f in &self.faces {
+            let ring: Vec<V2> = if clockwise(&f.ring) {
+                f.ring.clone()
+            } else {
+                f.ring.iter().rev().copied().collect()
+            };
             let first = points.len() as u32;
-            for v in &t {
+            for v in &ring {
                 points.push(fixed_point(*v, self.level - f64::from(HEIGHT)));
             }
+            // The outline of a quad runs through its corners 0, 1, 3, 2.
+            let corners = if ring.len() == 3 {
+                [first, first + 1, first + 2, first + 2]
+            } else {
+                [first, first + 1, first + 3, first + 2]
+            };
+            let (base, want) = if f.along_arm {
+                (self.look, self.arm_picture)
+            } else {
+                (self.host_look, self.host_picture)
+            };
+            // The picture lies along the road the half belongs to, as the road's own faces' do.
+            let look = match want.and_then(|(u, v)| {
+                placement::order_for_directions(corners.map(|c| points[c as usize]), u, v)
+            }) {
+                Some(order) => Look {
+                    kind: placement::kind_with_order(base.kind, order),
+                    ..base
+                },
+                None => base,
+            };
             faces.push(LaidFace {
-                corners: [first, first + 1, first + 2, first + 2],
-                look: self.look,
+                corners,
+                look,
                 band: Band::Road,
-                opacity: over_opacity(self.look, self.fades.road),
+                opacity: over_opacity(look, self.fades.road),
             });
         }
         for q in &self.verge {
@@ -1082,12 +1115,20 @@ pub(super) fn plan(
         }
         let host = &preps[m.host];
         let way = m.way_arm.clamp(0.0, arm.length);
-        let (triangles, verge) = mouth_faces(host, arm, m, radius)?;
+        let (faces, verge) = mouth_faces(host, arm, m, radius)?;
+        let way_host = m.way_host.clamp(0.0, host.length);
+        let (look, host_look) = (
+            arm.sections.at(way, way).road,
+            host.sections.at(way_host, way_host).road,
+        );
         out.patches.push(Patch {
-            triangles,
+            faces,
             verge,
-            level: host.profile.at(m.way_host.clamp(0.0, host.length)),
-            look: arm.sections.at(way, way).road,
+            level: host.profile.at(way_host),
+            look,
+            host_look,
+            arm_picture: road_hub::road_picture(arm.centre.tangent(way), look),
+            host_picture: road_hub::road_picture(host.centre.tangent(way_host), host_look),
             verge_look: arm.sections.at(way, way).verge,
             verge_turn: arm.sections.at(way, way).turns.verge,
             fades: arm.sections.at(way, way).fades,
@@ -2238,8 +2279,6 @@ const ARC_STEP: f64 = 1.0;
 const REPAIR_PASSES: usize = 4;
 /// How far from a straight line the host's edge may be, in metres, to be taken as straight.
 const CHAIN_TOLERANCE: f64 = 0.002;
-/// How near two vertices of a corner's fan are to be one, in metres.
-const FILLET_SAME: f64 = 0.05;
 /// How far from the arm's end its edge is looked for on the host's edges, in metres.
 const MOUTH_REACH: f64 = 20.0;
 /// A point is on a road's edge when it is within this, in metres.
@@ -2391,8 +2430,8 @@ impl Corner<'_> {
     }
 }
 
-/// The triangles of a mouth's road and the quads of its verge.
-type MouthFaces = (Vec<[V2; 3]>, Vec<[V2; 4]>);
+/// The faces of a mouth's road and the quads of its verge.
+type MouthFaces = (Vec<MouthFace>, Vec<[V2; 4]>);
 
 /// The rounded corners at the mouth of the arm where it leaves the host: for each side of the arm,
 /// the road surface between the arm's edge, the host's edge and the arc of radius `radius` that is
@@ -2437,7 +2476,7 @@ fn mouth_faces(host: &Prep, arm: &Prep, m: &Meeting, radius: f64) -> Result<Mout
             })
         })
     };
-    let mut out_triangles: Vec<[V2; 3]> = Vec::new();
+    let mut out_faces: Vec<MouthFace> = Vec::new();
     let mut verge_quads: Vec<[V2; 4]> = Vec::new();
     let verge = host
         .sections
@@ -2545,35 +2584,18 @@ fn mouth_faces(host: &Prep, arm: &Prep, m: &Meeting, radius: f64) -> Result<Mout
                 }
             })
             .collect();
-        // The road surface is a fan from the corner round the host's edge (only where it bends)
-        // up to where the arc touches it, and along the arc.
-        let mut outline: Vec<V2> = simplified(&chain, CHAIN_TOLERANCE)[1..].to_vec();
-        outline.extend_from_slice(&arc[1..]);
-        // (A vertex within a hair of the one before is the same.)
-        outline.dedup_by(|b, a| dist(*a, *b) < FILLET_SAME);
-        // A corner within a hair of the line from the fan's centre to the one before it is on that
-        // line (the fan's triangle there would be a needle of no width along the host's edge,
-        // with all the points of the edge to be put in its side).
-        for k in 1..outline.len() {
-            let (from, to) = (sub(outline[k - 1], x), sub(outline[k], x));
-            let reach2 = from[0] * from[0] + from[1] * from[1];
-            if reach2 > 0.0 && (from[0] * to[1] - from[1] * to[0]).abs() / reach2.sqrt() < SLIVER {
-                let along = (from[0] * to[0] + from[1] * to[1]) / reach2;
-                outline[k] = [x[0] + from[0] * along, x[1] + from[1] * along];
-            }
-        }
-        // Where the arc starts by turning back along the edge, its first step is a fan triangle
-        // turned the other way that lies on the ones before it: it is left out (the fan covers
-        // the same ground without it).
-        let turn = |t: &[V2; 3]| {
-            (t[1][0] - t[0][0]) * (t[2][1] - t[0][1]) - (t[1][1] - t[0][1]) * (t[2][0] - t[0][0])
-        };
-        let fan: Vec<[V2; 3]> = outline
-            .windows(2)
-            .map(|pair| [x, pair[0], pair[1]])
-            .collect();
-        let net: f64 = fan.iter().map(turn).sum();
-        out_triangles.extend(fan.into_iter().filter(|t| turn(t) * net > 0.0));
+        // The road surface is laid as a strip of faces from the host's edge (the corner's side of
+        // it, up to where the arc touches it) and from the arm's edge to the arc, a half along each.
+        let edge = simplified(&chain, CHAIN_TOLERANCE);
+        let faces = road_mouth::halves(&edge, &arc);
+        // (Where the arc starts by turning back along the edge, a face is turned the other way
+        // round and lies on the ones beside it: it is left out.)
+        let net: f64 = faces.iter().map(|f| road_mouth::ring_area(&f.ring)).sum();
+        out_faces.extend(
+            faces
+                .into_iter()
+                .filter(|f| road_mouth::ring_area(&f.ring) * net > 0.0),
+        );
         // The verge wraps the arc at its full width where the arc is wider than the verge.
         if radius > verge {
             let k = (radius - verge) / radius;
@@ -2588,7 +2610,7 @@ fn mouth_faces(host: &Prep, arm: &Prep, m: &Meeting, radius: f64) -> Result<Mout
             }
         }
     }
-    Ok((out_triangles, verge_quads))
+    Ok((out_faces, verge_quads))
 }
 
 /// The points of the line `points` that matter to its shape within `tolerance` metres (the ends and
@@ -2896,14 +2918,16 @@ pub(super) struct Resolved {
     pub sources: Vec<(usize, usize)>,
 }
 
-/// How much a band claims the place it is over: ground none, verge, sidewalk and kerb something,
-/// road most; water claims nothing. (A kerb claims as the verge and sidewalk do: another road's
-/// verge or ground does not lie over it.)
+/// How much a band claims the place it is over: ground none, verge something, sidewalk and kerb
+/// more (another road's verge does not lie over a sidewalk or a kerb, which come round a junction's
+/// corner and must not be cut short by it), road most; water claims nothing. A band meeting another
+/// of its own rank is the host's (see `resolve`).
 fn rank(band: Band) -> Option<u8> {
     match band {
         Band::Ground => Some(0),
-        Band::Verge | Band::Sidewalk | Band::Kerb => Some(1),
-        Band::Road => Some(2),
+        Band::Verge => Some(1),
+        Band::Sidewalk | Band::Kerb => Some(2),
+        Band::Road => Some(3),
         Band::Water => None,
     }
 }
@@ -2967,23 +2991,35 @@ fn fixed(metres: f64) -> i32 {
 }
 
 /// The convex polygons a face covers seen from above (a convex quad one, a quad that is not two
-/// triangles, a triangle one), counter-clockwise; empty for a face with no area.
-fn footprint(corners: [u32; 4], points: &[Point]) -> Vec<Vec<P2>> {
+/// triangles, a triangle one), counter-clockwise; empty for a face with no area. With `drawn_only`,
+/// only what is drawn: a triangle turned over (it faces down, so the game does not draw it) leaves
+/// no polygon.
+fn footprint(corners: [u32; 4], points: &[Point], drawn_only: bool) -> Vec<Vec<P2>> {
     let at = |c: u32| -> P2 {
         let m = metres(points[c as usize]);
         [m[0], m[2]]
     };
+    // A polygon in the face's own way round is drawn when it goes clockwise on the ground's plane
+    // (x right, z down the screen: the faces seen from above).
+    let faces_up = |poly: &[P2]| !drawn_only || area2(poly) <= 0.0;
     let ccw = |mut poly: Vec<P2>| -> Vec<P2> {
         if area2(&poly) < 0.0 {
             poly.reverse();
         }
         poly
     };
-    let tri = |a: u32, b: u32, c: u32| ccw(vec![at(a), at(b), at(c)]);
+    let tri = |a: u32, b: u32, c: u32| -> Vec<P2> {
+        let poly = vec![at(a), at(b), at(c)];
+        if faces_up(&poly) {
+            ccw(poly)
+        } else {
+            Vec::new()
+        }
+    };
     let keep = |polys: Vec<Vec<P2>>| -> Vec<Vec<P2>> {
         polys
             .into_iter()
-            .filter(|p| area2(p).abs() / 2.0 > LEAST_AREA)
+            .filter(|p| p.len() >= 3 && area2(p).abs() / 2.0 > LEAST_AREA)
             .collect()
     };
     if corners[2] == corners[3] {
@@ -3007,14 +3043,18 @@ fn footprint(corners: [u32; 4], points: &[Point]) -> Vec<Vec<P2>> {
         distinct.pop();
     }
     if distinct.len() < 4 {
-        return keep(if distinct.len() == 3 {
+        return keep(if distinct.len() == 3 && faces_up(&distinct) {
             vec![ccw(distinct)]
         } else {
             Vec::new()
         });
     }
     if is_convex(&ring) {
-        keep(vec![ccw(ring.to_vec())])
+        keep(if faces_up(&ring) {
+            vec![ccw(ring.to_vec())]
+        } else {
+            Vec::new()
+        })
     } else {
         keep(vec![
             tri(corners[0], corners[1], corners[2]),
@@ -3284,19 +3324,26 @@ pub(super) fn resolve(
         })
         .collect();
     // The index of the faces that claim: by the squares their corners' extent covers.
-    let mut claims: Vec<(usize, Vec<Vec<P2>>, [f64; 4])> = Vec::new();
+    // (A claim has the polygons the face covers, those of it that are drawn for ground and verge
+    // of a road's own kind, and their extent.)
+    let mut claims: Vec<Claim> = Vec::new();
     let mut grid: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
     for (k, e) in entries.iter().enumerate() {
         if rank(e.band).is_none() {
             continue;
         }
-        let polys = footprint(e.corners, &places.points);
+        let polys = footprint(e.corners, &places.points, false);
         if polys.is_empty() {
             continue;
         }
         let bb = extent(&polys);
         let id = claims.len();
-        claims.push((k, polys, bb));
+        let drawn = if matches!(e.band, Band::Ground | Band::Verge) {
+            footprint(e.corners, &places.points, true)
+        } else {
+            Vec::new()
+        };
+        claims.push((k, polys, drawn, bb));
         for cell in squares(bb) {
             grid.entry(cell).or_default().push(id);
         }
@@ -3305,7 +3352,7 @@ pub(super) fn resolve(
     // The squares round the faces that were cut: only there can a corner lie in an edge.
     let mut hot: HashSet<(i32, i32)> = HashSet::new();
     let mut out: Sourced = Vec::with_capacity(entries.len());
-    for e in &entries {
+    for (ek, e) in entries.iter().enumerate() {
         let whole = LaidFace {
             corners: e.corners,
             look: e.look,
@@ -3317,8 +3364,9 @@ pub(super) fn resolve(
             out.push((whole, source));
             continue;
         };
-        let polys = footprint(e.corners, &places.points);
-        let mut over: Vec<usize> = Vec::new();
+        let polys = footprint(e.corners, &places.points, false);
+        // The claims over the face, and whether the drawn part of the face laying them counts only.
+        let mut over: Vec<(usize, bool)> = Vec::new();
         if !polys.is_empty() {
             let bb = extent(&polys);
             if e.road >= roads {
@@ -3332,20 +3380,27 @@ pub(super) fn resolve(
             }
             for cell in squares(bb) {
                 for &c in grid.get(&cell).into_iter().flatten() {
-                    let (k, _, cb) = &claims[c];
+                    let (k, _, drawn, cb) = &claims[c];
                     let other = &entries[*k];
                     let wins = rank(other.band).is_some_and(|r| {
                         r > my_rank || (r == my_rank && hosts[other.road][e.road])
                     });
-                    if other.road != e.road
-                        && wins
+                    let by_rank = other.road != e.road && wins;
+                    // Ground (and verge) of roads where neither is the other's host (one road's, at a
+                    // tight bend or a corner's outer wedge, or the hubs' and the roads') is cut by
+                    // the drawn part of the face laid before it.
+                    let own_cover = *k < ek
+                        && !drawn.is_empty()
+                        && other.band == e.band
+                        && !hosts[e.road][other.road];
+                    if (own_cover || by_rank)
                         && cb[0] <= bb[2]
                         && cb[2] >= bb[0]
                         && cb[1] <= bb[3]
                         && cb[3] >= bb[1]
-                        && !over.contains(&c)
+                        && !over.iter().any(|&(o, _)| o == c)
                     {
-                        over.push(c);
+                        over.push((c, !by_rank));
                     }
                 }
             }
@@ -3354,7 +3409,10 @@ pub(super) fn resolve(
         let cut = if over.is_empty() {
             None
         } else {
-            let claim_polys: Vec<&Vec<Vec<P2>>> = over.iter().map(|&c| &claims[c].1).collect();
+            let claim_polys: Vec<&Vec<Vec<P2>>> = over
+                .iter()
+                .map(|&(c, own)| if own { &claims[c].2 } else { &claims[c].1 })
+                .collect();
             cut_face(e.corners, e.look, &mut places, &claim_polys)
         };
         match cut {
@@ -3393,6 +3451,32 @@ pub(super) fn resolve(
         }
         made_from = before;
     }
+    let first: Vec<usize> = laid
+        .iter()
+        .scan(0, |sum, l| {
+            let at = *sum;
+            *sum += l.faces.len();
+            Some(at)
+        })
+        .collect();
+    let source_of = |(road, face): (usize, usize)| {
+        let e = &entries[first[road] + face];
+        (e.corners, e.look)
+    };
+    // A face folded over itself (two triangles that face opposite ways, at a tight bend) is drawn
+    // by its upward triangle only; where a cut or a split has made its triangles faces of their own,
+    // the one turned over is left out.
+    out.retain(|(f, s)| {
+        let [c0, c1, c2, c3] = f.corners.map(|c| {
+            let m = metres(places.points[c as usize]);
+            [m[0], m[2]]
+        });
+        let turned_over = c2 == c3 && area2(&[c0, c1, c2]) > TURNED_OVER;
+        !(turned_over && f.corners != source_of(*s).0)
+    });
+    if mouths {
+        remesh_road_pieces(&mut out, &source_of, roads, &mut places);
+    }
     fade_pieces(&mut out, laid, &offsets, &places.points);
     let (faces, sources) = out.into_iter().unzip();
     Ok(Resolved {
@@ -3402,8 +3486,354 @@ pub(super) fn resolve(
     })
 }
 
+/// A face that claims ground: its index, the polygons it covers, those of them that are drawn, and
+/// their extent.
+type Claim = (usize, Vec<Vec<P2>>, Vec<Vec<P2>>, [f64; 4]);
+
+/// Twice the area, in square metres, a triangle has before it counts as turned over.
+const TURNED_OVER: f64 = 1.0e-9;
+
 /// Faces with the road and face they come from.
 type Sourced = Vec<(LaidFace, (usize, usize))>;
+
+/// The road surface that a junction cut (the pieces of faces a claim cut, the splits at points on
+/// their edges) and the triangles of the mouths' own corners, laid again where they are thin:
+/// each connected set of them is meshed with better angles (`road_retri`), its outline as it was.
+/// The pictures of the new triangles run as the faces they lie on did. `source_of` gives the
+/// corners and look of a source face as it was laid, `roads` how many of the laid ones are roads
+/// (the rest are the corners of the mouths).
+fn remesh_road_pieces(
+    out: &mut Sourced,
+    source_of: &dyn Fn((usize, usize)) -> ([u32; 4], Look),
+    roads: usize,
+    places: &mut Places,
+) {
+    // A place's first point stands for every point at it.
+    let canon = |places: &Places, id: u32| -> u32 {
+        places
+            .exact
+            .get(&places.points[id as usize])
+            .copied()
+            .unwrap_or(id)
+    };
+    let candidate: Vec<bool> = out
+        .iter()
+        .map(|(f, s)| {
+            f.band == Band::Road
+                && f.corners[2] == f.corners[3]
+                && s.0 < roads
+                && f.corners != source_of(*s).0
+        })
+        .collect();
+    // The sets: faces joined across an edge.
+    let mut parent: Vec<usize> = (0..out.len()).collect();
+    fn root(parent: &mut [usize], mut n: usize) -> usize {
+        while parent[n] != n {
+            parent[n] = parent[parent[n]];
+            n = parent[n];
+        }
+        n
+    }
+    // (Pieces of one road's faces are laid by that road's frame; the road is a part of the key.)
+    let mut on_edge: HashMap<(usize, u32, u32), usize> = HashMap::new();
+    for (n, (f, s)) in out.iter().enumerate() {
+        if !candidate[n] {
+            continue;
+        }
+        let ids: [u32; 3] = std::array::from_fn(|k| canon(places, f.corners[k]));
+        for k in 0..3 {
+            let edge = (
+                s.0,
+                ids[k].min(ids[(k + 1) % 3]),
+                ids[k].max(ids[(k + 1) % 3]),
+            );
+            if let Some(&m) = on_edge.get(&edge) {
+                let (a, b) = (root(&mut parent, n), root(&mut parent, m));
+                parent[a] = b;
+            } else {
+                on_edge.insert(edge, n);
+            }
+        }
+    }
+    let mut sets: HashMap<usize, Vec<usize>> = HashMap::new();
+    for (n, _) in candidate.iter().enumerate().filter(|(_, c)| **c) {
+        let r = root(&mut parent, n);
+        sets.entry(r).or_default().push(n);
+    }
+    let mut sets: Vec<Vec<usize>> = sets.into_values().filter(|s| s.len() > 1).collect();
+    sets.sort();
+    let mut gone = vec![false; out.len()];
+    let mut made: Sourced = Vec::new();
+    for set in sets {
+        let mut ids: Vec<u32> = Vec::new();
+        let mut local: HashMap<u32, usize> = HashMap::new();
+        let mut tris: Vec<[usize; 3]> = Vec::with_capacity(set.len());
+        for &n in &set {
+            let t: [usize; 3] = std::array::from_fn(|k| {
+                let id = canon(places, out[n].0.corners[k]);
+                *local.entry(id).or_insert_with(|| {
+                    ids.push(id);
+                    ids.len() - 1
+                })
+            });
+            tris.push(t);
+        }
+        let points: Vec<[f64; 3]> = ids
+            .iter()
+            .map(|&id| metres(places.points[id as usize]))
+            .collect();
+        let Some(frame) = road_frame(places, set.iter().map(|&n| source_of(out[n].1))) else {
+            continue;
+        };
+        let Some((new_points, new_tris)) = road_retri::retriangulate(&points, &tris, frame) else {
+            continue;
+        };
+        let mut global: Vec<u32> = ids.clone();
+        for p in &new_points[points.len()..] {
+            global.push(places.add([fixed(p[0]), fixed(p[1]), fixed(p[2])]));
+        }
+        for t in &new_tris {
+            let corner: [u32; 3] = t.map(|p| global[p]);
+            let place: [P2; 3] = corner.map(|id| {
+                let m = metres(places.points[id as usize]);
+                [m[0], m[2]]
+            });
+            let centre = [
+                (place[0][0] + place[1][0] + place[2][0]) / 3.0,
+                (place[0][1] + place[1][1] + place[2][1]) / 3.0,
+            ];
+            // The old piece the new one lies on: its source face is the one the picture follows.
+            let on = set
+                .iter()
+                .copied()
+                .max_by(|&a, &b| {
+                    let depth = |n: usize| {
+                        let ps: [P2; 3] = std::array::from_fn(|j| {
+                            let m = metres(places.points[out[n].0.corners[j] as usize]);
+                            [m[0], m[2]]
+                        });
+                        barycentric(&ps, centre)
+                            .into_iter()
+                            .fold(f64::INFINITY, f64::min)
+                    };
+                    depth(a).total_cmp(&depth(b))
+                })
+                .expect("a set has faces");
+            let (face, source) = (&out[on].0, out[on].1);
+            // It faces the way the old piece it lies on did.
+            let was: [P2; 3] = std::array::from_fn(|j| {
+                let m = metres(places.points[out[on].0.corners[j] as usize]);
+                [m[0], m[2]]
+            });
+            let (corner, place) = if area2(&was) * area2(&place) < 0.0 {
+                (
+                    [corner[0], corner[2], corner[1]],
+                    [place[0], place[2], place[1]],
+                )
+            } else {
+                (corner, place)
+            };
+            let look = picture_along_source(places, source_of(source), centre, place)
+                .unwrap_or(face.look.kind & 7);
+            made.push((
+                LaidFace {
+                    corners: [corner[0], corner[1], corner[2], corner[2]],
+                    look: Look {
+                        kind: (face.look.kind & !7) | look,
+                        ..face.look
+                    },
+                    band: face.band,
+                    opacity: face.opacity,
+                },
+                source,
+            ));
+        }
+        for &n in &set {
+            gone[n] = true;
+        }
+    }
+    if made.is_empty() {
+        return;
+    }
+    let mut n = 0;
+    out.retain(|_| {
+        n += 1;
+        !gone[n - 1]
+    });
+    out.extend(made);
+}
+
+/// The frame of the quadrilateral faces `sources` (corners of faces as they were laid): the
+/// direction along the road they follow, and their size along and across it. None when they have no
+/// quadrilateral.
+fn road_frame(
+    places: &Places,
+    sources: impl Iterator<Item = ([u32; 4], Look)>,
+) -> Option<road_retri::Frame> {
+    let at = |id: u32| {
+        let m = metres(places.points[id as usize]);
+        [m[0], m[2]]
+    };
+    let mut seen: Vec<[u32; 4]> = Vec::new();
+    let (mut along, mut size, mut origin) = ([0.0, 0.0], [0.0, 0.0], None);
+    let mut count = 0.0;
+    for (corners, _) in sources {
+        if corners[2] == corners[3] || seen.contains(&corners) {
+            continue;
+        }
+        seen.push(corners);
+        // The corners go along the road: 0 and 1 are one rung, 2 and 3 the next.
+        let [c0, c1, c2, c3] = corners.map(at);
+        let (s0, s1) = (sub(c2, c0), sub(c3, c1));
+        let (r0, r1) = (sub(c1, c0), sub(c3, c2));
+        let dir = [s0[0] + s1[0], s0[1] + s1[1]];
+        let len = (dir[0] * dir[0] + dir[1] * dir[1]).sqrt();
+        if len < 1.0e-6 {
+            continue;
+        }
+        along[0] += dir[0] / len;
+        along[1] += dir[1] / len;
+        size[0] += (norm(s0) + norm(s1)) / 2.0;
+        size[1] += (norm(r0) + norm(r1)) / 2.0;
+        origin.get_or_insert(c0);
+        count += 1.0;
+    }
+    let len = (along[0] * along[0] + along[1] * along[1]).sqrt();
+    if count == 0.0 || len < 1.0e-6 {
+        return None;
+    }
+    let size = [size[0] / count, size[1] / count];
+    let origin = origin?;
+    (size[0] > 1.0e-3 && size[1] > 1.0e-3).then(|| road_retri::Frame {
+        origin,
+        along: [along[0] / len, along[1] / len],
+        size,
+    })
+}
+
+fn norm(v: V2) -> f64 {
+    (v[0] * v[0] + v[1] * v[1]).sqrt()
+}
+
+/// The barycentric weights of a place in a triangle seen from above.
+fn barycentric(tri: &[P2; 3], at: P2) -> [f64; 3] {
+    let d = (tri[1][1] - tri[2][1]) * (tri[0][0] - tri[2][0])
+        + (tri[2][0] - tri[1][0]) * (tri[0][1] - tri[2][1]);
+    if d.abs() < 1.0e-12 {
+        return [-1.0; 3];
+    }
+    let a = ((tri[1][1] - tri[2][1]) * (at[0] - tri[2][0])
+        + (tri[2][0] - tri[1][0]) * (at[1] - tri[2][1]))
+        / d;
+    let b = ((tri[2][1] - tri[0][1]) * (at[0] - tri[2][0])
+        + (tri[0][0] - tri[2][0]) * (at[1] - tri[2][1]))
+        / d;
+    [a, b, 1.0 - a - b]
+}
+
+/// How the picture is turned (the low bits of a look's type) on a triangle with these corners,
+/// lying on a source face (its corners and look): as nearly as the eight turns allow, each corner
+/// has the place in the picture it would have on the source face.
+fn picture_along_source(
+    places: &Places,
+    (source, look): ([u32; 4], Look),
+    centre: P2,
+    triangle: [P2; 3],
+) -> Option<u8> {
+    let at = |id: u32| {
+        let m = metres(places.points[id as usize]);
+        [m[0], m[2]]
+    };
+    let halves: Vec<[usize; 3]> = if source[2] == source[3] {
+        vec![[0, 1, 2]]
+    } else {
+        vec![[0, 1, 2], [3, 2, 1]]
+    };
+    let own = usize::from(look.kind & 7);
+    let nearest = |h: &[usize; 3]| {
+        let ps: [P2; 3] = std::array::from_fn(|j| at(source[h[j]]));
+        barycentric(&ps, centre)
+            .into_iter()
+            .fold(f64::INFINITY, f64::min)
+    };
+    let h = halves
+        .iter()
+        .max_by(|a, b| nearest(a).total_cmp(&nearest(b)))
+        .expect("a face has a half");
+    let ps: [P2; 3] = std::array::from_fn(|j| at(source[h[j]]));
+    // How the source lays its picture on the ground: the picture's place for a step of one metre
+    // along x and along z. The new triangle turns its picture so that its own such steps are as
+    // nearly the same (up to one size for both axes) as the eight turns allow, whatever part of
+    // the source it is.
+    let jac = |from: &[P2; 3], to: &[[f64; 2]; 3]| -> Option<[[f64; 2]; 2]> {
+        let (a, b) = (sub(from[1], from[0]), sub(from[2], from[0]));
+        let det = a[0] * b[1] - a[1] * b[0];
+        if det.abs() < 1.0e-12 {
+            return None;
+        }
+        let (u, v) = (sub(to[1], to[0]), sub(to[2], to[0]));
+        // The matrix M with M * [a b] = [u v].
+        Some([
+            [
+                (u[0] * b[1] - v[0] * a[1]) / det,
+                (-u[0] * b[0] + v[0] * a[0]) / det,
+            ],
+            [
+                (u[1] * b[1] - v[1] * a[1]) / det,
+                (-u[1] * b[0] + v[1] * a[0]) / det,
+            ],
+        ])
+    };
+    let source_picture: [[f64; 2]; 3] =
+        std::array::from_fn(|j| picture_place(PICTURE_CORNER[own * 4 + h[j]]));
+    let source_jac = jac(&ps, &source_picture)?;
+    let source_det = source_jac[0][0] * source_jac[1][1] - source_jac[0][1] * source_jac[1][0];
+    let inverse = [
+        [
+            source_jac[1][1] / source_det,
+            -source_jac[0][1] / source_det,
+        ],
+        [
+            -source_jac[1][0] / source_det,
+            source_jac[0][0] / source_det,
+        ],
+    ];
+    let error = |o: usize| -> f64 {
+        let to: [[f64; 2]; 3] = std::array::from_fn(|k| picture_place(PICTURE_CORNER[o * 4 + k]));
+        let Some(m) = jac(&triangle, &to) else {
+            return f64::INFINITY;
+        };
+        // How far the new triangle's picture is from the source's: m times the source's inverse is
+        // a turn and a size when they agree, so the unit matrix after the size is taken out.
+        let r = [
+            [
+                m[0][0] * inverse[0][0] + m[0][1] * inverse[1][0],
+                m[0][0] * inverse[0][1] + m[0][1] * inverse[1][1],
+            ],
+            [
+                m[1][0] * inverse[0][0] + m[1][1] * inverse[1][0],
+                m[1][0] * inverse[0][1] + m[1][1] * inverse[1][1],
+            ],
+        ];
+        let det = r[0][0] * r[1][1] - r[0][1] * r[1][0];
+        if det <= 0.0 {
+            return f64::INFINITY;
+        }
+        let size = det.sqrt();
+        (r[0][0] / size - 1.0).powi(2)
+            + (r[1][1] / size - 1.0).powi(2)
+            + (r[0][1] / size).powi(2)
+            + (r[1][0] / size).powi(2)
+    };
+    let order = (0..8).fold(own, |best, o| {
+        if error(o) + 1.0e-9 < error(best) {
+            o
+        } else {
+            best
+        }
+    });
+    Some(order as u8)
+}
 
 /// Faces with a corner of another face in the middle of an edge are split at it, so that the faces
 /// of two roads that meet share their points along the edge they meet at (no crack where the
@@ -5586,6 +6016,71 @@ mod tests {
             .sum()
     }
 
+    /// A 36 degree fork with a square corner further along the same road, both with sidewalks that
+    /// end at the corner (lines 1 and 5 of a mod's lines file, trimmed).
+    fn fork_and_corner_roads() -> Vec<(Line, Road)> {
+        let text = include_str!("testdata/fork_and_corner_lines.toml");
+        let list = crate::stage_edit::edits::EditList::parse(text).unwrap();
+        list.lines
+            .iter()
+            .filter_map(|l| match &l.spec {
+                Spec::Road(r) => Some((l.clone(), *r)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_fork_and_a_square_corner_with_sidewalks_have_no_overlaps_cracks_or_stretched_pictures() {
+        let b = stage(&fork_and_corner_roads()).unwrap();
+        assert_eq!(course_problem(&b.image.pack()), None);
+        // No face lies on another: the ground and verge of the build's own faces (at the tight
+        // bend after the corner and the corner's outer wedge) are cut by the face laid before.
+        let found = all_overlaps(&b);
+        assert!(found.is_empty(), "overlaps: {} {found:?}", found.len());
+        assert_eq!(cracks_above_ground(&b), 0);
+        let faces: Vec<u32> = (0..b.image.faces.len() as u32)
+            .filter(|&n| is_drawn(&b.image.faces[n as usize]))
+            .collect();
+        let gaps = crate::stage_edit::gaps::gaps(&b.image, (-300.0, 513.0), 25.0, &faces);
+        assert!(gaps.is_empty(), "gaps: {gaps:?}");
+        // The fork's mouth is laid as a ladder along each road, not a fan from the corner: no road
+        // face there is a needle across the junction (longer than 12 m).
+        for f in band_faces(&b, Band::Road) {
+            let c: Vec<[f64; 2]> = ring_of(&f).iter().map(|p| [p[0], p[2]]).collect();
+            if c.iter()
+                .any(|p| (p[0] + 300.0).abs() < 6.0 && (p[1] - 513.0).abs() < 6.0)
+            {
+                for k in 0..c.len() {
+                    let d = dist(c[k], c[(k + 1) % c.len()]);
+                    assert!(d < 12.0, "a road face with a {d} m edge at {c:?}");
+                }
+            }
+        }
+        // Where the host's road cuts the side road's end the pieces are laid again: the thin ones
+        // (a corner under three degrees) are fewer than the fan of needles left them (24).
+        let thin = band_faces(&b, Band::Road)
+            .iter()
+            .map(|f| ring_of(f))
+            .filter(|ring| ring.len() == 3)
+            .filter(|ring| {
+                ring.iter()
+                    .any(|p| (p[0] + 297.0).abs() < 13.0 && (p[2] - 518.0).abs() < 13.0)
+            })
+            .filter(|ring| {
+                let at = |k: usize| [ring[k][0], ring[k][2]];
+                (0..3).any(|k| {
+                    let (a, b, c) = (at(k), at((k + 1) % 3), at((k + 2) % 3));
+                    let (u, v) = (sub(b, a), sub(c, a));
+                    let cross = u[0] * v[1] - u[1] * v[0];
+                    let dot = u[0] * v[0] + u[1] * v[1];
+                    crate::math::portable::atan2(cross.abs(), dot).to_degrees() < 3.0
+                })
+            })
+            .count();
+        assert!(thin <= 18, "{thin} thin road triangles at the fork");
+    }
+
     #[test]
     fn a_fork_on_the_proof_stages_bent_road_with_sidewalks_is_laid_without_overlaps_or_cracks() {
         let b = stage(&proof_roads()).unwrap();
@@ -5639,5 +6134,40 @@ mod tests {
             assert!(found.is_empty(), "{what}: overlaps {found:?}");
             assert_eq!(cracks_above_ground(&b), 0, "{what}: cracks");
         }
+    }
+
+    /// The roads of the owner's Mod Track (five road lines, junctions of every kind between them).
+    fn owner_track_roads() -> Vec<(Line, Road)> {
+        let text = include_str!("testdata/owner_track_lines.toml");
+        let list = crate::stage_edit::edits::EditList::parse(text).unwrap();
+        list.lines
+            .iter()
+            .filter_map(|l| match &l.spec {
+                Spec::Road(r) => Some((l.clone(), *r)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_owners_track_tells_each_junction_note_once() {
+        let b = stage(&owner_track_roads()).unwrap();
+        let mut seen: Vec<&String> = Vec::new();
+        for n in &b.notes {
+            assert!(!seen.contains(&n), "a note told twice: {n}");
+            seen.push(n);
+        }
+        let twice: Vec<&String> = b
+            .notes
+            .iter()
+            .filter(|n| n.contains("more than once"))
+            .collect();
+        assert_eq!(twice.len(), 2, "{:?}", b.notes);
+        assert!(twice.iter().any(|n| n.contains("line 2 meets Road line 1")));
+        assert!(
+            twice
+                .iter()
+                .any(|n| n.contains("line 4 meets Secondary road line 2"))
+        );
     }
 }
