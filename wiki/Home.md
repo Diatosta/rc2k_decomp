@@ -39,7 +39,7 @@ ten minutes, and every file a mod can hold with an example of each.
   [Replacing the game's files](Replacing-the-games-files), [Settings and variants](Mod-settings).
 - [Stages of a mod](Mod-stages), [Course sections](Course-sections), [Rallies and cars](Mod-rallies-and-cars),
   [Car files](Car-files), [Asset packs](Adding-models-and-pictures), [Replacement textures](Replacement-textures).
-- [Stage editor](Stage-editor): open a stage with a free camera, change it, make new stages, save into a mod; its other pages are [windows, palette and keys](Stage-editor-windows), [lines, roads and streams](Stage-editor-lines) and [saving, maps, new stages and sections](Stage-editor-stages).
+- [Stage editor](Stage-editor): open a stage with a free camera, change it, make new stages, save into a mod; its other pages are [windows and keys](Stage-editor-windows), [lines, roads and streams](Stage-editor-lines) and [saving, maps, new stages and sections](Stage-editor-stages).
 - [Mod programs](Mod-programs): sandboxed WebAssembly programs that build courses, draw HUD and add editor
   modes; [the API](Program-API), [course builders](Program-course-builders),
   [interface programs](Program-interface), [editor modes](Program-editor-modes).

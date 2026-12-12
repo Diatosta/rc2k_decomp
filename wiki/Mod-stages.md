@@ -633,58 +633,10 @@ smooth = true
 ### Lines
 
 A `[[line]]` keeps a line the stage editor's Lines tool made: the points laid on the ground and the settings that
-the faces it built come from. What a line built is in plain `[[add_face]]` entries; the line is data for the editor
-alone and the game builds nothing from it. A game or a program that does not know `[[line]]` refuses the file. Every
-length is in whole millimetres. A line is edited in the editor; writing one by hand is possible but the check numbers
-(`hashes`) of the faces it owns must match what the editor made, or it treats those faces as edited by hand and keeps
-them.
-
-| Key | Meaning |
-| --- | --- |
-| `id` | The line's number, once per list. |
-| `kind` | `"wall"`, `"poles"` or `"road"`: it picks the keys of the kind (below). |
-| `points` | The line's points (`[[line.points]]`), at most 4096. |
-| `owned` | The faces it made, as runs `[first, count]` of added faces' numbers. |
-| `hashes` | The check number of each owned face, in order, eight hexadecimal digits each. |
-| `kept` | Owned faces edited by hand and kept. |
-| `replaced` | Faces of the stage's own file the line cut and took away. |
-| `made_for` | A check number of the points and settings the faces were made from. |
-| `built_from` | A road line: what its stage was last made from (`points` and `road`). |
-| `tie` | A wall or poles line tied to a road: `{ road, side, from, to, distance }` (below). |
-
-Keys of a point (`[[line.points]]`):
-
-| Key | Meaning |
-| --- | --- |
-| `x`, `z` | The place on the ground (needed). |
-| `height` | The height, when the point fixes it; else the ground's height. |
-| `bump` | A road's point with a `height`: the height is a bump, which eases back to the height the road would have without it over `reach_before` and `reach_after`; with `bump` false (or missing) the road slopes smoothly through it to the next fixed height. The stage editor sets it for a newly fixed height. Points with `bump` next to each other make one raised stretch. |
-| `reach_before`, `reach_after` | A bump's reach before and after the point, in millimetres, 1000 to 1000000 (30000 when missing). A stretch's ends use its first point's `reach_before` and its last point's `reach_after`. |
-| `smooth` | The line curves through the point (else a corner). |
-| `radius` | The radius of a bend made through the point (not on the ends). |
-| `corner` | A road's square junction corner, with the kerb's radius (not with `radius`, not on the ends). |
-| `gap` | The line is cut before this point. |
-| `split` | The main road: this point is a split (a timed place), besides the ones `split_every` makes. Not on the ends. A document without it has none. |
-| `section` | A road: the section that starts here (below). |
-| `ford` | A road: a ford centred on the point (`bottom`, `depth`, `bank`, `water`). |
-
-A `tie` is `{ road, side, from, to, distance }`: `road` is the road line's id, `side` `"right"` or `"left"`, `from`
-and `to` the stretch of road, `distance` 0 to 100000 from the road's edge. A `section` is `{ road, verge, half_width,
-verge_width, sidewalks, ground_right, ground_left }` (the looks and widths from here on); `sidewalks` is
-`{ sides, kerb, width, look, kerb_look }` with `sides` one of `"none"`, `"left"`, `"right"`, `"both"`.
-
-Keys of each kind:
-
-- `"wall"`: `texture`, `height` (1 to 20000), `spacing` (500 to 200000) and `solid` are needed. Optional: `snap`,
-  `reach` (100 to 20000), `thickness` (0: a thin fence, above 0 a block), `top_texture`, `stands` (`"Centred"`,
-  `"Left"` or `"Right"`) and `more` (up to three bands above the first, each `{ height, texture }`).
-- `"poles"`: `object` (the object kind), `spacing` (500 to 200000), `offset` (to the left, up to 100000), `turn`
-  (degrees) and `across`.
-- `"road"`: `road`, `verge` and `ground` (looks), `half_width` (2000 to 10000), `verge_width` (500 to 10000) and
-  `split_every` (at least 100000). Optional: `main` (default true: the stage's main road, with the route; false: a
-  secondary road) and `from_above` (a pair of looks).
-
-The ranges are checked when the editor builds the line, with a reason in its status bar.
+the faces it built come from (a wall, a row of poles, a stream or a road). What a line built is in plain
+`[[add_face]]` entries; the line is data for the editor alone and the game builds nothing from it. A game or a
+program that does not know `[[line]]` refuses the file. The keys of a line, a point, each kind, a section, a ford and a
+tie, with their ranges and defaults, and checked examples, are on [Line files](Line-files).
 
 ## What the stage editor writes into a mod
 

@@ -6,6 +6,8 @@ The Lines tool: wall, pole and stream lines, and the road line with its sections
 
 ## Lines
 
+The keys a line is saved with (each with its range and default) are on [Line files](Line-files).
+
 The **Lines** tool (key 4, in the Tools window; it works in any stage and while a mod's mode is open, as the other tools do: in a course a mod's program builds, Apply lays the fence's faces, the ground it cuts and the poles as entries of the mode's document, building again takes the line's earlier entries away first, one Ctrl+Z takes it all back, and the line itself is kept with the document, in the mod's `programs/lines/<target>.toml`, with a mark of each entry it made, so after a restart it is edited and applied again, replacing its own entries; a fence that snaps to the ground's corners lays only the faces beside the edges it runs along, the same but for the wall bits, and cuts nothing) lays
 a line of points on the ground and builds a wall (a fence, a wall, stands or a tree wall), a row of objects (poles) or a **stream** along it (see [The stream line](#the-stream-line)).
 
