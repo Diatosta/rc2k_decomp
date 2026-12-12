@@ -104,10 +104,13 @@ pub const MAX_OPPONENTS: usize = 7;
 pub const MAX_STAGE_LIST: usize = 32;
 pub const MAX_SOURCE_ARGS_BYTES: usize = 4096;
 pub const MAX_SETUP_ITEMS: usize = 16;
-/// A modifier's outer bounds, in thousandths (1000 is the car as it is). A mode may narrow them.
+/// A modifier's bounds, in thousandths (1000 is the car as it is): every figure a modifier can
+/// hold, from none of the car's figure to about 65 times it. The game's physics was measured
+/// sound (finite, no panic, replays identical) over the whole span; how wild a race gets is the
+/// program's to choose (see the wiki's modifier table).
 pub const MODIFIER_NEUTRAL: u16 = 1000;
-pub const MODIFIER_MIN: u16 = 250;
-pub const MODIFIER_MAX: u16 = 4000;
+pub const MODIFIER_MIN: u16 = u16::MIN;
+pub const MODIFIER_MAX: u16 = u16::MAX;
 /// A skill is 0 to this.
 pub const MAX_SKILL: u8 = 100;
 /// The most bytes of a records key.

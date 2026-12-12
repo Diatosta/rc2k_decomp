@@ -28,7 +28,7 @@ a fact: the moves pass it by, and a button or a list row that cannot be used is 
 1. **New career** (the first page, for a player who has none) gives 20000 to spend and no car.
 2. **Garage**: buy one of the three cheapest cars of the game (a base price and more for the engine's bhp; a new car
    comes new, with no upgrades), and upgrade **power**, **grip** and **brakes** (3 levels each, 1000, 2000 and 3000;
-   each level is 6 per cent of the car's figure, so at most 1180 of the game's 800 to 1250).
+   each level is 6 per cent of the car's figure, so at most 1180: the game takes any figure from 0 to 65535, [Interface programs](Program-interface#what-the-modifiers-do-from-low-to-high)).
 3. **Events**: five single stages (the first stage of five of the game's rallies, raced as a single rally), each with an
    entry fee, 300 and 200 more at each, rivals that are 3 at the first, one more at each, and a skill that rises 15 at
    each (20 to 80). Raising the fee, the skill and the prize makes a calendar. The fee is paid when the race starts.

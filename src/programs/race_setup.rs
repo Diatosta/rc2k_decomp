@@ -354,6 +354,31 @@ mod tests {
     }
 
     #[test]
+    fn a_boost_at_either_end_of_the_range_leaves_every_figure_finite() {
+        use rc2k_core::programs::race_setup::MODIFIER_RANGE;
+        for end in [*MODIFIER_RANGE.start(), *MODIFIER_RANGE.end()] {
+            let mut tables = loaded();
+            boost_tables(
+                Boosts {
+                    power: end,
+                    grip: end,
+                    brakes: end,
+                },
+                &mut tables,
+            );
+            assert!(
+                tables
+                    .spec_torque
+                    .iter()
+                    .all(|bits| f32::from_bits(*bits).is_finite()),
+                "torque at {end}"
+            );
+            assert!(tables.grip_scale.is_finite() && tables.side_grip_scale.is_finite());
+            assert!(tables.spec_drive.iter().all(|f| f.is_finite()));
+        }
+    }
+
+    #[test]
     fn a_neutral_boost_leaves_every_figure_as_it_is_to_the_bit() {
         let mut tables = loaded();
         boost_tables(Boosts::NEUTRAL, &mut tables);

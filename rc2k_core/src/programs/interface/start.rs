@@ -385,14 +385,17 @@ mod tests {
             change(&mut one);
             assert!(!launch_of(&one, &registry).unwrap().1.is_plain());
         }
-        // Out of range, named by player and by what.
-        let mut bad = full.clone();
-        bad.players[0].modifiers.brakes = 2000;
-        let why = launch_of(&bad, &registry).unwrap_err();
-        assert!(
-            why.starts_with("player 1:") && why.contains("brakes"),
-            "{why}"
-        );
+        // A modifier is any figure the interface carries: a car with none of its brakes, or many
+        // times them, starts.
+        for brakes in [0, 2000, u16::MAX] {
+            let mut wild = full.clone();
+            wild.players[0].modifiers.brakes = brakes;
+            assert_eq!(
+                launch_of(&wild, &registry).unwrap().1.cars[0].boosts.brakes,
+                brakes
+            );
+        }
+        // A figure the game has nothing to change for is refused, named by player and by what.
         let mut bad = full.clone();
         bad.players[0].modifiers.mass = 900;
         assert!(launch_of(&bad, &registry).unwrap_err().contains("mass"));
