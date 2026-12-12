@@ -8,7 +8,7 @@ use crate::owners::Owners;
 use crate::race::replay::{LISTED, SLOT_NONE, SLOTS};
 use crate::strings::append_string_by_id::{own_text, push_string};
 use rc2k_core::mods::rally::COURSES;
-use rc2k_core::stage_edit::list::{game_label, mod_label};
+use rc2k_core::stage_edit::list::{game_label, mod_label, opening_place};
 use rc2k_core::strings::own::id;
 
 /// The names a slot's page shows (twenty to a page).
@@ -69,11 +69,9 @@ pub fn mode_targets(o: Owners<'static>) -> Vec<ModeTarget> {
     found
 }
 
-/// What the list shows for the stage the player took last: its page.
-fn page_of(all: &[Choice], last: Choice) -> u32 {
-    all.iter()
-        .position(|&c| c == last)
-        .map_or(0, |at| (at / PER_PAGE) as u32)
+/// Where the list opens for the stage the player took last: its page and highlighted item.
+fn place_of(all: &[Choice], last: Choice) -> (u32, u32) {
+    opening_place(all.iter().position(|&c| c == last), PER_PAGE)
 }
 
 /// The text of string `string`.
@@ -153,7 +151,7 @@ fn names(
 }
 
 /// The stage chosen from the list (`present` says which of the game's courses the program has), or
-/// `None` when the player left it; the list opens on the page of `last`.
+/// `None` when the player left it; the list opens on the page of `last`, with it highlighted.
 pub fn pick(
     o: Owners<'static>,
     present: impl Fn(u32) -> bool,
@@ -187,9 +185,10 @@ pub fn pick(
         string: id::STAGE_LIST_TITLE,
         ..held.2
     });
-    pages.write().replay_page = page_of(&all, last);
+    let (page, item) = place_of(&all, last);
+    pages.write().replay_page = page;
     crate::screens::best_scores::set_list_pages(Some(all.len().div_ceil(PER_PAGE) as u32));
-    let slot = crate::menu::replay_slot_loop::replay_slot_loop(o, false);
+    let slot = crate::menu::replay_slot_loop::replay_slot_loop_on(o, item);
     crate::screens::best_scores::set_list_pages(None);
     // The slots the list had greyed are the replays' again.
     for item in 1..=PER_PAGE as u32 {
@@ -207,13 +206,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_list_opens_on_the_page_of_the_last_stage() {
+    fn the_list_opens_on_the_place_of_the_last_stage() {
         let all: Vec<Choice> = (0..45).map(Choice::Mod).collect();
-        assert_eq!(page_of(&all, Choice::Mod(0)), 0);
-        assert_eq!(page_of(&all, Choice::Mod(19)), 0);
-        assert_eq!(page_of(&all, Choice::Mod(20)), 1);
-        assert_eq!(page_of(&all, Choice::Mod(44)), 2);
-        assert_eq!(page_of(&all, Choice::New), 0);
+        assert_eq!(place_of(&all, Choice::Mod(0)), (0, 1));
+        assert_eq!(place_of(&all, Choice::Mod(19)), (0, 20));
+        assert_eq!(place_of(&all, Choice::Mod(20)), (1, 1));
+        assert_eq!(place_of(&all, Choice::Mod(44)), (2, 5));
+        assert_eq!(place_of(&all, Choice::New), (0, 1));
+        assert_eq!(place_of(&all, Choice::Game(0x15)), (0, 1));
     }
 
     #[test]
