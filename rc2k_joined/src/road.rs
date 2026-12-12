@@ -1466,6 +1466,22 @@ impl<'a> Terrain<'a> {
             ),
             None => (own_back, foot, lerp(join_back_tall, own_back_tall, ease)),
         };
+        // The backdrop is the second tree wall behind the first, and a stage end has it only where
+        // the stage has two walls there. Where one end has it and the other not, it is whole for
+        // the half of the road that is the end's that has it and none after: it starts or ends
+        // at a section of the road, a wall ending cleanly rather than thinning to a sliver.
+        let back_tall = back_tall
+            * match (self.from.walls >= 2, self.to.walls >= 2) {
+                (true, true) => 1.0,
+                (false, false) => 0.0,
+                (first, _) => {
+                    if (along < self.total / 2.0) == first {
+                        1.0
+                    } else {
+                        0.0
+                    }
+                }
+            };
         // The land between the wall and the backdrop, in faces as wide as the stages': where the
         // stage's land goes on behind its fence the stages' faces have corners at this spacing, and
         // the builder's land is laid on them from the outside (`stitch`).
@@ -4103,6 +4119,7 @@ mod tests {
         p.wall_left = p.ground_half + 8.0;
         p.wall_height = 4.0;
         p.wall_total = 8.0;
+        p.walls = 2;
         p
     }
 

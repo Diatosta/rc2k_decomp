@@ -426,6 +426,9 @@ pub struct Profile {
     pub wall_left: f64,
     /// The opaque layer the stage's tree wall has at and behind the wall, where it has one.
     pub dense: Option<Dense>,
+    /// How many tree walls stand one behind another beside the road at this end of the stage
+    /// (`tree_walls`): 0 where it has none, 1 or 2.
+    pub walls: u8,
     /// How the land rises beside the ground's edge, before the wall: (metres from the edge, metres
     /// above the road), the middle of what both sides show, nearest first.
     pub shoulder: Vec<(f64, f64)>,
@@ -467,7 +470,8 @@ impl Profile {
         });
         let dense = match (&self.dense, self.tree_wall()) {
             (Some(d), _) => format!(
-                "dense layer {} {:.1} m, other pictures [{}], crown rows [{}]",
+                "{} tree wall(s), dense layer {} {:.1} m, other pictures [{}], crown rows [{}]",
+                self.walls,
                 style(&d.style),
                 d.height,
                 d.alternates
@@ -681,6 +685,7 @@ impl Profile {
             crown: Vec::new(),
             wall_left: 0.0,
             dense: None,
+            walls: 0,
             shoulder: vec![(1.0, 0.3)],
             ripple: 0.3,
             alternates: Alternates::default(),
@@ -826,6 +831,7 @@ pub fn measure(image: &CourseImage, chain: &[usize], end: End, furniture: &HashS
     let Some(mut profile) = measure_between(image, chain, end, furniture, (SKIP, WINDOW)) else {
         return Profile::plain(1);
     };
+    profile.walls = tree_walls(image, chain, end).count();
     if let Some(rim) = measure_between(image, chain, end, furniture, (0.0, RIM_WINDOW)) {
         let styles = rim.styles();
         profile.rim = std::array::from_fn(|band| styles[band].copied());
@@ -1269,6 +1275,7 @@ fn measure_between(
         crown,
         wall_left,
         dense,
+        walls: 0,
         shoulder,
         ripple,
         alternates: Alternates {
@@ -2052,6 +2059,172 @@ fn barrier(pieces: &[Piece]) -> Option<Barrier> {
         style: style_of(&samples, fallback),
         kept,
     })
+}
+
+/// The metres from the stage's end where its tree walls are counted: past the very end, where the
+/// stages' roads open and close, to well inside it.
+const STANDS_WINDOW: (f64, f64) = (80.0, 500.0);
+
+/// How far from the route (metres) a face may stand to be part of a tree wall.
+const STANDS_REACH: f64 = 80.0;
+
+/// The least height (metres over the route) of a face of a tree wall.
+const STANDS_HEIGHT_LEAST: f64 = 3.5;
+
+/// The metres of route that make one stretch the walls are counted in.
+const STANDS_STRETCH: f64 = 20.0;
+
+/// The most (metres) that the distances of one wall's faces lie apart where the next face of the
+/// same wall is: a larger gap between two faces is the space between two walls.
+const STANDS_GAP: f64 = 6.0;
+
+/// The fewest faces a wall has in a stretch.
+const STANDS_FACES_LEAST: usize = 3;
+
+/// The share of the stretches with a wall that have two (or more) of them, from which a side of
+/// the road counts as having two tree walls.
+const STANDS_TWO_SHARE: f64 = 0.35;
+
+/// The share of the stretches that must have a wall for a side of the road to count as having one.
+const STANDS_ANY_SHARE: f64 = 0.5;
+
+/// One tree wall of a stretch: its median distance from the route and the foot and the top of its
+/// faces over the route.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stand {
+    pub distance: f64,
+    pub foot: f64,
+    pub top: f64,
+}
+
+/// The tree walls one side of the road has at an end of a stage, counted by stretches of road.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SideStands {
+    /// How many stretches had none, one, two, three or more walls.
+    pub stretches: [usize; 4],
+    /// The nearest wall of each stretch that had one, and the second nearest of each that had two.
+    pub near: Vec<Stand>,
+    pub far: Vec<Stand>,
+}
+
+impl SideStands {
+    /// How many walls this side has: 0 when most stretches have none, 2 when enough of those that
+    /// have a wall have two, else 1.
+    pub fn count(&self) -> u8 {
+        let walled: usize = self.stretches[1..].iter().sum();
+        let total = walled + self.stretches[0];
+        if total == 0 || (walled as f64) < STANDS_ANY_SHARE * total as f64 {
+            return 0;
+        }
+        let two: usize = self.stretches[2..].iter().sum();
+        if two as f64 >= STANDS_TWO_SHARE * walled as f64 {
+            2
+        } else {
+            1
+        }
+    }
+}
+
+/// The tree walls at an end of a stage, by side (the left's first).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Stands {
+    pub sides: [SideStands; 2],
+}
+
+impl Stands {
+    /// How many tree walls stand one behind another at this end: the greater of the sides' counts.
+    pub fn count(&self) -> u8 {
+        self.sides.iter().map(SideStands::count).max().unwrap_or(0)
+    }
+}
+
+/// Counts the tree walls beside the route near `end`: in each stretch of the route and on each
+/// side the tall upright faces (as tall as a wall of trees is) are grouped by their distance from
+/// the route, a group being faces no more than a few metres from the next, and each group of
+/// enough faces is a wall.
+pub fn tree_walls(image: &CourseImage, chain: &[usize], end: End) -> Stands {
+    let all = route(image, chain);
+    let cum = distances(&all);
+    let length = cum.last().copied().unwrap_or(0.0);
+    let from_end = |i: usize| match end {
+        End::Start => cum[i],
+        End::Finish => length - cum[i],
+    };
+    let skip = STANDS_WINDOW.0.min(length * 0.3);
+    let span = (STANDS_WINDOW.1 - STANDS_WINDOW.0).min(length - skip);
+    let window: Vec<usize> = (0..all.len())
+        .filter(|&i| (skip..=skip + span).contains(&from_end(i)))
+        .collect();
+    let stretches = (span / STANDS_STRETCH) as usize;
+    if stretches == 0 || window.is_empty() {
+        return Stands::default();
+    }
+    let nearby = Nearby::new(&all, window.iter().copied(), STANDS_REACH);
+    // Per side and stretch: each face's distance, foot and top.
+    let mut seen: [Vec<Vec<(f64, f64, f64)>>; 2] =
+        [vec![Vec::new(); stretches], vec![Vec::new(); stretches]];
+    for face in image
+        .faces
+        .iter()
+        .filter(|f| is_geometry(f) && !is_ground(f))
+    {
+        let corners: Vec<[i32; 3]> = (0..4).map(|k| image.corner(face, k)).collect();
+        if steepness(&corners) >= WALL_STEEPNESS {
+            continue;
+        }
+        let middle = (
+            corners.iter().map(|&c| plan(c).0).sum::<f64>() / 4.0,
+            corners.iter().map(|&c| plan(c).1).sum::<f64>() / 4.0,
+        );
+        let Some((i, _)) = nearby.nearest(middle, STANDS_REACH) else {
+            continue;
+        };
+        let r = &all[i];
+        let distance = maths::hypot(middle.0 - r.place.0, middle.1 - r.place.1);
+        if distance > STANDS_REACH {
+            continue;
+        }
+        let foot = corners.iter().map(|&c| height(c)).fold(f64::MAX, f64::min) - r.height;
+        let top = corners.iter().map(|&c| height(c)).fold(f64::MIN, f64::max) - r.height;
+        if top - foot < STANDS_HEIGHT_LEAST {
+            continue;
+        }
+        let stretch = ((from_end(i) - skip) / STANDS_STRETCH) as usize;
+        if stretch >= stretches {
+            continue;
+        }
+        let left =
+            -(middle.0 - r.place.0) * r.tangent.1 + (middle.1 - r.place.1) * r.tangent.0 > 0.0;
+        seen[usize::from(!left)][stretch].push((distance, foot, top));
+    }
+    let mut out = Stands::default();
+    for (side, per_stretch) in seen.iter_mut().enumerate() {
+        for faces in per_stretch.iter_mut() {
+            faces.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut groups: Vec<Vec<(f64, f64, f64)>> = Vec::new();
+            for &f in faces.iter() {
+                match groups.last_mut() {
+                    Some(g) if f.0 - g.last().map_or(f.0, |l| l.0) <= STANDS_GAP => g.push(f),
+                    _ => groups.push(vec![f]),
+                }
+            }
+            groups.retain(|g| g.len() >= STANDS_FACES_LEAST);
+            out.sides[side].stretches[groups.len().min(3)] += 1;
+            for (n, g) in groups.iter().enumerate().take(2) {
+                let stand = Stand {
+                    distance: median(g.iter().map(|f| f.0).collect()).unwrap_or(0.0),
+                    foot: median(g.iter().map(|f| f.1).collect()).unwrap_or(0.0),
+                    top: median(g.iter().map(|f| f.2).collect()).unwrap_or(0.0),
+                };
+                if n == 0 {
+                    out.sides[side].near.push(stand);
+                } else {
+                    out.sides[side].far.push(stand);
+                }
+            }
+        }
+    }
+    out
 }
 
 /// How level a quad lies (the vertical share of its normal, 0 for a wall, 1 for flat ground).
