@@ -365,7 +365,9 @@ program says drives what is shown: a program that ignores a change shows the sam
   rally modes menu (or the mod's entries on the Mods page) is shown.
 - `StartRace`, `ShowMessage`, `SetOwnSetting`, `OpenEditor`: as from a menu entry; after a race the page is built again,
   and the page a result event asked for (`OpenPage` from `race.finished`) is shown on top. A race started from a page
-  ends back on that page, also when the player chose the main menu on the race's own screens.
+  ends back on that page, also when the player chose the main menu on the race's own screens: after the race's own
+  result screens (the times, the review menu with the replay offer) the player is on the page, never in the single stage's
+  next round (its stage choice is not offered again).
 - `OpenModSettings`: refused.
 
 An entry of the mod's page in the Mods list can open pages too (`OpenPage` from its pick); Escape from the first page

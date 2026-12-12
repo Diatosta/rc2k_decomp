@@ -123,7 +123,7 @@ pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceS
         gearbox: None,
         players,
         seed: None,
-        then: Then::Menus,
+        then: Then::Page,
     };
     Ok((
         launch,
@@ -202,7 +202,7 @@ mod tests {
         assert_eq!(launch.players, 1);
         assert_eq!(launch.cars[0], Some(Choice::Name("Car 5".into())));
         assert_eq!(launch.cars[1], None);
-        assert_eq!(launch.then, Then::Menus);
+        assert_eq!(launch.then, Then::Page);
         // No car named: the player's own.
         spec.players[0].car.clear();
         assert_eq!(launch_of(&spec, &registry).unwrap().0.cars[0], None);

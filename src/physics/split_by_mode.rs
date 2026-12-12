@@ -10,9 +10,9 @@ use crate::physics::split_tables_store::SplitTables;
 use crate::race::league_store::League;
 use crate::race::overlay_store::OverlayBlock;
 use crate::race::owner_shared::RaceShared;
-use rc2k_core::physics::splits::{SplitFigure, split_figure};
+use rc2k_core::physics::splits::{SplitFigure, split_figure_with_field};
 
-// Core: `rc2k_core::physics::splits::split_figure`.
+// Core: `rc2k_core::physics::splits::split_figure_with_field`.
 pub(super) fn split_by_mode(
     o: crate::owners::Owners<'static>,
     split_tables: &mut SplitTables,
@@ -22,7 +22,8 @@ pub(super) fn split_by_mode(
     car_blocks: &crate::race::blocks_store::CarBlocks,
 ) -> Result<(), Refused> {
     let run_kind = shared.vars().run_kind;
-    match split_figure(run_kind) {
+    let has_field = crate::programs::race_setup::rivals().is_some();
+    match split_figure_with_field(run_kind, has_field) {
         SplitFigure::Place => {
             shared.car_mut().split_gaps[0] = car_blocks.cars[0].mode2_place;
             Ok(())
