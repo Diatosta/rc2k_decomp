@@ -392,7 +392,9 @@ Details of the keys:
 - `[[texture]]`: `kind` is the game's texture number (its picture times 16, plus the place on it) that the new
   texture shows; `record` is its 128-byte info record as 256 hexadecimal digits, a copy of the kind's with the picture
   laid another way ([Object and texture tables](Object-and-texture-tables)). Bytes `0x30` to `0x37` of a record may hold
-  a window the coordinates wrap in. A face's look may name the new texture.
+  a window the coordinates wrap in, and bit 0 and bit 1 of the u32 at `0x38` make the picture repeat mirrored across and up
+  and down (each copy flipped against its neighbour, so the edges meet; they need the window; see
+  [Course files](Course-files#the-extended-course-format) for the record's layout). A face's look may name the new texture.
 - `model`, `asset`: the game's own numbers are `kind` (models) and `picture` (pictures). A model or picture a mod
   adds ([Adding models and pictures](Adding-models-and-pictures)) is named by its id, `model = "mod/id"` or
   `asset = "mod/id"`, and never by a number; give a key by number or by id, not both and not neither. Numbers 800 to

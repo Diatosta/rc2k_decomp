@@ -82,8 +82,9 @@ file = "pictures/stripes.pcx"  # default: pictures/<name>.pcx
   data file, so the game takes the pack for a mod that changes how the game's own stages play, even while no stage
   uses its models: times are kept for the set of mods in force, and the game's own records come back when the pack
   is off ([Mods in play](Mods-in-play#the-games-own-records)).
-- A picture's `.png` beside its `.pcx` (the big picture) is checked as a screen's PNG is when the mod is found: 8 bits
-  a channel, no alpha, not interlaced, at most 800 x 600.
+- A picture's big `.png` beside its `.pcx` is a texture's (`tx<digits>.png`): it is read as a replacement texture is,
+  with alpha allowed, up to the size below. Only a PNG screen (the menus' pictures) is held to 8 bits a channel, no alpha,
+  not interlaced and at most 800 x 600 ([Replacement textures](Replacement-textures)).
 - A big picture may be as large as 16384 x 16384 (268 435 456 pixels), and what the PC can hold is up to the PC. Where
   the game's own picture sits in the corner of a larger texture (a dial of 128 x 128 in a texture of 256 x 256), the big
   picture is drawn on a page as much larger than itself as the texture is than the game's picture, and it is that page
