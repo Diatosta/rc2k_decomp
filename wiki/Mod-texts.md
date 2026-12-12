@@ -1,0 +1,75 @@
+# Mod texts in several languages
+
+A mod's own words (its name, its description, the names of its rallies and cars, the rows, labels and notices of its
+interface program) can be in every language the game is played in. The mod keeps one file for each language and names
+**keys** in place of the words; the game puts the player's language in.
+
+## The files
+
+A mod may hold a `lang/` folder with one file for each language, `lang/<code>.toml`. Each file is a flat table of keys and
+texts (a table inside a table adds its name and a dot: `[car]` with `name = "x"` is the key `car.name`).
+
+<!-- example: toml -->
+```toml
+# lang/en.toml
+name = "Career test"
+money = "Money"
+[events]
+title = "Events"
+```
+
+<!-- example: toml -->
+```toml
+# lang/pt.toml
+name = "Teste de carreira"
+money = "Dinheiro"
+[events]
+title = "Provas"
+```
+
+The code is the language's two letters (`en`, `pt`, `fr`, `de`, `it`, `es`, `nl`, `sv`, `da`, `no`, `fi`, `ja`); a language
+the game has that is not in that list is named by its language file's name in lower case (`portuges.loc` is `pt`, a
+language file `klingon.loc` would be `klingon`). Codes are lower-case letters, digits and `-`, at most 12 characters.
+
+## Using a key
+
+A text names a key by beginning with `text:`:
+
+<!-- example: part -->
+```toml
+# mod.toml
+name = "text:name"
+description = "text:description"
+default_language = "en"
+```
+
+Keys are lower-case letters, digits, `_`, `-` and `.`, at most 64 characters. Any text of these may be a key:
+
+- `name` and `description` of `mod.toml`;
+- `name` and `description` of a rally and of its `[[drive]]`s ([Rallies and cars](Mod-rallies-and-cars)), and `car.name` and
+  `car.description` of a new car ([Car files](Car-files)); what comes out must still follow those files' rules (a rally's or
+  a car's name is plain ASCII, so a key's text for them must be too);
+- from an interface program ([Interface programs](Program-interface#texts-of-a-program)): a page's title and the labels,
+  values and paragraphs of its widgets, a menu entry's label, the text of a message.
+
+A text that does not begin with `text:` is shown as it is, so a mod written for one language needs nothing. A text is whole
+or a key: words cannot be joined (`text:` in the middle of a sentence is not a key).
+
+## Which language is shown
+
+The game's language, when the mod has a file for it; else the mod's **default language**, the `default_language` of its
+`mod.toml` (default `en`), which must have a file. A key the shown language lacks is read in the default language, then in any
+other the mod has. The mod's page in the Mods list says "texts in en" under the rows when the player's language is not one
+the mod has.
+
+The language is read when the mods are read: a change of the game's language (a mod that replaces the language files) shows
+in the mod's texts after the mods are read again.
+
+## Limits and refusals
+
+A language file is at most 64 KB and 1000 keys; a text is at most 400 characters with no control character and does not
+itself begin with `text:`; a mod has at most 32 languages. A key that no language of the mod has refuses the mod, naming the
+key ([Why a mod is refused](Mod-refusals#texts-in-several-languages)). A program's key is looked up when the program
+answers: one that no language has is a refused reply (see the program page).
+
+The files are looks: they are not in the fingerprint, so a change of words never spoils a replay.

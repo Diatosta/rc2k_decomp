@@ -209,6 +209,8 @@ fn spec(id: &str, wasm: Vec<u8>) -> Spec {
         files: Box::new(|| Box::new(NoFiles)),
         watch: None,
         store: None,
+        texts: Default::default(),
+        language: String::new(),
         // The manifest of the tests' mods lists the piece their programs register, if any (its
         // name is in the module's registration data).
         pieces: if wasm_has_piece {

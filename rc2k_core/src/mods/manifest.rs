@@ -363,6 +363,8 @@ struct Raw {
     author: String,
     #[serde(default)]
     description: String,
+    /// The language a player whose own the mod lacks is shown (`texts`): none, `en`.
+    default_language: Option<String>,
     /// The program's version the mod needs.
     game: Option<String>,
     /// The other mods this one needs, by id, with the version each must have.
@@ -393,6 +395,9 @@ pub struct Manifest {
     pub version: Version,
     pub author: String,
     pub description: String,
+    /// The language the mod's texts are shown in to a player whose own language the mod has no
+    /// file for (`texts`): none for the manifest's silence, which means `en`.
+    pub default_language: Option<String>,
     /// The version of this program the mod needs, if it says.
     pub game: Option<Requirement>,
     /// The mods that must be in force for this one, each with the version it needs, in the order of
@@ -576,6 +581,7 @@ impl Manifest {
             version,
             author: raw.author,
             description: raw.description,
+            default_language: raw.default_language,
             game,
             depends,
             settings,

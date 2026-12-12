@@ -574,11 +574,16 @@ fn draw_program_page(
         let at = PAGE_HEAD_RIGHT - crate::text::measure_text::text_width(font, &bytes, canvas);
         (bytes, at)
     };
-    // The screens' own titles are in capitals.
-    let title = head(
-        crate::gfx::typefaces::fonts::HEAD,
-        &view.title.to_uppercase(),
-        PAGE_TITLE_ROOM,
+    // The screens' own titles are in capitals. The head font ends its text at the x it is given
+    // (as a game menu's title label does), so the title is drawn at the margin itself.
+    let title = (
+        head(
+            crate::gfx::typefaces::fonts::HEAD,
+            &view.title.to_uppercase(),
+            PAGE_TITLE_ROOM,
+        )
+        .0,
+        PAGE_HEAD_RIGHT,
     );
     let mut by_text = latin1(&own(id::PAGE_MOD)).replace("{}", &view.mod_name);
     if view.screens > 1 {
@@ -612,6 +617,14 @@ fn filled(text: &[u8], numbers: &[usize]) -> Vec<u8> {
     }
     out.extend_from_slice(rest);
     out
+}
+
+/// `text` with its "{}" put for `word`.
+fn filled_text(text: &[u8], word: &str) -> Vec<u8> {
+    match text.windows(2).position(|pair| pair == b"{}") {
+        Some(at) => [&text[..at], word.as_bytes(), &text[at + 2..]].concat(),
+        None => text.to_vec(),
+    }
 }
 
 /// The state of a mod as the list words it.
@@ -699,6 +712,11 @@ fn draw_mod_settings(
     let mut notes = Vec::new();
     for line in wrap_note(&row.description, NOTE_CHARS, DESCRIPTION_LINES) {
         notes.push(crate::files::ansi_bytes(&line));
+    }
+    if let Some(code) = &row.texts_in {
+        let mut note = own(id::MODS_TEXTS_IN);
+        note = filled_text(&note, code);
+        notes.push(note);
     }
     if let crate::mods::Status::Refused(why) = &row.status {
         let note = format!("{}: {why}", row.id);
