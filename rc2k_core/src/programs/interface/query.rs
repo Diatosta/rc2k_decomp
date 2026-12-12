@@ -1,10 +1,12 @@
 //! The `query` import's arguments: which topic, which version of its records, which arguments.
 
 use super::read_record;
-use super::text::check_id;
+use super::text::{check_id, check_text};
 use crate::programs::Refusal;
 use rc2k_program::event::Class;
-use rc2k_program::limits::{MAX_ID_BYTES, MAX_QUERY_ARG_BYTES, MAX_QUERY_ARGS};
+use rc2k_program::limits::{
+    MAX_DRAW_TEXT_CHARS, MAX_ID_BYTES, MAX_QUERY_ARG_BYTES, MAX_QUERY_ARGS,
+};
 use rc2k_program::query::{QueryArgs, Topic};
 use std::fmt;
 
@@ -61,7 +63,12 @@ pub fn check_query(
     if !topic.allowed_in(class) {
         return Err(QueryRefusal::WrongClass(topic));
     }
-    let args = decode_query_args(args).map_err(QueryRefusal::BadArguments)?;
+    let args = if topic == Topic::TextWidth {
+        decode_text_args(args)
+    } else {
+        decode_query_args(args)
+    }
+    .map_err(QueryRefusal::BadArguments)?;
     let version = u16::try_from(version)
         .unwrap_or(u16::MAX)
         .min(topic.latest_version());
@@ -74,6 +81,28 @@ pub fn check_query(
 
 /// Checks a query's arguments: no more bytes or arguments than the limits, ids that are plain.
 pub fn decode_query_args(bytes: &[u8]) -> Result<QueryArgs, Refusal> {
+    decode_args(bytes, |id| check_id("an id", id, MAX_ID_BYTES))
+}
+
+/// Checks the arguments of a text query (`Topic::TextWidth`): the limits as for any query, but the
+/// ids are texts as a draw list may draw them.
+fn decode_text_args(bytes: &[u8]) -> Result<QueryArgs, Refusal> {
+    decode_args(bytes, |text| {
+        check_text("a text", text, MAX_DRAW_TEXT_CHARS, false, false)?;
+        match text.chars().find(|c| !(c.is_ascii_graphic() || *c == ' ')) {
+            Some(c) => Err(Refusal::new(format!(
+                "has a text with the character U+{:04X}, which the game's fonts have not",
+                u32::from(c)
+            ))),
+            None => Ok(()),
+        }
+    })
+}
+
+fn decode_args(
+    bytes: &[u8],
+    check_id: impl Fn(&str) -> Result<(), Refusal>,
+) -> Result<QueryArgs, Refusal> {
     if bytes.len() > MAX_QUERY_ARG_BYTES {
         return Err(Refusal::new(format!(
             "are {} bytes, more than the {MAX_QUERY_ARG_BYTES} allowed",
@@ -87,7 +116,7 @@ pub fn decode_query_args(bytes: &[u8]) -> Result<QueryArgs, Refusal> {
         )));
     }
     for id in &args.ids {
-        check_id("an id", id, MAX_ID_BYTES)?;
+        check_id(id)?;
     }
     Ok(args)
 }
@@ -105,6 +134,36 @@ mod tests {
         }
         .write(&mut out);
         out.finish().unwrap()
+    }
+
+    #[test]
+    fn a_text_query_takes_texts_where_the_others_take_ids() {
+        let a = args(&["BODY 100", "Eng 0"], &[1]);
+        let q = check_query(Topic::TextWidth.code(), 1, &a, Class::Presentation).unwrap();
+        assert_eq!(q.args.ids, ["BODY 100", "Eng 0"]);
+        assert_eq!(q.args.ints, [1]);
+        assert!(check_query(Topic::Cars.code(), 1, &a, Class::Presentation).is_err());
+        for bad in [
+            "",
+            "caf\u{e9}",
+            "a\nb",
+            &"x".repeat(MAX_DRAW_TEXT_CHARS + 1),
+        ] {
+            assert!(
+                check_query(
+                    Topic::TextWidth.code(),
+                    1,
+                    &args(&[bad], &[1]),
+                    Class::Presentation
+                )
+                .is_err(),
+                "{bad:?}"
+            );
+        }
+        assert_eq!(
+            check_query(Topic::TextWidth.code(), 1, &a, Class::Play),
+            Err(QueryRefusal::WrongClass(Topic::TextWidth))
+        );
     }
 
     #[test]
