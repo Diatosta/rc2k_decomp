@@ -163,9 +163,14 @@ pub(super) fn escape(editor: &mut Editor) -> bool {
     }
 }
 
+/// Whether a grab (G) is going, a face's or the Lines tool's: the keys are then its own.
+fn grabbing(editor: &Editor) -> bool {
+    editor.grab.is_some() || super::line_grab::active(editor)
+}
+
 /// Whether another gesture of the mouse is going on that paint must leave alone.
 fn busy(editor: &Editor) -> bool {
-    editor.grab.is_some()
+    grabbing(editor)
         || editor.drag.is_some()
         || editor.lines.drag.is_some()
         || editor.boxing.is_some()
@@ -200,8 +205,12 @@ fn under(editor: &Editor, screen: &Screen, at: [f32; 2]) -> Option<Hover> {
 /// frame's mouse work was taken here and the editor's own must not run.
 pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) -> bool {
     super::give::next_light_chunk(editor);
-    let painting = is_down(PAINT_KEY) && !ui.io().key_ctrl();
-    let taking = is_down(TAKE_KEY) && !ui.io().key_ctrl();
+    let (painting, taking) = rc2k_core::stage_edit::dropper::paint_keys(
+        is_down(PAINT_KEY),
+        is_down(TAKE_KEY),
+        ui.io().key_ctrl(),
+        grabbing(editor),
+    );
     if (painting || taking) && !editor.paint.open {
         editor.paint.open = true;
     }
