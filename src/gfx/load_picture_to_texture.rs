@@ -4,7 +4,7 @@
 //! With the texture's `keeps_alpha` at 1 the second picture is read first and kept 0x40000 bytes
 //! on the picture's start, or `keeps_alpha` is made 0 if there is none or it cannot be read
 //! (`gfx/texture_upload.rs`). The picture is 256 x 256 of -1 if it cannot be read. Refuses a
-//! texture of 0x140 or more, a record without its format, and what the parts refuse.
+//! texture past the pool, a record without its format, and what the parts refuse.
 
 use crate::errors::Refused;
 use crate::gfx::read_texture_picture::read_texture_picture;

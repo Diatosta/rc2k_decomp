@@ -49,15 +49,45 @@ pub(super) fn drop_hit_parts(
     if crate::race::active_cars::model_of(car.car_kind) >= 0x17 {
         return Ok(());
     }
-    if let Some(k) = hit_pick(
-        car.noise_word,
-        car.parts_present,
-        numbers,
-        &DROP_TESTS,
-        &car.wheel_hit_damage,
-    ) {
+    #[cfg(feature = "remote")]
+    let forced = take_forced_drop(car.parts_present);
+    #[cfg(not(feature = "remote"))]
+    let forced = None;
+    if let Some(k) = forced.or_else(|| {
+        hit_pick(
+            car.noise_word,
+            car.parts_present,
+            numbers,
+            &DROP_TESTS,
+            &car.wheel_hit_damage,
+        )
+    }) {
         fill_slot_on_bit(numbers, work, car, DROP_TESTS[k].1, reads)?;
         car.wheel_hit_damage[k] = x87::loaded(numbers.k256);
     }
     Ok(())
+}
+
+/// Parts the test driver (`tools/remote.py hurt`) has asked to come off at the next steps.
+#[cfg(feature = "remote")]
+static FORCED_DROPS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// `count` more parts come off at the coming steps, whatever the hit words say (the test driver).
+#[cfg(feature = "remote")]
+pub fn force_drops(count: u32) {
+    FORCED_DROPS.store(count, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The first of the four parts still on, when the test driver asked for one to come off.
+#[cfg(feature = "remote")]
+fn take_forced_drop(parts_present: u32) -> Option<usize> {
+    use std::sync::atomic::Ordering::Relaxed;
+    if FORCED_DROPS.load(Relaxed) == 0 {
+        return None;
+    }
+    let k = DROP_TESTS
+        .iter()
+        .position(|&(_, bit)| parts_present & (1 << bit) != 0)?;
+    FORCED_DROPS.fetch_sub(1, Relaxed);
+    Some(k)
 }

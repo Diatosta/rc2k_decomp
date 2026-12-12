@@ -247,6 +247,8 @@ pub(super) fn reload_objects(
 ) -> Result<(), Refused> {
     log(c"-------------------------------------", true);
     log(c"LOAD OBJECTS - START", true);
+    // The cars of a model of their own have their groups (the parts' masks) read from their records.
+    crate::race::stage_prefs::lay_own_records(&mut race.frame.light_records.borrow_mut());
     set_object_kinds(race, scene)?;
     log(c"total points", false);
     log_number(scene.objects.tables.borrow().point_count, false);

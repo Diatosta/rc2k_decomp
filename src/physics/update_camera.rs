@@ -120,15 +120,10 @@ pub fn steps(c: &CameraInputs<'_>, car: &mut Car) -> Result<(), Refused> {
     let kind = car.car_kind;
     // The light record of the car's model (a model one past the 34 would read on into the gear
     // figures: refused).
-    let model = crate::race::active_cars::model_of(kind);
+    let model = crate::race::active_cars::shape_of(kind);
     let head = c
         .light_records
-        .read(|records| {
-            records
-                .records
-                .get(model as usize)
-                .map(|record| record.head)
-        })
+        .read(|records| records.record(model).map(|record| record.head))
         .ok_or(crate::errors::BadInput(
             "a car kind past the 34 light records",
         ))?;

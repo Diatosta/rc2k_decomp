@@ -1,0 +1,15 @@
+[car]
+name = "Box Racer"
+model = 3
+
+[model]
+body = "rc2k_test_car_body"
+dented = "rc2k_test_car_dent"
+hull = "rc2k_test_car_hull"
+pictures = ["rc2k_test_car_paint", "rc2k_test_car_tyre", "rc2k_test_car_tyre", "rc2k_test_car_tyre", "rc2k_test_car_tyre", "rc2k_test_car_tyre", "rc2k_test_car_tyre", "rc2k_test_car_tyre"]
+
+[model.wheels]
+track = 0.8
+front = 1.3
+rear = 1.3
+height = 0.3

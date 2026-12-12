@@ -75,8 +75,10 @@ impl FaceWorld for GameFace<'_> {
             self.0
                 .light_records()
                 .read(|l| {
-                    l.records
-                        .get(place)
+                    // A car with a model of its own has a record of its own.
+                    let record = crate::race::active_cars::own_record_of(place as u32)
+                        .unwrap_or(place as u32);
+                    l.record(record)
                         .map(|record| [record.groups[6], record.groups[7]])
                 })
                 .ok_or(crate::errors::BadInput("a kind's record")),

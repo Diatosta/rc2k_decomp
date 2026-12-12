@@ -3,7 +3,7 @@
 //!
 //! - The stage prefs' picture lists are copied into `kind_pictures` in 4-dword pieces.
 //! - 23 kinds' pictures are fixed (`FIXED_PICTURES`).
-//! - Each car gets eight pictures: its kind's picture (`scene::known_kind_picture` of
+//! - Each car gets eight pictures: its kind's pictures (`KindTables::car_pictures` of
 //!   `race_car_kinds`[car]) and the seven after it.
 //!
 //! Refuses more than 8 cars.
@@ -19,7 +19,7 @@ pub fn set_all_plates(
     let course = &race.course;
     let shared = &race.shared;
     use rc2k_core::race::stage_objects::{
-        CAR_PICTURE_KINDS, FIXED_PICTURES, PREF_PIECES, car_pictures, check_picture_cars,
+        CAR_PICTURE_KINDS, FIXED_PICTURES, PREF_PIECES, check_picture_cars,
     };
     let cars: u32 = shared.view().race_cars;
     check_picture_cars(cars)?;
@@ -43,11 +43,9 @@ pub fn set_all_plates(
     }
     let mut at = CAR_PICTURE_KINDS;
     for car in 0..cars {
-        let first = crate::scene::known_kind_picture::known_kind_picture(
-            race.kind_tables(),
-            shared.vars().race_car_kinds[car as usize],
-        );
-        for picture in car_pictures(first) {
+        let place =
+            rc2k_core::scene::kinds::known_place(shared.vars().race_car_kinds[car as usize]);
+        for picture in race.kind_tables().car_pictures[place] {
             pictures[at] = picture;
             at += 1;
         }

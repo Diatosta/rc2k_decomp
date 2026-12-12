@@ -13,7 +13,7 @@
 //!   refused.
 //!
 //! The lock goes through `Surfaces`, which the platform answers with
-//! textures of its own. Refuses a texture of 0x140 or more, a record without its format, more than
+//! textures of its own. Refuses a texture past the pool, a record without its format, more than
 //! nine levels, a picture that halves to nothing, and what `ready_picture` refuses; a refusal after
 //! the picture was changed leaves it changed.
 

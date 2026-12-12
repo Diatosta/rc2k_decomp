@@ -118,6 +118,11 @@ gets_mud = false
 | `model` | whole, 0 to 33 | the game's car it is made from |
 | `description` | at most 7 lines, 48 printable ASCII characters each | its spec page's lines (one not given is blank); none given: the model's |
 | `[spec]`, `[flags]` | as above | optional; a new car may have neither |
+| `[model]` | see [Making a car](Making-a-car) | optional: the car's own model, pictures and wheels; without it the car shows the model of the game's car `model` |
+
+A new car uses the model of the game's car `model` unless it has a `[model]` section: a body, a crumpled body, a hull
+and eight pictures of its own, made in Blender. [Making a car](Making-a-car) is the whole route and the reference of that
+section.
 
 A new car is its model's car, as the patches of the mods in force left it, with its own name and the figures of its file
 written over. It has no model, pictures or sounds of its own: a mod that wants them replaces the files of the model
