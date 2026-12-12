@@ -97,6 +97,9 @@ const NEEDLE_AREA: f64 = 0.25;
 const SLIVER: f64 = 0.01;
 /// A corner of a cut face within this of a point of the roads, in metres, is that point.
 const SNAP: f64 = 0.03;
+/// A corner of a thin part nearer than this to the point it would be put to, in metres, is put to
+/// it all the same (a hole that narrow is not worth a point of its own).
+const LEAST_OFF: f64 = 0.008;
 /// The heights within which a snapped corner takes the point, in metres.
 const SNAP_HEIGHT: f64 = 0.25;
 /// The metres of an edge within which a road's own faces are not told apart from a claim's.
@@ -3203,10 +3206,10 @@ impl Places {
         id
     }
 
-    /// The point at `p`, or one within a hair of it, or a new one.
-    fn point(&mut self, p: Point) -> u32 {
+    /// The point `point` would give for `p`, if there is one at it or within a hair of it.
+    fn peek(&self, p: Point) -> Option<u32> {
         if let Some(&id) = self.exact.get(&p) {
-            return id;
+            return Some(id);
         }
         let (cx, cz) = Self::cell(p);
         let m = metres(p);
@@ -3225,10 +3228,15 @@ impl Places {
                 }
             }
         }
-        match best {
-            Some((_, id)) => id,
-            None => self.add(p),
+        best.map(|(_, id)| id)
+    }
+
+    /// The point at `p`, or one within a hair of it, or a new one.
+    fn point(&mut self, p: Point) -> u32 {
+        if let Some(id) = self.peek(p) {
+            return id;
         }
+        self.add(p)
     }
 }
 
@@ -4100,6 +4108,9 @@ fn cut_face(
             continue;
         }
         touched = true;
+        for part in &parts {
+            keep_thin_part(part, &half, places);
+        }
         for part in parts {
             triangles(&part, &half, look, places, &mut result);
         }
@@ -4122,6 +4133,63 @@ struct Half {
     h: [usize; 3],
     ids: [u32; 3],
     ms: [[f64; 3]; 3],
+}
+
+/// A thin part of a face (a strip a few centimetres wide between a road's straight edge and the
+/// bending edge of the road it meets) has corners that lie nearer than `SNAP` to a point of the
+/// roads: put to it they would be one corner and the part would be no face, leaving a hole. The
+/// corners the part would lose are made points of their own (before any part of the face is
+/// laid, so that the parts beside it find them).
+fn keep_thin_part(part: &[Vertex], half: &Half, places: &mut Places) {
+    let Half { ms, .. } = half;
+    let place = |v: &Vertex| -> Option<Point> {
+        if v.id.is_some() || (0..3).any(|j| v.b[j] == 1.0) {
+            return None;
+        }
+        let y: f64 = (0..3).map(|j| v.b[j] * ms[j][1]).sum();
+        Some([fixed(v.p[0]), fixed(y), fixed(v.p[1])])
+    };
+    let mut kept: Vec<Option<u32>> = Vec::with_capacity(part.len());
+    for v in part {
+        kept.push(match place(v) {
+            None => {
+                v.id.or_else(|| (0..3).find(|&j| v.b[j] == 1.0).map(|j| half.ids[j]))
+            }
+            Some(p) => places.peek(p),
+        });
+    }
+    // The corners as laid: a new corner is one of its own, a corner near a point is that point.
+    let mut distinct: Vec<Option<u32>> = Vec::new();
+    for c in &kept {
+        let same = |a: &Option<u32>, b: &Option<u32>| match (a, b) {
+            (Some(a), Some(b)) => {
+                a == b || places.points[*a as usize] == places.points[*b as usize]
+            }
+            _ => false,
+        };
+        if !distinct.iter().any(|d| same(d, c)) {
+            distinct.push(*c);
+        }
+    }
+    if distinct.len() >= 3 || poly_area(part) <= LEAST_AREA {
+        return;
+    }
+    // (Only a corner that is put to a point another corner of the part is: the others are put
+    // where they were, or the faces beside would find a point a hair off their own.)
+    for (k, v) in part.iter().enumerate() {
+        let Some(p) = place(v) else { continue };
+        let Some(id) = kept[k] else { continue };
+        let met = |a: u32, b: u32| a == b || places.points[a as usize] == places.points[b as usize];
+        let (at, there) = (metres(p), metres(places.points[id as usize]));
+        let off = ((at[0] - there[0]).powi(2) + (at[2] - there[2]).powi(2)).sqrt();
+        let clash = kept
+            .iter()
+            .enumerate()
+            .any(|(j, o)| j != k && o.is_some_and(|o| met(o, id)));
+        if clash && off > LEAST_OFF && !places.exact.contains_key(&p) {
+            places.add(p);
+        }
+    }
 }
 
 /// The triangles of a convex part of a face's triangle: points are looked up or made, the picture
@@ -6169,5 +6237,41 @@ mod tests {
                 .iter()
                 .any(|n| n.contains("line 4 meets Secondary road line 2"))
         );
+    }
+
+    /// The kerb faces whose picture side faces down (a kerb leans back from the road, so each of
+    /// its triangles seen from above runs the way round a face that faces up does).
+    fn kerb_faces_turned_over(b: &Built) -> Vec<[f64; 2]> {
+        let mut found = Vec::new();
+        for f in band_faces(b, Band::Kerb) {
+            let halves: Vec<[usize; 3]> = if f.len() == 4 && f[2] != f[3] {
+                vec![[0, 1, 2], [3, 2, 1]]
+            } else {
+                vec![[0, 1, 2]]
+            };
+            for h in halves {
+                let (a, p, q) = (f[h[0]], f[h[1]], f[h[2]]);
+                let cross = (p[0] - a[0]) * (q[2] - a[2]) - (p[2] - a[2]) * (q[0] - a[0]);
+                if cross > 1.0e-6 {
+                    found.push([a[0], a[2]]);
+                }
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn no_kerb_face_at_a_fork_or_a_square_corner_faces_down() {
+        for (what, roads) in [
+            ("the fork and the corner", fork_and_corner_roads()),
+            ("the owner's track", owner_track_roads()),
+        ] {
+            let b = stage(&roads).unwrap();
+            let turned = kerb_faces_turned_over(&b);
+            assert!(
+                turned.is_empty(),
+                "{what}: kerb faces turned over at {turned:?}"
+            );
+        }
     }
 }

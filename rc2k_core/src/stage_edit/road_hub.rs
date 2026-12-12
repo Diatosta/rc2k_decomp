@@ -43,6 +43,7 @@
 
 use super::EditError;
 use super::image::Point;
+use super::lines_cut::{PICTURE_CORNER, picture_place};
 use super::look::Look;
 use super::placement;
 use super::road_junction::LEAST_ANGLE;
@@ -577,6 +578,9 @@ struct Vert {
     up: f64,
 }
 
+/// The most a kerb triangle may turn the wrong way round in the plan, in square metres (twice its area).
+const TURNED_KERB: f64 = 1.0e-9;
+
 fn same_key(a: (u8, f64), b: (u8, f64)) -> bool {
     a.0 == b.0 && (a.1 - b.1).abs() < SAME
 }
@@ -809,15 +813,52 @@ impl Builder {
     /// picture is laid by `look`, the order of the corners being the face's own.
     fn kerb_face(&mut self, listing: &[Vert], look: Look) {
         let mut ids: Vec<u32> = Vec::with_capacity(4);
+        let mut at: Vec<V2> = Vec::with_capacity(4);
         for v in listing {
             let id = self.point(v);
             if !ids.contains(&id) {
                 ids.push(id);
+                at.push(v.at);
             }
         }
+        let mut look = look;
         let corners = match ids.len() {
             4 => [ids[0], ids[1], ids[2], ids[3]],
-            3 => [ids[0], ids[1], ids[2], ids[2]],
+            3 => {
+                // A kerb leans back from the road, so its triangle seen from above runs the way
+                // round a face that faces up does (the game draws that side): a triangle listed
+                // the other way (at the point where a kerb comes down to nothing) is turned about,
+                // its picture kept as nearly as the eight orders allow.
+                let turn = (at[1][0] - at[0][0]) * (at[2][1] - at[0][1])
+                    - (at[1][1] - at[0][1]) * (at[2][0] - at[0][0]);
+                if turn > TURNED_KERB {
+                    let own = usize::from(look.kind & 7);
+                    let wanted = [
+                        picture_place(PICTURE_CORNER[own * 4 + 1]),
+                        picture_place(PICTURE_CORNER[own * 4]),
+                        picture_place(PICTURE_CORNER[own * 4 + 2]),
+                    ];
+                    let error = |o: usize| -> f64 {
+                        (0..3)
+                            .map(|k| {
+                                let c = picture_place(PICTURE_CORNER[o * 4 + k]);
+                                (c[0] - wanted[k][0]).powi(2) + (c[1] - wanted[k][1]).powi(2)
+                            })
+                            .sum()
+                    };
+                    let order = (0..8).fold(own, |best, o| {
+                        if error(o) + 1.0e-9 < error(best) {
+                            o
+                        } else {
+                            best
+                        }
+                    });
+                    look.kind = placement::kind_with_order(look.kind, order as u8);
+                    [ids[1], ids[0], ids[2], ids[2]]
+                } else {
+                    [ids[0], ids[1], ids[2], ids[2]]
+                }
+            }
             _ => return,
         };
         self.faces.push(LaidFace {
