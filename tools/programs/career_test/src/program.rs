@@ -208,7 +208,7 @@ fn entries(input: &[u8]) -> Result<Vec<u8>, Failure> {
     EntriesOut {
         add: vec![Entry {
             key: ENTRY_KEY.to_owned(),
-            label: "Career".to_owned(),
+            label: "text:entry".to_owned(),
             order: Order::Last,
             enabled: true,
             visibility: Visibility::Shown,
@@ -258,7 +258,7 @@ fn row(token: u32, label: &str, value: &str, enabled: bool) -> ListItem {
 
 fn owned_name(catalog: &Catalog, career: &Career) -> String {
     match &career.car {
-        None => "none".to_owned(),
+        None => "-".to_owned(),
         Some(id) => catalog
             .cars
             .iter()
@@ -270,7 +270,7 @@ fn owned_name(catalog: &Catalog, career: &Career) -> String {
 fn condition(career: &Career) -> String {
     let (body, tyres) = rules::repair_costs(&career.damage);
     if body + tyres == 0 {
-        "as new".to_owned()
+        "text:as_new".to_owned()
     } else {
         format!("repairs {body}, tyres {tyres}")
     }
@@ -280,7 +280,7 @@ fn home(career: &Career, catalog: &Catalog) -> Page {
     let (body, tyres) = rules::repair_costs(&career.damage);
     let repair = |token: u32, what: &str, cost: i64| {
         if cost == 0 {
-            Widget::List(vec![row(token, what, "nothing to do", false)])
+            Widget::List(vec![row(token, what, "text:nothing_to_do", false)])
         } else {
             Widget::List(vec![row(
                 token,
@@ -295,11 +295,11 @@ fn home(career: &Career, catalog: &Catalog) -> Page {
         }
     };
     Page {
-        title: "Career".to_owned(),
+        title: "text:career".to_owned(),
         widgets: vec![
-            fact("Money", &career.money.to_string()),
+            fact("text:money", &career.money.to_string()),
             fact(
-                "Car (power/grip/brakes)",
+                "text:car",
                 &format!(
                     "{} {}/{}/{}",
                     owned_name(catalog, career),
@@ -308,16 +308,16 @@ fn home(career: &Career, catalog: &Catalog) -> Page {
                     career.ups[2]
                 ),
             ),
-            fact("Condition", &condition(career)),
+            fact("text:condition", &condition(career)),
             fact(
-                &format!("Last race ({} raced, {} won)", career.races, career.wins),
+                "text:last_race",
                 &career.last,
             ),
-            button(GO_EVENTS, "Events"),
-            button(GO_GARAGE, "Garage"),
-            repair(REPAIR, "Repair the car", body),
-            repair(TYRES, "New tyres", tyres),
-            button(GO_ASK, "Start a new career"),
+            button(GO_EVENTS, "text:events"),
+            button(GO_GARAGE, "text:garage"),
+            repair(REPAIR, "text:repair", body),
+            repair(TYRES, "text:tyres", tyres),
+            button(GO_ASK, "text:start_again"),
         ],
     }
 }
@@ -327,7 +327,7 @@ fn garage(career: &Career, catalog: &Catalog) -> Page {
     for (n, car) in catalog.cars.iter().enumerate() {
         let token = BUY + n as u32;
         cars.push(if career.car.as_deref() == Some(car.id.as_str()) {
-            row(token, &car.name, "you have it", false)
+            row(token, &car.name, "text:you_have_it", false)
         } else if car.price > career.money {
             row(
                 token,
@@ -344,7 +344,7 @@ fn garage(career: &Career, catalog: &Catalog) -> Page {
         let token = UPGRADE + n as u32;
         let level = career.ups[n];
         upgrades.push(match (career.car.is_some(), rules::upgrade_price(level)) {
-            (false, _) => row(token, &format!("Upgrade {name}"), "buy a car first", false),
+            (false, _) => row(token, &format!("Upgrade {name}"), "text:buy_first", false),
             (true, None) => row(
                 token,
                 &format!("Upgrade {name} (level {level})"),
@@ -366,12 +366,12 @@ fn garage(career: &Career, catalog: &Catalog) -> Page {
         });
     }
     Page {
-        title: "Garage".to_owned(),
+        title: "text:garage".to_owned(),
         widgets: vec![
-            fact("Money", &career.money.to_string()),
+            fact("text:money", &career.money.to_string()),
             Widget::List(cars),
             Widget::List(upgrades),
-            button(BACK, "< Back"),
+            button(BACK, "text:back"),
         ],
     }
 }
@@ -387,7 +387,7 @@ fn events(career: &Career, catalog: &Catalog) -> Page {
             rules::prize(1, event.terms.fee)
         );
         list.push(if career.car.is_none() {
-            row(token, &label, "buy a car first", false)
+            row(token, &label, "text:buy_first", false)
         } else if event.terms.fee > career.money {
             row(token, &label, &format!("{terms} - not enough money"), false)
         } else {
@@ -395,22 +395,22 @@ fn events(career: &Career, catalog: &Catalog) -> Page {
         });
     }
     Page {
-        title: "Events".to_owned(),
+        title: "text:events".to_owned(),
         widgets: vec![
-            fact("Money", &career.money.to_string()),
+            fact("text:money", &career.money.to_string()),
             Widget::List(list),
-            button(BACK, "< Back"),
+            button(BACK, "text:back"),
         ],
     }
 }
 
 fn ask() -> Page {
     Page {
-        title: "Start again?".to_owned(),
+        title: "text:ask_title".to_owned(),
         widgets: vec![
-            Widget::Text("This deletes the career: the money, the car and its upgrades.".to_owned()),
-            button(AGAIN, "Yes, start a new career"),
-            button(BACK, "No, go back"),
+            Widget::Text("text:ask_text".to_owned()),
+            button(AGAIN, "text:ask_yes"),
+            button(BACK, "text:ask_no"),
         ],
     }
 }
@@ -419,23 +419,23 @@ fn ask() -> Page {
 fn results(career: &Career) -> Page {
     let widgets = LAST_RACE.with(|last| match &*last.borrow() {
         Some(race) => vec![
-            fact("Event", &race.event),
-            fact("Result", &race.result),
-            fact("Prize", &race.prize.to_string()),
+            fact("text:event", &race.event),
+            fact("text:result", &race.result),
+            fact("text:prize", &race.prize.to_string()),
             fact(
-                "Repairs (body, tyres)",
+                "text:repairs",
                 &format!("{}, {}", race.repairs.0, race.repairs.1),
             ),
-            fact("Money", &career.money.to_string()),
-            button(GO_HOME, "Back to the career"),
+            fact("text:money", &career.money.to_string()),
+            button(GO_HOME, "text:back_career"),
         ],
         None => vec![
-            Widget::Text("There is no race to show.".to_owned()),
-            button(GO_HOME, "Back to the career"),
+            Widget::Text("text:no_race".to_owned()),
+            button(GO_HOME, "text:back_career"),
         ],
     });
     Page {
-        title: "Results".to_owned(),
+        title: "text:results".to_owned(),
         widgets,
     }
 }
@@ -446,9 +446,9 @@ fn build(input: &[u8]) -> Result<Vec<u8>, Failure> {
         .ok_or_else(|| Failure("the page.build input does not read".into()))?;
     let page = match career::load()? {
         None => Page {
-            title: "Career".to_owned(),
+            title: "text:career".to_owned(),
             widgets: vec![
-                Widget::Text("You have no career yet.".to_owned()),
+                Widget::Text("text:no_career".to_owned()),
                 button(
                     NEW,
                     &format!("New career ({} to spend)", rules::START_MONEY),
@@ -510,7 +510,7 @@ fn message(text: String) -> Action {
 /// rivals of the event's skill.
 fn race(career: &Career, catalog: &Catalog, n: usize) -> Result<StartSpec, String> {
     let event = catalog.events.get(n).ok_or("there is no such event")?;
-    let car = career.car.clone().ok_or("buy a car first")?;
+    let car = career.car.clone().ok_or("text:buy_first")?;
     if career.money < event.terms.fee {
         return Err("not enough money for the fee".into());
     }

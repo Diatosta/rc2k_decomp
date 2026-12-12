@@ -82,6 +82,9 @@ pub struct Row {
     /// The mod's programs, in words ("interface", "course builder"); an interface program that
     /// was stopped says so and why (`programs::session`).
     pub programs: Vec<String>,
+    /// The language code the mod's texts are shown in when the game's language is not among the
+    /// mod's (`rc2k_core::mods::texts`); none when they are the player's or the mod has none.
+    pub texts_in: Option<String>,
 }
 
 /// The values the settings of the accepted mods have, by the mod's id (a mod with no settings
@@ -827,10 +830,19 @@ fn rows_of(
                     .collect(),
                 _ => Vec::new(),
             };
+            let texts_in = match folder {
+                Some(Folder { result: Ok(m), .. }) => m
+                    .shown_language
+                    .as_ref()
+                    .filter(|shown| shown.is_default)
+                    .map(|shown| shown.code.clone()),
+                _ => None,
+            };
             Row {
                 settings,
                 hud_pieces,
                 programs,
+                texts_in,
                 id: entry.id.clone(),
                 name,
                 version,
@@ -1202,6 +1214,8 @@ fn interface_specs(
                     .map(|p| p.id.clone())
                     .collect(),
                 store: Some(store),
+                texts: std::sync::Arc::new(accepted.texts.clone()),
+                language: crate::language::own_texts::game_language_name(),
             });
         }
     }

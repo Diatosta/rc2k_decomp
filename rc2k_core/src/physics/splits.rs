@@ -141,6 +141,18 @@ pub fn split_figure(mode: u32) -> SplitFigure {
     }
 }
 
+/// The split's figure when a program gave the race a field of rivals (`has_field`): their times
+/// are what the car's time is ranked against at each split, whatever the single rally's or the
+/// time trial's own figure is (none, or the league's ten). The arcade's place stays, which a
+/// program cannot give a field.
+pub fn split_figure_with_field(mode: u32, has_field: bool) -> SplitFigure {
+    if has_field && mode != 2 {
+        SplitFigure::Rank
+    } else {
+        split_figure(mode)
+    }
+}
+
 /// The highest checkpoint.
 pub const LAST_CHECKPOINT: u32 = crate::race::checkpoints::MOST_CHECKS;
 /// The highest split.

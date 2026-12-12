@@ -12,7 +12,7 @@ use rc2k_program::action::Action;
 use rc2k_program::block::Block;
 use rc2k_program::event::{Event, Reply};
 use rc2k_program::menu::EntriesOut;
-use rc2k_program::page::Page;
+use rc2k_program::page::{Page, Widget};
 use rc2k_program::registration::Param;
 
 /// A checked reply.
@@ -31,6 +31,58 @@ pub enum Decoded {
 #[derive(Clone, Copy, Debug)]
 pub struct ReplyContext {
     pub draw: DrawContext,
+}
+
+/// Puts every text of `reply` the player reads (page title, rows, labels and paragraphs, a menu
+/// entry's label, a message's text) through `resolve`, which turns a `text:<key>` into the words
+/// of the mod's texts in the player's language (`mods::texts::Texts::resolve`). The texts a HUD
+/// piece draws every frame and a debug section's are the program's own words and are left as they
+/// are. Refused (as a reply that has a text it cannot show): the first text `resolve` refuses (a key no language of the mod has).
+pub fn resolve_texts(
+    reply: &mut Decoded,
+    resolve: &dyn Fn(&str) -> Result<String, String>,
+) -> Result<(), Refusal> {
+    let each = |text: &mut String| -> Result<(), Refusal> {
+        *text = resolve(text)
+            .map_err(|why| Refusal::new(format!("has a text that cannot be shown: {why}")))?;
+        Ok(())
+    };
+    match reply {
+        Decoded::Entries(entries) => {
+            for entry in &mut entries.add {
+                each(&mut entry.label)?;
+            }
+        }
+        Decoded::Action(Action::ShowMessage { text, .. }) => each(text)?,
+        Decoded::Page(page) => {
+            each(&mut page.title)?;
+            for widget in &mut page.widgets {
+                match widget {
+                    Widget::Text(text) => each(text)?,
+                    Widget::List(items) => {
+                        for item in items {
+                            each(&mut item.label)?;
+                            each(&mut item.value)?;
+                        }
+                    }
+                    Widget::Choice { options, .. } => {
+                        for option in options {
+                            each(option)?;
+                        }
+                    }
+                    Widget::Toggle { label, .. }
+                    | Widget::Number { label, .. }
+                    | Widget::Button { label, .. } => each(label)?,
+                    Widget::Fact { label, value } => {
+                        each(label)?;
+                        each(value)?;
+                    }
+                }
+            }
+        }
+        Decoded::Action(_) | Decoded::Draw(_) | Decoded::Debug(_) | Decoded::Nothing => {}
+    }
+    Ok(())
 }
 
 /// Checks `bytes`, the reply to `event` called with `param`.
@@ -80,6 +132,48 @@ mod tests {
         ReplyContext {
             draw: DrawContext { fonts: 1 },
         }
+    }
+
+    #[test]
+    fn the_texts_of_a_page_a_message_and_an_entry_are_resolved() {
+        use rc2k_program::page::ListItem;
+        let resolve = |t: &str| match t.strip_prefix("text:") {
+            Some("missing") => Err("no key".to_owned()),
+            Some(key) => Ok(format!("<{key}>")),
+            None => Ok(t.to_owned()),
+        };
+        let mut page = Decoded::Page(Page {
+            title: "text:title".into(),
+            widgets: vec![
+                Widget::Text("plain".into()),
+                Widget::List(vec![ListItem {
+                    label: "text:money".into(),
+                    value: "16".into(),
+                    enabled: true,
+                    token: 1,
+                }]),
+                Widget::Button {
+                    token: 2,
+                    label: "text:go".into(),
+                },
+            ],
+        });
+        resolve_texts(&mut page, &resolve).unwrap();
+        let Decoded::Page(page) = page else { panic!() };
+        assert_eq!(page.title, "<title>");
+        assert_eq!(page.widgets[0], Widget::Text("plain".into()));
+        let Widget::List(items) = &page.widgets[1] else {
+            panic!()
+        };
+        assert_eq!(
+            (items[0].label.as_str(), items[0].value.as_str()),
+            ("<money>", "16")
+        );
+        let mut message = Decoded::Action(Action::ShowMessage {
+            text: "text:missing".into(),
+            kind: rc2k_program::action::MessageKind::Info,
+        });
+        assert!(resolve_texts(&mut message, &resolve).is_err());
     }
 
     #[test]

@@ -807,12 +807,45 @@ impl Rally {
     /// The rally `text` holds, named `id` in mod `mod_id`; the reason in words when it is not
     /// one this program can run.
     pub fn parse(mod_id: &ModId, id: &str, text: &str) -> Result<Rally, String> {
+        Self::parse_with(mod_id, id, text, &|text| Ok(text.to_owned()))
+    }
+
+    /// The same, with the texts the player reads (the rally's name and description, and those of
+    /// its drives) put through `resolve` first: a mod's texts in the player's language
+    /// (`texts::Texts::resolve`). What it gives is held to the rules of the text it replaces.
+    pub fn parse_with(
+        mod_id: &ModId,
+        id: &str,
+        text: &str,
+        resolve: &dyn Fn(&str) -> Result<String, String>,
+    ) -> Result<Rally, String> {
         let file = format!("{FOLDER}{id}{ENDING}");
         let fail = |why: String| format!("{file}: {why}");
         ContentId::new(mod_id.clone(), id).map_err(|e| fail(format!("the rally's name: {e}")))?;
         super::check_text_size(text, super::MOST_TEXT_BYTES, "the file").map_err(fail)?;
-        let raw: Raw =
+        let mut raw: Raw =
             toml::from_str(text).map_err(|e| fail(crate::mods::toml_error::first_line(&e)))?;
+        raw.name = resolve(&raw.name).map_err(&fail)?;
+        raw.description = raw
+            .description
+            .as_deref()
+            .map(resolve)
+            .transpose()
+            .map_err(&fail)?;
+        for drive in &mut raw.drive {
+            drive.name = drive
+                .name
+                .as_deref()
+                .map(resolve)
+                .transpose()
+                .map_err(&fail)?;
+            drive.description = drive
+                .description
+                .as_deref()
+                .map(resolve)
+                .transpose()
+                .map_err(&fail)?;
+        }
         let name = raw.name.trim().to_owned();
         if name.is_empty() {
             return Err(fail("`name` is empty".into()));

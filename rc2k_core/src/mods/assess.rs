@@ -11,6 +11,7 @@ use super::manifest::Manifest;
 use super::overlay::{ARCHIVE_ENDING, FOLDER, checked_key};
 use super::rally::{Place, Rally, id_of_key};
 use super::stage::{self, StageDef};
+use super::texts::{self, Texts};
 use crate::programs::key::{Digest, ModuleHash};
 use crate::programs::limits::MAX_MODULE_BYTES;
 use crate::race::car_def::{CarFile, CarPatch, NewCar, stem_of_key};
@@ -50,6 +51,10 @@ pub struct Accepted {
     pub programs: Vec<Program>,
     /// The models and pictures the mod adds (`assets.toml`).
     pub added: Added,
+    /// The mod's `lang/` files (none when it has none): what a program's `text:<key>` is read in.
+    pub texts: Texts,
+    /// The language the mod's texts are shown in for this player (none: the mod has no texts).
+    pub shown_language: Option<texts::Shown>,
 }
 
 /// A program of a mod, found in its files.
@@ -222,6 +227,42 @@ fn behaviour_files(
 /// fit the game's path buffer once moved into the mod's folder is refused here, not when it
 /// is asked for.
 pub fn assess(found: &Found<'_>, base_len: usize, read: &mut Read<'_>) -> Result<Accepted, String> {
+    assess_in(found, base_len, DEFAULT_GAME_LANGUAGE, read)
+}
+
+/// The language `assess` takes the player's to be: the game's own.
+const DEFAULT_GAME_LANGUAGE: &str = "english";
+
+/// The texts of the mod's `lang/` files, read within their size limit.
+fn texts_of(
+    manifest: &Manifest,
+    pairs: &[(&String, &String)],
+    read: &mut Read<'_>,
+) -> Result<Texts, String> {
+    let mut files = Vec::new();
+    for (path, key) in pairs {
+        let Some(code) = texts::code_of_key(key) else {
+            continue;
+        };
+        let bytes = read(path, Some(texts::MOST_FILE_BYTES + 1))
+            .map_err(|e| format!("the file {path} cannot be read: {e}"))?;
+        let text = String::from_utf8(bytes).map_err(|_| format!("{key} is not UTF-8 text"))?;
+        files.push((code.to_owned(), text));
+        if files.len() > texts::MOST_LANGUAGES {
+            break;
+        }
+    }
+    Texts::from_files(manifest.default_language.as_deref(), &files)
+}
+
+/// `assess` for a player whose game is in `game_language` (the name of its language file, such as
+/// `english`): the texts of the mod that name a key (`texts`) are the ones of that language.
+pub fn assess_in(
+    found: &Found<'_>,
+    base_len: usize,
+    game_language: &str,
+    read: &mut Read<'_>,
+) -> Result<Accepted, String> {
     let text = found
         .manifest
         .as_ref()
@@ -264,6 +305,15 @@ pub fn assess(found: &Found<'_>, base_len: usize, read: &mut Read<'_>) -> Result
     }
     let pairs: Vec<(&String, &String)> = keyed.iter().map(|(p, k)| (*p, k)).collect();
     looks_files(&pairs, read)?;
+    let texts = texts_of(&manifest, &pairs, read)?;
+    let resolve = |text: &str| texts.resolve(game_language, text);
+    manifest.name = resolve(&manifest.name).map_err(|e| format!("name: {e}"))?;
+    manifest.description =
+        resolve(&manifest.description).map_err(|e| format!("description: {e}"))?;
+    super::manifest::plain(&manifest.name, "name")?;
+    if !manifest.description.is_empty() {
+        super::manifest::plain(&manifest.description, "description")?;
+    }
     // The files of the variants' folders stand for other files; the rest are the mod's own.
     let mut own: Vec<(&String, &String)> = Vec::new();
     let mut in_variants: Vec<(&String, &String, VariantFile)> = Vec::new();
@@ -322,8 +372,14 @@ pub fn assess(found: &Found<'_>, base_len: usize, read: &mut Read<'_>) -> Result
         &mut budget,
     )?;
     let variant_files: Vec<VariantFile> = in_variants.into_iter().map(|(_, _, f)| f).collect();
-    let rallies = rallies_of(&manifest.id, &behaviour, &stages, &manifest.settings)?;
-    let (cars, new_cars) = cars_of(&behaviour)?;
+    let rallies = rallies_of(
+        &manifest.id,
+        &behaviour,
+        &stages,
+        &manifest.settings,
+        &resolve,
+    )?;
+    let (cars, new_cars) = cars_of(&behaviour, &resolve)?;
     let programs = programs_of(&manifest, &behaviour)?;
     let added = added_of(&manifest.id, &behaviour, &own)?;
     let mut holds: Vec<(Area, usize)> = Vec::new();
@@ -354,6 +410,8 @@ pub fn assess(found: &Found<'_>, base_len: usize, read: &mut Read<'_>) -> Result
         new_cars,
         programs,
         added,
+        shown_language: texts.shown(game_language),
+        texts,
     })
 }
 
@@ -612,6 +670,7 @@ fn rallies_of(
     behaviour: &[(String, Vec<u8>)],
     stages: &[StageDef],
     settings: &[super::setting_def::Def],
+    resolve: &dyn Fn(&str) -> Result<String, String>,
 ) -> Result<Vec<Rally>, String> {
     let mut found: Vec<(&str, &[u8])> = behaviour
         .iter()
@@ -623,7 +682,7 @@ fn rallies_of(
         .map(|(id, bytes)| {
             let text = std::str::from_utf8(bytes)
                 .map_err(|_| format!("rallies/{id}.toml is not UTF-8 text"))?;
-            let rally = Rally::parse(mod_id, id, text)?;
+            let rally = Rally::parse_with(mod_id, id, text, resolve)?;
             // The settings a rally's rules are bound to are the rally's own mod's.
             let programs = rally
                 .course
@@ -658,7 +717,10 @@ fn rallies_of(
 
 /// The car patches and the new cars among the mod's data files; the first reason one is not a
 /// file the game can use.
-fn cars_of(behaviour: &[(String, Vec<u8>)]) -> Result<(Vec<CarPatch>, Vec<NewCar>), String> {
+fn cars_of(
+    behaviour: &[(String, Vec<u8>)],
+    resolve: &dyn Fn(&str) -> Result<String, String>,
+) -> Result<(Vec<CarPatch>, Vec<NewCar>), String> {
     let mut found: Vec<(&str, &[u8])> = behaviour
         .iter()
         .filter_map(|(key, bytes)| Some((stem_of_key(key)?, bytes.as_slice())))
@@ -668,7 +730,7 @@ fn cars_of(behaviour: &[(String, Vec<u8>)]) -> Result<(Vec<CarPatch>, Vec<NewCar
     for (stem, bytes) in found {
         let text = std::str::from_utf8(bytes)
             .map_err(|_| format!("cars/{stem}.toml is not UTF-8 text"))?;
-        match CarFile::parse(stem, text)? {
+        match CarFile::parse_with(stem, text, resolve)? {
             CarFile::Patch(patch) => patches.push(patch),
             CarFile::New(car) => added.push(car),
         }
@@ -1413,5 +1475,79 @@ mod tests {
             e.contains("cars/a_car.toml") && e.contains("car.model"),
             "{e}"
         );
+    }
+
+    /// A mod with `lang/` files and a manifest naming keys, assessed for the game in `language`.
+    fn with_texts(
+        language: &str,
+        manifest: &str,
+        langs: &[(&str, &str)],
+    ) -> Result<Accepted, String> {
+        let mut names: Vec<String> = langs
+            .iter()
+            .map(|(c, _)| format!("lang/{c}.toml"))
+            .collect();
+        names.push("rallies/x.toml".into());
+        let found = Found {
+            folder: "night",
+            archive: false,
+            manifest: Ok(manifest),
+            files: &names,
+        };
+        assess_in(&found, 0, language, &mut |path, _| {
+            if let Some(code) = texts::code_of_key(path) {
+                let text = langs.iter().find(|(c, _)| *c == code).unwrap().1;
+                return Ok(text.as_bytes().to_vec());
+            }
+            Ok(RALLY.replace("\"Tour\"", "\"text:rally\"").into_bytes())
+        })
+    }
+
+    #[test]
+    fn a_mod_shows_its_texts_in_the_players_language() {
+        let manifest = "id = \"night\"\nname = \"text:name\"\nversion = \"1.0.0\"\nauthor = \"A\"\ndescription = \"text:d\"\n";
+        let langs = [
+            ("en", "name = \"Night\"\nd = \"Dark\"\nrally = \"Dusk\""),
+            (
+                "pt",
+                "name = \"Noite\"\nd = \"Escuro\"\nrally = \"Crepusculo\"",
+            ),
+        ];
+        let pt = with_texts("portuges", manifest, &langs).unwrap();
+        assert_eq!(
+            (pt.manifest.name.as_str(), pt.manifest.description.as_str()),
+            ("Noite", "Escuro")
+        );
+        assert_eq!(pt.rallies[0].name, "Crepusculo");
+        assert!(!pt.shown_language.as_ref().unwrap().is_default);
+        let de = with_texts("german", manifest, &langs).unwrap();
+        assert_eq!(de.manifest.name, "Night");
+        let shown = de.shown_language.unwrap();
+        assert_eq!((shown.code.as_str(), shown.is_default), ("en", true));
+    }
+
+    #[test]
+    fn a_key_no_language_has_refuses_the_mod_naming_it() {
+        let manifest =
+            "id = \"night\"\nname = \"text:nope\"\nversion = \"1.0.0\"\nauthor = \"A\"\n";
+        let e = with_texts(
+            "english",
+            manifest,
+            &[("en", "name = \"N\"\nrally = \"R\"")],
+        )
+        .unwrap_err();
+        assert!(e.contains("nope"), "{e}");
+        // No lang folder at all: a key has nothing to be read in.
+        let e = run("night", manifest, &[]).unwrap_err();
+        assert!(e.contains("nope") || e.contains("no files"), "{e}");
+    }
+
+    #[test]
+    fn language_files_are_looks_not_play() {
+        let plain = run("night", MANIFEST, &["files/b/car.pcx"]).unwrap();
+        let with = run("night", MANIFEST, &["files/b/car.pcx", "lang/en.toml"]);
+        // The file here is not a language file's text, but its kind counts as a look.
+        assert_eq!(Area::of("lang/en.toml"), Area::Language);
+        assert!(with.is_err() || with.unwrap().fingerprint == plain.fingerprint);
     }
 }
