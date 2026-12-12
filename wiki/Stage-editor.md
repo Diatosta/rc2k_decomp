@@ -95,7 +95,7 @@ The editor lays its windows out as Blender does, inside the game's window (800 b
   mode's unsaved entries, "Add it as a texture" with no texture chosen or on a stage of the game, "Create the stage in the mod"
   with no name, and in the Sections window a mod kept in an archive, a mod's sections while changes are unsaved, and the buttons
   that start a new mod with no (or a taken) name. The refusals stay for the keys that do the same.
-- **The mode at the top right of the view**: "Picking: faces (Tab for corners)", as before.
+- **The mode at the top right of the view**: "Picking: faces (Tab for corners)".
 - **The help window** (F1, or the shelf's Help button; it opens on the topic of the tool that is up): the steps of "How to", the tools (New objects, Lines, walls and presets, roads and junctions), the keys and the gamepad as topics of a list, each in short points (the keys in a table of key and what it does), and a topic for each mod mode with its tools and commands.
 
 The Tools panel shows the camera's place and the way it looks, live every frame as the camera flies ("View (x y z yaw pitch)": metres, then yaw and pitch in degrees, yaw 0 looking along +z). **Copy view** puts those five numbers on the clipboard; **Go to view** puts the camera at the view typed or pasted in the field above it (the clipboard's, when the field is empty), so a view someone shares can be reproduced exactly. `tools/remote.py editorcam "x y z yaw pitch"` does the same from a test.
@@ -160,7 +160,7 @@ last_stage_mod = "my-mod"    # the mod the new-stage form opens on (a mod id)
 ```
 
 A file that cannot be read is refused with its reason on the Interface group, the first settings stand and the file is not written over.
-The editor remembers which of its windows (the Item panel, the texture browser, the tool shelf, help, the outliner, Sections, Stage details, Messages, the paint window, the Objects window, the Item panel's Junctions row) are open and which of the shelf's groups are unfolded: they come back as they were left, each change being written at once (the second view and the overview map keep theirs as before). A workspace put on still sets the windows it names. A file without these keys has the windows of a first run.
+The editor remembers which of its windows (the Item panel, the texture browser, the tool shelf, help, the outliner, Sections, Stage details, Messages, the paint window, the Objects window, the Item panel's Junctions row) are open and which of the shelf's groups are unfolded: they come back as they were left, each change being written at once (the second view and the overview map keep theirs the same way). A workspace put on still sets the windows it names. A file without these keys has the windows of a first run.
 The other windows of the debug UI keep their own size while the editor is closed.
 
 ### Where the windows stand
@@ -208,7 +208,7 @@ reference = false      # the reference picture of the view
 ```
 
 Every field but `name` may be left out. A file with an unknown field or value, a name used twice (case does not tell names apart),
-a key that is not 5 to 8 or given to two layouts, more than 32 layouts, or another `format` is refused with the line and the reason:
+a name that is blank, has a space at either end, a control character or more than 24 characters, a key that is not 5 to 8 or given to two layouts, more than 32 layouts, a file over 64 KB, or another `format` is refused with the line and the reason:
 the saved layouts are then none, the built-in three work, and the file is not written over until it is fixed or deleted.
 
 ### The first-run tour
@@ -252,7 +252,7 @@ entry's fields, Go to and Delete stay in the Entries section. F4 is a key the ed
 The **Rallies** window (the shelf's Stage and mod group, or the command palette's "Rallies window"; it has no key of its own)
 makes the rallies of the mod named in the shelf's Mod box (a new rally starts with the stage being edited as its first stage, once the mod holds the stage), so a stage made here can be raced in a rally without writing
 a file by hand. It lists the mod's `rallies/` files (a file the game cannot read is red, and a hover says why), makes a new
-rally (a **name**, which the stage choice shows, and an **id**, which is the file's name and follows the name until it is typed),
+rally (a **name**, which the stage choice shows, and an **id**, which is the file's name and follows the name, cut at 24 characters, until it is typed; a typed id may be up to 48 characters),
 and opens one. A new rally starts with the stage being edited in its first slot, and **Make and save the rally** does both steps at once when that stage is saved in the mod (without it, the button only makes the rally, and the problem is told). An open rally shows its stages (up to six) in order by their names, with one row more, "(add a stage)", while there is room: the game's stages as their menu names (`21 Port Soderick`),
 a stage of the mod as `its folder name: its name` (`line-stage: Line Stage`) and a stage of another mod with that mod's id in front.
 
@@ -262,7 +262,7 @@ a stage of the mod as `its folder name: its name` (`line-stage: Line Stage`) and
 - **Reorder.** Drag a slot onto another to swap them, or use the slot's **up** and **down** buttons.
 - **Direction.** Each slot has a **forward / reverse** button: the stage is driven that way in the simulation (a stage of a rally of one to six
   stages has its own direction, as `direction` in the [rally file](Mod-rallies-and-cars)).
-- **Arcade level.** Three fields under the name set the rivals of the rally's arcade level: **Rivals** (1 to 89), and the **pace of the first** and **of the last** computer driver on the grid (0.6 to 1.0, the last not above the first; the pair is set together). Blank is the game's level of the rally of the first stage, as before; a value outside its limit is shown in red with the reason, and the rally cannot be saved until it is put right. They are the `[arcade]` table of the [rally file](Mod-rallies-and-cars#arcade-the-rivals-of-the-arcade-level).
+- **Arcade level.** Three fields under the name set the rivals of the rally's arcade level: **Rivals** (1 to 89), and the **pace of the first** and **of the last** computer driver on the grid (0.6 to 1.0, the last not above the first; the pair is set together). Blank is the game's level of the rally of the first stage; a value outside its limit is shown in red with the reason, and the rally cannot be saved until it is put right. They are the `[arcade]` table of the [rally file](Mod-rallies-and-cars#arcade-the-rivals-of-the-arcade-level).
 - **Remove** takes a stage out (the ones after it move up). **Delete the rally** asks first.
 - **Save the rally** writes `rallies/<id>.toml` in the mod (made, with its manifest, when it is not there; a mod the editor did not make
   is asked about first, as the stage's Save does), whole or not at all. Before it, the text is read by the game's own rally reader, so
@@ -531,7 +531,7 @@ connected rally's join editor is one: its commands are in the palette and the me
 are held keys, so the palette lists them (with the key) but cannot do them. The palette also opens the windows (Stage details, Sections, Outliner, Messages, New stage, Rallies, Textures, Objects), folds the Junctions row, puts the windows back at their first places (Reset the windows), makes the stage's map, applies the line being edited, and sets what the Lines tool's next click starts (the road, a wall, poles).
 
 **The right-click menu.** A right click in the view that does not move the mouse opens a menu at the cursor for the
-selection. The right button held and moved is the camera's turn, as before, so the two are told apart by the travel:
+selection. The right button held and moved is the camera's turn, so the two are told apart by the travel:
 a press that stays within 4 pixels of where it went down (at the usual 13-pixel text; the reach grows with the text
 size) is a click; one that goes farther is a turn for good, even if the mouse comes back. The menu's first line says
 what is picked ("3 faces picked"); then Take away (Delete in a mod mode that deletes; Put back for faces already
@@ -540,7 +540,7 @@ the Lines tool up so the new line is seen), Frame the picked face and Select not
 Each shows its key at the right; a command that cannot be done is greyed with its reason in red. With the Move tool a
 right click on a face that is not selected picks it first (as Blender does); on a selected face or on nothing the
 selection stays. The menu closes with a click elsewhere or Escape. It does not open while a grab, a turn, a box, a
-drag or a stroke is on (the right button cancels those, as before), nor over the editor's windows, nor in the
+drag or a stroke is on (the right button cancels those), nor over the editor's windows, nor in the
 whole-stage view.
 
 **Every command.** The table (the same one the help's Commands topic shows):
@@ -759,7 +759,7 @@ it by a step (Darken, Lighten). A corner is a point, and every face that uses th
 (the front light; the back light of a face drawn from both sides is not changed), so the shade stays even across the faces that meet;
 the section says the light the corners have now, or "mixed" with the least and the greatest. One press is one step of undo. The lights
 are saved in the edit list as `[[light]]` tables, one for each face (`face`, `from`: the four lights the file has, `to`: the four it
-gets), checked against the file as a look is; a list without any is read as before. In a mod's mode that builds the course the mode has its own
+gets), checked against the file as a look is; a list without any is read as one with none. In a mod's mode that builds the course the mode has its own
 entry kind (see [Mod programs](Connected-rally-internals#the-connected-rallys-join-editor)) and the panel here refuses, saying so.
 
 **In a mod's mode every tool works.** In a course a mod's program builds (the connected rally's join editor) the tools of the stage editor all work as in a stage, and each of them is kept as entries of the mode's document instead of the stage's edit list: moving faces and single corners (with the arrow keys, the handle, G or the coordinates), Del, Ctrl+J, Ctrl+T, the texture list, the switches, the Light section, the picture over a face, New face, the Lines tool (walls too), and New object (an object put; an object moved, turned or deleted as any face is, by picking it). A tool's step is one step of undo (two when one move takes faces and objects together). [Mod programs](Connected-rally-internals#the-connected-rallys-join-editor) has the entries.
@@ -836,7 +836,7 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
   right, shown by a small picture (the arrow is the line walked, the grey block beside it); to one side, the block's inner face is on the
   line, so the ground's wall bits, which are on the line's edges, are where the car meets the wall's face (not inside the block).
   **Sides** and **Top** are two pictures, each with its thumbnail, a "Pick..." button and a number field: the top is "like the
-  sides" until one is chosen; a texture clicked in the list does not change a thick wall, it goes to the sides or the top with their "Pick..." buttons.
+  sides" until one is chosen (the **Top like the sides** button, greyed while it is so, takes the top's own picture away again); a texture clicked in the list does not change a thick wall, it goes to the sides or the top with their "Pick..." buttons.
   **Layers**: the wall's height is its first layer's; "Add a layer" puts a layer with its own height and
   picture above it (up to four layers), and "Take the layers from the picked wall" (select a face of a wall of the stage with the Move
   tool first; Thickness goes to 0, a wall of the game being thin) copies the height, picture and flags of that face's layer and of the
@@ -934,14 +934,14 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
   pieces take the faces' place: the faces cut are taken away, the pieces are the line's. A corner point is a place of the wall and of the
   fence's posts, so the wall goes right up to the corner on both its sides. **The picture of a cut face.** A face has no texture coordinates of its own: it
   lays its picture on its four corners by one of eight orders (the low three bits of its type byte), so a piece cannot show the part of the
-  picture it covered. A picture the game maps from the world's x and z (a setting of the texture) shows exactly as before on the
+  picture it covered. A picture the game maps from the world's x and z (a setting of the texture) shows exactly as the game draws it on the
   pieces; any other is laid on each piece in the order that runs it the way it ran on the face, squeezed to fit the piece, so a face of such a
   picture shows a change along the wall. A face a route marker names as its ground is named as face 0 afterwards
   (as for any face taken away; only the computer driver's choice of surface reads it): the message says how many. A line
   that crosses no face it may cut is not solid (the message says so); only faces of the stage's own file are cut, not faces other lines or hand edits
   added. A fence that is not solid is only drawn.
 - **Poles** stand on the ground every *spacing* metres along the line, *offset* to the left of the way it goes (negative: to
-  the right), turned along the line plus the turn, or across it. The object is chosen from the same grid as the New object tool's and
+  the right), turned along the line plus the **Turn (degrees)** (-180 to 180), or across it with the **Faces across the line** switch. The object is chosen from the same grid as the New object tool's and
   takes a slot of the stage's table as it does.
 - **What a line owns.** The faces and object markers a line makes are ordinary added faces that the line owns (the edit list's `[[line]]` keeps
   the points, the settings and the faces' numbers with a check number of each). Applying replaces only those. A face of a line
@@ -996,7 +996,7 @@ moves it along the ground), or grab it with **G** and **Y**; the tool shows a st
 are level across; the ground beyond eases from the verge's height to the stage's flat height at its outer edge (no steeper than 45 degrees where the ground is
 narrow), and the route (checkpoints, start, finish), the replay cameras and the map follow. Applying is refused, naming the line and the place along it, when
 the road would be **steeper than 20%** anywhere: fix the heights further apart or nearer each other in height. Two parts of the road that come near each other
-at different heights have their grounds meet at one height each, so a road passing over another is not meant. A line with no heights is flat as before.
+at different heights have their grounds meet at one height each, so a road passing over another is not meant. A line with no heights is flat.
 
 **A picture over the road, the verge, the sidewalk and the ground, and how it fades.** Each strip of a road line, as the line's settings have it (road, verge and ground) and as a section has it (road, verge and sidewalk's top; the ground's fade too, its picture being the line's), may carry a **picture over** its own, laid the way the face's own is (it is the face's second picture, the one the Face tool's "Face's over it" gives), and a **fade** across the strip: the **opacity near the road** and **far from the road**, 0 (clear) to 255 (the picture shows whole), set at the strip's two long edges so that the picture blends in across its width (the road's own, from the driver's left edge to the right one). A strip with a picture over and no fade shows it whole (255 and 255); with none, the faces are made exactly as they were. A new sidewalk starts as Port Soderick's town has them: the grass of the same stage over the top (added to the stage's texture list as the sidewalk's pictures are) fading from nothing at the kerb to 144 at the sidewalk's outer edge, and the town's verge has the same grass fading from 255 beside the sidewalk to nothing at its outer edge (the values measured on that stage's faces); **Take the looks from the stage as it is now** also takes the picture the stage lays over its verge beside the road and its fade, where the faces that touch the road have one. A junction's faces carry the pictures over their strips with the opacity half way across the fade, and the pieces cut from a face keep the opacity their corners would have had. The pictures and fades are saved in the line's document (the strip's look has `second_texture`; the road's and a section's `fades` have `road`, `verge`, `sidewalk` and `ground`, each `inner` and `outer`; a section's sidewalk has `kerb_angle`); a document without them has none, and a sidewalk with no `kerb_angle` has 127 degrees.
 
@@ -1085,14 +1085,13 @@ old builder made into your hand work: only what you changed since is carried. A 
 - **Faces and walls made by hand** are kept; a corner that stood on the old ground stands on the new ground's height at its place, the other corners (the top of a wall) stay as they were.
 - **Looks**: a face's picture, the picture over it, its opacity and its light, changed by hand, are given to the new face with the same corners, else to the new faces of the same
   look whose middle is inside it, else to the one under its middle. Faces taken away (or hidden by being taken away) are taken away from the new stage in the same way.
-- Moved corners count as faces taken away and faces put; the heights of the ground sculpted are carried as before (see Sculpt).
+- Moved corners count as faces taken away and faces put; the heights of the ground sculpted are carried (see Sculpt).
 
 What cannot be placed is **counted in red under the road line's settings**, with the list under "The hand work not placed", and told in the message, never dropped silently: a change of look or a removal where the new road
 now runs (no face of that look is there), an object or a face standing where the new road or the edge of the ground is (these are kept where they were). The **Forget these** button
 takes the ones kept where they were out of the stage (one undo step) and clears the list. A junction that cannot be laid as a curved hub (the road bends inside its reach, the
-side road does not end at the middle of the other) is laid by claims as before, and now said as a warning: the Lines panel lists each one with where it is and why, the status line after the Apply counts them, and the Messages window keeps each (the stage still saves; such a junction may look wrong at its corner). The heights of
-the road and verge themselves are the new line's. A stage whose hand work cannot be told from what the road line made (a stage saved by an older editor and changed a
-great deal) gets the new stage with none of it, and the message says so: Ctrl+Z takes the Apply back.
+side road does not end at the middle of the other) is laid by claims, and said as a warning: the Lines panel lists each one with where it is and why, the status line after the Apply counts them, and the Messages window keeps each (the stage still saves; such a junction may look wrong at its corner). The heights of
+the road and verge themselves are the new line's. A stage whose lines have no record of what they laid (a stage saved by an older editor) is refused ("this stage's lines have no record of what they laid; make the lines again"): nothing is changed.
 
 **Lines and "Save the stage".** A stage of a mod saved whole keeps its lines: beside the stage the mod gets `stage_lines/<stage>/lines.base`
 (the course as it was without what the lines made, the faces they cut put back) and `lines.toml` (a first line with the check number of
@@ -1179,7 +1178,7 @@ Light slider (0 to 255; the same value as the Light section's Set uses, shared b
 along the foot of a wall paints no wall; each face is given the gift once however often the brush passes over it. Nothing is changed until
 the button is let go, and then the whole sweep is one undo step; the right button or Escape gives a stroke up.
 
-Keys: X is already the grab's axis key (while a grab is going on it is that), and I is new; mods' commands may not use either (the mode
+Keys: X is already the grab's axis key (while a grab is going on it is that), and I is the editor's too; mods' commands may not use either (the mode
 spec refuses them as it does the other keys the editor keeps).
 
 ## The texture browser
@@ -1266,7 +1265,7 @@ The Item panel's **Picture** section (with faces selected; one undo step, saved 
 
 A button that cannot work on the faces selected (Repeat x2 on a picture that is a whole page, Shift or Turn on a picture laid from above, and so on) is greyed out before the click, and hovering it gives the reason the click would be refused with; the rule is the same one.
 
-A texture of its own may carry a **place**: four u16 (least u, least v, most u, most v, 8.8 pixels) at byte `0x30` of its 0x80-byte info record (always 0 in the game's own records, which repeat the whole page). Every renderer wraps the texture coordinates of such a texture inside the place, holding them half a texel inside so the filter never reads the neighbouring picture (the smaller mip levels still mix a little at the place's edge). A texture's record may also ask for the **mirrored repeat**: bit 0 of the u32 at byte `0x38` mirrors across (along u), bit 1 up and down (along v), each alone or both (0 in the game's own records, a plain repeat); every renderer follows it by flipping each copy of the place against its neighbour on those axes (the same rule on the GPU, GL ES and software renderers). A picture mirrored on an axis moves by two places along it where a plain one moves by one, so Shift and Repeat keep what is drawn. The record travels as it is in the extended course's `TINF`, the edit list's `[[texture]]` and a mod program's entries, so old files read the same and need no new section; a program older than this change ignores the place and shows the neighbours as before. Repeats are limited by the record's 255.99 pixels (a 64 pixel place repeats up to 3 times, a 128 pixel one twice).
+A texture of its own may carry a **place**: four u16 (least u, least v, most u, most v, 8.8 pixels) at byte `0x30` of its 0x80-byte info record (always 0 in the game's own records, which repeat the whole page). Every renderer wraps the texture coordinates of such a texture inside the place, holding them half a texel inside so the filter never reads the neighbouring picture (the smaller mip levels still mix a little at the place's edge). A texture's record may also ask for the **mirrored repeat**: bit 0 of the u32 at byte `0x38` mirrors across (along u), bit 1 up and down (along v), each alone or both (0 in the game's own records, a plain repeat); every renderer follows it by flipping each copy of the place against its neighbour on those axes (the same rule on the GPU, GL ES and software renderers). A picture mirrored on an axis moves by two places along it where a plain one moves by one, so Shift and Repeat keep what is drawn. The record travels as it is in the extended course's `TINF`, the edit list's `[[texture]]` and a mod program's entries, so old files read the same and need no new section; a program older than this change ignores the place and shows the neighbours. Repeats are limited by the record's 255.99 pixels (a 64 pixel place repeats up to 3 times, a 128 pixel one twice).
 
 Turning, flipping and laying along only change the corner order (the faces' looks, as ever). Laying from above, repeating and
 shifting need a **texture of their own** for the faces: the same picture with another mapping or window, made like a texture added
@@ -1325,7 +1324,7 @@ the car where it now stands. (A "wall" of the game is the shared edge between a 
 switches have the one wall bit and another that has the other; the edge of the ground itself acts as
 a wall too.) The wall the editor adds is made so: its ground faces get the wall bits, and the game's own code
 (`rc2k_decomp`'s test) finds a probe crossing the line stopped by it, in either direction, and finds the same
-ground under it as before. The upright fence faces above only draw. The editor does not run physics, so its own view does not
+ground under it as without the wall. The upright fence faces above only draw. The editor does not run physics, so its own view does not
 show collision; race the stage with the mod on. A ground face given a wall bit stops a car at every edge it
 shares with a face that has the other bit (or both): marking a face for one wall can make another edge of it a
 wall too, where its other neighbour has the other bit.
@@ -1366,7 +1365,7 @@ The map is coloured as the game's own minimaps are: open grass pale green, rough
 brown, snow white, ice pale blue, water blue and tarmac that is not a road grey, the colours running softly into each other
 like a printed map's. Where the stage has no ground (beyond its land, the editor's flat filler) the nearest land's colour goes on,
 fading toward the paper. Thin brown **contour lines** are drawn from the stage's ground heights (every 5, 10, 20, 50, 100 or 200 metres,
-whichever cuts the stage's height range into about twenty lines or fewer, every fifth bolder); where the stage has no ground the heights
+whichever cuts the stage's height range into 24 lines or fewer, every fifth bolder; a range past 4800 m is cut into 24 equal steps); where the stage has no ground the heights
 are continued smoothly from the land's edge so the contours go on. Water stays blue over them, and the side roads (yellow with a
 black casing) and the route (red with a yellow glow) lie over everything. Every line and edge is anti-aliased: the map is drawn at
 four times its size and averaged down.
@@ -1381,7 +1380,7 @@ A new stage is a **stage of a mod**: the folder `stages/<name>/` of the mod hold
 The new stage is driven **as its base stage**: only the course is the mod's. A stage of a mod is raced from a
 [rally of the mod](Mod-rallies-and-cars) that names it (`stage = "name"`, or `stage = "mod:name"` for another mod's),
 or opened again in the editor (the stage choice lists the stages of the mods after the game's courses,
-`mod:name (41)`). The files are part of the mod's fingerprint: a replay made on the stage says so, and the replay checker
+`name (mod id)`). The files are part of the mod's fingerprint: a replay made on the stage says so, and the replay checker
 names the stage.
 
 **Making one.** Choose "new stage" in the list of stages ([Opening it](#opening-it)): the editor opens on a blank flat stage (not on a stage of the game) with the form (a window of its own, "New stage of a mod") open. "Look from" names the game's stage whose textures, sky, light and weather the new stage has (they are its base stage's): choosing another opens the blank stage again in that look, and the scene shown is the preview. Choose the mod in the **Mod** list: the mods of the mods folder, the ones the editor made first and then the others marked "(not made by the editor)", each as its id with the mod's name beside it, so a stage is added to a mod that is there in two clicks; the list opens on the mod the last stage was made in (`last_stage_mod` of the [interface settings](#size-of-the-interface-and-compact-mode)), or on the tool shelf's Mod field's mod when that is one of the list. The entry "(a new mod...)" shows a field for the id of a mod to make; it is the list's first entry while the editor has made no mod yet, and the last once it has. A mod the editor did not make is asked about before the stage is written into it (as Save asks), and a stage name the mod has already is refused with the reason. Give the stage a **Name** (the one field: the stage page and the lists show it) and press "Create the stage in the mod" (the mod is the list's, which is also the tool shelf's "Mod" field). The stage's folder name follows the name (`Glen Ford` is `glen-ford`) until you press **Type a folder name** and type your own. The stage's description starts empty, not the base stage's text, and the stage page shows none until one is typed in Stage details ("Use the base stage's text" brings the base's back). Saving (Ctrl+S) before that opens the form and says what to fill in (the stage's name; the form has the same "Mod" field as the tool shelf). The same form is opened by the shelf's "New stage..." button (under the Mod field) and by the Item panel's "New stage of a mod from this one..." button on any stage of the game opened from the list, to make a copy of it. It is a window of its own with each label beside its field. When the stage is made, the form closes, the camera stands behind the car (not where it was in the old stage), the Lines tool is up and the status line says to draw the road:
@@ -1390,7 +1389,7 @@ names the stage.
   route of checkpoints along it both ways (seven checkpoints to the start line, a split about every 30
   checkpoints, a finish, seven after it) and a replay camera every 24 checkpoints. The road's and the ground's
   look are the opened stage's (its road; its ground the look of the commonest *picture* among the ground faces that do not touch the road, with no picture over it, whichever way the faces turn it (a game stage lays its grass turned every way, so counting each turn apart would let a tidy paved look win): the faces beside the road carry the pictures that make its edge, which on all the ground would be a stripe on every tile). A road line started on the stage takes the same three looks; a line already saved keeps the pictures it has. A road line's verge, sidewalks and ground are laid by each face's corners with the picture's edge on the road's side, as the game's stages lay their verge, the far side mirrored (a picture of a stage that is laid from the world's x and z is given the same picture laid by the corners), so each picture runs along the road and round its bends, a picture once to a face as the road's own; the pieces a junction cuts the verge and ground into are laid from above instead (a picture laid by corners would squeeze on a piece of any shape), so beside a junction the picture changes direction. The form asks for the starting road's length in
-  metres (shown with its checkpoint count: 8 to 4000 checkpoints, about 8 m each); it is only the straight road the blank stage
+  metres (the **Length of road (m)** box, shown with its checkpoint count: 8 to 4000 checkpoints, about 8 m each); it is only the straight road the blank stage
   starts with, and a road line laid later replaces it.
 - *A copy of this stage as it is now*, with the edits made so far in it. The copy holds the game's own course data
   (made from the player's own files): keep it to yourself and do not share a mod that has one.

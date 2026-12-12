@@ -254,7 +254,7 @@ Make the list again on the stage's course.
 ## Rallies
 
 A rally is `rallies/<id>.toml` ([Mod rallies and cars](Mod-rallies-and-cars)). Only a file straight in `rallies/` is
-a rally. A rally has exactly six stages. All the messages begin `rallies/<id>.toml:`.
+a rally. A rally has one to six stages (a rally with a course program, or a drive, joins 2 to 64). All the messages begin `rallies/<id>.toml:`.
 
 | Message after the file name | Cause and fix |
 | --- | --- |
@@ -270,10 +270,9 @@ a rally. A rally has exactly six stages. All the messages begin `rallies/<id>.to
 | `stage <n>: the stage <mod>:<name> is not in a mod in force` | The rally names a stage of another mod, which is not in force (off, refused, or not installed). Switch it on, or add it to `depends`. |
 | `` a rally has either `[[drive]]`s or its own `[[stage]]`s (with `[course]` and `description`), not both `` | A rally of drives has no stages of its own. |
 | `` a rally of drives has 6 `[[drive]]`s; this one has <n> `` | Six drives. |
-| `drive <n>: stage <k>: a drive joins stages of the game's own` | A drive's stages are the game's, not a mod's. |
 | `` drive <n>: stage <k>: a stage of a drive has no `direction`: say `reversed = true` for a stage the drive goes through backwards (the stage set turns them all) `` | Remove `direction` from a drive's stage; `reversed = true` drives it backwards in the order it is listed. |
 | `` `description` is for a rally with a course program (the others show their stages' own) `` | `description` is only for a rally with `[course]`. Also `` `description` is empty `` and `` `description` is longer than 400 characters ``. |
-| `stage <n>: a rally with a course program joins stages of the game's own` | With `[course]` all six stages are the game's. |
+| `a course is built from 2 to 64 stages; this one has <n>` | A rally with `[course]` (or, as `drive <n>: ` before the message, a drive) counts 2 to 64 `[[stage]]` tables; a rally without one has 1 to 6. |
 | `stage <n>: course <c> is stage <n-1> as well (a stage may come again, but not straight after itself)` | In a course (`[course]` or a drive) a stage may come again, but not as the stage right after itself; also `` stage <n>: the stage `<mod>:<name>` is stage <n-1> as well ... ``. |
 | `` stage <n>: it has `direction` or `reversed`, not both (they say the same) `` | Give a stage one of the two. |
 | `` `program` "<text>" is not `<mod>:<kind>` `` | `program = "my_mod:course_builder"`. |
@@ -384,6 +383,13 @@ last 120 stops the program. A stopped program stays off until the mods are read 
 A course builder is read again from its file each time it builds, and the file must be the one the mod was accepted
 with: if it changed, the build fails with `the file <file> of the mod <id> changed since the mod was accepted`. Choose
 "look in the mods folder again".
+
+A course builder's result is checked when it is built (the race's start, or the editor's course program), and
+refused with a reason that begins the program's name: for example `has pictures the stage's lists cannot hold: <why>`
+(the result's texture table names pictures of kinds past the first 256, which are loaded with the stage, and the
+stage's picture lists have no room for them; the pictures the result loads itself, as `OUT_PICTURES`, need no
+room) and `has a course the game cannot hold: <why>`. Make the result smaller or name fewer pictures
+([Program course builders](Program-course-builders)).
 
 ## Dependencies and version
 

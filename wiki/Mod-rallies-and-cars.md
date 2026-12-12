@@ -21,7 +21,7 @@ belong to the mod's fingerprint (see [Mod folder](Mod-folder)); where they show 
   ``rallies/tour.toml: unknown field `speed`, expected one of ...``. A key that is needed and missing is refused the
   same way (``missing field `name` ``).
 
-The [stage editor](Stage-editor#rallies)'s Rallies window writes rally files of the first form below (six stages), after the game's own reader has accepted them, so a stage made in the editor can be put in a rally with the stage names listed and reordered, without editing the file by hand.
+The [stage editor](Stage-editor#rallies)'s Rallies window writes rally files of the first form below (one to six stages), after the game's own reader has accepted them, so a stage made in the editor can be put in a rally with the stage names listed and reordered, without editing the file by hand.
 
 A rally has one of three forms. They exclude each other.
 
@@ -163,7 +163,7 @@ document for each drive and way. The game names it from the drive: `document` wh
 `<mod>__<rally>` (a rally with a `[course]`) or `<mod>__<rally>__<n>` (the `n`th `[[drive]]`, from 1), cut to fit with
 eight hexadecimal digits of a hash when it is longer than 43 bytes; then `_fwd` (the simulation's way, and a
 `[course]` rally whose stages go forward) or `_back`. The name never comes from the stages in the drive, so a mod
-may reorder or change them and keep its documents. Give `document` only to keep a document a drive already has.
+may reorder or change them and keep its documents. Give `document` only to keep a document a drive already has. Two drives may not share a document (the made names join the mod, rally and drive with `__`, so a rally id with `__` in it can clash with another's): when the mods are read the later drive is left out of the editor's list of targets, with a notice naming the two rallies.
 
 Refusals of `program` and `args`, quoted:
 
@@ -237,7 +237,7 @@ A file with other than six drives is refused:
 | rally id (file name) | 1 to 48 characters of `a-z 0-9 _ -` |
 | `name` of a rally or drive | 1 to 28 plain ASCII characters |
 | `description` | 1 to 400 characters |
-| stages of a rally | exactly 6 (2 to 64 for a rally with a `[course]`) |
+| stages of a rally | 1 to 6 (2 to 64 for a rally with a `[course]`) |
 | drives of a rally | exactly 6, each with 2 to 64 stages |
 | `course.args` | at most 16; names 1 to 64 characters of `a-z 0-9 _`; numbers and switches |
 | rallies of all mods in force | 256 |

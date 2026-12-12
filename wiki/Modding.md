@@ -34,7 +34,7 @@ file format is written down.
 - Hold a file under `var/` or `savedata/`. Those are the player's own; a mod that holds one is refused.
 - Add a language. The game finds its language files by a list of its own folder, so a mod replaces a
   language file of the game's name and cannot add one.
-- Run code outside the sandbox. A program is WebAssembly with six functions of the game's and nothing else:
+- Run code outside the sandbox. A program is WebAssembly with nine functions of the game's and nothing else:
   no files of the system, no network, no clock ([Mod programs](Mod-programs#the-sandbox)).
 - Change the championship's list of rallies. A mod's rallies are in the single rally, the time trial and the
   arcade.
@@ -112,7 +112,7 @@ The files, each with a whole example:
 The programs:
 
 - [Mod programs](Mod-programs): what a program is, the sandbox, a first program built outside the repository.
-- [The API](Program-API): the six functions, the exports, the blocks, every limit.
+- [The API](Program-API): the nine functions, the exports, the blocks, every limit.
 - [Course builders](Program-course-builders): a rally whose course a program builds.
 - [Interface programs](Program-interface): HUD pieces, menu entries, the debug window's section.
 - [Editor modes](Program-editor-modes): a mode of the stage editor with its own document.

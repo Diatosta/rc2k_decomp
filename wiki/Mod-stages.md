@@ -40,8 +40,7 @@ mods/my_stages/
 The folder's name is the stage's **id**. It is 1 to 48 characters of lower-case letters, digits, `_` and `-`
 (the same rule as any content name inside a mod). The game names the stage `my_stages:flat` (the mod's id, a colon,
 the id); a rally of the mod names it as `stage = "flat"`, a rally of another mod as `stage = "my_stages:flat"`
-([Rallies and cars of a mod](Mod-rallies-and-cars)). The editor lists it as `my_stages:flat (41)`, the base stage's
-number after it.
+([Rallies and cars of a mod](Mod-rallies-and-cars)). The editor lists it as `flat (my_stages)`: the stage's name, then the mod's id.
 
 The stage is **driven as its base stage**: its texts, route map (unless it has its own `map.sq`), pictures, co-driver,
 settings (`localdat`: textures, objects, light, fog and sky) and class times are the base stage's. Only the course
@@ -86,7 +85,7 @@ refuses the stage (TOML's own words, for example `unknown field ...`), as does a
 | `surfaces` | four numbers | each 0 to 100, adding up to 100 | Per cent of tarmac, gravel, mud and snow. Left out, the page shows the shares of the stage's own route (below), not the base stage's. |
 | `temperature` | number | -40 to 60 | The page's temperature, degrees Celsius. |
 | `start` | text | `"H:MM"`, hours 0-23, minutes 0-59 | The time of day it starts at (the page's times follow). |
-| `duration` | text or number | `"H:MM"`, or whole minutes; 1 minute to under 24 hours | The page's **total** time, and the finish time is the start plus it. Left out, it is made from the stage's class times (below), not the base stage's. |
+| `duration` | text or number | `"H:MM"`, or whole minutes; 1 minute to under 24 hours | The page's **total** time, and the finish time is the start plus it. A total past 99 minutes shows right (`"2:00"` is 2:00, and the finish is the start plus 2 hours). Left out, it is made from the stage's class times (below), not the base stage's. |
 
 <!-- example: stage mod=my_stages id=flat -->
 
@@ -121,6 +120,8 @@ one timed place to the next.
 | `fastest` | 1 to 15 times | The fastest rival's time at each timed place of the stage, the splits in order and the finish last. The other 89 rivals follow it. |
 | `gap` | 0 to 60000 | The step between two rivals next to each other, after `fastest` (not without it). Blank: a twelfth of the finish time, the proportion of the game's own rivals (12000 and a step of 1000). |
 | `[[times.rival]]` | `rival` (0 to 89) and `at` (one time for each timed place) | One rival's own times, laid over the ones `fastest` and `gap` make. A rival is set once, and its finish may not be before the finish of the rival above it (the rivals finish in order: a row set by hand that passes the next rival's finish refuses the stage). |
+
+The per-place rows (`fastest`, `gap`, `[[times.rival]]`) are counted from the start, so they are laid only in the tables of a stage driven the way its road was built (forward); where a rally or the arcade drives the stage the other way round, the stage page and the rivals use the class times' fitted ones, as the stage page of a stage with no `[times]` does.
 
 With `fastest`, the rivals' rows are the table's: its first ten rows make the stage's ten best times (a row's last time is the
 best time's, the others its time at each timed place), instead of the made-up ones. The number of times must be the number of timed places
@@ -692,9 +693,16 @@ never written).
 - The edit list of a game stage, `srclvls/level<NN>/cdat00c.edit.toml`: on Save (Ctrl+S); a list with nothing in it
   removes the file. By hand: yes.
 - A stage's course, `stages/<id>/cdat00c`: "Create the stage in the mod", then "Save the stage". Binary.
-- A stage's manifest, `stages/<id>/stage.toml`: with the course and "Save the details"; a hand-written one is kept
-  unless what it says differs from the editor's. By hand: yes.
-- A road-line stage's map, `stages/<id>/map.sq`: with the course. Binary.
+- A stage's manifest, `stages/<id>/stage.toml`: with the course and "Save the details" (its `[times]` and `[arcade]` tables too, when the Stage
+  details set them: [the computer drivers' times](#the-computer-drivers-times-times) and
+  [the arcade clock](#the-arcade-clock-arcade)). A hand-written one is kept unless what it says differs from the
+  editor's; one that does not parse is not written over: the save is refused with the parse's reason. By hand: yes.
+- A stage's route map, `stages/<id>/map.sq`, and its stage-page picture, `stages/<id>/menu.png`: "Make the map" in the
+  Stage details writes the two together (each through a temporary file), and a road-line stage's map is made with the
+  course. Both are binary / PNG.
+- A stage's rally, `rallies/<id>.toml`: the Rallies window writes it, after the game's own reader has accepted it
+  (a rally of the first form: one to six stages; [Rallies and cars of a mod](Mod-rallies-and-cars)). A rally with a
+  course program or drives is not written or changed by the editor.
 - A stage's own picture, `stages/<id>/tx09NN.pcx`: "Add it as a texture". A PCX.
 - Sections, `stages/<id>/sections.toml` and `<name>.look` (for a game stage in `srclvls/level<NN>/`): Save (Ctrl+S) in
   the Sections window; a stage with no sections has neither file. By hand: the toml; a look is a copy of `localdat`.
