@@ -37,5 +37,5 @@ fn text(race: &Race) -> String {
 
 /// Shows the window and waits for it to be dismissed.
 pub(crate) fn show(race: &Race) {
-    crate::error_dialog::notice(&text(race));
+    crate::notices::notice(&text(race));
 }

@@ -137,7 +137,7 @@ pub(super) fn run(o: Owners<'static>) -> Result<(), Refused> {
         Stage::Game(course) => super::run::come_back_to_game_stage(*course),
     }
     let Some(course) = course_of(&drive.again) else {
-        crate::error_dialog::notice(
+        crate::notices::notice(
             "The test drive cannot start: the game does not find the stage (is its mod on?).",
         );
         return Ok(());

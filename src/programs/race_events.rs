@@ -59,7 +59,7 @@ fn notice(mod_id: &str, mod_name: &str, event: Event, action: Action) {
     match action {
         Action::Nothing => {}
         Action::ShowMessage { text, .. } => {
-            crate::error_dialog::notice(&format!("{mod_name}: {text}"));
+            crate::notices::notice(&format!("{mod_name}: {text}"));
         }
         Action::OpenPage(page) => super::pages::ask_to_show(mod_id, page),
         other => {

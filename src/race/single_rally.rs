@@ -411,13 +411,19 @@ fn single_rally(
     // The race a program asked for, if this is it: the field's table from this stage, and what
     // the cars start with, below.
     let started = crate::programs::race_setup::race_starting(|field| {
-        let classes = crate::menu::event_flow::stage_record(menus, system)
-            .and_then(|record| {
-                Ok(record
-                    .record(&system.records().stage_tables())?
-                    .class_times())
-            })
-            .map_err(|e| e.0.to_owned())?;
+        let stage = menus.screens.event.read().stage;
+        let classes = crate::records::stages_store::event_stage_row(
+            &system.records().stage_tables(),
+            stage.group,
+            stage.sub,
+            stage.number,
+        )
+        .and_then(|record| {
+            Ok(record
+                .record(&system.records().stage_tables())?
+                .class_times())
+        })
+        .map_err(|e| e.0.to_owned())?;
         Ok(crate::programs::race_setup::rival_rows(field, classes))
     })
     .map_err(|why| {

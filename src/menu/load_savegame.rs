@@ -82,7 +82,7 @@ fn load_and_run(o: Owners<'static>) -> Result<(), Refused> {
     let made_with = crate::saves::read_savegame_slot::last_read_mods();
     if let Some(why) = crate::mods::refusal(&made_with) {
         crate::program_log::log(&format!("saves::load_savegame: slot {slot} refused: {why}"));
-        crate::error_dialog::notice(&format!("This saved game cannot be loaded here: {why}."));
+        crate::notices::notice(&format!("This saved game cannot be loaded here: {why}."));
         go_back::go_back(menus);
         return Ok(());
     }
@@ -182,7 +182,7 @@ fn damaged(menus: &crate::menu::owner::Menus, slot: u32, why: &str) -> Result<()
     crate::program_log::log(&format!(
         "saves::load_savegame: slot {slot} is damaged: {why}"
     ));
-    crate::error_dialog::notice(&crate::error_dialog::text_with(
+    crate::notices::notice(&crate::notices::text_with(
         rc2k_core::strings::own::id::DAMAGED_SAVEGAME,
         &rc2k_core::saves::auto_slots::label(rc2k_core::saves::auto_slots::Kind::Savegame, slot),
     ));

@@ -12,7 +12,7 @@ use std::path::Path;
 
 /// A notice made of the own text `text` with `with` in it.
 fn notice(text: u32, with: &str) {
-    crate::error_dialog::notice(&crate::error_dialog::text_with(text, with));
+    crate::notices::notice(&crate::notices::text_with(text, with));
 }
 
 /// "The mod was not added" with the reason.
@@ -97,7 +97,7 @@ fn add_picked(path: &Path, folder: bool, moved: bool) -> Result<Option<String>, 
         .find(|row| row.id == manifest.id.as_str() && row.status != crate::mods::Status::Missing)
     {
         let line = replace_line(&manifest.id, row.version, manifest.version);
-        let text = crate::error_dialog::text_with(id::MODS_REPLACE_ASK, &line);
+        let text = crate::notices::text_with(id::MODS_REPLACE_ASK, &line);
         if !crate::error_dialog::ask_yes_text(id::MODS_BUTTON, &text, 0) {
             return Ok(None);
         }
@@ -118,10 +118,10 @@ pub fn remove(o: Owners<'static>, place: usize) -> Result<(), Refused> {
         return Ok(());
     };
     let needing = dependents(&row.id, &crate::mods::needs());
-    let mut text = crate::error_dialog::text_with(id::MODS_REMOVE_ASK, &row.name);
+    let mut text = crate::notices::text_with(id::MODS_REMOVE_ASK, &row.name);
     if !needing.is_empty() {
         text.push('\n');
-        text.push_str(&crate::error_dialog::text_with(
+        text.push_str(&crate::notices::text_with(
             id::MODS_REMOVE_NEEDED,
             &needing.join(", "),
         ));

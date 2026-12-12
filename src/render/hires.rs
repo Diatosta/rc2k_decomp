@@ -172,7 +172,7 @@ impl Replacement {
     /// picture of the game's own folders is only logged by the caller.
     pub fn report_lost(&self, reason: &str) {
         let Some(label) = &self.label else { return };
-        crate::error_dialog::notice_picture_lost(label, reason);
+        crate::notices::notice_picture_lost(label, reason);
     }
 
     /// The file's picture as it is (its alpha, or the mask's where it has none).

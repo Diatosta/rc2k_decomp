@@ -322,7 +322,7 @@ fn program_opening(o: Owners<'static>, request: &ProgramRequest) -> Option<Openi
             "editor: {} on {}: {why}",
             request.mode, request.target
         ));
-        crate::error_dialog::notice(&format!("The editor does not open: {why}"));
+        crate::notices::notice(&format!("The editor does not open: {why}"));
         None
     };
     let Some(spec) = crate::programs::session::editor_modes(o)

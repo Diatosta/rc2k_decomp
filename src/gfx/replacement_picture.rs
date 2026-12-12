@@ -273,10 +273,10 @@ fn damaged(path: &[u8], why: &str) -> Result<Option<Replaced>, Refused> {
     crate::program_log::log(&format!("gfx: the picture {name} cannot be used: {why}"));
     match mod_label(path) {
         // A mod's picture: the notice names the mod, so that the player can switch it off.
-        Some(label) => crate::error_dialog::notice_picture_lost(&label, why),
-        None => crate::error_dialog::notice_once(
+        Some(label) => crate::notices::notice_picture_lost(&label, why),
+        None => crate::notices::notice_once(
             &name,
-            &crate::error_dialog::text_with(rc2k_core::strings::own::id::BAD_PICTURE, &name),
+            &crate::notices::text_with(rc2k_core::strings::own::id::BAD_PICTURE, &name),
         ),
     }
     Ok(None)

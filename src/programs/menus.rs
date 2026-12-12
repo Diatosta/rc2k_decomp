@@ -259,7 +259,7 @@ pub(super) fn run(
         Action::ClosePage => Ok(Picked::ClosePage),
         Action::OpenPage(page) => Ok(Picked::OpenPage(page)),
         Action::ShowMessage { text, .. } => {
-            crate::error_dialog::notice(&format!("{mod_name}: {text}"));
+            crate::notices::notice(&format!("{mod_name}: {text}"));
             Ok(Picked::Done)
         }
         Action::OpenModSettings => {
@@ -300,7 +300,7 @@ pub(super) fn run(
             }
             if let Err(why) = crate::editor::open_program_mode(mod_id, &mode, &target) {
                 log(&format!("{mod_id}: {why}"));
-                crate::error_dialog::notice(&format!("{mod_name}: {why}"));
+                crate::notices::notice(&format!("{mod_name}: {why}"));
             } else {
                 log(&format!("{mod_id}: opens the editor on {mode} ({target})"));
             }

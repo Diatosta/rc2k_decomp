@@ -128,7 +128,7 @@ pub fn load(o: Owners<'static>) -> Result<Option<files::Source>, Refused> {
     if let Some(loaded) = &got
         && !loaded.skipped.is_empty()
     {
-        crate::error_dialog::notice_with(
+        crate::notices::notice_with(
             rc2k_core::strings::own::id::SETTINGS_RESET,
             &loaded.skipped.join(", "),
         );

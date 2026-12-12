@@ -157,7 +157,7 @@ pub fn start_link_invited(
 /// The player's car made one the session can have. The session is played with the host's mods: a
 /// hosting machine plays with its own, so its car is one of them, and a joining machine does not
 /// know the host's mods yet, so a car a mod adds is put aside for the game's first car until the
-/// host's mods are in force (`mods_online::joined`), when the car is looked at again.
+/// host's mods are in force (`mods_join::joined`), when the car is looked at again.
 fn use_a_car_the_session_has(
     o: crate::owners::Owners<'static>,
     mode: LinkMode,
@@ -214,7 +214,7 @@ fn run(o: crate::owners::Owners<'static>, mode: LinkMode, how: How) -> Result<()
             // force (taking from the host what it lacks, if the player agrees) and takes them
             // away again when the session ends.
             let in_force = if mode == LinkMode::Join {
-                match crate::net::mods_online::joined(o)? {
+                match crate::menu::net_screens::mods_join::joined(o)? {
                     Some(in_force) => {
                         car_in_session(o)?;
                         Some(in_force)
