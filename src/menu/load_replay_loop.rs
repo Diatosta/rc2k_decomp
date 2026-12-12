@@ -11,9 +11,9 @@ use crate::menu::screen_items_store::slot;
 use crate::menu::screen_loop::{Callee, Frames, Keys, List, Screen, Step};
 
 fn before(screens: &Screens) -> Result<(), Refused> {
-    screens
-        .items
-        .set_current(slot::LOAD_REPLAY, screens.items.first(slot::LOAD_REPLAY));
+    let item = super::replay_slot_loop::take_start_item()
+        .unwrap_or_else(|| screens.items.first(slot::LOAD_REPLAY));
+    screens.items.set_current(slot::LOAD_REPLAY, item);
     screens.draw_work.write().escape_pressed = false;
     Ok(())
 }
