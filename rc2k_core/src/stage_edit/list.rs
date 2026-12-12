@@ -73,6 +73,14 @@ pub fn column_room(column: usize, neighbour_used: bool) -> i32 {
     }
 }
 
+/// Where the list opens: the page and the highlighted item (counted from 1 on the page) for the
+/// stage at `position` of the whole list, `per_page` rows to a page. A stage that is not in the
+/// list (it went away) opens the first page on its first row.
+pub fn opening_place(position: Option<usize>, per_page: usize) -> (u32, u32) {
+    let at = position.unwrap_or(0);
+    ((at / per_page) as u32, (at % per_page) as u32 + 1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -108,5 +116,14 @@ mod tests {
         let cut = mod_label(b"Flat Sample Stage One", b"sample_track");
         assert!(cut.len() <= ROOM, "{}", String::from_utf8_lossy(&cut));
         assert!(cut.ends_with(b"(sampl..)"));
+    }
+
+    #[test]
+    fn the_list_opens_with_the_remembered_stage_highlighted() {
+        assert_eq!(opening_place(Some(0), 20), (0, 1));
+        assert_eq!(opening_place(Some(19), 20), (0, 20));
+        assert_eq!(opening_place(Some(20), 20), (1, 1));
+        assert_eq!(opening_place(Some(47), 20), (2, 8));
+        assert_eq!(opening_place(None, 20), (0, 1));
     }
 }
