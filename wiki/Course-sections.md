@@ -58,7 +58,7 @@ one drive with no service between the stages, so besides the sections the race p
 
 ## Making the sections in the editor
 
-The [stage editor](Stage-editor#sections-look-and-weather-along-a-stage) writes this file and the looks for a stage of a mod, and reads them back
+The [stage editor](Stage-editor-stages#sections-look-and-weather-along-a-stage) writes this file and the looks for a stage of a mod, and reads them back
 when the stage is opened again; a file written by hand opens in it as well.
 
 ## Sections for a stage of the game

@@ -21,7 +21,7 @@
 - Content: [Stages of a mod](Mod-stages), [Course sections](Course-sections),
   [Rallies and cars](Mod-rallies-and-cars), [Car files](Car-files),
   [Asset packs](Adding-models-and-pictures)
-- [Stage editor](Stage-editor)
+- [Stage editor](Stage-editor): [windows and keys](Stage-editor-windows), [lines and roads](Stage-editor-lines), [saving, maps, new stages](Stage-editor-stages), [lines in edit lists](Line-files)
 - Programs: [Mod programs](Mod-programs), [The API](Program-API),
   [Course builders](Program-course-builders), [Interface programs](Program-interface),
   [Editor modes](Program-editor-modes), [Sample: career test](Sample-career-test),

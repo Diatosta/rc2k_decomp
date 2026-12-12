@@ -195,7 +195,7 @@ start = 70
 extensions = [45, 60]
 ```
 
-This stage has two splits (four timed places: the start line, the two splits and the finish line). The numbers' count is checked when the arcade race starts, against the splits the stage's course really has: a clock that does not fit is refused, naming the numbers and the splits (`the arcade clock gives 2 extension(s) but the stage has 3 split(s): give the start time and one extension for each split`). Only the arcade reads the clock; the game's own stages are unchanged. The stage editor's Stage details window shows and sets it ([Stage editor](Stage-editor#stage-details)).
+This stage has two splits (four timed places: the start line, the two splits and the finish line). The numbers' count is checked when the arcade race starts, against the splits the stage's course really has: a clock that does not fit is refused, naming the numbers and the splits (`the arcade clock gives 2 extension(s) but the stage has 3 split(s): give the start time and one extension for each split`). Only the arcade reads the clock; the game's own stages are unchanged. The stage editor's Stage details window shows and sets it ([Stage editor](Stage-editor-stages#stage-details)).
 
 - A number out of range: `` `[arcade]`: `start` is 0: a time is 1 to 999 seconds ``
 - More than 14 extensions: `` `[arcade]`: `extensions` has 15 numbers: a stage has at most 14 splits ``
@@ -273,7 +273,7 @@ shorter than 8300 bytes sets only the fields it reaches. The stage editor does n
 green, red; [the layout](Map-files)). While the stage is selected the game reads it in place of the base stage's map.
 Where the car is on the map comes from the places the course's route markers carry, so a map is right only for the
 course it was made for. A file the game cannot read shows no map. The stage editor writes one for a stage made around
-a road line, and "Make the map" in its Stage details window draws it fuller: coloured land (grass, rough ground, gravel, snow and so on as the game's minimaps colour them), contour lines from the stage's heights, the water of the stage's faces, the side roads yellow with a black casing, and the route red with a yellow glow, as the game's own maps draw theirs ([Stage editor](Stage-editor#the-stages-map)).
+a road line, and "Make the map" in its Stage details window draws it fuller: coloured land (grass, rough ground, gravel, snow and so on as the game's minimaps colour them), contour lines from the stage's heights, the water of the stage's faces, the side roads yellow with a black casing, and the route red with a yellow glow, as the game's own maps draw theirs ([Stage editor](Stage-editor-stages#the-stages-map)).
 
 ## `menu.png`: the stage's picture on the stage page
 

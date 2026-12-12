@@ -18,7 +18,7 @@ file format is written down.
 | Replace a texture with a bigger one, with its own alpha | a PNG of the texture's name | a paint program | [Replacement textures](Replacement-textures) |
 | Replace a model, a course, a table | a file of the game's name | a tool that writes the format | [Replacing the game's files](Replacing-the-games-files), [Data formats](Data-formats) |
 | Change one of the game's stages: take faces and objects away, move points, change textures, add faces, walls, objects | an edit list, `srclvls/levelNN/cdat00c.edit.toml` | the stage editor | [Stage editor](Stage-editor), [Stages of a mod](Mod-stages#the-edit-list) |
-| Add a stage | a folder `stages/<id>/` | the stage editor | [Stage editor](Stage-editor#new-stages), [Stages of a mod](Mod-stages) |
+| Add a stage | a folder `stages/<id>/` | the stage editor | [Stage editor](Stage-editor-stages#new-stages), [Stages of a mod](Mod-stages) |
 | Give a stage sections, each with its sky, light, fog and weather | `sections.toml` and look files | the stage editor, or a text editor | [Course sections](Course-sections) |
 | Add a rally of six stages | `rallies/<id>.toml` | a text editor | [Rallies and cars](Mod-rallies-and-cars) |
 | Add a car, or change the figures of one of the game's | `cars/<id>.toml`, `cars/<NN>.toml` | a text editor | [Car files](Car-files) |
@@ -120,7 +120,7 @@ The programs:
 
 The tools:
 
-- [Stage editor](Stage-editor): the manual of the editor.
+- [Stage editor](Stage-editor): the manual of the editor, with [windows, palette and keys](Stage-editor-windows), [lines, roads and streams](Stage-editor-lines) and [saving, maps, new stages and sections](Stage-editor-stages); [Line files](Line-files) has every key of a `[[line]]`.
 - [The debug window](The-debug-window): its Console tab lists the mods and the log.
 
 ## Promises a mod can rely on
