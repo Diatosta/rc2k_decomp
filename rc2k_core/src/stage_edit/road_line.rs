@@ -2975,7 +2975,13 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
         road_junction::Junctions::none(1)
     };
     work.reached(PREPARING + JOINING)?;
-    let notes = junctions.notes.clone();
+    // Each note once, in the order they were told (a junction told twice by two of its meetings).
+    let mut notes: Vec<String> = Vec::with_capacity(junctions.notes.len());
+    for note in &junctions.notes {
+        if !notes.contains(note) {
+            notes.push(note.clone());
+        }
+    }
     let mut feet: Vec<Footprint> = Vec::with_capacity(preps.len());
     for k in 0..preps.len() {
         let (from, to, step) = ranges[k];

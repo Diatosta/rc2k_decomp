@@ -82,6 +82,7 @@ pub mod road_line;
 pub mod road_looks;
 pub mod road_mouth;
 pub mod road_over;
+pub mod road_retri;
 mod road_rivals;
 pub mod road_sections;
 pub mod road_surfaces;

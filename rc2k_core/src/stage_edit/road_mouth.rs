@@ -144,12 +144,16 @@ pub(super) fn ring_area(ring: &[V2]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::math::portable;
 
     fn arc(centre: V2, radius: f64, from: f64, to: f64, steps: usize) -> Vec<V2> {
         (0..=steps)
             .map(|k| {
                 let a = from + (to - from) * k as f64 / steps as f64;
-                [centre[0] + radius * a.cos(), centre[1] + radius * a.sin()]
+                [
+                    centre[0] + radius * portable::cos(a),
+                    centre[1] + radius * portable::sin(a),
+                ]
             })
             .collect()
     }
@@ -158,18 +162,21 @@ mod tests {
     /// the corner (0, 0), the other along the direction 36 degrees up from it.
     fn fork_corner() -> (Vec<V2>, Vec<V2>) {
         let theta = 36.0f64.to_radians();
-        let tangent = 3.0 / (theta / 2.0).tan();
+        let tangent = 3.0 / portable::tan(theta / 2.0);
         let bisector = theta / 2.0;
-        let centre_distance = 3.0 / bisector.sin();
+        let centre_distance = 3.0 / portable::sin(bisector);
         let centre = [
-            centre_distance * bisector.cos(),
-            centre_distance * bisector.sin(),
+            centre_distance * portable::cos(bisector),
+            centre_distance * portable::sin(bisector),
         ];
         // The arc runs from the touch point on the first edge (tangent, 0) to the one on the
         // second, the nearer side of the circle.
         let first = -std::f64::consts::FRAC_PI_2;
-        let end = [tangent * theta.cos(), tangent * theta.sin()];
-        let to = (end[1] - centre[1]).atan2(end[0] - centre[0]);
+        let end = [
+            tangent * portable::cos(theta),
+            tangent * portable::sin(theta),
+        ];
+        let to = portable::atan2(end[1] - centre[1], end[0] - centre[0]);
         let mut sweep = to - first;
         while sweep > std::f64::consts::PI {
             sweep -= std::f64::consts::TAU;
@@ -191,7 +198,8 @@ mod tests {
         let total: f64 = faces.iter().map(|f| ring_area(&f.ring).abs()).sum();
         // The faces make up the corner's area, between the two edges and the arc.
         let theta = 36.0f64.to_radians();
-        let spandrel = 9.0 * (1.0 / (theta / 2.0).tan() - (std::f64::consts::PI - theta) / 2.0);
+        let spandrel =
+            9.0 * (1.0 / portable::tan(theta / 2.0) - (std::f64::consts::PI - theta) / 2.0);
         assert!((total - spandrel).abs() < 0.3, "{total} against {spandrel}");
         for f in &faces {
             // No face is a long needle (the corner is a point where the arc touches an edge, so
