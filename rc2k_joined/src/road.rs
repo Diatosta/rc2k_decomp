@@ -892,6 +892,16 @@ fn row_height(profile: &Profile, k: usize) -> f64 {
     }
 }
 
+/// The height of row `k` of the backdrop's stack: the stage's dense layer and the crown it has
+/// over it at this end where it has a dense layer, else the wall's own rows.
+fn back_row_height(profile: &Profile, k: usize) -> f64 {
+    match &profile.dense {
+        Some(dense) if k == 0 => dense.height,
+        Some(dense) => dense.crown.get(k - 1).map_or(0.0, |c| c.1),
+        None => row_height(profile, k),
+    }
+}
+
 /// The least a wall's first row keeps of its own height when the crown above it is kept whole.
 const FOOT_LEAST_SHARE: f64 = 0.5;
 
@@ -1013,11 +1023,13 @@ impl<'a> Terrain<'a> {
         fixes: &'a Fixes,
     ) -> Self {
         let rows = |p: &Profile| {
-            if p.wall.is_some() {
+            let wall = if p.wall.is_some() {
                 1 + p.crown.len()
             } else {
                 1
-            }
+            };
+            // The backdrop's rows are the stack of the dense layer where the profile has one.
+            wall.max(p.dense.as_ref().map_or(1, |d| 1 + d.crown.len()))
         };
         // The land the stages have between their fence and the tree wall behind it, at the joins.
         let floor = [from, to]
@@ -1373,10 +1385,10 @@ impl<'a> Terrain<'a> {
             covered: false,
         });
         // The rows of the stack are as tall as the stages' faces are, scaled to the wall's height.
-        let stack_rows = |crown_share: f64| -> Vec<f64> {
+        let stack_of = |row_of: fn(&Profile, usize) -> f64, crown_share: f64| -> Vec<f64> {
             (0..self.wall_rows)
                 .map(|k| {
-                    let (a, b) = (row_height(self.from, k), row_height(self.to, k));
+                    let (a, b) = (row_of(self.from, k), row_of(self.to, k));
                     // A crown row only one end has is whole for the half of the road that is that end's
                     // and none after: shrinking it would leave a thin strip of its picture above the
                     // wall's top for the whole stretch between.
@@ -1393,9 +1405,10 @@ impl<'a> Terrain<'a> {
                 })
                 .collect()
         };
+        let stack_rows = |crown_share: f64| stack_of(row_height, crown_share);
         let rows = stack_rows(crown_share);
         // The backdrop is the tree wall wherever it stands: it keeps its crown behind a fence too.
-        let back_rows = stack_rows(1.0);
+        let back_rows = stack_of(back_row_height, 1.0);
         let wall_rises = row_rises(&rows, wall_tall);
         let mut up = foot;
         for (k, rise) in wall_rises.iter().enumerate() {
@@ -1422,7 +1435,16 @@ impl<'a> Terrain<'a> {
             f64::from(self.to.tree_wall()),
             later,
         );
-        let own_back_tall = (eased_tall * BACK_SCALE).max(BACK_LEAST) * trees;
+        // The backdrop is as tall as each stage's dense layer with its crown stands at that end (and
+        // never lower than the wall in front of it), or taller than the wall where the end has no
+        // dense layer.
+        let back_total = |p: &Profile| {
+            p.dense.as_ref().map_or_else(
+                || (eased_tall * BACK_SCALE).max(BACK_LEAST),
+                |d| (d.height + d.crown.iter().map(|c| c.1).sum::<f64>()).max(p.wall_total),
+            )
+        };
+        let own_back_tall = lerp(back_total(self.from), back_total(self.to), later) * trees;
         // The backdrop stands behind the road's end from the first metre, so that what lies beyond
         // is not seen through the stage's one layer of wall: as tall as the wall there, or as tall
         // as the least a backdrop is where a fence stands. It then grows to the road's own.
@@ -2033,11 +2055,18 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                 Band::Gap | Band::Floor => continue,
                 Band::Wall | Band::Back => match grid_sections[r][outer].fence {
                     Some(fence) => (fence, false, None),
+                    // The backdrop of a dense layer is laid in the layer's rows as the stage has them:
+                    // the layer, then the crown over it (a row the stage has none of has no face).
                     None if band == Band::Back
-                        && grid_sections[r][outer].row == 0
                         && let Some(layer) = dense_row =>
                     {
-                        (layer.style, false, Some(dominant))
+                        match grid_sections[r][outer].row {
+                            0 => (layer.style, false, Some(dominant)),
+                            row => match layer.crown.get(row - 1) {
+                                Some(crown) => (crown.0, false, None),
+                                None => continue,
+                            },
+                        }
                     }
                     None => {
                         // One kind of wall stands at any place: the nearer stage's whole
@@ -4935,6 +4964,8 @@ mod tests {
         p.dense = Some(Dense {
             style: dense,
             alternates: Vec::new(),
+            height: 12.0,
+            crown: Vec::new(),
         });
         let (image, from) = built(&p, &p, false);
         // Away from the joins the faces beyond the wall's gap are the dense layer's pictures...
@@ -4956,6 +4987,41 @@ mod tests {
             .filter(|f| away(f) && f.iter().all(|c| c[2].abs() > p.wall_left + BACK_GAP + 1.0))
             .collect();
         assert!(beyond.is_empty(), "{beyond:?}");
+    }
+
+    #[test]
+    fn a_backdrop_has_the_crown_rows_its_stage_stacks_over_the_dense_layer_and_no_others() {
+        let p = walled(31);
+        let style = |texture: u8| {
+            let mut s = p.terrain;
+            s.texture = texture;
+            s.template[1] = texture;
+            s
+        };
+        let crowned = |crown: Vec<(Style, f64)>| {
+            let mut q = p.clone();
+            q.dense = Some(Dense {
+                style: style(77),
+                alternates: Vec::new(),
+                height: 9.0,
+                crown,
+            });
+            q
+        };
+        let away = |f: &[[f64; 3]; 4]| (1200.0..1300.0).contains(&f[0][0]);
+        let back = |f: &[[f64; 3]; 4]| f.iter().all(|c| c[2].abs() > p.wall_left + BACK_GAP - 1.0);
+        let count = |q: &Profile, texture: u8| {
+            let (image, from) = built(q, q, false);
+            faces_of(&image, from, texture)
+                .iter()
+                .filter(|f| away(f) && back(f))
+                .count()
+        };
+        let two = crowned(vec![(style(78), 4.5)]);
+        let one = crowned(Vec::new());
+        assert!(count(&two, 78) > 0, "the crown row is laid over the layer");
+        assert_eq!(count(&one, 78), 0, "an end with one row has no second");
+        assert!(count(&one, 77) > 0);
     }
 
     #[test]
