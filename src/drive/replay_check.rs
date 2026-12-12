@@ -81,6 +81,9 @@ pub fn note(race: &Race) -> Result<(), BadInput> {
         .take(cars)
         .enumerate()
     {
+        // All the kept fields, the viewer's too: a played-back race's line differs from its
+        // recording's in those (`VIEWERS`), and the recorded comparisons of the replay round hold
+        // these hashes.
         let h = hash(kept_car.iter().copied());
         let speed = block.local_velocity.at(2); // the car's speed
         let gear = block.gear;
@@ -108,6 +111,9 @@ pub(super) fn compare_frame(race: &Race) -> Result<(), BadInput> {
     }
     let live = crate::drive::replay_state::gather(&race.car_blocks().cars, &race.shared.work());
     let mut differing = 0;
+    // The frame at clock 0 is the start state before any step of ours: it is counted but not
+    // detailed, so the budget is for frames that went through our physics.
+    let detailed = clock > 0;
     for (piece, offset, n) in start_layout() {
         let ours: &[u32] = match piece {
             StartPiece::Car(k) => &live.cars[k as usize],
@@ -120,7 +126,7 @@ pub(super) fn compare_frame(race: &Race) -> Result<(), BadInput> {
                 continue;
             }
             differing += 1;
-            if DETAILED.fetch_add(1, Relaxed) < DETAILS {
+            if detailed && DETAILED.fetch_add(1, Relaxed) < DETAILS {
                 crate::program_log::log(&format!(
                     "replay check: clock {clock}: {} +{:#x}: ours {now:08x} ({}), recorded {kept:08x} ({})",
                     piece_name(piece),

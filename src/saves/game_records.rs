@@ -58,7 +58,10 @@ pub fn active() -> PlaySet {
 /// How many holder words the stage tables' records have in all.
 fn holder_count(o: Owners<'static>) -> usize {
     let stages = &o.system.records().stage_tables();
-    crate::menu::set_up_front_end::record_tables(o.system)
+    o.system
+        .records()
+        .stage_tables()
+        .made_up_tables()
         .iter()
         .map(|t| t.rows(stages).len() * HOLDER_WORDS.len())
         .sum()
@@ -76,7 +79,7 @@ fn capture(o: Owners<'static>) -> Result<Snapshot, BadInput> {
     }
     let stages = &o.system.records().stage_tables();
     let mut holders = Vec::with_capacity(holder_count(o));
-    for table in crate::menu::set_up_front_end::record_tables(o.system) {
+    for table in o.system.records().stage_tables().made_up_tables() {
         for record in table.rows(stages) {
             let words = record.to_words();
             holders.extend(HOLDER_WORDS.map(|w| words[w]));
@@ -110,7 +113,7 @@ fn restore(o: Owners<'static>, records: &Snapshot) -> Result<(), BadInput> {
         o.saves.rally_times.set_table_bytes(rally, bytes);
     }
     // The tables are read before the tables' store is borrowed to write: reading them borrows it.
-    let record_tables = crate::menu::set_up_front_end::record_tables(o.system);
+    let record_tables = o.system.records().stage_tables().made_up_tables();
     let mut stages = o.system.records().stage_tables_mut();
     let mut words = records.holders.iter();
     for table in record_tables {
@@ -133,8 +136,8 @@ fn make_up(o: Owners<'static>) -> Result<(), Refused> {
     blank.rally_times.fill(0);
     blank.holders.fill(0);
     restore(o, &blank)?;
-    crate::menu::set_up_front_end::make_up_best_times(o)?;
-    crate::menu::set_up_front_end::make_up_stage_records(o)
+    crate::saves::make_up_records::make_up_best_times(o)?;
+    crate::saves::make_up_records::make_up_stage_records(o)
 }
 
 fn of_file(set: &PlaySet, records: &Snapshot) -> GameRecords {

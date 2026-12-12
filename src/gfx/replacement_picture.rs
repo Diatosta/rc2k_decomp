@@ -224,7 +224,7 @@ fn mod_label(path: &[u8]) -> Option<String> {
     let holder = overlay.holder(unprefixed(path))?;
     Some(rc2k_core::gfx::picture_loss::label(
         holder.as_str(),
-        &crate::error_dialog::file_name(path),
+        &rc2k_core::files::paths::shown_file_name(path),
     ))
 }
 
@@ -269,7 +269,7 @@ fn original_picture_size(original: &[u8]) -> Result<Option<(u32, u32)>, Refused>
 }
 
 fn damaged(path: &[u8], why: &str) -> Result<Option<Replaced>, Refused> {
-    let name = crate::error_dialog::file_name(path);
+    let name = rc2k_core::files::paths::shown_file_name(path);
     crate::program_log::log(&format!("gfx: the picture {name} cannot be used: {why}"));
     match mod_label(path) {
         // A mod's picture: the notice names the mod, so that the player can switch it off.

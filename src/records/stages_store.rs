@@ -928,6 +928,18 @@ impl StageTables {
     pub fn event_table(&self, k: usize) -> RecordTable {
         RecordTable::Event(k)
     }
+
+    /// The record tables that get made-up records: the championship's and the twelve events'.
+    pub fn made_up_tables(&self) -> [RecordTable; 13] {
+        let mut all = [self.championship(); 13];
+        for (n, k) in [5, 4, 3, 2, 1, 0, 6, 7, 8, 9, 10, 11]
+            .into_iter()
+            .enumerate()
+        {
+            all[n + 1] = self.event_table(k);
+        }
+        all
+    }
 }
 
 /// A table of records: the championship's or one of the twelve events'.
