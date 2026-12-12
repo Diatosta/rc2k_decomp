@@ -197,6 +197,9 @@ if bpy:
         if keys and "dent" in keys.key_blocks and key_value is not None:
             saved = keys.key_blocks["dent"].value
             keys.key_blocks["dent"].value = key_value
+            # The key's new value reaches the evaluated mesh only once the depsgraph is updated.
+            bpy.context.view_layer.update()
+            depsgraph = bpy.context.evaluated_depsgraph_get()
         mesh = obj.evaluated_get(depsgraph).to_mesh()
         uv = mesh.uv_layers.active
         world = obj.matrix_world
@@ -218,6 +221,7 @@ if bpy:
         obj.evaluated_get(depsgraph).to_mesh_clear()
         if saved is not None:
             keys.key_blocks["dent"].value = saved
+            bpy.context.view_layer.update()
         return points, faces
 
     def merged(parts):

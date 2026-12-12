@@ -39,6 +39,7 @@
     remote.py steer N|off                the computer driver's steering word forced (-512 .. 511: a car put on a kerb at an angle), or given back
     remote.py drive on|off               the game's computer driver at the player's wheel, or not
     remote.py speed N                    the game's clock speed, 1 to 16 times the wall clock (the debug window's game speed)
+    remote.py hurt [SHARE]               the viewed car hurt: its four parts that fall when hit come off and its eight dent marks are put at SHARE (0 to 1, default 0.8)
     remote.py teleport N                 the first player's car put on checkpoint N (the debug window's teleport)
     remote.py debugui                    the debug window shown or hidden (Ctrl+F11)
     remote.py editor MOD MODE TARGET     the stage editor opened on a mode of a mod and a target its program builds the course of, from any menu
@@ -579,6 +580,8 @@ def main():
         print(ask('drive ' + rest[0]))
     elif command == 'speed' and len(rest) == 1:
         print(ask('speed ' + rest[0]))
+    elif command == 'hurt' and len(rest) <= 1:
+        print(ask('hurt ' + ' '.join(rest)))
     elif command == 'teleport' and len(rest) == 1:
         print(ask('teleport ' + rest[0]))
     elif command == 'wait':

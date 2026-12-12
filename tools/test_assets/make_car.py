@@ -129,7 +129,7 @@ def main():
         ("front_bumper", skin, lambda bm: box(bm, (0, -1.95, 0.45), (1.7, 0.3, 0.3))),
         ("bonnet", skin, lambda bm: box(bm, (0, -1.1, 0.85), (1.5, 1.2, 0.15))),
         ("rear_bumper", skin, lambda bm: box(bm, (0, 1.95, 0.45), (1.7, 0.3, 0.3))),
-        ("spoiler", rubber, lambda bm: box(bm, (0, 1.75, 1.15), (1.5, 0.3, 0.08))),
+        ("spoiler", rubber, lambda bm: box(bm, (0, 1.75, 0.88), (1.5, 0.3, 0.08))),
         ("lamps", skin, lambda bm: box(bm, (0, -1.85, 0.7), (1.5, 0.1, 0.12))),
         ("mirror_a", skin, lambda bm: box(bm, (-0.85, -0.35, 0.95), (0.12, 0.1, 0.1))),
         ("mirror_b", skin, lambda bm: box(bm, (0.85, -0.35, 0.95), (0.12, 0.1, 0.1))),
@@ -140,13 +140,15 @@ def main():
         obj = build(name, fill, mat)
         unwrap(obj)
         objects[name] = obj
-    # The crumpled shape: the front end pushed back and in.
+    # The crumpled shape: both ends pushed in and down.
     body = objects["body"]
     body.shape_key_add(name="Basis")
     dent = body.shape_key_add(name="dent")
     for point, v in zip(dent.data, body.data.vertices):
         if v.co.y < -1.0:
-            point.co = (v.co.x * 0.8, v.co.y + 0.5, v.co.z - 0.15)
+            point.co = (v.co.x * 0.5, v.co.y + 0.8, v.co.z - 0.3)
+        elif v.co.y > 1.0:
+            point.co = (v.co.x * 0.5, v.co.y - 0.8, v.co.z - 0.3)
     bpy.context.scene.collection["rc2k_name"] = "Box Racer"
     bpy.context.scene.collection["rc2k_base"] = 3
     bpy.ops.object.select_all(action="DESELECT")
