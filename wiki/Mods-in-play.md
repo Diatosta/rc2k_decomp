@@ -68,7 +68,7 @@ from the last of six: the rally's last stage is raced like a level's sixth, so a
 whose course a program builds is, one race fought from the back of the field up the whole field. Its stage times are
 kept as the six-stage rally's are (six tables of times, the unused ones empty and never shown); a rally changed to
 another number of stages starts with fresh records. `var/rc2k_mods.toml` is written as version 4 when a rally
-of two to five stages is in it (version 3, as before, for the rest); older programs refuse a version 4 file.
+of two to five stages is in it (version 3 for the rest); older programs refuse a version 4 file.
 
 ### A rally whose course a program builds
 
@@ -135,7 +135,7 @@ from the game's records of the same stages.
   time means: course files and stages, edit lists and sections, the data tables (`files/a/textinfo`, car
   files, `rallies/`, `stages/` data), the car and scenery models, and the programs that build courses. A
   change to pictures, sounds, tunes, films, maps, language texts, menu models, the pictures a mod adds,
-  its interface programs or the stage editor's reference pictures (kept on the player's machine and not in a mod; the old `views.toml` of an older version is in no fingerprint) keeps the records. (The network's "same mod" check and replays still use the
+  its interface programs or the stage editor's reference pictures (kept on the player's machine and not in a mod) keeps the records. (The network's "same mod" check and replays still use the
   fingerprint of all the files that change play.)
 - A rally whose race files changed starts with fresh made-up records, as the game does at its first run.
   The log says so: `mods: no records of the rally sample_rally:mixed for this version of its mod (the

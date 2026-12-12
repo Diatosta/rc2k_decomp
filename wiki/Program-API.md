@@ -35,7 +35,6 @@ parameters, is refused when it is loaded, naming the import.
 | `progress(done: i32, total: i32) -> i32` | 0, or 1 when the player cancelled | Moves the loading bar. On 1 the module should return soon. |
 | `fail(ptr: i32, len: i32) -> i32` | 0 | The reason the module is about to give up with; the game shows it when the call answers a failure. |
 | `query(topic: i32, version: i32, args_ptr: i32, args_len: i32, dst_ptr: i32, dst_len: i32) -> i32` | the answer's length | Api 2. A read-only answer from the game, copied into the module's memory as a block. The topics are on [Interface programs](Program-interface) and [Editor modes](Program-editor-modes). |
-
 | `store_get(key_ptr: i32, key_len: i32, dst_ptr: i32, dst_len: i32) -> i32` | the value's length | Api 2, interface programs. A key of the mod's own store, copied to `dst`; `NotFound` for a key that is not there. See [the store](Program-interface#the-programs-own-store). |
 | `store_put(key_ptr: i32, key_len: i32, value_ptr: i32, value_len: i32) -> i32` | 0 | Api 2, interface programs. Sets a key of the store; the write stays only if the handler ends well. |
 | `store_delete(key_ptr: i32, key_len: i32) -> i32` | 0 | Api 2, interface programs. Takes a key away (one that is not there is fine). |

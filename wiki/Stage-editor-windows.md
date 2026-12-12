@@ -1,0 +1,330 @@
+# Stage editor: the windows and the keys
+
+*Category: [Modding](Modding)*
+
+The editor's windows (the Item panel, the shelf, the status bar, workspaces, the outliner, the Rallies window, the next-step strip and the test drive) and the Blender-style keys. Part of the manual of the [stage editor](Stage-editor).
+
+## The windows
+
+The editor lays its windows out as Blender does, inside the game's window (800 by 600 as well as wide ones):
+
+### The item panel
+
+- **The Item panel on the right** (N shows and hides it). Its top does not scroll: a **header** of two lines, what is open
+  ("Stage 73", a stage of a mod with the mod and the stage it looks like, or the target of a mod's mode such as "wales_fwd - Connected rally
+  joins") with an "unsaved *" mark, and what is selected ("Face 1599", "3 faces selected", "Corner: point 12", "Road line 1: point 2 of 3", "Wall line 1 (not applied):
+  no point chosen"); hovering the header tells what has been edited so far (faces taken away, points moved, faces and points added, looks and lights
+  changed, and the open mode's entries). Under it is the **action row of the tool that is up**, so what ends the task is in reach however far the
+  body is scrolled: with Move, "Take away" ("Delete" in a mod's mode, "Put back" when they are all away) and "Hide"; with New face,
+  "Make the face (Enter)", "Last corner back" and "Clear"; with Lines, "Apply (Enter)" and "Take the line away", with what is wrong with the line (or that it
+  is not applied) under them. With a line being edited **tabs** come next, each scrolling on its own: a road line has **Point** (the chosen points: bend radius, square corner, split, height, reach, a side road, the Junctions row, the buttons that start a section or make a ford, the Point box button), **Section** (only where a section starts at the chosen point), **Line** (the tool's options, the road's looks and widths) and **Ford** (only where a ford is); a wall line has Point, **Look** (the presets), **Wall** (the settings by hand) and **Along the road**; a line of poles has Point, **Poles** and Along the road; a stream line has Point and **Stream** (its widths, depth, bank, sink and pictures). The tab chosen is kept for the kind of line; a tab the chosen point does not have is left for the first one, and comes back when the point has it again. Without a line, or with another tool, the body scrolls (one scroll: the texture grid is the Textures window's) in a fixed order: **the
+  tool's options** ("Tool: Lines", "Tool: Move" ...), the selection ("Item", for the Move, New face and New object tools: its
+  coordinates, typed in place: for one corner its x, y (up) and z, for several corners their centre (a change moves them all by it); several selected faces have no one position, so the section only says how many they are.
+  A value is taken when the field is left (Enter, Tab or a click elsewhere) and is one step of the session, with undo),
+  "Face" (what the picked face is, and its switches: solid wall,
+  the car does not drive on it, wet surface, on the selected faces, each with a tooltip saying what it does (a solid wall is
+  an invisible wall at the face's edges; a wet surface gives the wheels the grip of wet ground whatever the texture, the
+  face's looks do not change)), "Picture", "Light" (below), a mod's own sections, "Textures" (the picked face's pictures and the button that opens the
+  [texture browser](Stage-editor#the-texture-browser), which has a window of its own), and the stage of a mod with the new stage form. With several faces selected the panel says how many, and what is changed there changes all of
+  them as one step of undo: taking them away or putting them back (all away: put back; else the ones still there are taken
+  away), a switch (one the faces differ in is marked "mixed", and a click sets it on all of them), and a texture clicked in
+  the browser (the faces' places are not typed).
+
+### The shelf, the status bar and the rest
+
+- **The tool shelf on the left** (T shows and hides it) is a short bar that never scrolls and groups that fold. The bar: the tools as
+  buttons (Move, Face, Object, Lines, Sculpt, keys 1 to 5 in their tooltips; the one that is up is lit), then **Save** (marked "*" while there are unsaved edits), **Undo** and **Redo**, then **Help** and **Close**.
+  Under it the groups, each opened and folded with its header, in this order: **Stage and mod** (Sections, Stage details, the Textures, Objects and Outliner windows, Rallies, the mod's name and New stage: the stage's own menu, so it comes first), **Mod modes** (the modes the mods offer, and the open one's tools and commands, when there are any), **Workspaces** (see [Workspaces](#workspaces)), **Edit** (Show hidden, the merges, Copy picture;
+  taking faces away and hiding them are in the Item panel's action row), **View** (the faces taken away and their list, wireframe, gaps, overlaps, a mode's overlays),
+  **Camera** (behind the car, place the car, the whole stage, the map window, the views along an axis; its **Camera numbers** fold, closed at first, holds the camera's speed and place, copy and go to a view),
+  **Reference pictures** (closed at first), and **Interface** (closed at first: the size and the **Reset the windows** button, see [Size of the interface, compact mode](#size-of-the-interface-and-compact-mode) and [Where the windows stand](#where-the-windows-stand)). A button whose label and key do not fit the shelf's width
+  shows the key in its tooltip instead, so no label is cut.
+- **Undo and redo** (Ctrl+Z, Ctrl+Y, the shelf's buttons, the Sections window's buttons) keep one timeline: the stage's
+  edits, the Sections window's changes, an object kind's properties, an open mod mode's document and the road line's Apply
+  are taken back one step at a time in the reverse of the order they were made, and done again in that order, whatever
+  window has the focus. The status line says what was undone ("undone: ..." / "done again: ...").
+- **The status bar along the bottom**: the last thing said (a step's own words stay: the scene being made again after it
+  does not replace them), a refusal in red, "unsaved *" at its right while edits are
+  not saved. A line too long for the bar is cut with dots: hover it for the whole text. A click on it opens the
+  **Messages window**, the last 60 things said, newest first, each with its time of day (refusals in red).
+  A refusal is also shown for four
+  seconds in a box beside the mouse, and when it is about a line (an Apply that is refused) the line's points are ringed
+  in red in the view. Sizes of files saved go to the log, not the line. Under it are the keys of the tool that is up, on one line. At the right of that line, in every tool, the
+  **place under the mouse**: its x and z and its **height** in metres (the surface the mouse is over, not a panel); in the Lines
+  tool with one point of the road line chosen, also that point's height (marked "fixed" when it is typed), the road's width
+  there, how far along the road it is and its sidewalks.
+- **A mod's modes work only on that mod's courses**: the shelf's "Mod modes" lists every mode the mods in force have, and
+  a mode (the connected rally's join editor) can be opened on a course its mod's program built, or on a stage of its own mod; on
+  any other stage it is greyed out and says so on hover. The help's mode topics list the modes of the course only.
+- **What cannot work here is greyed out, with the reason on hover**, not refused after the click: the Sections and Stage details buttons of a course a mod's program builds (its looks and page are those of the stages it joins), the Lines tool's "the road" on a
+  stage not made with New stage (or one that has its road line already), the Sculpt tool in a mode that does not take the editor's moves, Save
+  while a mode's document cannot be written, the mode switches that are blocked by an open
+  mode's unsaved entries, "Add it as a texture" with no texture chosen or on a stage of the game, "Create the stage in the mod"
+  with no name, and in the Sections window a mod kept in an archive, a mod's sections while changes are unsaved, and the buttons
+  that start a new mod with no (or a taken) name. The refusals stay for the keys that do the same.
+- **The mode at the top right of the view**: "Picking: faces (Tab for corners)".
+- **The help window** (F1, or the shelf's Help button; it opens on the topic of the tool that is up): the steps of "How to", the tools (New objects, Lines, walls and presets, roads and junctions), the keys and the gamepad as topics of a list, each in short points (the keys in a table of key and what it does), and a topic for each mod mode with its tools and commands.
+
+The Tools panel shows the camera's place and the way it looks, live every frame as the camera flies ("View (x y z yaw pitch)": metres, then yaw and pitch in degrees, yaw 0 looking along +z). **Copy view** puts those five numbers on the clipboard; **Go to view** puts the camera at the view typed or pasted in the field above it (the clipboard's, when the field is empty), so a view someone shares can be reproduced exactly. `tools/remote.py editorcam "x y z yaw pitch"` does the same from a test.
+
+The windows keep to the size of the game's window: they start inside it, and a window dragged past an edge stops at the edge (it never shows outside, and does not jump back when it is let go); when the game's window was made smaller since, a window found outside it is brought inside and one larger than it is cut to it, and a display of another size puts them at their first places. Drag a window by its title to move it, and its edge to size it; the places
+are remembered with the debug window's own (`var/imgui.ini`). Each of the three has a close button, and N, T and F1 bring them back.
+
+1. **Open it.** Press Enter on the "stage editor" row of the advanced options ([Opening it](Stage-editor#opening-it)) for the list of
+   stages (the game's, then those of the mods in force, then "new stage") and choose one.
+2. **Fly.** W A S D, E up, Q down, Shift four times faster; the keypad + and - change the speed (shown in the panel); the mouse wheel moves the camera forward and back along the view, a step a notch scaled by the speed; hold the right mouse button and move the mouse to turn.
+3. **The whole stage.** M (or the button) shows every face of the stage at once from above; a click on the map puts the camera there; M again goes back to the camera.
+4. **Pick.** Click a face: the Item panel says what it is. A click without Shift or Ctrl picks that one item and lets go of the others (a face, or in corner mode a corner), Shift+click adds to the selection, dragging a box chooses every face inside it that faces the camera and is not hidden behind other faces; picking corners, a box picks every corner place inside it, those at a face's surface and those up to a metre behind it (Shift+drag adds the places not picked yet, Ctrl+drag takes places away, a plain drag starts the picks again; Escape or a right click gives the box up), the box (dragged any way) is drawn as a faint fill with a white line in a thin dark rim, and stays a moment, fading, after it is let go; Alt+click again at the same place picks the next face under the cursor, Tab switches between picking faces and corners. **Ctrl+click picks a row** (as Blender's "pick shortest path"): with a face picked, Ctrl+click another face picks every face on the shortest way between the two over the edges faces share (the way is the one whose faces' centres lie nearest; faces taken away and hidden ones are not on it); with a corner picked, in corner mode, Ctrl+click another corner picks every corner on the shortest way between them along the edges of the faces. Shift+Ctrl+click adds the row to what is picked instead of replacing it. Nothing is picked, and the status line says why, when no row of shared edges joins the two (or no face or corner is under the click). **A face taken away is never picked** by a click, a box, Alt+click or a Ctrl+click row: it stays in the view as a faint outline while "Faces taken away" is ticked, and what lies behind it is picked as if it were not there. To pick one (to see what it is, or to bring it back) use the **Faces taken away** group of the [outliner](#the-outliner) (F4; the **Taken away (n)** button under that tick opens it): a click on a face picks it, and Put back (Del) brings it back (in a mod's mode, whose Delete makes an entry of the document, the face was taken away by the build, and its entry is deleted, from the outliner's group of entries, to bring it back). When the course is rebuilt (a mod's program run again), the picks of a face the rebuild has taken away or dropped are let go, so that no outline or panel is left of it.
+5. **Take away.** With a face picked, Del (or the button) takes it away and puts it back. A stage whose every drawn face is taken away is still shown and edited (the car is not stepped while there is no ground, and the log says so); Apply of a road line builds the stage again from the lines.
+6. **Move.** Drag an axis of the handle, or nudge with the arrow keys and Page Up / Down (Shift: ten steps).
+7. **Add a face.** Pick the New face tool, choose a texture, click the ground for each corner round the edge, then click the
+   first corner again to close the face (or press Enter or "Make the face"; three corners make a triangle). The status bar
+   says what each click did, or why it was refused.
+   **Add a wall.** Pick the Lines tool (4), click the ground along the wall point after point, choose its picture and
+   whether it is a Fence, a Wall, Stands or a Tree wall, and press Enter (Apply): see [Lines](Stage-editor-lines#lines).
+   **Put an object.** Pick the New object tool (3), choose an object from the game's in its list, set the turn, click the ground: see [New objects](Stage-editor#new-objects).
+   In the New face tool a drag draws a box that chooses faces (the first lends its lights); only clicks add corners, as their order is the shape. Undo takes the face away whole.
+8. **Textures.** In the Textures window (K) click a texture to put it on the selected faces (and to use it for new faces).
+9. **Save.** Name the mod (on the tool shelf) and press Save (Ctrl+S).
+    **Place the car.** P enters place mode (the status bar and the top right of the view say so; the shelf's button does the same), a click on the ground or the road puts the car there, then leaves place mode. P again or Escape leaves it without placing. See [Placing the car](Stage-editor#placing-the-car).
+10. **New stage.** Choose "new stage" in the list, name it in the form and create it.
+11. **Put it in a rally.** (A stage of a mod appears in the menus only through a rally file of the mod.) Open the **Rallies** window (the shelf's Stage and mod group, or Ctrl+Space and "Rallies") and add the stage to a rally of the mod: see [Rallies](#rallies).
+12. **Try it.** **Test drive** (F9, the shelf's File group, or step 6 of the [next-step strip](#the-next-step-strip)) saves the stage and races it as a time trial; Escape comes back ([Test drive](#test-drive)).
+13. **Race it.** A mod's stage is raced through a rally of the mod, not on its own: save the stage, make a rally with it in the Rallies window (step 11), close the editor (Esc), and choose the rally in the stage choice (a mod the editor made is switched on already).
+
+### Size of the interface and compact mode
+
+The shelf's **Interface** group (folded at first) sets how large the editor's text and windows are. The windows are laid out in
+multiples of the text's height, so they grow with it.
+
+- **Size** is a slider from 0.5x to 4x (moved in steps of 0.05; it takes effect when the slider is let go, so the windows do not
+  change under the mouse). **Ctrl+plus**, **Ctrl+minus** (the number row's or the keypad's) change it by 0.1, **Ctrl+0** gives 1x back.
+- **Follow the window's height** (on at first): the text's size is the window's height over 720 pixels (never under 0.7), as the
+  game's menus do, and Size multiplies it. A 2560 by 1440 window shows text twice as large as an 800 by 600 one does, so on a very
+  wide window (5120 by 1440) the panels are wide at 1x; lower Size to give the view more room, or switch Follow off to have Size
+  alone decide, 1x being 13 pixels. The text is drawn again at its new size from its outlines, not stretched.
+- **Compact** tightens the space between the controls and the windows' padding, and shows each grey help note as a "(?)" mark whose
+  hover has the note and its explanation, so a panel shows more at once.
+
+The settings are the editor's own and are kept in `var/rc2k_editor_ui.toml` (`format = 1`, `scale`, `follow_height`, `compact`, and the
+[tour](#the-first-run-tour)'s `tour_seen` and the [second view](Stage-editor#the-second-view)'s `inset`, `inset_corner` and `inset_share`, and `point_box_open`, whether the [box at the chosen road point](Stage-editor-lines#the-box-at-the-chosen-point) is open, `windows_open`, the editor's windows that are open, `shelf_open`, the shelf's groups that are unfolded, `bands_open`, the bands of looks of the Item panel and the point box that are unfolded, and `last_stage_mod`, the mod the new-stage form last put a stage into):
+
+<!-- example: editor_ui -->
+```toml
+format = 1
+scale = 1.0
+follow_height = true
+compact = false
+tour_seen = false
+inset = true
+inset_corner = "top-right"   # top-left, top-right, bottom-left or bottom-right
+inset_share = 0.3            # the picture's width as a share of the free part of the view, 0.15 to 0.6
+point_box_open = false       # the box at the chosen road point: false is a small tab, true the open box
+windows_open = ["item", "browser", "shelf"]   # the windows left open: item, browser, shelf, help, outliner, sections, details, messages, paint, junctions, rallies, objects
+shelf_open = ["Mod modes", "Workspaces", "Edit", "View", "Camera", "Stage and mod"]   # the shelf's groups left unfolded (also "Camera numbers", "Reference pictures", "Interface")
+bands_open = ["line Road", "line Verge", "section Road", "box Picture turn"]   # the bands of looks left unfolded: "line" or "section" then Road, Verge, Sidewalk or Ground, and "box Picture turn"
+last_stage_mod = "my-mod"    # the mod the new-stage form opens on (a mod id)
+```
+
+A file that cannot be read is refused with its reason on the Interface group, the first settings stand and the file is not written over.
+The editor remembers which of its windows (the Item panel, the texture browser, the tool shelf, help, the outliner, Sections, Stage details, Messages, the paint window, the Objects window, the Item panel's Junctions row) are open and which of the shelf's groups are unfolded: they come back as they were left, each change being written at once (the second view and the overview map keep theirs the same way). A workspace put on still sets the windows it names. A file without these keys has the windows of a first run.
+The other windows of the debug UI keep their own size while the editor is closed.
+
+### Where the windows stand
+
+The panels are opaque. At a first run (and after **Reset the windows**) no window covers another: the Tools shelf is at the left and the Item panel at the right; the Textures (or Objects) window is docked under the view between them; the **Outliner** is at the top left of the view, right of the shelf; Sections, Stage details and Rallies open **centred in the view** between the panels, beside the Outliner's column when the view is wide enough for both, each a title bar lower and to the right of the one before so that none hides another's title. The Junctions palette is not a window: it is a fold-out row of the Item panel's Point tab (the command "Junctions row" folds and opens it). **Reset the windows** (the Interface group's button, or the command palette, Ctrl+Space) puts every window back at its first place and size; a window you have moved stays where you put it otherwise.
+
+The places are **remembered**. A window opens at those first places until you move or resize it; from then on it comes back where you left it, in this session and after a restart (the Item panel, the shelf, Textures, Objects, help, Sections, Stage details, the Outliner, Rallies, the Map window and Messages). They are kept in `var/rc2k_editor_ui.toml` as `[[window_place]]` entries (`window`, `x`, `y`, `width`, `height`, in pixels), written when you let go of the window; a file with an unknown window name, a repeated one or a figure that is not a sensible size is refused with its reason. When the display is smaller than it was, a remembered window is brought back inside it (and cut to it if larger), so it never opens off the screen. **Reset the windows** forgets every remembered place, so all the windows open at their first places again.
+
+### Workspaces
+
+A workspace is a named layout of the editor that one key puts on: the tool that is up, the view the camera looks along
+(perspective, or orthographic along an axis), the overlays (wireframe, gaps, overlaps), which of the Item panel, the tool shelf
+and the texture browser are shown, and whether the reference picture of that view is shown. What a workspace does not say is left
+as it is. Three come with the editor, on the keys **F5**, **F6** and **F7**:
+
+| Workspace | Puts on |
+| --- | --- |
+| Dress (F5) | Move tool, perspective, the Item panel and the textures strip, the shelf away, no overlays |
+| Road (F6) | Lines tool, the Top view, the Item panel and the shelf, no texture strip, the Top view's reference picture shown (when the stage has one), no overlays |
+| Check (F7) | Move tool, the gaps and the overlaps drawn, the Item panel and the shelf, no texture strip |
+
+The shelf's **Workspaces** group lists them as buttons (the one the editor is laid out as is lit; hovering says what each puts on).
+**Save layout** keeps the editor as it is now under the name typed above it, with a key (F5 to F8, or none) chosen beside it: a name
+that is in use is saved over ("Save over it"), a name of a built-in one stands in its place, and a key another layout has is taken from it.
+The **x** beside a saved layout takes it away (for a built-in's name, that gives the built-in back). The Sculpt tool is left out
+where the editor would grey its button (a course a mod's program builds), and the line after a workspace says so. F5 to F8 do not act
+while a grab, a drag or a turn is in progress, and a mod's tool or command may not take them. Workspaces work in the join editor and
+every other mode, as they only set what the editor itself keeps.
+
+The saved ones are in `var/rc2k_editor_workspaces.toml`, a versioned file that is also written by hand:
+
+<!-- example: workspaces -->
+```toml
+format = 1
+
+[[workspace]]
+name = "Walls"
+key = 8                # F5 to F8
+tool = "lines"         # move, face, object, lines, sculpt
+view = "perspective"   # perspective, front, back, right, left, top, bottom
+gaps = true            # wireframe, gaps, overlaps: the overlays
+item = true            # item, shelf, browser: the windows
+browser = false
+reference = false      # the reference picture of the view
+```
+
+Every field but `name` may be left out. A file with an unknown field or value, a name used twice (case does not tell names apart),
+a name that is blank, has a space at either end, a control character or more than 24 characters, a key that is not 5 to 8 or given to two layouts, more than 32 layouts, a file over 64 KB, or another `format` is refused with the line and the reason:
+the saved layouts are then none, the built-in three work, and the file is not written over until it is fixed or deleted.
+
+### The first-run tour
+
+The first time an editor opens (and not again while the program runs, whichever stage is opened next), three short notes appear
+one at a time, each beside the control it is about with a line to it: **Fly** (the camera's keys), **Pick** (click a face; the Item
+panel says what it is) and **Save** (the shelf's Save button, which puts the edits into the mod named at the foot of the shelf).
+**Next** goes on (the last note's button is **Done**); the note's **x** closes it and the tour for now, and it comes back the next
+time the program opens an editor; **Don't show again** (and Done, at the end) keeps `tour_seen = true` in the interface settings
+above, so the tour does not come again. **Show the tour again** at the foot of the help window's list of topics (F1) brings it back
+from its first note. A mod's mode (the connected rally's joins) has the same tour, since the notes are about the editor's own controls.
+A copy of the game used by scripts that click in the editor should have `tour_seen = true` in that file, or the first note is in the way.
+
+### The outliner
+
+**F4**, or the shelf's **Outliner** button, opens one window that lists everything you have made, in groups, each with its
+count in its header:
+
+| Group | What is in it | Click | Eye |
+| --- | --- | --- | --- |
+| Lines | the road, wall and pole lines, with their points and the faces each made, and "not applied" for one not yet applied | chooses the line (the Lines tool comes up) and takes the camera to it | hides the faces it made |
+| Objects | the objects you put (not those a line made) | picks it and takes the camera to it | hides it |
+| Sections | the stage's sections | opens the Sections window on it and takes the camera to its checkpoint | none |
+| Reference pictures | one per side | goes to that side's orthographic view, at the picture | the picture's own "shown" tick |
+| Faces taken away | the faces you took away | picks the face (Put back, Del, brings it back) and takes the camera to it | hides its ghost |
+| the mode's entries | in a mod's mode (the connected rally's joins, say), the document's entries, one group for each kind of entry that made them ("Merge corners", "Delete a face", ...) | chooses the entry (Ctrl adds) and takes the camera to its place when it names one (a place field, or a face named by its `centre x y z`) | none |
+
+The **filter** box above the rows keeps the rows whose name has every word typed (case does not matter; a group's own name
+keeps the group whole); the groups are then all unfolded and say "3 of 12". A group's header folds it, and the eye at the left of a header
+hides or shows everything in the group at once. An eye shows a thing hidden by being struck out, and half open when only some of its
+faces are hidden. Hiding is of the view only (it edits nothing, and is the same as H on the faces); **Alt+H** shows everything hidden.
+An entry the build left out is red.
+
+The rows are drawn through a clipper, so a document with hundreds of entries (the Wales joins have over 300) or a stage with
+thousands of faces taken away is as quick as a short one. The window replaces three lists: the Lines tool's list of lines, the Entries list of a mode's
+Item panel, and the "Taken away (n)" list under the Tools panel; each is now one button that opens the outliner on its group. The chosen
+entry's fields, Go to and Delete stay in the Entries section. F4 is a key the editor keeps: a mod's tool or command may not take it.
+
+### Rallies
+
+The **Rallies** window (the shelf's Stage and mod group, or the command palette's "Rallies window"; it has no key of its own)
+makes the rallies of the mod named in the shelf's Mod box (a new rally starts with the stage being edited as its first stage, once the mod holds the stage, and with the name "*stage name* rally" in the name box, which is yours to type over: the id follows it until you type one), so a stage made here can be raced in a rally without writing
+a file by hand. It lists the mod's `rallies/` files (a file the game cannot read is red, and a hover says why), makes a new
+rally (a **name**, which the stage choice shows, and an **id**, which is the file's name and follows the name, cut at 24 characters, until it is typed; a typed id may be up to 48 characters),
+and opens one. A new rally starts with the stage being edited in its first slot, and **Make and save the rally** does both steps at once when that stage is saved in the mod (without it, the button only makes the rally, and the problem is told). An open rally shows its stages (up to six) in order by their names, with one row more, "(add a stage)", while there is room: the game's stages as their menu names (`21 Port Soderick`),
+a stage of the mod as `its folder name: its name` (`line-stage: Line Stage`) and a stage of another mod with that mod's id in front.
+
+- **Fill a slot.** Click a slot, or the "(add a stage)" row (it turns blue), then **Add this stage** (the stage being edited; greyed until the stage is saved in
+  the mod) or click a stage of the filtered list under it, which holds the game's 36 stages, the mod's own stages and the stages of the
+  mods in force; the filter takes words in any case. The "(add a stage)" row is then ready for the next pick.
+- **Reorder.** Drag a slot onto another to swap them, or use the slot's **up** and **down** buttons.
+- **Direction.** Each slot has a **forward / reverse** button: the stage is driven that way in the simulation (a stage of a rally of one to six
+  stages has its own direction, as `direction` in the [rally file](Mod-rallies-and-cars)).
+- **Arcade level.** Three fields under the name set the rivals of the rally's arcade level: **Rivals** (1 to 89), and the **pace of the first** and **of the last** computer driver on the grid (0.6 to 1.0, the last not above the first; the pair is set together). Blank is the game's level of the rally of the first stage; a value outside its limit is shown in red with the reason, and the rally cannot be saved until it is put right. They are the `[arcade]` table of the [rally file](Mod-rallies-and-cars#arcade-the-rivals-of-the-arcade-level).
+- **Remove** takes a stage out (the ones after it move up). **Delete the rally** asks first.
+- **Save the rally** writes `rallies/<id>.toml` in the mod (made, with its manifest, when it is not there; a mod the editor did not make
+  is asked about first, as the stage's Save does), whole or not at all. Before it, the text is read by the game's own rally reader, so
+  the editor never writes a rally the game refuses (it has no count rule of its own: how few stages a rally may have is the game's reader's); the reader's reason is shown in red and the button greys out: a count the reader refuses
+  (for example `a rally has 1 to 6 stages; this one has 0`), a name the menus cannot draw, a stage of the mod that is not saved in it yet, a stage of another mod that is not on.
+  The game sees the file when the editor is closed.
+
+A rally built by a course program or made of drives (the connected rally, say) is the mod author's: it is listed but not changed here.
+
+### The next-step strip
+
+On a stage of a mod a thin strip along the top of the view, between the shelf and the Item panel, lists the six jobs that make a stage that can be raced:
+**1 Road**, **2 Details**, **3 Map**, **4 Rally**, **5 Mod on**, **6 Test drive**. Each is a button that opens the right tool or window: 1 puts the Lines tool up, 2 and 3 open
+Stage details (the map is its "Make the map" button), 4 opens the Rallies window, 5 switches the mod on (when the editor is closed, as a mod the editor made is), 6 is the
+[test drive](#test-drive). A job that is done is green and ticked `[x]`, and the next one that is not is blue. What counts is what is saved in the mod: a main road applied
+(built), the stage's `stage.toml` setting a detail (a description with text, a length ...), the stage's own `map.sq`, a rally of the mod naming the stage, the mod on. The test
+drive is never ticked: it is done each time. **Fold** shortens the strip to a line saying the next step; **Hide** takes it away. The strip's state is kept in
+`var/rc2k_editor_ui.toml` (`steps_hidden`, `steps_folded` in `windows_open`); the shelf's Interface group has a **Next-step strip** tick and the command palette a
+"Next-step strip" command to bring it back.
+
+### Test drive
+
+**Test drive** (F9, the "6 Test drive" button of the strip, or the command palette) saves the stage, closes the editor, races the stage as a time trial and opens the editor
+again on it, at the camera and with the tool it had, when Escape leaves the race (Escape leaves at once, without the quit question; the undo history starts again from the
+saved stage). The car starts from the checkpoint nearest where the camera looks when that is within 60 m of the road, else from the start line. The race is the
+game's own on the saved files (a mod the editor made is switched on for it); it makes no record. It is refused with the reason for a stage not made yet, a mod that is
+switched off (press "5 Mod on") and a course a mod's program builds.
+
+## Blender-style keys
+
+The same words and keys as the join editor's.
+
+| Key | Does |
+| --- | --- |
+| Ctrl+Space | Opens the command palette (see [The command palette and the right-click menu](Stage-editor#the-command-palette-and-the-right-click-menu)) |
+| Right click (the mouse not moved) | Opens the menu of the selection's commands at the cursor; with the mouse moved the right button turns the camera |
+| F5, F6, F7, F8 | Put on the workspace on that key (Dress, Road, Check at first; see [Workspaces](#workspaces)) |
+| Ctrl+plus, Ctrl+minus, Ctrl+0 | The size of the editor's text and windows, and back to 1x (see [Size of the interface](#size-of-the-interface-and-compact-mode)) |
+| Tab | Switches between picking faces and picking corners; the mode is shown at the top right of the screen |
+| Esc (with nothing selected), the Close button, the window's own close, Back and Start together | Close the editor (the window's close then leaves the program too); with edits not saved, a small question asks first: Save (saves, then closes), Don't save (closes) or Cancel (stays; Esc is Cancel) |
+| Mouse wheel | Moves the camera forward and back along the view, a step a notch scaled by the flying speed |
+| Drag, Shift+drag, Ctrl+drag | A box: chooses the faces (corners) inside it that are not hidden; Shift adds, Ctrl takes away |
+| Click, Shift+click | Pick; Shift adds to the selection. Picking corners, a click takes the nearest corner of the face under the mouse |
+| Ctrl+click, Shift+Ctrl+click | Pick the row of faces (corners) from the one picked to the one clicked, over shared edges; Shift adds it to the picks |
+| G | Grabs the selection (the faces, or the corner) and moves it with the mouse, on a plane facing the camera |
+| X, Y, Z (while grabbing) | Lock the grab to that axis; the same key again lets it go |
+| Click or Enter (while grabbing) | Keeps the move: one step of the session, with undo |
+| Escape or right click (while grabbing) | Cancels the move |
+| H, Alt+H | Hide the picked faces from view (nothing is edited, so nothing is saved); show them again. A hidden face is not picked by a click, a box or Alt+click, nor by the tools that click on faces (new face and wall corners, placing the car): the point of hiding is to pick what is behind it. They are picked again once shown |
+| Z | Shows or hides the wireframe: the outlines of the faces within about 70 m of the camera (the faces taken away and the hidden ones are left out); drawn under the editor's windows, and not while the stage is loading again; also a checkbox in the panel |
+| V | Shows or hides the gaps in red: stretches of a face's edge that no other face covers, so the sky may show (an edge is covered by a flat face next to it, even one that leaves it steeply or is narrow, and by one lying over or under it within 1.5 m, which hides it from above; a slit, a hole and a face further away than that are marked); drawn under the windows too; also a checkbox in the panel |
+| B | Shows or hides the overlaps in magenta: faces lying on top of each other (the upper one filled, both outlined), which flicker in the game where they come close to each other (see Overlaps below); drawn under the windows too; also a checkbox in the panel, with the count of pairs over the whole stage, "Prev" and "Next" (also the comma and period keys, while the overlaps are shown) that put the camera at a pair and mark it in white, and "Pick overlapping faces" |
+| O | Shows or hides the overlays the open mod mode draws in the view (only while a mode that offers some is open; the tool shelf's View group lists them, each with a box of its own) |
+| Alt+click (again at the same place) | Picks the next face under the cursor |
+| N, T, F1 | Show or hide the Item panel, the tool shelf, the help window |
+| Ctrl+Y, Ctrl+Shift+Z | Redo |
+| Escape | Lets go of a box, a turn, a grab, a drag, a place mode, the line being edited; then, with faces or corners selected, the selection (the status line says Escape again closes the editor); with nothing selected it closes the editor |
+| [ and ] | With the Move tool: darkens / lightens the picked corners (or the corners of the selected faces) by the step |
+| L, Shift+L | With the Move tool: lays the picture from above / along the longest edge (the Picture section's buttons) |
+| , and . | With the Move tool: turns the picture left / right (while the overlaps are shown they jump to the previous and next overlap instead) |
+| Ctrl+, and Ctrl+. | With the Move tool: repeats the picture half as often / twice as often |
+| Ctrl+arrows | With the Move tool: shifts the picture's window by a quarter |
+| F | With the Move tool: puts the camera in front of the picked face |
+| Alt+A | Lets go of the selection |
+| 1, 2, 3, 4, 5 | The Move, New face, New object, Lines and Sculpt tools; Enter makes the new face (with the Lines tool it applies the line) |
+| R, then the mouse | With the New object tool: turns the object to put down (the mouse to the right turns it clockwise, half a degree a pixel); type degrees (digits, minus, point; Backspace), Enter or a click keeps the turn, Escape or the right button gives it back. With objects selected (any other tool): the same turn for the selected objects, a blue ghost showing the turn |
+| Shift + wheel | With the New object tool: turns the object to put down 15 degrees a notch. With objects selected: turns them, each 15 degrees a notch from where it stands, as one undo step |
+| Ctrl+J | Opens the merge menu at the mouse, once two corners are picked |
+| Ctrl+Shift+J | Opens the menu that merges two rows of picked corners in pairs (see Merging in pairs) |
+| Ctrl+T | The face picked last (the one clicked last) gives its own picture to the other selected faces (a picture over theirs stays); also the "Picture from the picked face" button of the Edit section. One undo step. The same gift as the eyedropper's with only the picture ticked |
+| Hold X, left button | Paint mode: sweep over faces to give them the chosen picture, the taken look or a step of light (see Painting and the eyedropper) |
+| Hold I, click | The eyedropper: takes the look of the face clicked; the clicks after it give the look (Esc puts it down) |
+
+### Gaps
+
+A flat face's edge is covered when a flat face lies within a quarter of a metre of a point 0.3 m outside it, or when a wall goes down from the edge (an upright face with an edge along the edge's line, within a quarter of a metre, that reaches at least 0.3 m lower; a face that only lies near it does not close it); an upright face (a wall, a fence) is only looked at along its foot, which is covered by any face under it. The red stretches are found within 60 m of the camera and found again after every edit (and when the camera has moved 12 m), not every frame.
+
+### Overlaps
+
+Two drawn faces overlap when they face the same way, every corner of each lies within 5 cm of the other's plane (so they are nearly in one plane, at an angle of no more than about 11 degrees), and the part of the plane they share is at least a tenth of a square metre (a sliver along a shared edge is not counted); a quad is taken as its two triangles, and faces back to back (the two sides of a fence) are not looked at, as one of them is always culled. The game draws faces with a depth test, so two faces that close fight over each pixel, and which one shows can change with the camera. The pairs are found over the whole stage and found again after every edit while the overlay is on (the faces taken away and the hidden ones are left out); the ones within 90 m of the camera are drawn. "Pick overlapping faces" selects the upper face of every pair (the one with the higher number; the lower of a pair stays unless it is the upper of another), so that Delete takes them away in one undo step (while a mod's mode is open, at most 96 at a time, the most its program takes in one deletion: press the button again once they are gone). It works the same in a mod's mode and on a course a program built, which are the same image of faces.
+
+### Corners at one place
+
+A place is picked once, however it is picked (a click, a box, a mod's command): points within a millimetre of each other are one place and one pick (so a point that several faces share is one pick), while points a few millimetres apart, as the two sides of a crack, are two places to merge. Where faces keep their own points at one spot, G moves every point within 2 cm of a picked place along with it, and the merge counts the place once (two corners already at one place are refused). The picks are numbered in the order they were made, one number to a place, and are dropped when a merge is made or the document of a mod's mode changes (undone, redone, reverted).
+
+### Merging corners
+
+With corners being picked, click the first corner, then Shift+click the second; both are marked on screen
+and numbered 1 and 2 (a plain click picks that corner alone, Shift+click adds more corners, numbered on). Ctrl+J opens a small menu at the mouse: "At first" (the corner picked first), "At last" (the one picked last) and
+"At middle" (the centre of the corners picked; halfway for two) say where the merged corner goes. Escape or a click outside closes it. The choice is one step of the session
+(one undo): all the points move to the merged place, and every face that uses either of them follows, so the faces meet
+exactly there. (The points stay points of the course, at one place.) When all the corners are on upright faces
+and are the ends of their vertical edges (the end edges of walls), the whole edges are merged: tops together and feet
+together, whichever of their corners were picked. Corners that are one point are refused, with the reason.
+
+### Merging in pairs and collapsing a strip
+
+A leftover strip of faces between two rows of corners is taken away in one step instead of one Ctrl+J for each pair. *Merge in pairs* (Ctrl+Shift+J, or the button of the Edit section): pick the corners of both rows (a box does it; the order does not matter, the corner picked first says which row is "first") and choose "Onto the row picked first", "Onto the row picked second" or "To the middle": each corner of the first row meets the corner of the other row nearest it along the rows, and the faces left with no area are taken away, all one undo step. The rows must be of the same number of corners (an even number, four or more) and each corner's partner must be its nearest in the other row; otherwise the merge is refused with the reason. *Collapse the faces* (the button; the strip of faces picked first): each of the strip's shorter edges collapses ("Onto the top", "Onto the bottom" or "To the middle" of the edge) and the strip's faces are taken away, the faces beside it kept joined. The faces must be one strip (a face whose sides are as long as each other, or faces that do not close together, are refused). While the mouse is on the button or on a menu entry the pairs that would meet are drawn as lines in the view. In a mod's mode (the connected rally's join editor) the same buttons and keys make *Merge corners* and *Delete a face* entries of the document (as many pairs as the call's 64 queries allow (about 29 pairs)).

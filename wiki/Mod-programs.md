@@ -8,7 +8,7 @@ run a first one **outside the game's repository**. The other pages of the sectio
 
 | Page | Holds |
 | --- | --- |
-| [The API](Program-API) | the six functions, the exports, the blocks, every limit |
+| [The API](Program-API) | the nine functions, the exports, the blocks, every limit |
 | [Course builders](Program-course-builders) | a rally whose course a program builds; the kept build; replays |
 | [Interface programs](Program-interface) | HUD pieces, menu entries, the debug window's section |
 | [Editor modes](Program-editor-modes) | a mode of the stage editor with its own document |
@@ -37,7 +37,7 @@ A program is code from a stranger as far as the game is concerned. Nothing it re
 
 | Rule | What it means |
 | --- | --- |
-| No operating system | The game gives a module six functions (`read`, `size`, `log`, `progress`, `fail`, and `query` at api 2) and nothing else: no WASI, no files of the system, no sockets, no clock, no random numbers, no threads. A module that imports anything else is refused when it is loaded, naming the import. |
+| No operating system | The game gives a module nine functions (`read`, `size`, `log`, `progress`, `fail`, and at api 2 `query`, `store_get`, `store_put` and `store_delete`) and nothing else: no WASI, no files of the system, no sockets, no clock, no random numbers, no threads. A module that imports anything else is refused when it is loaded, naming the import. |
 | A fixed feature set | Core WebAssembly with sign extension, saturating float-to-integer, multi-value, bulk memory and reference types. SIMD, threads, memory64, tail calls, a second memory and a start function are refused. |
 | Memory | One memory. A module may declare up to 1 GB and use up to 768 MB as a course builder, 64 MB as an interface program; `memory.grow` past that answers -1. |
 | Time | Every call has a count of instructions (the same on every machine) and a time by the clock; whichever ends first stops the call. |

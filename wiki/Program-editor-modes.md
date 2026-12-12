@@ -116,7 +116,7 @@ Ids are names of letters, digits, `_` and `-`, at most 32 bytes.
 - `OverlayValidity`: `Static`, `UntilChange(mask)` with the bits `CHANGE_DOCUMENT` (1), `CHANGE_SELECTION` (2) and
   `CHANGE_COURSE` (4), `Camera(metres)` (while the camera is within that distance of where it was), or `Every`.
 - Keys: `Key::plain(b'K')`, `Key::with(KeyCode::Char(b'K'), CTRL)` or a function key. The game keeps these: function
-  keys F1, F2, F3 (the editor's second view; Shift+F3 swaps it with the main view), F4 (the editor's outliner) and F9 to F12, and F5 to F8 (the editor's workspaces); the letters W A S D Q E C M R T N G H X Y Z V B O with no modifier but Shift; the digits 1 to 5;
+  keys F1, F2, F3 (the editor's second view; Shift+F3 swaps it with the main view), F4 (the editor's outliner) and F9 to F12, and F5 to F8 (the editor's workspaces); the letters W A S D Q E C M R T N G H X Y Z V B O I with no modifier but Shift; the digits 1 to 5;
   Ctrl+S, Z, Y, W, F and T; Ctrl+0; Alt+H. (Ctrl+Space, the command palette, cannot be named: a key is a letter, a digit or F1 to F12; a mode's tools and commands are listed in the palette and the right-click menu with their keys.) (P and Ctrl+J are the editor's too, but a mode with a command on one of them has
   it while the mode is open.) A key on one of them, or on two specs of one mode, refuses the program.
 
@@ -169,8 +169,8 @@ The editor's events are numbered 32 to 41 and are of the presentation class. The
   `OverTexture`, `OverRemove`, `OverOpacity`, `OverFade`, `LightTo`, `LightStep`, `Hide`, `Merge`, `MergePairs`,
   `Collapse`, `Move`, `Laid`, `PutObject`, `ObjectsAway`, `ObjectsMoved`, `Placed`, `TextureAdd`, `Sculpted`).
 - A handler that fails 3 of its last 20 calls is switched off until the mods are read again, with a notice that names
-  the mod. Any failure counts: a trap, an answer the checks refuse, running out of instructions or time, and a call the program ends with an error (as an older
-  program does for an editor event newer than it, "an input that is not an editor event"): the call is
+  the mod. Any failure counts: a trap, an answer the checks refuse, running out of instructions or time, and a call the program ends with an error (as a program does that gives up on an editor event newer than it: the sample
+  program's own text is "an input that is not an editor event", not the game's): the call is
   refused and the program stays on; only a trap, memory that runs out or a host fault stops it.
 
 ### Ops

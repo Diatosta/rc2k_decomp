@@ -55,7 +55,8 @@ otherwise by the program's own software rasteriser, which needs no GPU at all.
 64-bit build.
 
 **Windows in general.** The builds have been run under Wine and Proton, and built and run on
-Windows itself ([Building from source](Building-from-source)).
+Windows itself ([Building from source](Building-from-source)). The program's first thread reserves 8 MiB of stack (what Linux gives; Windows gives
+1 MiB unless the executable asks), so the deep menu and drawing frames of the busier pages fit.
 
 **Linux.** The installer puts the game in `~/.local/share/rally-championship` and its menu
 entries in `~/.local/share/applications`. The game's files are named the Windows way (mixed
