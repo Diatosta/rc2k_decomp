@@ -7223,9 +7223,6 @@ mod tests {
             .collect()
     }
 
-    /// How wide a bare strip between faces is a hole and not their edges not quite meeting, in metres.
-    const CRACK: f64 = 0.05;
-
     /// The places round the junction at (160, 0), within `reach` metres of it, no face of the road covers
     /// (a hole in the ground), on a grid of `step` metres.
     fn holes_round_the_junction(made: &Built, reach: f64, step: f64) -> Vec<[f64; 2]> {
@@ -7251,19 +7248,10 @@ mod tests {
                     160.0 - reach + f64::from(i) * step,
                     -reach + f64::from(j) * step,
                 ];
-                // (A crack narrower than `CRACK` between two faces is the faces' edges not meeting
-                // to a few centimetres, not a hole: a place is a hole when the places a little
-                // way to each side are bare as well.)
-                let bare = |p: [f64; 2]| {
-                    !faces
-                        .iter()
-                        .any(|(c, triangle)| super::road_junction::covers(c, *triangle, p))
-                };
-                if bare(at)
-                    && [[CRACK, 0.0], [-CRACK, 0.0], [0.0, CRACK], [0.0, -CRACK]]
-                        .iter()
-                        .all(|d| bare([at[0] + d[0], at[1] + d[1]]))
-                {
+                let bare = !faces
+                    .iter()
+                    .any(|(c, triangle)| super::road_junction::covers(c, *triangle, at));
+                if bare {
                     holes.push(at);
                 }
             }
