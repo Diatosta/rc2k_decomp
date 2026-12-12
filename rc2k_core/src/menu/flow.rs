@@ -126,6 +126,10 @@ pub enum Call {
     ClearResultSlots,
     ResetDrivers,
     ResetDriverCondition,
+    /// A program's rally: the drivers are the program's field (`programs::race_setup`).
+    InstallField,
+    /// A program's rally is over: the programs are told, the drivers are the game's again.
+    RallyOver,
     ClearHudBits,
     TakePlayer1Units,
     HideAllInGameOptions,

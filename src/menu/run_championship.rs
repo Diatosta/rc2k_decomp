@@ -22,5 +22,9 @@ pub(super) fn run_event(o: crate::owners::Owners<'static>, a8: bool) -> Result<(
 }
 
 pub fn run_championship_in(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
-    run_event(o, false)
+    // A program's rally is one section of the championship, run with the program's field.
+    match crate::programs::race_setup::rally_section() {
+        Some(section) => Game::new(o).run(|g| rc2k_core::menu::championship::run_rally(g, section)),
+        None => run_event(o, false),
+    }
 }

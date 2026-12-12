@@ -112,13 +112,17 @@ impl races::EventRaces for Game<'_> {
         let tables = &self.owners.saves.best_tables;
         self.fault.check()?;
         match s {
-            Step::CpuTimes => crate::menu::calc_cpu_times::calc_cpu_times(
-                self.cars,
-                screens,
-                self.owners.system,
-                self.owners.race,
-                tables,
-            )?,
+            Step::CpuTimes => {
+                crate::menu::calc_cpu_times::calc_cpu_times(
+                    self.cars,
+                    screens,
+                    self.owners.system,
+                    self.owners.race,
+                    tables,
+                )?;
+                // A program's rally: the field's own times in place of the drawn ones.
+                crate::programs::rally::set_times(self.cars, screens, self.owners.system, tables)?;
+            }
             Step::ResetPlayerTimes => {
                 crate::menu::reset_player_times::reset_player_times(
                     screens,
@@ -214,12 +218,15 @@ impl races::EventRaces for Game<'_> {
 pub fn run_event_races(o: Owners<'static>) -> Result<(), Refused> {
     let (cars, screens, play) = (&o.data.cars, &o.menus.screens, &o.menus.play);
     let walked = walked(cars)?;
-    let few_running = walked < PICKED as usize
-        || cars.drivers.read().drivers[..PICKED as usize]
-            .iter()
-            .filter(|d| d.in_event == IN_EVENT)
-            .count()
-            < 4;
+    // A program's rally has its field, not the championship's drivers (nobody is shaken by lot).
+    let field = crate::programs::race_setup::rally_field().is_some();
+    let few_running = !field
+        && (walked < PICKED as usize
+            || cars.drivers.read().drivers[..PICKED as usize]
+                .iter()
+                .filter(|d| d.in_event == IN_EVENT)
+                .count()
+                < 4);
     if few_running {
         return Err(BadInput("fewer than 178 drivers, or fewer than four still running").into());
     }
@@ -238,7 +245,7 @@ pub fn run_event_races(o: Owners<'static>) -> Result<(), Refused> {
         asked: None,
         fault: Fault::default(),
     };
-    let done = races::run_event_races(&mut game, mode, reset_only);
+    let done = races::run_event_races(&mut game, mode, reset_only, !field);
     game.fault.check()?;
     done
 }

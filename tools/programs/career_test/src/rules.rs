@@ -1,5 +1,5 @@
-//! The career's arithmetic, with no game in it: what things cost, what a race pays, where a time
-//! places among the rivals, what repairs cost. Every figure is a whole number of money units or
+//! The career's arithmetic, with no game in it: what things cost, what a rally pays by the place
+//! the game ranked the player at, what repairs cost. Every figure is a whole number of money units or
 //! of the game's own units (metres, milliseconds, thousandths).
 
 /// The money a new career starts with.
@@ -73,22 +73,6 @@ pub fn paid(money: i64, prize: i64) -> i64 {
 /// The place in a list of `len` rivals of the one `j` of event `n` races: none when the list is empty.
 pub fn rival_slot(n: usize, j: usize, len: usize) -> Option<usize> {
     (2 * n + 3 * j).checked_rem(len)
-}
-
-/// The time rival `j` (from 0, the best) takes over a stage of `length_m`, in milliseconds: the
-/// field's pace rises with the skill, and each rival after the first is a little slower.
-pub fn rival_time_ms(length_m: u32, skill: u8, j: usize) -> u32 {
-    // Metres per second, in tenths.
-    let pace = 240 + 2 * i64::from(skill) - 5 * j as i64;
-    let ms = i64::from(length_m) * 10_000 / pace.max(1);
-    u32::try_from(ms).unwrap_or(u32::MAX)
-}
-
-/// The player's place (1 first) with `time_ms` among the rivals of the event.
-pub fn place_of(time_ms: u32, length_m: u32, terms: Terms) -> usize {
-    1 + (0..terms.rivals)
-        .filter(|&j| rival_time_ms(length_m, terms.skill, j) < time_ms)
-        .count()
 }
 
 /// What the repairs cost: the body (every gauge but the tyres) and the tyres.
@@ -191,16 +175,6 @@ mod tests {
         assert_eq!(prize(4, 300), 300);
         assert_eq!(prize(5, 300), 0);
         assert!(prize(1, 300) > prize(2, 300));
-    }
-
-    #[test]
-    fn a_quicker_time_places_higher_and_better_rivals_are_quicker() {
-        let t = terms(2);
-        let quick = rival_time_ms(4000, t.skill, 0) - 1;
-        assert_eq!(place_of(quick, 4000, t), 1);
-        assert_eq!(place_of(u32::MAX, 4000, t), 1 + t.rivals);
-        assert!(rival_time_ms(4000, 80, 0) < rival_time_ms(4000, 20, 0));
-        assert!(rival_time_ms(4000, 50, 3) > rival_time_ms(4000, 50, 0));
     }
 
     #[test]

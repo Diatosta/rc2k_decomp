@@ -69,12 +69,15 @@ fn entries(input: &[u8]) -> Result<Vec<u8>, Failure> {
     .map_err(|e| Failure(format!("the entries do not fit a block: {e:?}")))
 }
 
-/// The race the entry starts: the first rally, a car with worn tyres and better power, grip and
+/// The race the entry starts: the first stage of the first rally, a car with worn tyres and better power, grip and
 /// brakes, and two rivals.
 fn race() -> StartSpec {
     StartSpec {
         mode: Mode::SingleRally,
-        course: CourseRef::Rally("game:1".into()),
+        course: CourseRef::RallyStage {
+            rally: "game:1".into(),
+            stage: 1,
+        },
         players: vec![PlayerSpec {
             car: "game:4".into(),
             setup: Vec::new(),

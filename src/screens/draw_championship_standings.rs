@@ -25,9 +25,9 @@ pub fn draw_championship_standings(
         return Err(BadInput("a section past the record table").into());
     }
     let first_row = play.champ_view.read().rows.first_row;
-    let rows = (0..PAGE_ROWS)
-        .map(|k| find_champ_position(first_row.wrapping_add(k), tables))
-        .collect::<Result<Vec<_>, _>>()?;
+    let rows = crate::menu::ranked_lookups::page_rows(first_row, PAGE_ROWS, |row| {
+        find_champ_position(row, tables)
+    })?;
     // The logic is in `rc2k_core::screens::results_pages::championship_standings` (the rows found
     // here).
     use rc2k_core::screens::results_pages::{StandingRow, championship_standings};

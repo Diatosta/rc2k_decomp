@@ -80,7 +80,13 @@ pub(crate) fn race_started(o: Owners<'static>) {
     // A page asked for after an earlier race is not for this one's end.
     super::pages::forget_asked();
     let token = super::race_setup::token();
-    match (StartedIn { token }).block() {
+    let in_rally = super::race_setup::in_rally();
+    let started = StartedIn {
+        token,
+        stage: in_rally.stage,
+        stages: in_rally.stages,
+    };
+    match started.block() {
         Ok(input) => deliver(
             o,
             Event::RaceStarted,
@@ -106,13 +112,22 @@ pub(crate) enum Ended {
 /// is logged, not guessed at.
 pub(crate) fn race_ended(o: Owners<'static>, ended: Ended, cars: &[CarEnd]) {
     let token = super::race_setup::token();
-    let results = match results_of(token, cars) {
+    let results = match results_of(
+        token,
+        cars,
+        &super::race_setup::field_times(),
+        super::race_setup::in_rally(),
+    ) {
         Ok(results) => results,
         Err(why) => {
             log(&format!("the race's results cannot be told: {why}"));
             return;
         }
     };
+    if let Some(player) = results.cars.first() {
+        let gauges = std::array::from_fn(|n| player.damage.get(n).copied().unwrap_or(0));
+        super::race_setup::stage_ended(results.outcome, player.retirement, gauges);
+    }
     let input = match (ResultsIn { results }).block() {
         Ok(input) => input,
         Err(e) => {
@@ -147,7 +162,12 @@ pub(crate) fn rally_ended(o: Owners<'static>) {
     if cars.is_empty() {
         return;
     }
-    let results = match results_of(super::race_setup::token(), &cars) {
+    let results = match results_of(
+        super::race_setup::token(),
+        &cars,
+        &[],
+        rc2k_core::programs::race_events::InRally::default(),
+    ) {
         Ok(mut results) => {
             // Several players' times are one rally's: the places are the championship's, not
             // these cars'.
@@ -166,6 +186,41 @@ pub(crate) fn rally_ended(o: Owners<'static>) {
             o,
             Event::RallyFinished,
             super::race_setup::owner().as_deref(),
+            &input,
+        ),
+        Err(e) => log(&format!("rally results input: {e}")),
+    }
+}
+
+/// A program's whole rally is over: `rally.finished` with how it ended for the player (its place
+/// by the rally's total among the field's `rival_totals`, or why it did not end), to the program
+/// that started it and the programs told of every race.
+pub(crate) fn program_rally_ended(o: Owners<'static>, total: u32, rival_totals: &[u32]) {
+    use rc2k_core::programs::race_events::{RallyEnd, rally_results_of};
+    let Some(progress) = super::race_setup::rally_progress() else {
+        return;
+    };
+    let (outcome, retirement, gauges) = progress.last.map_or(
+        (
+            rc2k_program::results::Outcome::Quit,
+            0,
+            [0; rc2k_program::limits::DAMAGE_GAUGES],
+        ),
+        |last| (last.outcome, last.retirement, last.gauges),
+    );
+    let end = RallyEnd {
+        finished: u8::try_from(progress.finished).unwrap_or(u8::MAX),
+        stages: u8::try_from(progress.stages).unwrap_or(u8::MAX),
+        last: (outcome, retirement),
+        total,
+        gauges,
+    };
+    let results = rally_results_of(super::race_setup::rally_token(), end, rival_totals);
+    match (ResultsIn { results }).block() {
+        Ok(input) => deliver(
+            o,
+            Event::RallyFinished,
+            super::race_setup::rally_owner().as_deref(),
             &input,
         ),
         Err(e) => log(&format!("rally results input: {e}")),

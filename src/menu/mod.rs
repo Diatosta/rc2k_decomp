@@ -47,7 +47,7 @@ mod best_overall_scores;
 mod best_overall_scores_loop;
 mod best_times_loop;
 pub(crate) mod build_notice;
-mod calc_cpu_times;
+pub(crate) mod calc_cpu_times;
 pub(crate) mod captions_store;
 mod car_buttons;
 mod car_choice;

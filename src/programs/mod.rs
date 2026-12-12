@@ -38,6 +38,7 @@ pub(crate) mod menus;
 pub(crate) mod pages;
 pub(crate) mod race_events;
 pub(crate) mod race_setup;
+pub(crate) mod rally;
 #[cfg(test)]
 mod rebuild_test;
 pub(crate) mod runtime;

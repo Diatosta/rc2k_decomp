@@ -223,6 +223,32 @@ pub struct RaceSetup {
     /// One per player.
     pub cars: Vec<CarSetup>,
     pub field: Option<Field>,
+    /// Set for a whole rally: the championship's flow runs it, the field being its drivers.
+    pub rally: Option<RallyPlan>,
+}
+
+/// A whole rally a program asked for: which of the championship's sections is its rally.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RallyPlan {
+    /// The section of the championship's record table the rally's stages and services are in.
+    pub section: u32,
+    /// How many stages the rally has.
+    pub stages: u32,
+}
+
+/// The rally the championship's table has for the game's rally number `place` (counted from 0),
+/// if it has one: the first championship runs the game's six rallies, one section each.
+pub fn championship_section(place: usize) -> Option<u32> {
+    (place < CHAMPIONSHIP_RALLIES).then_some(place as u32)
+}
+
+/// The rallies the first championship is made of.
+pub const CHAMPIONSHIP_RALLIES: usize = 6;
+
+/// The place of a time among a field's: one more than the rivals strictly faster (a level time
+/// is not behind), 1 for the fastest.
+pub fn place_in_field(time: u32, rivals: &[u32]) -> u32 {
+    1 + rivals.iter().filter(|&&rival| rival < time).count() as u32
 }
 
 impl RaceSetup {
@@ -231,6 +257,7 @@ impl RaceSetup {
     /// there (the program has them in the results).
     pub fn is_plain(&self) -> bool {
         self.field.is_none()
+            && self.rally.is_none()
             && self
                 .cars
                 .iter()

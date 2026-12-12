@@ -80,8 +80,14 @@ impl StageRef {
 /// Where a race's course comes from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CourseRef {
-    /// A rally the game has (by id).
+    /// A whole rally the game has (by id): its stages in order with the service between them, the
+    /// field (`opponents`) ranked over the rally after each stage, as the championship runs a
+    /// rally. The program is told of each stage (`stage.finished`) and of the rally's end
+    /// (`rally.finished`).
     Rally(String),
+    /// One stage of a rally the game has (by id and number, 1 for the first): a race of its
+    /// own, the whole event (`race.finished`).
+    RallyStage { rally: String, stage: u32 },
     /// One stage.
     Stage(StageRef),
     /// A rally made of these stages.
@@ -203,12 +209,16 @@ const COURSE_RALLY: u8 = 0;
 const COURSE_STAGE: u8 = 1;
 const COURSE_STAGES: u8 = 2;
 const COURSE_SOURCE: u8 = 3;
+const COURSE_RALLY_STAGE: u8 = 4;
 
 impl CourseRef {
     fn write(&self, out: &mut Out) {
         match self {
             CourseRef::Rally(id) => {
                 out.u8(COURSE_RALLY).text(id);
+            }
+            CourseRef::RallyStage { rally, stage } => {
+                out.u8(COURSE_RALLY_STAGE).text(rally).u32(*stage);
             }
             CourseRef::Stage(stage) => {
                 out.u8(COURSE_STAGE);
@@ -229,6 +239,10 @@ impl CourseRef {
     fn read(f: &mut Fields<'_>) -> Option<CourseRef> {
         Some(match f.u8()? {
             COURSE_RALLY => CourseRef::Rally(String::from(f.text()?)),
+            COURSE_RALLY_STAGE => CourseRef::RallyStage {
+                rally: String::from(f.text()?),
+                stage: f.u32()?,
+            },
             COURSE_STAGE => CourseRef::Stage(StageRef::read(f)?),
             COURSE_STAGES => {
                 let n = usize::from(f.u16()?);
@@ -583,6 +597,10 @@ pub(crate) mod tests {
     fn every_verb_round_trips() {
         let mut course_variants = alloc::vec![
             CourseRef::Rally("game:3".into()),
+            CourseRef::RallyStage {
+                rally: "game:3".into(),
+                stage: 2,
+            },
             CourseRef::Stage(StageRef {
                 place: 4,
                 backwards: true,

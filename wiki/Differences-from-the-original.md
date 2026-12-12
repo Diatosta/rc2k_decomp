@@ -13,6 +13,7 @@ the switches of the command line are on [Running and options](Running-and-option
 
 ## Highlights
 
+- **A mod's program can run a whole rally with its own field**: `StartRace` with a rally's id runs the rally the way the championship does (the stages in order, the service between them, the stage results of the player and the rivals ranked, the overall standings after each stage), with the program's opponents as the drivers, and the program is told the final place and total at the end ([Interface programs](Program-interface#a-whole-rally)). A single stage of a program's field shows the player's place at each split and in its results the same way.
 - **The stage editor, the join editor and the connected rally's builder have a page of their own**: everything new in the editors (tabs and windows, lines, roads, junctions, streams, walls, maps, rallies, Measure with the game's driver) is on [Editor changes](Editor-changes). This list keeps what you meet playing.
 - **A mod stage with no drawn face is refused when the mod is read**: a stage whose faces are all markers is named in the mods page's refusal at once, and no longer ends the game when its race loads. [Mod refusals](Mod-refusals#stages).
 - **A mod's program menu entries only add**: `menu.entries` can add rows to the mod's page and the rally modes menu; the hide and replace answers are gone from the program API (no program used them). [Interface programs](Program-interface#places-and-menu-entries).
