@@ -61,42 +61,6 @@ Each entry says:
 - **Fix**: on that path the screen goes back to the menus' mode before the function returns
   (`src/race/single_rally.rs`, `single_rally`).
 
-## Far cells outside the cone took whole walls of a wide view away
-
-*Original*: the far cells' marking of the course view. *Fixed*: 2026-11-28.
-
-- **What**: the course's records are put in a grid of cells; a cell behind the view, or outside a
-  cone to its sides (a cone cut for the 4:3 view), is not drawn, by the cell's own place. A record's
-  faces can reach a dozen cells from its cell (a forest's tree wall is one record), so a wall whose
-  cell lay outside the cone vanished with the part of it that lay in view.
-- **In game**: at 32:9 (and any view wider than 16:9), a forest's far tree wall ended in a straight slanted
-  edge near a side of the screen, with plain sky behind it, and grew in as the car turned.
-- **Seen**: the owner's replay, the Kershope stage at 5120 x 1412, the replay viewer's first chase
-  camera; then drawing that frame with each of the view's cuts turned off in turn (only the cells'
-  cone cut brought the wall back).
-- **Fix**: the cone cut is kept up to a 16:9 view (so what was drawn there is unchanged); wider
-  views leave the cells to the faces' own sight test, which on those also asks every corner of a
-  face of corners (`rc2k_core::race::view::cuts_cells_to_cone`, `race::frame_draw::mark_far_cells`).
-
----
-
-## Wide views lost the sides of big walls
-
-*Original*: the face gathering of the course view. *Fixed*: 2026-11-27.
-
-- **What**: a course face was left out of the view when its first corner lay outside the 4:3
-  view's cone, though its other corners could lie inside it. On a wide view (widened by the
-  screen's shape) a big wall that way was dropped whole while the part of it in view showed.
-- **In game**: at 32:9, a stretch of a forest's tree wall near a side of the screen showed
-  another wall, farther back, in its place (different texture and lighting, a visible seam).
-  The original's 4:3 view hardly meets it.
-- **Seen**: in play at 32:9, then measured by drawing replay frames with every view cut off and
-  comparing (the one face cut that made a difference was this).
-- **Fix**: on a view wider than 4:3 a face of corners is hidden only when each corner is
-  (`race::frame_draw::face_hidden`); the 4:3 view's test is unchanged.
-
----
-
 ## Damaged saved files were half read, or ended the game
 
 *Original*: the saved game, replay and options readers; `var\hst.dat`'s reader; the menus'

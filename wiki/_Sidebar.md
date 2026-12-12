@@ -81,6 +81,7 @@
 **[About](About)**
 - [Fixed bugs](Fixed-bugs)
 - [Differences from the original](Differences-from-the-original)
+- [Editor changes](Editor-changes)
 - [Project history](Project-history)
 - [Performance](Performance)
 - [Glossary](Glossary)

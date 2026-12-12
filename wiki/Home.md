@@ -91,6 +91,7 @@ Changing the game starts at [Modding](Modding): those pages say which of these f
   did in the game, and how it was fixed.
 - [Differences from the original](Differences-from-the-original): what was changed on
   purpose.
+- [Editor changes](Editor-changes): what the stage editor and the connected rally's builder add.
 - [Project history](Project-history): how the port was made and checked.
 - [Performance](Performance): measured frame rates and times.
 - [Glossary](Glossary): the words these pages and the code use.
