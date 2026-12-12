@@ -25,7 +25,7 @@ pub fn car_price(power_hp: u32) -> i64 {
     2000 + i64::from(power_hp) * 10
 }
 
-/// The modifier (thousandths of the car's figure) an upgrade level gives; the game takes 800 to 1250.
+/// The modifier (thousandths of the car's figure) an upgrade level gives; a level 0 to MAX_LEVEL stays near the car's own figure.
 pub fn modifier(level: u8) -> u16 {
     1000 + 60 * u16::from(level.min(MAX_LEVEL))
 }
@@ -148,7 +148,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn upgrade_levels_stay_inside_the_games_modifier_range() {
+    fn upgrade_levels_stay_near_the_cars_own_figure() {
         for level in 0..=MAX_LEVEL {
             assert!((800..=1250).contains(&modifier(level)));
         }

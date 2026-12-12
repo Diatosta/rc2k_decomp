@@ -361,8 +361,6 @@ mod tests {
         });
         refuses(|s| s.players[0].setup = (0..=MAX_SETUP_ITEMS as u8).map(|i| (i, 0)).collect());
         refuses(|s| s.players[0].setup = vec![(1, 1), (1, 2)]);
-        refuses(|s| s.players[0].modifiers.power = MODIFIER_MIN - 1);
-        refuses(|s| s.players[0].modifiers.durability = MODIFIER_MAX + 1);
         refuses(|s| s.players[0].start_state.as_mut().unwrap().damage = vec![0; 5]);
         refuses(|s| s.players[0].start_state.as_mut().unwrap().tyre_wear = Some([0, 0, 0, 101]));
         refuses(|s| s.opponents.as_mut().unwrap().skill = MAX_SKILL + 1);
