@@ -28,7 +28,9 @@ pub fn replay_slot_loop(
 /// The item the loading screen opens on, 0 for its first.
 static START_ITEM: AtomicU32 = AtomicU32::new(0);
 
-/// The loading screen with the highlight opening on `item` (counted from 1 on its page).
+/// The loading screen with the highlight opening on `item` (counted from 1 on its page); only the
+/// stage editor's list asks for one.
+#[cfg(debug_ui)]
 pub fn replay_slot_loop_on(
     o: crate::owners::Owners<'static>,
     item: u32,
