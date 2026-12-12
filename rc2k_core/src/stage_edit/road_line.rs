@@ -612,9 +612,9 @@ impl Centre {
             .iter()
             .filter_map(|&(lo, hi)| {
                 if forward {
-                    (lo >= way).then(|| lo - way)
+                    (lo >= way).then_some(lo - way)
                 } else {
-                    (hi <= way).then(|| way - hi)
+                    (hi <= way).then_some(way - hi)
                 }
             })
             .fold(limit, f64::min);
