@@ -463,6 +463,17 @@ mod tests {
             m.tools[0].key = Some(Key::with(KeyCode::Function(1), 0));
         });
         assert!(why.contains("F1"), "{why}");
+        // L, F, K and Alt+A are the editor's: the picture from above, frame, the texture
+        // browser, select nothing.
+        for key in [
+            Key::plain(b'L'),
+            Key::plain(b'F'),
+            Key::plain(b'K'),
+            Key::with(KeyCode::Char(b'A'), rc2k_program::editor::keys::ALT),
+        ] {
+            let why = refused(mode(), |m| m.tools[0].key = Some(key));
+            assert!(why.contains(&key.name()), "{why}");
+        }
     }
 
     #[test]
