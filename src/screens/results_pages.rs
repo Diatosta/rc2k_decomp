@@ -97,16 +97,13 @@ fn draw_results_page(
     };
     let first_row = menus.play.champ_view.read().rows.first_row;
     // every row found before anything is drawn
-    let rows = (0..PAGE_ROWS)
-        .map(|k| {
-            let row = first_row.wrapping_add(k);
-            if page.by_class {
-                find_ranked_entry(row, class, tables)
-            } else {
-                find_ranked_position(row, tables)
-            }
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let rows = crate::menu::ranked_lookups::page_rows(first_row, PAGE_ROWS, |row| {
+        if page.by_class {
+            find_ranked_entry(row, class, tables)
+        } else {
+            find_ranked_position(row, tables)
+        }
+    })?;
     // The logic is in `rc2k_core::screens::results_pages` (the rows' entries read here, the record
     // heading drawn here first).
     use rc2k_core::screens::results_pages::{

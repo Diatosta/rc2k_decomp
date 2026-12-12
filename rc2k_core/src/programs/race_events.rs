@@ -2,6 +2,7 @@
 //! `rally.finished`): the results record (`rc2k_program::results`) made from what the race left
 //! for each car. Pure rules; the game reads the race and gives the figures here (`CarEnd`).
 
+use crate::programs::race_setup::place_in_field;
 use crate::race::outcome::RaceOutcome;
 use crate::race::snapshot::TYRE_GAUGES;
 use rc2k_program::limits::{DAMAGE_GAUGES, MAX_HUD_CARS, MAX_SPLITS, WHEELS};
@@ -39,9 +40,23 @@ pub fn outcome_of(outcome: RaceOutcome, broken: bool) -> (Outcome, u8) {
     }
 }
 
-/// The results of a race from its cars (the first car is the player the event is for). Refused:
-/// no car, or more than a program is told of.
-pub fn results_of(token: u64, cars: &[CarEnd]) -> Result<RaceResults, String> {
+/// Where a race's results stand in a whole rally (`RaceResults::stage`, `stages`): all 0 for a race
+/// that is no part of one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct InRally {
+    pub stage: u8,
+    pub stages: u8,
+}
+
+/// The results of a race from its cars (the first car is the player the event is for), ranked
+/// together with the field's `rivals` times (hundredths of a second, one for each rival that
+/// finished). Refused: no car, or more than a program is told of.
+pub fn results_of(
+    token: u64,
+    cars: &[CarEnd],
+    rivals: &[u32],
+    in_rally: InRally,
+) -> Result<RaceResults, String> {
     if cars.is_empty() || cars.len() > MAX_HUD_CARS {
         return Err(format!("{} cars, not 1 to {MAX_HUD_CARS}", cars.len()));
     }
@@ -58,7 +73,8 @@ pub fn results_of(token: u64, cars: &[CarEnd]) -> Result<RaceResults, String> {
             let position = if finished(n) {
                 let faster = (0..cars.len())
                     .filter(|&m| finished(m) && cars[m].time < car.time)
-                    .count();
+                    .count()
+                    + rivals.iter().filter(|&&time| time < car.time).count();
                 u8::try_from(faster + 1).unwrap_or(u8::MAX)
             } else {
                 0
@@ -77,8 +93,65 @@ pub fn results_of(token: u64, cars: &[CarEnd]) -> Result<RaceResults, String> {
     Ok(RaceResults {
         outcome: ended[0].0,
         token,
+        stage: in_rally.stage,
+        stages: in_rally.stages,
         cars: results,
     })
+}
+
+/// How a whole rally ended for the player, from what its last stage left.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RallyEnd {
+    /// The stages the player finished, out of `stages`.
+    pub finished: u8,
+    pub stages: u8,
+    /// How the last stage run ended for the player and why it retired (`RETIRED_*`, 0 for none).
+    pub last: (Outcome, u8),
+    /// The player's total over the finished stages, in hundredths of a second.
+    pub total: u32,
+    /// The gauges the car ended with.
+    pub gauges: [u32; DAMAGE_GAUGES],
+}
+
+/// The results `rally.finished` tells: finished when every stage was, the player's place by its
+/// total among the field's `rival_totals`; else how the stage that ended it ended (a rally left
+/// before its end, a car that retired), with no total and no place. The stage figure is the
+/// stages the player finished.
+pub fn rally_results_of(token: u64, end: RallyEnd, rival_totals: &[u32]) -> RaceResults {
+    let whole = end.finished == end.stages && end.stages > 0;
+    let (outcome, retirement) = if whole {
+        (Outcome::Finished, 0)
+    } else {
+        match end.last {
+            // The player left between stages, or a stage ended with a finished car that no
+            // later stage followed: the rally was left.
+            (Outcome::Finished, _) => (Outcome::Quit, 0),
+            other => other,
+        }
+    };
+    let car = CarResult {
+        position: if whole {
+            u8::try_from(place_in_field(end.total, rival_totals)).unwrap_or(u8::MAX)
+        } else {
+            0
+        },
+        total_ms: if whole {
+            end.total.saturating_mul(MS_PER_TICK)
+        } else {
+            0
+        },
+        splits: Vec::new(),
+        retirement,
+        damage: end.gauges.to_vec(),
+        tyre_wear: tyre_wear(&end.gauges),
+    };
+    RaceResults {
+        outcome,
+        token,
+        stage: end.finished,
+        stages: end.stages,
+        cars: vec![car],
+    }
 }
 
 /// The wear of the four tyres, 0 to 100.
@@ -129,7 +202,7 @@ mod tests {
             car(RaceOutcome::CROSSED_THE_LINE, 6000),
             car(RaceOutcome::CROSSED_THE_LINE, 6150),
         ];
-        let results = results_of(77, &cars).unwrap();
+        let results = results_of(77, &cars, &[], InRally::default()).unwrap();
         assert_eq!(results.token, 77);
         assert_eq!(results.outcome, Outcome::Finished);
         let places: Vec<u8> = results.cars.iter().map(|c| c.position).collect();
@@ -143,19 +216,71 @@ mod tests {
     }
 
     #[test]
+    fn the_field_s_times_rank_with_the_cars_and_the_rally_s_place_is_told_back() {
+        let ours = [car(RaceOutcome::CROSSED_THE_LINE, 6150)];
+        let in_rally = InRally {
+            stage: 2,
+            stages: 6,
+        };
+        // Two rivals faster, one slower, one level (a level time is not ahead).
+        let results = results_of(5, &ours, &[6000, 6100, 6150, 7000], in_rally).unwrap();
+        assert_eq!(results.cars[0].position, 3);
+        assert_eq!((results.stage, results.stages), (2, 6));
+        // A car that did not finish has no place, whatever the field did.
+        let out = [car(RaceOutcome::NoResult, 0)];
+        assert_eq!(
+            results_of(5, &out, &[6000], in_rally).unwrap().cars[0].position,
+            0
+        );
+    }
+
+    #[test]
+    fn a_rally_is_told_by_its_total_when_whole_and_by_what_ended_it_when_not() {
+        let end = |finished, last| RallyEnd {
+            finished,
+            stages: 6,
+            last,
+            total: 30_000,
+            gauges: [3; DAMAGE_GAUGES],
+        };
+        let whole = rally_results_of(9, end(6, (Outcome::Finished, 0)), &[29_000, 31_000, 30_000]);
+        assert_eq!(whole.outcome, Outcome::Finished);
+        assert_eq!(
+            (whole.cars[0].position, whole.cars[0].total_ms),
+            (2, 300_000)
+        );
+        assert_eq!((whole.stage, whole.stages, whole.token), (6, 6, 9));
+        let retired = rally_results_of(9, end(2, (Outcome::CrashedOut, RETIRED_BROKEN)), &[1]);
+        assert_eq!(retired.outcome, Outcome::CrashedOut);
+        assert_eq!((retired.cars[0].position, retired.cars[0].total_ms), (0, 0));
+        assert_eq!(
+            (retired.cars[0].retirement, retired.stage),
+            (RETIRED_BROKEN, 2)
+        );
+        // The player left at a screen between two stages.
+        let left = rally_results_of(9, end(3, (Outcome::Finished, 0)), &[]);
+        assert_eq!(left.outcome, Outcome::Quit);
+    }
+
+    #[test]
     fn tyre_wear_is_held_to_a_hundred() {
         let mut one = car(RaceOutcome::CROSSED_THE_LINE, 1);
         one.gauges[TYRE_GAUGES.start] = 4000;
-        assert_eq!(results_of(0, &[one]).unwrap().cars[0].tyre_wear[0], 100);
+        assert_eq!(
+            results_of(0, &[one], &[], InRally::default()).unwrap().cars[0].tyre_wear[0],
+            100
+        );
     }
 
     #[test]
     fn no_car_or_too_many_is_refused() {
-        assert!(results_of(0, &[]).is_err());
+        assert!(results_of(0, &[], &[], InRally::default()).is_err());
         let many = vec![car(RaceOutcome::Left, 0); MAX_HUD_CARS + 1];
-        assert!(results_of(0, &many).is_err());
+        assert!(results_of(0, &many, &[], InRally::default()).is_err());
         assert_eq!(
-            results_of(0, &[car(RaceOutcome::Left, 0)]).unwrap().outcome,
+            results_of(0, &[car(RaceOutcome::Left, 0)], &[], InRally::default())
+                .unwrap()
+                .outcome,
             Outcome::Quit
         );
     }

@@ -1,6 +1,8 @@
 //! The program's side of the career: its entry in the rally modes menu, the pages that entry
 //! opens, what a change on a page does, and the race events that charge the fee, pay the prize
-//! and ask for the results page.
+//! and ask for the results page. An event is a whole rally: the game runs its stages with the
+//! service between them and ranks the player against the event's field, and tells the program
+//! the rally's place and total at its end.
 //!
 //! The pages (home, garage, events, a question, the last race's results) are told apart by the
 //! number the game asks `page.build` for; the game asks for the page again after every change, so
@@ -17,7 +19,7 @@ use rc2k_program::event::Event;
 use rc2k_program::guest::{Failure, Level, log, query};
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, Order, PickIn, Place, Visibility};
 use rc2k_program::page::{ListItem, Page, PageBuildIn, PageEventIn, Widget};
-use rc2k_program::query::{CarRecord, QueryArgs, RallyRecord, StageRecord, Topic};
+use rc2k_program::query::{CarRecord, QueryArgs, RallyRecord, Topic};
 use rc2k_program::registration::{InitOut, Param, Registration};
 use rc2k_program::results::{Outcome, ResultsIn, StartedIn};
 use rc2k_program::wire::Rec;
@@ -82,13 +84,12 @@ struct CarInfo {
     price: i64,
 }
 
-/// An event of the calendar: a stage of one of the game's rallies.
+/// An event of the calendar: one of the game's rallies, run whole.
 #[derive(Clone)]
 struct EventInfo {
     rally: String,
     name: String,
     records_key: String,
-    length_m: u32,
     terms: Terms,
 }
 
@@ -141,23 +142,16 @@ fn catalog() -> Result<Catalog, Failure> {
         })
         .collect();
     let rivals = cars.iter().map(|c| c.id.clone()).collect();
-    let stages = records(Topic::Stages, StageRecord::read)?;
     let rallies = records(Topic::Rallies, RallyRecord::read)?;
     let events = rallies
         .into_iter()
         .filter(|r| r.id.starts_with("game:") && r.playable_in & Mode::SingleRally.bit() != 0)
-        .filter_map(|r| {
-            let first = r.stages.first()?;
-            let stage = stages.iter().find(|s| s.place == first.place)?;
-            Some((r, stage.length_m))
-        })
         .take(EVENTS)
         .enumerate()
-        .map(|(n, (r, length_m))| EventInfo {
+        .map(|(n, r)| EventInfo {
             rally: r.id,
             name: r.name,
             records_key: r.records_key,
-            length_m,
             terms: rules::terms(n),
         })
         .collect();
@@ -196,7 +190,7 @@ pub fn init() -> Result<InitOut, Failure> {
             registration(Event::PageBuild, BUILD, Param::None),
             registration(Event::PageEvent, EVENT, Param::None),
             registration(Event::RaceStarted, STARTED, Param::None),
-            registration(Event::RaceFinished, FINISHED, Param::None),
+            registration(Event::RallyFinished, FINISHED, Param::None),
         ],
         ..Default::default()
     })
@@ -506,8 +500,8 @@ fn message(text: String) -> Action {
     }
 }
 
-/// The race of event `n`: the owned car with its upgrades and the damage it carries, a field of
-/// rivals of the event's skill.
+/// The whole rally of event `n`: the owned car with its upgrades and the damage it carries, a field
+/// of rivals of the event's skill.
 fn race(career: &Career, catalog: &Catalog, n: usize) -> Result<StartSpec, String> {
     let event = catalog.events.get(n).ok_or("there is no such event")?;
     let car = career.car.clone().ok_or("text:buy_first")?;
@@ -611,10 +605,13 @@ fn nothing() -> Result<Vec<u8>, Failure> {
     Ok(BlockWriter::new().finish())
 }
 
-/// The race starts: the fee is paid.
+/// A stage of the rally starts: the fee is paid with the first, not again with the others.
 fn started(input: &[u8]) -> Result<Vec<u8>, Failure> {
     let started = StartedIn::parse(input)
         .ok_or_else(|| Failure("race.started's input does not read".into()))?;
+    if started.stage != 1 {
+        return nothing();
+    }
     let (Some(n), Some(mut career)) = (event_of(started.token), career::load()?) else {
         return nothing();
     };
@@ -625,20 +622,21 @@ fn started(input: &[u8]) -> Result<Vec<u8>, Failure> {
     nothing()
 }
 
-/// The race ends: the damage is kept, the prize paid, and the results page is asked for: the
-/// game shows it when the player is back on the career's pages.
+/// The rally ends: the damage is kept, the prize paid by the place the game ranked the player at
+/// (a rally left or retired from pays nothing), and the results page is asked for: the game shows
+/// it when the player is back on the career's pages.
 fn finished(input: &[u8]) -> Result<Vec<u8>, Failure> {
     let ResultsIn { results } = ResultsIn::parse(input)
-        .ok_or_else(|| Failure("race.finished's input does not read".into()))?;
+        .ok_or_else(|| Failure("rally.finished's input does not read".into()))?;
     let (Some(n), Some(mut career)) = (event_of(results.token), career::load()?) else {
         return nothing();
     };
     let car = results
         .cars
         .first()
-        .ok_or_else(|| Failure("race.finished has no car".into()))?;
+        .ok_or_else(|| Failure("rally.finished has no car".into()))?;
     let event = with_catalog(|c| c.events.get(n).cloned())?
-        .ok_or_else(|| Failure("the race's event is not on the calendar".into()))?;
+        .ok_or_else(|| Failure("the rally's event is not on the calendar".into()))?;
     if car.damage.len() == rules::GAUGES {
         career.damage = car.damage.clone();
     }
@@ -646,7 +644,7 @@ fn finished(input: &[u8]) -> Result<Vec<u8>, Failure> {
     let repairs = rules::repair_costs(&career.damage);
     let (result, last, prize) = match results.outcome {
         Outcome::Finished => {
-            let place = rules::place_of(car.total_ms, event.length_m, event.terms);
+            let place = usize::from(car.position);
             let prize = rules::prize(place, event.terms.fee);
             career.money = rules::paid(career.money, prize);
             career.wins = career.wins.saturating_add(u32::from(place == 1));
@@ -660,11 +658,18 @@ fn finished(input: &[u8]) -> Result<Vec<u8>, Failure> {
                 prize,
             )
         }
-        other => (
-            format!("no result ({other:?})"),
-            format!("no result ({other:?})"),
-            0,
-        ),
+        other => {
+            let after = format!(
+                "stage {} of {}",
+                results.stage.saturating_add(1).min(results.stages),
+                results.stages
+            );
+            (
+                format!("no result ({other:?}, {after})"),
+                format!("no result ({other:?})"),
+                0,
+            )
+        }
     };
     career.last = last;
     career::save(&career)?;

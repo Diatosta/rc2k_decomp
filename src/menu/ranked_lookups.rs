@@ -53,6 +53,26 @@ fn search<T: Walked + Copy + Default>(
     }
 }
 
+/// The rows of a results page, `count` of them from `first`: each found, or the page is refused.
+/// A program's rally has fewer drivers than a page has rows: its page ends with the last one
+/// there is.
+pub fn page_rows<T>(
+    first: u32,
+    count: u32,
+    find: impl Fn(u32) -> Result<T, Refused>,
+) -> Result<Vec<T>, Refused> {
+    let short_field = crate::programs::race_setup::rally_field().is_some();
+    let mut rows = Vec::new();
+    for k in 0..count {
+        match find(first.wrapping_add(k)) {
+            Ok(row) => rows.push(row),
+            Err(_) if short_field => break,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(rows)
+}
+
 /// Table A's entry of `class` at `position`.
 pub fn find_ranked_entry(
     position: u32,

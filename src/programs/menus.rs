@@ -314,7 +314,9 @@ pub(super) fn run(
                     rc2k_core::programs::interface::start::launch_of(&spec, &registry)
                 })
                 .and_then(|(launch, setup)| {
-                    match crate::menu::launch::stage_record_problem(o, &launch) {
+                    match crate::menu::launch::stage_record_problem(o, &launch)
+                        .or_else(|| rally_problem(o, &setup))
+                    {
                         Some(why) => Err(why),
                         None => Ok((launch, setup)),
                     }
@@ -328,12 +330,38 @@ pub(super) fn run(
                 log(&format!("{mod_id}: starts a race ({})", spec.token));
                 // The race that the menus' flow makes first is this one; one the player makes
                 // after it, or none if the flow ends before, is the game's own.
-                super::race_setup::wait_for_start(setup, mod_id);
+                let whole_rally = setup.rally.is_some();
+                if whole_rally {
+                    super::race_setup::begin_rally(setup, mod_id);
+                } else {
+                    super::race_setup::wait_for_start(setup, mod_id);
+                }
                 let ran = crate::menu::launch::run_asked(o, &launch);
                 super::race_setup::stop_waiting();
+                // The championship's drivers are theirs again, whatever the flow ended with.
+                let restored = super::rally::restore(o);
                 ran?;
+                restored?;
             }
             Ok(Picked::Done)
         }
+    }
+}
+
+/// Why the championship's records cannot run the rally a program asked for whole, if they cannot.
+fn rally_problem(
+    o: Owners<'static>,
+    setup: &rc2k_core::programs::race_setup::RaceSetup,
+) -> Option<String> {
+    let plan = setup.rally?;
+    let stages = o.system.records().stage_tables();
+    let found =
+        crate::records::find_record::has_section(&stages, stages.championship(), plan.section, 600);
+    match found {
+        Ok(true) => None,
+        _ => Some(format!(
+            "the championship has no section {} for the rally's stages and services",
+            plan.section
+        )),
     }
 }

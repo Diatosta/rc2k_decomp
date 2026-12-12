@@ -54,8 +54,15 @@ pub fn draw_championship_table(
         menus.play.champ_view.read().rows.first_row,
     );
     let mut rows = Vec::with_capacity(10);
+    // A program's rally has fewer drivers than the page has rows: its page ends with the last.
+    let short_field = crate::programs::race_setup::rally_field().is_some();
     for n in 0..10u32 {
-        let e = &walked[find_history_entry(&walked, class, first.wrapping_add(n))?];
+        let found = find_history_entry(&walked, class, first.wrapping_add(n));
+        let e = match found {
+            Ok(entry) => &walked[entry],
+            Err(_) if short_field => break,
+            Err(e) => return Err(e),
+        };
         rows.push(rc2k_core::screens::championship_table::Row {
             mine: (e.player as i32) > 0,
             nation: e.nation,
@@ -66,7 +73,6 @@ pub fn draw_championship_table(
             position: e.position,
         });
     }
-    let rows: [_; 10] = rows.try_into().unwrap_or_else(|_| unreachable!());
     rc2k_core::screens::championship_table::championship_table(
         &mut crate::screens::game_screen::GameScreen::<
             rc2k_core::screens::championship_table::Font,

@@ -44,6 +44,11 @@ pub fn standings_a_from_all(
     }
     crate::menu::standings_from_drivers::standings_from_drivers(so, cars, tables)?;
     use rc2k_core::menu::standings::A_GROUP_FIRSTS;
-    players_by_group(screens, slots, A_GROUP_FIRSTS, tables)?;
+    players_by_group(
+        screens,
+        slots,
+        crate::programs::rally::player_places(A_GROUP_FIRSTS),
+        tables,
+    )?;
     Ok(())
 }

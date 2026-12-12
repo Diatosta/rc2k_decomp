@@ -317,7 +317,12 @@ pub(super) fn sort_table_a(
 ) -> Result<(), BadInput> {
     with_a(tables, |t| {
         with_kept_name(slots, |kept| {
-            rc2k_core::saves::rankings::sort_a(t, SORTED as usize, key, kept);
+            rc2k_core::saves::rankings::sort_a(
+                t,
+                crate::programs::rally::sorted_entries(SORTED as usize),
+                key,
+                kept,
+            );
         });
     })?;
 
@@ -383,7 +388,13 @@ pub(super) fn sort_table_b(
 ) -> Result<(), BadInput> {
     with_b(tables, |t| {
         with_kept_name(slots, |kept| {
-            rc2k_core::saves::rankings::sort_b(t, SORTED as usize, key, down, kept);
+            rc2k_core::saves::rankings::sort_b(
+                t,
+                crate::programs::rally::sorted_entries(SORTED as usize),
+                key,
+                down,
+                kept,
+            );
         });
     })?;
 

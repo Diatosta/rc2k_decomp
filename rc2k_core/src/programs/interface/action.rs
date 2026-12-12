@@ -90,6 +90,14 @@ pub fn is_target_key(key: &str) -> bool {
 pub fn check_spec(spec: &StartSpec) -> Result<(), Refusal> {
     match &spec.course {
         CourseRef::Rally(id) => check_id("a rally id", id, MAX_ID_BYTES)?,
+        CourseRef::RallyStage { rally, stage } => {
+            check_id("a rally id", rally, MAX_ID_BYTES)?;
+            if *stage == 0 || *stage > MAX_STAGE_LIST as u32 {
+                return Err(Refusal::new(format!(
+                    "names the stage {stage} of a rally, not 1 to {MAX_STAGE_LIST}"
+                )));
+            }
+        }
         CourseRef::Stage(_) => {}
         CourseRef::Stages(stages) => {
             if stages.is_empty() || stages.len() > MAX_STAGE_LIST {

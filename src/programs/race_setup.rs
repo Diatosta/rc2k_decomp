@@ -8,8 +8,11 @@
 //! race; the boosts here, as the car's figures are loaded each step (`boost_car`).
 
 use crate::physics::tables_store::PhysicsTables;
+use rc2k_core::programs::race_events::InRally;
 use rc2k_core::programs::race_setup::{Boosts, Field, PlayRecord, RaceSetup, rival_times};
 use rc2k_core::race::replay_v2::Rival;
+use rc2k_program::limits::DAMAGE_GAUGES;
+use rc2k_program::results::Outcome;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -20,14 +23,51 @@ struct Pending {
     owner: String,
 }
 
+/// A whole rally a program asked for, run on the championship's flow: its description stays from
+/// the pick to the rally's end, each of its stages being a race made of it.
+struct Rally {
+    setup: RaceSetup,
+    owner: String,
+    /// The stages started so far.
+    stage: u32,
+    /// The stages the player finished.
+    finished: u32,
+    /// How the last stage ended for the player, and the gauges it left.
+    last: Option<LastStage>,
+    /// The championship's drivers as they were before the field replaced them (the table's bytes)
+    /// and the player's class as the car gave it.
+    kept: Option<(Vec<u8>, u32)>,
+}
+
+/// How the last stage of a rally ended for the player.
+#[derive(Clone, Copy)]
+pub(crate) struct LastStage {
+    pub outcome: Outcome,
+    /// Why it retired (`RETIRED_*`, 0 for none).
+    pub retirement: u8,
+    pub gauges: [u32; DAMAGE_GAUGES],
+}
+
+/// How far a rally has come.
+pub(crate) struct RallyProgress {
+    /// The stages the player finished.
+    pub finished: u32,
+    pub stages: u32,
+    pub last: Option<LastStage>,
+}
+
 /// What the race that runs now is made of.
 struct Active {
     token: u64,
+    /// The rally's stage this race is, and how many stages the rally has (both 0: no rally).
+    in_rally: InRally,
     /// The mod whose program started the race; none for the game's own races and replays.
     owner: Option<String>,
     boosts: Vec<Boosts>,
     /// The rivals the race ranks against, when a program gave the field.
     rivals: Option<Vec<Rival>>,
+    /// How many of the rows are the field's own.
+    field_size: usize,
 }
 
 /// The description that waits, the race that runs and whether the last race was not the game's
@@ -35,6 +75,8 @@ struct Active {
 #[derive(Default)]
 struct State {
     pending: Option<Pending>,
+    /// The whole rally that runs.
+    rally: Option<Rally>,
     active: Option<Active>,
     /// Its times are not for the game's best times.
     apart: bool,
@@ -42,6 +84,7 @@ struct State {
 
 static STATE: Mutex<State> = Mutex::new(State {
     pending: None,
+    rally: None,
     active: None,
     apart: false,
 });
@@ -66,10 +109,30 @@ impl State {
         &mut self,
         rivals: impl FnOnce(&Field) -> Result<Vec<Rival>, String>,
     ) -> Result<Option<Started>, String> {
-        let Some(Pending { setup, owner }) = self.pending.take() else {
-            self.active = None;
-            self.apart = false;
-            return Ok(None);
+        let (setup, owner, in_rally) = match (self.pending.take(), self.rally.as_mut()) {
+            (Some(Pending { setup, owner }), _) => (setup, owner, InRally::default()),
+            // A stage of the rally that runs: the description again, the start state of the
+            // first stage only (the car goes on from the damage it has).
+            (None, Some(rally)) => {
+                rally.stage += 1;
+                let mut setup = rally.setup.clone();
+                if rally.stage > 1 {
+                    for car in &mut setup.cars {
+                        car.start.clear();
+                    }
+                }
+                let stages = rally.setup.rally.map_or(0, |plan| plan.stages);
+                let in_rally = InRally {
+                    stage: u8::try_from(rally.stage).unwrap_or(u8::MAX),
+                    stages: u8::try_from(stages).unwrap_or(u8::MAX),
+                };
+                (setup, rally.owner.clone(), in_rally)
+            }
+            (None, None) => {
+                self.active = None;
+                self.apart = false;
+                return Ok(None);
+            }
         };
         let rivals = setup.field.as_ref().map(rivals).transpose()?;
         if let (Some(field), Some(rows)) = (&setup.field, &rivals) {
@@ -84,8 +147,10 @@ impl State {
         self.apart = !setup.is_plain();
         self.active = Some(Active {
             token: setup.token,
+            in_rally,
             owner: Some(owner),
             boosts: setup.cars.iter().map(|c| c.boosts).collect(),
+            field_size: setup.field.as_ref().map_or(0, |f| f.cars.len()),
             rivals,
         });
         Ok(Some(Started { setup }))
@@ -95,6 +160,8 @@ impl State {
         self.active = match record {
             Some(record) if record.changes_play() => Some(Active {
                 token: 0,
+                in_rally: InRally::default(),
+                field_size: 0,
                 owner: None,
                 boosts: record.boosts.clone(),
                 rivals: None,
@@ -123,6 +190,94 @@ pub(crate) fn wait_for_start(setup: RaceSetup, owner: &str) {
         setup,
         owner: owner.to_string(),
     });
+}
+
+/// A whole rally waits for the championship's flow to run it: its stages are the races that
+/// start from now until `end_rally`.
+pub(crate) fn begin_rally(setup: RaceSetup, owner: &str) {
+    state().rally = Some(Rally {
+        setup,
+        owner: owner.to_string(),
+        stage: 0,
+        finished: 0,
+        last: None,
+        kept: None,
+    });
+}
+
+/// The rally is over (or was refused): what it kept is given back.
+pub(crate) fn end_rally() -> Option<(Vec<u8>, u32)> {
+    state().rally.take().and_then(|r| r.kept)
+}
+
+/// The championship's section of the rally that runs.
+pub(crate) fn rally_section() -> Option<u32> {
+    Some(state().rally.as_ref()?.setup.rally?.section)
+}
+
+/// The field of the rally that runs.
+pub(crate) fn rally_field() -> Option<Field> {
+    state().rally.as_ref()?.setup.field.clone()
+}
+
+/// The drivers the field replaced and the player's class, kept to be given back.
+pub(crate) fn keep_drivers(bytes: Vec<u8>, class: u32) {
+    if let Some(rally) = state().rally.as_mut() {
+        rally.kept = Some((bytes, class));
+    }
+}
+
+/// A stage of the rally ended: how, and the gauges the car has; whether the player finished it.
+pub(crate) fn stage_ended(outcome: Outcome, retirement: u8, gauges: [u32; DAMAGE_GAUGES]) {
+    if let Some(rally) = state().rally.as_mut() {
+        rally.finished += u32::from(outcome == Outcome::Finished);
+        rally.last = Some(LastStage {
+            outcome,
+            retirement,
+            gauges,
+        });
+    }
+}
+
+/// How the rally stands: the stages finished, how many it has and how the last ended.
+pub(crate) fn rally_progress() -> Option<RallyProgress> {
+    let state = state();
+    let rally = state.rally.as_ref()?;
+    Some(RallyProgress {
+        finished: rally.finished,
+        stages: rally.setup.rally?.stages,
+        last: rally.last,
+    })
+}
+
+/// The token and the owner of the rally that runs (the race that last ran is over by the time the
+/// rally ends).
+pub(crate) fn rally_token() -> u64 {
+    state().rally.as_ref().map_or(0, |r| r.setup.token)
+}
+
+pub(crate) fn rally_owner() -> Option<String> {
+    state().rally.as_ref().map(|r| r.owner.clone())
+}
+
+/// Which stage of a whole rally the race that runs is (all 0 for a race that is not one).
+pub(crate) fn in_rally() -> InRally {
+    state()
+        .active
+        .as_ref()
+        .map_or(InRally::default(), |a| a.in_rally)
+}
+
+/// The field's times on the stage the race that runs is, in hundredths of a second.
+pub(crate) fn field_times() -> Vec<u32> {
+    state().active.as_ref().map_or_else(Vec::new, |a| {
+        a.rivals
+            .iter()
+            .flatten()
+            .take(a.field_size)
+            .map(|r| r.time)
+            .collect()
+    })
 }
 
 /// The menus' flow the race was asked for ended: a race that was not made does not wait for the
@@ -247,6 +402,7 @@ mod tests {
                 start: Vec::new(),
             }],
             field: None,
+            rally: None,
         }
     }
 

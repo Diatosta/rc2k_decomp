@@ -5,7 +5,9 @@
 
 use crate::content::registry::Registry;
 use crate::menu::launch::{Choice, Launch, MOST_PLAYERS, Mode as LaunchMode, Stage, Then, Tune};
-use crate::programs::race_setup::{CarSetup, RaceSetup, boosts_of, field_of, start_gauges};
+use crate::programs::race_setup::{
+    CarSetup, RaceSetup, RallyPlan, boosts_of, championship_section, field_of, start_gauges,
+};
 use rc2k_program::action::{CourseRef, Environment, Mode, Rules, StartSpec};
 
 /// The most players a race started by a spec has (the single rally's split screen).
@@ -30,8 +32,12 @@ pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceS
             return Err("the arcade is started from its levels, not by a description".into());
         }
     };
-    let CourseRef::Rally(id) = &spec.course else {
-        return Err("only a rally can be started by its id so far (not a stage, a list of stages or a course source)".into());
+    let (id, wanted_stage) = match &spec.course {
+        CourseRef::Rally(id) => (id, None),
+        CourseRef::RallyStage { rally, stage } => (rally, Some(*stage)),
+        _ => {
+            return Err("only a rally or one of its stages can be started by its id so far (not a stage by its course, a list of stages or a course source)".into());
+        }
     };
     let rally = registry
         .rally(id)
@@ -42,12 +48,38 @@ pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceS
             registry.mode(spec.mode).map_or("?", |m| m.name.as_str())
         ));
     }
-    let place = registry
+    let index = registry
         .rallies()
         .iter()
         .position(|r| r.id == *id)
-        .map(|n| n as u32 + 1)
         .ok_or("the rally has no place in the stage choice")?;
+    let place = index as u32 + 1;
+    let plan = match wanted_stage {
+        None => {
+            if spec.mode != Mode::SingleRally {
+                return Err("a whole rally is run in the rally mode only".into());
+            }
+            let section = championship_section(index).ok_or_else(|| {
+                format!("the rally {id:?} is not one of the game's own rallies: only those can be run whole so far")
+            })?;
+            if spec.opponents.is_none() {
+                return Err("a whole rally needs its field of opponents".into());
+            }
+            Some(RallyPlan {
+                section,
+                stages: rally.stages.len() as u32,
+            })
+        }
+        Some(stage) => {
+            if stage as usize > rally.stages.len() {
+                return Err(format!(
+                    "the stage {stage} of the rally {id:?}, which has {} stages",
+                    rally.stages.len()
+                ));
+            }
+            None
+        }
+    };
     if !spec.records_key.is_empty() && spec.records_key != rally.records_key {
         return Err(format!(
             "the records key {:?} is not the rally's own ({:?})",
@@ -55,6 +87,11 @@ pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceS
         ));
     }
     let players = spec.players.len() as u32;
+    if plan.is_some() && players != 1 {
+        return Err(format!(
+            "{players} players: a whole rally has one player so far"
+        ));
+    }
     if players == 0 || players > most_players(spec.mode) {
         return Err(format!(
             "{players} players: the mode has 1 to {}",
@@ -111,10 +148,15 @@ pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceS
         return Err("the rules are not applied yet".into());
     }
     let launch = Launch {
-        mode,
-        stage: Some(Stage::Place {
+        // A whole rally is the championship's flow on one section; its stage is the record's.
+        mode: if plan.is_some() {
+            LaunchMode::Championship
+        } else {
+            mode
+        },
+        stage: plan.is_none().then_some(Stage::Place {
             rally: place,
-            stage: 1,
+            stage: wanted_stage.unwrap_or(1),
         }),
         level: None,
         tune: Tune::default(),
@@ -131,6 +173,7 @@ pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceS
             token: spec.token,
             cars: setups,
             field,
+            rally: plan,
         },
     ))
 }
@@ -170,7 +213,10 @@ mod tests {
     fn spec() -> StartSpec {
         StartSpec {
             mode: Mode::SingleRally,
-            course: CourseRef::Rally("game:2".into()),
+            course: CourseRef::RallyStage {
+                rally: "game:2".into(),
+                stage: 1,
+            },
             players: vec![PlayerSpec {
                 car: "game:5".into(),
                 setup: Vec::new(),
@@ -209,6 +255,69 @@ mod tests {
         // Its own records key is allowed.
         spec.records_key = "game:2".into();
         assert!(launch_of(&spec, &registry).is_ok());
+    }
+
+    #[test]
+    fn a_whole_rally_is_the_championship_s_section_with_the_field_and_a_stage_is_a_race_of_its_own()
+    {
+        let registry = registry();
+        let mut whole = spec();
+        whole.course = CourseRef::Rally("game:4".into());
+        whole.opponents = Some(Opponents {
+            cars: vec![id_of_car(&registry, 2), id_of_car(&registry, 9)],
+            skill: 40,
+        });
+        let (launch, setup) = launch_of(&whole, &registry).unwrap();
+        assert_eq!(launch.mode, LaunchMode::Championship);
+        assert_eq!(launch.stage, None);
+        assert_eq!(
+            setup.rally,
+            Some(RallyPlan {
+                section: 4,
+                stages: 6
+            })
+        );
+        assert!(!setup.is_plain());
+        // It is the rally mode's, has a field, one player and one of the game's six.
+        let mut bad = whole.clone();
+        bad.mode = Mode::TimeTrial;
+        assert!(
+            launch_of(&bad, &registry)
+                .unwrap_err()
+                .contains("rally mode")
+        );
+        let mut bad = whole.clone();
+        bad.opponents = None;
+        assert!(
+            launch_of(&bad, &registry)
+                .unwrap_err()
+                .contains("opponents")
+        );
+        let mut bad = whole.clone();
+        bad.players = vec![whole.players[0].clone(); 2];
+        assert!(
+            launch_of(&bad, &registry)
+                .unwrap_err()
+                .contains("one player")
+        );
+        // A stage of a rally is the old single stage, by its number.
+        let mut stage = spec();
+        stage.course = CourseRef::RallyStage {
+            rally: "game:1".into(),
+            stage: 4,
+        };
+        let (launch, setup) = launch_of(&stage, &registry).unwrap();
+        assert_eq!(launch.stage, Some(Stage::Place { rally: 2, stage: 4 }));
+        assert_eq!(setup.rally, None);
+        stage.course = CourseRef::RallyStage {
+            rally: "game:1".into(),
+            stage: 7,
+        };
+        assert!(
+            launch_of(&stage, &registry)
+                .unwrap_err()
+                .contains("6 stages")
+        );
     }
 
     #[test]

@@ -78,11 +78,27 @@ struct Course {
     start_section: Var,
     /// What begins each section's event.
     next_section: Call,
+    /// The one section a program's rally runs (the first championship's, for its field of
+    /// drivers): no welcome, no saving, no best times, the review without a save item, and the
+    /// end after the section's standings.
+    rally: Option<u32>,
 }
 
 /// The whole championship. Ends with the in-game options shown with the values the entry had.
 pub fn run<G: Game>(e: &mut G, a8: bool) -> Result<(), G::Error> {
+    run_course(e, a8, None)
+}
+
+/// One rally of the first championship, the section `section` of its records, run as the
+/// championship runs it (its stages and services, the results and the standings after each
+/// stage) with the drivers a program gave, and told to the programs at its end.
+pub fn run_rally<G: Game>(e: &mut G, section: u32) -> Result<(), G::Error> {
+    run_course(e, false, Some(section))
+}
+
+fn run_course<G: Game>(e: &mut G, a8: bool, rally: Option<u32>) -> Result<(), G::Error> {
     let course = Course {
+        rally,
         a8,
         start_section: Var::StartSection { a8 },
         next_section: if a8 {
@@ -101,6 +117,9 @@ pub fn run<G: Game>(e: &mut G, a8: bool) -> Result<(), G::Error> {
             At::Races => races(e, course)?,
             At::Finish => finish(e, course)?,
             At::End => {
+                if rally.is_some() {
+                    e.run(Call::RallyOver)?;
+                }
                 return e.run(Call::ShowInGameOptions);
             }
         };
@@ -128,6 +147,9 @@ fn begin<G: Game>(e: &mut G, course: Course) -> Result<At, G::Error> {
                 Call::ResetDriverCondition,
             ],
         )?;
+        if course.rally.is_some() {
+            e.run(Call::InstallField)?;
+        }
         if a8 {
             e.run(Call::ClearHudBits)?;
             e.set(Var::Services, 0);
@@ -148,6 +170,12 @@ fn begin<G: Game>(e: &mut G, course: Course) -> Result<At, G::Error> {
     };
     e.set(Var::Mode, event_mode.word());
     e.set(Var::ModeAB40, class_mode.word());
+    if let Some(section) = course.rally {
+        e.set(Var::Section, section);
+        e.run(Call::StopStream)?;
+        e.set(Var::Continuing, 0);
+        return Ok(At::Section);
+    }
     if e.get(start_section) == 0 {
         let welcome = if e.get(Var::Mode) == EventMode::Championship.word() {
             Call::ChampionshipWelcome
@@ -246,6 +274,7 @@ fn standings<G: Game>(e: &mut G, course: Course) -> Result<At, G::Error> {
         a8,
         start_section,
         next_section,
+        ..
     } = course;
     if screens(
         e,
@@ -278,6 +307,9 @@ fn standings<G: Game>(e: &mut G, course: Course) -> Result<At, G::Error> {
             ],
         )?
     {
+        return Ok(At::End);
+    }
+    if course.rally.is_some() {
         return Ok(At::End);
     }
     if e.get(Var::TheEnd) == 1 {
@@ -369,10 +401,13 @@ fn races<G: Game>(e: &mut G, course: Course) -> Result<At, G::Error> {
             return stop(e);
         }
     }
-    e.run(Call::KeepRecordBest)?;
-    e.run(Call::RecordEntriesPass)?;
-    if e.flag(Switch::Entered) && screens(e, &[Call::BestTimesLoop])? {
-        return stop(e);
+    // A program's rally keeps its times out of the game's records.
+    if course.rally.is_none() {
+        e.run(Call::KeepRecordBest)?;
+        e.run(Call::RecordEntriesPass)?;
+        if e.flag(Switch::Entered) && screens(e, &[Call::BestTimesLoop])? {
+            return stop(e);
+        }
     }
     let reviewed = match e.next_record_kind()? {
         THE_END => false,
@@ -394,7 +429,12 @@ fn races<G: Game>(e: &mut G, course: Course) -> Result<At, G::Error> {
         }
     };
     if reviewed {
-        let review = stage_review(e.get(Var::ReviewKind), e.get(Var::ServiceNext));
+        // A program's rally is not saved: its field is not the game's drivers.
+        let review = if course.rally.is_some() {
+            Call::ChampionshipRacesReview
+        } else {
+            stage_review(e.get(Var::ReviewKind), e.get(Var::ServiceNext))
+        };
         // Only the service review has the save item: the stage's other review offers none.
         if review == Call::ChampionshipServiceReview {
             e.run(Call::AutoSaveProgress)?;
@@ -510,6 +550,54 @@ mod tests {
         };
         assert!(!steps_with(0).has("AutoSaveProgress"));
         assert!(steps_with(1).has("AutoSaveProgress"));
+    }
+
+    /// A program's rally: the field's drivers installed after the new game's set-up, no welcome,
+    /// no save, no best times, the review without a save item, the section and nothing after the
+    /// standings, and the programs told before the options come back.
+    #[test]
+    fn a_programs_rally_is_one_section_with_no_saving_and_no_records() {
+        let mut log = Log::default()
+            .with(Var::StagesDone, 1)
+            .on(
+                "FindRecord",
+                vec![
+                    vec![(Var::Record(0), STAGE)],
+                    vec![(Var::Record(0), SECTION_END)],
+                ],
+            )
+            .reply(
+                "NextRecordKind",
+                vec![
+                    Said::Kind(SERVICE),
+                    Said::Kind(SERVICE),
+                    Said::Kind(SECTION_END),
+                ],
+            );
+        run_rally(&mut log, 3).unwrap();
+        let at = |step: &str| log.steps.iter().position(|s| s == step);
+        assert!(log.has("Section=3"));
+        assert!(log.has("InstallField") && at("InstallField") > at("ResetDriverCondition"));
+        for absent in [
+            "ChampionshipWelcome",
+            "KeepRecordBest",
+            "RecordEntriesPass",
+            "AutoSaveProgress",
+            "ChampionshipServiceReview",
+            "SectionFinish",
+            "ChampionshipFinish",
+            "BestOverallScores",
+        ] {
+            assert!(!log.has(absent), "{absent}");
+        }
+        assert!(log.has("RunEventRaces") && log.has("ChampionshipRacesReview"));
+        let (over, options) = (at("RallyOver"), at("ShowInGameOptions"));
+        assert!(over.is_some() && over < options);
+        assert_eq!(log.steps.last().unwrap(), "ShowInGameOptions");
+        // The game's own championship never calls the rally's steps.
+        let mut own = Log::default().on("ChampionshipWelcome", vec![vec![(Var::Answer, 1)]]);
+        run(&mut own, false).unwrap();
+        assert!(!own.has("InstallField") && !own.has("RallyOver"));
     }
 
     #[test]

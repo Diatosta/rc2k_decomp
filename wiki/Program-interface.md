@@ -96,9 +96,9 @@ in an output is refused.
 | `hud.frame` | 5 | presentation | `Param::Piece` | every frame, for each piece |
 | `debug.section` | 6 | presentation | none | the Teleport tab |
 | `race.started` | 18 | presentation | none or `Param::AllRaces` | before each race loads (any mode) |
-| `stage.finished` | 19 | presentation | none or `Param::AllRaces` | after every race, each stage of a championship included |
+| `stage.finished` | 19 | presentation | none or `Param::AllRaces` | after every race, each stage of a championship or of a program's whole rally included |
 | `race.finished` | 20 | presentation | none or `Param::AllRaces` | after a race that is the whole event (single stage, time trial, arcade level) |
-| `rally.finished` | 21 | presentation | none or `Param::AllRaces` | when a championship's finish is run |
+| `rally.finished` | 21 | presentation | none or `Param::AllRaces` | when a championship's finish is run, and when a whole rally a program started is over (finished, left or retired from) |
 | `course.build` | 64 | play | none | when a race or the editor builds a course |
 
 What each is given and what it answers:
@@ -112,7 +112,7 @@ What each is given and what it answers:
 | `hud.frame` | `HudFrameIn` | a draw list |
 | `debug.section` | `CourseIn` (the timed places, no cars) | a `DebugSection` |
 | `stage.finished`, `race.finished`, `rally.finished` | `ResultsIn`: the race's `RaceResults` (below) | an optional verb (notices) |
-| `race.started` | `StartedIn { token }` | nothing |
+| `race.started` | `StartedIn { token, stage, stages }` | nothing |
 | `course.build` | the build's input | a course |
 
 `course.build` belongs to the other kind of program, the course builder
@@ -191,7 +191,7 @@ own"). A build without the stage editor shows "this build has no stage editor". 
 (`course_handler` 0) gives the notice "The editor does not open: the mode has no course of its own to open"; the other
 modes open after their course is built. See [Program editor modes](Program-editor-modes#opening-a-mode).
 
-A `StartRace` description (`StartSpec`) has room for much: the mode, the course (a rally id, one stage, a list of
+A `StartRace` description (`StartSpec`) has room for much: the mode, the course (a whole rally by its id, one stage of a rally by its id and number, a stage by its course number, a list of
 stages, or a course source of the program's own), 1 to 4 players (car id, set-up items, modifiers, a start state), the
 conditions (weather, time of day, surface, laps), opponents, the rules, a records key and a token. The game looks
 every id up again when the race starts, and starts **only what it can run exactly as described**. A race that starts
@@ -200,7 +200,7 @@ is the race the program described; anything else is refused with its reason, nev
 | Part | What starts | What is refused, and the reason |
 | --- | --- | --- |
 | Mode | `SingleRally`, `TimeTrial` | `Arcade`: "the arcade is started from its levels, not by a description" |
-| Course | `CourseRef::Rally(id)`, a rally of the game (`game:N`) or of a mod (`modid:name`) | a stage, a list of stages, a course source: "only a rally can be started by its id so far ..."; an id that is not there; a rally the mode does not list |
+| Course | `CourseRef::Rally(id)`: the **whole rally** of the game (`game:N`, the first six), run as the championship runs a rally ([below](#a-whole-rally)); `CourseRef::RallyStage { rally, stage }`: one stage of a rally of the game (`game:N`) or of a mod (`modid:name`), a race of its own | a stage by its course number, a list of stages, a course source: "only a rally or one of its stages can be started by its id so far ..."; an id that is not there; a rally the mode does not list; a whole rally of a mod, in another mode than the rally mode, with two players or more, or with no opponents; a stage past the rally's last |
 | Players | 1 to 4 in the single rally, 1 or 2 in the time trial | "N players: the mode has 1 to M" |
 | A player's car | a car id, or empty for the player's own choice | "the car ... is not there" |
 | Set-up | left empty | "a car's set-up is not applied yet" |
@@ -209,6 +209,32 @@ is the race the program described; anything else is refused with its reason, nev
 | Opponents | 1 to 7 of the game's own cars and a skill 0 to 100 (below) | "N opponents, not 1 to 7", "an opponents' skill of N", "the opponent's car ... is a mod's: ..." |
 | Conditions, rules | left at their defaults | "the weather, time of day, surface and laps are not applied yet", "the rules are not applied yet" |
 | Records key | empty, or the rally's own | "the records key ... is not the rally's own (...)" |
+
+### A whole rally
+
+`CourseRef::Rally(id)` with `Mode::SingleRally`, one player and the opponents runs the rally the way the game's
+championship runs one section: the stages in order, the **service** between them where the championship has one (the
+championship's own service screen: the player repairs the car within its time), and after each stage the
+championship's **results** (the stage times of the player and the rivals, ranked, in the player's class and
+overall), the **overall standings** over the rally so far and the review menu, until the last stage's results and the
+standings of the rally. The field is the program's: the `opponents` become the drivers of the rally (their cars, a
+time on each stage from the stage's class times and the skill, as the single stage's field), in the player's class,
+and the championship's own drivers are the game's again afterwards (the results pages show the field and the player, a few rows, not the championship's two hundred; a car of the game's lowest class races in the first class, as the championship's overall results are of the classes from the first). Nothing of the rally is saved as a championship
+(the review has no save item) and its times are not the game's records. Leaving the rally (the review's quit, the
+Escape of the results) or a stage with no result (retired, crashed out, left) ends it. The splits of each stage rank the
+player against the field as the championship's do.
+
+The program hears of it with the race events: `race.started` before each stage (`StartedIn.stage` from 1 and
+`stages`: an entry fee is paid when `stage` is 1), `stage.finished` after each stage with the player's `position`
+among the field on that stage, and `rally.finished` when the rally is over: `outcome` `Finished` with the player's
+**final place among the field by the rally's total** (`position`) and the **total** (`total_ms`), or, for a rally
+not finished, `Quit`, `Retired` or `CrashedOut` with no place and no total (the stage figure is how many stages
+were finished). `race.finished` is not sent for a whole rally. The `damage` the last event tells is the car's state
+after the last stage run, to be handed on as the next start state.
+
+`CourseRef::RallyStage { rally, stage }` is the single-stage event: one race, the stage from 1, with or without
+opponents; with them, its `position` (in `stage.finished` and `race.finished`) is the player's place among the
+field on that stage, and the splits rank against them. It has no service, results of the championship or standings.
 
 ### Start state, modifiers and opponents
 
@@ -267,23 +293,24 @@ and `--car` start one: its records and its replay come out as any race's.
 
 ## Race events
 
-`race.started` is called as a race is about to load, with `StartedIn { token }` (`rc2k_program::results`): the token
-the program gave `StartRace`, 0 for a race the player started in the menus. **A program is told only of the races it
+`race.started` is called as a race is about to load, with `StartedIn { token, stage, stages }` (`rc2k_program::results`): the token
+the program gave `StartRace`, 0 for a race the player started in the menus; `stage` and `stages` are 0 for a race that is not a stage of a whole rally and the stage's number from 1 and the rally's stages for one that is. **A program is told only of the races it
 started** (the game remembers which mod's program asked for the race): a race of the menus, of a championship, of another mod's program
 or a replay is not told to it, so it cannot be fed another mod's results by a token that happens to be the same. A
 program that wants every race registers its race events with `Param::AllRaces`;
 it then checks the `token` (0 for the menus' races) to tell the races apart. A program registers for all or for
 its own races, not both.
 `stage.finished` follows every race (told to the programs above) when it is over, `race.finished` too for a race that is the whole event (a
-single stage, a time trial, an arcade level), `rally.finished` when a championship's finish is run. The three take
+single stage, a time trial, an arcade level), `rally.finished` when a championship's finish is run or a whole rally of the program's is over. The three take
 `ResultsIn { results }`:
 
 | Field | Meaning |
 | --- | --- |
 | `outcome` | the first car's: `Finished` (crossed the line), `Quit` (the player left), `Retired` (no result: the car stood still too long, or any other end that gave it no time, such as a car still racing when the race was over), `CrashedOut` (no result, a drive train gauge at its top) |
 | `token` | the race's token |
-| per car: `position` | the place among the cars that finished by time, 1 first; 0 for a car that did not finish (and for every car of a rally) |
-| `total_ms`, `splits` | the time and the times at the splits passed, in milliseconds; 0 for a car that did not finish |
+| `stage`, `stages` | for a stage of a whole rally (`stage.finished`) the stage's number from 1 and the rally's stages; for `rally.finished` the stages the player finished and the rally's stages; 0 and 0 for any other race |
+| per car: `position` | the place among the cars that finished by time, 1 first, **and among the rivals of the program's field** (a rival with a time below the car's is ahead; a level time is not); 0 for a car that did not finish (and for every car of a championship's rally) |
+| `total_ms`, `splits` | the time and the times at the splits passed, in milliseconds; 0 for a car that did not finish; the rally's total in `rally.finished` of a whole rally |
 | `retirement` | 0, 1 (stood still) or 2 (broken) |
 | `damage`, `tyre_wear` | the 51 gauges (whole numbers) and the four tyres, as the race left them; a rally's are 0 |
 
@@ -401,7 +428,7 @@ program says drives what is shown: a program that ignores a change shows the sam
 - `ClosePage`: the page shown is closed and the one under it built again; when it is the first, the pages end and the
   rally modes menu (or the mod's entries on the Mods page) is shown.
 - `StartRace`, `ShowMessage`, `SetOwnSetting`, `OpenEditor`: as from a menu entry; after a race the page is built again,
-  and the page a result event asked for (`OpenPage` from `race.finished`) is shown on top. A race started from a page
+  and the page a result event asked for (`OpenPage` from `race.finished` or `rally.finished`) is shown on top. A race started from a page
   ends back on that page, also when the player chose the main menu on the race's own screens: after the race's own
   result screens (the times, the review menu with the replay offer) the player is on the page, never in the single stage's
   next round (its stage choice is not offered again).

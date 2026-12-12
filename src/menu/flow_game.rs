@@ -297,6 +297,8 @@ impl flow::Game for Game<'_> {
             C::ResetDriverCondition => {
                 m::reset_driver_condition::reset_driver_condition(self.owners.data)?;
             }
+            C::InstallField => crate::programs::rally::install(self.owners)?,
+            C::RallyOver => crate::programs::rally::over(self.owners),
             C::ClearHudBits => m::clear_hud_bits::clear_hud_bits(self.owners.data)?,
             C::TakePlayer1Units => {
                 m::take_player1_units::take_player1_units(self.owners.strings, self.owners.data)?;

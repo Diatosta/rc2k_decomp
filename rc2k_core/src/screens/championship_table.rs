@@ -68,7 +68,7 @@ pub fn championship_table<S: Screen<Font = Font, Work = Work>>(
     s: &mut S,
     first: u32,
     event_mode_13: bool,
-    rows: &[Row<S::Text>; 10],
+    rows: &[Row<S::Text>],
 ) -> Result<(), S::Error> {
     for (id, x, font) in [
         (0x484u32, 0x73, Font::Position),

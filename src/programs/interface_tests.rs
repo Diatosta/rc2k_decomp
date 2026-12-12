@@ -2238,7 +2238,13 @@ mod career_probe {
     #[test]
     fn the_race_events_reach_the_program_with_the_token_and_the_results() {
         let mut host = probe();
-        let started = StartedIn { token: 4242 }.block().unwrap();
+        let started = StartedIn {
+            token: 4242,
+            stage: 0,
+            stages: 0,
+        }
+        .block()
+        .unwrap();
         assert_eq!(
             host.call("probe", &call(Event::RaceStarted, &started), &mut sources),
             CallResult::Reply(Decoded::Nothing)
@@ -2256,7 +2262,13 @@ mod career_probe {
                 }
             }),
         }];
-        let results = rc2k_core::programs::race_events::results_of(4242, &cars).unwrap();
+        let results = rc2k_core::programs::race_events::results_of(
+            4242,
+            &cars,
+            &[],
+            rc2k_core::programs::race_events::InRally::default(),
+        )
+        .unwrap();
         let input = ResultsIn { results }.block().unwrap();
         for (event, name) in [
             (Event::StageFinished, "stage.finished"),
@@ -2290,6 +2302,8 @@ mod career_probe {
                 splits: Vec::new(),
                 gauges: [0; 51],
             }],
+            &[],
+            rc2k_core::programs::race_events::InRally::default(),
         )
         .unwrap();
         let wrong = ResultsIn { results }.block().unwrap();

@@ -557,14 +557,22 @@ pub fn fill_b_from_driver(e: &mut HistoryEntry, d: &Driver, text: &[u8]) -> Opti
 
 /// The summary's rows (`menu::copy_standings_summary`) from table A's walked entries with a
 /// group (`grouped`) or without: name id, nationality, car, stage time. None when they run out
-/// first.
-pub fn summary_rows(walked: &[BestTime], grouped: bool) -> Option<Vec<(NameId, u32, u32, u32)>> {
-    let rows: Vec<(NameId, u32, u32, u32)> = walked
+/// first, unless `absent` gives the row the rest are made of (a program's field is fewer than the
+/// summary has rows: the rows past it are nobody's).
+pub fn summary_rows(
+    walked: &[BestTime],
+    grouped: bool,
+    absent: Option<(NameId, u32, u32, u32)>,
+) -> Option<Vec<(NameId, u32, u32, u32)>> {
+    let mut rows: Vec<(NameId, u32, u32, u32)> = walked
         .iter()
         .filter(|e| (e.head.group != 0) == grouped)
         .take(SUMMARY_ROWS)
         .map(|e| (e.head.name_id, e.head.nation, e.head.car, e.head.key))
         .collect();
+    if let Some(row) = absent {
+        rows.resize(SUMMARY_ROWS, row);
+    }
     (rows.len() == SUMMARY_ROWS).then_some(rows)
 }
 
@@ -572,6 +580,22 @@ pub fn summary_rows(walked: &[BestTime], grouped: bool) -> Option<Vec<(NameId, u
 mod tests {
     use super::*;
     use crate::saves::tables::FileTable;
+
+    #[test]
+    fn a_summary_needs_all_its_rows_unless_the_rest_are_given() {
+        let mut few = [BestTime::default(); 3];
+        for (n, e) in few.iter_mut().enumerate() {
+            e.head.group = 1;
+            e.head.key = 100 + n as u32;
+        }
+        assert!(summary_rows(&few, true, None).is_none());
+        let absent = (NameId::from_file(0), 0, 0, 8_640_000);
+        let rows = summary_rows(&few, true, Some(absent)).unwrap();
+        assert_eq!(rows.len(), SUMMARY_ROWS);
+        assert_eq!((rows[0].3, rows[2].3, rows[3].3), (100, 102, 8_640_000));
+        // Entries of the other kind are no rows of this one.
+        assert!(summary_rows(&few, false, None).is_none());
+    }
 
     #[test]
     fn an_entry_names_a_computer_or_one_of_four_players() {

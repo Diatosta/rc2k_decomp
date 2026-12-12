@@ -150,31 +150,36 @@ fn players_races<E: EventRaces>(e: &mut E, n: u32, note_fourth: bool) -> Result<
 }
 
 /// `menu::run_event_races` (its checks made by the caller): `mode` the races the event mode runs
-/// (none for a mode that runs none), `reset_only` `MenuPages.reset_times` 1.
+/// (none for a mode that runs none), `reset_only` `MenuPages.reset_times` 1, `lot` whether the
+/// drivers' times are shaken by lot (the championship's own drivers; a program's field keeps the
+/// times it was given).
 pub fn run_event_races<E: EventRaces>(
     e: &mut E,
     mode: Option<RacesMode>,
     reset_only: bool,
+    lot: bool,
 ) -> Result<(), E::Error> {
     e.set(Var::GoesOn, 1);
     let cheat = e.get(Var::Cheats) & CHEAT != 0;
     e.set(Var::CheatSwitch, u32::from(cheat));
     e.set(Var::Kept, 0);
     e.step(Step::CpuTimes)?;
-    for _ in 0..SLOWED {
-        let k = e.below(PICKED)?;
-        let added = e.below(ADDED_BELOW)?.wrapping_add(ADDED_FROM);
-        e.slow(k, added);
-    }
-    let out = e.below(4)? + 1;
-    for _ in 0..out {
-        loop {
+    if lot {
+        for _ in 0..SLOWED {
             let k = e.below(PICKED)?;
-            if e.running(k) {
-                break;
-            }
+            let added = e.below(ADDED_BELOW)?.wrapping_add(ADDED_FROM);
+            e.slow(k, added);
         }
-        e.drop_out();
+        let out = e.below(4)? + 1;
+        for _ in 0..out {
+            loop {
+                let k = e.below(PICKED)?;
+                if e.running(k) {
+                    break;
+                }
+            }
+            e.drop_out();
+        }
     }
     if reset_only {
         e.step(Step::ResetPlayerTimes)?;
@@ -293,6 +298,7 @@ mod tests {
             &mut log,
             RacesMode::of_event_mode(EventKind::ChampionshipFour),
             false,
+            true,
         )
         .unwrap();
         assert!(log.steps.contains(&format!("slow 0 {}", 100 + ADDED_FROM)));
@@ -322,10 +328,29 @@ mod tests {
             &mut log,
             RacesMode::of_event_mode(EventKind::ChampionshipSplit),
             false,
+            true,
         )
         .unwrap();
         assert_eq!(log.steps.iter().filter(|s| *s == "RaceKept=0").count(), 2);
         assert!(!log.steps.contains(&"GoesOn=0".to_string()));
+        // A program's field is not shaken: no draw, no slowing, no drop-out.
+        let mut log = Log {
+            results: vec![RaceOutcome::Finished(3)],
+            ..Log::default()
+        };
+        run_event_races(
+            &mut log,
+            RacesMode::of_event_mode(EventKind::ChampionshipOne),
+            false,
+            false,
+        )
+        .unwrap();
+        assert!(
+            log.steps
+                .iter()
+                .all(|s| !s.starts_with("slow") && s != "out")
+        );
+        assert!(log.steps.contains(&"CpuTimes".to_string()));
         assert_eq!(
             RacesMode::of_event_mode(EventKind::from_word(0x11)),
             Some(RacesMode::InTurn {

@@ -54,6 +54,11 @@ pub struct RaceResults {
     pub outcome: Outcome,
     /// The token the program gave the race (0 for a race it did not start).
     pub token: u64,
+    /// The stage of a rally the race is, counted from 1 (`stage.finished`), or the number of
+    /// stages the player ran (`rally.finished`); 0 for a race that is no part of a whole rally.
+    pub stage: u8,
+    /// The stages the whole rally has, 0 for a race that is no part of one.
+    pub stages: u8,
     pub cars: Vec<CarResult>,
 }
 
@@ -61,6 +66,8 @@ impl RaceResults {
     pub fn write(&self, out: &mut Out) {
         out.u8(self.outcome as u8)
             .u64(self.token)
+            .u8(self.stage)
+            .u8(self.stages)
             .count(self.cars.len());
         for car in &self.cars {
             out.u8(car.position)
@@ -83,6 +90,8 @@ impl RaceResults {
     pub fn read(f: &mut Fields<'_>) -> Option<RaceResults> {
         let outcome = Outcome::from_code(f.u8()?)?;
         let token = f.u64()?;
+        let stage = f.u8()?;
+        let stages = f.u8()?;
         let n = usize::from(f.u16()?);
         if n > MAX_HUD_CARS {
             return None;
@@ -124,22 +133,28 @@ impl RaceResults {
         Some(RaceResults {
             outcome,
             token,
+            stage,
+            stages,
             cars,
         })
     }
 }
 
 /// The input of `race.started`: the token the program gave the race (0 for a race the player
-/// started from the game's own menus).
+/// started from the game's own menus), and, for a stage of a whole rally, which stage it is and
+/// how many the rally has (both 0 otherwise). A whole rally calls it before each of its stages:
+/// the program that charges an entry fee does so at stage 1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StartedIn {
     pub token: u64,
+    pub stage: u8,
+    pub stages: u8,
 }
 
 impl StartedIn {
     pub fn block(&self) -> Result<Vec<u8>, BlockError> {
         let mut out = Out::new(1);
-        out.u64(self.token);
+        out.u64(self.token).u8(self.stage).u8(self.stages);
         let mut block = BlockWriter::new();
         block.record(tag::IN_TOKEN, &out.finish()?)?;
         Ok(block.finish())
@@ -151,6 +166,8 @@ impl StartedIn {
         let mut rec = Rec::open(block.required(tag::IN_TOKEN).ok()?)?;
         Some(StartedIn {
             token: rec.fields.u64()?,
+            stage: rec.fields.u8()?,
+            stages: rec.fields.u8()?,
         })
     }
 }
@@ -188,6 +205,8 @@ mod tests {
         RaceResults {
             outcome: Outcome::Quit,
             token: 42,
+            stage: 2,
+            stages: 6,
             cars: alloc::vec![
                 CarResult {
                     position: 1,
@@ -224,6 +243,8 @@ mod tests {
     fn the_race_events_inputs_round_trip() {
         let started = StartedIn {
             token: u64::MAX - 3,
+            stage: 2,
+            stages: 6,
         };
         assert_eq!(StartedIn::parse(&started.block().unwrap()), Some(started));
         let results = ResultsIn { results: sample() };
