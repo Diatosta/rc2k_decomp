@@ -375,6 +375,9 @@ pub enum Then {
     Menus,
     /// The program ends.
     Quit,
+    /// A mod's page started the race: its own result screens, then the player is back on the
+    /// page, not in the single-stage menus' next round (no switch asks for it).
+    Page,
 }
 
 /// The most players one race has (the single rally's split screen).
@@ -963,6 +966,8 @@ pub struct Launched<'g, G, A> {
     stage_left: bool,
     serviced: bool,
     raced: bool,
+    /// The event ends at the stage choice after the race (the race was a page's).
+    ends_after_race: bool,
 }
 
 impl<'g, G: Game, A: Answers<G>> Launched<'g, G, A> {
@@ -974,7 +979,16 @@ impl<'g, G: Game, A: Answers<G>> Launched<'g, G, A> {
             stage_left: true,
             serviced: false,
             raced: false,
+            ends_after_race: false,
         }
+    }
+
+    /// The race's end `then`: after a race a page started, the stage choice the single rally and
+    /// the time trial come back to is answered "the event ends" instead of shown, so the player is
+    /// back on the page once the race's own result screens are done.
+    pub fn ending(mut self, then: Then) -> Self {
+        self.ends_after_race = then == Then::Page;
+        self
     }
 }
 
@@ -1014,6 +1028,12 @@ impl<G: Game, A: Answers<G>> Game for Launched<'_, G, A> {
                 self.game.set(Var::Answer, 0);
                 self.game.set_flag(Switch::EventLeft, false);
                 self.answers.stage(self.game)
+            }
+            Call::SelectStageLoop | Call::TimeTrialSelectStage
+                if self.raced && self.ends_after_race =>
+            {
+                self.game.set(Var::Answer, 1);
+                Ok(())
             }
             Call::TimeTrialService if !self.serviced => {
                 self.serviced = true;
@@ -1613,6 +1633,24 @@ mod tests {
             .unwrap();
         assert!(at("Round=300") < race && race < at("Round=400"));
         assert!(at("Round=400") < at("SelectStageLoop"));
+    }
+
+    #[test]
+    fn a_race_a_page_started_ends_at_the_stage_choice_after_it() {
+        for (then, screens) in [(Then::Menus, 1), (Then::Page, 0)] {
+            let mut log = Log::default().on("SelectStageLoop", vec![vec![(Var::Answer, 1)]]);
+            super::super::rounds::single_rally(&mut Launched::new(&mut log, Noted, 1).ending(then))
+                .unwrap();
+            assert_eq!(log.count("SelectStageLoop"), screens, "{then:?}");
+            assert_eq!(log.count("Round=400"), 1, "{then:?}");
+        }
+        let mut log = Log::default();
+        super::super::rounds::time_trial_one(
+            &mut Launched::new(&mut log, Noted, 1).ending(Then::Page),
+        )
+        .unwrap();
+        assert_eq!(log.count("TimeTrialSelectStage"), 0);
+        assert_eq!(log.count("Round=300"), 1);
     }
 
     #[test]
