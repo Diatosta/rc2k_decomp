@@ -4,7 +4,7 @@
 //! record rows use.
 
 use crate::errors::{BadInput, Refused};
-use crate::gfx::blit_marker_pair::{marker_calls, marker_calls_at};
+use crate::gfx::blit_marker_pair::marker_calls_at;
 use crate::gfx::owner::Gfx;
 use crate::menu::menus_store::ItemString;
 use crate::menu::owner::Screens;
@@ -134,7 +134,7 @@ pub(super) fn draw_stage_body_in(
     {
         // A course a program built starts and finishes where its own map puts the markers.
         Some(markers) => marker_calls_at(gfx, menus, markers),
-        None => marker_calls(gfx, menus, record.record(tables)?),
+        None => marker_calls_at(gfx, menus, record.record(tables)?.markers()),
     };
     for call in calls {
         canvas.blit_glyph(call)?;

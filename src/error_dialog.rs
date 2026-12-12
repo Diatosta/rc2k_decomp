@@ -238,15 +238,6 @@ pub(super) fn notice_once(key: &str, text: &str) {
     }
 }
 
-/// The last part of a path (either kind of slash), as text.
-pub fn file_name(path: &[u8]) -> String {
-    let name = path
-        .rsplit(|&b| b == b'\\' || b == b'/')
-        .next()
-        .unwrap_or(path);
-    rc2k_core::files::ansi::ansi_text(name)
-}
-
 /// The notices that waited for a window, shown now.
 pub(super) fn show_pending() {
     if !WAITING.load(Ordering::SeqCst) {

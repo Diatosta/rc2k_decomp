@@ -65,7 +65,7 @@ impl rc2k_core::audio::load::Loader for GameLoader<'_> {
                     // A file that is not a sound the game can use stays silent, with one notice.
                     Err(Refused::BadInput(why)) => why.0,
                     Ok(SampleRead::FileUnreadable) => {
-                        let shown = crate::error_dialog::file_name(&name);
+                        let shown = rc2k_core::files::paths::shown_file_name(&name);
                         let there = crate::files::resolve_path::resolve(&name)
                             .and_then(|path| crate::files::file_exists::file_exists(&path))
                             .unwrap_or(false);
@@ -82,7 +82,7 @@ impl rc2k_core::audio::load::Loader for GameLoader<'_> {
                     Ok(SampleRead::NotASample) => "the file holds no sample the mixer can play",
                     Err(other) => return Err(other),
                 };
-                let shown = crate::error_dialog::file_name(&name);
+                let shown = rc2k_core::files::paths::shown_file_name(&name);
                 crate::program_log::log(&format!(
                     "audio: the sound {shown} cannot be used: {problem}"
                 ));
