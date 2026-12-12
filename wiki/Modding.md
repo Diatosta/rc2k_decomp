@@ -53,6 +53,7 @@ file format is written down.
 | Models and pictures for stage makers | [Asset packs](Adding-models-and-pictures) | [Object files](Object-files) |
 | A program | [Mod programs](Mod-programs) | [The API](Program-API), then the page of its kind |
 | To give a mod away | [Packaging and sharing](Packaging-a-mod) | [Mods in play](Mods-in-play) |
+| Words in several languages | [Mod texts](Mod-texts) | [mod.toml](Mod-manifest) |
 | To find why a mod is refused | [Why a mod is refused](Mod-refusals) | [Testing a mod](Testing-a-mod) |
 
 ## The sample mods

@@ -408,6 +408,9 @@ pub mod id {
     pub const MODS_MENU: u32 = FIRST + 0x1F6;
     pub const MODS_MENU_COUNT: u32 = FIRST + 0x1F7;
     pub const MODS_MENU_HELP: u32 = FIRST + 0x1F8;
+    /// A mod's page, on a mod whose texts are not in the player's language: the line that says
+    /// which language they are shown in ("{}" the language's code).
+    pub const MODS_TEXTS_IN: u32 = FIRST + 0x1BB;
     /// The stage page of a mod's rally of one drive: what the best time and top speed rows say when no
     /// drive has been recorded, and the line that names the drive's stages when the rally has no
     /// description of its own.
@@ -628,6 +631,7 @@ pub const KEYS: &[(&str, u32)] = &[
     ("advanced.mods_menu", id::MODS_MENU),
     ("advanced.mods_menu_count", id::MODS_MENU_COUNT),
     ("advanced.mods_menu_help", id::MODS_MENU_HELP),
+    ("advanced.mods_texts_in", id::MODS_TEXTS_IN),
     ("advanced.page_help", id::PAGE_HELP),
     ("advanced.page_mod", id::PAGE_MOD),
     ("advanced.page_more", id::PAGE_MORE),

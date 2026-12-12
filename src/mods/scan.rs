@@ -5,7 +5,7 @@
 //! of an archive, which the program keeps to read its files out of it.
 
 use rc2k_core::mods::MOST_FOLDER_DEPTH as MOST_DEPTH;
-use rc2k_core::mods::assess::{Accepted, Found, assess, is_clutter};
+use rc2k_core::mods::assess::{Accepted, Found, assess_in, is_clutter};
 use rc2k_core::mods::fingerprint::Area;
 use rc2k_core::mods::install::{BYTES_MOST, FILES_MOST};
 use rc2k_core::mods::overlay::{ARCHIVE_ENDING, key};
@@ -281,7 +281,10 @@ fn one(source: &Source, name: &str, base_len: usize) -> Result<Accepted, String>
         manifest: manifest.as_deref().map_err(Clone::clone),
         files: &files,
     };
-    let accepted = assess(&found, base_len, &mut |path, head| source.read(path, head))?;
+    let language = crate::language::own_texts::game_language_name();
+    let accepted = assess_in(&found, base_len, &language, &mut |path, head| {
+        source.read(path, head)
+    })?;
     match accepted.manifest.game_problem(game_version()) {
         Some(why) => Err(why),
         None => Ok(accepted),

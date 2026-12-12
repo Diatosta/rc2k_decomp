@@ -468,13 +468,16 @@ pub fn depth_key(depth: u32) -> u32 {
     depth.wrapping_add(0x200_0000) >> 10
 }
 
-/// The depth entries' room.
-pub(crate) const MOST_DEPTH_ENTRIES: u32 = 0x1000;
+/// The most entries a view's depth list or sort list holds. The original's lists held 0x1000; a
+/// stage built in the editor can put more faces in view (a free camera over a junction sees far),
+/// so the room is the 16-bit face number's span. Entries of the original's stages stay far below
+/// either, and the lists' order does not depend on the room.
+pub const MOST_VIEW_ENTRIES: u32 = 0x1_0000;
 
 /// Refused past the room.
 pub fn depth_entry_room(count: u32) -> Result<(), Invalid> {
-    if count >= MOST_DEPTH_ENTRIES {
-        return Err(Invalid("a depth entry past the 0x1000"));
+    if count >= MOST_VIEW_ENTRIES {
+        return Err(Invalid("a depth entry past the view's room"));
     }
     Ok(())
 }
@@ -869,7 +872,11 @@ mod tests {
         assert_eq!(average_key(-8), (-2i32) as u32);
         assert_eq!(depth_key(0x400), 0x8001);
         assert_eq!(depth_key(0xFE00_0000), 0);
-        assert!(depth_entry_room(0xFFF).is_ok() && depth_entry_room(0x1000).is_err());
+        assert!(
+            depth_entry_room(0x1000).is_ok()
+                && depth_entry_room(MOST_VIEW_ENTRIES - 1).is_ok()
+                && depth_entry_room(MOST_VIEW_ENTRIES).is_err()
+        );
         assert_eq!(material_bits(0x1F), (7, 8));
         assert_eq!(frame_place(3, 0x1D), (5, 29));
     }

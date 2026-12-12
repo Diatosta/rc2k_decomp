@@ -101,8 +101,23 @@ impl Taken {
     }
 }
 
+/// Which paint keys count: X held paints and I held takes a look, but never with Ctrl held and
+/// never while a grab (G) has the keys: there X locks the axis and the typed distance, Shift and
+/// the rest belong to the grab. Returns (painting, taking).
+pub fn paint_keys(x_held: bool, i_held: bool, ctrl: bool, grabbing: bool) -> (bool, bool) {
+    let free = !ctrl && !grabbing;
+    (x_held && free, i_held && free)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_grab_keeps_the_paint_keys_off() {
+        assert_eq!(paint_keys(true, true, false, false), (true, true));
+        assert_eq!(paint_keys(true, true, true, false), (false, false));
+        assert_eq!(paint_keys(true, true, false, true), (false, false));
+    }
+
     use super::*;
 
     fn look(kind: u8, texture: u16, switches: u16) -> Look {

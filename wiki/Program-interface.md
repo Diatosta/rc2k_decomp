@@ -332,6 +332,17 @@ page has at most 64 widgets, 512 list items in all and 4096 bytes of text; label
 tokens are unique in the page. The same widgets are the stage
 editor's panel sections ([Program editor modes](Program-editor-modes#tools-commands-panels-and-overlays)), where they are shown.
 
+### Texts of a program
+
+A program's texts may be keys of the mod's own texts ([Mod texts](Mod-texts)): a text that begins with `text:` is replaced by
+the host, in the player's language, before the game uses it. This holds for a page's title and the labels, values,
+options and paragraphs of its widgets, for a menu entry's label and for the text of `show_message`; the program learns
+nothing of the language and reads no file. A key no language of the mod has makes the reply refused (the program is told
+nothing, and counts it as a failed reply). A key is a whole text: put numbers into other rows (a fact's value) and not into
+a sentence. Texts drawn by a HUD piece every frame and the debug section's are not looked up. The protocol is not changed:
+a program built for an earlier game works, its texts being plain. The `rules::fit` of a program that cuts labels must leave a
+`text:` key whole.
+
 ### The page screen
 
 A page is shown on a list screen in the game's menu style and font (the one the Mods page uses): the page's title at
@@ -365,7 +376,9 @@ program says drives what is shown: a program that ignores a change shows the sam
   rally modes menu (or the mod's entries on the Mods page) is shown.
 - `StartRace`, `ShowMessage`, `SetOwnSetting`, `OpenEditor`: as from a menu entry; after a race the page is built again,
   and the page a result event asked for (`OpenPage` from `race.finished`) is shown on top. A race started from a page
-  ends back on that page, also when the player chose the main menu on the race's own screens.
+  ends back on that page, also when the player chose the main menu on the race's own screens: after the race's own
+  result screens (the times, the review menu with the replay offer) the player is on the page, never in the single stage's
+  next round (its stage choice is not offered again).
 - `OpenModSettings`: refused.
 
 An entry of the mod's page in the Mods list can open pages too (`OpenPage` from its pick); Escape from the first page

@@ -101,9 +101,40 @@ pub fn open_mod() -> Option<usize> {
     Some(OPEN_MOD.load(Ordering::Relaxed)).filter(|&place| place != NO_MOD)
 }
 
+/// How many game flows a page started are running (a race and its screens). The page is
+/// still open under them, but its keys are not theirs.
+static HANDED_OVER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The page hands the player over to a game flow (a race and the screens after it) for the
+/// lifetime of the value: while it lives the screens of the flow have the keys to themselves,
+/// where Escape would otherwise close the page under them (and move the highlight of the screen
+/// that has it, past its menu's end).
+pub(crate) struct HandedOver(());
+
+impl HandedOver {
+    pub(crate) fn begin() -> Self {
+        HANDED_OVER.fetch_add(1, Ordering::Relaxed);
+        HandedOver(())
+    }
+}
+
+impl Drop for HandedOver {
+    fn drop(&mut self) {
+        HANDED_OVER.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+/// Whether the page's own screen has the keys (no flow it started is running).
+fn keys_are_the_pages() -> bool {
+    HANDED_OVER.load(Ordering::Relaxed) == 0
+}
+
 /// Escape: on a mod's settings page, back to the list (true: the key is used); anywhere else it
 /// is the screen's own (false).
 pub(super) fn escape_goes_back(o: Owners<'static>) -> Result<bool, Refused> {
+    if !keys_are_the_pages() {
+        return Ok(false);
+    }
     if crate::menu::program_page::is_open() {
         return Ok(crate::menu::program_page::escape(o));
     }
@@ -803,4 +834,24 @@ pub fn apply(o: Owners<'static>) -> Result<(), Refused> {
     ));
     state.applied = new;
     Ok(())
+}
+
+#[cfg(test)]
+mod hand_over_tests {
+    use super::*;
+
+    #[test]
+    fn the_keys_are_the_flows_while_a_page_has_handed_over_to_one() {
+        assert!(keys_are_the_pages());
+        {
+            let _outer = HandedOver::begin();
+            assert!(!keys_are_the_pages());
+            {
+                let _inner = HandedOver::begin();
+                assert!(!keys_are_the_pages());
+            }
+            assert!(!keys_are_the_pages(), "the outer flow still runs");
+        }
+        assert!(keys_are_the_pages());
+    }
 }

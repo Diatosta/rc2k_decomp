@@ -626,7 +626,13 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
     if OPENED_UI.swap(false, Ordering::Relaxed) && crate::debug::imgui_sdl::is_open() {
         crate::debug::overlay::toggle_ui();
     }
-    crate::program_log::log("editor: closed");
+    match &result {
+        Ok(()) => crate::program_log::log("editor: closed"),
+        // A refusal inside the editor's own view is not a close: it says so.
+        Err(refused) => crate::program_log::log(&format!(
+            "editor: ended by a refusal, not closed: {refused:?}"
+        )),
+    }
     if quit_after {
         crate::program_log::log("editor: the window was closed: the program leaves");
         crate::shell::events::quit(o.system);

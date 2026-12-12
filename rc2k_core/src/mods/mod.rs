@@ -35,6 +35,7 @@ pub mod stage_measure;
 pub mod stage_times;
 pub mod stage_timing;
 pub mod switch;
+pub mod texts;
 pub mod toml_error;
 pub mod zip;
 
