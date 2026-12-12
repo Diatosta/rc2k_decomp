@@ -26,6 +26,15 @@ fn locale_file_name() -> Result<Option<Vec<u8>>, BadInput> {
     Ok(found)
 }
 
+/// The name of the installed language, as its `.loc` file names it (`english`, `portuges`): what
+/// a mod's texts are chosen by (`rc2k_core::mods::texts`). English when the folder has none.
+pub fn game_language_name() -> String {
+    match locale_file_name() {
+        Ok(Some(name)) => language_name(&name).to_ascii_lowercase(),
+        _ => "english".to_owned(),
+    }
+}
+
 /// Picks the built-in own texts of the installed language for `own_text`.
 pub fn load(strings: &crate::strings::owner::Strings) -> Result<(), BadInput> {
     let file = match locale_file_name()? {

@@ -27,7 +27,7 @@ use rc2k_core::programs::interface::calls::{
     Health, INIT_LIMITS, MEMORY_BYTES, Outcome, Verdict, limits_of,
 };
 use rc2k_core::programs::interface::registration::{Registered, decode_registrations};
-use rc2k_core::programs::interface::reply::{Decoded, ReplyContext, decode_reply};
+use rc2k_core::programs::interface::reply::{Decoded, ReplyContext, decode_reply, resolve_texts};
 use rc2k_core::programs::key::{Digest, ModuleHash};
 use rc2k_core::programs::limits::{MAX_LOG_LINE_BYTES, MAX_LOG_LINES};
 use rc2k_core::programs::save_pace::SavePace;
@@ -86,6 +86,10 @@ pub(crate) struct Spec {
     pub pieces: Vec<String>,
     /// Where the program's own store is kept (none: the program has no store).
     pub store: Option<StoreFile>,
+    /// The mod's texts per language, and the game's language they are read in: what a
+    /// `text:<key>` of a reply stands for.
+    pub texts: Arc<rc2k_core::mods::texts::Texts>,
+    pub language: String,
 }
 
 /// A program that runs.
@@ -855,7 +859,14 @@ impl InterfaceHost {
         let context = call.context;
         let (outcome, reply, lines) = match run {
             Ok(output) => {
-                let reply = decode_reply(call.event, &call.param, &output.bytes, &context);
+                let spec = &self.programs[n].spec;
+                let reply = decode_reply(call.event, &call.param, &output.bytes, &context)
+                    .and_then(|mut reply| {
+                        resolve_texts(&mut reply, &|text| {
+                            spec.texts.resolve(&spec.language, text)
+                        })?;
+                        Ok(reply)
+                    });
                 match reply {
                     Ok(reply) => (Outcome::Fine, Some(reply), output.log),
                     Err(why) => (

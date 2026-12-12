@@ -7,4 +7,4 @@
 pub(crate) mod compile_lexicon;
 pub(crate) mod load_language;
 pub(crate) mod maybe_compile_lexicon;
-mod own_texts;
+pub(crate) mod own_texts;

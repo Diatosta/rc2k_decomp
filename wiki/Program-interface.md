@@ -332,6 +332,17 @@ page has at most 64 widgets, 512 list items in all and 4096 bytes of text; label
 tokens are unique in the page. The same widgets are the stage
 editor's panel sections ([Program editor modes](Program-editor-modes#tools-commands-panels-and-overlays)), where they are shown.
 
+### Texts of a program
+
+A program's texts may be keys of the mod's own texts ([Mod texts](Mod-texts)): a text that begins with `text:` is replaced by
+the host, in the player's language, before the game uses it. This holds for a page's title and the labels, values,
+options and paragraphs of its widgets, for a menu entry's label and for the text of `show_message`; the program learns
+nothing of the language and reads no file. A key no language of the mod has makes the reply refused (the program is told
+nothing, and counts it as a failed reply). A key is a whole text: put numbers into other rows (a fact's value) and not into
+a sentence. Texts drawn by a HUD piece every frame and the debug section's are not looked up. The protocol is not changed:
+a program built for an earlier game works, its texts being plain. The `rules::fit` of a program that cuts labels must leave a
+`text:` key whole.
+
 ### The page screen
 
 A page is shown on a list screen in the game's menu style and font (the one the Mods page uses): the page's title at
