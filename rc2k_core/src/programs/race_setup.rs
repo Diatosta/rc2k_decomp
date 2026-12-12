@@ -4,21 +4,31 @@
 //! player against. Pure rules: the limits, the validation with its reasons, the figures the game
 //! applies, and the record a replay keeps of what changes the play.
 //!
-//! Every limit is the game's: a gauge runs 0 to 100 as the damage model holds it, a modifier
-//! stays within 20 % below and 25 % above the car as it is (`MODIFIER_RANGE`), the field is up to
-//! `MAX_OPPONENTS` of the game's own cars. What cannot be applied is refused with the reason.
+//! The limits are what keeps the game sound, not what keeps a race like the game's: a gauge runs 0
+//! to 100 as the damage model holds it, a modifier is any figure the physics was measured to
+//! stay finite and replay identically with (`MODIFIER_RANGE`, wild as a race may be), the field
+//! is up to `MAX_OPPONENTS` of the game's own cars. What cannot be applied is refused with the
+//! reason.
 
 use crate::race::snapshot::{GAUGES, TYRE_GAUGES};
 use rc2k_program::action::{Modifiers, Opponents, StartState};
-use rc2k_program::limits::{DAMAGE_GAUGES, MAX_OPPONENTS, MAX_SKILL, MODIFIER_NEUTRAL, WHEELS};
+use rc2k_program::limits::{
+    DAMAGE_GAUGES, MAX_OPPONENTS, MAX_SKILL, MODIFIER_MAX, MODIFIER_MIN, MODIFIER_NEUTRAL, WHEELS,
+};
 use std::ops::RangeInclusive;
 
 /// The highest a damage gauge or a tyre's wear runs (the damage model's `gauge_top`).
 pub const GAUGE_TOP: u32 = 100;
 
-/// What a modifier may be, in thousandths of the car's own figure: a fifth less to a quarter
-/// more. Wider would make a race no longer the game's race, whatever the car.
-pub const MODIFIER_RANGE: RangeInclusive<u16> = 800..=1250;
+/// What a modifier may be, in thousandths of the car's own figure: from nothing (0) up to the
+/// most the program interface carries (65535, about 65 times the car's figure). Measured on
+/// tarmac, gravel and snow with a slow and a fast car, each modifier alone and together at both
+/// ends and between: the car's figures, the wheel and engine speeds and the forces stayed finite
+/// with no overflow or panic, the race could be finished (or, with next to no power, was left
+/// unfinished by a car that cannot start), and a replay plays back as it was driven. The cars
+/// themselves may come out wild: no power starts no car, a hundred times the grip spins the
+/// wheels where a tenth of it slides, and the like; the wiki's modifier table says where.
+pub const MODIFIER_RANGE: RangeInclusive<u16> = MODIFIER_MIN..=MODIFIER_MAX;
 
 /// The cars a rival may drive: the game's own 34 (a mod's car has no place in a rival's row).
 pub const RIVAL_CARS: usize = 34;
@@ -59,13 +69,14 @@ impl Boosts {
     }
 }
 
-/// The boosts the modifiers ask for. Refused: a figure outside `MODIFIER_RANGE`, and the two the
+/// The boosts the modifiers ask for. Refused: a figure outside `MODIFIER_RANGE` (none today: the
+/// range is every figure a modifier can hold, so the check is the place a future bound goes), and the two the
 /// game has no figure for (the car's mass is not one of its spec's; damage is not scaled per car).
 pub fn boosts_of(m: &Modifiers) -> Result<Boosts, String> {
     for (name, value) in [("power", m.power), ("grip", m.grip), ("brakes", m.brakes)] {
         if !MODIFIER_RANGE.contains(&value) {
             return Err(format!(
-                "a {name} modifier of {value}: it may be {} to {} (a thousand is the car as it is)",
+                "a {name} modifier of {value}: it may be {} to {} thousandths of the car's own figure (a thousand is the car as it is)",
                 MODIFIER_RANGE.start(),
                 MODIFIER_RANGE.end()
             ));
@@ -304,44 +315,30 @@ mod tests {
     }
 
     #[test]
-    fn modifiers_stay_in_their_range_and_the_unsupported_two_stay_neutral() {
-        let ok = Modifiers {
-            power: 1250,
-            grip: 800,
-            brakes: 1100,
-            ..modifiers()
-        };
-        assert_eq!(
-            boosts_of(&ok).unwrap(),
-            Boosts {
-                power: 1250,
-                grip: 800,
-                brakes: 1100
-            }
-        );
+    fn modifiers_may_be_any_figure_and_the_unsupported_two_stay_neutral() {
+        for (power, grip, brakes) in [
+            (1250, 800, 1100),
+            (0, 0, 0),
+            (u16::MAX, u16::MAX, u16::MAX),
+            (1, 65_000, 1000),
+        ] {
+            let ok = Modifiers {
+                power,
+                grip,
+                brakes,
+                ..modifiers()
+            };
+            assert_eq!(
+                boosts_of(&ok).unwrap(),
+                Boosts {
+                    power,
+                    grip,
+                    brakes
+                }
+            );
+        }
         assert!(boosts_of(&modifiers()).unwrap().is_neutral());
         for (what, m) in [
-            (
-                "power",
-                Modifiers {
-                    power: 1251,
-                    ..modifiers()
-                },
-            ),
-            (
-                "grip",
-                Modifiers {
-                    grip: 799,
-                    ..modifiers()
-                },
-            ),
-            (
-                "brakes",
-                Modifiers {
-                    brakes: 4000,
-                    ..modifiers()
-                },
-            ),
             (
                 "mass",
                 Modifiers {
@@ -360,6 +357,29 @@ mod tests {
             let why = boosts_of(&m).unwrap_err();
             assert!(why.contains(what), "{why}");
         }
+    }
+
+    #[test]
+    fn the_modifier_range_is_every_figure_the_interface_carries() {
+        assert_eq!(*MODIFIER_RANGE.start(), u16::MIN);
+        assert_eq!(*MODIFIER_RANGE.end(), u16::MAX);
+    }
+
+    #[test]
+    fn a_boost_at_either_end_of_the_range_scales_to_a_finite_float() {
+        // The largest figures the physics tables hold (a torque and a force in the thousands, a
+        // grip of a few) stay far inside a float at the range's top, and nothing is negative.
+        for figure in [0.0f32, 1e-6, 0.8, 1.5, 4000.0, 30_000.0] {
+            for thousandths in [0, 1, 1000, u16::MAX] {
+                let scaled = Boosts::scale(figure, thousandths);
+                assert!(
+                    scaled.is_finite() && scaled >= 0.0,
+                    "{figure} x {thousandths}"
+                );
+            }
+        }
+        assert_eq!(Boosts::scale(1000.0, 0), 0.0);
+        assert_eq!(Boosts::scale(1.0, u16::MAX), 65.535_f64 as f32);
     }
 
     #[test]
@@ -521,10 +541,14 @@ mod tests {
         let mut other_version = bytes.clone();
         other_version[0] = 2;
         assert_eq!(PlayRecord::from_bytes(&other_version), None);
+        // A boost at the top of the range is a boost, not a damaged record.
         let mut wild = bytes.clone();
         wild[8] = 0xFF;
         wild[9] = 0xFF;
-        assert_eq!(PlayRecord::from_bytes(&wild), None);
+        assert_eq!(
+            PlayRecord::from_bytes(&wild).map(|r| r.boosts[0].power),
+            Some(u16::MAX)
+        );
         let mut many = bytes;
         many[4] = 200;
         assert_eq!(PlayRecord::from_bytes(&many), None);

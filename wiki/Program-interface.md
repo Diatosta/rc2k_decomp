@@ -204,7 +204,7 @@ is the race the program described; anything else is refused with its reason, nev
 | Players | 1 to 4 in the single rally, 1 or 2 in the time trial | "N players: the mode has 1 to M" |
 | A player's car | a car id, or empty for the player's own choice | "the car ... is not there" |
 | Set-up | left empty | "a car's set-up is not applied yet" |
-| Modifiers | `power`, `grip`, `brakes` from 800 to 1250 (thousandths of the car's own figure, 1000 is as it is); `mass` and `durability` stay 1000 | "player 1: a power modifier of N: it may be 800 to 1250 ...", "a mass modifier of N: the game has no mass figure to change yet ..." |
+| Modifiers | `power`, `grip`, `brakes`: any figure from 0 to 65535 (thousandths of the car's own figure, 1000 is as it is; [behaviour at each end](#what-the-modifiers-do-from-low-to-high)); `mass` and `durability` stay 1000 | "player 1 gives a car a mass modifier of N, not 0 to 65535" (a figure that does not fit), "a mass modifier of N: the game has no mass figure to change yet ..." |
 | Start state | the gauges and the tyres' wear the car starts with (below) | "the gauge G at N: a gauge runs 0 to 100", "tyre 1 is 5 in the damage list and 6 in the tyre wear: say it once" |
 | Opponents | 1 to 7 of the game's own cars and a skill 0 to 100 (below) | "N opponents, not 1 to 7", "an opponents' skill of N", "the opponent's car ... is a mod's: ..." |
 | Conditions, rules | left at their defaults | "the weather, time of day, surface and laps are not applied yet", "the rules are not applied yet" |
@@ -221,11 +221,37 @@ damage list can therefore be handed straight back as the next start state. The g
 set after the game's own repair, so a start state is what the car begins with whatever the service area did.
 
 **Modifiers.** Each of `power` (the engine's torque), `grip` (driving and sideways grip) and `brakes` (the brakes'
-force and the handbrake's) is a multiplier in thousandths, 800 to 1250, applied to the car's figures every physics
+force and the handbrake's) is a multiplier in thousandths, 0 to 65535 (nothing to about 65 times the car's figure), applied to the car's figures every physics
 step of that player's car; `mass` and `durability` have no figure in the game's car spec to change, so anything but
 1000 is refused. The multipliers are kept in the race's replay (a `PLAY` section; a file that has one has the
 modded version number, so a program that does not know it refuses it) and a replay plays with them whether or not
 the program is there.
+
+### What the modifiers do from low to high
+
+Every figure from 0 to 65535 keeps the game sound: the car's forces, wheel speeds and engine speed stay finite numbers
+(no overflow, no crash), a race can be finished (the ones with next to no power are only left unfinished by a car that
+cannot start), and a replay of the race plays back as it was driven. How the car drives is the program's to choose,
+and at the ends it is wild. What follows was measured on Langton (tarmac), Wales 1 (gravel) and Dyfi (snow) with a slow
+car (Skoda Felicia) and a fast one (Subaru Impreza), each modifier alone and together, by the game's computer driver and
+by a straight launch with the keys (full throttle, then a turn, then the brake); the figures are what those two cars
+did and other cars differ in degree. Speeds are metres a second, three seconds after the launch unless said.
+
+| Modifier | Figure (thousandths) | What the car does |
+| --- | --- | --- |
+| `power` | 0 and 100 | The car cannot start: the engine never gets the revs the automatic gearbox waits for, so it stays in neutral and rolls at under 1 m/s on tarmac and snow (2 to 3 m/s on gravel). Nothing breaks, and a race is never finished. |
+| `power` | 500 | A slow car: 7.7 on Langton (17.3 for the car as it is), 12.7 against 23.6 after five seconds. |
+| `power` | 1000 to 2000 | The car as it is, then 20 per cent quicker off the line (20.6 on Langton). |
+| `power` | 5000 to 65535 | Quicker off the line only up to what the tyres hold: the Felicia reaches 21 to 23 (17 at 1000) and no more at any higher figure, the driven wheels spinning at 3 to 6 times the ground speed in every gear on all surfaces. The Impreza, which drives four wheels, keeps gaining: 25 at 1000, 41 at 10000, 49 at 65535. Cars at these figures leave the ground over crests (all four wheels off in a fifth to a third of the samples against almost none) and the engine sits at its rev limit. |
+| `grip` | 0 to 100 | The car hardly turns (under 0.25 radians a second of turn with the steering held, on tarmac, gravel and snow) and goes straight on at every corner, its top speed on Langton 27 to 32 against 42 for the car as it is. |
+| `grip` | 500 | A car on loose ground: it turns (0.66 radians a second on Langton against 0.78) and drives. |
+| `grip` | 1000 to 65535 | On gravel the same steering turns tighter as the grip rises (0.6 radians a second at 1000, 1.3 at 10000, 1.9 at 65535). The straight is not changed (top speed 42 on Langton at every figure). On tarmac the turn measured from 2000 up was smaller and uneven (0.05 to 0.3 radians a second against 0.78 at 1000; the cause was not looked into). |
+| `brakes` | 0 and 100 | Almost no braking: with the brake held the car slows by 2.3 to 2.4 metres a second every second on snow, against 7.3 for the car as it is. |
+| `brakes` | 500 to 65535 | Slows by 7 to 9 metres a second every second on snow at every figure from 500 to 10000, as the car as it is does (7.3): the tyres' grip is the limit, so more brake force does not stop the car sooner. |
+
+Two things follow for a program that offers upgrades: `power` below about a half (500) is a car that cannot start on
+many surfaces, and a program that wants a car to feel faster in a corner raises `grip`, not `power` (for a two-wheel-drive
+car, power over 2000 only spins the wheels).
 
 **Opponents.** `Opponents { cars, skill }`: the rivals the player's time is ranked against at every split (the
 single rally's and the time trial's own place-among-rivals display), 1 to 7, each driving one of the game's 34 cars.

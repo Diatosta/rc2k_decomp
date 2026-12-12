@@ -2113,8 +2113,8 @@ mod tests {
         assert_eq!(Extension::parse(&bytes), Some(boosted));
         let at = bytes.windows(4).position(|w| w == b"PLAY").expect("PLAY") + 8;
         let mut damaged = bytes.clone();
-        damaged[at + 8] = 0xFF;
-        damaged[at + 9] = 0xFF;
+        // A record of a version this game does not read.
+        damaged[at] = 0xFF;
         assert_eq!(Extension::parse(&damaged), None);
     }
 }

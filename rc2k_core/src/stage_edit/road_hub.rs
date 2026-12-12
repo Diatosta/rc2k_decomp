@@ -46,13 +46,15 @@ use super::image::Point;
 use super::lines_cut::{PICTURE_CORNER, picture_place};
 use super::look::Look;
 use super::placement;
-use super::road_junction::LEAST_ANGLE;
 use super::road_line::{Band, Laid, LaidFace, V2, fixed_point};
 use super::road_looks::{self, PictureTurn};
 use super::road_over::{Fade, Fades};
 use crate::math::portable;
 use std::collections::HashMap;
 
+/// The least angle between two roads that leave a hub, in degrees: a narrower fork is laid by
+/// claims.
+pub(super) const LEAST_HUB_ANGLE: f64 = 30.0;
 /// The longest a face of the hub may be across, in metres (a face of the game's stages is as small
 /// as the cell the car's face is found from).
 const MOST_FACE_SPAN: f64 = 30.0;
@@ -73,6 +75,11 @@ pub(super) const LEAST_GROUND: f64 = 5.0;
 /// lines of the ground's corners must stay a level (`LEVEL_SNAP`) apart, or the bands between them
 /// would not meet the strip.
 pub(super) const SQUEEZED_GROUND: f64 = 2.5;
+/// The least width of the ground in a narrow corner beside a leg another junction is near, in
+/// metres.
+pub(super) const TIGHT_GROUND: f64 = 1.0;
+/// The least a leg reaches beyond its near mouth where it has a corner, in metres.
+const LEAST_STRETCH: f64 = 0.5;
 /// The angle from a straight one within which two legs are taken to be in line, in radians.
 const STRAIGHT: f64 = 0.05;
 /// How near two places on a line are to be the same, in metres.
@@ -136,8 +143,12 @@ pub(super) struct LegSpec {
     pub kerb: f64,
     /// Whether the leg is a side road's (else it is a leg of the road that goes on).
     pub arm: bool,
-    /// How far the leg runs from the centre to the end of its road, in metres.
+    /// How far the leg runs from the centre to the end of its road, or to where the room of the
+    /// next junction along the road begins, in metres.
     pub room: f64,
+    /// Whether another junction along the leg limits its room: the ground of the leg's corners
+    /// is then narrowed as far as a squeezed junction's where the room is too short for more.
+    pub tight: bool,
 }
 
 impl LegSpec {
@@ -256,6 +267,9 @@ pub(super) struct Hub {
     gaps: Vec<Gap>,
     /// The legs' drawn curves, where the legs bend (else the legs are straight).
     curves: Option<Vec<LegCurve>>,
+    /// Whether a junction near along a leg cut the ground of a corner back: the two legs of
+    /// such a corner may have ground of different widths.
+    pub uneven: bool,
 }
 
 /// Where two lines (polylines sampled `CURVE_STEP` apart from `-CURVE_BACK`) cross, nearest the
@@ -294,6 +308,42 @@ fn cross_lines(a: &[V2], b: &[V2]) -> Option<(f64, f64, V2)> {
 fn along(b_i: f64, b_j: f64, angle: f64) -> (f64, f64) {
     let (s, c) = (portable::sin(angle), portable::cos(angle));
     ((b_j + b_i * c) / s, (b_i + b_j * c) / s)
+}
+
+/// How many times the two legs' reaches are cut back against each other's room.
+const FIT_PASSES: usize = 8;
+
+/// How far out from the middles of its two legs the ground of a corner of `angle` reaches: what
+/// each leg would have (`wants`), cut back so that the corner's outermost lines meet no farther
+/// along a leg than its `rooms` (infinite for a leg with no junction near along it), but not
+/// under `floors`. What lies along a leg is the other leg's ground, so a leg short of room cuts
+/// the other's reach back, and keeps its own; in a narrow corner, where its own reach lies along
+/// it too, that gives way once the other is at its least.
+pub(super) fn fitted_reach(
+    angle: f64,
+    wants: [f64; 2],
+    rooms: [f64; 2],
+    floors: [f64; 2],
+) -> [f64; 2] {
+    let (s, c) = (portable::sin(angle), portable::cos(angle));
+    let mut reach = wants;
+    for _ in 0..FIT_PASSES {
+        for x in 0..2 {
+            let y = 1 - x;
+            if !rooms[x].is_finite() {
+                continue;
+            }
+            // The lines meet `(reach[y] + reach[x] * c) / s` along leg `x`.
+            let most = rooms[x] * s - reach[x] * c;
+            if reach[y] > most {
+                reach[y] = most.max(floors[y]);
+                if c > 0.0 && reach[y] + reach[x] * c > rooms[x] * s {
+                    reach[x] = ((rooms[x] * s - reach[y]) / c).max(floors[x]).min(reach[x]);
+                }
+            }
+        }
+    }
+    reach
 }
 
 /// Whether a line `o` metres beyond the road's edge goes round a corner of kerb radius `radius`
@@ -337,6 +387,35 @@ fn at(p: V2, a: V2, k: f64, b: V2, m: f64) -> V2 {
 }
 
 impl Hub {
+    /// Every corner that is the inside of a turn: how far the road's edge turns there, in
+    /// degrees, and its kerb radius in metres (0 where the corner is sharp).
+    #[cfg(test)]
+    pub fn corners(&self) -> Vec<(f64, f64)> {
+        self.gaps
+            .iter()
+            .filter(|g| g.corner == Corner::Inside)
+            .map(|g| ((std::f64::consts::PI - g.angle).to_degrees(), g.radius))
+            .collect()
+    }
+
+    /// The leg across the corner on `side` of leg `leg` (0 the positive offsets), and the side of
+    /// it that faces the corner, where that corner is the inside of a turn.
+    pub fn across(&self, leg: usize, side: usize) -> Option<(usize, usize)> {
+        self.gaps
+            .iter()
+            .filter(|g| g.corner == Corner::Inside)
+            .find_map(|g| {
+                let (si, sj) = (self.legs[g.from].ccw_side(), 1 - self.legs[g.to].ccw_side());
+                if (g.from, si) == (leg, side) {
+                    Some((g.to, sj))
+                } else if (g.to, sj) == (leg, side) {
+                    Some((g.from, si))
+                } else {
+                    None
+                }
+            })
+    }
+
     /// The hub of `legs` leaving `centre`. Refused, with the reason, where two legs are nearer in
     /// angle than a junction may have them.
     pub fn solve(
@@ -350,7 +429,7 @@ impl Hub {
         let n = legs.len();
         let mut order: Vec<usize> = (0..n).collect();
         order.sort_by(|&a, &b| angle_of(legs[a].dir()).total_cmp(&angle_of(legs[b].dir())));
-        let least = LEAST_ANGLE.to_radians();
+        let least = LEAST_HUB_ANGLE.to_radians();
         let mut gaps = Vec::with_capacity(n);
         for k in 0..n {
             let (i, j) = (order[k], order[(k + 1) % n]);
@@ -360,7 +439,7 @@ impl Hub {
             }
             if angle < least || angle > std::f64::consts::TAU - least {
                 return Err(EditError::new(format!(
-                    "{what}: two roads leave a junction at {:.0} degrees to each other: a junction needs at least {LEAST_ANGLE:.0}",
+                    "{what}: two roads leave a junction at {:.0} degrees to each other: a junction needs at least {LEAST_HUB_ANGLE:.0}",
                     angle.min(std::f64::consts::TAU - angle).to_degrees()
                 )));
             }
@@ -448,18 +527,51 @@ impl Hub {
                 }
             }
         }
+        let mut uneven = false;
         for g in gaps.iter().filter(|g| g.corner == Corner::Inside) {
             let (i, j) = (g.from, g.to);
             let (si, sj) = (legs[i].ccw_side(), 1 - legs[j].ccw_side());
             let slope = portable::tan(g.angle / 2.0);
             // A sharp corner's ground is narrowed so that the legs need no more than `far_cap`.
             let mut offsets = [[0.0; LINES + 1]; 2];
+            // (The end of a side road limits both legs alike; a junction near along a leg limits
+            // what lies along that leg: `fitted_reach`.)
+            let end = [i, j]
+                .into_iter()
+                .filter(|&leg| !legs[leg].tight)
+                .map(|leg| legs[leg].room)
+                .fold(far_cap, f64::min);
+            let near = legs[i].tight || legs[j].tight;
+            let mut caps = [0.0; 2];
+            let mut floors = [0.0; 2];
             for (k, (leg, side)) in [(i, si), (j, sj)].into_iter().enumerate() {
                 let l = &legs[leg];
                 let verge = l.half + l.reach[side][0];
                 let nominal = l.half + l.reach[side][LINES - 1];
-                let cap =
-                    (far_cap.min(legs[i].room).min(legs[j].room) * slope).max(verge + least_ground);
+                caps[k] = nominal.min((end * slope).max(verge + least_ground));
+                // Where another junction is near, the ground may be as narrow as a squeezed
+                // junction's (and less in a narrow corner, whose lines meet farther apart).
+                let tight = least_ground
+                    .min((SQUEEZED_GROUND * slope).clamp(TIGHT_GROUND, SQUEEZED_GROUND));
+                floors[k] = caps[k].min(verge + tight);
+            }
+            if near {
+                let rooms = [i, j].map(|leg| {
+                    if legs[leg].tight {
+                        legs[leg].room
+                    } else {
+                        f64::INFINITY
+                    }
+                });
+                let fitted = fitted_reach(g.angle, caps, rooms, floors);
+                uneven |= fitted != caps;
+                caps = fitted;
+            }
+            for (k, (leg, side)) in [(i, si), (j, sj)].into_iter().enumerate() {
+                let l = &legs[leg];
+                let verge = l.half + l.reach[side][0];
+                let nominal = l.half + l.reach[side][LINES - 1];
+                let cap = caps[k];
                 let mut reach = l.reach[side];
                 if nominal > cap {
                     let g = cap - verge;
@@ -506,6 +618,10 @@ impl Hub {
             }
             if !z.inside[0] && !z.inside[1] {
                 z.far = z.near;
+            } else {
+                // (A leg with a corner has a stretch of its own, however little ground the corner
+                // has: the strip beyond begins with a cut of its whole width.)
+                z.far = z.far.max(z.near + LEAST_STRETCH);
             }
         }
         Ok(Self {
@@ -514,6 +630,7 @@ impl Hub {
             zones,
             gaps,
             curves,
+            uneven,
         })
     }
 }
@@ -1437,6 +1554,22 @@ impl Hub {
                         corner
                     };
                     let side = if leg == i { si } else { sj };
+                    // The flat padding of a leg with no kerb and sidewalk has no width. Along a
+                    // leg that bends, its two lines' vertices are at different places along one
+                    // curve: what lies between them is no face (slivers on one another).
+                    let along_one = if ring.iter().all(|v| v.key.0 == FROM) {
+                        Some((i, si))
+                    } else if ring.iter().all(|v| v.key.0 == TO) {
+                        Some((j, sj))
+                    } else {
+                        None
+                    };
+                    if matches!(band, Band::Kerb | Band::Sidewalk)
+                        && along_one.is_some_and(|(l, n)| bare[l][n])
+                        && is_flat_sliver(&ring)
+                    {
+                        continue;
+                    }
                     // A leg with no kerb and sidewalk has no looks for them: the faces of its flat
                     // padding take those of the leg that has them.
                     let (leg, side) =
@@ -1738,6 +1871,21 @@ fn twice_area(ring: &[Vert]) -> f64 {
             a[0] * b[1] - b[0] * a[1]
         })
         .sum()
+}
+
+/// How thin a level loop is to be a sliver, in metres (its area over its longest edge).
+const SLIVER: f64 = 0.06;
+
+/// Whether the loop is level and no wider than a sliver.
+fn is_flat_sliver(ring: &[Vert]) -> bool {
+    let level = ring.iter().all(|v| (v.up - ring[0].up).abs() < 1.0e-9);
+    let longest = (0..ring.len())
+        .map(|k| {
+            let (a, b) = (ring[k].at, ring[(k + 1) % ring.len()].at);
+            ((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1])).sqrt()
+        })
+        .fold(0.0, f64::max);
+    level && twice_area(ring).abs() <= 2.0 * SLIVER * longest
 }
 
 /// A face's loop as it is worth laying: no place twice, and nothing for a loop with no area.
@@ -2104,5 +2252,48 @@ mod picture_tests {
             road_picture([1.0, 0.0], look),
             road_picture([0.0, 1.0], look)
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How far along each leg the outermost lines of a corner meet.
+    fn meets(angle: f64, reach: [f64; 2]) -> (f64, f64) {
+        along(reach[0], reach[1], angle)
+    }
+
+    #[test]
+    fn a_corner_with_room_on_both_legs_keeps_the_ground_it_wants() {
+        let right = std::f64::consts::FRAC_PI_2;
+        assert_eq!(
+            fitted_reach(right, [40.0, 40.0], [50.0, f64::INFINITY], [5.0, 5.0]),
+            [40.0, 40.0]
+        );
+    }
+
+    #[test]
+    fn a_leg_short_of_room_cuts_the_other_legs_ground_and_keeps_its_own() {
+        // At a right angle the ground of the second leg lies along the first: 12 m of room on the
+        // first leaves the second 12 m, and the first keeps its 40.
+        let right = std::f64::consts::FRAC_PI_2;
+        let fitted = fitted_reach(right, [40.0, 40.0], [12.0, f64::INFINITY], [5.0, 5.0]);
+        assert!((fitted[0] - 40.0).abs() < 1.0e-9 && (fitted[1] - 12.0).abs() < 1.0e-9);
+        assert!(meets(right, fitted).0 <= 12.0 + 1.0e-9);
+        // Never under the floor, though the lines then meet beyond the room.
+        let fitted = fitted_reach(right, [40.0, 40.0], [3.0, f64::INFINITY], [5.0, 5.0]);
+        assert!((fitted[1] - 5.0).abs() < 1.0e-9);
+    }
+
+    #[test]
+    fn in_a_narrow_corner_the_short_legs_own_ground_gives_way_too() {
+        // At 36 degrees a leg's own ground lies along it as well: with the other at its least,
+        // its own is cut until the lines meet within its room (or it is at its least).
+        let angle = 36.0f64.to_radians();
+        let fitted = fitted_reach(angle, [40.0, 40.0], [30.0, f64::INFINITY], [5.0, 5.0]);
+        assert!((fitted[1] - 5.0).abs() < 1.0e-9, "{fitted:?}");
+        assert!(fitted[0] < 40.0 && fitted[0] >= 5.0, "{fitted:?}");
+        assert!(meets(angle, fitted).0 <= 30.0 + 1.0e-6, "{fitted:?}");
     }
 }
