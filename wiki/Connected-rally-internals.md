@@ -63,8 +63,11 @@ first row, before the road's backdrop that stands behind it from the first metre
 stage's own wall
 stands, it would leave a hole behind the wall through which the void shows. Where the stage the road is nearer has a dense layer behind its tree wall (`Profile::dense`: the tall one-sided faces, kind without
 the two-sided bit, at the wall's place or behind it, at least 7 m tall and at least five of them; their commonest picture
-and its variants), the backdrop is stacked of those faces (as many as make the wall's height of the faces' own height, the
-variants going round the columns as a wall's do) instead of the wall's see-through rows, and where it is at least 7 m tall at both ends of a
+and its variants), the backdrop is the layer's own height of those faces (the variants going round the columns as a
+wall's do) with the crown the stage stacks over it at that end (the see-through rows whose foot lies at the layer's top, in
+the layer's place; none where that end has none), instead of the wall's own rows stacked over the layer: an end with one row
+of tree wall gives one row, an end with two gives two, and across a join a row only one end has is whole for that end's half
+of the road and absent after it. Where the backdrop is at least 7 m tall at both ends of a
 row no floor, hill or land is made beyond it: it is opaque. A stage end with a tree wall and no dense layer found keeps the
 wall's rows for the backdrop and the land beyond it, and the build's log says so on that end's look line.
 Behind the one backdrop the land rises in two
