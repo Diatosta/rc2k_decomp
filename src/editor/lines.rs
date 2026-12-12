@@ -1755,10 +1755,7 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_colored(
             WARNING,
-            format!(
-                "Warning: {} note(s) about junctions (one laid by claims, not as a curved hub, may look wrong at its corner; the stage still saves):",
-                editor.build_notes.len()
-            ),
+            road_apply::junction_notes_heading(&editor.build_notes),
         );
         for note in &editor.build_notes {
             ui.text_colored(WARNING, format!("- {note}"));
