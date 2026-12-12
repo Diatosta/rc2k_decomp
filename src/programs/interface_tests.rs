@@ -1989,7 +1989,7 @@ mod editor_markers {
         assert_eq!(mode.id, "markers:place");
         assert_eq!(mode.course_handler, 0);
         assert_eq!(mode.tools.len(), 1);
-        assert_eq!(mode.tools[0].key.unwrap().name(), "K");
+        assert_eq!(mode.tools[0].key.unwrap().name(), "J");
         let keys: Vec<String> = mode
             .commands
             .iter()
