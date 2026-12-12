@@ -1228,7 +1228,7 @@ mod tests {
             tools: vec![ToolSpec {
                 id: "put".into(),
                 label: "Put".into(),
-                key: Some(Key::plain(b'K')),
+                key: Some(Key::plain(b'J')),
                 pick: PickMode::Face,
                 hint: String::new(),
                 multi: false,
@@ -1269,7 +1269,7 @@ mod tests {
     }
 
     /// Every key the editor reads for itself, with no modifier but Shift, is one a mod's tool
-    /// or command may not take (P apart, which the editor gives to a mode that has it).
+    /// or command may not take (P apart, which the editor gives to a mode that has it; L, F and K are the editor's too).
     #[test]
     fn the_editors_own_plain_keys_are_kept_from_mods() {
         use super::super::run::key;
@@ -1295,6 +1295,9 @@ mod tests {
             key::B,
             key::O,
             key::I,
+            key::L,
+            key::F,
+            key::K,
             key::ONE,
             key::TWO,
             key::THREE,
@@ -1362,11 +1365,12 @@ mod tests {
     #[test]
     fn a_pressed_key_asks_for_its_tool_or_command_with_exactly_its_modifiers() {
         let open = open();
+        let j = scan_code(KeyCode::Char(b'J')).unwrap();
         let k = scan_code(KeyCode::Char(b'K')).unwrap();
         let p = scan_code(KeyCode::Char(b'P')).unwrap();
         let f4 = scan_code(KeyCode::Function(4)).unwrap();
         let only = |code: usize| move |c: usize| c == code;
-        assert_eq!(keys_to_requests(&open, 0, only(k)), [Request::Tool(0)]);
+        assert_eq!(keys_to_requests(&open, 0, only(j)), [Request::Tool(0)]);
         assert_eq!(
             keys_to_requests(&open, CTRL, only(k)),
             [Request::Command {
@@ -1382,7 +1386,7 @@ mod tests {
             }]
         );
         // The wrong modifiers, or no key, ask for nothing.
-        assert!(keys_to_requests(&open, SHIFT, only(k)).is_empty());
+        assert!(keys_to_requests(&open, SHIFT, only(j)).is_empty());
         assert!(keys_to_requests(&open, CTRL | SHIFT, only(k)).is_empty());
         assert!(keys_to_requests(&open, 0, only(f4)).is_empty());
         assert_eq!(keys_to_requests(&open, SHIFT, only(f4)).len(), 1);

@@ -116,8 +116,8 @@ Ids are names of letters, digits, `_` and `-`, at most 32 bytes.
 - `OverlayValidity`: `Static`, `UntilChange(mask)` with the bits `CHANGE_DOCUMENT` (1), `CHANGE_SELECTION` (2) and
   `CHANGE_COURSE` (4), `Camera(metres)` (while the camera is within that distance of where it was), or `Every`.
 - Keys: `Key::plain(b'K')`, `Key::with(KeyCode::Char(b'K'), CTRL)` or a function key. The game keeps these: function
-  keys F1, F2, F3 (the editor's second view; Shift+F3 swaps it with the main view), F4 (the editor's outliner) and F9 to F12, and F5 to F8 (the editor's workspaces); the letters W A S D Q E C M R T N G H X Y Z V B O I with no modifier but Shift; the digits 1 to 5;
-  Ctrl+S, Z, Y, W, F and T; Ctrl+0; Alt+H. (Ctrl+Space, the command palette, cannot be named: a key is a letter, a digit or F1 to F12; a mode's tools and commands are listed in the palette and the right-click menu with their keys.) (P and Ctrl+J are the editor's too, but a mode with a command on one of them has
+  keys F1, F2, F3 (the editor's second view; Shift+F3 swaps it with the main view), F4 (the editor's outliner) and F9 to F12, and F5 to F8 (the editor's workspaces); the letters W A S D Q E C M R T N G H X Y Z V B O I with no modifier but Shift, and L (lays the picture from above), F (frames the picked faces) and K (the texture browser) the same way; the digits 1 to 5;
+  Ctrl+S, Z, Y, W, F and T; Ctrl+0; Alt+H (shows the hidden faces) and Alt+A (lets go of the selection). (Ctrl+Space, the command palette, cannot be named: a key is a letter, a digit or F1 to F12; a mode's tools and commands are listed in the palette and the right-click menu with their keys.) (P and Ctrl+J are the editor's too, but a mode with a command on one of them has
   it while the mode is open.) A key on one of them, or on two specs of one mode, refuses the program.
 
 ### Host edits
@@ -420,7 +420,7 @@ tools/programs/markers/
   mod/mod.toml        the mod's manifest; the mod's folder is mod/
 ```
 
-What it does: a tool (key K) puts a named marker where a face is clicked; a command (P) puts one at the picked corner;
+What it does: a tool (key J) puts a named marker where a face is clicked; a command (P) puts one at the picked corner;
 another (Ctrl+K) renames the chosen marker from a popup menu; a panel section lists the markers and sets what new ones
 look like; an overlay draws each as a pole with its name.
 
@@ -481,7 +481,7 @@ The mode (`src/lib.rs`, shortened): one document, one tool, three commands, one 
 ModeSpec {
     id: "markers:place".into(),
     label: "Markers".into(),
-    help: "Put named markers on the stage. K is the Put tool: ...".into(),
+    help: "Put named markers on the stage. J is the Put tool: ...".into(),
     course_handler: 0,
     edit_handler: None,
     handler: EDITOR,
@@ -493,7 +493,7 @@ ModeSpec {
     }],
     kinds: vec![marker_kind()],
     tools: vec![ToolSpec {
-        id: "put".into(), label: "Put a marker".into(), key: Some(Key::plain(b'K')),
+        id: "put".into(), label: "Put a marker".into(), key: Some(Key::plain(b'J')),
         pick: PickMode::Face, hint: "Click a face to put a marker there".into(), multi: true,
     }],
     commands: vec![/* at_corner (P), rename (Ctrl+K), clear */],
@@ -513,7 +513,7 @@ The program dispatches every editor event in one function (`answer`):
 
 ```rust
 match EditorCallIn::parse(input)? {
-    EditorCallIn::Open(_) => vec![status("K is the Put tool, ...", false)],
+    EditorCallIn::Open(_) => vec![status("J is the Put tool, ...", false)],
     EditorCallIn::Tool(t) => tool(&t.tool, &t.event),
     EditorCallIn::DocParse(_) | EditorCallIn::Translate(_) => Vec::new(),
     EditorCallIn::Command(c) => /* at_corner, rename (a Popup), clear */,

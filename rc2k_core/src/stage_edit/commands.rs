@@ -1037,7 +1037,7 @@ mod tests {
         use rc2k_program::editor::keys::{CTRL as K_CTRL, Key, KeyCode, reserved_by};
         // A single letter or digit of the table, no modifier but Shift: the editor keeps it from
         // mods, except the letters it gives to a mode that has a command on them.
-        let mode_may_have = b"LFKPAJ";
+        let mode_may_have = b"PJ";
         for entry in TABLE {
             let Some(chord) = entry.chord else { continue };
             let bytes = chord.key.as_bytes();
