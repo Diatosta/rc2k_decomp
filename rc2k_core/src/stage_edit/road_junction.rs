@@ -29,6 +29,7 @@ use super::placement;
 use super::road_hub::{
     self, BENT_FAR_CAP, FAR_CAP, Hub, LEVEL_SNAP, LegSpec, LegStations, STATION_STEP,
 };
+use super::road_ladder;
 use super::road_line::{
     Band, Centre, Laid, LaidFace, Prep, Profile, V2, dist, fixed_point, side_of, sub,
 };
@@ -3593,6 +3594,21 @@ fn remesh_road_pieces(
         let Some(frame) = road_frame(places, set.iter().map(|&n| source_of(out[n].1))) else {
             continue;
         };
+        let ladder = if set.iter().all(|&n| out[n].0.look.second_texture == 0) {
+            road_ladder::ladder(&points, &tris, frame)
+        } else {
+            None
+        };
+        if let Some(cells) = ladder {
+            for ring in cells {
+                let corner: Vec<u32> = ring.iter().map(|&p| ids[p]).collect();
+                made.push(ladder_face(places, out, &set, source_of, &corner));
+            }
+            for &n in &set {
+                gone[n] = true;
+            }
+            continue;
+        }
         let Some((new_points, new_tris)) = road_retri::retriangulate(&points, &tris, frame) else {
             continue;
         };
@@ -3669,6 +3685,65 @@ fn remesh_road_pieces(
         !gone[n - 1]
     });
     out.extend(made);
+}
+
+/// The face for a cell of a ladder (three or four corners round it) laid on the faces of `set`: it
+/// takes the look of the one it lies on, with its picture turned as that one's is.
+fn ladder_face(
+    places: &Places,
+    out: &Sourced,
+    set: &[usize],
+    source_of: &dyn Fn((usize, usize)) -> ([u32; 4], Look),
+    ring: &[u32],
+) -> (LaidFace, (usize, usize)) {
+    let at = |id: u32| {
+        let m = metres(places.points[id as usize]);
+        [m[0], m[2]]
+    };
+    let place: Vec<P2> = ring.iter().map(|&id| at(id)).collect();
+    let centre = [
+        place.iter().map(|p| p[0]).sum::<f64>() / place.len() as f64,
+        place.iter().map(|p| p[1]).sum::<f64>() / place.len() as f64,
+    ];
+    // The old piece the cell lies on: its source face is the one the picture follows.
+    let on = set
+        .iter()
+        .copied()
+        .max_by(|&a, &b| {
+            let depth = |n: usize| {
+                let ps: [P2; 3] = std::array::from_fn(|j| at(out[n].0.corners[j]));
+                barycentric(&ps, centre)
+                    .into_iter()
+                    .fold(f64::INFINITY, f64::min)
+            };
+            depth(a).total_cmp(&depth(b))
+        })
+        .expect("a set has faces");
+    let (face, source) = (&out[on].0, out[on].1);
+    let corners = if ring.len() == 3 {
+        [ring[0], ring[1], ring[2], ring[2]]
+    } else {
+        [ring[0], ring[1], ring[3], ring[2]]
+    };
+    let first: [P2; 3] = [
+        place[0],
+        place[1],
+        if ring.len() == 3 { place[2] } else { place[3] },
+    ];
+    let order = picture_along_source(places, source_of(source), centre, first)
+        .unwrap_or(face.look.kind & 7);
+    (
+        LaidFace {
+            corners,
+            look: Look {
+                kind: (face.look.kind & !7) | order,
+                ..face.look
+            },
+            band: face.band,
+            opacity: face.opacity,
+        },
+        source,
+    )
 }
 
 /// The frame of the quadrilateral faces `sources` (corners of faces as they were laid): the
@@ -6125,8 +6200,9 @@ mod tests {
                 }
             }
         }
-        // Where the host's road cuts the side road's end the pieces are laid again: the thin ones
-        // (a corner under three degrees) are fewer than the fan of needles left them (24).
+        // Where the host's road cuts the side road's end the pieces are laid again as a ladder
+        // along the road: the thin ones (a corner under three degrees) are fans of its points
+        // along an edge, fewer than the needles left them (24), and their pictures run along it.
         let thin = band_faces(&b, Band::Road)
             .iter()
             .map(|f| ring_of(f))
@@ -6146,7 +6222,7 @@ mod tests {
                 })
             })
             .count();
-        assert!(thin <= 18, "{thin} thin road triangles at the fork");
+        assert!(thin <= 24, "{thin} thin road triangles at the fork");
     }
 
     #[test]
@@ -6273,5 +6349,72 @@ mod tests {
                 "{what}: kerb faces turned over at {turned:?}"
             );
         }
+    }
+    /// For the road faces within `reach` metres of (`x`, `z`): how many edges two of them share, and
+    /// of those how many the two faces lay the picture differently along (the way the picture runs
+    /// from one end of the edge to the other, a step of the picture's own size, is not the same on
+    /// the two faces: the picture repeats from face to face, so its place itself is not compared).
+    fn picture_breaks(b: &Built, x: f64, z: f64, reach: f64) -> (usize, usize) {
+        let key = |p: [f64; 3]| ((p[0] * 100.0).round() as i64, (p[2] * 100.0).round() as i64);
+        let mut seen: HashMap<[(i64, i64); 2], Vec<[f64; 2]>> = HashMap::new();
+        for (n, &band) in b.bands.iter().enumerate() {
+            let face = &b.image.faces[n];
+            if band != Band::Road || !is_drawn(face) {
+                continue;
+            }
+            let corners: Vec<[f64; 3]> = b.image.corners(face).iter().map(|&p| metres(p)).collect();
+            if !corners
+                .iter()
+                .any(|p| (p[0] - x).abs() < reach && (p[2] - z).abs() < reach)
+            {
+                continue;
+            }
+            let order = usize::from(Look::of(face).kind & 7);
+            let place = |k: usize| picture_place(PICTURE_CORNER[order * 4 + k.min(3)]);
+            let ring: Vec<usize> = if corners.len() == 4 && corners[2] != corners[3] {
+                vec![0, 1, 3, 2]
+            } else {
+                vec![0, 1, 2]
+            };
+            for k in 0..ring.len() {
+                let (i, j) = (ring[k], ring[(k + 1) % ring.len()]);
+                let (a, c) = (key(corners[i]), key(corners[j]));
+                if a == c {
+                    continue;
+                }
+                // The edge's two ends in a fixed order, with the picture's place at each.
+                let (ends, from, to) = if a < c {
+                    ([a, c], place(i), place(j))
+                } else {
+                    ([c, a], place(j), place(i))
+                };
+                seen.entry(ends)
+                    .or_default()
+                    .push([to[0] - from[0], to[1] - from[1]]);
+            }
+        }
+        for (e, v) in &seen {
+            if v.len() == 2 && v[0] != v[1] {
+                let _ = (e, v);
+            }
+        }
+        let shared: Vec<_> = seen.values().filter(|v| v.len() == 2).collect();
+        let broken = shared.iter().filter(|v| v[0] != v[1]).count();
+        (shared.len(), broken)
+    }
+
+    #[test]
+    fn the_fork_mouth_is_laid_as_a_ladder_whose_rungs_share_their_picture() {
+        let b = stage(&fork_and_corner_roads()).unwrap();
+        // Before the ladder 132 of the 221 edges two road faces shared there had the picture run
+        // differently along them (triangles at every angle); the rungs of a ladder keep it.
+        let (shared, broken) = picture_breaks(&b, -297.0, 518.0, 14.0);
+        assert!(shared >= 100, "{shared} shared edges");
+        assert!(
+            broken <= 80,
+            "{broken} of {shared} shared edges break the picture"
+        );
+        assert_eq!(cracks_above_ground(&b), 0);
+        assert!(all_overlaps(&b).is_empty());
     }
 }

@@ -42,7 +42,7 @@ pub(super) struct Frame {
 
 impl Frame {
     /// A place on the ground (x, z) in the frame's units.
-    fn warp(&self, p: Vert) -> Vert {
+    pub(super) fn warp(&self, p: Vert) -> Vert {
         let (dx, dz) = (p[0] - self.origin[0], p[2] - self.origin[1]);
         [
             (dx * self.along[0] + dz * self.along[1]) / self.size[0],

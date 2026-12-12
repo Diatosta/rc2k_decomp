@@ -78,6 +78,7 @@ pub mod road_gates;
 pub mod road_height;
 pub mod road_hub;
 pub mod road_junction;
+pub mod road_ladder;
 pub mod road_line;
 pub mod road_looks;
 pub mod road_mouth;
