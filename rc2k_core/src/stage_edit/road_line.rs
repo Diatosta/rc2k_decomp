@@ -1794,7 +1794,9 @@ impl Prep {
             .map_err(|e| EditError(format!("{label}: {}", e.0), e.1))?;
         let fords = fords_of(&label, &points, &centre, &profile)?;
         let profile = profile.with_dips(fords.iter().map(|f| f.dip).collect());
-        let sections = Along::new(road, &section_ways(&points, &centre));
+        let corners: Vec<f64> = centre.mitres.iter().map(|m| m.way).collect();
+        let sections =
+            Along::new(road, &section_ways(&points, &centre)).with_abrupt_starts_at(&corners);
         centre.widen_zones(&sections);
         let length = centre.total;
         let placed_splits = point_ways(&points, &centre)

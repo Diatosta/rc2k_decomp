@@ -80,6 +80,7 @@ pub mod road_hub;
 pub mod road_junction;
 pub mod road_line;
 pub mod road_looks;
+pub mod road_mouth;
 pub mod road_over;
 mod road_rivals;
 pub mod road_sections;
