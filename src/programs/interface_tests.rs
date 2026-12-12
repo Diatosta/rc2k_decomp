@@ -923,7 +923,6 @@ fn one_entry(key: &str) -> EntriesOut {
             enabled: true,
             visibility: Visibility::Shown,
         }],
-        ..Default::default()
     }
 }
 
@@ -1082,12 +1081,10 @@ fn a_page_the_checks_refuse_stops_the_program() {
 
 #[test]
 fn a_menu_answer_the_checks_refuse_stops_the_program_with_a_notice() {
-    // Hiding the way to the options, which the game keeps.
-    let hide = EntriesOut {
-        hide: vec!["options.mods".into()],
-        ..Default::default()
-    };
-    let mut host = menu_program(&hide, &Action::Nothing);
+    // The same entry key twice.
+    let mut twice = one_entry("x");
+    twice.add.push(twice.add[0].clone());
+    let mut host = menu_program(&twice, &Action::Nothing);
     let call = menu_call(Event::MenuEntries, Param::Place(Place::ModsPages), &[]);
     assert_eq!(host.call("menu", &call, &mut sources), CallResult::Off);
     assert!(stopped(&host, "menu").contains("menu.entries"));

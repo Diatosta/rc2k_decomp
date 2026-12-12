@@ -85,7 +85,7 @@ pub fn kept_item(item: u32) -> u32 {
 
 /// The caption of an entry: its label, and why it cannot be picked when it cannot.
 pub fn caption(row: &Row) -> String {
-    let label = rc2k_core::options::advanced::shorten(&row.shown_label(), CAPTION_CHARS);
+    let label = rc2k_core::options::advanced::shorten(&row.label, CAPTION_CHARS);
     match &row.locked {
         Some(reason) => format!(
             "{label} - {}",

@@ -42,10 +42,10 @@ pub fn decode_reply(
 ) -> Result<Decoded, Refusal> {
     match event.reply() {
         Reply::Entries => {
-            let Param::Place(place) = param else {
+            let Param::Place(_) = param else {
                 return Err(Refusal::new("is for a menu with no place".to_owned()));
             };
-            decode_entries(bytes, *place).map(Decoded::Entries)
+            decode_entries(bytes).map(Decoded::Entries)
         }
         Reply::Action { .. } => decode_action(bytes, event).map(Decoded::Action),
         Reply::Page => decode_page(bytes).map(Decoded::Page),
