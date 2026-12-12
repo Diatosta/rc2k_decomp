@@ -67,7 +67,7 @@ and its variants), the backdrop is the layer's own height of those faces (the va
 wall's do) with the crown the stage stacks over it at that end (the see-through rows whose foot lies at the layer's top, in
 the layer's place; none where that end has none), instead of the wall's own rows stacked over the layer: an end with one row
 of tree wall gives one row, an end with two gives two, and across a join a row only one end has is whole for that end's half
-of the road and absent after it. Where the backdrop is at least 7 m tall at both ends of a
+of the road and absent after it. The backdrop is the second tree wall: each stage end's tree walls are counted (`tree_walls`: in each 20 m stretch the tall upright faces, grouped by their distance from the road with at most 6 m between neighbours, each group of three or more faces being a wall; a side has two walls when at least 35% of its stretches with a wall have two; the build's look line shows the count), and the backdrop stands only where an end has two: whole for the half of the road that is that end's when only one end has two, and absent when neither has (the first wall, the stage's own, is always built). Where the backdrop is at least 7 m tall at both ends of a
 row no floor, hill or land is made beyond it: it is opaque. A stage end with a tree wall and no dense layer found keeps the
 wall's rows for the backdrop and the land beyond it, and the build's log says so on that end's look line.
 Behind the one backdrop the land rises in two
