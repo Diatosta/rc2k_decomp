@@ -8,6 +8,7 @@
 //! on it at any width.
 
 pub mod geometry;
+pub mod measure;
 pub mod options;
 pub mod replace;
 pub mod text;

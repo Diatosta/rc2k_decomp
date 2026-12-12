@@ -27,6 +27,9 @@ pub enum Topic {
     Settings = 5,
     /// Where the menus are now.
     MenuState = 6,
+    /// How wide texts are drawn in one of the game's fonts (`TextWidthRecord`): the ids are the
+    /// texts, the one number is the font (as a draw list names it).
+    TextWidth = 7,
 }
 
 /// Which handlers may ask a topic.
@@ -40,13 +43,14 @@ pub enum Availability {
 }
 
 impl Topic {
-    pub const ALL: [Topic; 6] = [
+    pub const ALL: [Topic; 7] = [
         Topic::Rallies,
         Topic::Stages,
         Topic::Cars,
         Topic::Modes,
         Topic::Settings,
         Topic::MenuState,
+        Topic::TextWidth,
     ];
 
     pub const fn code(self) -> u32 {
@@ -84,6 +88,7 @@ impl Topic {
             Topic::Modes => tag::ANSWER_MODE,
             Topic::Settings => tag::ANSWER_SETTING,
             Topic::MenuState => tag::ANSWER_MENU_STATE,
+            Topic::TextWidth => tag::ANSWER_TEXT_WIDTH,
         }
     }
 
@@ -204,6 +209,32 @@ pub struct MenuState {
     pub players: u8,
     /// The cars chosen so far.
     pub cars: Vec<String>,
+}
+
+/// The width of a text drawn in a game font, as a share of the height of its line: what the
+/// text's width in HUD units is when it is drawn `size` units high is `thousandths / 1000 * size`.
+/// The fonts' letters are not all as wide (and the game moves some pairs together), so only the
+/// game can tell; the width follows the language the texts are in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TextWidthRecord {
+    pub thousandths: u32,
+}
+
+impl TextWidthRecord {
+    /// The width in HUD units of the text when drawn `size` units high.
+    pub fn units(self, size: f32) -> f32 {
+        self.thousandths as f32 / 1000.0 * size
+    }
+
+    pub fn write(&self, out: &mut Out) {
+        out.u32(self.thousandths);
+    }
+
+    pub fn read(f: &mut Fields<'_>) -> Option<TextWidthRecord> {
+        Some(TextWidthRecord {
+            thousandths: f.u32()?,
+        })
+    }
 }
 
 fn write_texts(out: &mut Out, texts: &[String]) {
@@ -417,6 +448,13 @@ mod tests {
     }
 
     #[test]
+    fn a_text_width_scales_with_the_size() {
+        let w = TextWidthRecord { thousandths: 4500 };
+        assert_eq!(w.units(14.0), 63.0);
+        assert_eq!(w.units(28.0), 126.0);
+    }
+
+    #[test]
     fn query_args_round_trip() {
         check(
             QueryArgs {
@@ -510,6 +548,11 @@ mod tests {
             },
             MenuState::write,
             MenuState::read,
+        );
+        check(
+            TextWidthRecord { thousandths: 4210 },
+            TextWidthRecord::write,
+            TextWidthRecord::read,
         );
     }
 }
