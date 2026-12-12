@@ -38,6 +38,7 @@ mod measure;
 mod menu;
 mod mods;
 mod net;
+mod notices;
 mod owners;
 mod physics;
 mod platform_link;

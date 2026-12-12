@@ -117,10 +117,7 @@ pub(super) fn session_lost(net: &Net) {
                     .next()
                     .unwrap_or_default(),
             );
-            crate::error_dialog::notice_own_each_time(
-                rc2k_core::strings::own::id::HOST_LEFT,
-                &name,
-            );
+            crate::notices::notice_own_each_time(rc2k_core::strings::own::id::HOST_LEFT, &name);
         }
     }
 }

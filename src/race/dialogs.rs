@@ -5,7 +5,7 @@ use crate::errors::Refused;
 
 /// Shows the player the text of the own-text `id`, with `with` filled in.
 pub fn notice(id: u32, with: &str) {
-    crate::error_dialog::notice(&crate::error_dialog::text_with(id, with));
+    crate::notices::notice(&crate::notices::text_with(id, with));
 }
 
 /// Runs `f`; a trouble that can be gone back from comes out as `Err(reason)`.

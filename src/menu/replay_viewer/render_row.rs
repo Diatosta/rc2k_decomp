@@ -192,10 +192,9 @@ pub fn draw_mods_label(o: Owners<'static>) -> Result<(), Refused> {
     } else {
         LABEL_REST
     };
-    let locked_here = !o.gfx.locked.surface.get();
-    if locked_here && !crate::shell::screen::lock_surface(o.gfx, o.system) {
+    let Some(_locked) = crate::gfx::with_locked_surface::lock_or_join(o.gfx, o.system) else {
         return Ok(());
-    }
+    };
     crate::gfx::notice_text::draw_in(
         o,
         &rc2k_core::files::ansi::ansi_bytes(&text),
@@ -203,9 +202,6 @@ pub fn draw_mods_label(o: Owners<'static>) -> Result<(), Refused> {
         place.top as i32 + 4,
         strength,
     );
-    if locked_here {
-        crate::gfx::surface::unlock_surface(o.gfx);
-    }
     Ok(())
 }
 

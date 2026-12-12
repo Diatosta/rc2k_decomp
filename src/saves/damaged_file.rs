@@ -6,5 +6,5 @@
 /// `what` the text's "{}" (a slot's number, a file's name).
 pub fn tell(id: u32, what: &str, why: &str) {
     crate::program_log::log(&format!("saves: {what} is damaged: {why}"));
-    crate::error_dialog::notice_with_once(&format!("damaged {id} {what}"), id, what);
+    crate::notices::notice_with_once(&format!("damaged {id} {what}"), id, what);
 }

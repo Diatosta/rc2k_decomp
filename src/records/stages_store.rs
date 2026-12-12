@@ -1141,6 +1141,24 @@ pub fn row(stages: &StageTables, table: RecordTable, n: u32) -> Result<RecordRef
     table.row(stages, n)
 }
 
+/// The record of stage `number` of the event the chosen stage names (`kind` its group of
+/// stages, `sub` its rally); refused for a kind past the event stage tables' four or a table
+/// that is not there.
+pub fn event_stage_row(
+    stages: &StageTables,
+    kind: u32,
+    sub: u32,
+    number: u32,
+) -> Result<RecordRef, BadInput> {
+    if kind >= EVENT_STAGE_KINDS {
+        return Err(BadInput("a stage kind past the event stage tables' four"));
+    }
+    row(stages, stages.group_event_table(kind, sub)?, number)
+}
+
+/// How many kinds of stage the event stage tables hold.
+const EVENT_STAGE_KINDS: u32 = 4;
+
 #[cfg(test)]
 /// The old layout's lists, as its dwords.
 const OLD_LISTS: [u32; 30] = [

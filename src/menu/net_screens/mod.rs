@@ -24,6 +24,7 @@ pub(crate) mod lobby_button;
 pub(crate) mod lobby_frame;
 pub(crate) mod lobby_loop;
 pub(crate) mod message_frame;
+pub(crate) mod mods_join;
 pub(crate) mod password_prompt;
 pub(crate) mod screen_calls;
 pub(crate) mod sessions_frame;

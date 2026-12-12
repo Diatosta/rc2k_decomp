@@ -86,7 +86,7 @@ impl rc2k_core::audio::load::Loader for GameLoader<'_> {
                 crate::program_log::log(&format!(
                     "audio: the sound {shown} cannot be used: {problem}"
                 ));
-                crate::error_dialog::notice_own_once(
+                crate::notices::notice_own_once(
                     &shown,
                     rc2k_core::strings::own::id::BAD_SOUND,
                     &shown,
