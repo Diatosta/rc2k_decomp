@@ -96,8 +96,10 @@ const RESERVED_FUNCTION_KEYS: [u8; 8] = [1, 2, 3, 4, 9, 10, 11, 12];
 /// The function keys the editor's workspaces take (`rc2k_core::stage_edit::workspaces::KEYS`).
 const WORKSPACE_FUNCTION_KEYS: [u8; 4] = [5, 6, 7, 8];
 /// The letters the editor's own keys are (select, move, camera, grab and its axes, hide, the
-/// gaps, the overlaps and the overlays shown, ...), with no modifier but Shift.
-pub const RESERVED_LETTERS: &[u8] = b"WASDQECMRTNGHXYZVBOI";
+/// gaps, the overlaps and the overlays shown, ...), with no modifier but Shift. L lays the
+/// reference picture from above, F frames the picked faces (the camera goes in front of them) and
+/// K opens the texture browser.
+pub const RESERVED_LETTERS: &[u8] = b"WASDQECMRTNGHXYZVBOILFK";
 /// The digits of the editor's own tool keys (Move, Face, Object, Lines, Sculpt).
 pub const RESERVED_DIGITS: &[u8] = b"12345";
 /// The Ctrl combinations the editor keeps (save, undo, redo, close, find, copy a picture).
@@ -128,6 +130,9 @@ pub fn reserved_by(key: &Key) -> Option<&'static str> {
                 Some("the editor's interface size keys")
             } else if alt && c == b'H' {
                 Some("the editor's show-hidden key")
+            } else if alt && c == b'A' {
+                // Alt+A lets go of everything picked.
+                Some("the editor's select-nothing key")
             } else if !ctrl && !alt && RESERVED_LETTERS.contains(&c) {
                 Some("the editor's own keys")
             } else if !ctrl && !alt && RESERVED_DIGITS.contains(&c) {
@@ -178,6 +183,14 @@ mod tests {
         assert!(reserved_by(&Key::with(KeyCode::Char(b'G'), SHIFT)).is_some());
         assert!(reserved_by(&Key::with(KeyCode::Char(b'S'), CTRL)).is_some());
         assert!(reserved_by(&Key::with(KeyCode::Char(b'H'), ALT)).is_some());
+        assert!(reserved_by(&Key::with(KeyCode::Char(b'A'), ALT)).is_some());
+        assert!(reserved_by(&Key::with(KeyCode::Char(b'A'), ALT | SHIFT)).is_some());
+        assert!(reserved_by(&Key::with(KeyCode::Char(b'B'), ALT)).is_none());
+        // L (the picture from above), F (frame) and K (the texture browser).
+        for taken in *b"LFK" {
+            assert!(reserved_by(&Key::plain(taken)).is_some(), "{taken}");
+            assert!(reserved_by(&Key::with(KeyCode::Char(taken), SHIFT)).is_some());
+        }
         assert!(reserved_by(&Key::plain(b'2')).is_some());
         assert!(reserved_by(&Key::plain(b'I')).is_some());
         assert!(reserved_by(&Key::with(KeyCode::Function(1), 0)).is_some());

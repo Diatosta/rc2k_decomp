@@ -1,5 +1,5 @@
 //! Markers: a sample editor mod. In the stage editor it puts named markers on a stage: a tool
-//! (key K) puts one where a face is clicked, a command (P) puts one at the picked corner, another
+//! (key J) puts one where a face is clicked, a command (P) puts one at the picked corner, another
 //! (Ctrl+K) renames the chosen marker from a popup menu, a panel section lists them and sets what
 //! new ones look like, and an overlay draws each as a pole with its name. It knows nothing of any
 //! rally: it is made of the editor extension API alone.
@@ -137,7 +137,7 @@ fn mode() -> ModeSpec {
     ModeSpec {
         id: "markers:place".into(),
         label: "Markers".into(),
-        help: "Put named markers on the stage. K is the Put tool: click a face. P puts one at the picked corner, \
+        help: "Put named markers on the stage. J is the Put tool: click a face. P puts one at the picked corner, \
                Ctrl+K renames the chosen marker, the panel lists them and sets the height and colour of new ones."
             .into(),
         course_handler: 0,
@@ -153,7 +153,7 @@ fn mode() -> ModeSpec {
         tools: vec![ToolSpec {
             id: "put".into(),
             label: "Put a marker".into(),
-            key: Some(Key::plain(b'K')),
+            key: Some(Key::plain(b'J')),
             pick: PickMode::Face,
             hint: "Click a face to put a marker there".into(),
             multi: true,
@@ -553,7 +553,7 @@ fn answer(input: &[u8]) -> Result<Vec<u8>, String> {
     let call = EditorCallIn::parse(input).ok_or("an input that is not an editor event")?;
     let ops = match call {
         EditorCallIn::Open(_) => vec![status(
-            "K is the Put tool, P puts one at the picked corner, Ctrl+K renames the chosen one",
+            "J is the Put tool, P puts one at the picked corner, Ctrl+K renames the chosen one",
             false,
         )],
         EditorCallIn::Tool(t) => tool(&t.tool, &t.event),
