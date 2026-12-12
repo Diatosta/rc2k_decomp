@@ -1,0 +1,383 @@
+# Line files
+
+*Category: [Modding](Modding)*
+
+The Lines tool of the [stage editor](Stage-editor) keeps what it draws as **lines**: walls, rows of poles, streams
+and roads, each a list of points on the ground and the settings the faces were made from. A line is saved as a
+`[[line]]` table of an [edit list](Mod-stages#the-edit-list) (`srclvls/level<NN>/cdat00c.edit.toml` for a game stage
+and the lines file of a stage of a mod), so a stage is edited again in a later session. The game builds nothing
+from a line: what a line made is in plain `[[add_face]]` entries, and a game that does not know `[[line]]` refuses
+the file. A line is made and changed in the editor ([Lines, roads and streams](Stage-editor-lines)); this page is
+the reference for reading and checking a file, or for a [mod program](Program-editor-modes) that writes one.
+
+Every length is in **whole millimetres** and every angle in degrees unless a key says otherwise. A key that is
+not listed is refused (`unknown field`), and so is a number past its range, with the line's name (`Wall line 1: the
+height is 30000 mm, it must be 1 to 20000`).
+
+## The line
+
+| Key | Range | Default | Meaning |
+| --- | --- | --- | --- |
+| `id` | 0 to 16 777 216, once per list | needed | The line's number. A list holds at most 256 lines. |
+| `kind` | `"wall"`, `"poles"`, `"road"`, `"stream"` | needed | Picks the keys of the kind (below). |
+| `points` | 1 to 4096 `[[line.points]]` tables | needed | The line's points, in order. |
+| `owned` | runs `[first, count]` | none | The added faces the line made. |
+| `hashes` | 8 hexadecimal digits for each owned face | none | The check number of each owned face, in order. |
+| `kept` | face numbers | none | Owned faces edited by hand and kept. |
+| `replaced` | face numbers of the stage's own file | none | Faces of the stage's file the line cut and took away. |
+| `made_for` | a number | none | A check number of the points and settings the faces were made from; the line is "built" while it matches. |
+| `built_from` | `{ points, road }` | none | A road line: what its stage was last made from. |
+| `tie` | a table, below | none | A wall or pole line tied to a road. |
+
+A line with no `owned` faces has not been applied: the editor shows it as "not applied" and makes its faces at the
+next Apply. When `hashes` do not match the faces named, the editor takes those faces for edited by hand and keeps
+them.
+
+## A point (`[[line.points]]`)
+
+| Key | Range | Default | Meaning |
+| --- | --- | --- | --- |
+| `x`, `z` | whole millimetres | needed | The place on the ground. |
+| `height` | -50 000 to 300 000 (a road line) | none: the ground's | The height the point fixes. |
+| `bump` | true / false | false | The fixed height is a bump that eases back (over the reaches) instead of a slope the road runs on through. |
+| `reach_before`, `reach_after` | 1000 to 1 000 000 | 30 000 | A bump's reach before and after it. |
+| `smooth` | true / false | false | The line curves through the point (else a corner). |
+| `radius` | up to 1 000 000 (a bend of 1000 m) | none | The radius of the bend made through the point; not on an end. |
+| `corner` | kerb radius | none | A road's square junction corner (a T); not with `radius`, not on an end. |
+| `gap` | true / false | false | The line is cut before this point. |
+| `split` | true / false | false | The main road: a timed place here, besides the ones `split_every` makes. Not on an end. |
+| `section` | a table, below | none | A road: the section that starts here. |
+| `ford` | a table, below | none | A road: a ford centred on the point. |
+
+## A look
+
+A **look** is `{ kind, texture, switches, second_kind, second_texture }`, all five numbers needed: `kind` is the face's
+type byte (its low three bits say how the picture lies), `texture` a number of the stage's texture table (0: none yet),
+`switches` the face's switches word, and `second_*` the picture over it. See [Mod stages](Mod-stages#the-edit-list)
+for the bits. Every key below named *look* is such a table.
+
+## Keys of each kind
+
+### Wall (`kind = "wall"`)
+
+| Key | Range | Default | Meaning |
+| --- | --- | --- | --- |
+| `texture` | a texture number | needed | The first layer's picture. |
+| `height` | 1 to 20 000 | needed | The first layer's height. |
+| `spacing` | 500 to 200 000 | needed | The length of a piece between posts. |
+| `solid` | true / false | needed | The car meets a wall there (the ground faces it crosses are cut). |
+| `snap` | true / false | false | The points are taken to the ground's corners and the line follows the ground's edges. |
+| `reach` | 100 to 20 000 (checked with `snap`) | 3000 | How far a point is taken to a corner. |
+| `thickness` | 0 to 20 000 | 0 | 0: upright two-sided faces; above 0 a block along the line. |
+| `top_texture` | a texture number | 0 | The block's top; 0: the sides' picture. |
+| `stands` | `"Centred"`, `"Left"`, `"Right"` | `"Centred"` | Where a block stands in relation to the line. |
+| `more` | three `{ height, texture }` | none | Layers above the first, from the ground up; the first with no height ends the list. |
+| `pattern` | `{ columns, across, orders }` | none | Pictures repeating along the wall: `columns` 0 to 4, `across` the textures of columns 2 to 4 by layer, `orders` how each picture lies (0 to 7) by column and layer. |
+
+### Poles (`kind = "poles"`)
+
+| Key | Range | Default | Meaning |
+| --- | --- | --- | --- |
+| `object` | an object kind | needed | The model of each pole. |
+| `spacing` | 500 to 200 000 | needed | The distance between poles. |
+| `offset` | -100 000 to 100 000 | needed | How far to the left of the way the line goes (negative: right). |
+| `turn` | -180 to 180 | needed | Turn added to the way the line goes. |
+| `across` | true / false | needed | The object faces across the line rather than along it. |
+
+### Stream (`kind = "stream"`)
+
+| Key | Range | Default | Meaning |
+| --- | --- | --- | --- |
+| `width` | 1000 to 30 000 | needed | The water's width. |
+| `depth` | 100 to 3000 | needed | How far the bed lies below the water. |
+| `bank` | 1000 to 30 000 | needed | The bank each side, from the water's edge to the ground. |
+| `sink` | 50 to 2000 | needed | How far the water lies below the lowest ground beside it. |
+| `water` | a look | needed | The water's picture (texture 0: not yet chosen, the line cannot be applied). |
+| `bed` | a look | needed | The bed's and banks' picture; texture 0 takes the picture of the ground under each. |
+
+### Road (`kind = "road"`)
+
+| Key | Range | Default | Meaning |
+| --- | --- | --- | --- |
+| `road`, `verge`, `ground` | a look | needed | The pictures of the three strips. |
+| `half_width` | 2000 to 10 000 | needed | Half the road's width. |
+| `verge_width` | 500 to 10 000 | needed | The verge's width. |
+| `split_every` | at least 100 000 | needed | The spacing of the timed places along the main road. |
+| `main` | true / false | true | The stage's main road (the route, the timed places, the cameras and the map are its); false: a secondary road that joins the roads it meets. |
+| `gates` | true / false | true | The main road stands the game's posts at the start line, the splits and the finish. |
+| `turns` | `{ verge, sidewalk, ground, kerb }` | `along` each | How each strip's picture is turned against the road: `along`, `across`, `along_mirrored`, `across_mirrored`. |
+| `fades` | `{ road, verge, sidewalk, ground }` | none | How the picture over a strip fades: each is `{ inner, outer }`, 0 (clear) to 255 (whole), 255 each. |
+
+A **section** (`[line.points.section]`) starts at a point and sets, from there on:
+
+| Key | Range | Default | Meaning |
+| --- | --- | --- | --- |
+| `road`, `verge` | a look | needed | The pictures from here on. |
+| `half_width`, `verge_width` | as the road's | needed | The widths from here on. |
+| `sidewalks` | a table | needed | The sidewalks, below. |
+| `ground_right`, `ground_left` | 0 to 48 000 | needed | The ground beyond the verge on the driver's right and left (0: none; 32 000 is the usual). |
+| `turns`, `fades` | as the road's | none | Turns and fades from here on. |
+
+`sidewalks`:
+
+| Key | Range | Default | Meaning |
+| --- | --- | --- | --- |
+| `sides` | `"none"`, `"left"`, `"right"`, `"both"` | needed | Where there is a sidewalk. |
+| `kerb` | 20 to 400 | needed | The kerb's height. |
+| `kerb_angle` | 90 to 180 | 127 | The angle between the road and the kerb's face (90: an upright step, 180: lying flat). |
+| `width` | 500 to 8000 | needed | The sidewalk's width. |
+| `look` | a look | needed | The sidewalk's top. |
+| `kerb_look` | a look | the top's | The kerb's face. |
+| `left` | `{ kerb, kerb_angle, width, look, kerb_look, fade, turn, kerb_turn }` | none | The left side's own sidewalk when the sides differ (then the keys above, with the section's fade and turn, are the right side's). |
+
+A **ford** (`[line.points.ford]`) is centred on the point:
+
+| Key | Range | Default | Meaning |
+| --- | --- | --- | --- |
+| `bottom` | 2000 to 60 000 | 8000 | The length of the flat bottom (the ramps make the water longer). |
+| `depth` | 200 to 2000 | 800 | How far the bed is below the water's level. |
+| `bank` | 1000 to 10 000 | 3000 | The width of the bank from the verge's edge to the water's edge. |
+| `water` | a look | needed | The water's picture. |
+
+### A tie (`tie`)
+
+A wall or pole line **tied** to a road follows it: its points are worked out from the road again at every Apply.
+
+| Key | Range | Default | Meaning |
+| --- | --- | --- | --- |
+| `road` | a road line's `id` | needed | The road. |
+| `side` | `"right"` or `"left"` | needed | The side of the road. |
+| `from`, `to` | 0 to 100 000 000, `to` at least 1000 past `from` | needed | The stretch along the road. |
+| `distance` | 0 to 100 000 | needed | From the road's edge (from the sidewalk's outer edge where it has one). |
+
+## Examples
+
+A wall line and a row of poles, each with its points, a wall tied to a road, and a stream. The numbers are invented; a
+list is only good for the course file it was made for.
+
+<!-- example: edits -->
+
+```toml
+format = 1
+stage = 42
+file_faces = 5000
+file_points = 4000
+
+[[line]]
+id = 1
+kind = "wall"
+texture = 30
+height = 1500
+spacing = 4000
+solid = true
+snap = false
+thickness = 300
+stands = "Left"
+
+[[line.points]]
+x = 105000
+z = 210000
+smooth = true
+
+[[line.points]]
+x = 107000
+z = 210000
+smooth = true
+
+[[line]]
+id = 2
+kind = "poles"
+object = 205
+spacing = 30000
+offset = -3000
+turn = 0
+across = false
+
+[[line.points]]
+x = 105000
+z = 214000
+
+[[line.points]]
+x = 160000
+z = 214000
+
+[[line]]
+id = 3
+kind = "stream"
+width = 4000
+depth = 600
+bank = 4000
+sink = 300
+
+[line.water]
+kind = 4
+texture = 77
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.bed]
+kind = 4
+texture = 0
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[[line.points]]
+x = 105000
+z = 230000
+smooth = true
+
+[[line.points]]
+x = 140000
+z = 240000
+smooth = true
+```
+
+A road line with a section (sidewalks on both sides, a kerb that leans, a fade over the verge), a ford, a wall tied
+to the road and a stream. The road is the stage's main road, so its first and last points are its start and finish.
+
+<!-- example: edits -->
+
+```toml
+format = 1
+stage = 42
+file_faces = 5000
+file_points = 4000
+
+[[line]]
+id = 1
+kind = "road"
+half_width = 4000
+verge_width = 4000
+split_every = 240000
+gates = true
+
+[line.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.ground]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.turns]
+verge = "along"
+sidewalk = "along"
+ground = "across_mirrored"
+kerb = "along"
+
+[line.fades.verge]
+inner = 255
+outer = 0
+
+[[line.points]]
+x = 0
+z = 0
+smooth = true
+
+[line.points.section]
+half_width = 4000
+verge_width = 4000
+ground_right = 32000
+ground_left = 32000
+
+[line.points.section.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.points.section.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.points.section.sidewalks]
+sides = "both"
+kerb = 150
+kerb_angle = 127
+width = 2000
+
+[line.points.section.sidewalks.look]
+kind = 4
+texture = 82
+switches = 0
+second_kind = 0
+second_texture = 39
+
+[[line.points]]
+x = 120000
+z = 0
+smooth = true
+height = 3000
+bump = true
+reach_before = 20000
+reach_after = 20000
+
+[[line.points]]
+x = 240000
+z = 30000
+smooth = true
+
+[line.points.ford]
+bottom = 8000
+depth = 800
+bank = 3000
+
+[line.points.ford.water]
+kind = 4
+texture = 77
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[[line.points]]
+x = 360000
+z = 30000
+smooth = true
+
+[[line]]
+id = 2
+kind = "wall"
+texture = 30
+height = 1500
+spacing = 4000
+solid = true
+snap = true
+reach = 5000
+
+[line.tie]
+road = 1
+side = "right"
+from = 0
+to = 300000
+distance = 6000
+
+[[line.points]]
+x = 0
+z = -8000
+
+[[line.points]]
+x = 300000
+z = -8000
+```
+
+The check numbers (`hashes`, `made_for`) are the editor's; a file written by hand leaves them out, and the editor builds
+the faces at the next Apply.

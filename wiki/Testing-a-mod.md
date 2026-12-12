@@ -205,7 +205,7 @@ For people who change the game.
 | A key the game does not know in `mod.toml`, a stage, a rally, a car or an edit list | `mod.toml: unknown field ...` (the file's name first) | Remove it. Keys are not ignored, so a mod for a later game is not half read. |
 | `version = "1.0"` | ``mod.toml: the version `1.0` is not major.minor.patch (three numbers)`` | `"1.0.0"`. |
 | `game = ">= 0.2"` for a game that is 0.1 | `the mod needs the game >= 0.2.0, this is the game 0.1.0` | Ask for the version you need, no more. |
-| A rally with fewer (or more) than six `[[stage]]` | `rallies/<id>.toml: a rally has 6 stages; this one has <n>` | Six exactly. |
+| A rally with no `[[stage]]` or more than six | `rallies/<id>.toml: a rally has 1 to 6 stages; this one has <n>` | One to six (a rally with a `[course]` takes 2 to 64). |
 | A rally naming a stage of a mod that is off | `rallies/<id>.toml: stage <n>: the stage <mod>:<name> is not in a mod in force` | Switch the mod on, and put it in `depends`. |
 | A PNG screen with alpha, or over 800 x 600 | `the file <key> cannot be used: a PNG colour type the original takes for one byte a pixel` (or `a PNG picture of <w> x <h> pixels, and the game takes at most 800 x 600`) | Save it without alpha and at most 800 x 600. Only `tx<digits>.png` texture pictures may have alpha ([Replacement textures](Replacement-textures)). |
 | An asset pack's big picture that is a PNG with alpha | The same: a `.png` that is not named `tx<digits>.png` is looked at as a screen. | Save it without alpha. |

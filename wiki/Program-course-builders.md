@@ -140,7 +140,7 @@ tables.
 | `OUT_PLACES` | `0x0184` | The timed places: a `u32` count, then for each a `u8` role (0 start, 1 split, 2 finish) and a `u32` checkpoint. |
 | `OUT_REPORT` | `0x0185` | The report: UTF-8 text, lines ended by a newline, no other control character, up to 64 KB. |
 | `OUT_PREFS` | `0x0186` | The preferences the race loads, in place of the stage's `localdat`. |
-| `OUT_TEXTURES` | `0x0187` | The course's one texture table, up to 1024 entries. |
+| `OUT_TEXTURES` | `0x0187` | The course's one texture table, up to 1024 entries. The pictures of its kinds past the first 256 are loaded with the stage, so the stage's picture lists must have room for them; the pictures the result loads itself as `OUT_PICTURES` (kinds from `EXTRA_FIRST_KIND`) need no place there. A course the lists cannot hold is refused (see [Mod refusals](Mod-refusals#programs)). |
 | `OUT_SLOTS`, `OUT_PICTURES` | `0x0188`, `0x0189` | Object slots and pictures beyond the stage's lists. |
 | `OUT_SHEET` | `0x018A` | A fade sheet, once for each. |
 | `OUT_INFO`, `OUT_TEXTURE_RECORDS` | `0x018B`, `0x0192` | Texture info records the game's own info has none of. |

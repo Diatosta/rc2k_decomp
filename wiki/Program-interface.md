@@ -254,12 +254,14 @@ single stage, a time trial, an arcade level), `rally.finished` when a championsh
 
 | Field | Meaning |
 | --- | --- |
-| `outcome` | the first car's: `Finished` (crossed the line), `Quit` (the player left), `Retired` (no result, stood still too long), `CrashedOut` (no result, a drive train gauge at its top) |
+| `outcome` | the first car's: `Finished` (crossed the line), `Quit` (the player left), `Retired` (no result: the car stood still too long, or any other end that gave it no time, such as a car still racing when the race was over), `CrashedOut` (no result, a drive train gauge at its top) |
 | `token` | the race's token |
 | per car: `position` | the place among the cars that finished by time, 1 first; 0 for a car that did not finish (and for every car of a rally) |
 | `total_ms`, `splits` | the time and the times at the splits passed, in milliseconds; 0 for a car that did not finish |
 | `retirement` | 0, 1 (stood still) or 2 (broken) |
 | `damage`, `tyre_wear` | the 51 gauges (whole numbers) and the four tyres, as the race left them; a rally's are 0 |
+
+The cars told are the local players' (the first car is the one `outcome` is for, never the computer's rivals), at most 16 times at splits for each, and cars with equal times share a place. `race.finished` goes by the race's kind: every race that is not a championship's stage is the whole event. A replay and a network race send no event.
 
 The answer may be `Nothing`, `ShowMessage` or `OpenPage` (any other verb is refused: "which a notice cannot do yet").
 An `OpenPage` is not shown over the race: it is kept, and shown when the player is back on that mod's pages, that is, when

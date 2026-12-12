@@ -18,7 +18,7 @@ file format is written down.
 | Replace a texture with a bigger one, with its own alpha | a PNG of the texture's name | a paint program | [Replacement textures](Replacement-textures) |
 | Replace a model, a course, a table | a file of the game's name | a tool that writes the format | [Replacing the game's files](Replacing-the-games-files), [Data formats](Data-formats) |
 | Change one of the game's stages: take faces and objects away, move points, change textures, add faces, walls, objects | an edit list, `srclvls/levelNN/cdat00c.edit.toml` | the stage editor | [Stage editor](Stage-editor), [Stages of a mod](Mod-stages#the-edit-list) |
-| Add a stage | a folder `stages/<id>/` | the stage editor | [Stage editor](Stage-editor#new-stages), [Stages of a mod](Mod-stages) |
+| Add a stage | a folder `stages/<id>/` | the stage editor | [Stage editor](Stage-editor-stages#new-stages), [Stages of a mod](Mod-stages) |
 | Give a stage sections, each with its sky, light, fog and weather | `sections.toml` and look files | the stage editor, or a text editor | [Course sections](Course-sections) |
 | Add a rally of six stages | `rallies/<id>.toml` | a text editor | [Rallies and cars](Mod-rallies-and-cars) |
 | Add a car, or change the figures of one of the game's | `cars/<id>.toml`, `cars/<NN>.toml` | a text editor | [Car files](Car-files) |
@@ -34,7 +34,7 @@ file format is written down.
 - Hold a file under `var/` or `savedata/`. Those are the player's own; a mod that holds one is refused.
 - Add a language. The game finds its language files by a list of its own folder, so a mod replaces a
   language file of the game's name and cannot add one.
-- Run code outside the sandbox. A program is WebAssembly with six functions of the game's and nothing else:
+- Run code outside the sandbox. A program is WebAssembly with nine functions of the game's and nothing else:
   no files of the system, no network, no clock ([Mod programs](Mod-programs#the-sandbox)).
 - Change the championship's list of rallies. A mod's rallies are in the single rally, the time trial and the
   arcade.
@@ -112,7 +112,7 @@ The files, each with a whole example:
 The programs:
 
 - [Mod programs](Mod-programs): what a program is, the sandbox, a first program built outside the repository.
-- [The API](Program-API): the six functions, the exports, the blocks, every limit.
+- [The API](Program-API): the nine functions, the exports, the blocks, every limit.
 - [Course builders](Program-course-builders): a rally whose course a program builds.
 - [Interface programs](Program-interface): HUD pieces, menu entries, the debug window's section.
 - [Editor modes](Program-editor-modes): a mode of the stage editor with its own document.
@@ -120,7 +120,7 @@ The programs:
 
 The tools:
 
-- [Stage editor](Stage-editor): the manual of the editor.
+- [Stage editor](Stage-editor): the manual of the editor, with [windows and keys](Stage-editor-windows), [lines, roads and streams](Stage-editor-lines) and [saving, maps, new stages and sections](Stage-editor-stages); [Line files](Line-files) has every key of a `[[line]]`.
 - [The debug window](The-debug-window): its Console tab lists the mods and the log.
 
 ## Promises a mod can rely on

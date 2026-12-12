@@ -8,7 +8,7 @@ overview with the rally files is on [Rallies and cars](Mod-rallies-and-cars).
 
 ## Patching a game car
 
-A file `cars/<NN>.toml`, `NN` the car's two-digit number, 00 to 33 (`cars/00.toml` is "00 renault maxi megane"; the
+A file `cars/<NN>.toml`, `NN` the car's two-digit number, 00 to 33 (`cars/00.toml` is the first car; the
 number is the one at the start of the car's title in its spec record). Only what the file names changes; the rest is
 the game's. A mod may have a file for each car. A file with no `[spec]` and no `[flags]` is refused, as it changes
 nothing.
