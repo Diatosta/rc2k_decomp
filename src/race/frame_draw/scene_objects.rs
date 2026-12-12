@@ -346,7 +346,7 @@ pub(super) fn light_pair(
     let lights = ctx
         .reads
         .light_records
-        .read(|l| l.records.get(record).map(|r| r.lights))
+        .read(|l| l.record(record as u32).map(|r| r.lights))
         .ok_or(BadInput("a light record past the 34 models'"))?;
     // `at` counts from the record's start; the lights lie from byte 0xA4 and every pair is inside.
     let first = (at as usize).wrapping_sub(0xA4) / 4;

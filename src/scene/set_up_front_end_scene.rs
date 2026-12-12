@@ -89,7 +89,14 @@ pub fn set_up_front_end_scene_in(o: crate::owners::Owners<'static>) -> Result<()
     crate::menu::show_loading_picture::show_loading_picture_in(o)?;
     crate::logfile::load_times::phase("front end scene: textures made");
     reset_texture_tables(scene);
+    // The cars with a model of their own have eight textures each after the game's 34 cars'.
+    let own_cars: Vec<_> = crate::race::active_cars::active().own_cars().collect();
     for (count, first, levels, tag) in NEEDS {
+        let count = if first == 0x2BC && count == 0x110 {
+            count + 8 * own_cars.len()
+        } else {
+            count
+        };
         let mut tables = scene.texture_levels_mut();
         for texture in first..first + count {
             levels(&mut tables)[texture] = 0;
@@ -128,6 +135,13 @@ pub fn set_up_front_end_scene_in(o: crate::owners::Owners<'static>) -> Result<()
         scene.texture_levels_mut().slot_kinds[0x2D + place] =
             known_kind(race.kind_tables(), place as u32);
     }
+    // The bodies of the cars with a model of their own, whole, in slots of their own.
+    for (slot, (number, _)) in crate::scene::load_object::FRONT_END_OWN_SLOTS
+        .zip(crate::race::active_cars::active().own_cars())
+    {
+        scene.texture_levels_mut().slot_kinds[slot as usize] =
+            known_kind(race.kind_tables(), number);
+    }
     crate::logfile::load_times::phase("front end scene: objects");
     crate::scene::load_front_end_objects_logged::load_front_end_objects_logged(race, scene)?;
     crate::logfile::load_times::phase("front end scene: texture places");
@@ -142,6 +156,12 @@ pub fn set_up_front_end_scene_in(o: crate::owners::Owners<'static>) -> Result<()
         for k in 0..8 {
             scene.texture_places_mut().kind_pictures[0x2BC + place as usize * 8 + k] = picture;
             picture = picture.wrapping_add(1);
+        }
+    }
+    for (number, own) in crate::race::active_cars::active().own_cars() {
+        let place = crate::race::active_cars::active().front_place_of(number) as usize;
+        for (k, picture) in own.pictures.into_iter().enumerate() {
+            scene.texture_places_mut().kind_pictures[0x2BC + place * 8 + k] = picture;
         }
     }
     crate::logfile::load_times::phase("front end scene: system textures");

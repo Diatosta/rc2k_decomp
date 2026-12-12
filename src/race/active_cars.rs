@@ -42,6 +42,38 @@ impl ActiveCars {
             .map_or(number, |car| car.model as u32)
     }
 
+    /// The place of the light record of car `number`'s shape: its own base car's number, or the place
+    /// of the car's own record. A number that is no car's is returned as it is.
+    pub fn shape_of(&self, number: u32) -> u32 {
+        self.cars
+            .get(number as usize)
+            .map_or(number, rc2k_core::race::car_def::CarDef::shape)
+    }
+
+    /// The place the menus' pictures and objects of car `number` have among the models: its base
+    /// car's, or 34 and the car's place among the cars with a model of their own.
+    pub fn front_place_of(&self, number: u32) -> u32 {
+        match self.cars.get(number as usize).and_then(|car| car.own) {
+            Some(own) => own.record - 1,
+            None => self.model_of(number),
+        }
+    }
+
+    /// The cars with a model of their own: their numbers and models.
+    pub fn own_cars(
+        &self,
+    ) -> impl Iterator<Item = (u32, rc2k_core::race::car_model::OwnModel)> + '_ {
+        self.cars
+            .iter()
+            .enumerate()
+            .filter_map(|(n, car)| car.own.map(|own| (n as u32, own)))
+    }
+
+    /// Whether `kind` is an object kind of a car's own model (its body, its dented twin or its hull).
+    pub fn is_own_kind(&self, kind: u32) -> bool {
+        self.own_cars().any(|(_, own)| own.has_kind(kind))
+    }
+
     /// The number of the new car `id`, when it is in force.
     pub fn number_of(&self, id: &ContentId) -> Option<u32> {
         let place = self.added.iter().position(|a| a.id == *id)?;
@@ -111,6 +143,25 @@ pub fn model_of(number: u32) -> u32 {
     active().model_of(number)
 }
 
+/// The place of car `number`'s pictures and object in the menus (`ActiveCars::front_place_of`).
+pub fn front_place_of(number: u32) -> u32 {
+    active().front_place_of(number)
+}
+
+/// The place of the light record of the shape of car `number` (`ActiveCars::shape_of`).
+pub fn shape_of(number: u32) -> u32 {
+    active().shape_of(number)
+}
+
+/// The place of the own light record of car `number`, for a car with a model of its own.
+pub fn own_record_of(number: u32) -> Option<u32> {
+    active()
+        .cars
+        .get(number as usize)?
+        .own
+        .map(|own| own.record)
+}
+
 /// How many cars are in force.
 pub fn count() -> usize {
     active().count()
@@ -135,6 +186,7 @@ mod tests {
         ModCar {
             id: car.content_id(&"m".parse().unwrap()),
             car,
+            own: None,
         }
     }
 

@@ -165,7 +165,12 @@ fn share_car_state_at(
         }
     }
     o.tag = car.light_colour;
-    let light = race.light_records().read(|l| l.records[n as usize].clone());
+    // The wheels' places for the marks are those of the car's own shape.
+    let shape = crate::race::active_cars::own_record_of(car.car_kind).unwrap_or(n);
+    let light = race
+        .light_records()
+        .of_model(shape, Clone::clone)
+        .ok_or(crate::errors::BadInput("a car's light record"))?;
     for (r, l) in LIGHT_MOVES {
         *r(o) = *l(&light);
     }

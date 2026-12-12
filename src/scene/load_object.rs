@@ -45,6 +45,9 @@ const GROUPS: [u32; PARTS] = [
 ];
 /// The first slot a car's object is loaded into is 0x50; a car has 0x14 slots.
 const FIRST_CAR_SLOT: u32 = 0x50;
+/// The slots the menus hold the cars with a model of their own in, whole: past the eight race cars'
+/// slots (the last is 0xF3), which no race uses.
+pub const FRONT_END_OWN_SLOTS: std::ops::Range<u32> = 0xF4..0xFA;
 /// The parts of a car (its slots from the first): the first loads the whole car, 0xA takes the
 /// rest again and 0xB the whole file.
 const FIRST_PART: u32 = 0;
@@ -72,6 +75,13 @@ fn find_object_kind(race: &crate::race::owner::Race, kind: u32) -> u32 {
             let known: u32 = race.kind_tables().known_object_kinds[n as usize];
             kind == known || kind == known.wrapping_add(1)
         })
+        // A car's own model: its body or its dented twin is read as its own record's.
+        .or_else(|| {
+            crate::race::active_cars::active()
+                .own_cars()
+                .find(|(_, own)| own.kinds[..2].contains(&kind))
+                .map(|(_, own)| own.record)
+        })
         .unwrap_or(KNOWN_KINDS)
 }
 
@@ -82,9 +92,19 @@ fn patch_added_model(race: &crate::race::owner::Race, kind: u32) -> Result<(), R
     if assets.model(kind).is_none() {
         return Ok(());
     }
+    let own = crate::race::active_cars::active()
+        .own_cars()
+        .find(|(_, own)| own.has_kind(kind))
+        .map(|(_, own)| own.pictures);
     let room = crate::scene::objects::file(race);
     let mut bytes = room.read_at(0, FILE_ROOM, "an object's file")?;
-    assets.patch_model(kind, &mut bytes).map_err(|why| {
+    // A car's model names its pictures by place among the car's eight; the other added models by the
+    // place in their own lists.
+    let patched = match own {
+        Some(pictures) => rc2k_core::race::car_model::patch_pictures(&mut bytes, &pictures),
+        None => assets.patch_model(kind, &mut bytes),
+    };
+    patched.map_err(|why| {
         crate::files::damaged_data::damaged_data(
             "An added model of a mod is damaged (see rc2k.log).",
             "an added model",
@@ -144,10 +164,11 @@ pub fn load_object(
     let request = |group_mask: u32, all_points: bool| ShapeRequest {
         group_mask,
         all_points,
-        turned: (0x190..0x258).contains(&kind),
+        turned: (0x190..0x258).contains(&kind)
+            || crate::race::active_cars::active().is_own_kind(kind),
         ground_drop: GROUND_DROP,
     };
-    if slot < FIRST_CAR_SLOT {
+    if slot < FIRST_CAR_SLOT || FRONT_END_OWN_SLOTS.contains(&slot) {
         let planned = plan(&file, slot, request(ALL_GROUPS, true), false)?;
         store(race, scene, &planned)?;
         return check(race, scene);

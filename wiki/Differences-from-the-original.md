@@ -13,6 +13,7 @@ the switches of the command line are on [Running and options](Running-and-option
 
 ## Highlights
 
+- **A mod can add a car with a model of its own**: a new car's file may carry a `[model]` section (body, crumpled body, collision hull, eight pictures, wheels' places) made in Blender with the add-on `tools/blender/rc2k_car.py` (File > Export > Rally Championship car); the car is in the car choice, drives and loses its parts with its own shape, and replays play with it. At most 6 such cars at once. [Making a car](Making-a-car)
 - **The stage editor, the join editor and the connected rally's builder have a page of their own**: everything new in the editors (tabs and windows, lines, roads, junctions, streams, walls, maps, rallies, Measure with the game's driver) is on [Editor changes](Editor-changes). This list keeps what you meet playing.
 - **A mod stage with no drawn face is refused when the mod is read**: a stage whose faces are all markers is named in the mods page's refusal at once, and no longer ends the game when its race loads. [Mod refusals](Mod-refusals#stages).
 - **A mod's program menu entries only add**: `menu.entries` can add rows to the mod's page and the rally modes menu; the hide and replace answers are gone from the program API (no program used them). [Interface programs](Program-interface#places-and-menu-entries).

@@ -2,7 +2,7 @@
 //! (`locked` 1), `locked` 0 (the pixels are the level's own: nothing to unlock). Takes the
 //! texture.
 //!
-//! Refuses a texture past the pool's 0x140, before anything.
+//! Refuses a texture past the pool's size, before anything.
 
 use crate::draw_calls::texture_store::texture_lock::*;
 use crate::errors::{BadInput, Refused};

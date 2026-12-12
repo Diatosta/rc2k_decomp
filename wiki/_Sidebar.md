@@ -19,7 +19,7 @@
   [Replacing the game's files](Replacing-the-games-files),
   [Replacement textures](Replacement-textures), [Settings and variants](Mod-settings)
 - Content: [Stages of a mod](Mod-stages), [Course sections](Course-sections),
-  [Rallies and cars](Mod-rallies-and-cars), [Car files](Car-files),
+  [Rallies and cars](Mod-rallies-and-cars), [Car files](Car-files), [Making a car](Making-a-car),
   [Asset packs](Adding-models-and-pictures)
 - [Stage editor](Stage-editor): [windows and keys](Stage-editor-windows), [lines and roads](Stage-editor-lines), [saving, maps, new stages](Stage-editor-stages), [lines in edit lists](Line-files)
 - Programs: [Mod programs](Mod-programs), [The API](Program-API),

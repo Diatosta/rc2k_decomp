@@ -22,6 +22,7 @@
 //! the field and the range.
 
 use super::car_data::{KIND_ROWS, SPEC_ROWS};
+use super::car_model::{ModelSpec, OwnModel, RawModel};
 use crate::mods::id::{ContentId, ModId};
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -92,6 +93,15 @@ pub struct CarDef {
     /// The original car whose model, pictures, lights and sounds the car uses: its own number for
     /// the game's cars, the chosen original for a car a mod adds.
     pub model: usize,
+    /// The car's model of its own, when a mod gave it one.
+    pub own: Option<OwnModel>,
+}
+
+impl CarDef {
+    /// The place of the car's light record among the models' records: its base car's, or the car's own.
+    pub fn shape(&self) -> u32 {
+        self.own.map_or(self.model as u32, |own| own.record)
+    }
 }
 
 /// The game's 34 cars.
@@ -105,6 +115,7 @@ pub fn original_cars() -> Vec<CarDef> {
             spec: *spec,
             kinds,
             model,
+            own: None,
         })
         .collect()
 }
@@ -308,6 +319,9 @@ fn write_edits(def: &mut CarDef, edits: &[(Place, u32)]) {
 
 /// The most cars mods add together (the lists of cars the menus walk have room for 14 more).
 pub const MOST_NEW_CARS: usize = 14;
+/// The first place of the own models' light records: the place after the game's 34 is the one a kind
+/// that is none of the known ones is read from.
+pub const FIRST_OWN_RECORD: u32 = CARS as u32 + 1;
 /// The most cars there can be in force: the game's and the new ones.
 pub const MAX_CARS: usize = CARS + MOST_NEW_CARS;
 /// The longest name of a new car (the title is "NN " and the name in 24 bytes).
@@ -340,6 +354,8 @@ pub struct NewCar {
     /// The lines of the car's description on its spec page (`DESCRIPTION_LINES` at most); none:
     /// the model's own.
     pub description: Vec<String>,
+    /// The car's own model (`[model]`), when it has one.
+    pub own: Option<ModelSpec>,
     edits: Vec<(Place, u32)>,
 }
 
@@ -356,6 +372,7 @@ struct RawNew {
     spec: BTreeMap<String, toml::Value>,
     #[serde(default)]
     flags: BTreeMap<String, toml::Value>,
+    model: Option<RawModel>,
 }
 
 #[derive(Deserialize)]
@@ -368,6 +385,8 @@ struct RawCar {
 }
 
 /// What a file of the folder `cars/` is.
+// A file is read once and held briefly: boxing the new car would only add an indirection.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CarFile {
     /// A change to one of the game's cars (`cars/<NN>.toml`).
@@ -446,20 +465,40 @@ impl NewCar {
             )));
         }
         let edits = edits_of(&raw.spec, &raw.flags).map_err(fail)?;
+        let own = raw
+            .model
+            .map(|m| ModelSpec::from_raw(m).map_err(&fail))
+            .transpose()?;
+        if own.is_some() && edits.contains(&(Place::GetsMud, 1)) {
+            return Err(fail(
+                "flags.gets_mud: a car with a model of its own has no mud (the game's mud masks fit the game's pictures)"
+                    .into(),
+            ));
+        }
         Ok(NewCar {
             id: stem.to_owned(),
             name,
             model,
             description,
+            own,
             edits,
         })
     }
 
     /// The car as data for slot `slot`: the model's car with the file's figures written over, the
     /// title "<slot> <name>".
-    fn def(&self, slot: usize, originals: &[CarDef]) -> CarDef {
+    fn def(&self, slot: usize, originals: &[CarDef], own: Option<OwnModel>) -> CarDef {
         let mut def = originals[self.model];
         def.model = self.model;
+        if let Some(own) = own {
+            def.own = Some(own);
+            def.kinds.object = own.kinds[0];
+            def.kinds.table_10 = own.kinds[1];
+            def.kinds.table_11 = own.kinds[2];
+            def.kinds.picture = own.pictures[0];
+            def.kinds.light_record = own.record;
+            def.kinds.gets_mud = 0;
+        }
         let title = format!("{slot:02} {}", self.name);
         def.name = [b' '; 24];
         def.name[..title.len()].copy_from_slice(title.as_bytes());
@@ -473,6 +512,9 @@ impl NewCar {
 pub struct ModCar {
     pub id: ContentId,
     pub car: NewCar,
+    /// The car's model of its own with the object kinds and picture numbers the mods in force gave it
+    /// (none for a car without one).
+    pub own: Option<OwnModel>,
 }
 
 /// The cars with `patches` and then `added` after the game's 34, in the order given: the car of
@@ -492,11 +534,17 @@ pub fn cars_with_new(patches: &[CarPatch], added: &[ModCar]) -> Result<Vec<CarDe
     {
         return Err(format!("two new cars have the id {}", twin.id));
     }
+    if added.iter().filter(|a| a.own.is_some()).count() > super::car_model::MOST_OWN_MODELS {
+        return Err(format!(
+            "more than {} cars with a model of their own",
+            super::car_model::MOST_OWN_MODELS
+        ));
+    }
     let mut cars = cars_with(patches);
     // A new car starts from the original as the patches left it.
     let base = cars.clone();
     for (k, car) in added.iter().enumerate() {
-        cars.push(car.car.def(CARS + k, &base));
+        cars.push(car.car.def(CARS + k, &base, car.own));
     }
     Ok(cars)
 }
@@ -619,6 +667,7 @@ mod tests {
         ModCar {
             id: car.content_id(&mod_id.parse().unwrap()),
             car,
+            own: None,
         }
     }
 

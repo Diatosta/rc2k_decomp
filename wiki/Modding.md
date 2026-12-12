@@ -22,6 +22,7 @@ file format is written down.
 | Give a stage sections, each with its sky, light, fog and weather | `sections.toml` and look files | the stage editor, or a text editor | [Course sections](Course-sections) |
 | Add a rally of six stages | `rallies/<id>.toml` | a text editor | [Rallies and cars](Mod-rallies-and-cars) |
 | Add a car, or change the figures of one of the game's | `cars/<id>.toml`, `cars/<NN>.toml` | a text editor | [Car files](Car-files) |
+| Add a car with a model of its own | `cars/<id>.toml` with `[model]`, `models/`, `pictures/` | Blender and the add-on | [Making a car](Making-a-car) |
 | Add models and pictures for stages to use | `assets.toml`, `models/`, `pictures/` | Blender and the add-on | [Asset packs](Adding-models-and-pictures) |
 | Offer the player options, and files that go with a value | `[[settings]]`, `[[files_if]]` in `mod.toml` | a text editor | [Settings and variants](Mod-settings) |
 | Need another mod | `depends` in `mod.toml` | a text editor | [mod.toml](Mod-manifest#depends) |
