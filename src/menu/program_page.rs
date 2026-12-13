@@ -14,6 +14,7 @@ use crate::errors::Refused;
 use crate::owners::Owners;
 use crate::programs::{menus::Picked, pages};
 use rc2k_core::programs::interface::page_rows::{Event, Row, TooDeep, Trail, screen_rows, screens};
+use rc2k_program::page::PageValue;
 use std::sync::{Mutex, MutexGuard};
 
 /// Where the pages were opened from: what leaving the first page does.
@@ -38,6 +39,8 @@ struct Open {
     header: usize,
     /// Which screen of rows is shown (a page of more than `ROWS_PER_SCREEN` rows has several).
     screen: usize,
+    /// The text entry being typed into, when there is one.
+    editing: Option<Editing>,
 }
 
 static OPEN: Mutex<Option<Open>> = Mutex::new(None);
@@ -83,7 +86,17 @@ pub fn view() -> Option<View> {
     Some(View {
         mod_name: open.mod_name.clone(),
         title: open.title.clone(),
-        rows: range.iter().map(|&at| open.rows[at].clone()).collect(),
+        rows: range
+            .iter()
+            .map(|&at| {
+                let mut row = open.rows[at].clone();
+                // The text typed so far, with the cursor.
+                if let Some(editing) = open.editing.as_ref().filter(|e| e.at == at) {
+                    row.right = rc2k_core::files::ansi::ansi_text(&editing.text) + "_";
+                }
+                row
+            })
+            .collect(),
         screen: open.screen,
         screens: screens(open.rows.len(), open.header),
     })
@@ -109,6 +122,7 @@ pub(super) fn open(
         rows: Vec::new(),
         header: 0,
         screen: 0,
+        editing: None,
     };
     if !rebuild(o, &mut next) {
         log(&format!("{mod_id}: its page {page} did not open"));
@@ -194,6 +208,9 @@ fn keep_highlight(o: Owners<'static>) {
 
 /// Enter on the row slot `slot` of the screen: the row's widget is worked as Enter does it.
 pub(super) fn choose(o: Owners<'static>, slot: u8) -> Result<(), Refused> {
+    if begin_typing(slot) {
+        return Ok(());
+    }
     work(o, slot, Row::pick)
 }
 
@@ -209,7 +226,7 @@ fn work(
     slot: u8,
     event: impl Fn(&Row) -> Option<Event>,
 ) -> Result<(), Refused> {
-    let (mod_id, mod_name, page, (token, value)) = {
+    let change = {
         let guard = open_page();
         let Some(open) = guard.as_ref() else {
             return Ok(());
@@ -217,14 +234,25 @@ fn work(
         let at = screen_rows(open.screen, open.rows.len(), open.header)
             .get(usize::from(slot))
             .copied();
-        let Some(change) = at.and_then(|at| open.rows.get(at)).and_then(event) else {
+        at.and_then(|at| open.rows.get(at)).and_then(event)
+    };
+    match change {
+        Some(change) => tell(o, change),
+        None => Ok(()),
+    }
+}
+
+/// A change of the open page is told to the program, and what it answers is done.
+fn tell(o: Owners<'static>, (token, value): Event) -> Result<(), Refused> {
+    let (mod_id, mod_name, page) = {
+        let guard = open_page();
+        let Some(open) = guard.as_ref() else {
             return Ok(());
         };
         (
             open.mod_id.clone(),
             open.mod_name.clone(),
             open.trail.shown(),
-            change,
         )
     };
     let picked = pages::event(o, &mod_id, &mod_name, page, token, value)?;
@@ -233,6 +261,103 @@ fn work(
     stay_on_the_page(o);
     super::advanced_items::reload_background(o)?;
     done(o, &mod_id, picked)
+}
+
+/// A text the player is typing on an entry row.
+struct Editing {
+    token: u32,
+    /// Where the row is among the page's rows.
+    at: usize,
+    /// The text so far, as the game's name fields keep text (Windows-1252).
+    text: Vec<u8>,
+    max: usize,
+}
+
+/// Enter on the row in `slot`, when it is a text entry: the typing begins with its text.
+fn begin_typing(slot: u8) -> bool {
+    let mut guard = open_page();
+    let Some(open) = guard.as_mut() else {
+        return false;
+    };
+    let Some(at) = screen_rows(open.screen, open.rows.len(), open.header)
+        .get(usize::from(slot))
+        .copied()
+    else {
+        return false;
+    };
+    let Some((token, max)) = open.rows.get(at).and_then(Row::entry) else {
+        return false;
+    };
+    let mut text = crate::files::ansi_bytes(&open.rows[at].right);
+    text.truncate(usize::from(max));
+    open.editing = Some(Editing {
+        token,
+        at,
+        text,
+        max: usize::from(max),
+    });
+    true
+}
+
+/// Whether a text entry is being typed into: the page's keys are the typing's.
+pub fn typing() -> bool {
+    open_page()
+        .as_ref()
+        .is_some_and(|open| open.editing.is_some())
+}
+
+/// One frame of the typing: the characters typed are added (the game's name fields' limits:
+/// printable, and no more than the entry holds), Backspace takes one off, Delete clears, Enter ends
+/// the typing and tells the program the text, Escape gives it up. False when no typing is going on.
+pub(super) fn type_frame(
+    o: Owners<'static>,
+    input: &crate::input::owner::Input,
+) -> Result<bool, Refused> {
+    use rc2k_core::menu::text_entry::{Key, key};
+    if !typing() {
+        return Ok(false);
+    }
+    let typed = crate::input::typed_text::take();
+    let pressed = key(crate::input::take_key::take_key(input));
+    let told = {
+        let mut guard = open_page();
+        let Some(open) = guard.as_mut() else {
+            return Ok(false);
+        };
+        let Some(editing) = open.editing.as_mut() else {
+            return Ok(false);
+        };
+        for &c in &typed.chars {
+            if c >= 0x20 && editing.text.len() < editing.max {
+                editing.text.push(c);
+            }
+        }
+        match pressed {
+            Key::Backspace => {
+                editing.text.pop();
+                None
+            }
+            Key::Clear => {
+                editing.text.clear();
+                None
+            }
+            Key::Escape => {
+                open.editing = None;
+                None
+            }
+            Key::Enter => open.editing.take().map(|editing| {
+                (
+                    editing.token,
+                    PageValue::Text(rc2k_core::files::ansi::ansi_text(&editing.text)),
+                )
+            }),
+            Key::None | Key::Other(_) => None,
+        }
+    };
+    if let Some(change) = told {
+        tell(o, change)?;
+    }
+    Ok(true)
 }
 
 /// What a race left set on its way out (the player chose the main menu, or the event was over)

@@ -9,7 +9,7 @@ use rc2k_program::page::{
     Column, ColumnColour, ColumnKind, ListItem, Page, PageBuildIn, PageEventIn, PageValue, TableRow, Widget,
 };
 use rc2k_program::registration::{InitOut, Param, Registration};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 const ENTRIES: u32 = 1;
 const PICK: u32 = 2;
@@ -21,6 +21,7 @@ const TOGGLE: u32 = 1;
 const CHOICE: u32 = 2;
 const NUMBER: u32 = 3;
 const BUTTON: u32 = 4;
+const NAME: u32 = 5;
 const LIST: u32 = 10;
 const TABLE: u32 = 100;
 
@@ -28,6 +29,7 @@ thread_local! {
     static ON: Cell<bool> = const { Cell::new(true) };
     static CHOSEN: Cell<u32> = const { Cell::new(1) };
     static LAPS: Cell<i32> = const { Cell::new(3) };
+    static DRIVER: RefCell<String> = const { RefCell::new(String::new()) };
     static PICKED: Cell<u32> = const { Cell::new(0) };
 }
 
@@ -127,6 +129,12 @@ fn page() -> Page {
                 value: LAPS.get(),
                 decimals: 0,
             },
+            Widget::Entry {
+                token: NAME,
+                label: "text:driver".to_owned(),
+                text: DRIVER.with_borrow(|name| name.clone()),
+                max: 12,
+            },
             Widget::Gauge {
                 label: "text:damage".to_owned(),
                 value: LAPS.get() * 10,
@@ -200,6 +208,7 @@ fn event(input: &[u8]) -> Result<Vec<u8>, Failure> {
         (TOGGLE, PageValue::Bool(on)) => ON.set(on),
         (CHOICE, PageValue::Index(n)) => CHOSEN.set(n),
         (NUMBER, PageValue::Int(n)) => LAPS.set(n),
+        (NAME, PageValue::Text(text)) => DRIVER.with_borrow_mut(|name| *name = text),
         (token, _) if token > LIST => PICKED.set(token),
         _ => {}
     }

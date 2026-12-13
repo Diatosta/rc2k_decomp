@@ -9,8 +9,8 @@ use rc2k_program::limits::{
     MAX_PAGE_TEXT_BYTES, MAX_PAGE_WIDGETS,
 };
 use rc2k_program::page::{
-    Column, ColumnKind, MAX_CAR_PICTURE, MAX_COLUMN_WEIGHT, MAX_FLAG, MAX_NUMBER_DECIMALS,
-    MAX_TABLE_COLUMNS, Page, TableRow, Widget,
+    Column, ColumnKind, MAX_CAR_PICTURE, MAX_COLUMN_WEIGHT, MAX_ENTRY_CHARS, MAX_FLAG,
+    MAX_NUMBER_DECIMALS, MAX_TABLE_COLUMNS, Page, TableRow, Widget,
 };
 use rc2k_program::tags::interface as tag;
 use std::collections::HashSet;
@@ -72,6 +72,8 @@ fn check_states(widgets: &[Widget]) -> Result<(), Refusal> {
             Widget::Choice { token, .. }
             | Widget::Toggle { token, .. }
             | Widget::Number { token, .. }
+            | Widget::Slider { token, .. }
+            | Widget::Entry { token, .. }
             | Widget::Button { token, .. } => {
                 known.insert(*token);
             }
@@ -198,6 +200,21 @@ fn check_widget(
             if min >= max || *step <= 0 || !(*min..=*max).contains(value) {
                 return Err(Refusal::new(format!(
                     "has a slider {value} outside its range {min} to {max} or with the step {step}"
+                )));
+            }
+        }
+        Widget::Entry {
+            token: t,
+            label,
+            text,
+            max,
+        } => {
+            token(*t)?;
+            budget.label("entry label", label, false)?;
+            budget.label("entry text", text, true)?;
+            if *max == 0 || *max > MAX_ENTRY_CHARS || text.chars().count() > usize::from(*max) {
+                return Err(Refusal::new(format!(
+                    "has an entry of at most {max} characters (1 to {MAX_ENTRY_CHARS}) holding more or fewer than it may"
                 )));
             }
         }
@@ -575,6 +592,22 @@ mod tests {
     fn table_rows_count_as_list_items() {
         let many: Vec<TableRow> = (0..=MAX_LIST_ITEMS as u32).map(|n| row(n + 1000)).collect();
         assert!(decode_page(&bytes(&page(vec![table(many)]))).is_err());
+    }
+
+    #[test]
+    fn an_entry_holds_no_more_than_it_may_and_has_a_token_of_its_own() {
+        let entry = |text: &str, max| Widget::Entry {
+            token: 1,
+            label: "Name".into(),
+            text: text.into(),
+            max,
+        };
+        assert!(decode_page(&bytes(&page(vec![entry("Ana", 3)]))).is_ok());
+        assert!(decode_page(&bytes(&page(vec![entry("Anas", 3)]))).is_err());
+        assert!(decode_page(&bytes(&page(vec![entry("", 0)]))).is_err());
+        assert!(decode_page(&bytes(&page(vec![entry("", MAX_ENTRY_CHARS + 1)]))).is_err());
+        let two = vec![entry("a", 3), entry("b", 3)];
+        assert!(decode_page(&bytes(&page(two))).is_err());
     }
 
     #[test]

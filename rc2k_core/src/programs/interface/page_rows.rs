@@ -96,6 +96,11 @@ pub enum Act {
         step: i32,
         value: i32,
     },
+    /// A text the player types: Enter starts the typing (`Row::entry`).
+    Entry {
+        token: u32,
+        max: u8,
+    },
     /// A bar: the keys move it as they do a number; Enter does nothing.
     Slider {
         token: u32,
@@ -172,7 +177,8 @@ impl Act {
             | Act::Toggle { token, .. }
             | Act::Choice { token, .. }
             | Act::Number { token, .. }
-            | Act::Slider { token, .. } => token,
+            | Act::Slider { token, .. }
+            | Act::Entry { token, .. } => token,
         }
     }
 }
@@ -212,7 +218,15 @@ impl Row {
                     nudged(value, step, true, min, max)
                 }),
             )),
-            Act::Slider { .. } => None,
+            Act::Slider { .. } | Act::Entry { .. } => None,
+        }
+    }
+
+    /// The row's text entry, when it is one that can be used: its token and the most characters.
+    pub fn entry(&self) -> Option<(u32, u8)> {
+        match self.act {
+            Act::Entry { token, max } if self.enabled => Some((token, max)),
+            _ => None,
         }
     }
 
@@ -324,6 +338,18 @@ fn widget_rows(widgets: &[Widget], room: i32, width: &dyn Fn(&str) -> i32) -> Ve
     for widget in widgets {
         match widget {
             Widget::Divider => {}
+            Widget::Entry {
+                token,
+                label,
+                text,
+                max,
+            } => rows.push(Row {
+                act: Act::Entry {
+                    token: *token,
+                    max: *max,
+                },
+                ..told(label, text)
+            }),
             Widget::Slider {
                 token,
                 label,
@@ -871,6 +897,30 @@ mod tests {
         assert_eq!(spans[1].0 - spans[0].1, 8);
         assert!(spans[0].1 - spans[0].0 > 2 * (spans[1].1 - spans[1].0));
         assert!(column_spans(&[], 0, 100, 4).is_empty());
+    }
+
+    #[test]
+    fn an_entry_is_a_row_that_starts_typing_and_is_not_picked() {
+        let wide = |t: &str| t.chars().count() as i32;
+        let page = Page {
+            title: "t".into(),
+            widgets: vec![Widget::Entry {
+                token: 4,
+                label: "Name".into(),
+                text: "Ana".into(),
+                max: 12,
+            }],
+        };
+        let rows = rows(&page, 40, &wide);
+        assert_eq!(rows[0].left, "Name");
+        assert_eq!(rows[0].right, "Ana");
+        assert_eq!(rows[0].entry(), Some((4, 12)));
+        assert_eq!(rows[0].pick(), None);
+        assert_eq!(rows[0].step(true), None);
+        assert!(!rows[0].is_static());
+        let mut off = rows[0].clone();
+        off.enabled = false;
+        assert_eq!(off.entry(), None);
     }
 
     #[test]

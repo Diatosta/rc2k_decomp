@@ -186,6 +186,8 @@ pub mod interface {
     /// How the widget (or list item, or table row) with a token is shown: switched off, highlighted,
     /// a switch drawn as a tick or cross, and a line of help while it is the row chosen.
     pub const OUT_WIDGET_STATE: u16 = 0x029F;
+    /// A line of text the player types: a label and the text, as the game's name fields show one.
+    pub const OUT_WIDGET_ENTRY: u16 = 0x029B;
     /// A bar with a marker, worked with the left and right keys: a number as the game's setup bars
     /// show one.
     pub const OUT_WIDGET_SLIDER: u16 = 0x028F;
@@ -251,6 +253,7 @@ pub mod interface {
         OUT_WIDGET_GAUGE,
         OUT_WIDGET_TABLE,
         OUT_WIDGET_STATE,
+        OUT_WIDGET_ENTRY,
         OUT_WIDGET_SLIDER,
         OUT_WIDGET_DIVIDER,
     ];

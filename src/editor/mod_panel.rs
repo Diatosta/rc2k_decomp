@@ -156,6 +156,21 @@ fn widget_ui(ui: &Ui, widget: &Widget) -> Option<(u32, PageValue)> {
                 .then_some((*token, PageValue::Int(now)))
         }
         Widget::Divider => None,
+        Widget::Entry {
+            token,
+            label,
+            text,
+            max,
+        } => {
+            // The field keeps what is typed while it is active; what it holds when it is left is the text.
+            let mut typed = text.clone();
+            ui.input_text(label, &mut typed).build();
+            if ui.is_item_deactivated_after_edit() {
+                let kept: String = typed.chars().take(usize::from(*max)).collect();
+                return (kept != *text).then_some((*token, PageValue::Text(kept)));
+            }
+            None
+        }
         Widget::Button { token, label } => ui.button(label).then_some((*token, PageValue::None)),
         Widget::State { .. } => None,
         Widget::Heading(text) => {

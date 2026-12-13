@@ -525,7 +525,11 @@ fn draw_program_page(
             None | Some(Act::None) => ItemSprite::None,
             Some(Act::Button { .. } | Act::ListRow { .. }) => ItemSprite::Sprite(ACTION_SPRITE),
             Some(
-                Act::Toggle { .. } | Act::Choice { .. } | Act::Number { .. } | Act::Slider { .. },
+                Act::Toggle { .. }
+                | Act::Choice { .. }
+                | Act::Number { .. }
+                | Act::Slider { .. }
+                | Act::Entry { .. },
             ) => ItemSprite::Sprite(SETTING_SPRITE),
         };
         let item = crate::menu::item_at::item_at(o.menus, 2 + slot as u32)?;

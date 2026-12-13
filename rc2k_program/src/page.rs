@@ -95,6 +95,15 @@ pub enum Widget {
         step: i32,
         value: i32,
     },
+    /// A text the player types, as the game's name fields take one: Enter starts the typing, Enter
+    /// ends it and tells the program the text (`PageValue::Text`), Escape gives it up. The text has at
+    /// most `max` characters (1 to `MAX_ENTRY_CHARS`).
+    Entry {
+        token: u32,
+        label: String,
+        text: String,
+        max: u8,
+    },
     /// Ends the page's header: the widgets before it (at most one divider to a page) are shown on
     /// every screen of a page too long for one, the rest are shared among the screens. It shows
     /// nothing itself.
@@ -193,6 +202,9 @@ pub struct TableRow {
 pub const MAX_TABLE_COLUMNS: usize = 6;
 pub const MAX_COLUMN_WEIGHT: u8 = 8;
 
+/// The most characters a text entry holds (the game's names hold 24).
+pub const MAX_ENTRY_CHARS: u8 = 24;
+
 /// The most decimals a number shows.
 pub const MAX_NUMBER_DECIMALS: u8 = 6;
 
@@ -235,6 +247,7 @@ impl Widget {
             Widget::State { .. } => tag::OUT_WIDGET_STATE,
             Widget::Slider { .. } => tag::OUT_WIDGET_SLIDER,
             Widget::Divider => tag::OUT_WIDGET_DIVIDER,
+            Widget::Entry { .. } => tag::OUT_WIDGET_ENTRY,
         }
     }
 
@@ -358,6 +371,14 @@ impl Widget {
                     .i32(*value);
             }
             Widget::Divider => {}
+            Widget::Entry {
+                token,
+                label,
+                text,
+                max,
+            } => {
+                out.u32(*token).text(label).text(text).u8(*max);
+            }
         }
     }
 
@@ -461,6 +482,12 @@ impl Widget {
                 value: f.i32()?,
             },
             tag::OUT_WIDGET_DIVIDER => Widget::Divider,
+            tag::OUT_WIDGET_ENTRY => Widget::Entry {
+                token: f.u32()?,
+                label: String::from(f.text()?),
+                text: String::from(f.text()?),
+                max: f.u8()?,
+            },
             tag::OUT_WIDGET_BUTTON => Widget::Button {
                 token: f.u32()?,
                 label: String::from(f.text()?),
@@ -471,7 +498,7 @@ impl Widget {
 }
 
 /// The value a widget changed to, for `page.event`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PageValue {
     /// A button, nothing else.
     None,
@@ -479,40 +506,55 @@ pub enum PageValue {
     Index(u32),
     Bool(bool),
     Int(i32),
+    /// What a text entry was ended with.
+    Text(String),
 }
 
 /// A change the player made on a page.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PageEventIn {
     pub page: u32,
     pub token: u32,
     pub value: PageValue,
 }
 
-impl PageEventIn {
+impl PageValue {
+    /// Adds the value to a record: its kind, a number and, for a text, the text.
     pub fn write(&self, out: &mut Out) {
-        out.u32(self.page).u32(self.token);
-        match self.value {
+        match self {
             PageValue::None => out.u8(0).u32(0),
-            PageValue::Index(i) => out.u8(1).u32(i),
-            PageValue::Bool(b) => out.u8(2).u32(u32::from(b)),
-            PageValue::Int(i) => out.u8(3).i32(i),
+            PageValue::Index(i) => out.u8(1).u32(*i),
+            PageValue::Bool(b) => out.u8(2).u32(u32::from(*b)),
+            PageValue::Int(i) => out.u8(3).i32(*i),
+            PageValue::Text(text) => out.u8(4).u32(0).text(text),
         };
     }
 
-    pub fn read(f: &mut Fields<'_>) -> Option<PageEventIn> {
-        let page = f.u32()?;
-        let token = f.u32()?;
+    pub fn read(f: &mut Fields<'_>) -> Option<PageValue> {
         let kind = f.u8()?;
         let raw = f.u32()?;
-        let value = match (kind, raw) {
+        Some(match (kind, raw) {
             (0, 0) => PageValue::None,
             (1, i) => PageValue::Index(i),
             (2, 0) => PageValue::Bool(false),
             (2, 1) => PageValue::Bool(true),
             (3, i) => PageValue::Int(i as i32),
+            (4, 0) => PageValue::Text(String::from(f.text()?)),
             _ => return None,
-        };
+        })
+    }
+}
+
+impl PageEventIn {
+    pub fn write(&self, out: &mut Out) {
+        out.u32(self.page).u32(self.token);
+        self.value.write(out);
+    }
+
+    pub fn read(f: &mut Fields<'_>) -> Option<PageEventIn> {
+        let page = f.u32()?;
+        let token = f.u32()?;
+        let value = PageValue::read(f)?;
         Some(PageEventIn { page, token, value })
     }
 }
@@ -604,6 +646,12 @@ pub(crate) mod tests {
                 value: 70,
             },
             Widget::Divider,
+            Widget::Entry {
+                token: 9,
+                label: "Name".into(),
+                text: "Ana".into(),
+                max: 12,
+            },
             Widget::Number {
                 token: 5,
                 label: "Laps".into(),
@@ -693,6 +741,7 @@ pub(crate) mod tests {
             PageValue::Bool(true),
             PageValue::Bool(false),
             PageValue::Int(-4),
+            PageValue::Text("Ana".into()),
         ] {
             let event = PageEventIn {
                 page: 3,
@@ -723,7 +772,10 @@ pub(crate) mod tests {
             token: 3,
             value: PageValue::Int(-8),
         };
-        assert_eq!(PageEventIn::parse(&event.block().unwrap()), Some(event));
+        assert_eq!(
+            PageEventIn::parse(&event.block().unwrap()),
+            Some(event.clone())
+        );
         // Each call's input is its own record, not the other's.
         assert_eq!(PageEventIn::parse(&build.block().unwrap()), None);
         assert_eq!(PageBuildIn::parse(&event.block().unwrap()), None);

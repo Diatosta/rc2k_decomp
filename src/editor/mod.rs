@@ -77,6 +77,8 @@ mod mod_overlays;
 #[cfg(debug_ui)]
 mod mod_panel;
 #[cfg(debug_ui)]
+mod mod_presets;
+#[cfg(debug_ui)]
 mod mod_ui;
 #[cfg(debug_ui)]
 mod mode;
@@ -107,6 +109,8 @@ mod place_car;
 #[cfg(debug_ui)]
 mod point_box;
 #[cfg(debug_ui)]
+mod preset_pictures;
+#[cfg(debug_ui)]
 mod rallies_ui;
 #[cfg(debug_ui)]
 mod road_job;
@@ -118,10 +122,6 @@ mod road_scan_survey;
 mod steps;
 #[cfg(debug_ui)]
 mod test_drive;
-#[cfg(debug_ui)]
-mod mod_presets;
-#[cfg(debug_ui)]
-mod preset_pictures;
 // Only the remote test driver asks the editor questions.
 #[cfg(all(debug_ui, feature = "remote"))]
 mod probe;

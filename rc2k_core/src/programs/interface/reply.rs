@@ -93,6 +93,10 @@ pub fn resolve_texts(
                         }
                     }
                     Widget::Divider => {}
+                    Widget::Entry { label, text, .. } => {
+                        each(label)?;
+                        each(text)?;
+                    }
                 }
             }
         }
