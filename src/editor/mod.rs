@@ -112,15 +112,17 @@ mod rallies_ui;
 mod road_job;
 #[cfg(debug_ui)]
 mod road_preview;
-#[cfg(test)]
+#[cfg(all(test, debug_ui))]
 mod road_scan_survey;
 #[cfg(debug_ui)]
 mod steps;
+#[cfg(debug_ui)]
 mod test_drive;
-// Only the remote test driver asks the editor questions.
 #[cfg(debug_ui)]
 mod mod_presets;
+#[cfg(debug_ui)]
 mod preset_pictures;
+// Only the remote test driver asks the editor questions.
 #[cfg(all(debug_ui, feature = "remote"))]
 mod probe;
 #[cfg(debug_ui)]
@@ -133,6 +135,7 @@ mod reference_images;
 pub mod reference_move;
 #[cfg(debug_ui)]
 mod reference_scene;
+#[cfg(debug_ui)]
 mod road_presets;
 #[cfg(debug_ui)]
 mod row_pick;
@@ -162,6 +165,7 @@ mod tour;
 mod value_field;
 #[cfg(debug_ui)]
 mod views;
+#[cfg(debug_ui)]
 mod wall_presets;
 #[cfg(debug_ui)]
 mod words;
