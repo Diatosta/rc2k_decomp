@@ -233,7 +233,7 @@ const TOPICS: [Topic; 21] = [
             ),
             Block::Heading("Heights"),
             Block::Text(
-                "A road line's points can fix heights (the Item panel's Fixed height, or Alt or Ctrl and drag a chosen point up or down): the road climbs smoothly through them, no steeper than 20%, and is level at each; the first and last point are at the flat ground unless fixed. Clear height lets go of the chosen points' fixed heights (greyed out while none has one).",
+                "A road line's points can fix heights (the Item panel's Fixed height, or Alt or Ctrl and drag a chosen point up or down): the road climbs smoothly through them, at any grade you ask for (a vertical step is the only thing refused), and is level at each; the first and last point are at the flat ground unless fixed. Clear height lets go of the chosen points' fixed heights (greyed out while none has one).",
             ),
             Block::Heading("Bends and square corners"),
             Block::Text(

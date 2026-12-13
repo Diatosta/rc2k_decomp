@@ -5558,6 +5558,28 @@ mod tests {
         }
     }
 
+    /// A main road `half` metres to each side of a junction, climbing `rise` metres over each
+    /// half, with a side road of 80 m from the junction; both with sidewalks.
+    fn steep_stage(half: i32, rise: f64) -> Vec<(Line, Road)> {
+        let mut main = with_sidewalks(line(1, &[(0, 0), (half, 0), (2 * half, 0)], true));
+        let base = f64::from(HEIGHT);
+        main.0.points[0].height = Some(((base - rise) * 1000.0) as i32);
+        main.0.points[2].height = Some(((base + rise) * 1000.0) as i32);
+        let side = with_sidewalks(line(2, &[(half, 80), (half, 2)], false));
+        vec![main, side]
+    }
+
+    #[test]
+    fn a_side_road_meets_a_main_road_climbing_at_50_100_and_300_percent() {
+        // Grades of 50 %, 100 % and 300 % at the junction.
+        for (half, rise) in [(80, 40.0), (40, 40.0), (32, 60.0)] {
+            let built = steep_stage(half, rise);
+            let built = stage(&built).unwrap_or_else(|e| panic!("{half} {rise}: {e}"));
+            assert_eq!(course_problem(&built.image.pack()), None, "{half} {rise}");
+            assert_eq!(cracks_above_ground(&built), 0, "{half} {rise}");
+        }
+    }
+
     #[test]
     fn a_junction_where_the_slope_bends_follows_the_roads_own_surface() {
         // Flat to the junction, then climbing: the grade changes over the junction's stretch.

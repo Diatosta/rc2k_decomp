@@ -21,8 +21,8 @@
 //! monotone cubic through the points (level at the ends and at every crest and dip, so no overshoot
 //! and no kink), the road is level across, and the verge keeps the road's height. The ground each
 //! side eases from the verge's edge down (or up) to the stage's flat height at the skirt's edge,
-//! no steeper than a bank (`MOST_BANK`). A road steeper than `MOST_GRADE` anywhere is refused, with
-//! the place named. A line with no height fixed is flat, as it always was. Everything is worked out with the four basic
+//! no steeper than a bank (`MOST_BANK`). A road may climb at any grade: only two points that fix
+//! different heights at one place (a step with no way along it) are refused. A line with no height fixed is flat, as it always was. Everything is worked out with the four basic
 //! operations and square roots, which every machine does alike, so the same line makes the same
 //! course bytes everywhere.
 
@@ -47,7 +47,7 @@ use super::road_rivals::{Footprint, Rivals};
 use super::road_sections::{Along, Cross, EASE, RoadSection};
 use super::road_work::RoadWork;
 use super::route_map::{self, RouteDrawn};
-use super::trouble::{HeightTrouble, Where};
+use super::trouble::Where;
 use crate::math::portable;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -115,8 +115,6 @@ const OTHER_ROAD_SHARE: f64 = 0.6;
 const SQUARE: f64 = 32.0;
 /// The checkpoints between two places on the map the markers give, about.
 const MAP_ANCHOR_EVERY: usize = 16;
-/// The steepest grade the road may have (a rise over the way along it: 0.20 is 20%).
-pub const MOST_GRADE: f64 = 0.20;
 /// The steepest the ground each side of the verge may fall or rise to the skirt's edge (rise over run).
 const MOST_BANK: f64 = 1.0;
 /// Of the way from the verge's height to the skirt's edge's, the share the ground's middle point has.
@@ -1002,7 +1000,7 @@ fn height_spots(
         )));
     }
     let reach = |mm: Option<i32>| f64::from(mm.unwrap_or(road_height::DEFAULT_REACH)) / MM;
-    Ok(points
+    let spots: Vec<road_height::Spot> = points
         .iter()
         .zip(ways)
         .map(|(p, way)| road_height::Spot {
@@ -1011,7 +1009,27 @@ fn height_spots(
             bump: p.bump,
             reach: [reach(p.reach_before), reach(p.reach_after)],
         })
-        .collect())
+        .collect();
+    // The road's height is a function of the way along it: two points at one place cannot fix
+    // two heights (a wall, not a road).
+    let fixed: Vec<(usize, &road_height::Spot)> = spots
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.height.is_some())
+        .collect();
+    for pair in fixed.windows(2) {
+        let ((a, first), (b, second)) = (pair[0], pair[1]);
+        let (low, high) = (first.height.unwrap_or(0.0), second.height.unwrap_or(0.0));
+        if second.way - first.way < road_height::SAME_PLACE && (high - low).abs() > 1.0e-3 {
+            return Err(EditError::new(format!(
+                "points {} and {} are at the same place along the road ({:.3} m) but fix different heights ({low:.3} m and {high:.3} m): a road cannot be exactly vertical, move one of them along the road by a little",
+                a + 1,
+                b + 1,
+                first.way
+            )));
+        }
+    }
+    Ok(spots)
 }
 
 /// What the road line's heights are made of, for mending them or drawing them side-on: its points'
@@ -1717,30 +1735,6 @@ fn fords_of(
         }
     }
     let plans: Vec<FordPlan> = plans.into_iter().map(|(_, p)| p).collect();
-    let dipped = profile
-        .clone()
-        .with_dips(plans.iter().map(|p| p.dip).collect());
-    for (n, plan) in plans.iter().enumerate() {
-        let (first, last) = plan.dip.span();
-        let mut s = first;
-        while s <= last {
-            let grade = dipped.slope(s).abs();
-            if grade > MOST_GRADE {
-                let spot = centre.spot(s);
-                return Err(EditError::at(
-                    spot,
-                    format!(
-                        "{label}: the ford {} is too steep: the road would fall or climb at {:.0}% {}, the most is {:.0}%: make the ford shallower, or fix the heights of the points level there",
-                        n + 1,
-                        grade * 100.0,
-                        spot.say(),
-                        MOST_GRADE * 100.0
-                    ),
-                ));
-            }
-            s += FORD_CHECK_STEP;
-        }
-    }
     Ok(plans)
 }
 
@@ -2230,33 +2224,8 @@ pub(super) fn lay(
     let mut cross: Vec<Cross> = foot.cross.clone();
     let mut inner: Vec<[f64; 2]> = foot.inner.clone();
     let widest: Vec<f64> = inner.iter().map(|w| w[0].max(w[1])).collect();
-    // The road's height at each cut, and the grade: the steepest place is refused, named.
+    // The road's height at each cut.
     let rise: Vec<f64> = along.iter().map(|&s| profile.at(s)).collect();
-    let mut steepest = (0.0f64, 0.0f64);
-    for (i, &s) in along.iter().enumerate() {
-        work.along(i, n)?;
-        let mut grade = profile.slope(s).abs();
-        if let Some(&next) = along.get(i + 1) {
-            grade = grade.max(((rise[i + 1] - rise[i]) / (next - s)).abs());
-        }
-        if grade > steepest.0 {
-            steepest = (grade, s);
-        }
-    }
-    if steepest.0 > MOST_GRADE {
-        let spot = centre.spot(steepest.1).with_height(HeightTrouble::Steep {
-            grade: (steepest.0 * 1000.0).round().min(f64::from(u16::MAX)) as u16,
-        });
-        return Err(EditError::at(
-            spot,
-            format!(
-                "{label} climbs or falls at {:.0}%, {}: the most is {:.0}%; make the climb gentler: raise the Reach before or after of the bump (point box or Item panel), space the points that fix a height further apart, or fix them nearer in height",
-                steepest.0 * 100.0,
-                spot.say(),
-                MOST_GRADE * 100.0
-            ),
-        ));
-    }
     // The ford each cut is in (an index of `fords`) and whether the road is under its water there.
     let in_ford: Vec<Option<usize>> = along
         .iter()
@@ -4031,18 +4000,6 @@ mod tests {
     }
 
     #[test]
-    fn a_ford_and_a_height_refusal_carry_their_place() {
-        let mut steep = line(&[(0, 0), (60, 0), (120, 0), (200, 0)]);
-        steep.points[1].height = Some(30_000);
-        let refused = build(&steep, &settings()).unwrap_err();
-        let place = refused.place().expect("a place");
-        let (a, b) = place.between;
-        assert!(a <= 1 && b >= 1 || a <= 2, "{place:?}");
-        assert!(place.along_m().is_some(), "{place:?}");
-        assert!(refused.0.contains("points"), "{refused}");
-    }
-
-    #[test]
     fn junction_refusals_carry_the_road_they_are_on_and_the_place() {
         // Two roads that meet at 30 degrees: the arm road's place, between its points.
         let refused = stage_of(&crossing(30.0, 0)).unwrap_err();
@@ -4426,16 +4383,9 @@ mod tests {
         let bottom = heights.iter().map(|h| h[1]).fold(f64::MAX, f64::min);
         assert!((top - 25.0).abs() < 0.05, "{top}");
         assert!((bottom - 10.0).abs() < 0.05, "{bottom}");
-        // The road is level across, and between two cuts it climbs by no more than the grade.
+        // The road is level across.
         for h in &heights {
             assert!((h[1] - h[2]).abs() < 1e-3);
-        }
-        for pair in heights.windows(2) {
-            let run = ((pair[1][0] - pair[0][0]).powi(2)).max(1e-9).sqrt();
-            assert!(
-                (pair[1][1] - pair[0][1]).abs() <= MOST_GRADE * (run + 12.0) + 0.01,
-                "{pair:?}"
-            );
         }
         // The dip is lower than the climb before it and the rise after it.
         let at = |x: f64| {
@@ -4510,17 +4460,68 @@ mod tests {
         assert_eq!(course_problem(&image.pack()), None);
     }
 
+    /// A road with a climb of `rise` metres over the 20 m between its second and third point.
+    fn climb_of(rise: f64, sidewalks: bool) -> Line {
+        let mut l = line(&[(0, 0), (150, 0), (170, 0), (400, 0)]);
+        l.points[1].height = Some(HEIGHT * 1000);
+        l.points[2].height = Some(HEIGHT * 1000 + (rise * 1000.0) as i32);
+        if sidewalks {
+            l.points[0].section = Some(town());
+        }
+        l
+    }
+
     #[test]
-    fn a_climb_too_steep_is_refused_naming_the_place() {
-        let mut l = line(&[(0, 0), (100, 0), (140, 0), (240, 0), (340, 0)]);
+    fn a_climb_of_any_grade_is_built_without_a_fold() {
+        // 50 %, 100 % and 500 % over the 20 m, plain and with sidewalks and a kerb.
+        for (rise, sidewalks) in [
+            (10.0, false),
+            (20.0, false),
+            (100.0, false),
+            (10.0, true),
+            (20.0, true),
+            (100.0, true),
+        ] {
+            let made = built(&climb_of(rise, sidewalks));
+            assert_eq!(course_problem(&made.image.pack()), None, "{rise}");
+            if sidewalks {
+                // The cut's points are the kerb's and the sidewalk's: the strip is looked at plain.
+                continue;
+            }
+            let heights = road_heights(&made.image);
+            let mut steepest = 0.0f64;
+            for pair in heights.windows(2) {
+                let run = pair[1][0] - pair[0][0];
+                assert!(run > 0.0, "{rise}: the road folds back: {pair:?}");
+                assert!(
+                    (pair[1][1] - pair[0][1]).abs() < rise + 0.01,
+                    "{rise}: {pair:?}"
+                );
+                steepest = steepest.max((pair[1][1] - pair[0][1]).abs() / run);
+            }
+            // The road really climbs at (about) the grade asked for, or more at its middle.
+            assert!(steepest >= rise / 20.0 * 0.9, "{rise}: {steepest}");
+            let top = heights.iter().map(|h| h[1]).fold(f64::MIN, f64::max);
+            assert!(
+                (top - f64::from(HEIGHT) - rise).abs() < 0.05,
+                "{rise}: {top}"
+            );
+        }
+    }
+
+    #[test]
+    fn two_points_at_one_place_fixing_two_heights_are_refused_with_the_numbers() {
+        let mut l = line(&[(0, 0), (150, 0), (150, 0), (400, 0)]);
         l.points[1].height = Some(10_000);
-        l.points[2].height = Some(25_000);
+        l.points[2].height = Some(30_000);
         let why = build(&l, &settings()).unwrap_err().0;
-        assert!(why.contains("%") && why.contains("m along it"), "{why}");
-        assert!(why.contains("Road line 1"), "{why}");
-        // The same climb spread over more road is built.
-        l.points[2].height = Some(14_000);
-        assert!(build(&l, &settings()).is_ok());
+        assert!(
+            why.contains("points 2 and 3")
+                && why.contains("10.000 m")
+                && why.contains("30.000 m")
+                && why.contains("vertical"),
+            "{why}"
+        );
     }
 
     #[test]
