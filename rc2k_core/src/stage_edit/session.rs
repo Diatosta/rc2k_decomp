@@ -855,6 +855,33 @@ impl Session {
         }
     }
 
+    /// Changes faces' looks and the opacities of their second pictures in one step: each face with
+    /// the look and the four opacities it is to have. Refused, with nothing changed, as
+    /// `set_opacities` is, or when nothing changes.
+    pub fn give_looks_and_opacities(
+        &mut self,
+        image: &mut CourseImage,
+        faces: &[(u32, Look, [u8; 4])],
+    ) -> Result<Changed, EditError> {
+        let numbers: Vec<u32> = faces.iter().map(|&(f, _, _)| f).collect();
+        let wanted: HashMap<u32, Look> = faces.iter().map(|&(f, look, _)| (f, look)).collect();
+        let look_steps = self.look_steps(image, &numbers, |face, _, _| Ok(wanted[&face]))?;
+        let opacities: Vec<(u32, [u8; 4])> = faces.iter().map(|&(f, _, o)| (f, o)).collect();
+        let opacity_steps = self.opacity_steps(image, &opacities)?;
+        let mut steps = Vec::new();
+        if !look_steps.is_empty() {
+            steps.push(Step::Looks(look_steps));
+        }
+        if !opacity_steps.is_empty() {
+            steps.push(Step::Opacities(opacity_steps));
+        }
+        match steps.len() {
+            0 => Err(EditError::new("nothing changes")),
+            1 => Ok(self.push(image, steps.remove(0))),
+            _ => Ok(self.push(image, Step::Group(steps))),
+        }
+    }
+
     /// Sets faces' four corner lights together (one step): each face with the lights it is to have.
     /// Refused, with nothing changed: a face that is not a drawn face of the course or is taken
     /// away, or nothing that changes.

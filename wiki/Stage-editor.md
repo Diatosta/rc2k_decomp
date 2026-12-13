@@ -577,7 +577,7 @@ again or another tool gives the picking up. A texture the stage's table lacks is
   The thumbnails are made as the grid scrolls to them (a few every frame) and kept; opening the panel waits for none. The picked face's two textures ("Face's texture", "over it") show their pictures too, including the fade textures a mod's course builder makes (kinds 16000 and up, which the game's own info has no record for): the thumbnail is the fade's sheet mixed from the pictures it names, cut at the place the course's own info record gives.
 - **None.** The "None" button in the rows above the grid takes the picture the list is put on (the face's own, or the one over it) off the selected faces, as one undo step. A face with no picture of its own shows only its picture over it, as the game's water faces do (the picked face's panel says "none" for such a texture, not that it is missing).
 - **Where a picture comes from.** Under the picked face's texture the panel says where it comes from: in a stage, the stage's table; in a course a mod's program builds, the source stage and its picture number (for a texture of a fade the builder made, "made by the builder" and the pictures it fades).
-- **The browser's own lists.** "Show" offers "Default: Water", "Shadows", "Roads (tarmac)", "Gravel and dust", "Grass", "Verges" and "Trees", made from the game's textures (by the surfaces the game's texture info gives them (the grass: every cell of the texture is grass or none); the shadows are the shadow maps' pictures; the trees are the pictures the stages' tall tree walls are made of, trunks and foliage, found by looking at every stage's walls). They cannot be changed; "Copy to a collection of mine" makes a collection of the player's from the one shown.
+- **The browser's own lists.** "Show" offers "Default: Water", "Shadows", "Light (added)", "Roads (tarmac)", "Gravel and dust", "Grass", "Verges" and "Trees", made from the game's textures (by the surfaces the game's texture info gives them (the grass: every cell of the texture is grass or none); the shadows are the textures whose record draws them as shadows (byte `0x24` is 1: every shadow map, in all four shadow pictures), the light ones those whose record adds their light (byte `0x24` is 2); a thumbnail of either has a small mark ("adds light", "shadow"), as the picked face's texture line has; the trees are the pictures the stages' tall tree walls are made of, trunks and foliage, found by looking at every stage's walls). They cannot be changed; "Copy to a collection of mine" makes a collection of the player's from the one shown.
 - **Favourites and collections.** The star at the top right of a thumbnail (it shows when the mouse is over it, and stays on a
   favourite) makes it a favourite. A collection is a named list of textures: type a name and press "Make collection", then
   right-click a thumbnail to add it to a collection or take it out (in "Show", a collection is a list of its own, with "Rename" and "Delete"
@@ -643,6 +643,20 @@ loads in the extended course format. A texture holds its picture's coordinates i
 can be zoomed into and moved inside but not repeated by Repeat x2 (that is what Lay from above is for; a smaller picture repeats up to
 256 pixels); the button then says so. The table has room for 1024 textures: when it is full the button says so. A face whose picture is laid from the world does not turn or flip (the corners decide nothing):
 Lay along the longest edge puts it back to the corners' layout first. In a course a mod's program builds (the connected rally's join editor) the Picture section makes *Texture of faces* entries of the mode's document (with `order`, `second_order` and, for a picture laid another way, a `record`) and the click on a texture of the game's list that the course's table lacks makes a *Texture added to the course's table* entry; the course built again carries them in its table past the first 256 (the course's own entries lay a kind's picture another way by a record of their own), and the texture is then chosen as on any stage (new faces and walls get it). The mode must take texture edits (the join editor does); another mode that does not refuses the section with that reason.
+
+### Light shafts
+
+The game's "god rays" (stage 22, Isle of Man 2, near Ballagyr: faces 40110, 40161, 40162 and 40229) are leaning faces about 7 m wide and
+15 m tall that have **no picture of their own**. Their second picture (the one laid over) is TX0736's first cell, grey streaks whose texture record
+adds its light to what lies beneath (byte `0x24` is 2: [Object and texture tables](Object-and-texture-tables)); the opacity at their corners
+fades from 0 at the foot to about three fifths at the top; their type byte has bit 3 set and their switches are `0xC2` (not driven on).
+
+The Item panel's **Face** section has a **Light shaft** button that makes the selected faces such shafts in one undo step: the first picture is taken
+off, the picture over is the texture chosen in the browser if its record adds light (else the game's own, TX0736, added to the stage's table from
+a stage that has it if the table lacks it; the button says so when the game has no such texture), the opacity goes from clear at the lowest
+corners to 153 of 255 at the highest, the face is not driven on (the switches are the game's), and the picture is laid with its streaks along the
+face's height. Draw the face first (the New face tool, leaning, a few metres wide and tall); a face with no height and a triangle are refused. The browser's "Default: Light (added)"
+list shows the other textures that add light.
 
 ### More than 256 textures
 

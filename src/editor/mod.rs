@@ -53,6 +53,7 @@ mod kind_props;
 mod layout;
 #[cfg(debug_ui)]
 mod legacy_import;
+mod light_shaft_ui;
 #[cfg(debug_ui)]
 mod line_grab;
 #[cfg(debug_ui)]

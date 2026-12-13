@@ -65,7 +65,7 @@ game it is all zeros: cars take their texture coordinates from their object file
 | `0x14` | u32 | Copied into the game's texture table; not known. |
 | `0x18` | u8 | Copied into the game's texture table; not known. |
 | `0x20` | u32 | Copied into the game's texture table; not known. |
-| `0x24` | u8 | A surface kind number. The game uses it to choose how a face's second texture is drawn, and when it works out how much of a stage is on each kind of ground. |
+| `0x24` | u8 | How the picture is drawn when it is a face's **second texture** (the picture over the face's own): 0 "plain": laid over the picture beneath by its opacity (the usual), 1 "shadow": multiplied with what lies beneath, darkening it (every shadow map has 1; a car on a face whose second texture has 1 is darkened by that texture's opacity at the car), 2 "added": its light added to what lies beneath (the game's light shafts, TX0736), 3 colour only, no texture: the face is drawn in the plain colour of its light. A byte past 3 is refused. The stage editor marks the textures that add light ("adds light") and the shadows in its browser. (The driving surface is not this byte but the four cells at `0x20` .. `0x23`.) |
 | `0x25` | i8 | Mapping. 0: the corners above are used. Above 0: the texture is laid over the ground by position instead, repeating; the coordinates are the corner points' x and z shifted left by (value & 3) + 2 bits. Values below 0 also occur in the game's files; the corners are used as for 0. |
 | `0x26` | u8 | Copied into the game's texture table; not known. |
 | `0x40` | `0x40` bytes | In a few records, a name as text padded with spaces. Not read. |

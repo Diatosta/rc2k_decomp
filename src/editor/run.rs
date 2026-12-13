@@ -981,6 +981,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         add_from: (41, 1),
         add_texture: None,
         put_after_add: false,
+        shaft_after_add: false,
         browser: super::browser::Browser::made(),
         look_at: None,
         map: None,
@@ -2842,6 +2843,7 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
                 crate::program_log::log(&format!("editor: {}", editor.message));
             }
             let put = std::mem::take(&mut editor.put_after_add);
+            let shaft = std::mem::take(&mut editor.shaft_after_add);
             let mut added = false;
             if let Some((from, texture)) = editor.add_texture.take() {
                 added = add_texture(editor, from, texture);
@@ -2860,6 +2862,9 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
                 && !super::lines::put_texture_on_fence(editor, texture)
             {
                 super::panel::retexture_selected(editor, texture);
+            }
+            if shaft && added {
+                super::light_shaft_ui::make(editor);
             }
             if let Some(file) = editor.rebase.take()
                 && rebase(editor, file)
