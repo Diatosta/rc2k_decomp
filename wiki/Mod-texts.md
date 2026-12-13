@@ -51,6 +51,9 @@ Keys are lower-case letters, digits, `_`, `-` and `.`, at most 64 characters. An
   a car's name is plain ASCII, so a key's text for them must be too);
 - from an interface program ([Interface programs](Program-interface#texts-of-a-program)): a page's title and the labels,
   values and paragraphs of its widgets, a menu entry's label, the text of a message.
+- from an interface program's HUD piece: the text of a draw list, and the texts it asks the width of (`TextWidth`), so a
+  plate behind a label follows the words of the player's language. The words must be ones the game's fonts have (ASCII and
+  Latin-1); the sample `damage_hud` has its labels in `lang/` for English, Portuguese, French, German, Italian and Spanish.
 
 A text that does not begin with `text:` is shown as it is, so a mod written for one language needs nothing. A text is whole
 or a key: words cannot be joined (`text:` in the middle of a sentence is not a key).
@@ -70,6 +73,6 @@ in the mod's texts after the mods are read again.
 A language file is at most 64 KB and 1000 keys; a text is at most 400 characters with no control character and does not
 itself begin with `text:`; a mod has at most 32 languages. A key that no language of the mod has refuses the mod, naming the
 key ([Why a mod is refused](Mod-refusals#texts-in-several-languages)). A program's key is looked up when the program
-answers: one that no language has is a refused reply (see the program page).
+answers (once for a HUD's, then kept): one that no language has is a refused reply (see the program page).
 
 The files are looks: they are not in the fingerprint, so a change of words never spoils a replay.
