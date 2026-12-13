@@ -223,7 +223,7 @@ time on each stage from the stage's class times and the skill, as the single sta
 and the championship's own drivers are the game's again afterwards (the results pages show the field and the player, a few rows, not the championship's two hundred; a car of the game's lowest class races in the first class, as the championship's overall results are of the classes from the first). Nothing of the rally is saved as a championship
 (the review has no save item) and its times are not the game's records. Leaving the rally (the review's quit, the
 Escape of the results) or a stage with no result (retired, crashed out, left) ends it. The splits of each stage rank the
-player against the field as the championship's do.
+player against the field as the championship's do: against the very times the stage's results then show (the place on the screen while driving is the place the results give).
 
 The program hears of it with the race events: `race.started` before each stage (`StartedIn.stage` from 1 and
 `stages`: an entry fee is paid when `stage` is 1), `stage.finished` after each stage with the player's `position`

@@ -134,7 +134,12 @@ impl State {
                 return Ok(None);
             }
         };
-        let rivals = setup.field.as_ref().map(rivals).transpose()?;
+        // A rally's stages rank against the standings the championship's flow made of its field
+        // (the times each stage's results show); only a single race's field is made here.
+        let rivals = match &setup.field {
+            Some(field) if setup.rally.is_none() => Some(rivals(field)?),
+            _ => None,
+        };
         if let (Some(field), Some(rows)) = (&setup.field, &rivals) {
             crate::program_log::log(&format!(
                 "mods: race {}: ranked against {} rivals of skill {}, the first's time {} cs",
@@ -392,7 +397,7 @@ fn boost_tables(boost: Boosts, tables: &mut PhysicsTables) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rc2k_core::programs::race_setup::CarSetup;
+    use rc2k_core::programs::race_setup::{CarSetup, RallyPlan};
 
     fn setup(boost: Boosts, token: u64) -> RaceSetup {
         RaceSetup {
@@ -578,5 +583,68 @@ mod tests {
         assert_eq!((rows[0].car, rows[0].time), (4, 5000));
         assert_eq!((rows[1].car, rows[1].time), (5, 5416));
         assert!(rows[2..].iter().all(|r| r.time == 8_640_000));
+    }
+
+    fn fielded(rally: Option<RallyPlan>) -> RaceSetup {
+        RaceSetup {
+            field: Some(Field {
+                cars: vec![4, 5],
+                skill: 100,
+            }),
+            rally,
+            ..setup(Boosts::NEUTRAL, 7)
+        }
+    }
+
+    #[test]
+    fn a_rallys_stages_rank_against_the_standings_and_a_single_race_against_its_table() {
+        let table = |_: &Field| -> Result<Vec<Rival>, String> {
+            Ok(rival_rows(
+                &Field {
+                    cars: vec![4, 5],
+                    skill: 100,
+                },
+                [5000, 5200, 5400, 5600],
+            ))
+        };
+        let refused = |_: &Field| -> Result<Vec<Rival>, String> {
+            Err("a rally's stage does not make a table".to_owned())
+        };
+        let plan = RallyPlan {
+            section: 0,
+            stages: 3,
+        };
+        let mut rally = State {
+            rally: Some(Rally {
+                setup: fielded(Some(plan)),
+                owner: "mod".to_owned(),
+                stage: 0,
+                finished: 0,
+                last: None,
+                kept: None,
+            }),
+            ..State::default()
+        };
+        assert!(rally.race_starting(refused).unwrap().is_some());
+        assert!(rally.active.as_ref().unwrap().rivals.is_none());
+        let mut single = State {
+            pending: Some(Pending {
+                setup: fielded(None),
+                owner: "mod".to_owned(),
+            }),
+            ..State::default()
+        };
+        assert!(single.race_starting(table).unwrap().is_some());
+        assert_eq!(
+            single
+                .active
+                .as_ref()
+                .unwrap()
+                .rivals
+                .as_ref()
+                .unwrap()
+                .len(),
+            90
+        );
     }
 }
