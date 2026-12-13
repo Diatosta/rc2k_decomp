@@ -73,6 +73,7 @@ pub fn apply_message(race: &Race, net: &Net, player: u32, message: &[u8]) -> Res
     let table = fields(kind);
     if !race::believable(table.iter().map(|&(_, limit)| limit), &values) {
         note_unbelievable(player);
+        crate::net::health::refused(player);
         return Ok(());
     }
     let mut car = race.shared.race_car_mut(player as usize)?;
@@ -90,7 +91,13 @@ pub fn apply_message(race: &Race, net: &Net, player: u32, message: &[u8]) -> Res
     let wanted_place = bits3(wanted(&car));
     let now = bits3(place(&car));
     let steps = car.step_clock;
-    match race::arrival(wanted_place, now, steps, race::SNAP_FROM) {
+    let arrival = race::arrival(wanted_place, now, steps, race::SNAP_FROM);
+    crate::net::health::met_position(
+        player,
+        distance(wanted_place, now),
+        matches!(arrival, Arrival::Jump),
+    );
+    match arrival {
         Arrival::Jump => {
             *place_mut(&mut car) = wanted_place.map(f32::from_bits);
             // The glide target now holds a place, not a step: a glide under way ends.
@@ -102,6 +109,12 @@ pub fn apply_message(race: &Race, net: &Net, player: u32, message: &[u8]) -> Res
         }
     }
     Ok(())
+}
+
+/// How far apart two places are, in the places' units (1/65536 of a metre).
+fn distance(a: [u32; 3], b: [u32; 3]) -> f32 {
+    let d = |k: usize| f64::from(a[k] as i32) - f64::from(b[k] as i32);
+    (d(0) * d(0) + d(1) * d(1) + d(2) * d(2)).sqrt() as f32
 }
 
 /// The bits of a place's three floats.

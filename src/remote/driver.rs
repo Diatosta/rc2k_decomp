@@ -782,6 +782,19 @@ fn run(o: &Owners<'static>, line: &str) {
             crate::debug::overlay::toggle_ui();
             Some("ok".to_string())
         }
+        // The debug window's Network tab selected (the window itself is shown by `debugui`).
+        #[cfg(debug_ui)]
+        ("nettab", []) => {
+            crate::debug::network::ask_tab();
+            Some("ok".to_string())
+        }
+        // This machine's race messages held back for the given ms (the Network tab's switch).
+        ("netdrop", [ms]) => ms.parse::<u64>().ok().map(|ms| {
+            crate::net::health::stop_sends_for(ms);
+            "ok".to_string()
+        }),
+        // The Network tab's figures as one line a player (for the checks of two copies).
+        ("nethealth", []) => Some(crate::net::health::with(|h| h.summary().join(" | "))),
         // The stage editor's list of stages opened, from whatever menu is up (a key then chooses),
         // as the advanced page's row does (`tools/remote.py editorlist`).
         ("editorlist", []) => Some(

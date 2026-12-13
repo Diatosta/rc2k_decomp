@@ -1,0 +1,151 @@
+//! The health of a network race: what each player's messages did (how many, how far apart,
+//! how fast their machine answers, what was refused, how their positions were met), kept for
+//! the debug window's Network tab and written to the log when it turns to trouble. The rules
+//! are `rc2k_core::net::health`; this is the clock, the one table the receiving thread and the
+//! game's thread both feed, and the log.
+
+use crate::net::owner::Net;
+use rc2k_core::net::health::{Counted, Health, PLAYERS, Trip};
+use rc2k_core::net::message::Payload;
+use rc2k_core::net::race::Kind;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
+
+static HEALTH: Mutex<Option<Health>> = Mutex::new(None);
+static START: OnceLock<Instant> = OnceLock::new();
+
+/// Until when (ms on this clock) the debug window's switch holds the race messages back (0: not).
+static SENDS_STOPPED_UNTIL: AtomicU64 = AtomicU64::new(0);
+
+/// Milliseconds since the first call.
+pub fn now_ms() -> u64 {
+    START.get_or_init(Instant::now).elapsed().as_millis() as u64
+}
+
+/// The table, for what feeds it and what shows it; the lines it made go to the log after.
+pub fn with<R>(f: impl FnOnce(&mut Health) -> R) -> R {
+    let (result, lines) = {
+        let mut held = HEALTH
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let health = held.get_or_insert_with(Health::default);
+        let result = f(health);
+        (result, health.take_lines())
+    };
+    for line in lines {
+        crate::program_log::log(&line);
+    }
+    result
+}
+
+/// The kind a payload counts as.
+pub fn counted(payload: &Payload) -> Counted {
+    match payload {
+        Payload::Fields {
+            kind: Kind::Inputs, ..
+        } => Counted::Inputs,
+        Payload::Fields {
+            kind: Kind::Position,
+            ..
+        } => Counted::Position,
+        Payload::Fields {
+            kind: Kind::Extra, ..
+        } => Counted::Extra,
+        _ => Counted::Other,
+    }
+}
+
+/// A network race begins.
+pub fn begin(net: &Net) {
+    SENDS_STOPPED_UNTIL.store(0, Ordering::Relaxed);
+    let (count, own) = (net.race_slot.players(), net.race_slot.player());
+    with(|h| h.begin(now_ms(), count as usize, own as usize));
+    crate::program_log::log(&format!(
+        "net: race begins, {count} players, this machine is player {}",
+        own + 1
+    ));
+}
+
+/// The network race is over: what it counted, one line a player.
+pub fn end() {
+    let lines = with(|h| h.summary());
+    for line in lines {
+        crate::program_log::log(&line);
+    }
+}
+
+/// A message of `bytes` bytes came from the player in `place` (the receiving thread).
+pub fn received(place: u32, kind: Counted, bytes: usize) {
+    with(|h| h.received(place as usize, kind, bytes, now_ms()));
+}
+
+/// This machine sent a message.
+pub fn sent(kind: Counted) {
+    with(|h| h.sent(kind));
+}
+
+/// A message of the player in `place` was refused as no car could hold it.
+pub fn refused(place: u32) {
+    with(|h| h.refused(place as usize, now_ms()));
+}
+
+/// A position message of the player in `place` met the car `off` units from its place.
+pub fn met_position(place: u32, off: f32, jumped: bool) {
+    with(|h| h.met_position(place as usize, off, jumped, now_ms()));
+}
+
+/// The player in `place` left the race.
+pub fn left(place: u32) {
+    with(|h| h.left(place as usize, now_ms()));
+}
+
+/// The game's thread, each own step: the names and the round trips are brought up to date and
+/// the checks run.
+pub fn tick(net: &Net) {
+    let now = now_ms();
+    let transport = net.link.transport();
+    let names_and_trips: Vec<(String, Option<Trip>)> = (0..PLAYERS as u32)
+        .map(|n| {
+            let Ok(block) = net.vars.player_block(n) else {
+                return (String::new(), None);
+            };
+            let name = rc2k_core::files::ansi::ansi_text(
+                block
+                    .name
+                    .text()
+                    .split(|&b| b == 0)
+                    .next()
+                    .unwrap_or_default(),
+            );
+            let trip = block
+                .id
+                .get()
+                .zip(transport.as_ref())
+                .and_then(|(id, t)| t.round_trip_of(id))
+                .map(|(last, average)| Trip { average, last });
+            (name, trip)
+        })
+        .collect();
+    with(|h| {
+        for (n, (name, trip)) in names_and_trips.iter().enumerate() {
+            h.set_name(n, name);
+            h.round_trip(n, *trip);
+        }
+        h.tick(now, true);
+    });
+}
+
+/// Holds this machine's race messages back for `ms` (the debug window's switch, to look at what
+/// the others make of a machine that goes quiet).
+pub fn stop_sends_for(ms: u64) {
+    SENDS_STOPPED_UNTIL.store(now_ms() + ms, Ordering::Relaxed);
+    crate::program_log::log(&format!(
+        "net: debug switch: race messages held back for {ms} ms"
+    ));
+}
+
+/// Whether the switch holds the race messages back now.
+pub fn sends_stopped() -> bool {
+    now_ms() < SENDS_STOPPED_UNTIL.load(Ordering::Relaxed)
+}

@@ -308,6 +308,13 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
                 if let Some(_tab) = ui.tab_item("Players") {
                     body(ui, || crate::debug::players::tab(race, ui, o.data));
                 }
+                if let Some(_tab) = ui.tab_item_with_flags(
+                    "Network",
+                    None,
+                    crate::debug::network::flags(),
+                ) {
+                    body(ui, || crate::debug::network::tab(o, ui));
+                }
                 if let Some(_tab) = ui.tab_item("Screens") {
                     body(ui, || screens(o.saves, ui));
                 }
