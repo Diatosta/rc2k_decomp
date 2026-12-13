@@ -13,6 +13,7 @@ the switches of the command line are on [Running and options](Running-and-option
 
 ## Highlights
 
+- **Safe mode: `--no-mods` starts the game with no mod at all**: nothing of the `mods` folder is read, a notice says so, and the mods page shows your list switched off for the run, unchanged for the next start; what needs a mod (a modded replay or saved game, the editor, a network game whose host plays with mods) is refused with its reason: [Mods](Mods#safe-mode).
 - **A mod's program can draw accented text**: the text of a program's HUD and its `TextWidth` query take the Latin-1 letters and signs (`é ç ã ü ñ ß ¿` ...) as well as ASCII, drawn in the game's own font; a character the font has not (`ž`, Cyrillic, the euro sign, a combining mark) is refused with its code: [Interface programs](Program-interface#texts-and-shapes).
 - **The car's shadow has no holes on long road faces**: a triangle of the road under the car that lay between corners more than 16 m away no longer lost the shadow ([Fixed bugs](Fixed-bugs)).
 - **A mod can add a car with a model of its own**: a new car's file may carry a `[model]` section (body, crumpled body, collision hull, eight pictures, wheels' places) made in Blender with the add-on `tools/blender/rc2k_car.py` (File > Export > Rally Championship car); the car is in the car choice, drives and loses its parts with its own shape, and replays play with it. At most 6 such cars at once. [Making a car](Making-a-car)

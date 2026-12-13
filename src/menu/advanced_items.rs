@@ -446,6 +446,11 @@ pub fn step(o: Owners<'static>, row: u8, up: bool) -> Result<(), Refused> {
 /// the removal of one (which goes back to the list to choose it).
 fn mods_action_row(o: Owners<'static>, row: u8) -> Result<(), Refused> {
     let action = mods_action(usize::from(row), crate::mods::pick::PICKERS);
+    if action.is_some() && crate::mods::safe_mode() {
+        // Nothing is added, looked for or removed while no mod is read.
+        crate::mods::refuse_in_safe_mode();
+        return Ok(());
+    }
     if !matches!(action, Some(ModsAction::Remove)) {
         REMOVING.store(false, Ordering::Relaxed);
     }
@@ -486,6 +491,10 @@ fn move_mod(o: Owners<'static>, place: usize, later: bool) -> Result<(), Refused
     if place >= crate::mods::rows().len() {
         return Ok(());
     }
+    if crate::mods::safe_mode() {
+        crate::mods::refuse_in_safe_mode();
+        return Ok(());
+    }
     let (page, slot) = mod_row(crate::mods::move_one(place, later));
     PAGE.store(page, Ordering::Relaxed);
     highlight(o, FIRST_ROW_ITEM + slot as u32);
@@ -504,6 +513,10 @@ fn step_open_mod(o: Owners<'static>, row: u8, up: bool) -> Result<(), Refused> {
         return pick_entry(o, row);
     }
     if row == 0 {
+        if crate::mods::safe_mode() {
+            crate::mods::refuse_in_safe_mode();
+            return Ok(());
+        }
         crate::mods::toggle(place);
         apply_mods(o)?;
         // The mod's program is in force or not now: what it adds is asked for again.
@@ -698,6 +711,7 @@ pub(super) fn choose(o: Owners<'static>, row: u8) -> Result<(), Refused> {
                     }
                     highlight(o, FIRST_ROW_ITEM);
                 }
+                Some(_) if crate::mods::safe_mode() => crate::mods::refuse_in_safe_mode(),
                 Some(_) => {
                     crate::mods::toggle(place);
                     apply_mods(o)?;
