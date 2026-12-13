@@ -183,6 +183,9 @@ pub mod interface {
     pub const OUT_WIDGET_GAUGE: u16 = 0x029D;
     /// A table: column heads and rows of cells, a row optionally picked or highlighted.
     pub const OUT_WIDGET_TABLE: u16 = 0x029E;
+    /// How the widget (or list item, or table row) with a token is shown: switched off, highlighted,
+    /// a switch drawn as a tick or cross, and a line of help while it is the row chosen.
+    pub const OUT_WIDGET_STATE: u16 = 0x029F;
 
     /// Output of `hud.frame`: a draw command each, in the order they are drawn.
     pub const OUT_DRAW_ANCHOR: u16 = 0x0290;
@@ -242,6 +245,7 @@ pub mod interface {
         OUT_WIDGET_HEADING,
         OUT_WIDGET_GAUGE,
         OUT_WIDGET_TABLE,
+        OUT_WIDGET_STATE,
     ];
     pub const DRAW_TAGS: &[u16] = &[
         OUT_DRAW_ANCHOR,

@@ -126,10 +126,22 @@ pub struct Cells {
     pub highlight: bool,
 }
 
+/// How a row is shown beyond its look: what a `State` of the page set.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Shown {
+    /// In the colour of the player's own row.
+    pub highlight: bool,
+    /// A switch as a tick or a cross.
+    pub tick: bool,
+    /// A line of help while the row is the one chosen.
+    pub help: String,
+}
+
 /// A line of the screen.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
     pub look: Look,
+    pub shown: Shown,
     pub left: String,
     pub right: String,
     pub act: Act,
@@ -139,6 +151,20 @@ pub struct Row {
 
 /// What a change tells the program: the widget's token and its new value.
 pub type Event = (u32, PageValue);
+
+impl Act {
+    /// The token of the widget, list item or table row the row works (0: none).
+    pub fn token(&self) -> u32 {
+        match *self {
+            Act::None => 0,
+            Act::Button { token }
+            | Act::ListRow { token, .. }
+            | Act::Toggle { token, .. }
+            | Act::Choice { token, .. }
+            | Act::Number { token, .. } => token,
+        }
+    }
+}
 
 impl Row {
     /// Whether the moves up and down stop on the row.
@@ -249,6 +275,7 @@ pub fn rows(page: &Page, room: i32, width: &dyn Fn(&str) -> i32) -> Vec<Row> {
     let mut rows = Vec::new();
     let told = |left: &str, right: &str| Row {
         look: Look::Plain,
+        shown: Shown::default(),
         left: left.to_owned(),
         right: right.to_owned(),
         act: Act::None,
@@ -262,6 +289,7 @@ pub fn rows(page: &Page, room: i32, width: &dyn Fn(&str) -> i32) -> Vec<Row> {
                 }
             }
             Widget::Fact { label, value } => rows.push(told(label, value)),
+            Widget::State { .. } => {}
             Widget::Heading(text) => rows.push(Row {
                 look: Look::Heading,
                 ..told(text, "")
@@ -308,6 +336,7 @@ pub fn rows(page: &Page, room: i32, width: &dyn Fn(&str) -> i32) -> Vec<Row> {
                 for (index, item) in items.iter().enumerate() {
                     rows.push(Row {
                         look: Look::Plain,
+                        shown: Shown::default(),
                         left: item.label.clone(),
                         right: item.value.clone(),
                         act: Act::ListRow {
@@ -320,6 +349,7 @@ pub fn rows(page: &Page, room: i32, width: &dyn Fn(&str) -> i32) -> Vec<Row> {
             }
             Widget::Button { token, label } => rows.push(Row {
                 look: Look::Plain,
+                shown: Shown::default(),
                 left: label.clone(),
                 right: String::new(),
                 act: Act::Button { token: *token },
@@ -327,6 +357,7 @@ pub fn rows(page: &Page, room: i32, width: &dyn Fn(&str) -> i32) -> Vec<Row> {
             }),
             Widget::Toggle { token, label, on } => rows.push(Row {
                 look: Look::Plain,
+                shown: Shown::default(),
                 left: label.clone(),
                 // The screen words the state in the game's language.
                 right: String::new(),
@@ -342,6 +373,7 @@ pub fn rows(page: &Page, room: i32, width: &dyn Fn(&str) -> i32) -> Vec<Row> {
                 selected,
             } => rows.push(Row {
                 look: Look::Plain,
+                shown: Shown::default(),
                 left: options.get(*selected as usize).cloned().unwrap_or_default(),
                 right: format!("{}/{}", selected + 1, options.len()),
                 act: Act::Choice {
@@ -361,6 +393,7 @@ pub fn rows(page: &Page, room: i32, width: &dyn Fn(&str) -> i32) -> Vec<Row> {
                 decimals,
             } => rows.push(Row {
                 look: Look::Plain,
+                shown: Shown::default(),
                 left: label.clone(),
                 right: number_text(*value, *decimals),
                 act: Act::Number {
@@ -372,6 +405,26 @@ pub fn rows(page: &Page, room: i32, width: &dyn Fn(&str) -> i32) -> Vec<Row> {
                 },
                 enabled: true,
             }),
+        }
+    }
+    for widget in &page.widgets {
+        let Widget::State {
+            token,
+            enabled,
+            highlight,
+            tick,
+            help,
+        } = widget
+        else {
+            continue;
+        };
+        for row in rows.iter_mut().filter(|r| r.act.token() == *token) {
+            row.enabled &= *enabled;
+            row.shown = Shown {
+                highlight: *highlight,
+                tick: *tick,
+                help: help.clone(),
+            };
         }
     }
     rows
@@ -434,6 +487,7 @@ mod tests {
     fn number(value: i32) -> Row {
         Row {
             look: Look::Plain,
+            shown: Shown::default(),
             left: "Laps".into(),
             right: number_text(value, 0),
             act: Act::Number {
@@ -524,6 +578,7 @@ mod tests {
     fn enter_and_the_arrows_tell_the_program_what_the_widget_became() {
         let button = Row {
             look: Look::Plain,
+            shown: Shown::default(),
             left: "Buy".into(),
             right: String::new(),
             act: Act::Button { token: 6 },
@@ -533,6 +588,7 @@ mod tests {
         assert_eq!(button.step(true), None);
         let list = Row {
             look: Look::Plain,
+            shown: Shown::default(),
             act: Act::ListRow { token: 8, index: 3 },
             ..button.clone()
         };
@@ -540,6 +596,7 @@ mod tests {
         assert_eq!(
             Row {
                 look: Look::Plain,
+                shown: Shown::default(),
                 enabled: false,
                 ..list
             }
@@ -548,6 +605,7 @@ mod tests {
         );
         let toggle = Row {
             look: Look::Plain,
+            shown: Shown::default(),
             act: Act::Toggle { token: 4, on: true },
             ..button.clone()
         };
@@ -556,6 +614,7 @@ mod tests {
         }
         let choice = |selected| Row {
             look: Look::Plain,
+            shown: Shown::default(),
             act: Act::Choice {
                 token: 3,
                 options: 3,
@@ -569,6 +628,7 @@ mod tests {
         assert_eq!(
             Row {
                 look: Look::Plain,
+                shown: Shown::default(),
                 act: Act::None,
                 ..button
             }
@@ -590,6 +650,7 @@ mod tests {
         // A step of 0 or less still moves by one.
         let zero = Row {
             look: Look::Plain,
+            shown: Shown::default(),
             act: Act::Number {
                 token: 1,
                 min: 0,
@@ -603,6 +664,7 @@ mod tests {
         // The extremes of the range do not overflow.
         let wide = Row {
             look: Look::Plain,
+            shown: Shown::default(),
             act: Act::Number {
                 token: 1,
                 min: i32::MIN,
@@ -709,5 +771,32 @@ mod tests {
             panic!("a cells row")
         };
         assert!(cells.highlight && !cells.head);
+    }
+
+    #[test]
+    fn a_state_switches_off_marks_and_helps_the_row_with_its_token() {
+        let page = Page {
+            title: "t".into(),
+            widgets: vec![
+                Widget::Toggle {
+                    token: 3,
+                    label: "T".into(),
+                    on: true,
+                },
+                Widget::State {
+                    token: 3,
+                    enabled: false,
+                    highlight: true,
+                    tick: true,
+                    help: "why".into(),
+                },
+            ],
+        };
+        let rows = rows(&page, 40, &|t| t.len() as i32);
+        assert_eq!(rows.len(), 1);
+        assert!(!rows[0].enabled && rows[0].is_static());
+        assert!(rows[0].shown.highlight && rows[0].shown.tick);
+        assert_eq!(rows[0].shown.help, "why");
+        assert_eq!(rows[0].pick(), None);
     }
 }

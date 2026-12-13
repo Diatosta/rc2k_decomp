@@ -70,6 +70,18 @@ pub enum Widget {
         columns: Vec<Column>,
         rows: Vec<TableRow>,
     },
+    /// How the widget, list item or table row with `token` is shown. It is not a row itself.
+    State {
+        token: u32,
+        /// False: the row is grey and the moves pass it.
+        enabled: bool,
+        /// The row is drawn in the colour of the player's own row.
+        highlight: bool,
+        /// A switch is drawn as the game's tick or cross, not as words.
+        tick: bool,
+        /// A line shown under the rows while the row is the one chosen; empty for none.
+        help: String,
+    },
 }
 
 /// What a table column's cells hold.
@@ -170,6 +182,7 @@ impl Widget {
             Widget::Heading(_) => tag::OUT_WIDGET_HEADING,
             Widget::Gauge { .. } => tag::OUT_WIDGET_GAUGE,
             Widget::Table { .. } => tag::OUT_WIDGET_TABLE,
+            Widget::State { .. } => tag::OUT_WIDGET_STATE,
         }
     }
 
@@ -242,6 +255,19 @@ impl Widget {
             }
             Widget::Gauge { label, value, max } => {
                 out.text(label).i32(*value).i32(*max);
+            }
+            Widget::State {
+                token,
+                enabled,
+                highlight,
+                tick,
+                help,
+            } => {
+                out.u32(*token)
+                    .bool(*enabled)
+                    .bool(*highlight)
+                    .bool(*tick)
+                    .text(help);
             }
             Widget::Table { columns, rows } => {
                 out.count(columns.len());
@@ -318,6 +344,13 @@ impl Widget {
                 label: String::from(f.text()?),
                 value: f.i32()?,
                 max: f.i32()?,
+            },
+            tag::OUT_WIDGET_STATE => Widget::State {
+                token: f.u32()?,
+                enabled: f.bool()?,
+                highlight: f.bool()?,
+                tick: f.bool()?,
+                help: String::from(f.text()?),
             },
             tag::OUT_WIDGET_TABLE => {
                 let mut columns = Vec::new();

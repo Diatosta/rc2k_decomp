@@ -153,6 +153,27 @@ fn page() -> Page {
                 token: BUTTON,
                 label: "text:button".to_owned(),
             },
+            Widget::State {
+                token: TOGGLE,
+                enabled: true,
+                highlight: false,
+                tick: true,
+                help: "text:help_toggle".to_owned(),
+            },
+            Widget::State {
+                token: LIST + 1,
+                enabled: true,
+                highlight: true,
+                tick: false,
+                help: String::new(),
+            },
+            Widget::State {
+                token: BUTTON,
+                enabled: false,
+                highlight: false,
+                tick: false,
+                help: String::new(),
+            },
         ],
     }
 }

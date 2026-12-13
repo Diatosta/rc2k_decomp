@@ -570,7 +570,18 @@ fn draw_program_page(
         &by_text,
         PAGE_TITLE_ROOM,
     );
-    let notes = vec![own(id::PAGE_HELP)];
+    // The chosen row's own help, when it has one, takes the place of the keys' line.
+    let chosen = o
+        .menus
+        .screens
+        .loop_flags
+        .read()
+        .item
+        .saturating_sub(crate::menu::advanced_items::FIRST_ROW_ITEM) as usize;
+    let notes = match view.rows.get(chosen).map(|row| row.shown.help.as_str()) {
+        Some(help) if !help.is_empty() => vec![crate::files::ansi_bytes(help)],
+        _ => vec![own(id::PAGE_HELP)],
+    };
     let under = view.rows.len().saturating_sub(NOTES_BASE_ROWS);
     let mut screen = SettingsScreen::new(canvas, o);
     page_head(&mut screen, (&title.0, title.1), (&by.0, by.1))?;
@@ -645,6 +656,10 @@ fn page_line(
             }
         }
         Look::Plain => {
+            let tick = match (&row.act, row.shown.tick) {
+                (Act::Toggle { on, .. }, true) => Some(*on),
+                _ => None,
+            };
             let right = match &row.act {
                 Act::Toggle { on, .. } => Some(latin1(&own(if *on { id::ON } else { id::OFF }))),
                 _ if row.right.is_empty() => None,
@@ -659,7 +674,13 @@ fn page_line(
                 let font = crate::gfx::typefaces::fonts::ITEM_GREY;
                 (measure(font, &left), measure(font, &right))
             });
-            PageLine::Split { left, right, grey }
+            PageLine::Split {
+                left,
+                right,
+                grey,
+                marked: row.shown.highlight,
+                tick,
+            }
         }
     }
 }

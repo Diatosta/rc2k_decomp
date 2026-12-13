@@ -141,6 +141,7 @@ fn widget_ui(ui: &Ui, widget: &Widget) -> Option<(u32, PageValue)> {
             None
         }
         Widget::Button { token, label } => ui.button(label).then_some((*token, PageValue::None)),
+        Widget::State { .. } => None,
         Widget::Heading(text) => {
             ui.separator();
             ui.text(text);

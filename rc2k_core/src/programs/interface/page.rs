@@ -59,7 +59,42 @@ pub fn decode_page(bytes: &[u8]) -> Result<Page, Refusal> {
         check_widget(&widget, &mut budget, &mut tokens, &mut items)?;
         widgets.push(widget);
     }
+    check_states(&widgets)?;
     Ok(Page { title, widgets })
+}
+
+/// Every `State` names a token some widget, list item or table row has, and each token has one.
+fn check_states(widgets: &[Widget]) -> Result<(), Refusal> {
+    let mut known = HashSet::new();
+    for widget in widgets {
+        match widget {
+            Widget::Choice { token, .. }
+            | Widget::Toggle { token, .. }
+            | Widget::Number { token, .. }
+            | Widget::Button { token, .. } => {
+                known.insert(*token);
+            }
+            Widget::List(items) => known.extend(items.iter().map(|i| i.token)),
+            Widget::Table { rows, .. } => known.extend(rows.iter().map(|r| r.token)),
+            _ => {}
+        }
+    }
+    let mut stated = HashSet::new();
+    for widget in widgets {
+        if let Widget::State { token, .. } = widget {
+            if *token == 0 || !known.contains(token) {
+                return Err(Refusal::new(format!(
+                    "has a state for the token {token}, which no row has"
+                )));
+            }
+            if !stated.insert(*token) {
+                return Err(Refusal::new(format!(
+                    "has two states for the token {token}"
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn check_widget(
@@ -165,6 +200,7 @@ fn check_widget(
             }
         }
         Widget::Table { columns, rows } => check_table(columns, rows, budget, items)?,
+        Widget::State { help, .. } => budget.label("help", help, true)?,
     }
     Ok(())
 }
@@ -517,5 +553,26 @@ mod tests {
         assert!(!ok(ColumnKind::Car, "Ford"));
         assert!(!ok(ColumnKind::Flag, "-1"));
         assert!(ok(ColumnKind::Text, "Ford"));
+    }
+
+    #[test]
+    fn states_name_rows_that_exist_once() {
+        let state = |token| Widget::State {
+            token,
+            enabled: false,
+            highlight: true,
+            tick: false,
+            help: "h".into(),
+        };
+        let button = Widget::Button {
+            token: 4,
+            label: "b".into(),
+        };
+        let ok = |widgets| decode_page(&bytes(&page(widgets))).is_ok();
+        assert!(ok(vec![button.clone(), state(4)]));
+        assert!(ok(vec![state(7), table(vec![row(7)])]));
+        assert!(!ok(vec![button.clone(), state(5)]));
+        assert!(!ok(vec![button.clone(), state(4), state(4)]));
+        assert!(!ok(vec![table(vec![row(0)]), state(0)]));
     }
 }

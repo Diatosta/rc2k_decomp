@@ -155,6 +155,10 @@ pub enum PageLine {
         left: Vec<u8>,
         right: Vec<u8>,
         grey: Option<(i32, i32)>,
+        /// In the player's own row's font.
+        marked: bool,
+        /// A switch's state drawn as the checklist's tick (true) or cross in place of the right text.
+        tick: Option<bool>,
     },
     /// A heading over the rows that follow, with its width in its font (which centres its
     /// text on the x it is given).
@@ -186,6 +190,9 @@ pub fn car_sprite(car: u32) -> u32 {
     crate::screens::best_scores::car_glyph(car)
 }
 
+/// The cross's sprite; the tick is the next.
+const CROSS_SPRITE: u32 = 0x9E;
+
 /// How far below its row the tables' pictures lie.
 const PICTURE_DROP: i32 = 4;
 
@@ -205,13 +212,23 @@ pub fn program_page_lines<S: Screen<Font = Font, Work = Work>>(
     for (row, line) in lines.iter().enumerate() {
         let y = 0xBE + 0x1B * row as i32;
         match line {
-            PageLine::Split { left, right, grey } => {
-                let (font, left_x, right_x) = match grey {
-                    Some((l, r)) => (Font::Grey, SPLIT_LEFT_X + l, 0x1D1 + r),
-                    None => (Font::Value, SPLIT_LEFT_X, 0x1D1),
+            PageLine::Split {
+                left,
+                right,
+                grey,
+                marked,
+                tick,
+            } => {
+                let (font, left_x, right_x) = match (grey, marked) {
+                    (Some((l, r)), _) => (Font::Grey, SPLIT_LEFT_X + l, 0x1D1 + r),
+                    (None, true) => (Font::Marked, SPLIT_LEFT_X, 0x1D1),
+                    (None, false) => (Font::Value, SPLIT_LEFT_X, 0x1D1),
                 };
-                s.line(font, left, left_x, y)?;
-                last = s.line(font, right, right_x, y)?;
+                last = s.line(font, left, left_x, y)?;
+                match tick {
+                    Some(on) => s.sprite(CROSS_SPRITE + u32::from(*on), 0x1D1, y + PICTURE_DROP)?,
+                    None => last = s.line(font, right, right_x, y)?,
+                }
             }
             PageLine::Heading(text, width) => {
                 // The font centres its text on the x it is given.

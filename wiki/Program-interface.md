@@ -413,7 +413,14 @@ A program makes its pages when the game asks (`page.build`, given the page's num
 | `Fact` | `label`, `value`: a line that cannot be changed |
 | `Heading` | a line of text in the game's heading style, over the rows that follow |
 | `Gauge` | `label`, `value`, `max`: a bar, filled to `value` of `max`, that cannot be changed |
+| `State` | `token`, `enabled`, `highlight`, `tick`, `help`: how the widget, list item or table row with that token is shown (not a row itself) |
 | `Table` | `columns` (1 to 6: `head`, `weight` 1 to 8, `right`, `kind`), `rows` (`cells` as many as the columns, `highlight`, `token`) |
+
+A `State` names a token that a widget, list item or table row has (once; otherwise the page is refused): `enabled: false`
+makes the row grey and the moves pass it (any widget), `highlight` draws it in the player's own row's font, `tick` draws a
+switch as the options checklist's tick or cross instead of "on" and "off", and a non-empty `help` replaces the keys' line
+under the rows while the row is the one chosen. A choice's arrows are the page's own setting marker, drawn on every
+choice, switch and number row.
 
 A column's `kind` is `Text`, `Flag` or `Car`: in a `Flag` column each cell is a nationality's number in decimal (0 to 39) and in a
 `Car` column a car's number (0 to 33), and the game draws the flag or the car's picture the way its own tables do (a program that
