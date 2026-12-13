@@ -51,10 +51,17 @@ A part that is missing is simply not on the car, and so cannot fall off.
 On the collection that holds the car (or the scene's), custom properties: `rc2k_name` (the name in the menus, up to 21
 characters), `rc2k_base` (the game's car, 0 to 33, whose sounds, lights and menu pages it takes; default 3), and,
 optionally, `rc2k_driver_eye` and `rc2k_interior_eye` (x, y, z in metres, the driver's and the interior views' eye).
+Also optional, the car's own icon, sounds and menu pictures ([Car files](Car-files#new-cars)): `rc2k_icon` and
+`rc2k_icon_mask` (names of pictures; the exporter lists them in `assets.toml` if it lacks them), `rc2k_sound_revs`,
+`rc2k_sound_throttle`, `rc2k_sound_announcer` (WAV files of the mod's folder, as `media/box_revs.wav`),
+`rc2k_picture_service`, `rc2k_pictures_pages` (the four car pages' files, separated by commas) and
+`rc2k_picture_results`. The exporter writes the `[sounds]` and `[pictures]` of the car's file from them and refuses a
+file that is not in the folder; making the files is up to you (`tools/test_assets/make_car_media.py` makes the Box
+Racer's). The add-on writes a `title` in `assets.toml` only for a model that has an `rc2k_title` different from its name.
 
 ## 2. Export
 
-Install `tools/blender/rc2k_car.py` (Edit > Preferences > Add-ons > Install from disk). Select the car's meshes and
+Install `tools/blender/rc2k_car.py` and `tools/blender/rc2k_assets.py` (Edit > Preferences > Add-ons > Install from disk, once for each; the first needs the second; tested with Blender 5.3). Select the car's meshes and
 choose **File > Export > Rally Championship car**; name the file `cars/<id>.toml` inside the mod's folder, `<id>` being
 lower-case letters, digits, `_` and `-`. The add-on checks the limits first and refuses with the reason (a missing
 wheel, a wheel on the wrong side, more than 8 images, too many points). It writes:
@@ -106,7 +113,7 @@ The model files are `assets.toml` models ([Asset packs](Adding-models-and-pictur
 appear in the stage editor's list of new objects too.
 
 What the car keeps from its base car (`model`): the sounds, the figures of `[spec]` and `[flags]` (the car's `[spec]`
-and `[flags]` write over them as usual), where the lights' flares are drawn and the menu pages' pictures (the icon too, unless the car's file names its own, `icon` and `icon_mask`: [Car files](Car-files#new-cars)). The
+and `[flags]` write over them as usual), where the lights' flares are drawn, the sounds and the menu pages' pictures (the icon too, unless the car's file names its own, `icon` and `icon_mask`; and the engine sounds, the service area's background, the car choice's four pages and the small picture in the results rows, which the car's `[sounds]` and `[pictures]` can replace: [Car files](Car-files#new-cars)). The
 parts' layout is the table above: the game reads the groups of the faces, so the model needs no table of its own.
 
 ## 4. What the game checks

@@ -418,7 +418,15 @@ fn choose<'a>(
                     archive: m.archive,
                     keys: m.keys.as_slice(),
                     variants: variant_files_in(m, values),
-                    aliases: assets.aliases_of(&m.manifest.id),
+                    aliases: assets
+                        .aliases_of(&m.manifest.id)
+                        .into_iter()
+                        .chain(
+                            m.new_cars
+                                .iter()
+                                .flat_map(|car| car.media.aliases(&car.content_id(&m.manifest.id))),
+                        )
+                        .collect(),
                     under: &f.under,
                 }
             })

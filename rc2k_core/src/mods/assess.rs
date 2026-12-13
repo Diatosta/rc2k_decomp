@@ -383,6 +383,7 @@ pub fn assess_in(
     let programs = programs_of(&manifest, &behaviour)?;
     let added = added_of(&manifest.id, &behaviour, &own)?;
     car_models_problem(&new_cars, &added, &behaviour)?;
+    car_media_problem(&new_cars, &pairs, read)?;
     let mut holds: Vec<(Area, usize)> = Vec::new();
     let stand_for = variant_files.iter().map(|f| &f.key);
     for key in own.iter().map(|(_, k)| *k).chain(stand_for) {
@@ -739,6 +740,73 @@ fn cars_of(
     Ok((patches, added))
 }
 
+/// The first reason a new car's sounds or menu pictures (`[sounds]`, `[pictures]`) cannot be used: a file the
+/// mod does not hold, a sound that is not a mono 16 bit PCM WAVE of a size the game plays, a picture of the
+/// wrong size.
+fn car_media_problem(
+    cars: &[NewCar],
+    pairs: &[(&String, &String)],
+    read: &mut Read<'_>,
+) -> Result<(), String> {
+    use super::super::race::car_media::{
+        MOST_ANNOUNCER_BYTES, MOST_ENGINE_BYTES, Slot, check_picture_size, check_sound,
+    };
+    for car in cars {
+        for (slot, key) in car.media.files() {
+            let fail = |why: String| format!("cars/{}.toml: {}: {why}", car.id, slot.word());
+            let path = pairs
+                .iter()
+                .find(|(_, k)| *k == key)
+                .map(|(p, _)| *p)
+                .ok_or_else(|| fail(format!("the mod has no file {key}")))?;
+            let read_of = |read: &mut Read<'_>, most: Option<usize>| {
+                read(path, most).map_err(|e| fail(format!("{path} cannot be read: {e}")))
+            };
+            if slot.is_sound() {
+                let most = if *slot == Slot::Announcer {
+                    MOST_ANNOUNCER_BYTES
+                } else {
+                    MOST_ENGINE_BYTES
+                } as usize;
+                let bytes = read_of(read, Some(most + 1))?;
+                check_sound(*slot, &bytes[..bytes.len().min(0x1000)], bytes.len() as u64)
+                    .map_err(|why| fail(format!("{path}: {why}")))?;
+            } else {
+                let head = read_of(read, Some(0x80))?;
+                let size = if key.ends_with(".png") {
+                    let at = |n: usize| {
+                        head.get(n..n + 4)
+                            .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+                    };
+                    at(16).zip(at(20))
+                } else {
+                    let word = |n: usize| {
+                        head.get(n..n + 2)
+                            .map(|b| u32::from(u16::from_le_bytes([b[0], b[1]])))
+                    };
+                    (|| {
+                        Some((
+                            word(8)?.checked_sub(word(4)?)? + 1,
+                            word(10)?.checked_sub(word(6)?)? + 1,
+                        ))
+                    })()
+                };
+                let (width, height) =
+                    size.ok_or_else(|| fail(format!("{path}: its head is cut short")))?;
+                // The results picture is a sheet of the sprite builder, which draws without a palette.
+                if *slot == Slot::Results && head.get(0x41) != Some(&3) {
+                    return Err(fail(format!(
+                        "{path}: the results picture is a PCX of full colour (3 planes of 8 bits)"
+                    )));
+                }
+                check_picture_size(*slot, [width, height])
+                    .map_err(|why| fail(format!("{path}: {why}")))?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The first reason a new car's `[model]` cannot be used: a model or picture of the mod's own that its
 /// `assets.toml` does not list, or a model file that does not fit the car (`car_model::check_files`).
 fn car_models_problem(
@@ -872,6 +940,60 @@ mod tests {
         );
         assert_eq!(holds_text(&m.holds), "1 course files, 2 pictures");
         assert_eq!(m.manifest.name, "Night");
+    }
+
+    /// A mono or stereo 16 bit PCM WAVE head with `frames` frames of 22050 Hz.
+    fn wave_of(channels: u16, frames: u32) -> Vec<u8> {
+        let mut f = b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0".to_vec();
+        f.extend(channels.to_le_bytes());
+        f.extend(22_050u32.to_le_bytes());
+        f.extend((22_050 * 2 * u32::from(channels)).to_le_bytes());
+        f.extend((2 * channels).to_le_bytes());
+        f.extend(16u16.to_le_bytes());
+        f.extend(b"data");
+        f.extend((frames * 2 * u32::from(channels)).to_le_bytes());
+        f
+    }
+
+    #[test]
+    fn a_cars_own_sound_is_checked_when_the_mod_is_read() {
+        let car = "[car]\nname = \"Box\"\nmodel = 3\n[sounds]\nrevs = \"media/revs.wav\"\n";
+        let list = files(&["cars/box.toml", "media/revs.wav"]);
+        let found = Found {
+            folder: "night",
+            archive: false,
+            manifest: Ok(MANIFEST),
+            files: &list,
+        };
+        let with = |wave: Vec<u8>| {
+            assess(&found, 0, &mut |path, _| {
+                Ok(if path.ends_with(".toml") {
+                    car.as_bytes().to_vec()
+                } else {
+                    wave.clone()
+                })
+            })
+        };
+        let ok = with(wave_of(1, 4000)).unwrap();
+        assert_eq!(ok.new_cars.len(), 1);
+        let why = with(wave_of(2, 4000)).err().unwrap();
+        assert!(
+            why.contains("cars/box.toml: sounds.revs") && why.contains("mono"),
+            "{why}"
+        );
+        let why = with(wave_of(1, 100)).err().unwrap();
+        assert!(why.contains("at least"), "{why}");
+        let only_car = files(&["cars/box.toml"]);
+        let missing = Found {
+            folder: "night",
+            archive: false,
+            manifest: Ok(MANIFEST),
+            files: &only_car,
+        };
+        let why = assess(&missing, 0, &mut |_, _| Ok(car.as_bytes().to_vec()))
+            .err()
+            .unwrap();
+        assert!(why.contains("the mod has no file media/revs.wav"), "{why}");
     }
 
     const WITH_PROGRAM: &str = "id = \"night\"\nname = \"Night\"\nversion = \"1.0.0\"\nauthor = \"A\"\n\

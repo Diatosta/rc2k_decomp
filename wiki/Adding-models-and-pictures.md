@@ -40,7 +40,7 @@ mods/roadside/
 ```toml
 [[model]]
 name = "post"                  # id: roadside/post
-title = "Marker post"          # what the editor lists it as (default: the name)
+title = "Marker post"          # optional: the name the editor lists it by (without it, the name)
 file = "models/post.ro3"       # default: models/<name>.ro3
 pictures = ["stripes"]
 behaves_like = 3               # optional: the game's object kind whose record the model starts from
@@ -51,7 +51,6 @@ fades_at = 120                 # optional: the distance it is drawn to (0: alway
 
 [[picture]]
 name = "stripes"               # id: roadside/stripes
-title = "Stripes"
 file = "pictures/stripes.pcx"  # default: pictures/<name>.pcx
 surface = "gravel"             # optional: what a car drives on where the picture is laid (see below)
 ```

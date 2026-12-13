@@ -46,6 +46,9 @@ pub struct SoundObject {
     pub sound_offset: u32,
     /// The car's sound kind, an index into `SoundKinds.kinds[0]` (36 of 0x88 bytes).
     pub kind: u32,
+    /// The car's number as the menus and a race name it: a car a mod added has the sounds of its
+    /// own, if it gave any (`sound::car_sound_files`), over its kind's.
+    pub car: u32,
     /// Whether the object is in use (`sound::car_sounds_all`).
     pub in_use: bool,
     /// Whether the car is heard from another car's view; the engine, throttle and speed sounds'
@@ -252,6 +255,7 @@ pub(crate) const fn initial_object(sound_offset: u32) -> SoundObject {
     SoundObject {
         sound_offset,
         kind: 0x11,
+        car: 0,
         in_use: false,
         other_view: false,
         new_revs: false,

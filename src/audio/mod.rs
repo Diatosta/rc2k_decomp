@@ -19,6 +19,7 @@ mod mix_channels;
 pub(crate) mod mix_hash;
 mod mixer;
 mod mixer_set_up;
+pub(crate) mod mod_names;
 pub(crate) mod names_store;
 mod new_voice;
 mod own;

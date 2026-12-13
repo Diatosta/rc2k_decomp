@@ -102,7 +102,7 @@ pub(super) fn draw_records_rows(
         let best = Holder {
             nation: entry.head.nation,
             name: HeldText::Held(name),
-            car: crate::race::active_cars::model_of(entry.head.car),
+            car: crate::gfx::results_glyphs::row_car(entry.head.car),
             figure: entry.head.key,
         };
         // The stage record is the game's.
@@ -114,7 +114,7 @@ pub(super) fn draw_records_rows(
             name: HeldText::Held(
                 record.holder_text(&system.records().stage_tables(), rows.holder)?,
             ),
-            car: crate::race::active_cars::model_of(held.car),
+            car: crate::gfx::results_glyphs::row_car(held.car),
             figure: held.speed,
         };
         rc2k_core::screens::stage_panel::records(

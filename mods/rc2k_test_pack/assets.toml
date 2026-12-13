@@ -24,14 +24,11 @@ sound = 1
 
 [[picture]]
 name = "arrow"
-title = "arrow"
 
 [[picture]]
 name = "checker"
-title = "checker"
 
 [[picture]]
 name = "stripes"
-title = "stripes"
 surface = "gravel"
 

@@ -4,6 +4,16 @@ model = 3
 icon = "box_icon"
 icon_mask = "box_icon_mask"
 
+[sounds]
+revs = "media/box_revs.wav"
+throttle = "media/box_throttle.wav"
+announcer = "media/box_name.wav"
+
+[pictures]
+service = "media/box_service.png"
+pages = ["media/box_page1.png", "media/box_page2.png", "media/box_page3.png", "media/box_page4.png"]
+results = "media/box_small.pcx"
+
 [model]
 body = "rc2k_test_car_body"
 dented = "rc2k_test_car_dent"

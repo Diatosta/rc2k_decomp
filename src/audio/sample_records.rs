@@ -52,6 +52,9 @@ pub fn name_in(
     key: u32,
 ) -> Result<Vec<u8>, crate::errors::BadInput> {
     use crate::audio::names_store::NameList;
+    if let Some(path) = crate::audio::mod_names::path_of(key) {
+        return Ok(path);
+    }
     let key = key as usize;
     let Some((list, start)) = NameList::ALL.into_iter().find_map(|list| {
         let start = list.first_key() as usize;
@@ -127,6 +130,14 @@ impl SampleRecords {
     /// Sound `number`'s file name key set (a race's voices, by the game's thread).
     pub fn set_data_key(&self, number: usize, key: u32) {
         self.data_keys[number].store(key, Relaxed);
+    }
+
+    /// Sound `number`'s file name key put back to the one the game starts with (a car's own sound
+    /// given up, `sound::car_sound_files`).
+    pub fn reset_data_key(&self, number: usize) {
+        static START: std::sync::OnceLock<Vec<u32>> = std::sync::OnceLock::new();
+        let start = START.get_or_init(|| first_records().iter().map(|r| r.data_key).collect());
+        self.data_keys[number].store(start[number], Relaxed);
     }
 
     /// Sound `number`'s first voice's facts, all taken together; none until `load_sounds` has the
