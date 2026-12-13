@@ -23,6 +23,8 @@ pub enum Origin {
     RallyModes,
     /// The mod's entries on the Mods page: the entries are shown again.
     ModsPage,
+    /// The service of a program's rally: the screen ends and the rally goes on.
+    Service,
 }
 
 struct Open {
@@ -112,6 +114,18 @@ pub(super) fn open(
     *open_page() = Some(next);
     highlight_first(o);
     true
+}
+
+/// The page open, set aside for another screen of pages (the service of a rally the page started)
+/// to use the screen's one place; `resume` puts it back.
+pub(super) struct SetAside(Option<Open>);
+
+pub(super) fn set_aside() -> SetAside {
+    SetAside(open_page().take())
+}
+
+pub(super) fn resume(aside: SetAside) {
+    *open_page() = aside.0;
 }
 
 /// The screen is left: no page stays open for the next screen's keys.
@@ -307,7 +321,7 @@ fn leave(o: Owners<'static>) -> Result<(), Refused> {
             super::advanced_items::back_to_mod_menu(o);
         }
         // The screen ends; its page stays on it until then, and `close` clears it.
-        Some(Origin::RallyModes) => crate::menu::go_back::go_back(o.menus),
+        Some(Origin::RallyModes | Origin::Service) => crate::menu::go_back::go_back(o.menus),
         None => {}
     }
     Ok(())
@@ -324,7 +338,7 @@ pub(super) fn escape(o: Owners<'static>) -> bool {
         return true;
     }
     match origin {
-        Origin::RallyModes => false,
+        Origin::RallyModes | Origin::Service => false,
         Origin::ModsPage => {
             let _ = leave(o);
             true

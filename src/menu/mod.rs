@@ -10,7 +10,7 @@ mod add_player_times;
 pub(crate) mod add_text_length;
 mod advanced_audio_loop;
 pub(crate) mod advanced_items;
-mod advanced_loop;
+pub(crate) mod advanced_loop;
 pub(crate) mod apply_cheats;
 mod apply_screen_mode;
 mod arcade_best_scores_loop;

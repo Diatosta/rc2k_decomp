@@ -52,11 +52,17 @@ pub fn service_pass(menus: &Menus, entry: &Entry) -> Result<(), Refused> {
             for _ in 0..passes::DROPPED_KEYS {
                 crate::input::take_key::take_key(entry.owners.input);
             }
-            run_screen(ScreenId::ServiceArea, entry)?;
-            if menus.tables.pages.read().said_yes {
-                break 'all;
+            // A program's rally may have its own service (pages that repair the car as the player
+            // chooses); without one the game's service area is shown and its work done.
+            if crate::programs::rally::service(entry.owners, p)?
+                == crate::programs::rally::Service::Game
+            {
+                run_screen(ScreenId::ServiceArea, entry)?;
+                if menus.tables.pages.read().said_yes {
+                    break 'all;
+                }
+                crate::service::apply_repairs::apply_workshop_repairs(entry.owners)?;
             }
-            crate::service::apply_repairs::apply_workshop_repairs(entry.owners)?;
             crate::menu::set_player_entry_kind::set_player_entry_kind(menus, data)?;
             if passes::failed_inspection(p.get().participation()) {
                 crate::menu::inspection_faults::inspection_faults(menus, data)?;

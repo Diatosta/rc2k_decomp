@@ -34,5 +34,6 @@ pub mod pairing;
 pub mod query;
 pub mod registration;
 pub mod results;
+pub mod service;
 pub mod tags;
 pub mod wire;

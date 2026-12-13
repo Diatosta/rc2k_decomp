@@ -286,6 +286,22 @@ pub fn answer(
             let state = content.menu_state.ok_or(AnswerError::NotKept(topic))?;
             block(topic, version, 1, |_, out| state.write(out))?
         }
+        Topic::ServiceTable => {
+            let [id] = &args.ids[..] else {
+                return Err(AnswerError::BadArguments(
+                    topic,
+                    "do not name exactly one car",
+                ));
+            };
+            if !args.ints.is_empty() {
+                return Err(AnswerError::BadArguments(topic, "name numbers"));
+            }
+            let table = super::service_tables::table_of(id).ok_or(AnswerError::BadArguments(
+                topic,
+                "name a car with no service table",
+            ))?;
+            block(topic, version, 1, |_, out| table.write(out))?
+        }
         Topic::TextWidth => {
             let fonts = content.text_fonts.ok_or(AnswerError::NotKept(topic))?;
             let [font] = args.ints[..] else {
