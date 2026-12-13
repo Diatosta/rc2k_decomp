@@ -2192,22 +2192,10 @@ fn hubs_once(
             };
             // Where the roads cannot be made straight (a point of the line or a bend's arc is in the
             // way) the hub is laid on the roads as drawn: its kerb arcs are tangent to their curved edges.
-            let squeezed = (0.0, road_hub::SQUEEZED_GROUND.min(least_ground));
-            let mut ground_squeezed = false;
             let straight = match straighten_legs(preps, &narrow, &limits[gi]) {
                 Ok(()) => true,
-                // A square corner and a crossing need their roads straight: with less ground
-                // beside the verge (the sidewalks widen what the junction needs) they need less.
-                Err(why) if g.mitre.is_some() || crossing => {
-                    if std::env::var("FK_OLD").is_ok() {
-                        return Err(why);
-                    }
-                    let tighter =
-                        solve_with(squeezed.0, squeezed.1, None)?.ok_or_else(|| why.clone())?;
-                    straighten_legs(preps, &tighter, &limits[gi])?;
-                    ground_squeezed = true;
-                    true
-                }
+                // A square corner and a crossing need their roads straight.
+                Err(why) if g.mitre.is_some() || crossing => return Err(why),
                 Err(_) => false,
             };
             // A bend's arc inside the hub's reach is laid by claims: the hub needs the roads
@@ -2222,9 +2210,8 @@ fn hubs_once(
             // The ground beyond the road follows the bending roads out as far as their lines meet:
             // where they do not, less ground is laid, down to the least the squeeze allows.
             let mut bent = None;
-            let tries = if ground_squeezed {
-                vec![squeezed]
-            } else if straight {
+            let squeezed = (0.0, road_hub::SQUEEZED_GROUND.min(least_ground));
+            let tries = if straight {
                 vec![
                     (FAR_CAP, least_ground),
                     (BENT_FAR_CAP, least_ground),
@@ -6730,36 +6717,44 @@ mod tests {
         // slit 0.3 m wide, which the legs' ground kept off the line between them.)
         let sites = OWNER_JUNCTIONS.into_iter().chain([(-265.0, 525.5, 8.0)]);
         for (x, z, reach) in sites {
-            // The inside of the corner at the bend of the side road (the verge strip and the corner's
-            // fan) keeps a seam 0.3 m wide; it is looked at with a touch of that much.
-            let touch = if (z - 511.0).abs() < 1.0 {
-                0.4
-            } else {
-                crate::stage_edit::gaps::TOUCHING
-            };
-            let rules = crate::stage_edit::gaps::Rules {
-                touch,
-                ..Default::default()
-            };
-            let gaps = crate::stage_edit::gaps::gaps_with(&b.image, (x, z), reach, &faces, rules);
+            let gaps = crate::stage_edit::gaps::gaps(&b.image, (x, z), reach, &faces);
             assert!(gaps.is_empty(), "holes at {x}, {z}: {gaps:?}");
         }
     }
 
+    /// The owner's line 5 with its sidewalks `walk` mm wide and its third point `extra` metres
+    /// further along from the second.
+    fn owner_1213_with(walk: i32, extra: f64) -> Vec<(Line, Road)> {
+        let mut roads = owner_1213_roads();
+        let line = &mut roads.iter_mut().find(|r| r.0.id == 5).unwrap().0;
+        for point in &mut line.points[..2] {
+            if let Some(section) = point.section.as_mut() {
+                section.sidewalks.width = walk;
+            }
+        }
+        let (second, third) = (line.points[1], line.points[2]);
+        let (dx, dz) = (f64::from(third.x - second.x), f64::from(third.z - second.z));
+        let long = (dx * dx + dz * dz).sqrt();
+        line.points[2].x += (dx / long * extra * 1000.0).round() as i32;
+        line.points[2].z += (dz / long * extra * 1000.0).round() as i32;
+        roads
+    }
+
     #[test]
-    fn the_owners_side_road_with_sidewalks_all_along_is_refused_for_its_own_bend_not_for_the_junction()
-     {
-        // The junction on its own bend needs the road straight for 13 m with sidewalks, and point 3
-        // is 14.8 m on: the ground beside the verge is squeezed instead, so that the refusal that
-        // is left is the real one: the drawn bend into point 3 is tighter than the verge and the
-        // sidewalks allow.
+    fn the_owners_side_road_with_sidewalks_is_refused_with_the_distance_that_lets_it_be_laid() {
+        // The junction at the bend needs the road straight for 13 m (the sidewalks widen what it
+        // needs) and a blend into the drawn curve: point 3 is 14.8 m on.
         let why = stage(&owner_1213_roads()).unwrap_err().0;
         assert!(
-            why.contains("Secondary road line 5 bends with a radius of")
-                && why.contains("need a radius of 11.6 m"),
+            why.contains("Secondary road line 5: the junction 50 m along it needs the road straight for 13 m")
+                && why.contains("point 3 is 14.8 m from it, so move it at least 15.8 m from the junction (1.0 m further away)"),
             "{why}"
         );
-        assert!(!why.contains("further away"), "{why}");
+        // That much further it is laid (and not a little less far).
+        assert!(stage(&owner_1213_with(2000, 1.0)).is_ok());
+        assert!(stage(&owner_1213_with(2000, 0.5)).is_err());
+        // Or with narrower sidewalks, as drawn.
+        assert!(stage(&owner_1213_with(1000, 0.0)).is_ok());
     }
 
     /// The least corner of a triangle (x, z, up), in degrees, and its width across its longest
