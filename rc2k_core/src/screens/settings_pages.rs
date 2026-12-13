@@ -381,6 +381,49 @@ pub fn page_head<S: Screen<Font = Font, Work = Work>>(
     s.line(Font::Small, by.0, by.1, PAGE_MOD_Y)
 }
 
+/// Where a program's page puts a yes or no question (it takes the rows' place): the middle of the
+/// screen, the question in the title font and under it the two answers side by side.
+pub const QUESTION_CENTRE: i32 = 0x190;
+pub const QUESTION_Y: i32 = 0x122;
+pub const ANSWERS_Y: i32 = 0x14A;
+/// The gap between the two answers.
+pub const ANSWERS_GAP: i32 = 0x50;
+
+/// The question and its two answers, each a text (no NUL) with the x it starts at; the answer
+/// chosen is in the player's marked font.
+pub struct PageQuestion<'a> {
+    pub question: (&'a [u8], i32),
+    pub yes: (&'a [u8], i32),
+    pub no: (&'a [u8], i32),
+    pub yes_chosen: bool,
+}
+
+/// Where the three texts of a question start, given their widths: each centred, the answers
+/// side by side with `ANSWERS_GAP` between them. Returns the question's, yes's and no's x.
+pub fn question_places(question: i32, yes: i32, no: i32) -> (i32, i32, i32) {
+    let both = yes + ANSWERS_GAP + no;
+    (
+        QUESTION_CENTRE - question / 2,
+        QUESTION_CENTRE - both / 2,
+        QUESTION_CENTRE - both / 2 + yes + ANSWERS_GAP,
+    )
+}
+
+/// A program's page asking a yes or no question.
+pub fn program_page_question<S: Screen<Font = Font, Work = Work>>(
+    s: &mut S,
+    q: &PageQuestion<'_>,
+) -> Result<Drawn, S::Error> {
+    s.line(Font::Title, q.question.0, q.question.1, QUESTION_Y)?;
+    let (yes, no) = if q.yes_chosen {
+        (Font::Marked, Font::Value)
+    } else {
+        (Font::Value, Font::Marked)
+    };
+    s.line(yes, q.yes.0, q.yes.1, ANSWERS_Y)?;
+    s.line(no, q.no.0, q.no.1, ANSWERS_Y)
+}
+
 /// The visual preferences page: nine names from y 0xC8 every 0x1D. Returns the last name's
 /// `too_wide`.
 pub fn visual_preferences<S: Screen<Font = Font, Work = Work>>(
@@ -578,6 +621,14 @@ mod tests {
         assert!(s.0.contains(&"bar 219 70".to_string()));
         assert!(s.0.contains(&"bar 246 25".to_string()));
         assert!(!s.0.iter().any(|l| l.starts_with("bar 190 ")));
+    }
+
+    #[test]
+    fn a_question_and_its_answers_are_centred() {
+        let (q, y, n) = question_places(200, 40, 30);
+        assert_eq!(q, QUESTION_CENTRE - 100);
+        assert_eq!(y, QUESTION_CENTRE - (40 + ANSWERS_GAP + 30) / 2);
+        assert_eq!(n, y + 40 + ANSWERS_GAP);
     }
 
     #[test]

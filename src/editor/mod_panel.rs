@@ -171,6 +171,30 @@ fn widget_ui(ui: &Ui, widget: &Widget) -> Option<(u32, PageValue)> {
             }
             None
         }
+        Widget::Ask {
+            token,
+            label,
+            question,
+        } => {
+            // A button; a small popup asks the question.
+            if ui.button(label) {
+                ui.open_popup(question);
+            }
+            let mut answer = None;
+            ui.popup(question, || {
+                ui.text(question);
+                if ui.button("Yes") {
+                    answer = Some((*token, PageValue::Bool(true)));
+                    ui.close_current_popup();
+                }
+                ui.same_line();
+                if ui.button("No") {
+                    answer = Some((*token, PageValue::Bool(false)));
+                    ui.close_current_popup();
+                }
+            });
+            answer
+        }
         Widget::Button { token, label } => ui.button(label).then_some((*token, PageValue::None)),
         Widget::State { .. } => None,
         Widget::Heading(text) => {

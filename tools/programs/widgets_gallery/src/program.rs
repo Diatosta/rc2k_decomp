@@ -22,6 +22,7 @@ const CHOICE: u32 = 2;
 const NUMBER: u32 = 3;
 const BUTTON: u32 = 4;
 const NAME: u32 = 5;
+const RESET: u32 = 6;
 const LIST: u32 = 10;
 const TABLE: u32 = 100;
 
@@ -135,6 +136,11 @@ fn page() -> Page {
                 text: DRIVER.with_borrow(|name| name.clone()),
                 max: 12,
             },
+            Widget::Ask {
+                token: RESET,
+                label: "text:reset".to_owned(),
+                question: "text:reset_question".to_owned(),
+            },
             Widget::Gauge {
                 label: "text:damage".to_owned(),
                 value: LAPS.get() * 10,
@@ -208,6 +214,7 @@ fn event(input: &[u8]) -> Result<Vec<u8>, Failure> {
         (TOGGLE, PageValue::Bool(on)) => ON.set(on),
         (CHOICE, PageValue::Index(n)) => CHOSEN.set(n),
         (NUMBER, PageValue::Int(n)) => LAPS.set(n),
+        (RESET, PageValue::Bool(true)) => LAPS.set(3),
         (NAME, PageValue::Text(text)) => DRIVER.with_borrow_mut(|name| *name = text),
         (token, _) if token > LIST => PICKED.set(token),
         _ => {}

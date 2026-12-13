@@ -412,6 +412,7 @@ A program makes its pages when the game asks (`page.build`, given the page's num
 | `Slider` | `token`, `label`, `min`, `max`, `step`, `value` (whole numbers, `min` below `max`) |
 | `Button` | `token`, `label` |
 | `Entry` | `token`, `label`, `text`, `max` (1 to 24 characters; `text` no longer than `max`): a text the player types |
+| `Ask` | `token`, `label`, `question`: a row that asks a yes or no question when picked |
 | `Divider` | no fields: ends the page's header (at most one to a page) |
 | `Fact` | `label`, `value`: a line that cannot be changed |
 | `Heading` | a line of text in the game's heading style, over the rows that follow |
@@ -477,6 +478,7 @@ can be worked.
 | `Slider` | label on the left; on the right a bar as the game's own sliders (the volume page's, the service area's setup bars) filled to the value's place between `min` and `max`, and the number beside it | right: up one `step`, left: down one, held at `min` and `max` (`PageValue::Int`); Enter does nothing |
 | `Choice` | with a `label`: the label, and the selected option on the right; without: the selected option and "n/m" | Enter and right: the next option, left: the one before, round the ends (`PageValue::Index`) |
 | `Entry` | label on the left, the text on the right | Enter starts the typing: the text with a `_` after it, characters typed (up to `max`; the game's own name fields' keys: Backspace takes one off, Delete clears, Escape gives up, a controller's on-screen keyboard as in the name fields); Enter ends it and tells the program the text (`PageValue::Text`) |
+| `Ask` | label on the left | Enter puts the question in place of the rows (in the heading font, with the game's "yes" and "no" side by side, no chosen to begin with); left or up chooses yes, right or down no, Enter answers with the one chosen, the first key of the game's yes or no word answers at once, Escape answers no; the answer is told to the program (`PageValue::Bool`) |
 | `Heading` | its text in the game's box-text font | none: the moves pass it |
 | `Gauge` | label on the left, the bar of the sound page's volumes on the right | none: the moves pass it |
 | `Table` | a head row (small font), then a row of cells for each table row (flags and car pictures where the columns say so); a highlighted row in the font of the player's own row in the game's best-times pages | Enter picks a row that has a token (`PageValue::Index`, its place in the table); the others are passed |

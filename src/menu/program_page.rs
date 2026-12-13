@@ -41,6 +41,8 @@ struct Open {
     screen: usize,
     /// The text entry being typed into, when there is one.
     editing: Option<Editing>,
+    /// The yes or no question being asked, when there is one.
+    asking: Option<Asking>,
 }
 
 static OPEN: Mutex<Option<Open>> = Mutex::new(None);
@@ -77,6 +79,8 @@ pub struct View {
     pub rows: Vec<Row>,
     pub screen: usize,
     pub screens: usize,
+    /// The question being asked and whether yes is the answer chosen.
+    pub asking: Option<(String, bool)>,
 }
 
 pub fn view() -> Option<View> {
@@ -99,6 +103,7 @@ pub fn view() -> Option<View> {
             .collect(),
         screen: open.screen,
         screens: screens(open.rows.len(), open.header),
+        asking: open.asking.as_ref().map(|a| (a.question.clone(), a.yes)),
     })
 }
 
@@ -123,6 +128,7 @@ pub(super) fn open(
         header: 0,
         screen: 0,
         editing: None,
+        asking: None,
     };
     if !rebuild(o, &mut next) {
         log(&format!("{mod_id}: its page {page} did not open"));
@@ -208,7 +214,7 @@ fn keep_highlight(o: Owners<'static>) {
 
 /// Enter on the row slot `slot` of the screen: the row's widget is worked as Enter does it.
 pub(super) fn choose(o: Owners<'static>, slot: u8) -> Result<(), Refused> {
-    if begin_typing(slot) {
+    if begin_typing(slot) || begin_asking(slot) {
         return Ok(());
     }
     work(o, slot, Row::pick)
@@ -299,11 +305,87 @@ fn begin_typing(slot: u8) -> bool {
     true
 }
 
-/// Whether a text entry is being typed into: the page's keys are the typing's.
+/// A yes or no question asked on an ask row.
+struct Asking {
+    token: u32,
+    question: String,
+    /// Whether the answer chosen is yes (it starts as no).
+    yes: bool,
+}
+
+/// Enter on the row in `slot`, when it is an ask row: its question is put to the player.
+fn begin_asking(slot: u8) -> bool {
+    let mut guard = open_page();
+    let Some(open) = guard.as_mut() else {
+        return false;
+    };
+    let Some(at) = screen_rows(open.screen, open.rows.len(), open.header)
+        .get(usize::from(slot))
+        .copied()
+    else {
+        return false;
+    };
+    let Some((token, question)) = open.rows.get(at).and_then(Row::question) else {
+        return false;
+    };
+    open.asking = Some(Asking {
+        token,
+        question: question.to_owned(),
+        yes: false,
+    });
+    true
+}
+
+/// One frame of a question: left and up choose yes, right and down no (the game's two buttons
+/// side by side), Enter answers with the one chosen, the key of the game's yes word and of its no
+/// word answer at once, Escape answers no. What the program is told is `PageValue::Bool`.
+fn ask_frame(o: Owners<'static>, input: &crate::input::owner::Input) -> Result<(), Refused> {
+    use rc2k_core::input::key_meaning::KeyMeaning;
+    let key = crate::input::take_key::take_key(input);
+    let answer = {
+        let mut guard = open_page();
+        let Some(asking) = guard.as_mut().and_then(|open| open.asking.as_mut()) else {
+            return Ok(());
+        };
+        match KeyMeaning::of(key) {
+            KeyMeaning::Left | KeyMeaning::Up => {
+                asking.yes = true;
+                None
+            }
+            KeyMeaning::Right | KeyMeaning::Down => {
+                asking.yes = false;
+                None
+            }
+            KeyMeaning::Enter => Some(asking.yes),
+            KeyMeaning::Escape => Some(false),
+            KeyMeaning::Delete | KeyMeaning::Backspace | KeyMeaning::Digit | KeyMeaning::Other => {
+                match crate::input::yes_no_key::answer_for_key(
+                    o.string_owners(),
+                    input,
+                    u32::from(key),
+                )? {
+                    crate::input::yes_no_key::YES => Some(true),
+                    crate::input::yes_no_key::NO => Some(false),
+                    _ => None,
+                }
+            }
+        }
+        .map(|yes| (asking.token, yes))
+    };
+    if let Some((token, yes)) = answer {
+        if let Some(open) = open_page().as_mut() {
+            open.asking = None;
+        }
+        tell(o, (token, PageValue::Bool(yes)))?;
+    }
+    Ok(())
+}
+
+/// Whether a text entry is being typed into or a question asked: the page's keys are theirs.
 pub fn typing() -> bool {
     open_page()
         .as_ref()
-        .is_some_and(|open| open.editing.is_some())
+        .is_some_and(|open| open.editing.is_some() || open.asking.is_some())
 }
 
 /// One frame of the typing: the characters typed are added (the game's name fields' limits:
@@ -316,6 +398,13 @@ pub(super) fn type_frame(
     use rc2k_core::menu::text_entry::{Key, key};
     if !typing() {
         return Ok(false);
+    }
+    if open_page()
+        .as_ref()
+        .is_some_and(|open| open.asking.is_some())
+    {
+        ask_frame(o, input)?;
+        return Ok(true);
     }
     let typed = crate::input::typed_text::take();
     let pressed = key(crate::input::take_key::take_key(input));

@@ -188,6 +188,8 @@ pub mod interface {
     pub const OUT_WIDGET_STATE: u16 = 0x029F;
     /// A line of text the player types: a label and the text, as the game's name fields show one.
     pub const OUT_WIDGET_ENTRY: u16 = 0x029B;
+    /// A row that asks a yes or no question when picked, as the game's own questions are asked.
+    pub const OUT_WIDGET_ASK: u16 = 0x02A9;
     /// A bar with a marker, worked with the left and right keys: a number as the game's setup bars
     /// show one.
     pub const OUT_WIDGET_SLIDER: u16 = 0x028F;
@@ -254,6 +256,7 @@ pub mod interface {
         OUT_WIDGET_TABLE,
         OUT_WIDGET_STATE,
         OUT_WIDGET_ENTRY,
+        OUT_WIDGET_ASK,
         OUT_WIDGET_SLIDER,
         OUT_WIDGET_DIVIDER,
     ];

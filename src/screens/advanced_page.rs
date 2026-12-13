@@ -513,8 +513,14 @@ fn draw_program_page(
         PAGE_HEAD_RIGHT, PAGE_TITLE_ROOM, advanced_notes_below, page_head, program_page_lines,
     };
     let own = |n: u32| own_text(o.strings, n);
+    // A question takes the rows' place while it is asked.
+    let shown_rows: &[rc2k_core::programs::interface::page_rows::Row] = if view.asking.is_some() {
+        &[]
+    } else {
+        &view.rows
+    };
     for slot in 0..ROW_SLOTS {
-        let row = view.rows.get(slot);
+        let row = shown_rows.get(slot);
         let look = Look {
             string: id::BLANK,
             passed_over: row.is_none_or(Row::is_static),
@@ -529,7 +535,8 @@ fn draw_program_page(
                 | Act::Choice { .. }
                 | Act::Number { .. }
                 | Act::Slider { .. }
-                | Act::Entry { .. },
+                | Act::Entry { .. }
+                | Act::Ask { .. },
             ) => ItemSprite::Sprite(SETTING_SPRITE),
         };
         let item = crate::menu::item_at::item_at(o.menus, 2 + slot as u32)?;
@@ -543,8 +550,7 @@ fn draw_program_page(
     let mut measure = |font: crate::gfx::typefaces::FontId, bytes: &[u8]| -> i32 {
         crate::text::measure_text::text_width(font, bytes, canvas)
     };
-    let lines: Vec<PageLine> = view
-        .rows
+    let lines: Vec<PageLine> = shown_rows
         .iter()
         .map(|row| page_line(row, &own, &mut measure))
         .collect();
@@ -588,10 +594,34 @@ fn draw_program_page(
         Some(help) if !help.is_empty() => vec![crate::files::ansi_bytes(help)],
         _ => vec![own(id::PAGE_HELP)],
     };
-    let under = view.rows.len().saturating_sub(NOTES_BASE_ROWS);
+    let under = shown_rows.len().saturating_sub(NOTES_BASE_ROWS);
+    // The question's texts and where each starts.
+    let asked = view.asking.as_ref().map(|(question, yes)| {
+        let question = crate::files::ansi_bytes(question);
+        let (yes_text, no_text) = (own(id::YES), own(id::NO));
+        let mut wide =
+            |font, text: &[u8]| crate::text::measure_text::text_width(font, text, canvas);
+        let places = rc2k_core::screens::settings_pages::question_places(
+            wide(crate::gfx::typefaces::fonts::BOX_TEXT, &question),
+            wide(crate::gfx::typefaces::fonts::LIST, &yes_text),
+            wide(crate::gfx::typefaces::fonts::LIST, &no_text),
+        );
+        (question, yes_text, no_text, places, *yes)
+    });
     let mut screen = SettingsScreen::new(canvas, o);
     page_head(&mut screen, (&title.0, title.1), (&by.0, by.1))?;
     program_page_lines(&mut screen, &lines)?;
+    if let Some((question, yes_text, no_text, (q, y, n), yes)) = &asked {
+        rc2k_core::screens::settings_pages::program_page_question(
+            &mut screen,
+            &rc2k_core::screens::settings_pages::PageQuestion {
+                question: (question, *q),
+                yes: (yes_text, *y),
+                no: (no_text, *n),
+                yes_chosen: *yes,
+            },
+        )?;
+    }
     advanced_notes_below(&mut screen, &notes, under)?;
     Ok(())
 }

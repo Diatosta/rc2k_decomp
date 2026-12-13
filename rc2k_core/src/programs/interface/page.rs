@@ -74,6 +74,7 @@ fn check_states(widgets: &[Widget]) -> Result<(), Refusal> {
             | Widget::Number { token, .. }
             | Widget::Slider { token, .. }
             | Widget::Entry { token, .. }
+            | Widget::Ask { token, .. }
             | Widget::Button { token, .. } => {
                 known.insert(*token);
             }
@@ -217,6 +218,15 @@ fn check_widget(
                     "has an entry of at most {max} characters (1 to {MAX_ENTRY_CHARS}) holding more or fewer than it may"
                 )));
             }
+        }
+        Widget::Ask {
+            token: t,
+            label,
+            question,
+        } => {
+            token(*t)?;
+            budget.label("ask label", label, false)?;
+            budget.label("question", question, false)?;
         }
         Widget::Divider => {
             if *dividers > 0 {
@@ -592,6 +602,18 @@ mod tests {
     fn table_rows_count_as_list_items() {
         let many: Vec<TableRow> = (0..=MAX_LIST_ITEMS as u32).map(|n| row(n + 1000)).collect();
         assert!(decode_page(&bytes(&page(vec![table(many)]))).is_err());
+    }
+
+    #[test]
+    fn an_ask_has_a_question_and_a_token_of_its_own() {
+        let ask = |question: &str, token| Widget::Ask {
+            token,
+            label: "Reset".into(),
+            question: question.into(),
+        };
+        assert!(decode_page(&bytes(&page(vec![ask("Sure?", 1)]))).is_ok());
+        assert!(decode_page(&bytes(&page(vec![ask("", 1)]))).is_err());
+        assert!(decode_page(&bytes(&page(vec![ask("Sure?", 1), ask("Again?", 1)]))).is_err());
     }
 
     #[test]

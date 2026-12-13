@@ -17,7 +17,7 @@ pub const THIRD: u32 = 2;
 
 /// The answer a key gives: the key is in the key word's low byte, and 0 as a whole means no
 /// key.
-pub(super) fn answer_for_key(
+pub(crate) fn answer_for_key(
     so: StringOwners<'_>,
     input: &crate::input::owner::Input,
     key_word: u32,

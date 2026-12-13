@@ -96,6 +96,11 @@ pub enum Act {
         step: i32,
         value: i32,
     },
+    /// A question asked when the row is picked (`Row::question`); the answer is the event.
+    Ask {
+        token: u32,
+        question: String,
+    },
     /// A text the player types: Enter starts the typing (`Row::entry`).
     Entry {
         token: u32,
@@ -178,7 +183,8 @@ impl Act {
             | Act::Choice { token, .. }
             | Act::Number { token, .. }
             | Act::Slider { token, .. }
-            | Act::Entry { token, .. } => token,
+            | Act::Entry { token, .. }
+            | Act::Ask { token, .. } => token,
         }
     }
 }
@@ -218,7 +224,15 @@ impl Row {
                     nudged(value, step, true, min, max)
                 }),
             )),
-            Act::Slider { .. } | Act::Entry { .. } => None,
+            Act::Slider { .. } | Act::Entry { .. } | Act::Ask { .. } => None,
+        }
+    }
+
+    /// The row's question, when it is one that can be asked: its token and the question.
+    pub fn question(&self) -> Option<(u32, &str)> {
+        match &self.act {
+            Act::Ask { token, question } if self.enabled => Some((*token, question)),
+            _ => None,
         }
     }
 
@@ -338,6 +352,21 @@ fn widget_rows(widgets: &[Widget], room: i32, width: &dyn Fn(&str) -> i32) -> Ve
     for widget in widgets {
         match widget {
             Widget::Divider => {}
+            Widget::Ask {
+                token,
+                label,
+                question,
+            } => rows.push(Row {
+                look: Look::Plain,
+                shown: Shown::default(),
+                left: label.clone(),
+                right: String::new(),
+                act: Act::Ask {
+                    token: *token,
+                    question: question.clone(),
+                },
+                enabled: true,
+            }),
             Widget::Entry {
                 token,
                 label,
@@ -897,6 +926,27 @@ mod tests {
         assert_eq!(spans[1].0 - spans[0].1, 8);
         assert!(spans[0].1 - spans[0].0 > 2 * (spans[1].1 - spans[1].0));
         assert!(column_spans(&[], 0, 100, 4).is_empty());
+    }
+
+    #[test]
+    fn an_ask_is_a_row_that_holds_its_question_and_is_not_picked() {
+        let wide = |t: &str| t.chars().count() as i32;
+        let page = Page {
+            title: "t".into(),
+            widgets: vec![Widget::Ask {
+                token: 8,
+                label: "Reset".into(),
+                question: "Reset the laps?".into(),
+            }],
+        };
+        let mut rows = rows(&page, 40, &wide);
+        assert_eq!(rows[0].left, "Reset");
+        assert_eq!(rows[0].question(), Some((8, "Reset the laps?")));
+        assert_eq!(rows[0].pick(), None);
+        assert_eq!(rows[0].step(true), None);
+        assert!(!rows[0].is_static());
+        rows[0].enabled = false;
+        assert_eq!(rows[0].question(), None);
     }
 
     #[test]

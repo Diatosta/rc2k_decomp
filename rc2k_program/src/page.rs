@@ -104,6 +104,13 @@ pub enum Widget {
         text: String,
         max: u8,
     },
+    /// A row that asks a yes or no question when picked, in a box over the page as the game's own
+    /// questions are asked; the answer is told to the program (`PageValue::Bool`). Escape answers no.
+    Ask {
+        token: u32,
+        label: String,
+        question: String,
+    },
     /// Ends the page's header: the widgets before it (at most one divider to a page) are shown on
     /// every screen of a page too long for one, the rest are shared among the screens. It shows
     /// nothing itself.
@@ -248,6 +255,7 @@ impl Widget {
             Widget::Slider { .. } => tag::OUT_WIDGET_SLIDER,
             Widget::Divider => tag::OUT_WIDGET_DIVIDER,
             Widget::Entry { .. } => tag::OUT_WIDGET_ENTRY,
+            Widget::Ask { .. } => tag::OUT_WIDGET_ASK,
         }
     }
 
@@ -379,6 +387,13 @@ impl Widget {
             } => {
                 out.u32(*token).text(label).text(text).u8(*max);
             }
+            Widget::Ask {
+                token,
+                label,
+                question,
+            } => {
+                out.u32(*token).text(label).text(question);
+            }
         }
     }
 
@@ -480,6 +495,11 @@ impl Widget {
                 max: f.i32()?,
                 step: f.i32()?,
                 value: f.i32()?,
+            },
+            tag::OUT_WIDGET_ASK => Widget::Ask {
+                token: f.u32()?,
+                label: String::from(f.text()?),
+                question: String::from(f.text()?),
             },
             tag::OUT_WIDGET_DIVIDER => Widget::Divider,
             tag::OUT_WIDGET_ENTRY => Widget::Entry {
@@ -646,6 +666,11 @@ pub(crate) mod tests {
                 value: 70,
             },
             Widget::Divider,
+            Widget::Ask {
+                token: 11,
+                label: "Reset".into(),
+                question: "Reset the laps?".into(),
+            },
             Widget::Entry {
                 token: 9,
                 label: "Name".into(),
