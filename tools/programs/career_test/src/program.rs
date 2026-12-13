@@ -71,6 +71,8 @@ const PART_AT: u32 = 400;
 const SETUP_AT: u32 = 500;
 /// The first token past the setups.
 const EVENT_END: u32 = 600;
+/// The tyre's place among the setups.
+const TYRE_SETUP: usize = 1;
 
 thread_local! {
     static CATALOG: RefCell<Option<Catalog>> = const { RefCell::new(None) };
@@ -584,14 +586,24 @@ fn service_page(career: &Career) -> Page {
                 &rules::SETUP_PRICE.map(|p| p.to_string()).join("/"),
             ));
             for (k, most) in SETUP_MOST.into_iter().enumerate() {
-                widgets.push(Widget::Number {
-                    token: SETUP_AT + k as u32,
-                    label: format!("text:setup_{k}"),
-                    min: 0,
-                    max: most as i32,
-                    step: 1,
-                    value: service.setups[k] as i32,
-                    decimals: 0,
+                let token = SETUP_AT + k as u32;
+                // The tyre is told by its name (the game's six), not a number.
+                widgets.push(if k == TYRE_SETUP {
+                    Widget::Choice {
+                        token,
+                        options: (0..=most).map(|t| format!("text:tyre_{t}")).collect(),
+                        selected: service.setups[k],
+                    }
+                } else {
+                    Widget::Number {
+                        token,
+                        label: format!("text:setup_{k}"),
+                        min: 0,
+                        max: most as i32,
+                        step: 1,
+                        value: service.setups[k] as i32,
+                        decimals: 0,
+                    }
                 });
             }
         }
@@ -680,6 +692,7 @@ fn event(input: &[u8]) -> Result<Vec<u8>, Failure> {
         (SETUP_AT..EVENT_END, Some(career)) => {
             let value = match change.value {
                 PageValue::Int(value) => u32::try_from(value).unwrap_or(0),
+                PageValue::Index(value) => value,
                 _ => 0,
             };
             set_setup(career, (token - SETUP_AT) as usize, value)?
