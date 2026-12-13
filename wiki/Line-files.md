@@ -88,7 +88,7 @@ for the bits. Every key below named *look* is such a table.
 
 | Key | Range | Default | Meaning |
 | --- | --- | --- | --- |
-| `width` | 1000 to 30 000 | needed | The water's width. |
+| `width` | 300 to 30 000 | needed | The water's width (the bed's sides slope, so the width is at least twice the depth plus 100). |
 | `depth` | 100 to 3000 | needed | How far the bed lies below the water. |
 | `bank` | 0 to 30 000 | needed | The bank each side, from the water's edge to the ground; the narrower, the steeper (0 is an upright side). |
 | `sink` | 50 to 2000 | needed | How far the water lies below the lowest ground beside it. |

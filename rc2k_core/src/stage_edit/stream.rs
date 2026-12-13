@@ -38,7 +38,7 @@ use std::collections::{HashMap, HashSet};
 /// Millimetres in a metre.
 const MM: f64 = 1000.0;
 /// The widths of the water, in millimetres.
-pub const WIDTHS: std::ops::RangeInclusive<i32> = 1000..=30_000;
+pub const WIDTHS: std::ops::RangeInclusive<i32> = 300..=30_000;
 /// The depths of the bed below the water's level, in millimetres.
 pub const DEPTHS: std::ops::RangeInclusive<i32> = 100..=3000;
 /// The widths of the bank from the water's edge to where it meets the ground, in millimetres (none
@@ -49,7 +49,7 @@ pub const SINKS: std::ops::RangeInclusive<i32> = 50..=2000;
 /// How far across the bed's side runs for each metre it drops.
 pub const BED_SLOPE: f64 = 1.0;
 /// The least width of flat bed left between the two sides, in metres.
-const LEAST_BED: f64 = 0.5;
+const LEAST_BED: f64 = 0.1;
 /// The depth of water, in metres, below which none is laid (the bed lies as near as the depth buffer
 /// separates).
 const LEAST_WATER: f64 = 0.05;
@@ -127,7 +127,8 @@ impl Stream {
             return Some(why);
         }
         let need = 2.0 * f64::from(self.depth) / MM * BED_SLOPE + LEAST_BED;
-        if f64::from(self.width) / MM < need {
+        // Compared in whole millimetres: the least width is a width a player can type.
+        if f64::from(self.width.max(0)) < (need * MM).round() {
             return Some(format!(
                 "{label}: the water is {:.1} m wide but a bed {:.1} m deep needs {need:.1} m (its sides slope), widen it or make it shallower",
                 f64::from(self.width) / MM,
@@ -1642,6 +1643,29 @@ mod tests {
                 "bank {bank}: {upright} upright faces"
             );
         }
+    }
+
+    #[test]
+    fn a_stream_may_be_as_thin_as_its_bed_allows() {
+        let image = grid(12);
+        let mut line = stream_line(&[(5.0, 60.0), (115.0, 60.0)]);
+        let mut stream = settings(&line);
+        stream.width = 300;
+        stream.bank = 0;
+        stream.depth = 100;
+        line.spec = Spec::Stream(stream);
+        assert_eq!(stream.problem(&line.label()), None);
+        lay(&image, &line, &[]).expect("a thin stream is built");
+        // A bed whose sloping sides would leave no room is refused with the numbers.
+        stream.depth = 250;
+        line.spec = Spec::Stream(stream);
+        let why = lay(&image, &line, &[]).unwrap_err().0;
+        assert!(
+            why.contains("0.3 m wide") && why.contains("needs 0.6"),
+            "{why}"
+        );
+        stream.width = 299;
+        assert!(stream.limit_problem(&line.label()).is_some());
     }
 
     #[test]
