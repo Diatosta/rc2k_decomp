@@ -1110,6 +1110,11 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
             "the stage's {} line(s) were opened: they can be edited and applied again",
             editor.session.list().lines.len()
         );
+        if let Some(missing) = super::lines::missing_textures(&editor) {
+            crate::program_log::log(&format!("editor: {missing}"));
+            editor.refuse(missing);
+            editor.keep_message = true;
+        }
     } else if let Some(note) = lines_note {
         crate::program_log::log(&format!("editor: {note}"));
         editor.message = note;
@@ -2547,16 +2552,36 @@ fn editor_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
 /// What the picture is, the stage's own pictures decide: a kind whose picture this stage does not
 /// load shows nothing.
 pub(super) fn add_texture(editor: &mut Editor, from: u32, texture: u32) -> bool {
-    let (message, added) = match try_add_texture(editor, from, texture) {
-        Ok(done) => (done, true),
-        Err(why) => (format!("not added: {why}"), false),
+    match bring_texture(editor, from, texture) {
+        Some(number) => {
+            // A texture the player asked for is chosen as a clicked one is: new faces are made
+            // with it too.
+            editor.chosen_texture = Some(number as u16);
+            editor.new_look.texture = number as u16;
+            true
+        }
+        None => false,
+    }
+}
+
+/// `add_texture` for a texture the editor itself needs (a new sidewalk's pictures): the table
+/// gets it, but the texture the player chose, and the look new faces are made with, stay as they
+/// were. The number it has is given.
+pub(super) fn bring_texture(editor: &mut Editor, from: u32, texture: u32) -> Option<usize> {
+    let (message, number) = match try_add_texture(editor, from, texture) {
+        Ok((done, number)) => (done, Some(number)),
+        Err(why) => (format!("not added: {why}"), None),
     };
     editor.message = message;
     crate::program_log::log(&format!("editor: {}", editor.message));
-    added
+    number
 }
 
-fn try_add_texture(editor: &mut Editor, from: u32, texture: u32) -> Result<String, String> {
+fn try_add_texture(
+    editor: &mut Editor,
+    from: u32,
+    texture: u32,
+) -> Result<(String, usize), String> {
     use rc2k_core::race::extended_course::{ExtraTexture, Traits};
     if !(1..BYTE_TEXTURES as u32).contains(&texture) {
         return Err(format!(
@@ -2644,18 +2669,18 @@ fn try_add_texture(editor: &mut Editor, from: u32, texture: u32) -> Result<Strin
     // The scene is made again with the table: the texture's record is made when the stage loads,
     // and its picture is listed with the stage's.
     editor.reload = true;
-    // An added texture is chosen as a clicked one is: new faces are made with it too.
-    editor.chosen_texture = Some(number as u16);
-    editor.new_look.texture = number as u16;
-    Ok(format!(
-        "texture {number} added: the kind of stage {}'s texture {texture}{} (the scene is made again; its picture is loaded \
-         with the stage)",
-        super::words::stage(from),
-        if speed != 0 {
-            " with its animation and its frames"
-        } else {
-            ""
-        }
+    Ok((
+        format!(
+            "texture {number} added: the kind of stage {}'s texture {texture}{} (the scene is made again; its picture is loaded \
+             with the stage)",
+            super::words::stage(from),
+            if speed != 0 {
+                " with its animation and its frames"
+            } else {
+                ""
+            }
+        ),
+        number,
     ))
 }
 

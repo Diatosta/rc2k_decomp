@@ -419,6 +419,16 @@ pub struct EditList {
 }
 
 impl EditList {
+    /// One more than the highest texture any of the lines names (0 when they name none): the
+    /// stage must list that many textures to be able to build them.
+    pub fn textures_named_by_lines(&self) -> usize {
+        self.lines
+            .iter()
+            .map(super::lines::Line::textures_named)
+            .max()
+            .unwrap_or(0)
+    }
+
     pub fn new(stage: u32) -> Self {
         Self {
             stage,

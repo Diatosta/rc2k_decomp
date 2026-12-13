@@ -425,7 +425,13 @@ pub(super) fn course_file(editor: &Editor) -> Result<Vec<u8>, String> {
     let extras = editor.extras_to_save()?;
     editor
         .image
-        .pack_keeping_file(|n, _| !removed.contains_key(&(n as u32)), &extras, false)
+        .pack_keeping_file_named(
+            |n, _| !removed.contains_key(&(n as u32)),
+            &extras,
+            false,
+            0,
+            editor.session.list().textures_named_by_lines(),
+        )
         .map(|packed| packed.file)
         .map_err(|e| e.0)
 }

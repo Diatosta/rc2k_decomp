@@ -67,13 +67,15 @@ pub fn make(
         .iter()
         .flat_map(|l| l.replaced.iter().copied())
         .collect();
-    let packed = image.pack_keeping_file(
+    let packed = image.pack_keeping_file_named(
         |n, _| {
             let n = n as u32;
             !owned.contains(&n) && (!list.removed.contains_key(&n) || cut.contains(&n))
         },
         extras,
         false,
+        0,
+        list.textures_named_by_lines(),
     )?;
     let kept = packed.faces.iter().flatten().count() as u32;
     let mut side = EditList::new(list.stage);
