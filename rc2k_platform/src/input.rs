@@ -127,6 +127,10 @@ pub fn editor_pad() -> Option<rc2k_core::stage_edit::pad::PadState> {
 
 /// A joystick has gone (SDL's event): the menus' gamepad of it closed.
 pub(super) fn pad_removed(id: SDL_JoystickID) {
+    log(&format!(
+        "platform: {} was removed",
+        sdl_input::joystick_name_for_id(id, "a joystick")
+    ));
     let mut pads = MENU_PADS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
