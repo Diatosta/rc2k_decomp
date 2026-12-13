@@ -536,6 +536,9 @@ pub struct Editor {
     /// The texture added by the next frame (a texture of the browser that the stage's table has
     /// not) is then put on the selected faces.
     pub put_after_add: bool,
+    /// The selected faces are made light shafts once the texture added by the next frame is in the
+    /// table.
+    pub shaft_after_add: bool,
     /// The texture browser's own state (the filter, the lists of favourites and collections).
     pub browser: super::browser::Browser,
     /// The camera is to be put before this face.
