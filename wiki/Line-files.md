@@ -46,6 +46,7 @@ them.
 | `corner` | kerb radius | none | A road's square junction corner (a T); not with `radius`, not on an end. |
 | `gap` | true / false | false | The line is cut before this point. |
 | `split` | true / false | false | The main road: a timed place here, besides the ones `split_every` makes. Not on an end. |
+| `attach` | `{ road, way }` | none | A road's first or last point only: attached to the road line `road` (its `id`) `way` millimetres along it. The point is put on that road's middle at its height there each time the lines change; the `x`, `z` and `height` are what it was last put at. |
 | `section` | a table, below | none | A road: the section that starts here. |
 | `ford` | a table, below | none | A road: a ford centred on the point. |
 

@@ -15,6 +15,7 @@ use super::lines::{Line, RoadMade, Spec};
 use super::lines_tie::retie;
 use super::look::Look;
 use super::new_stage::{self, FlatSpec, HEIGHT, RUN_OUT, RUN_UP};
+use super::road_attach;
 use super::road_carry::{self, Carried};
 use super::road_gates::{self, GateKit};
 use super::road_line::{self, Built, Road};
@@ -334,6 +335,7 @@ pub fn plan(
     if !has_laid && session.lines().iter().any(|l| l.built_from.is_some()) {
         return Err(NO_RECORD.to_owned());
     }
+    road_attach::resolve(&mut session.lines().to_vec()).map_err(|e| e.0)?;
     let (roads, waiting) = roads_to_lay(session.lines(), applied);
     let Some((main_line, road)) = main_road(&roads) else {
         return Err(NO_MAIN_ROAD.to_owned());

@@ -481,6 +481,10 @@ pub(super) fn missing_textures(editor: &Editor) -> Option<String> {
 
 /// Makes the lines `after` (one step).
 pub(super) fn set_lines(editor: &mut Editor, after: Vec<Line>) {
+    if let Some(why) = rc2k_core::stage_edit::road_attach::refusal(editor.session.lines(), &after) {
+        editor.refuse(why);
+        return;
+    }
     let did = editor.session.set_lines(&mut editor.image, after);
     said(editor, did, "");
 }
@@ -1223,6 +1227,17 @@ fn remove_current(editor: &mut Editor) {
         return;
     };
     editor.lines.selected.clear();
+    let hosted = editor.session.lines().iter().any(|o| {
+        o.id != id
+            && rc2k_core::stage_edit::road_attach::ends(o)
+                .iter()
+                .any(|(_, a)| a.road == id)
+    });
+    if hosted {
+        editor.lines.current = Some(id);
+        editor.refuse("not taken away: a road is attached to it, detach that road first");
+        return;
+    }
     let was_main = editor
         .session
         .line(id)
@@ -1518,6 +1533,7 @@ pub(super) fn actions(ui: &Ui, editor: &mut Editor) {
     if ui.button("Take the line away") {
         remove_current(editor);
     }
+    super::lines_attach_ui::buttons(ui, editor, &line);
     super::lines_join_ui::buttons(ui, editor, &line);
     // The status keeps a place of two lines, so that nothing below it moves when it changes; the
     // whole of a longer text is in its hover.

@@ -2096,6 +2096,45 @@ pub fn tie_roads(roads: &[(&Line, Road)]) -> Result<Vec<TieRoad>, EditError> {
         .collect())
 }
 
+/// Where a road line's middle is `way` metres along it and its height there: the place in metres
+/// and the height in the measure of the points' heights, and the road's length. The road alone is
+/// worked out (no junction), so it is what a road attached to it can be put on whatever the
+/// junctions say.
+pub fn place_at(line: &Line, road: Road, way: f64) -> Result<(V2, f64, f64), EditError> {
+    let preps = preps_of(&[(line, road)], &RoadWork::new())?;
+    let prep = &preps[0];
+    let way = way.clamp(0.0, prep.length);
+    Ok((prep.centre.at(way), prep.profile.at(way), prep.length))
+}
+
+/// The way along a road line's middle nearest to `at` (metres) and how far the middle is from it,
+/// found every half metre and then closed in on (the road alone, as `place_at`).
+pub fn nearest_way(line: &Line, road: Road, at: V2) -> Result<(f64, f64), EditError> {
+    let preps = preps_of(&[(line, road)], &RoadWork::new())?;
+    let prep = &preps[0];
+    let steps = (prep.length / 0.5).ceil().max(1.0) as usize;
+    let near = |w: f64| dist(prep.centre.at(w.clamp(0.0, prep.length)), at);
+    let mut best = (0.0, near(0.0));
+    for k in 1..=steps {
+        let w = (k as f64 * 0.5).min(prep.length);
+        let d = near(w);
+        if d < best.1 {
+            best = (w, d);
+        }
+    }
+    let mut span = 0.5;
+    while span > 1.0e-4 {
+        for w in [best.0 - span, best.0 + span] {
+            let d = near(w);
+            if d < best.1 {
+                best = (w.clamp(0.0, prep.length), d);
+            }
+        }
+        span /= 2.0;
+    }
+    Ok(best)
+}
+
 /// The metres between two cross-sections of a secondary road, about (the main road's are its
 /// checkpoints').
 fn secondary_step(length: f64) -> f64 {
