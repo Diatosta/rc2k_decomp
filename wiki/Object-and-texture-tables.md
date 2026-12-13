@@ -64,7 +64,7 @@ game it is all zeros: cars take their texture coordinates from their object file
 | `0x10` | u32 | Copied into the game's texture table; not known. |
 | `0x14` | u32 | Copied into the game's texture table; not known. |
 | `0x18` | u8 | Copied into the game's texture table; not known. |
-| `0x20` | u32 | Copied into the game's texture table; not known. |
+| `0x20` | 4 × u8 | The surface under a car's wheel, for each of the texture's four quarters (the corners' order: top left, top right, bottom left, bottom right of the picture laid unturned; a face's turns and flips move the quarters with the picture). The low four bits are the kind: 0 none, 1 tarmac, 2 gravel, 3 mud, 4 snow, 5 water, 6 dust, 7 grass, 8 rough, 9 ice, 10 cattle grid, 11 thick snow, 12 snow gravel. The game also reads them to work out how much of a stage is on each kind of ground. A mod's picture sets them with `surface` in `assets.toml` ([Adding models and pictures](Adding-models-and-pictures#the-surface-of-a-picture)). |
 | `0x24` | u8 | A surface kind number. The game uses it to choose how a face's second texture is drawn, and when it works out how much of a stage is on each kind of ground. |
 | `0x25` | i8 | Mapping. 0: the corners above are used. Above 0: the texture is laid over the ground by position instead, repeating; the coordinates are the corner points' x and z shifted left by (value & 3) + 2 bits. Values below 0 also occur in the game's files; the corners are used as for 0. |
 | `0x26` | u8 | Copied into the game's texture table; not known. |
@@ -108,12 +108,12 @@ what they hold is not known.
 ## A made-up example
 
 A `TEXTINFO` record for a texture that fills the top left quarter of its sheet (pixels
-0 .. 127 each way), drawn plainly, surface kind 2:
+0 .. 127 each way), drawn plainly, gravel under the whole of it:
 
 ```
 00 00 00 00  00 7F 00 00  00 00 00 7F  00 7F 00 7F    corners (0,0) (127,0) (0,127) (127,127)
 00 00 00 00  00 00 00 00  00 00 00 00  00 00 00 00
-00 00 00 00  02 00 00 00  00 00 00 00  00 00 00 00    0x24: surface kind 2; 0x25: mapping 0
+02 02 02 02  00 00 00 00  00 00 00 00  00 00 00 00    0x20: gravel in every quarter; (0x24: 0)
 ... zeros to 0x80
 ```
 

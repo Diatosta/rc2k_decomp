@@ -905,6 +905,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         extras,
         picture_path: String::new(),
         add_picture: None,
+        add_says: Default::default(),
         picture_op: None,
         picture_mirror: [super::item_panel::Stand::Off; 2],
         picture_why: Vec::new(),
@@ -2651,8 +2652,13 @@ fn try_add_texture(editor: &mut Editor, from: u32, texture: u32) -> Result<Strin
 /// The picture file `path` (a PCX or a PNG) added to a stage of a mod as a texture of its own: the
 /// picture is made a PCX in the stage's folder, the texture takes the look (surface) of the one
 /// chosen in the list, and the scene is made again to show it.
-fn add_picture(race: &Race, editor: &mut Editor, path: &str) -> bool {
-    let (message, added) = match try_add_picture(race, editor, path) {
+fn add_picture(
+    race: &Race,
+    editor: &mut Editor,
+    path: &str,
+    says: rc2k_core::mods::picture_surface::Says,
+) -> bool {
+    let (message, added) = match try_add_picture(race, editor, path, says) {
         Ok(done) => (done, true),
         Err(why) => (format!("not added: {why}"), false),
     };
@@ -2661,7 +2667,12 @@ fn add_picture(race: &Race, editor: &mut Editor, path: &str) -> bool {
     added
 }
 
-fn try_add_picture(race: &Race, editor: &mut Editor, path: &str) -> Result<String, String> {
+fn try_add_picture(
+    race: &Race,
+    editor: &mut Editor,
+    path: &str,
+    says: rc2k_core::mods::picture_surface::Says,
+) -> Result<String, String> {
     use rc2k_core::mods::stage as mod_stage;
     use rc2k_core::race::extended_course::{ExtraTexture, RECORD_BYTES, Traits};
     let Target::Stage(stage) = &editor.target else {
@@ -2692,6 +2703,7 @@ fn try_add_picture(race: &Race, editor: &mut Editor, path: &str) -> Result<Strin
     // The picture's one texture: the whole picture, laid on a face as the chosen texture is.
     let (width, height) = rc2k_core::stage_edit::picture::size_of(&pcx);
     let mut record = Box::new(template);
+    says.lay_over(&mut record[..]);
     let (u, v) = (width * 256 - 1, height * 256 - 1);
     for (k, value) in [0, 0, u, 0, 0, v, u, v].into_iter().enumerate() {
         record[2 * k..2 * k + 2].copy_from_slice(&(value as u16).to_le_bytes());
@@ -2709,7 +2721,11 @@ fn try_add_picture(race: &Race, editor: &mut Editor, path: &str) -> Result<Strin
     editor.new_look.texture = new_number as u16;
     Ok(format!(
         "texture {new_number} added: your picture (a {width} x {height} PCX in the stage's folder, picture {number}), \
-         like texture {chosen} (the scene is made again)"
+         like texture {chosen}{} (the scene is made again)",
+        match says.describe() {
+            d if d.is_empty() => String::new(),
+            d => format!(" ({d}, as the mod says)"),
+        }
     ))
 }
 
@@ -2846,8 +2862,9 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             if let Some((from, texture)) = editor.add_texture.take() {
                 added = add_texture(editor, from, texture);
             }
+            let says = std::mem::take(&mut editor.add_says);
             if let Some(path) = editor.add_picture.take() {
-                added = add_picture(race, editor, &path);
+                added = add_picture(race, editor, &path, says);
             }
             if let Some(op) = editor.picture_op.take() {
                 super::picture_ui::apply(race, editor, op);

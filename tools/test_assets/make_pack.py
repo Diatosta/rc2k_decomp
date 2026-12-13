@@ -178,7 +178,14 @@ def main():
     bpy.ops.object.select_all(action="DESELECT")
     for obj in objects:
         obj.select_set(True)
-    bpy.ops.export_scene.rc2k_assets(filepath=os.path.join(folder, "assets.toml"))
+    listing = os.path.join(folder, "assets.toml")
+    bpy.ops.export_scene.rc2k_assets(filepath=listing)
+    # The stripes say what a car drives on where they are laid (the exporter does not write it).
+    with open(listing) as f:
+        text = f.read()
+    text = text.replace('name = "stripes"\ntitle = "stripes"\n', 'name = "stripes"\ntitle = "stripes"\nsurface = "gravel"\n')
+    with open(listing, "w") as f:
+        f.write(text)
 
 
 main()
