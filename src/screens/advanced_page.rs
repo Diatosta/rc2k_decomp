@@ -332,6 +332,7 @@ fn draw_mods(
             crate::mods::Status::Off => own(id::OFF),
             crate::mods::Status::Refused(_) => own(id::MODS_REFUSED),
             crate::mods::Status::Missing => own(id::MODS_MISSING),
+            crate::mods::Status::SafeMode => own(id::MODS_SAFE),
         };
         // The list says one thing and the set in force another until the game being played ends: a star (the help
         // line says what it means).
@@ -635,6 +636,7 @@ fn state_text(o: crate::owners::Owners<'static>, status: &crate::mods::Status) -
         crate::mods::Status::Off => own(id::OFF),
         crate::mods::Status::Refused(_) => own(id::MODS_REFUSED),
         crate::mods::Status::Missing => own(id::MODS_MISSING),
+        crate::mods::Status::SafeMode => own(id::MODS_SAFE),
     }
 }
 

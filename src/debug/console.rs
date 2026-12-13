@@ -14,6 +14,7 @@ fn state(row: &Row) -> &'static str {
         Status::Off => "off",
         Status::Refused(_) => "refused",
         Status::Missing => "folder missing",
+        Status::SafeMode => "off in safe mode",
     }
 }
 

@@ -444,6 +444,15 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
     if !WANTED.swap(false, Ordering::Relaxed) {
         return Ok(false);
     }
+    // The editor makes and tests mods, and a mod's course is read through them: not in safe mode.
+    if crate::mods::safe_mode() {
+        PROGRAM
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        crate::mods::refuse_in_safe_mode();
+        return Ok(true);
+    }
     let asked = PROGRAM
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)

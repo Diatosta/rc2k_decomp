@@ -317,6 +317,12 @@ pub const SWITCHES: &[Switch] = &[
         Group::Machine,
     ),
     switch(
+        "--no-mods",
+        None,
+        "safe mode: start with no mod at all (none is read, loaded or played; the mods page shows the saved list switched off for this run and keeps it for the next start)",
+        Group::Machine,
+    ),
+    switch(
         "--mod-hud",
         None,
         "draw the mods' HUD in the video of --render-replay (without it the video has none, as it always had)",

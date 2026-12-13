@@ -53,6 +53,8 @@ pub enum Status {
     Off,
     /// Failed its checks (the reason): looked in by nothing, whatever the list says.
     Refused(String),
+    /// On the list, but this run is in safe mode (`--no-mods`): no mod is read, so none is judged.
+    SafeMode,
     /// On the list, but its folder is not there.
     Missing,
 }
@@ -601,14 +603,37 @@ fn log_settings(ids: &[String], values: &Values) {
     }
 }
 
+/// Whether this run was started with no mods (`--no-mods`): nothing of the mods' folder is read, the
+/// list the player saved is kept as it is and changed by nothing.
+pub fn safe_mode() -> bool {
+    crate::platform::os::program_switches().no_mods
+}
+
+/// Tells the player, in a notice, that `what` is not done in safe mode (the switch is named).
+pub fn refuse_in_safe_mode() {
+    crate::notices::notice_with(rc2k_core::strings::own::id::SAFE_MODE_REFUSED, "");
+}
+
 /// Finds the mods, puts those switched on in force and says so in the log. Once, at start,
-/// before any file of the game is read.
+/// before any file of the game is read. In safe mode nothing is read: the list is kept for the
+/// next start, and no mod is in force.
 pub fn start() {
     crate::strings::append_string_by_id::set_mod_text(text);
-    let found = scan_folders().unwrap_or_else(|why| {
-        log(&format!("no mods: {why}"));
+    let safe = safe_mode();
+    let found = if safe {
+        log("safe mode (--no-mods): no mod is read or put in force; the saved list is kept");
+        crate::notices::notice_own_later(
+            "safe_mode",
+            rc2k_core::strings::own::id::SAFE_MODE_NOTICE,
+            "",
+        );
         Vec::new()
-    });
+    } else {
+        scan_folders().unwrap_or_else(|why| {
+            log(&format!("no mods: {why}"));
+            Vec::new()
+        })
+    };
     let mut folders: Vec<Folder> = found
         .into_iter()
         .map(|f| Folder {
@@ -623,7 +648,11 @@ pub fn start() {
     put_measure_rally(&mut folders);
     // The list is kept whole even when nothing could be read, so saving the options never
     // drops the player's list.
-    let list = saved_list().arranged(&names);
+    let list = if safe {
+        saved_list()
+    } else {
+        saved_list().arranged(&names)
+    };
     let saved = read_saved();
     let (values, notes) = resolved_values(&folders, &saved);
     for note in notes {
@@ -631,6 +660,7 @@ pub fn start() {
     }
     // A run made for one mod (`--only-mod`) has that one in force; the saved list stays as it was.
     let in_play = match crate::platform::os::program_switches().only_mod.as_deref() {
+        _ if safe => ModList::default(),
         Some(id) => list.only(id),
         None => list.clone(),
     };
@@ -784,6 +814,7 @@ fn describe(row: &Row) -> String {
         Status::Off => format!("{}{version} off", row.id),
         Status::Refused(why) => format!("{} refused: {why}", row.id),
         Status::Missing => format!("{} is on the list but its folder is not there", row.id),
+        Status::SafeMode => format!("{} is on the list, off for this run (safe mode)", row.id),
     }
 }
 
@@ -881,6 +912,11 @@ pub fn rows() -> Vec<Row> {
     let mut rows = state().as_ref().map_or_else(Vec::new, |s| {
         rows_of(&s.folders, &s.list, &s.in_force, &s.left_out)
     });
+    if safe_mode() {
+        for row in &mut rows {
+            row.status = Status::SafeMode;
+        }
+    }
     // Where an interface program stands is the host's to say (the state's lock is not held now).
     for row in &mut rows {
         if let Some(text) = crate::programs::session::status_text(&row.id)
@@ -1361,7 +1397,11 @@ pub fn installed() -> Vec<ModRecord> {
 /// cannot be played here, or nothing when it can (it is played with its own mods, `enter`).
 pub fn refusal(made_with: &[ModRecord]) -> Option<String> {
     if let Some(why) = rc2k_core::mods::record::check(made_with, &installed()).refusal() {
-        return Some(why);
+        return Some(if safe_mode() {
+            rc2k_core::mods::switch::in_safe_mode(&why)
+        } else {
+            why
+        });
     }
     // The values it was made with must be values the mods installed allow.
     let guard = state();
@@ -2000,6 +2040,9 @@ pub fn list() -> ModList {
 
 /// Switches the mod at `place` of the list on or off; `apply` makes it so.
 pub fn toggle(place: usize) {
+    if safe_mode() {
+        return;
+    }
     if let Some(s) = state().as_mut() {
         s.list = s.list.toggled(place);
     }
@@ -2008,6 +2051,9 @@ pub fn toggle(place: usize) {
 /// Moves the mod at `place` one place earlier (`later`: later) in the list; `apply` makes it so.
 /// The place it is at after (the same when it cannot move).
 pub fn move_one(place: usize, later: bool) -> usize {
+    if safe_mode() {
+        return place;
+    }
     let mut guard = state();
     let Some(s) = guard.as_mut() else {
         return place;
@@ -2060,6 +2106,9 @@ pub fn needs() -> Vec<(String, Vec<String>)> {
 
 /// The mods of `ids` switched off in the list and put in force so (a removal's first step).
 pub fn switch_off(o: Owners<'static>, ids: &[String]) -> Result<(), Refused> {
+    if safe_mode() {
+        return Ok(());
+    }
     if let Some(s) = state().as_mut() {
         s.list = s.list.switched_off(ids);
     }
@@ -2068,6 +2117,9 @@ pub fn switch_off(o: Owners<'static>, ids: &[String]) -> Result<(), Refused> {
 
 /// The mod `id` gone from the list (its files were removed): the folders are read again.
 pub fn forget(o: Owners<'static>, id: &str) -> Result<(), Refused> {
+    if safe_mode() {
+        return Ok(());
+    }
     if let Some(s) = state().as_mut() {
         s.list = s.list.without(id);
     }
@@ -2303,6 +2355,10 @@ pub fn rescan(o: Owners<'static>) -> Result<(), Refused> {
 /// `rescan`, where the mods of `on` are switched on (the editor made them, and they hold only what
 /// the player just made, or the player asked the editor to switch them on).
 pub fn rescan_switching_on(o: Owners<'static>, on: &[String]) -> Result<(), Refused> {
+    // In safe mode the folders are not read, whatever was added to them.
+    if safe_mode() {
+        return Ok(());
+    }
     {
         let guard = state();
         let Some(s) = guard.as_ref() else {
