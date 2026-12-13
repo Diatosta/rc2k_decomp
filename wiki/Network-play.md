@@ -171,7 +171,7 @@ in a file of its own.
 
 - The menu flickers between the network menu and Join or Configure: a confirm (Enter, the pad's
   A or START) held down repeats like a held key and opened the screen again each time it ended.
-  The network screens now wait, for up to three seconds, until the confirm that opened them is let
+  The network screens now wait, for up to a second, until the confirm that opened them is let
   go, and a message needs a new press. If it still happens, send `rc2k.log`: it says when a
   network screen opens and ends and when a pad button is held and repeating.
 - No session listed: check the firewall and the port on the host; over the internet, give the

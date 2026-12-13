@@ -303,6 +303,11 @@ pub(crate) fn confirm_held(input: &crate::input::owner::Input) -> bool {
         || lock_menu_pad().confirm_held()
 }
 
+/// The confirming pad buttons held now are given up on (see `MenuPad::give_up_confirm`).
+pub(crate) fn give_up_held_confirm() -> bool {
+    lock_menu_pad().give_up_confirm()
+}
+
 /// The menus' side of the gamepads.
 fn lock_menu_pad() -> std::sync::MutexGuard<'static, crate::input::menu_pad::MenuPad> {
     static PAD: std::sync::OnceLock<std::sync::Mutex<crate::input::menu_pad::MenuPad>> =
