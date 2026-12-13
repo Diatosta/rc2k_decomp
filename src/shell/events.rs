@@ -130,8 +130,15 @@ pub fn pump(o: crate::owners::Owners<'static>) {
                 // The input thread reads the devices (and does not sleep a second a tick) while
                 // the window is focused.
                 system.session.flags.window_focused.set(focused);
+                log(&format!(
+                    "platform: the window {} the focus ({})",
+                    if focused { "has" } else { "lost" },
+                    pad_report()
+                ));
                 if !focused {
                     crate::input::held_keys::release_all();
+                    // A button let go while another window had the focus is never reported.
+                    reset_menu_pad();
                 }
                 // Fingers on the screen when the app is sent away or comes back may never
                 // be lifted for it (a system gesture took them).
@@ -167,6 +174,7 @@ pub fn pump(o: crate::owners::Owners<'static>) {
                 }
             }
             Event::Pad { id, button, down } => {
+                PAD_EVENTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 pad_bound_controls(input, id, button, down, driving(o.race));
                 pad_button(driving(o.race), input, system, id, button, down);
             }
@@ -301,6 +309,23 @@ pub(crate) fn confirm_held(input: &crate::input::owner::Input) -> bool {
         .byte(usize::from(rc2k_core::input::scan_codes::ENTER))
         == crate::input::key_table::DOWN
         || lock_menu_pad().confirm_held()
+}
+
+/// How many gamepad button events the window has delivered, for the log.
+static PAD_EVENTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The pad's state for the log: the button events delivered so far and the buttons held.
+pub(crate) fn pad_report() -> String {
+    format!(
+        "{} pad button events so far, {}",
+        PAD_EVENTS.load(std::sync::atomic::Ordering::Relaxed),
+        lock_menu_pad().describe()
+    )
+}
+
+/// The menus' pad forgets every held button (see `MenuPad::reset`).
+pub(crate) fn reset_menu_pad() {
+    lock_menu_pad().reset();
 }
 
 /// The confirming pad buttons held now are given up on (see `MenuPad::give_up_confirm`).

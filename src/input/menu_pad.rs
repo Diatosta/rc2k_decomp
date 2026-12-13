@@ -151,6 +151,23 @@ impl MenuPad {
         (bits & !old, old & !bits)
     }
 
+    /// Every held or ignored button forgotten, as after a window focus change or a screen that
+    /// ran its own loops: a release the pad's events never delivered must not leave a
+    /// button repeating (or the pad waiting on it).
+    pub fn reset(&mut self) {
+        self.held.clear();
+        self.ignored.clear();
+        self.stick = [None; 2];
+        self.hat = 0;
+        self.bound_hats = [0; 4];
+        self.leave_until = None;
+    }
+
+    /// The buttons held and given up on, for the log.
+    pub fn describe(&self) -> String {
+        format!("held {:?}, ignored {:?}", self.held, self.ignored)
+    }
+
     /// Whether a button that enters (the south one, START) is held down now.
     pub fn confirm_held(&self) -> bool {
         self.held
@@ -547,6 +564,26 @@ mod tests {
             Some(MenuAction::Enter)
         );
         assert!(p.confirm_held());
+    }
+
+    #[test]
+    fn a_reset_forgets_every_held_button() {
+        let mut p = MenuPad::default();
+        p.button(PadButton::South, PadEdge::Pressed, PadContext::Menu, 0);
+        p.button(PadButton::DpadRight, PadEdge::Pressed, PadContext::Menu, 10);
+        p.stick(StickAxis::X, 30000, 20);
+        p.reset();
+        assert!(!p.confirm_held());
+        assert_eq!(p.tick(9000), None);
+        assert_eq!(
+            p.button(
+                PadButton::DpadLeft,
+                PadEdge::Pressed,
+                PadContext::Menu,
+                9100
+            ),
+            Some(MenuAction::Left)
+        );
     }
 
     #[test]

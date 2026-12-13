@@ -547,10 +547,18 @@ fn network_screen(
     name: &str,
     run: impl FnOnce(Owners<'static>) -> Result<(), Refused>,
 ) -> Result<(), Refused> {
-    crate::program_log::log(&format!("menu: the network {name} screen opens"));
+    crate::program_log::log(&format!(
+        "menu: the network {name} screen opens ({})",
+        crate::shell::events::pad_report()
+    ));
     crate::system::pause::release_confirm(o);
     let result = run(o);
-    crate::program_log::log(&format!("menu: the network {name} screen ends"));
+    // The screens ran loops of their own, through a race maybe: no button is left held.
+    crate::shell::events::reset_menu_pad();
+    crate::program_log::log(&format!(
+        "menu: the network {name} screen ends ({})",
+        crate::shell::events::pad_report()
+    ));
     crate::system::pause::release_confirm(o);
     result
 }
