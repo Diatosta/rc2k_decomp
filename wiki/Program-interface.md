@@ -217,7 +217,8 @@ championship runs one section: the stages in order, the **service** between them
 championship's own service screen: the player repairs the car within its time), and after each stage the
 championship's **results** (the stage times of the player and the rivals, ranked, in the player's class and
 overall), the **overall standings** over the rally so far and the review menu, until the last stage's results and the
-standings of the rally. The field is the program's: the `opponents` become the drivers of the rally (their cars, a
+rally's own final standings (class and overall), where it ends: the championship's season pages (the class and the overall
+championship over all six rallies) are not shown for a program's rally. The field is the program's: the `opponents` become the drivers of the rally (their cars, a
 time on each stage from the stage's class times and the skill, as the single stage's field), in the player's class,
 and the championship's own drivers are the game's again afterwards (the results pages show the field and the player, a few rows, not the championship's two hundred; a car of the game's lowest class races in the first class, as the championship's overall results are of the classes from the first). Nothing of the rally is saved as a championship
 (the review has no save item) and its times are not the game's records. Leaving the rally (the review's quit, the
