@@ -575,6 +575,7 @@ impl Centre {
     /// least `LEAST_BEND_RADIUS`). The run and its blend reach no farther than `limit`
     /// metres (where the stretch of the next junction on the road begins), nor into a stretch
     /// already made straight for another junction.
+    #[allow(clippy::too_many_arguments)] // the run, its blend and the junction's limits are all of these
     pub(super) fn straighten(
         &mut self,
         way: f64,
