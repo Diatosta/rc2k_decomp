@@ -119,6 +119,10 @@ pub(super) fn apply_built(editor: &mut Editor, id: u32) {
     let Some(line) = editor.session.line(id).cloned() else {
         return;
     };
+    if let Some(why) = super::missing_texture_of(editor, &line) {
+        editor.refuse(format!("not applied: {why}"));
+        return;
+    }
     if matches!(line.spec, Spec::Road(_)) {
         apply_road(editor, &line);
         return;

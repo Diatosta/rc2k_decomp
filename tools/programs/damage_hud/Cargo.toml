@@ -9,8 +9,6 @@ publish = false
 demo = []
 demo_zero = []
 demo_full = []
-# The same, with accented labels.
-demo_accents = []
 
 [lib]
 crate-type = ["cdylib"]

@@ -9,13 +9,9 @@
 
 /// The font the labels are drawn in (the draw list's number).
 pub const FONT: u8 = 1;
-/// The labels beside the car and the figures beside the wheels: the part's short name, drawn
-/// before its figure.
-#[cfg(not(feature = "demo_accents"))]
-pub const LABELS: [&str; 3] = ["ENG", "GBX", "BODY"];
-/// The test variant with accented labels (Portuguese, Spanish, German), to see the fonts' Latin-1.
-#[cfg(feature = "demo_accents")]
-pub const LABELS: [&str; 3] = ["Motor \u{e7}\u{e3}o", "C\u{e2}mbio", "Gr\u{f6}\u{df}e \u{f1}\u{fc}"];
+/// The labels beside the car, as keys of the mod's texts (`lang/<code>.toml`): the part's short
+/// name in the player's language. The figure follows the labels' column.
+pub const LABELS: [&str; 3] = ["text:engine", "text:gearbox", "text:body"];
 /// The most a figure is (a part's damage is 0 to 100): the widest a label can get, measured so
 /// the plate holds it whatever the damage is.
 pub const WIDEST_FIGURE: &str = "100";
@@ -31,20 +27,30 @@ pub const PLATE_LEAST_RIGHT: f32 = 88.0;
 /// The plate's top and height, from the car's centre.
 pub const PLATE_TOP: f32 = -92.0;
 pub const PLATE_HEIGHT: f32 = 186.0;
+/// The room between the labels' column and the figures after it.
+pub const FIGURE_GAP: f32 = 6.0;
 /// The widths of the texts the plate must hold, in HUD units, as the game draws them now.
 pub struct Measured {
-    /// Each label with the widest figure, as `LABELS`.
+    /// Each label alone, as `LABELS` (in the player's language).
     pub labels: [f32; LABELS.len()],
-    /// The widest figure by a wheel.
+    /// The widest figure.
     pub figure: f32,
 }
 
-/// The plate's left edge and width, from the car's centre: it holds every label and the wheels'
+/// Where the figures after the labels start, from the car's centre: past the widest label.
+pub fn figure_x(measured: &Measured) -> f32 {
+    LABEL_X + widest_label(measured) + FIGURE_GAP
+}
+
+fn widest_label(measured: &Measured) -> f32 {
+    measured.labels.iter().copied().fold(0.0, f32::max)
+}
+
+/// The plate's left edge and width, from the car's centre: it holds the labels with their figures and the wheels'
 /// figures with `MARGIN` on each side, and at least the car with its parts.
 pub fn plate(measured: &Measured) -> (f32, f32) {
-    let widest = measured.labels.iter().copied().fold(0.0, f32::max);
     let left = PLATE_LEAST_LEFT.min(WHEEL_FIGURE_END - measured.figure - MARGIN);
-    let right = PLATE_LEAST_RIGHT.max(LABEL_X + widest + MARGIN);
+    let right = PLATE_LEAST_RIGHT.max(figure_x(measured) + measured.figure + MARGIN);
     (left, right - left)
 }
 
@@ -60,8 +66,12 @@ mod tests {
     fn the_plate_holds_the_widest_label_with_a_margin_on_each_side() {
         let (left, width) = plate(&measured([40.0, 40.0, 70.0], 10.0));
         assert_eq!(left, PLATE_LEAST_LEFT);
-        // The label starts at LABEL_X: the plate reaches a margin past its end.
-        assert_eq!(left + width, LABEL_X + 70.0 + MARGIN);
+        // The figures follow the widest label: the plate reaches a margin past the last of them.
+        assert_eq!(left + width, LABEL_X + 70.0 + FIGURE_GAP + 10.0 + MARGIN);
+        assert_eq!(
+            figure_x(&measured([40.0, 40.0, 70.0], 10.0)),
+            LABEL_X + 70.0 + FIGURE_GAP
+        );
     }
 
     #[test]

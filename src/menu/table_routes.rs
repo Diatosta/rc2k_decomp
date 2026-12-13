@@ -506,34 +506,12 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
         ItemFn::ViewBestTimesLoop => view_best_times_loop::run(o),
         ItemFn::ViewCoursesLoop => view_courses_loop::run(o),
         ItemFn::ViewBestScoresLoop => view_best_scores_loop::run(o),
-        ItemFn::PreviousStageRows => stage_rows::step_rows(
-            &menus.play.champ_view,
-            &menus.screens.event,
-            &menus.text_buffers,
-            false,
-            false,
-        ),
-        ItemFn::NextStageRows => stage_rows::step_rows(
-            &menus.play.champ_view,
-            &menus.screens.event,
-            &menus.text_buffers,
-            false,
-            true,
-        ),
-        ItemFn::PreviousStageRowsOf90 => stage_rows::step_rows(
-            &menus.play.champ_view,
-            &menus.screens.event,
-            &menus.text_buffers,
-            true,
-            false,
-        ),
-        ItemFn::NextStageRowsOf90 => stage_rows::step_rows(
-            &menus.play.champ_view,
-            &menus.screens.event,
-            &menus.text_buffers,
-            true,
-            true,
-        ),
+        ItemFn::PreviousStageRows | ItemFn::PreviousStageRowsOf90 => {
+            stage_rows::step_rows(&menus.play.champ_view, &menus.text_buffers, false)
+        }
+        ItemFn::NextStageRows | ItemFn::NextStageRowsOf90 => {
+            stage_rows::step_rows(&menus.play.champ_view, &menus.text_buffers, true)
+        }
         ItemFn::RallyResults => rally_results::rally_results(
             &data.cars,
             &menus.screens,

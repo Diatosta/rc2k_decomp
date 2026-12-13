@@ -53,6 +53,29 @@ fn deliver(o: Owners<'static>, event: Event, owner: Option<&str>, input: &[u8]) 
     }
 }
 
+/// The answer of the program of mod `mod_id`, the one that started the race, to `event`, which
+/// only it is asked.
+pub(crate) fn ask_owner(
+    o: Owners<'static>,
+    event: Event,
+    mod_id: &str,
+    input: &[u8],
+) -> CallResult {
+    answer_of(true, |param| {
+        super::session::call(
+            o,
+            mod_id,
+            &EventCall {
+                event,
+                param,
+                input,
+                context: super::menus::context(),
+                menu_state: None,
+            },
+        )
+    })
+}
+
 /// The notice an event's answer is: a message, or a page of the program's to show when the player
 /// is back on the program's pages (`pages::ask_to_show`). Any other verb is refused.
 fn notice(mod_id: &str, mod_name: &str, event: Event, action: Action) {

@@ -207,7 +207,7 @@ impl CourseImage {
         }
         if extras.textures.len() < needed {
             return Err(EditError::new(format!(
-                "the faces use texture {}, but the stage lists the kinds of only {} texture(s) past the first {BYTE_TEXTURES}",
+                "the faces or the lines use texture {}, but the stage lists the kinds of only {} texture(s) past the first {BYTE_TEXTURES}",
                 used - 1,
                 extras.textures.len()
             )));
@@ -444,11 +444,25 @@ impl CourseImage {
         carry_table: bool,
         spare_points: usize,
     ) -> Result<Packed, EditError> {
+        self.pack_keeping_file_named(keep, extras, carry_table, spare_points, 0)
+    }
+
+    /// `pack_keeping_file_spared`, with the textures past a byte kept up to `named` textures (one
+    /// more than the highest number) when the faces use fewer: what the stage's lines name.
+    pub fn pack_keeping_file_named(
+        &self,
+        keep: impl Fn(usize, &FaceBytes) -> bool,
+        extras: &Extras,
+        carry_table: bool,
+        spare_points: usize,
+        named: usize,
+    ) -> Result<Packed, EditError> {
         let mut packed = self.pack_keeping_spared(&keep, spare_points);
         let mut kept = self.clone();
         kept.retain_faces(keep);
         let file = std::mem::take(&mut packed.file);
-        packed.file = Self::wrapped(file, kept.textures_used(), extras, carry_table)?;
+        let used = kept.textures_used().max(named);
+        packed.file = Self::wrapped(file, used, extras, carry_table)?;
         Ok(packed)
     }
 
@@ -774,6 +788,40 @@ pub(crate) mod tests {
         assert_eq!(again.points.len(), image.points.len() + 7);
         assert_eq!(got, extras);
         assert!(with_spare_points(&plain[..plain.len() - 1], 1).is_err());
+    }
+
+    /// A texture past a byte that only the lines name (no face uses it yet) is kept by the save
+    /// that is told so, and lost by one that is not (the faces alone decide the cut).
+    #[test]
+    fn a_texture_only_the_lines_name_is_kept_when_the_save_is_told_so() {
+        use crate::race::extended_course::{ExtraTexture, Traits};
+        let image = straight(4, 0, 0);
+        let extras = Extras {
+            textures: vec![ExtraTexture {
+                kind: 7,
+                record: None,
+                traits: Traits::default(),
+            }],
+            ..Extras::default()
+        };
+        let kept = |named: usize| {
+            let packed = image
+                .pack_keeping_file_named(|_, _| true, &extras, false, 0, named)
+                .unwrap();
+            CourseImage::parse_file(&packed.file)
+                .unwrap()
+                .1
+                .textures
+                .len()
+        };
+        assert_eq!(kept(0), 0);
+        assert_eq!(kept(BYTE_TEXTURES), 0);
+        assert_eq!(kept(BYTE_TEXTURES + 1), 1);
+        // More named than listed is refused, not cut.
+        let refused = image
+            .pack_keeping_file_named(|_, _| true, &extras, false, 0, BYTE_TEXTURES + 2)
+            .unwrap_err();
+        assert!(refused.0.contains("lines"), "{}", refused.0);
     }
 
     #[test]

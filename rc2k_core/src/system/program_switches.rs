@@ -23,7 +23,13 @@ pub(crate) const VALUED: [&str; 16] = [
 ];
 
 /// The switches that take none.
-pub const PLAIN: [&str; 4] = ["--allow-another", "--no-sound", "--mod-dev", "--mod-hud"];
+pub const PLAIN: [&str; 5] = [
+    "--allow-another",
+    "--no-sound",
+    "--mod-dev",
+    "--mod-hud",
+    "--no-mods",
+];
 
 /// What the program's words ask for.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -64,6 +70,9 @@ pub struct Switches {
     pub only_mod: Option<String>,
     /// `--mod-dev`: the mods' program files are watched, and one that changes is loaded again.
     pub mod_dev: bool,
+    /// `--no-mods` (safe mode): no mod is read or put in force for this run; the player's list is
+    /// kept as it is.
+    pub no_mods: bool,
     /// `--mod-hud`: a render of a replay (`--render-replay`) draws the mods' HUD; without it the
     /// render is as it was without any mod's HUD.
     pub mod_hud: bool,
@@ -118,6 +127,7 @@ impl Switches {
                     "--no-sound" => found.no_sound = true,
                     "--mod-dev" => found.mod_dev = true,
                     "--mod-hud" => found.mod_hud = true,
+                    "--no-mods" => found.no_mods = true,
                     _ => found.allow_another = true,
                 }
                 continue;
@@ -220,6 +230,9 @@ impl Switches {
                 found.renderer = Some(value);
             }
         }
+        if found.no_mods && found.only_mod.is_some() {
+            return Err("--no-mods does not go with --only-mod".to_owned());
+        }
         Ok(found)
     }
 }
@@ -243,6 +256,14 @@ mod tests {
         let s = Switches::from_args(&["--renderer=gpu", "--renderer", "software"]).unwrap();
         assert_eq!(s.renderer.as_deref(), Some("software"));
         assert!(!s.allow_another);
+    }
+
+    #[test]
+    fn safe_mode_is_read_and_does_not_go_with_a_mod_only_run() {
+        assert!(Switches::from_args(&["--no-mods"]).unwrap().no_mods);
+        assert!(!Switches::from_args::<&str>(&[]).unwrap().no_mods);
+        assert!(Switches::from_args(&["--no-mods", "--only-mod", "a"]).is_err());
+        assert!(Switches::from_args(&["--only-mod=a", "--no-mods"]).is_err());
     }
 
     #[test]

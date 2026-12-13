@@ -35,8 +35,8 @@ pub struct ReplyContext {
 
 /// Puts every text of `reply` the player reads (page title, rows, labels and paragraphs, a menu
 /// entry's label, a message's text) through `resolve`, which turns a `text:<key>` into the words
-/// of the mod's texts in the player's language (`mods::texts::Texts::resolve`). The texts a HUD
-/// piece draws every frame and a debug section's are the program's own words and are left as they
+/// of the mod's texts in the player's language (`mods::texts::Texts::resolve`). A draw list's texts
+/// are put through `HudWords` (kept), and a debug section's are the program's own words and are left as they
 /// are. Refused (as a reply that has a text it cannot show): the first text `resolve` refuses (a key no language of the mod has).
 pub fn resolve_texts(
     reply: &mut Decoded,

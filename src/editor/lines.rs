@@ -207,10 +207,16 @@ pub(super) fn note_records(race: &crate::race::owner::Race, editor: &mut Editor)
         match super::run::template_record(race, editor, t) {
             Ok(record) => records.push((t, record)),
             Err(why) => {
-                editor.message = format!(
+                let note = format!(
                     "the record of texture {t} cannot be read, so its picture is laid as if it were not mapped from the world: {why}"
                 );
-                crate::program_log::log(&format!("editor: {}", editor.message));
+                crate::program_log::log(&format!("editor: {note}"));
+                // A texture the table lacks is told with the line that names it (`missing_textures`).
+                if rc2k_core::stage_edit::check::texture_problem_of(&editor.texture_table(), t)
+                    .is_none()
+                {
+                    editor.message = note;
+                }
                 editor.lines.unreadable_records.push(t);
             }
         }
@@ -438,6 +444,39 @@ pub(super) fn graph_of(editor: &mut Editor, line: &Line) -> Arc<CornerGraph> {
     let graph = Arc::new(CornerGraph::new(&editor.image, &cuttable(editor, line)));
     editor.lines.graph = Some((editor.course_revision, line.id, graph.clone()));
     graph
+}
+
+/// What to tell when `line` names a texture its stage's table has no entry for (a line was
+/// saved while the texture was not kept with the stage): the line, the point and the setting,
+/// the texture, and the way out. The line is left as it is.
+pub(super) fn missing_texture_of(editor: &Editor, line: &Line) -> Option<String> {
+    let table = editor.texture_table();
+    let (point, found) = line.highest_texture().filter(|(_, found)| {
+        rc2k_core::stage_edit::check::texture_problem_of(&table, found.texture).is_some()
+    })?;
+    let place = point.map_or_else(String::new, |p| format!(" point {p}"));
+    Some(format!(
+        "{}{place} ({}) names texture {}, which the stage's table has no entry for: add the texture again (the Textures window) or give that setting another one (its Pick button)",
+        line.label(),
+        found.path,
+        found.texture
+    ))
+}
+
+/// `missing_texture_of` for every line of the stage, as one text.
+pub(super) fn missing_textures(editor: &Editor) -> Option<String> {
+    let told: Vec<String> = editor
+        .session
+        .lines()
+        .iter()
+        .filter_map(|line| missing_texture_of(editor, line))
+        .collect();
+    (!told.is_empty()).then(|| {
+        format!(
+            "the stage's lines are kept as they are, but cannot be applied or saved as they stand: {}",
+            told.join("; ")
+        )
+    })
 }
 
 /// Makes the lines `after` (one step).

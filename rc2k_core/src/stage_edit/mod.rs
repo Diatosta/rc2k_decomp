@@ -37,6 +37,7 @@ pub mod lines_file;
 pub mod lines_follow;
 pub mod lines_limits;
 pub mod lines_snap;
+pub mod lines_textures;
 pub mod lines_tie;
 pub mod list;
 pub mod look;

@@ -83,13 +83,16 @@ pub enum Event {
     RaceFinished = 20,
     /// A rally ended.
     RallyFinished = 21,
+    /// The service between the stages of a program's rally: the program shows a page of its own
+    /// where the game's service area would be.
+    RallyService = 23,
     /// A course is built (the course builder's job).
     CourseBuild = 64,
 }
 
 impl Event {
     /// Every event.
-    pub const ALL: [Event; 11] = [
+    pub const ALL: [Event; 12] = [
         Event::MenuEntries,
         Event::MenuPick,
         Event::PageBuild,
@@ -100,6 +103,7 @@ impl Event {
         Event::StageFinished,
         Event::RaceFinished,
         Event::RallyFinished,
+        Event::RallyService,
         Event::CourseBuild,
     ];
 
@@ -124,6 +128,7 @@ impl Event {
             Event::StageFinished => "stage.finished",
             Event::RaceFinished => "race.finished",
             Event::RallyFinished => "rally.finished",
+            Event::RallyService => "rally.service",
             Event::CourseBuild => "course.build",
         }
     }
@@ -147,9 +152,10 @@ impl Event {
     pub const fn rights(self) -> ActionRights {
         match self {
             Event::MenuPick | Event::PageEvent => ActionRights::Pick,
-            Event::StageFinished | Event::RaceFinished | Event::RallyFinished => {
-                ActionRights::Notices
-            }
+            Event::StageFinished
+            | Event::RaceFinished
+            | Event::RallyFinished
+            | Event::RallyService => ActionRights::Notices,
             _ => ActionRights::None,
         }
     }
@@ -182,7 +188,11 @@ impl Event {
     pub const fn is_race_event(self) -> bool {
         matches!(
             self,
-            Event::RaceStarted | Event::StageFinished | Event::RaceFinished | Event::RallyFinished
+            Event::RaceStarted
+                | Event::StageFinished
+                | Event::RaceFinished
+                | Event::RallyFinished
+                | Event::RallyService
         )
     }
 

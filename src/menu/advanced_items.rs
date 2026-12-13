@@ -291,6 +291,35 @@ pub(super) fn open_page(o: Owners<'static>, mod_id: &str, mod_name: &str, page: 
     )
 }
 
+/// The pages of the mod's program opened as the service of its rally, from page `page`, over the
+/// page the rally was started from (which is put back when they end). False: the program gave no
+/// page.
+pub(super) fn open_service_page(
+    o: Owners<'static>,
+    mod_id: &str,
+    mod_name: &str,
+    page: u32,
+) -> bool {
+    open(o, false);
+    set_title(o, rc2k_core::strings::own::id::BLANK);
+    crate::menu::program_page::open(
+        o,
+        mod_id,
+        mod_name,
+        page,
+        crate::menu::program_page::Origin::Service,
+    )
+}
+
+/// What `f` runs with the page's keys: the rally the page started is running, and the screens `f`
+/// shows are the page's own again.
+pub(super) fn with_own_keys<T>(f: impl FnOnce() -> T) -> T {
+    let handed = HANDED_OVER.swap(0, Ordering::Relaxed);
+    let result = f();
+    HANDED_OVER.store(handed, Ordering::Relaxed);
+    result
+}
+
 /// What the page shows and what the game and the files have been given so far.
 struct State {
     shown: Values,
@@ -446,6 +475,11 @@ pub fn step(o: Owners<'static>, row: u8, up: bool) -> Result<(), Refused> {
 /// the removal of one (which goes back to the list to choose it).
 fn mods_action_row(o: Owners<'static>, row: u8) -> Result<(), Refused> {
     let action = mods_action(usize::from(row), crate::mods::pick::PICKERS);
+    if action.is_some() && crate::mods::safe_mode() {
+        // Nothing is added, looked for or removed while no mod is read.
+        crate::mods::refuse_in_safe_mode();
+        return Ok(());
+    }
     if !matches!(action, Some(ModsAction::Remove)) {
         REMOVING.store(false, Ordering::Relaxed);
     }
@@ -486,6 +520,10 @@ fn move_mod(o: Owners<'static>, place: usize, later: bool) -> Result<(), Refused
     if place >= crate::mods::rows().len() {
         return Ok(());
     }
+    if crate::mods::safe_mode() {
+        crate::mods::refuse_in_safe_mode();
+        return Ok(());
+    }
     let (page, slot) = mod_row(crate::mods::move_one(place, later));
     PAGE.store(page, Ordering::Relaxed);
     highlight(o, FIRST_ROW_ITEM + slot as u32);
@@ -504,6 +542,10 @@ fn step_open_mod(o: Owners<'static>, row: u8, up: bool) -> Result<(), Refused> {
         return pick_entry(o, row);
     }
     if row == 0 {
+        if crate::mods::safe_mode() {
+            crate::mods::refuse_in_safe_mode();
+            return Ok(());
+        }
         crate::mods::toggle(place);
         apply_mods(o)?;
         // The mod's program is in force or not now: what it adds is asked for again.
@@ -698,6 +740,7 @@ pub(super) fn choose(o: Owners<'static>, row: u8) -> Result<(), Refused> {
                     }
                     highlight(o, FIRST_ROW_ITEM);
                 }
+                Some(_) if crate::mods::safe_mode() => crate::mods::refuse_in_safe_mode(),
                 Some(_) => {
                     crate::mods::toggle(place);
                     apply_mods(o)?;

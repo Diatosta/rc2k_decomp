@@ -89,6 +89,14 @@ pub fn joined(o: Owners<'static>) -> Result<Option<InForce>, Refused> {
         }
     };
     note_session_mods(&offer);
+    if crate::mods::safe_mode() && !offer.mods.is_empty() {
+        let ids: Vec<String> = offer.mods.iter().map(|m| m.record.id.to_string()).collect();
+        not_joined(&rc2k_core::mods::switch::in_safe_mode(&format!(
+            "the host plays with mods ({})",
+            ids.join(", ")
+        )));
+        return Ok(None);
+    }
     if offer.mods.is_empty() && crate::mods::records().iter().all(|r| !r.changes_play()) {
         // Nothing of the player's changes play, and the host's play has no mod: as it always was.
         return Ok(Some(guard));

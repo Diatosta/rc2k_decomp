@@ -40,8 +40,11 @@ A part that is missing is simply not on the car, and so cannot fall off.
 - **Damage**: the body can be crumpled where the car is hit. Give any mesh a **shape key named `dent`** (the car as it
   looks crumpled; the same points and faces, moved). The game blends from the whole shape to the dent by the damage,
   front, back and sides separately. A car without a `dent` key does not crumple.
-- **Hull**: a mesh named `hull` with 2 to 64 vertices and at least one face. These points are what the car hits
-  walls and scenery with (the game's own hulls have about 30). With no hull the body's bounding box is used.
+- **Hull**: a mesh named `hull` with 2 to 55 vertices and at least one face. These points are what the car hits
+  walls and scenery with (the game's own hulls have about 30). Keep every point at least 0.14 m above the ground: the
+  game adds the four wheels' contact points on the ground (from the wheels' places) and a little clearance itself, and
+  takes the lowest points of the hull as the wheels' contacts, so a hull needs no wheel points and must not go lower.
+  With no hull the body's bounding box is used (lifted to 0.14 m).
 - **Limits**: at most 4096 points and 4096 faces in the body, faces of at most 64 corners (triangles and quads),
   a file of at most 262144 bytes.
 
@@ -77,6 +80,8 @@ The exporter writes `cars/<id>.toml`; its `[model]` is what makes it a car with 
 [car]
 name = "Box Racer"
 model = 3                  # the game's car whose sounds, lights, mud-less spec and menu pages it takes
+icon = "box_icon"          # optional, with icon_mask: its icon in the race's corner (256 x 256, the icon in the top left 82 x 42)
+icon_mask = "box_icon_mask"  # the icon's shape, black where the icon is (see Car files)
 
 [model]
 body = "box_body"          # models of the mod's assets.toml (bare names are the mod's own)
@@ -101,7 +106,7 @@ The model files are `assets.toml` models ([Asset packs](Adding-models-and-pictur
 appear in the stage editor's list of new objects too.
 
 What the car keeps from its base car (`model`): the sounds, the figures of `[spec]` and `[flags]` (the car's `[spec]`
-and `[flags]` write over them as usual), where the lights' flares are drawn, the icon and the menu pages' pictures. The
+and `[flags]` write over them as usual), where the lights' flares are drawn and the menu pages' pictures (the icon too, unless the car's file names its own, `icon` and `icon_mask`: [Car files](Car-files#new-cars)). The
 parts' layout is the table above: the game reads the groups of the faces, so the model needs no table of its own.
 
 ## 4. What the game checks
@@ -110,7 +115,7 @@ Every file is checked when the mod is found, and a bad one refuses the whole mod
 the size and counts of the model files, the names the car's file gives (each must be in `assets.toml`), exactly 8
 pictures, wheels within the ranges (track 0.3 to 1.5 m, axles 0.1 to 3 m, height 0.1 to 0.8 m), a body with the
 needed parts and no face of group 31, no face with a variant, every face's picture 0 to 7 or 1000 to 3999, the dented
-body with as many points and faces as the body, a hull of 2 to 64 points, every wheel's group centred within 0.25 m of
+body with as many points and faces as the body, a hull of 2 to 55 points, none lower than 0.14 m, every wheel's group centred within 0.25 m of
 its axle, finite eyes within 5 m, no `gets_mud = true` (the game's mud masks fit the game's pictures). At most 6 cars
 with a model of their own can be in force together (the menus hold their pictures), and a mod that would go past that is
 left out with the reason.

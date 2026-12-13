@@ -32,8 +32,8 @@ use crate::scene::icon_upload_store::IconUpload;
 /// What `upload_car_icon` is given: the icon sheet's two pictures, the system texture, where on
 /// the sheet the icon is and where on the texture it goes.
 pub struct CarIcon<'a> {
-    pub sheet: crate::scene::file_numbers_store::PathText<'a>,
-    pub alpha_sheet: crate::scene::file_numbers_store::PathText<'a>,
+    pub sheet: &'a dyn crate::memory::session::TextPlace,
+    pub alpha_sheet: &'a dyn crate::memory::session::TextPlace,
     pub texture: u32,
     pub sheet_x: u32,
     pub sheet_y: u32,
@@ -56,8 +56,8 @@ pub fn upload_car_icon(
         target_y: icon.target_y,
         piece: [icon.sheet_x, icon.sheet_y, 0x52, 0x2A],
     };
-    keep_second_picture(&record, Some(&icon.alpha_sheet), gfx, system)?;
-    let (pixels, width, height, _) = read_texture_picture(Some(&icon.sheet), gfx, system)?;
+    keep_second_picture(&record, Some(icon.alpha_sheet), gfx, system)?;
+    let (pixels, width, height, _) = read_texture_picture(Some(icon.sheet), gfx, system)?;
     ready_picture(&record, pixels, width, height, gfx)?;
     let across = halvings_apart(
         gfx,
