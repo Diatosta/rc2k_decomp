@@ -21,9 +21,8 @@ pub enum DrawKind {
     Shadow,
     /// Its light added to what lies beneath: a light shaft, a flare.
     Added,
-    /// No picture at all: the face is drawn in the plain colour of its light, whatever its
-    /// pictures are.
-    ColourOnly,
+    /// The second picture is not drawn: the face shows its own picture alone, drawn plain.
+    NotDrawn,
 }
 
 impl DrawKind {
@@ -33,7 +32,7 @@ impl DrawKind {
             0 => Some(Self::Blended),
             1 => Some(Self::Shadow),
             2 => Some(Self::Added),
-            3 => Some(Self::ColourOnly),
+            3 => Some(Self::NotDrawn),
             _ => None,
         }
     }
@@ -48,16 +47,17 @@ impl DrawKind {
         match self {
             Self::Added => Some("adds light when laid over"),
             Self::Shadow => Some("darkens when laid over"),
-            Self::Blended | Self::ColourOnly => None,
+            Self::Blended | Self::NotDrawn => None,
         }
     }
 
-    /// The same in a few words, for a small thumbnail's corner.
-    pub fn badge(self) -> Option<&'static str> {
+    /// The same in a few words for a thumbnail's corner, the longest first: the caller takes the
+    /// first that fits the thumbnail.
+    pub fn badges(self) -> &'static [&'static str] {
         match self {
-            Self::Added => Some("+light over"),
-            Self::Shadow => Some("darkens over"),
-            Self::Blended | Self::ColourOnly => None,
+            Self::Added => &["+light over", "+light", "+"],
+            Self::Shadow => &["darkens over", "darkens", "dark"],
+            Self::Blended | Self::NotDrawn => &[],
         }
     }
 }
@@ -165,7 +165,8 @@ mod tests {
         assert_eq!(DrawKind::of_record(&record[..0x20]), None);
         assert_eq!(DrawKind::Added.mark(), Some("adds light when laid over"));
         assert_eq!(DrawKind::Shadow.mark(), Some("darkens when laid over"));
-        assert_eq!(DrawKind::Added.badge(), Some("+light over"));
+        assert_eq!(DrawKind::Added.badges()[0], "+light over");
+        assert!(DrawKind::Blended.badges().is_empty());
         assert_eq!(DrawKind::Blended.mark(), None);
     }
 

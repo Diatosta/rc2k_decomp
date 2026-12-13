@@ -111,7 +111,7 @@ impl Draw {
     }
 
     /// The way a name stands for (capitals do not matter). The record's fourth byte value, which
-    /// draws the face in its plain colour with no texture, is not offered.
+    /// hides the second picture altogether, is not offered.
     pub fn named(name: &str) -> Result<Draw, String> {
         let plain = name.trim().to_lowercase();
         Draw::ALL

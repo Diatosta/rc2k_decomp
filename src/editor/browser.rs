@@ -962,7 +962,14 @@ fn thumbnail(
                 "missing",
             );
         }
-        if let Some(mark) = entry.and_then(|e| e.facts.draw).and_then(DrawKind::badge) {
+        let badge = entry.and_then(|e| e.facts.draw).and_then(|draw| {
+            draw.badges()
+                .iter()
+                .copied()
+                .find(|b| ui.calc_text_size(b)[0] + 4.0 <= side)
+                .or(draw.badges().last().copied())
+        });
+        if let Some(mark) = badge {
             let size = ui.calc_text_size(mark);
             let at = [a[0] + 2.0, z[1] - size[1] - 2.0];
             list.add_rect(
