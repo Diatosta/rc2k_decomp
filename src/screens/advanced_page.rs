@@ -504,7 +504,8 @@ fn draw_program_page(
     use crate::screens::game_screen::SettingsScreen;
     use rc2k_core::programs::interface::page_rows::{Act, Row};
     use rc2k_core::screens::settings_pages::{
-        PAGE_HEAD_RIGHT, PAGE_TITLE_ROOM, advanced_notes_below, advanced_split_marked, page_head,
+        PAGE_HEAD_RIGHT, PAGE_TITLE_ROOM, advanced_notes_below, advanced_sliders,
+        advanced_split_marked, page_head,
     };
     let own = |n: u32| own_text(o.strings, n);
     for slot in 0..ROW_SLOTS {
@@ -518,9 +519,9 @@ fn draw_program_page(
         let sprite = match row.map(|row| &row.act) {
             None | Some(Act::None) => ItemSprite::None,
             Some(Act::Button { .. } | Act::ListRow { .. }) => ItemSprite::Sprite(ACTION_SPRITE),
-            Some(Act::Toggle { .. } | Act::Choice { .. } | Act::Number { .. }) => {
-                ItemSprite::Sprite(SETTING_SPRITE)
-            }
+            Some(
+                Act::Toggle { .. } | Act::Choice { .. } | Act::Number { .. } | Act::Slider { .. },
+            ) => ItemSprite::Sprite(SETTING_SPRITE),
         };
         let item = crate::menu::item_at::item_at(o.menus, 2 + slot as u32)?;
         item.update(|item| {
@@ -541,6 +542,8 @@ fn draw_program_page(
     for row in &view.rows {
         let right = match &row.act {
             Act::Toggle { on, .. } => Some(latin1(&own(if *on { id::ON } else { id::OFF }))),
+            // A slider's number is drawn beside its bar.
+            Act::Slider { .. } => None,
             _ if row.right.is_empty() => None,
             _ => Some(row.right.clone()),
         };
@@ -600,6 +603,17 @@ fn draw_program_page(
     let mut screen = SettingsScreen::new(canvas, o);
     page_head(&mut screen, (&title.0, title.1), (&by.0, by.1))?;
     advanced_split_marked(&mut screen, &values, &grey)?;
+    let bars: Vec<Option<(i32, i32, i32)>> = view
+        .rows
+        .iter()
+        .map(|row| match row.act {
+            Act::Slider {
+                min, max, value, ..
+            } => Some((min, max, value)),
+            _ => None,
+        })
+        .collect();
+    advanced_sliders(&mut screen, &bars)?;
     advanced_notes_below(&mut screen, &notes, under)?;
     Ok(())
 }

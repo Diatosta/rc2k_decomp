@@ -453,6 +453,7 @@ fn panel() -> Result<Page, String> {
         },
         Widget::Choice {
             token: T_COLOUR,
+            label: String::new(),
             options: COLOURS.iter().map(|(n, _)| (*n).into()).collect(),
             selected: u32::from(colour),
         },

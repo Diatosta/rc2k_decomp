@@ -45,10 +45,12 @@ a fact: the moves pass it by, and a button or a list row that cannot be used is 
    that fit** does the most damaged first within the free time; one row for each damaged part (engine, body, exhaust, electrics,
    turbo, lights, cooling, steering, clutch, suspension, differential, brakes, gearbox, tyres) with its damage, the time the game's
    service area would take and its price; a row that does not fit the money or goes past the time and its overrun is grey with
-   the reason. Under them the **setups** as number rows (left and right: gear ratio 0 to 4, tyre 0 to 5, ride height, suspension
-   stiffness, brake balance, steering sensitivity, 0 to 100), which cost the game's time for their change (the gear ratio's is
+   the reason. The money, the time left and the penalty stay at the top of every screen of the page. Under the parts the **setups**, each
+   with the time and the price of its change beside its name as the part rows have them: the gear ratio (a number row, 0 to 4), the
+   tyre (a choice: the setting's name with the tyre's name on the right), and ride height, suspension stiffness, brake balance and
+   steering sensitivity as sliders (the bars of the game's own service area; left and right move them, 0 to 100), which cost the game's time for their change (the gear ratio's is
    the gearbox's, the tyre's the tyres'; brake balance and steering are free) and the career's price once the setup is other than
-   the service found it (150, 200, 100, 100, 0, 0: `SETUP_PRICE`), given back when it is put back. The price of a part is its
+   the service found it (150, 200, 100, 100, 0, 0: `SETUP_PRICE`, shown with the time), given back when it is put back. The price of a part is its
    damage points times the part's price per point, the table `REPAIR_PRICE_PER_POINT` in
    `tools/programs/career_test/src/rules.rs` (engine 6, body 4, exhaust 2, electrics 3, turbo 5, lights 1, cooling 3, steering 2,
    clutch 4, suspension 3, differential 5, brakes 3, gearbox 6, tyres 3): change a figure and build the program.

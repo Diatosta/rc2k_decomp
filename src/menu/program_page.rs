@@ -34,6 +34,8 @@ struct Open {
     trail: Trail,
     title: String,
     rows: Vec<Row>,
+    /// How many of the first rows are on every screen.
+    header: usize,
     /// Which screen of rows is shown (a page of more than `ROWS_PER_SCREEN` rows has several).
     screen: usize,
 }
@@ -77,13 +79,13 @@ pub struct View {
 pub fn view() -> Option<View> {
     let guard = open_page();
     let open = guard.as_ref()?;
-    let range = screen_rows(open.screen, open.rows.len());
+    let range = screen_rows(open.screen, open.rows.len(), open.header);
     Some(View {
         mod_name: open.mod_name.clone(),
         title: open.title.clone(),
-        rows: open.rows[range].to_vec(),
+        rows: range.iter().map(|&at| open.rows[at].clone()).collect(),
         screen: open.screen,
-        screens: screens(open.rows.len()),
+        screens: screens(open.rows.len(), open.header),
     })
 }
 
@@ -105,6 +107,7 @@ pub(super) fn open(
         trail: Trail::new(page),
         title: String::new(),
         rows: Vec::new(),
+        header: 0,
         screen: 0,
     };
     if !rebuild(o, &mut next) {
@@ -141,8 +144,17 @@ fn rebuild(o: Owners<'static>, open: &mut Open) -> bool {
     };
     open.title = page.title.clone();
     open.rows = rc2k_core::programs::interface::page_rows::rows(&page, TEXT_CHARS, &chars);
-    open.screen = open.screen.min(screens(open.rows.len()) - 1);
+    open.header = rc2k_core::programs::interface::page_rows::header_rows(&page, TEXT_CHARS, &chars);
+    open.screen = open.screen.min(screens(open.rows.len(), open.header) - 1);
     true
+}
+
+/// The rows of the screen shown.
+fn screen_of(open: &Open) -> Vec<Row> {
+    screen_rows(open.screen, open.rows.len(), open.header)
+        .into_iter()
+        .map(|at| open.rows[at].clone())
+        .collect()
 }
 
 /// The first row of the screen shown that the moves stop on (the first when none does).
@@ -156,8 +168,8 @@ fn highlight_first(o: Owners<'static>) {
     let Some(open) = guard.as_ref() else {
         return;
     };
-    let range = screen_rows(open.screen, open.rows.len());
-    let first = first_choosable(&open.rows[range]);
+    let rows = screen_of(open);
+    let first = first_choosable(&rows);
     drop(guard);
     super::advanced_items::highlight_row(o, first);
 }
@@ -171,10 +183,9 @@ fn keep_highlight(o: Owners<'static>) {
     let Some(open) = guard.as_ref() else {
         return;
     };
-    let range = screen_rows(open.screen, open.rows.len());
-    let rows = &open.rows[range];
+    let rows = screen_of(open);
     let holds = rows.get(slot).is_some_and(|row| !row.is_static());
-    let first = first_choosable(rows);
+    let first = first_choosable(&rows);
     drop(guard);
     if !holds {
         super::advanced_items::highlight_row(o, first);
@@ -203,8 +214,10 @@ fn work(
         let Some(open) = guard.as_ref() else {
             return Ok(());
         };
-        let at = screen_rows(open.screen, open.rows.len()).start + usize::from(slot);
-        let Some(change) = open.rows.get(at).and_then(event) else {
+        let at = screen_rows(open.screen, open.rows.len(), open.header)
+            .get(usize::from(slot))
+            .copied();
+        let Some(change) = at.and_then(|at| open.rows.get(at)).and_then(event) else {
             return Ok(());
         };
         (
@@ -354,7 +367,7 @@ pub(super) fn turn_screen(o: Owners<'static>) {
         let Some(open) = guard.as_mut() else {
             return;
         };
-        open.screen = (open.screen + 1) % screens(open.rows.len());
+        open.screen = (open.screen + 1) % screens(open.rows.len(), open.header);
     }
     highlight_first(o);
 }

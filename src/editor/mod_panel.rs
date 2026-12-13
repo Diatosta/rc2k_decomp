@@ -98,12 +98,14 @@ fn widget_ui(ui: &Ui, widget: &Widget) -> Option<(u32, PageValue)> {
         }
         Widget::Choice {
             token,
+            label,
             options,
             selected,
         } => {
             let mut at = *selected as usize;
             ui.set_next_item_width(wide * 0.6);
-            (ui.combo_simple_string("##choice", &mut at, options) && at != *selected as usize)
+            (ui.combo_simple_string(format!("{label}##choice"), &mut at, options)
+                && at != *selected as usize)
                 .then_some((*token, PageValue::Index(at as u32)))
         }
         Widget::Toggle { token, label, on } => {
@@ -140,6 +142,20 @@ fn widget_ui(ui: &Ui, widget: &Widget) -> Option<(u32, PageValue)> {
             }
             None
         }
+        Widget::Slider {
+            token,
+            label,
+            min,
+            max,
+            step: _,
+            value,
+        } => {
+            let mut now = *value;
+            ui.set_next_item_width(wide * 0.5);
+            (ui.slider(format!("{label}##slider"), *min, *max, &mut now) && now != *value)
+                .then_some((*token, PageValue::Int(now)))
+        }
+        Widget::Divider => None,
         Widget::Button { token, label } => ui.button(label).then_some((*token, PageValue::None)),
     }
 }

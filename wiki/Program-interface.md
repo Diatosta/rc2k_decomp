@@ -406,10 +406,12 @@ A program makes its pages when the game asks (`page.build`, given the page's num
 | --- | --- |
 | `Text` | a paragraph |
 | `List` | items `ListItem { label, value, enabled, token }` |
-| `Choice` | `token`, `options` (1 to 64), `selected` |
+| `Choice` | `token`, `label` (may be empty), `options` (1 to 64), `selected` |
 | `Toggle` | `token`, `label`, `on` |
 | `Number` | `token`, `label`, `min`, `max`, `step`, `value`, `decimals` (0 to 6) |
+| `Slider` | `token`, `label`, `min`, `max`, `step`, `value` (whole numbers, `min` below `max`) |
 | `Button` | `token`, `label` |
+| `Divider` | no fields: ends the page's header (at most one to a page) |
 | `Fact` | `label`, `value`: a line that cannot be changed |
 
 A number's `min`, `max`, `step` and `value` are whole counts of the least unit shown: 12.50 with 2 decimals is 1250. A
@@ -423,8 +425,10 @@ A program's texts may be keys of the mod's own texts ([Mod texts](Mod-texts)): a
 the host, in the player's language, before the game uses it. This holds for a page's title and the labels, values,
 options and paragraphs of its widgets, for a menu entry's label and for the text of `show_message`; the program learns
 nothing of the language and reads no file. A key no language of the mod has makes the reply refused (the program is told
-nothing, and counts it as a failed reply). A key is a whole text: put numbers into other rows (a fact's value) and not into
-a sentence. The texts of a HUD piece's draw list and the texts a `TextWidth` ask names are looked up too (the plate
+nothing, and counts it as a failed reply). A key is a whole text; a text that holds figures follows its key with the figures
+after `|`s, `text:over|30|0:20`, and the text's `{0}`, `{1}` ... are replaced by them in order (`"{0} s (over {1})"` in
+English, `"{0} s (acima de {1})"` in Portuguese), so a word order of the player's language is the language file's to give. The
+figures are plain, not keys. The texts of a HUD piece's draw list and the texts a `TextWidth` ask names are looked up too (the plate
 behind a label is then sized to the words of the player's language): each key is looked up once and kept while the
 program stays loaded, so a frame costs nothing more; the words must be what the game's fonts can draw (ASCII and Latin-1, at
 most the length of a drawn text), else the list is refused, naming the key. A label and its number are two texts
@@ -447,8 +451,14 @@ can be worked.
 | `List` | a row for each item: label, value | Enter picks the row (`page.event` with the item's token and its place in the list, `PageValue::Index`); a row with `enabled: false` is grey and the moves pass it |
 | `Button` | its label | Enter (`PageValue::None`) |
 | `Toggle` | label, "on" or "off" | Enter, left or right turn it over (`PageValue::Bool`) |
-| `Choice` | the selected option and "n/m" | Enter and right: the next option, left: the one before, round the ends (`PageValue::Index`) |
+| `Slider` | label on the left; on the right a bar as the game's own sliders (the volume page's, the service area's setup bars) filled to the value's place between `min` and `max`, and the number beside it | right: up one `step`, left: down one, held at `min` and `max` (`PageValue::Int`); Enter does nothing |
+| `Choice` | with a `label`: the label, and the selected option on the right; without: the selected option and "n/m" | Enter and right: the next option, left: the one before, round the ends (`PageValue::Index`) |
 | `Number` | label, the number with its decimals ("12.50") | right: up one `step`, left: down one, held at `min` and `max` (a key that changes nothing tells the program nothing); Enter: up, and from the top round to `min` (`PageValue::Int`) |
+
+A page may have a **header**: the widgets before its `Divider` are shown on every screen of a page of more than ten rows
+(the career test's service keeps the money, the time left and the penalty so), and the other widgets are shared among
+the screens in the rows the header leaves (ten less the header's). A header too tall to leave three rows for the rest is
+shown as any widgets are.
 
 The pad works as the keys (the d-pad moves, the south button is Enter, the east button Escape); the game's menus take no
 pointer, so the page does not either.

@@ -65,18 +65,21 @@ pub fn resolve_texts(
                             each(&mut item.value)?;
                         }
                     }
-                    Widget::Choice { options, .. } => {
+                    Widget::Choice { label, options, .. } => {
+                        each(label)?;
                         for option in options {
                             each(option)?;
                         }
                     }
                     Widget::Toggle { label, .. }
                     | Widget::Number { label, .. }
+                    | Widget::Slider { label, .. }
                     | Widget::Button { label, .. } => each(label)?,
                     Widget::Fact { label, value } => {
                         each(label)?;
                         each(value)?;
                     }
+                    Widget::Divider => {}
                 }
             }
         }

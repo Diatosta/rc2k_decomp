@@ -55,6 +55,9 @@ Keys are lower-case letters, digits, `_`, `-` and `.`, at most 64 characters. An
   plate behind a label follows the words of the player's language. The words must be ones the game's fonts have (ASCII and
   Latin-1); the sample `damage_hud` has its labels in `lang/` for English, Portuguese, French, German, Italian and Spanish.
 
+A text with figures in it names its key followed by them after `|`s (`text:over|30|0:20`): the text's `{0}`, `{1}`
+... are replaced by them in order ([Program interface](Program-interface#texts-of-a-program)).
+
 A text that does not begin with `text:` is shown as it is, so a mod written for one language needs nothing. A text is whole
 or a key: words cannot be joined (`text:` in the middle of a sentence is not a key).
 

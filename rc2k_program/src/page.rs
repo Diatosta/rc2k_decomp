@@ -24,8 +24,11 @@ pub enum Widget {
     /// A paragraph.
     Text(String),
     List(Vec<ListItem>),
+    /// One of a few options. A `label` (the second version of its record) names the setting and
+    /// the row shows the option as its value; without one the row shows the option and its place.
     Choice {
         token: u32,
+        label: String,
         options: Vec<String>,
         selected: u32,
     },
@@ -55,6 +58,20 @@ pub enum Widget {
         label: String,
         value: String,
     },
+    /// A whole number in a range shown as a bar with a marker, as the game's setup bars are; the
+    /// left and right keys move it by `step`.
+    Slider {
+        token: u32,
+        label: String,
+        min: i32,
+        max: i32,
+        step: i32,
+        value: i32,
+    },
+    /// Ends the page's header: the widgets before it (at most one divider to a page) are shown on
+    /// every screen of a page too long for one, the rest are shared among the screens. It shows
+    /// nothing itself.
+    Divider,
 }
 
 /// The most decimals a number shows.
@@ -93,6 +110,8 @@ impl Widget {
             Widget::Number { .. } => tag::OUT_WIDGET_NUMBER,
             Widget::Button { .. } => tag::OUT_WIDGET_BUTTON,
             Widget::Fact { .. } => tag::OUT_WIDGET_FACT,
+            Widget::Slider { .. } => tag::OUT_WIDGET_SLIDER,
+            Widget::Divider => tag::OUT_WIDGET_DIVIDER,
         }
     }
 
@@ -103,7 +122,7 @@ impl Widget {
 
     /// The newest version of the record under `record_tag` this crate knows.
     pub fn version_of(record_tag: u16) -> u16 {
-        if record_tag == tag::OUT_WIDGET_NUMBER {
+        if record_tag == tag::OUT_WIDGET_NUMBER || record_tag == tag::OUT_WIDGET_CHOICE {
             2
         } else {
             1
@@ -126,6 +145,7 @@ impl Widget {
             }
             Widget::Choice {
                 token,
+                label,
                 options,
                 selected,
             } => {
@@ -133,6 +153,7 @@ impl Widget {
                 for option in options {
                     out.text(option);
                 }
+                out.text(label);
             }
             Widget::Toggle { token, label, on } => {
                 out.u32(*token).text(label).bool(*on);
@@ -160,6 +181,22 @@ impl Widget {
             Widget::Fact { label, value } => {
                 out.text(label).text(value);
             }
+            Widget::Slider {
+                token,
+                label,
+                min,
+                max,
+                step,
+                value,
+            } => {
+                out.u32(*token)
+                    .text(label)
+                    .i32(*min)
+                    .i32(*max)
+                    .i32(*step)
+                    .i32(*value);
+            }
+            Widget::Divider => {}
         }
     }
 
@@ -188,8 +225,14 @@ impl Widget {
                 for _ in 0..n {
                     options.push(String::from(f.text()?));
                 }
+                let label = if version >= 2 {
+                    String::from(f.text()?)
+                } else {
+                    String::new()
+                };
                 Widget::Choice {
                     token,
+                    label,
                     options,
                     selected,
                 }
@@ -212,6 +255,15 @@ impl Widget {
                 label: String::from(f.text()?),
                 value: String::from(f.text()?),
             },
+            tag::OUT_WIDGET_SLIDER => Widget::Slider {
+                token: f.u32()?,
+                label: String::from(f.text()?),
+                min: f.i32()?,
+                max: f.i32()?,
+                step: f.i32()?,
+                value: f.i32()?,
+            },
+            tag::OUT_WIDGET_DIVIDER => Widget::Divider,
             tag::OUT_WIDGET_BUTTON => Widget::Button {
                 token: f.u32()?,
                 label: String::from(f.text()?),
@@ -337,6 +389,7 @@ pub(crate) mod tests {
             ]),
             Widget::Choice {
                 token: 3,
+                label: "Pick".into(),
                 options: vec!["a".into(), "b".into()],
                 selected: 1,
             },
@@ -345,6 +398,15 @@ pub(crate) mod tests {
                 label: "Tyres".into(),
                 on: true,
             },
+            Widget::Slider {
+                token: 8,
+                label: "Ride height".into(),
+                min: 0,
+                max: 100,
+                step: 1,
+                value: 70,
+            },
+            Widget::Divider,
             Widget::Number {
                 token: 5,
                 label: "Laps".into(),
