@@ -6,6 +6,7 @@
 //! the jump, so it would play back another race.
 
 use crate::errors::Refused;
+use crate::memory::plain_floats::FloatRowMut;
 use crate::physics::step_inputs::StepInputs;
 use crate::race::owner::Race;
 use rc2k_core::drive::replay_frames::plays_inputs;
@@ -15,6 +16,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The checkpoint asked for, until the race's next step of the first player's car takes it.
 static PENDING: Mutex<Option<u32>> = Mutex::new(None);
+
+/// A place asked for (x, y, z in metres, the heading in degrees), until the next step takes it.
+static PENDING_AT: Mutex<Option<[f64; 4]>> = Mutex::new(None);
 
 /// Whether a car was teleported in this race.
 static TELEPORTED: AtomicBool = AtomicBool::new(false);
@@ -41,6 +45,19 @@ pub fn request(checkpoint: u32) {
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(checkpoint);
 }
 
+/// Asks for the first player's car to be put at a place (metres, the heading in degrees as the
+/// editor's car shows it), at rest, at the next step. For the test driver: the checkpoint teleport
+/// cannot put a car off the line.
+#[cfg_attr(
+    not(feature = "remote"),
+    allow(dead_code, reason = "only the test driver asks")
+)]
+pub fn request_at(place: [f64; 4]) {
+    *PENDING_AT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(place);
+}
+
 /// Whether a car was teleported in this race (its replay is not saved by itself).
 pub fn teleported() -> bool {
     TELEPORTED.load(Ordering::Relaxed)
@@ -54,6 +71,38 @@ pub fn apply(race: &Race) -> Result<(), Refused> {
         if work.current_car != CAR || work.current_car >= race.shared.view().players {
             return Ok(());
         }
+    }
+    let at_place = PENDING_AT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take();
+    if let Some([x, y, z, degrees]) = at_place {
+        if plays_inputs(race.course.replay_mode()) {
+            crate::program_log::log("debug: no teleport while a replay plays");
+            return Ok(());
+        }
+        let inputs = StepInputs::of(race).reset();
+        let unit = f64::from(rc2k_core::stage_edit::image::UNIT);
+        {
+            let mut car = race.shared.car_mut();
+            car.position
+                .set_bits_at(0, (x * unit).round() as i32 as u32);
+            car.position.set_bits_at(
+                1,
+                ((y * unit).round() as i32 as u32)
+                    .wrapping_add(crate::physics::figures::GROUND_DROP),
+            );
+            car.position
+                .set_bits_at(2, (z * unit).round() as i32 as u32);
+            car.car_heading = (degrees.rem_euclid(360.0) / 360.0 * 4_294_967_296.0) as u64 as u32;
+        }
+        crate::race::car_starts::reset_car_motion(&inputs)?;
+        crate::drive::pilot::note_uncounted(CAR, "teleported");
+        TELEPORTED.store(true, Ordering::Relaxed);
+        crate::program_log::log(&format!(
+            "drive: car {CAR} put at {x:.2}, {y:.2}, {z:.2}, heading {degrees:.1}"
+        ));
+        return Ok(());
     }
     let Some(wanted) = PENDING
         .lock()

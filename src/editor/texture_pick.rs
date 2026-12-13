@@ -28,6 +28,8 @@ pub enum PickTarget {
     FordWater,
     StreamWater,
     StreamBed,
+    BridgeArch,
+    BridgeStone,
     WallLayer,
 }
 
@@ -57,6 +59,8 @@ impl PickTarget {
             "ford-water" => Self::FordWater,
             "stream-water" => Self::StreamWater,
             "stream-bed" => Self::StreamBed,
+            "bridge-arch" => Self::BridgeArch,
+            "bridge-stone" => Self::BridgeStone,
             "wall-layer" => Self::WallLayer,
             _ => return None,
         })
@@ -86,6 +90,8 @@ impl PickTarget {
             Self::FordWater => "the ford's water",
             Self::StreamWater => "the stream's water",
             Self::StreamBed => "the stream's bed and banks",
+            Self::BridgeArch => "the bridge's arch",
+            Self::BridgeStone => "the bridge's stone",
             Self::WallLayer => "a new wall layer",
         }
     }

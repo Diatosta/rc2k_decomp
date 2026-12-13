@@ -1571,7 +1571,7 @@ fn stream_options(ui: &Ui, editor: &mut Editor, stream: Stream) {
     super::hint::note(
         ui,
         "A channel is cut along the line and laid with water.",
-        "The channel is cut into the ground along the line and laid as the game's streams are: the water is flat at its level with a water picture over it, the bed below is wet for the wheels (splash, sound, slowing), and the banks rise from the water's edge to the ground. The water lies under the lowest ground beside it by the sink and follows the ground along the line; the channel closes to the ground at both ends. Where the line comes near a road, the road needs a ford there (the stream stops short of the ford's banks); a road with none refuses the stream, naming the place.",
+        "The channel is cut into the ground along the line and laid as the game's streams are: the water is flat at its level with a water picture over it, the bed below is wet for the wheels (splash, sound, slowing), and the banks rise from the water's edge to the ground. The water lies under the lowest ground beside it by the sink and follows the ground along the line; the channel closes to the ground at both ends. Where the line comes near a road, the road needs a ford there (the stream stops short of the ford's banks) or the stream must be set to pass under the road as a small bridge; a road with neither refuses the stream, naming the place.",
     );
     let set = |editor: &mut Editor, change: &dyn Fn(&mut Stream)| {
         edit(editor, |l, _| {
@@ -1622,6 +1622,7 @@ fn stream_options(ui: &Ui, editor: &mut Editor, stream: Stream) {
             set(editor, &|s| s.bed = Look::default());
         }
     }
+    bridge_options(ui, editor, stream, &set);
     let _wrap = ui.push_text_wrap_pos(0.0);
     ui.text_disabled(format!(
         "Width {} to {} m, depth {} to {} m, bank {} to {} m, sink {} to {} m.",
@@ -1634,6 +1635,83 @@ fn stream_options(ui: &Ui, editor: &mut Editor, stream: Stream) {
         f64::from(*stream_rules::SINKS.start()) / 1000.0,
         f64::from(*stream_rules::SINKS.end()) / 1000.0,
     ));
+}
+
+/// How a stream's panel changes the line being edited: the editor and the change made to its settings.
+type StreamSetter<'a> = &'a dyn Fn(&mut Editor, &dyn Fn(&mut Stream));
+
+/// The stream's bridge: whether it passes under the roads it crosses as a small bridge, how much room
+/// it leaves under the road and its pictures.
+fn bridge_options(ui: &Ui, editor: &mut Editor, stream: Stream, set: StreamSetter<'_>) {
+    use rc2k_core::stage_edit::stream_bridge::{Bridge, HEADROOMS};
+    let mut on = stream.bridge.is_some();
+    if ui.checkbox("Pass under roads as a small bridge##streambridge", &mut on) {
+        if on {
+            if let Some(pictures) = looks::default_bridge_pictures(editor) {
+                set(editor, &|s| {
+                    s.bridge = Some(Bridge::with_pictures(pictures));
+                });
+            }
+        } else {
+            set(editor, &|s| s.bridge = None);
+        }
+    }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "Where the line crosses a road line's road (square to it, on a straight, away from junctions and fords) the road keeps its height and faces as the deck; the water dips under it, stone walls with an arch picture close the channel's two mouths at the road's edges, and nothing under or beside the deck is driven on. The pictures come from stage 72's culvert and are brought into the stage when it has none.",
+        );
+    }
+    let Some(bridge) = stream.bridge else {
+        return;
+    };
+    if let Some(mm) = metres_field(
+        ui,
+        "Headroom under the road (m)##bridgeheadroom",
+        bridge.headroom,
+    ) {
+        set(editor, &|s| {
+            if let Some(b) = &mut s.bridge {
+                b.headroom = mm.clamp(*HEADROOMS.start(), *HEADROOMS.end());
+            }
+        });
+    }
+    {
+        let _id = ui.push_id("bridge arch");
+        look_picker(
+            ui,
+            editor,
+            PickTarget::BridgeArch,
+            "Arch",
+            "none chosen",
+            bridge.arch,
+            |editor, look| {
+                set(editor, &|s| {
+                    if let Some(b) = &mut s.bridge {
+                        b.arch = look;
+                    }
+                });
+            },
+        );
+    }
+    {
+        let _id = ui.push_id("bridge stone");
+        look_picker(
+            ui,
+            editor,
+            PickTarget::BridgeStone,
+            "Stone",
+            "none chosen",
+            bridge.stone,
+            |editor, look| {
+                set(editor, &|s| {
+                    if let Some(b) = &mut s.bridge {
+                        b.stone = look;
+                    }
+                });
+            },
+        );
+    }
 }
 
 /// The settings of the road line: the three looks, the widths and the spacing of the splits.
