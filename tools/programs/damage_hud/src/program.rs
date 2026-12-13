@@ -2,7 +2,7 @@
 
 use crate::layout::{
     FONT, LABEL_X, LABELS, Measured, PLATE_HEIGHT, PLATE_TOP, WHEEL_FIGURE_END, WIDEST_FIGURE,
-    plate,
+    figure_x, plate,
 };
 use rc2k_program::block::BlockWriter;
 use rc2k_program::draw::{
@@ -89,15 +89,11 @@ impl List {
     }
 }
 
-/// Measures the labels with the widest figure, and the figure alone, in the game's font at the
-/// label size (`text_widths`): they follow the language the labels are in.
+/// Measures the labels and the widest figure in the game's font at the label size
+/// (`text_widths`): the labels are keys, measured as the words of the player's language.
 fn measure() -> Result<Measured, Failure> {
-    let mut texts: Vec<String> = LABELS
-        .iter()
-        .map(|label| format!("{label} {WIDEST_FIGURE}"))
-        .collect();
-    texts.push(WIDEST_FIGURE.into());
-    let asked: Vec<&str> = texts.iter().map(String::as_str).collect();
+    let mut asked: Vec<&str> = LABELS.to_vec();
+    asked.push(WIDEST_FIGURE);
     let widths = text_widths(FONT, &asked)
         .map_err(|e| Failure(format!("the game could not measure the labels: {e:?}")))?;
     let units: Vec<f32> = widths.iter().map(|w| w.units(LABEL)).collect();
@@ -227,24 +223,16 @@ fn draw_car(list: &mut List, d: &[u32], measured: &Measured) {
         );
         list.text(worn.to_string(), label_x, y + 5.0, align);
     }
-    list.text(
-        format!("{} {}", LABELS[0], at(gauge::ENGINE)),
-        LABEL_X,
-        -70.0,
-        TextAlign::Left,
-    );
-    list.text(
-        format!("{} {}", LABELS[1], at(gauge::GEARBOX)),
-        LABEL_X,
-        -22.0,
-        TextAlign::Left,
-    );
-    list.text(
-        format!("{} {}", LABELS[2], at(gauge::BODY)),
-        LABEL_X,
-        8.0,
-        TextAlign::Left,
-    );
+    // The labels' column, and each part's figure after it.
+    let figures_at = figure_x(measured);
+    for (label, y, gauge) in [
+        (LABELS[0], -70.0, gauge::ENGINE),
+        (LABELS[1], -22.0, gauge::GEARBOX),
+        (LABELS[2], 8.0, gauge::BODY),
+    ] {
+        list.text(label.to_owned(), LABEL_X, y, TextAlign::Left);
+        list.text(at(gauge).to_string(), figures_at, y, TextAlign::Left);
+    }
 }
 
 fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {
