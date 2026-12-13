@@ -16,9 +16,13 @@ use rc2k_core::options::advanced::{
     shorten_to_width, shorten_words_to_width, wrap_note,
 };
 use rc2k_core::screens::menus::Behind;
-use rc2k_core::screens::settings_pages::SPLIT_LEFT_CHARS;
+use rc2k_core::screens::settings_pages::{
+    GAUGE_X, SPLIT_LEFT_CHARS, SPLIT_LEFT_X, TABLE_GAP, TABLE_RIGHT,
+};
+use rc2k_core::screens::settings_pages::{PageCell, PageLine, car_sprite, flag_sprite};
 use rc2k_core::strings::format::{Pad, decimal};
 use rc2k_core::strings::own::id;
+use rc2k_program::page::ColumnKind;
 
 /// What the menu's table gives the "apply" button behind its text.
 const APPLY_BEHIND: Behind = Behind::RightButton;
@@ -504,7 +508,7 @@ fn draw_program_page(
     use crate::screens::game_screen::SettingsScreen;
     use rc2k_core::programs::interface::page_rows::{Act, Row};
     use rc2k_core::screens::settings_pages::{
-        PAGE_HEAD_RIGHT, PAGE_TITLE_ROOM, advanced_notes_below, advanced_split_marked, page_head,
+        PAGE_HEAD_RIGHT, PAGE_TITLE_ROOM, advanced_notes_below, page_head, program_page_lines,
     };
     let own = |n: u32| own_text(o.strings, n);
     for slot in 0..ROW_SLOTS {
@@ -530,42 +534,13 @@ fn draw_program_page(
     }
     set_apply_button(o, false, id::APPLY)?;
     set_turn_button_shown(o, id::PAGE_MORE, view.screens > 1)?;
-    let mut width = |text: &str| -> i32 {
-        crate::text::measure_text::text_width(
-            crate::gfx::typefaces::fonts::LIST,
-            &crate::files::ansi_bytes(text),
-            canvas,
-        )
+    let mut measure = |font: crate::gfx::typefaces::FontId, bytes: &[u8]| -> i32 {
+        crate::text::measure_text::text_width(font, bytes, canvas)
     };
-    let mut values: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
-    for row in &view.rows {
-        let right = match &row.act {
-            Act::Toggle { on, .. } => Some(latin1(&own(if *on { id::ON } else { id::OFF }))),
-            _ if row.right.is_empty() => None,
-            _ => Some(row.right.clone()),
-        };
-        let (left_room, right_room) = menu_text_room(right.is_some());
-        values.push((
-            crate::files::ansi_bytes(&shorten_words_to_width(&row.left, left_room, &mut width)),
-            right.map_or_else(Vec::new, |text| {
-                crate::files::ansi_bytes(&shorten_words_to_width(&text, right_room, &mut width))
-            }),
-        ));
-    }
-    // The rows the program switched off are grey, a font that ends its text where it is drawn.
-    let grey: Vec<Option<(i32, i32)>> = view
+    let lines: Vec<PageLine> = view
         .rows
         .iter()
-        .zip(&values)
-        .map(|(row, (left, right))| {
-            (!row.enabled).then(|| {
-                let font = crate::gfx::typefaces::fonts::ITEM_GREY;
-                (
-                    crate::text::measure_text::text_width(font, left, canvas),
-                    crate::text::measure_text::text_width(font, right, canvas),
-                )
-            })
-        })
+        .map(|row| page_line(row, &own, &mut measure))
         .collect();
     // The title, as long as its room, and the mod's line, each ending at the screen's right margin.
     let mut head = |font: crate::gfx::typefaces::FontId, text: &str, room: i32| -> (Vec<u8>, i32) {
@@ -599,9 +574,94 @@ fn draw_program_page(
     let under = view.rows.len().saturating_sub(NOTES_BASE_ROWS);
     let mut screen = SettingsScreen::new(canvas, o);
     page_head(&mut screen, (&title.0, title.1), (&by.0, by.1))?;
-    advanced_split_marked(&mut screen, &values, &grey)?;
+    program_page_lines(&mut screen, &lines)?;
     advanced_notes_below(&mut screen, &notes, under)?;
     Ok(())
+}
+
+/// What a row of a program's page draws: its texts cut to their room, in the style its look names.
+fn page_line(
+    row: &rc2k_core::programs::interface::page_rows::Row,
+    own: &dyn Fn(u32) -> Vec<u8>,
+    measure: &mut dyn FnMut(crate::gfx::typefaces::FontId, &[u8]) -> i32,
+) -> PageLine {
+    use rc2k_core::programs::interface::page_rows::{Act, Look, column_spans};
+    fn cut(
+        text: &str,
+        room: i32,
+        measure: &mut dyn FnMut(crate::gfx::typefaces::FontId, &[u8]) -> i32,
+    ) -> Vec<u8> {
+        crate::files::ansi_bytes(&shorten_words_to_width(text, room, &mut |t: &str| {
+            measure(
+                crate::gfx::typefaces::fonts::LIST,
+                &crate::files::ansi_bytes(t),
+            )
+        }))
+    }
+    match &row.look {
+        Look::Heading => {
+            let text = cut(&row.left, TABLE_RIGHT - SPLIT_LEFT_X, &mut *measure);
+            let width = measure(crate::gfx::typefaces::fonts::BOX_TEXT, &text);
+            PageLine::Heading(text, width)
+        }
+        Look::Gauge { percent } => PageLine::Gauge {
+            label: cut(&row.left, GAUGE_X - SPLIT_LEFT_X - 8, measure),
+            percent: *percent,
+        },
+        Look::Cells(cells) => {
+            let spans = column_spans(&cells.columns, SPLIT_LEFT_X, TABLE_RIGHT, TABLE_GAP);
+            let placed = spans
+                .iter()
+                .zip(&cells.texts)
+                .zip(&cells.columns)
+                .zip(&cells.kinds)
+                .map(|(((&(from, to), text), &(_, right)), kind)| {
+                    let number = text.parse::<u32>().unwrap_or(0);
+                    match (kind, cells.head) {
+                        (ColumnKind::Flag, false) => {
+                            return PageCell::Sprite(flag_sprite(number), from);
+                        }
+                        (ColumnKind::Car, false) => {
+                            return PageCell::Sprite(car_sprite(number), from);
+                        }
+                        _ => {}
+                    }
+                    let bytes = cut(text, to - from, &mut *measure);
+                    let font = if cells.head {
+                        crate::gfx::typefaces::fonts::SMALL
+                    } else if cells.highlight {
+                        crate::gfx::typefaces::fonts::MARKED_NAME
+                    } else {
+                        crate::gfx::typefaces::fonts::NAME
+                    };
+                    let shown = measure(font, &bytes);
+                    PageCell::Text(bytes, if right { to - shown } else { from })
+                })
+                .collect();
+            PageLine::Cells {
+                cells: placed,
+                head: cells.head,
+                marked: cells.highlight,
+            }
+        }
+        Look::Plain => {
+            let right = match &row.act {
+                Act::Toggle { on, .. } => Some(latin1(&own(if *on { id::ON } else { id::OFF }))),
+                _ if row.right.is_empty() => None,
+                _ => Some(row.right.clone()),
+            };
+            let (left_room, right_room) = menu_text_room(right.is_some());
+            let left = cut(&row.left, left_room, &mut *measure);
+            let right = right.map_or_else(Vec::new, |text| cut(&text, right_room, &mut *measure));
+            // A row the program switched off is grey, a font that ends its text where it is
+            // drawn.
+            let grey = (!row.enabled).then(|| {
+                let font = crate::gfx::typefaces::fonts::ITEM_GREY;
+                (measure(font, &left), measure(font, &right))
+            });
+            PageLine::Split { left, right, grey }
+        }
+    }
 }
 
 /// `text` with each "{}" put for the next of `numbers`.

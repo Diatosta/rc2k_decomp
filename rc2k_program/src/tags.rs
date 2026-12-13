@@ -177,6 +177,12 @@ pub mod interface {
     pub const OUT_WIDGET_BUTTON: u16 = 0x028D;
     /// A two-column line: a label and a value that cannot be changed.
     pub const OUT_WIDGET_FACT: u16 = 0x028E;
+    /// A line of the game's heading style over the rows that follow.
+    pub const OUT_WIDGET_HEADING: u16 = 0x029C;
+    /// A read-only bar with a label, filled to a share of its maximum.
+    pub const OUT_WIDGET_GAUGE: u16 = 0x029D;
+    /// A table: column heads and rows of cells, a row optionally picked or highlighted.
+    pub const OUT_WIDGET_TABLE: u16 = 0x029E;
 
     /// Output of `hud.frame`: a draw command each, in the order they are drawn.
     pub const OUT_DRAW_ANCHOR: u16 = 0x0290;
@@ -233,6 +239,9 @@ pub mod interface {
         OUT_WIDGET_NUMBER,
         OUT_WIDGET_BUTTON,
         OUT_WIDGET_FACT,
+        OUT_WIDGET_HEADING,
+        OUT_WIDGET_GAUGE,
+        OUT_WIDGET_TABLE,
     ];
     pub const DRAW_TAGS: &[u16] = &[
         OUT_DRAW_ANCHOR,

@@ -77,6 +77,18 @@ pub fn resolve_texts(
                         each(label)?;
                         each(value)?;
                     }
+                    Widget::Heading(text) => each(text)?,
+                    Widget::Gauge { label, .. } => each(label)?,
+                    Widget::Table { columns, rows } => {
+                        for column in columns {
+                            each(&mut column.head)?;
+                        }
+                        for row in rows {
+                            for cell in &mut row.cells {
+                                each(cell)?;
+                            }
+                        }
+                    }
                 }
             }
         }

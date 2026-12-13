@@ -411,6 +411,18 @@ A program makes its pages when the game asks (`page.build`, given the page's num
 | `Number` | `token`, `label`, `min`, `max`, `step`, `value`, `decimals` (0 to 6) |
 | `Button` | `token`, `label` |
 | `Fact` | `label`, `value`: a line that cannot be changed |
+| `Heading` | a line of text in the game's heading style, over the rows that follow |
+| `Gauge` | `label`, `value`, `max`: a bar, filled to `value` of `max`, that cannot be changed |
+| `Table` | `columns` (1 to 6: `head`, `weight` 1 to 8, `right`, `kind`), `rows` (`cells` as many as the columns, `highlight`, `token`) |
+
+A column's `kind` is `Text`, `Flag` or `Car`: in a `Flag` column each cell is a nationality's number in decimal (0 to 39) and in a
+`Car` column a car's number (0 to 33), and the game draws the flag or the car's picture the way its own tables do (a program that
+needs a car's number asks for the car's record; a cell that is not a number in range makes the page refused).
+A table's columns share the width by their weights; a column with `right` ends its cells at its right edge (times,
+points), the others begin them at its left. A row with a nonzero `token` can be picked (the program is told the row's place
+in the table); a row with `highlight` is drawn in the colour the game gives the player's own row in its tables. A gauge's
+`value` is 0 to `max`, `max` above 0. A table's rows count as list items against the 512 and their cells as text; tokens
+of the rows are unique within the table (0 is no token).
 
 A number's `min`, `max`, `step` and `value` are whole counts of the least unit shown: 12.50 with 2 decimals is 1250. A
 page has at most 64 widgets, 512 list items in all and 4096 bytes of text; labels are at most 64 characters; the
@@ -448,6 +460,9 @@ can be worked.
 | `Button` | its label | Enter (`PageValue::None`) |
 | `Toggle` | label, "on" or "off" | Enter, left or right turn it over (`PageValue::Bool`) |
 | `Choice` | the selected option and "n/m" | Enter and right: the next option, left: the one before, round the ends (`PageValue::Index`) |
+| `Heading` | its text in the game's box-text font | none: the moves pass it |
+| `Gauge` | label on the left, the bar of the sound page's volumes on the right | none: the moves pass it |
+| `Table` | a head row (small font), then a row of cells for each table row (flags and car pictures where the columns say so); a highlighted row in the font of the player's own row in the game's best-times pages | Enter picks a row that has a token (`PageValue::Index`, its place in the table); the others are passed |
 | `Number` | label, the number with its decimals ("12.50") | right: up one `step`, left: down one, held at `min` and `max` (a key that changes nothing tells the program nothing); Enter: up, and from the top round to `min` (`PageValue::Int`) |
 
 The pad works as the keys (the d-pad moves, the south button is Enter, the east button Escape); the game's menus take no
@@ -474,6 +489,11 @@ An entry of the mod's page in the Mods list can open pages too (`OpenPage` from 
 goes back to the entries. The sandbox limits hold: a `page.build` or `page.event` call is a menu call (20 million
 instructions, 0.5 s, 256 KB), the page has at most 64 widgets, 512 list items and 4096 bytes of text, and a program
 whose page is refused is stopped with the reason.
+
+### The widgets gallery
+
+`mods/widgets_gallery` (program: `tools/programs/widgets_gallery`, built with its `build.sh`) is a sample mod whose one
+page, picked as "Widgets" in the rally modes menu, shows every widget once, to be looked at beside the game's own pages.
 
 ## Queries
 

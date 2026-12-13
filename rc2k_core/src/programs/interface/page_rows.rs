@@ -11,7 +11,7 @@
 //! turn a switch over.
 
 use rc2k_program::limits::MAX_OPEN_PAGES;
-use rc2k_program::page::{Page, PageValue, Widget};
+use rc2k_program::page::{ColumnKind, Page, PageValue, Widget};
 
 /// How many rows a page of the screen shows. A longer page has more screens, turned by a button.
 pub const ROWS_PER_SCREEN: usize = crate::options::advanced::MODS_PER_PAGE;
@@ -98,9 +98,38 @@ pub enum Act {
     },
 }
 
+/// How a line is drawn beyond its two texts.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Look {
+    /// The label on the left, the value on the right.
+    #[default]
+    Plain,
+    /// The game's heading style, over the rows that follow.
+    Heading,
+    /// The label, then a bar filled to `percent` (0 to 100).
+    Gauge { percent: u8 },
+    /// Cells in columns; the head row of a table or one of its rows.
+    Cells(Cells),
+}
+
+/// A table line's cells and how they are set in the columns.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Cells {
+    /// Each column's weight and whether its cells end at the column's right edge.
+    pub columns: Vec<(u8, bool)>,
+    pub texts: Vec<String>,
+    /// What each column holds: text, or the number of a flag or a car picture.
+    pub kinds: Vec<ColumnKind>,
+    /// The table's head: drawn in the heading's style, never picked.
+    pub head: bool,
+    /// The row is drawn in the colour of the player's own row.
+    pub highlight: bool,
+}
+
 /// A line of the screen.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
+    pub look: Look,
     pub left: String,
     pub right: String,
     pub act: Act,
@@ -219,6 +248,7 @@ pub fn number_text(value: i32, decimals: u8) -> String {
 pub fn rows(page: &Page, room: i32, width: &dyn Fn(&str) -> i32) -> Vec<Row> {
     let mut rows = Vec::new();
     let told = |left: &str, right: &str| Row {
+        look: Look::Plain,
         left: left.to_owned(),
         right: right.to_owned(),
         act: Act::None,
@@ -232,9 +262,52 @@ pub fn rows(page: &Page, room: i32, width: &dyn Fn(&str) -> i32) -> Vec<Row> {
                 }
             }
             Widget::Fact { label, value } => rows.push(told(label, value)),
+            Widget::Heading(text) => rows.push(Row {
+                look: Look::Heading,
+                ..told(text, "")
+            }),
+            Widget::Gauge { label, value, max } => rows.push(Row {
+                look: Look::Gauge {
+                    percent: gauge_percent(*value, *max),
+                },
+                ..told(label, "")
+            }),
+            Widget::Table {
+                columns,
+                rows: table_rows,
+            } => {
+                let kinds: Vec<ColumnKind> = columns.iter().map(|c| c.kind).collect();
+                let layout: Vec<(u8, bool)> = columns.iter().map(|c| (c.weight, c.right)).collect();
+                let line = |texts: Vec<String>, head: bool, highlight: bool| Row {
+                    look: Look::Cells(Cells {
+                        columns: layout.clone(),
+                        texts: texts.clone(),
+                        kinds: kinds.clone(),
+                        head,
+                        highlight,
+                    }),
+                    ..told(texts.first().map_or("", String::as_str), "")
+                };
+                rows.push(line(
+                    columns.iter().map(|c| c.head.clone()).collect(),
+                    true,
+                    false,
+                ));
+                for (index, row) in table_rows.iter().enumerate() {
+                    let mut line = line(row.cells.clone(), false, row.highlight);
+                    if row.token != 0 {
+                        line.act = Act::ListRow {
+                            token: row.token,
+                            index: index as u32,
+                        };
+                    }
+                    rows.push(line);
+                }
+            }
             Widget::List(items) => {
                 for (index, item) in items.iter().enumerate() {
                     rows.push(Row {
+                        look: Look::Plain,
                         left: item.label.clone(),
                         right: item.value.clone(),
                         act: Act::ListRow {
@@ -246,12 +319,14 @@ pub fn rows(page: &Page, room: i32, width: &dyn Fn(&str) -> i32) -> Vec<Row> {
                 }
             }
             Widget::Button { token, label } => rows.push(Row {
+                look: Look::Plain,
                 left: label.clone(),
                 right: String::new(),
                 act: Act::Button { token: *token },
                 enabled: true,
             }),
             Widget::Toggle { token, label, on } => rows.push(Row {
+                look: Look::Plain,
                 left: label.clone(),
                 // The screen words the state in the game's language.
                 right: String::new(),
@@ -266,6 +341,7 @@ pub fn rows(page: &Page, room: i32, width: &dyn Fn(&str) -> i32) -> Vec<Row> {
                 options,
                 selected,
             } => rows.push(Row {
+                look: Look::Plain,
                 left: options.get(*selected as usize).cloned().unwrap_or_default(),
                 right: format!("{}/{}", selected + 1, options.len()),
                 act: Act::Choice {
@@ -284,6 +360,7 @@ pub fn rows(page: &Page, room: i32, width: &dyn Fn(&str) -> i32) -> Vec<Row> {
                 value,
                 decimals,
             } => rows.push(Row {
+                look: Look::Plain,
                 left: label.clone(),
                 right: number_text(*value, *decimals),
                 act: Act::Number {
@@ -298,6 +375,34 @@ pub fn rows(page: &Page, room: i32, width: &dyn Fn(&str) -> i32) -> Vec<Row> {
         }
     }
     rows
+}
+
+/// A gauge's fill: `value` of `max` as a whole percent, held within 0 to 100.
+pub fn gauge_percent(value: i32, max: i32) -> u8 {
+    if max <= 0 {
+        return 0;
+    }
+    (i64::from(value.max(0)) * 100 / i64::from(max)).min(100) as u8
+}
+
+/// Where a table's columns lie between `left` and `right`: each column's start and end, the
+/// width shared by the weights; `gap` is kept between neighbours.
+pub fn column_spans(columns: &[(u8, bool)], left: i32, right: i32, gap: i32) -> Vec<(i32, i32)> {
+    let total: i32 = columns.iter().map(|&(w, _)| i32::from(w)).sum();
+    if total == 0 {
+        return Vec::new();
+    }
+    let room = (right - left - gap * (columns.len() as i32 - 1)).max(0);
+    let mut spans = Vec::with_capacity(columns.len());
+    let (mut taken, mut x) = (0, left);
+    for &(weight, _) in columns {
+        taken += i32::from(weight);
+        // The edge of the share so far, so the last column ends exactly at `right`.
+        let end = left + room * taken / total + gap * spans.len() as i32;
+        spans.push((x, end));
+        x = end + gap;
+    }
+    spans
 }
 
 /// The number of screens `rows` rows make (one, even when there are none).
@@ -328,6 +433,7 @@ mod tests {
 
     fn number(value: i32) -> Row {
         Row {
+            look: Look::Plain,
             left: "Laps".into(),
             right: number_text(value, 0),
             act: Act::Number {
@@ -417,6 +523,7 @@ mod tests {
     #[test]
     fn enter_and_the_arrows_tell_the_program_what_the_widget_became() {
         let button = Row {
+            look: Look::Plain,
             left: "Buy".into(),
             right: String::new(),
             act: Act::Button { token: 6 },
@@ -425,12 +532,14 @@ mod tests {
         assert_eq!(button.pick(), Some((6, PageValue::None)));
         assert_eq!(button.step(true), None);
         let list = Row {
+            look: Look::Plain,
             act: Act::ListRow { token: 8, index: 3 },
             ..button.clone()
         };
         assert_eq!(list.pick(), Some((8, PageValue::Index(3))));
         assert_eq!(
             Row {
+                look: Look::Plain,
                 enabled: false,
                 ..list
             }
@@ -438,6 +547,7 @@ mod tests {
             None
         );
         let toggle = Row {
+            look: Look::Plain,
             act: Act::Toggle { token: 4, on: true },
             ..button.clone()
         };
@@ -445,6 +555,7 @@ mod tests {
             assert_eq!(event, Some((4, PageValue::Bool(false))));
         }
         let choice = |selected| Row {
+            look: Look::Plain,
             act: Act::Choice {
                 token: 3,
                 options: 3,
@@ -457,6 +568,7 @@ mod tests {
         assert_eq!(choice(1).step(true), Some((3, PageValue::Index(2))));
         assert_eq!(
             Row {
+                look: Look::Plain,
                 act: Act::None,
                 ..button
             }
@@ -477,6 +589,7 @@ mod tests {
         assert_eq!(number(9).pick(), Some((5, PageValue::Int(1))));
         // A step of 0 or less still moves by one.
         let zero = Row {
+            look: Look::Plain,
             act: Act::Number {
                 token: 1,
                 min: 0,
@@ -489,6 +602,7 @@ mod tests {
         assert_eq!(zero.step(true), Some((1, PageValue::Int(3))));
         // The extremes of the range do not overflow.
         let wide = Row {
+            look: Look::Plain,
             act: Act::Number {
                 token: 1,
                 min: i32::MIN,
@@ -539,5 +653,61 @@ mod tests {
         assert_eq!(screens(11), 2);
         assert_eq!(screen_rows(1, 11), 10..11);
         assert_eq!(screen_rows(5, 11), 11..11);
+    }
+
+    #[test]
+    fn gauge_percent_is_held_within_the_bar() {
+        assert_eq!(gauge_percent(30, 120), 25);
+        assert_eq!(gauge_percent(0, 10), 0);
+        assert_eq!(gauge_percent(15, 10), 100);
+        assert_eq!(gauge_percent(-4, 10), 0);
+        assert_eq!(gauge_percent(4, 0), 0);
+    }
+
+    #[test]
+    fn columns_share_the_width_by_weight_and_fill_it() {
+        let spans = column_spans(&[(3, false), (1, true)], 40, 440, 8);
+        assert_eq!(spans.len(), 2);
+        assert_eq!(spans[0].0, 40);
+        assert_eq!(spans[1].1, 440);
+        assert_eq!(spans[1].0 - spans[0].1, 8);
+        assert!(spans[0].1 - spans[0].0 > 2 * (spans[1].1 - spans[1].0));
+        assert!(column_spans(&[], 0, 100, 4).is_empty());
+    }
+
+    #[test]
+    fn a_table_is_a_head_row_then_a_row_each_and_picked_by_token() {
+        use rc2k_program::page::{Column, TableRow};
+        let page = Page {
+            title: "t".into(),
+            widgets: vec![Widget::Table {
+                columns: vec![Column {
+                    kind: ColumnKind::Text,
+                    head: "A".into(),
+                    weight: 1,
+                    right: false,
+                }],
+                rows: vec![
+                    TableRow {
+                        cells: vec!["x".into()],
+                        highlight: true,
+                        token: 0,
+                    },
+                    TableRow {
+                        cells: vec!["y".into()],
+                        highlight: false,
+                        token: 5,
+                    },
+                ],
+            }],
+        };
+        let rows = rows(&page, 40, &|t| t.len() as i32);
+        assert_eq!(rows.len(), 3);
+        assert!(rows[0].is_static() && rows[1].is_static());
+        assert_eq!(rows[2].pick(), Some((5, PageValue::Index(1))));
+        let Look::Cells(cells) = &rows[1].look else {
+            panic!("a cells row")
+        };
+        assert!(cells.highlight && !cells.head);
     }
 }

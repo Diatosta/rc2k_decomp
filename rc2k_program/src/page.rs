@@ -55,7 +55,81 @@ pub enum Widget {
         label: String,
         value: String,
     },
+    /// A line in the game's heading style, over the rows that follow.
+    Heading(String),
+    /// A bar that cannot be changed: `value` of `max` (both whole counts of one unit), the label
+    /// on its left.
+    Gauge {
+        label: String,
+        value: i32,
+        max: i32,
+    },
+    /// Rows of cells under column heads. A row with a token can be picked (the program is told
+    /// the row's place); one marked `highlight` is drawn in the game's own-row colour.
+    Table {
+        columns: Vec<Column>,
+        rows: Vec<TableRow>,
+    },
 }
+
+/// What a table column's cells hold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ColumnKind {
+    /// Text.
+    Text,
+    /// A nationality's flag: the cell is its number in decimal (0 to `MAX_FLAG`), drawn as the game's
+    /// tables draw it.
+    Flag,
+    /// A car's picture: the cell is the car's number in decimal (0 to `MAX_CAR_PICTURE`), drawn as the
+    /// game's tables draw it.
+    Car,
+}
+
+impl ColumnKind {
+    pub fn code(self) -> u8 {
+        match self {
+            ColumnKind::Text => 0,
+            ColumnKind::Flag => 1,
+            ColumnKind::Car => 2,
+        }
+    }
+
+    pub fn from_code(code: u8) -> Option<ColumnKind> {
+        Some(match code {
+            0 => ColumnKind::Text,
+            1 => ColumnKind::Flag,
+            2 => ColumnKind::Car,
+            _ => return None,
+        })
+    }
+}
+
+/// The last flag and the last car picture the game has.
+pub const MAX_FLAG: u32 = 39;
+pub const MAX_CAR_PICTURE: u32 = 33;
+
+/// A table's column: its head, its share of the width and whether its cells end at the right.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Column {
+    pub kind: ColumnKind,
+    pub head: String,
+    /// A share of the width, 1 to `MAX_COLUMN_WEIGHT`.
+    pub weight: u8,
+    pub right: bool,
+}
+
+/// A table's row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TableRow {
+    pub cells: Vec<String>,
+    pub highlight: bool,
+    /// What the game echoes back when the row is picked; 0 for a row that cannot be.
+    pub token: u32,
+}
+
+/// The most columns a table has, and the most a column's weight.
+pub const MAX_TABLE_COLUMNS: usize = 6;
+pub const MAX_COLUMN_WEIGHT: u8 = 8;
 
 /// The most decimals a number shows.
 pub const MAX_NUMBER_DECIMALS: u8 = 6;
@@ -93,6 +167,9 @@ impl Widget {
             Widget::Number { .. } => tag::OUT_WIDGET_NUMBER,
             Widget::Button { .. } => tag::OUT_WIDGET_BUTTON,
             Widget::Fact { .. } => tag::OUT_WIDGET_FACT,
+            Widget::Heading(_) => tag::OUT_WIDGET_HEADING,
+            Widget::Gauge { .. } => tag::OUT_WIDGET_GAUGE,
+            Widget::Table { .. } => tag::OUT_WIDGET_TABLE,
         }
     }
 
@@ -160,6 +237,30 @@ impl Widget {
             Widget::Fact { label, value } => {
                 out.text(label).text(value);
             }
+            Widget::Heading(text) => {
+                out.text(text);
+            }
+            Widget::Gauge { label, value, max } => {
+                out.text(label).i32(*value).i32(*max);
+            }
+            Widget::Table { columns, rows } => {
+                out.count(columns.len());
+                for column in columns {
+                    out.text(&column.head)
+                        .u8(column.weight)
+                        .bool(column.right)
+                        .u8(column.kind.code());
+                }
+                out.count(rows.len());
+                for row in rows {
+                    out.bool(row.highlight)
+                        .u32(row.token)
+                        .count(row.cells.len());
+                    for cell in &row.cells {
+                        out.text(cell);
+                    }
+                }
+            }
         }
     }
 
@@ -212,6 +313,38 @@ impl Widget {
                 label: String::from(f.text()?),
                 value: String::from(f.text()?),
             },
+            tag::OUT_WIDGET_HEADING => Widget::Heading(String::from(f.text()?)),
+            tag::OUT_WIDGET_GAUGE => Widget::Gauge {
+                label: String::from(f.text()?),
+                value: f.i32()?,
+                max: f.i32()?,
+            },
+            tag::OUT_WIDGET_TABLE => {
+                let mut columns = Vec::new();
+                for _ in 0..f.u16()? {
+                    columns.push(Column {
+                        head: String::from(f.text()?),
+                        weight: f.u8()?,
+                        right: f.bool()?,
+                        kind: ColumnKind::from_code(f.u8()?)?,
+                    });
+                }
+                let mut rows = Vec::new();
+                for _ in 0..f.u16()? {
+                    let highlight = f.bool()?;
+                    let token = f.u32()?;
+                    let mut cells = Vec::new();
+                    for _ in 0..f.u16()? {
+                        cells.push(String::from(f.text()?));
+                    }
+                    rows.push(TableRow {
+                        cells,
+                        highlight,
+                        token,
+                    });
+                }
+                Widget::Table { columns, rows }
+            }
             tag::OUT_WIDGET_BUTTON => Widget::Button {
                 token: f.u32()?,
                 label: String::from(f.text()?),

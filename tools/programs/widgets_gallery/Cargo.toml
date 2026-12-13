@@ -1,0 +1,22 @@
+[package]
+name = "widgets_gallery"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# A sample mod: one page of every widget a program's page can draw, to see next to the game's own
+# pages. Build it with `build.sh`.
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+rc2k_program = { path = "../../../rc2k_program", features = ["guest"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+
+# Not a member of the game's workspace.
+[workspace]

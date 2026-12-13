@@ -8,7 +8,10 @@ use rc2k_program::limits::{
     MAX_CHOICE_OPTIONS, MAX_INTERFACE_OUTPUT_BYTES, MAX_LABEL_CHARS, MAX_LIST_ITEMS,
     MAX_PAGE_TEXT_BYTES, MAX_PAGE_WIDGETS,
 };
-use rc2k_program::page::{MAX_NUMBER_DECIMALS, Page, Widget};
+use rc2k_program::page::{
+    Column, ColumnKind, MAX_CAR_PICTURE, MAX_COLUMN_WEIGHT, MAX_FLAG, MAX_NUMBER_DECIMALS,
+    MAX_TABLE_COLUMNS, Page, TableRow, Widget,
+};
 use rc2k_program::tags::interface as tag;
 use std::collections::HashSet;
 
@@ -151,6 +154,75 @@ fn check_widget(
         Widget::Fact { label, value } => {
             budget.label("fact label", label, false)?;
             budget.label("fact value", value, true)?;
+        }
+        Widget::Heading(text) => budget.label("heading", text, false)?,
+        Widget::Gauge { label, value, max } => {
+            budget.label("gauge label", label, false)?;
+            if *max <= 0 || !(0..=*max).contains(value) {
+                return Err(Refusal::new(format!(
+                    "has a gauge at {value} outside 0 to its maximum {max}"
+                )));
+            }
+        }
+        Widget::Table { columns, rows } => check_table(columns, rows, budget, items)?,
+    }
+    Ok(())
+}
+
+/// A table: 1 to `MAX_TABLE_COLUMNS` columns with sane weights, every row with as many cells as
+/// there are columns, row tokens (0 for none) not repeated; its rows count as list items.
+fn check_table(
+    columns: &[Column],
+    rows: &[TableRow],
+    budget: &mut TextBudget,
+    items: &mut usize,
+) -> Result<(), Refusal> {
+    if columns.is_empty() || columns.len() > MAX_TABLE_COLUMNS {
+        return Err(Refusal::new(format!(
+            "has a table of {} columns (1 to {MAX_TABLE_COLUMNS})",
+            columns.len()
+        )));
+    }
+    for column in columns {
+        budget.label("table head", &column.head, true)?;
+        if column.weight == 0 || column.weight > MAX_COLUMN_WEIGHT {
+            return Err(Refusal::new(format!(
+                "has a table column of weight {} (1 to {MAX_COLUMN_WEIGHT})",
+                column.weight
+            )));
+        }
+    }
+    let mut picked = HashSet::new();
+    for row in rows {
+        *items += 1;
+        if *items > MAX_LIST_ITEMS {
+            return Err(too_many("list items", MAX_LIST_ITEMS));
+        }
+        if row.cells.len() != columns.len() {
+            return Err(Refusal::new(format!(
+                "has a table row of {} cells under {} columns",
+                row.cells.len(),
+                columns.len()
+            )));
+        }
+        for (cell, column) in row.cells.iter().zip(columns) {
+            budget.label("table cell", cell, true)?;
+            let last = match column.kind {
+                ColumnKind::Text => continue,
+                ColumnKind::Flag => MAX_FLAG,
+                ColumnKind::Car => MAX_CAR_PICTURE,
+            };
+            if !cell.parse::<u32>().is_ok_and(|n| n <= last) {
+                return Err(Refusal::new(format!(
+                    "has the table cell {cell:?} where a number 0 to {last} is needed"
+                )));
+            }
+        }
+        if row.token != 0 && !picked.insert(row.token) {
+            return Err(Refusal::new(format!(
+                "gives two table rows the token {}",
+                row.token
+            )));
         }
     }
     Ok(())
@@ -344,5 +416,106 @@ mod tests {
         page(vec![]).write(&mut block).unwrap();
         block.record(tag::OUT_ACTION, &[1, 0, 0]).unwrap();
         assert!(decode_page(&block.finish()).is_err());
+    }
+
+    fn table(rows: Vec<TableRow>) -> Widget {
+        Widget::Table {
+            columns: vec![
+                Column {
+                    kind: ColumnKind::Text,
+                    head: "Name".into(),
+                    weight: 3,
+                    right: false,
+                },
+                Column {
+                    kind: ColumnKind::Text,
+                    head: "Time".into(),
+                    weight: 1,
+                    right: true,
+                },
+            ],
+            rows,
+        }
+    }
+
+    fn row(token: u32) -> TableRow {
+        TableRow {
+            cells: vec!["Mika".into(), "1:02.3".into()],
+            highlight: token == 7,
+            token,
+        }
+    }
+
+    #[test]
+    fn heading_gauge_and_table_round_trip() {
+        let page = page(vec![
+            Widget::Heading("Standings".into()),
+            Widget::Gauge {
+                label: "Damage".into(),
+                value: 30,
+                max: 120,
+            },
+            table(vec![row(0), row(7)]),
+        ]);
+        assert_eq!(decode_page(&bytes(&page)).unwrap(), page);
+    }
+
+    #[test]
+    fn bad_gauges_and_tables_are_refused() {
+        let gauge = |value, max| {
+            page(vec![Widget::Gauge {
+                label: "g".into(),
+                value,
+                max,
+            }])
+        };
+        assert!(decode_page(&bytes(&gauge(5, 0))).is_err());
+        assert!(decode_page(&bytes(&gauge(-1, 10))).is_err());
+        assert!(decode_page(&bytes(&gauge(11, 10))).is_err());
+        assert!(decode_page(&bytes(&page(vec![table(vec![row(3), row(3)])]))).is_err());
+        let mut short = row(0);
+        short.cells.pop();
+        assert!(decode_page(&bytes(&page(vec![table(vec![short])]))).is_err());
+        let Widget::Table { mut columns, rows } = table(vec![]) else {
+            unreachable!()
+        };
+        columns[0].weight = 0;
+        assert!(decode_page(&bytes(&page(vec![Widget::Table { columns, rows }]))).is_err());
+        let none = Widget::Table {
+            columns: vec![],
+            rows: vec![],
+        };
+        assert!(decode_page(&bytes(&page(vec![none]))).is_err());
+    }
+
+    #[test]
+    fn table_rows_count_as_list_items() {
+        let many: Vec<TableRow> = (0..=MAX_LIST_ITEMS as u32).map(|n| row(n + 1000)).collect();
+        assert!(decode_page(&bytes(&page(vec![table(many)]))).is_err());
+    }
+
+    #[test]
+    fn picture_columns_hold_numbers_the_game_has() {
+        let table = |kind, cell: &str| Widget::Table {
+            columns: vec![Column {
+                kind,
+                head: String::new(),
+                weight: 1,
+                right: false,
+            }],
+            rows: vec![TableRow {
+                cells: vec![cell.into()],
+                highlight: false,
+                token: 0,
+            }],
+        };
+        let ok = |kind, cell: &str| decode_page(&bytes(&page(vec![table(kind, cell)]))).is_ok();
+        assert!(ok(ColumnKind::Flag, "39"));
+        assert!(!ok(ColumnKind::Flag, "40"));
+        assert!(ok(ColumnKind::Car, "33"));
+        assert!(!ok(ColumnKind::Car, "34"));
+        assert!(!ok(ColumnKind::Car, "Ford"));
+        assert!(!ok(ColumnKind::Flag, "-1"));
+        assert!(ok(ColumnKind::Text, "Ford"));
     }
 }

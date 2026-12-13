@@ -19,6 +19,10 @@ pub enum Font {
     Line,
     /// A row that cannot be used (a program's page: a list row it switched off).
     Grey,
+    /// A program's table cell.
+    Cell,
+    /// The player's own row (a program's table row it marked).
+    Marked,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -138,6 +142,110 @@ pub fn advanced_split_marked<S: Screen<Font = Font, Work = Work>>(
             None => {
                 s.line(Font::Value, left, SPLIT_LEFT_X, y)?;
                 last = s.line(Font::Value, right, 0x1D1, y)?;
+            }
+        }
+    }
+    Ok(last)
+}
+
+/// A line of a program's page, as the screen draws it.
+pub enum PageLine {
+    /// Texts in the two columns, the grey widths of a row that cannot be used.
+    Split {
+        left: Vec<u8>,
+        right: Vec<u8>,
+        grey: Option<(i32, i32)>,
+    },
+    /// A heading over the rows that follow, with its width in its font (which centres its
+    /// text on the x it is given).
+    Heading(Vec<u8>, i32),
+    /// A label and a bar filled to `percent`.
+    Gauge { label: Vec<u8>, percent: u8 },
+    /// A table's cells, each at its own x; `head` draws them as column heads, `marked` in the
+    /// player's own row's font.
+    Cells {
+        cells: Vec<PageCell>,
+        head: bool,
+        marked: bool,
+    },
+}
+
+/// A table cell, placed at its x.
+pub enum PageCell {
+    Text(Vec<u8>, i32),
+    /// A flag or a car's picture: the number of the sprite (see `best_scores`).
+    Sprite(u32, i32),
+}
+
+/// A nationality's flag sprite and a car's, as the game's tables draw them.
+pub fn flag_sprite(nation: u32) -> u32 {
+    crate::screens::best_scores::flag_glyph(nation)
+}
+
+pub fn car_sprite(car: u32) -> u32 {
+    crate::screens::best_scores::car_glyph(car)
+}
+
+/// How far below its row the tables' pictures lie.
+const PICTURE_DROP: i32 = 4;
+
+/// Where a gauge's bar starts and how long it is (the volume page's bar, in the values' column).
+pub const GAUGE_X: i32 = 0x1D1;
+pub const GAUGE_WIDTH: i32 = 0x76;
+/// Where a table's columns end at the right and the space kept between them.
+pub const TABLE_RIGHT: i32 = 0x2F0;
+pub const TABLE_GAP: i32 = 12;
+
+/// A program's page's lines, row `n` at the advanced page's row `n`.
+pub fn program_page_lines<S: Screen<Font = Font, Work = Work>>(
+    s: &mut S,
+    lines: &[PageLine],
+) -> Result<Drawn, S::Error> {
+    let mut last = Drawn::default();
+    for (row, line) in lines.iter().enumerate() {
+        let y = 0xBE + 0x1B * row as i32;
+        match line {
+            PageLine::Split { left, right, grey } => {
+                let (font, left_x, right_x) = match grey {
+                    Some((l, r)) => (Font::Grey, SPLIT_LEFT_X + l, 0x1D1 + r),
+                    None => (Font::Value, SPLIT_LEFT_X, 0x1D1),
+                };
+                s.line(font, left, left_x, y)?;
+                last = s.line(font, right, right_x, y)?;
+            }
+            PageLine::Heading(text, width) => {
+                // The font centres its text on the x it is given.
+                last = s.line(Font::Title, text, SPLIT_LEFT_X + width / 2, y)?;
+            }
+            PageLine::Gauge { label, percent } => {
+                s.line(Font::Value, label, SPLIT_LEFT_X, y)?;
+                s.sprite(0x19, GAUGE_X + 1, y + 0x0C)?;
+                s.bar(Bar {
+                    x: GAUGE_X,
+                    y: y + 0x0C,
+                    width: GAUGE_WIDTH,
+                    fill_glyph: 0x18,
+                    end_glyph: 0x87,
+                    percent: i32::from(*percent),
+                })?;
+                last = Drawn { y, too_wide: false };
+            }
+            PageLine::Cells {
+                cells,
+                head,
+                marked,
+            } => {
+                let font = match (head, marked) {
+                    (true, _) => Font::Small,
+                    (_, true) => Font::Marked,
+                    _ => Font::Cell,
+                };
+                for cell in cells {
+                    match cell {
+                        PageCell::Text(text, x) => last = s.line(font, text, *x, y)?,
+                        PageCell::Sprite(glyph, x) => s.sprite(*glyph, *x, y + PICTURE_DROP)?,
+                    }
+                }
             }
         }
     }
