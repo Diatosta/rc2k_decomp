@@ -117,6 +117,7 @@ gets_mud = false
 | `name` | 1 to 21 printable ASCII characters | the car's name; the title is its number and the name |
 | `model` | whole, 0 to 33 | the game's car it is made from |
 | `description` | at most 7 lines, 48 printable ASCII characters each | its spec page's lines (one not given is blank); none given: the model's |
+| `icon`, `icon_mask` | names of pictures of the mod's `assets.toml`, both or neither | the car's icon in the race's corner and its mask (see below); none given: the model's icon |
 | `[spec]`, `[flags]` | as above | optional; a new car may have neither |
 | `[model]` | see [Making a car](Making-a-car) | optional: the car's own model, pictures and wheels; without it the car shows the model of the game's car `model` |
 
@@ -130,6 +131,16 @@ written over. It has no model, pictures or sounds of its own: a mod that wants t
 in force (the mods' order, the files by name), so up to 14 new cars at one time. A mod whose cars do not fit after the
 mods before it is left out, with
 `its N new cars do not fit: the mods before it add M and the game has room for 14 in all`.
+**The icon** is the small picture of the car the race screen shows in its corner. `icon` names a picture of the mod's
+`assets.toml` (a bare name, the mod's own: not a pack's) that is 256 x 256 pixels as the game's icon sheets are, with the
+82 x 42 pixel icon in its top left corner (the rest of the picture is not drawn), and `icon_mask` the picture of its
+shape, as the game's masks are: black where the icon is, white where it is see-through, grey for a soft edge. A car that
+names no icon shows the icon of its `model` car, the game's own behaviour for a car that has no picture of its own.
+A name that `assets.toml` does not list, a picture that is not 256 x 256, or an `icon` without its `icon_mask` (or the
+other way round) refuses the mod with the reason, for example `cars/box.toml: car.icon: pictures/box_icon.pcx: it is
+82 x 42 pixels and an icon picture is 256 x 256 (the icon in its top left 82 x 42)`. The menus' pictures (the car's spec
+page, its slides) stay those of `model`.
+
 A new car's name and description lines are texts of their own, apart from the rallies' 256.
 
 A replay or a saved game keeps a new car by its id with the mod's (`mod:car`) and is played with exactly those mods.

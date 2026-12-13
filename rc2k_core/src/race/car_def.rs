@@ -95,6 +95,49 @@ pub struct CarDef {
     pub model: usize,
     /// The car's model of its own, when a mod gave it one.
     pub own: Option<OwnModel>,
+    /// The car's HUD icon pictures, when a mod gave it some (none: the model's icon).
+    pub icon: Option<IconPictures>,
+}
+
+/// The pictures of a new car's HUD icon, by the numbers the mods in force gave them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IconPictures {
+    /// The colour sheet: the icon is its top left `ICON_SIZE`.
+    pub picture: u32,
+    /// The mask sheet, as the game's masks are: black where the icon is.
+    pub mask: u32,
+}
+
+/// The names a new car's file gives its HUD icon pictures (`[car] icon`, `icon_mask`): pictures of the
+/// mod's own `assets.toml`.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct IconSpec {
+    pub picture: String,
+    pub mask: String,
+}
+
+/// The size of a HUD icon, in pixels: the part of the top left of an icon picture that is drawn.
+pub const ICON_SIZE: [u32; 2] = [82, 42];
+/// The side of an icon picture (and its mask): the size of the game's icon sheets.
+pub const ICON_SHEET: u32 = 256;
+
+/// Whether the PCX file's head says a picture of `ICON_SHEET` by `ICON_SHEET` pixels; or the reason.
+pub fn check_icon_sheet(head: &[u8]) -> Result<(), String> {
+    let word = |at: usize| {
+        head.get(at..at + 2)
+            .map(|w| u32::from(u16::from_le_bytes([w[0], w[1]])))
+    };
+    let (Some(x0), Some(y0), Some(x1), Some(y1)) = (word(4), word(6), word(8), word(10)) else {
+        return Err("a PCX picture needs a head of 128 bytes".to_owned());
+    };
+    let (width, height) = ((x1 + 1).saturating_sub(x0), (y1 + 1).saturating_sub(y0));
+    if (width, height) != (ICON_SHEET, ICON_SHEET) {
+        return Err(format!(
+            "it is {width} x {height} pixels and an icon picture is {ICON_SHEET} x {ICON_SHEET} (the icon in its top left {} x {})",
+            ICON_SIZE[0], ICON_SIZE[1]
+        ));
+    }
+    Ok(())
 }
 
 impl CarDef {
@@ -116,6 +159,7 @@ pub fn original_cars() -> Vec<CarDef> {
             kinds,
             model,
             own: None,
+            icon: None,
         })
         .collect()
 }
@@ -356,6 +400,8 @@ pub struct NewCar {
     pub description: Vec<String>,
     /// The car's own model (`[model]`), when it has one.
     pub own: Option<ModelSpec>,
+    /// The pictures of the car's HUD icon (`icon`, `icon_mask` of `[car]`), when it names them.
+    pub icon: Option<IconSpec>,
     edits: Vec<(Place, u32)>,
 }
 
@@ -382,6 +428,27 @@ struct RawCar {
     model: i64,
     #[serde(default)]
     description: Vec<String>,
+    icon: Option<String>,
+    icon_mask: Option<String>,
+}
+
+/// The icon pictures a car file names, each checked as a picture's name; both or neither.
+fn icon_spec(icon: Option<String>, mask: Option<String>) -> Result<Option<IconSpec>, String> {
+    let (picture, mask) = match (icon, mask) {
+        (None, None) => return Ok(None),
+        (Some(picture), Some(mask)) => (picture, mask),
+        (Some(_), None) => return Err("car.icon: the icon needs its icon_mask too".to_owned()),
+        (None, Some(_)) => return Err("car.icon_mask: a mask needs the car's icon".to_owned()),
+    };
+    for (key, name) in [("icon", &picture), ("icon_mask", &mask)] {
+        crate::mods::id::check_name(name).map_err(|e| {
+            format!(
+                "car.{key}: {}: {e} (a picture of the mod's own)",
+                crate::mods::clip(name)
+            )
+        })?;
+    }
+    Ok(Some(IconSpec { picture, mask }))
 }
 
 /// What a file of the folder `cars/` is.
@@ -491,6 +558,7 @@ impl NewCar {
                 "car.description: at most {DESCRIPTION_LINES} lines of at most {DESCRIPTION_WIDTH} printable ASCII characters"
             )));
         }
+        let icon = icon_spec(raw.car.icon, raw.car.icon_mask).map_err(&fail)?;
         let edits = edits_of(&raw.spec, &raw.flags).map_err(fail)?;
         let own = raw
             .model
@@ -508,15 +576,23 @@ impl NewCar {
             model,
             description,
             own,
+            icon,
             edits,
         })
     }
 
     /// The car as data for slot `slot`: the model's car with the file's figures written over, the
     /// title "<slot> <name>".
-    fn def(&self, slot: usize, originals: &[CarDef], own: Option<OwnModel>) -> CarDef {
+    fn def(
+        &self,
+        slot: usize,
+        originals: &[CarDef],
+        own: Option<OwnModel>,
+        icon: Option<IconPictures>,
+    ) -> CarDef {
         let mut def = originals[self.model];
         def.model = self.model;
+        def.icon = icon;
         if let Some(own) = own {
             def.own = Some(own);
             def.kinds.object = own.kinds[0];
@@ -542,6 +618,8 @@ pub struct ModCar {
     /// The car's model of its own with the object kinds and picture numbers the mods in force gave it
     /// (none for a car without one).
     pub own: Option<OwnModel>,
+    /// The car's icon pictures with the numbers the mods in force gave them (none for a car without).
+    pub icon: Option<IconPictures>,
 }
 
 /// The cars with `patches` and then `added` after the game's 34, in the order given: the car of
@@ -571,7 +649,7 @@ pub fn cars_with_new(patches: &[CarPatch], added: &[ModCar]) -> Result<Vec<CarDe
     // A new car starts from the original as the patches left it.
     let base = cars.clone();
     for (k, car) in added.iter().enumerate() {
-        cars.push(car.car.def(CARS + k, &base, car.own));
+        cars.push(car.car.def(CARS + k, &base, car.own, car.icon));
     }
     Ok(cars)
 }
@@ -695,6 +773,7 @@ mod tests {
             id: car.content_id(&mod_id.parse().unwrap()),
             car,
             own: None,
+            icon: None,
         }
     }
 
@@ -708,6 +787,60 @@ mod tests {
 
     /// The kind tables' rows as the game's tables held them (a checksum taken from them before
     /// the cars were data).
+    #[test]
+    fn a_car_names_its_icon_and_its_mask_together() {
+        let text = |extra: &str| format!("[car]\nname = \"X\"\nmodel = 3\n{extra}\n");
+        let none = NewCar::parse("x", &text("")).unwrap();
+        assert_eq!(none.icon, None);
+        let both = NewCar::parse("x", &text("icon = \"i\"\nicon_mask = \"m\"")).unwrap();
+        assert_eq!(
+            both.icon,
+            Some(IconSpec {
+                picture: "i".into(),
+                mask: "m".into()
+            })
+        );
+        let why = NewCar::parse("x", &text("icon = \"i\"")).unwrap_err();
+        assert!(why.contains("icon_mask"), "{why}");
+        let why = NewCar::parse("x", &text("icon_mask = \"m\"")).unwrap_err();
+        assert!(why.contains("car.icon_mask"), "{why}");
+        // The pictures are the mod's own.
+        let why = NewCar::parse("x", &text("icon = \"pack/i\"")).unwrap_err();
+        assert!(why.contains("car.icon"), "{why}");
+    }
+
+    #[test]
+    fn an_icon_picture_is_a_whole_sheet() {
+        let head = |w: u16, h: u16| {
+            let mut head = vec![0u8; 128];
+            head[8..10].copy_from_slice(&(w - 1).to_le_bytes());
+            head[10..12].copy_from_slice(&(h - 1).to_le_bytes());
+            head
+        };
+        assert_eq!(check_icon_sheet(&head(256, 256)), Ok(()));
+        let why = check_icon_sheet(&head(82, 42)).unwrap_err();
+        assert!(why.contains("82 x 42"), "{why}");
+        assert!(check_icon_sheet(&[0; 4]).is_err());
+    }
+
+    #[test]
+    fn a_new_cars_icon_is_in_its_row_and_the_games_cars_have_none() {
+        let icon = IconPictures {
+            picture: 3000,
+            mask: 3001,
+        };
+        let car = NewCar::parse("x", "[car]\nname = \"X\"\nmodel = 3\n").unwrap();
+        let added = ModCar {
+            id: car.content_id(&"m".parse().unwrap()),
+            car,
+            own: None,
+            icon: Some(icon),
+        };
+        let cars = cars_with_new(&[], &[added]).unwrap();
+        assert_eq!(cars[CARS].icon, Some(icon));
+        assert!(cars[..CARS].iter().all(|c| c.icon.is_none()));
+    }
+
     #[test]
     fn the_original_cars_keep_the_kind_tables_bit_for_bit() {
         let cars = original_cars();
