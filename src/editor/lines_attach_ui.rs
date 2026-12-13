@@ -54,7 +54,7 @@ pub(super) fn buttons(ui: &Ui, editor: &mut Editor, line: &Line) {
     let last = line.points.len() - 1;
     for end in [0, last] {
         let name = end_name(line, end);
-        let _id = ui.push_id(format!("attach {end}"));
+        let _id = ui.push_id(end as i32);
         if let Some(a) = line.points[end].attach {
             let host = editor
                 .session
