@@ -393,7 +393,11 @@ the host, in the player's language, before the game uses it. This holds for a pa
 options and paragraphs of its widgets, for a menu entry's label and for the text of `show_message`; the program learns
 nothing of the language and reads no file. A key no language of the mod has makes the reply refused (the program is told
 nothing, and counts it as a failed reply). A key is a whole text: put numbers into other rows (a fact's value) and not into
-a sentence. Texts drawn by a HUD piece every frame and the debug section's are not looked up. The protocol is not changed:
+a sentence. The texts of a HUD piece's draw list and the texts a `TextWidth` ask names are looked up too (the plate
+behind a label is then sized to the words of the player's language): each key is looked up once and kept while the
+program stays loaded, so a frame costs nothing more; the words must be what the game's fonts can draw (ASCII and Latin-1, at
+most the length of a drawn text), else the list is refused, naming the key. A label and its number are two texts
+(a key is a whole text). The debug section's texts are not looked up. The protocol is not changed:
 a program built for an earlier game works, its texts being plain. The `rules::fit` of a program that cuts labels must leave a
 `text:` key whole.
 

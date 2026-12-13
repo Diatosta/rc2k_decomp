@@ -9,6 +9,7 @@
 
 use super::host::{Queries, QueryFailure};
 use super::hud::measure::TextFonts;
+use super::interface::hud_words::{HudWords, OwnedResolve};
 use super::interface::query::{Query, QueryRefusal, check_query};
 use crate::content::registry::Registry;
 use crate::mods::setting_def::{Def, Kind, Value};
@@ -384,6 +385,14 @@ pub struct QueryService {
     sources: Arc<Sources>,
     class: Class,
     budget: Budget,
+    /// The words of the mod's texts, for the keys a text-width ask names.
+    words: Option<TextWords>,
+}
+
+/// The mod's texts in the player's language, and the keys looked up so far.
+struct TextWords {
+    resolve: OwnedResolve,
+    kept: HudWords,
 }
 
 impl QueryService {
@@ -392,7 +401,18 @@ impl QueryService {
             sources,
             class,
             budget: Budget::per_call(),
+            words: None,
         }
+    }
+
+    /// The service for a mod that has texts: a `text:<key>` a text-width ask names is measured as
+    /// the words `resolve` gives, the ones its HUD draws.
+    pub fn with_texts(mut self, resolve: OwnedResolve) -> Self {
+        self.words = Some(TextWords {
+            resolve,
+            kept: HudWords::default(),
+        });
+        self
     }
 }
 
@@ -406,13 +426,31 @@ impl Queries for QueryService {
     }
 
     fn query(&mut self, topic: u32, version: u32, args: &[u8]) -> Result<Vec<u8>, QueryFailure> {
-        let query = check_query(topic, version, args, self.class).map_err(|e| QueryFailure {
-            error: match e {
-                QueryRefusal::WrongClass(_) => HostError::NotAllowed,
-                _ => HostError::BadArgument,
-            },
-            why: format!("a query that {e}"),
-        })?;
+        let mut query =
+            check_query(topic, version, args, self.class).map_err(|e| QueryFailure {
+                error: match e {
+                    QueryRefusal::WrongClass(_) => HostError::NotAllowed,
+                    _ => HostError::BadArgument,
+                },
+                why: format!("a query that {e}"),
+            })?;
+        if query.topic == Topic::TextWidth
+            && let Some(texts) = &mut self.words
+        {
+            for text in &mut query.args.ids {
+                let words =
+                    texts
+                        .kept
+                        .words(text, &*texts.resolve)
+                        .map_err(|why| QueryFailure {
+                            error: HostError::BadArgument,
+                            why: format!("a query that {why}"),
+                        })?;
+                if let Some(words) = words {
+                    *text = words.to_owned();
+                }
+            }
+        }
         self.sources
             .answer(&query, &mut self.budget)
             .map_err(|e| QueryFailure {

@@ -26,6 +26,7 @@ use rc2k_core::programs::host::{Files, Host, LogLine};
 use rc2k_core::programs::interface::calls::{
     Health, INIT_LIMITS, MEMORY_BYTES, Outcome, Verdict, limits_of,
 };
+use rc2k_core::programs::interface::hud_words::HudWords;
 use rc2k_core::programs::interface::registration::{Registered, decode_registrations};
 use rc2k_core::programs::interface::reply::{Decoded, ReplyContext, decode_reply, resolve_texts};
 use rc2k_core::programs::key::{Digest, ModuleHash};
@@ -131,6 +132,8 @@ struct Live {
     /// Log lines kept so far, for the session's cap.
     log_lines: u32,
     calls: u64,
+    /// The words of the keys a HUD draw list has named, kept.
+    words: HudWords,
     /// The instructions the last editor call that finished ran (for the tests that bound them).
     #[cfg(test)]
     last_editor_fuel: u64,
@@ -562,7 +565,12 @@ impl InterfaceHost {
         }
         let editor = EditorQueryHandle::default();
         host.set_queries(Box::new(EditorQueries::new(
-            Box::new(QueryService::new(sources.clone(), Class::Presentation)),
+            Box::new(
+                QueryService::new(sources.clone(), Class::Presentation).with_texts(Box::new({
+                    let (texts, language) = (spec.texts.clone(), spec.language.clone());
+                    move |text: &str| texts.resolve(&language, text)
+                })),
+            ),
             editor.clone(),
         )));
         let limits = Limits {
@@ -630,6 +638,7 @@ impl InterfaceHost {
             editor_off: Vec::new(),
             log_lines: kept,
             calls: 0,
+            words: HudWords::default(),
             #[cfg(test)]
             last_editor_fuel: 0,
         })
@@ -836,6 +845,10 @@ impl InterfaceHost {
             return CallResult::Off;
         };
         self.ensure(n, sources);
+        let (texts, language) = (
+            self.programs[n].spec.texts.clone(),
+            self.programs[n].spec.language.clone(),
+        );
         let State::Running(live) = &mut self.programs[n].state else {
             return CallResult::Off;
         };
@@ -862,12 +875,13 @@ impl InterfaceHost {
         let context = call.context;
         let (outcome, reply, lines) = match run {
             Ok(output) => {
-                let spec = &self.programs[n].spec;
                 let reply = decode_reply(call.event, &call.param, &output.bytes, &context)
                     .and_then(|mut reply| {
-                        resolve_texts(&mut reply, &|text| {
-                            spec.texts.resolve(&spec.language, text)
-                        })?;
+                        let resolve = |text: &str| texts.resolve(&language, text);
+                        resolve_texts(&mut reply, &resolve)?;
+                        if let Decoded::Draw(list) = &mut reply {
+                            live.words.resolve_list(list, &resolve)?;
+                        }
                         Ok(reply)
                     });
                 match reply {
