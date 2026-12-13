@@ -21,6 +21,7 @@ pub mod install;
 pub mod looks;
 pub mod manifest;
 pub mod overlay;
+pub mod picture_surface;
 pub mod play_set;
 pub mod rally;
 pub mod rally_records;

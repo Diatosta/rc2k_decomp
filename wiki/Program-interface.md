@@ -465,8 +465,8 @@ never answered empty. Play handlers (the course builder) may ask only topics 1 t
 `TextWidth` tells how wide texts are when the game draws them, so a program can size what lies behind a text (a
 panel, a button) to the text: the fonts are not monospaced (an "I" is narrower than a "W"), and a label in another
 language is not as long as the English one. The ids are not names here but the texts themselves (up to 8 of up to 64
-characters, letters, digits, punctuation and spaces of ASCII, as a draw list may draw them; no other character is
-accepted), the number is the font (`DrawCmd::Text`'s `font`, 0 or 1). The answer has one record per text, in the
+characters, of the characters a draw list may draw: ASCII and the Latin-1 letters and signs, such as `é ç ã ü ñ ß`; any
+other character is refused), the number is the font (`DrawCmd::Text`'s `font`, 0 or 1). The answer has one record per text, in the
 order asked, each a share of the line's height in thousandths (`TextWidthRecord`): a text drawn `size` units high is
 `thousandths / 1000 * size` units wide (`TextWidthRecord::units(size)`); the width is the one the drawing gives, kerning
 and spacing included, so it also holds at any screen size and split. In a program, `guest::text_widths(font, &texts)`
@@ -512,8 +512,13 @@ Limits of a list:
 ### Texts and shapes
 
 - `Text` takes font 0 (the race's notice letters) or 1 (the same letters in a brighter palette), a height of 6 to 200
-  units and at most 64 characters. The fonts have capitals, digits and punctuation: a letter is drawn as a capital, and
-  a character that is not ASCII (a letter, digit, punctuation or space) is refused. The letters take the colour and its
+  units and at most 64 characters. The fonts have capitals, digits and punctuation: a letter is drawn as a capital, an accented one as its capital too
+  (`é` as `É`; `ß` and `ÿ` as themselves). The characters that can be drawn are those of ASCII (printable, and the
+  space) and of Latin-1 (`¡` to `ÿ`, with the no-break space drawn as a space), which covers Portuguese, Spanish,
+  French, German, Italian and the other western European languages; text in UTF-8 as usual, each accented letter as
+  one character (`é`, not `e` and a combining accent). A text with any other character (a letter outside Latin-1 such
+  as `ž` or `ő`, a Cyrillic or Greek letter, the euro sign, a combining mark, a control character) is refused with the
+  character's code, never drawn with a stand-in glyph; the same holds for a `TextWidth` text. The letters take the colour and its
   alpha; the outline stays dark. A text is cut to the view's part and its clips and is drawn over the shapes of every
   piece, under the game's own notices.
 - Shapes are drawn as flat colour with alpha, in order, cut to the player's part of the view.

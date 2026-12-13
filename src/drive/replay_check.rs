@@ -1,7 +1,8 @@
 //! The replay check: a replay is the cars' starting state and each tick's input words, played
 //! back through the physics, so a race recorded and the same race played back must go through
 //! the same states. Every 1000 ticks of car 0's clock `rc2k.log` gets one line (the mode, the
-//! clock, and for each car a hash of the replay-kept state, its speed and gear); the first line
+//! clock, and for each car a hash of the replay-kept state without the fields the viewer sets, its
+//! speed and gear); the first line
 //! that differs between two runs is where the physics went apart. A replay also keeps the cars'
 //! whole state at each frame (100 steps): `compare_frame`, just before it is loaded over the
 //! cars, compares it with the state our physics reached, so any replay, one recorded by RAL.EXE
@@ -54,6 +55,18 @@ fn hash(words: impl Iterator<Item = u32>) -> u32 {
     h
 }
 
+/// The hash of a car's replay-kept state without the fields the viewer or the sound set
+/// (`VIEWERS`), so a recorded race and the same race played back hash alike.
+fn physics_hash(kept_car: &[u32]) -> u32 {
+    hash(
+        kept_car
+            .iter()
+            .enumerate()
+            .filter(|(k, _)| !VIEWERS.contains(&(4 * k)))
+            .map(|(_, &w)| w),
+    )
+}
+
 /// After the cars' step of a tick.
 pub fn note(race: &Race) -> Result<(), BadInput> {
     let mode = match race.course.replay_mode() {
@@ -81,10 +94,7 @@ pub fn note(race: &Race) -> Result<(), BadInput> {
         .take(cars)
         .enumerate()
     {
-        // All the kept fields, the viewer's too: a played-back race's line differs from its
-        // recording's in those (`VIEWERS`), and the recorded comparisons of the replay round hold
-        // these hashes.
-        let h = hash(kept_car.iter().copied());
+        let h = physics_hash(kept_car);
         let speed = block.local_velocity.at(2); // the car's speed
         let gear = block.gear;
         line += &format!(" car {car} {h:08x} speed {speed:.3} gear {gear};");
@@ -157,5 +167,18 @@ mod tests {
     fn hash_is_fnv1a() {
         // FNV-1a of the four bytes 00 00 00 00.
         assert_eq!(super::hash([0u32].into_iter()), 0x4B95_F515);
+    }
+
+    #[test]
+    fn viewer_fields_do_not_change_the_physics_hash() {
+        let car = vec![7u32; super::OPTION_BITS_AT / 4 + 20];
+        let mut viewed = car.clone();
+        for at in super::VIEWERS {
+            viewed[at / 4] = 0xDEAD_BEEF;
+        }
+        assert_eq!(super::physics_hash(&car), super::physics_hash(&viewed));
+        // Any other field does.
+        viewed[3] = 1;
+        assert_ne!(super::physics_hash(&car), super::physics_hash(&viewed));
     }
 }

@@ -243,9 +243,14 @@ impl Builder<'_> {
         if colour[3] == 0 || text.is_empty() || height <= 0.0 {
             return;
         }
+        // The draw list's checks refuse a character the fonts lack; one that gets here anyway
+        // is not drawn.
+        let Ok(text) = font_bytes(text) else {
+            return;
+        };
         self.out.texts.push(TextRun {
             font,
-            text: font_bytes(text),
+            text,
             at: self.px(at),
             height,
             align,

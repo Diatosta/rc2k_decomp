@@ -11,7 +11,11 @@
 pub const FONT: u8 = 1;
 /// The labels beside the car and the figures beside the wheels: the part's short name, drawn
 /// before its figure.
+#[cfg(not(feature = "demo_accents"))]
 pub const LABELS: [&str; 3] = ["ENG", "GBX", "BODY"];
+/// The test variant with accented labels (Portuguese, Spanish, German), to see the fonts' Latin-1.
+#[cfg(feature = "demo_accents")]
+pub const LABELS: [&str; 3] = ["Motor \u{e7}\u{e3}o", "C\u{e2}mbio", "Gr\u{f6}\u{df}e \u{f1}\u{fc}"];
 /// The most a figure is (a part's damage is 0 to 100): the widest a label can get, measured so
 /// the plate holds it whatever the damage is.
 pub const WIDEST_FIGURE: &str = "100";

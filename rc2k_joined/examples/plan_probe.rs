@@ -93,9 +93,9 @@ fn main() {
             let corners: [[f64; 3]; 4] = [c[0], c[1], c[2], c[3]];
             if rc2k_joined::bow_tie::is_bow_tie(&corners) {
                 if info.made.is_some() {
-                    made_bad += 1
+                    made_bad += 1;
                 } else {
-                    stage_bad += 1
+                    stage_bad += 1;
                 }
                 if std::env::var("BOWTIES").unwrap_or_default() == "list" {
                     println!(
