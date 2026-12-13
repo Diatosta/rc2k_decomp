@@ -90,14 +90,14 @@ impl TextFonts {
     }
 
     /// The width of `text` in the font a draw list names by `number`, as thousandths of the line's
-    /// height: what the game draws, so a letter the fonts have not is measured as the `?` it is
-    /// drawn as. Refused: a text longer than a drawn text may be, a font that is not one.
+    /// height: what the game draws (an accented letter as its capital). Refused: a text longer
+    /// than a drawn text may be, a character the fonts have no glyph for, a font that is not one.
     pub fn thousandths(&self, number: u8, text: &str) -> Option<u32> {
         GameFont::of_number(number)?;
         if text.chars().count() > MAX_DRAW_TEXT_CHARS {
             return None;
         }
-        self.fonts[usize::from(number)].thousandths(&font_bytes(text))
+        self.fonts[usize::from(number)].thousandths(&font_bytes(text).ok()?)
     }
 }
 
@@ -174,9 +174,9 @@ mod tests {
     #[test]
     fn the_fonts_are_named_by_the_draw_lists_numbers_and_texts_are_drawn_ones() {
         let fonts = TextFonts::new([metrics(0), metrics(0)]);
-        // Lower case is drawn as the capital; what the fonts have not as a `?`, which is no glyph
-        // here (past the last character: it is skipped, not measured).
+        // Lower case is drawn as the capital; what the fonts have not is refused.
         assert_eq!(fonts.thousandths(0, "ab"), Some(1200));
+        assert_eq!(fonts.thousandths(0, "a\u{20ac}"), None);
         assert_eq!(fonts.thousandths(1, "AB"), Some(1200));
         assert_eq!(fonts.thousandths(FONTS, "AB"), None);
         assert_eq!(

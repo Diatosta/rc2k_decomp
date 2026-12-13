@@ -6,6 +6,7 @@ use super::text::check_text;
 use super::{open_block, read_record};
 use crate::math::portable;
 use crate::programs::Refusal;
+use crate::programs::hud::text::first_unsupported;
 use rc2k_program::draw::{DrawCmd, Point, RectF, Valid, arc_vertices};
 use rc2k_program::hud::INPUT_ALL;
 use rc2k_program::limits::{
@@ -236,9 +237,9 @@ fn check_command(
                 )));
             }
             check_text("drawn text", text, MAX_DRAW_TEXT_CHARS, false, false)?;
-            if let Some(c) = text.chars().find(|c| !(c.is_ascii_graphic() || *c == ' ')) {
+            if let Some(c) = first_unsupported(text) {
                 return Err(Refusal::new(format!(
-                    "draws the character U+{:04X}, which the game's fonts have not (letters, digits, punctuation and spaces of ASCII)",
+                    "draws the character U+{:04X}, which the game's fonts have not (ASCII and Latin-1 letters, digits, punctuation and spaces, each accented letter as one character)",
                     u32::from(c)
                 )));
             }
@@ -471,7 +472,12 @@ mod tests {
         assert!(refused(&[text(3, "ok")]));
         assert!(refused(&[text(0, "")]));
         assert!(refused(&[text(0, "a\u{202E}")]));
-        assert!(refused(&[text(0, "caf\u{e9}")]));
+        assert!(!refused(&[text(
+            0,
+            "caf\u{e9} \u{fc}\u{f1}\u{e7}\u{e3} \u{df}"
+        )]));
+        assert!(refused(&[text(0, "\u{20ac}")]));
+        assert!(refused(&[text(0, "e\u{301}")]));
         assert!(!refused(&[text(0, "ENGINE 100% (ok)")]));
         let sized = |size| DrawCmd::Text {
             font: 0,
