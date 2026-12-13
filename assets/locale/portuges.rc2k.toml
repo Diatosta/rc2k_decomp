@@ -346,6 +346,9 @@ left_race = "{} saiu da corrida"
 host_left = "O anfitrião {} saiu: a sessão terminou"
 
 # O diálogo de erro: os títulos, as saídas, a indicação do registo e a linha das teclas.
+[car_picker]
+refused = "Este carro não pode ser escolhido."
+
 [dialog]
 error = "O Rally Championship parou"
 notice = "Aviso"

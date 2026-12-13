@@ -13,6 +13,7 @@ the switches of the command line are on [Running and options](Running-and-option
 
 ## Highlights
 
+- **A mod's program can open the game's own car choice screen as a picker**: with `PickCar` it names the cars (the game's and mods'), a short note beside each (a price, "owned") and whether each may be chosen, with the reason shown when not; Enter on a car that may not be chosen tells the reason, Escape leaves, and the program is told the car chosen (`car.picked`). The career test's car dealer uses it ([Interface programs](Program-interface#the-car-choice)). Every other car choice is as before.
 - **Safe mode: `--no-mods` starts the game with no mod at all**: nothing of the `mods` folder is read, a notice says so, and the mods page shows your list switched off for the run, unchanged for the next start; what needs a mod (a modded replay or saved game, the editor, a network game whose host plays with mods) is refused with its reason: [Mods](Mods#safe-mode).
 - **The results pages' arrows do nothing when everything fits on one page**: the stage, rally and championship results pages (overall and class) no longer page into empty tables or a caption such as "4294967294-7" ([Fixed bugs](Fixed-bugs)).
 - **A mod's HUD can speak the player's language**: a `text:<key>` in a program's HUD draw list or `TextWidth` ask is replaced by the mod's text in the game's language, so a plate behind a label fits the words; the sample Damage HUD's labels come in English, Portuguese, French, German, Italian and Spanish ([Mod texts](Mod-texts)).

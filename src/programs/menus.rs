@@ -314,6 +314,7 @@ pub(super) fn run(
             super::rally::set_setup(o, mod_id, setup, value);
             Ok(Picked::Done)
         }
+        Action::PickCar(picker) => super::car_picker::run(o, mod_id, mod_name, &picker),
         Action::StartRace(spec) => {
             // Every id and number is looked up again now; a description the game cannot start as
             // it says is refused with the reason, and the program is told off.

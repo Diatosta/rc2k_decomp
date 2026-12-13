@@ -248,6 +248,9 @@ pub enum ItemFn {
     /// (the menu's items 6 to 8). The items past the entries there are are left out of the menu
     /// (`menu::web_limits`).
     ModRallyMode(u8),
+    /// The car choice's first button, Enter on it: the car shown is taken (as `GoBack`), unless a
+    /// mod's program opened the screen to pick a car and this one may not be chosen.
+    ChooseCar,
     /// The level choice's page of the mods' levels, the one before or after.
     ModLevelPage {
         up: bool,
@@ -589,6 +592,7 @@ impl ItemFn {
         ItemFn::PreviousColourB,
         ItemFn::Nothing,
         ItemFn::GoBack,
+        ItemFn::ChooseCar,
         ItemFn::LeaveWithCarry,
         ItemFn::NextStageLoop,
         ItemFn::StartRallyLoop,
@@ -784,6 +788,9 @@ pub enum ScreenFn {
     /// A function that does nothing.
     Nothing,
     NoteLockedItem3,
+    /// The car choice's note beside the car shown, when a mod's program opened the screen to pick
+    /// a car (nothing otherwise).
+    DrawCarNote,
 }
 
 impl ScreenFn {
@@ -879,6 +886,7 @@ impl ScreenFn {
         ScreenFn::DrawOverallBestScores,
         ScreenFn::Nothing,
         ScreenFn::NoteLockedItem3,
+        ScreenFn::DrawCarNote,
     ];
 }
 
@@ -5000,7 +5008,7 @@ pub static MENUS: [Menu; 99] = [
                     ItemFn::PreviousChoiceCar,
                     ItemFn::NextChoiceCar,
                 ],
-                action: ItemFn::GoBack,
+                action: ItemFn::ChooseCar,
                 passed_over: false,
                 measuring_font: MenuFont::Measure,
                 highlight_font: MenuFont::CaptionB,
@@ -17311,6 +17319,7 @@ pub static LISTS: [DrawList; 304] = [
             ScreenFn::StepCarousel,
             ScreenFn::CarCaption2,
             ScreenFn::PlayerNumberText,
+            ScreenFn::DrawCarNote,
         ],
     },
     DrawList {

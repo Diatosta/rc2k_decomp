@@ -431,6 +431,9 @@ pub mod id {
     pub const MODS_DEFAULTS_ASK: u32 = FIRST + 0x1FE;
     /// The notice of a mod's picture the game cannot hold ("{}" the mod, the picture and why).
     pub const MOD_PICTURE_LOST: u32 = FIRST + 0x1FF;
+    /// A mod's car choice (`PickCar`): what Enter on a car that may not be chosen says when the
+    /// program gave no reason.
+    pub const PICKER_REFUSED: u32 = FIRST + 0x1B7;
     /// A mod program's page: what the keys do (the help line under the rows), the line that names
     /// the mod the page is the program of ("{}" the mod's name) and the button to the next rows of
     /// a page that has more than fit.
@@ -650,6 +653,7 @@ pub const KEYS: &[(&str, u32)] = &[
     ("dialog.mods_defaults_title", id::MODS_DEFAULTS_TITLE),
     ("dialog.mods_defaults_ask", id::MODS_DEFAULTS_ASK),
     ("dialog.mod_picture_lost", id::MOD_PICTURE_LOST),
+    ("car_picker.refused", id::PICKER_REFUSED),
     ("stage_page.built_edits", id::BUILT_EDITS),
     ("stage_page.built_edits_stage", id::BUILT_EDITS_STAGE),
     ("stage_page.built_edits_stages", id::BUILT_EDITS_STAGES),

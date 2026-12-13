@@ -356,6 +356,9 @@ left_race = "{} left the race"
 host_left = "The host {} left: the session has ended"
 
 # The error dialog: its titles, the ways on, the pointer to the log and the keys' line.
+[car_picker]
+refused = "This car cannot be chosen."
+
 [dialog]
 error = "Rally Championship has stopped"
 notice = "Notice"

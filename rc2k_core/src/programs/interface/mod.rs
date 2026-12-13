@@ -15,6 +15,7 @@ pub mod entries;
 pub mod hud_words;
 pub mod page;
 pub mod page_rows;
+pub mod picker;
 pub mod query;
 pub mod registration;
 pub mod reply;

@@ -16,6 +16,7 @@ A program of this kind is presentation only. It cannot change a race, and nothin
 | --- | --- | --- |
 | A mod's own entries | `menu.entries`, `menu.pick` | The mod's page of the Mods list (place `mods.pages`) and the rally modes menu (place `rally.modes`) |
 | A mod's own pages | `page.build`, `page.event` | The page screen, opened by `OpenPage` ([Pages](#pages)) |
+| The game's own car choice screen, with the cars and notes the program names | `PickCar`, then `car.picked` | The car choice screen ([The car choice](#the-car-choice)) |
 | A piece of HUD | `hud.frame` | Each frame of a race or a replay, for each player's view |
 | A section of the debug window | `debug.section` | The Teleport tab, in builds that have the debug window |
 | An editor mode | the editor events | The stage editor, in builds that have it |
@@ -100,6 +101,7 @@ in an output is refused.
 | `race.finished` | 20 | presentation | none or `Param::AllRaces` | after a race that is the whole event (single stage, time trial, arcade level) |
 | `rally.finished` | 21 | presentation | none or `Param::AllRaces` | when a championship's finish is run, and when a whole rally a program started is over (finished, left or retired from) |
 | `rally.service` | 23 | presentation | none | at the service between two stages of a whole rally the program started, after the game has worked out the repair times; only the program of that rally is asked ([A whole rally](#a-whole-rally)) |
+| `car.picked` | 24 | presentation | none | when the car choice screen a program opened with `PickCar` is left ([The car choice](#the-car-choice)) |
 | `course.build` | 64 | play | none | when a race or the editor builds a course |
 
 What each is given and what it answers:
@@ -115,6 +117,7 @@ What each is given and what it answers:
 | `stage.finished`, `race.finished`, `rally.finished` | `ResultsIn`: the race's `RaceResults` (below) | an optional verb (notices) |
 | `race.started` | `StartedIn { token, stage, stages }` | nothing |
 | `rally.service` | `ServiceIn { token, stage, stages, seconds_available, parts, setups, flat_seconds }`: the 14 parts' `ServicePart { damage, seconds }`, the car's six setups and the four flat times | `OpenPage(n)` for the service page, or `Nothing` for no service (notices) |
+| `car.picked` | `CarPickedIn { token, car }`: the picker's token and the id of the car chosen, `None` when the player left with Escape | one verb, required (`Nothing` is a verb) |
 | `course.build` | the build's input | a course |
 
 `course.build` belongs to the other kind of program, the course builder
@@ -172,6 +175,7 @@ A pick (`menu.pick`, `page.event`) answers with one verb. The closed list:
 | `StartRace(spec)` | In part: a rally by its id, in the single rally or the time trial, with the cars named, a start state, modifiers and opponents (below). |
 | `OpenEditor { mode, target }` | Yes, in builds that have the stage editor (below). |
 | `SetSetup { setup, value }` | From `page.event`, on a page opened by `rally.service`: one of the car's setups (`setup` 0 to 5: gear ratio 0 to 4, tyre 0 to 5, ride height, suspension stiffness, brake balance, steering sensitivity, each 0 to 100) is set. A setup or value that is none is refused ("sets the setup N to V, which is not a setup's value"). |
+| `PickCar(picker)` | From `menu.pick`, `page.event` or `car.picked`: the game's own car choice screen opens with the program's cars ([The car choice](#the-car-choice)); the program is told the outcome with `car.picked`. |
 | `RepairParts(mask)` | From `page.event`, on a page opened by `rally.service`: the parts of the car whose bit is set (bit `n` is part `n` of the 14, below) are repaired as the game's service repairs them (damage and wear gone, the state bits of the tyres or the body back). Anywhere else the program is stopped ("asked to repair parts, which only a page of its rally's service may"); a bit past the 14th is refused. |
 
 What the game refuses (the verb is not carried out, a line goes to the log and the program is stopped with a notice):
@@ -182,11 +186,12 @@ What the game refuses (the verb is not carried out, a line goes to the log and t
 - `SetOwnSetting`: a name that is not one of the mod's own settings, or a value that is not one of its values. The value
   is a switch's 0 or 1, a slider's value or a choice's place in its list; it is kept like a step on the settings page.
 - `StartRace`: a description the game cannot start as described (below).
+- `PickCar`: a car id the game does not have, or a starting car that is not one of the cars ("asked for a car choice the game cannot show"); no cars, more than 64, a car twice, a note over 18 characters, a reason over 48, a title over 40 (a `text:` key may be up to 64 characters long, the words it stands for are cut to fit where they are drawn); a program with no `car.picked` handler is stopped when the screen is left ("opened a car choice but registered no car.picked handler").
 - `OpenEditor`: see below.
 
 Rights: an event with `ActionRights::None` may return `Nothing` only; `stage.finished`,
 `race.finished`, `rally.finished` and `rally.service` (notices) may return `Nothing`, `ShowMessage` or `OpenPage`;
-`menu.pick` and `page.event` may return any verb. A verb outside the rights is refused.
+`menu.pick`, `page.event` and `car.picked` may return any verb. A verb outside the rights is refused.
 
 `OpenEditor` opens the stage editor on a mode of the mod's own program and a target. It is allowed only from the pick
 of a menu entry. `mode` must be the id of a mode the mod's own program registered (`modid:name`); `target` is 1 to 48
@@ -267,6 +272,50 @@ the game does not keep them from one race to the next, and a repair leaves them 
 `CourseRef::RallyStage { rally, stage }` is the single-stage event: one race, the stage from 1, with or without
 opponents; with them, its `position` (in `stage.finished` and `race.finished`) is the player's place among the
 field on that stage, and the splits rank against them. It has no service, results of the championship or standings.
+
+### The car choice
+
+`PickCar(CarPicker)` opens the game's own car choice screen (the one of the single rally and the championship: the cars
+turning in the carousel, the car's name, the figures on the way to the specification) as a picker for the program.
+The program names, in the order it wants them shown:
+
+| Field | What |
+| --- | --- |
+| `token` | A number the program makes up: it comes back in `car.picked`. |
+| `title` | A line shown under the screen's own title, right-aligned (empty: none). Up to 40 characters. |
+| `start` | The id of the car the carousel starts on (empty: the first). |
+| `offers` | 1 to 64 `CarOffer { car, note, choosable, reason }`, each car once, by the ids every query uses (`game:4`, `mymod:racer`); a mod's cars are as good as the game's. |
+
+For each car, `note` (up to 18 characters) is written under the cars, over the car's name, in the game's caption font: a
+price, "owned", any words. A car with `choosable: false` is shown with its `reason` (up to 48 characters, or the game's own
+"This car cannot be chosen." when it is empty) in the grey font in place of the note, and Enter on it tells the reason and
+stays on the screen. Every text may be a `text:<key>` of the mod's texts, in the player's language like any text of a
+page. The keys, the pad and the mouse are the screen's own (left and right turn the carousel, Enter chooses, Escape
+leaves); the gearing button is the screen's too and changes nothing for the program.
+
+The screen's outcome is the event `car.picked` with `CarPickedIn { token, car }`: the chosen car's id, or `None` when the player
+left with Escape. The program answers with any verb (a purchase is a `Nothing` after it has changed its store; an
+`OpenPage`, a `ShowMessage`, another `PickCar` are as good). The normal car choice of a single rally, a championship or a
+network game is as it was: a screen with no picker open draws no note and Enter takes the car.
+
+```rust
+// In page.event: the dealer button was pressed.
+Action::PickCar(Box::new(CarPicker {
+    token: DEALER_TOKEN,
+    title: "text:dealer_title".into(),
+    start: String::new(),
+    offers: vec![
+        CarOffer { car: "game:3".into(), note: "9000".into(), choosable: true, reason: String::new() },
+        CarOffer { car: "game:7".into(), note: "23000".into(), choosable: false, reason: "text:dealer_no_money".into() },
+    ],
+}))
+// In car.picked (registered as Event::CarPicked):
+let given = CarPickedIn::parse(input).ok_or(...)?;
+if given.token == DEALER_TOKEN && let Some(id) = given.car { /* charge the money, keep the car */ }
+```
+
+`tools/programs/career_test` is the example: its garage's "Car dealer" button opens the screen with a price beside each
+car, the car the player has marked "you have it" and the cars that cost more than the money refused with "Not enough money".
 
 ### Start state, modifiers and opponents
 

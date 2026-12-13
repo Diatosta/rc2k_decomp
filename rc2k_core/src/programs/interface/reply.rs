@@ -54,6 +54,13 @@ pub fn resolve_texts(
             }
         }
         Decoded::Action(Action::ShowMessage { text, .. }) => each(text)?,
+        Decoded::Action(Action::PickCar(picker)) => {
+            each(&mut picker.title)?;
+            for offer in &mut picker.offers {
+                each(&mut offer.note)?;
+                each(&mut offer.reason)?;
+            }
+        }
         Decoded::Page(page) => {
             each(&mut page.title)?;
             for widget in &mut page.widgets {

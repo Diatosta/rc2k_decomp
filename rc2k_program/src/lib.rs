@@ -31,6 +31,7 @@ pub mod limits;
 pub mod menu;
 pub mod page;
 pub mod pairing;
+pub mod picker;
 pub mod query;
 pub mod registration;
 pub mod results;
