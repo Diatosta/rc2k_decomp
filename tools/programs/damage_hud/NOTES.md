@@ -27,7 +27,7 @@ The size and the place are the player's (Mods page > Damage HUD > HUD: who sees 
     player's part of a split screen is 600 units high; the program never learns the pixels). The same list is right
     at 4:3, wide and in 2 to 4 player splits.
   - `Rect` and convex `Poly` for the parts; `Text { font: 1, size: 14, align, color }` for labels. Fonts: 0 the
-    race's notice font, 1 the same letters, brighter; letters are capitals, digits and punctuation of ASCII.
+    race's notice font, 1 the same letters, brighter; letters are capitals (accented ones too: ASCII and Latin-1 text; a character the font has not is refused).
 - The plate behind the labels is as wide as the labels are: the program asks the game how wide its texts are
   (`rc2k_program::guest::text_widths(font, texts)`, the `text_width` topic of `query`; the answer is a share of the
   line's height, `TextWidthRecord::units(size)` makes it units) for each label with the widest figure ("BODY 100")

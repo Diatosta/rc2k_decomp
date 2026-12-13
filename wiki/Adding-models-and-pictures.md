@@ -53,6 +53,7 @@ fades_at = 120                 # optional: the distance it is drawn to (0: alway
 name = "stripes"               # id: roadside/stripes
 title = "Stripes"
 file = "pictures/stripes.pcx"  # default: pictures/<name>.pcx
+surface = "gravel"             # optional: what a car drives on where the picture is laid (see below)
 ```
 
 - A model's faces name their pictures **by place in the model's `pictures` list**: a face's texture word (the
@@ -96,6 +97,57 @@ file = "pictures/stripes.pcx"  # default: pictures/<name>.pcx
   the picture and shows a notice once that names the mod, the picture and the reason, so that the mod can be switched
   off in the mods menu or its picture made smaller. A mod gets at most three such notices in a run and then one that
   says the rest are listed in the program's log (`rc2k.log`) only.
+
+## The surface of a picture
+
+A picture may say what its surface is, so a car drives on it as on that surface: tarmac, gravel, grass and the rest.
+`surface` in the `[[picture]]` is either one name, for the whole picture, or a list of four names, one for each quarter of
+it, in the order of the texture's corners: top left, top right, bottom left, bottom right of the picture laid on a face
+unturned (a face that turns or flips the picture moves the quarters with it).
+
+<!-- example: assets mod=surfaces files=pictures/verge.pcx,pictures/edge.pcx -->
+```toml
+[[picture]]
+name = "verge"
+surface = "gravel"                 # all four quarters
+
+[[picture]]
+name = "edge"
+surface = ["tarmac", "tarmac", "grass", "grass"]   # the top half tarmac, the bottom half grass
+```
+
+The names are the game's surface kinds: `none`, `tarmac`, `gravel`, `mud`, `snow`, `water`, `dust`, `grass`, `rough`, `ice`,
+`cattlegrid`, `thick snow` and `snow gravel` (capitals do not matter, and `-` or `_` may stand for the space). There are no
+other kinds and no grip figures to set: how a car grips on each kind is the game's. A name that is none of them, or a list
+that is not four long, refuses the mod with the reason. A surface changes how the game plays, so it is part of the mod's
+fingerprint with the rest of `assets.toml`.
+
+Without `surface` the picture has the surface of the texture it is made like: when the browser adds a picture to a
+stage of a mod it copies that texture's record (the one chosen in the list, or of the first selected face), so a picture
+laid over tarmac drives as tarmac. With `surface` the four surface bytes of the new texture's record are the picture's;
+everything else of the record, how the texture is drawn included, is still copied from that texture. The record is
+stored in the stage, so the surface stays as it was when the picture was added.
+
+## How a picture is drawn over another
+
+A face may have a second texture, its "picture over", drawn on top of its first. A texture's record says how it is drawn
+when it is that second texture, and a picture may say it with `draw`:
+
+- `plain`: laid over the first texture with its own transparency (what most pictures over do);
+- `shadow`: drawn as a shadow, as the game's shadow maps are (a picture of a dark blotch with soft edges); a car driving
+  on the face is darkened by the picture's opacity too;
+- `added`: its colours added to what is under it, as the game's light shafts and water are.
+
+<!-- example: assets mod=shafts files=pictures/shaft.pcx -->
+```toml
+[[picture]]
+name = "shaft"
+draw = "added"                     # a light shaft: bright where it lies, never darkens
+surface = "grass"                  # (optional) it can say a surface too
+```
+
+Any other name refuses the mod with the reason. Without `draw` the picture is drawn as the texture it is made like is
+(the same record rule as `surface`: only what the picture names is changed).
 
 ## In the editor
 
@@ -223,7 +275,7 @@ sets the texture words as above; the add-on's `build_ro3` is the reference.
 The sample mod `rc2k_test_pack` (in the repository's `mods/`, and in a built game's `mods` folder) is a small pack: a
 crate that shakes where any point of it is under the car, a traffic cone that is knocked away when the car is over its foot
 and a sign board on a post that is a wall (`hit` and `reach` in its `assets.toml`), and three pictures, a checker,
-stripes and an arrow. Switch it on, and the stage editor's New object list and texture browser offer them. It is made
+stripes (which says its surface is gravel) and an arrow. Switch it on, and the stage editor's New object list and texture browser offer them. It is made
 from nothing but a script, `tools/test_assets/make_pack.py` (run it with Blender:
 `blender -b --python tools/test_assets/make_pack.py -- <folder>/rc2k_test_pack`), which is an example of making a pack
 by script.

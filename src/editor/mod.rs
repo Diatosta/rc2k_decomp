@@ -54,6 +54,8 @@ mod layout;
 #[cfg(debug_ui)]
 mod legacy_import;
 #[cfg(debug_ui)]
+mod light_shaft_ui;
+#[cfg(debug_ui)]
 mod line_grab;
 #[cfg(debug_ui)]
 mod lines;
@@ -110,10 +112,16 @@ mod rallies_ui;
 mod road_job;
 #[cfg(debug_ui)]
 mod road_preview;
+#[cfg(all(test, debug_ui))]
+mod road_scan_survey;
 #[cfg(debug_ui)]
 mod steps;
 #[cfg(debug_ui)]
 mod test_drive;
+#[cfg(debug_ui)]
+mod mod_presets;
+#[cfg(debug_ui)]
+mod preset_pictures;
 // Only the remote test driver asks the editor questions.
 #[cfg(all(debug_ui, feature = "remote"))]
 mod probe;
@@ -127,6 +135,8 @@ mod reference_images;
 pub mod reference_move;
 #[cfg(debug_ui)]
 mod reference_scene;
+#[cfg(debug_ui)]
+mod road_presets;
 #[cfg(debug_ui)]
 mod row_pick;
 #[cfg(debug_ui)]

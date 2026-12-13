@@ -105,6 +105,15 @@ impl Picture {
         }
     }
 
+    /// The picture a mod adds, by its id (`mod/picture`).
+    pub fn added(id: &str) -> Self {
+        Self {
+            texture: TextureId::Added(id.to_owned()),
+            record: None,
+            order: 0,
+        }
+    }
+
     pub fn with_order(mut self, order: u8) -> Self {
         self.order = order;
         self
@@ -152,18 +161,39 @@ pub struct Slot {
     /// The texture's own record, when it has one (a stage's own texture); `None` when it takes its
     /// kind's from the game's texture info.
     pub record: Option<Record>,
+    /// The id (`mod/picture`) of the picture a mod adds that this texture is the copy of, when it is.
+    pub added: Option<String>,
+}
+
+impl Slot {
+    /// A texture of the game's kind `kind` with the record the game's texture info has for it.
+    pub fn game(kind: u32) -> Self {
+        Self {
+            kind,
+            record: None,
+            added: None,
+        }
+    }
 }
 
 /// The number of the stage's texture that is `picture` (its kind, and the same record), if the
 /// table has one; `table[0]` is no texture.
 pub fn find_slot(table: &[Slot], picture: &Picture) -> Option<u16> {
-    let kind = picture.kind()?;
-    table
-        .iter()
-        .enumerate()
-        .skip(1)
-        .find(|(_, s)| s.kind == kind && s.record == picture.record)
-        .map(|(n, _)| n as u16)
+    let found = |is: &dyn Fn(&Slot) -> bool| {
+        table
+            .iter()
+            .enumerate()
+            .skip(1)
+            .find(|(_, s)| is(s))
+            .map(|(n, _)| n as u16)
+    };
+    match &picture.texture {
+        TextureId::Game(kind) => {
+            found(&|s| s.added.is_none() && s.kind == *kind && s.record == picture.record)
+        }
+        TextureId::Added(id) => found(&|s| s.added.as_deref() == Some(id)),
+        TextureId::Mod { .. } => None,
+    }
 }
 
 impl Preset {
@@ -211,14 +241,7 @@ impl Preset {
             ));
         }
         for picture in self.pictures() {
-            if let Some(kind) = picture.kind()
-                && !crate::race::extended_course::texture_kind_is_game(kind)
-            {
-                return bad(format!(
-                    "game:{kind} is not a picture of the game (the kinds are 1 to {})",
-                    crate::race::extended_course::LAST_GAME_KIND
-                ));
-            }
+            check_picture(&self.name, picture)?;
             if picture.order >= ORDERS {
                 return bad(format!(
                     "a picture is laid with order {}, 0 to {} are the orders",
@@ -240,18 +263,7 @@ impl Preset {
 
     /// The pictures of the preset that `table` has no texture for, each once.
     pub fn missing(&self, table: &[Slot]) -> Vec<Picture> {
-        let mut out: Vec<Picture> = Vec::new();
-        for picture in self.pictures() {
-            // The order is how the face lays the picture, not part of which texture it is.
-            let texture = Picture {
-                order: 0,
-                ..picture.clone()
-            };
-            if find_slot(table, picture).is_none() && !out.contains(&texture) {
-                out.push(texture);
-            }
-        }
-        out
+        missing_of(self.pictures(), table)
     }
 
     /// `base` made as the preset says, the pictures numbered by `table`. The snapping stays `base`'s.
@@ -373,6 +385,46 @@ impl Preset {
     }
 }
 
+/// The pictures among `pictures` that `table` has no texture for, each once.
+pub fn missing_of<'a>(pictures: impl Iterator<Item = &'a Picture>, table: &[Slot]) -> Vec<Picture> {
+    let mut out: Vec<Picture> = Vec::new();
+    for picture in pictures {
+        // The order is how the face lays the picture, not part of which texture it is.
+        let texture = Picture {
+            order: 0,
+            ..picture.clone()
+        };
+        if find_slot(table, picture).is_none() && !out.contains(&texture) {
+            out.push(texture);
+        }
+    }
+    out
+}
+
+/// Why a preset (called `preset`) cannot name `picture`, if it cannot: the game's pictures are
+/// numbered as the game numbers them, a mod's added pictures go by their ids, and a stage's own
+/// picture (a file in a stage's folder) is no picture another stage can have.
+pub fn check_picture(preset: &str, picture: &Picture) -> Result<(), EditError> {
+    let bad = |why: String| Err(EditError::new(format!("preset \"{preset}\": {why}")));
+    match &picture.texture {
+        TextureId::Game(kind) if !crate::race::extended_course::texture_kind_is_game(*kind) => {
+            bad(format!(
+                "game:{kind} is not a picture of the game (the kinds are 1 to {})",
+                crate::race::extended_course::LAST_GAME_KIND
+            ))
+        }
+        TextureId::Added(_) if picture.record.is_some() => {
+            bad("a picture a mod adds has no record of its own here".to_owned())
+        }
+        TextureId::Mod { .. } => bad(format!(
+            "{} is a picture of a stage's own: a preset names only the game's pictures and the \
+             pictures a mod adds (in the mod's assets.toml)",
+            picture.texture
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// Why `name` cannot be a preset's name, if it cannot.
 pub fn check_name(name: &str) -> Result<(), EditError> {
     if name.trim().is_empty() {
@@ -404,19 +456,19 @@ struct FileText {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct PresetText {
-    name: String,
-    make: Make,
-    spacing: i32,
+pub(super) struct PresetText {
+    pub(super) name: String,
+    pub(super) make: Make,
+    pub(super) spacing: i32,
     #[serde(default)]
-    thickness: i32,
+    pub(super) thickness: i32,
     #[serde(default)]
-    stands: StandsText,
+    pub(super) stands: StandsText,
     #[serde(default = "yes")]
-    solid: bool,
+    pub(super) solid: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    top: Option<PictureText>,
-    layer: Vec<LayerText>,
+    pub(super) top: Option<PictureText>,
+    pub(super) layer: Vec<LayerText>,
 }
 
 fn yes() -> bool {
@@ -425,7 +477,7 @@ fn yes() -> bool {
 
 #[derive(Clone, Copy, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum StandsText {
+pub(super) enum StandsText {
     #[default]
     Centred,
     Left,
@@ -434,19 +486,19 @@ enum StandsText {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct LayerText {
-    height: i32,
-    columns: Vec<PictureText>,
+pub(super) struct LayerText {
+    pub(super) height: i32,
+    pub(super) columns: Vec<PictureText>,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct PictureText {
-    texture: String,
+pub(super) struct PictureText {
+    pub(super) texture: String,
     #[serde(default, skip_serializing_if = "is_zero")]
-    order: u8,
+    pub(super) order: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    record: Option<String>,
+    pub(super) record: Option<String>,
 }
 
 fn is_zero(v: &u8) -> bool {
@@ -474,7 +526,7 @@ impl From<Stands> for StandsText {
 }
 
 impl PictureText {
-    fn read(&self, preset: &str) -> Result<Picture, EditError> {
+    pub(super) fn read(&self, preset: &str) -> Result<Picture, EditError> {
         let texture = TextureId::parse(&self.texture)?;
         if !matches!(texture, TextureId::Game(_)) && self.record.is_some() {
             return Err(EditError::new(format!(
@@ -504,7 +556,7 @@ impl PictureText {
         })
     }
 
-    fn of(picture: &Picture) -> Self {
+    pub(super) fn of(picture: &Picture) -> Self {
         Self {
             texture: picture.texture.to_string(),
             order: picture.order,
@@ -512,6 +564,57 @@ impl PictureText {
                 .record
                 .map(|r| r.iter().map(|b| format!("{b:02x}")).collect()),
         }
+    }
+}
+
+/// The preset a file's text holds, checked.
+pub(super) fn read_preset(p: PresetText) -> Result<Preset, EditError> {
+    let layers = p
+        .layer
+        .iter()
+        .map(|l| {
+            Ok(Layer {
+                height: l.height,
+                columns: l
+                    .columns
+                    .iter()
+                    .map(|c| c.read(&p.name))
+                    .collect::<Result<_, EditError>>()?,
+            })
+        })
+        .collect::<Result<Vec<_>, EditError>>()?;
+    let preset = Preset {
+        make: p.make,
+        spacing: p.spacing,
+        thickness: p.thickness,
+        stands: p.stands.into(),
+        solid: p.solid,
+        top: p.top.as_ref().map(|t| t.read(&p.name)).transpose()?,
+        layers,
+        name: p.name,
+    };
+    preset.check()?;
+    Ok(preset)
+}
+
+/// The text of `p` as a file keeps it.
+pub(super) fn preset_text(p: &Preset) -> PresetText {
+    PresetText {
+        name: p.name.clone(),
+        make: p.make,
+        spacing: p.spacing,
+        thickness: p.thickness,
+        stands: p.stands.into(),
+        solid: p.solid,
+        top: p.top.as_ref().map(PictureText::of),
+        layer: p
+            .layers
+            .iter()
+            .map(|l| LayerText {
+                height: l.height,
+                columns: l.columns.iter().map(PictureText::of).collect(),
+            })
+            .collect(),
     }
 }
 
@@ -547,31 +650,7 @@ impl PresetFile {
         }
         let mut presets: Vec<Preset> = Vec::with_capacity(file.preset.len());
         for p in file.preset {
-            let layers = p
-                .layer
-                .iter()
-                .map(|l| {
-                    Ok(Layer {
-                        height: l.height,
-                        columns: l
-                            .columns
-                            .iter()
-                            .map(|c| c.read(&p.name))
-                            .collect::<Result<_, EditError>>()?,
-                    })
-                })
-                .collect::<Result<Vec<_>, EditError>>()?;
-            let preset = Preset {
-                make: p.make,
-                spacing: p.spacing,
-                thickness: p.thickness,
-                stands: p.stands.into(),
-                solid: p.solid,
-                top: p.top.as_ref().map(|t| t.read(&p.name)).transpose()?,
-                layers,
-                name: p.name,
-            };
-            preset.check()?;
+            let preset = read_preset(p)?;
             if presets.iter().any(|k| k.name == preset.name) {
                 return Err(EditError::new(format!(
                     "the wall presets file has the preset \"{}\" twice",
@@ -588,27 +667,7 @@ impl PresetFile {
     pub fn to_text(&self) -> Result<String, EditError> {
         let file = FileText {
             format: FORMAT,
-            preset: self
-                .presets
-                .iter()
-                .map(|p| PresetText {
-                    name: p.name.clone(),
-                    make: p.make,
-                    spacing: p.spacing,
-                    thickness: p.thickness,
-                    stands: p.stands.into(),
-                    solid: p.solid,
-                    top: p.top.as_ref().map(PictureText::of),
-                    layer: p
-                        .layers
-                        .iter()
-                        .map(|l| LayerText {
-                            height: l.height,
-                            columns: l.columns.iter().map(PictureText::of).collect(),
-                        })
-                        .collect(),
-                })
-                .collect(),
+            preset: self.presets.iter().map(preset_text).collect(),
         };
         let mut text = String::from("# The stage editor's own wall presets (the Lines tool).\n");
         let body = toml::to_string(&file)
@@ -621,48 +680,27 @@ impl PresetFile {
     /// is not valid.
     pub fn add(&mut self, preset: Preset) -> Result<(), EditError> {
         preset.check()?;
-        if self.presets.iter().any(|p| p.name == preset.name) {
-            return Err(EditError::new(format!(
-                "there is a preset \"{}\" already",
-                preset.name
-            )));
-        }
-        if self.presets.len() >= MOST_PRESETS {
-            return Err(EditError::new(format!(
-                "there is room for {MOST_PRESETS} presets"
-            )));
-        }
-        self.presets.push(preset);
-        Ok(())
+        super::preset_list::add(&mut self.presets, preset, MOST_PRESETS)
     }
 
     /// Preset `at` called `name`.
     pub fn rename(&mut self, at: usize, name: &str) -> Result<(), EditError> {
-        check_name(name)?;
-        if self
-            .presets
-            .iter()
-            .enumerate()
-            .any(|(n, p)| n != at && p.name == name)
-        {
-            return Err(EditError::new(format!(
-                "there is a preset \"{name}\" already"
-            )));
-        }
-        let preset = self
-            .presets
-            .get_mut(at)
-            .ok_or_else(|| EditError::new("that preset is not there"))?;
-        preset.name = name.to_owned();
-        Ok(())
+        super::preset_list::rename(&mut self.presets, at, name)
     }
 
     /// Preset `at` taken away.
     pub fn delete(&mut self, at: usize) -> Result<Preset, EditError> {
-        if at >= self.presets.len() {
-            return Err(EditError::new("that preset is not there"));
-        }
-        Ok(self.presets.remove(at))
+        super::preset_list::delete(&mut self.presets, at)
+    }
+}
+
+impl super::preset_list::Named for Preset {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn set_name(&mut self, name: &str) {
+        self.name = name.to_owned();
     }
 }
 
@@ -835,7 +873,7 @@ mod tests {
     fn table(kinds: &[u32]) -> Vec<Slot> {
         std::iter::once(0)
             .chain(kinds.iter().copied())
-            .map(|kind| Slot { kind, record: None })
+            .map(Slot::game)
             .collect()
     }
 
@@ -926,8 +964,8 @@ mod tests {
         let mut stage = table(&[100]);
         assert_eq!(find_slot(&stage, &mirrored), None);
         stage.push(Slot {
-            kind: 100,
             record: Some([7; RECORD]),
+            ..Slot::game(100)
         });
         assert_eq!(find_slot(&stage, &mirrored), Some(2));
         assert_eq!(find_slot(&stage, &Picture::game(100)), Some(1));
@@ -1024,5 +1062,63 @@ mod tests {
         let mut p = tree();
         p.layers[1].columns.pop();
         assert!(p.check().unwrap_err().0.contains("same number of columns"));
+    }
+
+    #[test]
+    fn a_wall_names_a_picture_a_mod_adds_by_its_id_and_finds_the_stages_copy_of_it() {
+        let mut preset = tree();
+        preset.layers[0].columns[0] = Picture::added("sample/bark");
+        preset.check().unwrap();
+        // Kept and read back by the id, not by a number.
+        let mut file = PresetFile::default();
+        file.add(preset.clone()).unwrap();
+        let text = file.to_text().unwrap();
+        assert!(text.contains("added:sample/bark"), "{text}");
+        assert_eq!(PresetFile::parse(&text).unwrap(), file);
+        // The stage that lacks it is told which picture; one that has a copy of it lays it.
+        let mut stage = table(&[100, 200, 101, 201]);
+        assert_eq!(preset.missing(&stage), vec![Picture::added("sample/bark")]);
+        let why = preset.laid_on(Wall::default(), &stage).unwrap_err().0;
+        assert!(why.contains("added:sample/bark"), "{why}");
+        stage.push(Slot {
+            added: Some("sample/bark".to_owned()),
+            ..Slot::game(3000 * 16)
+        });
+        assert!(preset.missing(&stage).is_empty());
+        let wall = preset.laid_on(Wall::default(), &stage).unwrap();
+        assert_eq!(wall.texture_at(0, 0), 5);
+        // The game's own texture of the same kind is not the mod's picture, nor the other way.
+        assert_eq!(find_slot(&stage, &Picture::game(3000 * 16)), None);
+    }
+
+    #[test]
+    fn a_stages_own_picture_is_refused_with_a_way_out_and_a_mods_picture_has_no_record() {
+        let mut own = tree();
+        own.layers[0].columns[0].texture = TextureId::Mod {
+            mod_id: "m".to_owned(),
+            stage: "s".to_owned(),
+            picture: 2,
+        };
+        let why = own.check().unwrap_err().0;
+        assert!(
+            why.contains("mod:m:s:2") && why.contains("assets.toml"),
+            "{why}"
+        );
+        let mut record = tree();
+        record.layers[0].columns[0] = Picture::added("sample/bark");
+        record.layers[0].columns[0].record = Some([1; RECORD]);
+        assert!(record.check().unwrap_err().0.contains("no record"));
+    }
+
+    #[test]
+    fn the_files_with_numbers_only_that_came_before_still_read() {
+        let old = "format = 1\n\n[[preset]]\nname = \"Old\"\nmake = \"fence\"\nspacing = 8000\n\n\
+                   [[preset.layer]]\nheight = 1500\ncolumns = [{ texture = \"game:2898\", order = 1 }]\n";
+        let file = PresetFile::parse(old).unwrap();
+        assert_eq!(
+            file.presets[0].layers[0].columns[0],
+            Picture::game(2898).with_order(1)
+        );
+        assert_eq!(PresetFile::parse(&file.to_text().unwrap()).unwrap(), file);
     }
 }

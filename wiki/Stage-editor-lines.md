@@ -59,12 +59,17 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
   see [More than 256 textures](Stage-editor#more-than-256-textures)), and says so. In a course a mod's program builds (the Connected rally's joins mode) the
   table is the program's: a picture its table has is used as it is, and one it lacks is added by a texture entry in the mode's document (with the
   texture's own record, when the picture has one), the course is built again with it and then the wall is laid; a mode that does not take textures
-  refuses. It never takes another picture in its place: where the stage cannot take the textures (a game stage's edit list) or the preset names a picture that is
-  not the game's, it is refused with the reason and nothing changes. A look whose pictures are a mod's own (a picture added by a mod, or a stage's
-  own picture file) cannot be saved as a preset: it is refused with the reason. The panel also has **Columns along the wall** (a number) with a
+  refuses. It never takes another picture in its place: where the stage cannot take the textures (a game stage's edit list) it is refused with the reason and nothing changes.
+  A preset may also name a **picture a mod adds** (a `[[picture]]` of the mod's `assets.toml`, see [Adding models and pictures](Adding-models-and-pictures)) by its id,
+  `texture = "added:<mod>/<picture>"`: the id stays the same on every machine, while the game's number for it does not. Laying such a preset in a stage of a mod
+  looks for the stage's copy of that picture (a picture file of the stage's own that is the very picture, which the texture browser makes when a mod's picture is put on a face) or
+  copies the picture into the stage's folder as a new texture (made like the texture the wall has now: its surface and look), then lays the wall; if the mod is not in force, is kept in an archive,
+  or the stage is a game stage (whose edit list carries the game's textures only), it is refused naming the mod. A look that uses a picture file of the stage's own that is
+  not a picture of a mod cannot be saved: the refusal tells how to make it a picture of the mod (put the file in the mod's `pictures/` folder and list it in `assets.toml`, then put that picture on the stage and save again). The panel also has **Columns along the wall** (a number) with a
   texture and an order for each layer in each column, and **Take the pattern from the picked faces**, which gives the line the layers and the
   columns of the picked faces at once. The faces are read from the end of the wall with the smaller x (then z), whatever order they were picked in;
   the order of each picture is worked out so that the line lays it as the picked face has it. A layer's height is the mean of the stacks' (a wall built over a slope has pieces of different heights); stacks whose layers differ much, or in number, are refused.
+  A mod may ship presets too: see [Presets a mod ships](#presets-a-mod-ships).
   Yours are kept in `var/rc2k_wall_presets.toml` (next to the texture sets): a small file with `format = 1` and a `[[preset]]` for each,
   by hand if you like:
 
@@ -93,7 +98,7 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
   `name`, `make`, `spacing` and at least one layer are needed; `thickness` (0), `stands` (centred) and `solid` (true) may be left out, and
   `stands` other than centred and `top` are taken only with a thickness. A name is at most 40 characters, with no space at its start or end;
   the layers together are less than 20000 millimetres high; the file holds at most 256 presets and 1 MB.
-  Every layer has the same number of columns (1 to 4). A picture is `texture = "game:<number>"` (a texture kind of the game's own, 1 to 63999; any other number refuses the file) with an optional `order` (0 to 7, 0 when left
+  Every layer has the same number of columns (1 to 4). A picture is `texture = "game:<number>"` (a texture kind of the game's own, 1 to 63999; any other number refuses the file) or `texture = "added:<mod>/<picture>"` (a picture a mod adds; it has no `record`) with an optional `order` (0 to 7, 0 when left
   out) and an optional `record` (the texture's own record, 256 hexadecimal digits, for a picture laid in a window of its own). A file that
   cannot be read (not this format, an unknown key, a name twice, a spacing, thickness, height or order out of range, a texture that is no texture) is left
   as it is and said in the panel with the reason, and nothing is written over it. The wall line's own settings in `lines.toml` hold the
@@ -206,6 +211,35 @@ with a **kerb height** (0.02 to 0.4 m), a **sidewalk width** (0.5 to 8 m), a **s
 
 **The Item panel's looks by band.** For a road line and for a section the looks are grouped by **band**, each under a small header that folds (whether it is open is kept between sessions in the interface settings file, `var/rc2k_editor_ui.toml`, as `bands_open`): **Road**, **Verge**, **Sidewalk** (a section that has sidewalks; a road line's own Sidewalk band has only the turns a new section starts with) and **Ground**. Each band is a two-column table, the label on the left and the widget on the right, so that the pictures, the buttons, the number fields and the lists line up: **Texture** (the picture, **Pick...**, the number), **Picture over** (the same, with **No picture over**, and the **Opacity near** and **Opacity far** sliders when there is one) and **Picture turn**. The sidewalk's band adds **Kerb height**, **Width**, **Top texture**, **Top turn**, **Kerb texture** (and **As the top**), **Kerb turn** and **Kerb angle**.
 
+**A run of pictures along the road (the Road run band).** A section's road may lay **several pictures one after another along it** instead of one: the **Road run** band under the section's Road band lists the run, the road's own picture first (the Road band's Texture) and then the others, each with its picture, its number (typed or changed like any texture number), **Up**, **Down** and **Remove**, and **The chosen texture** adds the texture chosen in the Textures window at the end. A run has **1 to 8 pictures**: the game's own dirt roads repeat patterns of up to eight faces (Curraghs' is exactly eight), and eight keeps a section's settings small. The road's faces are counted from the section's start (only the road's, not the verge's or the sidewalk's): the first face has the first picture, the second the second, and so on, round again after the last, and a later section starts its own run again from its first picture. Every picture is laid with the road's **picture turn** (the one turn of the road's picture, along the road), so the pieces of one picture meet end to end. A run of one picture is the road as it always was, and a line saved before runs existed is read unchanged. A junction's corner and hub take the road's first picture. **From faces** (beside **The chosen texture**) takes the run from faces picked with the Move tool: a row of road faces one after another along one road (one round of the pattern, at most eight), read in order along the road (the way the stage's route goes, else from the end with the smaller x), with the turn that lays their pictures along the road; faces that are not one row, or whose pictures lie in different turns, are refused with the reason. What Apply keeps of the hand work (see Apply, below) works as before: the new faces are the same places, a face you changed by hand keeps its change.
+
+**Road presets.** Under the run's rows, **Road looks** keeps runs by name, as the wall looks do: a row of each look shows its pictures in order, click one to lay it on the section (the road's own picture, the run and the turn the look says). *Ready-made* are the game's own runs, found by scanning the roads of all 36 stages along their routes for pictures that repeat in a pattern: **Dirt road, Curraghs** (stage 23's eight faces to a round, the dirt road with grass beside its tracks), **Dirt road, two pieces** (the same dirt road in the pairs of pieces stages 36, 43, 54 and 66 lay), **Dirt ruts and grass strip** (stages 61 and 64), **Pale tarmac, dashed line** (stage 25), **Grey tarmac, dashed line** (stages 21 and 26), **Snow tracks** (stages 44 and 45) and **Tarmac, painted lettering** (stage 73). The scan took the faces the route of each stage stands on, in order, and kept the patterns of two to eight pieces that go round at least three times over a stretch of 40 faces or more, or in two stages or more; a stage's own pictures lie in whatever turn its makers had, so each look carries the turn most of its stretches have. *Yours* are the looks you saved: type a name and press **From this road** (the section's run as it is) or **From picked faces**; each has **Rename** and **Delete** (asked first). A look names its pictures as the wall looks do (`game:<number>`, or `added:<mod>/<picture>` for a picture a mod adds; a stage's own picture file cannot be kept, with the reason and the way out), and laying one finds the stage's textures for them or adds them to the stage (a stage of a mod), or is refused, naming the mod or the picture, and nothing changes; another picture is never used in its place. Yours are kept in `var/rc2k_road_presets.toml` (`format = 1`, at most 256 presets and 1 MB, a name at most 40 characters):
+
+<!-- example: road_presets -->
+```toml
+format = 1
+
+[[preset]]
+name = "Dirt road (Curraghs)"
+order = 1                     # how every picture lies on a face, 0 to 7; left out: the section's own
+pictures = [                  # 1 to 8, in order along the road; a picture as in the wall presets
+  { texture = "game:2785" },
+  { texture = "game:2788" },
+  { texture = "game:2788" },
+  { texture = "game:2788" },
+  { texture = "game:2788" },
+  { texture = "game:2789" },
+  { texture = "game:2788" },
+  { texture = "game:2788" },
+]
+
+[[preset]]
+name = "Gravel and sand"      # a mod's own pictures go by their ids
+pictures = [{ texture = "added:sample_mod/gravel" }, { texture = "added:sample_mod/sand" }]
+```
+
+A file that cannot be read (another format, an unknown key, a name twice, an order over 7, more than 8 pictures, a picture that is no picture) is left as it is and said in the panel, and nothing is written over it.
+
 **Sides differ.** In a section's Sidewalk band the box **Sides differ** (off unless ticked) gives the right and the left sidewalk each their own set of those rows under "Right side" and "Left side": picture, picture over and fade, turns, kerb picture, kerb angle, kerb height and width. Ticking it copies the right side's settings to the left; unticking it drops the left's and both sides have the right's again. A sidewalk is made only on the sides the section's Sidewalks choice names. The left side's own block is saved in the section (`sidewalks.left`, with `kerb`, `kerb_angle`, `width`, `look`, `kerb_look`, `fade`, `turn` and `kerb_turn`); a section without it has the one sidewalk on both sides. Reversing a secondary road swaps the two blocks with the sides.
 The first section of a line on its first point is what the run-up has too; the points with no section keep what the point before them (or the line)
 has, so a line with no section is made exactly as it always was. The widths and the sidewalks **ease in over a short run** that begins at the section's point
@@ -297,6 +331,28 @@ the road and verge themselves are the new line's. A stage whose lines have no re
 the stage's course file, then the edit list over `lines.base` that adds what the lines made, takes away what they cut and holds the lines).
 Opening the stage applies the list to `lines.base`, which is the state the editor was in, so the lines can be edited and applied again;
 if the stage's course is not the file the pair was made for (another tool changed it), the lines are not opened and the Item panel says so.
+
+### Presets a mod ships
+
+A mod may hold a file `presets.toml` at its top, with wall looks and road looks for the editor: they are listed in the Wall looks and Road looks sections under the mod's name ("From the mod ..."), beside *Ready-made* and *Yours*, while the mod is in force, and are laid like any other (a picture the mod adds goes by its id, `added:<mod>/<picture>`, so a mod's looks can use its own pictures; the stage a look is laid in gets a copy of each picture, and a game stage is refused, naming the mod). The file is written as the players' preset files are (a `[[wall]]` is a wall look's `[[preset]]`, a `[[road]]` a road look's), with `format = 1`; it changes nothing in play (it is left out of the mod's fingerprint). A mod is not trusted: the file is read within limits, at most 256 KB and 64 looks of each kind, and a file that is damaged, too large, has a look that cannot be laid or names a stage's own picture is left out whole and said under the mod's name with the reason.
+
+<!-- example: mod_presets -->
+```toml
+format = 1
+
+[[wall]]
+name = "Mod hedge"
+make = "fence"
+spacing = 8000
+
+[[wall.layer]]
+height = 1500
+columns = [{ texture = "added:sample_mod/hedge", order = 1 }]
+
+[[road]]
+name = "Mod gravel"
+pictures = [{ texture = "added:sample_mod/gravel" }, { texture = "added:sample_mod/sand" }, { texture = "game:2788" }]
+```
 
 ### The box at the chosen point
 

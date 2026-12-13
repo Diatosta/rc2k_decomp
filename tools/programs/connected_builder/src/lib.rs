@@ -3,6 +3,9 @@
 //! course builder read), builds the one course and answers with it. All of the work is
 //! `rc2k_joined::program`; this crate gives it the game's file service and the exports.
 #![deny(unsafe_code)]
+// The program calls the game through the guest imports, which exist only in the WebAssembly
+// build; natively the crate is empty, so a plain `cargo test` compiles.
+#![cfg(target_arch = "wasm32")]
 
 use rc2k_joined::program::{self, ReadError, Source};
 use rc2k_program::error::Error;

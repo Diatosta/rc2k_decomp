@@ -18,6 +18,7 @@ mods/
     cars/<NN>.toml              changes to one of the game's cars
     cars/<id>.toml              cars the mod adds
     assets.toml                 the list of added models and pictures
+    presets.toml                wall and road looks for the stage editor
     models/*.ro3                added models
     pictures/*.pcx, *.png       added pictures
     programs/*.wasm             programs, and data files of their own
@@ -37,6 +38,7 @@ mods/
 | `cars/<NN>.toml`, `cars/<id>.toml` | a changed car, a new car (with a model of its own: [Making a car](Making-a-car)) | behaviour | [Car files](Car-files) |
 | `lang/<code>.toml` | the mod's texts in one language | neither (a look) | [Mod texts](Mod-texts) |
 | `assets.toml`, `models/`, `pictures/` | added models and pictures | behaviour | [Asset packs](Adding-models-and-pictures) |
+| `presets.toml` | wall and road looks the stage editor lists under the mod's name | neither (the editor only) | [Presets a mod ships](Stage-editor-lines#presets-a-mod-ships) |
 | a `.wasm` file a `[[programs]]` table names | a program | a course builder: behaviour; an interface program: neither | [Mod programs](Mod-programs) |
 | other files under `programs/` | data a program of the mod reads, and the documents of its editor modes | behaviour | [Editor modes](Program-editor-modes) |
 | the folder of a `[[files_if]]` table | files that stand for the mod's own while a setting has a value | as the file each stands for | [Settings and variants](Mod-settings) |
@@ -109,6 +111,7 @@ and whether the game's own records stay in use ([Mods in play](Mods-in-play)).
 | Language texts | `files/locale/**`, `lang/*.toml` | look | language files |
 | Models of the menus | `.ro3` outside the folders below | look | menu models |
 | The other copies of models | `.lwo`, `.ro4` | nothing (the game never opens them) | unused files |
+| A mod's editor presets | `presets.toml` at the mod's top | nothing (only the stage editor reads it) | unused files |
 | An interface program | the `.wasm` of a `kind = "interface"` table | nothing | interface programs |
 | Models of the cars and their parts | `files/b/**.ro3` | **behaviour** | car models |
 | Models of the scenery and the extras | `files/a/**.ro3`, `files/s/extr/**.ro3`, `models/**.ro3` | **behaviour** | scenery models |
