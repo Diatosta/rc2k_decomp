@@ -428,6 +428,10 @@ pub enum Action {
     /// part `n` of `limits::SERVICE_PARTS`, whose damage and wear are gone. Only from a page
     /// opened by `rally.service`.
     RepairParts(u16),
+    /// Sets one of the car's setups at the service of a program's rally: its place in
+    /// `service::SETUPS` and the value (0 to the setup's most). Only from a page opened by
+    /// `rally.service`.
+    SetSetup { setup: u8, value: u32 },
 }
 
 /// An action's verb.
@@ -443,10 +447,11 @@ pub enum Verb {
     StartRace = 6,
     OpenEditor = 7,
     RepairParts = 8,
+    SetSetup = 9,
 }
 
 impl Verb {
-    pub const ALL: [Verb; 9] = [
+    pub const ALL: [Verb; 10] = [
         Verb::Nothing,
         Verb::ShowMessage,
         Verb::OpenPage,
@@ -456,6 +461,7 @@ impl Verb {
         Verb::StartRace,
         Verb::OpenEditor,
         Verb::RepairParts,
+        Verb::SetSetup,
     ];
 
     pub fn from_code(code: u8) -> Option<Verb> {
@@ -486,6 +492,7 @@ impl Action {
             Action::StartRace(_) => Verb::StartRace,
             Action::OpenEditor { .. } => Verb::OpenEditor,
             Action::RepairParts(_) => Verb::RepairParts,
+            Action::SetSetup { .. } => Verb::SetSetup,
         }
     }
 
@@ -518,6 +525,9 @@ impl Action {
             Action::RepairParts(parts) => {
                 out.u16(*parts);
             }
+            Action::SetSetup { setup, value } => {
+                out.u8(*setup).u32(*value);
+            }
         }
     }
 
@@ -544,6 +554,10 @@ impl Action {
                 target: String::from(f.text()?),
             },
             Verb::RepairParts => Action::RepairParts(f.u16()?),
+            Verb::SetSetup => Action::SetSetup {
+                setup: f.u8()?,
+                value: f.u32()?,
+            },
         })
     }
 }
@@ -646,6 +660,10 @@ pub(crate) mod tests {
                 target: "plain-1".into(),
             },
             Action::RepairParts(0b10_0000_0000_0010),
+            Action::SetSetup {
+                setup: 2,
+                value: 55
+            },
         ];
         for course in course_variants.drain(..) {
             actions.push(Action::StartRace(Box::new(StartSpec {

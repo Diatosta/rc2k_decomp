@@ -9,10 +9,12 @@ use crate::menu::owner::Screens;
 use crate::menu::standings::player;
 use crate::owners::Owners;
 use crate::system::owner::System;
+use rc2k_core::menu::player::SetupField;
 use rc2k_core::programs::race_setup::rival_times;
 use rc2k_core::service::repairs::seconds_available;
 use rc2k_program::limits::SERVICE_PARTS;
 use rc2k_program::results::{ServiceIn, ServicePart};
+use rc2k_program::service::{Account, SETUPS};
 use std::sync::Mutex;
 
 /// The rally's field made the championship's drivers: the first of them, one for each rival, in
@@ -118,20 +120,36 @@ pub(crate) enum Service {
     Program,
 }
 
-/// The mod whose pages are the service that is open, which may repair the car.
-static SERVICING: Mutex<Option<String>> = Mutex::new(None);
+/// The service a program's pages run: its mod and the work done so far.
+struct Servicing {
+    owner: String,
+    account: Account,
+}
 
-fn servicing() -> std::sync::MutexGuard<'static, Option<String>> {
+static SERVICING: Mutex<Option<Servicing>> = Mutex::new(None);
+
+fn servicing() -> std::sync::MutexGuard<'static, Option<Servicing>> {
     SERVICING
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// The setups of a car, in the order of `rc2k_program::service::SETUPS`.
+const SETUP_FIELDS: [SetupField; SETUPS] = [
+    SetupField::GearRatio,
+    SetupField::Tyre,
+    SetupField::RideHeight,
+    SetupField::Stiffness,
+    SetupField::BrakeBalance,
+    SetupField::SteeringSensitivity,
+];
+
 /// The service between two stages of a program's rally, after the game has worked out what each
 /// part would take (`driver_stats`): a program that has a `rally.service` handler is given the
-/// car's parts and the time the service allows and answers with the page to show (or none:
-/// no service); until the pages end it may repair parts (`repair_part`). A program without the
-/// handler leaves the game's service area to be shown.
+/// car's parts, setups and the time the service allows and answers with the page to show (or none:
+/// no service); until the pages end it may repair parts and set setups (`repair_parts`,
+/// `set_setup`), and the time it went over the allowed is the next stage's penalty. A program
+/// without the handler leaves the game's service area to be shown.
 pub(crate) fn service(
     o: Owners<'static>,
     player: crate::menu::standings::PlayerCell,
@@ -151,13 +169,17 @@ pub(crate) fn service(
         damage: car.damage[k],
         seconds: times[k],
     });
+    let setups = SETUP_FIELDS.map(|field| field.get(player.get()));
     let minutes = o.menus.screens.event.read().service.minutes;
+    let available = seconds_available(minutes);
     let input = ServiceIn {
         token: super::race_setup::rally_token(),
         stage: u8::try_from(progress.finished).unwrap_or(u8::MAX),
         stages: u8::try_from(progress.stages).unwrap_or(u8::MAX),
-        seconds_available: seconds_available(minutes),
+        seconds_available: available,
         parts,
+        setups,
+        flat_seconds: [times[12], times[13], times[14], times[15]],
     }
     .block()
     .map_err(|_| BadInput("the service's input does not fit a block"))?;
@@ -169,9 +191,18 @@ pub(crate) fn service(
                 .into_iter()
                 .find_map(|(id, name)| (id == owner).then_some(name))
                 .unwrap_or_else(|| owner.clone());
-            *servicing() = Some(owner.clone());
+            *servicing() = Some(Servicing {
+                owner: owner.clone(),
+                account: Account::new(times, available, setups),
+            });
             let ran = crate::menu::advanced_loop::run_service_page(o, &owner, &name, page);
-            *servicing() = None;
+            // What went over the time allowed is added to the next stage's time (the service
+            // area's own rule: its "money" is the seconds, times 100 into the car's record).
+            let penalty = servicing().take().map_or(0, |s| s.account.penalty());
+            o.menus.screens.state.write().driver_stats.money = penalty;
+            log(&format!(
+                "{owner}: the service ends with a penalty of {penalty} s"
+            ));
             ran?;
             Ok(Service::Program)
         }
@@ -181,12 +212,37 @@ pub(crate) fn service(
     }
 }
 
+/// Runs `work` on the service of mod `mod_id`'s program, or refuses the program for asking for
+/// work outside one or for work the service does not allow (`why`).
+fn at_service(
+    mod_id: &str,
+    what: &str,
+    work: impl FnOnce(&mut Account) -> Result<(), &'static str>,
+) -> bool {
+    let mut guard = servicing();
+    let result = match guard.as_mut().filter(|s| s.owner == mod_id) {
+        None => {
+            let why = format!("asked to {what}, which only a page of its rally's service may");
+            drop(guard);
+            super::session::refuse(mod_id, &why);
+            return false;
+        }
+        Some(service) => work(&mut service.account),
+    };
+    drop(guard);
+    match result {
+        Ok(()) => true,
+        Err(e) => {
+            super::session::refuse(mod_id, &format!("asked to {what}: {e}"));
+            false
+        }
+    }
+}
+
 /// The program `mod_id` repairs the parts of the player's car in `parts` (a bit for each), from a
-/// page of the service it was asked for. A program that is not at its own service is refused for it.
+/// page of the service it was asked for.
 pub(crate) fn repair_parts(o: Owners<'static>, mod_id: &str, parts: u16) {
-    if servicing().as_deref() != Some(mod_id) {
-        let why = "asked to repair parts, which only a page of its rally's service may";
-        super::session::refuse(mod_id, why);
+    if !at_service(mod_id, "repair parts", |account| account.repair(parts)) {
         return;
     }
     let mut repaired = Ok(());
@@ -205,6 +261,18 @@ pub(crate) fn repair_parts(o: Owners<'static>, mod_id: &str, parts: u16) {
             &format!("asked to repair parts {parts:#b}: {}", e.0),
         ),
     }
+}
+
+/// The program `mod_id` sets one of the player's car's setups, from a page of the service.
+pub(crate) fn set_setup(o: Owners<'static>, mod_id: &str, setup: u8, value: u32) {
+    let at = usize::from(setup);
+    if !at_service(mod_id, "set a setup", |account| {
+        account.set_setup(at, value)
+    }) {
+        return;
+    }
+    player(&o.data.slots, 0).update(|p| *SETUP_FIELDS[at].of(p) = value);
+    log(&format!("{mod_id}: setup {setup} set to {value}"));
 }
 
 /// The rally is over: the programs are told how it ended, by the player's total against the

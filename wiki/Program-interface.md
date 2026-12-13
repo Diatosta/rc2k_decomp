@@ -114,7 +114,7 @@ What each is given and what it answers:
 | `debug.section` | `CourseIn` (the timed places, no cars) | a `DebugSection` |
 | `stage.finished`, `race.finished`, `rally.finished` | `ResultsIn`: the race's `RaceResults` (below) | an optional verb (notices) |
 | `race.started` | `StartedIn { token, stage, stages }` | nothing |
-| `rally.service` | `ServiceIn { token, stage, stages, seconds_available, parts }`: the 14 parts' `ServicePart { damage, seconds }` | `OpenPage(n)` for the service page, or `Nothing` for no service (notices) |
+| `rally.service` | `ServiceIn { token, stage, stages, seconds_available, parts, setups, flat_seconds }`: the 14 parts' `ServicePart { damage, seconds }`, the car's six setups and the four flat times | `OpenPage(n)` for the service page, or `Nothing` for no service (notices) |
 | `course.build` | the build's input | a course |
 
 `course.build` belongs to the other kind of program, the course builder
@@ -171,6 +171,7 @@ A pick (`menu.pick`, `page.event`) answers with one verb. The closed list:
 | `SetOwnSetting { name, value }` | Yes. |
 | `StartRace(spec)` | In part: a rally by its id, in the single rally or the time trial, with the cars named, a start state, modifiers and opponents (below). |
 | `OpenEditor { mode, target }` | Yes, in builds that have the stage editor (below). |
+| `SetSetup { setup, value }` | From `page.event`, on a page opened by `rally.service`: one of the car's setups (`setup` 0 to 5: gear ratio 0 to 4, tyre 0 to 5, ride height, suspension stiffness, brake balance, steering sensitivity, each 0 to 100) is set. A setup or value that is none is refused ("sets the setup N to V, which is not a setup's value"). |
 | `RepairParts(mask)` | From `page.event`, on a page opened by `rally.service`: the parts of the car whose bit is set (bit `n` is part `n` of the 14, below) are repaired as the game's service repairs them (damage and wear gone, the state bits of the tyres or the body back). Anywhere else the program is stopped ("asked to repair parts, which only a page of its rally's service may"); a bit past the 14th is refused. |
 
 What the game refuses (the verb is not carried out, a line goes to the log and the program is stopped with a notice):
@@ -239,15 +240,29 @@ after the last stage run, to be handed on as the next start state.
 **The service by the program.** A program that registers `rally.service` has the service between the stages in its own
 hands: where the championship's service screen would be, the game calls the handler with `ServiceIn` (the rally's `token`,
 the stage just run from 1 and the rally's `stages`, `seconds_available`: the seconds of repair the game's service allows, the
-figure its own service area calls the time available, and the 14 `parts`, each with its `damage` 0 to 100 and the `seconds`
-the game's service area would take to repair it, 0 for a part that needs nothing). The parts, in order: engine, body,
-exhaust, electrics, turbo, lights, cooling, steering, clutch, suspension, differential, brakes, gearbox, tyres. The handler
-answers `OpenPage(n)`: the program's page `n` is shown on the page screen (over the page the rally was started from, which
-comes back after) and the player works it as any page; `RepairParts(mask)` from its `page.event` repairs the parts in the car
-at once, and the program keeps the account of the time and the money itself (nothing is charged by the game). The page's
-last `ClosePage` (or Escape) ends the service and the rally goes on with the car as it was left. `Nothing` is no service at
-all. A program with no `rally.service` handler gets the game's own service area as before. The setups (ride height, stiffness,
-gear ratio, tyre) of the service area are not offered: the car keeps its own. `tools/programs/career_test` is the example.
+figure its own service area calls the time available, the 14 `parts`, each with its `damage` 0 to 100 and the `seconds`
+the game's service area would take to repair it, 0 for a part that needs nothing, the six `setups` and the four `flat_seconds`:
+what changing the gear ratio, the tyre, the ride height and the stiffness takes, whatever the change). The parts, in order:
+engine, body, exhaust, electrics, turbo, lights, cooling, steering, clutch, suspension, differential, brakes, gearbox, tyres.
+The handler answers `OpenPage(n)`: the program's page `n` is shown on the page screen (over the page the rally was started
+from, which comes back after) and the player works it as any page; `RepairParts(mask)` and `SetSetup` from its `page.event`
+act on the car at once. The game keeps the account of the work (`rc2k_program::service::Account`, shared with the program so
+both add up the same): each part repaired counts its seconds once, a setup that is not as the service found it counts its
+item's time (the gear ratio's is the gearbox's, the tyre's the tyres'; brake balance and steering are free), and
+work past the time allowed **plus 900 seconds** is refused (the program is stopped, as for any verb it may not use). Going
+over the time allowed is permitted as in the game's service area: the stage after starts with **10 seconds added for each
+minute begun over** (`rc2k_program::service::penalty_seconds`; the area's own rule), which shows in that stage's time and so in
+the rally's. The charging of money for the work is the program's. The page's last `ClosePage` (or Escape) ends the service
+and the rally goes on with the car as it was left. `Nothing` is no service at all. A program with no `rally.service`
+handler gets the game's own service area as before. `tools/programs/career_test` is the example.
+
+**Gauges and parts.** A rally's results tell the 51 damage gauges; the service works on 14 parts.
+`rc2k_program::service::part_gauges(part)` says which gauges are a part's (engine 7, body 23 to 28, exhaust 8, electrics 29,
+turbo 9, lights 30 to 36, cooling 10, steering 37, clutch 11, suspension 38 to 42, differential 12, brakes 43 to 45, gearbox
+13 to 22, tyres 46 to 50); `part_damages(gauges)` gives each part's wear as the game's service area shows it (a part's
+overall gauge; the body from its wheels' and its body's hits) and `clear_parts(gauges, mask)` repairs parts in a gauge
+list. The first seven gauges (failed, brake fade, the dampers' wear, the brakes' and the engine's heat) belong to no part:
+the game does not keep them from one race to the next, and a repair leaves them as they are.
 
 `CourseRef::RallyStage { rally, stage }` is the single-stage event: one race, the stage from 1, with or without
 opponents; with them, its `position` (in `stage.finished` and `race.finished`) is the player's place among the
@@ -471,6 +486,7 @@ newer version only appends fields. The topics:
 | 5 | `Settings` | yes: the mod's own settings and the gameplay options a start may name | names |
 | 6 | `MenuState` | in `menu.entries` and `menu.pick` calls only | none |
 | 7 | `TextWidth` | in presentation calls (not the course builder's); refused (-8) until the game has its fonts | the texts as ids, and the font as the one number |
+| 8 | `ServiceTable` | in presentation calls; a car of the game only | the car's id (`game:N`): its service table (`rc2k_program::service::ServiceTable`): for each of the 14 parts the seconds of repair at the least damage and at the most, and the four flat times (gear ratio, tyre, ride height, stiffness) |
 
 Rallies, stages, cars and modes are the game's own with the mods' after them, in the order the menus show them. A
 game row is `game:N` (its place in the game's table, from 0); a mod's is `modid:name`. Lengths are metres, power

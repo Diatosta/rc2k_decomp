@@ -310,6 +310,10 @@ pub(super) fn run(
             super::rally::repair_parts(o, mod_id, parts);
             Ok(Picked::Done)
         }
+        Action::SetSetup { setup, value } => {
+            super::rally::set_setup(o, mod_id, setup, value);
+            Ok(Picked::Done)
+        }
         Action::StartRace(spec) => {
             // Every id and number is looked up again now; a description the game cannot start as
             // it says is refused with the reason, and the program is told off.

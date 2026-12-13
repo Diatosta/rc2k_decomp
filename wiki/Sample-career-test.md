@@ -37,19 +37,27 @@ a fact: the moves pass it by, and a button or a list row that cannot be used is 
    rivals and the standings after each stage, and the end at the rally's own final standings (no season championship pages).
 4. After the rally: the **prize** by the final place the game ranked the player at (five fees for a win, then three, two, one, none), the damage the car ended
    with kept for the next rally (it is the next rally's start state), and the page's lines (**Money**,
-   **Condition**: what the repairs would cost, **Last race**). **Repair the car** (the body gauges) and **New tyres** are
-   paid from the money and clear that part of the damage.
+   **Condition**: what the repairs would cost, **Last race**). **Repair the car** opens the repair page (below).
    **The service between the stages** is the program's repair page (`rally.service`, [Interface programs](Program-interface#a-whole-rally)):
-   one row for each part of the car that has damage (engine, body, exhaust, electrics, turbo, lights, cooling, steering,
-   clutch, suspension, differential, brakes, gearbox, tyres), with its damage, the time the game's service area would take for it
-   and its price, the money and the time left shown above. **Enter** on a row repairs that part, **Repair all that fit** the most
-   damaged first as far as the money and the time go; a row that does not fit the money or the time is grey with the reason
-   ("not enough money", "not enough time"), and a repair never goes past either. The time is the game's own service time (the
-   figure the service area calls time available, from the rally's service record), without its overrun penalty. The car
-   leaves for the next stage with the parts repaired. The price of a part is its damage points times the part's price per point,
-   the table `REPAIR_PRICE_PER_POINT` in `tools/programs/career_test/src/rules.rs` (engine 6, body 4, exhaust 2, electrics 3,
-   turbo 5, lights 1, cooling 3, steering 2, clutch 4, suspension 3, differential 5, brakes 3, gearbox 6, tyres 3): change a
-   figure and build the program ([Mod programs](Program-interface)).
+   the stages done, the money, the time left (the game's own service time: 40:00 before the rally, 15:00 between stages) and the
+   **penalty** (10 seconds for each minute begun over the time, as the game's service area charges it, added to the next stage's
+   time; it builds up on the page as work is chosen, and each row shows the penalty it would add before it is chosen). **Repair all
+   that fit** does the most damaged first within the free time; one row for each damaged part (engine, body, exhaust, electrics,
+   turbo, lights, cooling, steering, clutch, suspension, differential, brakes, gearbox, tyres) with its damage, the time the game's
+   service area would take and its price; a row that does not fit the money or goes past the time and its overrun is grey with
+   the reason. Under them the **setups** as number rows (left and right: gear ratio 0 to 4, tyre 0 to 5, ride height, suspension
+   stiffness, brake balance, steering sensitivity, 0 to 100), which cost the game's time for their change (the gear ratio's is
+   the gearbox's, the tyre's the tyres'; brake balance and steering are free) and the career's price once the setup is other than
+   the service found it (150, 200, 100, 100, 0, 0: `SETUP_PRICE`), given back when it is put back. The price of a part is its
+   damage points times the part's price per point, the table `REPAIR_PRICE_PER_POINT` in
+   `tools/programs/career_test/src/rules.rs` (engine 6, body 4, exhaust 2, electrics 3, turbo 5, lights 1, cooling 3, steering 2,
+   clutch 4, suspension 3, differential 5, brakes 3, gearbox 6, tyres 3): change a figure and build the program.
+   **Repair the car** on the home page opens the same page between rallies (no stage to carry a penalty, so no setups and no
+   overrun): the time is **2400 seconds, the 40 minutes of the first service of the game's rallies** (`GARAGE_SECONDS`; the
+   between-stages service of 15 minutes is too short for a car that has run a whole rally), the times are the car's own table's
+   (`ServiceTable` query: the game's figures by the damage) and the parts' wear is mapped from the career's stored 51 gauges
+   by `part_damages`; repairing a part clears all of its gauges. The gauges that belong to no part (failed, brake fade, dampers'
+   wear, heats) are left as they are, as the game does not keep them from a race to the next.
 5. **Continue**: nothing to do; the store is read again when the page opens, so the career is where it was left.
    **Start a new career** asks first, and then clears the store.
 

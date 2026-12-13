@@ -57,6 +57,14 @@ pub fn decode_action(bytes: &[u8], event: Event) -> Result<Action, Refusal> {
 fn check_action(action: &Action) -> Result<(), Refusal> {
     match action {
         Action::Nothing | Action::OpenPage(_) | Action::ClosePage | Action::OpenModSettings => {}
+        Action::SetSetup { setup, value } => {
+            let most = rc2k_program::service::SETUP_MOST.get(usize::from(*setup));
+            if most.is_none_or(|most| value > most) {
+                return Err(Refusal::new(format!(
+                    "sets the setup {setup} to {value}, which is not a setup's value"
+                )));
+            }
+        }
         Action::RepairParts(parts) => {
             if *parts >> rc2k_program::limits::SERVICE_PARTS != 0 {
                 return Err(Refusal::new(format!(
@@ -315,6 +323,19 @@ mod tests {
         );
         assert!(decode_action(&bytes(&repair), Event::RallyService).is_err());
         assert!(decode_action(&bytes(&repair), Event::StageFinished).is_err());
+        let set = Action::SetSetup {
+            setup: 4,
+            value: 100,
+        };
+        assert_eq!(
+            decode_action(&bytes(&set), Event::PageEvent),
+            Ok(set.clone())
+        );
+        assert!(decode_action(&bytes(&set), Event::RallyService).is_err());
+        for (setup, value) in [(4, 101), (0, 5), (6, 0)] {
+            let bad = Action::SetSetup { setup, value };
+            assert!(decode_action(&bytes(&bad), Event::PageEvent).is_err());
+        }
         let past = Action::RepairParts(1 << 14);
         assert!(decode_action(&bytes(&past), Event::PageEvent).is_err());
     }

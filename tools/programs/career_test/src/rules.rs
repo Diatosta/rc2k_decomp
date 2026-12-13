@@ -2,6 +2,8 @@
 //! the game ranked the player at, what repairs cost. Every figure is a whole number of money units or
 //! of the game's own units (metres, milliseconds, thousandths).
 
+use rc2k_program::service::{SETUPS, most_seconds};
+
 /// The money a new career starts with.
 pub const START_MONEY: i64 = 20_000;
 /// The most money a career holds: a stored figure above it is refused, a prize that would pass it
@@ -15,10 +17,8 @@ pub const EVENTS: usize = 5;
 pub const UPGRADES: usize = 3;
 /// The most levels an upgrade has.
 pub const MAX_LEVEL: u8 = 3;
-/// The game's damage gauges (the 51 of a race's results) and the ones that are the four tyres and
-/// their mean (the last five).
+/// The game's damage gauges (the 51 of a race's results).
 pub const GAUGES: usize = 51;
-pub const TYRE_FIRST: usize = 46;
 
 /// What a car costs: a base and more for its engine's bhp.
 pub fn car_price(power_hp: u32) -> i64 {
@@ -73,30 +73,6 @@ pub fn paid(money: i64, prize: i64) -> i64 {
 /// The place in a list of `len` rivals of the one `j` of event `n` races: none when the list is empty.
 pub fn rival_slot(n: usize, j: usize, len: usize) -> Option<usize> {
     (2 * n + 3 * j).checked_rem(len)
-}
-
-/// What the repairs cost: the body (every gauge but the tyres) and the tyres.
-pub fn repair_costs(damage: &[u32]) -> (i64, i64) {
-    let sum = |gauges: &[u32]| gauges.iter().map(|&g| i64::from(g.min(100))).sum::<i64>();
-    let split = TYRE_FIRST.min(damage.len());
-    let (body, tyres) = damage.split_at(split);
-    (sum(body), sum(tyres))
-}
-
-/// The damage with the body repaired (everything before the tyres 0).
-pub fn body_repaired(damage: &[u32]) -> Vec<u32> {
-    let mut repaired = damage.to_vec();
-    let split = TYRE_FIRST.min(repaired.len());
-    repaired[..split].fill(0);
-    repaired
-}
-
-/// The damage with new tyres (the tyres and their mean 0).
-pub fn tyres_renewed(damage: &[u32]) -> Vec<u32> {
-    let mut renewed = damage.to_vec();
-    let split = TYRE_FIRST.min(renewed.len());
-    renewed[split..].fill(0);
-    renewed
 }
 
 /// The parts the service repairs, in the order the game tells them in: engine, body, exhaust,
@@ -165,6 +141,43 @@ pub fn plan_all(parts: &[Part; PARTS], money: i64, seconds_left: u32) -> (u16, i
         }
     }
     (mask, spent, used)
+}
+
+/// What each setup's change costs (gear ratio, tyre, ride height, suspension stiffness, brake
+/// balance, steering sensitivity): charged once at a service for a setup that is not as the
+/// service found it, and given back when it is put back. The last two are free, as they take no
+/// time.
+pub const SETUP_PRICE: [i64; SETUPS] = [150, 200, 100, 100, 0, 0];
+
+/// The seconds of the service between rallies, the time the game's first service of a rally gives
+/// (the 40 minutes the first service record of the game's rallies has). It has no overrun: the
+/// time a stage's penalty would be added to is not there between rallies.
+pub const GARAGE_SECONDS: u32 = 2400;
+
+/// What repairing every damaged part costs.
+pub fn repair_total(parts: &[Part; PARTS]) -> i64 {
+    (0..PARTS).map(|k| part_price(k, parts[k].damage)).sum()
+}
+
+/// The seconds of work a service allows: with the overrun the game's service has, `available` and
+/// the most the overrun goes to; without it only `available`.
+pub fn work_limit(overrun: bool, available: u32) -> u32 {
+    if overrun {
+        most_seconds(available)
+    } else {
+        available
+    }
+}
+
+/// What a setup change at `price` leaves the money at when the setup goes from `was` to `now`
+/// with `start` the value it had when the service began: the price paid for a change begun, given
+/// back for one undone. None: the money does not cover it.
+pub fn setup_money(money: i64, price: i64, start: u32, was: u32, now: u32) -> Option<i64> {
+    match (was != start, now != start) {
+        (false, true) => (money >= price).then(|| money - price),
+        (true, false) => Some(paid(money, price)),
+        _ => Some(money),
+    }
 }
 
 /// A number of seconds as `m:ss`.
@@ -250,23 +263,6 @@ mod tests {
         assert!(prize(1, 300) > prize(2, 300));
     }
 
-    #[test]
-    fn repairs_are_priced_by_the_gauges_and_split_body_and_tyres() {
-        let mut damage = vec![0u32; GAUGES];
-        assert_eq!(repair_costs(&damage), (0, 0));
-        damage[3] = 10;
-        damage[TYRE_FIRST] = 20;
-        damage[GAUGES - 1] = 20;
-        assert_eq!(repair_costs(&damage), (10, 40));
-        assert_eq!(repair_costs(&[]), (0, 0));
-        let body = body_repaired(&damage);
-        assert_eq!(repair_costs(&body), (0, 40));
-        let tyres = tyres_renewed(&damage);
-        assert_eq!(repair_costs(&tyres), (10, 0));
-        // Values past 100 are not charged past 100.
-        assert_eq!(repair_costs(&[1000]), (100, 0));
-    }
-
     fn parts(damaged: &[(usize, u32, u32)]) -> [Part; PARTS] {
         let mut parts = [Part::default(); PARTS];
         for &(k, damage, seconds) in damaged {
@@ -303,6 +299,20 @@ mod tests {
         assert_eq!(plan_all(&p, 280, 1000), (0b1001, 270, 400));
         assert_eq!(plan_all(&p, 0, 1000).0, 0);
         assert_eq!(plan_all(&parts(&[]), 100, 100).0, 0);
+    }
+
+    #[test]
+    fn a_setup_is_paid_when_changed_and_given_back_when_put_back() {
+        assert_eq!(setup_money(500, 150, 2, 2, 3), Some(350));
+        assert_eq!(setup_money(100, 150, 2, 2, 3), None);
+        // A further step of a change already paid costs nothing more.
+        assert_eq!(setup_money(350, 150, 2, 3, 4), Some(350));
+        assert_eq!(setup_money(350, 150, 2, 4, 2), Some(500));
+        assert_eq!(setup_money(0, 0, 50, 50, 60), Some(0));
+        assert_eq!(work_limit(true, 900), 1800);
+        assert_eq!(work_limit(false, 900), 900);
+        let p = parts(&[(0, 40, 300), (3, 10, 100)]);
+        assert_eq!(repair_total(&p), 270);
     }
 
     #[test]

@@ -3,6 +3,7 @@
 
 use crate::block::{Block, BlockError, BlockWriter, Fields};
 use crate::limits::{DAMAGE_GAUGES, MAX_HUD_CARS, MAX_SPLITS, SERVICE_PARTS, WHEELS};
+use crate::service::SETUPS;
 use crate::tags::interface as tag;
 use crate::wire::{Out, Rec};
 use alloc::vec::Vec;
@@ -182,7 +183,9 @@ pub struct ServicePart {
 
 /// The input of `rally.service`: the rally's token, the stage just run (from 1) and how many the
 /// rally has, the seconds of repair the service allows (the game's own figure for it), and the
-/// car's parts in the order of `SERVICE_PARTS`.
+/// car's parts in the order of `SERVICE_PARTS`, the car's setups now (in the order of
+/// `service::SETUPS`) and the four flat times of the changes of the gear ratio, the tyre, the ride
+/// height and the stiffness.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ServiceIn {
     pub token: u64,
@@ -190,6 +193,8 @@ pub struct ServiceIn {
     pub stages: u8,
     pub seconds_available: u32,
     pub parts: [ServicePart; SERVICE_PARTS],
+    pub setups: [u32; SETUPS],
+    pub flat_seconds: [u32; 4],
 }
 
 impl ServiceIn {
@@ -201,6 +206,12 @@ impl ServiceIn {
             .u32(self.seconds_available);
         for part in &self.parts {
             out.u32(part.damage).u32(part.seconds);
+        }
+        for &setup in &self.setups {
+            out.u32(setup);
+        }
+        for &seconds in &self.flat_seconds {
+            out.u32(seconds);
         }
         let mut block = BlockWriter::new();
         block.record(tag::IN_SERVICE, &out.finish()?)?;
@@ -223,12 +234,22 @@ impl ServiceIn {
                 seconds: f.u32()?,
             };
         }
+        let mut setups = [0; SETUPS];
+        for setup in &mut setups {
+            *setup = f.u32()?;
+        }
+        let mut flat_seconds = [0; 4];
+        for seconds in &mut flat_seconds {
+            *seconds = f.u32()?;
+        }
         Some(ServiceIn {
             token,
             stage,
             stages,
             seconds_available,
             parts,
+            setups,
+            flat_seconds,
         })
     }
 }
@@ -325,6 +346,8 @@ mod tests {
                 damage: 0,
                 seconds: 0,
             }; SERVICE_PARTS],
+            setups: [1, 2, 50, 60, 70, 80],
+            flat_seconds: [5, 6, 7, 8],
         };
         service.parts[1] = ServicePart {
             damage: 40,
