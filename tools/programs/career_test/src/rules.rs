@@ -9,8 +9,8 @@ pub const START_MONEY: i64 = 20_000;
 /// The most money a career holds: a stored figure above it is refused, a prize that would pass it
 /// stops at it.
 pub const MOST_MONEY: i64 = 1_000_000_000;
-/// How many cars the garage sells.
-pub const CARS_FOR_SALE: usize = 3;
+/// How many cars the dealer sells.
+pub const CARS_FOR_SALE: usize = 8;
 /// How many events the calendar has.
 pub const EVENTS: usize = 5;
 /// The upgrades: the car's power, grip and brakes.
@@ -22,7 +22,39 @@ pub const GAUGES: usize = 51;
 
 /// What a car costs: a base and more for its engine's bhp.
 pub fn car_price(power_hp: u32) -> i64 {
-    2000 + i64::from(power_hp) * 10
+    2000 + i64::from(power_hp) * 70
+}
+
+/// Which of `count` cars, dearest last, the dealer sells: `CARS_FOR_SALE` of them spread over the whole
+/// range, the cheapest first and the dearest last (all of them when there are no more than that).
+pub fn for_sale(count: usize) -> Vec<usize> {
+    if count <= CARS_FOR_SALE {
+        return (0..count).collect();
+    }
+    (0..CARS_FOR_SALE)
+        .map(|n| n * (count - 1) / (CARS_FOR_SALE - 1))
+        .collect()
+}
+
+/// How a car stands in the dealer's car choice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dealing {
+    /// The player's car already.
+    Owned,
+    /// Dearer than the money.
+    TooDear,
+    /// It can be bought.
+    Buy,
+}
+
+pub fn dealing(price: i64, money: i64, owned: bool) -> Dealing {
+    if owned {
+        Dealing::Owned
+    } else if price > money {
+        Dealing::TooDear
+    } else {
+        Dealing::Buy
+    }
 }
 
 /// The modifier (thousandths of the car's figure) an upgrade level gives; a level 0 to MAX_LEVEL stays near the car's own figure.
@@ -216,6 +248,25 @@ pub fn ordinal(place: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_dealer_sells_cars_from_the_cheapest_to_the_dearest() {
+        assert_eq!(for_sale(3), vec![0, 1, 2]);
+        assert_eq!(for_sale(CARS_FOR_SALE), (0..CARS_FOR_SALE).collect::<Vec<_>>());
+        let spread = for_sale(34);
+        assert_eq!(spread.len(), CARS_FOR_SALE);
+        assert_eq!((spread[0], spread[CARS_FOR_SALE - 1]), (0, 33));
+        assert!(spread.windows(2).all(|pair| pair[0] < pair[1]));
+        // Some car is out of the start money's reach, and some is within it.
+        assert!(car_price(100) < START_MONEY && car_price(400) > START_MONEY);
+    }
+
+    #[test]
+    fn a_car_is_owned_too_dear_or_to_buy() {
+        assert_eq!(dealing(5000, 1000, true), Dealing::Owned);
+        assert_eq!(dealing(5000, 4999, false), Dealing::TooDear);
+        assert_eq!(dealing(5000, 5000, false), Dealing::Buy);
+    }
 
     #[test]
     fn upgrade_levels_stay_near_the_cars_own_figure() {
