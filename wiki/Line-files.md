@@ -106,6 +106,7 @@ for the bits. Every key below named *look* is such a table.
 | `split_every` | at least 100 000 | needed | The spacing of the timed places along the main road. |
 | `main` | true / false | true | The stage's main road (the route, the timed places, the cameras and the map are its); false: a secondary road that joins the roads it meets. |
 | `gates` | true / false | true | The main road stands the game's posts at the start line, the splits and the finish. |
+| `blend` | `{ on, length }` | off, 6000 | Where a section gives the road, the verge or a sidewalk a different picture, the new picture fades in over `length` mm (500 to 40 000) before the section's start: it is laid over the faces' own with more of it at each cut across the road. A face with a picture over its own keeps it. |
 | `turns` | `{ verge, sidewalk, ground, kerb }` | `along` each | How each strip's picture is turned against the road: `along`, `across`, `along_mirrored`, `across_mirrored`. |
 | `fades` | `{ road, verge, sidewalk, ground }` | none | How the picture over a strip fades: each is `{ inner, outer }`, 0 (clear) to 255 (whole), 255 each. |
 
