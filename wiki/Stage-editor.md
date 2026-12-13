@@ -622,7 +622,7 @@ The Item panel's **Picture** section (with faces selected; one undo step, saved 
 
 | Button | What it does |
 | --- | --- |
-| Turn left, Turn right | A quarter turn of the picture on the face, counter-clockwise or clockwise as seen from above (the top view, z up) |
+| Turn left, Turn right | A quarter turn of the picture on the face, counter-clockwise or clockwise as seen from above (the top view, z up); on a face that stands upright (a wall, an arch), as seen by someone in front of it, the front being the side its first three corners run counter-clockwise from |
 | Flip along, Flip across | The picture reversed end to end along the face's longest edge, or side to side across it |
 | Lay along the longest edge | The picture's right runs along the face's longest edge (a picture laid from above is laid by the face's corners again), turned the least from how it lies; a road face turned across the road is set right with it |
 | Lay from above | The picture is laid from the world's x and z at the scale nearest to how it is now (4, 8, 16 or 32 pixels a metre), so faces with it join without a seam whichever way they lie. The game repeats the whole texture page from above; a picture that is a part of a bigger page (a cell of it: most of the game's textures) gets a *place of its own* on its texture (below), so it repeats inside its own cell and never shows its neighbours |
