@@ -134,6 +134,16 @@ pub enum Command {
 /// (`rc2k_core::draw_calls::depth`), cleared to 0 and compared the other way round.
 pub static LINEAR_DEPTH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// The depth a depth clear writes (a triangle drawn over the cleared rectangle): the farthest
+/// of the depth the renderers compare, whichever form that is.
+pub fn farthest_depth() -> f32 {
+    if LINEAR_DEPTH.load(std::sync::atomic::Ordering::Relaxed) {
+        1.0
+    } else {
+        rc2k_core::draw_calls::depth::CLEAR
+    }
+}
+
 /// Commands in the order they were noted, with the vertices their fans name (`VertexSpan`),
 /// the fans' one after another: one unit, moved and joined as one.
 #[derive(Default)]
