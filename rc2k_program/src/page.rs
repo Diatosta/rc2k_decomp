@@ -24,7 +24,7 @@ pub enum Widget {
     /// A paragraph.
     Text(String),
     List(Vec<ListItem>),
-    /// One of a few options. A `label` (the second version of its record) names the setting and
+    /// One of a few options. A `label` names the setting and
     /// the row shows the option as its value; without one the row shows the option and its place.
     Choice {
         token: u32,
@@ -122,7 +122,7 @@ impl Widget {
 
     /// The newest version of the record under `record_tag` this crate knows.
     pub fn version_of(record_tag: u16) -> u16 {
-        if record_tag == tag::OUT_WIDGET_NUMBER || record_tag == tag::OUT_WIDGET_CHOICE {
+        if record_tag == tag::OUT_WIDGET_NUMBER {
             2
         } else {
             1
@@ -225,11 +225,7 @@ impl Widget {
                 for _ in 0..n {
                     options.push(String::from(f.text()?));
                 }
-                let label = if version >= 2 {
-                    String::from(f.text()?)
-                } else {
-                    String::new()
-                };
+                let label = String::from(f.text()?);
                 Widget::Choice {
                     token,
                     label,
