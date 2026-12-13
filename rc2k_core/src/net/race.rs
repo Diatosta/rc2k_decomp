@@ -31,10 +31,6 @@ pub enum Limit {
     /// A checkpoint: at most the last a course can have (one past it reads past the
     /// checkpoint tables, which ends the game).
     Checkpoint,
-    /// A coordinate of the car's place (in 1/65536 of a metre): a float within `POSITION_MOST`
-    /// (a NaN, an infinite or a huge one would put the car, and the cameras that follow it,
-    /// nowhere: the squares of distances overflow).
-    Position,
 }
 
 impl Kind {
@@ -80,24 +76,30 @@ impl Kind {
 /// another machine's message is not to be believed (wiki: "A network message can end or stall
 /// another player's race").
 pub fn believable(limits: impl IntoIterator<Item = Limit>, values: &[u32]) -> bool {
+    first_refused(limits, values).is_none()
+}
+
+/// The first field of a message a car could not hold: its number in the kind's fields, its
+/// limit and its dwords; `None` when every field is believable.
+pub fn first_refused(
+    limits: impl IntoIterator<Item = Limit>,
+    values: &[u32],
+) -> Option<(usize, Limit, u32)> {
     let within = |value: u32, most: f32| f32::from_bits(value).abs() <= most; // NaN: false
     limits
         .into_iter()
         .zip(values)
-        .all(|(limit, &value)| match limit {
+        .enumerate()
+        .find(|&(_, (limit, &value))| !match limit {
             Limit::Gear => (-1..=7).contains(&(value as i32)),
             Limit::Gauge => within(value, 2.0),
             Limit::Large => within(value, 1e7),
             Limit::Pedal => (value as i32).unsigned_abs() <= 0x4000_0000,
             Limit::Checkpoint => value <= crate::physics::splits::LAST_CHECKPOINT,
-            Limit::Position => within(value, POSITION_MOST),
             Limit::Free => true,
         })
+        .map(|(n, (limit, &value))| (n, limit, value))
 }
-
-/// How far from the origin a car's place may be: about 15000 km in the place's units, far past
-/// any course and small enough that the squares of distances stay numbers.
-pub const POSITION_MOST: f32 = 1e12;
 
 /// The kinds in the order a step looks at them.
 pub const SENT: [Kind; 3] = [Kind::Inputs, Kind::Position, Kind::Extra];
@@ -178,7 +180,7 @@ mod tests {
     #[test]
     fn what_no_car_could_hold_is_not_believed() {
         use Limit::*;
-        let limits = [Free, Gear, Gauge, Large, Pedal, Checkpoint, Position];
+        let limits = [Free, Gear, Gauge, Large, Pedal, Checkpoint, Free];
         let honest = [
             7,
             3,
@@ -186,7 +188,7 @@ mod tests {
             0.5f32.to_bits(),
             0x100,
             crate::physics::splits::LAST_CHECKPOINT,
-            (-1e5f32).to_bits(),
+            (-1_000_000_000i32) as u32,
         ];
         assert!(believable(limits, &honest));
         for (field, value) in [
@@ -199,16 +201,26 @@ mod tests {
             (4, 0x7FFF_FFFF),
             (5, crate::physics::splits::LAST_CHECKPOINT + 1),
             (5, u32::MAX),
-            (6, f32::NAN.to_bits()),
-            (6, f32::NEG_INFINITY.to_bits()),
-            (6, 1e13f32.to_bits()),
-            (6, (-3e38f32).to_bits()),
         ] {
             let mut values = honest;
             values[field] = value;
             assert!(!believable(limits, &values), "{field} {value:#x}");
         }
         assert!(!believable([Gauge; 9], &[f32::NAN.to_bits(); 9]));
+    }
+
+    /// Places are whole numbers in 1/65536 of a metre, read as bits: a negative one (a place
+    /// west or south of the stage's origin) is believed like any other.
+    #[test]
+    fn a_negative_place_is_believed() {
+        assert_eq!(
+            first_refused([Limit::Free; 3], &[(-5i32) as u32, 7, i32::MIN as u32]),
+            None
+        );
+        assert_eq!(
+            first_refused([Limit::Free, Limit::Gear], &[0, 9]),
+            Some((1, Limit::Gear, 9))
+        );
     }
 
     #[test]
