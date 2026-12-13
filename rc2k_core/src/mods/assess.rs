@@ -942,6 +942,60 @@ mod tests {
         assert_eq!(m.manifest.name, "Night");
     }
 
+    /// A mono or stereo 16 bit PCM WAVE head with `frames` frames of 22050 Hz.
+    fn wave_of(channels: u16, frames: u32) -> Vec<u8> {
+        let mut f = b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0".to_vec();
+        f.extend(channels.to_le_bytes());
+        f.extend(22_050u32.to_le_bytes());
+        f.extend((22_050 * 2 * u32::from(channels)).to_le_bytes());
+        f.extend((2 * channels).to_le_bytes());
+        f.extend(16u16.to_le_bytes());
+        f.extend(b"data");
+        f.extend((frames * 2 * u32::from(channels)).to_le_bytes());
+        f
+    }
+
+    #[test]
+    fn a_cars_own_sound_is_checked_when_the_mod_is_read() {
+        let car = "[car]\nname = \"Box\"\nmodel = 3\n[sounds]\nrevs = \"media/revs.wav\"\n";
+        let list = files(&["cars/box.toml", "media/revs.wav"]);
+        let found = Found {
+            folder: "night",
+            archive: false,
+            manifest: Ok(MANIFEST),
+            files: &list,
+        };
+        let with = |wave: Vec<u8>| {
+            assess(&found, 0, &mut |path, _| {
+                Ok(if path.ends_with(".toml") {
+                    car.as_bytes().to_vec()
+                } else {
+                    wave.clone()
+                })
+            })
+        };
+        let ok = with(wave_of(1, 4000)).unwrap();
+        assert_eq!(ok.new_cars.len(), 1);
+        let why = with(wave_of(2, 4000)).err().unwrap();
+        assert!(
+            why.contains("cars/box.toml: sounds.revs") && why.contains("mono"),
+            "{why}"
+        );
+        let why = with(wave_of(1, 100)).err().unwrap();
+        assert!(why.contains("at least"), "{why}");
+        let only_car = files(&["cars/box.toml"]);
+        let missing = Found {
+            folder: "night",
+            archive: false,
+            manifest: Ok(MANIFEST),
+            files: &only_car,
+        };
+        let why = assess(&missing, 0, &mut |_, _| Ok(car.as_bytes().to_vec()))
+            .err()
+            .unwrap();
+        assert!(why.contains("the mod has no file media/revs.wav"), "{why}");
+    }
+
     const WITH_PROGRAM: &str = "id = \"night\"\nname = \"Night\"\nversion = \"1.0.0\"\nauthor = \"A\"\n\
          [[programs]]\nfile = \"programs/build.wasm\"\napi = 1\n";
 

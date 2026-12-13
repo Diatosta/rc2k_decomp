@@ -159,6 +159,8 @@ def service():
 def small():
     c = Canvas(46, 21, MAGENTA)
     box_car(c, 0, 20, 0.56)
+    # An underbody joins the wheels, bumpers and body into the one shape the sprite builder expects.
+    c.rect(2, 8, 44, 14, (242, 89, 13))
     return c
 
 

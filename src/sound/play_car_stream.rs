@@ -63,7 +63,13 @@ pub fn play_car_stream(
     let own =
         crate::race::active_cars::media_path(number, rc2k_core::race::car_media::Slot::Announcer);
     let (on, first) = match own {
-        Some(path) => (false, crate::audio::mod_names::key_of(&path)?),
+        Some(path) => {
+            crate::program_log::log(&format!(
+                "sound: car {number}'s announcer line is the mod's file {}",
+                String::from_utf8_lossy(&path)
+            ));
+            (false, crate::audio::mod_names::key_of(&path)?)
+        }
         None => (s.on, s.first),
     };
     *sound.race.car_stream.get().borrow_mut() = CarStream {

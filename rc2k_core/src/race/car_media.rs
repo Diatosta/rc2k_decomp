@@ -316,7 +316,7 @@ mod tests {
     fn a_car_names_its_files_and_the_game_reads_them_by_names_of_its_own() {
         let m = media(
             "revs = \"media/Rev.wav\"",
-            "pages = [\"a.png\", \"b.png\", \"c.pcx\", \"d.png\"]\nresults = \"s.png\"",
+            "pages = [\"a.png\", \"b.png\", \"c.pcx\", \"d.png\"]\nresults = \"s.pcx\"",
         )
         .unwrap();
         assert_eq!(m.file(Slot::Revs), Some("media/rev.wav"));
