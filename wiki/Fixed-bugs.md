@@ -15,6 +15,21 @@ Each entry says:
 
 ---
 
+## The ending scenes (a championship's or an arcade level's finish, the credits' demonstration) drew at 800 x 600
+
+*Original*: these three scenes were drawn while the menus' 800 x 600 screen mode was still set; only a race changed to the race's mode.
+*Fixed*: 2026-12-13.
+
+- **What**: the finish routine (the scene after the last stage of a championship, and after an arcade level) and the
+  credits' demonstration load a stage and run a race frame by frame, but never set the race's screen mode first.
+- **In game**: the scene was drawn in a 800 x 600 frame and stretched to the window: blurred in a big window, and
+  4:3 whatever the window's shape.
+- **Seen**: in play, after finishing a championship (a wide window).
+- **Fix**: `drive::finish_race` and `race::credits_race` set the race's screen mode before loading the stage, so the
+  scenes are drawn at the window's size like a race; the menus' mode is put back as the scenes end.
+
+---
+
 ## Faces a hand apart swapped places across a wide window (a fence through a banner, a broken shadow)
 
 *Original*: the depth the game gives each vertex (its view depth over the farthest), interpolated across the screen by the renderers.

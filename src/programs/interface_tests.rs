@@ -163,7 +163,7 @@ fn module_with(
   (data (i32.const {ARGS_AT}) "{args_data}")
   {second_data}
   (global $brk (mut i32) (i32.const 65536))
-  (func (export "rc2k_api") (result i32) i32.const 2)
+  (func (export "rc2k_api") (result i32) i32.const 1)
   (func (export "rc2k_alloc") (param $n i32) (result i32) (local $p i32)
     global.get $brk local.set $p
     global.get $brk local.get $n i32.add global.set $brk
@@ -202,7 +202,7 @@ fn spec(id: &str, wasm: Vec<u8>) -> Spec {
         mod_id: id.to_owned(),
         mod_name: format!("The {id} mod"),
         file: "programs/ui.wasm".to_owned(),
-        api: 2,
+        api: 1,
         hash: Digest::of(&wasm),
         load: Box::new(move || Ok(wasm.clone())),
         world: 0,
@@ -878,7 +878,7 @@ fn write_stub_hud_mod() {
     std::fs::write(
         folder.join("mod.toml"),
         "id = \"stubhud\"\nname = \"Stub HUD\"\nversion = \"1.0.0\"\nauthor = \"test\"\n\
-         [[programs]]\nfile = \"programs/ui.wasm\"\napi = 2\nkind = \"interface\"\nhud_inputs = [\"speed\"]\n\
+         [[programs]]\nfile = \"programs/ui.wasm\"\napi = 1\nkind = \"interface\"\nhud_inputs = [\"speed\"]\n\
          [[hud_pieces]]\nid = \"corners\"\nname = \"Corners\"\nper_player = true\n\
          [[hud_pieces]]\nid = \"bar\"\nname = \"Bar\"\n",
     )
@@ -1696,7 +1696,7 @@ mod editor_overlay {
   (data (i32.const {QUERY_AT}) "{args_data}")
   (data (i32.const {EMPTY_AT}) "{empty_data}")
   (global $brk (mut i32) (i32.const 65536))
-  (func (export "rc2k_api") (result i32) i32.const 2)
+  (func (export "rc2k_api") (result i32) i32.const 1)
   (func (export "rc2k_alloc") (param $n i32) (result i32) (local $p i32)
     global.get $brk local.set $p
     global.get $brk local.get $n i32.add global.set $brk

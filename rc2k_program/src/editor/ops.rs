@@ -250,35 +250,11 @@ pub fn ops_reply(ops: &[Op]) -> Result<Vec<u8>, BlockError> {
     Ok(block.finish())
 }
 
-/// The reply of `editor.doc_parse`: a block with a record for each entry.
-pub fn entries_reply(entries: &[ParsedEntry]) -> Result<Vec<u8>, BlockError> {
-    let mut block = BlockWriter::new();
-    for entry in entries {
-        let mut out = Out::new(1);
-        entry.write(&mut out);
-        block.record_out(tag::OUT_EDITOR_ENTRY, out)?;
-    }
-    Ok(block.finish())
-}
-
 /// An entry a document's `parse` gives, and its `write` is given: the kind and the payload.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParsedEntry {
     pub kind: u16,
     pub payload: Vec<u8>,
-}
-
-impl ParsedEntry {
-    pub fn write(&self, out: &mut Out) {
-        out.u16(self.kind).blob(&self.payload);
-    }
-
-    pub fn read(f: &mut Fields<'_>) -> Option<ParsedEntry> {
-        Some(ParsedEntry {
-            kind: f.u16()?,
-            payload: f.blob()?.to_vec(),
-        })
-    }
 }
 
 #[cfg(test)]
@@ -366,20 +342,5 @@ mod tests {
         assert_eq!(ops[4].weight(), 3);
         assert_eq!(ops[0].weight(), 1);
         assert_eq!(ops.iter().filter(|o| o.changes_document()).count(), 5);
-    }
-
-    #[test]
-    fn parsed_entries_round_trip() {
-        let e = ParsedEntry {
-            kind: 4,
-            payload: vec![1, 2],
-        };
-        let mut out = Out::new(1);
-        e.write(&mut out);
-        let bytes = out.finish().unwrap();
-        assert_eq!(
-            ParsedEntry::read(&mut Rec::open(&bytes).unwrap().fields),
-            Some(e)
-        );
     }
 }

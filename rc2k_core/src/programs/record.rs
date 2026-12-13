@@ -7,11 +7,8 @@ use super::key::{Digest, HOST_REVISION};
 use super::output::StageInput;
 use crate::mods::rally::{Damage, ResolvedRules};
 
-/// The record's own version: a later one only appends fields.
-const VERSION: u16 = 3;
-/// The version before stages of mods and documents (a stage was its number and way alone): what a
-/// record of a course made of the game's stages alone with no document is still written as.
-const VERSION_OF_GAME_STAGES: u16 = 2;
+/// The record's version; a record of another is not read.
+const VERSION: u16 = 1;
 
 /// The longest text the record holds (a mod id, a rally's id, a setting's name).
 const MAX_TEXT: usize = 255;
@@ -54,13 +51,7 @@ fn put_text(out: &mut Vec<u8>, text: &str) {
 impl ProgramRecord {
     /// The record as a file keeps it.
     pub fn to_bytes(&self) -> Vec<u8> {
-        let names = self.stages.iter().any(|s| s.mod_stage.is_some()) || self.document.is_some();
-        let version = if names {
-            VERSION
-        } else {
-            VERSION_OF_GAME_STAGES
-        };
-        let mut out = version.to_le_bytes().to_vec();
+        let mut out = VERSION.to_le_bytes().to_vec();
         put_text(&mut out, &self.mod_id);
         put_text(&mut out, &self.rally);
         out.extend(self.module.0);
@@ -75,9 +66,7 @@ impl ProgramRecord {
         for stage in &self.stages {
             out.extend(stage.place.to_le_bytes());
             out.push(u8::from(stage.backwards));
-            if names {
-                put_text(&mut out, stage.mod_stage.as_deref().unwrap_or(""));
-            }
+            put_text(&mut out, stage.mod_stage.as_deref().unwrap_or(""));
         }
         out.extend(self.course.0);
         out.push(match self.rules.damage {
@@ -87,9 +76,7 @@ impl ProgramRecord {
             Damage::Half => 3,
         });
         out.push(u8::from(self.rules.tyres));
-        if names {
-            put_text(&mut out, self.document.as_deref().unwrap_or(""));
-        }
+        put_text(&mut out, self.document.as_deref().unwrap_or(""));
         out
     }
 
@@ -97,7 +84,7 @@ impl ProgramRecord {
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
         let mut at = Reader(bytes);
         let version = at.u16()?;
-        if version != VERSION && version != VERSION_OF_GAME_STAGES {
+        if version != VERSION {
             return None;
         }
         let mod_id = at.text()?;
@@ -123,11 +110,7 @@ impl ProgramRecord {
         for _ in 0..count {
             let place = at.u32()?;
             let backwards = at.take(1)?[0] != 0;
-            let mod_stage = if version == VERSION {
-                Some(at.text()?).filter(|name| !name.is_empty())
-            } else {
-                None
-            };
+            let mod_stage = Some(at.text()?).filter(|name| !name.is_empty());
             stages.push(StageInput {
                 place,
                 backwards,
@@ -147,11 +130,7 @@ impl ProgramRecord {
             1 => true,
             _ => return None,
         };
-        let document = if version == VERSION {
-            Some(at.text()?).filter(|name| !name.is_empty())
-        } else {
-            None
-        };
+        let document = Some(at.text()?).filter(|name| !name.is_empty());
         Some(Self {
             mod_id,
             rally,
@@ -280,14 +259,9 @@ mod tests {
         );
     }
 
-    /// A course of the game's stages is written as it always was (version 2); one with a stage of a
-    /// mod is version 3, and both are read back.
+    /// Stages of mods and the document are kept.
     #[test]
-    fn stages_of_mods_are_kept_and_game_stages_keep_the_old_form() {
-        assert_eq!(
-            &record().to_bytes()[..2],
-            &VERSION_OF_GAME_STAGES.to_le_bytes()
-        );
+    fn stages_of_mods_and_the_document_are_kept() {
         let mut mixed = record();
         mixed.stages.push(StageInput {
             place: 44,
@@ -314,7 +288,7 @@ mod tests {
         let code = |damage| {
             let mut kept = record();
             kept.rules.damage = damage;
-            kept.to_bytes()[kept.to_bytes().len() - 2]
+            kept.to_bytes()[kept.to_bytes().len() - 3]
         };
         assert_eq!((code(Damage::AsStage), code(Damage::Full)), (0, 1));
     }

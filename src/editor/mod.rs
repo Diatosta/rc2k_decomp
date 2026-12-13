@@ -52,7 +52,6 @@ mod kind_props;
 #[cfg(debug_ui)]
 mod layout;
 #[cfg(debug_ui)]
-mod legacy_import;
 #[cfg(debug_ui)]
 mod light_shaft_ui;
 #[cfg(debug_ui)]
@@ -173,6 +172,8 @@ mod views;
 mod wall_presets;
 #[cfg(debug_ui)]
 mod words;
+#[cfg(debug_ui)]
+mod worked;
 #[cfg(debug_ui)]
 mod workspace_ui;
 

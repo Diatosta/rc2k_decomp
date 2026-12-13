@@ -864,6 +864,11 @@ fn run(o: &Owners<'static>, line: &str) {
             });
             Some("ok".to_string())
         }
+        // An ending scene run as the menus run it: the arcade finale, or the demonstration.
+        ("ending", [which @ ("finale" | "demo")]) => {
+            crate::debug::dev_front_end::ask_ending(*which == "finale");
+            Some("ok".to_string())
+        }
         ("quit", []) => {
             sdl_input::push_quit_event();
             Some("ok".to_string())

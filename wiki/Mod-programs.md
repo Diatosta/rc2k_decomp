@@ -37,7 +37,7 @@ A program is code from a stranger as far as the game is concerned. Nothing it re
 
 | Rule | What it means |
 | --- | --- |
-| No operating system | The game gives a module nine functions (`read`, `size`, `log`, `progress`, `fail`, and at api 2 `query`, `store_get`, `store_put` and `store_delete`) and nothing else: no WASI, no files of the system, no sockets, no clock, no random numbers, no threads. A module that imports anything else is refused when it is loaded, naming the import. |
+| No operating system | The game gives a module nine functions (`read`, `size`, `log`, `progress`, `fail`, `query`, `store_get`, `store_put` and `store_delete`) and nothing else: no WASI, no files of the system, no sockets, no clock, no random numbers, no threads. A module that imports anything else is refused when it is loaded, naming the import. |
 | A fixed feature set | Core WebAssembly with sign extension, saturating float-to-integer, multi-value, bulk memory and reference types. SIMD, threads, memory64, tail calls, a second memory and a start function are refused. |
 | Memory | One memory. A module may declare up to 1 GB and use up to 768 MB as a course builder, 64 MB as an interface program; `memory.grow` past that answers -1. |
 | Time | Every call has a count of instructions (the same on every machine) and a time by the clock; whichever ends first stops the call. |
@@ -216,7 +216,7 @@ game = ">= 0.1"
 
 [[programs]]
 file = "programs/hello_hud.wasm"    # the module, in the mod
-api = 2                             # an interface program is built for api 2
+api = 1                             # the API version the module was built for
 kind = "interface"
 
 [[hud_pieces]]
@@ -235,7 +235,7 @@ The program's log, `rc2k.log` in the game's folder, tells the story:
 
 ```
 mods: hello_hud 1.0.0 on: 1 interface programs; fingerprint cbf29ce484222325
-mods: hello_hud program programs/hello_hud.wasm e099dccc (33 KB, api 2, interface)
+mods: hello_hud program programs/hello_hud.wasm e099dccc (33 KB, api 1, interface)
 program of hello_hud [info]: hello from the program
 mods: hello_hud: interface program programs/hello_hud.wasm e099dccc registered 1 handlers, 0 pictures (21619 instructions, 1152 KB)
 ```

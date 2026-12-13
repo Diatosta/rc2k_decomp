@@ -7,5 +7,5 @@ game = ">= 0.1"
 
 [[programs]]
 file = "programs/career_probe.wasm"
-api = 2
+api = 1
 kind = "interface"

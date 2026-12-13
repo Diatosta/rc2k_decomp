@@ -64,7 +64,7 @@ kind = "course_builder"
 
 [[programs]]                        # the mod's interface program
 file = "programs/night_hud.wasm"
-api = 2
+api = 1
 kind = "interface"
 hud_inputs = ["speed", "times"]
 
@@ -79,10 +79,6 @@ options = ["players", "scale", "x", "y"]
 id = "bar"
 name = "Night progress bar"
 replaces = "progress_bar"
-
-[[legacy_import]]                   # an older file of the game's the mod's editor mode reads once
-from = "var/rc2k_joins.toml"
-targets = ["wales_fwd", "wales_back"]
 ```
 
 ## The keys of the mod itself
@@ -132,11 +128,10 @@ A table for each WebAssembly module of the mod ([Mod programs](Mod-programs)).
 | Key | Needed | Rule |
 | --- | --- | --- |
 | `file` | yes | The module's path in the mod. It ends with `.wasm` and must be a file of the mod, at most 64 MB. |
-| `api` | yes | The version of the API the module was built for: 1 or 2. It must be what the module's own `rc2k_api` answers. |
+| `api` | yes | The version of the API the module was built for: 1. It must be what the module's own `rc2k_api` answers. |
 | `kind` | no | `"course_builder"` (when left out) or `"interface"`. |
 | `hud_inputs` | no | Only for an interface program: the parts of the race its HUD pieces are told of, from `"damage"`, `"speed"`, `"times"`, `"position"`, `"course"`. A part not asked for is empty. |
 
-- An interface program needs `api = 2`.
 - A mod has at most **one** interface program, and any number of course builders.
 - One file may be listed once for each kind, so one module can be both.
 
@@ -156,22 +151,6 @@ A mod that lists pieces must have an interface program, and the program must hav
 
 A mod has at most 3 pieces, and their rows together at most 12.
 
-## `[[legacy_import]]`
-
-An older file of the game's own, in the player's `var` folder, whose content moved into a mod. The game
-reads it once and hands its text to the mod's editor mode
-([Editor modes](Program-editor-modes)). The mod never sees a path.
-
-| Key | Needed | Rule |
-| --- | --- | --- |
-| `from` | yes | `"var/<name>"`. The only name there is: `var/rc2k_joins.toml`, the joins of the connected rally. No other file of the player's can be named. |
-| `targets` | yes | 1 to 64 editor targets the file is read for, each 1 to 48 characters of `a-z`, `0-9`, `_` and `-`. |
-
-At most 2 tables; the file is read up to 4 MB; the mod must have an interface program.
-
-The file itself is at most 64 KB, and holds at most 16 `[[programs]]` and 80 `[[files_if]]` tables
-(`mod.toml: <list>: at most <n>`).
-
 ## What the game says
 
 Every problem of the manifest refuses the mod, with a reason that starts with `mod.toml:`. The ones met
@@ -185,7 +164,7 @@ most:
 | `mod.toml: id ...: ids and names hold only lower-case letters, digits, _ and -` | A capital, a space or a dot in the id. |
 | `mod.toml: the version ... is not major.minor.patch (three numbers)` | `"1.0"`, `"v1.0.0"`. |
 | `the folder is named X but the manifest's id is Y: the folder is named by the id` | Rename one of the two. |
-| `mod.toml: programs: ...: api 3 is not one this game runs (it runs 1..=2)` | The module is for a later game. |
+| `mod.toml: programs: ...: api 2 is not the one this game runs (it runs 1)` | The module is for a later game. |
 | `mod.toml: programs: a mod has one interface program` | Two `kind = "interface"` tables. |
 | `mod.toml: hud_pieces: the pieces are drawn by an interface program, which the mod has none of` | Pieces without the program. |
 

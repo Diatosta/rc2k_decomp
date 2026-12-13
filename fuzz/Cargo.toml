@@ -197,13 +197,6 @@ doc = false
 bench = false
 
 [[bin]]
-name = "program_editor_codec"
-path = "fuzz_targets/program_editor_codec.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
 name = "program_editor_payload"
 path = "fuzz_targets/program_editor_payload.rs"
 test = false
