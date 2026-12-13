@@ -132,7 +132,7 @@ stored in the stage, so the surface stays as it was when the picture was added.
 A face may have a second texture, its "picture over", drawn on top of its first. A texture's record says how it is drawn
 when it is that second texture, and a picture may say it with `draw`:
 
-- `plain`: laid over the first texture with its own transparency (what most pictures over do);
+- `blended`: blended over the first texture by its own opacity (what most pictures over do);
 - `shadow`: drawn as a shadow, as the game's shadow maps are (a picture of a dark blotch with soft edges); a car driving
   on the face is darkened by the picture's opacity too;
 - `added`: its colours added to what is under it, as the game's light shafts and water are.

@@ -80,9 +80,9 @@ pub fn parse(value: &Value) -> Result<Quarters, String> {
 /// byte after the four surface cells picks the polygon mode of the face.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Draw {
-    /// Laid over the first texture with its own transparency, as the ordinary picture over is (the
+    /// Blended over the first texture by its own opacity, as the ordinary picture over is (the
     /// byte's 0).
-    Plain,
+    Blended,
     /// Drawn as a shadow over it (1: the game's shadow maps); a car on the face is darkened by its
     /// opacity too.
     Shadow,
@@ -96,7 +96,7 @@ pub const DRAW_AT: usize = 0x24;
 impl Draw {
     /// Every way a picture may name, with the names.
     pub const ALL: [(&'static str, Draw); 3] = [
-        ("plain", Draw::Plain),
+        ("blended", Draw::Blended),
         ("shadow", Draw::Shadow),
         ("added", Draw::Added),
     ];
@@ -104,14 +104,14 @@ impl Draw {
     /// The record's byte.
     pub const fn byte(self) -> u8 {
         match self {
-            Draw::Plain => 0,
+            Draw::Blended => 0,
             Draw::Shadow => 1,
             Draw::Added => 2,
         }
     }
 
     /// The way a name stands for (capitals do not matter). The record's fourth byte value, which
-    /// draws the face's colour with no texture, is not offered.
+    /// hides the second picture altogether, is not offered.
     pub fn named(name: &str) -> Result<Draw, String> {
         let plain = name.trim().to_lowercase();
         Draw::ALL
@@ -287,14 +287,14 @@ mod tests {
     fn draw_names_are_the_records_bytes() {
         assert_eq!(Draw::named("Added").map(Draw::byte), Ok(2));
         assert_eq!(Draw::named("shadow").map(Draw::byte), Ok(1));
-        assert_eq!(Draw::named("plain").map(Draw::byte), Ok(0));
-        for bad in ["", "blended", "3", "additive"] {
+        assert_eq!(Draw::named("blended").map(Draw::byte), Ok(0));
+        for bad in ["", "plain", "3", "additive"] {
             assert!(Draw::named(bad).is_err(), "{bad}");
         }
         assert!(
             Draw::named("x")
                 .unwrap_err()
-                .contains("plain, shadow, added")
+                .contains("blended, shadow, added")
         );
     }
 

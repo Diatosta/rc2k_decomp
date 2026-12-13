@@ -323,7 +323,7 @@ pub(super) fn water_texture(editor: &Editor) -> Option<u16> {
 }
 
 /// What the texture's record says of how it is drawn over another picture, when it is worth a word
-/// ("adds light", "shadow").
+/// ("adds light when laid over", "darkens when laid over").
 fn drawn_mark(editor: &Editor, id: Option<TextureId>) -> Option<&'static str> {
     draw_of(editor, &id?).and_then(DrawKind::mark)
 }
@@ -493,7 +493,7 @@ fn picked_face(ui: &Ui, editor: &Editor, table: &[u32]) {
                         .map(|e| surface_words(&e.surfaces));
                     ui.text(format!("Surface: {}", surfaces.unwrap_or_default()));
                     if let Some(mark) = drawn_mark(editor, id_of_texture(editor, table, texture)) {
-                        ui.text(format!("Drawn over a picture: {mark}"));
+                        ui.text(mark);
                     }
                 }
                 None => ui.text_disabled("Not in the stage's table."),
@@ -962,7 +962,14 @@ fn thumbnail(
                 "missing",
             );
         }
-        if let Some(mark) = entry.and_then(|e| e.facts.draw).and_then(DrawKind::mark) {
+        let badge = entry.and_then(|e| e.facts.draw).and_then(|draw| {
+            draw.badges()
+                .iter()
+                .copied()
+                .find(|b| ui.calc_text_size(b)[0] + 4.0 <= side)
+                .or(draw.badges().last().copied())
+        });
+        if let Some(mark) = badge {
             let size = ui.calc_text_size(mark);
             let at = [a[0] + 2.0, z[1] - size[1] - 2.0];
             list.add_rect(
@@ -990,7 +997,7 @@ fn thumbnail(
                         ui.text_disabled(format!("Kind {kind}"));
                     }
                     if let Some(mark) = entry.facts.draw.and_then(DrawKind::mark) {
-                        ui.text(format!("Drawn over a picture: {mark}"));
+                        ui.text(mark);
                     }
                 }
                 None => ui.text_colored(

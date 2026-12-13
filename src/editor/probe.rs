@@ -79,6 +79,9 @@ pub enum Request {
     Sections,
     /// The texture put on the selected faces, as a click on it in the browser does.
     Put(u16),
+    /// What the next texture put goes on: the faces' own picture or the picture over it (the
+    /// browser's two radio buttons).
+    Target(super::over_ui::TextureTarget),
     /// A texture of the game chosen by its kind, as a click on it in the browser does (a texture the
     /// course's table lacks is added to it first).
     Choose(u32),
@@ -232,6 +235,11 @@ pub fn parse(words: &[&str]) -> Result<Request, String> {
             .and_then(|w| w.parse().ok())
             .map(Request::Put)
             .ok_or_else(|| "a texture number expected".to_owned()),
+        Some("target") => match words.get(1).copied() {
+            Some("own") => Ok(Request::Target(super::over_ui::TextureTarget::Face)),
+            Some("over") => Ok(Request::Target(super::over_ui::TextureTarget::Over)),
+            _ => Err("own or over expected".to_owned()),
+        },
         Some("choose") => words
             .get(1)
             .and_then(|w| w.parse().ok())
@@ -579,6 +587,10 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
             }
             None => "choose a texture first: the picture is made like it".to_owned(),
         },
+        Request::Target(target) => {
+            editor.texture_target = *target;
+            "ok".to_owned()
+        }
         Request::Put(texture) => {
             // As a click on the texture in the browser: it is the chosen one and new faces get it.
             editor.chosen_texture = Some(*texture);
