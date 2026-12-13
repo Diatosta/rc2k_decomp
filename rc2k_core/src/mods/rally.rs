@@ -103,6 +103,21 @@ pub fn track_of_course(course: u32) -> Option<u32> {
     COURSES.iter().position(|&c| c == course).map(|n| n as u32)
 }
 
+/// The three letters the file names of each rally's route maps begin with, by rally (a tens digit
+/// of the courses in `COURSES` order).
+const MAP_RALLIES: [&str; 6] = ["vrw", "pir", "sc", "jc", "ul", "mnx"];
+
+/// The game's file of the route map of the stage of course number `course`, as the files are keyed
+/// (`files/g/graphics/screens/maps/vrw_001.png`); none for a number that is no stage's.
+pub fn stage_map_file(course: u32) -> Option<String> {
+    let track = track_of_course(course)? as usize;
+    Some(format!(
+        "files/g/graphics/screens/maps/{}_{:03}.png",
+        MAP_RALLIES[track / 6],
+        track % 6 + 1
+    ))
+}
+
 /// Which way a stage is driven.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {
@@ -1115,6 +1130,15 @@ mod tests {
         assert_eq!(track_of_course(41), Some(0));
         assert_eq!(track_of_course(26), Some(35));
         assert_eq!(track_of_course(40), None);
+        assert_eq!(
+            stage_map_file(41).as_deref(),
+            Some("files/g/graphics/screens/maps/vrw_001.png")
+        );
+        assert_eq!(
+            stage_map_file(26).as_deref(),
+            Some("files/g/graphics/screens/maps/mnx_006.png")
+        );
+        assert_eq!(stage_map_file(40), None);
     }
 
     #[test]

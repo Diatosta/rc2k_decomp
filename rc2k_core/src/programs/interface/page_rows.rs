@@ -335,7 +335,42 @@ pub fn number_text(value: i32, decimals: u8) -> String {
 /// the screen says on or off in the game's language. `room` is what a paragraph's line has and
 /// `width` measures a text, in the same unit (pixels, as the screen's font does).
 pub fn rows(page: &Page, room: i32, width: &dyn Fn(&str) -> i32) -> Vec<Row> {
-    widget_rows(&page.widgets, room, width)
+    let header = header_rows(page, room, width);
+    keep_pictures_whole(widget_rows(&page.widgets, room, width), header)
+}
+
+/// `rows` with blank rows put before every picture of the body that a screen's end would cut, so
+/// that it starts the next screen instead (a picture taller than a screen's body is left: it is
+/// cut). The first `header` rows are on every screen and are not moved.
+fn keep_pictures_whole(rows: Vec<Row>, header: usize) -> Vec<Row> {
+    let per_screen = ROWS_PER_SCREEN.saturating_sub(header);
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        if let Look::Picture { rows: count, .. } = row.look
+            && out.len() >= header
+            && per_screen > 0
+        {
+            let count = usize::from(count);
+            let used = (out.len() - header) % per_screen;
+            if count <= per_screen && used + count > per_screen {
+                out.extend((0..per_screen - used).map(|_| blank_row()));
+            }
+        }
+        out.push(row);
+    }
+    out
+}
+
+/// A line with nothing in it that cannot be worked.
+fn blank_row() -> Row {
+    Row {
+        look: Look::Plain,
+        shown: Shown::default(),
+        left: String::new(),
+        right: String::new(),
+        act: Act::None,
+        enabled: true,
+    }
 }
 
 /// How many of the rows of `page` are its header: those of the widgets before its divider (none
@@ -674,6 +709,44 @@ pub fn range_caption(first: usize, last: usize) -> String {
 mod tests {
     use super::*;
     use rc2k_program::page::ListItem;
+
+    #[test]
+    fn a_picture_never_straddles_a_screens_end() {
+        let fact = |n: usize| Widget::Fact {
+            label: format!("f{n}"),
+            value: String::new(),
+        };
+        let picture = |rows| Widget::Picture {
+            source: PictureSource::Slide { car: 1, number: 1 },
+            rows,
+        };
+        let starts = |rows: &[Row]| {
+            rows.iter()
+                .position(|r| matches!(r.look, Look::Picture { .. }))
+                .unwrap()
+        };
+        // Seven rows, then a picture of four: it would cross the end of the screen at ten, so it
+        // starts the next screen.
+        let mut widgets: Vec<Widget> = (0..7).map(fact).collect();
+        widgets.push(picture(4));
+        let made = rows(&page(widgets), 40, &chars);
+        assert_eq!(starts(&made), ROWS_PER_SCREEN);
+        assert!(made[7..ROWS_PER_SCREEN].iter().all(Row::is_static));
+        // One that fits is not moved.
+        let mut widgets: Vec<Widget> = (0..6).map(fact).collect();
+        widgets.push(picture(4));
+        assert_eq!(starts(&rows(&page(widgets), 40, &chars)), 6);
+        // With a header on every screen the screens are shorter: header of two, body of eight.
+        let mut widgets = vec![fact(0), fact(1), Widget::Divider];
+        widgets.extend((0..6).map(fact));
+        widgets.push(picture(3));
+        let paged = page(widgets);
+        assert_eq!(header_rows(&paged, 40, &chars), 2);
+        assert_eq!(starts(&rows(&paged, 40, &chars)), ROWS_PER_SCREEN);
+        // A picture in the header stays where it is.
+        let paged = page(vec![picture(3), Widget::Divider, fact(0)]);
+        assert_eq!(starts(&rows(&paged, 40, &chars)), 0);
+    }
 
     #[test]
     fn a_picture_takes_its_rows_and_marks_the_first() {

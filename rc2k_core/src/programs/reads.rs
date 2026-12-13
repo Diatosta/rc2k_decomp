@@ -7,7 +7,7 @@ use rc2k_program::kind::Kind;
 
 /// The folder of the files kept beside a program: the mod's own data, which every kind of
 /// program may read.
-const OWN_FOLDER: &str = "programs/";
+pub const OWN_FOLDER: &str = "programs/";
 
 /// The folders of the object models a course builder reads (their files are `obj` and four digits).
 const MODEL_FOLDERS: [&str; 4] = ["files/a/", "files/b/", "files/g/frnt/", "files/s/extr/"];

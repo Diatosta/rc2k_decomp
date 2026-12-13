@@ -3,7 +3,7 @@
 //! each fitted into the rows it covers.
 
 use crate::errors::{BadInput, Refused};
-use rc2k_core::gfx::big_picture::{BigPicture, decode_png};
+use rc2k_core::gfx::big_picture::{BigPicture, decode_png, decode_png_unkeyed};
 use rc2k_core::screens::settings_pages::picture_box;
 use rc2k_program::page::{PictureSource, slide_file};
 use std::sync::{Arc, Mutex};
@@ -47,25 +47,26 @@ pub fn read(mod_id: &str, source: &PictureSource) -> Result<(), String> {
     {
         return Ok(());
     }
-    let (name, bytes) = match source {
+    let (name, picture) = match source {
         PictureSource::Own(file) => {
             let bytes = crate::mods::own_file(mod_id, file, MOST_BYTES)?
                 .ok_or_else(|| format!("its picture {file} is not in the mod"))?;
-            (file.clone(), bytes)
+            // A picture of the mod's own is drawn as it is (a pixel's alpha, or opaque).
+            let picture =
+                decode_png_unkeyed(&bytes).map_err(|e| format!("its picture {file}: {}", e.0))?;
+            (file.clone(), picture)
         }
         PictureSource::Slide { car, number } => {
             let key = slide_file(*car, *number)
                 .ok_or_else(|| format!("its slideshow picture {car}/{number} is not one"))?;
-            let bytes = {
-                use rc2k_core::programs::host::Files;
-                crate::programs::game_files::GameFiles
-                    .load(&key, MOST_BYTES)
-                    .map_err(|e| format!("its slideshow picture {key}: {e:?}"))?
-            };
-            (key, bytes)
+            let picture = game_picture(&key)?;
+            (key, picture)
+        }
+        PictureSource::Stage { place, country } => {
+            let name = format!("the picture of stage {place}");
+            (name, stage_picture(*place, *country)?)
         }
     };
-    let picture = decode_png(&bytes).map_err(|e| format!("its picture {name}: {}", e.0))?;
     if picture.width == 0
         || picture.height == 0
         || picture.width > MOST_SIDE
@@ -82,6 +83,75 @@ pub fn read(mod_id: &str, source: &PictureSource) -> Result<(), String> {
     }
     kept.push((mod_id.to_owned(), source.clone(), Arc::new(picture)));
     Ok(())
+}
+
+/// A picture of the game's files, by its key; as the game's pictures are, magenta is clear in it.
+fn game_picture(key: &str) -> Result<BigPicture, String> {
+    use rc2k_core::programs::host::Files;
+    let bytes = crate::programs::game_files::GameFiles
+        .load(key, MOST_BYTES)
+        .map_err(|e| format!("its picture {key}: {e:?}"))?;
+    decode_png(&bytes).map_err(|e| format!("its picture {key}: {}", e.0))
+}
+
+/// The picture the stage page lays for the stage of `place`, with the game's map of the country
+/// under it when `country`: a game stage's route map, a mod stage's own menu picture or else its
+/// base stage's route map.
+fn stage_picture(place: u32, country: bool) -> Result<BigPicture, String> {
+    use rc2k_core::content::registry::MOD_STAGE_FIRST;
+    use rc2k_core::mods::rally::{COURSES, stage_map_file};
+    let route = if place < MOD_STAGE_FIRST {
+        let key = stage_map_file(place)
+            .ok_or_else(|| format!("stage {place} is no stage of the game"))?;
+        game_picture(&key)?
+    } else {
+        let stages = crate::mods::stages();
+        let stage = stages
+            .get((place - MOD_STAGE_FIRST) as usize)
+            .ok_or_else(|| format!("no mod stage {place} is in force"))?;
+        match crate::mods::stage_redirect::Selected::of(stage).menu_picture() {
+            Some(own) => BigPicture {
+                width: own.width as u32,
+                height: own.height as u32,
+                pixels: own
+                    .pixels
+                    .iter()
+                    .zip(&own.alpha)
+                    .map(|(&rgb, &alpha)| u32::from(alpha) << 24 | rgb)
+                    .collect(),
+            },
+            None => {
+                let course = *COURSES
+                    .get(stage.def.base_track as usize)
+                    .ok_or_else(|| "a mod stage on a track the game does not have".to_owned())?;
+                let key = stage_map_file(course)
+                    .ok_or_else(|| "a mod stage on no stage's course".to_owned())?;
+                game_picture(&key)?
+            }
+        }
+    };
+    if !country {
+        return Ok(route);
+    }
+    let mut map = game_picture(COUNTRY_MAP)?;
+    lay_at_corner(&mut map, &route);
+    Ok(map)
+}
+
+/// The game's map of the country, under a stage's route.
+const COUNTRY_MAP: &str = "files/g/graphics/screens/ukmap.png";
+
+/// `over` laid on `under` at its top left corner, by its pixels' alpha (the part past `under` is
+/// left off).
+fn lay_at_corner(under: &mut BigPicture, over: &BigPicture) {
+    for y in 0..over.height.min(under.height) as usize {
+        for x in 0..over.width.min(under.width) as usize {
+            let from = over.pixels[y * over.width as usize + x];
+            let to = &mut under.pixels[y * under.width as usize + x];
+            let alpha = from >> 24;
+            *to = 0xFF00_0000 | mix(*to & 0xFF_FFFF, from & 0xFF_FFFF, alpha);
+        }
+    }
 }
 
 /// Whether the pictures laid now are not the ones `wanted`: the background is then loaded again.

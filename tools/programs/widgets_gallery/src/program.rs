@@ -17,6 +17,7 @@ const PICK: u32 = 2;
 const BUILD: u32 = 3;
 const EVENT: u32 = 4;
 const PICTURES_PAGE: u32 = 2;
+const STAGES_PAGE: u32 = 3;
 const ENTRY_KEY: &str = "gallery";
 
 const TOGGLE: u32 = 1;
@@ -26,6 +27,7 @@ const BUTTON: u32 = 4;
 const NAME: u32 = 5;
 const RESET: u32 = 6;
 const PICTURES: u32 = 7;
+const STAGES: u32 = 8;
 const LIST: u32 = 10;
 const TABLE: u32 = 100;
 
@@ -180,6 +182,10 @@ fn page() -> Page {
                 token: PICTURES,
                 label: "text:pictures".to_owned(),
             },
+            Widget::Button {
+                token: STAGES,
+                label: "text:stages".to_owned(),
+            },
             Widget::State {
                 token: TOGGLE,
                 enabled: true,
@@ -226,11 +232,39 @@ fn pictures_page() -> Page {
     }
 }
 
+/// The third page: the stage page's route map of a stage of the game, with and without the map of
+/// the country under it.
+fn stages_page() -> Page {
+    Page {
+        title: "text:stages".to_owned(),
+        widgets: vec![
+            Widget::Picture {
+                source: PictureSource::Stage {
+                    place: 41,
+                    country: true,
+                },
+                rows: 5,
+            },
+            Widget::Picture {
+                source: PictureSource::Stage {
+                    place: 41,
+                    country: false,
+                },
+                rows: 8,
+            },
+        ],
+    }
+}
+
 fn build(input: &[u8]) -> Result<Vec<u8>, Failure> {
     let asked = PageBuildIn::parse(input)
         .ok_or_else(|| Failure("the page.build input does not read".into()))?;
     let mut block = BlockWriter::new();
-    let shown = if asked.page == PICTURES_PAGE { pictures_page() } else { page() };
+    let shown = match asked.page {
+        PICTURES_PAGE => pictures_page(),
+        STAGES_PAGE => stages_page(),
+        _ => page(),
+    };
     shown
         .write(&mut block)
         .map_err(|e| blocked("the page does not fit a block", e))?;
@@ -248,6 +282,11 @@ fn event(input: &[u8]) -> Result<Vec<u8>, Failure> {
         (NAME, PageValue::Text(text)) => DRIVER.with_borrow_mut(|name| *name = text),
         (PICTURES, PageValue::None) => {
             return Action::OpenPage(PICTURES_PAGE)
+                .block()
+                .map_err(|e| blocked("the action does not fit a block", e));
+        }
+        (STAGES, PageValue::None) => {
+            return Action::OpenPage(STAGES_PAGE)
                 .block()
                 .map_err(|e| blocked("the action does not fit a block", e));
         }

@@ -413,7 +413,7 @@ A program makes its pages when the game asks (`page.build`, given the page's num
 | `Button` | `token`, `label` |
 | `Entry` | `token`, `label`, `text`, `max` (1 to 24 characters; `text` no longer than `max`): a text the player types |
 | `Ask` | `token`, `label`, `question`: a row that asks a yes or no question when picked |
-| `Picture` | `source`, `rows` (2 to 8): a picture laid over that many rows of the page; `source` is `Own(file)`, a PNG of the mod's own `programs/` folder (`programs/car.png`), or `Slide { car, number }`, picture `number` (1 to 99) of car `car` (0 to 23) of the game's car slideshow |
+| `Picture` | `source`, `rows` (2 to 8): a picture laid over that many rows of the page; `source` is `Own(file)`, a PNG of the mod's own `programs/` folder (`programs/car.png`), or `Slide { car, number }`, picture `number` (1 to 99) of car `car` (0 to 23) of the game's car slideshow, or `Stage { place, country }`, the picture the stage page lays for a stage (`place`: a game stage's course number, 41 to 26 as the stage records give them, or a mod's stage from 1000 on): a stage of the game its route map, a mod's stage its own menu picture or else its base stage's route map, with `country` the game's map of the country under it as the stage page shows it |
 | `Divider` | no fields: ends the page's header (at most one to a page) |
 | `Fact` | `label`, `value`: a line that cannot be changed |
 | `Heading` | a line of text in the game's heading style, over the rows that follow |
@@ -422,8 +422,7 @@ A program makes its pages when the game asks (`page.build`, given the page's num
 | `Table` | `columns` (1 to 6: `head`, `weight` 1 to 8, `right`, `kind`, `colour`), `rows` (`cells` as many as the columns, `highlight`, `token`) |
 
 A `Picture` takes its `rows` rows (blank, never picked) and the game draws the picture over them at the left, as large
-as the rows' height and 320 pixels of width allow and in the picture's own proportions (a PNG of the game's kind, 8-bit RGB, as a mod's files must be: a magenta pixel shows the
-page behind it). A page holds at most two pictures, a file may be at most 8 MiB and 2048 pixels on a
+as the rows' height and 320 pixels of width allow and in the picture's own proportions (a PNG of 8 bits a channel, with or without an alpha channel: a pixel's alpha lets the page show through, and no colour is clear in its place; the game's own slideshow pictures keep the game's pictures' magenta as clear). A picture never straddles the end of a screen of a long page: when the screen's last rows would cut it, the page puts blank rows before it, so that it starts the next screen (a picture in the header stays in the header). A page holds at most two pictures, a file may be at most 8 MiB and 2048 pixels on a
 side; a picture whose file is missing, is not a PNG, or is too large stops the program with the reason (the mod's
 page of refusals), and a page with a picture outside `programs/` or a number out of range is refused when it is built. A picture is drawn on
 the screen where its first row is: on a page of several screens put it in the header (before the `Divider`) or at a screen's

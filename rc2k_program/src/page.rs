@@ -132,6 +132,11 @@ pub enum PictureSource {
     /// A picture of the game's car slideshow: car `car` (0 to `MAX_SLIDE_CAR`), picture `number`
     /// (1 to `MAX_SLIDE_NUMBER`) of its pictures.
     Slide { car: u8, number: u8 },
+    /// The picture the stage page lays for a stage: its route on the map, as that page draws it.
+    /// `place` is the stage's place as the stage records give it (a stage of the game by its
+    /// course number, a mod's stage from 1000); with `country` the game's map of the country is
+    /// under the route (the whole picture the page shows), without it only the route is drawn.
+    Stage { place: u32, country: bool },
 }
 
 /// The fewest and most rows a picture covers, and the most pictures a page holds.
@@ -444,6 +449,9 @@ impl Widget {
                     PictureSource::Slide { car, number } => {
                         out.u8(1).u8(*car).u8(*number);
                     }
+                    PictureSource::Stage { place, country } => {
+                        out.u8(2).u32(*place).bool(*country);
+                    }
                 }
                 out.u8(*rows);
             }
@@ -560,6 +568,10 @@ impl Widget {
                     1 => PictureSource::Slide {
                         car: f.u8()?,
                         number: f.u8()?,
+                    },
+                    2 => PictureSource::Stage {
+                        place: f.u32()?,
+                        country: f.bool()?,
                     },
                     _ => return None,
                 };
@@ -745,6 +757,13 @@ pub(crate) mod tests {
             Widget::Picture {
                 source: PictureSource::Slide { car: 3, number: 2 },
                 rows: 4,
+            },
+            Widget::Picture {
+                source: PictureSource::Stage {
+                    place: 41,
+                    country: true,
+                },
+                rows: 6,
             },
             Widget::Entry {
                 token: 9,

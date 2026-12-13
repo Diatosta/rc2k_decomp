@@ -39,7 +39,7 @@ pub fn wanted(key: &str) -> Option<Wanted> {
         "pcx" => Some(Wanted::Head(pcx::HEADER_LEN)),
         // A texture's picture is big (a PNG of 2048 x 2048 takes 65 ms to inflate): its header
         // is looked at, and the data when the picture is loaded.
-        "png" if is_texture(key) || is_menu_picture(key) => {
+        "png" if is_texture(key) || is_menu_picture(key) || is_program_picture(key) => {
             Some(Wanted::Head(crate::gfx::big_picture::PNG_HEADER_BYTES))
         }
         "png" | "ro3" => Some(Wanted::Whole),
@@ -53,7 +53,9 @@ pub fn wanted(key: &str) -> Option<Wanted> {
 pub fn check(key: &str, bytes: &[u8]) -> Result<(), String> {
     match extension(key).as_str() {
         "pcx" => picture_pcx(bytes),
-        "png" if is_texture(key) || is_menu_picture(key) => texture_png(bytes),
+        "png" if is_texture(key) || is_menu_picture(key) || is_program_picture(key) => {
+            texture_png(bytes)
+        }
         "png" => picture_png(bytes),
         "wav" => sound(bytes),
         "ro3" => model(bytes),
@@ -77,6 +79,12 @@ fn is_texture(path: &str) -> bool {
 /// stage page reads itself, checked when it is shown.
 fn is_menu_picture(key: &str) -> bool {
     super::stage::split_key(key).is_some_and(|(_, file)| file == super::stage::MENU_PICTURE)
+}
+
+/// Whether the file is a picture of a mod's own `programs/` folder: a program's page draws it
+/// itself (with alpha, any size within the page's limit), so it is not one of the game's screens.
+fn is_program_picture(key: &str) -> bool {
+    key.starts_with(crate::programs::reads::OWN_FOLDER)
 }
 
 /// A texture's PNG: the header of what the replacement pictures' reader takes, of any size.
@@ -269,6 +277,18 @@ mod tests {
         // A stage's menu picture is looked at as a texture's PNG is, not as a screen.
         assert!(is_menu_picture("stages/flat/menu.png") && !is_menu_picture("files/g/menu.png"));
         assert_eq!(wanted("stages/flat/menu.png"), Some(head));
+    }
+
+    #[test]
+    fn a_programs_own_png_may_have_alpha_and_is_looked_at_by_its_header() {
+        let rgba = rgba_png(64);
+        let head = Wanted::Head(crate::gfx::big_picture::PNG_HEADER_BYTES);
+        assert_eq!(wanted("programs/gallery.png"), Some(head));
+        assert!(check("programs/gallery.png", &rgba).is_ok());
+        assert!(check("programs/gallery.png", b"not a png").is_err());
+        // Beside a program it is no screen: a screen of the game's still takes no alpha.
+        assert!(check("files/g/screens/gallery.png", &rgba).is_err());
+        assert!(!is_program_picture("files/g/programs/a.png"));
     }
 
     #[test]

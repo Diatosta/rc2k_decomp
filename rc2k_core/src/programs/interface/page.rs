@@ -3,6 +3,7 @@
 
 use super::text::check_text;
 use super::{block_problem, malformed, open_block, open_record, read_record, too_many};
+use crate::content::registry::MOD_STAGE_FIRST;
 use crate::programs::Refusal;
 use rc2k_program::limits::{
     MAX_CHOICE_OPTIONS, MAX_INTERFACE_OUTPUT_BYTES, MAX_LABEL_CHARS, MAX_LIST_ITEMS,
@@ -277,6 +278,9 @@ fn check_widget(
 
 /// A picture's source: a PNG of the mod's own `programs/` folder under a path the overlay takes,
 /// or a car and a picture number the slideshow has.
+/// The most mod stages a page may name a picture of.
+const MOST_MOD_STAGES: u32 = 10_000;
+
 fn check_picture(source: &PictureSource) -> Result<(), Refusal> {
     match source {
         PictureSource::Own(file) => {
@@ -287,6 +291,14 @@ fn check_picture(source: &PictureSource) -> Result<(), Refusal> {
             {
                 return Err(Refusal::new(format!(
                     "has a picture \"{file}\", which is not a .png file of its programs/ folder"
+                )));
+            }
+        }
+        PictureSource::Stage { place, .. } => {
+            let mods = MOD_STAGE_FIRST..MOD_STAGE_FIRST + MOST_MOD_STAGES;
+            if crate::mods::rally::track_of_course(*place).is_none() && !mods.contains(place) {
+                return Err(Refusal::new(format!(
+                    "has a picture of stage {place}, which is no stage of the game and no mod's stage (the game's by course number, a mod's from {MOD_STAGE_FIRST})"
                 )));
             }
         }
@@ -669,6 +681,14 @@ mod tests {
         }
         assert!(!ok(picture(PictureSource::Slide { car: 24, number: 1 }, 4)));
         assert!(!ok(picture(PictureSource::Slide { car: 0, number: 0 }, 4)));
+        let stage = |place| PictureSource::Stage {
+            place,
+            country: false,
+        };
+        assert!(ok(picture(stage(41), 4)));
+        assert!(ok(picture(stage(1000), 4)));
+        assert!(!ok(picture(stage(40), 4)));
+        assert!(!ok(picture(stage(999), 4)));
         // Three pictures are one too many.
         let three = vec![picture(own("programs/a.png"), 3); 3];
         assert!(decode_page(&bytes(&page(three))).is_err());
