@@ -69,11 +69,14 @@ pub(super) fn begin(editor: &mut Editor, screen: &Screen, at: [f32; 2]) {
     }
     let ground = lines::ground_of(editor);
     let unit = f64::from(UNIT);
+    // The points are lifted by the heights the road works out for them: the grab starts from
+    // where they are drawn.
+    let drawn = editor.lines.worked.lifted(&line);
     let chosen: Vec<_> = editor
         .lines
         .selected
         .iter()
-        .filter_map(|&k| Some((k, line.points.get(k)?)))
+        .filter_map(|&k| Some((k, drawn.points.get(k)?)))
         .collect();
     let Some(&(_, first)) = chosen.first() else {
         return;

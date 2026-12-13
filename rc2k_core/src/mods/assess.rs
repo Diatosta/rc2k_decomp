@@ -1023,7 +1023,7 @@ mod tests {
     #[test]
     fn an_interface_program_is_no_play_data() {
         let manifest = "id = \"night\"\nname = \"Night\"\nversion = \"1.0.0\"\nauthor = \"A\"\n\
-             [[programs]]\nfile = \"programs/ui.wasm\"\napi = 2\nkind = \"interface\"\n";
+             [[programs]]\nfile = \"programs/ui.wasm\"\napi = 1\nkind = \"interface\"\n";
         let ui = run("night", manifest, &["programs/ui.wasm", "files/a/tx1.pcx"]).unwrap();
         let none = run("night", MANIFEST, &["files/a/tx1.pcx"]).unwrap();
         // The same fingerprint as a mod with the pictures alone; the module is still hashed.
@@ -1037,8 +1037,8 @@ mod tests {
         );
         // A course builder next to it still counts.
         let both = "id = \"night\"\nname = \"Night\"\nversion = \"1.0.0\"\nauthor = \"A\"\n\
-             [[programs]]\nfile = \"programs/ui.wasm\"\napi = 2\nkind = \"interface\"\n\
-             [[programs]]\nfile = \"programs/build.wasm\"\napi = 2\nkind = \"course_builder\"\n";
+             [[programs]]\nfile = \"programs/ui.wasm\"\napi = 1\nkind = \"interface\"\n\
+             [[programs]]\nfile = \"programs/build.wasm\"\napi = 1\nkind = \"course_builder\"\n";
         let mixed = run(
             "night",
             both,

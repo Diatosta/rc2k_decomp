@@ -10,10 +10,18 @@ pub(super) fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
         return;
     }
     let first = line.points.get(chosen[0]).copied();
+    // Where the point is drawn: at the height the road works out for it when it fixes none.
+    let drawn = editor
+        .lines
+        .worked
+        .lifted(line)
+        .points
+        .get(chosen[0])
+        .copied();
     ui.text(format!(
         "{} chosen{}",
         crate::editor::words::count(chosen.len(), "point"),
-        first
+        drawn
             .filter(|_| chosen.len() == 1)
             .map(|p| format!(": {}", units_text(world(&ground_of_ref(editor), &p, 0.0))))
             .unwrap_or_default()
@@ -91,10 +99,32 @@ pub(super) fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
     if release {
         edit(editor, |l, s| line_tool::set_height(l, s, None));
     }
+    // A road point that fixes no height has the one the slope gives it (what the build will give).
+    let followed = match (road, chosen.as_slice()) {
+        (true, [k]) if line.points.get(*k).is_some_and(|p| p.height.is_none()) => editor
+            .lines
+            .worked
+            .of(line)
+            .and_then(|w| w.heights.get(*k).copied()),
+        _ => None,
+    };
+    if let Some(metres) = followed {
+        ui.text_disabled(format!("Height: {metres:.2} m (follows the slope)"));
+        if ui.is_item_hovered() {
+            crate::editor::hint::tip(
+                ui,
+                "This point fixes no height: the road works its height out from the points around it, as the build will (the view and the strip show it there). Fix it to keep it where it is.",
+            );
+        }
+        if ui.button(format!("Fix at {metres:.2} m##fixfollowed")) {
+            let mm = line_tool::typed_millimetres(metres);
+            edit(editor, |l, s| line_tool::set_height(l, s, Some(mm)));
+        }
+    }
     let mut typed = if let Some(h) = first.and_then(|p| p.height) {
         f64::from(h) / 1000.0
     } else {
-        editor.lines.height
+        followed.unwrap_or(editor.lines.height)
     };
     ui.set_next_item_width(ui.current_font_size() * 7.0);
     if let Ok(field) = ui
@@ -103,7 +133,9 @@ pub(super) fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
     {
         field.build(&mut typed);
     }
-    editor.lines.height = typed;
+    if followed.is_none() {
+        editor.lines.height = typed;
+    }
     if ui.is_item_deactivated_after_edit() {
         let mm = line_tool::typed_millimetres(typed);
         edit(editor, |l, s| line_tool::set_height(l, s, Some(mm)));

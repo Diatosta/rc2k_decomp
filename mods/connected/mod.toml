@@ -26,7 +26,7 @@ kind = "course_builder"
 
 [[programs]]
 file = "programs/connected_editor.wasm"
-api = 2
+api = 1
 kind = "interface"
 # The rolling progress bar and the debug section are made of the course's timed places alone.
 hud_inputs = ["course"]
@@ -41,9 +41,3 @@ default_on = true
 replaces = "progress_bar"
 # It sits where the game's bar sits: only who sees it can be chosen.
 options = ["players"]
-
-# The joins the player's earlier editor wrote (the game's `var/rc2k_joins.toml`, before the editor was
-# a mode) are read once into the rallies' documents, if the file is there.
-[[legacy_import]]
-from = "var/rc2k_joins.toml"
-targets = ["manx_fwd", "manx_back", "scotland_fwd", "scotland_back", "wales_fwd", "wales_back", "ireland_fwd", "ireland_back", "kielder_fwd", "kielder_back", "jimclark_fwd", "jimclark_back"]

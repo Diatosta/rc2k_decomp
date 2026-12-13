@@ -16,7 +16,7 @@ mod apply_screen_mode;
 mod arcade_best_scores_loop;
 mod arcade_best_times_loop;
 mod arcade_event;
-mod arcade_finale;
+pub(crate) mod arcade_finale;
 mod arcade_level_end;
 mod arcade_level_end_results_loop;
 mod arcade_levels;

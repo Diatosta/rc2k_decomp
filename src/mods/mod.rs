@@ -1162,17 +1162,6 @@ pub struct BuilderProgram {
     pub own: OwnReader,
 }
 
-/// The old files of the player's the mod reads once (`legacy_import` in its manifest).
-#[cfg(debug_ui)]
-pub fn legacy_imports(mod_id: &str) -> Vec<rc2k_core::mods::manifest::LegacyImport> {
-    let guard = state();
-    guard
-        .as_ref()
-        .and_then(|s| s.folders.iter().find(|f| f.id == mod_id))
-        .and_then(|f| f.result.as_ref().ok())
-        .map_or_else(Vec::new, |m| m.manifest.legacy_imports.clone())
-}
-
 /// Whether the mod `mod_id` is an archive (its files are read, never written).
 #[cfg(debug_ui)]
 pub fn is_archive(mod_id: &str) -> bool {

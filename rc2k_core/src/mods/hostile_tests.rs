@@ -184,22 +184,11 @@ fn a_manifest_with_extreme_values_is_refused_with_its_reason() {
         many("[[programs]]\nfile = \"programs/a.wasm\"\napi = 1\n", 2000),
         many("[[files_if]]\n", 5000),
         many("[[hud_pieces]]\nid = \"a\"\nname = \"A\"\n", 2000),
-        many(
-            "[[legacy_import]]\nfrom = \"var/rc2k_joins.toml\"\ntargets = [\"a\"]\n",
-            50,
-        ),
         // A program that is no file of the mod's, an API no game has.
         "[[programs]]\nfile = \"../../other/programs/a.wasm\"\napi = 1\n".to_owned(),
         "[[programs]]\nfile = \"C:\\\\Windows\\\\a.wasm\"\napi = 1\n".to_owned(),
         "[[programs]]\nfile = \"programs/a.wasm\"\napi = 4294967295\n".to_owned(),
         "[[programs]]\nfile = \"programs/a.wasm\"\napi = 99999999999\n".to_owned(),
-        // The player's own files, by any spelling.
-        "[[legacy_import]]\nfrom = \"var/rc2k.toml\"\ntargets = [\"a\"]\n".to_owned(),
-        "[[legacy_import]]\nfrom = \"var/../var/rc2k_joins.toml\"\ntargets = [\"a\"]\n".to_owned(),
-        "[[legacy_import]]\nfrom = \"VAR/RC2K_JOINS.TOML\"\ntargets = [\"a\"]\n".to_owned(),
-        "[[legacy_import]]\nfrom = \"/etc/passwd\"\ntargets = [\"a\"]\n".to_owned(),
-        "[[legacy_import]]\nfrom = \"var/rc2k_joins.toml\\u0000.png\"\ntargets = [\"a\"]\n"
-            .to_owned(),
         // Words of the mod's that are no words.
         format!("description = \"{long}\\u001b[2J\"\nunknown_{long} = 1"),
     ] {

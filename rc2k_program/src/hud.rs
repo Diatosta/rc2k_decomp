@@ -19,11 +19,8 @@ pub const INPUT_COURSE: u32 = 1 << 4;
 /// Every part there is.
 pub const INPUT_ALL: u32 = INPUT_DAMAGE | INPUT_SPEED | INPUT_TIMES | INPUT_POSITION | INPUT_COURSE;
 
-/// The version of the view record: 2 added the screen's place after the viewed car, 3 the game's
-/// progress bar's place after the screen's.
-const VIEW_VERSION: u16 = 3;
-/// The first version of the view record that tells the progress bar's place.
-const BAR_VERSION: u16 = 3;
+/// The version of the view record.
+const VIEW_VERSION: u16 = 1;
 /// Where the game's progress bar's parts begin, in units from the view's left edge, and how far
 /// from the view's right edge they end, in a view of the layout's own shape (800 across).
 const BAR_FROM_LEFT: f32 = 137.0;
@@ -128,17 +125,6 @@ pub struct HudScreen {
 }
 
 impl HudScreen {
-    /// The screen of a view that is all of it (what a program told by a host that does not say
-    /// gets).
-    pub fn of_view(view: &HudView) -> HudScreen {
-        HudScreen {
-            left: 0.0,
-            top: 0.0,
-            width: view.width,
-            height: view.height,
-        }
-    }
-
     /// Whether the numbers can be: finite, a screen with some size, reaching over the view.
     pub fn is_valid(&self, view: &HudView) -> bool {
         let finite = [self.left, self.top, self.width, self.height]
@@ -294,7 +280,7 @@ impl CarState {
 }
 
 /// Everything a `hud.frame` call is told: the view (one `IN_HUD_VIEW` record: the view's fields,
-/// then the slot of the car it follows, then, from version 2, the screen's place `HudScreen`, from version 3 the progress bar's `HudBar`) and each car it may show (one `IN_HUD_CAR` record each).
+/// then the slot of the car it follows, then the screen's place `HudScreen` and the progress bar's `HudBar`) and each car it may show (one `IN_HUD_CAR` record each).
 #[derive(Clone, Debug, PartialEq)]
 pub struct HudFrameIn {
     pub view: HudView,
@@ -343,17 +329,11 @@ impl HudFrameIn {
         let mut rec = crate::wire::Rec::open(block.required(tag::IN_HUD_VIEW).ok()?)?;
         let view = HudView::read(&mut rec.fields)?;
         let viewed = rec.fields.u8()?;
-        // A record of version 1 does not say: the screen is the view.
-        let screen = if rec.version >= VIEW_VERSION {
-            HudScreen::read(&mut rec.fields)?
-        } else {
-            HudScreen::of_view(&view)
-        };
-        let bar = if rec.version >= BAR_VERSION {
-            HudBar::read(&mut rec.fields)?
-        } else {
-            HudBar::of_view(&view)
-        };
+        if rec.version != VIEW_VERSION {
+            return None;
+        }
+        let screen = HudScreen::read(&mut rec.fields)?;
+        let bar = HudBar::read(&mut rec.fields)?;
         if !screen.is_valid(&view) || !bar.is_valid(&view) {
             return None;
         }

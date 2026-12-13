@@ -6,7 +6,7 @@ four wheels (the worse of the tyre and the wheel's hits), four suspensions and f
 The size and the place are the player's (Mods page > Damage HUD > HUD: who sees it, size 50-200 %, shifts).
 
 ## Layout of the mod
-- `mod.toml`: one `[[programs]]` entry (`kind = "interface"`, `api = 2`, `hud_inputs = ["damage"]`: only the
+- `mod.toml`: one `[[programs]]` entry (`kind = "interface"`, `api = 1`, `hud_inputs = ["damage"]`: only the
   damage gauges are copied into the call) and one `[[hud_pieces]]` entry (`per_player`, `default_on`).
 - `programs/damage_hud.wasm`: built from this folder (`build.sh`; `wasm32-unknown-unknown`, the game's
   pinned toolchain). `build.sh OUT demo` builds a test variant with a made-up damage pattern (`demo_zero`, `demo_full`: no damage, all of it).

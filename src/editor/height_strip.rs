@@ -6,7 +6,7 @@
 
 use super::state::Editor;
 use crate::platform::ffi::imgui::ui::{MouseButton, Ui};
-use rc2k_core::stage_edit::height_fix::{self, Handle, Strip};
+use rc2k_core::stage_edit::height_fix::{self, Follower, Handle, Strip};
 use rc2k_core::stage_edit::line_tool;
 use rc2k_core::stage_edit::lines::Line;
 use std::collections::BTreeSet;
@@ -28,6 +28,7 @@ const LEAST_MARGIN: f64 = 1.0;
 const CURVE: [f32; 4] = [1.0, 0.75, 0.25, 1.0];
 const FIXED: [f32; 4] = [0.95, 0.95, 0.95, 1.0];
 const CHOSEN: [f32; 4] = [1.0, 0.35, 0.3, 1.0];
+const FOLLOWER: [f32; 4] = [0.7, 0.75, 0.85, 0.75];
 const REACH: [f32; 4] = [0.4, 0.8, 1.0, 0.8];
 const AXIS: [f32; 4] = [0.55, 0.6, 0.7, 0.8];
 const BACK: [f32; 4] = [0.05, 0.06, 0.09, 0.9];
@@ -82,6 +83,10 @@ impl Plot {
     fn place(&self, h: &Handle) -> [f32; 2] {
         [self.x(h.way), self.y(h.height)]
     }
+
+    fn place_follower(&self, f: &Follower) -> [f32; 2] {
+        [self.x(f.way), self.y(f.height)]
+    }
 }
 
 /// The strip of the road line being edited, in the panel where the cursor is.
@@ -105,8 +110,9 @@ pub(super) fn strip(ui: &Ui, editor: &mut Editor, line: &Line) {
         super::hint::tip(
             ui,
             "The road's height from its start (left) to its end (right). The squares are the points \
-             that fix a height: drag one up or down to fix its height. A bar under the strip is a \
-             bump's reach.",
+             that fix a height: drag one up or down to fix its height. A small circle is a point \
+             that fixes none, at the height the road works out for it (click it to choose it). A \
+             bar under the strip is a bump's reach.",
         );
     }
     let width = ui.content_region_avail()[0].max(size * 8.0);
@@ -171,7 +177,30 @@ pub(super) fn strip(ui: &Ui, editor: &mut Editor, line: &Line) {
         .thickness(1.5)
         .build();
     }
+    for f in &strip.followers {
+        let at = plot.place_follower(f);
+        let tone = if chosen.contains(&f.point) {
+            CHOSEN
+        } else {
+            FOLLOWER
+        };
+        list.add_circle(at, size * HANDLE / 2.0, tone)
+            .thickness(1.5)
+            .build();
+    }
     drop(list);
+    // A point that fixes no height: chosen by a click, with what the road gives it said.
+    let follower = strip
+        .followers
+        .iter()
+        .map(|f| {
+            let at = plot.place_follower(f);
+            let (dx, dy) = (at[0] - mouse[0], at[1] - mouse[1]);
+            (f, dx * dx + dy * dy)
+        })
+        .filter(|(_, d2)| *d2 <= size * TAKE * size * TAKE)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(f, _)| *f);
     // The handle nearest the mouse, within reach.
     let near = strip
         .handles
@@ -184,6 +213,23 @@ pub(super) fn strip(ui: &Ui, editor: &mut Editor, line: &Line) {
         .filter(|(_, d2)| *d2 <= size * TAKE * size * TAKE)
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(h, _)| *h);
+    if hovered
+        && near.is_none()
+        && let Some(f) = follower
+    {
+        super::hint::tip(
+            ui,
+            format!(
+                "Point {}: {:.2} m, {:.0} m along the road (follows the slope: it fixes no height)",
+                f.point + 1,
+                f.height,
+                f.way
+            ),
+        );
+        if ui.is_mouse_clicked(MouseButton::Left) && held.is_none() {
+            editor.lines.selected = BTreeSet::from([f.point]);
+        }
+    }
     if hovered && let Some(h) = near {
         super::hint::tip(
             ui,

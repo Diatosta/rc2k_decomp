@@ -156,8 +156,9 @@ symbols! {
     identity_set_id: unsafe extern "C" fn(*mut c_void, u64) = "SteamAPI_SteamNetworkingIdentity_SetSteamID64",
 }
 
-/// What the library's file is called here.
-const LIBRARY: &str = if cfg!(target_os = "windows") {
+/// What the library's file is called here (the installer copies it beside the program when the
+/// starting copy has it).
+pub const LIBRARY: &str = if cfg!(target_os = "windows") {
     if cfg!(target_pointer_width = "64") {
         "steam_api64.dll"
     } else {

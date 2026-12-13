@@ -886,7 +886,6 @@ fn open_mode(o: &Owners<'static>, screen: &Screen, editor: &mut Editor, n: usize
             editor.modes.timeline.forget(Owner::Document);
             editor.message = format!("{}: {} is open", available.mod_name, available.spec.label);
             if editor.program.is_some() {
-                super::legacy_import::run(o, screen, editor);
                 match super::document_file::load(editor) {
                     Ok(done) => editor.message = format!("{}: {done}", available.mod_name),
                     Err(why) => editor.refuse(format!(

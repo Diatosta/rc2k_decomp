@@ -67,8 +67,7 @@ after its last stage, and the totals and places are over the stages it has. In t
 from the last of six: the rally's last stage is raced like a level's sixth, so a rally of one stage is, as a rally
 whose course a program builds is, one race fought from the back of the field up the whole field. Its stage times are
 kept as the six-stage rally's are (six tables of times, the unused ones empty and never shown); a rally changed to
-another number of stages starts with fresh records. `var/rc2k_mods.toml` is written as version 4 when a rally
-of two to five stages is in it (version 3 for the rest); older programs refuse a version 4 file.
+another number of stages starts with fresh records.
 
 ### A rally whose course a program builds
 

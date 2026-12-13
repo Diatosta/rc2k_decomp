@@ -41,7 +41,7 @@ impl Default for Guest<'_> {
         Self {
             memory: "(memory (export \"memory\") 2)",
             handlers: HANDLERS,
-            api: "i32.const 2",
+            api: "i32.const 1",
             alloc: "global.get $brk local.set $p
                 global.get $brk local.get $n i32.add global.set $brk
                 local.get $p",
@@ -121,7 +121,7 @@ fn instance_of(
     limits: Limits,
 ) -> Result<Box<dyn ProgramInstance>, ProgramError> {
     let host = Host::new(files, Arc::new(Control::new()));
-    Interpreter::new().instantiate(wasm, 2, host, limits)
+    Interpreter::new().instantiate(wasm, 1, host, limits)
 }
 
 /// The status a call ended with (0 when it was taken).
@@ -241,7 +241,7 @@ fn a_program_that_never_comes_back_from_any_of_its_own_functions_is_stopped() {
         ..quick()
     };
     let spinning_api = Guest {
-        api: "(loop $l (br $l)) i32.const 2",
+        api: "(loop $l (br $l)) i32.const 1",
         ..Guest::default()
     };
     assert_eq!(
@@ -651,7 +651,7 @@ fn the_games_work_for_a_program_stops_when_the_player_cancels() {
     });
     let host = Host::new(files, control.clone());
     let mut made = Interpreter::new()
-        .instantiate(&guest.wasm(), 2, host, quick())
+        .instantiate(&guest.wasm(), 1, host, quick())
         .unwrap();
     made.init().unwrap();
     let canceller = std::thread::spawn(move || {
@@ -683,7 +683,7 @@ fn instance_with_store(call: &str) -> (Box<dyn ProgramInstance>, SharedStore) {
     let mut host = Host::new(Box::new(NoFiles), Arc::new(Control::new()));
     host.set_store(store.clone());
     let mut instance = Interpreter::new()
-        .instantiate(&guest.wasm(), 2, host, quick())
+        .instantiate(&guest.wasm(), 1, host, quick())
         .unwrap();
     instance.init().unwrap();
     (instance, store)

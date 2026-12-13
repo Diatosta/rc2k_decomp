@@ -280,6 +280,17 @@ pub struct Strip {
     /// The way along and the height, in metres, `samples` of them from 0 to `length`.
     pub samples: Vec<(f64, f64)>,
     pub handles: Vec<Handle>,
+    /// The points that fix no height, with the height the road works out for them.
+    pub followers: Vec<Follower>,
+}
+
+/// A point that fixes no height: it follows the road's slope, at the height the profile gives it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Follower {
+    pub point: usize,
+    /// The way along the road and the height there, in metres.
+    pub way: f64,
+    pub height: f64,
 }
 
 impl Strip {
@@ -289,7 +300,8 @@ impl Strip {
             .samples
             .iter()
             .map(|s| s.1)
-            .chain(self.handles.iter().map(|h| h.height));
+            .chain(self.handles.iter().map(|h| h.height))
+            .chain(self.followers.iter().map(|f| f.height));
         let low = all.clone().fold(f64::INFINITY, f64::min);
         let high = all.fold(f64::NEG_INFINITY, f64::max);
         (low, high)
@@ -322,10 +334,22 @@ pub fn strip(line: &Line, count: usize) -> Option<Strip> {
             })
         })
         .collect();
+    let followers = view
+        .spots
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.height.is_none())
+        .map(|(point, s)| Follower {
+            point,
+            way: s.way,
+            height: profile.at(s.way),
+        })
+        .collect();
     Some(Strip {
         length: view.length,
         samples,
         handles,
+        followers,
     })
 }
 
@@ -448,5 +472,15 @@ mod tests {
         assert!(strip.handles[0].bump);
         let (low, high) = strip.range();
         assert!(low <= strip.samples[0].1 && high >= 14.0);
+        // The other six points follow the road: each is on the profile.
+        assert_eq!(strip.followers.len(), 6);
+        assert!(strip.followers.iter().all(|f| f.point != 3));
+        let profile = {
+            let view = road_line::height_view(&line).unwrap();
+            road_height::profile(&view.spots, view.base)
+        };
+        for f in &strip.followers {
+            assert!((f.height - profile.at(f.way)).abs() < 1e-9);
+        }
     }
 }

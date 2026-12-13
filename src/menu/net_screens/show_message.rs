@@ -58,7 +58,9 @@ fn show_frames(
     let input = o.input;
     run_frame(o, &mut frame)?;
     crate::system::pause::hold(o, 250);
-    crate::input::take_key::take_key(input);
+    // The Enter that opened the screen (or a failure that came at once) must not end the
+    // message: it is read after that key is let go.
+    crate::system::pause::release_confirm(o);
     loop {
         run_frame(o, &mut frame)?;
         // A closed window ends the message as a key does: no frame is shown and no key

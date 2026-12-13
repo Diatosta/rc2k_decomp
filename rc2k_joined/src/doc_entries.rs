@@ -1965,10 +1965,9 @@ pub fn joins_text_numbered(
     NumberedText { text, lines }
 }
 
-/// The rallies of the old joins file (`var/rc2k_joins.toml`, before the editor was a mode), by the
-/// decade of their stages' numbers. The old file's format is fixed: these six are the only
-/// rallies it ever held, so they are the targets `legacy_import` reads. A rally of the rally
-/// files is not found here; its targets come from the files (`rc2k_core::mods::drive_documents`).
+/// The six rallies of the game's own stages, by the decade of their stages' numbers: the connected
+/// rally's documents are named for them. A rally of the rally files is not found here; its targets
+/// come from the files (`rc2k_core::mods::drive_documents`).
 const LEGACY_RALLIES: [(u32, &str); 6] = [
     (2, "manx"),
     (3, "scotland"),
@@ -2025,35 +2024,6 @@ pub fn legacy_targets() -> Vec<String> {
         .iter()
         .flat_map(|(_, name)| [format!("{name}_fwd"), format!("{name}_back")])
         .collect()
-}
-
-/// The entries a joins file's editor block holds for one target, as the document's. Entries of
-/// joins that are none of the target's rally are left out.
-pub fn from_joins(joins: &[JoinEntries], target: &str) -> Result<Vec<DocEntry>, String> {
-    let (places, direction) = legacy_stages_of(target)?;
-    let mut out = Vec::new();
-    for j in joins {
-        if j.backward != (direction == Direction::Backward) {
-            continue;
-        }
-        let Some(first) = places.iter().position(|&p| p == j.stages[0]) else {
-            continue;
-        };
-        if places.get(first + 1) != Some(&j.stages[1]) {
-            continue;
-        }
-        for entry in &j.entries {
-            let doc = DocEntry {
-                join: j.stages[0],
-                to: None,
-                entry: entry.clone(),
-            };
-            // Checked as a payload is (a value past a field's range is refused, not cut).
-            encode(&doc).map_err(|e| format!("a join's entry: {e}"))?;
-            out.push(doc);
-        }
-    }
-    Ok(out)
 }
 
 /// The document's text for entries (the game's format), for a tool or a test that writes one.
@@ -2559,35 +2529,6 @@ mod tests {
         assert_eq!(
             numbered.text,
             joins_text(&entries, &PLACES, false, is_after_build)
-        );
-    }
-
-    #[test]
-    fn an_old_joins_files_entries_go_to_the_documents_of_their_rallies() {
-        use crate::join_doc::Document;
-        let text = format!(
-            "version = 1\n{}\n[[join]]\nstages = [41, 42]\n[[join.hide]]\nstage = 41\nface = 7\nkind = 3\n\
-             [[join.run]]\nstage = 42\nside = \"left\"\nfrom = 1.0\nto = 20.0\n\
-             [[join]]\nstages = [21, 22]\ndirection = \"backward\"\n[[join.hide]]\nstage = 22\nface = 9\nkind = 1\n{}\n",
-            crate::join_doc::BEGIN,
-            crate::join_doc::END
-        );
-        let document = Document::new(&text).unwrap();
-        let wales = from_joins(document.joins(), "wales_fwd").unwrap();
-        assert_eq!(wales.len(), 2);
-        assert!(wales.iter().all(|e| e.join == 41));
-        assert!(
-            from_joins(document.joins(), "wales_back")
-                .unwrap()
-                .is_empty()
-        );
-        let manx = from_joins(document.joins(), "manx_back").unwrap();
-        assert_eq!((manx.len(), manx[0].join), (1, 21));
-        assert!(from_joins(document.joins(), "nowhere_fwd").is_err());
-        // What is written for a target reads back as the same entries.
-        assert_eq!(
-            parse_document(&document_text(&wales).unwrap()).unwrap(),
-            wales
         );
     }
 
