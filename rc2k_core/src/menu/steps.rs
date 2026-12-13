@@ -82,20 +82,23 @@ pub(crate) fn dead_zone_room(a: u32, b: u32) -> (u32, bool) {
     (room, room as i32 > 10)
 }
 
-/// The first row shown ten back (at 10 or below, signed: `last`) or on (at `last` or past,
-/// signed: 1); `last` is the rows' count less 9.
+/// Rows a results page shows.
+pub const PAGE_ROWS: u32 = 10;
+
+/// The first row shown after the page arrows: ten back (at 10 or below: the last window, from
+/// `count` less 9) or on (at that window or past it: 1). `count` is the rows the page's table
+/// has; a table that fits one page keeps the first row, so the arrows do nothing there.
 pub fn rows(row: u32, count: u32, on: bool) -> u32 {
-    let last = count.wrapping_sub(9);
+    if count <= PAGE_ROWS {
+        return 1;
+    }
+    let last = count - (PAGE_ROWS - 1);
     if on {
-        if row as i32 >= last as i32 {
-            1
-        } else {
-            row.wrapping_add(10)
-        }
-    } else if row as i32 <= 10 {
+        if row >= last { 1 } else { row + PAGE_ROWS }
+    } else if row <= PAGE_ROWS {
         last
     } else {
-        row - 10
+        row - PAGE_ROWS
     }
 }
 
@@ -359,6 +362,27 @@ mod tests {
             ),
             (1, 81, 81, 11)
         );
+    }
+
+    #[test]
+    fn a_table_of_one_page_keeps_its_first_row() {
+        for count in 0..=PAGE_ROWS {
+            assert_eq!(rows(1, count, false), 1, "back, {count} rows");
+            assert_eq!(rows(1, count, true), 1, "on, {count} rows");
+        }
+        // More: the first row stays within 1 and the count, never below 1.
+        assert_eq!(rows(1, 11, false), 2);
+        assert_eq!(rows(2, 11, true), 1);
+        assert_eq!(rows(1, 11, true), 11);
+        for count in 11..=171 {
+            let mut row = 1;
+            for _ in 0..40 {
+                row = rows(row, count, true);
+                assert!((1..=count).contains(&row));
+                row = rows(rows(row, count, false), count, false);
+                assert!((1..=count).contains(&row));
+            }
+        }
     }
 
     #[test]
