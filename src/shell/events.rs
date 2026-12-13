@@ -174,7 +174,14 @@ pub fn pump(o: crate::owners::Owners<'static>) {
                 }
             }
             Event::Pad { id, button, down } => {
-                PAD_EVENTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if PAD_EVENTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0
+                    || !pad_seen(id)
+                {
+                    log(&format!(
+                        "platform: the menus' first button event from {}",
+                        crate::platform::ffi::sdl_input::joystick_name_for_id(id, "a joystick")
+                    ));
+                }
                 pad_bound_controls(input, id, button, down, driving(o.race));
                 pad_button(driving(o.race), input, system, id, button, down);
             }
@@ -321,6 +328,46 @@ pub(crate) fn pad_report() -> String {
         PAD_EVENTS.load(std::sync::atomic::Ordering::Relaxed),
         lock_menu_pad().describe()
     )
+}
+
+/// The joysticks SDL lists now, in the log (with what the moment is): when a library such as
+/// Steam's client takes over the controllers, this shows which devices are left.
+pub(crate) fn log_pads(moment: &str) {
+    use crate::platform::ffi::sdl_input as sdl;
+    let list = sdl::joystick_ids().unwrap_or_default();
+    let names: Vec<String> = list
+        .iter()
+        .map(|&id| {
+            format!(
+                "\"{}\"{}",
+                sdl::joystick_name_for_id(id, "a joystick"),
+                if sdl::is_gamepad(id) {
+                    " (a gamepad)"
+                } else {
+                    ""
+                }
+            )
+        })
+        .collect();
+    log(&format!(
+        "platform: {moment}: {} joysticks: {}",
+        names.len(),
+        names.join(", ")
+    ));
+}
+
+/// Whether a pad was seen sending events before; notes it.
+fn pad_seen(id: JoystickId) -> bool {
+    static SEEN: std::sync::Mutex<Vec<JoystickId>> = std::sync::Mutex::new(Vec::new());
+    let mut seen = SEEN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if seen.contains(&id) {
+        true
+    } else {
+        seen.push(id);
+        false
+    }
 }
 
 /// The menus' pad forgets every held button (see `MenuPad::reset`).
