@@ -46,7 +46,8 @@ connection, between Steam accounts.
 
 What a player needs:
 1. The Steam client installed, running and signed in (any account: no purchase is needed).
-2. Valve's Steam library in the game program's folder, beside `rc2k` / `rc2k.exe`. A release that
+2. Valve's Steam library in the game program's folder, beside `rc2k` / `rc2k.exe` (the installer copies it into the
+   installed folder with the program when the copy you start has it). A release that
    offers Steam carries it; otherwise download the one file for your system (no sign-in needed) and
    put it there:
 
