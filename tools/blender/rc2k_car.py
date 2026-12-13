@@ -4,7 +4,7 @@ File > Export > Rally Championship car.
 Name the file `cars/<id>.toml` inside the mod's folder (the id is lower case letters, digits, `_` and `-`). The
 add-on writes `cars/<id>.toml`, `models/<id>_body.ro3`, `models/<id>_hull.ro3` (and `models/<id>_dent.ro3` when
 the car has a dent shape key), `pictures/<id>_<image>.pcx`, adds the car's models and pictures to `assets.toml`,
-and writes a `mod.toml` when the folder has none. Run without Blender (`python3 rc2k_car.py --self-test`) it
+and writes a `mod.toml` when the folder has none. Install this file and `rc2k_assets.py` (the same folder) as add-ons. Run without Blender (`python3 rc2k_car.py --self-test`) it
 checks the file writers.
 
 The car is the selected meshes (or, with none selected, the active collection's). Metres; ground at z = 0, the
@@ -19,7 +19,12 @@ Custom properties of the active collection: `rc2k_name` (the car's name, up to 2
 game's car 0 to 33 whose sounds, lights and menu pages the car takes; default 3), `rc2k_driver_eye` and
 `rc2k_interior_eye` (x, y, z in metres, the driver's and the interior view's eye; optional), `rc2k_icon` with
 `rc2k_icon_mask` (the names of 256 x 256 pictures of the mod's `assets.toml`, the car's HUD icon in the top left
-82 x 42, and its mask; both or none: without them the car shows its base car's icon).
+82 x 42, and its mask; both or none: without them the car shows its base car's icon), and the car's own sounds
+and menu pictures, files of the mod's folder (each optional; what is left out is the base car's): `rc2k_sound_revs`,
+`rc2k_sound_throttle`, `rc2k_sound_announcer` (WAV files), `rc2k_picture_service` (the service area's background),
+`rc2k_pictures_pages` (the four car pages' pictures, separated by commas) and `rc2k_picture_results` (the small
+picture of the results rows): see the wiki page "Car files". The add-on names them in the car's file and checks that
+each is in the folder; the files themselves are made elsewhere.
 """
 
 import math
@@ -29,7 +34,11 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import rc2k_assets as assets  # noqa: E402
+try:
+    import rc2k_assets as assets  # noqa: E402
+except ImportError as why:
+    raise ImportError("rc2k_car.py needs rc2k_assets.py beside it: install both files (Preferences > Add-ons > Install "
+                      "from disk, once for each)") from why
 
 ROLES = [
     "body", "interior", "windows", "wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr", "front_bumper", "bonnet",
@@ -117,10 +126,28 @@ def box_hull(low, high):
     return points, quads
 
 
-def car_toml(car_id, name, base, body, dented, hull, pictures, wheels, eyes, icon=None, icon_mask=None):
+SOUND_KEYS = ("revs", "throttle", "announcer")
+PICTURE_KEYS = ("service", "pages", "results")
+
+
+def car_toml(car_id, name, base, body, dented, hull, pictures, wheels, eyes, icon=None, icon_mask=None, media=None):
+    """The car's file; `media` maps the names `revs`, `throttle`, `announcer`, `service`, `pages` (a list of 4)
+    and `results` to the mod's files."""
+    media = media or {}
     text = '[car]\nname = "%s"\nmodel = %d\n' % (name.replace('"', "'"), base)
     if icon and icon_mask:
         text += 'icon = "%s"\nicon_mask = "%s"\n' % (icon, icon_mask)
+    sounds = [(k, media[k]) for k in SOUND_KEYS if media.get(k)]
+    if sounds:
+        text += "\n[sounds]\n" + "".join('%s = "%s"\n' % kv for kv in sounds)
+    shown = [(k, media[k]) for k in PICTURE_KEYS if media.get(k)]
+    if shown:
+        text += "\n[pictures]\n"
+        for key, value in shown:
+            if key == "pages":
+                text += "pages = [%s]\n" % ", ".join('"%s"' % v for v in value)
+            else:
+                text += '%s = "%s"\n' % (key, value)
     text += '\n[model]\nbody = "%s"\n' % body
     if dented:
         text += 'dented = "%s"\n' % dented
@@ -135,7 +162,7 @@ def car_toml(car_id, name, base, body, dented, hull, pictures, wheels, eyes, ico
     return text
 
 
-def assets_text(old, car_id, models, pictures):
+def assets_text(old, car_id, models, pictures, extra_pictures=()):
     """`assets.toml` with the blocks of this car's assets (names beginning `<car_id>_`) replaced by the new ones."""
     kept = []
     for block in [b for b in ("\n" + old).split("\n[[") if b.strip()]:
@@ -148,9 +175,13 @@ def assets_text(old, car_id, models, pictures):
             kept.append("[[" + block.rstrip() + "\n")
     text = "\n".join(kept)
     for name in models:
-        text += '\n[[model]]\nname = "%s"\ntitle = "%s"\n' % (name, name)
+        text += '\n[[model]]\nname = "%s"\n' % name
     for name in pictures:
-        text += '\n[[picture]]\nname = "%s"\ntitle = "%s"\n' % (name, name)
+        text += '\n[[picture]]\nname = "%s"\n' % name
+    # Pictures the car's file names that other tools make (the icon): listed when the list lacks them.
+    for name in extra_pictures:
+        if '\nname = "%s"\n' % name not in "\n" + text + "\n":
+            text += '\n[[picture]]\nname = "%s"\n' % name
     return text.lstrip("\n")
 
 
@@ -177,6 +208,10 @@ def _self_test():
     text = assets_text('[[model]]\nname = "x_body"\n\n[[model]]\nname = "other"\n', "x", ["x_body"], ["x_p0"])
     assert text.count("[[model]]") == 2 and "other" in text and "x_p0" in text
     check_name("sunrise")
+    text = car_toml("x", "X", 3, "x_body", None, "x_hull", ["p"] * 8, {"track": 1, "front": 1, "rear": 1, "height": 0.3}, {},
+                    media={"revs": "m/r.wav", "pages": ["a", "b", "c", "d"], "results": "m/s.pcx"})
+    assert '[sounds]\nrevs = "m/r.wav"' in text and 'pages = ["a", "b", "c", "d"]' in text and "throttle" not in text
+    assert assets_text("", "x", [], [], ["ic"]).count('name = "ic"') == 1
     print("self-test ok")
 
 
@@ -331,14 +366,25 @@ if bpy:
             used = names + [names[-1] if names else None] * (MOST_PICTURES - len(names))
             if None in used:
                 raise ValueError("the car's faces use no picture: give the materials an Image Texture")
+            media = {k: collection.get("rc2k_sound_" + k) for k in SOUND_KEYS}
+            media.update({k: collection.get("rc2k_picture_" + k) for k in ("service", "results")})
+            pages = collection.get("rc2k_pictures_pages")
+            media["pages"] = [p.strip() for p in pages.split(",")] if pages else None
+            if media["pages"] is not None and len(media["pages"]) != 4:
+                raise ValueError("rc2k_pictures_pages names %d pictures, the car choice has 4 pages" % len(media["pages"]))
+            for key, value in media.items():
+                for file in (value if isinstance(value, list) else [value]):
+                    if file and not os.path.exists(os.path.join(folder, file)):
+                        raise ValueError("the %s file %s is not in the mod's folder" % (key, file))
+            icon, icon_mask = collection.get("rc2k_icon"), collection.get("rc2k_icon_mask")
             with open(os.path.join(folder, "cars", car_id + ".toml"), "w") as f:
                 f.write(car_toml(car_id, name, int(collection.get("rc2k_base", 3)), "%s_body" % car_id,
                                  "%s_dent" % car_id if dent else None, "%s_hull" % car_id, used, wheels, eyes,
-                                 collection.get("rc2k_icon"), collection.get("rc2k_icon_mask")))
+                                 icon, icon_mask, media))
             path = os.path.join(folder, "assets.toml")
             old = open(path).read() if os.path.exists(path) else ""
             with open(path, "w") as f:
-                f.write(assets_text(old, car_id, list(files), names))
+                f.write(assets_text(old, car_id, list(files), names, [n for n in (icon, icon_mask) if n]))
             manifest = os.path.join(folder, "mod.toml")
             if not os.path.exists(manifest):
                 mod_id = assets.clean_name(os.path.basename(folder))

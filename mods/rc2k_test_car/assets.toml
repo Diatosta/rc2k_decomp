@@ -1,27 +1,20 @@
 [[model]]
 name = "rc2k_test_car_body"
-title = "rc2k_test_car_body"
 
 [[model]]
 name = "rc2k_test_car_hull"
-title = "rc2k_test_car_hull"
 
 [[model]]
 name = "rc2k_test_car_dent"
-title = "rc2k_test_car_dent"
 
 [[picture]]
 name = "rc2k_test_car_paint"
-title = "rc2k_test_car_paint"
 
 [[picture]]
 name = "rc2k_test_car_tyre"
-title = "rc2k_test_car_tyre"
 
 [[picture]]
 name = "box_icon"
-title = "box_icon"
 
 [[picture]]
 name = "box_icon_mask"
-title = "box_icon_mask"
