@@ -217,7 +217,8 @@ room)` and reads the answer with `read_answer`. Outside a call of an editor even
 - Each answer starts with a header record: how many times the course, the document and the selection changed, and how
   many items there are in all.
 - `Gaps` uses the editor's own distances unless `rules_mm` gives four (flat reach, wall drop, tolerance, sample step),
-  each between 0.02 and 8 m.
+  each between 0.02 and 8 m. (A flat face's edge is closed only by a neighbour touching it, within 5 cm: the flat
+  reach no longer changes what is found.)
 - A document that the mode does not have is refused with -3.
 - A refused query gives the program a code and a line in the log: -4 outside an editor call, -6 over the quota, -7 for
   arguments that are not valid, -8 for what the editor has none of, -5 for an answer past a limit.

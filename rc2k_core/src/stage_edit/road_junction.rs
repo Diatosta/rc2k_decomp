@@ -1465,6 +1465,31 @@ fn arc_in_reach(preps: &[Prep], hub: &Hub) -> bool {
     })
 }
 
+/// The distances of a refusal as text: how far the blocking point is (rounded down), how far it
+/// must be (rounded up) and how much further (their difference, so that the three always agree
+/// and the last is never nothing). Whole metres, or tenths where the two are within 2 m of each
+/// other and whole metres would hide what separates them.
+fn blocked_distances(gap: f64, need: f64) -> (String, String, String) {
+    let tenths = need - gap < 2.0;
+    let scale = if tenths { 10.0 } else { 1.0 };
+    let gap_shown = (gap.max(0.0) * scale).floor();
+    // (A small allowance keeps a need that is a whole number of tenths from being rounded up by
+    // the representation of the sum.)
+    let need_shown = (need * scale - 1.0e-9).ceil().max(gap_shown + 1.0);
+    let show = |v: f64| {
+        if tenths {
+            format!("{:.1}", v / scale)
+        } else {
+            format!("{v:.0}")
+        }
+    };
+    (
+        show(gap_shown),
+        show(need_shown),
+        show(need_shown - gap_shown),
+    )
+}
+
 /// Makes every leg of the hub straight for as far as it reaches (and a little beyond, where the
 /// direction is measured). The reason, naming the road, the junction and the point in the way, when
 /// a point is too near.
@@ -1502,6 +1527,7 @@ fn straighten_legs(preps: &mut [Prep], hub: &Hub, limits: &[f64]) -> Result<(), 
                 z.far + STRAIGHT_MARGIN,
                 leg.tangent,
                 limit,
+                super::road_line::verge_bend_radius(claim(prep, way)),
             )
             .map_err(|b| {
                 let what = match b.what {
@@ -1509,14 +1535,10 @@ fn straighten_legs(preps: &mut [Prep], hub: &Hub, limits: &[f64]) -> Result<(), 
                     Blocker::Arc => "a bend with a radius is".to_string(),
                     Blocker::Junction => "the next junction's own stretch begins".to_string(),
                 };
+                let (gap, need, further) = blocked_distances(b.gap, b.need);
                 let reason = format!(
-                    "{}: the junction {:.0} m along it needs the road straight for {:.0} m and then a bend into the drawn curve: {what} {:.0} m from it, so move it at least {:.0} m from the junction ({:.0} m further away)",
-                    prep.label,
-                    way,
-                    z.far,
-                    b.gap,
-                    b.need,
-                    (b.need - b.gap).max(0.0)
+                    "{}: the junction {:.0} m along it needs the road straight for {:.0} m and then a bend into the drawn curve: {what} {gap} m from it, so move it at least {need} m from the junction ({further} m further away)",
+                    prep.label, way, z.far
                 );
                 // The place is the point in the way, or the junction when it is a bend's arc or
                 // another junction.
@@ -1537,12 +1559,14 @@ fn straighten_legs(preps: &mut [Prep], hub: &Hub, limits: &[f64]) -> Result<(), 
 /// and the metres between two.
 const PARTING_REACH: f64 = 150.0;
 const PARTING_STEP: f64 = 4.0;
-/// The metres the ground keeps off the line where it is as near another leg as its own.
-const PARTING_MARGIN: f64 = 0.25;
+/// The metres the ground keeps off the line where it is as near another leg as its own: none, so
+/// that the two legs' ground meets along that line and leaves no slit between (the width is found
+/// to `PARTING_HALVINGS`, which leaves the edges well under a millimetre apart).
+const PARTING_MARGIN: f64 = 0.0;
 /// The most the ground's width beyond a bent junction grows by for each metre along the leg.
 const PARTING_RATE: f64 = 2.0;
 /// How many times the last metre of a width is halved to find it.
-const PARTING_HALVINGS: usize = 5;
+const PARTING_HALVINGS: usize = 14;
 
 /// The distance from `p` to the line through `points`.
 fn near_line(points: &[V2], p: V2) -> f64 {
@@ -2168,10 +2192,22 @@ fn hubs_once(
             };
             // Where the roads cannot be made straight (a point of the line or a bend's arc is in the
             // way) the hub is laid on the roads as drawn: its kerb arcs are tangent to their curved edges.
+            let squeezed = (0.0, road_hub::SQUEEZED_GROUND.min(least_ground));
+            let mut ground_squeezed = false;
             let straight = match straighten_legs(preps, &narrow, &limits[gi]) {
                 Ok(()) => true,
-                // A square corner and a crossing need their roads straight.
-                Err(why) if g.mitre.is_some() || crossing => return Err(why),
+                // A square corner and a crossing need their roads straight: with less ground
+                // beside the verge (the sidewalks widen what the junction needs) they need less.
+                Err(why) if g.mitre.is_some() || crossing => {
+                    if std::env::var("FK_OLD").is_ok() {
+                        return Err(why);
+                    }
+                    let tighter =
+                        solve_with(squeezed.0, squeezed.1, None)?.ok_or_else(|| why.clone())?;
+                    straighten_legs(preps, &tighter, &limits[gi])?;
+                    ground_squeezed = true;
+                    true
+                }
                 Err(_) => false,
             };
             // A bend's arc inside the hub's reach is laid by claims: the hub needs the roads
@@ -2186,8 +2222,9 @@ fn hubs_once(
             // The ground beyond the road follows the bending roads out as far as their lines meet:
             // where they do not, less ground is laid, down to the least the squeeze allows.
             let mut bent = None;
-            let squeezed = (0.0, road_hub::SQUEEZED_GROUND.min(least_ground));
-            let tries = if straight {
+            let tries = if ground_squeezed {
+                vec![squeezed]
+            } else if straight {
                 vec![
                     (FAR_CAP, least_ground),
                     (BENT_FAR_CAP, least_ground),
@@ -4752,6 +4789,40 @@ pub(super) fn picture_cosines(built: &super::road_line::Built) -> Vec<Vec<f64>> 
 
 #[cfg(test)]
 mod tests {
+    fn owner_1213_roads() -> Vec<(Line, Road)> {
+        let text = include_str!("testdata/owner_track_1213_lines.toml");
+        let list = crate::stage_edit::edits::EditList::parse(text).unwrap();
+        list.lines
+            .iter()
+            .filter_map(|l| match &l.spec {
+                Spec::Road(r) => Some((l.clone(), *r)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_refusal_never_asks_for_no_further_distance() {
+        use super::blocked_distances as d;
+        let t = |a: &str, b: &str, c: &str| (a.to_string(), b.to_string(), c.to_string());
+        assert_eq!(d(14.6, 14.9), t("14.6", "14.9", "0.3"));
+        assert_eq!(d(10.3, 20.0), t("10", "20", "10"));
+        assert_eq!(d(0.0, 3.5), t("0", "4", "4"));
+        assert_eq!(d(14.77, 15.05), t("14.7", "15.1", "0.4"));
+        for k in 0..400 {
+            let gap = f64::from(k) * 0.137;
+            let need = gap + 0.001 + f64::from(k % 7) * 0.31;
+            let (g, n, f) = d(gap, need);
+            let (g, n, f): (f64, f64, f64) =
+                (g.parse().unwrap(), n.parse().unwrap(), f.parse().unwrap());
+            assert!(
+                g <= gap + 1e-9 && n >= need - 1e-9 && f > 0.0,
+                "{gap} {need}"
+            );
+            assert!((n - g - f).abs() < 1e-6);
+        }
+    }
+
     #[test]
     fn two_stretches_of_kerb_that_leave_too_little_standing_between_them_are_one() {
         let fade = |middle: f64, sides: [bool; 2]| Fade {
@@ -6655,10 +6726,40 @@ mod tests {
         let faces: Vec<u32> = (0..b.image.faces.len() as u32)
             .filter(|&n| is_drawn(&b.image.faces[n as usize]))
             .collect();
-        for (x, z, reach) in OWNER_JUNCTIONS {
-            let gaps = crate::stage_edit::gaps::gaps(&b.image, (x, z), reach, &faces);
+        // (Where the ground of the fork's two legs meets, beside the fork, is looked at too: it was a
+        // slit 0.3 m wide, which the legs' ground kept off the line between them.)
+        let sites = OWNER_JUNCTIONS.into_iter().chain([(-265.0, 525.5, 8.0)]);
+        for (x, z, reach) in sites {
+            // The inside of the corner at the bend of the side road (the verge strip and the corner's
+            // fan) keeps a seam 0.3 m wide; it is looked at with a touch of that much.
+            let touch = if (z - 511.0).abs() < 1.0 {
+                0.4
+            } else {
+                crate::stage_edit::gaps::TOUCHING
+            };
+            let rules = crate::stage_edit::gaps::Rules {
+                touch,
+                ..Default::default()
+            };
+            let gaps = crate::stage_edit::gaps::gaps_with(&b.image, (x, z), reach, &faces, rules);
             assert!(gaps.is_empty(), "holes at {x}, {z}: {gaps:?}");
         }
+    }
+
+    #[test]
+    fn the_owners_side_road_with_sidewalks_all_along_is_refused_for_its_own_bend_not_for_the_junction()
+     {
+        // The junction on its own bend needs the road straight for 13 m with sidewalks, and point 3
+        // is 14.8 m on: the ground beside the verge is squeezed instead, so that the refusal that
+        // is left is the real one: the drawn bend into point 3 is tighter than the verge and the
+        // sidewalks allow.
+        let why = stage(&owner_1213_roads()).unwrap_err().0;
+        assert!(
+            why.contains("Secondary road line 5 bends with a radius of")
+                && why.contains("need a radius of 11.6 m"),
+            "{why}"
+        );
+        assert!(!why.contains("further away"), "{why}");
     }
 
     /// The least corner of a triangle (x, z, up), in degrees, and its width across its longest

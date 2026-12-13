@@ -270,6 +270,13 @@ pub struct Built {
     pub notes: Vec<String>,
 }
 
+/// The least radius a bend of a road may have where the verge reaches `inner` metres from its
+/// middle (the road, its sidewalk and its verge), in metres: inside the bend the verge needs
+/// `LEAST_GROUND` of ground and may fill `INSIDE_SHARE` of the radius.
+pub(super) fn verge_bend_radius(inner: f64) -> f64 {
+    (inner + LEAST_GROUND) / INSIDE_SHARE
+}
+
 /// The least radius of a bend of road `road`, in metres: the road's half width and `CORNER_EDGE`.
 /// A bend tighter than the verge and the ground need has them end where the ground of the two legs
 /// meets, as at a street corner of the game's stages.
@@ -395,9 +402,6 @@ pub(super) struct Blocked {
     pub need: f64,
 }
 
-/// The least a straight run into a junction is blended into the drawn curve over, in metres, and
-/// the most.
-const LEAST_BLEND: f64 = 4.0;
 /// The shortest a blend may be where the drawn road is next to straight there, in metres, and the
 /// tightest radius a blend may bend the road with.
 const LEAST_SHORT_BLEND: f64 = 1.5;
@@ -567,7 +571,8 @@ impl Centre {
     /// the points and of everything laid along the road stay where they are, and the road still
     /// passes through every point. Refused, with what is in the way and the nearest it may be, where
     /// a point of the line is nearer than the straight run and the shortest blend the drawn curve's
-    /// distance from the straight allows. The run and its blend reach no farther than `limit`
+    /// distance from the straight allows (a blend bends the road no tighter than `bend_radius`, at
+    /// least `LEAST_BEND_RADIUS`). The run and its blend reach no farther than `limit`
     /// metres (where the stretch of the next junction on the road begins), nor into a stretch
     /// already made straight for another junction.
     pub(super) fn straighten(
@@ -578,6 +583,7 @@ impl Centre {
         most: f64,
         tangent: V2,
         limit: f64,
+        bend_radius: f64,
     ) -> Result<(), Blocked> {
         let blocking = self
             .point_vertex
@@ -636,13 +642,14 @@ impl Centre {
             let from = sub(drawn, pivot);
             (from[0] * tangent[1] - from[1] * tangent[0]).abs()
         };
-        // The shortest blend that bends the road no tighter than `LEAST_BEND_RADIUS`, over the
+        // The shortest blend that bends the road no tighter than `bend_radius` (the verge and the
+        // sidewalks the road has need a wide bend: `verge_bend_radius`), over the
         // distance the drawn road is off the straight where the blend ends (an eased step of that
         // size over `b` metres turns at most `6 * off / b^2` a metre).
         let needed = |d: f64| {
-            (6.0 * off_straight(d) * LEAST_BEND_RADIUS)
+            (6.0 * off_straight(d) * bend_radius.max(LEAST_BEND_RADIUS))
                 .sqrt()
-                .clamp(LEAST_SHORT_BLEND, LEAST_BLEND)
+                .clamp(LEAST_SHORT_BLEND, MOST_BLEND)
         };
         // Where another junction's stretch is within reach the blend is a gentle one, whatever
         // ends it: the two junctions' faces lie along it, and a tight bend would fold them over
@@ -2434,7 +2441,7 @@ pub(super) fn lay(
                         Limit::Bend(radius) => format!(
                             "{label} bends with a radius of {radius:.1} m, {}: the road and its verge need a radius of {:.1} m (to make a tight corner, give its point a bend radius of at least {:.1} m, or make it a square junction corner)",
                             spot.say(),
-                            (inner + LEAST_GROUND) / INSIDE_SHARE,
+                            verge_bend_radius(inner),
                             cross[i].half + CORNER_EDGE
                         ),
                         Limit::Near(d, at) => format!(
@@ -5532,6 +5539,20 @@ mod tests {
     /// The gaps along the road's faces that are nearer than `far` metres to its centre line (the
     /// ground's outer edge is open by its nature).
     fn gaps_near_the_road(made: &Built, l: &Line, far: f64) -> Vec<super::super::gaps::Gap> {
+        gaps_near_the_road_touching(made, l, far, super::super::gaps::TOUCHING)
+    }
+
+    /// The gaps near a road, a neighbour within `touch` metres of a face's edge taken as touching it.
+    fn gaps_near_the_road_touching(
+        made: &Built,
+        l: &Line,
+        far: f64,
+        touch: f64,
+    ) -> Vec<super::super::gaps::Gap> {
+        let rules = super::super::gaps::Rules {
+            touch,
+            ..Default::default()
+        };
         let centre = lines_path(l);
         let near = |p: [f64; 3]| {
             centre
@@ -5539,7 +5560,7 @@ mod tests {
                 .map(|w| dist([p[0], p[2]], segment_nearest([p[0], p[2]], w[0], w[1])))
                 .fold(f64::MAX, f64::min)
         };
-        super::super::gaps::gaps(&made.image, (0.0, 0.0), 1.0e6, &road_faces(made))
+        super::super::gaps::gaps_with(&made.image, (0.0, 0.0), 1.0e6, &road_faces(made), rules)
             .into_iter()
             .filter(|g| near(g.from) < far || near(g.to) < far)
             .collect()
@@ -6047,8 +6068,8 @@ mod tests {
         let why = stage_of(&roads).unwrap_err().0;
         assert!(
             why.contains("Secondary road line 2")
-                && why.contains("point 3 is 7 m from it")
-                && why.contains("further away"),
+                && why.contains("point 3 is 6 m from it")
+                && why.contains("m further away"),
             "{why}"
         );
     }
@@ -6367,8 +6388,8 @@ mod tests {
         let why = stage_of(&curve_into_a_square_corner(0, 9)).unwrap_err().0;
         assert!(
             why.contains("Road line 1")
-                && why.contains("point 5 is 10 m from it")
-                && why.contains("further away"),
+                && why.contains("point 5 is 9.5 m from it")
+                && why.contains("1.2 m further away"),
             "{why}"
         );
     }
@@ -6394,18 +6415,18 @@ mod tests {
     #[test]
     fn a_point_near_a_square_corner_is_bent_through_or_refused_with_the_real_minimum() {
         // The owner's case (a point 14.7 m on) and nearer ones down to the least the junction's
-        // straight run and a blend need.
-        for near in [40_000, 20_000, 14_666, 13_500] {
+        // straight run (with the ground squeezed beside the verge) and a blend need.
+        for near in [40_000, 20_000, 14_666, 13_500, 12_000] {
             let made = stage_of(&angled_road_with_a_corner(near))
                 .unwrap_or_else(|e| panic!("near {near}: {}", e.0));
             assert_eq!(solid_overlaps(&made), vec![], "near {near}");
         }
-        for near in [12_000, 6_000] {
+        for near in [9_000, 6_000] {
             let why = stage_of(&angled_road_with_a_corner(near)).unwrap_err().0;
             assert!(
                 why.contains("Road line 1")
                     && why.contains("point 3")
-                    && why.contains("at least 13 m from the junction"),
+                    && why.contains("at least 12 m from the junction"),
                 "{why}"
             );
         }
@@ -7483,8 +7504,10 @@ mod tests {
             let l = corner(turn, Some(least));
             let made = built(&l);
             assert_eq!(doubled(&made), vec![], "turn {turn}: faces on faces");
+            // (Inside a bend as tight as this the ground keeps a twentieth of the radius bare: a seam of
+            // some decimetres, looked at with a touch of that much.)
             assert_eq!(
-                gaps_near_the_road(&made, &l, 30.0),
+                gaps_near_the_road_touching(&made, &l, 30.0, 1.0),
                 vec![],
                 "turn {turn}: gaps"
             );

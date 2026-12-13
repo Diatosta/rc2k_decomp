@@ -902,7 +902,7 @@ mod tests {
             applied.pin,
             Pin {
                 bytes: 81936,
-                check: 3_213_413_734,
+                check: 1_264_543_572,
                 message: "Road line 1 built: the stage is made again, 480 m between the start line and the finish line, 60 checkpoints, 1 split(s); the stage's other 1 line(s) are applied again on the new ground (Ctrl+Z takes it back)".to_owned(),
             }
         );
