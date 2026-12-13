@@ -4,7 +4,6 @@
 //! (`queries`). The same rules as the interface's: every count, text, number and code is held to its
 //! limit (`rc2k_program::limits`) and refused with its reason, never clamped or skipped.
 
-pub mod codec;
 pub mod health;
 pub mod ops;
 pub mod overlay3;

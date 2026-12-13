@@ -47,9 +47,8 @@ a part that varies, the part is written between `<` and `>`.
 | `` mod.toml: programs: `<file>` is listed twice as <kind> `` | The same file is listed twice with one kind. |
 | `mod.toml: programs: a mod has one interface program` | Two `[[programs]]` have `kind = "interface"`. |
 | `` mod.toml: programs: `<file>`: a program's file ends with .wasm `` | The `file` of a program does not end with `.wasm`. |
-| `` mod.toml: programs: `<file>`: api <n> is not one this game runs (it runs 1..=2) `` | The `api` is not 1 or 2. See [Program API](Program-API). |
+| `` mod.toml: programs: `<file>`: api <n> is not the one this game runs (it runs 1) `` | The `api` is not 1. See [Program API](Program-API). |
 | `` mod.toml: programs: `<file>`: `kind` is `<kind>`, which is none of course_builder or interface `` | The `kind` is not one of the two. Left out, it is `course_builder`. |
-| `` mod.toml: programs: `<file>`: an interface program is built for api 2 or later `` | An `interface` program with `api = 1`. |
 | `` mod.toml: programs: `<file>`: `hud_inputs` has `<name>`, which is none of damage, speed, times, position or course `` | A name in `hud_inputs` is not one of these five. |
 | `` mod.toml: programs: `<file>`: only an interface program has `hud_inputs` `` | `hud_inputs` on a course builder. |
 | `` mod.toml: hud_pieces: `<id>`: <reason> `` | A `[[hud_pieces]]` entry is wrong: the id is not 1 to 32 lower-case letters, digits and `_ . : / -`, the name is empty or too long, `replaces` is not one of the game's pieces (the message lists them), `options` names something other than players, scale, x or y (`options: <name> is none of players, scale, x or y`), twice (`options: <name> is listed twice`) or nothing (`options: the list is empty (the piece needs a row)`). See [Program interface](Program-interface). |
@@ -58,7 +57,6 @@ a part that varies, the part is written between `<` and `>`.
 | `mod.toml: hud_pieces: the pieces are drawn by an interface program, which the mod has none of` | `[[hud_pieces]]` without an interface program in `[[programs]]`. |
 | `mod.toml: hud_pieces: the HUD page has room for 3 pieces and 12 rows; the mod lists <n> pieces of <r> rows` | More than 3 pieces, or more than 12 rows in all (each piece has up to 4: players, scale, x, y). |
 | `mod.toml: the mod's page has room for 12 rows; its <n> settings and the HUD row need <r>` | The mod's page holds 12 rows: one for the switch, one for each setting and one for the HUD pieces. |
-| `` mod.toml: legacy_import: `<from>`: <reason> `` | `[[legacy_import]]` is for the connected rally's old file only: `from` must be `var/<name>` of the game's short list, 1 to 64 `targets`, at most 2 files, none twice, and an interface program that reads it. |
 
 ## Texts in several languages
 

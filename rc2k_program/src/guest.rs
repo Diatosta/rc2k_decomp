@@ -134,7 +134,7 @@ pub fn read_file(path: &str) -> Result<Vec<u8>, Error> {
     Ok(bytes)
 }
 
-/// Asks the game a read-only question (API version 2): the answer's block, at most `room` bytes.
+/// Asks the game a read-only question: the answer's block, at most `room` bytes.
 /// `version` is the newest version of the topic's records this program understands.
 #[allow(
     unsafe_code,
@@ -167,7 +167,7 @@ pub fn query(
 
 /// How wide each of `texts` is when drawn in game font `font` (as a draw list names it), as the
 /// shares of the line's height the game measures (`TextWidthRecord::units` turns one into a width
-/// for a size): in the same order. Handlers of presentation events only (API version 2). Asks for
+/// for a size): in the same order. Handlers of presentation events only. Asks for
 /// a few texts at once: a call may make few queries.
 pub fn text_widths(font: u8, texts: &[&str]) -> Result<Vec<crate::query::TextWidthRecord>, Error> {
     use crate::query::{QueryArgs, TextWidthRecord, Topic};
@@ -195,7 +195,7 @@ pub fn text_widths(font: u8, texts: &[&str]) -> Result<Vec<crate::query::TextWid
     }
 }
 
-/// The value of a key of the mod's own store (API version 2, interface programs): `None` when
+/// The value of a key of the mod's own store: `None` when
 /// there is no such key. `room` bounds the value's length; the game's most is 16 KB.
 #[allow(
     unsafe_code,
@@ -215,7 +215,7 @@ pub fn store_get(key: &str, room: usize) -> Result<Option<Vec<u8>>, Error> {
     }
 }
 
-/// Sets a key of the mod's own store (API version 2, interface programs). The write stays only if
+/// Sets a key of the mod's own store. The write stays only if
 /// the handler it is made in ends well.
 #[allow(
     unsafe_code,
@@ -227,7 +227,7 @@ pub fn store_put(key: &str, value: &[u8]) -> Result<(), Error> {
     Error::count(answer).map(|_| ())
 }
 
-/// Takes a key out of the mod's own store (API version 2, interface programs).
+/// Takes a key out of the mod's own store.
 #[allow(
     unsafe_code,
     reason = "a call across the module's boundary, with a slice's own range"
@@ -484,14 +484,14 @@ macro_rules! __program_exports {
 macro_rules! program {
     ($init:path, $call:path) => {
         $crate::__program_exports!(
-            $crate::api::GUEST_API_VERSION,
+            $crate::api::API_VERSION,
             |out| $crate::guest::export_init($init, out),
             |handler, input, len, out| $crate::guest::export_call($call, handler, input, len, out)
         );
     };
 }
 
-/// The exports of an interface program (API 2: menus, pages and the HUD). `$init` is
+/// The exports of an interface program (menus, pages and the HUD). `$init` is
 /// `fn() -> Result<InitOut, Failure>` (what the program registers);
 /// `$call` is `fn(u32, &[u8]) -> Result<Vec<u8>, Failure>`: the handler number the program
 /// registered and the call's input block in, the output block out. The instance lives for the

@@ -80,28 +80,6 @@ fn read(mod_id: &str, template: &str, target: &str) -> Result<Option<String>, St
     read_mods_own(mod_id, template, target)
 }
 
-/// Whether a document of the target is already kept anywhere the mode would read it: a copy in the
-/// store, or a file of the mod with entries in it (an empty file the mod ships does not count).
-pub(super) fn holds_entries(
-    mod_id: &str,
-    template: &str,
-    target: &str,
-    spec: &ModeSpec,
-    schema: &Schema,
-    document: &str,
-) -> Result<bool, String> {
-    let relative = document_path(template, target).map_err(|e| e.to_string())?;
-    if !mod_is_folder(mod_id) && crate::mods::store::read(mod_id, &relative)?.is_some() {
-        return Ok(true);
-    }
-    match read_mods_own(mod_id, template, target)? {
-        None => Ok(false),
-        Some(text) => parse_text(schema, &spec.id, document, &text, &crate::mods::assets())
-            .map(|entries| !entries.is_empty())
-            .map_err(|e| format!("{}: {}", template.replace("{target}", target), e.0)),
-    }
-}
-
 /// Where the lines of the Lines tool are kept beside the document in a mod: the tool's lines
 /// (points and settings) and which entries of the document each made, so that a line is edited and
 /// applied again in a later session, replacing its own entries.

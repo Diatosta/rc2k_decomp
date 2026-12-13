@@ -74,7 +74,7 @@ sessions; the results page is only for the session's last rally.
 
 | File | Holds |
 | --- | --- |
-| `mods/career_test/mod.toml` | the manifest: one interface program, `api = 2`; its name and description are keys |
+| `mods/career_test/mod.toml` | the manifest: one interface program, `api = 1`; its name and description are keys |
 | `mods/career_test/lang/en.toml`, `pt.toml` | the program's words in English and Portuguese: the program sends `text:<key>` and the game puts the player's language in ([Mod texts](Mod-texts)) |
 | `tools/programs/career_test/src/rules.rs` | the arithmetic (prices, modifiers, prizes, places, repair costs, the service's prices per part and what a repair or "repair all" does with the money and time), pure, with tests |
 | `tools/programs/career_test/src/career.rs` | the career in the store: one key for each part (`career`, `money`, `car`, `ups`, `damage`, `last`, `races`, `wins`) |

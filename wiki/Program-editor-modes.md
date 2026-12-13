@@ -147,7 +147,6 @@ The editor's events are numbered 32 to 41 and are of the presentation class. The
 | Event | Code | Given | Answers |
 | --- | --- | --- | --- |
 | `editor.open` | 32 | `OpenIn`: the mode, the target, how many faces the course has | ops |
-| `editor.doc_parse` | 33 | `DocParseIn`: document, target, the text of an old file | the document's entries |
 | `editor.tool` | 35 | `ToolIn`: the tool and `ToolEvent` (Activate, Deactivate, Click, Confirm, Cancel) | ops |
 | `editor.command` | 36 | `CommandIn`: the command, the modifier bits, the entries chosen | ops |
 | `editor.menu_pick` | 37 | `MenuPickIn`: the command, the token of the popup item picked, the entries chosen | ops |
@@ -161,8 +160,6 @@ The editor's events are numbered 32 to 41 and are of the presentation class. The
 - A `ClickIn` holds the face under the cursor (hidden faces are not picked), a place in course units (the point of the
   face the click met, the ground point, or the corner place, by the tool's `PickMode`), the screen place in pixels and
   the modifier bits (`SHIFT`, `CTRL`, `ALT`).
-- `editor.doc_parse` is called for a mod's `legacy_import` only ([Documents on disk](#documents-on-disk)); the text it
-  is given is the old file's. A mode that has no `legacy_import` answers it with no entries.
 - Only `open`, `tool`, `command`, `menu_pick`, `translate` and `panel_event` may return ops. Panel pages are the
   widgets of [Program interface](Program-interface#pages), under the same limits.
 - `editor.translate` is called only for the bits of `host_edits` the mode takes (the edits: `Texture`, `Switches`,
@@ -260,7 +257,7 @@ windows and asked for again only when its validity (`valid_for`) is over. `edito
 | --- | --- | --- |
 | `editor.overlay` | 40 000 000 | 20 ms |
 | The other events (tools, commands, menus, panels) | 100 000 000 | 1000 ms |
-| `editor.doc_parse`, `editor.translate` | 400 000 000 | 2000 ms |
+| `editor.translate` | 400 000 000 | 2000 ms |
 
 A call that runs out of time (the game says so in milliseconds) is a failure. An overlay that runs out of *time* is
 not held against its handler: that frame's drawing is skipped (the one before stays) and the next frame asks again.
@@ -309,16 +306,6 @@ at = [6881280, 589824, 13369344]
 height = 2500
 colour = "blue"
 ```
-
-### Reading an old file once
-
-A mod may name an old file of the player's that it reads once: `[[legacy_import]]` in `mod.toml` with `from =
-"var/<name>"` and the `targets` it is read for (at most 2 files and 64 targets). The file must be one the game lists
-for this ([Mod manifest](Mod-manifest)), and the mod must have an interface program. The first time the editor opens
-one of the mod's modes the game reads the file (up to 4 MB), hands its text to the mode's handler as
-`editor.doc_parse` for each target, checks the entries that come back as it checks any document, keeps them as that
-target's document unless it already has entries, and notes in the store that the file was read. The program never sees
-a path.
 
 ## Opening a mode
 
@@ -438,7 +425,7 @@ game = ">= 0.1"
 
 [[programs]]
 file = "programs/markers.wasm"
-api = 2
+api = 1
 kind = "interface"
 
 # The course the editor mode "markers:course" opens on: the course of a stage of the game, made by
@@ -516,7 +503,7 @@ The program dispatches every editor event in one function (`answer`):
 match EditorCallIn::parse(input)? {
     EditorCallIn::Open(_) => vec![status("J is the Put tool, ...", false)],
     EditorCallIn::Tool(t) => tool(&t.tool, &t.event),
-    EditorCallIn::DocParse(_) | EditorCallIn::Translate(_) => Vec::new(),
+    EditorCallIn::Translate(_) => Vec::new(),
     EditorCallIn::Command(c) => /* at_corner, rename (a Popup), clear */,
     EditorCallIn::MenuPick(m) => rename_to(m.token, &m.entries),
     EditorCallIn::PanelEvent(e) => panel_event(e.token, e.value),

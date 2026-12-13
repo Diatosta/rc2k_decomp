@@ -139,9 +139,6 @@ pub mod interface {
     pub const IN_EDITOR_MENU_PICK: u16 = 0x0210;
     pub const IN_EDITOR_PANEL: u16 = 0x0211;
     pub const IN_EDITOR_PANEL_EVENT: u16 = 0x0212;
-    /// Input of `editor.doc_parse`, once: the document, the target and the text to read
-    /// (`editor::calls::DocParseIn`).
-    pub const IN_EDITOR_DOC_PARSE: u16 = 0x0213;
     /// Input of `hud.frame` (with the `course` input) and `debug.section`, once per timed place of
     /// the course, in order (`course::CoursePlace`).
     pub const IN_COURSE_PLACE: u16 = 0x0214;
@@ -201,8 +198,6 @@ pub mod interface {
     pub const OUT_EDITOR_MODE: u16 = 0x02A0;
     /// Output of the editor events that take ops, once per top-level op (`editor::ops`).
     pub const OUT_EDITOR_OP: u16 = 0x02A1;
-    /// Output of `editor.doc_parse`, once per entry, in the document's order.
-    pub const OUT_EDITOR_ENTRY: u16 = 0x02A2;
 
     /// Output of `debug.section`: the section's title, once; then a button and a mark each.
     pub const OUT_DEBUG_TITLE: u16 = 0x02B0;
@@ -220,7 +215,6 @@ pub mod interface {
     /// Every tag a program may output, by the reply it belongs to.
     pub const REGISTRATION_TAGS: &[u16] = &[OUT_REGISTER, OUT_EDITOR_MODE];
     pub const EDITOR_OPS_TAGS: &[u16] = &[OUT_EDITOR_OP];
-    pub const EDITOR_PARSE_TAGS: &[u16] = &[OUT_EDITOR_ENTRY];
     pub const EDITOR_OVERLAY_TAGS: &[u16] = &[
         OUT_OVERLAY_ORIGIN,
         OUT_OVERLAY_LINE,
@@ -355,7 +349,6 @@ mod tests {
             IN_EDITOR_MENU_PICK,
             IN_EDITOR_PANEL,
             IN_EDITOR_PANEL_EVENT,
-            IN_EDITOR_DOC_PARSE,
             IN_EDITOR_TRANSLATE,
         ];
         let mut outputs = Vec::new();
@@ -367,7 +360,6 @@ mod tests {
             DRAW_TAGS,
             DEBUG_TAGS,
             EDITOR_OPS_TAGS,
-            EDITOR_PARSE_TAGS,
             EDITOR_OVERLAY_TAGS,
         ] {
             outputs.extend_from_slice(set);

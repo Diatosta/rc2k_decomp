@@ -7,7 +7,7 @@ game = ">= 0.1"
 
 [[programs]]
 file = "programs/markers.wasm"
-api = 2
+api = 1
 kind = "interface"
 
 # The course the editor mode "markers:course" opens on: the course of a stage of the game, made by
