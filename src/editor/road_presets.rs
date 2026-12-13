@@ -369,6 +369,54 @@ fn picture_grid(ui: &Ui, presets: &[&RoadPreset]) -> Option<usize> {
     clicked
 }
 
+/// The ready-made, the player's and the mods' road looks as lists of pictures (a run is a run along a
+/// stream as well as along a road); the one clicked, if any. `id` keeps the lists apart from others
+/// on the panel.
+pub(super) fn looks_to_choose(ui: &Ui, editor: &mut Editor, id: &str) -> Option<RoadPreset> {
+    let _id = ui.push_id(id);
+    let mut panel = std::mem::take(&mut editor.lines.road_presets);
+    let mut chosen: Option<RoadPreset> = None;
+    let made = built_in();
+    ui.text_disabled("Ready-made");
+    {
+        let members: Vec<&RoadPreset> = made.iter().map(|b| &b.preset).collect();
+        let _id = ui.push_id("ready");
+        if let Some(at) = picture_grid(ui, &members) {
+            chosen = Some(members[at].clone());
+        }
+    }
+    let mine: Vec<RoadPreset> = panel.loaded().file.presets.clone();
+    if !mine.is_empty() {
+        ui.text_disabled("Yours");
+        let members: Vec<&RoadPreset> = mine.iter().collect();
+        let _id = ui.push_id("yours");
+        if let Some(at) = picture_grid(ui, &members) {
+            chosen = Some(members[at].clone());
+        }
+    }
+    editor.lines.road_presets = panel;
+    let shipped: Vec<(String, Vec<RoadPreset>)> = editor
+        .lines
+        .presets
+        .shipped
+        .get_or_insert_with(super::mod_presets::read_all)
+        .iter()
+        .filter_map(|s| match &s.result {
+            Ok(p) if !p.roads.is_empty() => Some((s.mod_id.clone(), p.roads.clone())),
+            _ => None,
+        })
+        .collect();
+    for (mod_id, members) in shipped {
+        ui.text_disabled(format!("From the mod {mod_id}"));
+        let refs: Vec<&RoadPreset> = members.iter().collect();
+        let _id = ui.push_id(format!("mod {mod_id}").as_str());
+        if let Some(at) = picture_grid(ui, &refs) {
+            chosen = Some(members[at].clone());
+        }
+    }
+    chosen
+}
+
 /// A preset made, kept and said, or why not.
 fn finish_save(panel: &mut RoadPanel, did: Result<(), String>) {
     match did {

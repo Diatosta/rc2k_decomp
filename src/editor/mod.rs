@@ -154,6 +154,8 @@ mod state;
 #[cfg(debug_ui)]
 mod status;
 #[cfg(debug_ui)]
+mod stream_looks;
+#[cfg(debug_ui)]
 mod texture_pick;
 #[cfg(debug_ui)]
 mod thumbs;

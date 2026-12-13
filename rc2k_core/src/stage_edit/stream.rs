@@ -29,8 +29,10 @@ use super::image::{CourseImage, FaceBytes, Point, UNIT};
 use super::lines::{Ground, Line, Made, follow_ground};
 use super::lines_cut::{Cell, cut_out, places_of};
 use super::look::{AddedFace, Look, switch};
+use super::placement;
 use super::road_ford::{BED_LIGHT, OPAQUE, WATER_LIGHT, smooth, water_look};
 use super::road_line::{FordSpan, TieRoad};
+use super::road_sections::RoadRun;
 use super::stream_bridge::{self, Bridge, Deck, Span};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -91,13 +93,75 @@ pub struct Stream {
     pub sink: i32,
     /// The water's picture (the picture over the water face; its kind turns it).
     pub water: Look,
-    /// The picture of the bed and the banks; none (texture 0) takes the picture of the ground each
-    /// lies on.
+    /// The picture of the bed; none (texture 0) takes the picture of the ground it lies on.
     pub bed: Look,
+    /// The picture of the banks; none (`None`) takes the bed's (what a stream made before the banks
+    /// had a picture of their own has), texture 0 the picture of the ground each lies on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub banks: Option<Look>,
+    /// The pictures of the water after its first (the look's own), laid in turn along the stream and
+    /// round again, as a road's run is (`RoadRun`).
+    #[serde(default, skip_serializing_if = "RoadRun::is_empty")]
+    pub water_run: RoadRun,
+    /// The same for the bed.
+    #[serde(default, skip_serializing_if = "RoadRun::is_empty")]
+    pub bed_run: RoadRun,
+    /// The same for the banks.
+    #[serde(default, skip_serializing_if = "RoadRun::is_empty")]
+    pub banks_run: RoadRun,
     /// Where the line passes under a road, a small bridge carries the road over the channel; none
     /// asks for a ford there (a road with neither refuses the stream).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bridge: Option<Bridge>,
+}
+
+/// Which of a stream's pictures a run of pictures is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StreamPart {
+    Water,
+    Bed,
+    Banks,
+}
+
+impl StreamPart {
+    pub const ALL: [StreamPart; 3] = [StreamPart::Water, StreamPart::Bed, StreamPart::Banks];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            StreamPart::Water => "water",
+            StreamPart::Bed => "bed",
+            StreamPart::Banks => "banks",
+        }
+    }
+}
+
+impl Stream {
+    /// The picture and run of `part`: the look and the pictures after its first.
+    pub fn part(&self, part: StreamPart) -> (Look, RoadRun) {
+        match part {
+            StreamPart::Water => (self.water, self.water_run),
+            StreamPart::Bed => (self.bed, self.bed_run),
+            StreamPart::Banks => (self.banks_look(), self.banks_run()),
+        }
+    }
+
+    /// `part` laid with `textures` in order along the stream (the first is the look's own picture,
+    /// the look's kind stays). Refused when there are none or too many. The banks have a picture of
+    /// their own from now on.
+    pub fn with_textures(mut self, part: StreamPart, textures: &[u16]) -> Result<Self, EditError> {
+        let (first, run) = RoadRun::of_textures(textures).map_err(EditError::new)?;
+        let (look, _) = self.part(part);
+        let look = Look {
+            texture: first,
+            ..look
+        };
+        match part {
+            StreamPart::Water => (self.water, self.water_run) = (look, run),
+            StreamPart::Bed => (self.bed, self.bed_run) = (look, run),
+            StreamPart::Banks => (self.banks, self.banks_run) = (Some(look), run),
+        }
+        Ok(self)
+    }
 }
 
 impl Default for Stream {
@@ -109,6 +173,10 @@ impl Default for Stream {
             sink: 300,
             water: Look::default(),
             bed: Look::default(),
+            banks: Some(Look::default()),
+            water_run: RoadRun::default(),
+            bed_run: RoadRun::default(),
+            banks_run: RoadRun::default(),
             bridge: None,
         }
     }
@@ -122,6 +190,16 @@ impl Stream {
         }
         if let Some(why) = self.bridge.and_then(|b| b.problem(label)) {
             return Some(why);
+        }
+        for (name, look, run) in [
+            ("bed", self.bed, self.bed_run),
+            ("banks", self.banks_look(), self.banks_run),
+        ] {
+            if look.texture == 0 && !run.is_empty() {
+                return Some(format!(
+                    "{label}: the {name} have a run of pictures but no first picture (choose one, or take the run away)"
+                ));
+            }
         }
         if let Some(why) = self.limit_problem(label) {
             return Some(why);
@@ -160,6 +238,20 @@ impl Stream {
             return Some(why);
         }
         None
+    }
+
+    /// The banks' picture: their own, or the bed's when they have none.
+    pub fn banks_look(&self) -> Look {
+        self.banks.unwrap_or(self.bed)
+    }
+
+    /// The banks' run: their own, or the bed's when the banks have no picture of their own.
+    pub fn banks_run(&self) -> RoadRun {
+        if self.banks.is_some() {
+            self.banks_run
+        } else {
+            self.bed_run
+        }
     }
 
     /// Half the width of the channel, water and banks, in metres.
@@ -548,7 +640,7 @@ fn lay_mouth(made: &mut Made, book: &mut Book<'_>, like: &FaceBytes, bridge: &Br
             .map_or(m.top, |p| f64::from(p[1]) / unit)
     };
     let mut at = |made: &mut Made, o: f64, y: f64| book.add(made, m.frame.place(o), y);
-    let top = m.top - UNDER_DECK;
+    let top = m.top;
     let arch_top = [at(made, -m.half, top), at(made, m.half, top)];
     // A wing's upper outer corner is the ground's own where it is as high as the road, else above it.
     let mut wing_top = m.edges;
@@ -566,14 +658,17 @@ fn lay_mouth(made: &mut Made, book: &mut Book<'_>, like: &FaceBytes, bridge: &Br
     } else {
         (7, true)
     };
-    let wall = |made: &mut Made, look: Look, tl: u32, bl: u32, tr: u32, br: u32| {
+    // `mirrored` lays the picture the other way round: the right wing's picture is the left wing's
+    // mirror image, so that the two sides of the mouth read alike about the arch.
+    let wall = |made: &mut Made, look: Look, tl: u32, bl: u32, tr: u32, br: u32, mirrored: bool| {
         let corners = if flip {
             [tr, br, tl, bl]
         } else {
             [tl, bl, tr, br]
         };
+        let order = if mirrored { kind_order ^ 1 } else { kind_order };
         let look = Look {
-            kind: (look.kind & !7) | kind_order,
+            kind: (look.kind & !7) | order,
             ..look.with_switches(switch::NO_DRIVE | switch::SOLID_WALL, 0)
         };
         push_face(made, look, like, corners, [m.light; 4], false);
@@ -586,6 +681,7 @@ fn lay_mouth(made: &mut Made, book: &mut Book<'_>, like: &FaceBytes, bridge: &Br
         m.edges[0],
         arch_top[0],
         water_left,
+        false,
     );
     wall(
         made,
@@ -594,6 +690,7 @@ fn lay_mouth(made: &mut Made, book: &mut Book<'_>, like: &FaceBytes, bridge: &Br
         water_left,
         arch_top[1],
         water_right,
+        false,
     );
     wall(
         made,
@@ -602,6 +699,7 @@ fn lay_mouth(made: &mut Made, book: &mut Book<'_>, like: &FaceBytes, bridge: &Br
         water_right,
         wing_top[1],
         m.edges[1],
+        true,
     );
 }
 
@@ -666,6 +764,30 @@ fn push_face(
                 [lit[0], lit[1], lit[2], lit[2]],
             ));
         }
+    }
+}
+
+/// `look` with the order that lays its picture with its right along `forward` and its down along
+/// `down` (on the ground, as nearly as the eight orders allow) on the face with `corners` (points
+/// the stretch has made). A face with no length or width keeps its look.
+fn laid_along(
+    made: &Made,
+    first: u32,
+    look: Look,
+    corners: [u32; 4],
+    forward: V2,
+    down: V2,
+) -> Look {
+    let point = |id: u32| made.points.get((id - first) as usize).copied();
+    let [Some(a), Some(b), Some(c), Some(d)] = corners.map(point) else {
+        return look;
+    };
+    match placement::order_for_directions([a, b, c, d], forward, down) {
+        Some(order) => Look {
+            kind: placement::kind_with_order(look.kind, order),
+            ..look
+        },
+        None => look,
     }
 }
 
@@ -752,13 +874,23 @@ fn lay_run(
         .get(under as usize)
         .ok_or_else(|| EditError::new(format!("{label}: the ground face {under} is not there")))?;
     let ground_look = Look::of(&like).with_switches(0, super::look::WALL_A | super::look::WALL_B);
-    let bed_look = if stream.bed.texture == 0 {
-        ground_look
-    } else {
-        stream.bed
+    // The picture of a cell of the stretch: the ground's own when the look has none, else the
+    // look's, the run's picture for the cell in turn (the first for the first cell, round again).
+    let picture = |look: Look, run: RoadRun, c: usize| -> Look {
+        if look.texture == 0 {
+            ground_look
+        } else {
+            Look {
+                texture: run.texture_at(look.texture, c),
+                ..look
+            }
+        }
     };
-    let wet_look = bed_look.with_switches(switch::WET, 0);
-    let water = water_look(stream.water);
+    let (banks_own, banks_run) = (stream.banks_look(), stream.banks_run());
+    let bed_run = stream.bed_run;
+    // A picture the player chose lies along the stream (`laid_along`); the ground's own is world
+    // mapped and has no turn.
+    let chosen = [stream.bed.texture != 0, banks_own.texture != 0];
     // The cross-sections' points: the water's edge and the bed's corner each side (right first).
     let mut rows: Vec<[u32; 4]> = Vec::with_capacity(n);
     for i in 0..n {
@@ -810,61 +942,103 @@ fn lay_run(
         let (here, next) = (shaded[c], shaded[c + 1]);
         // What lies under a road is not driven on.
         let covered = deck.cell_under(c);
-        let (wet_look, water, bed_look) = if covered {
-            let shut = |look: Look| look.with_switches(switch::NO_DRIVE, 0);
-            // The channel's sides under the road are the bridge's stone.
-            let sides = bridged.map_or(bed_look, |(_, b)| b.stone);
-            (shut(wet_look), shut(water), shut(sides))
-        } else if deck.cell_blocked(c) {
-            // Short of a mouth the channel is a wall: the car stops in it before the arch.
-            let wall = |look: Look| look.with_switches(switch::SOLID_WALL, 0);
-            (wall(wet_look), wall(water), wall(bed_look))
-        } else {
-            (wet_look, water, bed_look)
+        let bed_here = picture(stream.bed, bed_run, c);
+        let water_here = water_look(Look {
+            texture: stream.water_run.texture_at(stream.water.texture, c),
+            ..stream.water
+        });
+        let banks_here = picture(banks_own, banks_run, c);
+        let (wet_look, water, bank_look, bank_chosen) = {
+            let wet = bed_here.with_switches(switch::WET, 0);
+            if covered {
+                let shut = |look: Look| look.with_switches(switch::NO_DRIVE, 0);
+                // The channel's sides under the road are the bridge's stone.
+                let sides = bridged.map_or(banks_here, |(_, b)| b.stone);
+                (shut(wet), shut(water_here), shut(sides), true)
+            } else if deck.cell_blocked(c) {
+                // Short of a mouth the channel is a wall: the car stops in it before the arch.
+                let wall = |look: Look| look.with_switches(switch::SOLID_WALL, 0);
+                (wall(wet), wall(water_here), wall(banks_here), chosen[1])
+            } else {
+                (wet, water_here, banks_here, chosen[1])
+            }
+        };
+        // The picture lies along the stream, its right the way the line goes and its down toward the
+        // channel's middle (across the bed from the right), whichever way the corners are listed.
+        let forward = unit(sub(run[c + 1].at, run[c].at));
+        let across = run[c].across;
+        let inward = [[-across[0], -across[1]], across];
+        let lay = |made: &Made, look: Look, picked: bool, corners: [u32; 4], v: V2| {
+            if picked {
+                laid_along(made, book.first, look, corners, forward, v)
+            } else {
+                look
+            }
         };
         // Across the channel from the right: bank, side, bed, side, bank; the water over them.
         // Each strip is a quad of two cuts across the channel, laid in the order the game's faces run (the road builder's).
-        let strip = |made: &mut Made, look: Look, lo: [u32; 2], hi: [u32; 2], water: bool| {
-            let lights = if water {
+        let strip = |made: &mut Made, look: Look, lo: [u32; 2], hi: [u32; 2], v: Option<V2>| {
+            let corners = [hi[0], hi[1], lo[0], lo[1]];
+            let look = match v {
+                Some(v) => lay(made, look, chosen[0], corners, v),
+                None => look,
+            };
+            let lights = if v.is_none() {
                 [WATER_LIGHT; 4]
             } else {
                 [here, next, here, next]
             };
-            push_face(
-                made,
-                look,
-                &like,
-                [hi[0], hi[1], lo[0], lo[1]],
-                lights,
-                water,
-            );
+            push_face(made, look, &like, corners, lights, v.is_none());
         };
-        strip(made, wet_look, [a[1], b[1]], [a[0], b[0]], false);
-        strip(made, wet_look, [a[2], b[2]], [a[1], b[1]], false);
-        strip(made, wet_look, [a[3], b[3]], [a[2], b[2]], false);
+        strip(made, wet_look, [a[1], b[1]], [a[0], b[0]], Some(inward[0]));
+        strip(made, wet_look, [a[2], b[2]], [a[1], b[1]], Some(across));
+        strip(made, wet_look, [a[3], b[3]], [a[2], b[2]], Some(inward[1]));
         // Where the bed has come up to the water (the channel's tapering ends) there is no water to lay:
         // it would lie on the bed.
         if depth * open[c].max(open[c + 1]) >= LEAST_WATER {
-            strip(made, water, [a[3], b[3]], [a[0], b[0]], true);
+            strip(made, water, [a[3], b[3]], [a[0], b[0]], None);
         }
-        // The banks, each a fan over the outer edge's points from the water's edge (lit as the bed at
-        // the water's edge and as the ground at the outer edge).
+        // The banks, each a quad over the outer edge from the water's edge when the ground does not
+        // bend between the cross-sections, else a fan of triangles over the outer edge's points from
+        // the water's edge (lit as the bed at the water's edge and as the ground at the outer edge).
         let bank = |made: &mut Made, chain: &[u32], edge: [u32; 2], right_side: bool| {
             let last = chain.len() - 1;
-            let mut put = |corners: [u32; 3], lights: [u8; 3]| {
+            // The picture's down is toward the water.
+            let v = if right_side { inward[0] } else { inward[1] };
+            if last == 1 {
+                // Listed round the quad as the fan's triangles run (facing up the channel's slope).
+                let (corners, lights) = if right_side {
+                    (
+                        [edge[1], edge[0], chain[1], chain[0]],
+                        [next, here, own_light, own_light],
+                    )
+                } else {
+                    (
+                        [chain[1], chain[0], edge[1], edge[0]],
+                        [own_light, own_light, next, here],
+                    )
+                };
+                let look = lay(made, bank_look, bank_chosen, corners, v);
+                push_face(made, look, &like, corners, lights, false);
+                return;
+            }
+            let put = |made: &mut Made, corners: [u32; 3], lights: [u8; 3]| {
+                let quad = [corners[0], corners[1], corners[2], corners[2]];
+                let look = lay(made, bank_look, bank_chosen, quad, v);
                 push_face(
                     made,
-                    bed_look,
+                    look,
                     &like,
-                    [corners[0], corners[1], corners[2], corners[2]],
+                    quad,
                     [lights[0], lights[1], lights[2], lights[2]],
                     false,
                 );
             };
             if right_side {
-                put([edge[1], edge[0], chain[0]], [next, here, own_light]);
+                put(made, [edge[1], edge[0], chain[0]], [next, here, own_light]);
                 for k in 0..last {
                     put(
+                        made,
                         [chain[k], chain[k + 1], edge[1]],
                         [own_light, own_light, next],
                     );
@@ -872,11 +1046,16 @@ fn lay_run(
             } else {
                 for k in 0..last {
                     put(
+                        made,
                         [chain[k + 1], chain[k], edge[0]],
                         [own_light, own_light, here],
                     );
                 }
-                put([edge[0], edge[1], chain[last]], [here, next, own_light]);
+                put(
+                    made,
+                    [edge[0], edge[1], chain[last]],
+                    [here, next, own_light],
+                );
             }
         };
         bank(made, right, [a[0], b[0]], true);
@@ -910,7 +1089,7 @@ fn lay_run(
             };
             push_face(
                 made,
-                bed_look,
+                picture(stream.bed, bed_run, cell),
                 &like,
                 [corners[0], corners[1], corners[2], corners[2]],
                 [light; 4],
@@ -1508,16 +1687,12 @@ mod tests {
                 .collect();
             let high = ys.iter().copied().fold(f64::MIN, f64::max);
             let low = ys.iter().copied().fold(f64::MAX, f64::min);
-            // It stops just under the road's surface, so that no face of it is seen on the road.
+            // It reaches the road's surface and no further: no gap under the road, none of it on it.
             assert!(
-                (high - (top - UNDER_DECK)).abs() < 0.01,
+                (high - top).abs() < 0.001,
                 "the arch reaches the road: {high}"
             );
-            assert!(
-                ((high - low) - (1.5 - UNDER_DECK)).abs() < 0.01,
-                "headroom {}",
-                high - low
-            );
+            assert!(((high - low) - 1.5).abs() < 0.01, "headroom {}", high - low);
             let zs: Vec<f64> = corners
                 .iter()
                 .map(|p| f64::from(p[2]) / f64::from(UNIT))
@@ -1612,6 +1787,148 @@ mod tests {
             .unwrap_err()
             .0;
         assert!(why.contains("each side of the road"), "{why}");
+    }
+
+    /// The texture of each face of `made` that is none of the water's (the water is a second picture).
+    fn dry_textures(made: &Made) -> Vec<u16> {
+        made.faces
+            .iter()
+            .filter(|f| f.look.texture != 0)
+            .map(|f| f.look.texture)
+            .collect()
+    }
+
+    #[test]
+    fn the_bed_and_the_banks_have_pictures_of_their_own_each_with_a_run_along_the_stream() {
+        let image = grid(12);
+        let mut line = stream_line(&[(5.0, 60.0), (115.0, 60.0)]);
+        let mut stream = settings(&line);
+        stream.bed = Look {
+            texture: 15,
+            ..Look::default()
+        };
+        stream.banks = Some(Look {
+            texture: 17,
+            ..Look::default()
+        });
+        stream.banks_run = RoadRun::new(&[18, 19]).unwrap();
+        stream.bed_run = RoadRun::new(&[16]).unwrap();
+        line.spec = Spec::Stream(stream);
+        assert_eq!(stream.problem(&line.label()), None);
+        let made = lay(&image, &line, &[]).unwrap();
+        let used = dry_textures(&made);
+        for t in [15, 16, 17, 18, 19] {
+            assert!(used.contains(&t), "texture {t} is not laid: {used:?}");
+        }
+        // Each is laid round again: the bed's two pictures alternate cell by cell.
+        let bed: Vec<u16> = made
+            .faces
+            .iter()
+            .filter(|f| matches!(f.look.texture, 15 | 16))
+            .map(|f| f.look.texture)
+            .collect();
+        assert!(bed.windows(2).any(|w| w[0] != w[1]));
+        // The banks keep the bed's picture out and the bed the banks'.
+        let after = applied(&image, &made);
+        for f in &made.faces {
+            let corners = after.corners(&f.to_bytes());
+            let flat_bank = f.look.texture >= 17;
+            let low = corners
+                .iter()
+                .map(|p| f64::from(p[1]) / f64::from(UNIT))
+                .fold(f64::MAX, f64::min);
+            if flat_bank {
+                assert!(low > GROUND - 0.9, "a bank picture lies on the bed: {low}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_picture_chosen_for_the_bed_or_banks_lies_along_the_stream_not_across_it() {
+        let image = grid(12);
+        let mut line = stream_line(&[(5.0, 60.0), (115.0, 60.0)]);
+        let mut stream = settings(&line);
+        stream.bed = Look {
+            texture: 15,
+            kind: 3,
+            ..Look::default()
+        };
+        stream.banks = Some(Look {
+            texture: 17,
+            kind: 5,
+            ..Look::default()
+        });
+        line.spec = Spec::Stream(stream);
+        let made = lay(&image, &line, &[]).unwrap();
+        let after = applied(&image, &made);
+        let mut checked = 0;
+        for f in made
+            .faces
+            .iter()
+            .filter(|f| matches!(f.look.texture, 15 | 17))
+        {
+            let bytes = f.to_bytes();
+            let c = after.corners(&bytes);
+            let quad = [c[0], c[1], c[2], *c.get(3).unwrap_or(&c[2])];
+            let Some((u, _)) = placement::directions_of(Look::of(&bytes).kind & 7, quad) else {
+                continue;
+            };
+            // The stream runs along x: the picture's right is along it, on both sides.
+            assert!(
+                u[0].abs() > 0.7,
+                "a picture lies across: {u:?} {:?}",
+                f.look
+            );
+            checked += 1;
+        }
+        assert!(checked > 10, "{checked}");
+    }
+
+    #[test]
+    fn a_stream_made_before_the_banks_had_a_picture_gives_them_the_beds_and_reads_back() {
+        let image = grid(12);
+        let mut line = stream_line(&[(5.0, 60.0), (115.0, 60.0)]);
+        let mut stream = settings(&line);
+        stream.bed = Look {
+            texture: 15,
+            ..Look::default()
+        };
+        stream.banks = None;
+        line.spec = Spec::Stream(stream);
+        let text = toml::to_string(&super::super::lines::LineText::of(&line)).unwrap();
+        assert!(!text.contains("banks"), "{text}");
+        let again: super::super::lines::LineText = toml::from_str(&text).unwrap();
+        assert_eq!(again.spec, line.spec);
+        assert_eq!(stream.banks_look().texture, 15);
+        let made = lay(&image, &line, &[]).unwrap();
+        // (The ground's own pieces, cut by the channel, keep the test ground's texture 7.)
+        assert!(dry_textures(&made).iter().all(|&t| t == 15 || t == 7));
+        assert!(dry_textures(&made).contains(&15));
+    }
+
+    #[test]
+    fn a_run_needs_its_first_picture_and_laid_textures_make_the_part_s_run() {
+        let mut stream = Stream {
+            water: water(),
+            ..Stream::default()
+        };
+        stream.bed_run = RoadRun::new(&[3]).unwrap();
+        assert!(
+            stream
+                .problem("Stream 1")
+                .unwrap()
+                .contains("first picture")
+        );
+        let laid = Stream::default()
+            .with_textures(StreamPart::Banks, &[4, 5, 6])
+            .unwrap();
+        assert_eq!(laid.banks.map(|l| l.texture), Some(4));
+        assert_eq!(laid.banks_run.more(), &[5, 6]);
+        assert!(
+            Stream::default()
+                .with_textures(StreamPart::Water, &[])
+                .is_err()
+        );
     }
 
     #[test]
