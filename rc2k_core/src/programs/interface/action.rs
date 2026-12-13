@@ -305,6 +305,21 @@ mod tests {
     }
 
     #[test]
+    fn the_service_may_show_a_page_and_only_a_page_may_repair_parts_of_the_14() {
+        assert!(decode_action(&bytes(&Action::OpenPage(2)), Event::RallyService).is_ok());
+        assert!(decode_action(&bytes(&Action::ClosePage), Event::RallyService).is_err());
+        let repair = Action::RepairParts(0b11_1111_1111_1111);
+        assert_eq!(
+            decode_action(&bytes(&repair), Event::PageEvent),
+            Ok(repair.clone())
+        );
+        assert!(decode_action(&bytes(&repair), Event::RallyService).is_err());
+        assert!(decode_action(&bytes(&repair), Event::StageFinished).is_err());
+        let past = Action::RepairParts(1 << 14);
+        assert!(decode_action(&bytes(&past), Event::PageEvent).is_err());
+    }
+
+    #[test]
     fn events_without_verbs_and_missing_picks_are_refused() {
         assert!(decode_action(&bytes(&Action::Nothing), Event::HudFrame).is_err());
         assert!(decode_action(&bytes(&Action::Nothing), Event::MenuEntries).is_err());
