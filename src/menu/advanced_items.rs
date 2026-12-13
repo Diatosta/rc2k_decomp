@@ -291,6 +291,35 @@ pub(super) fn open_page(o: Owners<'static>, mod_id: &str, mod_name: &str, page: 
     )
 }
 
+/// The pages of the mod's program opened as the service of its rally, from page `page`, over the
+/// page the rally was started from (which is put back when they end). False: the program gave no
+/// page.
+pub(super) fn open_service_page(
+    o: Owners<'static>,
+    mod_id: &str,
+    mod_name: &str,
+    page: u32,
+) -> bool {
+    open(o, false);
+    set_title(o, rc2k_core::strings::own::id::BLANK);
+    crate::menu::program_page::open(
+        o,
+        mod_id,
+        mod_name,
+        page,
+        crate::menu::program_page::Origin::Service,
+    )
+}
+
+/// What `f` runs with the page's keys: the rally the page started is running, and the screens `f`
+/// shows are the page's own again.
+pub(super) fn with_own_keys<T>(f: impl FnOnce() -> T) -> T {
+    let handed = HANDED_OVER.swap(0, Ordering::Relaxed);
+    let result = f();
+    HANDED_OVER.store(handed, Ordering::Relaxed);
+    result
+}
+
 /// What the page shows and what the game and the files have been given so far.
 struct State {
     shown: Values,

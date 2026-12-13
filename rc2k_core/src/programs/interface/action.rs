@@ -57,6 +57,14 @@ pub fn decode_action(bytes: &[u8], event: Event) -> Result<Action, Refusal> {
 fn check_action(action: &Action) -> Result<(), Refusal> {
     match action {
         Action::Nothing | Action::OpenPage(_) | Action::ClosePage | Action::OpenModSettings => {}
+        Action::RepairParts(parts) => {
+            if *parts >> rc2k_program::limits::SERVICE_PARTS != 0 {
+                return Err(Refusal::new(format!(
+                    "repairs the parts {parts:#b}, of which there are {}",
+                    rc2k_program::limits::SERVICE_PARTS
+                )));
+            }
+        }
         Action::ShowMessage { text, .. } => {
             check_text("message", text, MAX_MESSAGE_CHARS, true, false)?;
         }

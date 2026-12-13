@@ -84,6 +84,9 @@ pub const HUD_FUEL_PER_CALL: u64 = 400_000;
 pub const MAX_HUD_CARS: usize = 8;
 /// The damage gauges of a car, and the wheels.
 pub const DAMAGE_GAUGES: usize = 51;
+/// The parts of a car the service repairs one by one: engine, body, exhaust, electrics, turbo,
+/// lights, cooling, steering, clutch, suspension, differential, brakes, gearbox, tyres.
+pub const SERVICE_PARTS: usize = 14;
 pub const WHEELS: usize = 4;
 /// The most split times of a car in a record.
 pub const MAX_SPLITS: usize = 64;

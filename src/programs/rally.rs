@@ -10,6 +10,10 @@ use crate::menu::standings::player;
 use crate::owners::Owners;
 use crate::system::owner::System;
 use rc2k_core::programs::race_setup::rival_times;
+use rc2k_core::service::repairs::seconds_available;
+use rc2k_program::limits::SERVICE_PARTS;
+use rc2k_program::results::{ServiceIn, ServicePart};
+use std::sync::Mutex;
 
 /// The rally's field made the championship's drivers: the first of them, one for each rival, in
 /// the player's class with the rival's car, and the table ended after them. What they replace is
@@ -99,6 +103,108 @@ pub(crate) fn set_times(
         driver.time = time;
     }
     Ok(())
+}
+
+fn log(text: &str) {
+    crate::program_log::log(&format!("mods: rally service: {text}"));
+}
+
+/// Who did the service between two stages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Service {
+    /// The game's own service area is to be shown: the program has no `rally.service` handler.
+    Game,
+    /// The program of the rally did it (its pages, or no service at all).
+    Program,
+}
+
+/// The mod whose pages are the service that is open, which may repair the car.
+static SERVICING: Mutex<Option<String>> = Mutex::new(None);
+
+fn servicing() -> std::sync::MutexGuard<'static, Option<String>> {
+    SERVICING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The service between two stages of a program's rally, after the game has worked out what each
+/// part would take (`driver_stats`): a program that has a `rally.service` handler is given the
+/// car's parts and the time the service allows and answers with the page to show (or none:
+/// no service); until the pages end it may repair parts (`repair_part`). A program without the
+/// handler leaves the game's service area to be shown.
+pub(crate) fn service(
+    o: Owners<'static>,
+    player: crate::menu::standings::PlayerCell,
+) -> Result<Service, Refused> {
+    use rc2k_core::programs::interface::reply::Decoded;
+    use rc2k_program::action::Action;
+    use rc2k_program::event::Event;
+    let (Some(owner), Some(progress)) = (
+        super::race_setup::rally_owner(),
+        super::race_setup::rally_progress(),
+    ) else {
+        return Ok(Service::Game);
+    };
+    let times = o.data.service.repair_times.get();
+    let car = player.get();
+    let parts = std::array::from_fn(|k| ServicePart {
+        damage: car.damage[k],
+        seconds: times[k],
+    });
+    let minutes = o.menus.screens.event.read().service.minutes;
+    let input = ServiceIn {
+        token: super::race_setup::rally_token(),
+        stage: u8::try_from(progress.finished).unwrap_or(u8::MAX),
+        stages: u8::try_from(progress.stages).unwrap_or(u8::MAX),
+        seconds_available: seconds_available(minutes),
+        parts,
+    }
+    .block()
+    .map_err(|_| BadInput("the service's input does not fit a block"))?;
+    let answer = super::race_events::ask_owner(o, Event::RallyService, &owner, &input);
+    match answer {
+        super::interface::CallResult::NoHandler => Ok(Service::Game),
+        super::interface::CallResult::Reply(Decoded::Action(Action::OpenPage(page))) => {
+            let name = super::menus::programs_in_force()
+                .into_iter()
+                .find_map(|(id, name)| (id == owner).then_some(name))
+                .unwrap_or_else(|| owner.clone());
+            *servicing() = Some(owner.clone());
+            let ran = crate::menu::advanced_loop::run_service_page(o, &owner, &name, page);
+            *servicing() = None;
+            ran?;
+            Ok(Service::Program)
+        }
+        // No page: no service; a program that was stopped or whose answer was refused has been
+        // told off already, and its rally goes on without one.
+        _ => Ok(Service::Program),
+    }
+}
+
+/// The program `mod_id` repairs the parts of the player's car in `parts` (a bit for each), from a
+/// page of the service it was asked for. A program that is not at its own service is refused for it.
+pub(crate) fn repair_parts(o: Owners<'static>, mod_id: &str, parts: u16) {
+    if servicing().as_deref() != Some(mod_id) {
+        let why = "asked to repair parts, which only a page of its rally's service may";
+        super::session::refuse(mod_id, why);
+        return;
+    }
+    let mut repaired = Ok(());
+    player(&o.data.slots, 0).update(|p| {
+        for part in (0..SERVICE_PARTS).filter(|part| parts >> part & 1 == 1) {
+            repaired = repaired.and_then(|()| p.repair_service_part(part));
+        }
+    });
+    match repaired {
+        Ok(()) => log(&format!(
+            "{mod_id}: repaired parts {parts:#b}, the damage now {:?}",
+            player(&o.data.slots, 0).get().damage
+        )),
+        Err(e) => super::session::refuse(
+            mod_id,
+            &format!("asked to repair parts {parts:#b}: {}", e.0),
+        ),
+    }
 }
 
 /// The rally is over: the programs are told how it ended, by the player's total against the

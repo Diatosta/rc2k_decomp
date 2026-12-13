@@ -32,13 +32,24 @@ a fact: the moves pass it by, and a button or a list row that cannot be used is 
 3. **Events**: five whole rallies (the first five of the game's, every stage of each), each with an
    entry fee, 300 and 200 more at each, rivals that are 3 at the first, one more at each, and a skill that rises 15 at
    each (20 to 80). Raising the fee, the skill and the prize makes a calendar. The fee is paid when the rally's first stage
-   starts. The game runs the rally: the stages in order, the **service** between them (the championship's own: the player
-   repairs the car within the time it gives, so the program charges nothing for it), the stage results of the player and the
+   starts. The game runs the rally: the stages in order, the **service** between them (a page of the program's own, below:
+   not the game's service area), the stage results of the player and the
    rivals and the standings after each stage, and the end at the rally's own final standings (no season championship pages).
 4. After the rally: the **prize** by the final place the game ranked the player at (five fees for a win, then three, two, one, none), the damage the car ended
    with kept for the next rally (it is the next rally's start state), and the page's lines (**Money**,
    **Condition**: what the repairs would cost, **Last race**). **Repair the car** (the body gauges) and **New tyres** are
    paid from the money and clear that part of the damage.
+   **The service between the stages** is the program's repair page (`rally.service`, [Interface programs](Program-interface#a-whole-rally)):
+   one row for each part of the car that has damage (engine, body, exhaust, electrics, turbo, lights, cooling, steering,
+   clutch, suspension, differential, brakes, gearbox, tyres), with its damage, the time the game's service area would take for it
+   and its price, the money and the time left shown above. **Enter** on a row repairs that part, **Repair all that fit** the most
+   damaged first as far as the money and the time go; a row that does not fit the money or the time is grey with the reason
+   ("not enough money", "not enough time"), and a repair never goes past either. The time is the game's own service time (the
+   figure the service area calls time available, from the rally's service record), without its overrun penalty. The car
+   leaves for the next stage with the parts repaired. The price of a part is its damage points times the part's price per point,
+   the table `REPAIR_PRICE_PER_POINT` in `tools/programs/career_test/src/rules.rs` (engine 6, body 4, exhaust 2, electrics 3,
+   turbo 5, lights 1, cooling 3, steering 2, clutch 4, suspension 3, differential 5, brakes 3, gearbox 6, tyres 3): change a
+   figure and build the program ([Mod programs](Program-interface)).
 5. **Continue**: nothing to do; the store is read again when the page opens, so the career is where it was left.
    **Start a new career** asks first, and then clears the store.
 
@@ -55,7 +66,7 @@ sessions; the results page is only for the session's last rally.
 | --- | --- |
 | `mods/career_test/mod.toml` | the manifest: one interface program, `api = 2`; its name and description are keys |
 | `mods/career_test/lang/en.toml`, `pt.toml` | the program's words in English and Portuguese: the program sends `text:<key>` and the game puts the player's language in ([Mod texts](Mod-texts)) |
-| `tools/programs/career_test/src/rules.rs` | the arithmetic (prices, modifiers, prizes, places, repair costs), pure, with tests |
+| `tools/programs/career_test/src/rules.rs` | the arithmetic (prices, modifiers, prizes, places, repair costs, the service's prices per part and what a repair or "repair all" does with the money and time), pure, with tests |
 | `tools/programs/career_test/src/career.rs` | the career in the store: one key for each part (`career`, `money`, `car`, `ups`, `damage`, `last`, `races`, `wins`) |
 | `tools/programs/career_test/src/program.rs` | the entry, the pages, what a change on a page does, `StartRace` of a rally, the race events |
 | `tools/programs/career_test/build.sh` | builds `mods/career_test/programs/career_test.wasm` (the game's pinned toolchain) |

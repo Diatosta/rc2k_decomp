@@ -99,6 +99,79 @@ pub fn tyres_renewed(damage: &[u32]) -> Vec<u32> {
     renewed
 }
 
+/// The parts the service repairs, in the order the game tells them in: engine, body, exhaust,
+/// electrics, turbo, lights, cooling, steering, clutch, suspension, differential, brakes, gearbox,
+/// tyres.
+pub const PARTS: usize = 14;
+
+/// What repairing a part costs for each point of its damage (0 to 100), by part. A mod's own
+/// prices: change a figure and the repair page charges it.
+pub const REPAIR_PRICE_PER_POINT: [i64; PARTS] = [6, 4, 2, 3, 5, 1, 3, 2, 4, 3, 5, 3, 6, 3];
+
+/// What repairing `part` at `damage` costs (damage past 100 is not charged past 100).
+pub fn part_price(part: usize, damage: u32) -> i64 {
+    REPAIR_PRICE_PER_POINT.get(part).copied().unwrap_or(0) * i64::from(damage.min(100))
+}
+
+/// A part at the service: its damage and the seconds the game's service area would take to repair it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Part {
+    pub damage: u32,
+    pub seconds: u32,
+}
+
+/// Why a repair is not done.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotRepaired {
+    /// The part has no damage.
+    Sound,
+    NoMoney,
+    NoTime,
+}
+
+/// What repairing `part` costs when the player has `money` and `seconds_left` of the service's
+/// time: its price, or why not.
+pub fn repair_check(
+    part: usize,
+    parts: &[Part; PARTS],
+    money: i64,
+    seconds_left: u32,
+) -> Result<i64, NotRepaired> {
+    let at = parts
+        .get(part)
+        .filter(|p| p.damage > 0)
+        .ok_or(NotRepaired::Sound)?;
+    let price = part_price(part, at.damage);
+    if price > money {
+        Err(NotRepaired::NoMoney)
+    } else if at.seconds > seconds_left {
+        Err(NotRepaired::NoTime)
+    } else {
+        Ok(price)
+    }
+}
+
+/// The parts "repair all" does: the most damaged first, each one that still fits the money and the
+/// time left. The parts' mask (a bit for each), the price and the seconds.
+pub fn plan_all(parts: &[Part; PARTS], money: i64, seconds_left: u32) -> (u16, i64, u32) {
+    let mut order: Vec<usize> = (0..PARTS).filter(|&k| parts[k].damage > 0).collect();
+    order.sort_by_key(|&k| std::cmp::Reverse(parts[k].damage));
+    let (mut mask, mut spent, mut used) = (0u16, 0i64, 0u32);
+    for k in order {
+        if let Ok(price) = repair_check(k, parts, money - spent, seconds_left - used) {
+            mask |= 1 << k;
+            spent += price;
+            used += parts[k].seconds;
+        }
+    }
+    (mask, spent, used)
+}
+
+/// A number of seconds as `m:ss`.
+pub fn seconds_clock(seconds: u32) -> String {
+    format!("{}:{:02}", seconds / 60, seconds % 60)
+}
+
 /// A time as `m:ss.t`.
 pub fn clock(ms: u32) -> String {
     format!("{}:{:02}.{}", ms / 60_000, ms / 1000 % 60, ms / 100 % 10)
@@ -194,8 +267,48 @@ mod tests {
         assert_eq!(repair_costs(&[1000]), (100, 0));
     }
 
+    fn parts(damaged: &[(usize, u32, u32)]) -> [Part; PARTS] {
+        let mut parts = [Part::default(); PARTS];
+        for &(k, damage, seconds) in damaged {
+            parts[k] = Part { damage, seconds };
+        }
+        parts
+    }
+
+    #[test]
+    fn a_part_is_repaired_for_its_price_by_its_damage_if_money_and_time_allow() {
+        let p = parts(&[(0, 40, 300), (3, 10, 100), (13, 100, 600)]);
+        assert_eq!(part_price(0, 40), 240);
+        assert_eq!(part_price(0, 500), 600);
+        assert_eq!(repair_check(0, &p, 240, 300), Ok(240));
+        assert_eq!(repair_check(0, &p, 239, 300), Err(NotRepaired::NoMoney));
+        assert_eq!(repair_check(0, &p, 1000, 299), Err(NotRepaired::NoTime));
+        assert_eq!(repair_check(1, &p, 1000, 999), Err(NotRepaired::Sound));
+        assert_eq!(repair_check(PARTS, &p, 1000, 999), Err(NotRepaired::Sound));
+        // The money is looked at first: a part that costs too much says so, not the time.
+        assert_eq!(repair_check(13, &p, 10, 0), Err(NotRepaired::NoMoney));
+    }
+
+    #[test]
+    fn repair_all_takes_the_worst_first_and_what_still_fits() {
+        let p = parts(&[(0, 40, 300), (3, 10, 100), (13, 100, 600)]);
+        // Everything fits.
+        assert_eq!(
+            plan_all(&p, 10_000, 1000),
+            (0b10_0000_0000_1001, 300 + 240 + 30, 1000)
+        );
+        // Time for the tyres (600) and the electrics (100) but not the engine (300) after the tyres.
+        assert_eq!(plan_all(&p, 10_000, 700), (0b10_0000_0000_1000, 330, 700));
+        // Money for the engine and the electrics only.
+        assert_eq!(plan_all(&p, 280, 1000), (0b1001, 270, 400));
+        assert_eq!(plan_all(&p, 0, 1000).0, 0);
+        assert_eq!(plan_all(&parts(&[]), 100, 100).0, 0);
+    }
+
     #[test]
     fn times_and_words() {
+        assert_eq!(seconds_clock(2400), "40:00");
+        assert_eq!(seconds_clock(75), "1:15");
         assert_eq!(clock(192_400), "3:12.4");
         assert_eq!(clock(5_000), "0:05.0");
         assert_eq!(ordinal(1), "1st");

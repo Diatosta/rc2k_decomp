@@ -99,6 +99,7 @@ in an output is refused.
 | `stage.finished` | 19 | presentation | none or `Param::AllRaces` | after every race, each stage of a championship or of a program's whole rally included |
 | `race.finished` | 20 | presentation | none or `Param::AllRaces` | after a race that is the whole event (single stage, time trial, arcade level) |
 | `rally.finished` | 21 | presentation | none or `Param::AllRaces` | when a championship's finish is run, and when a whole rally a program started is over (finished, left or retired from) |
+| `rally.service` | 23 | presentation | none | at the service between two stages of a whole rally the program started, after the game has worked out the repair times; only the program of that rally is asked ([A whole rally](#a-whole-rally)) |
 | `course.build` | 64 | play | none | when a race or the editor builds a course |
 
 What each is given and what it answers:
@@ -113,6 +114,7 @@ What each is given and what it answers:
 | `debug.section` | `CourseIn` (the timed places, no cars) | a `DebugSection` |
 | `stage.finished`, `race.finished`, `rally.finished` | `ResultsIn`: the race's `RaceResults` (below) | an optional verb (notices) |
 | `race.started` | `StartedIn { token, stage, stages }` | nothing |
+| `rally.service` | `ServiceIn { token, stage, stages, seconds_available, parts }`: the 14 parts' `ServicePart { damage, seconds }` | `OpenPage(n)` for the service page, or `Nothing` for no service (notices) |
 | `course.build` | the build's input | a course |
 
 `course.build` belongs to the other kind of program, the course builder
@@ -169,6 +171,7 @@ A pick (`menu.pick`, `page.event`) answers with one verb. The closed list:
 | `SetOwnSetting { name, value }` | Yes. |
 | `StartRace(spec)` | In part: a rally by its id, in the single rally or the time trial, with the cars named, a start state, modifiers and opponents (below). |
 | `OpenEditor { mode, target }` | Yes, in builds that have the stage editor (below). |
+| `RepairParts(mask)` | From `page.event`, on a page opened by `rally.service`: the parts of the car whose bit is set (bit `n` is part `n` of the 14, below) are repaired as the game's service repairs them (damage and wear gone, the state bits of the tyres or the body back). Anywhere else the program is stopped ("asked to repair parts, which only a page of its rally's service may"); a bit past the 14th is refused. |
 
 What the game refuses (the verb is not carried out, a line goes to the log and the program is stopped with a notice):
 
@@ -181,7 +184,7 @@ What the game refuses (the verb is not carried out, a line goes to the log and t
 - `OpenEditor`: see below.
 
 Rights: an event with `ActionRights::None` may return `Nothing` only; `stage.finished`,
-`race.finished` and `rally.finished` (notices) may return `Nothing`, `ShowMessage` or `OpenPage`;
+`race.finished`, `rally.finished` and `rally.service` (notices) may return `Nothing`, `ShowMessage` or `OpenPage`;
 `menu.pick` and `page.event` may return any verb. A verb outside the rights is refused.
 
 `OpenEditor` opens the stage editor on a mode of the mod's own program and a target. It is allowed only from the pick
@@ -232,6 +235,19 @@ among the field on that stage, and `rally.finished` when the rally is over: `out
 not finished, `Quit`, `Retired` or `CrashedOut` with no place and no total (the stage figure is how many stages
 were finished). `race.finished` is not sent for a whole rally. The `damage` the last event tells is the car's state
 after the last stage run, to be handed on as the next start state.
+
+**The service by the program.** A program that registers `rally.service` has the service between the stages in its own
+hands: where the championship's service screen would be, the game calls the handler with `ServiceIn` (the rally's `token`,
+the stage just run from 1 and the rally's `stages`, `seconds_available`: the seconds of repair the game's service allows, the
+figure its own service area calls the time available, and the 14 `parts`, each with its `damage` 0 to 100 and the `seconds`
+the game's service area would take to repair it, 0 for a part that needs nothing). The parts, in order: engine, body,
+exhaust, electrics, turbo, lights, cooling, steering, clutch, suspension, differential, brakes, gearbox, tyres. The handler
+answers `OpenPage(n)`: the program's page `n` is shown on the page screen (over the page the rally was started from, which
+comes back after) and the player works it as any page; `RepairParts(mask)` from its `page.event` repairs the parts in the car
+at once, and the program keeps the account of the time and the money itself (nothing is charged by the game). The page's
+last `ClosePage` (or Escape) ends the service and the rally goes on with the car as it was left. `Nothing` is no service at
+all. A program with no `rally.service` handler gets the game's own service area as before. The setups (ride height, stiffness,
+gear ratio, tyre) of the service area are not offered: the car keeps its own. `tools/programs/career_test` is the example.
 
 `CourseRef::RallyStage { rally, stage }` is the single-stage event: one race, the stage from 1, with or without
 opponents; with them, its `position` (in `stage.finished` and `race.finished`) is the player's place among the

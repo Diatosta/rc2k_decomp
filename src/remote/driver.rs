@@ -734,6 +734,12 @@ fn run(o: &Owners<'static>, line: &str) {
                 .collect::<Vec<_>>()
                 .join(" "),
         ),
+        // The player's car's damage words as the race started with them (the 13 the race keeps of
+        // the record's 14: the parts a service repairs, the tyres' last), `tools/remote.py damage`.
+        ("damage", []) => Some(format!(
+            "{:?}",
+            o.race.shared.state.data().settings.cars[0].damage
+        )),
         // The lobby chat box's lines, top to bottom, joined by `|` (for the network chat check).
         ("chat", []) => Some(chat_lines(o)),
         // The game's own computer driver at the player's car's wheel (`tools/remote.py pilot`).

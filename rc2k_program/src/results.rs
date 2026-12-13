@@ -2,7 +2,7 @@
 //! for each car, the figures and the state it ended in.
 
 use crate::block::{Block, BlockError, BlockWriter, Fields};
-use crate::limits::{DAMAGE_GAUGES, MAX_HUD_CARS, MAX_SPLITS, WHEELS};
+use crate::limits::{DAMAGE_GAUGES, MAX_HUD_CARS, MAX_SPLITS, SERVICE_PARTS, WHEELS};
 use crate::tags::interface as tag;
 use crate::wire::{Out, Rec};
 use alloc::vec::Vec;
@@ -172,6 +172,67 @@ impl StartedIn {
     }
 }
 
+/// A part of the car at the service: how worn it is (0 to 100) and the time the game's service
+/// area would take to repair it, in seconds (0 for a part that needs nothing).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ServicePart {
+    pub damage: u32,
+    pub seconds: u32,
+}
+
+/// The input of `rally.service`: the rally's token, the stage just run (from 1) and how many the
+/// rally has, the seconds of repair the service allows (the game's own figure for it), and the
+/// car's parts in the order of `SERVICE_PARTS`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ServiceIn {
+    pub token: u64,
+    pub stage: u8,
+    pub stages: u8,
+    pub seconds_available: u32,
+    pub parts: [ServicePart; SERVICE_PARTS],
+}
+
+impl ServiceIn {
+    pub fn block(&self) -> Result<Vec<u8>, BlockError> {
+        let mut out = Out::new(1);
+        out.u64(self.token)
+            .u8(self.stage)
+            .u8(self.stages)
+            .u32(self.seconds_available);
+        for part in &self.parts {
+            out.u32(part.damage).u32(part.seconds);
+        }
+        let mut block = BlockWriter::new();
+        block.record(tag::IN_SERVICE, &out.finish()?)?;
+        Ok(block.finish())
+    }
+
+    /// The input a `rally.service` call got, read back (a program's side).
+    pub fn parse(bytes: &[u8]) -> Option<ServiceIn> {
+        let block = Block::parse(bytes).ok()?;
+        let mut rec = Rec::open(block.required(tag::IN_SERVICE).ok()?)?;
+        let f = &mut rec.fields;
+        let (token, stage, stages, seconds_available) = (f.u64()?, f.u8()?, f.u8()?, f.u32()?);
+        let mut parts = [ServicePart {
+            damage: 0,
+            seconds: 0,
+        }; SERVICE_PARTS];
+        for part in &mut parts {
+            *part = ServicePart {
+                damage: f.u32()?,
+                seconds: f.u32()?,
+            };
+        }
+        Some(ServiceIn {
+            token,
+            stage,
+            stages,
+            seconds_available,
+            parts,
+        })
+    }
+}
+
 /// The input of `stage.finished`, `race.finished` and `rally.finished`: the results.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResultsIn {
@@ -255,6 +316,22 @@ mod tests {
         // One event's input is not the other's.
         assert_eq!(ResultsIn::parse(&started.block().unwrap()), None);
         assert_eq!(StartedIn::parse(&results.block().unwrap()), None);
+        let mut service = ServiceIn {
+            token: 7,
+            stage: 1,
+            stages: 3,
+            seconds_available: 2400,
+            parts: [ServicePart {
+                damage: 0,
+                seconds: 0,
+            }; SERVICE_PARTS],
+        };
+        service.parts[1] = ServicePart {
+            damage: 40,
+            seconds: 300,
+        };
+        assert_eq!(ServiceIn::parse(&service.block().unwrap()), Some(service));
+        assert_eq!(ServiceIn::parse(&started.block().unwrap()), None);
     }
 
     #[test]

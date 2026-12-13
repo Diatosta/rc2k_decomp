@@ -9,7 +9,7 @@
 //! a purchase shows at once. Anything that must outlive the session is in the store (`career`).
 
 use crate::career::{self, Career};
-use crate::rules::{self, CARS_FOR_SALE, EVENTS, Terms};
+use crate::rules::{self, CARS_FOR_SALE, EVENTS, NotRepaired, PARTS, Part, Terms};
 use rc2k_program::action::{
     Action, CourseRef, Environment, MessageKind, Mode, Modifiers, Opponents, PlayerSpec, Rules,
     StartSpec, StartState,
@@ -21,7 +21,7 @@ use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, Order, PickIn, Place, Vis
 use rc2k_program::page::{ListItem, Page, PageBuildIn, PageEventIn, Widget};
 use rc2k_program::query::{CarRecord, QueryArgs, RallyRecord, Topic};
 use rc2k_program::registration::{InitOut, Param, Registration};
-use rc2k_program::results::{Outcome, ResultsIn, StartedIn};
+use rc2k_program::results::{Outcome, ResultsIn, ServiceIn, StartedIn};
 use rc2k_program::wire::Rec;
 use std::cell::RefCell;
 
@@ -31,6 +31,7 @@ const STARTED: u32 = 3;
 const FINISHED: u32 = 4;
 const BUILD: u32 = 5;
 const EVENT: u32 = 6;
+const SERVICE: u32 = 7;
 
 /// What a query's answer may take.
 const ROOM: usize = 64 << 10;
@@ -48,6 +49,7 @@ const GARAGE: u32 = 2;
 const EVENTS_PAGE: u32 = 3;
 const ASK: u32 = 4;
 const RESULTS: u32 = 5;
+const SERVICE_PAGE: u32 = 6;
 
 /// The widgets' tokens: what a button is, or (with a number added) which one of a list.
 const NEW: u32 = 1;
@@ -59,13 +61,34 @@ const GO_GARAGE: u32 = 6;
 const GO_ASK: u32 = 7;
 const GO_HOME: u32 = 8;
 const BACK: u32 = 9;
+const REPAIR_ALL: u32 = 10;
 const BUY: u32 = 100;
 const UPGRADE: u32 = 200;
 const EVENT_AT: u32 = 300;
+/// A part of the service's page: this and its number.
+const PART_AT: u32 = 400;
 
 thread_local! {
     static CATALOG: RefCell<Option<Catalog>> = const { RefCell::new(None) };
     static LAST_RACE: RefCell<Option<LastRace>> = const { RefCell::new(None) };
+    static SERVICING: RefCell<Option<Servicing>> = const { RefCell::new(None) };
+}
+
+/// The service between two stages of the rally that runs: what the game told of it, kept while the
+/// repair page is open, with the repairs done so far.
+struct Servicing {
+    stage: u8,
+    stages: u8,
+    /// The seconds the service allows, and those the repairs done have used.
+    available: u32,
+    used: u32,
+    parts: [Part; PARTS],
+}
+
+impl Servicing {
+    fn left(&self) -> u32 {
+        self.available.saturating_sub(self.used)
+    }
 }
 
 /// What the last race of this session came to, for the results page.
@@ -181,16 +204,13 @@ pub fn init() -> Result<InitOut, Failure> {
     };
     Ok(InitOut {
         registrations: vec![
-            registration(
-                Event::MenuEntries,
-                ENTRIES,
-                Param::Place(Place::RallyModes),
-            ),
+            registration(Event::MenuEntries, ENTRIES, Param::Place(Place::RallyModes)),
             registration(Event::MenuPick, PICK, Param::None),
             registration(Event::PageBuild, BUILD, Param::None),
             registration(Event::PageEvent, EVENT, Param::None),
             registration(Event::RaceStarted, STARTED, Param::None),
             registration(Event::RallyFinished, FINISHED, Param::None),
+            registration(Event::RallyService, SERVICE, Param::None),
         ],
         ..Default::default()
     })
@@ -303,10 +323,7 @@ fn home(career: &Career, catalog: &Catalog) -> Page {
                 ),
             ),
             fact("text:condition", &condition(career)),
-            fact(
-                "text:last_race",
-                &career.last,
-            ),
+            fact("text:last_race", &career.last),
             button(GO_EVENTS, "text:events"),
             button(GO_GARAGE, "text:garage"),
             repair(REPAIR, "text:repair", body),
@@ -330,7 +347,12 @@ fn garage(career: &Career, catalog: &Catalog) -> Page {
                 false,
             )
         } else {
-            row(token, &format!("Buy {}", car.name), &car.price.to_string(), true)
+            row(
+                token,
+                &format!("Buy {}", car.name),
+                &car.price.to_string(),
+                true,
+            )
         });
     }
     let mut upgrades = Vec::new();
@@ -409,6 +431,97 @@ fn ask() -> Page {
     }
 }
 
+/// Why a repair is not offered, for a row's value.
+fn why_not(why: NotRepaired) -> &'static str {
+    match why {
+        NotRepaired::Sound => "text:nothing_to_do",
+        NotRepaired::NoMoney => "(money)",
+        NotRepaired::NoTime => "(time)",
+    }
+}
+
+/// The repair page of the service between two stages: the money and the time left, a row for each
+/// part that has damage with its price and time, the repair of all of them that fit, and the way
+/// back to the rally.
+fn service_page(career: &Career) -> Page {
+    SERVICING.with(|servicing| {
+        let servicing = servicing.borrow();
+        let Some(service) = servicing.as_ref() else {
+            return Page {
+                title: "text:service".to_owned(),
+                widgets: vec![
+                    Widget::Text("text:no_service".to_owned()),
+                    button(BACK, "text:back_rally"),
+                ],
+            };
+        };
+        let mut widgets = vec![
+            fact(
+                "text:stage",
+                &format!("{}/{}", service.stage, service.stages),
+            ),
+            fact("text:money", &career.money.to_string()),
+            fact(
+                "text:time_left",
+                &format!(
+                    "{} / {}",
+                    rules::seconds_clock(service.left()),
+                    rules::seconds_clock(service.available)
+                ),
+            ),
+        ];
+        let mut rows = Vec::new();
+        for (k, part) in service
+            .parts
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.damage > 0)
+        {
+            let price = rules::part_price(k, part.damage);
+            let figures = format!(
+                "{}%  {}  {price}",
+                part.damage.min(100),
+                rules::seconds_clock(part.seconds)
+            );
+            let token = PART_AT + k as u32;
+            let label = format!("text:part_{k}");
+            rows.push(
+                match rules::repair_check(k, &service.parts, career.money, service.left()) {
+                    Ok(_) => row(token, &label, &figures, true),
+                    Err(why) => row(token, &label, &format!("{figures} {}", why_not(why)), false),
+                },
+            );
+        }
+        if rows.is_empty() {
+            widgets.push(Widget::Text("text:car_sound".to_owned()));
+        } else {
+            // "Repair all" comes first: it is on the first screen however many parts are worn.
+            let (mask, price, seconds) =
+                rules::plan_all(&service.parts, career.money, service.left());
+            widgets.push(Widget::List(vec![if mask == 0 {
+                row(REPAIR_ALL, "text:repair_all", "text:nothing_fits", false)
+            } else {
+                row(
+                    REPAIR_ALL,
+                    "text:repair_all",
+                    &format!(
+                        "{} parts  {}  {price}",
+                        mask.count_ones(),
+                        rules::seconds_clock(seconds)
+                    ),
+                    true,
+                )
+            }]));
+            widgets.push(Widget::List(rows));
+        }
+        widgets.push(button(BACK, "text:back_rally"));
+        Page {
+            title: "text:service".to_owned(),
+            widgets,
+        }
+    })
+}
+
 /// The page after a race: what it came to, from what this session's race left.
 fn results(career: &Career) -> Page {
     let widgets = LAST_RACE.with(|last| match &*last.borrow() {
@@ -454,6 +567,7 @@ fn build(input: &[u8]) -> Result<Vec<u8>, Failure> {
             EVENTS_PAGE => events(&career, catalog),
             ASK => ask(),
             RESULTS => results(&career),
+            SERVICE_PAGE => service_page(&career),
             _ => home(&career, catalog),
         })?,
     };
@@ -583,7 +697,9 @@ fn act(token: u32, career: &mut Career, catalog: &Catalog) -> Result<Action, Fai
                 career::save(career)?;
             }
         }
-        EVENT_AT.. => {
+        PART_AT.. => return repair(career, Some((token - PART_AT) as usize)),
+        REPAIR_ALL => return repair(career, None),
+        EVENT_AT..PART_AT => {
             let n = (token - EVENT_AT) as usize;
             return Ok(match race(career, catalog, n) {
                 Ok(spec) => Action::StartRace(Box::new(spec)),
@@ -593,6 +709,62 @@ fn act(token: u32, career: &mut Career, catalog: &Catalog) -> Result<Action, Fai
         _ => {}
     }
     Ok(Action::Nothing)
+}
+
+/// A part of the service repaired, or all that fit (`None`): the money is paid and the time used,
+/// and the game is asked to repair them; or the reason it is not, as a message.
+fn repair(career: &mut Career, part: Option<usize>) -> Result<Action, Failure> {
+    SERVICING.with(|servicing| {
+        let mut servicing = servicing.borrow_mut();
+        let Some(service) = servicing.as_mut() else {
+            return Ok(Action::Nothing);
+        };
+        let (mask, price, seconds) = match part {
+            Some(k) => match rules::repair_check(k, &service.parts, career.money, service.left()) {
+                Ok(price) => (1u16 << k, price, service.parts[k].seconds),
+                Err(why) => return Ok(message(why_not(why).to_owned())),
+            },
+            None => rules::plan_all(&service.parts, career.money, service.left()),
+        };
+        if mask == 0 {
+            return Ok(Action::Nothing);
+        }
+        career.money -= price;
+        career::save(career)?;
+        service.used += seconds;
+        for k in (0..PARTS).filter(|k| mask >> k & 1 == 1) {
+            service.parts[k].damage = 0;
+        }
+        Ok(Action::RepairParts(mask))
+    })
+}
+
+/// The service between two stages begins: what the game tells of it is kept, and the repair page
+/// asked for. The program that has no career, or a rally that is not its own, has no service of
+/// its own.
+fn service(input: &[u8]) -> Result<Vec<u8>, Failure> {
+    let given = ServiceIn::parse(input)
+        .ok_or_else(|| Failure("rally.service's input does not read".into()))?;
+    let reply = if event_of(given.token).is_some() && career::load()?.is_some() {
+        SERVICING.with(|servicing| {
+            *servicing.borrow_mut() = Some(Servicing {
+                stage: given.stage,
+                stages: given.stages,
+                available: given.seconds_available,
+                used: 0,
+                parts: given.parts.map(|p| Part {
+                    damage: p.damage,
+                    seconds: p.seconds,
+                }),
+            });
+        });
+        Action::OpenPage(SERVICE_PAGE)
+    } else {
+        Action::Nothing
+    };
+    reply
+        .block()
+        .map_err(|e| blocked("the action does not fit a block", format!("{e:?}")))
 }
 
 /// The event a token of this program's races stands for.
@@ -649,7 +821,11 @@ fn finished(input: &[u8]) -> Result<Vec<u8>, Failure> {
             career.money = rules::paid(career.money, prize);
             career.wins = career.wins.saturating_add(u32::from(place == 1));
             (
-                format!("{} in {}", rules::ordinal(place), rules::clock(car.total_ms)),
+                format!(
+                    "{} in {}",
+                    rules::ordinal(place),
+                    rules::clock(car.total_ms)
+                ),
                 format!(
                     "{} {} +{prize}",
                     rules::ordinal(place),
@@ -694,6 +870,7 @@ pub fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {
         EVENT => event(input),
         STARTED => started(input),
         FINISHED => finished(input),
+        SERVICE => service(input),
         other => Err(Failure(format!("no handler {other}"))),
     }
 }

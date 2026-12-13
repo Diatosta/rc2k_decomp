@@ -157,6 +157,8 @@ pub mod interface {
     pub const IN_RESULTS: u16 = 0x020A;
     /// Input of `race.started`, once: the token the program gave the race.
     pub const IN_TOKEN: u16 = 0x020B;
+    /// Input of `rally.service`, once: the service's time and the car's parts (`results::ServiceIn`).
+    pub const IN_SERVICE: u16 = 0x0218;
 
     /// Output of `rc2k_init`, once per handler the program registers.
     pub const OUT_REGISTER: u16 = 0x0281;
@@ -334,6 +336,7 @@ mod tests {
             IN_COURSE_CAR,
             IN_RESULTS,
             IN_TOKEN,
+            IN_SERVICE,
             IN_EDITOR_OVERLAY,
             IN_EDITOR_OPEN,
             IN_EDITOR_TOOL,
