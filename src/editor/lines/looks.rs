@@ -439,6 +439,33 @@ pub(super) fn default_sidewalk_pictures(
     })
 }
 
+/// The pictures a new bridge starts with: the stage's textures of the arch (a picture whose opening is
+/// see-through) and of plain stone, brought in from the game stage that has them when the stage has
+/// not. `None` when one cannot be had (the reason is in the editor's message).
+pub(super) fn default_bridge_pictures(
+    editor: &mut Editor,
+) -> Option<rc2k_core::stage_edit::stream_bridge::Pictures> {
+    use rc2k_core::stage_edit::stream_bridge::{ARCH_KIND, PICTURES_FROM, STONE_KIND};
+    let slot_of = |editor: &Editor, kind: u32| {
+        editor
+            .texture_table()
+            .iter()
+            .skip(1)
+            .position(|&k| k == kind)
+            .and_then(|p| u16::try_from(p + 1).ok())
+    };
+    let (from, arch_from, stone_from) = PICTURES_FROM;
+    for (kind, source) in [(ARCH_KIND, arch_from), (STONE_KIND, stone_from)] {
+        if slot_of(editor, kind).is_none() {
+            crate::editor::run::add_texture(editor, from, source as u32);
+        }
+    }
+    Some(rc2k_core::stage_edit::stream_bridge::Pictures {
+        arch: slot_of(editor, ARCH_KIND)?,
+        stone: slot_of(editor, STONE_KIND)?,
+    })
+}
+
 /// The choice of how the picture of `strip` is turned against the road, as wide as the cell it is
 /// in: the new turn when one is chosen.
 pub(in crate::editor) fn turn_combo(

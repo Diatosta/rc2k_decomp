@@ -94,6 +94,7 @@ for the bits. Every key below named *look* is such a table.
 | `sink` | 50 to 2000 | needed | How far the water lies below the lowest ground beside it. |
 | `water` | a look | needed | The water's picture (texture 0: not yet chosen, the line cannot be applied). |
 | `bed` | a look | needed | The bed's and banks' picture; texture 0 takes the picture of the ground under each. |
+| `[line.bridge]` | a table | none | A small bridge where the line passes under a road line's road: without it a road near the line needs a ford. Its keys are `headroom` (600 to 4000, default 1500: how far above the water the road lies under it, in mm), `arch` (a look: the picture over the opening of each mouth, whose arch is see-through) and `stone` (a look: the stone beside the opening). The bank must be at least `headroom` / 1.2 wide. |
 
 ### Road (`kind = "road"`)
 

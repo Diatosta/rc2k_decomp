@@ -2026,6 +2026,11 @@ impl TieRoad {
         (way, side, lateral.abs() - edge(side, way))
     }
 
+    /// The direction the road runs in at the way `s`: a unit vector on the plan.
+    pub fn direction(&self, s: f64) -> [f64; 2] {
+        self.prep.centre.tangent(s)
+    }
+
     /// The road's fords: where the water lies along the road and how far beyond the road's edge the
     /// ford's bank reaches.
     pub fn fords(&self) -> Vec<FordSpan> {

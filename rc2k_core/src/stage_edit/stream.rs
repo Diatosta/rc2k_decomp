@@ -31,6 +31,7 @@ use super::lines_cut::{Cell, cut_out, places_of};
 use super::look::{AddedFace, Look, switch};
 use super::road_ford::{BED_LIGHT, OPAQUE, WATER_LIGHT, smooth, water_look};
 use super::road_line::{FordSpan, TieRoad};
+use super::stream_bridge::{self, Bridge, Deck, Span};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
@@ -51,6 +52,8 @@ const LEAST_BED: f64 = 0.5;
 /// The depth of water, in metres, below which none is laid (the bed lies as near as the depth buffer
 /// separates).
 const LEAST_WATER: f64 = 0.05;
+/// How many cross-sections each side of a bridge's mouths are taken to be at the bridge.
+const BRIDGE_WINDOW: usize = 2;
 /// How far apart the cross-sections are along the line, in metres.
 pub const STEP: f64 = 2.0;
 /// The length, in metres, over which the channel closes at each end.
@@ -90,6 +93,10 @@ pub struct Stream {
     /// The picture of the bed and the banks; none (texture 0) takes the picture of the ground each
     /// lies on.
     pub bed: Look,
+    /// Where the line passes under a road, a small bridge carries the road over the channel; none
+    /// asks for a ford there (a road with neither refuses the stream).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bridge: Option<Bridge>,
 }
 
 impl Default for Stream {
@@ -101,6 +108,7 @@ impl Default for Stream {
             sink: 300,
             water: Look::default(),
             bed: Look::default(),
+            bridge: None,
         }
     }
 }
@@ -110,6 +118,9 @@ impl Stream {
     pub fn problem(&self, label: &str) -> Option<String> {
         if self.water.texture == 0 {
             return Some(format!("{label}: choose the water's picture first"));
+        }
+        if let Some(why) = self.bridge.and_then(|b| b.problem(label, self.bank)) {
+            return Some(why);
         }
         self.limit_problem(label)
     }
@@ -130,6 +141,9 @@ impl Stream {
                     range.end()
                 ));
             }
+        }
+        if let Some(why) = self.bridge.and_then(|b| b.limit_problem(label, self.bank)) {
+            return Some(why);
         }
         let need = 2.0 * f64::from(self.depth) / MM * BED_SLOPE + LEAST_BED;
         if f64::from(self.width) / MM < need {
@@ -363,24 +377,49 @@ pub fn build_stream(
         )));
     }
     let reach = stream.half_extent();
-    let frames = frames_of(&stations, reach, &label)?;
     let fords: Vec<(usize, Vec<FordSpan>, &TieRoad)> = roads
         .iter()
         .enumerate()
         .map(|(n, r)| (n, r.road.fords(), r.road))
         .collect();
-    let states: Vec<Meets> = frames.iter().map(|f| meets(f, reach, &fords)).collect();
+    // A bridge's mouths are cross-sections of their own, at the road's edges.
+    let found = match &stream.bridge {
+        Some(_) => stream_bridge::crossings(&stations, &fords, reach, &label, &|n| {
+            roads[n].label.clone()
+        })?,
+        None => Vec::new(),
+    };
+    let (stations, spans) = stream_bridge::with_mouths(&stations, &found);
+    let frames = frames_of(&stations, reach, &label)?;
+    let mut states: Vec<Meets> = frames.iter().map(|f| meets(f, reach, &fords)).collect();
+    // Beside a bridge's mouths the road is the bridge's, not a road the channel runs into.
+    for span in &spans {
+        let near = span.from.saturating_sub(BRIDGE_WINDOW)
+            ..=(span.to + BRIDGE_WINDOW).min(states.len() - 1);
+        for state in &mut states[near] {
+            if matches!(state, Meets::Road(..)) {
+                *state = Meets::Clear;
+            }
+        }
+    }
     if let Some((i, &Meets::Road(n, way))) = states
         .iter()
         .enumerate()
         .find(|(_, m)| matches!(m, Meets::Road(..)))
     {
         return Err(EditError::new(format!(
-            "{label} comes within {ROAD_MARGIN} m of {} at {}, {way:.0} m along it, where the road has no ford: make a ford there (the road line's point near it: Make a ford here), or move the stream",
+            "{label} comes within {ROAD_MARGIN} m of {} at {}, {way:.0} m along it, where the road has no ford: make a ford there (the road line's point near it: Make a ford here){}, or move the stream",
             roads[n].label,
-            say(frames[i].at)
+            say(frames[i].at),
+            if stream.bridge.is_some() {
+                " or lay the stream across the road to pass under it as a bridge"
+            } else {
+                ", or choose a bridge for the stream"
+            }
         )));
     }
+    let deck_roads: Vec<&TieRoad> = found.iter().map(|c| roads[c.road].road).collect();
+    let off_deck = |g: u32| cuttable(g) && !on_deck(image, g, &deck_roads);
     let first = image.points.len() as u32;
     let mut made = Made::default();
     let mut places = places_of(&made, first);
@@ -388,6 +427,7 @@ pub fn build_stream(
     let mut candidates: Vec<u32> = Vec::new();
     let mut at = 0;
     let mut left_out = 0;
+    let mut bridged = 0;
     while at < frames.len() {
         if states[at] != Meets::Clear {
             at += 1;
@@ -410,13 +450,29 @@ pub fn build_stream(
                 first,
                 places: &mut places,
             };
+            let here: Vec<Span> = spans
+                .iter()
+                .filter(|s| s.from >= at && s.to < end)
+                .map(|s| Span {
+                    from: s.from - at,
+                    to: s.to - at,
+                })
+                .collect();
+            bridged += here.len();
+            let under = stream.bridge.as_ref().map(|b| (here.as_slice(), b));
             let laid = lay_run(
-                run, total, capped, stream, ground, image, &label, cuttable, &mut book, &mut made,
+                run, total, capped, stream, ground, image, &label, &off_deck, under, &mut book,
+                &mut made,
             )?;
             cells.extend(laid.cells);
             candidates.extend(laid.candidates);
         }
         at = end;
+    }
+    if bridged < spans.len() {
+        return Err(EditError::new(format!(
+            "{label}: a bridge's mouths are not in one stretch of the channel (a ford or the line's end is between them)"
+        )));
     }
     if left_out > 0 {
         made.notes.push(format!(
@@ -451,6 +507,114 @@ pub fn build_stream(
         ));
     }
     Ok(made)
+}
+
+/// A bridge's mouth: the wall across the channel at the road's edge.
+struct Mouth {
+    /// Whether the channel it closes lies before it along the line (else after it).
+    approach_before: bool,
+    /// The cross-section it stands at.
+    frame: Frame,
+    /// Half the water's width and half the channel's, in metres.
+    half: f64,
+    reach: f64,
+    /// The road's surface at the mouth.
+    top: f64,
+    /// The points of the water's edge at the mouth, left then right (the line's left is across
+    /// negative), and its level.
+    water: [u32; 2],
+    level: f64,
+    /// The points where the ground lies at the channel's outer edge, left then right.
+    edges: [u32; 2],
+    /// The light of the walls.
+    light: u8,
+}
+
+/// The wall of a bridge's mouth, seen from the channel that leads to it: the arch over the water, a
+/// stone wing each side up to the ground's edge, all as high as the road's surface. Nothing in it is
+/// driven on.
+fn lay_mouth(made: &mut Made, book: &mut Book<'_>, like: &FaceBytes, bridge: &Bridge, m: Mouth) {
+    let unit = f64::from(UNIT);
+    let first = book.first;
+    let height_of = |made: &Made, id: u32| -> f64 {
+        made.points
+            .get((id - first) as usize)
+            .map_or(m.top, |p| f64::from(p[1]) / unit)
+    };
+    let mut at = |made: &mut Made, o: f64, y: f64| book.add(made, m.frame.place(o), y);
+    let arch_top = [at(made, -m.half, m.top), at(made, m.half, m.top)];
+    // A wing's upper outer corner is the ground's own where it is as high as the road, else above it.
+    let mut wing_top = m.edges;
+    for (k, sign) in [(0usize, -1.0), (1, 1.0)] {
+        let ground = height_of(made, m.edges[k]);
+        if ground < m.top - FLUSH {
+            wing_top[k] = at(made, sign * m.reach, m.top);
+        }
+    }
+    let _ = m.level;
+    // Corners from the left to the right across the channel: top left, bottom left, top right,
+    // bottom right (a wall seen from the channel before it); after it the other way round.
+    let (kind_order, flip) = if m.approach_before {
+        (6, false)
+    } else {
+        (7, true)
+    };
+    let wall = |made: &mut Made, look: Look, tl: u32, bl: u32, tr: u32, br: u32| {
+        let corners = if flip {
+            [tr, br, tl, bl]
+        } else {
+            [tl, bl, tr, br]
+        };
+        let look = Look {
+            kind: (look.kind & !7) | kind_order,
+            ..look.with_switches(switch::NO_DRIVE | switch::SOLID_WALL, 0)
+        };
+        push_face(made, look, like, corners, [m.light; 4], false);
+    };
+    let [water_left, water_right] = m.water;
+    wall(
+        made,
+        bridge.stone,
+        wing_top[0],
+        m.edges[0],
+        arch_top[0],
+        water_left,
+    );
+    wall(
+        made,
+        bridge.arch,
+        arch_top[0],
+        water_left,
+        arch_top[1],
+        water_right,
+    );
+    wall(
+        made,
+        bridge.stone,
+        arch_top[1],
+        water_right,
+        wing_top[1],
+        m.edges[1],
+    );
+}
+
+/// How far, in metres, the ground may lie below the road's surface at a wall's outer corner before the
+/// wall has a corner of its own there.
+const FLUSH: f64 = 0.02;
+
+/// Whether the course's face `face` lies within one of the roads' built width: a deck, which no
+/// channel is cut into.
+fn on_deck(image: &CourseImage, face: u32, roads: &[&TieRoad]) -> bool {
+    let Some(bytes) = image.faces.get(face as usize) else {
+        return false;
+    };
+    let unit = f64::from(UNIT);
+    let corners: Vec<V2> = image
+        .corners(bytes)
+        .iter()
+        .map(|p| [f64::from(p[0]) / unit, f64::from(p[2]) / unit])
+        .collect();
+    stream_bridge::on_deck(&corners, roads)
 }
 
 /// What laying one stretch gives the caller: the cells whose ground is taken away and the ground
@@ -506,6 +670,7 @@ fn lay_run(
     image: &CourseImage,
     label: &str,
     cuttable: &dyn Fn(u32) -> bool,
+    bridged: Option<(&[Span], &Bridge)>,
     book: &mut Book<'_>,
     made: &mut Made,
 ) -> Result<Laid, EditError> {
@@ -536,6 +701,9 @@ fn lay_run(
             ])
         })
         .collect::<Result<_, EditError>>()?;
+    // A bridge: the road's height over each cross-section and how far the water dips toward it.
+    let deck = Deck::new(bridged.map_or(&[][..], |(spans, _)| spans), &ways, &centre);
+    let headroom = bridged.map_or(0.0, |(_, b)| f64::from(b.headroom) / MM);
     let lowest: Vec<f64> = (0..n)
         .map(|i| {
             let around = (i.saturating_sub(1)..i.min(n - 2) + 1).flat_map(|c| {
@@ -544,12 +712,25 @@ fn lay_run(
                     .flat_map(|side| side.iter().map(|p| p.1))
                     .collect::<Vec<f64>>()
             });
-            around.fold(centre[i], f64::min) - sink
+            let ground_level = around.fold(centre[i], f64::min) - sink;
+            if deck.dip[i] > 0.0 {
+                ground_level.min(deck.top[i] - headroom * deck.dip[i])
+            } else {
+                ground_level
+            }
         })
         .collect();
     let target = water_levels(&lowest);
     let level: Vec<f64> = (0..n)
-        .map(|i| centre[i] + open[i] * (target[i] - centre[i]))
+        .map(|i| {
+            let level = centre[i] + open[i] * (target[i] - centre[i]);
+            // Under the road the headroom is kept whatever the smoothing did.
+            if deck.under[i] {
+                level.min(deck.top[i] - headroom)
+            } else {
+                level
+            }
+        })
         .collect();
     // The ground under the line sets the pictures and the shade of what is laid.
     let (_, under) = ground
@@ -608,6 +789,18 @@ fn lay_run(
         // The light of what lies under the water: dim, as the game's beds are, from where the channel
         // is open, and the ground's own where it has closed.
         let (here, next) = (shaded[c], shaded[c + 1]);
+        // What lies under a road is not driven on.
+        let covered = deck.cell_under(c);
+        let (wet_look, water, bed_look) = if covered {
+            let shut = |look: Look| look.with_switches(switch::NO_DRIVE, 0);
+            (shut(wet_look), shut(water), shut(bed_look))
+        } else if deck.cell_blocked(c) {
+            // Short of a mouth the channel is a wall: the car stops in it before the arch.
+            let wall = |look: Look| look.with_switches(switch::SOLID_WALL, 0);
+            (wall(wet_look), wall(water), wall(bed_look))
+        } else {
+            (wet_look, water, bed_look)
+        };
         // Across the channel from the right: bank, side, bed, side, bank; the water over them.
         // Each strip is a quad of two cuts across the channel, laid in the order the game's faces run (the road builder's).
         let strip = |made: &mut Made, look: Look, lo: [u32; 2], hi: [u32; 2], water: bool| {
@@ -704,9 +897,44 @@ fn lay_run(
             );
         }
     }
+    // The mouths of a bridge: stone walls closing the earth beside the opening, the arch over it.
+    if let Some((spans, bridge)) = bridged {
+        for span in spans {
+            for (mouth, station) in [(0usize, span.from), (1, span.to)] {
+                let cell = if mouth == 0 { station - 1 } else { station };
+                let edge = |side: usize| {
+                    let chain = &outer[cell][side];
+                    if mouth == 0 {
+                        chain[chain.len() - 1]
+                    } else {
+                        chain[0]
+                    }
+                };
+                lay_mouth(
+                    made,
+                    book,
+                    &like,
+                    bridge,
+                    Mouth {
+                        approach_before: mouth == 0,
+                        frame: run[station],
+                        half,
+                        reach,
+                        top: deck.top[station],
+                        water: [rows[station][3], rows[station][0]],
+                        level: level[station],
+                        edges: [edge(1), edge(0)],
+                        light: own_light,
+                    },
+                );
+            }
+        }
+    }
     let cells: Vec<Cell> = run
         .windows(2)
-        .map(|w| {
+        .enumerate()
+        .filter(|(c, _)| !deck.cell_under(*c))
+        .map(|(_, w)| {
             [
                 w[0].place(reach),
                 w[1].place(reach),
@@ -716,7 +944,10 @@ fn lay_run(
         })
         .collect();
     let mut candidates: Vec<u32> = Vec::new();
-    for f in run {
+    for (i, f) in run.iter().enumerate() {
+        if deck.under[i] {
+            continue;
+        }
         for o in [-reach, 0.0, reach] {
             let p = f.place(o);
             candidates.extend(ground.near(p[0], p[1]).into_iter().filter(|&g| cuttable(g)));
@@ -1189,5 +1420,196 @@ mod tests {
             }
         }
         assert!(walls >= 8, "{walls} wall faces");
+    }
+
+    fn bridged_line(points: &[(f64, f64)]) -> Line {
+        let mut line = stream_line(points);
+        let Spec::Stream(mut stream) = line.spec else {
+            unreachable!()
+        };
+        stream.bridge = Some(Bridge {
+            arch: Look {
+                kind: 4,
+                texture: 11,
+                ..Look::default()
+            },
+            stone: Look {
+                kind: 4,
+                texture: 12,
+                ..Look::default()
+            },
+            ..Bridge::default()
+        });
+        line.spec = Spec::Stream(stream);
+        line
+    }
+
+    fn lay_over_the_road(points: &[(f64, f64)]) -> Result<(CourseImage, Made), EditError> {
+        let image = grid(12);
+        let line = bridged_line(points);
+        let (road_line, road) = north_road(false);
+        let worked = tie_roads(&[(&road_line, road)]).unwrap();
+        let refs = [RoadRef {
+            label: "Road line 2".to_owned(),
+            road: &worked[0],
+        }];
+        let made = lay(&image, &line, &refs)?;
+        let after = applied(&image, &made);
+        Ok((after, made))
+    }
+
+    #[test]
+    fn a_stream_passes_under_a_road_as_a_bridge_with_a_wall_and_an_arch_at_each_mouth() {
+        let (after, made) = lay_over_the_road(&[(5.0, 40.0), (115.0, 40.0)]).unwrap();
+        let (road_line, road) = north_road(false);
+        let worked = tie_roads(&[(&road_line, road)]).unwrap();
+        let arch: Vec<&AddedFace> = made.faces.iter().filter(|f| f.look.texture == 11).collect();
+        assert_eq!(arch.len(), 2, "one arch at each mouth");
+        let top = GROUND;
+        for face in &arch {
+            assert!(face.look.switches & switch::NO_DRIVE != 0);
+            let corners = after.corners(&face.to_bytes());
+            let xs: Vec<f64> = corners
+                .iter()
+                .map(|p| f64::from(p[0]) / f64::from(UNIT))
+                .collect();
+            // Upright in the road's edge, as wide as the water, from the water's level to the road.
+            assert!(xs.iter().all(|&x| (x - xs[0]).abs() < 1.0e-3), "{xs:?}");
+            let z = 40.0;
+            let beyond = worked[0].nearest_built([xs[0], z]).2;
+            assert!(
+                beyond.abs() < 0.05,
+                "the wall at {xs:?} stands {beyond} m from the road's edge"
+            );
+            let ys: Vec<f64> = corners
+                .iter()
+                .map(|p| f64::from(p[1]) / f64::from(UNIT))
+                .collect();
+            let high = ys.iter().copied().fold(f64::MIN, f64::max);
+            let low = ys.iter().copied().fold(f64::MAX, f64::min);
+            assert!(
+                (high - top).abs() < 0.01,
+                "the arch reaches the road: {high}"
+            );
+            assert!(((high - low) - 1.5).abs() < 0.01, "headroom {}", high - low);
+            let zs: Vec<f64> = corners
+                .iter()
+                .map(|p| f64::from(p[2]) / f64::from(UNIT))
+                .collect();
+            let wide = zs.iter().copied().fold(f64::MIN, f64::max)
+                - zs.iter().copied().fold(f64::MAX, f64::min);
+            assert!((wide - 4.0).abs() < 0.01, "as wide as the water: {wide}");
+        }
+        // Stone either side of each arch, none of it driven on.
+        let stone: Vec<&AddedFace> = made.faces.iter().filter(|f| f.look.texture == 12).collect();
+        assert_eq!(stone.len(), 4);
+        assert!(
+            stone
+                .iter()
+                .all(|f| f.look.switches & switch::NO_DRIVE != 0)
+        );
+        // Under the road the water lies the headroom below it, and what lies there is not driven on.
+        let covered: Vec<&AddedFace> = made
+            .faces
+            .iter()
+            .filter(|f| {
+                // The test's ground (texture 7) stands for the road's own faces.
+                ![7, 11, 12].contains(&f.look.texture)
+                    && after.corners(&f.to_bytes()).iter().all(|p| {
+                        worked[0]
+                            .nearest_built([
+                                f64::from(p[0]) / f64::from(UNIT),
+                                f64::from(p[2]) / f64::from(UNIT),
+                            ])
+                            .2
+                            <= 1.0e-3
+                    })
+            })
+            .collect();
+        assert!(!covered.is_empty());
+        for f in &covered {
+            assert!(
+                f.look.switches & switch::NO_DRIVE != 0,
+                "a face under the road is driven on: {:?} at {:?}",
+                f.look,
+                after.corners(&f.to_bytes())
+            );
+        }
+        let water_under = covered
+            .iter()
+            .filter(|f| is_water(&f.to_bytes()))
+            .flat_map(|f| after.corners(&f.to_bytes()))
+            .map(|p| f64::from(p[1]) / f64::from(UNIT))
+            .fold(f64::MIN, f64::max);
+        assert!(
+            water_under <= top - 1.5 + 0.01,
+            "the water is at {water_under}"
+        );
+        // The ground the road stands on is not cut away: nothing taken lies wholly inside the road.
+        for gone in &made.replaces {
+            let corners = after_corners(&grid(12), *gone);
+            assert!(
+                corners
+                    .iter()
+                    .any(|&x| worked[0].nearest_built([x, 40.0]).2 > 0.0),
+                "face {gone} of the road's width was cut"
+            );
+        }
+    }
+
+    fn after_corners(image: &CourseImage, face: u32) -> Vec<f64> {
+        image
+            .corners(&image.faces[face as usize])
+            .iter()
+            .map(|p| f64::from(p[0]) / f64::from(UNIT))
+            .collect()
+    }
+
+    #[test]
+    fn a_bridge_is_refused_where_it_does_not_fit_naming_how_far_off_it_is() {
+        // Across the road at an angle.
+        let why = lay_over_the_road(&[(5.0, 5.0), (115.0, 75.0)])
+            .unwrap_err()
+            .0;
+        assert!(
+            why.contains("degrees off square") && why.contains("Road line 2"),
+            "{why}"
+        );
+        // Beginning on the road.
+        let why = lay_over_the_road(&[(60.0, 40.0), (115.0, 40.0)])
+            .unwrap_err()
+            .0;
+        assert!(why.contains("begins on Road line 2"), "{why}");
+        // Too near the line's end.
+        let why = lay_over_the_road(&[(45.0, 40.0), (115.0, 40.0)])
+            .unwrap_err()
+            .0;
+        assert!(why.contains("each side of the road"), "{why}");
+        // A stream whose banks are too narrow for the dip.
+        let mut line = bridged_line(&[(5.0, 40.0), (115.0, 40.0)]);
+        let Spec::Stream(mut stream) = line.spec else {
+            unreachable!()
+        };
+        stream.bank = 1000;
+        line.spec = Spec::Stream(stream);
+        assert!(
+            stream
+                .problem(&line.label())
+                .unwrap()
+                .contains("too narrow")
+        );
+    }
+
+    #[test]
+    fn a_stream_with_a_bridge_is_built_the_same_twice_and_its_file_text_reads_back() {
+        let (_, one) = lay_over_the_road(&[(5.0, 40.0), (115.0, 40.0)]).unwrap();
+        let (_, two) = lay_over_the_road(&[(5.0, 40.0), (115.0, 40.0)]).unwrap();
+        assert_eq!(one.points, two.points);
+        assert_eq!(one.faces, two.faces);
+        let line = bridged_line(&[(5.0, 40.0), (115.0, 40.0)]);
+        let text = toml::to_string(&super::super::lines::LineText::of(&line)).unwrap();
+        assert!(text.contains("headroom"), "{text}");
+        let again: super::super::lines::LineText = toml::from_str(&text).unwrap();
+        assert_eq!(again.spec, line.spec);
     }
 }

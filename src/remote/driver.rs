@@ -827,6 +827,17 @@ fn run(o: &Owners<'static>, line: &str) {
             crate::drive::teleport::request(n);
             "ok".to_string()
         }),
+        // The first player's car put at a place: x y z (metres) and the heading (degrees).
+        ("teleportat", [x, y, z, heading]) => {
+            let v: Vec<Option<f64>> = [x, y, z, heading].iter().map(|s| s.parse().ok()).collect();
+            match (v[0], v[1], v[2], v[3]) {
+                (Some(x), Some(y), Some(z), Some(h)) => {
+                    crate::drive::teleport::request_at([x, y, z, h]);
+                    Some("ok".to_string())
+                }
+                _ => None,
+            }
+        }
         // The 3D's renderer swapped in game: `gpu`, `gl` or `software`.
         ("renderer", [name]) => crate::render::choice::parse(name).map(|wish| {
             #[cfg(not(handheld))]

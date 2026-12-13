@@ -101,6 +101,7 @@ pub mod sections;
 pub mod selection;
 pub mod session;
 pub mod stream;
+pub mod stream_bridge;
 pub mod test_drive;
 pub mod texture_catalogue;
 pub mod texture_sets;
