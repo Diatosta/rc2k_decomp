@@ -347,32 +347,54 @@ fn check_fit(
     Ok(())
 }
 
-/// The path `stations` with a station at each crossing's two mouths (a mouth within `SNAP` of a
-/// station is that station moved onto it), and the numbers of the mouths' stations.
+/// The path `stations` with a station at each crossing's two mouths and one `STOP_ZONE` metres
+/// outside each (a place within `SNAP` of a station is that station moved onto it), and the numbers
+/// of the mouths' stations. The cell between a mouth and its guard is the wall that stops the car.
 pub fn with_mouths(stations: &[V2], crossings: &[Crossing]) -> (Vec<V2>, Vec<Span>) {
     let n = stations.len();
     let mut moved = stations.to_vec();
     let mut mouth = vec![false; n];
-    let mut inserted: Vec<Vec<V2>> = vec![Vec::new(); n];
+    let mut taken = vec![false; n];
+    let mut inserted: Vec<Vec<(V2, bool)>> = vec![Vec::new(); n];
     for crossing in crossings {
-        for at in [crossing.enter, crossing.leave] {
+        let across = sub(crossing.leave, crossing.enter);
+        let way = length(across);
+        let d = if way > 0.0 {
+            [across[0] / way, across[1] / way]
+        } else {
+            [1.0, 0.0]
+        };
+        let guard = |at: V2, sign: f64| {
+            [
+                at[0] + d[0] * STOP_ZONE * sign,
+                at[1] + d[1] * STOP_ZONE * sign,
+            ]
+        };
+        for (at, is_mouth) in [
+            (guard(crossing.enter, -1.0), false),
+            (crossing.enter, true),
+            (crossing.leave, true),
+            (guard(crossing.leave, 1.0), false),
+        ] {
             let k = (0..n - 1)
                 .min_by(|&a, &b| {
                     segment_miss(stations, a, at).total_cmp(&segment_miss(stations, b, at))
                 })
                 .unwrap_or(0);
-            if length(sub(at, moved[k])) < SNAP && !mouth[k] {
-                moved[k] = at;
-                mouth[k] = true;
-            } else if length(sub(at, moved[k + 1])) < SNAP && !mouth[k + 1] {
-                moved[k + 1] = at;
-                mouth[k + 1] = true;
-            } else {
-                inserted[k].push(at);
+            let onto = [k, k + 1]
+                .into_iter()
+                .find(|&j| length(sub(at, moved[j])) < SNAP && !taken[j]);
+            match onto {
+                Some(j) => {
+                    moved[j] = at;
+                    taken[j] = true;
+                    mouth[j] = is_mouth;
+                }
+                None => inserted[k].push((at, is_mouth)),
             }
         }
     }
-    let mut path: Vec<V2> = Vec::with_capacity(n + 2 * crossings.len());
+    let mut path: Vec<V2> = Vec::with_capacity(n + 4 * crossings.len());
     let mut marked: Vec<usize> = Vec::with_capacity(2 * crossings.len());
     for k in 0..n {
         path.push(moved[k]);
@@ -380,10 +402,12 @@ pub fn with_mouths(stations: &[V2], crossings: &[Crossing]) -> (Vec<V2>, Vec<Spa
             marked.push(path.len() - 1);
         }
         let from = moved[k];
-        inserted[k].sort_by(|a, b| length(sub(*a, from)).total_cmp(&length(sub(*b, from))));
-        for &at in &inserted[k] {
+        inserted[k].sort_by(|a, b| length(sub(a.0, from)).total_cmp(&length(sub(b.0, from))));
+        for &(at, is_mouth) in &inserted[k] {
             path.push(at);
-            marked.push(path.len() - 1);
+            if is_mouth {
+                marked.push(path.len() - 1);
+            }
         }
     }
     let spans = marked
@@ -411,7 +435,7 @@ fn segment_miss(stations: &[V2], k: usize, at: V2) -> f64 {
 /// How far, in metres, before a mouth the channel's ground is a wall to the car: the game's ground
 /// search finds the road above a car once its wheels are under the deck's edge, so the wall has to
 /// stand before that (the car stops in the channel, short of the arch).
-pub const STOP_ZONE: f64 = 3.0;
+pub const STOP_ZONE: f64 = 0.5;
 
 /// How a deck and its approaches stand along a stretch of the stream.
 #[derive(Clone, Debug, PartialEq)]
@@ -448,8 +472,8 @@ impl Deck {
             };
             let (w0, w1) = (ways[from], ways[to]);
             for c in 0..n.saturating_sub(1) {
-                if (c < from && w0 - ways[c + 1] < STOP_ZONE)
-                    || (c >= to && ways[c] - w1 < STOP_ZONE)
+                if (c < from && w0 - ways[c + 1] < STOP_ZONE - 0.01)
+                    || (c >= to && ways[c] - w1 < STOP_ZONE - 0.01)
                 {
                     deck.blocked[c] = true;
                 }
@@ -542,10 +566,10 @@ mod tests {
         );
         assert!((8..=11).all(|i| deck.under[i] && deck.dip[i] == 1.0));
         assert!(deck.cell_under(9) && !deck.cell_under(7) && !deck.cell_under(11));
-        // The cells within 3 m of a mouth, outside the road, are walls: 2 m cells 6 and 7 before it,
-        // 11 and 12 after it (the cell touching the zone counts).
+        // The cell next to each mouth, outside the road, is a wall (its guard station is at
+        // `STOP_ZONE`): 7 before the first, 11 after the second.
         let blocked: Vec<usize> = (0..19).filter(|&c| deck.cell_blocked(c)).collect();
-        assert_eq!(blocked, vec![6, 7, 11, 12]);
+        assert_eq!(blocked, vec![7, 11]);
         // Two metres out the dip is two thirds of the way back, RAMP out none.
         assert!((deck.dip[7] - (1.0 - 2.0 / RAMP)).abs() < 1.0e-12);
         assert_eq!(deck.dip[4], 0.0);
@@ -576,10 +600,13 @@ mod tests {
             leave: [13.0, 0.0],
         };
         let (path, spans) = with_mouths(&stations, &[crossing]);
-        assert_eq!(path.len(), 11);
-        assert_eq!(spans, vec![Span { from: 4, to: 7 }]);
-        assert_eq!(path[4], [8.1, 0.0]);
-        assert_eq!(path[7], [13.0, 0.0]);
+        assert_eq!(path.len(), 13);
+        assert_eq!(spans, vec![Span { from: 5, to: 8 }]);
+        assert_eq!(path[5], [8.1, 0.0]);
+        assert_eq!(path[8], [13.0, 0.0]);
+        // A guard station half a metre out of each mouth.
+        assert_eq!(path[4], [7.6, 0.0]);
+        assert_eq!(path[9], [13.5, 0.0]);
         assert!(path.windows(2).all(|w| w[1][0] > w[0][0]));
     }
 }
