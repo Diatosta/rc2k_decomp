@@ -32,9 +32,11 @@ Each entry says:
   switched on or off.
 - **Seen**: yes, on Bothwell (Wales) on the start line with the camera behind the car, in a 2560 x 700 window, GPU
   and software renderer alike.
-- **Fix**: the renderers compare a depth made from the game's (`rc2k_core::draw_calls::depth::compared`, one minus
-  the nearest depth over it) which is even across the screen, so every pixel's comparison is right whatever the
-  triangles are; the order of depths is kept. Only drawing changes, replays are the same.
+- **Fix**: the renderers compare a depth made from the game's (`rc2k_core::draw_calls::depth::nearness`, the nearest
+  depth over it) which is even across the screen, so every pixel's comparison is right whatever the triangles are.
+  The float depth buffers of the GPU and the software renderer are cleared to 0 and compared the other way round,
+  so far faces keep a fine resolution; the OpenGL backend (a fixed-point buffer) keeps the game's own depth. Only
+  drawing changes, replays are the same.
 
 ---
 

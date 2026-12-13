@@ -174,13 +174,13 @@ impl Tile<'_> {
         draw_fan_in(vertices, &self.cells(), state, texture)
     }
 
-    /// The depths of `[left, top, right, bottom)` within the tile set to 1 (far).
+    /// The depths of `[left, top, right, bottom)` within the tile set to the far (`CLEAR`).
     pub fn clear_depth(&mut self, [left, top, right, bottom]: [usize; 4]) {
         let cells = self.cells();
         let c = cells.clip;
         for y in top.max(c.top)..bottom.min(c.bottom) {
             for x in left.max(c.left)..right.min(c.right) {
-                cells.set_depth(x, y, 1.0);
+                cells.set_depth(x, y, rc2k_core::draw_calls::depth::CLEAR);
             }
         }
     }
@@ -547,7 +547,7 @@ fn draw_triangle(
         left,
         right,
         depth_test: state.depth_test,
-        depth_function: state.depth_function,
+        depth_function: rc2k_core::draw_calls::depth::flipped(state.depth_function),
         depth_write: state.depth_write,
         alpha_test: state.alpha_test,
         alpha_function: state.alpha_function,

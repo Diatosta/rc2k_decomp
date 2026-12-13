@@ -614,8 +614,15 @@ fn layered_faces_drawn_twice_gather_past_neighbours_sharing_an_edge() {
         Some((BlendFactor::SourceAlpha, BlendFactor::One))
     );
     // In each pass's batch, the faces in their order.
-    assert_eq!(layered.vertices[..3], one);
-    assert_eq!(layered.vertices[3..6], two);
+    // (Noted with their depths as nearnesses.)
+    let noted = |corners: [Vertex; 3]| {
+        corners.map(|mut v| {
+            v[2] = rc2k_core::draw_calls::depth::nearness(f32::from_bits(v[2])).to_bits();
+            v
+        })
+    };
+    assert_eq!(layered.vertices[..3], noted(one));
+    assert_eq!(layered.vertices[3..6], noted(two));
     // Unlayered (the PC's GPU), the areas alone are looked at: they meet.
     assert_eq!(Batches::of(&commands, 640, 480, None).batches.len(), 4);
     // A second face over the first's places is not apart from it: the order stays.
