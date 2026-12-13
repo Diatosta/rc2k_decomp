@@ -710,6 +710,9 @@ fn same_place(a: &Vert, b: &Vert) -> bool {
     (a.at[0] - b.at[0]).abs() < SAME && (a.at[1] - b.at[1]).abs() < SAME
 }
 
+/// The most a sharp corner's vertex is moved onto a leg's own vertex at its far mouth, in metres.
+const MOST_CORNER_SHIFT: f64 = 1.0;
+
 /// How a line of the cross-section goes round a gap.
 #[derive(Clone, Copy, Debug)]
 enum Turn {
@@ -1333,7 +1336,31 @@ impl Hub {
                         at = self.leg_vertex(cuts, i, si, l, ki, (FROM, -ki))?.at;
                     }
                 }
-                for key in [(FROM, -ki), (TO, kj)] {
+                // Where the corner took the level of a leg's far mouth (the cut the leg's strip begins
+                // at), its line goes from the strip's own vertex there, a short edge from the corner
+                // when that has been moved onto the other leg's cut: the band's faces then meet the
+                // strip along its first cut, with no slit between the corner and the cut.
+                let at_far =
+                    |l: &Levels, k: f64| is_cut(l, k) && l.cuts.iter().all(|&c| c <= k + SAME);
+                let mut places = [at, at];
+                if l.fract() == 0.0 {
+                    let own = [
+                        at_far(levels[0], ki)
+                            .then(|| self.leg_vertex(cuts, i, si, l, ki, (FROM, -ki))),
+                        at_far(levels[1], kj)
+                            .then(|| self.leg_vertex(cuts, j, sj, l, kj, (TO, kj))),
+                    ];
+                    for (place, own) in places.iter_mut().zip(own) {
+                        if let Some(own) = own {
+                            let own = own?.at;
+                            let off = ((own[0] - at[0]).powi(2) + (own[1] - at[1]).powi(2)).sqrt();
+                            if off > SAME && off < MOST_CORNER_SHIFT {
+                                *place = own;
+                            }
+                        }
+                    }
+                }
+                for (key, at) in [(FROM, -ki), (TO, kj)].into_iter().zip(places) {
                     out.push(Vert { key, at, up });
                 }
             }

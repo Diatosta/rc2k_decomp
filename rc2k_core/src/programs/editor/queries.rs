@@ -522,6 +522,7 @@ pub fn answer(
                     wall_drop: mm_to_m(*wall_drop),
                     tolerance: mm_to_m(*tolerance),
                     sample_step: mm_to_m(*sample_step),
+                    ..Rules::default()
                 }
                 .checked()
                 .map_err(|why| {

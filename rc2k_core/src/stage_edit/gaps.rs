@@ -2,11 +2,10 @@
 //! show through. The stage editor shows them in red; they are found from the faces and points of
 //! the course image alone.
 //!
-//! A flat face's edge is covered where a flat face lies within the tolerance of a probe a little
-//! outside it (in the face's own plane), where a flat face touches the edge and goes on outwards
-//! (a steep bank next to a flat top: the probe would overshoot it), where the edge lies over or
-//! under another flat face (the sky cannot show through an overlap), or where a wall goes down from
-//! the edge along its line. Only the foot of an upright
+//! A flat face's edge is closed where another flat face touches it and goes on outwards (within a
+//! few centimetres: a slit wider than that shows the sky, however near the neighbour lies), where
+//! the edge lies over or under another flat face (the sky cannot show through an overlap), or where
+//! a wall goes down from the edge along its line. Only the foot of an upright
 //! face is looked at (the top of a wall or a fence is open by its nature), and it is covered by any
 //! face under it. The distances are a `Rules` (the defaults suit the stages; a mod may pass its own).
 
@@ -30,6 +29,10 @@ pub const WALL_DROP: f64 = 0.3;
 /// How far outside a flat face's edge the surface is looked for, in metres: the edge is open unless
 /// a flat face lies there.
 pub const FLAT_REACH: f64 = 0.3;
+
+/// How near another flat face must lie to a point of a flat face's edge, in metres, to touch it, by
+/// default (`Rules::default`): a slit between two faces wider than this shows the sky.
+pub const TOUCHING: f64 = 0.05;
 
 /// A face touching an edge goes on outwards when one of its corners lies this far beyond the edge,
 /// in metres.
@@ -57,7 +60,9 @@ pub type Metres = [f64; 3];
 /// The distances the gap finder works with, in metres.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rules {
-    /// How far outside a flat face's edge the surface is looked for.
+    /// How far outside a flat face's edge the surface is looked for. (A flat face's edge is closed
+    /// only by a neighbour that touches it, so this distance no longer changes what is found; it
+    /// stays among the four distances a mod's program passes.)
     pub flat_reach: f64,
     /// How far a wall must go down from a flat face's edge, along its line, to close it.
     pub wall_drop: f64,
@@ -65,6 +70,9 @@ pub struct Rules {
     pub tolerance: f64,
     /// How far apart an edge's samples are.
     pub sample_step: f64,
+    /// How near another flat face must lie to a point of a flat face's edge to touch it: the
+    /// widest slit between two faces that is not a gap.
+    pub touch: f64,
 }
 
 impl Default for Rules {
@@ -74,6 +82,7 @@ impl Default for Rules {
             wall_drop: WALL_DROP,
             tolerance: COVER_TOLERANCE,
             sample_step: SAMPLE_STEP,
+            touch: TOUCHING,
         }
     }
 }
@@ -90,6 +99,7 @@ impl Rules {
             ("wall drop", self.wall_drop),
             ("tolerance", self.tolerance),
             ("sample step", self.sample_step),
+            ("touch", self.touch),
         ] {
             if !(Self::LEAST..=Self::MOST).contains(&v) {
                 return Err(format!(
@@ -279,6 +289,8 @@ impl Cover {
             rings: HashMap::new(),
             rules,
         };
+        // (A triangle is kept by the cells within the farthest a point may be from it and be near it.)
+        let reach = rules.tolerance.max(rules.touch);
         for (face, corners) in faces {
             let flat = flatness(corners).is_some_and(|f| f >= UPRIGHT_BELOW);
             if !flat {
@@ -288,12 +300,12 @@ impl Cover {
                 let n = cover.triangles.len();
                 cover.triangles.push((*face, flat, t));
                 let low = cell_of(
-                    t.iter().map(|c| c[0]).fold(f64::MAX, f64::min) - rules.tolerance,
-                    t.iter().map(|c| c[2]).fold(f64::MAX, f64::min) - rules.tolerance,
+                    t.iter().map(|c| c[0]).fold(f64::MAX, f64::min) - reach,
+                    t.iter().map(|c| c[2]).fold(f64::MAX, f64::min) - reach,
                 );
                 let high = cell_of(
-                    t.iter().map(|c| c[0]).fold(f64::MIN, f64::max) + rules.tolerance,
-                    t.iter().map(|c| c[2]).fold(f64::MIN, f64::max) + rules.tolerance,
+                    t.iter().map(|c| c[0]).fold(f64::MIN, f64::max) + reach,
+                    t.iter().map(|c| c[2]).fold(f64::MIN, f64::max) + reach,
                 );
                 for x in low.0..=high.0 {
                     for z in low.1..=high.1 {
@@ -328,14 +340,14 @@ impl Cover {
     /// Whether a flat face other than `owner` touches `p` (within the tolerance) and goes on in
     /// the direction `out` away from the edge `p` is on: the neighbour across the edge, however
     /// steeply it leaves the edge's plane.
-    fn touched_going_on(&self, p: Metres, owner: u32, out: Metres) -> bool {
+    fn touched_going_on(&self, p: Metres, owner: u32, out: Metres, tolerance: f64) -> bool {
         self.cells.get(&cell_of(p[0], p[2])).is_some_and(|list| {
             list.iter().any(|&n| {
                 let (face, flat, t) = &self.triangles[n];
                 *flat
                     && *face != owner
                     && t.iter().any(|c| dot(sub(*c, p), out) > OUTWARD_BY)
-                    && point_triangle_distance(p, t[0], t[1], t[2]) <= self.rules.tolerance
+                    && point_triangle_distance(p, t[0], t[1], t[2]) <= tolerance
             })
         })
     }
@@ -424,12 +436,6 @@ fn outward(corners: &[Metres], edge: &[Metres; 2], at: Metres) -> Option<Metres>
     (l >= 1e-9).then(|| out.map(|v| v / l))
 }
 
-/// The point a little outside `edge` of the polygon with these corners, in the face's own plane and
-/// away from the face: where the surface must go on for the edge not to be a gap.
-fn probe_outside(out: Option<Metres>, at: Metres, reach: f64) -> Metres {
-    out.map_or(at, |o| std::array::from_fn(|k| at[k] + o[k] * reach))
-}
-
 /// The edges of a face the gap finder looks at: all of a flat face's, and only the foot (the
 /// lowest) of an upright one's: the top of a wall or a fence is open by its nature.
 fn edges_to_check(corners: &[Metres], flat: Option<f64>) -> Vec<[Metres; 2]> {
@@ -491,14 +497,17 @@ pub fn gaps_with(
                 // A flat face's edge is covered where the surface goes on past it; an upright
                 // face's foot where ground lies under it.
                 let way_out = if upright { None } else { outward(c, &edge, p) };
-                let probe = probe_outside(way_out, p, rules.flat_reach);
-                if near
-                    && !cover.covered(probe, *face, upright)
-                    && (upright
-                        || !(way_out.is_some_and(|o| cover.touched_going_on(p, *face, o))
-                            || cover.overlapped(p, *face)
-                            || cover.wall_down_from(p, *face)))
-                {
+                // A flat face's edge is closed only where another flat face touches it (or lies
+                // under or over it, or a wall goes down from it): a neighbour a little way off
+                // across a slit leaves the sky showing between the two, however near it is.
+                let open = if upright {
+                    !cover.covered(p, *face, true)
+                } else {
+                    !(way_out.is_some_and(|o| cover.touched_going_on(p, *face, o, rules.touch))
+                        || cover.overlapped(p, *face)
+                        || cover.wall_down_from(p, *face))
+                };
+                if near && open {
                     open_from.get_or_insert(p);
                     last_open = Some(p);
                 } else if let (Some(from), Some(to)) = (open_from.take(), last_open.take()) {
@@ -750,6 +759,35 @@ mod tests {
     }
 
     #[test]
+    fn a_slit_wider_than_the_touch_leaves_the_edge_open_and_a_hairline_does_not() {
+        let neighbour = |slit_mm: i32| {
+            let (mut image, faces) = beside([[0, 50, -4], [0, 50, 4], [-4, 50, -4], [-4, 50, 4]]);
+            let n = image.points.len();
+            for p in &mut image.points[n - 4..n - 2] {
+                p[0] = -slit_mm * UNIT / 1000;
+            }
+            (image, faces)
+        };
+        // 0.3 m of nothing: the neighbour is within the reach of a probe, but the sky shows between.
+        let (image, faces) = neighbour(300);
+        assert!(rim_open(&image, &faces));
+        // The same slit is none where the rules take a neighbour that near for touching.
+        let rules = Rules {
+            touch: 0.4,
+            ..Rules::default()
+        };
+        let found = gaps_with(&image, (4.0, 0.0), 40.0, &faces, rules);
+        assert!(
+            !found
+                .iter()
+                .any(|g| g.face == 0 && g.from[0] == 0.0 && g.to[0] == 0.0)
+        );
+        // A hairline (2 cm) is no gap.
+        let (image, faces) = neighbour(20);
+        assert!(!rim_open(&image, &faces));
+    }
+
+    #[test]
     fn a_neighbour_along_half_the_edge_leaves_the_other_half_open() {
         // Against the rim for z -4 .. 0 only.
         let (image, faces) = beside([[0, 50, -4], [0, 50, 0], [-4, 50, -4], [-4, 50, 0]]);
@@ -783,13 +821,14 @@ mod tests {
     fn rules_outside_their_range_or_not_numbers_are_refused() {
         assert_eq!(Rules::default().checked(), Ok(Rules::default()));
         for bad in [0.0, -1.0, 9.0, f64::NAN, f64::INFINITY] {
-            for n in 0..4 {
+            for n in 0..5 {
                 let mut rules = Rules::default();
                 [
                     &mut rules.flat_reach,
                     &mut rules.wall_drop,
                     &mut rules.tolerance,
                     &mut rules.sample_step,
+                    &mut rules.touch,
                 ][n]
                     .clone_from(&bad);
                 assert!(rules.checked().is_err(), "{n} {bad}");
