@@ -132,40 +132,20 @@ pub const SHADOW_TRIANGLES: [[u32; 3]; 2] = [[4, 8, 0xC], [0x10, 0xC, 8]];
 /// How far a face's corner may be from the car (x and z) to be near.
 pub const NEAR: u32 = 0x10_0000;
 
-/// What `face_near` found: whether near, the last corner asked and the last distance.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Near {
-    /// Whether the face is near.
-    pub near: bool,
-    /// The corner asked about last.
-    pub corner: usize,
-    /// The last distance worked out.
-    pub distance: u32,
-}
-
-/// The face's corners in turn (`corner(n)`: x and z) until one is more than `NEAR` off the car
-/// in x (not near) or within it in z (near); none such, not near.
-pub fn face_near(car: (u32, u32), mut corner: impl FnMut(usize) -> (u32, u32)) -> Near {
-    let off = |a: u32, b: u32| (a.wrapping_sub(b) as i32).wrapping_abs() as u32;
-    let mut found = Near {
-        near: false,
-        corner: 0,
-        distance: 0,
+/// Whether a course face can lie under the car's shadow: its corners' box (x and z) meets the
+/// square of `NEAR` about the car. A long face has no corner near the car while the car is on it, so
+/// the corners alone must not decide (the original asked them in turn and stopped at the first that
+/// was far in x, leaving a hole in the shadow on the face).
+pub fn face_reaches(car: (u32, u32), corners: [(u32, u32); 3]) -> bool {
+    // Signed offsets from the car, as the car's place and the corners wrap together.
+    let offsets =
+        corners.map(|(x, z)| (x.wrapping_sub(car.0) as i32, z.wrapping_sub(car.1) as i32));
+    let reaches = |pick: fn(&(i32, i32)) -> i32| {
+        let low = offsets.iter().map(pick).min().unwrap_or(0);
+        let high = offsets.iter().map(pick).max().unwrap_or(0);
+        i64::from(low) < i64::from(NEAR) && i64::from(high) > -i64::from(NEAR)
     };
-    for n in 0..3 {
-        let (x, z) = corner(n);
-        found.corner = n;
-        found.distance = off(x, car.0);
-        if found.distance > NEAR {
-            break;
-        }
-        found.distance = off(z, car.1);
-        if found.distance < NEAR {
-            found.near = true;
-            break;
-        }
-    }
-    found
+    reaches(|o| o.0) && reaches(|o| o.1)
 }
 
 /// Clips a polygon of `count` sides by an edge: per side (`entry(k)`, `entry(k + 1)`, wrapping)
@@ -298,10 +278,24 @@ mod tests {
         assert!(takes_shadow(0xF, || 0x7F));
         assert!(!takes_shadow(0x10, || unreachable!()));
         assert!(!takes_shadow(0, || 0x80));
-        let n = face_near((0, 0), |n| [(0x20_0000, 0), (0, 0), (0, 0)][n]);
-        assert_eq!((n.near, n.corner, n.distance), (false, 0, 0x20_0000));
-        let n = face_near((0, 0), |n| [(5, 0x20_0000), (5, 7), (0, 0)][n]);
-        assert_eq!((n.near, n.corner, n.distance), (true, 1, 7));
+        // A corner far off in x does not rule the face out when another is at the car.
+        assert!(face_reaches((0, 0), [(0x20_0000, 0), (0, 0), (0, 0)]));
+        assert!(face_reaches((0, 0), [(5, 0x20_0000), (5, 7), (0, 0)]));
+        // A long face with a corner on each side of the car, none within NEAR of it.
+        let (below, above) = (0u32.wrapping_sub(0x30_0000), 0x30_0000u32);
+        assert!(face_reaches((0, 0), [(below, 3), (above, 3), (above, 9)]));
+        assert!(!face_reaches(
+            (0, 0),
+            [(0x20_0000, 0), (0x30_0000, 5), (0x28_0000, 9)]
+        ));
+        assert!(!face_reaches(
+            (0, 0),
+            [(0, NEAR), (5, 0x30_0000), (9, 0x20_0000)]
+        ));
+        assert!(face_reaches(
+            (0, 0),
+            [(0, NEAR - 1), (5, 0x30_0000), (9, 0x20_0000)]
+        ));
         let polygon = [1u32, 2, 3, 1];
         let mut list = Vec::new();
         let last = clip_by_edge(
@@ -316,7 +310,5 @@ mod tests {
         let mut list = Vec::new();
         let last = clip_by_edge(1, |_| 2, |_| false, |_, _| unreachable!(), |e| list.push(e));
         assert_eq!((list.len(), last), (0, None));
-        let n = face_near((0, 0), |_| (0, NEAR));
-        assert_eq!((n.near, n.corner, n.distance), (false, 2, NEAR));
     }
 }
