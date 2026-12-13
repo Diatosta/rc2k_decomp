@@ -27,6 +27,7 @@ The **mods** page is the last item of the options menu, before "back".
 | `off` | switched off |
 | `refused` | its checks failed; the reason is under the rows and in the debug window's Console tab |
 | `folder missing` | the list names it but its folder (or archive) is not there; it keeps its place for when it comes back |
+| `safe mode` | the run was started with `--no-mods`: the list is shown as it was saved, and no mod is read (see [Safe mode](#safe-mode)) |
 
 Keys on a row:
 
@@ -139,6 +140,25 @@ for. A loading picture shows while it happens.
 
 A race loads its course, models, tables and sounds when it starts, so it always sees the mods in force
 then.
+
+## Safe mode
+
+Start the game with `--no-mods` (`rc2k --no-mods`; on Windows add it to the shortcut's Target, after the
+program's name; a desktop entry takes it on its `Exec` line) for a run with **no mod at all**: the `mods`
+folder is not read, no mod's program, picture pack, stage, rally, car, HUD piece or menu entry is loaded, and the
+game is as shipped. It is for finding out whether a mod is what breaks the game, or for getting past a mod that
+keeps the game from starting.
+
+- A notice at the start says safe mode is on. The mods page lists the mods you chose with the state
+  `safe mode`; they are not judged, and nothing on the page can be changed: switching, moving, adding,
+  looking again and removing are all refused with "safe mode: started with --no-mods", as is the stage editor.
+- Your choices are **not changed**: the list and the settings of the mods are saved as they were, and the next
+  start without the switch has the same mods on. The mods' records, saved games and stores are not touched.
+- What needs a mod is refused with its reason, and the game goes on: a replay or a saved game made with a mod
+  that changes play (the replay viewer's mods window says which), a rally of a mod, and a network game whose host
+  plays with mods (join one without the switch). A replay or saved game made with no mod plays as always, and
+  what you save in safe mode needs no mod.
+- `--no-mods` does not go with `--only-mod`.
 
 ## When a mod is refused
 

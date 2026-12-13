@@ -17,3 +17,11 @@ title = "rc2k_test_car_paint"
 [[picture]]
 name = "rc2k_test_car_tyre"
 title = "rc2k_test_car_tyre"
+
+[[picture]]
+name = "box_icon"
+title = "box_icon"
+
+[[picture]]
+name = "box_icon_mask"
+title = "box_icon_mask"

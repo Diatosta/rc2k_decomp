@@ -153,6 +153,11 @@ pub fn shape_of(number: u32) -> u32 {
     active().shape_of(number)
 }
 
+/// The icon pictures a mod gave car `number`, when it did (`CarDef::icon`).
+pub fn icon_of(number: u32) -> Option<rc2k_core::race::car_def::IconPictures> {
+    active().cars.get(number as usize)?.icon
+}
+
 /// The place of the own light record of car `number`, for a car with a model of its own.
 pub fn own_record_of(number: u32) -> Option<u32> {
     active()
@@ -187,6 +192,7 @@ mod tests {
             id: car.content_id(&"m".parse().unwrap()),
             car,
             own: None,
+            icon: None,
         }
     }
 

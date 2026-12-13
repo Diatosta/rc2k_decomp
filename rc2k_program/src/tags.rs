@@ -157,6 +157,8 @@ pub mod interface {
     pub const IN_RESULTS: u16 = 0x020A;
     /// Input of `race.started`, once: the token the program gave the race.
     pub const IN_TOKEN: u16 = 0x020B;
+    /// Input of `rally.service`, once: the service's time and the car's parts (`results::ServiceIn`).
+    pub const IN_SERVICE: u16 = 0x0218;
 
     /// Output of `rc2k_init`, once per handler the program registers.
     pub const OUT_REGISTER: u16 = 0x0281;
@@ -255,6 +257,7 @@ pub mod query {
     pub const ANSWER_SETTING: u16 = 0x0305;
     pub const ANSWER_MENU_STATE: u16 = 0x0306;
     pub const ANSWER_TEXT_WIDTH: u16 = 0x0307;
+    pub const ANSWER_SERVICE_TABLE: u16 = 0x0308;
 
     /// The answers of the editor's topics (`editor::query`): a header, then one record per item.
     pub const ANSWER_EDITOR_HEADER: u16 = 0x0320;
@@ -334,6 +337,7 @@ mod tests {
             IN_COURSE_CAR,
             IN_RESULTS,
             IN_TOKEN,
+            IN_SERVICE,
             IN_EDITOR_OVERLAY,
             IN_EDITOR_OPEN,
             IN_EDITOR_TOOL,
@@ -381,6 +385,7 @@ mod tests {
             ANSWER_SETTING,
             ANSWER_MENU_STATE,
             ANSWER_TEXT_WIDTH,
+            ANSWER_SERVICE_TABLE,
             ANSWER_EDITOR_HEADER,
             ANSWER_EDITOR_INFO,
             ANSWER_EDITOR_FACE,

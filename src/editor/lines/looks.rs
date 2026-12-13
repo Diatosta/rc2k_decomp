@@ -408,7 +408,7 @@ pub(super) fn default_sidewalk_pictures(
     let (from, kerb_from, top_from) = PICTURES_FROM;
     for (kind, source) in [(KERB_KIND, kerb_from), (SIDEWALK_KIND, top_from)] {
         if slot_of(editor, kind).is_none() {
-            crate::editor::run::add_texture(editor, from, source as u32);
+            crate::editor::run::bring_texture(editor, from, source as u32);
         }
     }
     // The grass over the sidewalk: its kind is the game stage's table's, found there.
@@ -428,7 +428,7 @@ pub(super) fn default_sidewalk_pictures(
     };
     let over = over_kind.and_then(|kind| {
         if slot_of(editor, kind).is_none() {
-            crate::editor::run::add_texture(editor, from, OVER_FROM as u32);
+            crate::editor::run::bring_texture(editor, from, OVER_FROM as u32);
         }
         slot_of(editor, kind)
     });

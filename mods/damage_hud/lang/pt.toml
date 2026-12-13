@@ -1,0 +1,4 @@
+# Damage HUD labels (short: the plate follows their width)
+engine = "MOTOR"
+gearbox = "CAIXA"
+body = "CARROÇ"

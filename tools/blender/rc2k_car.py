@@ -11,13 +11,15 @@ The car is the selected meshes (or, with none selected, the active collection's)
 car's front towards -Y, +X to its right, Z up. A mesh's name begins with its part's role:
   body (also any name that is none of the others), interior, windows, wheel_fl, wheel_fr, wheel_rl, wheel_rr
   (front/rear, left/right: left is -X), front_bumper, bonnet, rear_bumper, spoiler, lamps, mirror_a, mirror_b,
-  hull (the collision points: its vertices, 2 to 64; without it the body's bounding box is used).
+  hull (the collision points: its vertices, 2 to 55, none below 0.14 m; without it the body's bounding box is used).
 The four wheels are needed. A wheel's mesh is centred on its axle; the axles' places are measured from the wheels.
 A shape key named `dent` on any mesh makes the dented twin: the car as it is crumpled (same points and faces).
 UV maps and the Image Texture of each face's material give the pictures (at most 8 images, scaled to 256 x 256).
 Custom properties of the active collection: `rc2k_name` (the car's name, up to 21 characters), `rc2k_base` (the
 game's car 0 to 33 whose sounds, lights and menu pages the car takes; default 3), `rc2k_driver_eye` and
-`rc2k_interior_eye` (x, y, z in metres, the driver's and the interior view's eye; optional).
+`rc2k_interior_eye` (x, y, z in metres, the driver's and the interior view's eye; optional), `rc2k_icon` with
+`rc2k_icon_mask` (the names of 256 x 256 pictures of the mod's `assets.toml`, the car's HUD icon in the top left
+82 x 42, and its mask; both or none: without them the car shows its base car's icon).
 """
 
 import math
@@ -35,7 +37,8 @@ ROLES = [
 ]
 WHEELS = ["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"]
 MOST_PICTURES = 8
-MOST_HULL = 64
+MOST_HULL = 55  # the game adds seven points (the wheels' contacts, clearance)
+HULL_FLOOR = 0.14  # no hull point lower than this (metres)
 MOST_NAME = 21
 FILE_BYTES = 0x40000
 
@@ -108,14 +111,17 @@ def wheel_places(centres):
 
 def box_hull(low, high):
     """A box's eight corners and six faces (Blender's axes) as a hull when the car gives none."""
-    xs, ys, zs = (low[0], high[0]), (low[1], high[1]), (low[2], high[2])
+    xs, ys, zs = (low[0], high[0]), (low[1], high[1]), (max(low[2], HULL_FLOOR), high[2])
     points = [(x, y, z) for x in xs for y in ys for z in zs]
     quads = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
     return points, quads
 
 
-def car_toml(car_id, name, base, body, dented, hull, pictures, wheels, eyes):
-    text = '[car]\nname = "%s"\nmodel = %d\n\n[model]\nbody = "%s"\n' % (name.replace('"', "'"), base, body)
+def car_toml(car_id, name, base, body, dented, hull, pictures, wheels, eyes, icon=None, icon_mask=None):
+    text = '[car]\nname = "%s"\nmodel = %d\n' % (name.replace('"', "'"), base)
+    if icon and icon_mask:
+        text += 'icon = "%s"\nicon_mask = "%s"\n' % (icon, icon_mask)
+    text += '\n[model]\nbody = "%s"\n' % body
     if dented:
         text += 'dented = "%s"\n' % dented
     text += 'hull = "%s"\npictures = [%s]\n\n[model.wheels]\n' % (hull, ", ".join('"%s"' % p for p in pictures))
@@ -297,6 +303,9 @@ if bpy:
                 hf = [{"corners": [(i, 0, 0) for i in q], "place": None, "group": 0, "normal": (0, 1, 0)} for q in quads]
             if not 2 <= len(hp) <= MOST_HULL or not hf:
                 raise ValueError("the hull has %d points (2 to %d) and needs a face" % (len(hp), MOST_HULL))
+            if any(p[1] < HULL_FLOOR - 1e-4 for p in hp):
+                raise ValueError("a hull point is lower than %.2f m: the game takes the lowest points for the wheels' "
+                                 "contacts and adds them itself, so keep the hull above that" % HULL_FLOOR)
             hull = car_ro3(hp, hf)
             # The collection that carries the car's properties: the first of the meshes' collections that
             # has one, else the active one.
@@ -324,7 +333,8 @@ if bpy:
                 raise ValueError("the car's faces use no picture: give the materials an Image Texture")
             with open(os.path.join(folder, "cars", car_id + ".toml"), "w") as f:
                 f.write(car_toml(car_id, name, int(collection.get("rc2k_base", 3)), "%s_body" % car_id,
-                                 "%s_dent" % car_id if dent else None, "%s_hull" % car_id, used, wheels, eyes))
+                                 "%s_dent" % car_id if dent else None, "%s_hull" % car_id, used, wheels, eyes,
+                                 collection.get("rc2k_icon"), collection.get("rc2k_icon_mask")))
             path = os.path.join(folder, "assets.toml")
             old = open(path).read() if os.path.exists(path) else ""
             with open(path, "w") as f:

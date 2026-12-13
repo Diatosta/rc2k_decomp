@@ -193,7 +193,7 @@ each section, and the log names each section a car finishes.
 ## 5. The other samples
 
 - **`damage_hud`**: a HUD piece made by a program (WebAssembly, source `tools/programs/damage_hud`; its notes,
-  `NOTES.md` there, say how the program is built). See [Interface programs](Program-interface).
+  `NOTES.md` there, say how the program is built; its labels are keys of the mod's `lang/` files, in six languages, see [Mod texts](Mod-texts)). See [Interface programs](Program-interface).
 - **`connected`**: the connected rally, a course builder and a stage-editor mode, both programs
   (`tools/programs/connected_builder`, `tools/programs/connected_editor`): [Course builders](Program-course-builders),
   [Editor modes](Program-editor-modes).

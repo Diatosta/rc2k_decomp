@@ -30,6 +30,8 @@ pub enum Topic {
     /// How wide texts are drawn in one of the game's fonts (`TextWidthRecord`): the ids are the
     /// texts, the one number is the font (as a draw list names it).
     TextWidth = 7,
+    /// A car's service table (`service::ServiceTable`): the ids are the car, one id.
+    ServiceTable = 8,
 }
 
 /// Which handlers may ask a topic.
@@ -43,7 +45,7 @@ pub enum Availability {
 }
 
 impl Topic {
-    pub const ALL: [Topic; 7] = [
+    pub const ALL: [Topic; 8] = [
         Topic::Rallies,
         Topic::Stages,
         Topic::Cars,
@@ -51,6 +53,7 @@ impl Topic {
         Topic::Settings,
         Topic::MenuState,
         Topic::TextWidth,
+        Topic::ServiceTable,
     ];
 
     pub const fn code(self) -> u32 {
@@ -89,6 +92,7 @@ impl Topic {
             Topic::Settings => tag::ANSWER_SETTING,
             Topic::MenuState => tag::ANSWER_MENU_STATE,
             Topic::TextWidth => tag::ANSWER_TEXT_WIDTH,
+            Topic::ServiceTable => tag::ANSWER_SERVICE_TABLE,
         }
     }
 

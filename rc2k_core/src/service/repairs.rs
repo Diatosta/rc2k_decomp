@@ -10,6 +10,12 @@ use crate::Invalid;
 pub const ITEMS: usize = 20;
 /// The service time that is free.
 pub(crate) const FREE_TIME: i32 = 900;
+/// The seconds of repair a service allows when its time budget is `minutes` (the service area's
+/// own: what is left of the budget after the free time).
+pub fn seconds_available(minutes: u32) -> u32 {
+    minutes.saturating_sub(FREE_TIME as u32)
+}
+
 /// A table of one bool an item: the flags (chosen) or the marks.
 pub type Table = [bool; ITEMS];
 
@@ -213,6 +219,13 @@ pub fn confirm_change(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_seconds_a_service_allows_are_the_budget_less_the_free_time() {
+        assert_eq!(seconds_available(2400 + 900), 2400);
+        assert_eq!(seconds_available(900), 0);
+        assert_eq!(seconds_available(10), 0);
+    }
 
     fn table() -> Table {
         [false; ITEMS]

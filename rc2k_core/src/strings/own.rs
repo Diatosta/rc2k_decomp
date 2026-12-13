@@ -360,6 +360,11 @@ pub mod id {
     pub const MODS_ROW: u32 = FIRST + 0x1C2;
     pub const MODS_REFUSED: u32 = FIRST + 0x1C3;
     pub const MODS_MISSING: u32 = FIRST + 0x1C4;
+    /// Safe mode (`--no-mods`): the word for a mod's state on the page, the notice at start, and
+    /// the refusal of switching a mod or opening what needs mods.
+    pub const MODS_SAFE: u32 = FIRST + 0x25;
+    pub const SAFE_MODE_NOTICE: u32 = FIRST + 0x26;
+    pub const SAFE_MODE_REFUSED: u32 = FIRST + 0x27;
     pub const MODS_NONE: u32 = FIRST + 0x1C5;
     pub const MODS_HELP: u32 = FIRST + 0x1C6;
     /// What the keys do on a mod's settings page (the page of a mod that offers settings).
@@ -607,6 +612,9 @@ pub const KEYS: &[(&str, u32)] = &[
     ("advanced.mods_refused", id::MODS_REFUSED),
     ("advanced.mods_missing", id::MODS_MISSING),
     ("advanced.mods_none", id::MODS_NONE),
+    ("advanced.mods_safe", id::MODS_SAFE),
+    ("advanced.safe_mode_notice", id::SAFE_MODE_NOTICE),
+    ("advanced.safe_mode_refused", id::SAFE_MODE_REFUSED),
     ("advanced.mods_help", id::MODS_HELP),
     ("advanced.mods_settings_help", id::MODS_SETTINGS_HELP),
     ("advanced.mods_add", id::MODS_ADD),

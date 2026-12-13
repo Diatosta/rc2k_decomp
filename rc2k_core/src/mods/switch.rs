@@ -77,6 +77,14 @@ pub fn changed_areas(before: &[(ModId, u32)], after: &[(ModId, u32)]) -> u32 {
 pub const MOST_RALLIES: usize =
     (crate::strings::own::MOD_LAST - crate::strings::own::MOD_FIRST + 1) as usize;
 
+/// What a refusal says when the run was started with no mods (`--no-mods`).
+pub const SAFE_MODE: &str = "safe mode: started with --no-mods";
+
+/// `why` (a refusal of something that needs mods) with safe mode named as the cause.
+pub fn in_safe_mode(why: &str) -> String {
+    format!("{SAFE_MODE}: {why}")
+}
+
 /// Whether a mod adding `adds` rallies fits after the `have` already in force; else why not.
 pub fn room_for_rallies(have: usize, adds: usize) -> Result<(), String> {
     if have + adds <= MOST_RALLIES {
@@ -195,6 +203,13 @@ mod tests {
             changed_areas(std::slice::from_ref(&b), &[a.clone(), b.clone()]),
             a.1
         );
+    }
+
+    #[test]
+    fn a_refusal_in_safe_mode_names_the_switch() {
+        let why = in_safe_mode("the replay was made with a mod");
+        assert!(why.starts_with(SAFE_MODE) && why.ends_with("with a mod"));
+        assert!(why.contains("--no-mods"));
     }
 
     #[test]

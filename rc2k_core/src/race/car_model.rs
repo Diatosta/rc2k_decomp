@@ -9,7 +9,7 @@
 //! [model]
 //! body = "box_body"              # models of the mod's assets.toml (a bare name is the mod's own)
 //! dented = "box_dent"            # optional: the body with its points moved (same points and faces)
-//! hull = "box_hull"              # the collision points, 2 to 64
+//! hull = "box_hull"              # the collision points, 2 to 55, none below 0.14 m
 //! pictures = ["box_0", "box_1", "box_2", "box_3", "box_4", "box_5", "box_6", "box_7"]   # exactly 8
 //!
 //! [model.wheels]                 # metres
@@ -34,8 +34,17 @@ use serde::Deserialize;
 pub const PICTURES: usize = 8;
 /// The most cars with a model of their own together (the menus' picture kinds have room for six).
 pub const MOST_OWN_MODELS: usize = 6;
-/// The most collision points a hull has (the game's tables hold 0x40).
-pub const MOST_HULL_POINTS: usize = 64;
+/// The most collision points the game keeps for a car (its tables hold 0x40, two of them made from the rest).
+const MOST_GAME_POINTS: usize = 62;
+/// The points the game adds to a car's hull (`add_contact_points`): the four wheels' contact points and three
+/// clearance points.
+pub const ADDED_HULL_POINTS: usize = 7;
+/// The most collision points a hull has.
+pub const MOST_HULL_POINTS: usize = MOST_GAME_POINTS - ADDED_HULL_POINTS;
+/// The height of the added clearance points, and the lowest a hull's point may be, in metres. The game reads
+/// the four lowest points of a car as its wheels' contact points and the seventh lowest as the height the
+/// springs are set from, as the game's own hulls make them (about 0.14 m).
+pub const HULL_FLOOR_M: f64 = 0.14;
 /// The fewest collision points (the game reads two as the front and rear pairs).
 pub const LEAST_HULL_POINTS: usize = 2;
 /// A group no face has (the game's "no group" word).
@@ -262,6 +271,8 @@ pub struct OwnModel {
     /// The numbers of the car's eight pictures.
     pub pictures: [u32; PICTURES],
     pub axles: [u32; 5],
+    /// The wheels' places (millimetres): the track, the front and rear axles, the height.
+    pub wheels_mm: [i32; 4],
     /// The driver's and the interior view's eye places (16.16), where the car gives them.
     pub driver_eye: Option<[u32; 3]>,
     pub interior_eye: Option<[u32; 3]>,
@@ -283,6 +294,7 @@ impl OwnModel {
             kinds,
             pictures,
             axles: spec.axle_words(),
+            wheels_mm: spec.wheels_mm,
             driver_eye: eye(spec.driver_eye_mm),
             interior_eye: eye(spec.interior_eye_mm),
             record,
@@ -494,7 +506,48 @@ pub fn check_files(
             hull_points.len()
         ));
     }
+    if let Some([_, y, _]) = hull_points.iter().find(|p| p[1] < HULL_FLOOR_M) {
+        return Err(format!(
+            "the hull has a point {y:.2} m above the ground; the game takes the lowest points for the wheels' contacts, so every point must be at least {HULL_FLOOR_M} m up"
+        ));
+    }
     Ok(())
+}
+
+/// A car's hull file with the points the game needs added after its own: the four wheels' contact points on
+/// the ground (the game reads the four lowest points as the wheels') and three clearance points on the middle line
+/// at `HULL_FLOOR_M` (the seventh lowest sets the ride height), so a hull needs only the shape the car hits things
+/// with. Refuses a file cut short or with no room for the added points.
+pub fn add_contact_points(hull: &[u8], wheels_mm: [i32; 4]) -> Result<Vec<u8>, String> {
+    let (points, _) = read(hull, "the hull")?;
+    if points.len() + ADDED_HULL_POINTS > MOST_GAME_POINTS {
+        return Err(format!(
+            "the hull has {} points (at most {MOST_HULL_POINTS})",
+            points.len()
+        ));
+    }
+    let [track, front, rear, _] = wheels_mm.map(|mm| f64::from(mm) / 1000.0);
+    // The file's axes: x towards the back, y up, z to the right.
+    let added = [
+        [-front, 0.0, -track],
+        [-front, 0.0, track],
+        [rear, 0.0, -track],
+        [rear, 0.0, track],
+        [-front, HULL_FLOOR_M, 0.0],
+        [0.0, HULL_FLOOR_M, 0.0],
+        [rear, HULL_FLOOR_M, 0.0],
+    ];
+    let end = HEADER + points.len() * 12;
+    let mut out = hull[..end].to_vec();
+    for point in added {
+        for v in point {
+            out.extend(((v * UNIT).round() as i32).to_le_bytes());
+        }
+    }
+    out.extend_from_slice(&hull[end..]);
+    let count = (points.len() + added.len()) as u32;
+    out[4..8].copy_from_slice(&count.to_le_bytes());
+    Ok(out)
 }
 
 /// A model file's faces naming their pictures by place (0 to 7) get the car's pictures' numbers.
@@ -606,7 +659,7 @@ mod tests {
     }
 
     #[test]
-    fn a_dented_twin_must_match_and_a_hull_must_have_two_to_sixty_four_points() {
+    fn a_dented_twin_must_match_and_a_hull_must_have_two_to_fifty_five_points() {
         let spec = spec();
         let hull = file(&[(0, 0, [0.0, 0.5, 0.0]), (0, 0, [1.0, 0.5, 0.0])]);
         let other = file(&[(0, 0, [0.0, 0.7, 0.0])]);
@@ -616,6 +669,44 @@ mod tests {
         let big = file(&vec![(0, 0, [0.0, 0.5, 0.0]); 17]);
         let why = check_files(&spec, &body(), None, &big).unwrap_err();
         assert!(why.contains("68 points"), "{why}");
+    }
+
+    #[test]
+    fn a_hull_point_below_the_floor_is_refused_with_the_reason() {
+        let spec = spec();
+        let low = file(&[(0, 0, [0.0, 0.5, 0.0]), (0, 0, [1.0, 0.05, 0.0])]);
+        let why = check_files(&spec, &body(), None, &low).unwrap_err();
+        assert!(why.contains("at least 0.14 m"), "{why}");
+    }
+
+    #[test]
+    fn the_wheels_contact_points_and_the_clearance_are_added_to_the_hull() {
+        let spec = spec();
+        let hull = file(&[(0, 0, [0.0, 0.5, 0.0]), (0, 0, [1.0, 0.3, 0.0])]);
+        let made = add_contact_points(&hull, spec.wheels_mm).unwrap();
+        let (points, faces) = read(&made, "x").unwrap();
+        assert_eq!(points.len(), 8 + ADDED_HULL_POINTS);
+        // The faces keep their places in the points and follow them in the file.
+        assert_eq!(faces.len(), 2);
+        assert_eq!(faces[1].points, [4, 5, 6, 7]);
+        assert_eq!(made.len(), hull.len() + ADDED_HULL_POINTS * 12);
+        // What the game does with them: sorted from the lowest, the four wheels, then the clearance.
+        let mut low: Vec<[f64; 3]> = points.clone();
+        low.sort_by(|a, b| a[1].total_cmp(&b[1]));
+        let wheels: Vec<[f64; 2]> = low[..4].iter().map(|p| [p[0], p[2]]).collect();
+        for (x, z) in [(-1.3, -0.8), (-1.3, 0.8), (1.2, -0.8), (1.2, 0.8)] {
+            assert!(
+                wheels
+                    .iter()
+                    .any(|w| (w[0] - x).abs() < 1e-3 && (w[1] - z).abs() < 1e-3),
+                "{wheels:?}"
+            );
+        }
+        assert!(low[..4].iter().all(|p| p[1] == 0.0));
+        assert!((low[6][1] - HULL_FLOOR_M).abs() < 1e-3);
+        // A hull with no room left is refused.
+        let full = file(&vec![(0, 0, [0.0, 0.5, 0.0]); 15]);
+        assert!(add_contact_points(&full, spec.wheels_mm).is_err());
     }
 
     #[test]

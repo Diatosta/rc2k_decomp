@@ -3,6 +3,7 @@ bonnet, spoiler, lamps, mirrors, a hull and a dented shape) with Blender and the
 this script:
 
     blender -b --python tools/test_assets/make_car.py -- <folder to write the mod into> [<folder>/rc2k_test_car]
+    python3 tools/test_assets/make_car_icon.py <the same folder>       # the car's HUD icon pictures
 
 The folder's name is the mod's id. The made `.ro3` and `.pcx` files are built output.
 """
@@ -151,6 +152,9 @@ def main():
             point.co = (v.co.x * 0.5, v.co.y - 0.8, v.co.z - 0.3)
     bpy.context.scene.collection["rc2k_name"] = "Box Racer"
     bpy.context.scene.collection["rc2k_base"] = 3
+    # The HUD icon: pictures made by make_car_icon.py.
+    bpy.context.scene.collection["rc2k_icon"] = "box_icon"
+    bpy.context.scene.collection["rc2k_icon_mask"] = "box_icon_mask"
     bpy.ops.object.select_all(action="DESELECT")
     for obj in objects.values():
         obj.select_set(True)

@@ -74,3 +74,24 @@ pub fn run_page(
     crate::menu::advanced_items::close();
     result
 }
+
+/// The service of a program's rally: the same screen on the pages of the mod's program, from page
+/// `page`, over the page the rally was started from (which is open again when this ends). The rally
+/// goes on when the pages end.
+pub fn run_service_page(
+    o: crate::owners::Owners<'static>,
+    mod_id: &str,
+    mod_name: &str,
+    page: u32,
+) -> Result<(), crate::errors::Refused> {
+    let aside = crate::menu::program_page::set_aside();
+    let result = crate::menu::advanced_items::with_own_keys(|| {
+        if !crate::menu::advanced_items::open_service_page(o, mod_id, mod_name, page) {
+            return Ok(());
+        }
+        screen_entry(o, ScreenId::Advanced)
+    });
+    crate::menu::advanced_items::close();
+    crate::menu::program_page::resume(aside);
+    result
+}
