@@ -14,14 +14,15 @@ pub const DRAW_AT: usize = 0x24;
 /// How a picture that lies over a face's own is drawn (the record's byte at `DRAW_AT`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DrawKind {
-    /// The ordinary picture over: laid over the picture beneath by its opacity.
-    Plain,
-    /// A shadow: multiplied with what lies beneath, darkening it (and the car on it, by the
-    /// shadow's opacity).
+    /// The ordinary picture over: blended over the picture beneath by its opacity.
+    Blended,
+    /// A shadow: what lies beneath is multiplied by one minus the picture's grey (its opacity),
+    /// darkening it (and the car on it, by the shadow's opacity).
     Shadow,
     /// Its light added to what lies beneath: a light shaft, a flare.
     Added,
-    /// No picture: the face is drawn in the plain colour of its light.
+    /// No picture at all: the face is drawn in the plain colour of its light, whatever its
+    /// pictures are.
     ColourOnly,
 }
 
@@ -29,7 +30,7 @@ impl DrawKind {
     /// The kind a record's byte stands for (none for a byte past the four the game draws).
     pub fn from_byte(byte: u8) -> Option<Self> {
         match byte {
-            0 => Some(Self::Plain),
+            0 => Some(Self::Blended),
             1 => Some(Self::Shadow),
             2 => Some(Self::Added),
             3 => Some(Self::ColourOnly),
@@ -45,9 +46,18 @@ impl DrawKind {
     /// What the browser says of a texture drawn this way (nothing for the usual blend).
     pub fn mark(self) -> Option<&'static str> {
         match self {
-            Self::Added => Some("adds light"),
-            Self::Shadow => Some("shadow"),
-            Self::Plain | Self::ColourOnly => None,
+            Self::Added => Some("adds light when laid over"),
+            Self::Shadow => Some("darkens when laid over"),
+            Self::Blended | Self::ColourOnly => None,
+        }
+    }
+
+    /// The same in a few words, for a small thumbnail's corner.
+    pub fn badge(self) -> Option<&'static str> {
+        match self {
+            Self::Added => Some("+light over"),
+            Self::Shadow => Some("darkens over"),
+            Self::Blended | Self::ColourOnly => None,
         }
     }
 }
@@ -153,8 +163,10 @@ mod tests {
         record[DRAW_AT] = 2;
         assert_eq!(DrawKind::of_record(&record), Some(DrawKind::Added));
         assert_eq!(DrawKind::of_record(&record[..0x20]), None);
-        assert_eq!(DrawKind::Added.mark(), Some("adds light"));
-        assert_eq!(DrawKind::Plain.mark(), None);
+        assert_eq!(DrawKind::Added.mark(), Some("adds light when laid over"));
+        assert_eq!(DrawKind::Shadow.mark(), Some("darkens when laid over"));
+        assert_eq!(DrawKind::Added.badge(), Some("+light over"));
+        assert_eq!(DrawKind::Blended.mark(), None);
     }
 
     #[test]

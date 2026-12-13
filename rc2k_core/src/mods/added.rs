@@ -22,7 +22,7 @@
 //! surface = "gravel"                  # optional: the surface a car drives on, one name for the whole texture or a
 //!                                     # list of four for its quarters (see `picture_surface`); none: it is made
 //!                                     # like the texture it is chosen as
-//! draw = "added"                      # optional: how it is drawn as a face's second texture: "plain",
+//! draw = "added"                      # optional: how it is drawn as a face's second texture: "blended",
 //!                                     # "shadow" or "added"; none: as the texture it is made like
 //! ```
 //!
@@ -787,7 +787,7 @@ mod tests {
             "surface = { a = 1 }",
             "draw = \"lava\"",
             "draw = 2",
-            "draw = \"blended\"",
+            "draw = \"plain\"",
         ] {
             let why = with(bad).unwrap_err();
             assert!(
