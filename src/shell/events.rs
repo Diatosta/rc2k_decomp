@@ -292,6 +292,17 @@ pub(crate) fn touch_asked(
     })
 }
 
+/// Whether a confirming key or pad button is held down now (the keyboard's Enter, the pad's
+/// south button or START).
+pub(crate) fn confirm_held(input: &crate::input::owner::Input) -> bool {
+    input
+        .devices
+        .keys_down
+        .byte(usize::from(rc2k_core::input::scan_codes::ENTER))
+        == crate::input::key_table::DOWN
+        || lock_menu_pad().confirm_held()
+}
+
 /// The menus' side of the gamepads.
 fn lock_menu_pad() -> std::sync::MutexGuard<'static, crate::input::menu_pad::MenuPad> {
     static PAD: std::sync::OnceLock<std::sync::Mutex<crate::input::menu_pad::MenuPad>> =

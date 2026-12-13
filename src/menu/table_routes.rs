@@ -529,14 +529,30 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
         ),
         ItemFn::NewSimulationIfUnlocked => item_actions::new_simulation_if_unlocked(o),
         ItemFn::NewSimulationLoop => new_simulation_loop::run(o),
-        ItemFn::NetworkSettingsItem => settings_loop::settings_loop(o),
-        ItemFn::JoinNetworkGame => {
+        ItemFn::NetworkSettingsItem => network_screen(o, "configure", settings_loop::settings_loop),
+        ItemFn::JoinNetworkGame => network_screen(o, "join", |o| {
             start_link::start_link(o, rc2k_core::net::screens::LinkMode::Join)
-        }
-        ItemFn::HostNetworkGame => {
+        }),
+        ItemFn::HostNetworkGame => network_screen(o, "host", |o| {
             start_link::start_link(o, rc2k_core::net::screens::LinkMode::Host)
-        }
+        }),
     }
+}
+
+/// A network screen the menu's item opens: it acts on a new press, not on the Enter that opened
+/// it, and the menu does not take that Enter (or its repeats) as one that opens the screen again
+/// when the screen ends (a failed join ends at once). Entry and exit go in the log.
+fn network_screen(
+    o: Owners<'static>,
+    name: &str,
+    run: impl FnOnce(Owners<'static>) -> Result<(), Refused>,
+) -> Result<(), Refused> {
+    crate::program_log::log(&format!("menu: the network {name} screen opens"));
+    crate::system::pause::release_confirm(o);
+    let result = run(o);
+    crate::program_log::log(&format!("menu: the network {name} screen ends"));
+    crate::system::pause::release_confirm(o);
+    result
 }
 
 /// Runs screen function `f` (the draw lists' and the frames'; it takes nothing).

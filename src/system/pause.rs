@@ -57,3 +57,30 @@ pub fn pause_keeping_key(o: Owners<'static>, milliseconds: u32) {
 pub fn hold(o: Owners<'static>, milliseconds: u32) {
     wait(o, milliseconds, Key::Ignored);
 }
+
+/// The longest the wait for a confirm to be let go lasts (ms): a button that never comes up
+/// must not hold the screen for ever.
+const RELEASE_LIMIT_MS: u32 = 3000;
+
+/// Waits until the confirming key or button the player pressed to open this screen is let go,
+/// and drops the key it left pending (and its repeats), so that the screen acts on a new press
+/// and never on the one that opened it. Bounded: a confirm that stays down is logged and given up.
+pub fn release_confirm(o: Owners<'static>) {
+    use crate::clock::tick_count::tick_count;
+    let clock = &o.system.session.picture_clock;
+    let end = tick_count(clock).after(RELEASE_LIMIT_MS);
+    loop {
+        crate::shell::frame::pump_messages_now(o);
+        let held = crate::shell::events::confirm_held(o.input);
+        let now = tick_count(clock);
+        if !held || o.system.session.flags.quitting.is_set() {
+            break;
+        }
+        if now.has_reached(end) {
+            crate::program_log::log("menu: a confirm is still held after 3 s: not waited for");
+            break;
+        }
+        crate::clock::sleep::sleep(end.since(now).min(LOOK_MS));
+    }
+    crate::input::take_key::take_key(o.input);
+}

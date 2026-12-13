@@ -125,6 +125,8 @@ pub struct MenuPad {
     held: Vec<PadButton>,
     /// When the repeating button next repeats (ms).
     repeat_due: u64,
+    /// Whether the hold in force has told the log that it repeats.
+    repeat_logged: bool,
     /// When START's Escape is let go.
     leave_until: Option<u64>,
     /// The direction each stick axis (x, y) is leaning past the press line, if any.
@@ -144,6 +146,13 @@ impl MenuPad {
         };
         let old = std::mem::replace(was, bits);
         (bits & !old, old & !bits)
+    }
+
+    /// Whether a button that enters (the south one, START) is held down now.
+    pub fn confirm_held(&self) -> bool {
+        self.held
+            .iter()
+            .any(|&b| matches!(b, PadButton::South | PadButton::Start))
     }
 
     /// A button went down or up at `now` (ms); in a race START is the pause (the keyboard's
@@ -187,6 +196,7 @@ impl MenuPad {
 
     /// `button` went down at `now`: it is the one that repeats, after the first wait.
     fn hold(&mut self, button: PadButton, now: u64) {
+        self.repeat_logged = false;
         self.held.retain(|&held| held != button);
         self.held.push(button);
         self.repeat_due = now + REPEAT_AFTER;
@@ -267,6 +277,12 @@ impl MenuPad {
             return None;
         }
         self.repeat_due = now + REPEAT_EVERY;
+        if !self.repeat_logged {
+            self.repeat_logged = true;
+            crate::program_log::log(&format!(
+                "platform: the pad's {button:?} is held and repeats as a key does"
+            ));
+        }
         repeat_of(button)
     }
 }
@@ -476,6 +492,18 @@ mod tests {
         assert_eq!(p.hat(0, 410), None);
         assert_eq!(p.tick(5000), None);
         assert_eq!(p.hat(1, 6000), Some(MenuAction::Up));
+    }
+
+    #[test]
+    fn a_held_confirm_is_known_until_let_go() {
+        let mut p = MenuPad::default();
+        assert!(!p.confirm_held());
+        p.button(PadButton::South, PadEdge::Pressed, PadContext::Menu, 0);
+        assert!(p.confirm_held());
+        p.button(PadButton::South, PadEdge::Released, PadContext::Menu, 50);
+        assert!(!p.confirm_held());
+        p.button(PadButton::DpadUp, PadEdge::Pressed, PadContext::Menu, 60);
+        assert!(!p.confirm_held());
     }
 
     #[test]
