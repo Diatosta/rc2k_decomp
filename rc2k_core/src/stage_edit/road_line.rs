@@ -4757,9 +4757,12 @@ mod tests {
         build(&l, &road).unwrap_or_else(|e| panic!("{e}"))
     }
 
+    /// A face's own picture, the picture over it and each corner's x (metres) with its opacity.
+    type BlendedFace = (u16, u16, Vec<(f64, u8)>);
+
     /// The faces of `band` with the second picture they show and their opacity at each corner's
     /// way along x (metres), sorted along the road.
-    fn blended(made: &Built, band: Band) -> Vec<(u16, u16, Vec<(f64, u8)>)> {
+    fn blended(made: &Built, band: Band) -> Vec<BlendedFace> {
         let mut out: Vec<_> = faces_of(made, band)
             .iter()
             .map(|face| {
@@ -4816,7 +4819,7 @@ mod tests {
             }
             assert!(shown >= 1, "{band:?} has blended faces");
             // Whole where the section starts: the last blended face ends at 255.
-            let last = faces.iter().filter(|f| f.1 != 0).next_back().unwrap();
+            let last = faces.iter().rfind(|f| f.1 != 0).unwrap();
             assert!(last.2.iter().any(|&(x, o)| x > 399.9 && o >= 249));
         }
     }
