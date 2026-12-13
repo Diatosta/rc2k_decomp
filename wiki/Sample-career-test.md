@@ -34,7 +34,7 @@ a fact: the moves pass it by, and a button or a list row that cannot be used is 
    each (20 to 80). Raising the fee, the skill and the prize makes a calendar. The fee is paid when the rally's first stage
    starts. The game runs the rally: the stages in order, the **service** between them (the championship's own: the player
    repairs the car within the time it gives, so the program charges nothing for it), the stage results of the player and the
-   rivals and the standings after each stage, and the end.
+   rivals and the standings after each stage, and the end at the rally's own final standings (no season championship pages).
 4. After the rally: the **prize** by the final place the game ranked the player at (five fees for a win, then three, two, one, none), the damage the car ended
    with kept for the next rally (it is the next rally's start state), and the page's lines (**Money**,
    **Condition**: what the repairs would cost, **Last race**). **Repair the car** (the body gauges) and **New tyres** are

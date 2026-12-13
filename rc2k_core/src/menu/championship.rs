@@ -80,7 +80,7 @@ struct Course {
     next_section: Call,
     /// The one section a program's rally runs (the first championship's, for its field of
     /// drivers): no welcome, no saving, no best times, the review without a save item, and the
-    /// end after the section's standings.
+    /// end after the rally's own results (none of the season's standings pages).
     rally: Option<u32>,
 }
 
@@ -268,8 +268,12 @@ fn stage_screens<G: Game>(e: &mut G) -> Result<At, G::Error> {
 }
 
 /// The standings after a section: the stage points, the class and (not the A8) the overall
-/// standings, then the next section or the finish.
+/// standings, then the next section or the finish. A program's rally ends before them: its last
+/// word is its own rally results, shown after its last stage; the season's pages are the game's.
 fn standings<G: Game>(e: &mut G, course: Course) -> Result<At, G::Error> {
+    if course.rally.is_some() {
+        return Ok(At::End);
+    }
     let Course {
         a8,
         start_section,
@@ -307,9 +311,6 @@ fn standings<G: Game>(e: &mut G, course: Course) -> Result<At, G::Error> {
             ],
         )?
     {
-        return Ok(At::End);
-    }
-    if course.rally.is_some() {
         return Ok(At::End);
     }
     if e.get(Var::TheEnd) == 1 {
@@ -587,6 +588,12 @@ mod tests {
             "SectionFinish",
             "ChampionshipFinish",
             "BestOverallScores",
+            // The season's pages: the class and the overall championship standings.
+            "StandingsBFromAll",
+            "ClassChampionshipPass",
+            "AwardOverallPoints",
+            "ShowChampionshipStandings",
+            "ChampionshipStandingsReview",
         ] {
             assert!(!log.has(absent), "{absent}");
         }
