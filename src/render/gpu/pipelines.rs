@@ -181,7 +181,7 @@ impl Gpu {
             },
             depth: Some(DepthTest {
                 format: DEPTH_FORMAT,
-                compare: compare_op(key.depth_function),
+                compare: compare_op(rc2k_core::draw_calls::depth::flipped(key.depth_function)),
                 write: key.depth_write,
             }),
             samples,
