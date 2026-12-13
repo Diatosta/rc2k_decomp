@@ -41,8 +41,9 @@ const MM: f64 = 1000.0;
 pub const WIDTHS: std::ops::RangeInclusive<i32> = 1000..=30_000;
 /// The depths of the bed below the water's level, in millimetres.
 pub const DEPTHS: std::ops::RangeInclusive<i32> = 100..=3000;
-/// The widths of the bank from the water's edge to where it meets the ground, in millimetres.
-pub const BANKS: std::ops::RangeInclusive<i32> = 1000..=30_000;
+/// The widths of the bank from the water's edge to where it meets the ground, in millimetres (none
+/// is an upright side).
+pub const BANKS: std::ops::RangeInclusive<i32> = 0..=30_000;
 /// How far below the lowest ground beside it the water lies, in millimetres.
 pub const SINKS: std::ops::RangeInclusive<i32> = 50..=2000;
 /// How far across the bed's side runs for each metre it drops.
@@ -119,14 +120,26 @@ impl Stream {
         if self.water.texture == 0 {
             return Some(format!("{label}: choose the water's picture first"));
         }
-        if let Some(why) = self.bridge.and_then(|b| b.problem(label, self.bank)) {
+        if let Some(why) = self.bridge.and_then(|b| b.problem(label)) {
             return Some(why);
         }
-        self.limit_problem(label)
+        if let Some(why) = self.limit_problem(label) {
+            return Some(why);
+        }
+        let need = 2.0 * f64::from(self.depth) / MM * BED_SLOPE + LEAST_BED;
+        if f64::from(self.width) / MM < need {
+            return Some(format!(
+                "{label}: the water is {:.1} m wide but a bed {:.1} m deep needs {need:.1} m (its sides slope), widen it or make it shallower",
+                f64::from(self.width) / MM,
+                f64::from(self.depth) / MM
+            ));
+        }
+        None
     }
 
     /// Why the stream's numbers are past what a stream may have, if they are (the picture is not
-    /// looked at: a stream that has none yet is a good line).
+    /// looked at: a stream that has none yet is a good line, and neither is whether the bed fits the
+    /// water: a file holding such a stream is read, and its Apply refuses).
     pub fn limit_problem(&self, label: &str) -> Option<String> {
         for (name, value, range) in [
             ("width", self.width, &WIDTHS),
@@ -142,16 +155,8 @@ impl Stream {
                 ));
             }
         }
-        if let Some(why) = self.bridge.and_then(|b| b.limit_problem(label, self.bank)) {
+        if let Some(why) = self.bridge.and_then(|b| b.limit_problem(label)) {
             return Some(why);
-        }
-        let need = 2.0 * f64::from(self.depth) / MM * BED_SLOPE + LEAST_BED;
-        if f64::from(self.width) / MM < need {
-            return Some(format!(
-                "{label}: the water is {:.1} m wide but a bed {:.1} m deep needs {need:.1} m (its sides slope), widen it or make it shallower",
-                f64::from(self.width) / MM,
-                f64::from(self.depth) / MM
-            ));
         }
         None
     }
@@ -1585,19 +1590,63 @@ mod tests {
             .unwrap_err()
             .0;
         assert!(why.contains("each side of the road"), "{why}");
-        // A stream whose banks are too narrow for the dip.
+    }
+
+    #[test]
+    fn a_stream_with_no_bank_has_upright_sides_and_a_narrow_bank_is_steeper() {
+        let image = grid(12);
+        let mut line = stream_line(&[(5.0, 60.0), (115.0, 60.0)]);
+        let mut stream = settings(&line);
+        for bank in [0, 300] {
+            stream.bank = bank;
+            line.spec = Spec::Stream(stream);
+            assert_eq!(stream.problem(&line.label()), None);
+            let made = lay(&image, &line, &[]).unwrap();
+            let after = applied(&image, &made);
+            // Every face is a real one (no corner repeated, not flat on a line) and, with no bank,
+            // the bank faces stand upright.
+            let mut upright = 0;
+            for f in made.faces.iter().map(|f| f.to_bytes()) {
+                for t in triangles(&after, &f) {
+                    let flat = plan_area(&t) < 1.0e-9;
+                    upright += usize::from(flat);
+                    if !flat {
+                        assert!(turn(&t) != 0.0);
+                    }
+                }
+            }
+            assert_eq!(
+                bank == 0,
+                upright > 0,
+                "bank {bank}: {upright} upright faces"
+            );
+        }
+    }
+
+    #[test]
+    fn a_narrow_bank_passes_under_a_road_and_the_bridge_is_still_built() {
         let mut line = bridged_line(&[(5.0, 40.0), (115.0, 40.0)]);
         let Spec::Stream(mut stream) = line.spec else {
             unreachable!()
         };
-        stream.bank = 1000;
-        line.spec = Spec::Stream(stream);
-        assert!(
-            stream
-                .problem(&line.label())
-                .unwrap()
-                .contains("too narrow")
-        );
+        for bank in [0, 500, 1000] {
+            stream.bank = bank;
+            line.spec = Spec::Stream(stream);
+            assert_eq!(stream.problem(&line.label()), None);
+            let image = grid(12);
+            let (road_line, road) = north_road(false);
+            let worked = tie_roads(&[(&road_line, road)]).unwrap();
+            let refs = [RoadRef {
+                label: "Road line 2".to_owned(),
+                road: &worked[0],
+            }];
+            let made = lay(&image, &line, &refs).expect("a narrow bank is built");
+            assert_eq!(
+                made.faces.iter().filter(|f| f.look.texture == 11).count(),
+                2,
+                "an arch at each mouth"
+            );
+        }
     }
 
     #[test]

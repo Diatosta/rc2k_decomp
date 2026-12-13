@@ -157,6 +157,24 @@ mod tests {
     }
 
     #[test]
+    fn a_stream_that_cannot_be_built_is_still_read() {
+        use crate::stage_edit::stream::Stream;
+        let stream = Stream {
+            depth: 2500,
+            width: 3000,
+            ..Stream::default()
+        };
+        let mut line = Line::new(1, Spec::Stream(stream));
+        line.points = vec![LinePoint::new(0, 0), LinePoint::new(10_000, 0)];
+        assert_eq!(
+            beyond(&line),
+            None,
+            "within every limit: read, refused at Apply"
+        );
+        assert!(stream.problem(&line.label()).is_some());
+    }
+
+    #[test]
     fn what_the_panel_clamps_to_the_loader_takes_and_one_past_it_is_refused() {
         let at = |h, s, t, r| Wall {
             height: h,
