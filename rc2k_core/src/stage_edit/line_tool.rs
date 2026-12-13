@@ -136,6 +136,15 @@ pub fn draped(ground: &Ground, p: [f64; 2]) -> Point {
     ]
 }
 
+/// The place `p` (metres) at `height` metres, a little above it, for drawing.
+pub fn raised(p: [f64; 2], height: f64) -> Point {
+    [
+        (p[0] * f64::from(UNIT)).round() as i32,
+        ((height * f64::from(UNIT)).round() as i32).saturating_add(fixed_point(DRAWN_ABOVE)),
+        (p[1] * f64::from(UNIT)).round() as i32,
+    ]
+}
+
 /// Where a line of sight from `origin` along `direction` (metres) meets the level plane at
 /// `height`, in whole millimetres; `None` when it looks away from it or along it.
 pub fn on_plane(origin: [f64; 3], direction: [f64; 3], height: f64) -> Option<[i32; 2]> {

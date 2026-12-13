@@ -72,7 +72,11 @@ fn chosen_road_point(editor: &Editor) -> Option<(&Line, Road, usize)> {
 pub(super) fn track(screen: &Screen, editor: &mut Editor) {
     let found = chosen_road_point(editor).and_then(|(line, _, k)| {
         let ground = super::lines::ground_of_ref(editor);
-        let shown = super::lines::shown_points(editor, line);
+        let shown = Line {
+            points: super::lines::shown_points(editor, line),
+            ..line.clone()
+        };
+        let shown = editor.lines.worked.lifted(&shown).points;
         let here = super::lines::on_window(screen, &ground, shown.get(k)?)?;
         // The line's direction here, from the point before to the point after.
         let near = |at: Option<usize>| {

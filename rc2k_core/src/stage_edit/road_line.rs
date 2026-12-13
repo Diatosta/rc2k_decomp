@@ -1295,6 +1295,55 @@ pub fn point_facts(line: &Line, road: &Road, k: usize) -> Option<PointFacts> {
     })
 }
 
+/// How far apart the worked-out curve of a road line is sampled along its straight stretches, in
+/// metres.
+const WORKED_STEP: f64 = 2.0;
+
+/// The height a road line has at each of its points, and along its centre line, as the build gives
+/// it: what the editor shows before the line is applied.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Worked {
+    /// The height of each point of the line in metres (the stage's flat ground is 10): the fixed
+    /// height where it has one, else the one the road's slope works out.
+    pub heights: Vec<f64>,
+    /// The centre line as places (metres) with the height of the road there, a place at every
+    /// bend of the line and at least every `WORKED_STEP` metres between.
+    pub curve: Vec<(V2, f64)>,
+}
+
+/// The heights of road line `line` worked out as the build does (`profile_of`); none for a line
+/// that has no road (all its points in one place) or whose points the centre line has no place for.
+pub fn worked(line: &Line) -> Option<Worked> {
+    let points: Vec<LinePoint> = line
+        .points
+        .iter()
+        .map(|p| LinePoint {
+            smooth: p.corner.is_none(),
+            ..*p
+        })
+        .collect();
+    let centre = Centre::of(&points).ok()?;
+    let profile = profile_of(&points, &centre).ok()?;
+    let ways = point_ways(&points, &centre);
+    if ways.len() != points.len() {
+        return None;
+    }
+    let heights = ways.into_iter().map(|way| profile.at(way)).collect();
+    let mut curve: Vec<(V2, f64)> = Vec::with_capacity(centre.poly.len());
+    for (k, (&place, &way)) in centre.poly.iter().zip(&centre.along).enumerate() {
+        if k > 0 {
+            let before = centre.along[k - 1];
+            let parts = ((way - before) / WORKED_STEP).ceil().max(1.0) as usize;
+            for part in 1..parts {
+                let s = before + (way - before) * part as f64 / parts as f64;
+                curve.push((centre.at(s), profile.at(s)));
+            }
+        }
+        curve.push((place, profile.at(way)));
+    }
+    Some(Worked { heights, curve })
+}
+
 /// The points of a cut across the road, from the one side's outer edge to the other's, as the
 /// distance along the cross-section (positive to the right of the way) and the height above the
 /// stage's flat ground, with the look of each band between two and which band is the road.
@@ -5917,6 +5966,68 @@ mod tests {
         // The same is told of the point (the Lines panel's facts).
         let facts = point_facts(&l, &settings(), 4).unwrap();
         assert!((facts.height - 14.0).abs() < 1e-9, "{}", facts.height);
+    }
+
+    /// The heights the editor shows for a road line's points before it is applied are the heights
+    /// the build gives the road there, the points that fix none included.
+    #[test]
+    fn the_worked_out_heights_are_the_ones_the_build_gives() {
+        let mut l = line(&[(0, 0), (100, 0), (200, 0), (300, 0), (400, 0), (500, 0)]);
+        l.points[1].height = Some(14_000);
+        l.points[4].height = Some(16_000);
+        let shown = worked(&l).unwrap();
+        assert_eq!(shown.heights.len(), 6);
+        assert!((shown.heights[1] - 14.0).abs() < 1e-9);
+        assert!((shown.heights[4] - 16.0).abs() < 1e-9);
+        // The points between follow the slope: strictly between the two fixed heights.
+        for k in [2, 3] {
+            assert!(shown.heights[k] > 14.0 && shown.heights[k] < 16.0, "{k}");
+        }
+        assert!(shown.heights[2] < shown.heights[3]);
+        let made = build(&l, &settings()).unwrap_or_else(|e| panic!("{e}"));
+        // Every corner of the built road between the first and the last point is at the height the
+        // worked-out curve has at its place.
+        let on_curve = |x: f64| {
+            let k = shown
+                .curve
+                .partition_point(|c| c.0[0] <= x)
+                .clamp(1, shown.curve.len() - 1);
+            let (a, b) = (shown.curve[k - 1], shown.curve[k]);
+            a.1 + (b.1 - a.1) * (x - a.0[0]) / (b.0[0] - a.0[0])
+        };
+        let mut checked = 0;
+        for (f, _) in made
+            .bands
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| **b == Band::Road)
+        {
+            for c in made.image.corners(&made.image.faces[f]) {
+                let x = f64::from(c[0]) / f64::from(UNIT);
+                if !(0.0..=500.0).contains(&x) {
+                    continue;
+                }
+                let built = f64::from(c[1]) / f64::from(UNIT);
+                assert!((built - on_curve(x)).abs() < 0.02, "x {x}: {built}");
+                checked += 1;
+            }
+        }
+        assert!(checked > 100, "{checked}");
+        // The curve runs through the same heights, and is sampled at least every WORKED_STEP.
+        assert!(shown.curve.windows(2).all(|w| {
+            // The road runs along x.
+            w[1].0[0] - w[0].0[0] <= WORKED_STEP + 1e-9
+        }));
+        let at = |x: f64| {
+            shown
+                .curve
+                .iter()
+                .find(|c| (c.0[0] - x).abs() < 1e-6)
+                .unwrap()
+                .1
+        };
+        assert!((at(100.0) - 14.0).abs() < 1e-9);
+        assert!((at(200.0) - shown.heights[2]).abs() < 1e-9);
     }
 
     /// The owner's street: the main road runs east along `corner`'s legs and turns `turn` degrees at
