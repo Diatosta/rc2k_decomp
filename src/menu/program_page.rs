@@ -13,7 +13,9 @@
 use crate::errors::Refused;
 use crate::owners::Owners;
 use crate::programs::{menus::Picked, pages};
-use rc2k_core::programs::interface::page_rows::{Event, Row, TooDeep, Trail, screen_rows, screens};
+use rc2k_core::programs::interface::page_rows::{
+    Event, Row, TooDeep, Trail, range_caption, screen_after, screen_range, screen_rows, screens,
+};
 use rc2k_program::page::PageValue;
 use std::sync::{Mutex, MutexGuard};
 
@@ -79,6 +81,9 @@ pub struct View {
     pub rows: Vec<Row>,
     pub screen: usize,
     pub screens: usize,
+    /// The rows the screen shows, as the page arrows' caption says them ("11-20"); none when the
+    /// page has one screen.
+    pub range: Option<String>,
     /// The question being asked and whether yes is the answer chosen.
     pub asking: Option<(String, bool)>,
 }
@@ -103,6 +108,10 @@ pub fn view() -> Option<View> {
             .collect(),
         screen: open.screen,
         screens: screens(open.rows.len(), open.header),
+        range: (screens(open.rows.len(), open.header) > 1)
+            .then(|| screen_range(open.screen, open.rows.len(), open.header))
+            .flatten()
+            .map(|(first, last)| range_caption(first, last)),
         asking: open.asking.as_ref().map(|a| (a.question.clone(), a.yes)),
     })
 }
@@ -222,7 +231,43 @@ pub(super) fn choose(o: Owners<'static>, slot: u8) -> Result<(), Refused> {
 
 /// The left key (`up` false) or the right key on the row slot `slot`.
 pub(super) fn step(o: Owners<'static>, slot: u8, up: bool) -> Result<(), Refused> {
+    // A row the keys change nothing on leaves them to the page arrows.
+    if turn_by_arrows(o, slot, up) {
+        return Ok(());
+    }
     work(o, slot, |row| row.step(up))
+}
+
+/// The page arrows: the right key (`up`) or the left on a row that takes neither turns the page's
+/// screens on or back, round the ends; a page of one screen stays as it is. True when the key was
+/// the arrows'.
+fn turn_by_arrows(o: Owners<'static>, slot: u8, up: bool) -> bool {
+    {
+        let mut guard = open_page();
+        let Some(open) = guard.as_mut() else {
+            return false;
+        };
+        let count = screens(open.rows.len(), open.header);
+        let on_a_turning_row = screen_rows(open.screen, open.rows.len(), open.header)
+            .get(usize::from(slot))
+            .and_then(|&at| open.rows.get(at))
+            .is_some_and(Row::turns_screens);
+        if count < 2 || !on_a_turning_row {
+            return false;
+        }
+        open.screen = screen_after(open.screen, count, up);
+    }
+    // The highlight stays on its place when the new screen has a row there to go on turning from.
+    let keeps = {
+        let guard = open_page();
+        let rows = guard.as_ref().map(screen_of).unwrap_or_default();
+        rows.get(usize::from(slot))
+            .filter(|row| row.turns_screens() && !row.is_static())
+            .map(|_| usize::from(slot))
+            .unwrap_or_else(|| first_choosable(&rows))
+    };
+    super::advanced_items::highlight_row(o, keeps);
+    true
 }
 
 /// What the player did on the row in `slot` (`event` says what it comes to for the row) is told to
@@ -336,8 +381,8 @@ fn begin_asking(slot: u8) -> bool {
     true
 }
 
-/// One frame of a question: left and up choose yes, right and down no (the game's two buttons
-/// side by side), Enter answers with the one chosen, the key of the game's yes word and of its no
+/// One frame of a question: the arrow keys turn the answer on the button between yes and no (the
+/// game's spinner, which two answers make a toggle), Enter answers with the one shown, the key of the game's yes word and of its no
 /// word answer at once, Escape answers no. What the program is told is `PageValue::Bool`.
 fn ask_frame(o: Owners<'static>, input: &crate::input::owner::Input) -> Result<(), Refused> {
     use rc2k_core::input::key_meaning::KeyMeaning;
@@ -348,12 +393,8 @@ fn ask_frame(o: Owners<'static>, input: &crate::input::owner::Input) -> Result<(
             return Ok(());
         };
         match KeyMeaning::of(key) {
-            KeyMeaning::Left | KeyMeaning::Up => {
-                asking.yes = true;
-                None
-            }
-            KeyMeaning::Right | KeyMeaning::Down => {
-                asking.yes = false;
+            KeyMeaning::Left | KeyMeaning::Up | KeyMeaning::Right | KeyMeaning::Down => {
+                asking.yes = !asking.yes;
                 None
             }
             KeyMeaning::Enter => Some(asking.yes),

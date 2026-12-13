@@ -465,8 +465,12 @@ a program built for an earlier game works, its texts being plain. The `rules::fi
 A page is shown on a list screen in the game's menu style and font (the one the Mods page uses): the page's title at
 the top right with the line "mod: <the mod's name>" under it (a page cannot pass for the game's own), then a row for
 each line of the widgets, ten rows to a screen. A page of more rows has a button, **more**, that goes on to the next
-screen of rows (the first after the last) and a "n/m" after the mod's name; the highlight starts on the first row that
-can be worked.
+screen of rows (the first after the last) and a "n/m" after the mod's name. A page of more than one screen also shows the
+game's **page arrows**, as its results pages do: a button with an arrow at each end and the rows on show between them
+("1-10", "11-16": the rows after the header, counted from 1) at the bottom of the screen. Left and right on a row they
+change nothing on (a line to pick, a button, an entry, an ask) turn the screens back and on, round the ends; a page of one
+screen does not turn, and a switch, a choice, a number or a slider keeps its own left and right. The highlight starts on the
+first row that can be worked.
 
 | Widget | Row | Keys |
 | --- | --- | --- |
@@ -478,7 +482,7 @@ can be worked.
 | `Slider` | label on the left; on the right a bar as the game's own sliders (the volume page's, the service area's setup bars) filled to the value's place between `min` and `max`, and the number beside it | right: up one `step`, left: down one, held at `min` and `max` (`PageValue::Int`); Enter does nothing |
 | `Choice` | with a `label`: the label, and the selected option on the right; without: the selected option and "n/m" | Enter and right: the next option, left: the one before, round the ends (`PageValue::Index`) |
 | `Entry` | label on the left, the text on the right | Enter starts the typing: the text with a `_` after it, characters typed (up to `max`; the game's own name fields' keys: Backspace takes one off, Delete clears, Escape gives up, a controller's on-screen keyboard as in the name fields); Enter ends it and tells the program the text (`PageValue::Text`) |
-| `Ask` | label on the left | Enter puts the question in place of the rows (in the heading font, with the game's "yes" and "no" side by side, no chosen to begin with); left or up chooses yes, right or down no, Enter answers with the one chosen, the first key of the game's yes or no word answers at once, Escape answers no; the answer is told to the program (`PageValue::Bool`) |
+| `Ask` | label on the left | Enter puts the question in place of the rows, in the font of the game's own questions, with the answer chosen on the game's arrow button below it (no to begin with, as the game's "leave?" question shows it); the arrow keys turn it between yes and no, Enter answers with the one shown, the first key of the game's yes or no word answers at once, Escape answers no; the answer is told to the program (`PageValue::Bool`) |
 | `Heading` | its text in the game's box-text font | none: the moves pass it |
 | `Gauge` | label on the left, the bar of the sound page's volumes on the right | none: the moves pass it |
 | `Table` | a head row (small font), then a row of cells for each table row (flags and car pictures where the columns say so); a highlighted row in the font of the player's own row in the game's best-times pages | Enter picks a row that has a token (`PageValue::Index`, its place in the table); the others are passed |

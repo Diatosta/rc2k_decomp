@@ -244,6 +244,20 @@ impl Row {
         }
     }
 
+    /// Whether the left and right keys on the row turn the page's screens: a row they change
+    /// nothing on (a line to pick, a button, a question, a text) leaves them to the page; a switch,
+    /// a choice, a number or a slider keeps them even at the end of its range.
+    pub fn turns_screens(&self) -> bool {
+        matches!(
+            self.act,
+            Act::None
+                | Act::Button { .. }
+                | Act::ListRow { .. }
+                | Act::Ask { .. }
+                | Act::Entry { .. }
+        )
+    }
+
     /// The left key (`up` false) or the right key on the row. Nothing when the key changes
     /// nothing: a number at the end it is stepped towards, a button or a list row.
     pub fn step(&self, up: bool) -> Option<Event> {
@@ -607,10 +621,64 @@ pub fn screen_rows(screen: usize, rows: usize, header: usize) -> Vec<usize> {
     (0..header).chain(body.map(|at| header + at)).collect()
 }
 
+/// The screen the page arrows turn to from `screen` of `screens`: the next (`on`) or the one
+/// before, round the end; a page of one screen stays on it.
+pub fn screen_after(screen: usize, screens: usize, on: bool) -> usize {
+    let screens = screens.max(1);
+    let screen = screen.min(screens - 1);
+    if on {
+        (screen + 1) % screens
+    } else {
+        (screen + screens - 1) % screens
+    }
+}
+
+/// The numbers of the first and last body row (the rows after the header, counted from 1) the
+/// screen shows, for the page arrows' caption; `None` when the screen shows none.
+pub fn screen_range(screen: usize, rows: usize, header: usize) -> Option<(usize, usize)> {
+    let header = header.min(rows);
+    let shown = crate::menu::places::page_rows(
+        screen,
+        rows - header,
+        ROWS_PER_SCREEN.saturating_sub(header),
+    );
+    (!shown.is_empty()).then(|| (shown.start + 1, shown.end))
+}
+
+/// The page arrows' caption for rows `first` to `last`.
+pub fn range_caption(first: usize, last: usize) -> String {
+    format!("{first}-{last}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use rc2k_program::page::ListItem;
+
+    #[test]
+    fn the_page_arrows_turn_round_and_a_single_screen_stays() {
+        assert_eq!(screen_after(0, 1, true), 0);
+        assert_eq!(screen_after(0, 1, false), 0);
+        assert_eq!(screen_after(0, 3, true), 1);
+        assert_eq!(screen_after(2, 3, true), 0);
+        assert_eq!(screen_after(0, 3, false), 2);
+        assert_eq!(screen_after(1, 3, false), 0);
+        // A screen number past the end (the page got shorter) is taken as the last.
+        assert_eq!(screen_after(9, 3, true), 0);
+        assert_eq!(screen_after(0, 0, true), 0);
+    }
+
+    #[test]
+    fn the_arrows_caption_names_the_rows_shown() {
+        let per = ROWS_PER_SCREEN;
+        assert_eq!(screen_range(0, 25, 0), Some((1, per)));
+        assert_eq!(screen_range(1, 25, 0), Some((per + 1, 2 * per)));
+        assert_eq!(screen_range(2, 25, 0), Some((2 * per + 1, 25)));
+        assert_eq!(screen_range(3, 25, 0), None);
+        // The header's rows are not counted: the body's rows are numbered from 1.
+        assert_eq!(screen_range(0, 25, 2), Some((1, per - 2)));
+        assert_eq!(range_caption(11, 20), "11-20");
+    }
 
     fn chars(text: &str) -> i32 {
         text.chars().count() as i32

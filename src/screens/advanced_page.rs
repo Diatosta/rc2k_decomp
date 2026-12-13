@@ -595,31 +595,56 @@ fn draw_program_page(
         _ => vec![own(id::PAGE_HELP)],
     };
     let under = shown_rows.len().saturating_sub(NOTES_BASE_ROWS);
-    // The question's texts and where each starts.
+    let since_key = o
+        .system
+        .clocks()
+        .frame
+        .get()
+        .wrapping_sub(o.menus.play.champ_view.read().key_clock.last_key_time);
+    // The page arrows' caption, "11-20", with its width.
+    let arrows = view.range.as_ref().map(|range| {
+        let bytes = crate::files::ansi_bytes(range);
+        let width = crate::text::measure_text::text_width(
+            crate::gfx::typefaces::fonts::MEASURE,
+            &bytes,
+            canvas,
+        );
+        (bytes, width)
+    });
+    // The question's text and the answer chosen, with the width of each.
     let asked = view.asking.as_ref().map(|(question, yes)| {
         let question = crate::files::ansi_bytes(question);
-        let (yes_text, no_text) = (own(id::YES), own(id::NO));
+        let answer = own(if *yes { id::YES } else { id::NO });
         let mut wide =
             |font, text: &[u8]| crate::text::measure_text::text_width(font, text, canvas);
-        let places = rc2k_core::screens::settings_pages::question_places(
-            wide(crate::gfx::typefaces::fonts::BOX_TEXT, &question),
-            wide(crate::gfx::typefaces::fonts::LIST, &yes_text),
-            wide(crate::gfx::typefaces::fonts::LIST, &no_text),
+        let widths = (
+            wide(crate::gfx::typefaces::fonts::TITLE, &question),
+            wide(crate::gfx::typefaces::fonts::MEASURE, &answer),
         );
-        (question, yes_text, no_text, places, *yes)
+        (question, answer, widths)
     });
     let mut screen = SettingsScreen::new(canvas, o);
     page_head(&mut screen, (&title.0, title.1), (&by.0, by.1))?;
     program_page_lines(&mut screen, &lines)?;
-    if let Some((question, yes_text, no_text, (q, y, n), yes)) = &asked {
+    if let Some((question, answer, (question_width, answer_width))) = &asked {
         rc2k_core::screens::settings_pages::program_page_question(
             &mut screen,
             &rc2k_core::screens::settings_pages::PageQuestion {
-                question: (question, *q),
-                yes: (yes_text, *y),
-                no: (no_text, *n),
-                yes_chosen: *yes,
+                question: (
+                    question,
+                    rc2k_core::screens::settings_pages::question_place(*question_width),
+                ),
+                answer: (answer, *answer_width),
+                since_key,
             },
+        )?;
+    }
+    if let (Some((range, width)), None) = (&arrows, &asked) {
+        rc2k_core::screens::settings_pages::caption_button_with(
+            &mut screen,
+            range,
+            *width,
+            since_key,
         )?;
     }
     advanced_notes_below(&mut screen, &notes, under)?;

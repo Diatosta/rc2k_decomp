@@ -23,6 +23,13 @@ pub enum Font {
     Cell,
     /// The player's own row (a program's table row it marked).
     Marked,
+    /// A question's text (the game's own questions' font).
+    Question,
+    /// The caption button's text, in its two looks and the one blended from them by the time since
+    /// the last key.
+    CaptionA,
+    CaptionB,
+    Caption,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -381,32 +388,93 @@ pub fn page_head<S: Screen<Font = Font, Work = Work>>(
     s.line(Font::Small, by.0, by.1, PAGE_MOD_Y)
 }
 
-/// Where a program's page puts a yes or no question (it takes the rows' place): the middle of the
-/// screen, the question in the title font and under it the two answers side by side.
-pub const QUESTION_CENTRE: i32 = 0x190;
+/// Where a program's page puts a yes or no question (it takes the rows' place): the question in
+/// the title font in the middle of the screen, as the game's own questions are, and the answer
+/// chosen on the caption button.
+pub const QUESTION_CENTRE: i32 = 0x197;
 pub const QUESTION_Y: i32 = 0x122;
-pub const ANSWERS_Y: i32 = 0x14A;
-/// The gap between the two answers.
-pub const ANSWERS_GAP: i32 = 0x50;
 
-/// The question and its two answers, each a text (no NUL) with the x it starts at; the answer
-/// chosen is in the player's marked font.
-pub struct PageQuestion<'a> {
-    pub question: (&'a [u8], i32),
-    pub yes: (&'a [u8], i32),
-    pub no: (&'a [u8], i32),
-    pub yes_chosen: bool,
+/// The caption button of the game's own screens (the highlighted entry's caption, the answer of a
+/// question, the page numbers of a table): centred on x `CAPTION_CENTRE`, its left end (with the
+/// left arrow), whole middle pieces, a last one overlapping them, its right end.
+pub const CAPTION_CENTRE: i32 = 0x197;
+pub const CAPTION_BUTTON_Y: i32 = 0x1FE;
+pub const CAPTION_TEXT_Y: i32 = 0x1FB;
+/// Where the caption's text is drawn from: the caption fonts centre their text on it.
+pub const CAPTION_TEXT_X: i32 = 0x195;
+const CAPTION_LEFT_END: u32 = 0x0F;
+const CAPTION_MIDDLE: u32 = 0x0B;
+const CAPTION_RIGHT_END: u32 = 0x10;
+/// The width an end piece takes, a middle piece, and the room the caption's text keeps beyond its
+/// measured width.
+const CAPTION_END_WIDTH: i32 = 0x22;
+const CAPTION_MIDDLE_WIDTH: i32 = 32;
+const CAPTION_PADDING: i32 = 12;
+
+/// The caption button's pieces for a text `text_width` wide: the x of the left end, of each middle
+/// piece and of the right end.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CaptionButton {
+    pub left: i32,
+    pub middles: Vec<i32>,
+    pub right: i32,
 }
 
-/// Where the three texts of a question start, given their widths: each centred, the answers
-/// side by side with `ANSWERS_GAP` between them. Returns the question's, yes's and no's x.
-pub fn question_places(question: i32, yes: i32, no: i32) -> (i32, i32, i32) {
-    let both = yes + ANSWERS_GAP + no;
-    (
-        QUESTION_CENTRE - question / 2,
-        QUESTION_CENTRE - both / 2,
-        QUESTION_CENTRE - both / 2 + yes + ANSWERS_GAP,
-    )
+pub fn caption_button(text_width: i32) -> CaptionButton {
+    let width = text_width.max(0) + CAPTION_PADDING;
+    let left = CAPTION_CENTRE - (width / 2 + CAPTION_END_WIDTH);
+    let mut x = left + CAPTION_END_WIDTH;
+    let (wholes, rest) = (
+        (width / CAPTION_MIDDLE_WIDTH).max(1),
+        width % CAPTION_MIDDLE_WIDTH,
+    );
+    let mut middles = Vec::new();
+    for _ in 0..wholes {
+        middles.push(x);
+        x += CAPTION_MIDDLE_WIDTH;
+    }
+    if rest != 0 && width >= CAPTION_MIDDLE_WIDTH {
+        // The last piece is put so that it ends where the button does.
+        x = x - CAPTION_MIDDLE_WIDTH + rest;
+        middles.push(x);
+        x += CAPTION_MIDDLE_WIDTH;
+    }
+    CaptionButton {
+        left,
+        middles,
+        right: x,
+    }
+}
+
+/// The caption button with `text` (`text_width` wide, measured in the measuring font) on it, its
+/// colour pulsing with the time since the last key (`since_key`).
+pub fn caption_button_with<S: Screen<Font = Font, Work = Work>>(
+    s: &mut S,
+    text: &[u8],
+    text_width: i32,
+    since_key: u32,
+) -> Result<Drawn, S::Error> {
+    let button = caption_button(text_width);
+    s.sprite(CAPTION_LEFT_END, button.left, CAPTION_BUTTON_Y)?;
+    for x in &button.middles {
+        s.sprite(CAPTION_MIDDLE, *x, CAPTION_BUTTON_Y)?;
+    }
+    s.sprite(CAPTION_RIGHT_END, button.right, CAPTION_BUTTON_Y)?;
+    s.blend(since_key, Font::CaptionA, Font::CaptionB)?;
+    s.line(Font::Caption, text, CAPTION_TEXT_X, CAPTION_TEXT_Y)
+}
+
+/// The question's text and the x it starts at, and the text of the answer chosen with its width.
+pub struct PageQuestion<'a> {
+    pub question: (&'a [u8], i32),
+    pub answer: (&'a [u8], i32),
+    /// The time since the last key.
+    pub since_key: u32,
+}
+
+/// Where the question starts, given its width: centred.
+pub fn question_place(question: i32) -> i32 {
+    QUESTION_CENTRE - question / 2
 }
 
 /// A program's page asking a yes or no question.
@@ -414,14 +482,8 @@ pub fn program_page_question<S: Screen<Font = Font, Work = Work>>(
     s: &mut S,
     q: &PageQuestion<'_>,
 ) -> Result<Drawn, S::Error> {
-    s.line(Font::Title, q.question.0, q.question.1, QUESTION_Y)?;
-    let (yes, no) = if q.yes_chosen {
-        (Font::Marked, Font::Value)
-    } else {
-        (Font::Value, Font::Marked)
-    };
-    s.line(yes, q.yes.0, q.yes.1, ANSWERS_Y)?;
-    s.line(no, q.no.0, q.no.1, ANSWERS_Y)
+    s.line(Font::Question, q.question.0, q.question.1, QUESTION_Y)?;
+    caption_button_with(s, q.answer.0, q.answer.1, q.since_key)
 }
 
 /// The visual preferences page: nine names from y 0xC8 every 0x1D. Returns the last name's
@@ -624,11 +686,34 @@ mod tests {
     }
 
     #[test]
-    fn a_question_and_its_answers_are_centred() {
-        let (q, y, n) = question_places(200, 40, 30);
-        assert_eq!(q, QUESTION_CENTRE - 100);
-        assert_eq!(y, QUESTION_CENTRE - (40 + ANSWERS_GAP + 30) / 2);
-        assert_eq!(n, y + 40 + ANSWERS_GAP);
+    fn a_question_is_centred() {
+        assert_eq!(question_place(200), QUESTION_CENTRE - 100);
+    }
+
+    #[test]
+    fn the_caption_button_is_centred_on_its_text() {
+        // Narrow text: one middle piece; the ends beside it.
+        let narrow = caption_button(10);
+        assert_eq!(narrow.middles.len(), 1);
+        assert_eq!(
+            narrow.right,
+            narrow.left + CAPTION_END_WIDTH + CAPTION_MIDDLE_WIDTH
+        );
+        for width in [0, 1, 20, 31, 32, 33, 64, 100, 200] {
+            let button = caption_button(width);
+            let inside = width + CAPTION_PADDING;
+            // The pieces run without a gap from the left end to the right end, which stands
+            // where the room for the text ends (at least one middle piece wide).
+            assert_eq!(
+                button.left,
+                CAPTION_CENTRE - (inside / 2 + CAPTION_END_WIDTH)
+            );
+            assert_eq!(
+                button.right,
+                button.left + CAPTION_END_WIDTH + inside.max(CAPTION_MIDDLE_WIDTH),
+                "{width}"
+            );
+        }
     }
 
     #[test]
