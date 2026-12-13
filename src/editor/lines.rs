@@ -73,6 +73,9 @@ const OUTLINE: [f32; 4] = [0.0, 0.0, 0.0, 0.85];
 /// How much wider the dark edge is than the line, in pixels at the base font size.
 const OUTLINE_EXTRA: f32 = 3.0;
 const CHOSEN: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+/// The share of its opacity a line has where it is the ground's line under a road's (and for a
+/// height the road works out).
+const FAINT: f32 = 0.45;
 const FLAGGED: [f32; 4] = [1.0, 0.15, 0.15, 1.0];
 const WARNING: [f32; 4] = [1.0, 0.75, 0.25, 1.0];
 /// The colour of a "Pick..." button while it waits for a texture, and the name of the layer's one.
@@ -146,6 +149,8 @@ pub struct LineTool {
     pub tie: super::lines_tie_ui::TieTool,
     /// The side-on height strip's handle being dragged.
     pub strip: super::height_strip::StripState,
+    /// The heights the road lines' unfixed points are worked out to.
+    pub worked: super::worked::WorkedCache,
     /// What the editor offers for a refusal about heights.
     pub offers: super::height_offer::OfferCache,
     /// The ground, as the course was when it was found.
@@ -608,6 +613,10 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
             ..line.clone()
         };
         let follow = followed.as_ref().filter(|_| mine);
+        // A road line is drawn at the height it will be built at (its unfixed points at the
+        // height the slope gives them), with the ground's own line faint beneath.
+        let worked = editor.lines.worked.of(&shown);
+        let lifted = editor.lines.worked.lifted(&shown);
         if let Some(follow) = follow {
             for pair in follow.places.windows(2) {
                 // Along an edge between two corners: the snapped colour; elsewhere the line's own.
@@ -667,10 +676,35 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
                 .map(|run| run.path(step))
                 .collect()
         };
+        let ground_tone = [colour[0], colour[1], colour[2], colour[3] * FAINT];
+        let mut last: Option<Point> = None;
+        for &(at, height) in worked.iter().flat_map(|w| &w.curve) {
+            let here = line_tool::raised(at, height);
+            if let Some(before) = last
+                && let Some((a, b)) = screen.segment(before, here)
+            {
+                if !mine {
+                    list.add_line(a, b, OUTLINE)
+                        .thickness((2.0 + OUTLINE_EXTRA) * scale)
+                        .build();
+                }
+                list.add_line(a, b, colour).thickness(2.0 * scale).build();
+            }
+            last = Some(here);
+        }
         for path in &paths {
             let mut last: Option<Point> = None;
             for p in path {
                 let here = line_tool::draped(&ground, *p);
+                if worked.is_some() {
+                    if let Some(before) = last
+                        && let Some((a, b)) = screen.segment(before, here)
+                    {
+                        list.add_line(a, b, ground_tone).thickness(scale).build();
+                    }
+                    last = Some(here);
+                    continue;
+                }
                 if let Some(before) = last
                     && let Some((a, b)) = screen.segment(before, here)
                 {
@@ -692,6 +726,9 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
             &shown.points
         };
         for (k, p) in points.iter().enumerate() {
+            // The point's own height, else the road's at it.
+            let own = p.height;
+            let p = &lifted.points[k];
             let spot = match follow.and_then(|f| f.points.get(k).copied().flatten()) {
                 Some([x, z]) => LinePoint {
                     x: (x * 1000.0).round() as i32,
@@ -758,8 +795,14 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
                     );
                 }
             }
-            // A point that fixes its height stands on a stem from the ground, with the height named.
+            // A point up off the ground stands on a stem from it, with the height named: a point
+            // that fixes its height in full, one the road's slope gives a height to faint.
             if let Some(h) = p.height {
+                let tone = if own.is_some() {
+                    tone
+                } else {
+                    [tone[0], tone[1], tone[2], tone[3] * FAINT]
+                };
                 let below = world(&ground, &LinePoint { height: None, ..*p }, 0.15);
                 if let Some(foot) = screen.on_window(below) {
                     list.add_line(foot, at, tone).thickness(scale).build();
@@ -768,7 +811,11 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
                     list.add_text(
                         [at[0] + r * 1.4, at[1] - r * 3.6],
                         tone,
-                        format!("{:.1} m", f64::from(h) / 1000.0),
+                        if own.is_some() {
+                            format!("{:.1} m", f64::from(h) / 1000.0)
+                        } else {
+                            format!("{:.1} m (slope)", f64::from(h) / 1000.0)
+                        },
                     );
                 }
             }
@@ -831,7 +878,9 @@ pub(super) fn press(
         return true;
     }
     let ground = ground_of(editor);
-    let nearest = |line: &Line| -> Option<usize> {
+    let nearest = |editor: &Editor, line: &Line| -> Option<usize> {
+        // The points as they are drawn: at the heights the road works out for them.
+        let line = editor.lines.worked.lifted(line);
         let places = line
             .points
             .iter()
@@ -842,14 +891,14 @@ pub(super) fn press(
     // A point of the line being edited first; else a point of any other line chooses that line.
     let mut found = current(editor)
         .filter(|l| l.tie.is_none())
-        .and_then(|l| Some((l.clone(), nearest(l)?)));
+        .and_then(|l| Some((l.clone(), nearest(editor, l)?)));
     if found.is_none() {
         found = editor
             .session
             .lines()
             .iter()
             .filter(|l| l.tie.is_none() && Some(l.id) != editor.lines.current)
-            .find_map(|l| Some((l.clone(), nearest(l)?)));
+            .find_map(|l| Some((l.clone(), nearest(editor, l)?)));
         if let Some((line, _)) = &found {
             choose_line(editor, line.id);
         }
@@ -860,7 +909,15 @@ pub(super) fn press(
     line_tool::press_point(&mut editor.lines.selected, k, shift);
     let start = ground_click(editor, screen, at).unwrap_or([line.points[k].x, line.points[k].z]);
     let vertical = up
-        .then(|| vertical_start(editor, screen, &ground, &line, at))
+        .then(|| {
+            vertical_start(
+                editor,
+                screen,
+                &ground,
+                &editor.lines.worked.lifted(&line),
+                at,
+            )
+        })
         .flatten();
     editor.lines.drag = Some(PointDrag {
         points: editor
@@ -1153,6 +1210,8 @@ pub(super) fn box_select(
     let ground = ground_of(editor);
     let rect = Rect::between(game_place(screen, from), game_place(screen, to));
     let inside = |line: &Line| -> Vec<u32> {
+        // The points as they are drawn: at the heights the road works out for them.
+        let line = editor.lines.worked.lifted(line);
         line.points
             .iter()
             .enumerate()
