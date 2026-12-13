@@ -19,6 +19,11 @@
 //! name = "bark"                       # `<mod id>/bark`
 //! file = "pictures/bark.pcx"          # optional: `pictures/<name>.pcx`; `pictures/<name>.png` beside it is
 //!                                     # its big picture
+//! surface = "gravel"                  # optional: the surface a car drives on, one name for the whole texture or a
+//!                                     # list of four for its quarters (see `picture_surface`); none: it is made
+//!                                     # like the texture it is chosen as
+//! draw = "added"                      # optional: how it is drawn as a face's second texture: "plain",
+//!                                     # "shadow" or "added"; none: as the texture it is made like
 //! ```
 //!
 //! A mod may hold nothing else (an asset pack): the mods that use its models and pictures name it in
@@ -34,6 +39,7 @@
 //! named as the game's models do, by its number, and passes unchanged.
 
 use super::id::{BadName, ModId, check_name};
+use super::picture_surface::Says;
 use crate::scene::kind_props::{Hit, Overrides, Props, Reach, SOUNDS};
 use serde::Deserialize;
 use std::ops::RangeInclusive;
@@ -126,6 +132,8 @@ struct PictureText {
     name: String,
     title: Option<String>,
     file: Option<String>,
+    surface: Option<toml::Value>,
+    draw: Option<String>,
 }
 
 /// A model a mod adds.
@@ -151,6 +159,8 @@ pub struct AddedPicture {
     pub file: String,
     /// The big picture beside it (the same name as a PNG), when the mod has one.
     pub big: Option<String>,
+    /// What it says of its texture record: the surface, how it is drawn.
+    pub says: Says,
 }
 
 /// What a mod adds.
@@ -201,7 +211,10 @@ impl Added {
                 .rsplit_once('.')
                 .map(|(stem, _)| format!("{stem}.png"))
                 .filter(|png| *png != key && has(png));
+            let says = Says::parse(p.surface.as_ref(), p.draw.as_deref())
+                .map_err(|e| fail(format!("the picture {}: {e}", p.name)))?;
             added.pictures.push(AddedPicture {
+                says,
                 title: title_or(p.title, &p.name).map_err(fail)?,
                 name: p.name,
                 file: key,
@@ -483,6 +496,8 @@ pub struct PictureAsset {
     pub number: u32,
     pub file: String,
     pub big: Option<String>,
+    /// What it says of its texture record: the surface, how it is drawn.
+    pub says: Says,
 }
 
 /// The models and pictures of the mods in force, numbered.
@@ -549,6 +564,7 @@ impl Assets {
                     number: 0,
                     file: p.file.clone(),
                     big: p.big.clone(),
+                    says: p.says,
                 });
             }
             for m in &added.models {
@@ -741,6 +757,58 @@ mod tests {
         let m = id(mod_id);
         let a = Added::parse(&m, text, keys).unwrap();
         (m, a)
+    }
+
+    #[test]
+    fn a_picture_may_name_its_surface() {
+        let m = id("zed");
+        let with = |extra: &str| {
+            Added::parse(
+                &m,
+                &format!("[[picture]]\nname = \"bark\"\n{extra}\n"),
+                &KEYS,
+            )
+        };
+        assert_eq!(with("").unwrap().pictures[0].says.surface, None);
+        assert_eq!(
+            with("surface = \"gravel\"").unwrap().pictures[0]
+                .says
+                .surface,
+            Some([2; 4])
+        );
+        let four = with("surface = [\"tarmac\", \"tarmac\", \"grass\", \"grass\"]").unwrap();
+        assert_eq!(four.pictures[0].says.surface, Some([1, 1, 7, 7]));
+        for bad in [
+            "surface = \"lava\"",
+            "surface = 2",
+            "surface = []",
+            "surface = [\"mud\", \"mud\"]",
+            "surface = [\"mud\", \"mud\", \"mud\", 3]",
+            "surface = { a = 1 }",
+            "draw = \"lava\"",
+            "draw = 2",
+            "draw = \"blended\"",
+        ] {
+            let why = with(bad).unwrap_err();
+            assert!(
+                why.contains("the picture bark") || why.contains("invalid type"),
+                "{bad}: {why}"
+            );
+        }
+        assert_eq!(
+            with("draw = \"added\"").unwrap().pictures[0].says,
+            Says {
+                surface: None,
+                draw: Some(crate::mods::picture_surface::Draw::Added)
+            }
+        );
+        let (m2, a) = pack(
+            "zed",
+            "[[picture]]\nname = \"bark\"\nsurface = \"snow\"\n",
+            &KEYS,
+        );
+        let assets = Assets::build(&[(&m2, &a)]).unwrap();
+        assert_eq!(assets.pictures[0].says.surface, Some([4; 4]));
     }
 
     #[test]

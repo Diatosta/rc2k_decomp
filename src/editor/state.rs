@@ -387,6 +387,9 @@ pub struct Editor {
     /// stage as a texture, to be made by the next frame.
     pub picture_path: String,
     pub add_picture: Option<String>,
+    /// What a mod's picture says of its record (`mods::added`), laid over the record of the texture
+    /// it is made like when `add_picture` is made.
+    pub add_says: rc2k_core::mods::picture_surface::Says,
     /// A change of how the picture lies on the selected faces, made by the next frame (it reads the
     /// course info for the textures' records).
     pub picture_op: Option<super::picture_ui::Op>,

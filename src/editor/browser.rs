@@ -1170,9 +1170,10 @@ fn template_texture(editor: &Editor, face: Option<u32>) -> Option<u16> {
 }
 
 /// The picture a mod adds (`mods::added`) copied into this stage of a mod as a texture, like the first
-/// selected face's texture, then put on the selected faces. A game stage's edits cannot add textures:
+/// selected face's texture (but with the surface and draw the mod names for the picture, when it names them),
+/// then put on the selected faces. A game stage's edits cannot add textures:
 /// there the picture is used as an object's skin instead (the objects of the mod's models carry it).
-fn add_added_picture(editor: &mut Editor, id: &str, template: u16) {
+pub(super) fn add_added_picture(editor: &mut Editor, id: &str, template: u16) {
     if !matches!(editor.target, Target::Stage(_)) {
         editor.message =
             "a game stage's edits cannot add a texture: put this picture on a stage of a \
@@ -1200,6 +1201,7 @@ fn add_added_picture(editor: &mut Editor, id: &str, template: u16) {
         .fold(root.join(asset.mod_id.as_str()), |p, part| p.join(part));
     editor.chosen_texture = Some(template);
     editor.add_picture = Some(path.to_string_lossy().into_owned());
+    editor.add_says = asset.says;
     editor.put_after_add = true;
 }
 
