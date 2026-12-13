@@ -402,6 +402,8 @@ pub struct NewCar {
     pub own: Option<ModelSpec>,
     /// The pictures of the car's HUD icon (`icon`, `icon_mask` of `[car]`), when it names them.
     pub icon: Option<IconSpec>,
+    /// The sounds and menu pictures the car's file names (`[sounds]`, `[pictures]`).
+    pub media: super::car_media::CarMedia,
     edits: Vec<(Place, u32)>,
 }
 
@@ -419,6 +421,10 @@ struct RawNew {
     #[serde(default)]
     flags: BTreeMap<String, toml::Value>,
     model: Option<RawModel>,
+    #[serde(default)]
+    sounds: super::car_media::RawSounds,
+    #[serde(default)]
+    pictures: super::car_media::RawPictures,
 }
 
 #[derive(Deserialize)]
@@ -559,6 +565,8 @@ impl NewCar {
             )));
         }
         let icon = icon_spec(raw.car.icon, raw.car.icon_mask).map_err(&fail)?;
+        let media =
+            super::car_media::CarMedia::from_raw(raw.sounds, raw.pictures).map_err(&fail)?;
         let edits = edits_of(&raw.spec, &raw.flags).map_err(fail)?;
         let own = raw
             .model
@@ -577,6 +585,7 @@ impl NewCar {
             description,
             own,
             icon,
+            media,
             edits,
         })
     }

@@ -66,7 +66,7 @@ pub fn draw_championship_table(
         rows.push(rc2k_core::screens::championship_table::Row {
             mine: (e.player as i32) > 0,
             nation: e.nation,
-            car: crate::race::active_cars::model_of(e.car),
+            car: crate::gfx::results_glyphs::row_car(e.car),
             name: held_name(e.name_text())?,
             points: std::array::from_fn(|r| e.stage[r] as i32),
             total: e.stage[6],

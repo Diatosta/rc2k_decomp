@@ -20,8 +20,17 @@ pub fn load_background_in(
     else {
         return Err(BadInput("no current player (or one past the four)").into());
     };
-    let car =
-        rc2k_core::service::car::background(player.get().car_number).map_err(BadInput::from)?;
+    let number = player.get().car_number;
+    // A car a mod gave a background of its own shows it.
+    if let Some(path) =
+        crate::race::active_cars::media_path(number, rc2k_core::race::car_media::Slot::Service)
+    {
+        let path = crate::menu::load_slideshow_picture::MirroredPath::new(path);
+        crate::gfx::load_picture::load_picture_with(&path, gfx, system)?;
+        return Ok(crate::gfx::convert_picture::convert_picture_now_in(gfx)?);
+    }
+    let car = rc2k_core::service::car::background(crate::race::active_cars::model_of(number))
+        .map_err(BadInput::from)?;
     let path = crate::menu::texts_store::text_at(
         &menus.texts,
         menus.lists.read().service_pictures[car as usize],

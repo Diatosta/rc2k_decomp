@@ -133,6 +133,8 @@ pub fn load_race_sounds(
         first_name += (of_first[n] as usize + 1) as u32;
         second_name += (of_second[n] as usize + 1) as u32;
     }
+    // A car a mod gave engine sounds of its own has its player's records name them.
+    crate::sound::car_sound_files::apply(sound, &audio.sample_records)?;
     let (first_kind, second_kind) = kinds.unwrap_or((0, None));
     for set in sets(
         kinds.is_none(),

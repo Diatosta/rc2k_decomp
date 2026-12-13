@@ -104,10 +104,10 @@ pub(super) fn load_slideshow_picture_in(o: Owners<'static>, way: u32) -> Result<
 
 /// A picture's path as a value, for the loader that may swap its ending: the swap is written
 /// to the value and to `PATHS` too.
-struct MirroredPath(std::cell::RefCell<Vec<u8>>);
+pub(crate) struct MirroredPath(std::cell::RefCell<Vec<u8>>);
 
 impl MirroredPath {
-    fn new(path: Vec<u8>) -> Self {
+    pub(crate) fn new(path: Vec<u8>) -> Self {
         Self(std::cell::RefCell::new(path))
     }
 }

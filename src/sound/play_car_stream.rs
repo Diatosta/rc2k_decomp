@@ -54,11 +54,23 @@ pub fn play_car_stream(
     if let Some(e) = failed.take() {
         return Err(e.into());
     }
+    // A car a mod gave a line of its own says it, and only it.
+    let number = crate::menu::car_description::read(
+        crate::menu::car_description::shown_description(menus, data)?,
+        data,
+    )?
+    .car;
+    let own =
+        crate::race::active_cars::media_path(number, rc2k_core::race::car_media::Slot::Announcer);
+    let (on, first) = match own {
+        Some(path) => (false, crate::audio::mod_names::key_of(&path)?),
+        None => (s.on, s.first),
+    };
     *sound.race.car_stream.get().borrow_mut() = CarStream {
-        on: s.on,
+        on,
         stream: s.list,
         place: s.place,
     };
-    start(s.first, s.volume);
+    start(first, s.volume);
     Ok(())
 }

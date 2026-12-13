@@ -106,7 +106,7 @@ The model files are `assets.toml` models ([Asset packs](Adding-models-and-pictur
 appear in the stage editor's list of new objects too.
 
 What the car keeps from its base car (`model`): the sounds, the figures of `[spec]` and `[flags]` (the car's `[spec]`
-and `[flags]` write over them as usual), where the lights' flares are drawn and the menu pages' pictures (the icon too, unless the car's file names its own, `icon` and `icon_mask`: [Car files](Car-files#new-cars)). The
+and `[flags]` write over them as usual), where the lights' flares are drawn, the sounds and the menu pages' pictures (the icon too, unless the car's file names its own, `icon` and `icon_mask`; and the engine sounds, the service area's background, the car choice's four pages and the small picture in the results rows, which the car's `[sounds]` and `[pictures]` can replace: [Car files](Car-files#new-cars)). The
 parts' layout is the table above: the game reads the groups of the faces, so the model needs no table of its own.
 
 ## 4. What the game checks

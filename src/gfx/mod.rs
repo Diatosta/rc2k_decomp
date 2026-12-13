@@ -70,6 +70,7 @@ pub(crate) mod rect;
 pub(crate) mod replacement_picture;
 mod rescale_picture;
 mod rescale_to_surface;
+pub(crate) mod results_glyphs;
 mod rgb_pixels_to_dwords;
 pub(crate) mod rows;
 pub(crate) mod scaled_region;

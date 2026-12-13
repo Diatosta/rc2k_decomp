@@ -383,6 +383,7 @@ pub fn assess_in(
     let programs = programs_of(&manifest, &behaviour)?;
     let added = added_of(&manifest.id, &behaviour, &own)?;
     car_models_problem(&new_cars, &added, &behaviour)?;
+    car_media_problem(&new_cars, &pairs, read)?;
     let mut holds: Vec<(Area, usize)> = Vec::new();
     let stand_for = variant_files.iter().map(|f| &f.key);
     for key in own.iter().map(|(_, k)| *k).chain(stand_for) {
@@ -737,6 +738,73 @@ fn cars_of(
         }
     }
     Ok((patches, added))
+}
+
+/// The first reason a new car's sounds or menu pictures (`[sounds]`, `[pictures]`) cannot be used: a file the
+/// mod does not hold, a sound that is not a mono 16 bit PCM WAVE of a size the game plays, a picture of the
+/// wrong size.
+fn car_media_problem(
+    cars: &[NewCar],
+    pairs: &[(&String, &String)],
+    read: &mut Read<'_>,
+) -> Result<(), String> {
+    use super::super::race::car_media::{
+        MOST_ANNOUNCER_BYTES, MOST_ENGINE_BYTES, Slot, check_picture_size, check_sound,
+    };
+    for car in cars {
+        for (slot, key) in car.media.files() {
+            let fail = |why: String| format!("cars/{}.toml: {}: {why}", car.id, slot.word());
+            let path = pairs
+                .iter()
+                .find(|(_, k)| *k == key)
+                .map(|(p, _)| *p)
+                .ok_or_else(|| fail(format!("the mod has no file {key}")))?;
+            let read_of = |read: &mut Read<'_>, most: Option<usize>| {
+                read(path, most).map_err(|e| fail(format!("{path} cannot be read: {e}")))
+            };
+            if slot.is_sound() {
+                let most = if *slot == Slot::Announcer {
+                    MOST_ANNOUNCER_BYTES
+                } else {
+                    MOST_ENGINE_BYTES
+                } as usize;
+                let bytes = read_of(read, Some(most + 1))?;
+                check_sound(*slot, &bytes[..bytes.len().min(0x1000)], bytes.len() as u64)
+                    .map_err(|why| fail(format!("{path}: {why}")))?;
+            } else {
+                let head = read_of(read, Some(0x80))?;
+                let size = if key.ends_with(".png") {
+                    let at = |n: usize| {
+                        head.get(n..n + 4)
+                            .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+                    };
+                    at(16).zip(at(20))
+                } else {
+                    let word = |n: usize| {
+                        head.get(n..n + 2)
+                            .map(|b| u32::from(u16::from_le_bytes([b[0], b[1]])))
+                    };
+                    (|| {
+                        Some((
+                            word(8)?.checked_sub(word(4)?)? + 1,
+                            word(10)?.checked_sub(word(6)?)? + 1,
+                        ))
+                    })()
+                };
+                let (width, height) =
+                    size.ok_or_else(|| fail(format!("{path}: its head is cut short")))?;
+                // The results picture is a sheet of the sprite builder, which draws without a palette.
+                if *slot == Slot::Results && head.get(0x41) != Some(&3) {
+                    return Err(fail(format!(
+                        "{path}: the results picture is a PCX of full colour (3 planes of 8 bits)"
+                    )));
+                }
+                check_picture_size(*slot, [width, height])
+                    .map_err(|why| fail(format!("{path}: {why}")))?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The first reason a new car's `[model]` cannot be used: a model or picture of the mod's own that its

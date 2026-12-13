@@ -40,7 +40,7 @@ pub fn draw_championship_standings(
                 name: held_name(e.name_text())?,
                 points: e.overall,
                 nation: e.nation,
-                car: crate::race::active_cars::model_of(e.car),
+                car: crate::gfx::results_glyphs::row_car(e.car),
             })
         })
         .collect::<Result<_, BadInput>>()?;

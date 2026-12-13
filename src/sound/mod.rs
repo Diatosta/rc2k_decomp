@@ -8,6 +8,7 @@ mod car_engine_state;
 mod car_gear_sounds;
 mod car_hit_sound;
 mod car_slot_sounds;
+mod car_sound_files;
 mod car_sounds;
 mod car_sounds_all;
 pub(crate) mod cue_players;
