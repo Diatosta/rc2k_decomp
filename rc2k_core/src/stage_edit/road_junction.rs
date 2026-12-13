@@ -740,6 +740,21 @@ fn claim(prep: &Prep, s: f64) -> f64 {
     c.half + walk + c.verge_width
 }
 
+/// Metres added to the shared stretch, for the bend of the roads beside the meeting.
+const STRETCH_SLACK: f64 = 2.0;
+
+/// The stretch each side of the meeting, in metres, that the two roads' claims share, for roads
+/// of half claims `host` and `arm` whose middles meet at an angle of sine `sine`: along the host
+/// the arm's band reaches `arm / sine` either side of the arm's middle and the host's near edge
+/// shifts it `host * cot` more; along the arm the host's band is `host / sine` and the arm's own
+/// edge shifts it `arm * cot`. The longer of the two (one stretch serves both roads), and `STRETCH_SLACK` more.
+fn shared_stretch(host: f64, arm: f64, sine: f64) -> f64 {
+    let cosine = (1.0 - sine * sine).max(0.0).sqrt();
+    let along_host = (arm + host * cosine) / sine;
+    let along_arm = (host + arm * cosine) / sine;
+    along_host.max(along_arm) + STRETCH_SLACK
+}
+
 /// The way along road `prep` nearest the place `p`, from a sampling of it, and how far it is.
 fn nearest(line: &[(f64, V2)], p: V2) -> (f64, f64) {
     let mut best = (0.0, f64::INFINITY);
@@ -944,9 +959,11 @@ fn meetings(
                 let zone = if corner.is_some() {
                     0.0
                 } else {
-                    (claim(&preps[host], way_host.clamp(0.0, preps[host].length))
-                        + claim(&preps[arm], way_arm.clamp(0.0, preps[arm].length)))
-                        / sine
+                    shared_stretch(
+                        claim(&preps[host], way_host.clamp(0.0, preps[host].length)),
+                        claim(&preps[arm], way_arm.clamp(0.0, preps[arm].length)),
+                        sine,
+                    )
                 };
                 // The same meeting found again along the way (a road that bends back).
                 // (A touch at the joint of two stretches of a line is seen on both.)
