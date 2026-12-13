@@ -1789,6 +1789,52 @@ mod tests {
         assert!(why.contains("each side of the road"), "{why}");
     }
 
+    #[test]
+    fn a_crossing_inside_a_slanting_junction_s_zone_is_refused_naming_it_and_the_real_gap() {
+        let image = grid(12);
+        let line = bridged_line(&[(5.0, 60.0), (115.0, 60.0)]);
+        let (main_line, main) = north_road(false);
+        // A side road leaving the main road's middle point slantwise, 45 degrees.
+        let mut side = Line::new(
+            3,
+            Spec::Road(Road {
+                main: false,
+                ..main
+            }),
+        );
+        side.points = vec![
+            LinePoint::new(60_000, 60_000),
+            LinePoint::new(110_000, 110_000),
+        ];
+        let side_road = Road {
+            main: false,
+            ..main
+        };
+        let worked = tie_roads(&[(&main_line, main), (&side, side_road)]).unwrap();
+        let zones = worked[0].cut_zones();
+        let (from, to, junction) = zones[0];
+        assert!(junction && from < 60.0 && to > 60.0, "{zones:?}");
+        let refs = [
+            RoadRef {
+                label: "Road line 2".to_owned(),
+                road: &worked[0],
+            },
+            RoadRef {
+                label: "Road line 3".to_owned(),
+                road: &worked[1],
+            },
+        ];
+        let why = lay(&image, &line, &refs).unwrap_err().0;
+        // The crossing is 60 m along the road, inside the zone: the gap is 0, the zone's own stretch
+        // is named, not the crossing's distance from its middle.
+        assert!(
+            why.contains("a junction of the road that takes")
+                && why.contains(&format!("{from:.1} to {to:.1} m of it"))
+                && why.contains("is 0.0 m from"),
+            "{why}"
+        );
+    }
+
     /// The texture of each face of `made` that is none of the water's (the water is a second picture).
     fn dry_textures(made: &Made) -> Vec<u16> {
         made.faces
