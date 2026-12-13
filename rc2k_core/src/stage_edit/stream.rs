@@ -1099,6 +1099,20 @@ fn lay_run(
     }
     // The mouths of a bridge: stone walls closing the earth beside the opening, the arch over it.
     if let Some((spans, bridge)) = bridged {
+        // The bridge's underside: stone across the channel under the deck, facing down, so that
+        // from the stream the road above is a ceiling and not the sky.
+        for (c, [right, left]) in outer.iter().enumerate() {
+            if !deck.cell_under(c) {
+                continue;
+            }
+            let (Some(&r0), Some(&r1), Some(&l0), Some(&l1)) =
+                (right.first(), right.last(), left.first(), left.last())
+            else {
+                continue;
+            };
+            let roof = bridge.stone.with_switches(switch::NO_DRIVE, 0);
+            push_face(made, roof, &like, [r0, l0, r1, l1], [own_light; 4], false);
+        }
         for span in spans {
             for (mouth, station) in [(0usize, span.from), (1, span.to)] {
                 let cell = if mouth == 0 { station - 1 } else { station };
