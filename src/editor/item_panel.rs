@@ -514,7 +514,23 @@ fn face(ui: &Ui, editor: &mut Editor) {
             super::hint::tip(ui, what);
         }
     }
+    drop(_off);
+    {
+        let _off = ui.begin_disabled_with_cond(super::panel::looks_to_change(editor).is_empty());
+        if ui.button("Light shaft") {
+            super::light_shaft_ui::make(editor);
+        }
+        if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+            super::hint::tip(ui, LIGHT_SHAFT_TIP);
+        }
+    }
 }
+
+/// What the Light shaft button says it does.
+const LIGHT_SHAFT_TIP: &str = "Makes the selected faces light shafts, as the game's \"god rays\" (stage 22): no picture of their own, \
+     a texture that adds light laid over them (the one chosen in the list if it adds light, else the game's own), \
+     fading from clear at the foot to a part of full at the top, not driven on, with the picture's streaks \
+     along the face's height. One undo step. Draw the face first (New face), leaning, a few metres wide and tall.";
 
 /// The light the corners picked (Tab picks corners; in face mode every corner of the selected faces)
 /// are drawn with: 0 is dark, 255 full. Each is set to a value, or darkened or lightened by a step;

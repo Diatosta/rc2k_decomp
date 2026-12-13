@@ -16,6 +16,7 @@ use rc2k_core::race::faces::{second_texture_of, texture_of};
 use rc2k_core::race::stage_files::KIND_RECORD;
 use rc2k_core::stage_edit::default_lists::{DefaultList, Facts, surfaces_of};
 use rc2k_core::stage_edit::describe::surface_name;
+use rc2k_core::stage_edit::light_shaft::DrawKind;
 use rc2k_core::stage_edit::texture_catalogue::{Catalogue, Entry, Scope, rally_of};
 use rc2k_core::stage_edit::texture_sets::{TextureId, TextureSets};
 use rc2k_program::editor::calls::HostEditIn;
@@ -41,6 +42,9 @@ const CHOSEN: [f32; 4] = [1.0, 0.8, 0.2, 1.0];
 const HOVERED: [f32; 4] = [0.9, 0.9, 1.0, 0.9];
 const BACK: [f32; 4] = [0.1, 0.1, 0.12, 1.0];
 const MISSING: [f32; 4] = [0.45, 0.12, 0.12, 1.0];
+/// The mark on a thumbnail of a texture drawn by adding light or as a shadow.
+const BADGE_BACK: [f32; 4] = [0.0, 0.0, 0.0, 0.7];
+const BADGE_TEXT: [f32; 4] = [1.0, 0.95, 0.6, 1.0];
 const MISSING_TEXT: [f32; 4] = [1.0, 0.55, 0.5, 1.0];
 const STAR: [f32; 4] = [1.0, 0.85, 0.2, 1.0];
 const STAR_FAINT: [f32; 4] = [1.0, 1.0, 1.0, 0.55];
@@ -125,7 +129,12 @@ fn build_catalogue() -> Catalogue {
     let info = crate::mods::road_surfaces::texture_info();
     for entry in &mut catalogue.entries {
         if let TextureId::Game(kind) = entry.id {
+            let record = info.as_ref().and_then(|info| {
+                let at = kind as usize * KIND_RECORD;
+                info.get(at..at + KIND_RECORD)
+            });
             entry.facts = Facts {
+                draw: record.and_then(DrawKind::of_record),
                 surfaces: info
                     .as_ref()
                     .and_then(|info| {
@@ -313,6 +322,31 @@ pub(super) fn water_texture(editor: &Editor) -> Option<u16> {
     })
 }
 
+/// What the texture's record says of how it is drawn over another picture, when it is worth a word
+/// ("adds light", "shadow").
+fn drawn_mark(editor: &Editor, id: Option<TextureId>) -> Option<&'static str> {
+    draw_of(editor, &id?).and_then(DrawKind::mark)
+}
+
+/// How the texture `id` is drawn over another picture, as the game's texture info says.
+pub(super) fn draw_of(editor: &Editor, id: &TextureId) -> Option<DrawKind> {
+    let catalogue = editor.browser.catalogue.as_ref()?;
+    catalogue.entries.iter().find(|e| e.id == *id)?.facts.draw
+}
+
+/// A stage of the game that has the texture of `kind`, and its number in that stage's table.
+pub(super) fn game_place_of(
+    editor: &Editor,
+    kind: u32,
+) -> Option<rc2k_core::stage_edit::texture_catalogue::Place> {
+    let catalogue = editor.browser.catalogue.as_ref()?;
+    let entry = catalogue
+        .entries
+        .iter()
+        .find(|e| e.id == TextureId::Game(kind))?;
+    entry.places.first().copied()
+}
+
 /// The texture of the stage's table `texture` as the browser names it.
 pub(super) fn id_of_texture(editor: &Editor, table: &[u32], texture: u16) -> Option<TextureId> {
     let kind = *table.get(usize::from(texture)).filter(|&&k| k != 0)?;
@@ -458,6 +492,9 @@ fn picked_face(ui: &Ui, editor: &Editor, table: &[u32]) {
                         .find(|e| e.texture == texture)
                         .map(|e| surface_words(&e.surfaces));
                     ui.text(format!("Surface: {}", surfaces.unwrap_or_default()));
+                    if let Some(mark) = drawn_mark(editor, id_of_texture(editor, table, texture)) {
+                        ui.text(format!("Drawn over a picture: {mark}"));
+                    }
                 }
                 None => ui.text_disabled("Not in the stage's table."),
             }
@@ -925,6 +962,18 @@ fn thumbnail(
                 "missing",
             );
         }
+        if let Some(mark) = entry.and_then(|e| e.facts.draw).and_then(DrawKind::mark) {
+            let size = ui.calc_text_size(mark);
+            let at = [a[0] + 2.0, z[1] - size[1] - 2.0];
+            list.add_rect(
+                [at[0] - 1.0, at[1] - 1.0],
+                [at[0] + size[0] + 1.0, at[1] + size[1] + 1.0],
+                BADGE_BACK,
+            )
+            .filled(true)
+            .build();
+            list.add_text(at, BADGE_TEXT, mark);
+        }
         if marked || hovered {
             list.add_rect(a, z, if marked { CHOSEN } else { HOVERED })
                 .thickness(2.0)
@@ -939,6 +988,9 @@ fn thumbnail(
                     ui.text(format!("From {}", entry.origin()));
                     if let TextureId::Game(kind) = id {
                         ui.text_disabled(format!("Kind {kind}"));
+                    }
+                    if let Some(mark) = entry.facts.draw.and_then(DrawKind::mark) {
+                        ui.text(format!("Drawn over a picture: {mark}"));
                     }
                 }
                 None => ui.text_colored(
@@ -1170,9 +1222,10 @@ fn template_texture(editor: &Editor, face: Option<u32>) -> Option<u16> {
 }
 
 /// The picture a mod adds (`mods::added`) copied into this stage of a mod as a texture, like the first
-/// selected face's texture, then put on the selected faces. A game stage's edits cannot add textures:
+/// selected face's texture (but with the surface and draw the mod names for the picture, when it names them),
+/// then put on the selected faces. A game stage's edits cannot add textures:
 /// there the picture is used as an object's skin instead (the objects of the mod's models carry it).
-fn add_added_picture(editor: &mut Editor, id: &str, template: u16) {
+pub(super) fn add_added_picture(editor: &mut Editor, id: &str, template: u16) {
     if !matches!(editor.target, Target::Stage(_)) {
         editor.message =
             "a game stage's edits cannot add a texture: put this picture on a stage of a \
@@ -1200,6 +1253,7 @@ fn add_added_picture(editor: &mut Editor, id: &str, template: u16) {
         .fold(root.join(asset.mod_id.as_str()), |p, part| p.join(part));
     editor.chosen_texture = Some(template);
     editor.add_picture = Some(path.to_string_lossy().into_owned());
+    editor.add_says = asset.says;
     editor.put_after_add = true;
 }
 

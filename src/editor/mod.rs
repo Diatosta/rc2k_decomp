@@ -54,6 +54,8 @@ mod layout;
 #[cfg(debug_ui)]
 mod legacy_import;
 #[cfg(debug_ui)]
+mod light_shaft_ui;
+#[cfg(debug_ui)]
 mod line_grab;
 #[cfg(debug_ui)]
 mod lines;

@@ -15,6 +15,23 @@ Each entry says:
 
 ---
 
+## A car's shadow had holes where a long road face lay under the car
+
+*Original*: the car's shadow (`race::car_shadow`, the near test of each course face).
+*Fixed*: 2026-12-13.
+
+- **What**: the shadow is cut to each course face in turn, but a face was taken in only when one of its corners was
+  within 16 m of the car in both x and z; the corners were asked in turn and the first one more than 16 m off in x
+  ruled the whole face out, whatever the others were. A face longer than 32 m (the ground and road faces of a
+  stage's long straights) can lie right under the car with all its corners farther off than that.
+- **In game**: part of the car's shadow was missing: a lighter patch with straight edges (a triangle of the face)
+  cut out of the dark shadow, changing as the car moved so that the shadow seemed to flicker.
+- **Seen**: yes, on a road of the Isle of Man stage (the owner's screenshot), in the original too.
+- **Fix**: a face takes the shadow when its corners' box meets the square of 16 m about the car
+  (`rc2k_core::race::shadow::face_reaches`); only drawing changes, replays are the same.
+
+---
+
 ## The replay viewer hid the hours of a long replay's times
 
 *Original*: the replay viewer's panel (`menu::replay_viewer::panel`, the times at the bar's two ends).

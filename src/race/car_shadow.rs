@@ -504,7 +504,7 @@ fn clip_to_edge(
 }
 
 /// Whether the course face whose corners are `work.face_corners` .. is near the work car
-/// (`rc2k_core::race::shadow::face_near`).
+/// (`rc2k_core::race::shadow::face_reaches`).
 fn face_is_near(
     ctx: &crate::race::view_scratch::DrawCtx<'_>,
     work: &ShadowWork,
@@ -516,17 +516,17 @@ fn face_is_near(
         work.face_corners[2].get(),
     ];
     let trap = Trap::new();
-    let found = rc2k_core::race::shadow::face_near(
-        (car.position.bits_at(0), car.position.bits_at(2)),
-        |n| {
-            point_xz(ctx.reads.course(), &ctx.part.points, corners[n]).unwrap_or_else(|e| {
-                trap.keep(e);
-                (0, 0)
-            })
-        },
-    );
+    let places = corners.map(|n| {
+        point_xz(ctx.reads.course(), &ctx.part.points, n).unwrap_or_else(|e| {
+            trap.keep(e);
+            (0, 0)
+        })
+    });
     trap.finish()?;
-    Ok(found.near)
+    Ok(rc2k_core::race::shadow::face_reaches(
+        (car.position.bits_at(0), car.position.bits_at(2)),
+        places,
+    ))
 }
 
 /// Cuts the shadow's polygon to the course face whose corners are `work.face_corners` ..

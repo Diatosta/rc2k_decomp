@@ -387,6 +387,9 @@ pub struct Editor {
     /// stage as a texture, to be made by the next frame.
     pub picture_path: String,
     pub add_picture: Option<String>,
+    /// What a mod's picture says of its record (`mods::added`), laid over the record of the texture
+    /// it is made like when `add_picture` is made.
+    pub add_says: rc2k_core::mods::picture_surface::Says,
     /// A change of how the picture lies on the selected faces, made by the next frame (it reads the
     /// course info for the textures' records).
     pub picture_op: Option<super::picture_ui::Op>,
@@ -533,6 +536,9 @@ pub struct Editor {
     /// The texture added by the next frame (a texture of the browser that the stage's table has
     /// not) is then put on the selected faces.
     pub put_after_add: bool,
+    /// The selected faces are made light shafts once the texture added by the next frame is in the
+    /// table.
+    pub shaft_after_add: bool,
     /// The texture browser's own state (the filter, the lists of favourites and collections).
     pub browser: super::browser::Browser,
     /// The camera is to be put before this face.

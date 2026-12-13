@@ -1,12 +1,16 @@
-//! The lists the texture browser has of its own, made from the game's textures: water, shadows,
+//! The lists the texture browser has of its own, made from the game's textures: water, shadows, added light,
 //! roads, gravel, grass, verges and trees. They are not the player's (nothing is added to them or taken away): a list
 //! can be copied to a collection of the player's, which is then theirs to change.
+
+use super::light_shaft::DrawKind;
 
 /// What is known of a texture's kind from the game's texture info.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Facts {
     /// The surface kinds its four cells have, each once (0 is none).
     pub surfaces: Vec<u8>,
+    /// How its picture is drawn over another (none when the record is not known).
+    pub draw: Option<DrawKind>,
 }
 
 /// A list the browser offers.
@@ -14,6 +18,7 @@ pub struct Facts {
 pub enum DefaultList {
     Water,
     Shadows,
+    Light,
     Roads,
     Gravel,
     Grass,
@@ -21,9 +26,6 @@ pub enum DefaultList {
     Trees,
 }
 
-/// The pictures of the game's shadow maps (a bush's, the car's, a blotch of a tree's): found by
-/// looking at every picture the game has, as no texture info marks them.
-const SHADOW_PICTURES: std::ops::RangeInclusive<u32> = 588..=590;
 /// The surface kinds.
 const WATER: u8 = 5;
 /// The surfaces of a made road: tarmac and cattle grid. (Gravel and dust are also the surfaces of
@@ -46,9 +48,10 @@ const TREES: [u32; 34] = [
 ];
 
 impl DefaultList {
-    pub const ALL: [DefaultList; 7] = [
+    pub const ALL: [DefaultList; 8] = [
         DefaultList::Water,
         DefaultList::Shadows,
+        DefaultList::Light,
         DefaultList::Roads,
         DefaultList::Gravel,
         DefaultList::Grass,
@@ -61,6 +64,7 @@ impl DefaultList {
         match self {
             DefaultList::Water => "Water",
             DefaultList::Shadows => "Shadows",
+            DefaultList::Light => "Light (added)",
             DefaultList::Roads => "Roads (tarmac)",
             DefaultList::Gravel => "Gravel and dust",
             DefaultList::Grass => "Grass",
@@ -86,7 +90,8 @@ impl DefaultList {
             DefaultList::Gravel => only(&GRAVEL),
             DefaultList::Grass => only(&[GRASS]),
             DefaultList::Verges => only(&VERGE),
-            DefaultList::Shadows => SHADOW_PICTURES.contains(&(kind / 16)),
+            DefaultList::Shadows => facts.draw == Some(DrawKind::Shadow),
+            DefaultList::Light => facts.draw == Some(DrawKind::Added),
             DefaultList::Trees => TREES.contains(&kind),
         }
     }
@@ -112,6 +117,7 @@ mod tests {
     fn facts(surfaces: &[u8]) -> Facts {
         Facts {
             surfaces: surfaces.to_vec(),
+            draw: None,
         }
     }
 
@@ -124,9 +130,17 @@ mod tests {
     }
 
     #[test]
-    fn shadows_are_the_shadow_pictures() {
-        assert!(DefaultList::Shadows.has(589 * 16 + 3, &facts(&[0])));
-        assert!(!DefaultList::Shadows.has(591 * 16, &facts(&[0])));
+    fn shadows_and_light_are_by_how_the_record_draws() {
+        let drawn = |draw| Facts {
+            draw: Some(draw),
+            ..facts(&[0])
+        };
+        // Pictures 588 to 591 all hold shadow kinds: the record says so, not the picture's number.
+        assert!(DefaultList::Shadows.has(591 * 16 + 4, &drawn(DrawKind::Shadow)));
+        assert!(!DefaultList::Shadows.has(589 * 16, &drawn(DrawKind::Plain)));
+        assert!(!DefaultList::Shadows.has(589 * 16, &facts(&[0])));
+        assert!(DefaultList::Light.has(0x2E00, &drawn(DrawKind::Added)));
+        assert!(!DefaultList::Light.has(0x2E00, &drawn(DrawKind::Shadow)));
     }
 
     #[test]

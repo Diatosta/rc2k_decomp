@@ -85,6 +85,9 @@ pub enum Request {
     /// A picture file added to the stage as a texture, as the browser's "Add it as a texture" does
     /// (the texture chosen last is what it is like).
     AddPicture(String),
+    /// A picture a mod adds, by its id, added as the browser's "Add it as a texture" does (made like
+    /// the texture chosen last, with the surface the mod names for it).
+    AddAsset(String),
     /// The Picture section's button pressed for the selected faces (`turn-left`, `turn-right`,
     /// `flip-along`, `flip-across`, `lay-along`, `from-above`, `repeat-2`, `repeat-half`, `mirror-across`, `mirror-across-off`,
     /// `mirror-up-down`, `mirror-up-down-off`,
@@ -238,6 +241,10 @@ pub fn parse(words: &[&str]) -> Result<Request, String> {
             .get(1)
             .map(|w| Request::AddPicture((*w).to_owned()))
             .ok_or_else(|| "a picture file's path expected".to_owned()),
+        Some("addasset") => words
+            .get(1)
+            .map(|w| Request::AddAsset((*w).to_owned()))
+            .ok_or_else(|| "a picture's id (mod/name) expected".to_owned()),
         Some("picture") => words
             .get(1)
             .map(|w| Request::Picture((*w).to_owned()))
@@ -565,6 +572,13 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
             editor.add_picture = Some(path.clone());
             "ok: added by the next frame".to_owned()
         }
+        Request::AddAsset(id) => match editor.chosen_texture {
+            Some(template) => {
+                super::browser::add_added_picture(editor, id, template);
+                editor.message.clone()
+            }
+            None => "choose a texture first: the picture is made like it".to_owned(),
+        },
         Request::Put(texture) => {
             // As a click on the texture in the browser: it is the chosen one and new faces get it.
             editor.chosen_texture = Some(*texture);

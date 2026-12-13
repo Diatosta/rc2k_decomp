@@ -26,6 +26,7 @@ pub mod inset;
 pub mod item_tabs;
 pub mod junction_place;
 pub mod light;
+pub mod light_shaft;
 pub mod line_grab;
 pub mod line_join;
 pub mod line_sidecar;
