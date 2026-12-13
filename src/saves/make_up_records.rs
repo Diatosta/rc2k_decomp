@@ -57,7 +57,10 @@ pub(crate) fn make_up_best_times(o: crate::owners::Owners<'static>) -> Result<()
 /// Made-up record holders for every stage of the thirteen record tables (those without one).
 pub(crate) fn make_up_stage_records(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
     let system = o.system;
-    for table in system.records().stage_tables().made_up_tables() {
+    // The tables are read before the loop: a borrow in the loop's head would last the whole loop
+    // and clash with the store's borrow to write.
+    let tables = system.records().stage_tables().made_up_tables();
+    for table in tables {
         crate::records::default_stage_records::default_stage_records(
             o.string_owners(),
             &o.race.shared.random,
