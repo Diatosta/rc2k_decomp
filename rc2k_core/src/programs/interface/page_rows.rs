@@ -11,7 +11,7 @@
 //! turn a switch over.
 
 use rc2k_program::limits::MAX_OPEN_PAGES;
-use rc2k_program::page::{ColumnColour, ColumnKind, Page, PageValue, Widget};
+use rc2k_program::page::{ColumnColour, ColumnKind, Page, PageValue, PictureSource, Widget};
 
 /// How many rows a page of the screen shows. A longer page has more screens, turned by a button.
 pub const ROWS_PER_SCREEN: usize = crate::options::advanced::MODS_PER_PAGE;
@@ -128,6 +128,8 @@ pub enum Look {
     Gauge { percent: u8 },
     /// Cells in columns; the head row of a table or one of its rows.
     Cells(Cells),
+    /// The first of the `rows` rows a picture lies over (the rest are blank lines).
+    Picture { source: PictureSource, rows: u8 },
 }
 
 /// A table line's cells and how they are set in the columns.
@@ -366,6 +368,24 @@ fn widget_rows(widgets: &[Widget], room: i32, width: &dyn Fn(&str) -> i32) -> Ve
     for widget in widgets {
         match widget {
             Widget::Divider => {}
+            Widget::Picture {
+                source,
+                rows: count,
+            } => {
+                for at in 0..*count {
+                    rows.push(Row {
+                        look: if at == 0 {
+                            Look::Picture {
+                                source: source.clone(),
+                                rows: *count,
+                            }
+                        } else {
+                            Look::Plain
+                        },
+                        ..told("", "")
+                    });
+                }
+            }
             Widget::Ask {
                 token,
                 label,
@@ -654,6 +674,30 @@ pub fn range_caption(first: usize, last: usize) -> String {
 mod tests {
     use super::*;
     use rc2k_program::page::ListItem;
+
+    #[test]
+    fn a_picture_takes_its_rows_and_marks_the_first() {
+        let page = page(vec![
+            Widget::Heading("h".into()),
+            Widget::Picture {
+                source: PictureSource::Slide { car: 1, number: 1 },
+                rows: 3,
+            },
+            Widget::Fact {
+                label: "a".into(),
+                value: "b".into(),
+            },
+        ]);
+        let rows = rows(&page, 40, &chars);
+        assert_eq!(rows.len(), 5);
+        assert!(matches!(rows[1].look, Look::Picture { rows: 3, .. }));
+        assert!(
+            rows[2..4]
+                .iter()
+                .all(|r| r.look == Look::Plain && r.is_static())
+        );
+        assert_eq!(rows[4].left, "a");
+    }
 
     #[test]
     fn the_page_arrows_turn_round_and_a_single_screen_stays() {

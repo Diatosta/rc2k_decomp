@@ -5,6 +5,7 @@
 use crate::block::{Block, BlockError, BlockWriter, Fields};
 use crate::tags::interface as tag;
 use crate::wire::{Out, Rec};
+use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -111,11 +112,51 @@ pub enum Widget {
         label: String,
         question: String,
     },
+    /// A picture laid over `rows` rows of the page (as many rows are taken, blank), at the left:
+    /// as large as the rows allow in the picture's own proportions.
+    Picture {
+        source: PictureSource,
+        rows: u8,
+    },
     /// Ends the page's header: the widgets before it (at most one divider to a page) are shown on
     /// every screen of a page too long for one, the rest are shared among the screens. It shows
     /// nothing itself.
     Divider,
 }
+
+/// Where a page's picture comes from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PictureSource {
+    /// A PNG file of the mod's own `programs/` folder, by its path there (`programs/car.png`).
+    Own(String),
+    /// A picture of the game's car slideshow: car `car` (0 to `MAX_SLIDE_CAR`), picture `number`
+    /// (1 to `MAX_SLIDE_NUMBER`) of its pictures.
+    Slide { car: u8, number: u8 },
+}
+
+/// The fewest and most rows a picture covers, and the most pictures a page holds.
+pub const MIN_PICTURE_ROWS: u8 = 2;
+pub const MAX_PICTURE_ROWS: u8 = 8;
+pub const MAX_PICTURES: usize = 2;
+
+/// The three letters the file names of each car's slideshow pictures begin with, by car.
+const SLIDE_CARS: [&str; 24] = [
+    "mgn", "vxa", "stc", "hyc", "sbi", "pgo", "mxp", "mtl", "vwg", "nsa", "ptw", "cts", "hnc",
+    "nsm", "pgt", "frt", "sdo", "sti", "sdf", "ptc", "fmx", "fpm", "osc", "rcl",
+];
+
+/// The game's file of slideshow picture `number` of car `car`, as a program's files are keyed
+/// (`files/g/slides/ctssl01.png`); none for a car or number past the limits.
+pub fn slide_file(car: u8, number: u8) -> Option<String> {
+    let letters = SLIDE_CARS.get(usize::from(car))?;
+    (1..=MAX_SLIDE_NUMBER)
+        .contains(&number)
+        .then(|| format!("files/g/slides/{letters}sl{number:02}.png"))
+}
+
+/// The last car of the game's slideshow and the most pictures it numbers to a car.
+pub const MAX_SLIDE_CAR: u8 = SLIDE_CARS.len() as u8 - 1;
+pub const MAX_SLIDE_NUMBER: u8 = 99;
 
 /// What a table column's cells hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -256,6 +297,7 @@ impl Widget {
             Widget::Divider => tag::OUT_WIDGET_DIVIDER,
             Widget::Entry { .. } => tag::OUT_WIDGET_ENTRY,
             Widget::Ask { .. } => tag::OUT_WIDGET_ASK,
+            Widget::Picture { .. } => tag::OUT_WIDGET_PICTURE,
         }
     }
 
@@ -394,6 +436,17 @@ impl Widget {
             } => {
                 out.u32(*token).text(label).text(question);
             }
+            Widget::Picture { source, rows } => {
+                match source {
+                    PictureSource::Own(file) => {
+                        out.u8(0).text(file);
+                    }
+                    PictureSource::Slide { car, number } => {
+                        out.u8(1).u8(*car).u8(*number);
+                    }
+                }
+                out.u8(*rows);
+            }
         }
     }
 
@@ -501,6 +554,20 @@ impl Widget {
                 label: String::from(f.text()?),
                 question: String::from(f.text()?),
             },
+            tag::OUT_WIDGET_PICTURE => {
+                let source = match f.u8()? {
+                    0 => PictureSource::Own(String::from(f.text()?)),
+                    1 => PictureSource::Slide {
+                        car: f.u8()?,
+                        number: f.u8()?,
+                    },
+                    _ => return None,
+                };
+                Widget::Picture {
+                    source,
+                    rows: f.u8()?,
+                }
+            }
             tag::OUT_WIDGET_DIVIDER => Widget::Divider,
             tag::OUT_WIDGET_ENTRY => Widget::Entry {
                 token: f.u32()?,
@@ -670,6 +737,14 @@ pub(crate) mod tests {
                 token: 11,
                 label: "Reset".into(),
                 question: "Reset the laps?".into(),
+            },
+            Widget::Picture {
+                source: PictureSource::Own("programs/car.png".into()),
+                rows: 5,
+            },
+            Widget::Picture {
+                source: PictureSource::Slide { car: 3, number: 2 },
+                rows: 4,
             },
             Widget::Entry {
                 token: 9,

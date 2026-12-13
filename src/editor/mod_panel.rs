@@ -156,6 +156,16 @@ fn widget_ui(ui: &Ui, widget: &Widget) -> Option<(u32, PageValue)> {
                 .then_some((*token, PageValue::Int(now)))
         }
         Widget::Divider => None,
+        Widget::Picture { source, .. } => {
+            // The game's page lays the picture over its rows; the panel names it.
+            ui.text(match source {
+                rc2k_program::page::PictureSource::Own(file) => format!("[picture {file}]"),
+                rc2k_program::page::PictureSource::Slide { car, number } => {
+                    format!("[slideshow picture {car}/{number}]")
+                }
+            });
+            None
+        }
         Widget::Entry {
             token,
             label,

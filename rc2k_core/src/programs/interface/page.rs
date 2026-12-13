@@ -10,7 +10,8 @@ use rc2k_program::limits::{
 };
 use rc2k_program::page::{
     Column, ColumnKind, MAX_CAR_PICTURE, MAX_COLUMN_WEIGHT, MAX_ENTRY_CHARS, MAX_FLAG,
-    MAX_NUMBER_DECIMALS, MAX_TABLE_COLUMNS, Page, TableRow, Widget,
+    MAX_NUMBER_DECIMALS, MAX_PICTURE_ROWS, MAX_PICTURES, MAX_SLIDE_CAR, MAX_SLIDE_NUMBER,
+    MAX_TABLE_COLUMNS, MIN_PICTURE_ROWS, Page, PictureSource, TableRow, Widget,
 };
 use rc2k_program::tags::interface as tag;
 use std::collections::HashSet;
@@ -61,6 +62,15 @@ pub fn decode_page(bytes: &[u8]) -> Result<Page, Refusal> {
         widgets.push(widget);
     }
     check_states(&widgets)?;
+    let pictures = widgets
+        .iter()
+        .filter(|w| matches!(w, Widget::Picture { .. }))
+        .count();
+    if pictures > MAX_PICTURES {
+        return Err(Refusal::new(format!(
+            "has {pictures} pictures, more than the {MAX_PICTURES} allowed"
+        )));
+    }
     Ok(Page { title, widgets })
 }
 
@@ -228,6 +238,14 @@ fn check_widget(
             budget.label("ask label", label, false)?;
             budget.label("question", question, false)?;
         }
+        Widget::Picture { source, rows } => {
+            if !(MIN_PICTURE_ROWS..=MAX_PICTURE_ROWS).contains(rows) {
+                return Err(Refusal::new(format!(
+                    "has a picture over {rows} rows ({MIN_PICTURE_ROWS} to {MAX_PICTURE_ROWS})"
+                )));
+            }
+            check_picture(source)?;
+        }
         Widget::Divider => {
             if *dividers > 0 {
                 return Err(Refusal::new("has two dividers".to_owned()));
@@ -253,6 +271,32 @@ fn check_widget(
         }
         Widget::Table { columns, rows } => check_table(columns, rows, budget, items)?,
         Widget::State { help, .. } => budget.label("help", help, true)?,
+    }
+    Ok(())
+}
+
+/// A picture's source: a PNG of the mod's own `programs/` folder under a path the overlay takes,
+/// or a car and a picture number the slideshow has.
+fn check_picture(source: &PictureSource) -> Result<(), Refusal> {
+    match source {
+        PictureSource::Own(file) => {
+            let lower = file.to_ascii_lowercase();
+            if !lower.starts_with("programs/")
+                || !lower.ends_with(".png")
+                || crate::mods::overlay::key(file.as_bytes()).is_none()
+            {
+                return Err(Refusal::new(format!(
+                    "has a picture \"{file}\", which is not a .png file of its programs/ folder"
+                )));
+            }
+        }
+        PictureSource::Slide { car, number } => {
+            if *car > MAX_SLIDE_CAR || !(1..=MAX_SLIDE_NUMBER).contains(number) {
+                return Err(Refusal::new(format!(
+                    "has a slideshow picture of car {car}, number {number} (cars 0 to {MAX_SLIDE_CAR}, numbers 1 to {MAX_SLIDE_NUMBER})"
+                )));
+            }
+        }
     }
     Ok(())
 }
@@ -602,6 +646,34 @@ mod tests {
     fn table_rows_count_as_list_items() {
         let many: Vec<TableRow> = (0..=MAX_LIST_ITEMS as u32).map(|n| row(n + 1000)).collect();
         assert!(decode_page(&bytes(&page(vec![table(many)]))).is_err());
+    }
+
+    #[test]
+    fn a_picture_is_a_file_of_the_mods_programs_folder_or_a_slide_over_a_few_rows() {
+        let picture = |source, rows| Widget::Picture { source, rows };
+        let own = |file: &str| PictureSource::Own(file.into());
+        let ok = |w| decode_page(&bytes(&page(vec![w]))).is_ok();
+        assert!(ok(picture(own("programs/car.png"), 5)));
+        assert!(ok(picture(PictureSource::Slide { car: 23, number: 1 }, 2)));
+        assert!(!ok(picture(own("programs/car.png"), 1)));
+        assert!(!ok(picture(own("programs/car.png"), 9)));
+        for bad in [
+            "car.png",
+            "programs/car.jpg",
+            "../programs/car.png",
+            "programs/../x.png",
+            "/programs/a.png",
+            "files/g/slides/a.png",
+        ] {
+            assert!(!ok(picture(own(bad), 4)), "{bad}");
+        }
+        assert!(!ok(picture(PictureSource::Slide { car: 24, number: 1 }, 4)));
+        assert!(!ok(picture(PictureSource::Slide { car: 0, number: 0 }, 4)));
+        // Three pictures are one too many.
+        let three = vec![picture(own("programs/a.png"), 3); 3];
+        assert!(decode_page(&bytes(&page(three))).is_err());
+        let two = vec![picture(own("programs/a.png"), 3); 2];
+        assert!(decode_page(&bytes(&page(two))).is_ok());
     }
 
     #[test]

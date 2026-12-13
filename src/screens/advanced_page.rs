@@ -732,7 +732,7 @@ fn page_line(
                 marked: cells.highlight,
             }
         }
-        Look::Plain => {
+        Look::Plain | Look::Picture { .. } => {
             let tick = match (&row.act, row.shown.tick) {
                 (Act::Toggle { on, .. }, true) => Some(*on),
                 _ => None,

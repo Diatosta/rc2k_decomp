@@ -486,6 +486,38 @@ pub fn program_page_question<S: Screen<Font = Font, Work = Work>>(
     caption_button_with(s, q.answer.0, q.answer.1, q.since_key)
 }
 
+/// Where a page's picture lies: its rows' lines start at y `PICTURE_TOP` and come every
+/// `PICTURE_ROW`; the picture is fitted into the rows' height (less a margin) and at most
+/// `PICTURE_MAX_WIDTH` wide, in its own proportions, at the left.
+pub const PICTURE_TOP: i32 = 0xBE - 2;
+pub const PICTURE_ROW: i32 = 0x1B;
+pub const PICTURE_MAX_WIDTH: i32 = 0x140;
+const PICTURE_MARGIN: i32 = 4;
+
+/// A picture's box: its x and y and its width and height, for a picture of `size` (width,
+/// height) laid over `rows` rows from row `slot`; none for a picture with no size or no rows.
+pub fn picture_box(slot: usize, rows: usize, size: (usize, usize)) -> Option<(i32, i32, i32, i32)> {
+    let (width, height) = (i64::try_from(size.0).ok()?, i64::try_from(size.1).ok()?);
+    let room_height =
+        i64::from(PICTURE_ROW) * i64::try_from(rows).ok()? - i64::from(PICTURE_MARGIN);
+    let room_width = i64::from(PICTURE_MAX_WIDTH);
+    if width == 0 || height == 0 || room_height <= 0 {
+        return None;
+    }
+    // The scale that fits both ways, as a fraction: the smaller of the two.
+    let (w, h) = if room_width * height <= room_height * width {
+        (room_width, (height * room_width / width).max(1))
+    } else {
+        ((width * room_height / height).max(1), room_height)
+    };
+    Some((
+        SPLIT_LEFT_X,
+        PICTURE_TOP + PICTURE_ROW * i32::try_from(slot).ok()?,
+        i32::try_from(w).ok()?,
+        i32::try_from(h).ok()?,
+    ))
+}
+
 /// The visual preferences page: nine names from y 0xC8 every 0x1D. Returns the last name's
 /// `too_wide`.
 pub fn visual_preferences<S: Screen<Font = Font, Work = Work>>(
@@ -683,6 +715,22 @@ mod tests {
         assert!(s.0.contains(&"bar 219 70".to_string()));
         assert!(s.0.contains(&"bar 246 25".to_string()));
         assert!(!s.0.iter().any(|l| l.starts_with("bar 190 ")));
+    }
+
+    #[test]
+    fn a_picture_is_fitted_into_its_rows_in_its_proportions() {
+        // 640 x 480 over 6 rows: the height (158) decides.
+        let (x, y, w, h) = picture_box(2, 6, (640, 480)).unwrap();
+        assert_eq!((x, y), (SPLIT_LEFT_X, PICTURE_TOP + 2 * PICTURE_ROW));
+        assert_eq!(h, 6 * PICTURE_ROW - 4);
+        assert_eq!(w, 640 * h / 480);
+        // A wide picture over many rows: the width decides.
+        let (_, _, w, h) = picture_box(0, 8, (1000, 100)).unwrap();
+        assert_eq!((w, h), (PICTURE_MAX_WIDTH, 32));
+        assert!(picture_box(0, 4, (0, 10)).is_none() && picture_box(0, 0, (10, 10)).is_none());
+        // Never past the box, however small the picture.
+        let (_, _, w, h) = picture_box(0, 3, (1, 1)).unwrap();
+        assert!(w <= PICTURE_MAX_WIDTH && h <= 3 * PICTURE_ROW);
     }
 
     #[test]

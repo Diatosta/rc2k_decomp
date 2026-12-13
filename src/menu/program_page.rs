@@ -127,6 +127,7 @@ pub(super) fn open(
 ) -> bool {
     // A page asked for after a race belongs to that race, not to a page opened afresh.
     pages::forget_asked();
+    super::page_pictures::forget();
     let mut next = Open {
         mod_id: mod_id.to_owned(),
         mod_name: mod_name.to_owned(),
@@ -166,11 +167,67 @@ pub(super) fn close() {
     pages::forget_asked();
 }
 
+/// The pictures of the screen shown and the mod they are of: each starts at the row of its look
+/// and covers the rows the screen has left of it.
+fn placed_pictures(open: &Open) -> Vec<super::page_pictures::Placed> {
+    let shown = screen_of(open);
+    shown
+        .iter()
+        .enumerate()
+        .filter_map(|(slot, row)| match &row.look {
+            rc2k_core::programs::interface::page_rows::Look::Picture { source, rows } => {
+                Some(super::page_pictures::Placed {
+                    source: source.clone(),
+                    slot,
+                    rows: usize::from(*rows).min(shown.len() - slot),
+                })
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The page's pictures laid over the background picture as it is loaded (none when no page is
+/// open: the pictures noted as laid are cleared).
+pub(super) fn lay_pictures(gfx: &crate::gfx::owner::Gfx) -> Result<(), Refused> {
+    let (mod_id, placed) = {
+        let guard = open_page();
+        match guard.as_ref() {
+            Some(open) => (open.mod_id.clone(), placed_pictures(open)),
+            None => (String::new(), Vec::new()),
+        }
+    };
+    super::page_pictures::lay(gfx, &mod_id, &placed)
+}
+
+/// Each frame: when the screen shown has other pictures than the background has, the background
+/// is loaded again.
+pub(super) fn sync_pictures(o: Owners<'static>) -> Result<(), Refused> {
+    let wanted = open_page()
+        .as_ref()
+        .map(placed_pictures)
+        .unwrap_or_default();
+    if super::page_pictures::changed(&wanted) {
+        super::advanced_items::reload_background(o)?;
+    }
+    Ok(())
+}
+
 /// Builds the page the trail shows, and lays out its rows. False when the program gave none.
 fn rebuild(o: Owners<'static>, open: &mut Open) -> bool {
     let Some(page) = pages::build(o, &open.mod_id, open.trail.shown()) else {
         return false;
     };
+    // A picture the page names is read now: one that cannot be stops the program with the reason.
+    for widget in &page.widgets {
+        if let rc2k_program::page::Widget::Picture { source, .. } = widget
+            && let Err(why) = super::page_pictures::read(&open.mod_id, source)
+        {
+            log(&format!("{}: {why}", open.mod_id));
+            crate::programs::session::refuse(&open.mod_id, &why);
+            return false;
+        }
+    }
     open.title = page.title.clone();
     open.rows = rc2k_core::programs::interface::page_rows::rows(&page, TEXT_CHARS, &chars);
     open.header = rc2k_core::programs::interface::page_rows::header_rows(&page, TEXT_CHARS, &chars);
@@ -549,6 +606,8 @@ fn open_on_top(o: Owners<'static>, page: u32) -> Result<(), Refused> {
         return leave(o);
     }
     open.screen = 0;
+    // A page opened afresh reads its pictures again.
+    super::page_pictures::forget();
     let built = rebuild(o, open);
     drop(guard);
     if !built {

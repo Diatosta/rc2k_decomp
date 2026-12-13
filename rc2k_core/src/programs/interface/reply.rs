@@ -92,7 +92,7 @@ pub fn resolve_texts(
                             }
                         }
                     }
-                    Widget::Divider => {}
+                    Widget::Divider | Widget::Picture { .. } => {}
                     Widget::Ask {
                         label, question, ..
                     } => {

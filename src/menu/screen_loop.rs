@@ -792,6 +792,8 @@ pub enum Callee {
     TakeKey,
     /// Loads the screen's background picture from the given path.
     LoadBackground(Text),
+    /// Loads the advanced page's background, with the pictures of a mod's program page over it.
+    LoadPageBackground,
     /// Prepares the menu scene.
     PrepareScene,
     /// Applies the controller page's choice.
@@ -895,6 +897,9 @@ impl Callee {
             Self::PrepareScene => prepare_scene(&entry.owners),
             Self::ApplyController => ci::apply_controller(menus, input, data)?,
             Self::ReleaseController => ci::release_controller(input),
+            Self::LoadPageBackground => {
+                crate::menu::advanced_items::reload_background(entry.owners)?;
+            }
             Self::DrawStageMap => crate::menu::stage_choice::draw_stage_map(entry.owners)?,
             Self::StopStream => crate::sound::stop_stream::stop_stream(entry.owners),
             Self::PlayTune4 => {

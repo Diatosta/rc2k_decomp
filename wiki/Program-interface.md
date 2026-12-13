@@ -413,12 +413,21 @@ A program makes its pages when the game asks (`page.build`, given the page's num
 | `Button` | `token`, `label` |
 | `Entry` | `token`, `label`, `text`, `max` (1 to 24 characters; `text` no longer than `max`): a text the player types |
 | `Ask` | `token`, `label`, `question`: a row that asks a yes or no question when picked |
+| `Picture` | `source`, `rows` (2 to 8): a picture laid over that many rows of the page; `source` is `Own(file)`, a PNG of the mod's own `programs/` folder (`programs/car.png`), or `Slide { car, number }`, picture `number` (1 to 99) of car `car` (0 to 23) of the game's car slideshow |
 | `Divider` | no fields: ends the page's header (at most one to a page) |
 | `Fact` | `label`, `value`: a line that cannot be changed |
 | `Heading` | a line of text in the game's heading style, over the rows that follow |
 | `Gauge` | `label`, `value`, `max`: a bar, filled to `value` of `max`, that cannot be changed |
 | `State` | `token`, `enabled`, `highlight`, `tick`, `help`: how the widget, list item or table row with that token is shown (not a row itself) |
 | `Table` | `columns` (1 to 6: `head`, `weight` 1 to 8, `right`, `kind`, `colour`), `rows` (`cells` as many as the columns, `highlight`, `token`) |
+
+A `Picture` takes its `rows` rows (blank, never picked) and the game draws the picture over them at the left, as large
+as the rows' height and 320 pixels of width allow and in the picture's own proportions (a PNG of the game's kind, 8-bit RGB, as a mod's files must be: a magenta pixel shows the
+page behind it). A page holds at most two pictures, a file may be at most 8 MiB and 2048 pixels on a
+side; a picture whose file is missing, is not a PNG, or is too large stops the program with the reason (the mod's
+page of refusals), and a page with a picture outside `programs/` or a number out of range is refused when it is built. A picture is drawn on
+the screen where its first row is: on a page of several screens put it in the header (before the `Divider`) or at a screen's
+start, since the rows a screen cuts off from it are blank on the next. The stage editor's panel names a picture in text.
 
 A `State` names a token that a widget, list item or table row has (once; otherwise the page is refused): `enabled: false`
 makes the row grey and the moves pass it (any widget), `highlight` draws it in the player's own row's font, `tick` draws a

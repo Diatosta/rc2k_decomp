@@ -669,12 +669,13 @@ fn apply_mods(o: Owners<'static>) -> Result<(), Refused> {
 
 /// The page's background loaded again.
 pub(super) fn reload_background(o: Owners<'static>) -> Result<(), Refused> {
-    crate::menu::load_background::load_background_in(
+    crate::menu::load_background::load_background_laid_in(
         &o.menus.texts.visual_options_picture,
         &mut crate::text::draw_text::GameCanvas::new(o.gfx),
         o.menus,
         o.gfx,
         o.system,
+        &mut |gfx| crate::menu::program_page::lay_pictures(gfx),
     )
 }
 
