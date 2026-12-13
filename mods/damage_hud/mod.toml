@@ -8,7 +8,7 @@ game = ">= 0.1"
 
 [[programs]]
 file = "programs/damage_hud.wasm"
-api = 2
+api = 1
 kind = "interface"
 hud_inputs = ["damage"]
 

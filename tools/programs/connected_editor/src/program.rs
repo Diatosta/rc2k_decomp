@@ -6,7 +6,6 @@ use rc2k_joined::Direction;
 use rc2k_joined::course_joins;
 use rc2k_joined::doc_entries::{self, DocEntry, JoinTo, MODE};
 use rc2k_joined::editor_mode;
-use rc2k_joined::join_doc;
 use rc2k_joined::join_doc::Entry;
 use rc2k_joined::join_edit::{
     ANY_KIND, CornerLightText, CornerRefText, CornerText, FaceRef, FacesOverText,
@@ -18,12 +17,10 @@ use rc2k_joined::sculpt_edit::{self, SculptMove};
 use rc2k_joined::stage_names::StageNames;
 use rc2k_program::action::Action;
 use rc2k_program::block::BlockWriter;
-use rc2k_program::editor::calls::{
-    DocParseIn, EditorCallIn, HostEditIn, OpenIn, SculptedPlace, TranslateIn,
-};
+use rc2k_program::editor::calls::{EditorCallIn, HostEditIn, OpenIn, SculptedPlace, TranslateIn};
 use rc2k_program::editor::circle::round;
 use rc2k_program::editor::fade;
-use rc2k_program::editor::ops::{Op, ParsedEntry, entries_reply, ops_reply};
+use rc2k_program::editor::ops::{Op, ops_reply};
 use rc2k_program::editor::overlay3::{MarkerShape, Overlay3Cmd, overlay_reply};
 use rc2k_program::editor::query::{
     EditorQuery, EditorTopic, EntryRecord, FaceRecord, Info, NO_CORNER, PointRecord,
@@ -1936,22 +1933,6 @@ fn drawing() -> Result<Vec<u8>, String> {
     Ok(block.finish())
 }
 
-// ---- the old joins file ---------------------------------------------------------------------------------
-
-/// The entries the old joins file's text holds for the target of `call` (`legacy_import`): what
-/// its editor block says of the target's joins.
-fn import(call: &DocParseIn) -> Result<Vec<u8>, String> {
-    let text = std::str::from_utf8(&call.text)
-        .map_err(|_| "the old joins file is not UTF-8 text".to_owned())?;
-    let document = join_doc::Document::new(text).map_err(|e| e.0)?;
-    let entries = doc_entries::from_joins(document.joins(), &call.target)?;
-    let parsed = entries
-        .iter()
-        .map(|e| doc_entries::encode(e).map(|(kind, payload)| ParsedEntry { kind, payload }))
-        .collect::<Result<Vec<_>, _>>()?;
-    entries_reply(&parsed).map_err(|e| format!("the entries do not fit: {e:?}"))
-}
-
 // ---- the events -----------------------------------------------------------------------------------
 
 fn opened(open: &OpenIn) -> Vec<Op> {
@@ -1968,7 +1949,6 @@ fn opened(open: &OpenIn) -> Vec<Op> {
 fn answer(input: &[u8]) -> Result<Vec<u8>, String> {
     let call = EditorCallIn::parse(input).ok_or("an input that is not an editor event")?;
     let ops = match call {
-        EditorCallIn::DocParse(call) => return import(&call),
         EditorCallIn::Open(open) => opened(&open),
         // The mode has no commands, menus or panel buttons of its own: the editor's own do the work.
         EditorCallIn::Command(c) => vec![status(format!("no command {}", c.command), true)],

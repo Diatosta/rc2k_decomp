@@ -34,9 +34,7 @@
 //!   window's join editor (`join_edit`): a face taken away; a corner moved by metres; a face laid
 //!   between the corners of others (in the picture of one); a face's picture taken from another
 //!   face; corners of two or more faces brought together (a list of `corner` tables, each a face's
-//!   name and its `corner`; `place` is `"middle"`, the centre of them, `"first"` or `"last"`; the
-//!   older form for two, a face's name, its `corner` and the other's as `with`, and `"second"` for
-//!   `"last"`, are still read). A face is named by its stage and number (`stage`, `face`) or, where the builder made it,
+//!   name and its `corner`; `place` is `"middle"`, the centre of them, `"first"` or `"last"`). A face is named by its stage and number (`stage`, `face`) or, where the builder made it,
 //!   by its place on the road (`at` metres from the first stage's end, `side`, `out` metres to
 //!   that side, `up` metres high), with the picture byte `kind`.
 //!
@@ -1323,8 +1321,9 @@ mod tests {
              [[join.hide]]\nstage = 41\nface = 3\nkind = 3\n\
              [[join.hide]]\nat = 12.5\nside = \"left\"\nout = 3.0\nup = 50.0\nkind = 3\n\
              [[join.corner]]\nstage = 42\nface = 5\nkind = 3\ncorner = 1\nby = [0.0, -1.5, 0.25]\n\
-             [[join.merge]]\nstage = 41\nface = 1\nkind = 3\ncorner = 0\nplace = \"second\"\n\
-             [join.merge.with]\nstage = 41\nface = 2\nkind = 3\ncorner = 1\n\
+             [[join.merge]]\nplace = \"last\"\n\
+             [[join.merge.corner]]\nstage = 41\nface = 1\nkind = 3\ncorner = 0\n\
+             [[join.merge.corner]]\nstage = 41\nface = 2\nkind = 3\ncorner = 1\n\
              [[join.texture]]\nstage = 42\nface = 5\nkind = 3\n\
              [join.texture.from]\nstage = 42\nface = 6\nkind = 3\n\
              [[join.quad]]\nflip = true\nshape = 4\n\

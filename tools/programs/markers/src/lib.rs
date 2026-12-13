@@ -557,8 +557,6 @@ fn answer(input: &[u8]) -> Result<Vec<u8>, String> {
             false,
         )],
         EditorCallIn::Tool(t) => tool(&t.tool, &t.event),
-        // This mode keeps its document as the game writes it: nothing of its own is read from text.
-        EditorCallIn::DocParse(_) => Vec::new(),
         // The markers are not edits of the course's faces: the editor's own edits make no ops here.
         EditorCallIn::Translate(_) => Vec::new(),
         EditorCallIn::Command(c) => match c.command.as_str() {

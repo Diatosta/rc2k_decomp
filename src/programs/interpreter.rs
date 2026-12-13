@@ -6,8 +6,7 @@
 //!   bulk memory and the default reference types; SIMD, threads, memory64, tail calls, extended
 //!   constants, a second memory and a start function are refused when the module is read;
 //! - the module's size, functions, globals, tables and segments are bounded before it is compiled;
-//! - the game gives nothing but the functions of the API version (`rc2k_program::api`: five at
-//!   version 1, nine from version 2): a module that imports
+//! - the game gives nothing but the nine functions of the API (`rc2k_program::api`): a module that imports
 //!   anything else is refused naming the import, and there is no WASI, clock, random or thread;
 //! - memory and tables are bounded by the store's limiter, the stack and the depth of calls by the
 //!   engine's own limits, and the instructions of each call by fuel, which is given in slices so

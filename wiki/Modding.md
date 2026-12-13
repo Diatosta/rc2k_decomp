@@ -130,8 +130,7 @@ The tools:
 - A key of `mod.toml`, of a rally, a stage, a car or an asset list that the game does not know **refuses the
   mod**. A file written for a later game is never half understood. So a mod that uses a new key says
   `game = ">= x.y"`, and an older game refuses it with both versions named.
-- A program's `api` number only grows by adding: a module built for api 1 runs as it did under a game that
-  also runs api 2.
+- A program's `api` is the one version the game runs; a module built for another is refused with the numbers named.
 - Content keeps its name. A stage, a rally, a car is `modid:name` in replays, saved games and records, and
   an added model or picture is `modid/name` in every file. No file of a mod holds a number the game gave.
 - The numbers of the original game's content never change.

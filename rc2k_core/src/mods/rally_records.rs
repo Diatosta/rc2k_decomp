@@ -19,8 +19,7 @@
 //! course times.
 //!
 //! ```toml
-//! version = 3                   # 1 and 2 are read too (1 has no routes, 2 no drives of six stages);
-//!                               # 4 is written only when a rally has two to five stages
+//! version = 3
 //!
 //! [[rally]]
 //! id = "tours:grand"
@@ -29,7 +28,7 @@
 //! scores = "<bytes>"            # the rally's ten best arcade scores (absent: not kept yet)
 //!
 //! [[rally.stage]]               # six, in the rally's order (a rally of a mod's own stages has one to
-//!                               # six, `rally::stage_count_problem`: version 4 reads fewer than six;
+//!                               # six, `rally::stage_count_problem`;
 //!                               # one stage is kept as a route)
 //! times = ["<bytes>", ...]     # four times ten best times, one per table of times
 //! holders = [ ... ]             # the record holders' words (`HOLDER_WORDS` of the stage's record)
@@ -70,7 +69,7 @@
 //!
 //! Every `<bytes>` is text for the bytes the game's own files hold: `z:` and the base 64 of the
 //! bytes deflated, `b:` and the base 64 of the bytes as they are (when deflating does not make
-//! them shorter), or plain hexadecimal digits (read, never written). A set of the game's own
+//! them shorter). A set of the game's own
 //! records is some 260 KB, which as hexadecimal made the file over 500 KB for each set of mods;
 //! deflated and in base 64 the tables, which are mostly made-up entries of a few kinds, take a
 //! small part of that, and the file stays one text file written in one go.
@@ -81,13 +80,8 @@ use super::rally::{COURSE_STAGES, LEAST_STAGES, STAGES};
 use crate::saves::entries::{ENTRY_LEN, PER_LIST, STAGE_LEN, TIME_LEN};
 use serde::{Deserialize, Serialize};
 
-/// The file's version.
+/// The file's version; a file of another is not read.
 pub const VERSION: u32 = 3;
-/// The version of a file that holds a rally of two to five stages (`[[rally.stage]]` of fewer than
-/// six), which a program that reads up to `VERSION` would refuse.
-pub const VERSION_SHORT_RALLIES: u32 = 4;
-/// The oldest version still read.
-pub const OLDEST_VERSION: u32 = 1;
 /// The most places a drive's times are kept for (the most a course times).
 pub const MOST_PLACES: usize = crate::programs::limits::MOST_PLACES;
 /// The tables of times each stage keeps: the stage page's two (the first group's, the second
@@ -154,7 +148,7 @@ pub struct RallyRecords {
     /// has any).
     pub drives: Vec<SectionDrive>,
     /// The ten best arcade scores (`SCORES_LEN` bytes); none when the rally was never put in the
-    /// arcade's records (a file of an earlier version).
+    /// arcade's records .
     pub scores: Option<Vec<u8>>,
 }
 
@@ -293,21 +287,17 @@ fn unpack(text: &str) -> Option<Vec<u8>> {
     } else if let Some(rest) = text.strip_prefix("b:") {
         unbase64(rest).filter(|b| b.len() <= MOST_BYTES)
     } else {
-        unhex(text)
+        None
     }
-}
-
-fn unhex(text: &str) -> Option<Vec<u8>> {
-    rc2k_program::hex::hex_to_vec(text)
 }
 
 impl RecordsFile {
     /// The file `text` holds; the reason when it is not a records file of this version.
     pub fn parse(text: &str) -> Result<RecordsFile, String> {
         let raw: Raw = toml::from_str(text).map_err(|e| crate::mods::toml_error::first_line(&e))?;
-        if !(OLDEST_VERSION..=VERSION_SHORT_RALLIES).contains(&raw.version) {
+        if raw.version != VERSION {
             return Err(format!(
-                "version {} is not one this program reads ({OLDEST_VERSION} to {VERSION_SHORT_RALLIES})",
+                "version {} is not the one this program reads ({VERSION})",
                 raw.version
             ));
         }
@@ -355,18 +345,10 @@ impl RecordsFile {
                         .iter()
                         .map(|s| stage_records(&s.times, &s.holders))
                         .collect::<Result<Vec<_>, _>>()?;
-                    // Only a file of the version that writes them reads a rally of fewer than six.
-                    let least = if raw.version >= VERSION_SHORT_RALLIES {
-                        LEAST_STAGES
-                    } else {
-                        STAGES
-                    };
-                    if !(least..=STAGES).contains(&stages.len()) {
-                        return Err(bad(&if least == STAGES {
-                            "it does not have six stages".to_owned()
-                        } else {
-                            format!("it does not have {LEAST_STAGES} to {STAGES} stages")
-                        }));
+                    if !(LEAST_STAGES..=STAGES).contains(&stages.len()) {
+                        return Err(bad(&format!(
+                            "it does not have {LEAST_STAGES} to {STAGES} stages"
+                        )));
                     }
                     let drives = r
                         .drive
@@ -441,17 +423,8 @@ impl RecordsFile {
 
     /// The file as text.
     pub fn to_text(&self) -> String {
-        // The current version, unless a rally of two to five stages is in the file.
-        let short = self
-            .rallies
-            .iter()
-            .any(|r| (COURSE_STAGES + 1..STAGES).contains(&r.stages.len()));
         let raw = Raw {
-            version: if short {
-                VERSION_SHORT_RALLIES
-            } else {
-                VERSION
-            },
+            version: VERSION,
             rally: self
                 .rallies
                 .iter()
@@ -626,45 +599,29 @@ mod tests {
     }
 
     #[test]
-    fn a_rally_of_one_to_six_stages_reads_back_and_only_two_to_five_make_version_4() {
+    fn a_rally_of_one_to_six_stages_reads_back() {
         for count in LEAST_STAGES..=STAGES {
             let mut file = RecordsFile::default();
             file.put(short("a:short", count));
             let text = file.to_text();
-            let short = (2..STAGES).contains(&count);
-            assert_eq!(text.starts_with("version = 4"), short, "{count}");
-            assert_eq!(text.starts_with("version = 3"), !short, "{count}");
+            assert!(text.starts_with("version = 3"), "{count}");
             assert_eq!(RecordsFile::parse(&text).unwrap(), file, "{count}");
         }
-    }
-
-    #[test]
-    fn a_file_before_version_4_has_no_rally_of_fewer_than_six_stages() {
-        let mut file = RecordsFile::default();
-        file.put(short("a:three", 3));
-        let old = file.to_text().replacen("version = 4", "version = 3", 1);
-        assert!(
-            RecordsFile::parse(&old)
-                .unwrap_err()
-                .contains("does not have six stages")
-        );
         let none = RecordsFile::parse(
-            "version = 4\n[[rally]]\nid = \"a:none\"\nfingerprint = \"0000000000000001\"\n",
+            "version = 3\n[[rally]]\nid = \"a:none\"\nfingerprint = \"0000000000000001\"\n",
         );
         assert!(none.unwrap_err().contains("1 to 6 stages"));
     }
 
     #[test]
-    fn a_file_of_an_earlier_version_is_read_and_written_as_the_current() {
+    fn a_file_of_another_version_is_refused() {
         let mut file = RecordsFile::default();
         file.put(records("a:one", 1, 1));
-        for old in [1, 2] {
+        for other in [1, 2, 4] {
             let text = file
                 .to_text()
-                .replacen("version = 3", &format!("version = {old}"), 1);
-            let read = RecordsFile::parse(&text).unwrap();
-            assert_eq!(read, file);
-            assert!(read.to_text().starts_with("version = 3"));
+                .replacen("version = 3", &format!("version = {other}"), 1);
+            assert!(RecordsFile::parse(&text).is_err(), "{other}");
         }
     }
 
@@ -902,8 +859,7 @@ mod tests {
         let text = pack(&noise);
         assert!(text.starts_with("b:"), "{text}");
         assert_eq!(unpack(&text), Some(noise));
-        // The hexadecimal text an earlier file has is read as before.
-        assert_eq!(unpack("00ff10"), Some(vec![0, 255, 16]));
+        assert_eq!(unpack("00ff10"), None);
         assert_eq!(unpack("z:!!"), None);
         assert_eq!(unpack("zz"), None);
     }
@@ -918,45 +874,5 @@ mod tests {
         let text = file.to_text();
         assert!(text.len() < 240_000 / 8, "{}", text.len());
         assert_eq!(RecordsFile::parse(&text).unwrap(), file);
-    }
-
-    #[test]
-    fn a_file_with_hexadecimal_fields_is_read_and_written_compactly() {
-        let mut file = RecordsFile::default();
-        file.put(records("a:one", 1, 1));
-        let compact = file.to_text();
-        // The same file with its fields as hexadecimal text.
-        let hexed = {
-            let mut raw: toml::Table = toml::from_str(&compact).unwrap();
-            let unhexed = |v: &toml::Value| {
-                let text = v.as_str().unwrap();
-                unpack(text)
-                    .unwrap()
-                    .iter()
-                    .map(|b| format!("{b:02x}"))
-                    .collect::<String>()
-            };
-            let rally = raw["rally"].as_array_mut().unwrap();
-            let scores = unhexed(&rally[0]["scores"]);
-            rally[0]
-                .as_table_mut()
-                .unwrap()
-                .insert("scores".into(), scores.into());
-            for stage in rally[0]["stage"].as_array_mut().unwrap() {
-                let times: Vec<toml::Value> = stage["times"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|t| unhexed(t).into())
-                    .collect();
-                stage
-                    .as_table_mut()
-                    .unwrap()
-                    .insert("times".into(), times.into());
-            }
-            toml::to_string(&raw).unwrap()
-        };
-        assert!(hexed.len() > compact.len() * 2);
-        assert_eq!(RecordsFile::parse(&hexed).unwrap().to_text(), compact);
     }
 }

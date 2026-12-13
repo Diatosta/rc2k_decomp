@@ -7,7 +7,7 @@ game = ">= 0.1"
 
 [[programs]]
 file = "programs/rebuild_modes.wasm"
-api = 2
+api = 1
 kind = "interface"
 
 [[programs]]

@@ -37,11 +37,9 @@ pub const MAX_WRITES_PER_CALL: u32 = 64;
 
 /// The first bytes of a store file.
 const MAGIC: &[u8; 4] = b"RC2M";
-/// The format the files are written in: format 1 plus the name of the mod that wrote it, after
+/// The format the files are written in: the keys, with the name of the mod that wrote them after
 /// the count.
 const FORMAT: u32 = 2;
-/// The first format, with no writer's name; still read, its writer unknown.
-const FORMAT_UNNAMED: u32 = 1;
 /// The length of the hash that ends the file.
 const HASH_BYTES: usize = 32;
 
@@ -73,7 +71,7 @@ pub struct ModStore {
 /// Whose a store is, against the mod that opens it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Claim {
-    /// Written by a mod of this name, or by none yet known (an older file or a new store).
+    /// Written by a mod of this name, or by none yet known (a new store).
     Own,
     /// Written by a mod of another name (the previous name): a different mod with the same id.
     Foreign(String),
@@ -272,9 +270,9 @@ impl ModStore {
                 .ok_or_else(|| "the file ends in the middle of a number".to_owned())
         };
         let version = number(4)?;
-        if version != FORMAT && version != FORMAT_UNNAMED {
+        if version != FORMAT {
             return Err(format!(
-                "the file is of format {version}; this game reads formats {FORMAT_UNNAMED} and {FORMAT}"
+                "the file is of format {version}; this game reads format {FORMAT}"
             ));
         }
         let count = number(8)? as usize;
@@ -284,8 +282,7 @@ impl ModStore {
             ));
         }
         let mut at = 12;
-        let mut writer = None;
-        if version == FORMAT {
+        let writer = {
             let len = body
                 .get(at..at + 2)
                 .map(|b| usize::from(u16::from_le_bytes([b[0], b[1]])))
@@ -300,8 +297,8 @@ impl ModStore {
             at += len;
             let name = std::str::from_utf8(name)
                 .map_err(|_| "the file's writer's name is not text".to_owned())?;
-            writer = (!name.is_empty()).then(|| name.to_owned());
-        }
+            (!name.is_empty()).then(|| name.to_owned())
+        };
         let mut entries = BTreeMap::new();
         for _ in 0..count {
             let key_len = usize::from(*body.get(at).ok_or("the file ends in a key")?);
@@ -533,33 +530,6 @@ mod tests {
                 .unwrap_err()
                 .contains("format 9")
         );
-    }
-
-    /// A store as the first format wrote it (no writer's name).
-    fn unnamed_file(key: &str, value: &str) -> Vec<u8> {
-        let mut out = b"RC2M".to_vec();
-        out.extend_from_slice(&FORMAT_UNNAMED.to_le_bytes());
-        out.extend_from_slice(&1u32.to_le_bytes());
-        out.push(key.len() as u8);
-        out.extend_from_slice(key.as_bytes());
-        out.extend_from_slice(&(value.len() as u32).to_le_bytes());
-        out.extend_from_slice(value.as_bytes());
-        let hash = hash_bytes(&Digest::of(&out));
-        out.extend_from_slice(&hash);
-        out
-    }
-
-    #[test]
-    fn a_file_of_the_first_format_is_read_and_the_first_mod_to_open_it_is_its_writer() {
-        let mut s = ModStore::from_bytes(&unnamed_file("money", "5")).unwrap();
-        assert_eq!(s.get(b"money"), Ok(&b"5"[..]));
-        assert_eq!(s.writer(), None);
-        assert_eq!(s.claim("Career"), Claim::Own);
-        assert_eq!(s.writer(), Some("Career"));
-        // Written in the new format, the name with it.
-        let back = ModStore::from_bytes(&s.to_bytes()).unwrap();
-        assert_eq!(back.writer(), Some("Career"));
-        assert_eq!(back.get(b"money"), Ok(&b"5"[..]));
     }
 
     #[test]

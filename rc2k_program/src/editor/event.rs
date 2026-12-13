@@ -11,8 +11,6 @@ use alloc::vec::Vec;
 pub enum EditorEvent {
     /// The mode opens on a target.
     Open = 32,
-    /// The text of a document is turned into entries.
-    DocParse = 33,
     /// The active tool gets a click, a key, a confirm or a cancel.
     Tool = 35,
     /// A command runs.
@@ -38,9 +36,8 @@ pub struct EditorLimits {
 }
 
 impl EditorEvent {
-    pub const ALL: [EditorEvent; 9] = [
+    pub const ALL: [EditorEvent; 8] = [
         EditorEvent::Open,
-        EditorEvent::DocParse,
         EditorEvent::Tool,
         EditorEvent::Command,
         EditorEvent::MenuPick,
@@ -61,7 +58,6 @@ impl EditorEvent {
     pub const fn name(self) -> &'static str {
         match self {
             EditorEvent::Open => "editor.open",
-            EditorEvent::DocParse => "editor.doc_parse",
             EditorEvent::Tool => "editor.tool",
             EditorEvent::Command => "editor.command",
             EditorEvent::MenuPick => "editor.menu_pick",
@@ -72,8 +68,7 @@ impl EditorEvent {
         }
     }
 
-    /// Whether the reply may hold ops. The events of the document's codec, the panel's widgets
-    /// and the overlays' drawings cannot: ops only answer what the player did.
+    /// Whether the reply may hold ops. The panel's widgets and the overlays' drawings cannot: ops only answer what the player did.
     pub const fn may_return_ops(self) -> bool {
         matches!(
             self,
@@ -86,18 +81,13 @@ impl EditorEvent {
         )
     }
 
-    /// Whether the event is the document's codec (its own allowance, no queries).
-    pub const fn is_codec(self) -> bool {
-        matches!(self, EditorEvent::DocParse)
-    }
-
     /// What a call of the event is held to.
     pub const fn limits(self) -> EditorLimits {
         let output_bytes = MAX_EDITOR_OUTPUT_BYTES;
         match self {
             // A tool's edit made entries (a long fence is hundreds of faces' records and corners
             // written as text) takes what a document's text does.
-            EditorEvent::DocParse | EditorEvent::Translate => EditorLimits {
+            EditorEvent::Translate => EditorLimits {
                 fuel: EDITOR_FUEL_CODEC,
                 millis: EDITOR_MILLIS_CODEC,
                 output_bytes,
@@ -141,14 +131,12 @@ mod tests {
     }
 
     #[test]
-    fn only_the_players_actions_may_return_ops_and_the_codec_is_allowed_more() {
-        assert!(!EditorEvent::DocParse.may_return_ops());
+    fn only_the_players_actions_may_return_ops_and_a_translation_is_allowed_more() {
         assert!(!EditorEvent::Overlay.may_return_ops());
         assert!(!EditorEvent::Panel.may_return_ops());
         assert!(EditorEvent::Tool.may_return_ops());
-        assert!(EditorEvent::DocParse.limits().fuel > EditorEvent::Tool.limits().fuel);
+        assert!(EditorEvent::Translate.limits().fuel > EditorEvent::Tool.limits().fuel);
         assert!(EditorEvent::Overlay.limits().fuel < EditorEvent::Tool.limits().fuel);
-        assert!(EditorEvent::DocParse.is_codec() && !EditorEvent::Open.is_codec());
         assert_eq!(EditorEvent::names().len(), EditorEvent::ALL.len());
     }
 }

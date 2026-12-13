@@ -51,7 +51,7 @@ mods: 1 mod(s) in force: wales
 mods: settings in force: wales.fog=true, wales.laps=3
 ```
 
-A program is listed too, for example `mods: wales program programs/build.wasm 1a2b3c4d (212 KB, api 2, course_builder)`.
+A program is listed too, for example `mods: wales program programs/build.wasm 1a2b3c4d (212 KB, api 1, course_builder)`.
 Changes to a setting write `mods: <id>: setting <setting> is <value>`. A stopped program writes
 `mods: <id>: interface program stopped: <reason>` and shows a notice over the race. A mod that is on the list but
 whose folder is gone writes `mods: <id> is on the list but its folder is not there`.

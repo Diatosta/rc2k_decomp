@@ -421,8 +421,7 @@ pub enum MergeAt {
     Middle,
     /// Where the first one is.
     First,
-    /// Where the last one is (`second` in the files written when only two corners were merged).
-    #[serde(alias = "second")]
+    /// Where the last one is.
     Last,
 }
 
@@ -503,59 +502,13 @@ pub struct CornerRefText {
 }
 
 /// A `merge` entry: the corners of two or more faces (a list of `corner` tables) and where they
-/// meet (`place`, the middle by default). The first form of the entry, for two corners, is still
-/// read: a corner of a face (`face`.., `corner`) and the corner of the other face it meets (`with`).
+/// meet (`place`, the middle by default).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(try_from = "MergeWire")]
 pub struct MergeText {
+    #[serde(rename = "corner")]
     pub corners: Vec<CornerRefText>,
-    pub place: MergeAt,
-}
-
-/// The `corner` of a `merge` entry: the corner's number in the older form, the corners in the list.
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum MergeCorners {
-    One(usize),
-    List(Vec<CornerRefText>),
-}
-
-/// A `merge` entry as the file spells it, either form.
-#[derive(Deserialize)]
-struct MergeWire {
-    #[serde(flatten)]
-    face: Option<FaceRef>,
-    corner: MergeCorners,
-    with: Option<CornerRefText>,
     #[serde(default)]
-    place: MergeAt,
-}
-
-impl TryFrom<MergeWire> for MergeText {
-    type Error = String;
-
-    fn try_from(wire: MergeWire) -> Result<Self, String> {
-        let corners = match (wire.corner, wire.face, wire.with) {
-            (MergeCorners::List(list), None, None) => list,
-            (MergeCorners::One(corner), Some(face), Some(with)) => {
-                vec![CornerRefText { face, corner }, with]
-            }
-            _ => {
-                return Err(
-                    "a merge lists its corners (`[[join.merge.corner]]`), or, as a \
-                            pair, a face, its `corner` and the `with` corner it meets"
-                        .to_owned(),
-                );
-            }
-        };
-        if corners.len() < 2 {
-            return Err("a merge joins corners of two or more faces".to_owned());
-        }
-        Ok(Self {
-            corners,
-            place: wire.place,
-        })
-    }
+    pub place: MergeAt,
 }
 
 /// A `corner_light` entry: the corners (a list of `corner` tables) and the light they get, either
@@ -829,6 +782,9 @@ impl FacesSwitchesText {
 
 impl MergeText {
     pub fn edit(&self) -> Result<Edit, String> {
+        if self.corners.len() < 2 {
+            return Err("a merge joins corners of two or more faces".to_owned());
+        }
         let corners = self
             .corners
             .iter()
@@ -2466,7 +2422,7 @@ mod tests {
     }
 
     #[test]
-    fn a_merge_is_read_as_a_list_or_as_a_pair_and_second_means_last() {
+    fn a_merge_is_read_as_a_list_of_two_or_more_corners() {
         let list: MergeText = toml::from_str(
             "place = \"last\"\n[[corner]]\nstage = 41\nface = 1\nkind = 3\ncorner = 0\n\
              [[corner]]\nstage = 41\nface = 2\nkind = 3\ncorner = 1\n\
@@ -2475,19 +2431,11 @@ mod tests {
         .unwrap();
         assert_eq!(list.corners.len(), 3);
         assert_eq!(list.place, MergeAt::Last);
-        let pair: MergeText = toml::from_str(
-            "stage = 41\nface = 1\nkind = 3\ncorner = 0\nplace = \"second\"\n\
-             [with]\nstage = 41\nface = 2\nkind = 3\ncorner = 1\n",
-        )
-        .unwrap();
-        assert_eq!(pair.corners.len(), 2);
-        assert_eq!(pair.corners[1].corner, 1);
-        assert_eq!(pair.place, MergeAt::Last);
         // One corner alone is no merge.
-        assert!(
-            toml::from_str::<MergeText>("[[corner]]\nstage = 41\nface = 1\nkind = 3\ncorner = 0\n")
-                .is_err()
-        );
+        let one: MergeText =
+            toml::from_str("[[corner]]\nstage = 41\nface = 1\nkind = 3\ncorner = 0\n").unwrap();
+        assert!(one.edit().is_err());
+        assert!(list.edit().is_ok());
     }
 
     #[test]

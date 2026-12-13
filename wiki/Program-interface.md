@@ -28,7 +28,7 @@ codes are kept free and never come back.
 
 ## The manifest
 
-An interface program is a `[[programs]]` entry with `kind = "interface"` and `api = 2`. A mod has at most one. A
+An interface program is a `[[programs]]` entry with `kind = "interface"` and `api = 1`. A mod has at most one. A
 course builder of the same mod is a second entry (`kind` left out: `course_builder`). The mod folder, the manifest and
 the fingerprint are on [Mod manifest](Mod-manifest) and [Mod folder](Mod-folder).
 
@@ -909,7 +909,7 @@ game = ">= 0.1"
 
 [[programs]]
 file = "programs/speed_hud.wasm"
-api = 2
+api = 1
 kind = "interface"
 hud_inputs = ["speed"]
 
@@ -1064,7 +1064,7 @@ game = ">= 0.1"
 
 [[programs]]
 file = "programs/hello_menu.wasm"
-api = 2
+api = 1
 kind = "interface"
 ```
 

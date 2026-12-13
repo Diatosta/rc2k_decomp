@@ -184,7 +184,7 @@ mod tests {
     #[test]
     fn what_init_is_told_round_trips_and_bad_registrations_are_refused() {
         let init = InitIn {
-            api_version: 2,
+            api_version: 1,
             content_version: 9,
         };
         let mut out = Out::new(1);

@@ -48,9 +48,9 @@ pub fn decode_page(bytes: &[u8]) -> Result<Page, Refusal> {
             return Err(too_many("widgets", MAX_PAGE_WIDGETS));
         }
         let mut rec = open_record(record.tag, record.data)?;
-        let widget = Widget::read(record.tag, rec.version, &mut rec.fields)
-            .ok_or_else(|| malformed(record.tag))?;
-        if !rec.ends(Widget::version_of(record.tag)) {
+        let widget =
+            Widget::read(record.tag, &mut rec.fields).ok_or_else(|| malformed(record.tag))?;
+        if !rec.ends(Widget::RECORD_VERSION) {
             return Err(malformed(record.tag));
         }
         check_widget(&widget, &mut budget, &mut tokens, &mut items)?;
