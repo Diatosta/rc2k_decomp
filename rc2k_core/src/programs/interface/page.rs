@@ -46,6 +46,7 @@ pub fn decode_page(bytes: &[u8]) -> Result<Page, Refusal> {
     let mut widgets = Vec::new();
     let mut tokens = HashSet::new();
     let mut items = 0;
+    let mut dividers = 0;
     for record in block.records().filter(|r| r.tag != tag::OUT_PAGE_TITLE) {
         if widgets.len() == MAX_PAGE_WIDGETS {
             return Err(too_many("widgets", MAX_PAGE_WIDGETS));
@@ -56,7 +57,7 @@ pub fn decode_page(bytes: &[u8]) -> Result<Page, Refusal> {
         if !rec.ends(Widget::version_of(record.tag)) {
             return Err(malformed(record.tag));
         }
-        check_widget(&widget, &mut budget, &mut tokens, &mut items)?;
+        check_widget(&widget, &mut budget, &mut tokens, &mut items, &mut dividers)?;
         widgets.push(widget);
     }
     check_states(&widgets)?;
@@ -102,6 +103,7 @@ fn check_widget(
     budget: &mut TextBudget,
     tokens: &mut HashSet<u32>,
     items: &mut usize,
+    dividers: &mut usize,
 ) -> Result<(), Refusal> {
     let mut token = |token: u32| -> Result<(), Refusal> {
         if tokens.insert(token) {
@@ -136,6 +138,7 @@ fn check_widget(
             token: t,
             options,
             selected,
+            ..
         } => {
             token(*t)?;
             if options.is_empty() || options.len() > MAX_CHOICE_OPTIONS {
@@ -181,6 +184,28 @@ fn check_widget(
                     "has a number {value} outside its range {min} to {max} or with the step {step}"
                 )));
             }
+        }
+        Widget::Slider {
+            token: t,
+            label,
+            min,
+            max,
+            step,
+            value,
+        } => {
+            token(*t)?;
+            budget.label("slider label", label, false)?;
+            if min >= max || *step <= 0 || !(*min..=*max).contains(value) {
+                return Err(Refusal::new(format!(
+                    "has a slider {value} outside its range {min} to {max} or with the step {step}"
+                )));
+            }
+        }
+        Widget::Divider => {
+            if *dividers > 0 {
+                return Err(Refusal::new("has two dividers".to_owned()));
+            }
+            *dividers += 1;
         }
         Widget::Button { token: t, label } => {
             token(*t)?;
@@ -306,6 +331,7 @@ mod tests {
             Widget::List(vec![item(1), item(2)]),
             Widget::Choice {
                 token: 3,
+                label: String::new(),
                 options: vec!["a".into(), "b".into()],
                 selected: 1,
             },
@@ -385,10 +411,27 @@ mod tests {
         assert!(decode_page(&bytes(&long)).is_err());
         let options = Widget::Choice {
             token: 1,
+            label: String::new(),
             options: (0..=MAX_CHOICE_OPTIONS).map(|n| n.to_string()).collect(),
             selected: 0,
         };
         assert!(decode_page(&bytes(&page(vec![options]))).is_err());
+    }
+
+    #[test]
+    fn a_slider_and_one_divider_pass_and_others_are_refused() {
+        let slider = |value| Widget::Slider {
+            token: 1,
+            label: "Height".into(),
+            min: 0,
+            max: 100,
+            step: 1,
+            value,
+        };
+        let good = page(vec![Widget::Divider, slider(50)]);
+        assert_eq!(decode_page(&bytes(&good)).unwrap(), good);
+        assert!(decode_page(&bytes(&page(vec![slider(101)]))).is_err());
+        assert!(decode_page(&bytes(&page(vec![Widget::Divider, Widget::Divider]))).is_err());
     }
 
     #[test]
@@ -398,11 +441,13 @@ mod tests {
             vec![Widget::List(vec![item(1), item(1)])],
             vec![Widget::Choice {
                 token: 1,
+                label: String::new(),
                 options: vec!["a".into()],
                 selected: 1,
             }],
             vec![Widget::Choice {
                 token: 1,
+                label: String::new(),
                 options: vec![],
                 selected: 0,
             }],
@@ -462,12 +507,14 @@ mod tests {
                     head: "Name".into(),
                     weight: 3,
                     right: false,
+                    colour: Default::default(),
                 },
                 Column {
                     kind: ColumnKind::Text,
                     head: "Time".into(),
                     weight: 1,
                     right: true,
+                    colour: Default::default(),
                 },
             ],
             rows,
@@ -538,6 +585,7 @@ mod tests {
                 head: String::new(),
                 weight: 1,
                 right: false,
+                colour: Default::default(),
             }],
             rows: vec![TableRow {
                 cells: vec![cell.into()],

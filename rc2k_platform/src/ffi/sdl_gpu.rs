@@ -1165,7 +1165,7 @@ impl CommandBuffer {
         CopyPass(began(unsafe { SDL_BeginGPUCopyPass(self.0) }))
     }
 
-    /// A render pass over `colour` (its contents kept) and `depth` (cleared to 1.0 when
+    /// A render pass over `colour` (its contents kept) and `depth` (cleared to 0.0, the farthest of a nearness, when
     /// `clear_depth`, else kept; stored).
     pub fn begin_render_pass(
         &self,
@@ -1181,7 +1181,7 @@ impl CommandBuffer {
         };
         let depth = SDL_GPUDepthStencilTargetInfo {
             texture: depth.raw,
-            clear_depth: 1.0,
+            clear_depth: 0.0,
             load_op: if clear_depth {
                 SDL_GPU_LOADOP_CLEAR
             } else {
@@ -1199,7 +1199,7 @@ impl CommandBuffer {
     }
 
     /// A render pass over the multisampled `colour` (its contents kept from the pass before, and
-    /// not kept after it) and `depth` (cleared to 1.0 when `clear_depth`, else kept; stored), whose samples are
+    /// not kept after it) and `depth` (cleared to 0.0, the farthest of a nearness, when `clear_depth`, else kept; stored), whose samples are
     /// resolved into `resolve_into` when it ends: a single-sample colour target of the same size,
     /// whose old pixels the resolve replaces.
     pub fn begin_multisampled_pass(
@@ -1222,7 +1222,7 @@ impl CommandBuffer {
         };
         let depth = SDL_GPUDepthStencilTargetInfo {
             texture: depth.raw,
-            clear_depth: 1.0,
+            clear_depth: 0.0,
             load_op: if clear_depth {
                 SDL_GPU_LOADOP_CLEAR
             } else {

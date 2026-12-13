@@ -26,7 +26,7 @@ const TILE: usize = 16;
 /// Below this many commands a flush draws on its own thread, the screen one tile.
 const FEW: usize = 48;
 
-/// The depth buffer, a float a pixel of the screen: 1.0 is the farthest.
+/// The depth buffer, a float a pixel of the screen, a nearness (`rc2k_core::draw_calls::depth`): 0.0 is the farthest.
 pub struct Depth {
     pub width: usize,
     pub height: usize,
@@ -45,7 +45,7 @@ fn with_depth<R>(width: usize, height: usize, f: impl FnOnce(&mut Depth) -> R) -
         *depth = Some(Depth {
             width,
             height,
-            values: vec![1.0; width * height],
+            values: vec![rc2k_core::draw_calls::depth::CLEAR; width * height],
         });
     }
     f(depth.as_mut().unwrap())

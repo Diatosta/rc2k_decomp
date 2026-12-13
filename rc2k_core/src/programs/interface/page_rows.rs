@@ -11,7 +11,7 @@
 //! turn a switch over.
 
 use rc2k_program::limits::MAX_OPEN_PAGES;
-use rc2k_program::page::{ColumnKind, Page, PageValue, Widget};
+use rc2k_program::page::{ColumnColour, ColumnKind, Page, PageValue, Widget};
 
 /// How many rows a page of the screen shows. A longer page has more screens, turned by a button.
 pub const ROWS_PER_SCREEN: usize = crate::options::advanced::MODS_PER_PAGE;
@@ -96,6 +96,14 @@ pub enum Act {
         step: i32,
         value: i32,
     },
+    /// A bar: the keys move it as they do a number; Enter does nothing.
+    Slider {
+        token: u32,
+        min: i32,
+        max: i32,
+        step: i32,
+        value: i32,
+    },
 }
 
 /// How a line is drawn beyond its two texts.
@@ -120,6 +128,8 @@ pub struct Cells {
     pub texts: Vec<String>,
     /// What each column holds: text, or the number of a flag or a car picture.
     pub kinds: Vec<ColumnKind>,
+    /// The colour each column's texts are drawn in.
+    pub colours: Vec<ColumnColour>,
     /// The table's head: drawn in the heading's style, never picked.
     pub head: bool,
     /// The row is drawn in the colour of the player's own row.
@@ -161,7 +171,8 @@ impl Act {
             | Act::ListRow { token, .. }
             | Act::Toggle { token, .. }
             | Act::Choice { token, .. }
-            | Act::Number { token, .. } => token,
+            | Act::Number { token, .. }
+            | Act::Slider { token, .. } => token,
         }
     }
 }
@@ -201,6 +212,7 @@ impl Row {
                     nudged(value, step, true, min, max)
                 }),
             )),
+            Act::Slider { .. } => None,
         }
     }
 
@@ -218,6 +230,13 @@ impl Row {
                 selected,
             } => Some((token, PageValue::Index(wrapped(selected, options, up)))),
             Act::Number {
+                token,
+                min,
+                max,
+                step,
+                value,
+            }
+            | Act::Slider {
                 token,
                 min,
                 max,
@@ -272,6 +291,27 @@ pub fn number_text(value: i32, decimals: u8) -> String {
 /// the screen says on or off in the game's language. `room` is what a paragraph's line has and
 /// `width` measures a text, in the same unit (pixels, as the screen's font does).
 pub fn rows(page: &Page, room: i32, width: &dyn Fn(&str) -> i32) -> Vec<Row> {
+    widget_rows(&page.widgets, room, width)
+}
+
+/// How many of the rows of `page` are its header: those of the widgets before its divider (none
+/// without one, and none when the header would leave the screen no room for the rest).
+pub fn header_rows(page: &Page, room: i32, width: &dyn Fn(&str) -> i32) -> usize {
+    let Some(end) = page.widgets.iter().position(|w| *w == Widget::Divider) else {
+        return 0;
+    };
+    let header = widget_rows(&page.widgets[..end], room, width).len();
+    if header + MIN_BODY_ROWS > ROWS_PER_SCREEN {
+        0
+    } else {
+        header
+    }
+}
+
+/// The fewest rows of the page's body a screen keeps beside the header.
+const MIN_BODY_ROWS: usize = 3;
+
+fn widget_rows(widgets: &[Widget], room: i32, width: &dyn Fn(&str) -> i32) -> Vec<Row> {
     let mut rows = Vec::new();
     let told = |left: &str, right: &str| Row {
         look: Look::Plain,
@@ -281,8 +321,30 @@ pub fn rows(page: &Page, room: i32, width: &dyn Fn(&str) -> i32) -> Vec<Row> {
         act: Act::None,
         enabled: true,
     };
-    for widget in &page.widgets {
+    for widget in widgets {
         match widget {
+            Widget::Divider => {}
+            Widget::Slider {
+                token,
+                label,
+                min,
+                max,
+                step,
+                value,
+            } => rows.push(Row {
+                look: Look::Plain,
+                shown: Shown::default(),
+                left: label.clone(),
+                right: value.to_string(),
+                act: Act::Slider {
+                    token: *token,
+                    min: *min,
+                    max: *max,
+                    step: *step,
+                    value: *value,
+                },
+                enabled: true,
+            }),
             Widget::Text(text) => {
                 for line in crate::fatal::wrap_lines(text, room, width) {
                     rows.push(told(&line, ""));
@@ -305,12 +367,14 @@ pub fn rows(page: &Page, room: i32, width: &dyn Fn(&str) -> i32) -> Vec<Row> {
                 rows: table_rows,
             } => {
                 let kinds: Vec<ColumnKind> = columns.iter().map(|c| c.kind).collect();
+                let colours: Vec<ColumnColour> = columns.iter().map(|c| c.colour).collect();
                 let layout: Vec<(u8, bool)> = columns.iter().map(|c| (c.weight, c.right)).collect();
                 let line = |texts: Vec<String>, head: bool, highlight: bool| Row {
                     look: Look::Cells(Cells {
                         columns: layout.clone(),
                         texts: texts.clone(),
                         kinds: kinds.clone(),
+                        colours: colours.clone(),
                         head,
                         highlight,
                     }),
@@ -369,13 +433,22 @@ pub fn rows(page: &Page, room: i32, width: &dyn Fn(&str) -> i32) -> Vec<Row> {
             }),
             Widget::Choice {
                 token,
+                label,
                 options,
                 selected,
             } => rows.push(Row {
                 look: Look::Plain,
                 shown: Shown::default(),
-                left: options.get(*selected as usize).cloned().unwrap_or_default(),
-                right: format!("{}/{}", selected + 1, options.len()),
+                left: if label.is_empty() {
+                    options.get(*selected as usize).cloned().unwrap_or_default()
+                } else {
+                    label.clone()
+                },
+                right: if label.is_empty() {
+                    format!("{}/{}", selected + 1, options.len())
+                } else {
+                    options.get(*selected as usize).cloned().unwrap_or_default()
+                },
                 act: Act::Choice {
                     token: *token,
                     options: options.len() as u32,
@@ -407,7 +480,7 @@ pub fn rows(page: &Page, room: i32, width: &dyn Fn(&str) -> i32) -> Vec<Row> {
             }),
         }
     }
-    for widget in &page.widgets {
+    for widget in widgets {
         let Widget::State {
             token,
             enabled,
@@ -458,14 +531,25 @@ pub fn column_spans(columns: &[(u8, bool)], left: i32, right: i32, gap: i32) -> 
     spans
 }
 
-/// The number of screens `rows` rows make (one, even when there are none).
-pub fn screens(rows: usize) -> usize {
-    crate::menu::places::pages(rows, ROWS_PER_SCREEN)
+/// The number of screens `rows` rows make when the first `header` of them are on every screen
+/// (one, even when there are none).
+pub fn screens(rows: usize, header: usize) -> usize {
+    crate::menu::places::pages(
+        rows.saturating_sub(header),
+        ROWS_PER_SCREEN.saturating_sub(header),
+    )
 }
 
-/// The rows of screen `screen`.
-pub fn screen_rows(screen: usize, rows: usize) -> std::ops::Range<usize> {
-    crate::menu::places::page_rows(screen, rows, ROWS_PER_SCREEN)
+/// The places among the page's rows of the rows of screen `screen`: the header's, then the
+/// screen's share of the rest.
+pub fn screen_rows(screen: usize, rows: usize, header: usize) -> Vec<usize> {
+    let header = header.min(rows);
+    let body = crate::menu::places::page_rows(
+        screen,
+        rows - header,
+        ROWS_PER_SCREEN.saturating_sub(header),
+    );
+    (0..header).chain(body.map(|at| header + at)).collect()
 }
 
 #[cfg(test)]
@@ -535,6 +619,7 @@ mod tests {
             ]),
             Widget::Choice {
                 token: 3,
+                label: String::new(),
                 options: vec!["a".into(), "b".into()],
                 selected: 1,
             },
@@ -710,11 +795,62 @@ mod tests {
 
     #[test]
     fn long_pages_have_screens_of_ten_rows() {
-        assert_eq!(screens(0), 1);
-        assert_eq!(screens(10), 1);
-        assert_eq!(screens(11), 2);
-        assert_eq!(screen_rows(1, 11), 10..11);
-        assert_eq!(screen_rows(5, 11), 11..11);
+        assert_eq!(screens(0, 0), 1);
+        assert_eq!(screens(10, 0), 1);
+        assert_eq!(screens(11, 0), 2);
+        assert_eq!(screen_rows(1, 11, 0), vec![10]);
+        assert!(screen_rows(5, 11, 0).is_empty());
+    }
+
+    #[test]
+    fn a_header_is_on_every_screen() {
+        // 3 header rows, 7 rows a screen for the 17 others: three screens.
+        assert_eq!(screens(20, 3), 3);
+        assert_eq!(screen_rows(0, 20, 3), vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        assert_eq!(
+            screen_rows(1, 20, 3),
+            vec![0, 1, 2, 10, 11, 12, 13, 14, 15, 16]
+        );
+        assert_eq!(screen_rows(2, 20, 3), vec![0, 1, 2, 17, 18, 19]);
+        assert_eq!(screens(10, 3), 1);
+    }
+
+    #[test]
+    fn the_divider_ends_the_header_and_a_slider_moves_with_the_keys() {
+        let wide = |t: &str| t.chars().count() as i32;
+        let fact = |l: &str| Widget::Fact {
+            label: l.into(),
+            value: "1".into(),
+        };
+        let page = Page {
+            title: "t".into(),
+            widgets: vec![
+                fact("a"),
+                fact("b"),
+                Widget::Divider,
+                Widget::Slider {
+                    token: 1,
+                    label: "Height".into(),
+                    min: 0,
+                    max: 100,
+                    step: 1,
+                    value: 100,
+                },
+            ],
+        };
+        assert_eq!(header_rows(&page, 40, &wide), 2);
+        let rows = rows(&page, 40, &wide);
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[2].right, "100");
+        assert_eq!(rows[2].step(true), None);
+        assert_eq!(rows[2].step(false), Some((1, PageValue::Int(99))));
+        assert_eq!(rows[2].pick(), None);
+        assert!(!rows[2].is_static());
+        let none = Page {
+            title: "t".into(),
+            widgets: vec![fact("a")],
+        };
+        assert_eq!(header_rows(&none, 40, &wide), 0);
     }
 
     #[test]
@@ -748,6 +884,7 @@ mod tests {
                     head: "A".into(),
                     weight: 1,
                     right: false,
+                    colour: Default::default(),
                 }],
                 rows: vec![
                     TableRow {

@@ -160,6 +160,14 @@ pub enum PageLine {
         /// A switch's state drawn as the checklist's tick (true) or cross in place of the right text.
         tick: Option<bool>,
     },
+    /// A label, a bar filled to `percent` and the value's number beside the bar.
+    Slider {
+        label: Vec<u8>,
+        number: Vec<u8>,
+        percent: u8,
+        grey: Option<(i32, i32)>,
+        marked: bool,
+    },
     /// A heading over the rows that follow, with its width in its font (which centres its
     /// text on the x it is given).
     Heading(Vec<u8>, i32),
@@ -174,9 +182,18 @@ pub enum PageLine {
     },
 }
 
+/// A colour a table column asks for in place of the row's.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Tint {
+    Row,
+    Own,
+    Grey,
+}
+
 /// A table cell, placed at its x.
 pub enum PageCell {
-    Text(Vec<u8>, i32),
+    /// A text at its x, in the row's font or (`tint`) in the colour its column asks for.
+    Text(Vec<u8>, i32, Tint),
     /// A flag or a car's picture: the number of the sprite (see `best_scores`).
     Sprite(u32, i32),
 }
@@ -230,6 +247,31 @@ pub fn program_page_lines<S: Screen<Font = Font, Work = Work>>(
                     None => last = s.line(font, right, right_x, y)?,
                 }
             }
+            PageLine::Slider {
+                label,
+                number,
+                percent,
+                grey,
+                marked,
+            } => {
+                let font = match (grey, marked) {
+                    (Some(_), _) => Font::Grey,
+                    (None, true) => Font::Marked,
+                    (None, false) => Font::Value,
+                };
+                let (left_shift, number_shift) = grey.unwrap_or((0, 0));
+                s.line(font, label, SPLIT_LEFT_X + left_shift, y)?;
+                s.sprite(0x19, SLIDER_X + 1, y + SLIDER_DY)?;
+                s.bar(Bar {
+                    x: SLIDER_X,
+                    y: y + SLIDER_DY,
+                    width: 0x76,
+                    fill_glyph: 0x18,
+                    end_glyph: 0x87,
+                    percent: i32::from(*percent),
+                })?;
+                last = s.line(font, number, SLIDER_X + 0x76 + SLIDER_GAP + number_shift, y)?;
+            }
             PageLine::Heading(text, width) => {
                 // The font centres its text on the x it is given.
                 last = s.line(Font::Title, text, SPLIT_LEFT_X + width / 2, y)?;
@@ -259,7 +301,14 @@ pub fn program_page_lines<S: Screen<Font = Font, Work = Work>>(
                 };
                 for cell in cells {
                     match cell {
-                        PageCell::Text(text, x) => last = s.line(font, text, *x, y)?,
+                        PageCell::Text(text, x, tint) => {
+                            let font = match (tint, head) {
+                                (Tint::Own, false) => Font::Marked,
+                                (Tint::Grey, false) => Font::Grey,
+                                _ => font,
+                            };
+                            last = s.line(font, text, *x, y)?;
+                        }
                         PageCell::Sprite(glyph, x) => s.sprite(*glyph, *x, y + PICTURE_DROP)?,
                     }
                 }
@@ -267,6 +316,22 @@ pub fn program_page_lines<S: Screen<Font = Font, Work = Work>>(
         }
     }
     Ok(last)
+}
+
+/// Where a slider's bar starts in a row (the value column), how long it is and how far under the
+/// row's text line it sits; the bar is the volume page's, so it looks as the game's own sliders do.
+const SLIDER_X: i32 = 0x1D1;
+const SLIDER_DY: i32 = 0x02;
+/// The gap between the bar and the number beside it.
+const SLIDER_GAP: i32 = 0x0C;
+
+/// A slider's fill: `value`'s place between `min` and `max` as a whole percent.
+pub fn slider_percent(min: i32, max: i32, value: i32) -> u8 {
+    let span = i64::from(max) - i64::from(min);
+    if span <= 0 {
+        return 0;
+    }
+    ((i64::from(value) - i64::from(min)) * 100 / span).clamp(0, 100) as u8
 }
 
 /// The advanced page's notes (mods: why one was refused, what the keys do): `lines` (no NUL) in
@@ -484,6 +549,35 @@ mod tests {
         fn fatal(&mut self, _: u32, m: &'static str) -> Invalid {
             Invalid(m)
         }
+    }
+
+    #[test]
+    fn a_slider_row_has_its_bar_at_the_value_and_its_number() {
+        let mut s = Record::default();
+        let line = |percent| PageLine::Slider {
+            label: b"a".to_vec(),
+            number: b"1".to_vec(),
+            percent,
+            grey: None,
+            marked: false,
+        };
+        let gap = PageLine::Gauge {
+            label: Vec::new(),
+            percent: 0,
+        };
+        program_page_lines(
+            &mut s,
+            &[
+                gap,
+                line(slider_percent(0, 100, 70)),
+                line(slider_percent(0, 4, 1)),
+            ],
+        )
+        .unwrap();
+        // Rows 1 and 2 are 0x1B lines apart from 0xBE; the bar sits a little under the line.
+        assert!(s.0.contains(&"bar 219 70".to_string()));
+        assert!(s.0.contains(&"bar 246 25".to_string()));
+        assert!(!s.0.iter().any(|l| l.starts_with("bar 190 ")));
     }
 
     #[test]

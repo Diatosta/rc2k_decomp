@@ -186,6 +186,11 @@ pub mod interface {
     /// How the widget (or list item, or table row) with a token is shown: switched off, highlighted,
     /// a switch drawn as a tick or cross, and a line of help while it is the row chosen.
     pub const OUT_WIDGET_STATE: u16 = 0x029F;
+    /// A bar with a marker, worked with the left and right keys: a number as the game's setup bars
+    /// show one.
+    pub const OUT_WIDGET_SLIDER: u16 = 0x028F;
+    /// Ends the page's header (a record with no fields).
+    pub const OUT_WIDGET_DIVIDER: u16 = 0x0284;
 
     /// Output of `hud.frame`: a draw command each, in the order they are drawn.
     pub const OUT_DRAW_ANCHOR: u16 = 0x0290;
@@ -246,6 +251,8 @@ pub mod interface {
         OUT_WIDGET_GAUGE,
         OUT_WIDGET_TABLE,
         OUT_WIDGET_STATE,
+        OUT_WIDGET_SLIDER,
+        OUT_WIDGET_DIVIDER,
     ];
     pub const DRAW_TAGS: &[u16] = &[
         OUT_DRAW_ANCHOR,

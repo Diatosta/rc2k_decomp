@@ -2,7 +2,8 @@
 //! speaks, each a table of keys and texts. A player-facing text of the mod (its name, its
 //! description, the names of its rallies and cars, the rows and notices of its interface program)
 //! may name a key instead of holding the words: `text:<key>`. The host puts the text of the
-//! player's language in its place.
+//! player's language in its place. A text that holds figures names its key followed by the figures
+//! after `|`s (`text:over|3|0:20`): the text's `{0}`, `{1}`, ... stand for them in order.
 //!
 //! Which language is shown: the game's own (`code_of`), else the mod's default language
 //! (`default_language` of its manifest, else `en`). A key the shown language lacks is read in the
@@ -17,6 +18,8 @@ pub const FOLDER: &str = "lang/";
 pub const ENDING: &str = ".toml";
 /// What a text begins with to name a key.
 pub const KEY_PREFIX: &str = "text:";
+/// What separates a key from the figures a text is given.
+pub const ARGUMENT_MARK: char = '|';
 /// The language a mod's texts are in when its manifest says no other is the default.
 pub const DEFAULT_LANGUAGE: &str = "en";
 
@@ -253,13 +256,19 @@ impl Texts {
             })
     }
 
-    /// `text` as the player reads it: the text of the key a `text:<key>` names, any other text as
-    /// it is.
+    /// `text` as the player reads it: the text of the key a `text:<key>` names (with the figures
+    /// that follow the key put in its `{n}` places), any other text as it is.
     pub fn resolve(&self, game_language: &str, text: &str) -> Result<String, String> {
-        match text.strip_prefix(KEY_PREFIX) {
-            Some(key) => self.text(game_language, key).map(str::to_owned),
-            None => Ok(text.to_owned()),
+        let Some(named) = text.strip_prefix(KEY_PREFIX) else {
+            return Ok(text.to_owned());
+        };
+        let mut parts = named.split(ARGUMENT_MARK);
+        let key = parts.next().unwrap_or_default();
+        let mut shown = self.text(game_language, key)?.to_owned();
+        for (n, argument) in parts.enumerate() {
+            shown = shown.replace(&format!("{{{n}}}"), argument);
         }
+        Ok(shown)
     }
 }
 
@@ -285,6 +294,17 @@ mod tests {
             ]),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn a_key_is_given_its_figures() {
+        let t = Texts::from_files(None, &files(&[("en", "over = \"{0} s over {1}\"")])).unwrap();
+        assert_eq!(
+            t.resolve("english", "text:over|30|0:20").unwrap(),
+            "30 s over 0:20"
+        );
+        assert_eq!(t.resolve("english", "text:over").unwrap(), "{0} s over {1}");
+        assert!(t.resolve("english", "text:none|1").is_err());
     }
 
     #[test]

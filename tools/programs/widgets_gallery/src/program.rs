@@ -6,7 +6,7 @@ use rc2k_program::event::Event;
 use rc2k_program::guest::Failure;
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, Order, Place, Visibility};
 use rc2k_program::page::{
-    Column, ColumnKind, ListItem, Page, PageBuildIn, PageEventIn, PageValue, TableRow, Widget,
+    Column, ColumnColour, ColumnKind, ListItem, Page, PageBuildIn, PageEventIn, PageValue, TableRow, Widget,
 };
 use rc2k_program::registration::{InitOut, Param, Registration};
 use std::cell::Cell;
@@ -74,11 +74,16 @@ fn pick(_input: &[u8]) -> Result<Vec<u8>, Failure> {
 }
 
 fn column(head: &str, weight: u8, right: bool, kind: ColumnKind) -> Column {
+    coloured(head, weight, right, kind, ColumnColour::Plain)
+}
+
+fn coloured(head: &str, weight: u8, right: bool, kind: ColumnKind, colour: ColumnColour) -> Column {
     Column {
         kind,
         head: head.to_owned(),
         weight,
         right,
+        colour,
     }
 }
 
@@ -109,6 +114,7 @@ fn page() -> Page {
             },
             Widget::Choice {
                 token: CHOICE,
+                label: String::new(),
                 options,
                 selected: CHOSEN.get(),
             },
@@ -132,7 +138,7 @@ fn page() -> Page {
                     column("", 1, false, ColumnKind::Flag),
                     column("text:c_name", 4, false, ColumnKind::Text),
                     column("", 2, false, ColumnKind::Car),
-                    column("text:c_car", 3, false, ColumnKind::Text),
+                    coloured("text:c_car", 3, false, ColumnKind::Text, ColumnColour::Grey),
                     column("text:c_time", 2, true, ColumnKind::Text),
                 ],
                 rows: vec![

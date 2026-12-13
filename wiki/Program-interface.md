@@ -406,15 +406,17 @@ A program makes its pages when the game asks (`page.build`, given the page's num
 | --- | --- |
 | `Text` | a paragraph |
 | `List` | items `ListItem { label, value, enabled, token }` |
-| `Choice` | `token`, `options` (1 to 64), `selected` |
+| `Choice` | `token`, `label` (may be empty), `options` (1 to 64), `selected` |
 | `Toggle` | `token`, `label`, `on` |
 | `Number` | `token`, `label`, `min`, `max`, `step`, `value`, `decimals` (0 to 6) |
+| `Slider` | `token`, `label`, `min`, `max`, `step`, `value` (whole numbers, `min` below `max`) |
 | `Button` | `token`, `label` |
+| `Divider` | no fields: ends the page's header (at most one to a page) |
 | `Fact` | `label`, `value`: a line that cannot be changed |
 | `Heading` | a line of text in the game's heading style, over the rows that follow |
 | `Gauge` | `label`, `value`, `max`: a bar, filled to `value` of `max`, that cannot be changed |
 | `State` | `token`, `enabled`, `highlight`, `tick`, `help`: how the widget, list item or table row with that token is shown (not a row itself) |
-| `Table` | `columns` (1 to 6: `head`, `weight` 1 to 8, `right`, `kind`), `rows` (`cells` as many as the columns, `highlight`, `token`) |
+| `Table` | `columns` (1 to 6: `head`, `weight` 1 to 8, `right`, `kind`, `colour`), `rows` (`cells` as many as the columns, `highlight`, `token`) |
 
 A `State` names a token that a widget, list item or table row has (once; otherwise the page is refused): `enabled: false`
 makes the row grey and the moves pass it (any widget), `highlight` draws it in the player's own row's font, `tick` draws a
@@ -425,6 +427,9 @@ choice, switch and number row.
 A column's `kind` is `Text`, `Flag` or `Car`: in a `Flag` column each cell is a nationality's number in decimal (0 to 39) and in a
 `Car` column a car's number (0 to 33), and the game draws the flag or the car's picture the way its own tables do (a program that
 needs a car's number asks for the car's record; a cell that is not a number in range makes the page refused).
+A column's `colour` is `Plain` (the tables' usual text), `Own` (the colour of the player's own row) or `Grey` (the grey of
+a row that cannot be used); the texts of a highlighted row are always in the own-row colour, and the head is not
+coloured.
 A table's columns share the width by their weights; a column with `right` ends its cells at its right edge (times,
 points), the others begin them at its left. A row with a nonzero `token` can be picked (the program is told the row's place
 in the table); a row with `highlight` is drawn in the colour the game gives the player's own row in its tables. A gauge's
@@ -442,8 +447,10 @@ A program's texts may be keys of the mod's own texts ([Mod texts](Mod-texts)): a
 the host, in the player's language, before the game uses it. This holds for a page's title and the labels, values,
 options and paragraphs of its widgets, for a menu entry's label and for the text of `show_message`; the program learns
 nothing of the language and reads no file. A key no language of the mod has makes the reply refused (the program is told
-nothing, and counts it as a failed reply). A key is a whole text: put numbers into other rows (a fact's value) and not into
-a sentence. The texts of a HUD piece's draw list and the texts a `TextWidth` ask names are looked up too (the plate
+nothing, and counts it as a failed reply). A key is a whole text; a text that holds figures follows its key with the figures
+after `|`s, `text:over|30|0:20`, and the text's `{0}`, `{1}` ... are replaced by them in order (`"{0} s (over {1})"` in
+English, `"{0} s (acima de {1})"` in Portuguese), so a word order of the player's language is the language file's to give. The
+figures are plain, not keys. The texts of a HUD piece's draw list and the texts a `TextWidth` ask names are looked up too (the plate
 behind a label is then sized to the words of the player's language): each key is looked up once and kept while the
 program stays loaded, so a frame costs nothing more; the words must be what the game's fonts can draw (ASCII and Latin-1, at
 most the length of a drawn text), else the list is refused, naming the key. A label and its number are two texts
@@ -466,11 +473,17 @@ can be worked.
 | `List` | a row for each item: label, value | Enter picks the row (`page.event` with the item's token and its place in the list, `PageValue::Index`); a row with `enabled: false` is grey and the moves pass it |
 | `Button` | its label | Enter (`PageValue::None`) |
 | `Toggle` | label, "on" or "off" | Enter, left or right turn it over (`PageValue::Bool`) |
-| `Choice` | the selected option and "n/m" | Enter and right: the next option, left: the one before, round the ends (`PageValue::Index`) |
+| `Slider` | label on the left; on the right a bar as the game's own sliders (the volume page's, the service area's setup bars) filled to the value's place between `min` and `max`, and the number beside it | right: up one `step`, left: down one, held at `min` and `max` (`PageValue::Int`); Enter does nothing |
+| `Choice` | with a `label`: the label, and the selected option on the right; without: the selected option and "n/m" | Enter and right: the next option, left: the one before, round the ends (`PageValue::Index`) |
 | `Heading` | its text in the game's box-text font | none: the moves pass it |
 | `Gauge` | label on the left, the bar of the sound page's volumes on the right | none: the moves pass it |
 | `Table` | a head row (small font), then a row of cells for each table row (flags and car pictures where the columns say so); a highlighted row in the font of the player's own row in the game's best-times pages | Enter picks a row that has a token (`PageValue::Index`, its place in the table); the others are passed |
 | `Number` | label, the number with its decimals ("12.50") | right: up one `step`, left: down one, held at `min` and `max` (a key that changes nothing tells the program nothing); Enter: up, and from the top round to `min` (`PageValue::Int`) |
+
+A page may have a **header**: the widgets before its `Divider` are shown on every screen of a page of more than ten rows
+(the career test's service keeps the money, the time left and the penalty so), and the other widgets are shared among
+the screens in the rows the header leaves (ten less the header's). A header too tall to leave three rows for the rest is
+shown as any widgets are.
 
 The pad works as the keys (the d-pad moves, the south button is Enter, the east button Escape); the game's menus take no
 pointer, so the page does not either.

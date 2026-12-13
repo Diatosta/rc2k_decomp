@@ -201,18 +201,6 @@ pub fn fit(text: &str, most: usize) -> String {
     cut
 }
 
-/// The word for a place.
-pub fn ordinal(place: usize) -> String {
-    let suffix = match (place % 10, place % 100) {
-        (_, 11..=13) => "th",
-        (1, _) => "st",
-        (2, _) => "nd",
-        (3, _) => "rd",
-        _ => "th",
-    };
-    format!("{place}{suffix}")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -321,12 +309,6 @@ mod tests {
         assert_eq!(seconds_clock(75), "1:15");
         assert_eq!(clock(192_400), "3:12.4");
         assert_eq!(clock(5_000), "0:05.0");
-        assert_eq!(ordinal(1), "1st");
-        assert_eq!(ordinal(2), "2nd");
-        assert_eq!(ordinal(3), "3rd");
-        assert_eq!(ordinal(4), "4th");
-        assert_eq!(ordinal(11), "11th");
-        assert_eq!(ordinal(22), "22nd");
         assert_eq!(fit("short", 10), "short");
         assert_eq!(fit("a very long name", 8), "a very..");
     }

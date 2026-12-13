@@ -24,8 +24,11 @@ pub enum Widget {
     /// A paragraph.
     Text(String),
     List(Vec<ListItem>),
+    /// One of a few options. A `label` names the setting and
+    /// the row shows the option as its value; without one the row shows the option and its place.
     Choice {
         token: u32,
+        label: String,
         options: Vec<String>,
         selected: u32,
     },
@@ -82,6 +85,20 @@ pub enum Widget {
         /// A line shown under the rows while the row is the one chosen; empty for none.
         help: String,
     },
+    /// A whole number in a range shown as a bar with a marker, as the game's setup bars are; the
+    /// left and right keys move it by `step`.
+    Slider {
+        token: u32,
+        label: String,
+        min: i32,
+        max: i32,
+        step: i32,
+        value: i32,
+    },
+    /// Ends the page's header: the widgets before it (at most one divider to a page) are shown on
+    /// every screen of a page too long for one, the rest are shared among the screens. It shows
+    /// nothing itself.
+    Divider,
 }
 
 /// What a table column's cells hold.
@@ -116,6 +133,38 @@ impl ColumnKind {
     }
 }
 
+/// The colour a table column's texts are drawn in (a highlighted row is drawn in the own-row
+/// colour whatever its columns say).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ColumnColour {
+    /// The tables' usual text.
+    #[default]
+    Plain,
+    /// The colour of the player's own row.
+    Own,
+    /// The grey of a row that cannot be used.
+    Grey,
+}
+
+impl ColumnColour {
+    pub fn code(self) -> u8 {
+        match self {
+            ColumnColour::Plain => 0,
+            ColumnColour::Own => 1,
+            ColumnColour::Grey => 2,
+        }
+    }
+
+    pub fn from_code(code: u8) -> Option<ColumnColour> {
+        Some(match code {
+            0 => ColumnColour::Plain,
+            1 => ColumnColour::Own,
+            2 => ColumnColour::Grey,
+            _ => return None,
+        })
+    }
+}
+
 /// The last flag and the last car picture the game has.
 pub const MAX_FLAG: u32 = 39;
 pub const MAX_CAR_PICTURE: u32 = 33;
@@ -128,6 +177,7 @@ pub struct Column {
     /// A share of the width, 1 to `MAX_COLUMN_WEIGHT`.
     pub weight: u8,
     pub right: bool,
+    pub colour: ColumnColour,
 }
 
 /// A table's row.
@@ -183,6 +233,8 @@ impl Widget {
             Widget::Gauge { .. } => tag::OUT_WIDGET_GAUGE,
             Widget::Table { .. } => tag::OUT_WIDGET_TABLE,
             Widget::State { .. } => tag::OUT_WIDGET_STATE,
+            Widget::Slider { .. } => tag::OUT_WIDGET_SLIDER,
+            Widget::Divider => tag::OUT_WIDGET_DIVIDER,
         }
     }
 
@@ -216,6 +268,7 @@ impl Widget {
             }
             Widget::Choice {
                 token,
+                label,
                 options,
                 selected,
             } => {
@@ -223,6 +276,7 @@ impl Widget {
                 for option in options {
                     out.text(option);
                 }
+                out.text(label);
             }
             Widget::Toggle { token, label, on } => {
                 out.u32(*token).text(label).bool(*on);
@@ -275,7 +329,8 @@ impl Widget {
                     out.text(&column.head)
                         .u8(column.weight)
                         .bool(column.right)
-                        .u8(column.kind.code());
+                        .u8(column.kind.code())
+                        .u8(column.colour.code());
                 }
                 out.count(rows.len());
                 for row in rows {
@@ -287,6 +342,22 @@ impl Widget {
                     }
                 }
             }
+            Widget::Slider {
+                token,
+                label,
+                min,
+                max,
+                step,
+                value,
+            } => {
+                out.u32(*token)
+                    .text(label)
+                    .i32(*min)
+                    .i32(*max)
+                    .i32(*step)
+                    .i32(*value);
+            }
+            Widget::Divider => {}
         }
     }
 
@@ -315,8 +386,10 @@ impl Widget {
                 for _ in 0..n {
                     options.push(String::from(f.text()?));
                 }
+                let label = String::from(f.text()?);
                 Widget::Choice {
                     token,
+                    label,
                     options,
                     selected,
                 }
@@ -360,6 +433,7 @@ impl Widget {
                         weight: f.u8()?,
                         right: f.bool()?,
                         kind: ColumnKind::from_code(f.u8()?)?,
+                        colour: ColumnColour::from_code(f.u8()?)?,
                     });
                 }
                 let mut rows = Vec::new();
@@ -378,6 +452,15 @@ impl Widget {
                 }
                 Widget::Table { columns, rows }
             }
+            tag::OUT_WIDGET_SLIDER => Widget::Slider {
+                token: f.u32()?,
+                label: String::from(f.text()?),
+                min: f.i32()?,
+                max: f.i32()?,
+                step: f.i32()?,
+                value: f.i32()?,
+            },
+            tag::OUT_WIDGET_DIVIDER => Widget::Divider,
             tag::OUT_WIDGET_BUTTON => Widget::Button {
                 token: f.u32()?,
                 label: String::from(f.text()?),
@@ -503,6 +586,7 @@ pub(crate) mod tests {
             ]),
             Widget::Choice {
                 token: 3,
+                label: "Pick".into(),
                 options: vec!["a".into(), "b".into()],
                 selected: 1,
             },
@@ -511,6 +595,15 @@ pub(crate) mod tests {
                 label: "Tyres".into(),
                 on: true,
             },
+            Widget::Slider {
+                token: 8,
+                label: "Ride height".into(),
+                min: 0,
+                max: 100,
+                step: 1,
+                value: 70,
+            },
+            Widget::Divider,
             Widget::Number {
                 token: 5,
                 label: "Laps".into(),

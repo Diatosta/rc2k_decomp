@@ -19,10 +19,12 @@ use rc2k_core::screens::menus::Behind;
 use rc2k_core::screens::settings_pages::{
     GAUGE_X, SPLIT_LEFT_CHARS, SPLIT_LEFT_X, TABLE_GAP, TABLE_RIGHT,
 };
-use rc2k_core::screens::settings_pages::{PageCell, PageLine, car_sprite, flag_sprite};
+use rc2k_core::screens::settings_pages::{
+    PageCell, PageLine, Tint, car_sprite, flag_sprite, slider_percent,
+};
 use rc2k_core::strings::format::{Pad, decimal};
 use rc2k_core::strings::own::id;
-use rc2k_program::page::ColumnKind;
+use rc2k_program::page::{ColumnColour, ColumnKind};
 
 /// What the menu's table gives the "apply" button behind its text.
 const APPLY_BEHIND: Behind = Behind::RightButton;
@@ -522,9 +524,9 @@ fn draw_program_page(
         let sprite = match row.map(|row| &row.act) {
             None | Some(Act::None) => ItemSprite::None,
             Some(Act::Button { .. } | Act::ListRow { .. }) => ItemSprite::Sprite(ACTION_SPRITE),
-            Some(Act::Toggle { .. } | Act::Choice { .. } | Act::Number { .. }) => {
-                ItemSprite::Sprite(SETTING_SPRITE)
-            }
+            Some(
+                Act::Toggle { .. } | Act::Choice { .. } | Act::Number { .. } | Act::Slider { .. },
+            ) => ItemSprite::Sprite(SETTING_SPRITE),
         };
         let item = crate::menu::item_at::item_at(o.menus, 2 + slot as u32)?;
         item.update(|item| {
@@ -626,7 +628,8 @@ fn page_line(
                 .zip(&cells.texts)
                 .zip(&cells.columns)
                 .zip(&cells.kinds)
-                .map(|(((&(from, to), text), &(_, right)), kind)| {
+                .zip(&cells.colours)
+                .map(|((((&(from, to), text), &(_, right)), kind), colour)| {
                     let number = text.parse::<u32>().unwrap_or(0);
                     match (kind, cells.head) {
                         (ColumnKind::Flag, false) => {
@@ -638,15 +641,30 @@ fn page_line(
                         _ => {}
                     }
                     let bytes = cut(text, to - from, &mut *measure);
-                    let font = if cells.head {
-                        crate::gfx::typefaces::fonts::SMALL
-                    } else if cells.highlight {
-                        crate::gfx::typefaces::fonts::MARKED_NAME
-                    } else {
-                        crate::gfx::typefaces::fonts::NAME
+                    // A highlighted row has its own colour; a head its own font.
+                    let tint = match colour {
+                        _ if cells.head || cells.highlight => Tint::Row,
+                        ColumnColour::Plain => Tint::Row,
+                        ColumnColour::Own => Tint::Own,
+                        ColumnColour::Grey => Tint::Grey,
+                    };
+                    let font = match (cells.head, cells.highlight, tint) {
+                        (true, ..) => crate::gfx::typefaces::fonts::SMALL,
+                        (_, true, _) | (_, _, Tint::Own) => {
+                            crate::gfx::typefaces::fonts::MARKED_NAME
+                        }
+                        (_, _, Tint::Grey) => crate::gfx::typefaces::fonts::ITEM_GREY,
+                        _ => crate::gfx::typefaces::fonts::NAME,
                     };
                     let shown = measure(font, &bytes);
-                    PageCell::Text(bytes, if right { to - shown } else { from })
+                    let start = if right { to - shown } else { from };
+                    // The grey font ends its text where it is drawn.
+                    let at = if tint == Tint::Grey {
+                        start + shown
+                    } else {
+                        start
+                    };
+                    PageCell::Text(bytes, at, tint)
                 })
                 .collect();
             PageLine::Cells {
@@ -674,6 +692,18 @@ fn page_line(
                 let font = crate::gfx::typefaces::fonts::ITEM_GREY;
                 (measure(font, &left), measure(font, &right))
             });
+            if let Act::Slider {
+                min, max, value, ..
+            } = row.act
+            {
+                return PageLine::Slider {
+                    label: left,
+                    number: crate::files::ansi_bytes(&value.to_string()),
+                    percent: slider_percent(min, max, value),
+                    grey,
+                    marked: row.shown.highlight,
+                };
+            }
             PageLine::Split {
                 left,
                 right,
