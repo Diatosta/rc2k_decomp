@@ -129,6 +129,11 @@ pub enum Command {
     Clear([usize; 4]),
 }
 
+/// Whether the renderer that draws keeps the game's own depth (the OpenGL backend, whose depth
+/// buffer is fixed-point); otherwise fans are noted with their depth as a nearness
+/// (`rc2k_core::draw_calls::depth`), cleared to 0 and compared the other way round.
+pub static LINEAR_DEPTH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Commands in the order they were noted, with the vertices their fans name (`VertexSpan`),
 /// the fans' one after another: one unit, moved and joined as one.
 #[derive(Default)]
@@ -211,6 +216,11 @@ impl CommandList {
             count: vertices.len() as u32,
         };
         self.vertices.extend_from_slice(vertices);
+        if !LINEAR_DEPTH.load(std::sync::atomic::Ordering::Relaxed) {
+            for v in &mut self.vertices[span.range()] {
+                v[2] = rc2k_core::draw_calls::depth::nearness(f32::from_bits(v[2])).to_bits();
+            }
+        }
         if let Some(t) = &texture {
             self.note_texture(t);
         }
@@ -641,7 +651,17 @@ mod tests {
                         bounds: want_bounds,
                     },
                 ) => {
-                    assert_eq!(noted.fan_vertices(*vertices), &want_vertices[..], "{n}");
+                    // The noted depth is the one the renderers compare, not the game's.
+                    let want: Vec<_> = want_vertices
+                        .iter()
+                        .map(|v| {
+                            let mut v = *v;
+                            v[2] = rc2k_core::draw_calls::depth::nearness(f32::from_bits(v[2]))
+                                .to_bits();
+                            v
+                        })
+                        .collect();
+                    assert_eq!(noted.fan_vertices(*vertices), &want[..], "{n}");
                     assert!(std::sync::Arc::ptr_eq(state, want_state), "{n}");
                     assert_eq!(
                         texture.map(|t| t.pixels),

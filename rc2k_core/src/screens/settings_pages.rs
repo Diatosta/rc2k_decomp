@@ -144,6 +144,51 @@ pub fn advanced_split_marked<S: Screen<Font = Font, Work = Work>>(
     Ok(last)
 }
 
+/// Where a slider's bar starts in a row of the split rows (the value column), how long it is and
+/// how far under the row's text line it sits; the bar is the volume page's, so it looks as the
+/// game's own sliders do.
+const SLIDER_X: i32 = 0x1D1;
+const SLIDER_DY: i32 = 0x02;
+/// The gap between the bar and the number beside it.
+const SLIDER_GAP: i32 = 0x0C;
+
+/// The bars of the split rows that are sliders: for each row `Some((min, max, value))` draws the
+/// volume page's bar background and bar filled to the value's place in its range, with the value as
+/// a number beside it.
+pub fn advanced_sliders<S: Screen<Font = Font, Work = Work>>(
+    s: &mut S,
+    rows: &[Option<(i32, i32, i32)>],
+) -> Result<(), S::Error> {
+    for (row, slider) in rows.iter().enumerate() {
+        let Some(&(min, max, value)) = slider.as_ref() else {
+            continue;
+        };
+        let y = 0xBE + 0x1B * row as i32;
+        let span = i64::from(max) - i64::from(min);
+        let percent = if span <= 0 {
+            0
+        } else {
+            ((i64::from(value) - i64::from(min)) * 100 / span).clamp(0, 100) as i32
+        };
+        s.sprite(0x19, SLIDER_X + 1, y + SLIDER_DY)?;
+        s.bar(Bar {
+            x: SLIDER_X,
+            y: y + SLIDER_DY,
+            width: 0x76,
+            fill_glyph: 0x18,
+            end_glyph: 0x87,
+            percent,
+        })?;
+        s.line(
+            Font::Value,
+            value.to_string().as_bytes(),
+            SLIDER_X + 0x76 + SLIDER_GAP,
+            y,
+        )?;
+    }
+    Ok(())
+}
+
 /// The advanced page's notes (mods: why one was refused, what the keys do): `lines` (no NUL) in
 /// the small font from the left, under the six rows.
 pub fn advanced_notes<S: Screen<Font = Font, Work = Work>>(
@@ -359,6 +404,16 @@ mod tests {
         fn fatal(&mut self, _: u32, m: &'static str) -> Invalid {
             Invalid(m)
         }
+    }
+
+    #[test]
+    fn a_slider_row_has_its_bar_at_the_value_and_its_number() {
+        let mut s = Record::default();
+        advanced_sliders(&mut s, &[None, Some((0, 100, 70)), Some((0, 4, 1))]).unwrap();
+        // Rows 1 and 2 are 0x1B lines apart from 0xBE; the bar sits a little under the line.
+        assert!(s.0.contains(&"bar 219 70".to_string()));
+        assert!(s.0.contains(&"bar 246 25".to_string()));
+        assert!(!s.0.iter().any(|l| l.starts_with("bar 190 ")));
     }
 
     #[test]

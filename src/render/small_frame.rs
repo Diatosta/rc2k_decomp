@@ -46,7 +46,7 @@ impl Small {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if b.pixels.len() != w * h {
             b.pixels = vec![0; w * h];
-            b.depth = vec![1.0; w * h];
+            b.depth = vec![rc2k_core::draw_calls::depth::CLEAR; w * h];
         }
         b.width = w;
         // The screen pixel at the middle of each small pixel.

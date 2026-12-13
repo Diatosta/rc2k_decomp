@@ -179,6 +179,11 @@ pub mod interface {
     pub const OUT_WIDGET_BUTTON: u16 = 0x028D;
     /// A two-column line: a label and a value that cannot be changed.
     pub const OUT_WIDGET_FACT: u16 = 0x028E;
+    /// A bar with a marker, worked with the left and right keys: a number as the game's setup bars
+    /// show one.
+    pub const OUT_WIDGET_SLIDER: u16 = 0x028F;
+    /// Ends the page's header (a record with no fields).
+    pub const OUT_WIDGET_DIVIDER: u16 = 0x0284;
 
     /// Output of `hud.frame`: a draw command each, in the order they are drawn.
     pub const OUT_DRAW_ANCHOR: u16 = 0x0290;
@@ -235,6 +240,8 @@ pub mod interface {
         OUT_WIDGET_NUMBER,
         OUT_WIDGET_BUTTON,
         OUT_WIDGET_FACT,
+        OUT_WIDGET_SLIDER,
+        OUT_WIDGET_DIVIDER,
     ];
     pub const DRAW_TAGS: &[u16] = &[
         OUT_DRAW_ANCHOR,

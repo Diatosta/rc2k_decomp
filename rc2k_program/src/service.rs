@@ -208,6 +208,16 @@ impl Account {
         penalty_seconds(self.available, self.used())
     }
 
+    /// The seconds the service area takes to change setup `setup` (none for a setup that takes
+    /// no time or is none).
+    pub fn setup_seconds(&self, setup: usize) -> u32 {
+        SETUP_TIME
+            .get(setup)
+            .copied()
+            .flatten()
+            .map_or(0, |item| self.times[item])
+    }
+
     /// The parts in `mask` repaired. Refused, and nothing done: a part past the 14, or work past
     /// what the service allows with its overrun.
     pub fn repair(&mut self, mask: u16) -> Result<(), &'static str> {

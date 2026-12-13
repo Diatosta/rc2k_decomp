@@ -49,7 +49,7 @@ fn mip_levels_average_four_texels_and_are_chosen_by_density() {
 fn draw(size: usize, scalar: bool) -> (Vec<u32>, Vec<f32>) {
     let (w, h) = (100, 70);
     let mut pixels = vec![0x0010_2030u32; w * h];
-    let mut depth = vec![1.0f32; w * h];
+    let mut depth = vec![rc2k_core::draw_calls::depth::CLEAR; w * h];
     let v = |x: f32, y: f32, z: f32, colour: u32| -> Vertex {
         [
             x.to_bits(),

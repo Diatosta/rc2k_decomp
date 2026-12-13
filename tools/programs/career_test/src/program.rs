@@ -76,6 +76,9 @@ const PART_AT: u32 = 400;
 const SETUP_AT: u32 = 500;
 /// The first token past the setups.
 const EVENT_END: u32 = 600;
+/// The setups the game's service area shows as bars (ride height, suspension stiffness, brake
+/// balance, steering sensitivity); the gear ratio and the tyre are steps.
+const SLIDER_SETUPS: std::ops::Range<usize> = 2..6;
 /// The tyre's place among the setups.
 const TYRE_SETUP: usize = 1;
 
@@ -308,6 +311,16 @@ fn button(token: u32, label: &str) -> Widget {
     }
 }
 
+/// A text of the mod's language files with its figures: the host puts them in the text's `{n}`.
+fn told(key: &str, figures: &[String]) -> String {
+    let mut text = format!("text:{key}");
+    for figure in figures {
+        text.push('|');
+        text.push_str(figure);
+    }
+    text
+}
+
 fn fact(label: &str, value: &str) -> Widget {
     Widget::Fact {
         label: rules::fit(label, LABEL),
@@ -351,7 +364,10 @@ fn condition(career: &Career) -> String {
     if worn == 0 {
         "text:as_new".to_owned()
     } else {
-        format!("{worn} parts, repairs {}", rules::repair_total(&parts))
+        told(
+            "condition_worn",
+            &[worn.to_string(), rules::repair_total(&parts).to_string()],
+        )
     }
 }
 
@@ -396,7 +412,7 @@ fn dealer_picker(career: &Career, catalog: &Catalog) -> CarPicker {
             let owned = career.car.as_deref() == Some(car.id.as_str());
             let (note, choosable, reason) = match rules::dealing(car.price, career.money, owned) {
                 Dealing::Owned => ("text:you_have_it".to_owned(), false, "text:you_have_it"),
-                Dealing::TooDear => (car.price.to_string(), false, "text:no_money"),
+                Dealing::TooDear => (car.price.to_string(), false, "text:dealer_no_money"),
                 Dealing::Buy => (car.price.to_string(), true, ""),
             };
             CarOffer {
@@ -447,29 +463,22 @@ fn car_picked(input: &[u8]) -> Result<Vec<u8>, Failure> {
 
 fn garage(career: &Career, catalog: &Catalog) -> Page {
     let mut upgrades = Vec::new();
-    for (n, name) in ["power", "grip", "brakes"].into_iter().enumerate() {
+    for n in 0..career.ups.len() {
         let token = UPGRADE + n as u32;
         let level = career.ups[n];
+        // Each upgrade has its own texts: the player's language names it in its own order.
+        let upgrade =
+            |key: &str, figure: u8| told(&format!("upgrade_{n}{key}"), &[figure.to_string()]);
         upgrades.push(match (career.car.is_some(), rules::upgrade_price(level)) {
-            (false, _) => row(token, &format!("Upgrade {name}"), "text:buy_first", false),
-            (true, None) => row(
-                token,
-                &format!("Upgrade {name} (level {level})"),
-                "the top",
-                false,
-            ),
+            (false, _) => row(token, &upgrade("", level), "text:buy_first", false),
+            (true, None) => row(token, &upgrade("_at", level), "text:the_top", false),
             (true, Some(price)) if price > career.money => row(
                 token,
-                &format!("Upgrade {name} to level {}", level + 1),
-                &format!("{price} - not enough money"),
+                &upgrade("_to", level + 1),
+                &told("not_enough", &[price.to_string()]),
                 false,
             ),
-            (true, Some(price)) => row(
-                token,
-                &format!("Upgrade {name} to level {}", level + 1),
-                &price.to_string(),
-                true,
-            ),
+            (true, Some(price)) => row(token, &upgrade("_to", level + 1), &price.to_string(), true),
         });
     }
     Page {
@@ -489,15 +498,17 @@ fn events(career: &Career, catalog: &Catalog) -> Page {
     for (n, event) in catalog.events.iter().enumerate() {
         let token = EVENT_AT + n as u32;
         let label = rules::fit(&event.name, 28);
-        let terms = format!(
-            "fee {}, win {}",
-            event.terms.fee,
-            rules::prize(1, event.terms.fee)
+        let terms = told(
+            "terms",
+            &[
+                event.terms.fee.to_string(),
+                rules::prize(1, event.terms.fee).to_string(),
+            ],
         );
         list.push(if career.car.is_none() {
             row(token, &label, "text:buy_first", false)
         } else if event.terms.fee > career.money {
-            row(token, &label, &format!("{terms} - not enough money"), false)
+            row(token, &label, &told("short_of_money", &[terms]), false)
         } else {
             row(token, &label, &terms, true)
         });
@@ -524,11 +535,16 @@ fn ask() -> Page {
 }
 
 /// Why a repair is not offered, for a row's value.
-fn why_not(why: NotRepaired) -> &'static str {
+fn why_not(why: NotRepaired) -> String {
+    format!("text:{}", why_key(why))
+}
+
+/// The key of the words for why a repair is not offered.
+fn why_key(why: NotRepaired) -> &'static str {
     match why {
-        NotRepaired::Sound => "text:nothing_to_do",
-        NotRepaired::NoMoney => "(money)",
-        NotRepaired::NoTime => "(time)",
+        NotRepaired::Sound => "nothing_to_do",
+        NotRepaired::NoMoney => "no_money",
+        NotRepaired::NoTime => "no_time",
     }
 }
 
@@ -548,14 +564,8 @@ fn service_page(career: &Career) -> Page {
                 ],
             };
         };
-        let mut widgets = Vec::new();
-        if !service.garage {
-            widgets.push(fact(
-                "text:stage",
-                &format!("{}/{}", service.stage, service.stages),
-            ));
-        }
-        widgets.push(fact("text:money", &career.money.to_string()));
+        // The money, the time and the penalty stay on every screen of the page.
+        let mut widgets = vec![fact("text:money", &career.money.to_string())];
         widgets.push(fact(
             "text:time_left",
             &format!(
@@ -568,11 +578,17 @@ fn service_page(career: &Career) -> Page {
             let over = service.used().saturating_sub(service.available);
             widgets.push(fact(
                 "text:penalty",
-                &format!(
-                    "{} s (over {})",
-                    service.penalty(),
-                    rules::seconds_clock(over)
+                &told(
+                    "penalty_value",
+                    &[service.penalty().to_string(), rules::seconds_clock(over)],
                 ),
+            ));
+        }
+        widgets.push(Widget::Divider);
+        if !service.garage {
+            widgets.push(fact(
+                "text:stage",
+                &format!("{}/{}", service.stage, service.stages),
             ));
         }
         let parts = service.effective();
@@ -599,7 +615,12 @@ fn service_page(career: &Career) -> Page {
                         }
                         row(token, &label, &figures, true)
                     }
-                    Err(why) => row(token, &label, &format!("{figures} {}", why_not(why)), false),
+                    Err(why) => row(
+                        token,
+                        &label,
+                        &told(&format!("figures_{}", why_key(why)), &[figures]),
+                        false,
+                    ),
                 },
             );
         }
@@ -614,10 +635,13 @@ fn service_page(career: &Career) -> Page {
                 row(
                     REPAIR_ALL,
                     "text:repair_all",
-                    &format!(
-                        "{} parts {} {price}",
-                        mask.count_ones(),
-                        rules::seconds_clock(seconds)
+                    &told(
+                        "repair_all_value",
+                        &[
+                            mask.count_ones().to_string(),
+                            rules::seconds_clock(seconds),
+                            price.to_string(),
+                        ],
                     ),
                     true,
                 )
@@ -625,23 +649,43 @@ fn service_page(career: &Career) -> Page {
             widgets.push(Widget::List(rows));
         }
         if !service.garage {
-            widgets.push(fact(
-                "text:setup_prices",
-                &rules::SETUP_PRICE.map(|p| p.to_string()).join("/"),
-            ));
             for (k, most) in SETUP_MOST.into_iter().enumerate() {
                 let token = SETUP_AT + k as u32;
-                // The tyre is told by its name (the game's six), not a number.
+                // What the setup's change takes and costs, beside its name as the parts' rows have it.
+                let seconds = service.account.setup_seconds(k);
+                let label = if seconds == 0 && rules::SETUP_PRICE[k] == 0 {
+                    told(&format!("setup_{k}"), &[])
+                } else {
+                    told(
+                        &format!("setup_{k}"),
+                        &[
+                            rules::seconds_clock(seconds),
+                            rules::SETUP_PRICE[k].to_string(),
+                        ],
+                    )
+                };
+                // The tyre is told by its name (the game's six), not a number; the bars of the
+                // game's service area are sliders.
                 widgets.push(if k == TYRE_SETUP {
                     Widget::Choice {
                         token,
+                        label,
                         options: (0..=most).map(|t| format!("text:tyre_{t}")).collect(),
                         selected: service.setups[k],
+                    }
+                } else if SLIDER_SETUPS.contains(&k) {
+                    Widget::Slider {
+                        token,
+                        label,
+                        min: 0,
+                        max: most as i32,
+                        step: 1,
+                        value: service.setups[k] as i32,
                     }
                 } else {
                     Widget::Number {
                         token,
-                        label: format!("text:setup_{k}"),
+                        label,
                         min: 0,
                         max: most as i32,
                         step: 1,
@@ -690,10 +734,7 @@ fn build(input: &[u8]) -> Result<Vec<u8>, Failure> {
             title: "text:career".to_owned(),
             widgets: vec![
                 Widget::Text("text:no_career".to_owned()),
-                button(
-                    NEW,
-                    &format!("New career ({} to spend)", rules::START_MONEY),
-                ),
+                button(NEW, &told("new_career", &[rules::START_MONEY.to_string()])),
             ],
         },
         Some(career) => with_catalog(|catalog| match page {
@@ -759,16 +800,16 @@ fn message(text: String) -> Action {
 /// The whole rally of event `n`: the owned car with its upgrades and the damage it carries, a field
 /// of rivals of the event's skill.
 fn race(career: &Career, catalog: &Catalog, n: usize) -> Result<StartSpec, String> {
-    let event = catalog.events.get(n).ok_or("there is no such event")?;
+    let event = catalog.events.get(n).ok_or("text:no_such_event")?;
     let car = career.car.clone().ok_or("text:buy_first")?;
     if career.money < event.terms.fee {
-        return Err("not enough money for the fee".into());
+        return Err("text:no_money_for_fee".into());
     }
     let rivals: Vec<String> = (0..event.terms.rivals)
         .map(|j| {
             rules::rival_slot(n, j, catalog.rivals.len())
                 .map(|k| catalog.rivals[k].clone())
-                .ok_or("the game has no cars to race against")
+                .ok_or("text:no_rivals")
         })
         .collect::<Result<_, _>>()?;
     Ok(StartSpec {
@@ -847,7 +888,7 @@ fn repair(career: &mut Career, part: Option<usize>) -> Result<Action, Failure> {
         let (mask, price) = match part {
             Some(k) => match rules::repair_check(k, &parts, career.money, service.left()) {
                 Ok(price) => (1u16 << k, price),
-                Err(why) => return Ok(message(why_not(why).to_owned())),
+                Err(why) => return Ok(message(why_not(why))),
             },
             None => {
                 let (mask, price, _) = rules::plan_all(&parts, career.money, service.free());
@@ -858,7 +899,9 @@ fn repair(career: &mut Career, part: Option<usize>) -> Result<Action, Failure> {
             return Ok(Action::Nothing);
         }
         if let Err(why) = service.account.repair(mask) {
-            return Ok(message(why.to_owned()));
+            // The only refusal is more work than the service allows, overrun included.
+            let _ = why;
+            return Ok(message("text:no_time".to_owned()));
         }
         career.money -= price;
         for k in (0..PARTS).filter(|k| mask >> k & 1 == 1) {
@@ -890,7 +933,7 @@ fn set_setup(career: &mut Career, setup: usize, value: u32) -> Result<Action, Fa
         let value = value.min(most);
         let mut account = service.account.clone();
         if account.set_setup(setup, value).is_err() {
-            return Ok(message("(time)".to_owned()));
+            return Ok(message("text:no_time".to_owned()));
         }
         let Some(money) = rules::setup_money(
             career.money,
@@ -899,7 +942,7 @@ fn set_setup(career: &mut Career, setup: usize, value: u32) -> Result<Action, Fa
             service.setups[setup],
             value,
         ) else {
-            return Ok(message("(money)".to_owned()));
+            return Ok(message("text:no_money".to_owned()));
         };
         service.account = account;
         service.setups[setup] = value;
@@ -1051,29 +1094,27 @@ fn finished(input: &[u8]) -> Result<Vec<u8>, Failure> {
             let prize = rules::prize(place, event.terms.fee);
             career.money = rules::paid(career.money, prize);
             career.wins = career.wins.saturating_add(u32::from(place == 1));
+            let place = place.to_string();
+            let clock = rules::clock(car.total_ms);
             (
-                format!(
-                    "{} in {}",
-                    rules::ordinal(place),
-                    rules::clock(car.total_ms)
-                ),
-                format!(
-                    "{} {} +{prize}",
-                    rules::ordinal(place),
-                    rules::clock(car.total_ms)
-                ),
+                told("race_finished", &[place.clone(), clock.clone()]),
+                told("last_finished", &[place, clock, prize.to_string()]),
                 prize,
             )
         }
         other => {
-            let after = format!(
-                "stage {} of {}",
-                results.stage.saturating_add(1).min(results.stages),
-                results.stages
-            );
+            let how = match other {
+                Outcome::Retired => "retired",
+                Outcome::Quit => "quit",
+                _ => "crashed_out",
+            };
+            let stage = results.stage.saturating_add(1).min(results.stages);
             (
-                format!("no result ({other:?}, {after})"),
-                format!("no result ({other:?})"),
+                told(
+                    &format!("race_{how}"),
+                    &[stage.to_string(), results.stages.to_string()],
+                ),
+                told(&format!("last_{how}"), &[]),
                 0,
             )
         }
