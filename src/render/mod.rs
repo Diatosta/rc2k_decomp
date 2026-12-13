@@ -211,6 +211,9 @@ impl CommandList {
             count: vertices.len() as u32,
         };
         self.vertices.extend_from_slice(vertices);
+        for v in &mut self.vertices[span.range()] {
+            v[2] = rc2k_core::draw_calls::depth::compared(f32::from_bits(v[2])).to_bits();
+        }
         if let Some(t) = &texture {
             self.note_texture(t);
         }
@@ -641,7 +644,17 @@ mod tests {
                         bounds: want_bounds,
                     },
                 ) => {
-                    assert_eq!(noted.fan_vertices(*vertices), &want_vertices[..], "{n}");
+                    // The noted depth is the one the renderers compare, not the game's.
+                    let want: Vec<_> = want_vertices
+                        .iter()
+                        .map(|v| {
+                            let mut v = *v;
+                            v[2] = rc2k_core::draw_calls::depth::compared(f32::from_bits(v[2]))
+                                .to_bits();
+                            v
+                        })
+                        .collect();
+                    assert_eq!(noted.fan_vertices(*vertices), &want[..], "{n}");
                     assert!(std::sync::Arc::ptr_eq(state, want_state), "{n}");
                     assert_eq!(
                         texture.map(|t| t.pixels),

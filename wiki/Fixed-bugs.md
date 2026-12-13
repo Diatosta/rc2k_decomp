@@ -15,6 +15,29 @@ Each entry says:
 
 ---
 
+## Faces a hand apart swapped places across a wide window (a fence through a banner, a broken shadow)
+
+*Original*: the depth the game gives each vertex (its view depth over the farthest), interpolated across the screen by the renderers.
+*Fixed*: 2026-12-13.
+
+- **What**: the game gives each vertex its view depth, and a renderer interpolates it evenly across the screen, as
+  Direct3D did. The depth of a flat face is not even across the screen (its reciprocal is), so on a face that spans a
+  large part of the screen the interpolated depth is wrong between the corners: too far in the middle. Two faces a
+  hand apart (a banner hung on a fence, the car's shadow on the ground) then swapped places depending on how each had
+  been cut into triangles. Faces near the car's headlights are cut into four, so switching the headlights on or off
+  changed which of the two won. At 4:3 the faces are small and it hardly showed; a wide window makes the faces
+  cover far more of the screen.
+- **In game**: in a wide window the fence rails near the screen's edge showed through (or hid behind) a banner, with
+  diagonal cuts where they ended, and the car's shadow lost patches; all of it changed when the headlights were
+  switched on or off.
+- **Seen**: yes, on Bothwell (Wales) on the start line with the camera behind the car, in a 2560 x 700 window, GPU
+  and software renderer alike.
+- **Fix**: the renderers compare a depth made from the game's (`rc2k_core::draw_calls::depth::compared`, one minus
+  the nearest depth over it) which is even across the screen, so every pixel's comparison is right whatever the
+  triangles are; the order of depths is kept. Only drawing changes, replays are the same.
+
+---
+
 ## A car's shadow had holes where a long road face lay under the car
 
 *Original*: the car's shadow (`race::car_shadow`, the near test of each course face).
