@@ -88,13 +88,13 @@ for the bits. Every key below named *look* is such a table.
 
 | Key | Range | Default | Meaning |
 | --- | --- | --- | --- |
-| `width` | 1000 to 30 000 | needed | The water's width. |
+| `width` | 300 to 30 000 | needed | The water's width (the bed's sides slope, so the width is at least twice the depth plus 100). |
 | `depth` | 100 to 3000 | needed | How far the bed lies below the water. |
-| `bank` | 1000 to 30 000 | needed | The bank each side, from the water's edge to the ground. |
+| `bank` | 0 to 30 000 | needed | The bank each side, from the water's edge to the ground; the narrower, the steeper (0 is an upright side). |
 | `sink` | 50 to 2000 | needed | How far the water lies below the lowest ground beside it. |
 | `water` | a look | needed | The water's picture (texture 0: not yet chosen, the line cannot be applied). |
 | `bed` | a look | needed | The bed's and banks' picture; texture 0 takes the picture of the ground under each. |
-| `[line.bridge]` | a table | none | A small bridge where the line passes under a road line's road: without it a road near the line needs a ford. Its keys are `headroom` (600 to 4000, default 1500: how far above the water the road lies under it, in mm), `arch` (a look: the picture over the opening of each mouth, whose arch is see-through) and `stone` (a look: the stone beside the opening). The bank must be at least `headroom` / 1.2 wide. |
+| `[line.bridge]` | a table | none | A small bridge where the line passes under a road line's road: without it a road near the line needs a ford. Its keys are `headroom` (600 to 4000, default 1500: how far above the water the road lies under it, in mm), `arch` (a look: the picture over the opening of each mouth, whose arch is see-through) and `stone` (a look: the stone beside the opening). Any bank width passes under a bridge. |
 
 ### Road (`kind = "road"`)
 

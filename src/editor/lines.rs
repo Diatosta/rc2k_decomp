@@ -1664,7 +1664,7 @@ fn stream_options(ui: &Ui, editor: &mut Editor, stream: Stream) {
     bridge_options(ui, editor, stream, &set);
     let _wrap = ui.push_text_wrap_pos(0.0);
     ui.text_disabled(format!(
-        "Width {} to {} m, depth {} to {} m, bank {} to {} m, sink {} to {} m.",
+        "Width {} to {} m, depth {} to {} m, bank {} to {} m, sink {} to {} m (a bank of 0 is an upright side).",
         f64::from(*stream_rules::WIDTHS.start()) / 1000.0,
         f64::from(*stream_rules::WIDTHS.end()) / 1000.0,
         f64::from(*stream_rules::DEPTHS.start()) / 1000.0,
