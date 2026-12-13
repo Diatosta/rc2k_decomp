@@ -95,13 +95,27 @@ fn patch_added_model(race: &crate::race::owner::Race, kind: u32) -> Result<(), R
     let own = crate::race::active_cars::active()
         .own_cars()
         .find(|(_, own)| own.has_kind(kind))
-        .map(|(_, own)| own.pictures);
+        .map(|(_, own)| own);
     let room = crate::scene::objects::file(race);
     let mut bytes = room.read_at(0, FILE_ROOM, "an object's file")?;
     // A car's model names its pictures by place among the car's eight; the other added models by the
-    // place in their own lists.
+    // place in their own lists. A car's hull gets the wheels' contact points the game needs.
     let patched = match own {
-        Some(pictures) => rc2k_core::race::car_model::patch_pictures(&mut bytes, &pictures),
+        Some(own) => rc2k_core::race::car_model::patch_pictures(&mut bytes, &own.pictures)
+            .and_then(|()| {
+                if own.kinds[2] != kind {
+                    return Ok(());
+                }
+                // The file is read into the whole room: the made file's end is the room's empty tail.
+                let mut made =
+                    rc2k_core::race::car_model::add_contact_points(&bytes, own.wheels_mm)?;
+                if made[bytes.len()..].iter().any(|&b| b != 0) {
+                    return Err("the hull file has no room for the added points".to_owned());
+                }
+                made.truncate(bytes.len());
+                bytes = made;
+                Ok(())
+            }),
         None => assets.patch_model(kind, &mut bytes),
     };
     patched.map_err(|why| {

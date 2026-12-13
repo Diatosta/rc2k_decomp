@@ -1,6 +1,8 @@
 [car]
 name = "Box Racer"
 model = 3
+icon = "box_icon"
+icon_mask = "box_icon_mask"
 
 [model]
 body = "rc2k_test_car_body"

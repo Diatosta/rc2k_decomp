@@ -509,6 +509,7 @@ mod tests {
                 CarFile::Patch(_) => unreachable!(),
             },
             own: None,
+            icon: None,
         };
         let rows = ModRows {
             stages: vec![(mod_id("pack"), stage)],

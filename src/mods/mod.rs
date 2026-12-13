@@ -327,10 +327,17 @@ fn choose<'a>(
         let no_model = kept.iter().find_map(|f| {
             let m = accepted(f);
             m.new_cars.iter().find_map(|car| {
-                let spec = car.own.as_ref()?;
-                resolve_own(spec, &m.manifest.id, &assets, 0)
-                    .err()
-                    .map(|why| (f.id.clone(), format!("cars/{}.toml: {why}", car.id)))
+                let icon = car.icon.as_ref().and_then(|spec| {
+                    resolve_icon(spec, &m.manifest.id, &assets)
+                        .err()
+                        .map(|why| (f.id.clone(), format!("cars/{}.toml: {why}", car.id)))
+                });
+                icon.or_else(|| {
+                    let spec = car.own.as_ref()?;
+                    resolve_own(spec, &m.manifest.id, &assets, 0)
+                        .err()
+                        .map(|why| (f.id.clone(), format!("cars/{}.toml: {why}", car.id)))
+                })
             })
         });
         // The mods whose edit lists clash with an earlier mod's.
@@ -1826,12 +1833,38 @@ fn new_cars_iter<'a>(
                 own_models += 1;
                 resolve_own(spec, &accepted.manifest.id, assets, record).ok()
             });
+            // An icon that cannot be resolved was refused when the mods were chosen.
+            let icon = car
+                .icon
+                .as_ref()
+                .and_then(|spec| resolve_icon(spec, &accepted.manifest.id, assets).ok());
             rc2k_core::race::car_def::ModCar {
                 id: car.content_id(&accepted.manifest.id),
                 car: car.clone(),
                 own,
+                icon,
             }
         })
+}
+
+/// A car's icon pictures with the numbers the mods in force gave them; or the first name no mod in force
+/// holds (an icon's pictures are the mod's own).
+fn resolve_icon(
+    spec: &rc2k_core::race::car_def::IconSpec,
+    mod_id: &ModId,
+    assets: &Assets,
+) -> Result<rc2k_core::race::car_def::IconPictures, String> {
+    let number = |key: &str, name: &str| {
+        assets
+            .picture_number(&format!("{mod_id}/{name}"))
+            .ok_or_else(|| {
+                format!("{key}: the picture `{name}` is not in a mod in force (assets.toml)")
+            })
+    };
+    Ok(rc2k_core::race::car_def::IconPictures {
+        picture: number("icon", &spec.picture)?,
+        mask: number("icon_mask", &spec.mask)?,
+    })
 }
 
 /// A car's `[model]` with the numbers the mods in force gave the assets it names (its body, dented twin

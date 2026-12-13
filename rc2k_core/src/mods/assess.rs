@@ -747,6 +747,28 @@ fn car_models_problem(
     behaviour: &[(String, Vec<u8>)],
 ) -> Result<(), String> {
     for car in cars {
+        if let Some(icon) = &car.icon {
+            for (key, name) in [("icon", &icon.picture), ("icon_mask", &icon.mask)] {
+                let fail = |why: String| format!("cars/{}.toml: car.{key}: {why}", car.id);
+                let picture = added
+                    .pictures
+                    .iter()
+                    .find(|p| p.name == *name)
+                    .ok_or_else(|| {
+                        fail(format!(
+                            "the picture `{name}` is not a picture of the mod's assets.toml"
+                        ))
+                    })?;
+                let (_, bytes) = behaviour
+                    .iter()
+                    .find(|(key, _)| *key == picture.file)
+                    .ok_or_else(|| {
+                        fail(format!("the picture's file {} is not read", picture.file))
+                    })?;
+                super::super::race::car_def::check_icon_sheet(bytes)
+                    .map_err(|why| fail(format!("{}: {why}", picture.file)))?;
+            }
+        }
         let Some(spec) = &car.own else { continue };
         let fail = |why: String| format!("cars/{}.toml: model: {why}", car.id);
         let file = |name: &str, what: &str| -> Result<&[u8], String> {
