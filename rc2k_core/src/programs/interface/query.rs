@@ -3,6 +3,7 @@
 use super::read_record;
 use super::text::{check_id, check_text};
 use crate::programs::Refusal;
+use crate::programs::hud::text::first_unsupported;
 use rc2k_program::event::Class;
 use rc2k_program::limits::{
     MAX_DRAW_TEXT_CHARS, MAX_ID_BYTES, MAX_QUERY_ARG_BYTES, MAX_QUERY_ARGS,
@@ -89,7 +90,7 @@ pub fn decode_query_args(bytes: &[u8]) -> Result<QueryArgs, Refusal> {
 fn decode_text_args(bytes: &[u8]) -> Result<QueryArgs, Refusal> {
     decode_args(bytes, |text| {
         check_text("a text", text, MAX_DRAW_TEXT_CHARS, false, false)?;
-        match text.chars().find(|c| !(c.is_ascii_graphic() || *c == ' ')) {
+        match first_unsupported(text) {
             Some(c) => Err(Refusal::new(format!(
                 "has a text with the character U+{:04X}, which the game's fonts have not",
                 u32::from(c)
@@ -142,10 +143,13 @@ mod tests {
         let q = check_query(Topic::TextWidth.code(), 1, &a, Class::Presentation).unwrap();
         assert_eq!(q.args.ids, ["BODY 100", "Eng 0"]);
         assert_eq!(q.args.ints, [1]);
+        let accented = args(&["caf\u{e9} \u{fc}\u{f1}\u{e7}\u{e3}"], &[1]);
+        assert!(check_query(Topic::TextWidth.code(), 1, &accented, Class::Presentation).is_ok());
         assert!(check_query(Topic::Cars.code(), 1, &a, Class::Presentation).is_err());
         for bad in [
             "",
-            "caf\u{e9}",
+            "\u{20ac}",
+            "e\u{301}",
             "a\nb",
             &"x".repeat(MAX_DRAW_TEXT_CHARS + 1),
         ] {
