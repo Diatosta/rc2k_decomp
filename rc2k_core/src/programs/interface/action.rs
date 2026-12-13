@@ -78,6 +78,7 @@ fn check_action(action: &Action) -> Result<(), Refusal> {
         }
         Action::SetOwnSetting { name, .. } => check_name("a setting name", name)?,
         Action::StartRace(spec) => check_spec(spec)?,
+        Action::PickCar(picker) => super::picker::check_picker(picker)?,
         Action::OpenEditor { mode, target } => {
             check_id("an editor mode id", mode, MAX_ID_BYTES)?;
             if !is_target_key(target) {
@@ -209,6 +210,7 @@ mod tests {
         Environment, MessageKind, Mode, Modifiers, Opponents, Rules, StageRef, StartState,
     };
     use rc2k_program::block::BlockWriter;
+    use rc2k_program::picker::{CarOffer, CarPicker};
     use rc2k_program::wire::Out;
 
     fn spec() -> StartSpec {
@@ -263,6 +265,17 @@ mod tests {
                 mode: "markers:place".into(),
                 target: "plain-1".into(),
             },
+            Action::PickCar(Box::new(CarPicker {
+                token: 3,
+                title: String::new(),
+                start: String::new(),
+                offers: vec![CarOffer {
+                    car: "game:2".into(),
+                    note: "owned".into(),
+                    choosable: true,
+                    reason: String::new(),
+                }],
+            })),
         ] {
             assert_eq!(
                 decode_action(&bytes(&action), Event::MenuPick),
@@ -288,6 +301,34 @@ mod tests {
                 "{target:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_car_picker_comes_from_a_pick_or_the_answer_to_one_only() {
+        let pick = Action::PickCar(Box::new(CarPicker {
+            token: 3,
+            title: String::new(),
+            start: String::new(),
+            offers: vec![CarOffer {
+                car: "game:2".into(),
+                note: String::new(),
+                choosable: true,
+                reason: String::new(),
+            }],
+        }));
+        for event in [Event::MenuPick, Event::PageEvent, Event::CarPicked] {
+            assert_eq!(decode_action(&bytes(&pick), event), Ok(pick.clone()));
+        }
+        for event in [Event::RaceFinished, Event::RallyService] {
+            assert!(decode_action(&bytes(&pick), event).is_err());
+        }
+        let empty = Action::PickCar(Box::new(CarPicker {
+            token: 3,
+            title: String::new(),
+            start: String::new(),
+            offers: Vec::new(),
+        }));
+        assert!(decode_action(&bytes(&empty), Event::PageEvent).is_err());
     }
 
     #[test]

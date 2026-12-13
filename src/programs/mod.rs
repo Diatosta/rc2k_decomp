@@ -12,6 +12,7 @@
 
 pub(crate) mod answers;
 pub(crate) mod cache;
+pub(crate) mod car_picker;
 #[cfg(test)]
 mod connected_documents;
 #[cfg(test)]

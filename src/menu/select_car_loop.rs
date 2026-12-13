@@ -33,6 +33,11 @@ fn set_up_first(set_up: &SetUp) -> Result<(), Refused> {
     screens.carousel.write().front = 0x0u32;
     screens.event.write().shown.car = 0x0u32;
     crate::menu::car_choice::find_player_car(menus, data)?;
+    // A mod's picker starts on the car it names, not the player's.
+    if let Some(at) = crate::menu::car_picker::start() {
+        screens.carousel.write().front = at;
+        screens.event.write().shown.car = at;
+    }
     set_up.set_view(7, -50, 0x100);
     set_up.prepare_scene();
     Ok(())

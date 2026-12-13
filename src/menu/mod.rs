@@ -52,6 +52,7 @@ pub(crate) mod captions_store;
 mod car_buttons;
 mod car_choice;
 pub(crate) mod car_description;
+pub(crate) mod car_picker;
 mod car_specification_loop;
 mod car_specs_display_loop;
 pub(crate) mod carousel_store;

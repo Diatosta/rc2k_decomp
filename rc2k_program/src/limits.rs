@@ -116,6 +116,12 @@ pub const MODIFIER_MIN: u16 = u16::MIN;
 pub const MODIFIER_MAX: u16 = u16::MAX;
 /// A skill is 0 to this.
 pub const MAX_SKILL: u8 = 100;
+/// The car choice screen a program opens (`PickCar`): the most cars, and the most characters of a car's
+/// note, of the reason a car cannot be taken, and of the title.
+pub const MAX_PICKER_CARS: usize = 64;
+pub const MAX_PICKER_NOTE_CHARS: usize = 18;
+pub const MAX_PICKER_REASON_CHARS: usize = 48;
+pub const MAX_PICKER_TITLE_CHARS: usize = 40;
 /// The most bytes of a records key.
 pub const MAX_RECORDS_KEY_BYTES: usize = 64;
 
