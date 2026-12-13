@@ -55,6 +55,16 @@ fn parsers() -> Vec<Parser> {
             lines_file::read(t, &Default::default()).err().map(|e| e.0)
         }),
         ("wall presets", |t| PresetFile::parse(t).err().map(|e| e.0)),
+        ("road presets", |t| {
+            crate::stage_edit::road_preset::RoadPresetFile::parse(t)
+                .err()
+                .map(|e| e.0)
+        }),
+        ("a mod's presets", |t| {
+            crate::stage_edit::mod_presets::ModPresets::parse(t)
+                .err()
+                .map(|e| e.0)
+        }),
         ("texture sets", |t| TextureSets::parse(t).err().map(|e| e.0)),
     ]
 }

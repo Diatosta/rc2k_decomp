@@ -20,7 +20,7 @@ pub enum Area {
     /// The menu's models (`files/g/frnt`): only drawn.
     Models,
     /// Files the game never opens (the `.lwo` and `.ro4` copies of models, the stage editor's
-    /// lists of reference pictures): they change nothing.
+    /// lists of reference pictures, a mod's presets for the editor): they change nothing.
     Unread,
     /// Textures, sprites, screens, fonts.
     Pictures,
@@ -95,7 +95,7 @@ impl Area {
     pub fn of(key: &str) -> Area {
         let under = |folder: &str| key.starts_with(folder);
         let ext = key.rsplit_once('.').map_or("", |(_, e)| e);
-        if is_reference_list(key) {
+        if is_reference_list(key) || key == crate::stage_edit::mod_presets::FILE {
             Area::Unread
         } else if under("srclvls/") || under("files/levels/") || under(super::stage::FOLDER) {
             Area::Courses
@@ -449,5 +449,13 @@ mod tests {
             fingerprint([("files/a/tx1.pcx", b"x".as_slice())]),
             fingerprint([])
         );
+    }
+
+    #[test]
+    fn the_presets_a_mod_ships_for_the_editor_change_no_play() {
+        assert_eq!(Area::of("presets.toml"), Area::Unread);
+        assert!(!Area::of("presets.toml").changes_play());
+        // Only the file at the mod's root: another file of that name is a table as it was.
+        assert_eq!(Area::of("files/presets.toml"), Area::Tables);
     }
 }

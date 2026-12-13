@@ -122,7 +122,7 @@ inset_share = 0.3            # the picture's width as a share of the free part o
 point_box_open = false       # the box at the chosen road point: false is a small tab, true the open box
 windows_open = ["item", "browser", "shelf"]   # the windows left open: item, browser, shelf, help, outliner, sections, details, messages, paint, junctions, rallies, objects
 shelf_open = ["Mod modes", "Workspaces", "Edit", "View", "Camera", "Stage and mod"]   # the shelf's groups left unfolded (also "Camera numbers", "Reference pictures", "Interface")
-bands_open = ["line Road", "line Verge", "section Road", "box Picture turn"]   # the bands of looks left unfolded: "line" or "section" then Road, Verge, Sidewalk or Ground, and "box Picture turn"
+bands_open = ["line Road", "line Verge", "section Road", "box Picture turn"]   # the bands of looks left unfolded: "line" or "section" then Road, Verge, Sidewalk or Ground, "section Road run" and "box Picture turn"
 last_stage_mod = "my-mod"    # the mod the new-stage form opens on (a mod id)
 ```
 

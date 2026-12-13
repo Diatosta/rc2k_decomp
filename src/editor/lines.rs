@@ -166,6 +166,8 @@ pub struct LineTool {
     unreadable_records: Vec<u16>,
     /// The wall presets' panel.
     pub presets: super::wall_presets::PresetPanel,
+    /// The road presets' panel.
+    pub road_presets: super::road_presets::RoadPanel,
     /// The box of the chosen road point's fields and the junction palette.
     pub point_box: super::point_box::PointBox,
     /// The Item panel's tab for each kind of line.
@@ -298,6 +300,11 @@ pub(super) fn probe_choose_point(editor: &mut Editor, n: usize, last: Option<usi
 /// (texture N clicked in the browser).
 #[cfg(feature = "remote")]
 pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
+    if let Some(done) = super::road_presets::probe(editor, what)
+        .or_else(|| super::wall_presets::probe(editor, what))
+    {
+        return done;
+    }
     if what == "section" {
         let (Some(line), Some(&k)) = (current(editor), editor.lines.selected.iter().next()) else {
             return "choose a point of a road line first".to_owned();

@@ -29,6 +29,8 @@ libfuzzer_sys::fuzz_target!(|data: &[u8]| {
     let _ = References::parse(text);
     let _ = lines_file::read(text, &Default::default());
     let _ = rc2k_core::stage_edit::wall_preset::PresetFile::parse(text);
+    let _ = rc2k_core::stage_edit::road_preset::RoadPresetFile::parse(text);
+    let _ = rc2k_core::stage_edit::mod_presets::ModPresets::parse(text);
     let _ = rc2k_core::stage_edit::texture_sets::TextureSets::parse(text);
     let _ = rc2k_core::race::car_def::CarPatch::parse("01", text);
     let _ = rc2k_core::race::car_def::CarFile::parse("01", text);

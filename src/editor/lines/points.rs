@@ -405,7 +405,14 @@ pub(super) fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: R
             }
         });
     };
-    section_bands(ui, editor, &section, road.ground.second_texture != 0, &set);
+    section_bands(
+        ui,
+        editor,
+        &section,
+        road.ground.second_texture != 0,
+        k,
+        &set,
+    );
     if let Some(mm) = metres_field(ui, "Road half width (m)##secroadh", section.half_width) {
         set(editor, &|s| s.half_width = mm);
     }

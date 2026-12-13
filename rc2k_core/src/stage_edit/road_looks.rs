@@ -215,7 +215,8 @@ pub fn road_textures<'a>(roads: impl IntoIterator<Item = (&'a Road, &'a [LinePoi
     for (road, points) in roads {
         let sections = points
             .iter()
-            .filter_map(|p| p.section.map(|s| s.road.texture));
+            .filter_map(|p| p.section)
+            .flat_map(|s| s.run.textures(s.road.texture));
         for t in [road.road.texture, road.verge.texture, road.ground.texture]
             .into_iter()
             .chain(sections)
@@ -329,6 +330,13 @@ impl Textures<'_> {
             .map(|p| LinePoint {
                 section: p.section.map(|s| RoadSection {
                     road: self.turned_look(s.road),
+                    run: s.run.map(|t| {
+                        self.turned_look(Look {
+                            texture: t,
+                            ..s.road
+                        })
+                        .texture
+                    }),
                     verge: self.turned_look(s.verge),
                     sidewalks: Sidewalks {
                         look: self.turned_look(s.sidewalks.look),

@@ -91,8 +91,8 @@ pub const SHELF_GROUPS: [(&str, bool); 9] = [
 ];
 
 /// The Item panel's and the point box's bands of looks by their context and title ("line Road",
-/// "section Sidewalk", "box Picture turn"), and whether each is unfolded on a first run.
-pub const BANDS: [(&str, bool); 9] = [
+/// "section Sidewalk", "box Picture turn", "section Road run"), and whether each is unfolded on a first run.
+pub const BANDS: [(&str, bool); 10] = [
     ("line Road", true),
     ("line Verge", true),
     ("line Sidewalk", true),
@@ -102,6 +102,7 @@ pub const BANDS: [(&str, bool); 9] = [
     ("section Sidewalk", true),
     ("section Ground", true),
     ("box Picture turn", true),
+    ("section Road run", true),
 ];
 
 /// A set of the names of a table above that are on (a bit to a name, in the table's order).

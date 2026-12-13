@@ -167,7 +167,7 @@ fn precedes(a: [f64; 2], b: [f64; 2]) -> bool {
 
 /// The stacks `0..count` in a row, each next to the one before (`near`), from one end; `None` when
 /// they make no row (a fork, a ring, two apart).
-fn chain(count: usize, near: impl Fn(usize, usize) -> bool) -> Option<Vec<usize>> {
+pub(super) fn chain(count: usize, near: impl Fn(usize, usize) -> bool) -> Option<Vec<usize>> {
     if count == 1 {
         return Some(vec![0]);
     }
