@@ -120,6 +120,8 @@ mod road_preview;
 mod road_scan_survey;
 #[cfg(debug_ui)]
 mod steps;
+#[cfg(all(test, debug_ui))]
+mod stream_survey;
 #[cfg(debug_ui)]
 mod test_drive;
 // Only the remote test driver asks the editor questions.

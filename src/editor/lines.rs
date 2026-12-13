@@ -1634,6 +1634,7 @@ fn stream_options(ui: &Ui, editor: &mut Editor, stream: Stream) {
     if let Some(mm) = metres_field(ui, "Water below the ground (m)##streamsink", stream.sink) {
         set(editor, &|s| s.sink = clamp(mm, &stream_rules::SINKS));
     }
+    super::stream_looks::whole_looks(ui, editor, stream);
     for part in rc2k_core::stage_edit::stream::StreamPart::ALL {
         super::stream_looks::part_rows(ui, editor, stream, part);
     }

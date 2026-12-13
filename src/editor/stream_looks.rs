@@ -14,6 +14,7 @@ use rc2k_core::stage_edit::look::Look;
 use rc2k_core::stage_edit::road_preset::RoadPreset;
 use rc2k_core::stage_edit::road_sections::MOST_RUN;
 use rc2k_core::stage_edit::stream::{Stream, StreamPart};
+use rc2k_core::stage_edit::stream_look::{StreamLook, built_in_stream};
 
 /// `preset` laid along `part` of the stream line being edited, its pictures all in the stage's table.
 pub(super) fn lay_now(
@@ -28,6 +29,59 @@ pub(super) fn lay_now(
     let laid = stream.with_textures(part, &textures).map_err(|e| e.0)?;
     edit(editor, |l, _| l.spec = Spec::Stream(laid));
     Ok(())
+}
+
+/// `look` laid along the water, bed and banks of the stream line being edited, its pictures all in
+/// the stage's table.
+pub(super) fn lay_whole_now(editor: &mut Editor, look: &StreamLook) -> Result<(), String> {
+    let Some(Spec::Stream(stream)) = current(editor).map(|l| l.spec) else {
+        return Err("no stream line is being edited".to_owned());
+    };
+    let laid = look.laid_on(stream, &slot_table(editor)).map_err(|e| e.0)?;
+    edit(editor, |l, _| l.spec = Spec::Stream(laid));
+    Ok(())
+}
+
+/// The ready-made looks of whole streams, the game's own, as rows of pictures; a click lays one on
+/// the water, bed and banks (the pictures the stage lacks are asked for first).
+pub(super) fn whole_looks(ui: &Ui, editor: &mut Editor, stream: Stream) {
+    if !ui.collapsing_header("Ready-made stream looks", TreeNodeFlags::empty()) {
+        return;
+    }
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    ui.text_disabled(
+        "The water, bed and banks of the game's own streams, laid in one click (the pictures are \
+         shown water first, then bed, then banks).",
+    );
+    let made = built_in_stream();
+    let overviews: Vec<RoadPreset> = made.iter().map(StreamLook::overview).collect();
+    let members: Vec<&RoadPreset> = overviews.iter().collect();
+    let Some(at) = super::road_presets::picture_grid(ui, &members) else {
+        return;
+    };
+    let look = &made[at];
+    let template = stream.bed.texture;
+    let result = match look
+        .check()
+        .map_err(|e| e.0)
+        .and_then(|()| add_missing(editor, look.missing(&slot_table(editor)), template))
+    {
+        Ok(Added::Asked(n)) => {
+            wait_for(editor, Laying::WholeStream(look.clone()), template);
+            Ok(format!(
+                "{n} texture(s) asked for \"{}\": the stream is laid when the stage has them",
+                look.name
+            ))
+        }
+        Ok(Added::Now(_)) => {
+            lay_whole_now(editor, look).map(|()| format!("the stream is laid as \"{}\"", look.name))
+        }
+        Err(why) => Err(why),
+    };
+    match result {
+        Ok(done) => editor.message = done,
+        Err(why) => editor.refuse(format!("not changed: {why}")),
+    }
 }
 
 /// The stream's `part` made as `preset` says (its textures asked for first when the stage lacks them).

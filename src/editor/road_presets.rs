@@ -296,7 +296,7 @@ const EMPTY_CELL: [f32; 4] = [0.2, 0.2, 0.2, 1.0];
 
 /// The looks as rows: a strip of the look's pictures in order, its whole name beside it, wrapped to
 /// the panel's width. The one clicked, if any.
-fn picture_grid(ui: &Ui, presets: &[&RoadPreset]) -> Option<usize> {
+pub(super) fn picture_grid(ui: &Ui, presets: &[&RoadPreset]) -> Option<usize> {
     let size = ui.current_font_size();
     let side = size * CELL_EMS;
     let gap = size * GAP_EMS;
