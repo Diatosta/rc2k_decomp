@@ -1627,7 +1627,7 @@ mod tests {
             // Every face is a real one (no corner repeated, not flat on a line) and, with no bank,
             // the bank faces stand upright.
             let mut upright = 0;
-            for f in made.faces.iter().map(|f| f.to_bytes()) {
+            for f in made.faces.iter().map(AddedFace::to_bytes) {
                 for t in triangles(&after, &f) {
                     let flat = plan_area(&t) < 1.0e-9;
                     upright += usize::from(flat);
