@@ -15,8 +15,6 @@ use crate::math::portable;
 use serde::{Deserialize, Serialize};
 use std::ops::RangeInclusive;
 
-/// Millimetres in a metre.
-const MM: f64 = 1000.0;
 /// The headroom between the water and the road above it, in millimetres.
 pub const HEADROOMS: RangeInclusive<i32> = 600..=4000;
 /// The headroom a new bridge has, in millimetres.

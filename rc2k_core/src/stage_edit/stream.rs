@@ -547,13 +547,14 @@ fn lay_mouth(made: &mut Made, book: &mut Book<'_>, like: &FaceBytes, bridge: &Br
             .map_or(m.top, |p| f64::from(p[1]) / unit)
     };
     let mut at = |made: &mut Made, o: f64, y: f64| book.add(made, m.frame.place(o), y);
-    let arch_top = [at(made, -m.half, m.top), at(made, m.half, m.top)];
+    let top = m.top - UNDER_DECK;
+    let arch_top = [at(made, -m.half, top), at(made, m.half, top)];
     // A wing's upper outer corner is the ground's own where it is as high as the road, else above it.
     let mut wing_top = m.edges;
     for (k, sign) in [(0usize, -1.0), (1, 1.0)] {
         let ground = height_of(made, m.edges[k]);
-        if ground < m.top - FLUSH {
-            wing_top[k] = at(made, sign * m.reach, m.top);
+        if ground < top - FLUSH {
+            wing_top[k] = at(made, sign * m.reach, top);
         }
     }
     let _ = m.level;
@@ -602,6 +603,10 @@ fn lay_mouth(made: &mut Made, book: &mut Book<'_>, like: &FaceBytes, bridge: &Br
         m.edges[1],
     );
 }
+
+/// How far, in metres, what is laid under or against a deck lies below its surface, so that no face
+/// of the bridge shares the road's surface.
+const UNDER_DECK: f64 = 0.05;
 
 /// How far, in metres, the ground may lie below the road's surface at a wall's outer corner before the
 /// wall has a corner of its own there.
@@ -768,13 +773,21 @@ fn lay_run(
         rows.push(spots.map(|(p, y)| book.add(made, p, y)));
     }
     // The outer edges' points, with those where the ground bends between.
+    // Under the deck the outer edge lies a little below the road, so that no face of the channel
+    // lies in the road's surface.
     let outer: Vec<[Vec<u32>; 2]> = chains
         .iter()
-        .map(|sides| {
+        .enumerate()
+        .map(|(c, sides)| {
+            let ceiling = if deck.cell_under(c) {
+                deck.top[c].min(deck.top[c + 1]) - UNDER_DECK
+            } else {
+                f64::INFINITY
+            };
             [0, 1].map(|s| {
                 sides[s]
                     .iter()
-                    .map(|&(p, y)| book.add(made, p, y))
+                    .map(|&(p, y)| book.add(made, p, y.min(ceiling)))
                     .collect()
             })
         })
@@ -798,7 +811,9 @@ fn lay_run(
         let covered = deck.cell_under(c);
         let (wet_look, water, bed_look) = if covered {
             let shut = |look: Look| look.with_switches(switch::NO_DRIVE, 0);
-            (shut(wet_look), shut(water), shut(bed_look))
+            // The channel's sides under the road are the bridge's stone.
+            let sides = bridged.map_or(bed_look, |(_, b)| b.stone);
+            (shut(wet_look), shut(water), shut(sides))
         } else if deck.cell_blocked(c) {
             // Short of a mouth the channel is a wall: the car stops in it before the arch.
             let wall = |look: Look| look.with_switches(switch::SOLID_WALL, 0);
@@ -1492,11 +1507,16 @@ mod tests {
                 .collect();
             let high = ys.iter().copied().fold(f64::MIN, f64::max);
             let low = ys.iter().copied().fold(f64::MAX, f64::min);
+            // It stops just under the road's surface, so that no face of it is seen on the road.
             assert!(
-                (high - top).abs() < 0.01,
+                (high - (top - UNDER_DECK)).abs() < 0.01,
                 "the arch reaches the road: {high}"
             );
-            assert!(((high - low) - 1.5).abs() < 0.01, "headroom {}", high - low);
+            assert!(
+                ((high - low) - (1.5 - UNDER_DECK)).abs() < 0.01,
+                "headroom {}",
+                high - low
+            );
             let zs: Vec<f64> = corners
                 .iter()
                 .map(|p| f64::from(p[2]) / f64::from(UNIT))
@@ -1505,9 +1525,10 @@ mod tests {
                 - zs.iter().copied().fold(f64::MAX, f64::min);
             assert!((wide - 4.0).abs() < 0.01, "as wide as the water: {wide}");
         }
-        // Stone either side of each arch, none of it driven on.
+        // Stone either side of each arch and along the channel's sides under the road, none of it
+        // driven on.
         let stone: Vec<&AddedFace> = made.faces.iter().filter(|f| f.look.texture == 12).collect();
-        assert_eq!(stone.len(), 4);
+        assert!(stone.len() > 4, "{} stone faces", stone.len());
         assert!(
             stone
                 .iter()
