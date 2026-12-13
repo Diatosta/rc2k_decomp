@@ -408,6 +408,11 @@ fn segment_miss(stations: &[V2], k: usize, at: V2) -> f64 {
     length(sub(at, [a[0] + ab[0] * t, a[1] + ab[1] * t]))
 }
 
+/// How far, in metres, before a mouth the channel's ground is a wall to the car: the game's ground
+/// search finds the road above a car once its wheels are under the deck's edge, so the wall has to
+/// stand before that (the car stops in the channel, short of the arch).
+pub const STOP_ZONE: f64 = 3.0;
+
 /// How a deck and its approaches stand along a stretch of the stream.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Deck {
@@ -418,6 +423,9 @@ pub struct Deck {
     /// How far the water has dipped at each cross-section, 1 under the road and from the mouths
     /// outwards falling to 0 in `RAMP` metres.
     pub dip: Vec<f64>,
+    /// Whether the cell between cross-sections `c` and `c + 1` lies within `STOP_ZONE` metres of a
+    /// mouth, outside the road.
+    pub blocked: Vec<bool>,
 }
 
 impl Deck {
@@ -429,6 +437,7 @@ impl Deck {
             under: vec![false; n],
             top: centre.to_vec(),
             dip: vec![0.0; n],
+            blocked: vec![false; n.saturating_sub(1)],
         };
         for span in spans {
             let Span { from, to } = *span;
@@ -438,6 +447,13 @@ impl Deck {
                 (centre[from], centre[to])
             };
             let (w0, w1) = (ways[from], ways[to]);
+            for c in 0..n.saturating_sub(1) {
+                if (c < from && w0 - ways[c + 1] < STOP_ZONE)
+                    || (c >= to && ways[c] - w1 < STOP_ZONE)
+                {
+                    deck.blocked[c] = true;
+                }
+            }
             for i in 0..n {
                 let (top, d) = if i < from {
                     (top_in, ways[from] - ways[i])
@@ -460,6 +476,11 @@ impl Deck {
             }
         }
         deck
+    }
+
+    /// Whether the cell between cross-sections `c` and `c + 1` is a wall to the car (see `STOP_ZONE`).
+    pub fn cell_blocked(&self, c: usize) -> bool {
+        self.blocked[c]
     }
 
     /// Whether the cell between cross-sections `c` and `c + 1` is under the road.
@@ -521,6 +542,10 @@ mod tests {
         );
         assert!((8..=11).all(|i| deck.under[i] && deck.dip[i] == 1.0));
         assert!(deck.cell_under(9) && !deck.cell_under(7) && !deck.cell_under(11));
+        // The cells within 3 m of a mouth, outside the road, are walls: 2 m cells 6 and 7 before it,
+        // 11 and 12 after it (the cell touching the zone counts).
+        let blocked: Vec<usize> = (0..19).filter(|&c| deck.cell_blocked(c)).collect();
+        assert_eq!(blocked, vec![6, 7, 11, 12]);
         // Two metres out the dip is two thirds of the way back, RAMP out none.
         assert!((deck.dip[7] - (1.0 - 2.0 / RAMP)).abs() < 1.0e-12);
         assert_eq!(deck.dip[4], 0.0);

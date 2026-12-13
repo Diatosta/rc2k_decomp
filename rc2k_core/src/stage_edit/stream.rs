@@ -567,7 +567,7 @@ fn lay_mouth(made: &mut Made, book: &mut Book<'_>, like: &FaceBytes, bridge: &Br
         };
         let look = Look {
             kind: (look.kind & !7) | kind_order,
-            ..look.with_switches(switch::NO_DRIVE, 0)
+            ..look.with_switches(switch::NO_DRIVE | switch::SOLID_WALL, 0)
         };
         push_face(made, look, like, corners, [m.light; 4], false);
     };
@@ -794,6 +794,10 @@ fn lay_run(
         let (wet_look, water, bed_look) = if covered {
             let shut = |look: Look| look.with_switches(switch::NO_DRIVE, 0);
             (shut(wet_look), shut(water), shut(bed_look))
+        } else if deck.cell_blocked(c) {
+            // Short of a mouth the channel is a wall: the car stops in it before the arch.
+            let wall = |look: Look| look.with_switches(switch::SOLID_WALL, 0);
+            (wall(wet_look), wall(water), wall(bed_look))
         } else {
             (wet_look, water, bed_look)
         };
