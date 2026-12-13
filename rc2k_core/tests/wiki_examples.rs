@@ -26,6 +26,8 @@ use rc2k_core::mods::setting_values::Saved;
 use rc2k_core::mods::stage::StageDef;
 use rc2k_core::race::car_def::CarFile;
 use rc2k_core::stage_edit::edits::EditList;
+use rc2k_core::stage_edit::mod_presets::ModPresets;
+use rc2k_core::stage_edit::road_preset::RoadPresetFile;
 use rc2k_core::stage_edit::ui_scale::UiSettings;
 use rc2k_core::stage_edit::wall_preset::PresetFile;
 use rc2k_core::stage_edit::workspaces::Workspaces;
@@ -53,6 +55,14 @@ const KINDS: &[(&str, &str)] = &[
     (
         "wall_presets",
         "the stage editor's own wall presets, `var/rc2k_wall_presets.toml`",
+    ),
+    (
+        "road_presets",
+        "the stage editor's own road presets, `var/rc2k_road_presets.toml`",
+    ),
+    (
+        "mod_presets",
+        "the wall and road presets a mod ships, `presets.toml` in the mod",
     ),
     (
         "workspaces",
@@ -181,6 +191,10 @@ fn check(example: &Example, assets_of_page: &BTreeMap<String, Assets>) -> Result
         "values" => Saved::parse(text).map(drop),
         "records" => RecordsFile::parse(text).map(drop),
         "wall_presets" => PresetFile::parse(text).map(drop).map_err(|e| e.to_string()),
+        "road_presets" => RoadPresetFile::parse(text)
+            .map(drop)
+            .map_err(|e| e.to_string()),
+        "mod_presets" => ModPresets::parse(text).map(drop).map_err(|e| e.to_string()),
         "workspaces" => Workspaces::parse(text).map(drop).map_err(|e| e.to_string()),
         "editor_ui" => UiSettings::parse(text).map(drop).map_err(|e| e.to_string()),
         "toml" => text

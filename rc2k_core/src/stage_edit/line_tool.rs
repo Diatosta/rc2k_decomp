@@ -1698,14 +1698,11 @@ mod tests {
             .map(|b| b.preset)
             .find(|p| p.layers.iter().any(|l| l.columns.len() > 1))
             .expect("a preset with columns");
-        let mut table = vec![Slot {
-            kind: 0,
-            record: None,
-        }];
+        let mut table = vec![Slot::game(0)];
         for picture in preset.pictures() {
             table.push(Slot {
-                kind: picture.kind().unwrap(),
                 record: picture.record,
+                ..Slot::game(picture.kind().unwrap())
             });
         }
         let wall = preset.laid_on(plain(), &table).unwrap();

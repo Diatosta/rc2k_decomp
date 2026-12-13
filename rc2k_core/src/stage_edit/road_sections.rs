@@ -46,6 +46,95 @@ pub const DEFAULT_GROUND: i32 = 32_000;
 pub const KERBS: std::ops::RangeInclusive<i32> = 20..=400;
 pub const SIDEWALKS: std::ops::RangeInclusive<i32> = 500..=8000;
 
+/// The most pictures a road's run has (the road's own and those after it): enough for the longest
+/// repeating pattern the game's stages lay on a road (a dirt road's of five pictures) with room to
+/// spare, and small enough to keep a section's settings a few bytes.
+pub const MOST_RUN: usize = 8;
+
+/// The pictures of a road's run after the first (the road's own look has that), in order.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "Vec<u16>", into = "Vec<u16>")]
+pub struct RoadRun {
+    count: u8,
+    more: [u16; MOST_RUN - 1],
+}
+
+impl RoadRun {
+    /// The run that continues a road's own picture with `more` (at most `MOST_RUN - 1`).
+    pub fn new(more: &[u16]) -> Result<Self, String> {
+        if more.len() >= MOST_RUN {
+            return Err(format!(
+                "a road's run has {MOST_RUN} pictures at the most, the road's own and {} more",
+                MOST_RUN - 1
+            ));
+        }
+        let mut run = Self::default();
+        run.more[..more.len()].copy_from_slice(more);
+        run.count = more.len() as u8;
+        Ok(run)
+    }
+
+    /// The run of `textures` in order (the first is the road's own), as a first and the rest.
+    pub fn of_textures(textures: &[u16]) -> Result<(u16, Self), String> {
+        let Some((&first, more)) = textures.split_first() else {
+            return Err("a road's run has at least one picture".to_owned());
+        };
+        Ok((first, Self::new(more)?))
+    }
+
+    /// The run of the pictures after the first, and the first: the road's own look is the first.
+    pub fn of_textures_run(textures: &[u16]) -> (u16, RoadRun) {
+        Self::of_textures(textures).unwrap_or((0, Self::default()))
+    }
+
+    /// The pictures after the first.
+    pub fn more(&self) -> &[u16] {
+        &self.more[..usize::from(self.count)]
+    }
+
+    /// Whether the run has nothing after the road's own picture.
+    pub fn is_empty(&self) -> bool {
+        self.count == 0
+    }
+
+    /// The pictures of the run, `first` (the road's own) and those after it.
+    pub fn textures(&self, first: u16) -> Vec<u16> {
+        std::iter::once(first)
+            .chain(self.more().iter().copied())
+            .collect()
+    }
+
+    /// Picture `k` of the run, counted from `first` and round again after the last.
+    pub fn texture_at(&self, first: u16, k: usize) -> u16 {
+        match k % (usize::from(self.count) + 1) {
+            0 => first,
+            n => self.more[n - 1],
+        }
+    }
+
+    /// The run with each picture after the first changed by `f`.
+    pub fn map(mut self, mut f: impl FnMut(u16) -> u16) -> Self {
+        for t in &mut self.more[..usize::from(self.count)] {
+            *t = f(*t);
+        }
+        self
+    }
+}
+
+impl TryFrom<Vec<u16>> for RoadRun {
+    type Error = String;
+
+    fn try_from(more: Vec<u16>) -> Result<Self, String> {
+        Self::new(&more)
+    }
+}
+
+impl From<RoadRun> for Vec<u16> {
+    fn from(run: RoadRun) -> Self {
+        run.more().to_vec()
+    }
+}
+
 /// The sides of the road a sidewalk is on, as a driver along the road sees them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -167,6 +256,12 @@ impl Default for Sidewalks {
 pub struct RoadSection {
     pub road: Look,
     pub verge: Look,
+    /// The pictures laid one after another along the road after the road's own: the road's face
+    /// `k` from the section's start (counting the faces of the road only) has picture `k` of the
+    /// run (the road's own first, these after it), round again after the last. Empty: every face
+    /// has the road's own, as a section without a run always did.
+    #[serde(default, skip_serializing_if = "RoadRun::is_empty")]
+    pub run: RoadRun,
     pub half_width: i32,
     pub verge_width: i32,
     pub sidewalks: Sidewalks,
@@ -264,6 +359,7 @@ impl RoadSection {
         Self {
             road: road.road,
             verge: road.verge,
+            run: RoadRun::default(),
             half_width: road.half_width,
             verge_width: road.verge_width,
             sidewalks: Sidewalks::default(),
@@ -280,6 +376,11 @@ impl RoadSection {
             if look.texture == 0 {
                 return Some(format!("{label}: choose the {name}'s picture first"));
             }
+        }
+        if self.run.more().contains(&0) {
+            return Some(format!(
+                "{label}: choose every picture of the road's run first"
+            ));
         }
         if !super::road_line::HALF_WIDTHS.contains(&self.half_width) {
             return Some(format!(
@@ -390,6 +491,10 @@ pub struct SideCross {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cross {
     pub road: Look,
+    /// The pictures after the road's own that its faces take in turn, and the way the section they
+    /// are the run of starts at (the count of faces starts anew there).
+    pub run: RoadRun,
+    pub run_from: f64,
     pub verge: Look,
     pub half: f64,
     pub verge_width: f64,
@@ -599,6 +704,8 @@ impl Along {
         };
         Cross {
             road: now.road,
+            run: now.run,
+            run_from: ease_from,
             verge: now.verge,
             half: mix(
                 f64::from(before.half_width) / MM,
@@ -671,6 +778,7 @@ mod tests {
 
     fn town() -> RoadSection {
         RoadSection {
+            run: Default::default(),
             road: look(10),
             verge: look(11),
             half_width: 5000,
@@ -871,6 +979,7 @@ mod tests {
     #[test]
     fn sides_are_the_drivers() {
         let one = |sides| RoadSection {
+            run: Default::default(),
             sidewalks: Sidewalks {
                 sides,
                 ..town().sidewalks

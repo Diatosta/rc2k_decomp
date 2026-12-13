@@ -81,6 +81,7 @@ pub(super) fn section_bands(
     editor: &mut Editor,
     section: &RoadSection,
     ground_over: bool,
+    point: usize,
     set: SetSection,
 ) {
     use crate::editor::lines_over_ui::{Owner, Shown, band_rows};
@@ -101,7 +102,11 @@ pub(super) fn section_bands(
                 .strip()
                 .map_or(PictureTurn::default(), |strip| section.turns.of(strip)),
         };
-        if let Some(change) = band_rows(ui, editor, Owner::Section, band_of, shown) {
+        let change = band_rows(ui, editor, Owner::Section, band_of, shown);
+        if band_of == Band::Road {
+            crate::editor::road_presets::run_band(ui, editor, section, point);
+        }
+        if let Some(change) = change {
             set(editor, &|s| match change {
                 Change::Look(l) => match band_of {
                     Band::Road => s.road = l,
@@ -324,7 +329,7 @@ pub(in crate::editor) fn look_cell(
 }
 
 /// The picture of texture `texture` as a small square (an empty one when it has none to show).
-pub(super) fn look_thumb(ui: &Ui, editor: &Editor, texture: u16) {
+pub(in crate::editor) fn look_thumb(ui: &Ui, editor: &Editor, texture: u16) {
     let table = editor.texture_table();
     let side = ui.current_font_size() * 2.5;
     match crate::editor::browser::id_of_texture(editor, &table, texture)

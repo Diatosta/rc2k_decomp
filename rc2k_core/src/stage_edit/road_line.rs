@@ -2579,6 +2579,9 @@ pub(super) fn lay(
         layouts.push(layout);
     }
     let mut road_face: Vec<Option<usize>> = vec![None; n];
+    // The road's faces counted from the start of the section in force: the run's picture each takes.
+    let mut run_at = 0usize;
+    let mut run_from = None;
     for (i, &way) in along.iter().enumerate().take(n - 1) {
         if along[i + 1] == way {
             // The end of one stretch and the start of the next, at one place: no faces between.
@@ -2657,6 +2660,18 @@ pub(super) fn lay(
             if band == layout.road_band {
                 road_face[i] = Some(faces.len());
             }
+            let look = if band == layout.road_band {
+                if run_from != Some(cross[i].run_from) {
+                    run_from = Some(cross[i].run_from);
+                    run_at = 0;
+                }
+                // Only the picture changes: the turn and the rest are the section's.
+                let texture = cross[i].run.texture_at(look.texture, run_at);
+                run_at += 1;
+                Look { texture, ..look }
+            } else {
+                look
+            };
             // Under the water of a ford the wheels take the face as a wet surface.
             let look = if (wet[i] || wet[i + 1]) && layout.wet[band] {
                 look.with_switches(switch::WET, 0)
@@ -4450,6 +4465,7 @@ mod tests {
     /// kerb of 150 mm.
     fn town() -> RoadSection {
         RoadSection {
+            run: Default::default(),
             road: section_look(0x45),
             verge: section_look(0x51),
             half_width: 5000,
@@ -4890,6 +4906,171 @@ mod tests {
             s.sidewalks.kerb = 160;
         }
         assert_ne!(with.fingerprint(), kerbed.fingerprint());
+    }
+
+    /// A straight road with a section at its second point whose road runs through four pictures.
+    fn run_line(run: &[u16]) -> Line {
+        let mut l = line(&[(0, 0), (200, 0), (400, 0)]);
+        let (first, more) = super::super::road_sections::RoadRun::of_textures_run(run);
+        l.points[1].section = Some(RoadSection {
+            road: section_look(first),
+            run: more,
+            ..RoadSection::of_road(&settings())
+        });
+        l
+    }
+
+    /// The textures of the road's faces from the way `from` on, in order along the road.
+    fn road_run_of(made: &Built, from: f64) -> Vec<u16> {
+        let mut faces: Vec<(f64, u16)> = faces_of(made, Band::Road)
+            .iter()
+            .map(|f| {
+                let c = made.image.corners(f);
+                let x = c.iter().map(|p| f64::from(p[0])).sum::<f64>() / 4.0 / f64::from(UNIT);
+                (x, Look::of(f).texture)
+            })
+            .filter(|&(x, _)| x > from)
+            .collect();
+        faces.sort_by(|a, b| a.0.total_cmp(&b.0));
+        faces.into_iter().map(|(_, t)| t).collect()
+    }
+
+    #[test]
+    fn a_roads_run_lays_its_pictures_one_after_another_along_the_road_and_round_again() {
+        let run = [0x45, 0x46, 0x47, 0x48];
+        let made = built(&run_line(&run));
+        assert_eq!(course_problem(&made.image.pack()), None);
+        let along = road_run_of(&made, 200.0);
+        assert!(along.len() > 12, "{along:?}");
+        for (k, t) in along.iter().enumerate() {
+            assert_eq!(*t, run[k % 4], "face {k}: {along:?}");
+        }
+        // Before the section the road has the line's own picture, as it did.
+        assert!(road_run_of(&made, -1.0).iter().take(3).all(|&t| t == 0x44));
+        // The same line makes the same bytes every time.
+        assert_eq!(made.image.pack(), built(&run_line(&run)).image.pack());
+    }
+
+    #[test]
+    fn a_run_of_one_picture_is_the_road_as_it_was() {
+        let one = built(&run_line(&[0x45]));
+        let mut plain = line(&[(0, 0), (200, 0), (400, 0)]);
+        plain.points[1].section = Some(RoadSection {
+            road: section_look(0x45),
+            ..RoadSection::of_road(&settings())
+        });
+        assert_eq!(one.image.pack(), built(&plain).image.pack());
+    }
+
+    #[test]
+    fn a_new_section_starts_its_run_again_from_the_first_picture() {
+        let mut l = run_line(&[0x45, 0x46, 0x47]);
+        let (first, more) = super::super::road_sections::RoadRun::of_textures_run(&[0x61, 0x62]);
+        l.points[2].section = Some(RoadSection {
+            road: section_look(first),
+            run: more,
+            ..RoadSection::of_road(&settings())
+        });
+        let made = built(&l);
+        let tail = road_run_of(&made, 400.0 - 1.0e-3);
+        // Not the later section's start exactly (the last cut): the faces before it are the first
+        // section's, in its order.
+        let first_part: Vec<u16> = road_run_of(&made, 200.0)
+            .into_iter()
+            .take_while(|t| [0x45, 0x46, 0x47].contains(t))
+            .collect();
+        assert!(first_part.len() > 6, "{first_part:?} {tail:?}");
+        for (k, t) in first_part.iter().enumerate() {
+            assert_eq!(*t, [0x45, 0x46, 0x47][k % 3]);
+        }
+    }
+
+    #[test]
+    fn faces_picked_along_a_road_give_their_pictures_in_order_and_the_turn_that_meets_end_to_end() {
+        use super::super::road_picked::run_of_faces;
+        let run = [0x45, 0x46, 0x47, 0x48];
+        let made = built(&run_line(&run));
+        let mut road: Vec<(f64, u32)> = made
+            .bands
+            .iter()
+            .enumerate()
+            .filter(|&(_, &b)| b == Band::Road)
+            .map(|(k, _)| {
+                let c = made.image.corners(&made.image.faces[k]);
+                let x = c.iter().map(|p| f64::from(p[0])).sum::<f64>() / 4.0 / f64::from(UNIT);
+                (x, k as u32)
+            })
+            .filter(|&(x, _)| x > 230.0)
+            .collect();
+        road.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let row: Vec<u32> = road.iter().take(4).map(|&(_, k)| k).collect();
+        // Picked in any order, the faces are read along the road, from the end with the smaller x.
+        let shuffled = [row[2], row[0], row[3], row[1]];
+        let got = run_of_faces(&made.image, &shuffled, &|_| None).unwrap();
+        let first = Look::of(&made.image.faces[row[0] as usize]).texture;
+        let at = run.iter().position(|&t| t == first).unwrap();
+        let wanted: Vec<u16> = (0..4).map(|k| run[(at + k) % 4]).collect();
+        assert_eq!(got.textures, wanted);
+        assert_eq!(
+            got.order,
+            Look::of(&made.image.faces[row[0] as usize]).kind & 7
+        );
+        // With the route's ranks saying the other way, the row is read the other way.
+        let reversed = run_of_faces(&made.image, &row, &|f| {
+            Some(10 - row.iter().position(|&r| r == f).unwrap())
+        })
+        .unwrap();
+        assert_eq!(
+            reversed.textures,
+            wanted.iter().rev().copied().collect::<Vec<_>>()
+        );
+        // Two faces far apart are not one row, and nine are more than a run holds.
+        let far = [row[0], road[road.len() - 1].1];
+        assert!(
+            run_of_faces(&made.image, &far, &|_| None)
+                .unwrap_err()
+                .0
+                .contains("one row")
+        );
+        let many: Vec<u32> = road.iter().take(9).map(|&(_, k)| k).collect();
+        assert!(
+            run_of_faces(&made.image, &many, &|_| None)
+                .unwrap_err()
+                .0
+                .contains("at the most")
+        );
+        assert!(run_of_faces(&made.image, &[], &|_| None).is_err());
+    }
+
+    #[test]
+    fn a_run_is_kept_in_the_edit_lists_text_and_old_text_without_one_reads_as_before() {
+        let mut l = run_line(&[0x45, 0x46, 0x47]);
+        l.made_for = Some(l.fingerprint());
+        let text = toml::to_string(&super::super::lines::LineText::of(&l)).unwrap();
+        assert!(text.contains("run = [70, 71]"), "{text}");
+        let back: super::super::lines::LineText = toml::from_str(&text).unwrap();
+        assert_eq!(back.into_line(0..0).unwrap(), l);
+        let plain = run_line(&[0x45]);
+        let text = toml::to_string(&super::super::lines::LineText::of(&plain)).unwrap();
+        assert!(!text.contains("run"), "{text}");
+        // A run longer than the most is refused, with the reason.
+        let long = text.replace(
+            "[points.section]",
+            "[points.section]\nrun = [1,2,3,4,5,6,7,8]",
+        );
+        let refused = toml::from_str::<super::super::lines::LineText>(&long);
+        assert!(
+            refused.is_err_and(|e| e.to_string().contains("8 pictures at the most")),
+            "{long}"
+        );
+        // The run's pictures are all needed: a zero is a problem of the section.
+        let mut bad = run_line(&[0x45, 0x46]);
+        bad.points[1].section.as_mut().unwrap().run =
+            super::super::road_sections::RoadRun::new(&[0]).unwrap();
+        assert!(
+            build(&bad, &settings())
+                .is_err_and(|e| e.0.contains("every picture of the road's run"))
+        );
     }
 
     #[test]

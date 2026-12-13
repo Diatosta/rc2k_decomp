@@ -1132,6 +1132,41 @@ pub fn is_archive(mod_id: &str) -> bool {
         .is_some_and(|f| f.archive.is_some())
 }
 
+/// The ids of the mods in force, in order.
+#[cfg(debug_ui)]
+pub fn in_force_ids() -> Vec<String> {
+    state()
+        .as_ref()
+        .map_or_else(Vec::new, |s| s.in_force.clone())
+}
+
+/// The file `key` of mod `mod_id` (in force), within `most` bytes: `Ok(None)` when the mod has no
+/// such file. The editor reads what a mod ships for it this way (its presets).
+#[cfg(debug_ui)]
+pub fn own_file(mod_id: &str, key: &str, most: u64) -> Result<Option<Vec<u8>>, String> {
+    let place = {
+        let guard = state();
+        let s = guard.as_ref().ok_or("the mods are not read yet")?;
+        if !s.in_force.iter().any(|id| id == mod_id) {
+            return Err(format!("the mod {mod_id} is not switched on"));
+        }
+        own_place(
+            s.folders
+                .iter()
+                .find(|f| f.id == mod_id)
+                .ok_or_else(|| format!("no mod {mod_id}"))?,
+        )
+    };
+    match place.read(key) {
+        Ok(bytes) if bytes.len() as u64 > most => Err(format!(
+            "{key} of the mod {mod_id} is larger than {most} bytes"
+        )),
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(OwnError::NotThere) => Ok(None),
+        Err(OwnError::Failed(why)) => Err(why),
+    }
+}
+
 /// The course builder of mod `mod_id`, which must be in force. Refused, in words: the mod is not in
 /// force, has no course builder, or its module is not the file that was accepted.
 pub fn course_builder(mod_id: &str) -> Result<BuilderProgram, String> {

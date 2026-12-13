@@ -113,6 +113,7 @@ A **section** (`[line.points.section]`) starts at a point and sets, from there o
 | Key | Range | Default | Meaning |
 | --- | --- | --- | --- |
 | `road`, `verge` | a look | needed | The pictures from here on. |
+| `run` | a list of 0 to 7 texture numbers | none | More pictures for the road after `road`'s, laid one after another along the road (the road's face 1 from the section's start has `road`'s texture, face 2 the first of `run`, and so on, round again after the last). A line saved before the key existed has none, and a section with none lays `road`'s picture on every face as it always did. A longer list, or a 0 in it, refuses the file or the section. |
 | `half_width`, `verge_width` | as the road's | needed | The widths from here on. |
 | `sidewalks` | a table | needed | The sidewalks, below. |
 | `ground_right`, `ground_left` | 0 to 48 000 | needed | The ground beyond the verge on the driver's right and left (0: none; 32 000 is the usual). |
@@ -294,6 +295,7 @@ half_width = 4000
 verge_width = 4000
 ground_right = 32000
 ground_left = 32000
+run = [162, 163, 164]
 
 [line.points.section.road]
 kind = 4
