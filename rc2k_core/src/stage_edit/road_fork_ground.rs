@@ -10,7 +10,7 @@ use super::image::{CourseImage, is_drawn};
 use super::image::{Point, UNIT};
 use super::new_stage::HEIGHT;
 use super::road_junction::{Fork, HubPlan, Resolved, warned};
-use super::road_line::{Band, Prep, fixed_point};
+use super::road_line::{Band, Prep, V2, fixed_point};
 use super::road_rivals::Footprint;
 use super::surface::{DEFAULT_BLEND, Section, Surface, SurfaceRoad};
 use super::trouble::Warning;
@@ -129,9 +129,10 @@ pub(super) fn lay_on_surface(
     preps: &[Prep],
     feet: &[Footprint],
 ) -> Result<(), EditError> {
-    let mut roads: Vec<usize> = forks
+    let fork_roads: HashSet<usize> = forks.iter().flat_map(|f| [f.host, f.arm]).collect();
+    let mut roads: Vec<usize> = fork_roads
         .iter()
-        .flat_map(|f| [f.host, f.arm])
+        .copied()
         .chain(
             hubs.iter()
                 .flat_map(|h| h.refs.iter().map(|&(road, _)| road)),
@@ -149,11 +150,35 @@ pub(super) fn lay_on_surface(
         .filter(|f| f.band != Band::Ground)
         .flat_map(|f| f.corners)
         .collect();
+    // The ground the surface is laid under: all of a fork's roads' (the claims cut it everywhere
+    // near), and at a hub the ground within its reach (the roads' own strips go on as their
+    // cross-sections made them beyond: the surface knows one height at a place, so under a bridge
+    // or beside a road that passes over another it would be wrong).
+    let reaches: Vec<(V2, f64)> = hubs
+        .iter()
+        .map(|h| {
+            let far = h.hub.zones.iter().map(|z| z.far).fold(0.0, f64::max);
+            (h.hub.centre, far + HUB_GROUND_REACH)
+        })
+        .collect();
+    let near_hub = |id: u32| {
+        let at = plan(resolved.points[id as usize]);
+        reaches
+            .iter()
+            .any(|&(c, reach)| (at[0] - c[0]).powi(2) + (at[1] - c[1]).powi(2) <= reach * reach)
+    };
     let ground: HashSet<u32> = resolved
         .faces
         .iter()
-        .filter(|f| f.band == Band::Ground)
-        .flat_map(|f| f.corners)
+        .zip(&resolved.sources)
+        .filter(|(f, _)| f.band == Band::Ground)
+        .flat_map(|(f, source)| {
+            let of_fork = fork_roads.contains(&source.0);
+            f.corners
+                .into_iter()
+                .filter(|&id| of_fork || near_hub(id))
+                .collect::<Vec<_>>()
+        })
         .collect();
     // A corner that lies on the edge of another face (and is not one of its corners) is on that
     // edge afterwards too, so that the two faces have no gap between them; every other corner
@@ -163,6 +188,22 @@ pub(super) fn lay_on_surface(
     let mut lay: Vec<u32> = ground.difference(&hard).copied().collect();
     lay.sort_unstable();
     let mut on_edges: Vec<(u32, Edge, f64)> = Vec::new();
+    // (Where each corner is, to find the ground corners that lie at the same place as one moved.)
+    let place_key = |p: Point| (p[0].div_euclid(PLACE_STEP), p[2].div_euclid(PLACE_STEP));
+    let mut twins: HashMap<(i32, i32), Vec<u32>> = HashMap::new();
+    for face in resolved.faces.iter().filter(|f| f.band == Band::Ground) {
+        for id in face.corners {
+            if !hard.contains(&id) {
+                let ids = twins
+                    .entry(place_key(resolved.points[id as usize]))
+                    .or_default();
+                if !ids.contains(&id) {
+                    ids.push(id);
+                }
+            }
+        }
+    }
+    let moved = lay.clone();
     for id in lay {
         if let Some((edge, t)) = edge_under(&squares, &resolved.points, id) {
             on_edges.push((id, edge, t));
@@ -182,8 +223,28 @@ pub(super) fn lay_on_surface(
             resolved.points[id as usize][1] = (ya + (yb - ya) * t).round() as i32;
         }
     }
+    // A corner of another face at the place of one that moved (a face laid beyond the reach, or
+    // by another road, has its own corner there) moves with it, or a crack opens between them.
+    for id in moved {
+        let up = resolved.points[id as usize][1];
+        // (The twins were found at the places before anything moved: plan places do not change.)
+        let key = place_key(resolved.points[id as usize]);
+        for &twin in twins.get(&key).into_iter().flatten() {
+            if twin != id {
+                resolved.points[twin as usize][1] = up;
+            }
+        }
+    }
     Ok(())
 }
+
+/// The size of a cell the corners at one place are found in, in the course's units (a thousandth
+/// of a metre).
+const PLACE_STEP: i32 = UNIT / 1000;
+
+/// How far beyond a hub's far mouths its ground is looked after, in metres: the ground's own
+/// width and the corner's slant.
+const HUB_GROUND_REACH: f64 = 10.0;
 
 /// How far from where a fork leaves its road the gaps are looked for, in metres: the gore's
 /// ground and the side road's verge are within it (past it the side road's own free end is).
