@@ -2,6 +2,7 @@
 //! checklist): each setting's name (a string by the setting's value) in its place, the volume
 //! bars, the options' check marks.
 
+use crate::screens::page_spots::Spot;
 use crate::screens::screen::{BAR_HAS_NO_LENGTH, Bar, Buffer, Drawn, Screen};
 use crate::strings::format::{Pad, decimal};
 
@@ -203,7 +204,30 @@ pub enum PageCell {
     Text(Vec<u8>, i32, Tint),
     /// A flag or a car's picture: the number of the sprite (see `best_scores`).
     Sprite(u32, i32),
+    /// Figures drawn one character at a time in fixed columns, from `x` (see `figures_x`).
+    Figures(Vec<u8>, i32),
 }
+
+/// The fewest characters the game draws spaced out (a shorter run of figures is put right of blanks).
+const MIN_FIGURES: usize = 3;
+
+/// How far from the `x` it is given the game's spaced figures put their last character's place.
+const FIGURES_LAST: i32 = 0x32;
+
+/// `figures` as the game draws them spaced out: at least three characters, blanks before.
+pub fn figures_padded(figures: &str) -> String {
+    format!("{figures:>MIN_FIGURES$}")
+}
+
+/// The x to give the spaced figures so that their last character ends at `right` less the unit's
+/// width after them (`unit_width` 0: none), the last character `last_width` wide.
+pub fn figures_x(right: i32, last_width: i32, unit_width: i32) -> i32 {
+    let gap = if unit_width > 0 { FIGURES_GAP } else { 0 };
+    right - unit_width - gap - last_width - FIGURES_LAST
+}
+
+/// The space between spaced figures and the unit after them.
+const FIGURES_GAP: i32 = 6;
 
 /// A nationality's flag sprite and a car's, as the game's tables draw them.
 pub fn flag_sprite(nation: u32) -> u32 {
@@ -227,14 +251,15 @@ pub const GAUGE_WIDTH: i32 = 0x76;
 pub const TABLE_RIGHT: i32 = 0x2F0;
 pub const TABLE_GAP: i32 = 12;
 
-/// A program's page's lines, row `n` at the advanced page's row `n`.
+/// A program's page's lines, each at its row's spot (`spots[n]` for line `n`: the layout's places).
 pub fn program_page_lines<S: Screen<Font = Font, Work = Work>>(
     s: &mut S,
     lines: &[PageLine],
+    spots: &[Spot],
 ) -> Result<Drawn, S::Error> {
     let mut last = Drawn::default();
-    for (row, line) in lines.iter().enumerate() {
-        let y = 0xBE + 0x1B * row as i32;
+    for (line, spot) in lines.iter().zip(spots) {
+        let y = spot.y;
         match line {
             PageLine::Split {
                 left,
@@ -244,13 +269,15 @@ pub fn program_page_lines<S: Screen<Font = Font, Work = Work>>(
                 tick,
             } => {
                 let (font, left_x, right_x) = match (grey, marked) {
-                    (Some((l, r)), _) => (Font::Grey, SPLIT_LEFT_X + l, 0x1D1 + r),
-                    (None, true) => (Font::Marked, SPLIT_LEFT_X, 0x1D1),
-                    (None, false) => (Font::Value, SPLIT_LEFT_X, 0x1D1),
+                    (Some((l, r)), _) => (Font::Grey, spot.left + l, spot.value + r),
+                    (None, true) => (Font::Marked, spot.left, spot.value),
+                    (None, false) => (Font::Value, spot.left, spot.value),
                 };
                 last = s.line(font, left, left_x, y)?;
                 match tick {
-                    Some(on) => s.sprite(CROSS_SPRITE + u32::from(*on), 0x1D1, y + PICTURE_DROP)?,
+                    Some(on) => {
+                        s.sprite(CROSS_SPRITE + u32::from(*on), spot.value, y + PICTURE_DROP)?;
+                    }
                     None => last = s.line(font, right, right_x, y)?,
                 }
             }
@@ -267,27 +294,32 @@ pub fn program_page_lines<S: Screen<Font = Font, Work = Work>>(
                     (None, false) => Font::Value,
                 };
                 let (left_shift, number_shift) = grey.unwrap_or((0, 0));
-                s.line(font, label, SPLIT_LEFT_X + left_shift, y)?;
-                s.sprite(0x19, SLIDER_X + 1, y + SLIDER_DY)?;
+                s.line(font, label, spot.left + left_shift, y)?;
+                s.sprite(0x19, spot.value + 1, y + SLIDER_DY)?;
                 s.bar(Bar {
-                    x: SLIDER_X,
+                    x: spot.value,
                     y: y + SLIDER_DY,
                     width: 0x76,
                     fill_glyph: 0x18,
                     end_glyph: 0x87,
                     percent: i32::from(*percent),
                 })?;
-                last = s.line(font, number, SLIDER_X + 0x76 + SLIDER_GAP + number_shift, y)?;
+                last = s.line(
+                    font,
+                    number,
+                    spot.value + 0x76 + SLIDER_GAP + number_shift,
+                    y,
+                )?;
             }
             PageLine::Heading(text, width) => {
                 // The font centres its text on the x it is given.
-                last = s.line(Font::Title, text, SPLIT_LEFT_X + width / 2, y)?;
+                last = s.line(Font::Title, text, spot.left + width / 2, y)?;
             }
             PageLine::Gauge { label, percent } => {
-                s.line(Font::Value, label, SPLIT_LEFT_X, y)?;
-                s.sprite(0x19, GAUGE_X + 1, y + 0x0C)?;
+                s.line(Font::Value, label, spot.left, y)?;
+                s.sprite(0x19, spot.value + 1, y + 0x0C)?;
                 s.bar(Bar {
-                    x: GAUGE_X,
+                    x: spot.value,
                     y: y + 0x0C,
                     width: GAUGE_WIDTH,
                     fill_glyph: 0x18,
@@ -317,6 +349,7 @@ pub fn program_page_lines<S: Screen<Font = Font, Work = Work>>(
                             last = s.line(font, text, *x, y)?;
                         }
                         PageCell::Sprite(glyph, x) => s.sprite(*glyph, *x, y + PICTURE_DROP)?,
+                        PageCell::Figures(figures, x) => s.spaced(Font::Small, figures, *x, y)?,
                     }
                 }
             }
@@ -325,9 +358,8 @@ pub fn program_page_lines<S: Screen<Font = Font, Work = Work>>(
     Ok(last)
 }
 
-/// Where a slider's bar starts in a row (the value column), how long it is and how far under the
-/// row's text line it sits; the bar is the volume page's, so it looks as the game's own sliders do.
-const SLIDER_X: i32 = 0x1D1;
+/// How far under a row's text line a slider's bar sits (the bar is the volume page's, so it looks
+/// as the game's own sliders do).
 const SLIDER_DY: i32 = 0x02;
 /// The gap between the bar and the number beside it.
 const SLIDER_GAP: i32 = 0x0C;
@@ -356,15 +388,24 @@ pub fn advanced_notes_below<S: Screen<Font = Font, Work = Work>>(
     lines: &[Vec<u8>],
     rows: usize,
 ) -> Result<Drawn, S::Error> {
-    let mut last = Drawn::default();
     // Under the last row, which ends a little above the next row's place.
     let shift = if rows == 0 {
         0
     } else {
         0x1B * rows as i32 - 0x0E
     };
+    advanced_notes_at(s, lines, 0x170 + shift)
+}
+
+/// The notes' lines, the first at `y`.
+pub fn advanced_notes_at<S: Screen<Font = Font, Work = Work>>(
+    s: &mut S,
+    lines: &[Vec<u8>],
+    y: i32,
+) -> Result<Drawn, S::Error> {
+    let mut last = Drawn::default();
     for (n, text) in lines.iter().enumerate() {
-        last = s.line(Font::Small, text, 0x190, 0x170 + shift + 0x16 * n as i32)?;
+        last = s.line(Font::Small, text, 0x190, y + 0x16 * n as i32)?;
     }
     Ok(last)
 }
@@ -377,15 +418,16 @@ pub const PAGE_MOD_Y: i32 = 0x7A;
 /// The most pixels the title may take.
 pub const PAGE_TITLE_ROOM: i32 = 0x1E0;
 
-/// A program's page's title and the mod's line, each starting at its own x (the screen measures
-/// them to end at `PAGE_HEAD_RIGHT`).
+/// A program's page's title and the mod's line (at `by_y`), each starting at its own x (the screen
+/// measures them to end at `PAGE_HEAD_RIGHT`).
 pub fn page_head<S: Screen<Font = Font, Work = Work>>(
     s: &mut S,
     title: (&[u8], i32),
     by: (&[u8], i32),
+    by_y: i32,
 ) -> Result<Drawn, S::Error> {
     s.line(Font::Head, title.0, title.1, PAGE_TITLE_Y)?;
-    s.line(Font::Small, by.0, by.1, PAGE_MOD_Y)
+    s.line(Font::Small, by.0, by.1, by_y)
 }
 
 /// Where a program's page puts a yes or no question (it takes the rows' place): the question in
@@ -683,9 +725,48 @@ mod tests {
             self.0.push(format!("bar {} {}", b.y, b.percent));
             Ok(())
         }
+        fn spaced(&mut self, f: Font, b: &[u8], x: i32, y: i32) -> Result<(), Invalid> {
+            self.0.push(format!(
+                "spaced {f:?} {:?} {x:#x} {y:#x}",
+                String::from_utf8_lossy(b)
+            ));
+            Ok(())
+        }
         fn fatal(&mut self, _: u32, m: &'static str) -> Invalid {
             Invalid(m)
         }
+    }
+
+    #[test]
+    fn figures_end_at_the_right_edge_before_their_unit() {
+        // The last character's place is 0x32 on from the x the game is given.
+        assert_eq!(figures_x(0x2EB, 12, 0), 0x2EB - 12 - 0x32);
+        assert_eq!(
+            figures_x(0x2EB, 12, 40),
+            0x2EB - 40 - FIGURES_GAP - 12 - 0x32
+        );
+        assert_eq!(figures_padded("7"), "  7");
+        assert_eq!(figures_padded("1:02.31"), "1:02.31");
+    }
+
+    #[test]
+    fn a_figures_cell_is_drawn_spaced_in_the_small_font() {
+        let mut s = Record::default();
+        let line = PageLine::Cells {
+            cells: vec![PageCell::Figures(b"1:02.31".to_vec(), 0x100)],
+            head: false,
+            marked: false,
+        };
+        program_page_lines(
+            &mut s,
+            &[line],
+            &[crate::screens::page_spots::spot(
+                rc2k_program::page::PageLayout::Results,
+                1,
+            )],
+        )
+        .unwrap();
+        assert_eq!(s.0, ["spaced Small \"1:02.31\" 0x100 0xfe"]);
     }
 
     #[test]
@@ -709,6 +790,9 @@ mod tests {
                 line(slider_percent(0, 100, 70)),
                 line(slider_percent(0, 4, 1)),
             ],
+            &(0..3)
+                .map(|n| crate::screens::page_spots::spot(rc2k_program::page::PageLayout::List, n))
+                .collect::<Vec<_>>(),
         )
         .unwrap();
         // Rows 1 and 2 are 0x1B lines apart from 0xBE; the bar sits a little under the line.

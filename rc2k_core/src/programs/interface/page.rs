@@ -10,9 +10,10 @@ use rc2k_program::limits::{
     MAX_PAGE_TEXT_BYTES, MAX_PAGE_WIDGETS,
 };
 use rc2k_program::page::{
-    Column, ColumnKind, MAX_CAR_PICTURE, MAX_COLUMN_WEIGHT, MAX_ENTRY_CHARS, MAX_FLAG,
-    MAX_NUMBER_DECIMALS, MAX_PICTURE_ROWS, MAX_PICTURES, MAX_SLIDE_CAR, MAX_SLIDE_NUMBER,
-    MAX_TABLE_COLUMNS, MIN_PICTURE_ROWS, Page, PictureSource, TableRow, Widget,
+    Column, ColumnKind, FIGURE_CHARS, MAX_CAR_NUMBER, MAX_COLUMN_WEIGHT, MAX_ENTRY_CHARS,
+    MAX_FIGURES, MAX_FLAG, MAX_NUMBER_DECIMALS, MAX_PICTURE_ROWS, MAX_PICTURES, MAX_SLIDE_CAR,
+    MAX_SLIDE_NUMBER, MAX_TABLE_COLUMNS, MIN_PICTURE_ROWS, Page, PageLayout, PictureSource,
+    TableRow, Widget, split_figures,
 };
 use rc2k_program::tags::interface as tag;
 use std::collections::HashSet;
@@ -48,8 +49,7 @@ pub fn decode_page(bytes: &[u8]) -> Result<Page, Refusal> {
     let mut widgets = Vec::new();
     let mut tokens = HashSet::new();
     let mut items = 0;
-    let mut dividers = 0;
-    let mut backdrops = 0;
+    let mut once = Once::default();
     for record in block.records().filter(|r| r.tag != tag::OUT_PAGE_TITLE) {
         if widgets.len() == MAX_PAGE_WIDGETS {
             return Err(too_many("widgets", MAX_PAGE_WIDGETS));
@@ -60,16 +60,11 @@ pub fn decode_page(bytes: &[u8]) -> Result<Page, Refusal> {
         if !rec.ends(Widget::RECORD_VERSION) {
             return Err(malformed(record.tag));
         }
-        check_widget(
-            &widget,
-            &mut budget,
-            &mut tokens,
-            &mut items,
-            (&mut dividers, &mut backdrops),
-        )?;
+        check_widget(&widget, &mut budget, &mut tokens, &mut items, &mut once)?;
         widgets.push(widget);
     }
     check_states(&widgets)?;
+    check_layout(&widgets)?;
     let pictures = widgets
         .iter()
         .filter(|w| matches!(w, Widget::Picture { .. }))
@@ -119,12 +114,35 @@ fn check_states(widgets: &[Widget]) -> Result<(), Refusal> {
     Ok(())
 }
 
+/// A picture is laid over the list screen's rows: a page with another layout has none.
+fn check_layout(widgets: &[Widget]) -> Result<(), Refusal> {
+    let layout = widgets.iter().find_map(|w| match w {
+        Widget::Layout(layout) => Some(*layout),
+        _ => None,
+    });
+    let has_picture = widgets.iter().any(|w| matches!(w, Widget::Picture { .. }));
+    match layout {
+        Some(layout) if layout != PageLayout::List && has_picture => Err(Refusal::new(
+            "has a picture on a page whose layout is not the list's".to_owned(),
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// How many of the widgets a page may have only one of it holds so far.
+#[derive(Default)]
+struct Once {
+    dividers: usize,
+    backdrops: usize,
+    layouts: usize,
+}
+
 fn check_widget(
     widget: &Widget,
     budget: &mut TextBudget,
     tokens: &mut HashSet<u32>,
     items: &mut usize,
-    (dividers, backdrops): (&mut usize, &mut usize),
+    once: &mut Once,
 ) -> Result<(), Refusal> {
     let mut token = |token: u32| -> Result<(), Refusal> {
         if tokens.insert(token) {
@@ -255,16 +273,22 @@ fn check_widget(
             check_picture(source)?;
         }
         Widget::Backdrop(_) => {
-            if *backdrops > 0 {
+            if once.backdrops > 0 {
                 return Err(Refusal::new("has two backdrops".to_owned()));
             }
-            *backdrops += 1;
+            once.backdrops += 1;
+        }
+        Widget::Layout(_) => {
+            if once.layouts > 0 {
+                return Err(Refusal::new("has two layouts".to_owned()));
+            }
+            once.layouts += 1;
         }
         Widget::Divider => {
-            if *dividers > 0 {
+            if once.dividers > 0 {
                 return Err(Refusal::new("has two dividers".to_owned()));
             }
-            *dividers += 1;
+            once.dividers += 1;
         }
         Widget::Button { token: t, label } => {
             token(*t)?;
@@ -366,8 +390,20 @@ fn check_table(
             budget.label("table cell", cell, true)?;
             let last = match column.kind {
                 ColumnKind::Text => continue,
+                ColumnKind::Figures => {
+                    let (figures, _) = split_figures(cell);
+                    let fine = (1..=MAX_FIGURES).contains(&figures.chars().count())
+                        && figures.chars().all(|c| FIGURE_CHARS.contains(c));
+                    if !fine {
+                        return Err(Refusal::new(format!(
+                            "has the table cell {cell:?} where figures of up to {MAX_FIGURES} \
+                             digits and \"{FIGURE_CHARS}\" signs are needed"
+                        )));
+                    }
+                    continue;
+                }
                 ColumnKind::Flag => MAX_FLAG,
-                ColumnKind::Car => MAX_CAR_PICTURE,
+                ColumnKind::Car => MAX_CAR_NUMBER,
             };
             if !cell.parse::<u32>().is_ok_and(|n| n <= last) {
                 return Err(Refusal::new(format!(
@@ -512,6 +548,28 @@ mod tests {
             selected: 0,
         };
         assert!(decode_page(&bytes(&page(vec![options]))).is_err());
+    }
+
+    #[test]
+    fn a_picture_is_refused_on_a_page_that_is_not_laid_as_a_list() {
+        let picture = Widget::Picture {
+            source: PictureSource::Own("programs/a.png".into()),
+            rows: 4,
+        };
+        let on = |layout| page(vec![Widget::Layout(layout), picture.clone()]);
+        assert!(decode_page(&bytes(&on(PageLayout::Columns))).is_err());
+        assert!(decode_page(&bytes(&on(PageLayout::List))).is_ok());
+    }
+
+    #[test]
+    fn one_layout_passes_and_a_second_is_refused() {
+        let one = page(vec![Widget::Layout(PageLayout::Results)]);
+        assert_eq!(decode_page(&bytes(&one)).unwrap(), one);
+        let two = page(vec![
+            Widget::Layout(PageLayout::Results),
+            Widget::Layout(PageLayout::Columns),
+        ]);
+        assert!(decode_page(&bytes(&two)).is_err());
     }
 
     #[test]
@@ -750,7 +808,7 @@ mod tests {
     }
 
     #[test]
-    fn picture_columns_hold_numbers_the_game_has() {
+    fn picture_columns_hold_numbers_in_their_ranges() {
         let table = |kind, cell: &str| Widget::Table {
             columns: vec![Column {
                 kind,
@@ -769,10 +827,19 @@ mod tests {
         assert!(ok(ColumnKind::Flag, "39"));
         assert!(!ok(ColumnKind::Flag, "40"));
         assert!(ok(ColumnKind::Car, "33"));
-        assert!(!ok(ColumnKind::Car, "34"));
+        // A car the mods in force added: the host checks it is in force.
+        assert!(ok(ColumnKind::Car, "255"));
+        assert!(!ok(ColumnKind::Car, "256"));
         assert!(!ok(ColumnKind::Car, "Ford"));
         assert!(!ok(ColumnKind::Flag, "-1"));
         assert!(ok(ColumnKind::Text, "Ford"));
+        // Figures: digits and the time's signs, then a unit.
+        assert!(ok(ColumnKind::Figures, "1:02.31"));
+        assert!(ok(ColumnKind::Figures, "143 km/h"));
+        assert!(!ok(ColumnKind::Figures, ""));
+        assert!(!ok(ColumnKind::Figures, "fast"));
+        assert!(!ok(ColumnKind::Figures, "1234567890123"));
+        assert!(!ok(ColumnKind::Figures, " km/h"));
     }
 
     #[test]

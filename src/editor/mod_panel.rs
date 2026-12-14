@@ -156,6 +156,10 @@ fn widget_ui(ui: &Ui, widget: &Widget) -> Option<(u32, PageValue)> {
                 .then_some((*token, PageValue::Int(now)))
         }
         Widget::Divider => None,
+        Widget::Layout(layout) => {
+            ui.text(format!("[layout {layout:?}]"));
+            None
+        }
         Widget::Backdrop(style) => {
             ui.text(format!("[backdrop {style:?}]"));
             None

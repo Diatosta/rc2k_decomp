@@ -465,6 +465,7 @@ A program makes its pages when the game asks (`page.build`, given the page's num
 | `Picture` | `source`, `rows` (2 to 8): a picture laid over that many rows of the page; `source` is `Own(file)`, a PNG of the mod's own `programs/` folder (`programs/car.png`), or `Slide { car, number }`, picture `number` (1 to 99) of car `car` (0 to 23) of the game's car slideshow, or `Stage { place, country }`, the picture the stage page lays for a stage (`place`: a game stage's course number, 41 to 26 as the stage records give them, or a mod's stage from 1000 on): a stage of the game its route map, a mod's stage its own menu picture or else its base stage's route map, with `country` the game's map of the country under it as the stage page shows it |
 | `Divider` | no fields: ends the page's header (at most one to a page) |
 | `Backdrop` | `style` (`Panel` or `Frame`; at most one to a page, no row): puts one of the game's see-through blue backdrops behind the page, tinted into the page's background so the page's pictures lie over it. `Panel`: the whole page but the middle of the bottom bar, as the service area's and results pages have it; `Frame`: the two-column pages' top bar, side bars, bottom bar and middle rule |
+| `Layout` | `layout` (`List`, `Results` or `Columns`; at most one to a page, no row): how the rows are laid on the screen. `List` is the default, the mods' own list screen. `Results` sets the rows as the game's results and standings pages do (the first row, a table's head, at the heads' place, a row each 23 pixels, a table running from the left margin to the right, the `Panel` backdrop behind unless the page names one). `Columns` sets the screen's ten rows in two columns as the game's two-column pages do (the first five down the left column, the rest down the right, a rule under each row, the `Frame` backdrop behind unless the page names one, the mod's name in the top corner). A page with a `Picture` has the `List` layout (a picture lies over the list's rows: another layout with one is refused) |
 | `Fact` | `label`, `value`: a line that cannot be changed |
 | `Heading` | a line of text in the game's heading style, over the rows that follow |
 | `Gauge` | `label`, `value`, `max`: a bar, filled to `value` of `max`, that cannot be changed |
@@ -484,9 +485,15 @@ switch as the options checklist's tick or cross instead of "on" and "off", and a
 under the rows while the row is the one chosen. A choice's arrows are the page's own setting marker, drawn on every
 choice, switch and number row.
 
-A column's `kind` is `Text`, `Flag` or `Car`: in a `Flag` column each cell is a nationality's number in decimal (0 to 39) and in a
-`Car` column a car's number (0 to 33), and the game draws the flag or the car's picture the way its own tables do (a program that
-needs a car's number asks for the car's record; a cell that is not a number in range makes the page refused).
+A column's `kind` is `Text`, `Flag`, `Car` or `Figures`: in a `Flag` column each cell is a nationality's number in decimal (0 to 39) and in a
+`Car` column a car's number (0 to 255: the game's cars are 0 to 33, then come the cars the mods in force add, in the order the
+car list has them), and the game draws the flag or the car's picture the way its own tables do (for a car that a mod added, the small
+picture its `[pictures] results` gave, else its model's). A cell that is not a number in range makes the page refused when it is built,
+and a page that names a car that is not in force (a number the car list does not reach) is refused when it is shown, with that reason.
+A `Figures` cell is the figures of a time or a speed (1 to 12 of the digits and `: . , -`) and, after a space, a unit
+(`1:02.31`, `143 km/h`): the game draws the figures one character at a time in fixed columns, as it draws the speeds and times of its
+results pages, so that the figures of every row line up, with the unit after them in the table's font; the column always ends its
+cells (and its head) at its right edge, and a run of figures shorter than three is put right of blanks as the game does.
 A column's `colour` is `Plain` (the tables' usual text), `Own` (the colour of the player's own row) or `Grey` (the grey of
 a row that cannot be used); the texts of a highlighted row are always in the own-row colour, and the head is not
 coloured.

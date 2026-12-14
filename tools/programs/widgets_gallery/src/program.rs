@@ -6,7 +6,7 @@ use rc2k_program::event::Event;
 use rc2k_program::guest::Failure;
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, Order, Place, Visibility};
 use rc2k_program::page::{
-    Backdrop, Column, ColumnColour, ColumnKind, ListItem, Page, PageBuildIn, PageEventIn, PageValue, PictureSource,
+    Backdrop, Column, ColumnColour, ColumnKind, ListItem, Page, PageBuildIn, PageEventIn, PageLayout, PageValue, PictureSource,
     TableRow, Widget,
 };
 use rc2k_program::registration::{InitOut, Param, Registration};
@@ -18,6 +18,8 @@ const BUILD: u32 = 3;
 const EVENT: u32 = 4;
 const PICTURES_PAGE: u32 = 2;
 const STAGES_PAGE: u32 = 3;
+const RESULTS_PAGE: u32 = 4;
+const COLUMNS_PAGE: u32 = 5;
 const ENTRY_KEY: &str = "gallery";
 
 const TOGGLE: u32 = 1;
@@ -28,7 +30,10 @@ const NAME: u32 = 5;
 const RESET: u32 = 6;
 const PICTURES: u32 = 7;
 const STAGES: u32 = 8;
-const LIST: u32 = 10;
+const SLIDER: u32 = 50;
+const RESULTS: u32 = 9;
+const COLUMNS: u32 = 10;
+const LIST: u32 = 20;
 const TABLE: u32 = 100;
 
 thread_local! {
@@ -186,6 +191,14 @@ fn page() -> Page {
                 token: STAGES,
                 label: "text:stages".to_owned(),
             },
+            Widget::Button {
+                token: RESULTS,
+                label: "text:results".to_owned(),
+            },
+            Widget::Button {
+                token: COLUMNS,
+                label: "text:columns".to_owned(),
+            },
             Widget::State {
                 token: TOGGLE,
                 enabled: true,
@@ -258,6 +271,97 @@ fn stages_page() -> Page {
     }
 }
 
+/// The fourth page: a table laid out as the game's results pages set theirs.
+fn results_page() -> Page {
+    Page {
+        title: "text:results".to_owned(),
+        widgets: vec![
+            Widget::Layout(PageLayout::Results),
+            Widget::Table {
+                columns: vec![
+                    column("text:c_pos", 2, false, ColumnKind::Text),
+                    column("", 1, false, ColumnKind::Flag),
+                    column("text:c_name", 4, false, ColumnKind::Text),
+                    column("", 2, false, ColumnKind::Car),
+                    column("text:c_time", 3, true, ColumnKind::Figures),
+                    column("text:c_speed", 3, true, ColumnKind::Figures),
+                ],
+                rows: [
+                    ("Makinen", 2, "1:02.31", "143 km/h"),
+                    ("Player", 5, "1:03.58", "138 km/h"),
+                    ("Sainz", 7, "1:04.07", "137 km/h"),
+                    ("Auriol", 3, "1:04.52", "136 km/h"),
+                    ("Kankkunen", 9, "1:05.10", "132 km/h"),
+                    ("Burns", 1, "1:05.99", "131 km/h"),
+                    ("Delecour", 4, "1:06.40", "129 km/h"),
+                    ("Gronholm", 6, "1:07.02", "127 km/h"),
+                    ("Rovanpera", 8, "10:07.77", "98 km/h"),
+                ]
+                .iter()
+                .enumerate()
+                .map(|(n, (name, car, time, speed))| TableRow {
+                    cells: vec![
+                        (n + 1).to_string(),
+                        (n as u32 % 5).to_string(),
+                        (*name).to_owned(),
+                        car.to_string(),
+                        (*time).to_owned(),
+                        (*speed).to_owned(),
+                    ],
+                    highlight: n == 1,
+                    token: 0,
+                })
+                .collect(),
+            },
+        ],
+    }
+}
+
+/// The fifth page: the rows in two columns, as the game's two-column pages have them.
+fn columns_page() -> Page {
+    let fact = |label: &str, value: &str| Widget::Fact {
+        label: label.to_owned(),
+        value: value.to_owned(),
+    };
+    Page {
+        title: "text:columns".to_owned(),
+        widgets: vec![
+            Widget::Layout(PageLayout::Columns),
+            fact("Stage", "Wales 3"),
+            fact("Weather", "Dry"),
+            fact("Surface", "Gravel"),
+            fact("Laps", &LAPS.get().to_string()),
+            fact("Damage", "Full"),
+            Widget::Toggle {
+                token: TOGGLE,
+                label: "text:toggle".to_owned(),
+                on: ON.get(),
+            },
+            Widget::Number {
+                token: NUMBER,
+                label: "text:laps".to_owned(),
+                min: 1,
+                max: 9,
+                step: 1,
+                value: LAPS.get(),
+                decimals: 0,
+            },
+            Widget::Slider {
+                token: SLIDER,
+                label: "text:damage".to_owned(),
+                min: 0,
+                max: 100,
+                step: 10,
+                value: 40,
+            },
+            Widget::Button {
+                token: BUTTON,
+                label: "text:button".to_owned(),
+            },
+        ],
+    }
+}
+
 fn build(input: &[u8]) -> Result<Vec<u8>, Failure> {
     let asked = PageBuildIn::parse(input)
         .ok_or_else(|| Failure("the page.build input does not read".into()))?;
@@ -265,6 +369,8 @@ fn build(input: &[u8]) -> Result<Vec<u8>, Failure> {
     let shown = match asked.page {
         PICTURES_PAGE => pictures_page(),
         STAGES_PAGE => stages_page(),
+        RESULTS_PAGE => results_page(),
+        COLUMNS_PAGE => columns_page(),
         _ => page(),
     };
     shown
@@ -289,6 +395,16 @@ fn event(input: &[u8]) -> Result<Vec<u8>, Failure> {
         }
         (STAGES, PageValue::None) => {
             return Action::OpenPage(STAGES_PAGE)
+                .block()
+                .map_err(|e| blocked("the action does not fit a block", e));
+        }
+        (RESULTS, PageValue::None) => {
+            return Action::OpenPage(RESULTS_PAGE)
+                .block()
+                .map_err(|e| blocked("the action does not fit a block", e));
+        }
+        (COLUMNS, PageValue::None) => {
+            return Action::OpenPage(COLUMNS_PAGE)
                 .block()
                 .map_err(|e| blocked("the action does not fit a block", e));
         }

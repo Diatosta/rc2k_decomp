@@ -125,6 +125,44 @@ pub enum Widget {
     /// Puts one of the game's see-through backdrops behind the page's text (at most one to a page);
     /// it shows nothing else and is no row.
     Backdrop(Backdrop),
+    /// Picks how the page's rows are laid on the screen (at most one to a page); it shows nothing
+    /// itself and is no row.
+    Layout(PageLayout),
+}
+
+/// How a page's rows are laid out on the screen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PageLayout {
+    /// One list down the screen, as the mods' own list screen has it.
+    #[default]
+    List,
+    /// As the game's results and standings pages set their rows: closer rows lower on the screen,
+    /// a table's columns from the left margin to the right (the see-through panel behind it,
+    /// unless the page names a backdrop).
+    Results,
+    /// As the game's two-column pages: the screen's rows in two columns side by side, the first
+    /// half down the left column and the rest down the right, under a rule each (the two-column
+    /// frame behind them, unless the page names a backdrop).
+    Columns,
+}
+
+impl PageLayout {
+    fn code(self) -> u8 {
+        match self {
+            PageLayout::List => 0,
+            PageLayout::Results => 1,
+            PageLayout::Columns => 2,
+        }
+    }
+
+    fn from_code(code: u8) -> Option<PageLayout> {
+        match code {
+            0 => Some(PageLayout::List),
+            1 => Some(PageLayout::Results),
+            2 => Some(PageLayout::Columns),
+            _ => None,
+        }
+    }
 }
 
 /// The see-through backdrops of the game's own pages that a program's page may have.
@@ -201,9 +239,16 @@ pub enum ColumnKind {
     /// A nationality's flag: the cell is its number in decimal (0 to `MAX_FLAG`), drawn as the game's
     /// tables draw it.
     Flag,
-    /// A car's picture: the cell is the car's number in decimal (0 to `MAX_CAR_PICTURE`), drawn as the
-    /// game's tables draw it.
+    /// A car's picture: the cell is the car's number in decimal (0 to `MAX_CAR_NUMBER`; the game's
+    /// cars 0 to 33, then the cars the mods in force add, a car with no number refuses the page),
+    /// drawn as the game's tables draw it: the small picture a mod's car gave for the results rows,
+    /// else its model's.
     Car,
+    /// Figures the game draws one character at a time in fixed columns, as its results pages draw
+    /// their times and speeds: the cell is the figures (digits and `:` `.` `,` `-`, 1 to
+    /// `MAX_FIGURES` of them), then, after a space, a unit drawn after them in the row's font
+    /// (`1:02.31`, `143 km/h`). A column of figures ends its cells at its right edge.
+    Figures,
 }
 
 impl ColumnKind {
@@ -212,6 +257,7 @@ impl ColumnKind {
             ColumnKind::Text => 0,
             ColumnKind::Flag => 1,
             ColumnKind::Car => 2,
+            ColumnKind::Figures => 3,
         }
     }
 
@@ -220,6 +266,7 @@ impl ColumnKind {
             0 => ColumnKind::Text,
             1 => ColumnKind::Flag,
             2 => ColumnKind::Car,
+            3 => ColumnKind::Figures,
             _ => return None,
         })
     }
@@ -257,9 +304,11 @@ impl ColumnColour {
     }
 }
 
-/// The last flag and the last car picture the game has.
+/// The last flag the game has and the last car number a page may name (the game has cars 0 to 33;
+/// the mods in force add more, and a page naming a car that is not in force is refused when it
+/// is shown).
 pub const MAX_FLAG: u32 = 39;
-pub const MAX_CAR_PICTURE: u32 = 33;
+pub const MAX_CAR_NUMBER: u32 = 255;
 
 /// A table's column: its head, its share of the width and whether its cells end at the right.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -284,6 +333,19 @@ pub struct TableRow {
 /// The most columns a table has, and the most a column's weight.
 pub const MAX_TABLE_COLUMNS: usize = 6;
 pub const MAX_COLUMN_WEIGHT: u8 = 8;
+/// The most figures a `Figures` cell has (before its unit).
+pub const MAX_FIGURES: usize = 12;
+/// The characters the figures are made of.
+pub const FIGURE_CHARS: &str = "0123456789:.,-";
+
+/// A `Figures` cell cut into its figures and its unit (the text after the first space, which may
+/// be none).
+pub fn split_figures(cell: &str) -> (&str, &str) {
+    match cell.split_once(' ') {
+        Some((figures, unit)) => (figures, unit.trim_start()),
+        None => (cell, ""),
+    }
+}
 
 /// The most characters a text entry holds (the game's names hold 24).
 pub const MAX_ENTRY_CHARS: u8 = 24;
@@ -334,6 +396,7 @@ impl Widget {
             Widget::Ask { .. } => tag::OUT_WIDGET_ASK,
             Widget::Picture { .. } => tag::OUT_WIDGET_PICTURE,
             Widget::Backdrop(_) => tag::OUT_WIDGET_BACKDROP,
+            Widget::Layout(_) => tag::OUT_WIDGET_LAYOUT,
         }
     }
 
@@ -448,6 +511,9 @@ impl Widget {
             Widget::Divider => {}
             Widget::Backdrop(style) => {
                 out.u8(style.code());
+            }
+            Widget::Layout(layout) => {
+                out.u8(layout.code());
             }
             Widget::Entry {
                 token,
@@ -605,6 +671,7 @@ impl Widget {
             }
             tag::OUT_WIDGET_DIVIDER => Widget::Divider,
             tag::OUT_WIDGET_BACKDROP => Widget::Backdrop(Backdrop::from_code(f.u8()?)?),
+            tag::OUT_WIDGET_LAYOUT => Widget::Layout(PageLayout::from_code(f.u8()?)?),
             tag::OUT_WIDGET_ENTRY => Widget::Entry {
                 token: f.u32()?,
                 label: String::from(f.text()?),
@@ -728,6 +795,15 @@ impl PageEventIn {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    #[test]
+    fn figures_split_into_the_figures_and_their_unit() {
+        use super::split_figures;
+        assert_eq!(split_figures("1:02.31"), ("1:02.31", ""));
+        assert_eq!(split_figures("143 km/h"), ("143", "km/h"));
+        assert_eq!(split_figures("7  laps"), ("7", "laps"));
+        assert_eq!(split_figures(""), ("", ""));
+    }
+
     use super::*;
     use crate::wire::Rec;
     use alloc::vec;
@@ -770,6 +846,7 @@ pub(crate) mod tests {
             },
             Widget::Divider,
             Widget::Backdrop(Backdrop::Frame),
+            Widget::Layout(PageLayout::Columns),
             Widget::Ask {
                 token: 11,
                 label: "Reset".into(),

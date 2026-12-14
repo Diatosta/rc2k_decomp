@@ -16,15 +16,14 @@ use rc2k_core::options::advanced::{
     shorten_to_width, shorten_words_to_width, wrap_note,
 };
 use rc2k_core::screens::menus::Behind;
+use rc2k_core::screens::page_spots::{Spot, mod_line_y, notes_y, spot};
 use rc2k_core::screens::settings_pages::{
-    GAUGE_X, SPLIT_LEFT_CHARS, SPLIT_LEFT_X, TABLE_GAP, TABLE_RIGHT,
+    PageCell, PageLine, Tint, car_sprite, figures_padded, figures_x, flag_sprite, slider_percent,
 };
-use rc2k_core::screens::settings_pages::{
-    PageCell, PageLine, Tint, car_sprite, flag_sprite, slider_percent,
-};
+use rc2k_core::screens::settings_pages::{SPLIT_LEFT_CHARS, TABLE_GAP};
 use rc2k_core::strings::format::{Pad, decimal};
 use rc2k_core::strings::own::id;
-use rc2k_program::page::{ColumnColour, ColumnKind};
+use rc2k_program::page::{ColumnColour, ColumnKind, PageLayout, split_figures};
 
 /// What the menu's table gives the "apply" button behind its text.
 const APPLY_BEHIND: Behind = Behind::RightButton;
@@ -510,7 +509,7 @@ fn draw_program_page(
     use crate::screens::game_screen::SettingsScreen;
     use rc2k_core::programs::interface::page_rows::{Act, Row};
     use rc2k_core::screens::settings_pages::{
-        PAGE_HEAD_RIGHT, PAGE_TITLE_ROOM, advanced_notes_below, page_head, program_page_lines,
+        PAGE_HEAD_RIGHT, PAGE_TITLE_ROOM, advanced_notes_at, page_head, program_page_lines,
     };
     let own = |n: u32| own_text(o.strings, n);
     // A question takes the rows' place while it is asked.
@@ -539,10 +538,13 @@ fn draw_program_page(
                 | Act::Ask { .. },
             ) => ItemSprite::Sprite(SETTING_SPRITE),
         };
+        // The caret goes where the layout puts the row (the table's place is the list's).
+        let here = spot(view.layout, slot);
         let item = crate::menu::item_at::item_at(o.menus, 2 + slot as u32)?;
         item.update(|item| {
             item.sprites = sprite;
-            item.sprite_x = Some(MENU_CARET_X);
+            item.sprite_x = Some(here.caret as u32);
+            item.raised = (spot(PageLayout::List, slot).y - here.y) as u32;
         });
     }
     set_apply_button(o, false, id::APPLY)?;
@@ -550,9 +552,13 @@ fn draw_program_page(
     let mut measure = |font: crate::gfx::typefaces::FontId, bytes: &[u8]| -> i32 {
         crate::text::measure_text::text_width(font, bytes, canvas)
     };
+    let spots: Vec<Spot> = (0..shown_rows.len())
+        .map(|slot| spot(view.layout, slot))
+        .collect();
     let lines: Vec<PageLine> = shown_rows
         .iter()
-        .map(|row| page_line(row, &own, &mut measure))
+        .zip(&spots)
+        .map(|(row, spot)| page_line(row, spot, &own, &mut measure))
         .collect();
     // The title, as long as its room, and the mod's line, each ending at the screen's right margin.
     let mut head = |font: crate::gfx::typefaces::FontId, text: &str, room: i32| -> (Vec<u8>, i32) {
@@ -594,7 +600,6 @@ fn draw_program_page(
         Some(help) if !help.is_empty() => vec![crate::files::ansi_bytes(help)],
         _ => vec![own(id::PAGE_HELP)],
     };
-    let under = shown_rows.len().saturating_sub(NOTES_BASE_ROWS);
     let since_key = o
         .system
         .clocks()
@@ -624,8 +629,13 @@ fn draw_program_page(
         (question, answer, widths)
     });
     let mut screen = SettingsScreen::new(canvas, o);
-    page_head(&mut screen, (&title.0, title.1), (&by.0, by.1))?;
-    program_page_lines(&mut screen, &lines)?;
+    page_head(
+        &mut screen,
+        (&title.0, title.1),
+        (&by.0, by.1),
+        mod_line_y(view.layout),
+    )?;
+    program_page_lines(&mut screen, &lines, &spots)?;
     if let Some((question, answer, (question_width, answer_width))) = &asked {
         rc2k_core::screens::settings_pages::program_page_question(
             &mut screen,
@@ -647,13 +657,18 @@ fn draw_program_page(
             since_key,
         )?;
     }
-    advanced_notes_below(&mut screen, &notes, under)?;
+    advanced_notes_at(
+        &mut screen,
+        &notes,
+        notes_y(view.layout, shown_rows.len(), NOTES_BASE_ROWS),
+    )?;
     Ok(())
 }
 
 /// What a row of a program's page draws: its texts cut to their room, in the style its look names.
 fn page_line(
     row: &rc2k_core::programs::interface::page_rows::Row,
+    spot: &Spot,
     own: &dyn Fn(u32) -> Vec<u8>,
     measure: &mut dyn FnMut(crate::gfx::typefaces::FontId, &[u8]) -> i32,
 ) -> PageLine {
@@ -672,33 +687,31 @@ fn page_line(
     }
     match &row.look {
         Look::Heading => {
-            let text = cut(&row.left, TABLE_RIGHT - SPLIT_LEFT_X, &mut *measure);
+            let text = cut(&row.left, spot.right - spot.left, &mut *measure);
             let width = measure(crate::gfx::typefaces::fonts::BOX_TEXT, &text);
             PageLine::Heading(text, width)
         }
         Look::Gauge { percent } => PageLine::Gauge {
-            label: cut(&row.left, GAUGE_X - SPLIT_LEFT_X - 8, measure),
+            label: cut(&row.left, spot.value - spot.left - 8, measure),
             percent: *percent,
         },
         Look::Cells(cells) => {
-            let spans = column_spans(&cells.columns, SPLIT_LEFT_X, TABLE_RIGHT, TABLE_GAP);
-            let placed = spans
+            let spans = column_spans(&cells.columns, spot.left, spot.right, TABLE_GAP);
+            let mut placed = Vec::new();
+            for ((((&(from, to), text), &(_, right)), kind), colour) in spans
                 .iter()
                 .zip(&cells.texts)
                 .zip(&cells.columns)
                 .zip(&cells.kinds)
                 .zip(&cells.colours)
-                .map(|((((&(from, to), text), &(_, right)), kind), colour)| {
-                    let number = text.parse::<u32>().unwrap_or(0);
-                    match (kind, cells.head) {
-                        (ColumnKind::Flag, false) => {
-                            return PageCell::Sprite(flag_sprite(number), from);
-                        }
-                        (ColumnKind::Car, false) => {
-                            return PageCell::Sprite(car_sprite(number), from);
-                        }
-                        _ => {}
-                    }
+            {
+                let number = text.parse::<u32>().unwrap_or(0);
+                let text_cell = |text: &str,
+                                 right: bool,
+                                 measure: &mut dyn FnMut(
+                    crate::gfx::typefaces::FontId,
+                    &[u8],
+                ) -> i32| {
                     let bytes = cut(text, to - from, &mut *measure);
                     // A highlighted row has its own colour; a head its own font.
                     let tint = match colour {
@@ -723,9 +736,40 @@ fn page_line(
                     } else {
                         start
                     };
-                    PageCell::Text(bytes, at, tint)
-                })
-                .collect();
+                    (PageCell::Text(bytes, at, tint), shown)
+                };
+                match (kind, cells.head) {
+                    (ColumnKind::Flag, false) => {
+                        placed.push(PageCell::Sprite(flag_sprite(number), from));
+                    }
+                    (ColumnKind::Car, false) => {
+                        placed.push(PageCell::Sprite(
+                            car_sprite(crate::gfx::results_glyphs::row_car(number)),
+                            from,
+                        ));
+                    }
+                    (ColumnKind::Figures, false) => {
+                        // The unit ends the cell, the figures end where it begins.
+                        let (figures, unit) = split_figures(text);
+                        let (unit_cell, unit_width) = text_cell(unit, true, &mut *measure);
+                        if !unit.is_empty() {
+                            placed.push(unit_cell);
+                        }
+                        let bytes = crate::files::ansi_bytes(&figures_padded(figures));
+                        let last = &bytes[bytes.len() - 1..];
+                        let last_width = measure(crate::gfx::typefaces::fonts::SMALL, last);
+                        placed.push(PageCell::Figures(
+                            bytes,
+                            figures_x(to, last_width, unit_width),
+                        ));
+                    }
+                    // A head over figures ends at the right edge as its figures do.
+                    (ColumnKind::Figures, true) => {
+                        placed.push(text_cell(text, true, &mut *measure).0);
+                    }
+                    _ => placed.push(text_cell(text, right, &mut *measure).0),
+                }
+            }
             PageLine::Cells {
                 cells: placed,
                 head: cells.head,
@@ -742,7 +786,7 @@ fn page_line(
                 _ if row.right.is_empty() => None,
                 _ => Some(row.right.clone()),
             };
-            let (left_room, right_room) = menu_text_room(right.is_some());
+            let (left_room, right_room) = spot.text_room(right.is_some());
             let left = cut(&row.left, left_room, &mut *measure);
             let right = right.map_or_else(Vec::new, |text| cut(&text, right_room, &mut *measure));
             // A row the program switched off is grey, a font that ends its text where it is

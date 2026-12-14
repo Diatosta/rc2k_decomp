@@ -47,6 +47,8 @@ struct Open {
     asking: Option<Asking>,
     /// The backdrop the page asks for.
     backdrop: Option<rc2k_program::page::Backdrop>,
+    /// How the page's rows are laid out.
+    layout: rc2k_program::page::PageLayout,
 }
 
 static OPEN: Mutex<Option<Open>> = Mutex::new(None);
@@ -88,6 +90,8 @@ pub struct View {
     pub range: Option<String>,
     /// The question being asked and whether yes is the answer chosen.
     pub asking: Option<(String, bool)>,
+    /// How the rows are laid out.
+    pub layout: rc2k_program::page::PageLayout,
 }
 
 pub fn view() -> Option<View> {
@@ -115,6 +119,7 @@ pub fn view() -> Option<View> {
             .flatten()
             .map(|(first, last)| range_caption(first, last)),
         asking: open.asking.as_ref().map(|a| (a.question.clone(), a.yes)),
+        layout: open.layout,
     })
 }
 
@@ -142,6 +147,7 @@ pub(super) fn open(
         editing: None,
         asking: None,
         backdrop: None,
+        layout: rc2k_program::page::PageLayout::List,
     };
     if !rebuild(o, &mut next) {
         log(&format!("{mod_id}: its page {page} did not open"));
@@ -207,16 +213,14 @@ pub(super) fn lay_pictures(gfx: &crate::gfx::owner::Gfx) -> Result<(), Refused> 
     super::page_pictures::lay(gfx, &mod_id, &placed, &backdrop)
 }
 
-/// The see-through quads of the page's backdrop (none when it asks for none): the game's own
-/// panels, tinted into the background so the page's pictures are laid over them.
+/// The see-through quads of the page's backdrop (none when it has none): the game's own panels,
+/// tinted into the background so the page's pictures are laid over them.
 fn backdrop_quads(open: &Open) -> Vec<rc2k_core::screens::panels::Quad> {
-    use rc2k_core::screens::panels::{FULL_SEE, bottom_panel, two_column_panel};
-    use rc2k_program::page::Backdrop;
-    match open.backdrop {
-        Some(Backdrop::Panel) => bottom_panel(FULL_SEE).to_vec(),
-        Some(Backdrop::Frame) => two_column_panel(FULL_SEE).to_vec(),
-        None => Vec::new(),
-    }
+    rc2k_core::screens::page_spots::backdrop_quads(
+        open.layout,
+        open.backdrop,
+        rc2k_core::screens::panels::FULL_SEE,
+    )
 }
 
 /// Each frame: when the screen shown has other pictures than the background has, the background
@@ -246,7 +250,28 @@ fn rebuild(o: Owners<'static>, open: &mut Open) -> bool {
             return false;
         }
     }
+    // A car a table shows must be one in force: its picture is the game's or its mod's.
+    let cars = crate::race::active_cars::count() as u32;
+    if let Some(car) = rc2k_core::programs::interface::page_rows::highest_car(&page)
+        && car >= cars
+    {
+        let why = format!(
+            "its page shows car {car}, and the cars in force are 0 to {}",
+            cars - 1
+        );
+        log(&format!("{}: {why}", open.mod_id));
+        crate::programs::session::refuse(&open.mod_id, &why);
+        return false;
+    }
     open.title = page.title.clone();
+    open.layout = page
+        .widgets
+        .iter()
+        .find_map(|widget| match widget {
+            rc2k_program::page::Widget::Layout(layout) => Some(*layout),
+            _ => None,
+        })
+        .unwrap_or_default();
     open.backdrop = page.widgets.iter().find_map(|widget| match widget {
         rc2k_program::page::Widget::Backdrop(style) => Some(*style),
         _ => None,
