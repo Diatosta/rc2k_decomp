@@ -529,6 +529,7 @@ pub fn finish(
     marked_built(&mut lines, &laid.roads);
     let mut list = EditList::new(stage);
     list.lines = lines;
+    list.junctions.clone_from(&laid.told);
     let kept = laid.generated.to_file(extras).map_err(|e| e.0)?;
     let side = line_sidecar::make(&laid.built.image, &list, extras, &file)
         .map_err(|e| e.0)?
