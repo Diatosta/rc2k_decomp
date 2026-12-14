@@ -115,6 +115,9 @@ pub mod id {
     pub const PASSWORD_WRONG: u32 = FIRST + 0xD4;
     /// The answer to hosting on a port another program holds ("{}" is the port's number).
     pub const PORT_IN_USE: u32 = FIRST + 0xD5;
+    /// The notice that Steam has taken the controller (Steam Input is on for the application
+    /// network play runs as).
+    pub const STEAM_INPUT: u32 = FIRST + 0xD6;
     /// The lobby's answers to the host's kick command: not the host, no such player, put out,
     /// could not be put out (4 ids).
     pub const KICK_ANSWERS: u32 = FIRST + 0xA0;
@@ -485,6 +488,7 @@ pub const KEYS: &[(&str, u32)] = &[
     ("network.password_prompt", id::PASSWORD_PROMPT),
     ("network.password_wrong", id::PASSWORD_WRONG),
     ("network.port_in_use", id::PORT_IN_USE),
+    ("network.steam_input", id::STEAM_INPUT),
     ("network.left_race", id::LEFT_RACE),
     ("network.host_left", id::HOST_LEFT),
     ("button_icons", id::BUTTON_ICONS),
