@@ -312,6 +312,7 @@ impl Maker {
         let x1 = checkpoint_x(checkpoints - 1) + VERGE_TILES * TILE;
         Self {
             image: CourseImage {
+                pictures: Default::default(),
                 header: header(),
                 points: Vec::new(),
                 faces: Vec::new(),

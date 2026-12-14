@@ -478,6 +478,8 @@ fn info_bytes<const N: usize>(
 /// points at a u16 pair inside the texture record, << 8, doubled for sizes 0x190 .. 0x31F); with a
 /// mapping above 0 the corners' scene x and z are shifted by (mapping & 3) + 2 instead, less the
 /// first corner's top byte (the fourth corner is read even when it is -1). Used for both triangles.
+/// A face that carries picture corners of its own (`own`: the extended course's) takes those as the
+/// four corners' u, v instead; the texture's window and mirrored repeat still wrap them.
 pub(super) fn face_texture_coordinates(
     course: CourseReads<'_>,
     points: &crate::race::scene_points::OwnPoints,
@@ -485,6 +487,7 @@ pub(super) fn face_texture_coordinates(
     work: &FaceWork,
     poly: &crate::scene::polygon_work_store::PolygonWork,
     set: TextureSet,
+    own: Option<rc2k_core::race::extended_course::PictureCorners>,
 ) -> Result<(), BadInput> {
     use rc2k_core::race::faces::{TextureInfo, texture_coordinates};
     let (texture, order): (u32, u32) = {
@@ -527,7 +530,10 @@ pub(super) fn face_texture_coordinates(
             scalars.filter.second_plain = c.plain;
         }
     }
-    set.put_mapping_and_uv(&mut work.borrow_mut(), c.mapping, c.uv);
+    let uv = own.map_or(c.uv, |corners| {
+        std::array::from_fn(|n| corners[n / 2][n % 2])
+    });
+    set.put_mapping_and_uv(&mut work.borrow_mut(), c.mapping, uv);
     Ok(())
 }
 
@@ -735,6 +741,10 @@ fn draw_face(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
         )?;
     }
     face_switches(&ctx.view.polygon, &ctx.view.face);
+    let own = ctx
+        .reads
+        .stage_prefs
+        .read(|p| p.face_picture(ctx.view.face.borrow().course_face));
     if ctx.view.face.borrow().texture_a != 0 {
         face_texture_coordinates(
             ctx.reads.course(),
@@ -743,6 +753,7 @@ fn draw_face(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
             &ctx.view.face,
             &ctx.view.polygon,
             first_set(),
+            own,
         )?;
     }
     ctx.view.face.borrow_mut().polygon_mode = PLAIN_MODE;
@@ -756,6 +767,7 @@ fn draw_face(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
             &ctx.view.face,
             &ctx.view.polygon,
             second_set(),
+            own,
         )?;
     }
     face_lights(ctx)?;

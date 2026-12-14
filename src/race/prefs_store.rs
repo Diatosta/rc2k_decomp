@@ -154,6 +154,23 @@ pub struct StagePrefs {
     /// How the textures past the first 256 are drawn (the extended course file's; not in the
     /// `localdat`): tint and animation, a place for each texture from 256 on.
     pub extra_traits: Vec<rc2k_core::race::extended_course::Traits>,
+    /// The faces that carry picture corners of their own (the extended course file's), by face
+    /// number, rising (`face_picture`).
+    pub face_pictures: Vec<rc2k_core::race::extended_course::FacePicture>,
+}
+
+impl StagePrefs {
+    /// The picture corners the course face `face` carries of its own, if it does.
+    pub fn face_picture(
+        &self,
+        face: u32,
+    ) -> Option<rc2k_core::race::extended_course::PictureCorners> {
+        let at = self
+            .face_pictures
+            .binary_search_by_key(&face, |p| p.face)
+            .ok()?;
+        Some(self.face_pictures[at].corners)
+    }
 }
 
 /// The prefs as the stage's `localdat` file lays them out: the fields in order, each dword
@@ -432,6 +449,7 @@ impl StagePrefs {
             padding_after_surface_floor: 0,
             surface_scale: [0; 2],
             extra_traits: Vec::new(),
+            face_pictures: Vec::new(),
         }
     }
 }

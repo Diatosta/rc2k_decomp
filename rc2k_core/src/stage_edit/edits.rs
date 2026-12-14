@@ -1126,12 +1126,13 @@ impl EditList {
         }
         let mut image = CourseImage::parse(file)?;
         self.apply(&mut image)?;
-        let plain = image.pack();
+        let packed = image.pack_mapped();
         let mut extras = self.extras();
         extras.named(assets).map_err(EditError::new)?;
+        let extras = image.carrying_pictures(&extras, |face| Some(packed.faces[face as usize]));
         // The game's format unless something needs the extended one (`format_reasons`).
         CourseImage::wrapped(
-            plain,
+            packed.file,
             image.textures_used().max(self.textures_named_by_lines()),
             &extras,
             false,

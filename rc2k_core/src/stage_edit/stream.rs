@@ -1211,6 +1211,7 @@ mod tests {
     /// A flat course of `n` by `n` quads of 10 metres from the origin, with the corners shared.
     fn grid(n: u32) -> CourseImage {
         let mut image = CourseImage {
+            pictures: Default::default(),
             header: [0; HEADER],
             points: Vec::new(),
             faces: Vec::new(),
