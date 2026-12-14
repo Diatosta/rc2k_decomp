@@ -268,6 +268,7 @@ mod tests {
             now: Vec::new(),
             was: None,
             gates: None,
+            told: Vec::new(),
         };
         jobs.start(inputs, Purpose::Apply(1));
         let run = jobs.running.as_ref().expect("the build is running");
@@ -288,6 +289,7 @@ mod tests {
             now: Vec::new(),
             was: None,
             gates: None,
+            told: Vec::new(),
         };
         let mut jobs = RoadJobs::default();
         jobs.start(inputs(), Purpose::Preview);

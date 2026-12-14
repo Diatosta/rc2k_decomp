@@ -6,6 +6,7 @@
 use super::EditError;
 use super::edits::EditList;
 use super::lines::Line;
+use super::road_network::PlaceOverride;
 use crate::mods::added::Assets;
 
 /// The file's format number.
@@ -13,6 +14,16 @@ pub const FORMAT: i64 = 1;
 
 /// The marks of the entries a line made.
 pub type Built = Vec<(u32, Vec<String>)>;
+
+/// What a lines file holds.
+#[derive(Debug, Default, PartialEq)]
+pub struct Stored {
+    pub lines: Vec<Line>,
+    /// The marks of the entries each line made.
+    pub built: Built,
+    /// The roads the places where roads meet were told run through them.
+    pub junctions: Vec<PlaceOverride>,
+}
 
 /// The check number of an entry (its kind and payload): how a line's entries are found again, their
 /// ids being the session's.
@@ -24,15 +35,18 @@ pub fn entry_mark(kind: u16, payload: &[u8]) -> String {
     format!("{hash:016x}")
 }
 
-/// The file's text for `lines` of stage `stage` and the entries each made (`built`).
+/// The file's text for `lines` of stage `stage`, the entries each made (`built`) and the places'
+/// overrides (`junctions`).
 pub fn write(
     stage: u32,
     lines: &[Line],
     built: &Built,
+    junctions: &[PlaceOverride],
     assets: &Assets,
 ) -> Result<String, EditError> {
     let mut list = EditList::new(stage);
     list.lines = lines.to_vec();
+    list.junctions = junctions.to_vec();
     for line in &mut list.lines {
         line.owned.clear();
         line.replaced.clear();
@@ -64,9 +78,9 @@ pub fn write(
     ))
 }
 
-/// The lines a file holds and the marks of the entries each made. Refused, in words: text that is
-/// not TOML, a file of another format, edits that do not read.
-pub fn read(text: &str, assets: &Assets) -> Result<(Vec<Line>, Built), EditError> {
+/// What a file holds: the lines, the marks of the entries each made and the places' overrides.
+/// Refused, in words: text that is not TOML, a file of another format, edits that do not read.
+pub fn read(text: &str, assets: &Assets) -> Result<Stored, EditError> {
     crate::mods::check_text_size(text, crate::mods::MOST_EDIT_TEXT_BYTES, "the lines file")
         .map_err(EditError::new)?;
     let table: toml::Table = text.parse().map_err(|e: toml::de::Error| {
@@ -106,7 +120,11 @@ pub fn read(text: &str, assets: &Assets) -> Result<(Vec<Line>, Built), EditError
             .collect();
         built.push((line, marks));
     }
-    Ok((list.lines, built))
+    Ok(Stored {
+        lines: list.lines,
+        built,
+        junctions: list.junctions,
+    })
 }
 
 #[cfg(test)]
@@ -119,13 +137,42 @@ mod tests {
         let mut line = Line::new(3, Spec::Wall(Wall::default()));
         line.points = vec![LinePoint::new(1000, 2000), LinePoint::new(5000, 2000)];
         let built = vec![(3, vec![entry_mark(16, &[1, 2, 3])]), (9, vec!["x".into()])];
-        let text = write(41, &[line.clone()], &built, &Assets::default()).unwrap();
-        let (lines, again) = read(&text, &Assets::default()).unwrap();
-        assert_eq!(lines, [line]);
+        let text = write(41, &[line.clone()], &built, &[], &Assets::default()).unwrap();
+        let stored = read(&text, &Assets::default()).unwrap();
+        assert_eq!(stored.lines, [line]);
         // A line that is gone has no entries kept.
-        assert_eq!(again, [built[0].clone()]);
+        assert_eq!(stored.built, [built[0].clone()]);
+        assert!(stored.junctions.is_empty());
         assert!(read("format = 2", &Assets::default()).is_err());
         assert!(read("not toml = = =", &Assets::default()).is_err());
+    }
+
+    #[test]
+    fn the_places_overrides_are_written_and_read_back_in_order() {
+        use super::super::road_network::PlaceKey;
+        let told = [
+            PlaceOverride {
+                at: PlaceKey {
+                    road: 4,
+                    way_mm: 120_500,
+                },
+                runs_through: 7,
+            },
+            PlaceOverride {
+                at: PlaceKey {
+                    road: 2,
+                    way_mm: -3,
+                },
+                runs_through: 2,
+            },
+        ];
+        let text = write(41, &[], &Vec::new(), &told, &Assets::default()).unwrap();
+        assert!(text.contains("[[junction]]"));
+        let stored = read(&text, &Assets::default()).unwrap();
+        assert_eq!(stored.junctions, told);
+        // Written again, the same text.
+        let again = write(41, &[], &Vec::new(), &stored.junctions, &Assets::default()).unwrap();
+        assert_eq!(again, text);
     }
 
     #[test]

@@ -121,6 +121,18 @@ struct FileText {
     opacity: Vec<LightText>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     line: Vec<super::lines::LineText>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    junction: Vec<JunctionText>,
+}
+
+/// A place where roads meet that was told which road runs through it (`PlaceOverride`).
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+struct JunctionText {
+    /// The lowest line number of the roads at the place, and the way along that road in millimetres.
+    road: u32,
+    way_mm: i32,
+    runs_through: u32,
 }
 
 /// An entry names the game's own object kind by number, or an added model by its id (`model`).
@@ -416,6 +428,8 @@ pub struct EditList {
     /// The lines of the stage (fences and rows of objects built along points), with the faces each
     /// made, numbered as the added faces are.
     pub lines: Vec<super::lines::Line>,
+    /// The places where roads meet that were told which road runs through them.
+    pub junctions: Vec<super::road_network::PlaceOverride>,
 }
 
 impl EditList {
@@ -445,6 +459,7 @@ impl EditList {
             object_pictures: std::collections::BTreeSet::new(),
             textures: Vec::new(),
             lines: Vec::new(),
+            junctions: Vec::new(),
         }
     }
 
@@ -459,6 +474,7 @@ impl EditList {
             && self.lit.is_empty()
             && self.opacity.is_empty()
             && self.lines.is_empty()
+            && self.junctions.is_empty()
             && !self.adds()
     }
 
@@ -552,6 +568,7 @@ impl EditList {
             self.added_points.clone_from(&other.added_points);
             self.added_faces.clone_from(&other.added_faces);
             self.lines.clone_from(&other.lines);
+            self.junctions.clone_from(&other.junctions);
         }
     }
 
@@ -655,6 +672,22 @@ impl EditList {
                 return Err(EditError::new(format!("the edit list has line {id} twice")));
             }
             list.lines.push(text.into_line(added.clone())?);
+        }
+        for j in file.junction {
+            let at = super::road_network::PlaceKey {
+                road: j.road,
+                way_mm: j.way_mm,
+            };
+            if list.junctions.iter().any(|o| o.at == at) {
+                return Err(EditError::new(format!(
+                    "the edit list tells the place at road {}, {} mm along it, twice",
+                    j.road, j.way_mm
+                )));
+            }
+            list.junctions.push(super::road_network::PlaceOverride {
+                at,
+                runs_through: j.runs_through,
+            });
         }
         for c in file.change {
             if c.from == c.to {
@@ -932,6 +965,15 @@ impl EditList {
                 })
                 .collect(),
             line: self.lines.iter().map(super::lines::LineText::of).collect(),
+            junction: self
+                .junctions
+                .iter()
+                .map(|o| JunctionText {
+                    road: o.at.road,
+                    way_mm: o.at.way_mm,
+                    runs_through: o.runs_through,
+                })
+                .collect(),
         };
         let mut text = String::from(
             "# A stage edit list (the stage editor writes it): faces of the stage's own course\n\

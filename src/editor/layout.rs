@@ -319,6 +319,7 @@ fn windows(ui: &Ui, editor: &mut Editor) {
         frame.height - frame.bar - frame.gap,
     ];
     super::point_box::windows(ui, editor, free);
+    super::network_overlay::window(ui, editor);
     status_bar(ui, editor, &frame);
     if editor.sections.open {
         sections(ui, editor, &frame, refit);

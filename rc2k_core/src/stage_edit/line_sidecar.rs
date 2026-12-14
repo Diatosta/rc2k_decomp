@@ -130,6 +130,7 @@ pub fn make(
             .collect();
         side.lines.push(line);
     }
+    side.junctions.clone_from(&list.junctions);
     Ok(Some(Sidecar {
         base: packed.file,
         list: side.to_text(),

@@ -481,9 +481,13 @@ fn road_map(editor: &Editor) -> Result<Option<Vec<u8>>, String> {
             _ => None,
         })
         .collect();
-    rc2k_core::stage_edit::road_line::build_stage(&built)
-        .map(|built| Some(built.map))
-        .map_err(|e| e.0)
+    rc2k_core::stage_edit::road_line::build_stage_with(
+        &built,
+        editor.session.junctions(),
+        &rc2k_core::stage_edit::road_work::RoadWork::new(),
+    )
+    .map(|built| Some(built.map))
+    .map_err(|e| e.0)
 }
 
 /// The course `file` saved as the stage `name` of the mod named in the panel, the editor going on
@@ -1604,7 +1608,9 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
                 .max((at[1] - begun.from[1]).abs());
             if moved < super::boxsel::LEAST_BOX {
                 // Hardly moved: a click where it began.
-                if editor.placing {
+                if super::network_overlay::click(editor, screen, begun.from) {
+                    // A place of the road network overlay picked for its box.
+                } else if editor.placing {
                     super::place_car::click(
                         editor,
                         &screen.projection,
