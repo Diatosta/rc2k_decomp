@@ -82,13 +82,25 @@ pub struct NetRoad {
 
 impl NetRoad {
     /// A road from the preparation of its line.
-    pub(super) fn of(prep: &Prep, line: &Line) -> Self {
+    ///
+    /// `hosts` are the preparations of the roads, to find the way along a road its attached
+    /// ends are anchored at.
+    pub(super) fn of(prep: &Prep, line: &Line, hosts: &[Prep]) -> Self {
         let mut attached = [None, None];
         let last = line.points.len().saturating_sub(1);
         for (k, a) in road_attach::ends(line) {
+            // A road that is not there (or has not the point) leaves the end unattached: the
+            // attachment is refused where it is resolved.
+            let Some(at_point) = hosts
+                .iter()
+                .find(|h| h.id == a.road)
+                .and_then(|h| h.centre.point_ways().get(a.point as usize).copied())
+            else {
+                continue;
+            };
             attached[usize::from(k != 0 && k == last)] = Some(Attached {
                 road: a.road,
-                way: f64::from(a.way) / MM,
+                way: at_point + f64::from(a.from) / MM,
             });
         }
         let samples = super::road_junction::sample(prep, -REACH, prep.length + REACH)
@@ -333,11 +345,15 @@ pub fn of_lines(
     roads: &[(&Line, Road)],
     overrides: &[PlaceOverride],
 ) -> Result<Network, EditError> {
-    let mut nets = Vec::with_capacity(roads.len());
+    let mut preps = Vec::with_capacity(roads.len());
     for (line, road) in roads {
-        let prep = Prep::new(line, road).map_err(|e| e.on_line(line.id))?;
-        nets.push(NetRoad::of(&prep, line));
+        preps.push(Prep::new(line, road).map_err(|e| e.on_line(line.id))?);
     }
+    let nets: Vec<NetRoad> = preps
+        .iter()
+        .zip(roads)
+        .map(|(prep, (line, _))| NetRoad::of(prep, line, &preps))
+        .collect();
     Ok(Network::new(&nets, overrides))
 }
 
