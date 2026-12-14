@@ -9,9 +9,9 @@
 //! RC2K_JOINS=joins.toml cargo test --release --lib connected_golden -- --ignored --nocapture
 //! ```
 
-use super::course_build;
-use super::game_files::GameFiles;
-use super::runtime::Limits;
+use crate::programs::course_build;
+use crate::programs::game_files::GameFiles;
+use crate::programs::runtime::Limits;
 use rc2k_core::programs::host::{FileError, Files};
 use rc2k_core::programs::limits::MAX_FILE_BYTES;
 use rc2k_core::programs::output::{StageInput, course_builder_input};

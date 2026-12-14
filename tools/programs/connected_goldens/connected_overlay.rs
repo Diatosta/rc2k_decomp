@@ -8,8 +8,8 @@
 //! cargo test --release --lib connected_overlay -- --ignored --nocapture
 //! ```
 
-use super::interface::{InterfaceHost, OverlayResult, Spec};
-use super::interpreter::Interpreter;
+use crate::programs::interface::{InterfaceHost, OverlayResult, Spec};
+use crate::programs::interpreter::Interpreter;
 use rc2k_core::content::registry::{GameCar, GameContent, GameStage, ModRows, Registry};
 use rc2k_core::programs::answers::Sources;
 use rc2k_core::programs::editor::queries::{DocumentEntries, EditorSnapshot, Revisions};

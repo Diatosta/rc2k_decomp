@@ -6,7 +6,7 @@
 //! cargo test --release --lib connected_twins -- --ignored --nocapture
 //! ```
 
-use super::game_files::GameFiles;
+use crate::programs::game_files::GameFiles;
 use rc2k_core::programs::host::{FileError, Files};
 use rc2k_core::programs::limits::MAX_FILE_BYTES;
 use rc2k_core::programs::output::{StageInput, course_builder_input};
