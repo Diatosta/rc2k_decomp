@@ -44,6 +44,18 @@ pub enum Topic {
     /// The ranked times of the race or rally shown now (`RankingRow`), one row for each driver of
     /// the field; an int names the class to keep (none: every class).
     Ranking = 12,
+    /// The arcade's levels in the order of its level choice (`ArcadeLevelRecord`): the levels a
+    /// race of `Mode::Arcade` may be started at.
+    ArcadeLevels = 13,
+    /// The game's options a program may set (`GameOptionRecord`), with their values now: the
+    /// gameplay options, the sound volumes and the visual preferences of the game's options pages.
+    GameOptions = 14,
+    /// The keys the player drives with now (`BindingRecord`): what each action is bound to, by the
+    /// key's name.
+    Bindings = 15,
+    /// The saved games or replays the game lists (`SlotRecord`); the one number is the kind (0 saved
+    /// games, 1 replays).
+    Slots = 16,
 }
 
 /// Which handlers may ask a topic.
@@ -57,7 +69,7 @@ pub enum Availability {
 }
 
 impl Topic {
-    pub const ALL: [Topic; 12] = [
+    pub const ALL: [Topic; 16] = [
         Topic::Rallies,
         Topic::Stages,
         Topic::Cars,
@@ -70,6 +82,10 @@ impl Topic {
         Topic::Records,
         Topic::Standings,
         Topic::Ranking,
+        Topic::ArcadeLevels,
+        Topic::GameOptions,
+        Topic::Bindings,
+        Topic::Slots,
     ];
 
     pub const fn code(self) -> u32 {
@@ -113,6 +129,10 @@ impl Topic {
             Topic::Records => tag::ANSWER_RECORD,
             Topic::Standings => tag::ANSWER_STANDING,
             Topic::Ranking => tag::ANSWER_RANKING,
+            Topic::ArcadeLevels => tag::ANSWER_ARCADE_LEVEL,
+            Topic::GameOptions => tag::ANSWER_GAME_OPTION,
+            Topic::Bindings => tag::ANSWER_BINDING,
+            Topic::Slots => tag::ANSWER_SLOT,
         }
     }
 
@@ -295,6 +315,99 @@ pub struct RankingRow {
     pub time: u32,
     /// The driver's time over the rally so far, in hundredths of a second.
     pub rally_time: u32,
+}
+
+/// A level of the arcade.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ArcadeLevelRecord {
+    /// The level as `CourseRef::ArcadeLevel` names it.
+    pub level: u32,
+    /// The level's name as the level choice shows it (a rally's name).
+    pub name: String,
+    /// How many stages the level has.
+    pub stages: u32,
+    /// Whether the level can be started now (the game's levels open by winning the one before).
+    pub open: bool,
+    /// The key the level's scores are kept under, which a race of the level names.
+    pub records_key: String,
+}
+
+/// What kind of value a game option holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum OptionKind {
+    /// 0 off, 1 on.
+    Switch = 0,
+    /// A number from the record's `min` to its `max`: a volume, a quality.
+    Level = 1,
+}
+
+impl OptionKind {
+    pub fn from_code(code: u8) -> Option<OptionKind> {
+        match code {
+            0 => Some(OptionKind::Switch),
+            1 => Some(OptionKind::Level),
+            _ => None,
+        }
+    }
+}
+
+/// Which options page of the game an option is on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum OptionGroup {
+    Gameplay = 0,
+    Sound = 1,
+    Visual = 2,
+}
+
+impl OptionGroup {
+    pub fn from_code(code: u8) -> Option<OptionGroup> {
+        match code {
+            0 => Some(OptionGroup::Gameplay),
+            1 => Some(OptionGroup::Sound),
+            2 => Some(OptionGroup::Visual),
+            _ => None,
+        }
+    }
+}
+
+/// One of the game's options and its value now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GameOptionRecord {
+    /// The name `SetGameOption` takes (lower-case letters, digits and `_`).
+    pub name: String,
+    pub group: OptionGroup,
+    pub kind: OptionKind,
+    pub min: i64,
+    pub max: i64,
+    pub value: i64,
+}
+
+/// An action of the player's driving controls and the key it is bound to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BindingRecord {
+    /// The action's id, as `CaptureKey` names it.
+    pub action: String,
+    /// The key's name as the game's keys page shows it.
+    pub key: String,
+}
+
+/// A saved game or a replay in the game's list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SlotRecord {
+    /// The slot as `LoadSlot`, `SaveSlot` and `PlayReplay` name it.
+    pub slot: u32,
+    /// The name the player gave it; empty for a slot that holds nothing.
+    pub name: String,
+    /// When it was saved, as `YYYY-MM-DD hh:mm`; empty for a slot that holds nothing.
+    pub date: String,
+    /// What it holds, in words: the stage of a replay, the point of a saved game's event.
+    pub stage: String,
+    /// Whether the slot holds a file.
+    pub taken: bool,
+    /// Whether the player saves into the slot (the Auto slots only hold what the game saved).
+    pub writable: bool,
 }
 
 /// The width of a text drawn in a game font, as a share of the height of its line: what the
@@ -498,6 +611,83 @@ impl StandingRow {
             own,
             overall,
             stages,
+        })
+    }
+}
+
+impl ArcadeLevelRecord {
+    pub fn write(&self, out: &mut Out) {
+        out.u32(self.level)
+            .text(&self.name)
+            .u32(self.stages)
+            .bool(self.open)
+            .text(&self.records_key);
+    }
+
+    pub fn read(f: &mut Fields<'_>) -> Option<ArcadeLevelRecord> {
+        Some(ArcadeLevelRecord {
+            level: f.u32()?,
+            name: String::from(f.text()?),
+            stages: f.u32()?,
+            open: f.bool()?,
+            records_key: String::from(f.text()?),
+        })
+    }
+}
+
+impl GameOptionRecord {
+    pub fn write(&self, out: &mut Out) {
+        out.text(&self.name)
+            .u8(self.group as u8)
+            .u8(self.kind as u8)
+            .i64(self.min)
+            .i64(self.max)
+            .i64(self.value);
+    }
+
+    pub fn read(f: &mut Fields<'_>) -> Option<GameOptionRecord> {
+        Some(GameOptionRecord {
+            name: String::from(f.text()?),
+            group: OptionGroup::from_code(f.u8()?)?,
+            kind: OptionKind::from_code(f.u8()?)?,
+            min: f.i64()?,
+            max: f.i64()?,
+            value: f.i64()?,
+        })
+    }
+}
+
+impl BindingRecord {
+    pub fn write(&self, out: &mut Out) {
+        out.text(&self.action).text(&self.key);
+    }
+
+    pub fn read(f: &mut Fields<'_>) -> Option<BindingRecord> {
+        Some(BindingRecord {
+            action: String::from(f.text()?),
+            key: String::from(f.text()?),
+        })
+    }
+}
+
+impl SlotRecord {
+    pub fn write(&self, out: &mut Out) {
+        out.u32(self.slot)
+            .text(&self.name)
+            .text(&self.date)
+            .text(&self.stage)
+            .bool(self.taken)
+            .bool(self.writable);
+    }
+
+    pub fn read(f: &mut Fields<'_>) -> Option<SlotRecord> {
+        Some(SlotRecord {
+            slot: f.u32()?,
+            name: String::from(f.text()?),
+            date: String::from(f.text()?),
+            stage: String::from(f.text()?),
+            taken: f.bool()?,
+            writable: f.bool()?,
         })
     }
 }
@@ -794,6 +984,49 @@ mod tests {
             },
             RankingRow::write,
             RankingRow::read,
+        );
+        check(
+            ArcadeLevelRecord {
+                level: 3,
+                name: "Finland".into(),
+                stages: 6,
+                open: false,
+                records_key: "arcade:3".into(),
+            },
+            ArcadeLevelRecord::write,
+            ArcadeLevelRecord::read,
+        );
+        check(
+            GameOptionRecord {
+                name: "general_volume".into(),
+                group: OptionGroup::Sound,
+                kind: OptionKind::Level,
+                min: 0,
+                max: 64,
+                value: 40,
+            },
+            GameOptionRecord::write,
+            GameOptionRecord::read,
+        );
+        check(
+            BindingRecord {
+                action: "accelerate".into(),
+                key: "Up".into(),
+            },
+            BindingRecord::write,
+            BindingRecord::read,
+        );
+        check(
+            SlotRecord {
+                slot: 4,
+                name: "My race".into(),
+                date: "2026-12-14 09:30".into(),
+                stage: "Finland 3".into(),
+                taken: true,
+                writable: true,
+            },
+            SlotRecord::write,
+            SlotRecord::read,
         );
         check(
             TextWidthRecord { thousandths: 4210 },

@@ -2,7 +2,10 @@
 //! copies the game takes on its own thread before it calls a program (and when a race ends), kept
 //! for the answers. A table the game does not hold now is `None`, and a query for it is refused.
 
-use rc2k_program::query::{ModRecord, RankingRow, RecordRow, StandingRow};
+use rc2k_program::query::{
+    ArcadeLevelRecord, BindingRecord, GameOptionRecord, ModRecord, RankingRow, RecordRow,
+    SlotRecord, StandingRow,
+};
 use std::sync::{Mutex, MutexGuard};
 
 /// How many rows of a table of records a query tells.
@@ -24,6 +27,15 @@ pub struct Tables {
     pub levels: Vec<Option<Vec<RecordRow>>>,
     pub standings: Option<Vec<StandingRow>>,
     pub ranking: Option<Vec<RankingRow>>,
+    /// The arcade's levels, in the level choice's order.
+    pub arcade_levels: Vec<ArcadeLevelRecord>,
+    /// The game's options and their values now.
+    pub options: Vec<GameOptionRecord>,
+    /// The first player's driving keys.
+    pub bindings: Vec<BindingRecord>,
+    /// The saved games' list and the replays' (`None`: the list is not held).
+    pub savegames: Option<Vec<SlotRecord>>,
+    pub replays: Option<Vec<SlotRecord>>,
 }
 
 static TABLES: Mutex<Tables> = Mutex::new(Tables {
@@ -32,6 +44,11 @@ static TABLES: Mutex<Tables> = Mutex::new(Tables {
     levels: Vec::new(),
     standings: None,
     ranking: None,
+    arcade_levels: Vec::new(),
+    options: Vec::new(),
+    bindings: Vec::new(),
+    savegames: None,
+    replays: None,
 });
 
 fn tables() -> MutexGuard<'static, Tables> {
@@ -80,6 +97,35 @@ pub fn ranking(class: Option<u32>) -> Option<Vec<RankingRow>> {
             .filter(|r| class.is_none_or(|c| r.class == c))
             .collect(),
     )
+}
+
+/// The arcade's levels.
+pub fn arcade_levels() -> Vec<ArcadeLevelRecord> {
+    tables().arcade_levels.clone()
+}
+
+/// The game's options with their values.
+pub fn options() -> Vec<GameOptionRecord> {
+    tables().options.clone()
+}
+
+/// The first player's keys.
+pub fn bindings() -> Vec<BindingRecord> {
+    tables().bindings.clone()
+}
+
+/// Which list of slots.
+pub const SLOTS_SAVEGAMES: i64 = 0;
+pub const SLOTS_REPLAYS: i64 = 1;
+
+/// The slots of a list (`None`: not a list, or one the game does not hold).
+pub fn slots(kind: i64) -> Option<Vec<SlotRecord>> {
+    let held = tables();
+    match kind {
+        SLOTS_SAVEGAMES => held.savegames.clone(),
+        SLOTS_REPLAYS => held.replays.clone(),
+        _ => None,
+    }
 }
 
 /// The text of a name the game keeps in the Latin-1 of its fonts.

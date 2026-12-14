@@ -5,7 +5,7 @@
 use super::text::{check_id, check_name, check_text};
 use super::{open_block, read_record};
 use crate::programs::Refusal;
-use rc2k_program::action::{Action, CourseRef, PlayerSpec, StartSpec};
+use rc2k_program::action::{Action, CourseRef, Mode, PlayerSpec, StartSpec};
 use rc2k_program::event::{Event, Reply};
 use rc2k_program::limits::{
     DAMAGE_GAUGES, MAX_ID_BYTES, MAX_INTERFACE_OUTPUT_BYTES, MAX_MESSAGE_CHARS, MAX_OPPONENTS,
@@ -79,6 +79,25 @@ fn check_action(action: &Action) -> Result<(), Refusal> {
         Action::SetOwnSetting { name, .. } => check_name("a setting name", name)?,
         Action::StartRace(spec) => check_spec(spec)?,
         Action::PickCar(picker) => super::picker::check_picker(picker)?,
+        Action::SetGameOption { name, .. } => check_name("a game option's name", name)?,
+        Action::CaptureKey { action } => check_name("a key action's name", action)?,
+        Action::LoadSlot { slot } => {
+            check_slot("loads", *slot, crate::saves::auto_slots::LISTED_SAVEGAMES)?;
+        }
+        Action::PlayReplay { slot } => {
+            check_slot("plays", *slot, crate::saves::auto_slots::LISTED_REPLAYS)?;
+        }
+        Action::SaveSlot { slot, name, .. } => {
+            // The Auto slots hold what the game saved: the player's own are the first hundred.
+            check_slot("saves into", *slot, crate::saves::auto_slots::FIRST_LISTED)?;
+            check_text(
+                "slot name",
+                name,
+                rc2k_program::limits::MAX_SLOT_NAME_CHARS,
+                false,
+                false,
+            )?;
+        }
         Action::OpenEditor { mode, target } => {
             check_id("an editor mode id", mode, MAX_ID_BYTES)?;
             if !is_target_key(target) {
@@ -88,6 +107,15 @@ fn check_action(action: &Action) -> Result<(), Refusal> {
                 )));
             }
         }
+    }
+    Ok(())
+}
+
+fn check_slot(what: &str, slot: u32, slots: u32) -> Result<(), Refusal> {
+    if slot >= slots {
+        return Err(Refusal::new(format!(
+            "{what} the slot {slot}, of which the game has {slots}"
+        )));
     }
     Ok(())
 }
@@ -115,6 +143,14 @@ pub fn check_spec(spec: &StartSpec) -> Result<(), Refusal> {
                 )));
             }
         }
+        CourseRef::ArcadeLevel(level) => {
+            if !(1..=crate::menu::launch::LAUNCH_LEVELS).contains(level) {
+                return Err(Refusal::new(format!(
+                    "names the arcade level {level}, not 1 to {}",
+                    crate::menu::launch::LAUNCH_LEVELS
+                )));
+            }
+        }
         CourseRef::Stage(_) => {}
         CourseRef::Stages(stages) => {
             if stages.is_empty() || stages.len() > MAX_STAGE_LIST {
@@ -132,6 +168,11 @@ pub fn check_spec(spec: &StartSpec) -> Result<(), Refusal> {
                 )));
             }
         }
+    }
+    if (spec.mode == Mode::Arcade) != matches!(spec.course, CourseRef::ArcadeLevel(_)) {
+        return Err(Refusal::new(
+            "starts the arcade without an arcade level, or an arcade level in another mode",
+        ));
     }
     if spec.players.is_empty() || spec.players.len() > MAX_PLAYERS {
         return Err(Refusal::new(format!(
@@ -461,6 +502,21 @@ mod tests {
         refuses(|s| s.opponents.as_mut().unwrap().cars = vec!["game:1".into(); MAX_OPPONENTS + 1]);
         refuses(|s| s.records_key = String::new());
         refuses(|s| s.records_key = "x".repeat(MAX_RECORDS_KEY_BYTES + 1));
+        // The arcade is a mode and a level together, and the level is one the level choice has.
+        refuses(|s| s.mode = Mode::Arcade);
+        refuses(|s| s.course = CourseRef::ArcadeLevel(1));
+        refuses(|s| {
+            s.mode = Mode::Arcade;
+            s.course = CourseRef::ArcadeLevel(0);
+        });
+        refuses(|s| {
+            s.mode = Mode::Arcade;
+            s.course = CourseRef::ArcadeLevel(crate::menu::launch::LAUNCH_LEVELS + 1);
+        });
+        let mut arcade = spec();
+        arcade.mode = Mode::Arcade;
+        arcade.course = CourseRef::ArcadeLevel(crate::menu::launch::LAUNCH_LEVELS);
+        assert!(check_spec(&arcade).is_ok());
         let mut ok = spec();
         ok.course = CourseRef::Source {
             handler: 4,
@@ -469,5 +525,99 @@ mod tests {
         ok.opponents = None;
         ok.players[0].start_state = None;
         assert!(check_spec(&ok).is_ok());
+    }
+
+    fn owned_verbs() -> Vec<Action> {
+        vec![
+            Action::SetGameOption {
+                name: "general_volume".into(),
+                value: 10,
+            },
+            Action::CaptureKey {
+                action: "accelerate".into(),
+            },
+            Action::LoadSlot { slot: 3 },
+            Action::SaveSlot {
+                kind: rc2k_program::action::SlotKind::Replay,
+                slot: 4,
+                name: "Fast".into(),
+            },
+            Action::PlayReplay { slot: 5 },
+        ]
+    }
+
+    #[test]
+    fn the_verbs_that_change_what_the_player_owns_come_only_from_a_pages_widget() {
+        for action in owned_verbs() {
+            assert!(
+                decode_action(&bytes(&action), Event::PageEvent).is_ok(),
+                "{action:?}"
+            );
+            for event in [
+                Event::MenuPick,
+                Event::CarPicked,
+                Event::StageFinished,
+                Event::RaceFinished,
+                Event::RallyFinished,
+                Event::RallyService,
+            ] {
+                let why = decode_action(&bytes(&action), event).unwrap_err();
+                assert!(why.to_string().contains("may not"), "{event:?} {why}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_name_or_a_slot_that_is_hostile_is_refused() {
+        let page = |action: Action| decode_action(&bytes(&action), Event::PageEvent);
+        for name in [
+            "",
+            "General Volume",
+            "a\nb",
+            "x".repeat(33).as_str(),
+            "\u{202e}rtl",
+        ] {
+            assert!(
+                page(Action::SetGameOption {
+                    name: name.into(),
+                    value: 0
+                })
+                .is_err(),
+                "{name:?}"
+            );
+            assert!(
+                page(Action::CaptureKey {
+                    action: name.into()
+                })
+                .is_err(),
+                "{name:?}"
+            );
+        }
+        let lists = (
+            crate::saves::auto_slots::LISTED_SAVEGAMES,
+            crate::saves::auto_slots::LISTED_REPLAYS,
+            crate::saves::auto_slots::FIRST_LISTED,
+        );
+        assert!(page(Action::LoadSlot { slot: lists.0 }).is_err());
+        assert!(page(Action::LoadSlot { slot: u32::MAX }).is_err());
+        assert!(page(Action::LoadSlot { slot: lists.0 - 1 }).is_ok());
+        assert!(page(Action::PlayReplay { slot: lists.1 }).is_err());
+        assert!(page(Action::PlayReplay { slot: lists.1 - 1 }).is_ok());
+        let save = |slot: u32, name: &str| {
+            page(Action::SaveSlot {
+                kind: rc2k_program::action::SlotKind::SavedGame,
+                slot,
+                name: name.into(),
+            })
+        };
+        // Only the player's own slots are saved into, under a plain name of the game's length.
+        assert!(save(lists.2, "ok").is_err());
+        assert!(save(lists.2 - 1, "ok").is_ok());
+        assert!(save(0, "").is_err());
+        assert!(save(0, &"n".repeat(32)).is_err());
+        assert!(save(0, &"n".repeat(31)).is_ok());
+        assert!(save(0, "two\nlines").is_err());
+        assert!(save(0, "\u{202e}rtl").is_err());
+        assert!(save(0, "tab\there").is_err());
     }
 }

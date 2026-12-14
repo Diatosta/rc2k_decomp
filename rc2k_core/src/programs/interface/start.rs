@@ -4,7 +4,9 @@
 //! race that starts is the race the program described.
 
 use crate::content::registry::Registry;
-use crate::menu::launch::{Choice, Launch, MOST_PLAYERS, Mode as LaunchMode, Stage, Then, Tune};
+use crate::menu::launch::{
+    Choice, LAUNCH_LEVELS, Launch, MOST_PLAYERS, Mode as LaunchMode, Stage, Then, Tune,
+};
 use crate::programs::race_setup::{
     CarSetup, RaceSetup, RallyPlan, boosts_of, championship_section, field_of, start_gauges,
 };
@@ -28,9 +30,7 @@ pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceS
     let mode = match spec.mode {
         Mode::SingleRally => LaunchMode::Single,
         Mode::TimeTrial => LaunchMode::TimeTrial,
-        Mode::Arcade => {
-            return Err("the arcade is started from its levels, not by a description".into());
-        }
+        Mode::Arcade => return arcade_launch(spec, registry),
     };
     let (id, wanted_stage) = match &spec.course {
         CourseRef::Rally(id) => (id, None),
@@ -98,44 +98,7 @@ pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceS
             most_players(spec.mode)
         ));
     }
-    let mut cars: [Option<Choice>; MOST_PLAYERS as usize] = Default::default();
-    let mut setups = Vec::new();
-    for (n, player) in spec.players.iter().enumerate() {
-        if !player.car.is_empty() {
-            let car = registry
-                .car(&player.car)
-                .ok_or_else(|| format!("the car {:?} is not there", player.car))?;
-            // A race finds the car by its name, so the name must be this car's alone.
-            let alike: Vec<&str> = registry
-                .cars()
-                .iter()
-                .filter(|c| Choice::names_alike(&c.record.name, &car.record.name))
-                .map(|c| c.id.as_str())
-                .collect();
-            if alike.len() != 1 {
-                return Err(format!(
-                    "the car {:?} is named {:?}, as are {}: a race picks a car by its name, so it cannot tell them apart",
-                    player.car,
-                    car.record.name,
-                    alike.join(", ")
-                ));
-            }
-            cars[n] = Some(Choice::Name(plain_letters(&car.record.name)));
-        }
-        if !player.setup.is_empty() {
-            return Err("a car's set-up is not applied yet".into());
-        }
-        let who = |why: String| format!("player {}: {why}", n + 1);
-        setups.push(CarSetup {
-            boosts: boosts_of(&player.modifiers).map_err(who)?,
-            start: match &player.start_state {
-                Some(state) => {
-                    start_gauges(state).map_err(|why| format!("player {}: {why}", n + 1))?
-                }
-                None => Vec::new(),
-            },
-        });
-    }
+    let (cars, setups) = players_of(spec, registry)?;
     if spec.environment != Environment::default() {
         return Err("the weather, time of day, surface and laps are not applied yet".into());
     }
@@ -174,6 +137,118 @@ pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceS
             cars: setups,
             field,
             rally: plan,
+        },
+    ))
+}
+
+/// What the players of `spec` choose and ask of their cars: the car each names (by its name, as a
+/// race finds a car) and what is done to it. Refused: a car that is not there or cannot be told
+/// apart by its name, a set-up (not applied yet), a modifier or a start state outside the limits.
+fn players_of(
+    spec: &StartSpec,
+    registry: &Registry,
+) -> Result<([Option<Choice>; MOST_PLAYERS as usize], Vec<CarSetup>), String> {
+    let mut cars: [Option<Choice>; MOST_PLAYERS as usize] = Default::default();
+    let mut setups = Vec::new();
+    for (n, player) in spec.players.iter().enumerate() {
+        if !player.car.is_empty() {
+            let car = registry
+                .car(&player.car)
+                .ok_or_else(|| format!("the car {:?} is not there", player.car))?;
+            // A race finds the car by its name, so the name must be this car's alone.
+            let alike: Vec<&str> = registry
+                .cars()
+                .iter()
+                .filter(|c| Choice::names_alike(&c.record.name, &car.record.name))
+                .map(|c| c.id.as_str())
+                .collect();
+            if alike.len() != 1 {
+                return Err(format!(
+                    "the car {:?} is named {:?}, as are {}: a race picks a car by its name, so it cannot tell them apart",
+                    player.car,
+                    car.record.name,
+                    alike.join(", ")
+                ));
+            }
+            cars[n] = Some(Choice::Name(plain_letters(&car.record.name)));
+        }
+        if !player.setup.is_empty() {
+            return Err("a car's set-up is not applied yet".into());
+        }
+        let who = |why: String| format!("player {}: {why}", n + 1);
+        setups.push(CarSetup {
+            boosts: boosts_of(&player.modifiers).map_err(who)?,
+            start: match &player.start_state {
+                Some(state) => {
+                    start_gauges(state).map_err(|why| format!("player {}: {why}", n + 1))?
+                }
+                None => Vec::new(),
+            },
+        });
+    }
+    Ok((cars, setups))
+}
+
+/// The records key of an arcade level: the level's number in the level choice's counting.
+pub fn arcade_records_key(level: u32) -> String {
+    format!("arcade:{level}")
+}
+
+/// The launch of a level of the arcade, as its item of the level choice starts it. Whether the
+/// level is open is the game's to say when it runs (`menu::launch::arcade_problem`): it depends on
+/// what the player has won. Refused: a description that sets what the arcade fixes (a field, the
+/// conditions, the rules, a set-up, more than one player).
+fn arcade_launch(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceSetup), String> {
+    let CourseRef::ArcadeLevel(level) = spec.course else {
+        return Err(
+            "the arcade is started from one of its levels (an arcade level as the course)".into(),
+        );
+    };
+    if !(1..=LAUNCH_LEVELS).contains(&level) {
+        return Err(format!(
+            "the arcade level {level}, which is not 1 to {LAUNCH_LEVELS}"
+        ));
+    }
+    let players = spec.players.len() as u32;
+    if players != 1 {
+        return Err(format!("{players} players: the arcade has 1"));
+    }
+    let key = arcade_records_key(level);
+    if !spec.records_key.is_empty() && spec.records_key != key {
+        return Err(format!(
+            "the records key {:?} is not the arcade level's own ({key:?})",
+            spec.records_key
+        ));
+    }
+    if spec.opponents.is_some() {
+        return Err("the arcade's levels have their own field: no opponents".into());
+    }
+    if spec.environment != Environment::default() {
+        return Err("the weather, time of day, surface and laps are not applied yet".into());
+    }
+    if spec.rules != Rules::default() {
+        return Err("the rules are not applied yet".into());
+    }
+    let (cars, setups) = players_of(spec, registry)?;
+    let launch = Launch {
+        mode: LaunchMode::Arcade,
+        stage: None,
+        level: Some(level),
+        tune: Tune::default(),
+        stage_set: None,
+        cars,
+        gearbox: None,
+        players,
+        seed: None,
+        then: Then::Page,
+    };
+    Ok((
+        launch,
+        RaceSetup {
+            token: spec.token,
+            cars: setups,
+            field: None,
+            rally: None,
         },
     ))
 }
@@ -552,5 +627,71 @@ mod tests {
         let mut bad = full;
         bad.opponents.as_mut().unwrap().skill = 101;
         assert!(launch_of(&bad, &registry).unwrap_err().contains("skill"));
+    }
+
+    fn arcade_spec(level: u32) -> StartSpec {
+        let mut s = spec();
+        s.mode = Mode::Arcade;
+        s.course = CourseRef::ArcadeLevel(level);
+        s
+    }
+
+    #[test]
+    fn an_arcade_level_is_the_launch_of_that_level_with_the_car_named() {
+        let registry = registry();
+        let mut spec = arcade_spec(3);
+        spec.players[0].car = id_of_car(&registry, 7);
+        let (launch, setup) = launch_of(&spec, &registry).unwrap();
+        assert_eq!(launch.mode, LaunchMode::Arcade);
+        assert_eq!((launch.level, launch.stage), (Some(3), None));
+        assert_eq!(launch.players, 1);
+        assert_eq!(launch.then, Then::Page);
+        assert_eq!(launch.cars[0], Some(Choice::Name("Car 7".into())));
+        assert!(setup.is_plain());
+        // The level's own key is allowed, and the last level a mod can make.
+        spec.records_key = "arcade:3".into();
+        assert!(launch_of(&spec, &registry).is_ok());
+        let last = arcade_spec(LAUNCH_LEVELS);
+        assert!(launch_of(&last, &registry).is_ok());
+    }
+
+    #[test]
+    fn an_arcade_description_that_sets_what_the_arcade_fixes_is_refused_with_its_reason() {
+        let registry = registry();
+        let refuses = |change: &dyn Fn(&mut StartSpec), word: &str| {
+            let mut s = arcade_spec(2);
+            change(&mut s);
+            let why = launch_of(&s, &registry).unwrap_err();
+            assert!(why.contains(word), "{why}");
+        };
+        refuses(&|s| s.course = CourseRef::ArcadeLevel(0), "not 1 to");
+        refuses(
+            &|s| s.course = CourseRef::ArcadeLevel(LAUNCH_LEVELS + 1),
+            "not 1 to",
+        );
+        refuses(
+            &|s| s.course = CourseRef::Rally("game:1".into()),
+            "arcade level",
+        );
+        refuses(&|s| s.players = vec![s.players[0].clone(); 2], "1");
+        refuses(&|s| s.players.clear(), "0 players");
+        refuses(&|s| s.records_key = "game:2".into(), "arcade level's own");
+        refuses(
+            &|s| {
+                s.opponents = Some(Opponents {
+                    cars: vec!["game:1".into()],
+                    skill: 10,
+                });
+            },
+            "own field",
+        );
+        refuses(&|s| s.environment.weather = Some(1), "not applied");
+        refuses(&|s| s.rules.difficulty = Some(1), "not applied");
+        refuses(&|s| s.players[0].setup = vec![(1, 5)], "set-up");
+        refuses(&|s| s.players[0].car = "nobody:nothing".into(), "not there");
+        // Another mode takes no arcade level.
+        let mut other = spec();
+        other.course = CourseRef::ArcadeLevel(2);
+        assert!(launch_of(&other, &registry).is_err());
     }
 }

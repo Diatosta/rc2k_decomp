@@ -14,6 +14,10 @@ pub const MAX_REASON_CHARS: usize = 128;
 pub const MAX_MESSAGE_CHARS: usize = 512;
 /// The most bytes of a setting's or a HUD piece's name.
 pub const MAX_NAME_BYTES: usize = 32;
+
+/// The most characters of a saved game's or a replay's name (the game's slot names are 32 bytes
+/// with their end).
+pub const MAX_SLOT_NAME_CHARS: usize = 31;
 /// The most handlers a program registers.
 pub const MAX_REGISTRATIONS: usize = 256;
 
