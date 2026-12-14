@@ -8,6 +8,11 @@ want to see what a big program does. Writing a program of your own starts at [Mo
 the interfaces this one uses are on [Course builders](Program-course-builders) and
 [Editor modes](Program-editor-modes).
 
+## Player-facing features
+
+- **The connected mod has a "Damage" setting** (mod settings: as a stage, a sixth of a stage's wear at each step, which is the default; a third; a half; or full): the car lasts the six stages as it lasts one, or wears faster. The records, replays and saved games of each value are kept apart: [Mods](Mod-rallies-and-cars#drive-a-rally-of-six-drives).
+- **A rally may have six stages that are each a course a mod's program builds** (the connected mod's "Connected" rally: six countries, each joined whole, forwards in the simulation and backwards in the arcade, the arcade giving each drive a level of its own, "Connected 1" to "Connected 6", in the reverse order as the game's own rallies are; each stage with its own records and a map of its whole route, built when the stage is chosen if no build is kept): [Mods](Mod-rallies-and-cars#drive-a-rally-of-six-drives).
+
 ## The connected rally's builder
 
 `tools/programs/connected_builder/` is the road builder of the connected rally (`rc2k_joined`) as a course builder
