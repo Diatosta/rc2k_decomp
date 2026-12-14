@@ -840,7 +840,6 @@ mod tests {
                 slot: 0,
                 name: String::new(),
                 date: String::new(),
-                stage: String::new(),
                 taken: false,
                 writable: true,
             }]),

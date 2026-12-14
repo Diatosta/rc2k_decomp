@@ -621,7 +621,7 @@ newer version only appends fields. The topics:
 | 13 | `ArcadeLevels` | in presentation calls | none: the arcade's levels in the level choice's order (`ArcadeLevelRecord`: the level as `CourseRef::ArcadeLevel` names it, its name, how many stages it has, whether it is open now, the records key a race of it names) |
 | 14 | `GameOptions` | in presentation calls | none: every option of the game's options pages a program may set, with its value now (`GameOptionRecord`: name, group (0 gameplay, 1 sound, 2 visual), kind (0 a switch, 1 a level), the least and most values, the value) |
 | 15 | `Bindings` | in presentation calls | none: the driving keys of the first player (`BindingRecord`: the action's id, the key's name as the game's keys page shows it) |
-| 16 | `Slots` | in presentation calls | one number, the list (0 saved games, 1 replays): the slots that hold something and the player's own empty ones (`SlotRecord`: slot, name, date as `YYYY-MM-DD hh:mm`, stage, whether it holds a file, whether the player saves into it) |
+| 16 | `Slots` | in presentation calls | one number, the list (0 saved games, 1 replays): the slots that hold something and the player's own empty ones (`SlotRecord`: slot, name, date as `YYYY-MM-DD hh:mm`, whether it holds a file, whether the player saves into it) |
 
 Rallies, stages, cars and modes are the game's own with the mods' after them, in the order the menus show them. A
 game row is `game:N` (its place in the game's table, from 0); a mod's is `modid:name`. Lengths are metres, power

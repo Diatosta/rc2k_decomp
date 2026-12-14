@@ -402,8 +402,6 @@ pub struct SlotRecord {
     pub name: String,
     /// When it was saved, as `YYYY-MM-DD hh:mm`; empty for a slot that holds nothing.
     pub date: String,
-    /// What it holds, in words: the stage of a replay, the point of a saved game's event.
-    pub stage: String,
     /// Whether the slot holds a file.
     pub taken: bool,
     /// Whether the player saves into the slot (the Auto slots only hold what the game saved).
@@ -675,7 +673,6 @@ impl SlotRecord {
         out.u32(self.slot)
             .text(&self.name)
             .text(&self.date)
-            .text(&self.stage)
             .bool(self.taken)
             .bool(self.writable);
     }
@@ -685,7 +682,6 @@ impl SlotRecord {
             slot: f.u32()?,
             name: String::from(f.text()?),
             date: String::from(f.text()?),
-            stage: String::from(f.text()?),
             taken: f.bool()?,
             writable: f.bool()?,
         })
@@ -1021,7 +1017,6 @@ mod tests {
                 slot: 4,
                 name: "My race".into(),
                 date: "2026-12-14 09:30".into(),
-                stage: "Finland 3".into(),
                 taken: true,
                 writable: true,
             },

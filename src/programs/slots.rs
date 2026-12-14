@@ -67,7 +67,6 @@ fn record(slot: u32, name: &[u8], file: Option<u32>) -> SlotRecord {
             String::new()
         },
         date: file.map(stamp_text).unwrap_or_default(),
-        stage: String::new(),
         taken: file.is_some(),
         writable: slot < FIRST_LISTED,
     }
