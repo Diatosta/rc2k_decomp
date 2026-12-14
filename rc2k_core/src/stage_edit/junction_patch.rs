@@ -1830,6 +1830,7 @@ mod tests {
     use super::super::check::course_problem;
     use super::super::image::is_drawn;
     use super::super::lines::LinePoint;
+    use super::super::lines::Spec;
     use super::super::road_junction::tests as j;
     use super::super::road_line::{Built, JunctionBuild, Road, build_stage_pictured};
     use super::*;
@@ -2353,7 +2354,20 @@ mod tests {
 
     #[test]
     fn the_owners_track_with_its_square_corners_is_laid() {
-        let roads = j::owner_track_roads();
+        // (The owner's track as it is now: seven road lines, three more junctions than the
+        // older copy the hub tests use.)
+        let list = crate::stage_edit::edits::EditList::parse(include_str!(
+            "testdata/owner_track_1214_lines.toml"
+        ))
+        .unwrap();
+        let roads: Vec<(Line, Road)> = list
+            .lines
+            .iter()
+            .filter_map(|l| match &l.spec {
+                Spec::Road(r) => Some((l.clone(), *r)),
+                _ => None,
+            })
+            .collect();
         let made = build(&patched(roads.clone()));
         let b = made.as_ref().unwrap_or_else(|e| panic!("{}", e.0));
         let today = j::stage(&roads).unwrap();
@@ -2394,6 +2408,39 @@ mod tests {
                         })
                         .count()
                 };
+                if std::env::var("P1_GAPS").is_ok() {
+                    for g in crate::stage_edit::gaps::gaps(
+                        &b.image,
+                        (place.at[0], place.at[1]),
+                        40.0,
+                        &drawn(b),
+                    ) {
+                        eprintln!("  gap {:?} -> {:?} (faces {:?})", g.from, g.to, g.face);
+                        for (n, f) in b.image.faces.iter().enumerate() {
+                            if !is_drawn(f) {
+                                continue;
+                            }
+                            let c: Vec<[f64; 3]> = b
+                                .image
+                                .corner_numbers(f)
+                                .iter()
+                                .map(|&q| {
+                                    b.image.points[q as usize]
+                                        .map(|v| f64::from(v) / f64::from(UNIT))
+                                })
+                                .collect();
+                            if c.iter().any(|p| {
+                                (p[0] - g.from[0]).abs() < 0.6 && (p[2] - g.from[2]).abs() < 0.6
+                            }) {
+                                eprintln!(
+                                    "      face {n} {:?} {:?}",
+                                    b.bands.get(n),
+                                    c.iter().map(|p| (p[0], p[2])).collect::<Vec<_>>()
+                                );
+                            }
+                        }
+                    }
+                }
                 eprintln!(
                     "junction {k} at {:?}: gaps hubs {} patch {}, overlaps hubs {} patch {}",
                     place.at,
