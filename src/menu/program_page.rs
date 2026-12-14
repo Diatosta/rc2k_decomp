@@ -193,7 +193,21 @@ pub(super) fn set_aside() -> SetAside {
 }
 
 pub(super) fn resume(aside: SetAside) {
-    *open_page() = aside.0;
+    // The pages that ran in the meantime forgot the pictures read: the page put back reads its own
+    // again, or it would be shown without them (and the screen refuses a picture it was not given).
+    super::page_pictures::forget();
+    let mut page = aside.0;
+    if let Some(open) = &page {
+        let failed = rc2k_core::programs::interface::page_rows::picture_sources(&open.rows)
+            .into_iter()
+            .find_map(|source| super::page_pictures::read(&open.mod_id, source).err());
+        if let Some(why) = failed {
+            log(&format!("{}: {why}", open.mod_id));
+            crate::programs::session::refuse(&open.mod_id, &why);
+            page = None;
+        }
+    }
+    *open_page() = page;
 }
 
 /// The screen is left: no page stays open for the next screen's keys.

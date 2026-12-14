@@ -802,10 +802,59 @@ pub fn range_caption(first: usize, last: usize) -> String {
     format!("{first}-{last}")
 }
 
+/// The pictures the rows of a page show, each source once (a carousel's items included): what a
+/// page that was set aside must have read again before it is shown.
+pub fn picture_sources(rows: &[Row]) -> Vec<&PictureSource> {
+    let mut sources: Vec<&PictureSource> = Vec::new();
+    for row in rows {
+        let Look::Picture { source, ring, .. } = &row.look else {
+            continue;
+        };
+        for one in std::iter::once(source).chain(ring.iter().flat_map(|r| r.items.iter())) {
+            if !sources.contains(&one) {
+                sources.push(one);
+            }
+        }
+    }
+    sources
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use rc2k_program::page::ListItem;
+
+    #[test]
+    fn the_pictures_a_page_shows_are_listed_once_with_its_carousels_items() {
+        let slide = |number| PictureSource::Slide { car: 1, number };
+        let row = |look| Row {
+            look,
+            ..blank_row()
+        };
+        let rows = [
+            row(Look::Plain),
+            row(Look::Picture {
+                source: slide(1),
+                rows: 2,
+                caption: None,
+                ring: None,
+            }),
+            row(Look::Picture {
+                source: slide(2),
+                rows: 2,
+                caption: None,
+                ring: Some(Ring {
+                    items: vec![slide(2), slide(3), slide(1)],
+                    selected: 0,
+                }),
+            }),
+        ];
+        assert_eq!(
+            picture_sources(&rows),
+            vec![&slide(1), &slide(2), &slide(3)]
+        );
+        assert!(picture_sources(&[row(Look::Plain)]).is_empty());
+    }
 
     #[test]
     fn a_picture_never_straddles_a_screens_end() {
