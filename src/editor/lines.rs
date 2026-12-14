@@ -1693,32 +1693,9 @@ fn stream_options(ui: &Ui, editor: &mut Editor, stream: Stream) {
     if let Some(mm) = metres_field(ui, "Water below the ground (m)##streamsink", stream.sink) {
         set(editor, &|s| s.sink = clamp(mm, &stream_rules::SINKS));
     }
-    {
-        let _id = ui.push_id("stream water");
-        look_picker(
-            ui,
-            editor,
-            PickTarget::StreamWater,
-            "Water",
-            "none chosen",
-            stream.water,
-            |editor, look| set(editor, &|s| s.water = look),
-        );
-    }
-    {
-        let _id = ui.push_id("stream bed");
-        look_picker(
-            ui,
-            editor,
-            PickTarget::StreamBed,
-            "Bed and banks",
-            "the ground's own",
-            stream.bed,
-            |editor, look| set(editor, &|s| s.bed = look),
-        );
-        if stream.bed.texture != 0 && ui.button("Use the ground's own picture") {
-            set(editor, &|s| s.bed = Look::default());
-        }
+    super::stream_looks::whole_looks(ui, editor, stream);
+    for part in rc2k_core::stage_edit::stream::StreamPart::ALL {
+        super::stream_looks::part_rows(ui, editor, stream, part);
     }
     bridge_options(ui, editor, stream, &set);
     let _wrap = ui.push_text_wrap_pos(0.0);

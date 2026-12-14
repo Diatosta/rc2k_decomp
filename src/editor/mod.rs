@@ -119,6 +119,8 @@ mod road_preview;
 mod road_scan_survey;
 #[cfg(debug_ui)]
 mod steps;
+#[cfg(all(test, debug_ui))]
+mod stream_survey;
 #[cfg(debug_ui)]
 mod test_drive;
 // Only the remote test driver asks the editor questions.
@@ -152,6 +154,8 @@ mod stage_ui;
 mod state;
 #[cfg(debug_ui)]
 mod status;
+#[cfg(debug_ui)]
+mod stream_looks;
 #[cfg(debug_ui)]
 mod texture_pick;
 #[cfg(debug_ui)]
