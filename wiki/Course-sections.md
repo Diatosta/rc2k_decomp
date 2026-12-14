@@ -51,7 +51,7 @@ one drive with no service between the stages, so besides the sections the race p
   change to the kind the game's automatic set-up has for that stage (the first stage keeps the player's choice), the
   wear of the tyres staying as it is.
 - **The map** the overview and the in-race map show is the course's own: the map the program hands over in its result
-  (as large as the course needs) replaces the stage's. The connected mod's map puts each stage's
+  (as large as the course needs) replaces the stage's. A map such as the connected mod's puts each stage's
   picture where the stage lies; where two pictures (or a stage's and a road's) overlap, each pixel is
   their blend, weighted by how near the pixel is to each one's own route, so no picture's square
   edge cuts across another's contour lines and labels.

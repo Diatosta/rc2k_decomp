@@ -188,7 +188,7 @@ mod tests {
             widgets: vec![
                 Widget::Text("plain".into()),
                 Widget::List(vec![ListItem {
-                    label: "text:money".into(),
+                    label: "text:total".into(),
                     value: "16".into(),
                     enabled: true,
                     token: 1,
@@ -208,7 +208,7 @@ mod tests {
         };
         assert_eq!(
             (items[0].label.as_str(), items[0].value.as_str()),
-            ("<money>", "16")
+            ("<total>", "16")
         );
         let mut message = Decoded::Action(Action::ShowMessage {
             text: "text:missing".into(),

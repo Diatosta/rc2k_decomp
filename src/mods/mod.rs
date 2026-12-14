@@ -1993,8 +1993,8 @@ pub fn drive_name_id(place: usize, n: usize) -> Option<u32> {
 
 /// The name of the arcade level choice's mod item `slot` (from 0, items 7 to 12) on the page shown:
 /// its level's, which is its rally's, and for a drive of a rally of drives the rally's name and the
-/// drive's number in the arcade's order ("Connected 1"). With more than one page the name ends with
-/// the page's place ("Connected 1 (2/3)"). Nothing for an item with no level.
+/// drive's number in the arcade's order ("Rally 1"). With more than one page the name ends with
+/// the page's place ("Rally 1 (2/3)"). Nothing for an item with no level.
 fn level_name(slot: usize) -> Vec<u8> {
     use rc2k_core::menu::arcade::ModLevel;
     let rallies = rallies();
@@ -2801,7 +2801,7 @@ pub(crate) mod tests {
         )
     }
 
-    /// The sample mod folder (`RC2K_CONNECTED_SAMPLE`: the connected rally's builder program and
+    /// The sample mod folder (`RC2K_CONNECTED_SAMPLE`: a course builder program and
     /// its joins file) is a mod the checker takes.
     #[test]
     #[ignore = "needs the sample mod folder (RC2K_CONNECTED_SAMPLE)"]

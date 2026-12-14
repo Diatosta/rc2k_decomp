@@ -414,7 +414,7 @@ mod tests {
     fn waiting(state: &mut State, boost: Boosts, token: u64) {
         state.pending = Some(Pending {
             setup: setup(boost, token),
-            owner: "career".into(),
+            owner: "prog_a".into(),
         });
     }
 
@@ -432,7 +432,7 @@ mod tests {
         assert_eq!(token_of(&state), 9);
         assert_eq!(
             state.active.as_ref().unwrap().owner.as_deref(),
-            Some("career")
+            Some("prog_a")
         );
         assert!(!state.apart);
         // The next race of the same flow is the player's.
@@ -475,7 +475,7 @@ mod tests {
         });
         state.pending = Some(Pending {
             setup: one,
-            owner: "career".into(),
+            owner: "prog_a".into(),
         });
         let why = state
             .race_starting(|_| Err("no times".into()))

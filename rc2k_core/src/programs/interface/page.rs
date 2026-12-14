@@ -467,7 +467,7 @@ mod tests {
 
     fn page(widgets: Vec<Widget>) -> Page {
         Page {
-            title: "Garage".into(),
+            title: "Page".into(),
             widgets,
         }
     }
@@ -475,7 +475,7 @@ mod tests {
     fn button(token: u32) -> Widget {
         Widget::Button {
             token,
-            label: "Buy".into(),
+            label: "Go".into(),
         }
     }
 

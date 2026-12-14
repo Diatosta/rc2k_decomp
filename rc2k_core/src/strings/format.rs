@@ -97,7 +97,7 @@ pub fn time(hundredths: u32, show_hours: bool) -> Vec<u8> {
 
 /// A time in hundredths of a second as the replay viewer's panel shows it: as `time` below an
 /// hour; from an hour on "H:MM:SS", the hundredths left out, which is no wider than the other
-/// (the panel's room holds eight characters: a replay of the connected rally runs over an hour).
+/// (the panel's room holds eight characters: a replay of a long joined rally runs over an hour).
 pub fn panel_time(hundredths: u32, show_hours: bool) -> Vec<u8> {
     const HOUR: u32 = 360_000;
     if hundredths < HOUR {

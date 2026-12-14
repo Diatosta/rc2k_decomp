@@ -257,9 +257,9 @@ item's time (the gear ratio's is the gearbox's, the tyre's the tyres'; brake bal
 work past the time allowed **plus 900 seconds** is refused (the program is stopped, as for any verb it may not use). Going
 over the time allowed is permitted as in the game's service area: the stage after starts with **10 seconds added for each
 minute begun over** (`rc2k_program::service::penalty_seconds`; the area's own rule), which shows in that stage's time and so in
-the rally's. The charging of money for the work is the program's. The page's last `ClosePage` (or Escape) ends the service
+the rally's. Anything the work is charged is the program's. The page's last `ClosePage` (or Escape) ends the service
 and the rally goes on with the car as it was left. `Nothing` is no service at all. A program with no `rally.service`
-handler gets the game's own service area as before. `tools/programs/career_test` is the example.
+handler gets the game's own service area as before. [Sample: career test](Sample-career-test) is the example.
 
 **Gauges and parts.** A rally's results tell the 51 damage gauges; the service works on 14 parts.
 `rc2k_program::service::part_gauges(part)` says which gauges are a part's (engine 7, body 23 to 28, exhaust 8, electrics 29,
@@ -287,7 +287,7 @@ The program names, in the order it wants them shown:
 | `offers` | 1 to 64 `CarOffer { car, note, choosable, reason }`, each car once, by the ids every query uses (`game:4`, `mymod:racer`); a mod's cars are as good as the game's. |
 
 For each car, `note` (up to 18 characters) is written under the cars, over the car's name, in the game's caption font: a
-price, "owned", any words. A car with `choosable: false` is shown with its `reason` (up to 48 characters, or the game's own
+a status, any words. A car with `choosable: false` is shown with its `reason` (up to 48 characters, or the game's own
 "This car cannot be chosen." when it is empty) in the grey font in place of the note, and Enter on it tells the reason and
 stays on the screen. Every text may be a `text:<key>` of the mod's texts, in the player's language like any text of a
 page. The keys, the pad and the mouse are the screen's own (left and right turn the carousel, Enter chooses, Escape
@@ -299,9 +299,9 @@ left with Escape. The program answers with any verb (a purchase is a `Nothing` a
 network game is as it was: a screen with no picker open draws no note and Enter takes the car.
 
 ```rust
-// In page.event: the dealer button was pressed.
+// In page.event: the picker button was pressed.
 Action::PickCar(Box::new(CarPicker {
-    token: DEALER_TOKEN,
+    token: PICKER_TOKEN,
     title: "text:dealer_title".into(),
     start: String::new(),
     offers: vec![
@@ -311,11 +311,11 @@ Action::PickCar(Box::new(CarPicker {
 }))
 // In car.picked (registered as Event::CarPicked):
 let given = CarPickedIn::parse(input).ok_or(...)?;
-if given.token == DEALER_TOKEN && let Some(id) = given.car { /* charge the money, keep the car */ }
+if given.token == DEALER_TOKEN && let Some(id) = given.car { /* use the car */ }
 ```
 
-`tools/programs/career_test` is the example: its garage's "Car dealer" button opens the screen with a price beside each
-car, the car the player has marked "you have it" and the cars that cost more than the money refused with "Not enough money".
+[Sample: career test](Sample-career-test) uses it: its "Car dealer" button opens the screen with a note beside each car and
+the cars the player may not take refused with a reason.
 
 ### Start state, modifiers and opponents
 
@@ -404,10 +404,9 @@ did not start is not shown, and a new race forgets one still waiting. Events are
 input to a race or a replay: what a program says here cannot change a race, and a replay never calls one. A program
 that returns something the checks refuse is stopped as for any event.
 
-`tools/programs/career_probe` is a small program that starts a race with a start state, modifiers and two rivals
-from an entry on the mods page and shows the results message. `tools/programs/career_test` uses all of it, with the
-store, as a small career with its own pages, opened from an entry in the rally modes menu and showing the results
-when the player is back from a race: see [Sample: career test](Sample-career-test).
+`tools/programs/race_probe` is a small program that starts a race with a start state, modifiers and two rivals
+from an entry on the mods page and shows the results message. [Sample: career test](Sample-career-test) uses all of it, with the
+store, with pages of its own opened from an entry in the rally modes menu.
 
 ## The program's own store
 
@@ -555,7 +554,7 @@ first row that can be worked.
 | `Number` | label, the number with its decimals ("12.50") | right: up one `step`, left: down one, held at `min` and `max` (a key that changes nothing tells the program nothing); Enter: up, and from the top round to `min` (`PageValue::Int`) |
 
 A page may have a **header**: the widgets before its `Divider` are shown on every screen of a page of more than ten rows
-(the career test's service keeps the money, the time left and the penalty so), and the other widgets are shared among
+(a service page can keep the time left and the penalty so), and the other widgets are shared among
 the screens in the rows the header leaves (ten less the header's). A header too tall to leave three rows for the rest is
 shown as any widgets are.
 

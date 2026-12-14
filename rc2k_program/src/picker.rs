@@ -1,7 +1,7 @@
 //! The game's own car choice screen, opened by a program as a picker (`PickCar`, `car.picked`).
 //!
 //! The program names the cars the screen shows, in its order, with a short note beside each (a
-//! price, "owned", any words) and whether the player may take it; the screen gives back the car
+//! label, "taken", any words) and whether the player may take it; the screen gives back the car
 //! the player chose, or none when the player left it, as the event `car.picked`.
 
 use crate::block::{Block, BlockError, BlockWriter, Fields};
@@ -15,12 +15,12 @@ use alloc::vec::Vec;
 pub struct CarOffer {
     /// The car's id, as the interface names cars everywhere (`game:4`, `mymod:racer`).
     pub car: String,
-    /// What is written beside the car (a price, "owned"): empty for nothing.
+    /// What is written beside the car (a label, "taken"): empty for nothing.
     pub note: String,
     /// Whether the player may take the car. A car that may not be taken is shown with `reason`
     /// instead of the note, and the screen does not let it be chosen.
     pub choosable: bool,
-    /// Why the car may not be taken ("not enough money"): empty for the game's own words.
+    /// Why the car may not be taken ("not allowed"): empty for the game's own words.
     pub reason: String,
 }
 
@@ -132,20 +132,20 @@ mod tests {
     fn sample() -> CarPicker {
         CarPicker {
             token: 0xABCD_0000_0001,
-            title: "Dealer".into(),
+            title: "Cars".into(),
             start: "game:3".into(),
             offers: vec![
                 CarOffer {
                     car: "game:3".into(),
-                    note: "owned".into(),
+                    note: "taken".into(),
                     choosable: true,
                     reason: String::new(),
                 },
                 CarOffer {
                     car: "pack:racer".into(),
-                    note: "25000".into(),
+                    note: "9000".into(),
                     choosable: false,
-                    reason: "not enough money".into(),
+                    reason: "not allowed".into(),
                 },
             ],
         }

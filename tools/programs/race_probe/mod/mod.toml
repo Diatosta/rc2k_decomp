@@ -1,11 +1,11 @@
-id = "career_probe"
-name = "Career probe"
+id = "race_probe"
+name = "Race probe"
 version = "1.0.0"
 author = "Sample"
 description = "A test mod: an entry on the mods page starts a race with a start state, upgrade modifiers and rivals, and the race events tell the program how it ended."
 game = ">= 0.1"
 
 [[programs]]
-file = "programs/career_probe.wasm"
+file = "programs/race_probe.wasm"
 api = 1
 kind = "interface"

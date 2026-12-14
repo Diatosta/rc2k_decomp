@@ -1011,10 +1011,10 @@ fn page_program(page: &rc2k_program::page::Page, action: &Action) -> InterfaceHo
 fn a_page_program_builds_a_page_and_answers_a_change_on_it_with_a_verb() {
     use rc2k_program::page::{PageBuildIn, PageEventIn, PageValue, Widget};
     let page = rc2k_program::page::Page {
-        title: "Career".into(),
+        title: "Page".into(),
         widgets: vec![
             Widget::Fact {
-                label: "Money".into(),
+                label: "Total".into(),
                 value: "4000".into(),
             },
             Widget::Button {
@@ -1055,7 +1055,7 @@ fn a_page_program_builds_a_page_and_answers_a_change_on_it_with_a_verb() {
 fn a_page_the_checks_refuse_stops_the_program() {
     // Two widgets with one token.
     let page = rc2k_program::page::Page {
-        title: "Career".into(),
+        title: "Page".into(),
         widgets: vec![
             rc2k_program::page::Widget::Button {
                 token: 1,
@@ -2173,8 +2173,8 @@ mod editor_markers {
 }
 
 /// The race events and the race a program starts, against a program written in Rust
-/// (`tools/programs/career_probe`) and built for the module's target.
-mod career_probe {
+/// (`tools/programs/race_probe`) and built for the module's target.
+mod race_probe {
     use super::*;
     use rc2k_core::programs::interface::reply::Decoded;
     use rc2k_core::programs::race_events::CarEnd;
@@ -2182,7 +2182,7 @@ mod career_probe {
     use rc2k_program::results::{ResultsIn, StartedIn};
 
     fn probe() -> InterfaceHost {
-        host("probe", super::super::tests::built_program("career_probe"))
+        host("probe", super::super::tests::built_program("race_probe"))
     }
 
     fn call<'a>(event: Event, input: &'a [u8]) -> EventCall<'a> {

@@ -288,9 +288,9 @@ mod tests {
             &files(&[
                 (
                     "en",
-                    "money = \"Money\"\nonly_en = \"Only\"\n[car]\nname = \"Car\"",
+                    "total = \"Total\"\nonly_en = \"Only\"\n[car]\nname = \"Car\"",
                 ),
-                ("pt", "money = \"Dinheiro\"\nonly_pt = \"So\""),
+                ("pt", "total = \"Soma\"\nonly_pt = \"So\""),
             ]),
         )
         .unwrap()
@@ -317,8 +317,8 @@ mod tests {
     #[test]
     fn the_players_language_is_shown_when_the_mod_has_it() {
         let t = two();
-        assert_eq!(t.text("portuges", "money").unwrap(), "Dinheiro");
-        assert_eq!(t.text("english", "money").unwrap(), "Money");
+        assert_eq!(t.text("portuges", "total").unwrap(), "Soma");
+        assert_eq!(t.text("english", "total").unwrap(), "Total");
         assert_eq!(
             t.shown("portuges"),
             Some(Shown {
@@ -331,7 +331,7 @@ mod tests {
     #[test]
     fn a_language_the_mod_lacks_shows_its_default() {
         let t = two();
-        assert_eq!(t.text("german", "money").unwrap(), "Money");
+        assert_eq!(t.text("german", "total").unwrap(), "Total");
         assert_eq!(
             t.shown("german"),
             Some(Shown {
@@ -365,8 +365,8 @@ mod tests {
     #[test]
     fn only_text_with_the_prefix_is_a_key() {
         let t = two();
-        assert_eq!(t.resolve("portuges", "text:money").unwrap(), "Dinheiro");
-        assert_eq!(t.resolve("portuges", "Money").unwrap(), "Money");
+        assert_eq!(t.resolve("portuges", "text:total").unwrap(), "Soma");
+        assert_eq!(t.resolve("portuges", "Total").unwrap(), "Total");
         assert!(t.resolve("portuges", "text:Bad Key").is_err());
     }
 

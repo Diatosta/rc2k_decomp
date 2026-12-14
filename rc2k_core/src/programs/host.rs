@@ -885,7 +885,7 @@ mod tests {
         use crate::programs::store::{ModStore, SharedStore};
         let mut h = host(Some(Kind::Interface));
         let mut memory = vec![0u8; 256];
-        memory[..5].copy_from_slice(b"money");
+        memory[..5].copy_from_slice(b"score");
         memory[8..13].copy_from_slice(b"20000");
         memory[20..23].copy_from_slice(b"car");
         assert_eq!(

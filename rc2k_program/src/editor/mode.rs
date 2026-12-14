@@ -422,7 +422,7 @@ pub(crate) mod tests {
         ModeSpec {
             id: "joins:edit".into(),
             label: "Edit the joins".into(),
-            help: "Edits the joins of a connected rally.".into(),
+            help: "Edits the joins of a rally.".into(),
             course_handler: 1,
             edit_handler: Some(2),
             handler: 3,

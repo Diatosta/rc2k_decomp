@@ -68,9 +68,9 @@ Each entry says:
 *Original*: the page arrows of the stage results, the rally results and the championship standings, overall and of a class (`menu::previous_stage_rows`, `menu::next_stage_rows` and the "of 90" pair).
 *Fixed*: 2026-12-13.
 
-- **What**: the arrows stepped the first row by ten against a row count that was not the page's own: the class pages used the number of drivers numbered in the class, the overall pages a fixed 90. With fewer than ten rows (a career class of seven drivers) the "last window" worked out as the count less nine, below 1, and as an unsigned number it wrapped; with a single page the overall pages still moved on to rows that did not exist.
+- **What**: the arrows stepped the first row by ten against a row count that was not the page's own: the class pages used the number of drivers numbered in the class, the overall pages a fixed 90. With fewer than ten rows (a class of seven drivers) the "last window" worked out as the count less nine, below 1, and as an unsigned number it wrapped; with a single page the overall pages still moved on to rows that did not exist.
 - **In game**: with one page of results the "<" arrow showed an empty table and a caption such as "4294967294-7"; the overall pages could be paged forward and back through empty tables though everything fitted on one page.
-- **Seen**: yes (a career's first stage results, Portuguese, vanilla rally), in the original too.
+- **Seen**: yes (the first stage results of a championship, Portuguese, vanilla rally), in the original too.
 - **Fix**: the arrows step against the rows the page itself holds (the count the page was opened with), and a table of one page keeps its first row, so the arrows do nothing there (`rc2k_core::menu::steps::rows`). Tables of more pages page as before.
 
 ## A car's shadow had holes where a long road face lay under the car

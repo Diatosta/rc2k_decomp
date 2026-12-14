@@ -12,8 +12,8 @@ texts (a table inside a table adds its name and a dot: `[car]` with `name = "x"`
 <!-- example: toml -->
 ```toml
 # lang/en.toml
-name = "Career test"
-money = "Money"
+name = "My mod"
+total = "Total"
 [events]
 title = "Events"
 ```
@@ -21,8 +21,8 @@ title = "Events"
 <!-- example: toml -->
 ```toml
 # lang/pt.toml
-name = "Teste de carreira"
-money = "Dinheiro"
+name = "Meu mod"
+total = "Soma"
 [events]
 title = "Provas"
 ```

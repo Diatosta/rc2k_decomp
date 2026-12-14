@@ -1,5 +1,5 @@
 //! The documents of a course program's drives: a program that lets the player shape a course by
-//! hand (the connected rally's join editor) keeps one document for each drive and way, and the
+//! hand (a join editor program) keeps one document for each drive and way, and the
 //! game names it from the drive, never from the stages in it.
 //!
 //! A drive's document has a **base name** and a way: `wales_fwd`, `wales_back`. The rally file

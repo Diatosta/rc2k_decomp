@@ -98,12 +98,12 @@ mod tests {
         {
             let mut store = shared.lock();
             store.begin_call();
-            store.put(b"money", b"20000").unwrap();
+            store.put(b"score", b"20000").unwrap();
             store.commit();
         }
         file.save(&shared).unwrap();
         let (back, _) = file.open("Mod").unwrap();
-        assert_eq!(back.lock().get(b"money"), Ok(&b"20000"[..]));
+        assert_eq!(back.lock().get(b"score"), Ok(&b"20000"[..]));
         // Damaged: refused, and left as it is.
         let mut bytes = std::fs::read(&file.path).unwrap();
         bytes[13] ^= 1;
@@ -118,20 +118,20 @@ mod tests {
     fn a_store_of_another_mod_of_the_same_id_is_told_once_and_its_data_kept() {
         let dir = folder("foreign");
         let file = StoreFile::at(dir.join("mod").join(FILE));
-        let (shared, claim) = file.open("Career").unwrap();
+        let (shared, claim) = file.open("Alpha").unwrap();
         assert_eq!(claim, Claim::Own);
         {
             let mut store = shared.lock();
             store.begin_call();
-            store.put(b"money", b"20000").unwrap();
+            store.put(b"score", b"20000").unwrap();
             store.commit();
         }
         file.save(&shared).unwrap();
-        let (_, claim) = file.open("Career").unwrap();
+        let (_, claim) = file.open("Alpha").unwrap();
         assert_eq!(claim, Claim::Own);
         let (shared, claim) = file.open("Other mod").unwrap();
-        assert_eq!(claim, Claim::Foreign("Career".into()));
-        assert_eq!(shared.lock().get(b"money"), Ok(&b"20000"[..]));
+        assert_eq!(claim, Claim::Foreign("Alpha".into()));
+        assert_eq!(shared.lock().get(b"score"), Ok(&b"20000"[..]));
         file.save(&shared).unwrap();
         let (_, claim) = file.open("Other mod").unwrap();
         assert_eq!(claim, Claim::Own);

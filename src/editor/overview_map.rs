@@ -1,4 +1,4 @@
-//! The map window: the whole stage (or the whole built connected course) seen from above in a
+//! The map window: the whole stage (or the whole course a program built) seen from above in a
 //! window of its own that stays beside the 3D view. The picture is flat colours, drawn once into a
 //! texture when the course changes (a short while after the last change, so a drag does not draw
 //! it again and again); every frame only draws the texture and what moves over it: the camera's
