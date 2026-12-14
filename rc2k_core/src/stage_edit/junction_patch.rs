@@ -734,60 +734,6 @@ pub(super) fn assemble(input: &Input, work: &RoadWork) -> Result<(Resolved, Repo
             used[c as usize] = true;
         }
     }
-    if std::env::var("P1_DUP").is_ok() {
-        let mut cells: BTreeMap<(i32, i32), Vec<usize>> = BTreeMap::new();
-        for (k, p) in points.iter().enumerate().filter(|(k, _)| used[*k]) {
-            cells.entry((p[0] >> 9, p[2] >> 9)).or_default().push(k);
-        }
-        for ((cx, cz), list) in &cells {
-            for dx in 0..=1 {
-                for dz in -1..=1 {
-                    let Some(other) = cells.get(&(cx + dx, cz + dz)) else {
-                        continue;
-                    };
-                    for &a in list {
-                        for &b in other {
-                            if a < b || (dx, dz) != (0, 0) && a != b {
-                                let (pa, pb) = (points[a], points[b]);
-                                let flat = (i64::from(pa[0] - pb[0]).pow(2)
-                                    + i64::from(pa[2] - pb[2]).pow(2))
-                                    as f64;
-                                if a != b && flat < (330.0f64).powi(2) {
-                                    let who = |k: usize| {
-                                        offsets
-                                            .iter()
-                                            .rposition(|&o| {
-                                                o as usize <= k
-                                                    && (k - o as usize)
-                                                        < input.laid[offsets
-                                                            .iter()
-                                                            .rposition(|&o2| o2 as usize <= k)
-                                                            .unwrap_or(0)]
-                                                        .points
-                                                        .len()
-                                            })
-                                            .map_or("new".to_owned(), |r| {
-                                                format!(
-                                                    "road {r} point {}",
-                                                    k - offsets[r] as usize
-                                                )
-                                            })
-                                    };
-                                    eprintln!(
-                                        "near duplicates: {a} ({}) {:?} and {b} ({}) {:?}",
-                                        who(a),
-                                        pa.map(|v| f64::from(v) / 65536.0),
-                                        who(b),
-                                        pb.map(|v| f64::from(v) / 65536.0)
-                                    );
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
     let mut renumber = vec![0u32; points.len()];
     let mut kept_points: Vec<Point> = Vec::with_capacity(points.len());
     for (k, &p) in points.iter().enumerate() {
@@ -1677,6 +1623,8 @@ mod tests {
         std::fs::write(path, svg).unwrap();
     }
 
+    // (The tests look at what they build with environment variables: P1_DRAW=dir writes an SVG
+    // of each layout, P1_NEEDLES lists the thin faces, P1_GAPS the faces round the first gap.)
     #[test]
     fn the_plain_junctions_are_laid() {
         let mut bad = Vec::new();
