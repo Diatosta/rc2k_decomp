@@ -1,7 +1,8 @@
 //! A network race's messages between the cars. Each step of the own car sends, by its step count,
 //! its inputs ('JGSM'), its place and motion ('PGSM') or nine more dwords ('XGSM'): a tag and
-//! dwords of its car block; the others' are put into their cars' blocks, a place received far from
-//! where the car is taken at once, a near one glided to over 32 steps.
+//! dwords of its car block; the others' are put into their cars' blocks, the place and axes through
+//! `net::smooth` (a place received far from where the car is taken at once, a near one corrected
+//! toward over some steps).
 
 /// A race message's kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,78 +114,9 @@ pub const POSITION_MOST: u32 = 0x7800_0000;
 /// The kinds in the order a step looks at them.
 pub const SENT: [Kind; 3] = [Kind::Inputs, Kind::Position, Kind::Extra];
 
-/// How far a place received may be from where the car is and still be glided to.
-pub const NEAR: f32 = 10.0;
-
-/// What a place received does to the car.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Arrival {
-    /// The car is put there at once.
-    Jump,
-    /// A 32nd of the way to it a step, 32 steps.
-    Glide([u32; 3]),
-}
-
-/// A place received (`wanted`) against the car's (`now`): in the car's first 1000 steps
-/// (signed), or when it is less than `near` away (unordered counts as less), glided to; else
-/// jumped to. The distance test is exact in `f64`: the differences are whole numbers below 2^33
-/// and the squares' sum is exact near `near` squared.
-pub fn arrival(wanted: [u32; 3], now: [u32; 3], steps: u32, near: f32) -> Arrival {
-    let early = (steps.wrapping_sub(1000) as i32) < 0;
-    let d = |k: usize| wanted[k] as i32 as f64 - now[k] as i32 as f64;
-    // Order of the sum: the last two squares, then the first.
-    let distance = (d(0) * d(0) + (d(1) * d(1) + d(2) * d(2))).sqrt();
-    let near = near as f64;
-    let closer = distance < near || distance.is_nan() || near.is_nan();
-    if early || closer {
-        Arrival::Glide(std::array::from_fn(|k| {
-            ((wanted[k] as i32).wrapping_sub(now[k] as i32) >> 5) as u32
-        }))
-    } else {
-        Arrival::Jump
-    }
-}
-
-/// The distance past which a place received is snapped to rather than glided to: ten metres, in
-/// the place's own units (1/65536 of a metre). A fixed bug: see the wiki's "Cars warp and jerk in
-/// network races".
-pub const SNAP_FROM: f32 = 10.0 * 65536.0;
-
-/// The steps of a glide.
-pub const GLIDE: u32 = 0x20;
-
-/// A remote car's glide step (`follow_remote`): with the network race on and steps left,
-/// one less and a 32nd of the way added to the place; `None` otherwise.
-pub fn glide(
-    on: bool,
-    steps_left: u32,
-    place: [u32; 3],
-    step: [u32; 3],
-) -> Option<(u32, [u32; 3])> {
-    (on && steps_left != 0).then(|| {
-        (
-            steps_left.wrapping_sub(1),
-            std::array::from_fn(|k| place[k].wrapping_add(step[k])),
-        )
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_car_glides_to_a_place_metres_off_and_snaps_to_one_far_off() {
-        let metre = 65536u32;
-        let at = [1000 * metre, 0, 1000 * metre];
-        let near = [at[0] + 3 * metre, 0, at[2]];
-        assert!(matches!(
-            arrival(near, at, 5000, SNAP_FROM),
-            Arrival::Glide(_)
-        ));
-        let far = [at[0] + 11 * metre, 0, at[2]];
-        assert!(matches!(arrival(far, at, 5000, SNAP_FROM), Arrival::Jump));
-    }
 
     #[test]
     fn what_no_car_could_hold_is_not_believed() {
@@ -239,29 +171,5 @@ mod tests {
         assert_eq!(Kind::Inputs.due(8), (true, 0));
         assert_eq!(Kind::Position.due(0x22), (true, 2));
         assert_eq!(Kind::Extra.due(0x102), (false, 2));
-    }
-
-    #[test]
-    fn places() {
-        assert_eq!(arrival([100, 0, 0], [0, 0, 0], 2000, NEAR), Arrival::Jump);
-        assert_eq!(
-            arrival([100, 0, 0], [0, 0, 0], 999, NEAR),
-            Arrival::Glide([3, 0, 0])
-        );
-        assert_eq!(arrival([6, 8, 0], [0, 0, 0], 2000, NEAR), Arrival::Jump);
-        assert_eq!(
-            arrival([6, 7, 0], [0, 0, 0], 2000, NEAR),
-            Arrival::Glide([0, 0, 0])
-        );
-        assert_eq!(
-            arrival([0, 0, 0], [64, 0, 0], 2000, f32::NAN),
-            Arrival::Glide([u32::MAX - 1, 0, 0])
-        );
-        assert_eq!(
-            glide(true, 3, [1, 2, 3], [1, u32::MAX, 0]),
-            Some((2, [2, 1, 3]))
-        );
-        assert_eq!(glide(false, 3, [1, 2, 3], [1, 1, 1]), None);
-        assert_eq!(glide(true, 0, [1, 2, 3], [1, 1, 1]), None);
     }
 }

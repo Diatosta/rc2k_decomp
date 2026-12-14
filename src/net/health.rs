@@ -59,6 +59,7 @@ pub fn counted(payload: &Payload) -> Counted {
 /// A network race begins.
 pub fn begin(net: &Net) {
     SENDS_STOPPED_UNTIL.store(0, Ordering::Relaxed);
+    crate::net::smoothing::begin();
     let (count, own) = (net.race_slot.players(), net.race_slot.player());
     with(|h| h.begin(now_ms(), count as usize, own as usize));
     crate::program_log::log(&format!(

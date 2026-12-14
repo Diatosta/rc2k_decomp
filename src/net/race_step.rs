@@ -1,6 +1,6 @@
 //! A car's step in a network race (nothing without a session): the own player's car sends its
 //! messages and applies the others'; the host's computer drivers' cars send theirs for the others
-//! (`net::send_bot_turn`); any other car follows its glide. Called from each car's step after its
+//! (`net::send_bot_turn`); any other car is corrected toward its last message (`net::follow_remote`). Called from each car's step after its
 //! physics.
 
 use crate::errors::Refused;

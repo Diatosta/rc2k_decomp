@@ -105,7 +105,7 @@ fn table(o: &Owners<'static>, ui: &Ui, h: &Health, now: u64) {
         "bytes",
         "refused",
         "off place m",
-        "jumps/glides",
+        "jumps/corrections",
         "clock",
     ];
     let Some(_table) = ui.begin_table_with_flags("network", heads.len(), flags) else {
