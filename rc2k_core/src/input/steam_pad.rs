@@ -22,6 +22,18 @@ pub fn is_steam_device(name: &str) -> bool {
     name.to_ascii_lowercase().contains("steam")
 }
 
+/// Valve's USB vendor id.
+pub const VALVE_VENDOR: u16 = 0x28DE;
+/// The product id of Steam's virtual gamepad (the pad Steam Input shows an application in place
+/// of the real one).
+pub const STEAM_VIRTUAL_GAMEPAD_PRODUCT: u16 = 0x11FF;
+
+/// Whether the USB ids an XInput slot reports are Steam's virtual gamepad: the listed pad is
+/// then not the real one, and sends what the application's Steam Input settings make of it.
+pub fn is_steam_virtual_pad(vendor: u16, product: u16) -> bool {
+    vendor == VALVE_VENDOR && product == STEAM_VIRTUAL_GAMEPAD_PRODUCT
+}
+
 /// Whether `change`, `since_start_ms` after the Steam library started (None: it has not), is
 /// Steam taking the controller: a device gone, or a Steam device come, in the window.
 pub fn steam_took_pad(since_start_ms: Option<u64>, change: PadChange) -> bool {
@@ -57,6 +69,13 @@ mod tests {
             Some(2000),
             PadChange::Added("XInput Controller #1")
         ));
+    }
+
+    #[test]
+    fn valves_virtual_gamepad_is_told_by_its_ids() {
+        assert!(is_steam_virtual_pad(0x28DE, 0x11FF));
+        assert!(!is_steam_virtual_pad(0x045E, 0x028E));
+        assert!(!is_steam_virtual_pad(0x28DE, 0x1102));
     }
 
     #[test]

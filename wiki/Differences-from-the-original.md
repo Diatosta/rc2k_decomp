@@ -577,6 +577,7 @@ or IPX connection), and Steam when Valve's library is beside the program (it is 
 - **Computer drivers in network races**: the host's "bots" button in the lobby adds up to seven computer-driven cars to the race, as the arcade has them, from the grid or, with the "start" button, spread on the course like the arcade's opponents, half a sector apart; they are not on the map disc, the stage bar or the players' table (a label in the lobby tells every player how many there are); they keep driving while a machine is paused ([Network play](Network-play)).
 - A port in use is said so; the failure of any start is written to the log.
 - **Steam invitations**: accepting one (or "Join game" in the friends list) joins that lobby from any menu; during a race or replay it waits for the menus, and in a network game it is ignored.
+- **Steam Input and the pad** (Windows): with Steam Input on for Spacewar (the application network play runs as), Steam replaces the pad with its own virtual one, which may send nothing the game uses. When an XInput slot reports Steam's virtual gamepad the game says so once; the fix is in Steam (the controller settings of Spacewar, or Steam Input off for it). The log lists every XInput slot and joystick for ten seconds after Steam starts.
 - **Command line**: `--host`, `--join`, `--name` and `--port` go straight into the lobby.
 - **Several copies on one machine** (`--allow-another`, or `--instance 1..8` with a folder of its
   own for each) play each other.
