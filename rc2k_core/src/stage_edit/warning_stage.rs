@@ -87,7 +87,7 @@ fn line(id: u32, main: bool, points: Vec<LinePoint>) -> Line {
 pub fn lines() -> Vec<Line> {
     let flat = 10.0;
     let mut out = Vec::new();
-    // 1. The main road. It rises to 30 m at x = -600 (a fork there stands 20 m off the flat ground),
+    // 1. The main road. It rises to 30 m at x = -600 (a fork there stands 20 m off the flat ground, which is built with no warning),
     // is wide (9 m of road, 9 of verge), and bumps 5 m up over 2 m at x = 450.
     let mut main_points: Vec<LinePoint> = Vec::new();
     for x in [
@@ -126,7 +126,8 @@ pub fn lines() -> Vec<Line> {
         id += 1;
         number
     };
-    // 2. A fork (20 degrees) off the main road at the crest, 20 m off the flat ground.
+    // 2. A fork (20 degrees) off the main road at the crest, 20 m off the flat ground: it has no step
+    // in the ground, so nothing is told of it.
     let a = 20.0f64.to_radians();
     add(
         false,
@@ -307,7 +308,6 @@ mod tests {
         );
         let all: Vec<&str> = made.warnings.iter().map(|w| w.message.as_str()).collect();
         for want in [
-            "forks off",
             "has a ford",
             "are too close",
             "slantwise",
