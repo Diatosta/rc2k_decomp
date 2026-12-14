@@ -1,4 +1,4 @@
-//! Career probe: a test mod that does what a career mode's engine side needs. An entry on the
+//! Race probe: a test mod that does what a mode that runs races needs from the engine. An entry on the
 //! mods page starts a race of the game with a start state (worn tyres), upgrade modifiers (more
 //! power, grip and brakes) and a field of rivals; the race events tell the program how the race
 //! began and ended, and it shows the end as a message.

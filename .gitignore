@@ -14,7 +14,7 @@ rc2k_map.on
 /.idea/
 *~
 /tools/programs/markers/mod/programs/*.wasm
-/tools/programs/career_probe/mod/programs/*.wasm
+/tools/programs/race_probe/mod/programs/*.wasm
 /tools/programs/career_test/mod/programs/*.wasm
 /tools/programs/rebuild_test/mod/programs/*.wasm
 /mods/*/programs/*.wasm
