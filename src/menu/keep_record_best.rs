@@ -46,6 +46,10 @@ pub(super) fn keep_record_best(
         return Err(BadInput("a player without a name").into());
     }
     let record = current_record(menus, system)?;
+    // A mod's rally keeps its records in its own table, never in the game's rows.
+    if record.table.mod_rally().is_some() {
+        return Ok(());
+    }
     use rc2k_core::menu::bests;
     // The end mark is no record.
     record.record(&system.records().stage_tables())?;

@@ -232,7 +232,7 @@ A `StartRace` the game cannot start as described (an id that is not there, a mod
 
 ### A whole rally
 
-Any rally in the `Rallies` query runs whole: the game's six (`game:N`) with their own section of the championship, and a mod's rally (`modid:name`, one to six stages) with a section made of its stages (the welcome, a service area after each pair of stages, the end), so a mod's rally runs as the game's Single rally page runs it, with its own stages, records and the stages a mod adds. A rally of drives (a course a program builds) is raced one drive at a time. Only an id that is not there is refused.
+Any rally in the `Rallies` query runs whole: the game's six (`game:N`) with their own section of the championship, and a mod's rally (`modid:name`, one to six stages) with a section made of its stages (the welcome, a service area after each pair of stages, the end), with its own stages, the stages a mod adds and its own best-times slots, so a mod's play never writes the game's own best times or record holders. There is no welcome picture for it, as the Single rally page shows none. A rally of drives (a course a program builds) is raced one drive at a time. Only an id that is not there is refused.
 
 `CourseRef::Rally(id)` with `Mode::SingleRally`, one player and the opponents runs the rally the way the game's
 championship runs one section: the stages in order, the **service** between them where the championship has one (the

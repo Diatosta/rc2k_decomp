@@ -327,7 +327,15 @@ impl flow::Game for Game<'_> {
                 }
                 self.record = Some(find_record_in(stages, table, index as i32, section)?);
             }
-            C::WelcomeLoop => self.screen(ScreenId::Welcome)?,
+            C::WelcomeLoop => {
+                if crate::programs::race_setup::rally_of_mod().is_some() {
+                    // A mod's rally has no welcome picture, as the Single rally page shows none
+                    // for it: the rally goes straight on.
+                    menus.tables.pages.write().said_yes = false;
+                } else {
+                    self.screen(ScreenId::Welcome)?;
+                }
+            }
             C::RallyStagesLoop => self.screen(ScreenId::RallyStages)?,
             C::NextStageLoop => self.screen(ScreenId::NextStage)?,
             C::ServicePass => m::service_pass::service_pass(menus, entry)?,

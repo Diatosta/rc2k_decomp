@@ -145,12 +145,8 @@ fn run_rows(
                 welcome
             }
             SectionSlot::Service => stages.championship[1],
-            SectionSlot::Stage(n) => {
-                // The stage keeps its best times in the slot of its place in the section.
-                let mut stage = Record::from_words(rows[1 + n]);
-                stage.set_word(EVENT_SLOT_WORD, n as u32);
-                stage
-            }
+            // The stage keeps its own best-times slot: a mod's play never writes the game's.
+            SectionSlot::Stage(n) => Record::from_words(rows[1 + n]),
             SectionSlot::End => break,
         };
         run[len] = row;
@@ -162,9 +158,6 @@ fn run_rows(
 
 /// The record word that holds the record's name (a text id).
 const NAME_WORD: usize = 14;
-
-/// The record word that holds which ten entries of the best times are the stage's.
-const EVENT_SLOT_WORD: usize = 15;
 
 /// The record word that holds the stage's number in its rally (the heading's "1/6").
 const NUMBER_WORD: usize = 16;
@@ -620,6 +613,29 @@ mod tests {
                 rally,
             },
         )
+    }
+
+    #[test]
+    fn a_rally_run_whole_has_a_section_of_its_stages_and_none_of_the_games_best_times_slots() {
+        let table = table([Direction::Forward; STAGES]);
+        let rows = &table.run[..table.run_len];
+        // Welcome, service, stages, the end.
+        let tags: Vec<u32> = rows.iter().map(Record::tag).collect();
+        assert_eq!(tags, [5, 1, 0, 0, 1, 0, 0, 1, 0, 0, 3]);
+        // Each stage keeps its times in its own slot, past the game's 36.
+        let slots: Vec<u32> = rows
+            .iter()
+            .filter(|r| r.tag() == 0)
+            .map(Record::event_slot)
+            .collect();
+        assert_eq!(
+            slots,
+            (0..6).map(|n| table.first_slot + n).collect::<Vec<_>>()
+        );
+        assert!(slots.iter().all(|&slot| slot >= FIRST_SLOT));
+        // And the game's own championship rows are not changed by making it.
+        let stages = StageTables::new();
+        assert_eq!(stages.championship[2].event_slot(), 0);
     }
 
     /// A rally of six drives, each of the six stages of one of the game's rallies.

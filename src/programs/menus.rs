@@ -414,20 +414,100 @@ fn race_refused(
             menu_state: Some(state_of("")),
         },
     );
-    match result {
-        CallResult::Reply(Decoded::Action(Action::StartRace(_))) => {
-            let why = "answered a refused race with another race";
+    match after_refusal(result) {
+        AfterRefusal::Run(action) => run(o, mod_id, mod_name, action),
+        AfterRefusal::Stop(why) => {
             log(&format!("{mod_id}: {why}"));
             super::session::refuse(mod_id, why);
             Ok(Picked::Done)
         }
-        CallResult::Reply(Decoded::Action(action)) => run(o, mod_id, mod_name, action),
         // No handler: the player is told, as the program cannot.
-        CallResult::NoHandler => {
+        AfterRefusal::Notice => {
             crate::notices::notice(&format!("{mod_name}: {why}"));
             Ok(Picked::Done)
         }
-        _ => Ok(Picked::Done),
+        AfterRefusal::Nothing => Ok(Picked::Done),
+    }
+}
+
+/// What is done after the program was told its race was refused.
+#[derive(Debug)]
+enum AfterRefusal {
+    /// The verb it answered with.
+    Run(Action),
+    /// Misbehaviour: the program is stopped, for this reason.
+    Stop(&'static str),
+    /// It has no handler: the player is told the reason.
+    Notice,
+    /// Its answer did not come (the program goes on all the same).
+    Nothing,
+}
+
+/// The answer of the program to `race.refused`. Only another start is misbehaviour (it would be
+/// refused the same way, without end); a refusal itself never stops the program.
+fn after_refusal(result: CallResult) -> AfterRefusal {
+    match result {
+        CallResult::Reply(Decoded::Action(Action::StartRace(_))) => {
+            AfterRefusal::Stop("answered a refused race with another race")
+        }
+        CallResult::Reply(Decoded::Action(action)) => AfterRefusal::Run(action),
+        CallResult::NoHandler => AfterRefusal::Notice,
+        _ => AfterRefusal::Nothing,
+    }
+}
+
+#[cfg(test)]
+mod refusal_tests {
+    use super::*;
+    use rc2k_program::action::{MessageKind, Rules, StartSpec};
+
+    fn start() -> Action {
+        Action::StartRace(Box::new(StartSpec {
+            mode: rc2k_program::action::Mode::SingleRally,
+            course: rc2k_program::action::CourseRef::Rally("game:1".into()),
+            players: Vec::new(),
+            environment: Default::default(),
+            opponents: None,
+            rules: Rules::default(),
+            records_key: String::new(),
+            token: 1,
+        }))
+    }
+
+    #[test]
+    fn a_refused_race_gives_the_reason_back_and_the_program_goes_on() {
+        // The reason is what the program is given.
+        let given = RaceRefusedIn {
+            token: 7,
+            reason: "the rally is not there".into(),
+        };
+        assert_eq!(RaceRefusedIn::parse(&given.block().unwrap()), Some(given));
+        // Whatever the program answers but another start, it is not stopped (a stop is the only
+        // thing that takes its menu entries).
+        let say = Action::ShowMessage {
+            text: "no".into(),
+            kind: MessageKind::Info,
+        };
+        for answer in [
+            CallResult::Reply(Decoded::Action(say)),
+            CallResult::Reply(Decoded::Action(Action::Nothing)),
+            CallResult::NoHandler,
+            CallResult::Reply(Decoded::Nothing),
+        ] {
+            assert!(
+                !matches!(after_refusal(answer), AfterRefusal::Stop(_)),
+                "stopped"
+            );
+        }
+        assert!(matches!(
+            after_refusal(CallResult::NoHandler),
+            AfterRefusal::Notice
+        ));
+        // Another start would be refused again and again: that is misbehaviour.
+        assert!(matches!(
+            after_refusal(CallResult::Reply(Decoded::Action(start()))),
+            AfterRefusal::Stop(_)
+        ));
     }
 }
 
