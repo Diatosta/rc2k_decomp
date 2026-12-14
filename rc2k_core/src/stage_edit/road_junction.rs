@@ -73,12 +73,17 @@ const FORK_ANGLE_SLACK: f64 = 0.01;
 const REACH: f64 = 40.0;
 /// How far apart the roads' centre lines are sampled, in metres.
 const SAMPLE: f64 = 1.0;
-/// The most a host may climb or fall over a junction, in metres, and the most it may be from the
-/// stage's flat height there.
+/// The most a host may climb or fall over a junction and still be taken as level there, in metres.
 pub(super) const LEVEL: f64 = 0.10;
-const LEAST_FLAT: f64 = 0.5;
 /// How far apart the knots of an arm's profile over a junction on a slope are, in metres.
 const RAMP_STEP: f64 = 2.0;
+/// The most a fork's host may be above or below the stage's flat ground where the side road leaves
+/// it, in metres. A fork is laid by claims: the host's ground, which banks down to the flat height
+/// beside the road, is cut away under the side road's verge, and the pieces left keep the height
+/// the host's bank gives them along the cut, which past this is a step the car meets (above 0.25 m)
+/// beside the side road's verge. (Any other junction, a hub, has no such step: its ground is laid
+/// round the legs.)
+const MOST_FORK_OFF_FLAT: f64 = 6.0;
 /// The most the arm's profile may leave the host's surface between two of those knots, in metres
 /// (a host whose grade changes faster over the junction cannot be followed without a gap).
 const MOST_SAG_ON_HOST: f64 = 0.05;
@@ -1100,12 +1105,12 @@ pub(super) fn plan(
         for m in found.iter().filter(|m| m.arm == arm) {
             let host = &preps[m.host];
             let height = host.profile.at(m.way_host);
-            if (height - base).abs() > LEAST_FLAT {
+            if m.fork && !m.hub && (height - base).abs() > MOST_FORK_OFF_FLAT {
                 return Err(refused(
                     host,
                     m.way_host,
                     format!(
-                        "{} is {:.1} m {} the stage's flat ground where {} meets it {:.0} m along it: a junction stands only where the road is within {LEAST_FLAT} m of the flat ground: press Free on the points near it (or lower them), or move the junction",
+                        "{} is {:.1} m {} the stage's flat ground where {} forks off it {:.0} m along it: a fork (a side road leaving at under 30 degrees) is laid only where the road is within {MOST_FORK_OFF_FLAT} m of the flat ground, because the ground that banks beside the road would leave a step beside the fork's verge: make the side road leave at 30 degrees or more (a junction stands at any height), or lower or raise the road there",
                         host.label,
                         (height - base).abs(),
                         if height > base { "above" } else { "below" },
@@ -5511,21 +5516,105 @@ mod tests {
         assert_eq!(cracks(&built, Band::Road), 0);
     }
 
+    /// The main road held `lift` metres above the flat ground along its length.
+    fn lifted_main(lift: f64) -> (Line, Road) {
+        let mut main = main_road();
+        for p in &mut main.0.points {
+            p.height = Some(((f64::from(HEIGHT) + lift) * 1000.0) as i32);
+        }
+        main
+    }
+
+    /// What is wrong with a built stage: a crack above the ground, a gap in the ground, a face on
+    /// another, a course the game would refuse; or nothing.
+    fn unsound(built: &Result<Built, EditError>, what: &str) -> Option<String> {
+        let built = match built {
+            Ok(b) => b,
+            Err(e) => return Some(format!("{what}: refused: {}", e.0)),
+        };
+        if let Some(p) = course_problem(&built.image.pack()) {
+            return Some(format!("{what}: {p}"));
+        }
+        let cracks = cracks_above_ground(built);
+        if cracks > 0 {
+            return Some(format!("{what}: {cracks} cracks"));
+        }
+        let faces: Vec<u32> = (0..built.image.faces.len() as u32)
+            .filter(|&n| is_drawn(&built.image.faces[n as usize]))
+            .collect();
+        let gaps = crate::stage_edit::gaps::gaps(&built.image, (300.0, 0.0), 30.0, &faces);
+        if !gaps.is_empty() {
+            return Some(format!(
+                "{what}: {} gaps, the first {:?}",
+                gaps.len(),
+                gaps[0]
+            ));
+        }
+        let found = all_overlaps(built);
+        (!found.is_empty()).then(|| format!("{what}: {} overlaps", found.len()))
+    }
+
     #[test]
-    fn a_junction_where_the_main_road_is_not_level_or_not_near_the_ground_is_refused() {
-        let mut hill = main_road();
-        hill.0.points[1].height = Some(8000);
-        let why = stage(&[hill, line(2, &[(300, 150), (300, 2)], false)])
-            .unwrap_err()
-            .0;
+    fn the_ground_beside_a_raised_road_comes_down_to_the_flat_ground_by_a_bank_no_steeper_than_63_degrees()
+     {
+        // A road 50 m up with 32 m of ground each side: a bank of 50 over 32 m (58 degrees).
+        let built = stage(&[lifted_main(50.0)]).unwrap();
+        assert_eq!(course_problem(&built.image.pack()), None);
+        let low = heights_in(&built, Band::Ground, [100.0, 140.0], [-60.0, 60.0])
+            .into_iter()
+            .fold(f64::INFINITY, f64::min);
         assert!(
-            why.contains("flat ground") || why.contains("level"),
-            "{why}"
+            low.abs() < 1.0e-3,
+            "the ground ends {low} m above the flat ground"
         );
-        // The same hill with the side road away from it is fine.
-        let mut hill = main_road();
-        hill.0.points[1].height = Some(8000);
-        assert!(stage(&[hill, line(2, &[(500, 150), (500, 60)], false)]).is_ok());
+        // Past what the bank can come down by, it ends in the air at the steepest bank.
+        let built = stage(&[lifted_main(100.0)]).unwrap();
+        let low = heights_in(&built, Band::Ground, [100.0, 140.0], [-60.0, 60.0])
+            .into_iter()
+            .fold(f64::INFINITY, f64::min);
+        assert!((low - 36.0).abs() < 0.5, "{low}");
+    }
+
+    #[test]
+    fn junctions_stand_on_a_road_at_any_height_over_or_under_the_flat_ground() {
+        let mut trouble = Vec::new();
+        for lift in [0.0, 3.0, -3.0, 6.0, 20.0, -20.0, 50.0, 80.0, -40.0] {
+            let tee = [lifted_main(lift), line(2, &[(300, 150), (300, 2)], false)];
+            let built = stage(&tee);
+            trouble.extend(unsound(&built, &format!("T {lift}")));
+            let cross = [
+                lifted_main(lift),
+                line(2, &[(300, 150), (300, 2)], false),
+                line(3, &[(300, -150), (300, -2)], false),
+            ];
+            trouble.extend(unsound(&stage(&cross), &format!("crossroads {lift}")));
+            for degrees in [10.0, 30.0] {
+                let mut fork = fork_roads(degrees, 0);
+                fork[0] = plain(lifted_main(lift));
+                let built = stage(&fork);
+                if degrees < 30.0 && lift.abs() > MOST_FORK_OFF_FLAT {
+                    // A fork is laid only near the flat ground, and says so with the numbers.
+                    let why = built
+                        .as_ref()
+                        .err()
+                        .map(|e| e.0.clone())
+                        .unwrap_or_default();
+                    if !(why.contains("forks off") && why.contains("m of the flat ground")) {
+                        trouble.push(format!("fork {degrees} {lift}: not refused: {why}"));
+                    }
+                } else {
+                    trouble.extend(unsound(&built, &format!("fork {degrees} {lift}")));
+                }
+            }
+            // The side road's mouth lies on the main road, wherever that is.
+            if let Ok(built) = built {
+                let mouth = heights_in(&built, Band::Road, [296.0, 304.0], [4.0, 16.0]);
+                if mouth.is_empty() || mouth.iter().any(|h| (h - lift).abs() > 1.0e-3) {
+                    trouble.push(format!("T {lift}: the mouth is at {mouth:?}"));
+                }
+            }
+        }
+        assert!(trouble.is_empty(), "{}", trouble.join("\n"));
     }
 
     /// The main road climbing `rise` metres over each 300 m, through the flat ground's height at

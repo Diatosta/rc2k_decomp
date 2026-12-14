@@ -358,8 +358,8 @@ pub(super) fn bump_options(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[
          before and after it, so the road beyond is as it was. Points next to each other that \
          are all bumps make one stretch: the road runs smoothly between them and eases back at its \
          ends (the first point's reach before, the last point's after). Where two stretches' reaches \
-         meet the road runs smoothly from one to the other. A junction needs the road within half \
-         a metre of the flat ground, so keep a bump's reach off it.",
+         meet the road runs smoothly from one to the other. A junction stands at any height; its \
+         side road follows the road's surface there.",
     );
 }
 

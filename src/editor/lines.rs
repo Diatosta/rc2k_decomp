@@ -1837,7 +1837,7 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
                 "A secondary road: laid beside the main road with no route. Where it meets the main road (or another \
                  secondary road, or crosses it) a junction is made: the road faces are joined with no step or seam, \
                  and kerbs come down to nothing there. A secondary road ends on another by having its last point on \
-                 that road. Junctions need an angle of 40 degrees or more and a level road close to the stage's flat ground.",
+                 that road. Junctions need an angle of 40 degrees or more (a fork, under 30 degrees, needs the road within 6 m of the stage's flat ground).",
             );
         }
         if ui.button("Make this the main road##roadmain") {

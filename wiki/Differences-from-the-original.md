@@ -13,6 +13,7 @@ the switches of the command line are on [Running and options](Running-and-option
 
 ## Highlights
 
+- **The stage editor lays junctions at any height**: a side road, a crossroads or a hub stands on a road 2.4 m below the flat ground or 20 m above it (only a fork under 30 degrees needs the road within 6 m of it), a road line's points may fix heights up to 32 km either way, and the ground beside a high or deep road comes down by a bank of up to 63 degrees: [Stage editor](Stage-editor-lines#the-road-line), [Editor changes](Editor-changes).
 - **The stage editor's road line can blend a change of picture**: tick *Blend where the picture changes* on a road line and a section that switches the road (or verge, or sidewalk) from one picture to another, tarmac to gravel, fades the new picture in over a few metres instead of cutting ([Editor changes](Editor-changes)).
 - **The ending scenes are sharp**: the scene after a championship or an arcade level, and the credits' demonstration, are drawn at the window's size like a race, not at 800 x 600 ([Fixed bugs](Fixed-bugs)).
 - **A mod's program can open the game's own car choice screen as a picker**: with `PickCar` it names the cars (the game's and mods'), a short note beside each (a price, "owned") and whether each may be chosen, with the reason shown when not; Enter on a car that may not be chosen tells the reason, Escape leaves, and the program is told the car chosen (`car.picked`). The career test's car dealer uses it ([Interface programs](Program-interface#the-car-choice)). Every other car choice is as before.
