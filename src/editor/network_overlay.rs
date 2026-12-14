@@ -123,9 +123,10 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
 fn tell(editor: &mut Editor, key: PlaceKey, road: Option<u32>) {
     let after = road_network::told_place(editor.session.junctions(), key, road);
     let did = editor.session.set_junctions(&mut editor.image, after);
+    let changed = did.is_some();
     super::panel::said(editor, did, "no change");
     editor.network_view.built_for = None;
-    if did.is_some() {
+    if changed {
         editor.message = match road {
             Some(road) => format!("road line {road} runs through the place (Apply builds it)"),
             None => "the place is left to the order again (Apply builds it)".to_owned(),
