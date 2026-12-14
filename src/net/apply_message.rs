@@ -110,7 +110,7 @@ pub fn apply_message(race: &Race, net: &Net, player: u32, message: &[u8]) -> Res
         race::first_refused(table.iter().map(|&(_, limit)| limit), &values)
     {
         note_unbelievable(player, kind, field, limit, value);
-        crate::net::health::refused(player);
+        crate::net::health::refused(player, kind, field, limit, value);
         return Ok(());
     }
     let mut car = race.shared.race_car_mut(player as usize)?;
