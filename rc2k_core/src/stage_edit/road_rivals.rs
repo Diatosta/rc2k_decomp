@@ -218,10 +218,7 @@ impl Rivals {
                     let (start, k) = nearest(here, side);
                     if start < LEAST_BETWEEN {
                         let spot = mine.centre.spot(mine.along[i]);
-                        told.at(
-                            if side == 0 { "touches 0" } else { "touches 1" },
-                            i,
-                            || {
+                        told.at(("touches", side), i, || {
                                 Warning::new(
                                     spot,
                                     format!(
@@ -234,8 +231,7 @@ impl Rivals {
                                     ),
                                 )
                                 .because(Cause::RoadsTooNear)
-                            },
-                        );
+                        });
                     }
                     if gap(far) > 0.0 {
                         continue;

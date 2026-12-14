@@ -1680,14 +1680,18 @@ pub(super) struct Laid {
 /// told once, at its first cut.
 #[derive(Default)]
 pub(super) struct CutWarnings {
-    /// The kind, the last cut it was seen at and the warning.
-    told: Vec<(&'static str, usize, Warning)>,
+    /// The kind (what it is, and the side of the road it is on), the last cut it was seen at and the
+    /// warning.
+    told: Vec<(Kind, usize, Warning)>,
 }
+
+/// What a warning of a cut is about and on which side of the road (0 or 1; 0 where it has none).
+pub(super) type Kind = (&'static str, usize);
 
 impl CutWarnings {
     /// Trouble of `kind` at cut `cut`; `warning` makes the words, when it is not the continuation of
     /// the trouble of the cut before.
-    pub(super) fn at(&mut self, kind: &'static str, cut: usize, warning: impl FnOnce() -> Warning) {
+    pub(super) fn at(&mut self, kind: Kind, cut: usize, warning: impl FnOnce() -> Warning) {
         if let Some(last) = self
             .told
             .iter_mut()
@@ -2454,7 +2458,7 @@ pub(super) fn lay(
         // (A corner with no bend to it, a radius of the half width or less, is a junction's: its
         // hub lays what the road has room for.)
         if a.radius > cross[i].half && cap < edge + CORNER_EDGE.min(a.radius - cross[i].half) {
-            told.at(if side == 0 { "tight bend 0" } else { "tight bend 1" }, i, || {
+            told.at(("tight bend", side), i, || {
                 let spot = centre.spot(s);
                 Warning::new(
                     spot,
@@ -2590,20 +2594,14 @@ pub(super) fn lay(
             }
             .min(want);
             if cap + 1.0e-6 < inner + least {
-                let (kind, spot) = (
-                    match (why, side) {
-                        (Limit::Bend(_), 0) => "no room, bend 0",
-                        (Limit::Bend(_), _) => "no room, bend 1",
-                        (Limit::Near(..), 0) => "no room, near 0",
-                        (Limit::Near(..), _) => "no room, near 1",
-                        (Limit::Other(_), 0) => "no room, other 0",
-                        (Limit::Other(_), _) => "no room, other 1",
-                        (Limit::Free, 0) => "no room, free 0",
-                        (Limit::Free, _) => "no room, free 1",
-                    },
-                    centre.spot(along[i]),
-                );
-                told.at(kind, i, || {
+                let spot = centre.spot(along[i]);
+                let kind = match why {
+                    Limit::Bend(_) => "no room, bend",
+                    Limit::Near(..) => "no room, near",
+                    Limit::Other(_) => "no room, other",
+                    Limit::Free => "no room, free",
+                };
+                told.at((kind, side), i, || {
                     Warning::new(
                         spot,
                         match why {
@@ -2749,7 +2747,7 @@ pub(super) fn lay(
             && water.lifted > MOST_LIFT
         {
             let spot = centre.spot(along[i]);
-            told.at("ford bank", i, || {
+            told.at(("ford bank", 0), i, || {
                 Warning::new(
                     spot,
                     format!(
@@ -3146,7 +3144,7 @@ fn clip_crossings(
             }
             if cap < inner[i][side] + LEAST_GROUND {
                 let spot = centre.spot(along[i]);
-                told.at(if side == 0 { "within itself 0" } else { "within itself 1" }, i, || {
+                told.at(("within itself", side), i, || {
                     Warning::new(
                         spot,
                         format!(
