@@ -72,6 +72,7 @@ pub(crate) fn lets_rally(o: Owners<'static>) -> Result<bool, Refused> {
         return Ok(true);
     }
     net.lobby().vals_mut().replay_kept = race.shared.replay_file().replay_closed == 1;
+    crate::saves::auto_save::save_network_replay(o)?;
     crate::net::race_over::race_over(net, time)?;
     Ok(false)
 }

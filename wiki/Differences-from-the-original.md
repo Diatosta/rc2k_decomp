@@ -567,8 +567,10 @@ or IPX connection), and Steam when Valve's library is beside the program (it is 
   broadcasts find their games with no address typed.
 - **The host's stage** is shown to everyone, every machine's loading progress is listed while a
   stage loads, and "NN%" shows a racing player's progress in the lobby; the chat is in one order
-  on every machine. The other cars appear on the progress bar.
+  on every machine. **Every player's marker is on the progress bar**, each in the colour of that player's marker on the map disc (the bots', which the disc does not show, are not on it).
 - **A player who leaves a race** before finishing has their car taken out of it on every other machine and the others are told ("<name> left the race", in the style of the car's warnings: the race's message font with its outline, no box, blinking); a finished player's car and time stay. The map disc shows the other players' cars (not the bots'). The loading screen's list of progress is a framed box inside the picture, at the left and half way down ([Network play](Network-play)).
+- **A computer driver's car in a network race that rolls over or gets stuck is put back on the road**, as a player's car is by the reset key and by the game's own stuck count: after seven seconds turned over (driven wheels off the ground) or not moving (under 2 m/s: pushing against a hay bale, a wall or another car). A car that is only slow but moves on is left alone, and so are the arcade's and a single machine's computer cars, which stay where they lie as in the original. Every machine counts for the copies of the computer cars it drives, so they also go on after the host's own race is done.
+- **A network race's replay is saved on its own** when "auto-save replays" is on (the advanced page), on each machine whose car finished, as a single race's is (the same twenty auto replay files).
 - **`/kick <name>`** in the chat: the host puts a player out.
 - The lobby has a "settings" button and, after a race, "save replay".
 - **The lobby names the session's mods** above the players' table ("mods: a, b"), and says "no mods"

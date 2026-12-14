@@ -74,6 +74,44 @@ pub fn stuck_tick(driver: DriverKind, stuck: &mut u32) -> bool {
     *stuck >= STUCK_LIMIT
 }
 
+/// A network race's computer driver's car is stuck below this speed (metres a second) while its
+/// wheels are on the ground: it pushes against a hay bale, a wall or another car and does not
+/// move. A car that is slow but moves on is above it.
+pub const BOT_STUCK_SPEED: f32 = 2.0;
+
+/// What a network race's computer driver's car did in a step, for `bot_stuck_tick`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BotStep {
+    /// The race's run is on (the count down is over: `RESET_FROM` steps).
+    pub running: bool,
+    /// The car has finished the stage and stands still as it should.
+    pub finished: bool,
+    /// The driven wheels are off the ground: it lies on its side or roof, or hangs.
+    pub wheels_off: bool,
+    /// The length of the car's velocity.
+    pub speed: f32,
+}
+
+/// The network race's rule for a computer driver's car: the arcade and a single machine leave a
+/// stuck or rolled one where it lies (`stuck_tick` holds its count at 0), but in a network
+/// race the same count as a player's goes up for it, by the steps in a row it is turned over (a
+/// player's rule: the count is held at 0 while the driven wheels are on the ground) or it does
+/// not move (below `BOT_STUCK_SPEED`), and at `STUCK_LIMIT` the car is to be put back on the
+/// line as a player's is (the count then starts again). `stuck` is the count kept between steps.
+pub fn bot_stuck_tick(stuck: &mut u32, step: BotStep) -> bool {
+    let slow = step.speed.is_nan() || step.speed < BOT_STUCK_SPEED;
+    if !step.running || step.finished || !(step.wheels_off || slow) {
+        *stuck = 0;
+        return false;
+    }
+    *stuck = stuck.wrapping_add(1);
+    if *stuck >= STUCK_LIMIT {
+        *stuck = 0;
+        return true;
+    }
+    false
+}
+
 impl CarStart {
     /// Unless finished, once the timer is past the start the count down goes one down.
     pub fn count_down_start(&mut self) -> StartCount {

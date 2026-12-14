@@ -1292,3 +1292,22 @@ has the same fixed addresses, but its network mode could not be run here to see 
 - **In game**: a tree put in a stage showed as another, tiny object after Save, and the same in the saved stage.
 - **Seen or read**: seen in the stage editor.
 - **Fix**: the editor goes on with the tables the course it has just made carries (`editor::run::rebase`).
+
+## A network race's debug log told a finished player silent
+
+*Fixed*: 2026-12-14.
+
+- **What**: the log's "no message from player N for ... s" warning went on, every second, for a player whose own race was done and who therefore sends no more race messages (the race totals' longest silence, which counts gaps between messages, said otherwise).
+- **In game**: nothing; the log and the debug window's Network tab only.
+- **Seen or read**: seen in a joiner's log after the host finished (73 s of warnings).
+- **Fix**: a player whose record says its race is done is no longer watched for silence (`rc2k_core::net::health::Health::set_finished`).
+
+## Other players were hidden under the own marker on a network race's progress bar
+
+*Fixed*: 2026-12-14.
+
+- **What**: the markers of the other players on the stage bar took the car each view shows, which in a network race is the own car, so they were drawn under the own marker.
+- **In game**: only the own arrow showed on the progress bar.
+- **Seen or read**: seen by the owner in a race with a friend; read in `race::frame_draw::panel`.
+- **Fix**: marker `n` is car `n`'s distance in a network race.
+

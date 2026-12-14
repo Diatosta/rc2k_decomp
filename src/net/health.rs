@@ -7,6 +7,7 @@
 use crate::net::owner::Net;
 use rc2k_core::net::health::{Counted, Health, PLAYERS, Trip};
 use rc2k_core::net::message::Payload;
+use rc2k_core::net::players::State;
 use rc2k_core::net::race::{Kind, Limit};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -131,9 +132,18 @@ pub fn tick(net: &Net) {
             (name, trip.map(|(last, average)| Trip { average, last }))
         })
         .collect();
+    // A player whose record says its race is done sends no more race messages.
+    let done: Vec<bool> = (0..PLAYERS as u32)
+        .map(|n| {
+            net.vars
+                .player_block(n)
+                .is_ok_and(|block| block.record.state().has(State::RACED))
+        })
+        .collect();
     with(|h| {
         for (n, (name, trip)) in names_and_trips.iter().enumerate() {
             h.set_name(n, name);
+            h.set_finished(n, done[n]);
             h.round_trip(n, *trip);
         }
         h.tick(now, true);

@@ -331,7 +331,9 @@ fn network_car_distances(race: &Race, unit: f32, miles: f32, from: u32) -> Resul
     let count = race.frame.panel.borrow().network_cars.min(8) as usize;
     let own = race.shared.view().view_number(0)? as u32;
     race.frame.panel.borrow_mut().network_own = own;
-    car_distances(race, count, unit, miles, from)
+    // Marker `n` is car `n`'s: the views name only the own car (and a copy of it), which would
+    // put every other marker under the own one.
+    car_distances(race, count, unit, miles, from, Ok)
 }
 
 /// A network race's other cars that are on the course, as the map disc shows them: where each lies
@@ -447,17 +449,18 @@ fn split_disc_cars(race: &Race) -> Result<(), BadInput> {
     Ok(())
 }
 
-/// The first `count` cars' distances shown into `car_distances`.
+/// The first `count` cars' distances shown into `car_distances`, marker `n` being the car
+/// `car_of(n)`'s.
 fn car_distances(
     race: &Race,
     count: usize,
     unit: f32,
     miles: f32,
     from: u32,
+    car_of: impl Fn(usize) -> Result<usize, BadInput>,
 ) -> Result<(), BadInput> {
     for n in 0..count.min(8) {
-        // Part `n` shows the car `view_number(n)`: the same car but in a group of players.
-        let car = race.frame.cars.car(race.shared.view().view_number(n)?)?;
+        let car = race.frame.cars.car(car_of(n)?)?;
         race.frame.panel.borrow_mut().car_distances[n] =
             distance_bits(race, car.checkpoint, from, unit, miles);
     }
@@ -511,7 +514,10 @@ pub fn panel_values_plain(race: &Race) -> Result<(), BadInput> {
                 race.course.numbers.metres_in_mile.get(),
             );
             let from: u32 = race.physics.split_tables().checkpoints[0];
-            car_distances(race, players.min(4), unit, miles, from)?;
+            // Part `n` shows the car `view_number(n)`: the same car but in a group of players.
+            car_distances(race, players.min(4), unit, miles, from, |n| {
+                race.shared.view().view_number(n)
+            })?;
         }
     }
     crate::race::snapshot::check_against_panel(race);
