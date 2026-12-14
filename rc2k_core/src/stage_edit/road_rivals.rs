@@ -89,7 +89,19 @@ impl Footprint {
             .map(|(c, e)| [e[0] + c.verge_width, e[1] + c.verge_width])
             .collect();
         let places: Vec<V2> = along.iter().map(|&s| prep.centre.at(s)).collect();
-        let ways: Vec<V2> = along.iter().map(|&s| prep.centre.tangent(s)).collect();
+        let mut ways: Vec<V2> = along.iter().map(|&s| prep.centre.tangent(s)).collect();
+        if plan.split_corners {
+            // A square corner is cut twice, once facing along each leg.
+            for m in &prep.centre.mitres {
+                let at: Vec<usize> = (0..n)
+                    .filter(|&i| (along[i] - m.way).abs() < 1.0e-9)
+                    .collect();
+                if let [first, second] = at[..] {
+                    ways[first] = m.tin;
+                    ways[second] = m.tout;
+                }
+            }
+        }
         let by_junction: Vec<bool> = (0..n)
             .map(|i| {
                 let s = along[i];

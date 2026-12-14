@@ -178,6 +178,9 @@ pub(super) struct Plan {
     /// a cut across the road that lies near one is moved onto it, so that the edge and the cut
     /// meet in a corner and no thin face lies between them.
     pub nudges: Vec<f64>,
+    /// Whether a square corner's two cuts face along their own legs (`junction_patch`, which lays
+    /// the corner's wedge itself) and not along the line that halves the corner.
+    pub split_corners: bool,
 }
 
 /// How wide the ground of a leg of a junction whose roads are drawn bending may be beyond the far
@@ -6041,6 +6044,7 @@ pub(super) mod tests {
             gaps: Vec::new(),
             partings: Vec::new(),
             nudges: Vec::new(),
+            split_corners: false,
         };
         assert_eq!(plan.factors(50.0), [1.0, 1.0]);
         assert_eq!(plan.factors(100.0), [0.0, 1.0]);

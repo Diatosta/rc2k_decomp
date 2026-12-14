@@ -1180,6 +1180,9 @@ pub(super) fn cuts(
     // A junction's leg changes at its far mouth, where its verge and ground begin: cut twice there.
     let mut breaks: Vec<f64> = sections.breaks();
     breaks.extend(plan.splits());
+    if plan.split_corners {
+        breaks.extend(centre.mitres.iter().map(|m| m.way));
+    }
     breaks.retain(|&b| b > from && b < to);
     breaks.sort_by(f64::total_cmp);
     breaks.dedup();
@@ -3449,12 +3452,6 @@ pub fn build_stage_pictured(
     let mut ranges = laying_ranges(&preps, main, step);
     work.window(PREPARING, PREPARING + JOINING);
     let patch = roads[main].1.junctions == JunctionBuild::Patch;
-    if patch && let Some(prep) = preps.iter().find(|p| !p.centre.mitres.is_empty()) {
-        return Err(EditError::new(format!(
-            "{}: a square corner is not laid by the patch junctions yet: take the corner out, or build the stage's junctions with hubs",
-            prep.label
-        )));
-    }
     let junctions = if patch {
         road_junction::Junctions::none(preps.len())
     } else if roads.len() > 1 || preps.iter().any(|p| !p.centre.mitres.is_empty()) {
@@ -3481,28 +3478,35 @@ pub fn build_stage_pictured(
     let mut junctions = junctions;
     let mut feet: Vec<Footprint> = Vec::with_capacity(preps.len());
     if patch {
-        // Strongest first: a road's cuts are moved onto the edges of the roads that come before it.
-        let mut made: Vec<Option<Footprint>> = (0..preps.len()).map(|_| None).collect();
-        let mut order: Vec<usize> = (0..preps.len()).collect();
-        order.sort_by_key(|&k| rank[k]);
-        for &k in &order {
-            for &s in order.iter().take_while(|&&s| s != k) {
-                if meet[k][s]
-                    && let Some(strong) = &made[s]
-                {
-                    let ways = junction_patch::nudges(&preps[k], strong);
+        // Laid once as they come, then again with each road's cuts moved onto the places where the
+        // edges of the roads it meets cross its own.
+        for k in 0..preps.len() {
+            junctions.plans[k].split_corners = true;
+        }
+        let build = |junctions: &road_junction::Junctions| -> Result<Vec<Footprint>, EditError> {
+            (0..preps.len())
+                .map(|k| {
+                    let (from, to, step) = ranges[k];
+                    let mut foot =
+                        Footprint::new(&preps[k], &junctions.plans[k], from, to, step, work)?;
+                    // Roads that meet are laid whole and cut against one another afterwards: they
+                    // share no ground between them.
+                    foot.by_junction.fill(true);
+                    Ok(foot)
+                })
+                .collect()
+        };
+        let first = build(&junctions)?;
+        for k in 0..preps.len() {
+            for s in 0..preps.len() {
+                if s != k && meet[k][s] {
+                    let ways = junction_patch::nudges(&first[k], &first[s]);
                     junctions.plans[k].nudges.extend(ways);
                 }
             }
             junctions.plans[k].nudges.sort_by(f64::total_cmp);
-            let (from, to, step) = ranges[k];
-            let mut foot = Footprint::new(&preps[k], &junctions.plans[k], from, to, step, work)?;
-            // Roads that meet are laid whole and cut against one another afterwards: they share no
-            // ground between them.
-            foot.by_junction.fill(true);
-            made[k] = Some(foot);
         }
-        feet.extend(made.into_iter().flatten());
+        feet.extend(build(&junctions)?);
     } else {
         for k in 0..preps.len() {
             let (from, to, step) = ranges[k];
@@ -3583,6 +3587,16 @@ pub fn build_stage_pictured(
                 joined: &rivals.joined,
                 margin: &margin,
                 fords: &fords,
+                mitres: &preps
+                    .iter()
+                    .map(|p| {
+                        p.centre
+                            .mitres
+                            .iter()
+                            .map(|m| (*m, p.centre.at(m.way)))
+                            .collect()
+                    })
+                    .collect::<Vec<Vec<_>>>(),
                 surface: &surface,
                 pictures,
             },
