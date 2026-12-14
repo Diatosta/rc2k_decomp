@@ -591,7 +591,7 @@ mod tests {
         );
     }
 
-    /// The ground between two walls of Wales, forwards, as the connected builder made it: a gap
+    /// The ground between two walls of Wales, forwards, as a course builder program made it: a gap
     /// fill (the quad of points 7 .. 10) has points of its own where its neighbours' corners are, so
     /// no number joins it to them. The numbers here are this test's, the places the game's.
     fn builder_gap() -> CourseImage {

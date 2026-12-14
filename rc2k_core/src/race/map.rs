@@ -68,7 +68,7 @@ pub fn scrolled_views(third_only: bool, players: u32) -> &'static [usize] {
 }
 
 /// The map's tiles: 8 x 8 of 16 x 16 pixels from a first tile; the game's tables are 0x80 x 0x80,
-/// a connected rally's as large as its route needs.
+/// a long joined rally's as large as its route needs.
 pub const TILE: u32 = 16;
 pub const TILES: u32 = 0x80;
 pub const BLITTED: u32 = 8;

@@ -19,7 +19,7 @@ use rc2k_program::tags::course_builder as tag;
 
 /// The object slots a bank's sky may name: any slot of a stage's table of objects but 0 (no object:
 /// the menu's backdrop). A builder may put another stage's sky in a slot of its own, past the
-/// stage's first 63 (the connected rally does).
+/// stage's first 63 (a long rally of joined stages does).
 const BANK_SKY_SLOTS: std::ops::RangeInclusive<u32> = 1..=0xFF;
 
 /// The most pictures a course loads beyond the stage's lists (the game's extra picture kinds).

@@ -43,7 +43,7 @@ pub const MAX_VALUE_STACK_BYTES: usize = 8 << 20;
 /// The most instructions one call (`rc2k_init` or `rc2k_call`) may run: the interpreter runs about five
 /// thousand million a second here, so this is past the time limit and the clock is the limit that is
 /// met first; the count is what keeps a call the same on every machine. The longest build of a
-/// connected rally measured (Great Britain, 6 stages, 22 600 checkpoints) runs 191 thousand million.
+/// long rally of joined stages measured (Great Britain, 6 stages, 22 600 checkpoints) runs 191 thousand million.
 pub const MAX_FUEL_PER_CALL: u64 = 2_000_000_000_000;
 
 /// A call's instructions are counted in slices of this many; between slices the game checks the

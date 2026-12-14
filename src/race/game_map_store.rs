@@ -22,7 +22,7 @@ impl MapVars {
 }
 
 /// The in-race map (`tiles` and `tile_pixels`, on `list`): the tiles (128 x 128 for the game's
-/// maps, as many as the route needs for a connected rally's) and the pixels of those used,
+/// maps, as many as the route needs for a rally of many stages) and the pixels of those used,
 /// 16 x 16 a tile, `pixel_bytes` a pixel.
 pub struct GameMap {
     pub tiles: Vec<Tile>,

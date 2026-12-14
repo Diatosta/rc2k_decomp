@@ -168,7 +168,7 @@ fn a_program_that_registers_a_handler_the_game_has_not_is_refused() {
     assert!(why.contains("99"), "{why}");
 }
 
-/// A program that treats "not found" as "nothing there" (as the connected builder does with its
+/// A program that treats "not found" as "nothing there" (as a course builder may do with its
 /// saved joins) is not let work on when the file is there and cannot be read: the call ends with
 /// the file and the reason, for a read and for a size alike.
 #[test]

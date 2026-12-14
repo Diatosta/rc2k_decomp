@@ -20,7 +20,7 @@ const CURRENT: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 const DRAW_RADIUS: f64 = 90.0;
 
 /// The most faces picked at once while a mod's mode is open: its program turns a deletion into
-/// entries naming the faces and refuses more than this in one go (the connected rally's does), so
+/// entries naming the faces and refuses more than this in one go (a course builder program may), so
 /// the rest are picked by pressing the button again once these are gone.
 const MOST_PICKED_IN_A_MODE: usize = 96;
 
