@@ -966,7 +966,7 @@ pub(crate) mod tests {
             },
             Widget::Button {
                 token: 6,
-                label: "Buy".into(),
+                label: "Go".into(),
             },
             Widget::Fact {
                 label: "Origin".into(),

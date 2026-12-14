@@ -90,7 +90,7 @@ mod tests {
     fn picker(cars: &[&str]) -> CarPicker {
         CarPicker {
             token: 1,
-            title: "Dealer".into(),
+            title: "Cars".into(),
             start: String::new(),
             offers: cars.iter().map(|c| offer(c)).collect(),
         }
@@ -117,10 +117,10 @@ mod tests {
 
     #[test]
     fn a_car_that_may_not_be_chosen_shows_its_reason_or_the_games_words() {
-        assert_eq!(beside(true, "25000", "no money", "no"), "25000");
-        assert_eq!(beside(true, "", "no money", "no"), "");
-        assert_eq!(beside(false, "25000", "no money", "no"), "no money");
-        assert_eq!(beside(false, "25000", "", "no"), "no");
+        assert_eq!(beside(true, "9000", "not allowed", "no"), "9000");
+        assert_eq!(beside(true, "", "not allowed", "no"), "");
+        assert_eq!(beside(false, "9000", "not allowed", "no"), "not allowed");
+        assert_eq!(beside(false, "9000", "", "no"), "no");
     }
 
     #[test]

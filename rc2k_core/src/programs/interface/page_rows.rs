@@ -896,7 +896,7 @@ mod tests {
 
     fn page(widgets: Vec<Widget>) -> Page {
         Page {
-            title: "Career".into(),
+            title: "Page".into(),
             widgets,
         }
     }
@@ -933,7 +933,7 @@ mod tests {
         let p = page(vec![
             Widget::Text("one two three four".into()),
             Widget::Fact {
-                label: "Money".into(),
+                label: "Total".into(),
                 value: "4000".into(),
             },
             Widget::List(vec![
@@ -963,7 +963,7 @@ mod tests {
             },
             Widget::Button {
                 token: 6,
-                label: "Buy".into(),
+                label: "Go".into(),
             },
         ]);
         let got = rows(&p, 9, &chars);
@@ -977,12 +977,12 @@ mod tests {
                 ("one two", ""),
                 ("three", ""),
                 ("four", ""),
-                ("Money", "4000"),
+                ("Total", "4000"),
                 ("Car", "100"),
                 ("Part", ""),
                 ("b", "2/2"),
                 ("Tyres", ""),
-                ("Buy", ""),
+                ("Go", ""),
             ]
         );
         let statics: Vec<bool> = got.iter().map(Row::is_static).collect();
@@ -997,7 +997,7 @@ mod tests {
         let button = Row {
             look: Look::Plain,
             shown: Shown::default(),
-            left: "Buy".into(),
+            left: "Go".into(),
             right: String::new(),
             act: Act::Button { token: 6 },
             enabled: true,

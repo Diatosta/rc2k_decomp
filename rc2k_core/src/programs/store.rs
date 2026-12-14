@@ -372,7 +372,7 @@ mod tests {
         }
         for bad in [
             "",
-            "Money",
+            "Total",
             "a b",
             "a/b",
             "é",
@@ -385,12 +385,12 @@ mod tests {
     #[test]
     fn a_value_is_kept_read_back_and_taken_away() {
         let mut s = ModStore::new();
-        assert_eq!(s.get(b"money"), Err(HostError::NotFound));
-        s.put(b"money", b"20000").unwrap();
-        assert_eq!(s.get(b"money"), Ok(&b"20000"[..]));
+        assert_eq!(s.get(b"score"), Err(HostError::NotFound));
+        s.put(b"score", b"20000").unwrap();
+        assert_eq!(s.get(b"score"), Ok(&b"20000"[..]));
         assert!(s.is_unsaved());
-        s.delete(b"money").unwrap();
-        assert_eq!(s.get(b"money"), Err(HostError::NotFound));
+        s.delete(b"score").unwrap();
+        assert_eq!(s.get(b"score"), Err(HostError::NotFound));
         assert_eq!(s.get(b"Bad"), Err(HostError::BadArgument));
         assert_eq!(s.put(b"Bad", b""), Err(HostError::BadArgument));
     }
@@ -441,14 +441,14 @@ mod tests {
     fn a_call_that_ends_badly_leaves_the_store_as_it_was() {
         let mut s = ModStore::new();
         s.begin_call();
-        s.put(b"money", b"1").unwrap();
+        s.put(b"score", b"1").unwrap();
         s.commit();
         s.begin_call();
-        s.put(b"money", b"2").unwrap();
+        s.put(b"score", b"2").unwrap();
         s.put(b"car", b"x").unwrap();
-        s.delete(b"money").unwrap();
+        s.delete(b"score").unwrap();
         s.rollback();
-        assert_eq!(s.get(b"money"), Ok(&b"1"[..]));
+        assert_eq!(s.get(b"score"), Ok(&b"1"[..]));
         assert_eq!(s.get(b"car"), Err(HostError::NotFound));
         assert_eq!(s.len(), 1);
     }
@@ -457,30 +457,30 @@ mod tests {
     fn a_call_that_only_reads_copies_nothing_and_an_undone_write_leaves_the_file_current() {
         let mut s = ModStore::new();
         s.begin_call();
-        s.put(b"money", b"1").unwrap();
+        s.put(b"score", b"1").unwrap();
         s.commit();
         s.saved();
         s.begin_call();
-        assert!(s.get(b"money").is_ok());
+        assert!(s.get(b"score").is_ok());
         assert!(s.before.is_none());
         s.commit();
         assert!(!s.is_unsaved());
         s.begin_call();
-        s.put(b"money", b"2").unwrap();
+        s.put(b"score", b"2").unwrap();
         assert!(s.before.is_some());
         s.rollback();
         assert!(!s.is_unsaved(), "nothing is new to the file");
-        assert_eq!(s.get(b"money"), Ok(&b"1"[..]));
+        assert_eq!(s.get(b"score"), Ok(&b"1"[..]));
     }
 
     #[test]
     fn the_file_reads_back_as_written() {
         let mut s = ModStore::new();
-        s.put(b"money", b"20000").unwrap();
+        s.put(b"score", b"20000").unwrap();
         s.put(b"empty", b"").unwrap();
         let bytes = s.to_bytes();
         let back = ModStore::from_bytes(&bytes).unwrap();
-        assert_eq!(back.get(b"money"), Ok(&b"20000"[..]));
+        assert_eq!(back.get(b"score"), Ok(&b"20000"[..]));
         assert_eq!(back.get(b"empty"), Ok(&b""[..]));
         assert_eq!(back.len(), 2);
         assert!(
@@ -493,7 +493,7 @@ mod tests {
     #[test]
     fn a_damaged_file_is_refused_with_a_reason() {
         let mut s = ModStore::new();
-        s.put(b"money", b"20000").unwrap();
+        s.put(b"score", b"20000").unwrap();
         let good = s.to_bytes();
         assert!(
             ModStore::from_bytes(&good[..10])
@@ -535,21 +535,21 @@ mod tests {
     #[test]
     fn a_store_opened_by_a_mod_of_another_name_is_reported_once_and_then_theirs() {
         let mut s = ModStore::new();
-        assert_eq!(s.claim("Career"), Claim::Own);
+        assert_eq!(s.claim("Alpha"), Claim::Own);
         assert!(
             !s.is_unsaved(),
             "a new store is not written for its name alone"
         );
-        s.put(b"money", b"5").unwrap();
+        s.put(b"score", b"5").unwrap();
         s.commit();
         let mut back = ModStore::from_bytes(&s.to_bytes()).unwrap();
-        assert_eq!(back.claim("Career"), Claim::Own);
+        assert_eq!(back.claim("Alpha"), Claim::Own);
         assert!(!back.is_unsaved());
-        assert_eq!(back.claim("Other"), Claim::Foreign("Career".into()));
+        assert_eq!(back.claim("Beta"), Claim::Foreign("Alpha".into()));
         assert!(back.is_unsaved(), "the new writer is to be written");
         let mut again = ModStore::from_bytes(&back.to_bytes()).unwrap();
-        assert_eq!(again.claim("Other"), Claim::Own);
-        assert_eq!(again.get(b"money"), Ok(&b"5"[..]), "the data is kept");
+        assert_eq!(again.claim("Beta"), Claim::Own);
+        assert_eq!(again.get(b"score"), Ok(&b"5"[..]), "the data is kept");
     }
 
     #[test]
