@@ -44,6 +44,7 @@ use super::road_height;
 use super::road_hub;
 use super::road_junction::{self, Plan};
 use super::road_looks::{self, PictureTurns};
+use super::road_network::PlaceOverride;
 use super::road_over::{self, Fade, Fades};
 use super::road_rivals::{Footprint, Rivals};
 use super::road_sections::{Along, Cross, EASE, RoadSection};
@@ -2259,8 +2260,11 @@ impl TieRoad {
 
 /// The stage's roads worked out for the lines tied to them, in the order of `roads` (as
 /// `build_stage` takes them): refused, with the reason, as it refuses a stage whose roads cannot be
-/// laid.
-pub fn tie_roads(roads: &[(&Line, Road)]) -> Result<Vec<TieRoad>, EditError> {
+/// laid. `told` says which road runs through the places where roads meet.
+pub fn tie_roads(
+    roads: &[(&Line, Road)],
+    told: &[PlaceOverride],
+) -> Result<Vec<TieRoad>, EditError> {
     let work = RoadWork::new();
     let mut preps = preps_of(roads, &work)?;
     let mut plans: Vec<Plan> = vec![Plan::default(); preps.len()];
@@ -2271,7 +2275,7 @@ pub fn tie_roads(roads: &[(&Line, Road)]) -> Result<Vec<TieRoad>, EditError> {
             .ok_or_else(|| EditError::new("the stage has no main road"))?;
         let step = preps[main].length / (preps[main].length / CHECKPOINT_STEP).round().max(1.0);
         let mut ranges = laying_ranges(&preps, main, step);
-        plans = road_junction::plan(&mut preps, main, &mut ranges, &work)?.plans;
+        plans = road_junction::plan(&mut preps, main, &mut ranges, told, &work)?.plans;
     }
     Ok(preps
         .into_iter()
@@ -3342,12 +3346,17 @@ pub fn build(line: &Line, road: &Road) -> Result<Built, EditError> {
 /// (`road_junction`). Refused, with the reason, as `build` refuses, and a stage with no main road
 /// or two, a road that comes too near another, a junction that cannot be made.
 pub fn build_stage(roads: &[(&Line, Road)]) -> Result<Built, EditError> {
-    build_stage_with(roads, &RoadWork::new())
+    build_stage_with(roads, &[], &RoadWork::new())
 }
 
-/// `build_stage`, watched and stoppable from another thread through `work`: it says how far the
-/// build has come and refuses (`road_work::was_cancelled`) when it is cancelled.
-pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Built, EditError> {
+/// `build_stage`, with the roads the places where roads meet were `told` run through them, watched
+/// and stoppable from another thread through `work`: it says how far the build has come and refuses
+/// (`road_work::was_cancelled`) when it is cancelled.
+pub fn build_stage_with(
+    roads: &[(&Line, Road)],
+    told: &[PlaceOverride],
+    work: &RoadWork,
+) -> Result<Built, EditError> {
     let mains: Vec<usize> = (0..roads.len()).filter(|&k| roads[k].1.main).collect();
     let main = match mains.as_slice() {
         [one] => *one,
@@ -3374,7 +3383,7 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
     let mut ranges = laying_ranges(&preps, main, step);
     work.window(PREPARING, PREPARING + JOINING);
     let junctions = if roads.len() > 1 || preps.iter().any(|p| !p.centre.mitres.is_empty()) {
-        road_junction::plan(&mut preps, main, &mut ranges, work)?
+        road_junction::plan(&mut preps, main, &mut ranges, told, work)?
     } else {
         road_junction::Junctions::none(1)
     };
@@ -3745,6 +3754,7 @@ mod tests {
     use super::super::lines::Spec;
     use super::super::over;
     use super::*;
+    use crate::stage_edit::road_network::PlaceKey;
 
     fn settings() -> Road {
         let look = |texture| Look {
@@ -4377,7 +4387,7 @@ mod tests {
             let work = work.clone();
             std::thread::spawn(move || {
                 let refs: Vec<(&Line, Road)> = vec![(&main, settings()), (&long, secondary)];
-                build_stage_with(&refs, &work).map(|_| ())
+                build_stage_with(&refs, &[], &work).map(|_| ())
             })
         };
         std::thread::sleep(std::time::Duration::from_millis(1500));
@@ -4404,7 +4414,7 @@ mod tests {
         let long = zigzag(2, 2);
         let started = std::time::Instant::now();
         let work = RoadWork::new();
-        let built = build_stage_with(&[(&main, settings()), (&long, secondary)], &work);
+        let built = build_stage_with(&[(&main, settings()), (&long, secondary)], &[], &work);
         eprintln!(
             "100 km road: {:?}, {:?}",
             started.elapsed(),
@@ -4414,7 +4424,7 @@ mod tests {
         assert!(work.progress() > 0.99);
         let work = RoadWork::new();
         work.cancel();
-        let why = build_stage_with(&[(&main, settings()), (&long, secondary)], &work)
+        let why = build_stage_with(&[(&main, settings()), (&long, secondary)], &[], &work)
             .map(|_| ())
             .unwrap_err();
         assert!(super::super::road_work::was_cancelled(&why), "{why}");
@@ -8568,8 +8578,105 @@ mod tests {
         let main = refs.iter().position(|r| r.1.main).unwrap();
         let step = preps[main].length / (preps[main].length / CHECKPOINT_STEP).round().max(1.0);
         let mut ranges = laying_ranges(&preps, main, step);
-        let plans = road_junction::plan(&mut preps, main, &mut ranges, &work).unwrap();
+        let plans = road_junction::plan(&mut preps, main, &mut ranges, &[], &work).unwrap();
         plans.plans.iter().map(|p| p.legs.len()).collect()
+    }
+
+    /// The side roads' ways in hubs: `(road's line number, whether it is the hub's arm)` for each
+    /// leg of each hub, with the places told which road runs through them (`told`).
+    fn hub_arms(roads: &[(Line, Road)], told: &[PlaceOverride]) -> Vec<(u32, bool)> {
+        let refs: Vec<(&Line, Road)> = roads.iter().map(|(l, r)| (l, *r)).collect();
+        let work = RoadWork::new();
+        let mut preps = preps_of(&refs, &work).unwrap();
+        let main = refs.iter().position(|r| r.1.main).unwrap();
+        let step = preps[main].length / (preps[main].length / CHECKPOINT_STEP).round().max(1.0);
+        let mut ranges = laying_ranges(&preps, main, step);
+        let junctions = road_junction::plan(&mut preps, main, &mut ranges, told, &work).unwrap();
+        let mut legs: Vec<(u32, bool)> = junctions
+            .hubs
+            .iter()
+            .flat_map(|h| h.hub.legs.iter().map(|l| (preps[l.road].id, l.arm)))
+            .collect();
+        legs.sort_unstable();
+        legs
+    }
+
+    /// A numbered side road through `metres`.
+    fn side_road(id: u32, metres: &[(i32, i32)]) -> (Line, Road) {
+        let mut line = line(metres);
+        line.id = id;
+        let mut road = settings();
+        road.main = false;
+        line.spec = Spec::Road(road);
+        (line, road)
+    }
+
+    /// A main road far from two side roads that cross, and the place they cross at.
+    fn two_crossing() -> (Vec<(Line, Road)>, PlaceKey) {
+        let mut main = line(&[(0, 0), (300, 0), (600, 0)]);
+        main.id = 1;
+        let roads = vec![
+            (main, settings()),
+            side_road(2, &[(300, 100), (300, 200), (300, 300)]),
+            side_road(3, &[(200, 200), (300, 200), (400, 200)]),
+        ];
+        let key = PlaceKey {
+            road: 2,
+            way_mm: 100_000,
+        };
+        (roads, key)
+    }
+
+    #[test]
+    fn the_older_of_two_roads_that_cross_hosts_unless_the_place_is_told_otherwise() {
+        let (roads, key) = two_crossing();
+        // The older road's legs are the host's, the other's the arm's.
+        let plain = hub_arms(&roads, &[]);
+        assert_eq!(
+            plain,
+            [(2, false), (2, false), (3, true), (3, true)],
+            "the lower line number hosts"
+        );
+        let told = [PlaceOverride {
+            at: key,
+            runs_through: 3,
+        }];
+        let flipped = hub_arms(&roads, &told);
+        assert_eq!(flipped, [(2, true), (2, true), (3, false), (3, false)]);
+        // Naming the road that already hosts changes nothing, nor does a place that is not there.
+        let same = [PlaceOverride {
+            at: key,
+            runs_through: 2,
+        }];
+        assert_eq!(hub_arms(&roads, &same), plain);
+        let elsewhere = [PlaceOverride {
+            at: PlaceKey {
+                road: 2,
+                way_mm: 250_000,
+            },
+            runs_through: 3,
+        }];
+        assert_eq!(hub_arms(&roads, &elsewhere), plain);
+    }
+
+    #[test]
+    fn a_road_that_ends_at_a_place_cannot_be_told_to_run_through_it() {
+        // A T and a fork off the older road: the road that ends is the arm whatever it is told.
+        for ending in [
+            side_road(3, &[(300, 300), (300, 200), (300, 140)]),
+            side_road(3, &[(100, 300), (240, 200)]),
+        ] {
+            let (mut roads, key) = two_crossing();
+            roads[2] = ending;
+            roads[1] = side_road(2, &[(100, 200), (300, 200), (500, 200)]);
+            let plain = hub_arms(&roads, &[]);
+            let told = [PlaceOverride {
+                at: key,
+                runs_through: 3,
+            }];
+            assert_eq!(hub_arms(&roads, &told), plain);
+            assert!(plain.iter().filter(|l| l.0 == 3).all(|l| l.1));
+        }
     }
 
     /// A main road with a square corner at (80, 0): out of the west along y = 0, then south to
@@ -8647,7 +8754,7 @@ mod tests {
         let main = refs.iter().position(|r| r.1.main).unwrap();
         let step = preps[main].length / (preps[main].length / CHECKPOINT_STEP).round().max(1.0);
         let mut ranges = laying_ranges(&preps, main, step);
-        let plans = road_junction::plan(&mut preps, main, &mut ranges, &work).unwrap();
+        let plans = road_junction::plan(&mut preps, main, &mut ranges, &[], &work).unwrap();
         // The fork, the corner next to it, the square corner and the three T's.
         assert_eq!(plans.hubs.len(), 6, "{:?}", plans.notes);
         for h in &plans.hubs {

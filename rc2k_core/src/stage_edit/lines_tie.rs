@@ -228,7 +228,7 @@ mod tests {
 
     fn worked(roads: &[(Line, Road)]) -> Vec<TieRoad> {
         let list: Vec<(&Line, Road)> = roads.iter().map(|(l, r)| (l, *r)).collect();
-        tie_roads(&list).unwrap()
+        tie_roads(&list, &[]).unwrap()
     }
 
     /// A tie along a road so long that the line would hold more points than a line may is refused:

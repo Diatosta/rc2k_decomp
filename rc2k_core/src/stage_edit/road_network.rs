@@ -8,7 +8,8 @@
 //! goes on through the place before one that ends there, and of two alike the older line (the lower
 //! number); a place may name the road that runs through it, which goes first whatever the rule says
 //! (`PlaceOverride`, kept by the lines file, keyed by a road and a way so that editing other lines
-//! does not lose it).
+//! does not lose it). Only a road that goes on through the place can be named, and not where the
+//! main road is: the main road always runs through.
 //!
 //! Places whose regions touch are one *patch*: the stretch of each road in which any band of it lies
 //! on, or within the blend of, a band of another road, together with the outline of the stretches.
@@ -45,7 +46,7 @@ pub const BLEND: f64 = 8.0;
 /// meeting is taken as this (about 1.7 degrees).
 const LEAST_SINE: f64 = 0.03;
 /// A place is the one an override names when it is this near (metres) the way the override gives.
-const KEY_MATCH: f64 = 2.0;
+pub(super) const KEY_MATCH: f64 = 2.0;
 /// The steps the outline of a stretch is made in, at the most, in metres.
 const OUTLINE_STEP: f64 = 2.0;
 
@@ -250,6 +251,31 @@ pub struct PlaceKey {
     pub way_mm: i32,
 }
 
+impl PlaceKey {
+    /// Whether `other` names the same place: the same road and a way within `KEY_MATCH` of it.
+    pub fn is_place_of(&self, other: PlaceKey) -> bool {
+        self.road == other.road && (f64::from(self.way_mm - other.way_mm) / MM).abs() <= KEY_MATCH
+    }
+}
+
+/// `told` with the place `at` told that `runs_through` runs through it (replacing what it was told
+/// before), or, with none, left to the claim order again.
+pub fn told_place(
+    told: &[PlaceOverride],
+    at: PlaceKey,
+    runs_through: Option<u32>,
+) -> Vec<PlaceOverride> {
+    let mut out: Vec<PlaceOverride> = told
+        .iter()
+        .copied()
+        .filter(|o| !o.at.is_place_of(at))
+        .collect();
+    if let Some(runs_through) = runs_through {
+        out.push(PlaceOverride { at, runs_through });
+    }
+    out
+}
+
 /// What a place is told: the road that runs through it, whatever the order says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlaceOverride {
@@ -324,8 +350,11 @@ pub struct Network {
     /// The patch each place is in (none for a dead end).
     pub patch_of: Vec<Option<usize>>,
     /// The overrides (their numbers in the list given) no place took: the place is gone, or the
-    /// road named is not at it.
+    /// road named is not at it, does not go on through it, or the main road is there.
     pub unmatched: Vec<usize>,
+    /// Where each of `unmatched` was last seen (the way its key gives along its road), when the road
+    /// is still there.
+    pub unmatched_at: Vec<Option<V2>>,
 }
 
 /// The network of the roads of `roads` (the lines with their settings), with the places' overrides.
@@ -390,13 +419,13 @@ impl Network {
         placed.sort_by_key(|(p, _)| (p.key.road, p.key.way_mm));
         let mut taken = vec![false; overrides.len()];
         for (place, inc) in &mut placed {
-            let told = overrides.iter().enumerate().find(|(_, o)| {
-                o.at.road == place.key.road
-                    && (f64::from(o.at.way_mm - place.key.way_mm) / MM).abs() <= KEY_MATCH
-            });
+            let told = overrides
+                .iter()
+                .enumerate()
+                .find(|(_, o)| o.at.is_place_of(place.key));
             let runs = told
                 .map(|(k, o)| (k, o.runs_through))
-                .filter(|&(_, r)| inc.iter().any(|i| roads[i.road].id == r));
+                .filter(|&(_, r)| can_run_through(roads, inc, r));
             if let Some((k, _)) = runs {
                 taken[k] = true;
             }
@@ -407,6 +436,13 @@ impl Network {
         for (k, was) in taken.iter().enumerate() {
             if !was {
                 net.unmatched.push(k);
+                let key = overrides[k].at;
+                net.unmatched_at.push(
+                    roads
+                        .iter()
+                        .find(|r| r.id == key.road)
+                        .map(|r| r.at((f64::from(key.way_mm) / MM).clamp(0.0, r.length))),
+                );
             }
         }
         for (place, inc) in placed {
@@ -496,9 +532,7 @@ impl Network {
 
     /// The place `key` names, when there is one.
     pub fn place_of(&self, key: PlaceKey) -> Option<usize> {
-        self.places.iter().position(|p| {
-            p.key.road == key.road && (f64::from(p.key.way_mm - key.way_mm) / MM).abs() <= KEY_MATCH
-        })
+        self.places.iter().position(|p| p.key.is_place_of(key))
     }
 }
 
@@ -722,6 +756,15 @@ fn key_of(roads: &[NetRoad], inc: &[Incidence]) -> PlaceKey {
         road,
         way_mm: (way * MM).round() as i32,
     }
+}
+
+/// Whether road `id` can run through the place with these incidences: it is there, goes on past it
+/// (is not at its end) and the main road is not there.
+fn can_run_through(roads: &[NetRoad], inc: &[Incidence], id: u32) -> bool {
+    inc.iter().all(|i| !roads[i.road].main)
+        && inc
+            .iter()
+            .any(|i| roads[i.road].id == id && i.end.is_none())
 }
 
 /// Puts the roads of a place in claim order and numbers the legs by it.
@@ -1079,24 +1122,29 @@ mod tests {
         assert_eq!(m[0].order, vec![1]);
     }
 
+    /// Two side roads that cross, and a third that ends far from them.
+    fn crossing() -> Vec<NetRoad> {
+        vec![
+            road(1, false, &[[0.0, 0.0], [200.0, 0.0]]),
+            road(2, false, &[[100.0, -100.0], [100.0, 100.0]]),
+        ]
+    }
+
+    fn the_place(n: &Network) -> &Place {
+        n.places.iter().find(|p| p.is_meeting()).unwrap()
+    }
+
     #[test]
     fn the_place_told_a_road_runs_through_it_orders_that_road_first() {
-        let roads = [
-            road(1, true, &[[0.0, 0.0], [200.0, 0.0]]),
-            road(2, false, &[[100.0, 100.0], [100.0, 4.0]]),
-        ];
+        let roads = crossing();
         let plain = net(&roads);
-        assert_eq!(
-            plain.places.iter().find(|p| p.is_meeting()).unwrap().order,
-            [1, 2]
-        );
-        let key = plain.places.iter().find(|p| p.is_meeting()).unwrap().key;
+        assert_eq!(the_place(&plain).order, [1, 2]);
         let told = [PlaceOverride {
-            at: key,
+            at: the_place(&plain).key,
             runs_through: 2,
         }];
         let n = Network::new(&roads, &told);
-        let p = n.places.iter().find(|p| p.is_meeting()).unwrap();
+        let p = the_place(&n);
         assert_eq!(p.order, vec![2, 1]);
         assert_eq!(p.runs_through, Some(2));
         assert!(n.unmatched.is_empty());
@@ -1105,17 +1153,43 @@ mod tests {
     }
 
     #[test]
-    fn an_override_survives_an_unrelated_line_and_is_told_when_its_place_is_gone() {
-        let roads = [
+    fn the_main_road_and_a_road_that_ends_cannot_be_told_to_run_through() {
+        // The main road is at the place: it runs through.
+        let with_main = [
             road(1, true, &[[0.0, 0.0], [200.0, 0.0]]),
+            road(2, false, &[[100.0, -100.0], [100.0, 100.0]]),
+        ];
+        let key = the_place(&net(&with_main)).key;
+        let n = Network::new(
+            &with_main,
+            &[PlaceOverride {
+                at: key,
+                runs_through: 2,
+            }],
+        );
+        assert_eq!(the_place(&n).order, [1, 2]);
+        assert_eq!(n.unmatched, vec![0]);
+        // A road that ends at the place goes on through nothing.
+        let tee = [
+            road(1, false, &[[0.0, 0.0], [200.0, 0.0]]),
             road(2, false, &[[100.0, 100.0], [100.0, 4.0]]),
         ];
-        let key = net(&roads)
-            .places
-            .iter()
-            .find(|p| p.is_meeting())
-            .unwrap()
-            .key;
+        let key = the_place(&net(&tee)).key;
+        let n = Network::new(
+            &tee,
+            &[PlaceOverride {
+                at: key,
+                runs_through: 2,
+            }],
+        );
+        assert_eq!(the_place(&n).order, [1, 2]);
+        assert_eq!(n.unmatched, vec![0]);
+    }
+
+    #[test]
+    fn an_override_survives_an_unrelated_line_and_is_told_when_its_place_is_gone() {
+        let roads = crossing();
+        let key = the_place(&net(&roads)).key;
         let told = [
             PlaceOverride {
                 at: key,
@@ -1136,16 +1210,52 @@ mod tests {
         let mut more = roads.to_vec();
         more.push(road(5, false, &[[300.0, 300.0], [400.0, 300.0]]));
         let n = Network::new(&more, &told);
-        assert_eq!(
-            n.places
-                .iter()
-                .find(|p| p.is_meeting())
-                .unwrap()
-                .runs_through,
-            Some(2)
-        );
+        assert_eq!(the_place(&n).runs_through, Some(2));
         // The second names a way with no place; the third names a road that is not there.
         assert_eq!(n.unmatched, vec![1, 2]);
+        // The second is seen again where its road is, at the way it names; the third has no road.
+        assert_eq!(n.unmatched_at.len(), 2);
+        let seen = n.unmatched_at[0].unwrap();
+        assert!((seen[0] - 150.0).abs() < 1e-6 && seen[1].abs() < 1e-6);
+        assert_eq!(n.unmatched_at[1], Some([100.0, 0.0]));
+    }
+
+    #[test]
+    fn telling_a_place_again_replaces_what_it_was_told_and_none_gives_it_back() {
+        let at = PlaceKey {
+            road: 1,
+            way_mm: 100_000,
+        };
+        let near = PlaceKey {
+            road: 1,
+            way_mm: 100_900,
+        };
+        let other = PlaceOverride {
+            at: PlaceKey { road: 3, way_mm: 5 },
+            runs_through: 3,
+        };
+        let first = told_place(&[other], at, Some(2));
+        assert_eq!(first.len(), 2);
+        // The place seen a little way off is the same place.
+        let second = told_place(&first, near, Some(1));
+        assert_eq!(second.len(), 2);
+        assert!(second.contains(&PlaceOverride {
+            at: near,
+            runs_through: 1
+        }));
+        assert_eq!(told_place(&second, at, None), vec![other]);
+    }
+
+    #[test]
+    fn a_place_keeps_its_key_when_other_lines_change() {
+        let roads = crossing();
+        let key = the_place(&net(&roads)).key;
+        let mut more = roads.to_vec();
+        more.push(road(7, false, &[[300.0, 300.0], [400.0, 300.0]]));
+        more.push(road(9, false, &[[100.0, 100.0], [300.0, 100.0]]));
+        assert_eq!(the_place(&net(&more)).key, key);
+        assert_eq!(key.road, 1);
+        assert_eq!(key.way_mm, 100_000);
     }
 
     #[test]

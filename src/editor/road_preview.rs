@@ -126,9 +126,14 @@ pub(super) fn refresh(editor: &mut Editor) {
             _ => l.clone(),
         })
         .collect();
-    let key = roads
-        .iter()
-        .fold(0u32, |key, l| key.rotate_left(5) ^ l.fingerprint() ^ l.id);
+    let key = editor.session.junctions().iter().fold(
+        roads
+            .iter()
+            .fold(0u32, |key, l| key.rotate_left(5) ^ l.fingerprint() ^ l.id),
+        |key, o| {
+            key.rotate_left(5) ^ o.at.road ^ o.at.way_mm as u32 ^ o.runs_through.rotate_left(16)
+        },
+    );
     if editor.lines.preview.built_for == Some(key) {
         return;
     }
@@ -145,6 +150,7 @@ pub(super) fn refresh(editor: &mut Editor) {
                     .collect(),
                 was: None,
                 gates: None,
+                told: editor.session.junctions().to_vec(),
             };
             // Built on a thread of its own (a very long road takes a while): the last picture
             // stays until the new one is there.
