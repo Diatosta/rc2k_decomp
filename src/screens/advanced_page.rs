@@ -27,6 +27,10 @@ use rc2k_program::page::{ColumnColour, ColumnKind, PageLayout};
 
 /// What the menu's table gives the "apply" button behind its text.
 const APPLY_BEHIND: Behind = Behind::RightButton;
+/// The sprite list behind the apply and turn buttons, and the one with an arrow at each end that
+/// the game's range buttons have.
+const APPLY_SPRITE_LIST: usize = 7;
+const SELECTOR_SPRITE_LIST: usize = 1;
 
 /// The sprite of a setting's row (the left / right arrows) and the one of an action (the single
 /// right arrow of the menus' entries that open something).
@@ -130,6 +134,34 @@ fn set_apply_button(
         },
         !shown,
     )?;
+    crate::menu::item_at::item_at(o.menus, 2 + ROW_SLOTS as u32)?
+        .update(|item| item.sprites = ItemSprite::List(APPLY_SPRITE_LIST));
+    Ok(())
+}
+
+/// The page selector of a program's page of several screens, on the "apply" button's item (right,
+/// between the turn button and "back"): the rows the screen shows ("11-20") on the game's range
+/// button with an arrow at each end. Hidden, and passed over by the cursor, with `None`.
+fn set_page_selector(
+    o: crate::owners::Owners<'static>,
+    range: Option<&str>,
+) -> Result<(), Refused> {
+    let Some(range) = range else {
+        return set_apply_button(o, false, id::APPLY);
+    };
+    let mut text = crate::files::ansi_bytes(range);
+    text.push(0);
+    o.menus
+        .text_buffers
+        .caption
+        .write_at(0, &text, "the caption")?;
+    set_apply_button(
+        o,
+        true,
+        rc2k_core::screens::highlighted_caption::CAPTION_STRING,
+    )?;
+    crate::menu::item_at::item_at(o.menus, 2 + ROW_SLOTS as u32)?
+        .update(|item| item.sprites = ItemSprite::List(SELECTOR_SPRITE_LIST));
     Ok(())
 }
 
@@ -549,7 +581,7 @@ fn draw_program_page(
             item.raised = (spot(PageLayout::List, slot).y - here.y) as u32;
         });
     }
-    set_apply_button(o, false, id::APPLY)?;
+    set_page_selector(o, view.range.as_deref().filter(|_| view.asking.is_none()))?;
     set_turn_button_shown(o, id::PAGE_MORE, view.screens > 1)?;
     let mut measure = |font: crate::gfx::typefaces::FontId, bytes: &[u8]| -> i32 {
         crate::text::measure_text::text_width(font, bytes, canvas)

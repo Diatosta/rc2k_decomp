@@ -226,6 +226,8 @@ is the race the program described; anything else is refused with its reason, nev
 
 ### A whole rally
 
+Only the game's own six rallies are run whole so far: asking for a mod's rally whole (its id is `modid:name`) stops the program with the reason, as every refused race does, so a program that lists mod rallies (the `Rallies` query gives each one's `source`: `game` or the mod's id) starts one of those by `CourseRef::RallyStage` instead.
+
 `CourseRef::Rally(id)` with `Mode::SingleRally`, one player and the opponents runs the rally the way the game's
 championship runs one section: the stages in order, the **service** between them where the championship has one (the
 championship's own service screen: the player repairs the car within its time), and after each stage the
@@ -534,7 +536,11 @@ a program built for an earlier game works, its texts being plain. The `rules::fi
 A page is shown on a list screen in the game's menu style and font (the one the Mods page uses): the page's title at
 the top right with the line "mod: <the mod's name>" under it (a page cannot pass for the game's own), then a row for
 each line of the widgets, ten rows to a screen. A page of more rows has a button, **more**, that goes on to the next
-screen of rows (the first after the last) and a "n/m" after the mod's name. Left and right on a row they
+screen of rows (the first after the last) and a "n/m" after the mod's name. A page of more than one screen
+also has the game's **page selector**, the range button with an arrow at each end that the game's results pages have, between
+**more** and **back** on the right: it shows the rows on show ("1-10", "11-20": the rows after the header, counted from 1), takes
+the cursor, and its left and right keys (or the pad's) turn the screens back and on, Enter on it turns them on; a page of one
+screen has none. Left and right on a row they
 change nothing on (a line to pick, a button, an entry, an ask) turn the screens back and on as well, round the ends; a page of one
 screen does not turn, and a switch, a choice, a number or a slider keeps its own left and right. A table with its heading
 (a `Heading` widget right before it) is kept whole: when a screen's end would cut it, it starts the next screen, as a picture

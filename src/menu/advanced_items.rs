@@ -821,8 +821,9 @@ pub fn cfg_flag_shown(o: Owners<'static>, key: &str, inverted: bool) -> bool {
 /// Makes the changed rows real. On a mod's own page (its settings or its HUD pieces) the button
 /// is "defaults": it asks and sets the mod's values back to the defaults.
 pub fn apply(o: Owners<'static>) -> Result<(), Refused> {
-    // A program's page has no such button.
+    // On a program's page the item is the page selector: Enter turns its screens on.
     if crate::menu::program_page::is_open() {
+        crate::menu::program_page::step_screen(true);
         return Ok(());
     }
     if let Some(place) = open_mod()

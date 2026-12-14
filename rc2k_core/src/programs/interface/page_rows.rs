@@ -803,6 +803,23 @@ pub fn screen_after(screen: usize, screens: usize, on: bool) -> usize {
     }
 }
 
+/// The numbers of the first and last body row (the rows after the header, counted from 1) the
+/// screen shows, for the page selector's caption; `None` when the screen shows none.
+pub fn screen_range(screen: usize, rows: usize, header: usize) -> Option<(usize, usize)> {
+    let header = header.min(rows);
+    let shown = crate::menu::places::page_rows(
+        screen,
+        rows - header,
+        ROWS_PER_SCREEN.saturating_sub(header),
+    );
+    (!shown.is_empty()).then(|| (shown.start + 1, shown.end))
+}
+
+/// The page selector's caption for rows `first` to `last`.
+pub fn range_caption(first: usize, last: usize) -> String {
+    format!("{first}-{last}")
+}
+
 /// The pictures the rows of a page show, each source once (a carousel's items included): what a
 /// page that was set aside must have read again before it is shown.
 pub fn picture_sources(rows: &[Row]) -> Vec<&PictureSource> {
@@ -1255,6 +1272,18 @@ mod tests {
         assert_eq!(screens(11, 0), 2);
         assert_eq!(screen_rows(1, 11, 0), vec![10]);
         assert!(screen_rows(5, 11, 0).is_empty());
+    }
+
+    #[test]
+    fn the_selector_names_the_rows_a_screen_shows() {
+        let per = ROWS_PER_SCREEN;
+        assert_eq!(screen_range(0, 25, 0), Some((1, per)));
+        assert_eq!(screen_range(1, 25, 0), Some((per + 1, 2 * per)));
+        assert_eq!(screen_range(2, 25, 0), Some((2 * per + 1, 25)));
+        assert_eq!(screen_range(3, 25, 0), None);
+        // A header on every screen is not counted.
+        assert_eq!(screen_range(0, 25, 2), Some((1, per - 2)));
+        assert_eq!(range_caption(11, 20), "11-20");
     }
 
     #[test]
