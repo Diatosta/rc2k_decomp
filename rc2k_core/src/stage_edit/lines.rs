@@ -2727,6 +2727,42 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_blend_round_trips_through_the_text_at_any_setting() {
+        use super::super::road_blend::{DEFAULT_BLEND_LENGTH, PictureBlend};
+        for blend in [
+            PictureBlend {
+                on: true,
+                length: DEFAULT_BLEND_LENGTH,
+            },
+            PictureBlend {
+                on: true,
+                length: 3000,
+            },
+            PictureBlend {
+                on: false,
+                length: 3000,
+            },
+            PictureBlend {
+                on: false,
+                length: DEFAULT_BLEND_LENGTH,
+            },
+        ] {
+            let mut l = line(&[(0, 0), (1000, 0)]);
+            l.spec = Spec::Road(Road {
+                blend,
+                ..Road::default()
+            });
+            let text = toml::to_string(&LineText::of(&l)).unwrap();
+            let back: LineText = toml::from_str(&text).unwrap();
+            let back = back.into_line(0..20).unwrap();
+            match back.spec {
+                Spec::Road(r) => assert_eq!(r.blend, blend, "{text}"),
+                _ => panic!("not a road"),
+            }
+        }
+    }
+
+    #[test]
     fn a_line_number_past_the_most_is_refused_when_read() {
         let mut text = LineText::of(&line(&[(0, 0), (1000, 0)]));
         text.id = MOST_ID;

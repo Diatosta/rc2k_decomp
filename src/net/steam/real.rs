@@ -85,6 +85,10 @@ impl Steam {
         };
         std::thread::spawn(pump);
         log("started");
+        crate::platform::input::note_steam_started();
+        // Steam's client may take the controllers over for the application (Steam Input): the
+        // list says which are left.
+        crate::shell::events::log_pads("after Steam started");
         Some(steam)
     }
 

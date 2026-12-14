@@ -170,6 +170,18 @@ in a file of its own.
 
 ## If it does not work
 
+- The controller stops working once Steam has started (the keyboard still does): Steam Input is on
+  for Spacewar, the application the game runs as when it uses Steam, so the Steam client takes the
+  controller over, even when Steam Input for Xbox controllers is off in Steam's global settings. The
+  game tells you once, in a notice, when the controller changes just after Steam starts. In Steam:
+  Library, right-click **Spacewar**, **Properties**, **Controller**, set **Override for Spacewar**
+  to **Disable Steam Input**, then start the game again. The program's log (`rc2k.log`) lists the
+  controllers after "net: steam: started" and says which device the menus read.
+- The menu flickers between the network menu and Join or Configure: a confirm (Enter, the pad's
+  A or START) held down repeats like a held key and opened the screen again each time it ended.
+  The network screens now wait, for up to a second, until the confirm that opened them is let
+  go, and a message needs a new press. If it still happens, send `rc2k.log`: it says when a
+  network screen opens and ends and when a pad button is held and repeating.
 - No session listed: check the firewall and the port on the host; over the internet, give the
   host's address rather than leaving it empty (a broadcast does not leave the local network).
   With the address left empty the search also asks every peer of your Tailscale network (when the

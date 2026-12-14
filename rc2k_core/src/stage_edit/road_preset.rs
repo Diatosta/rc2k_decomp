@@ -84,6 +84,23 @@ impl RoadPreset {
         super::wall_preset::missing_of(self.pictures.iter(), table)
     }
 
+    /// The stage's textures of the preset's pictures, in order (for a run laid along a stream).
+    /// Refused, naming the picture, when `table` lacks one (add it first: `missing`).
+    pub fn textures_in(&self, table: &[Slot]) -> Result<Vec<u16>, EditError> {
+        self.check()?;
+        self.pictures
+            .iter()
+            .map(|picture| {
+                find_slot(table, picture).ok_or_else(|| {
+                    EditError::new(format!(
+                        "preset \"{}\": the stage has no texture for {}",
+                        self.name, picture.texture
+                    ))
+                })
+            })
+            .collect()
+    }
+
     /// `base` with the road laid as the preset says (its first picture the road's own, the rest
     /// its run), the pictures numbered by `table`. Refused, naming the picture, when `table` lacks one
     /// (add it first: `missing`).

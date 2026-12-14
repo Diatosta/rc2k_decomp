@@ -37,6 +37,7 @@ use super::new_stage::{
     MOST_SPAN, MOST_TIMED, RUN_OUT, RUN_UP, STRAIGHT, TILE, header, marker, plain,
 };
 use super::placement;
+use super::road_blend::PictureBlend;
 use super::road_ford::{self, Dip, FordPlan, MOST_LIFT, WET_FROM};
 use super::road_height;
 use super::road_hub;
@@ -165,6 +166,9 @@ pub struct Road {
     /// them (until a section says otherwise).
     #[serde(default, skip_serializing_if = "Fades::is_default")]
     pub fades: Fades,
+    /// Whether the pictures blend where a section changes them, and over how far.
+    #[serde(default, skip_serializing_if = "PictureBlend::is_default")]
+    pub blend: PictureBlend,
     /// Whether the stage's timed places are given the game's own posts (`road_gates`): this road's
     /// start line, splits and finish line, when it is the main road.
     #[serde(default = "is_main_by_default")]
@@ -191,6 +195,7 @@ impl Default for Road {
             main: true,
             turns: PictureTurns::default(),
             fades: Fades::default(),
+            blend: PictureBlend::default(),
             gates: true,
         }
     }
@@ -229,6 +234,9 @@ impl Road {
                 VERGES.start(),
                 VERGES.end()
             ));
+        }
+        if let Some(problem) = self.blend.problem(label) {
+            return Some(problem);
         }
         if self.split_every < LEAST_SPLIT {
             return Some(format!(
@@ -1079,6 +1087,13 @@ pub(super) fn cuts(
             }
         }
     }
+    // The pictures blend from a cut across the road where each blend begins.
+    forced.extend(
+        sections
+            .blend_cuts()
+            .into_iter()
+            .filter(|&way| way > from + FORCED_GAP && way < to - FORCED_GAP),
+    );
     // The legs of a junction are cut across at their mouths and a station step apart between them.
     let stations: Vec<f64> = plan
         .leg_cuts()
@@ -2101,8 +2116,28 @@ impl TieRoad {
     /// The stretches, as `(from, to)` ways ascending, where a line along the road is cut: the
     /// mouths of the roads that meet it and the fords' water, with their ramps.
     pub fn cuts(&self) -> Vec<(f64, f64)> {
-        let mut out: Vec<(f64, f64)> = self.mouths.clone();
-        out.extend(self.prep.fords.iter().map(|f| f.dip.span()));
+        let mut zones = self.cut_zones();
+        zones.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let out: Vec<(f64, f64)> = zones.into_iter().map(|(from, to, _)| (from, to)).collect();
+        Self::merged(out)
+    }
+
+    /// Each stretch `cuts` merges, as `(from, to, junction)`: a junction's zone (the mouths of the
+    /// road that meets this one, with its kerbs) or a ford's water with its ramps.
+    pub fn cut_zones(&self) -> Vec<(f64, f64, bool)> {
+        let mut out: Vec<(f64, f64, bool)> = self
+            .mouths
+            .iter()
+            .map(|&(from, to)| (from, to, true))
+            .collect();
+        out.extend(self.prep.fords.iter().map(|f| {
+            let (from, to) = f.dip.span();
+            (from, to, false)
+        }));
+        out
+    }
+
+    fn merged(mut out: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
         out.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut merged: Vec<(f64, f64)> = Vec::new();
         for c in out {
@@ -2689,6 +2724,22 @@ pub(super) fn lay(
             } else {
                 [near, near, far, far]
             };
+            // Where a section ahead changes the strip's picture, the picture ahead shows over the
+            // face's own, more with each cut (`road_blend`): the same at both edges of the strip.
+            let towards = |cut: usize| -> Option<(u16, u8)> {
+                let ahead = cross[cut].ahead?;
+                let texture = match what {
+                    Band::Road => ahead.road,
+                    Band::Verge => ahead.verge,
+                    Band::Sidewalk => ahead.sidewalk[side],
+                    _ => None,
+                }?;
+                Some((texture, ahead.amount))
+            };
+            let (first, last) = (towards(i), towards(i + 1));
+            let blend_texture = last.or(first).map(|(texture, _)| texture);
+            let amount = |at: Option<(u16, u8)>| at.map_or(0, |(_, amount)| amount);
+            let mut blend_opacity = [amount(first), amount(last), amount(first), amount(last)];
             let place = |c: u32| points[c as usize];
             // A band with no width where a ramp starts or ends is a triangle (or nothing).
             match (
@@ -2699,10 +2750,22 @@ pub(super) fn lay(
                 (true, false) => {
                     corners = [corners[1], corners[3], corners[2], corners[2]];
                     opacity = [opacity[1], opacity[3], opacity[2], opacity[2]];
+                    blend_opacity = [
+                        blend_opacity[1],
+                        blend_opacity[3],
+                        blend_opacity[2],
+                        blend_opacity[2],
+                    ];
                 }
                 (false, true) => {
                     corners = [corners[0], corners[1], corners[2], corners[2]];
                     opacity = [opacity[0], opacity[1], opacity[2], opacity[2]];
+                    blend_opacity = [
+                        blend_opacity[0],
+                        blend_opacity[1],
+                        blend_opacity[2],
+                        blend_opacity[2],
+                    ];
                 }
                 (false, false) => {}
             }
@@ -2783,6 +2846,17 @@ pub(super) fn lay(
                     }
                 }
                 _ => look,
+            };
+            // A face that has a picture over its own already keeps it.
+            let (look, opacity) = match blend_texture {
+                Some(texture)
+                    if look.second_texture == 0
+                        && texture != look.texture
+                        && blend_opacity.iter().any(|&o| o > 0) =>
+                {
+                    (look.with_second(texture), blend_opacity)
+                }
+                _ => (look, opacity),
             };
             faces.push(LaidFace {
                 corners,
@@ -4725,6 +4799,117 @@ mod tests {
             ]
             .into_iter()
             .collect()
+        );
+    }
+
+    /// A line whose road changes from the picture 0x44 to 0x45 (and its verge from 0x50 to 0x51) at
+    /// 400 m, with the blend of `blend` metres (none: off).
+    fn switching(blend: Option<i32>) -> (Line, Road) {
+        let mut section = RoadSection::of_road(&settings());
+        section.road = section_look(0x45);
+        section.verge = section_look(0x51);
+        let mut l = line(&[(0, 0), (200, 0), (400, 0), (600, 0)]);
+        l.points[2].section = Some(section);
+        let road = Road {
+            blend: PictureBlend {
+                on: blend.is_some(),
+                length: blend.map_or(PictureBlend::default().length, |m| m * 1000),
+            },
+            ..settings()
+        };
+        l.spec = Spec::Road(road);
+        (l, road)
+    }
+
+    fn built_switching(blend: Option<i32>) -> Built {
+        let (l, road) = switching(blend);
+        build(&l, &road).unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    /// A face's own picture, the picture over it and each corner's x (metres) with its opacity.
+    type BlendedFace = (u16, u16, Vec<(f64, u8)>);
+
+    /// The faces of `band` with the second picture they show and their opacity at each corner's
+    /// way along x (metres), sorted along the road.
+    fn blended(made: &Built, band: Band) -> Vec<BlendedFace> {
+        let mut out: Vec<_> = faces_of(made, band)
+            .iter()
+            .map(|face| {
+                let look = Look::of(face);
+                let corners = made.image.corners(face);
+                let opacity = super::super::over::opacity_of(face);
+                let at: Vec<(f64, u8)> = corners
+                    .iter()
+                    .zip(opacity)
+                    .map(|(p, o)| (f64::from(p[0]) / f64::from(UNIT), o))
+                    .collect();
+                (look.texture, look.second_texture, at)
+            })
+            .collect();
+        out.sort_by(|a, b| a.2[0].0.total_cmp(&b.2[0].0));
+        out
+    }
+
+    #[test]
+    fn a_road_blends_into_the_next_picture_over_the_blend_length_before_the_section() {
+        let off = built_switching(None);
+        assert!(blended(&off, Band::Road).iter().all(|f| f.1 == 0));
+        let made = built_switching(Some(8));
+        assert_eq!(course_problem(&made.image.pack()), None);
+        for (band, own, next) in [(Band::Road, 0x44, 0x45), (Band::Verge, 0x50, 0x51)] {
+            let faces = blended(&made, band);
+            let mut shown = 0;
+            for (texture, over, corners) in &faces {
+                let x_far = corners.iter().map(|c| c.0).fold(f64::MIN, f64::max);
+                let x_near = corners.iter().map(|c| c.0).fold(f64::MAX, f64::min);
+                if *over == 0 {
+                    // Nothing laid over: far before the switch or after it (the next picture's own).
+                    assert!(
+                        x_far <= 392.0 + 1.0e-3 || x_near >= 400.0 - 1.0e-3 || *texture == next,
+                        "{band:?} {x_near}..{x_far}"
+                    );
+                    continue;
+                }
+                shown += 1;
+                assert_eq!((*texture, *over), (own, next), "{band:?}");
+                assert!(
+                    x_near >= 392.0 - 1.0e-3 && x_far <= 400.0 + 1.0e-3,
+                    "{band:?} {corners:?}"
+                );
+                // The opacity is the share of the blend each corner is along it (the fourth
+                // corner's byte keeps two bits for the face's way, so it is within 6 of it).
+                for &(x, o) in corners {
+                    let want = ((x - 392.0) / 8.0 * 255.0).round();
+                    assert!(
+                        (f64::from(o) - want).abs() <= 6.0,
+                        "{band:?} x {x} opacity {o} want {want}"
+                    );
+                }
+            }
+            assert!(shown >= 1, "{band:?} has blended faces");
+            // Whole where the section starts: the last blended face ends at 255.
+            let last = faces.iter().rfind(|f| f.1 != 0).unwrap();
+            assert!(last.2.iter().any(|&(x, o)| x > 399.9 && o >= 249));
+        }
+    }
+
+    #[test]
+    fn a_face_with_a_picture_over_its_own_keeps_it_in_a_blend() {
+        let (l, mut road) = switching(Some(8));
+        road.road.second_texture = 0x60;
+        let made = build(&l, &road).unwrap_or_else(|e| panic!("{e}"));
+        for (_, over, _) in blended(&made, Band::Road) {
+            assert!(over == 0 || over == 0x60);
+        }
+    }
+
+    #[test]
+    fn a_blend_cut_is_laid_where_it_begins() {
+        let made = built_switching(Some(8));
+        let cut = cut_at(&made.image, 392.0, 0);
+        assert!(
+            !cut.is_empty(),
+            "a cut across the road at the blend's start"
         );
     }
 

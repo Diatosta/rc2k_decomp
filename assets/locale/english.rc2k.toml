@@ -352,6 +352,7 @@ lock_mark = "[locked] "
 password_prompt = "Locked session. Password, then Enter (Esc: back)"
 password_wrong = "Wrong password. Again, then Enter (Esc: back)"
 port_in_use = "The port {} is in use by another program."
+steam_input = "Steam has taken the controller: Steam Input is on for Spacewar, the application network play runs as. In Steam, right-click Spacewar in the Library, choose Properties, then Controller, and set Override for Spacewar to Disable Steam Input. Then start the game again."
 left_race = "{} left the race"
 host_left = "The host {} left: the session has ended"
 

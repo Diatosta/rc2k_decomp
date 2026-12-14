@@ -1693,32 +1693,9 @@ fn stream_options(ui: &Ui, editor: &mut Editor, stream: Stream) {
     if let Some(mm) = metres_field(ui, "Water below the ground (m)##streamsink", stream.sink) {
         set(editor, &|s| s.sink = clamp(mm, &stream_rules::SINKS));
     }
-    {
-        let _id = ui.push_id("stream water");
-        look_picker(
-            ui,
-            editor,
-            PickTarget::StreamWater,
-            "Water",
-            "none chosen",
-            stream.water,
-            |editor, look| set(editor, &|s| s.water = look),
-        );
-    }
-    {
-        let _id = ui.push_id("stream bed");
-        look_picker(
-            ui,
-            editor,
-            PickTarget::StreamBed,
-            "Bed and banks",
-            "the ground's own",
-            stream.bed,
-            |editor, look| set(editor, &|s| s.bed = look),
-        );
-        if stream.bed.texture != 0 && ui.button("Use the ground's own picture") {
-            set(editor, &|s| s.bed = Look::default());
-        }
+    super::stream_looks::whole_looks(ui, editor, stream);
+    for part in rc2k_core::stage_edit::stream::StreamPart::ALL {
+        super::stream_looks::part_rows(ui, editor, stream, part);
     }
     bridge_options(ui, editor, stream, &set);
     let _wrap = ui.push_text_wrap_pos(0.0);
@@ -2008,6 +1985,22 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
                 l.spec = Spec::Road(now);
             });
         }
+    }
+    let mut blend = road.blend;
+    if ui.checkbox("Blend where the picture changes##roadblend", &mut blend.on) {
+        edit(editor, |l, _| l.spec = Spec::Road(Road { blend, ..road }));
+    }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "Where a section gives the road, its verge or its sidewalk a different picture (tarmac to gravel, say), the new picture fades in over the faces before the section's start instead of cutting: Apply lays it over their own with more of it at each cut across the road, whole where the section starts. A face with a picture over its own already keeps it.",
+        );
+    }
+    if blend.on
+        && let Some(mm) = metres_field(ui, "Blend length (m)##roadblendlen", blend.length)
+    {
+        blend.length = mm;
+        edit(editor, |l, _| l.spec = Spec::Road(Road { blend, ..road }));
     }
     // The posts at the start line, the splits and the finish line are the main road's.
     if road.main {

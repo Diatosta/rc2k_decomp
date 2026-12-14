@@ -46,7 +46,7 @@ const INPUT_FIELDS: [Field; 4] = [
     (|c| (&mut c.kept_brake_word).into(), Free),
 ];
 
-/// The place (put where the car is to be on arrival), the matrix's first
+/// The place (whole numbers in 1/65536 of a metre; put where the car is to be on arrival), the matrix's first
 /// twelve, the spin, the velocities, and others.
 const POSITION_FIELDS: [Field; 40] = [
     (|c| (&mut c.position[0]).into(), Position),
@@ -178,10 +178,9 @@ mod tests {
                     0x64..=0x80 | 0xB4..=0xE0 | 0x600..=0x60C => Limit::Gauge,
                     0x184..=0x18C | 0x198..=0x1AC | 0x1B8 | 0x1BC | 0x1D8 => Limit::Large,
                     0x638..=0x648 => Limit::Pedal,
+                    0x134..=0x13C => Limit::Position,
                     // The checkpoints: limited since, where the old table took any value.
                     0x94 | 0x98 => Limit::Checkpoint,
-                    // The place: limited since, to a float that is a number.
-                    0x134..=0x13C => Limit::Position,
                     _ => Limit::Free,
                 };
                 assert_eq!(*limit, old, "{at:#x}");

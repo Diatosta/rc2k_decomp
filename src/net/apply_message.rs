@@ -15,7 +15,7 @@ use crate::net::send_inputs::fields;
 use crate::physics::car_store::Car;
 use crate::race::owner::Race;
 use rc2k_core::net::message::Payload;
-use rc2k_core::net::race::{self, Arrival, Kind};
+use rc2k_core::net::race::{self, Arrival, Kind, Limit};
 
 /// The log text before the sender's number.
 const TEXT: &std::ffi::CStr = c"rcvd fm plyr";
@@ -40,13 +40,48 @@ pub fn wanted_mut(car: &mut Car) -> &mut [f32; 3] {
     &mut car.glide_target
 }
 
-/// A message no car could send, told once in the log.
-fn note_unbelievable(player: u32) {
-    static TOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    if !TOLD.swap(true, std::sync::atomic::Ordering::Relaxed) {
+/// How many refusals are told one by one before they are only counted.
+const TOLD_EACH: u32 = 5;
+/// How often the count of the refusals after those is told.
+const COUNT_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// What the refusals so far have told: how many, and when the count was last told.
+struct Refusals {
+    total: u32,
+    untold: u32,
+    last_count: Option<std::time::Instant>,
+}
+
+/// A message no car could send: the first few told in the log with the field, its value and
+/// its limit, then the count every ten seconds.
+fn note_unbelievable(player: u32, kind: Kind, field: usize, limit: Limit, value: u32) {
+    static REFUSALS: std::sync::Mutex<Refusals> = std::sync::Mutex::new(Refusals {
+        total: 0,
+        untold: 0,
+        last_count: None,
+    });
+    let Ok(mut r) = REFUSALS.lock() else { return };
+    r.total += 1;
+    if r.total <= TOLD_EACH {
         crate::program_log::log(&format!(
-            "net: player {player}'s message has values no car could hold: not applied"
+            "net: player {player}'s {kind:?} message has values no car could hold: field {field} \
+             is {value:#010x} ({}), past the {limit:?} limit: not applied",
+            f32::from_bits(value)
         ));
+        return;
+    }
+    r.untold += 1;
+    let now = std::time::Instant::now();
+    if r.last_count
+        .is_none_or(|t| now.duration_since(t) >= COUNT_EVERY)
+    {
+        crate::program_log::log(&format!(
+            "net: {} more messages not applied for values no car could hold ({} in all; the last \
+             from player {player}, {kind:?} field {field})",
+            r.untold, r.total
+        ));
+        r.untold = 0;
+        r.last_count = Some(now);
     }
 }
 
@@ -71,8 +106,10 @@ pub fn apply_message(race: &Race, net: &Net, player: u32, message: &[u8]) -> Res
         Payload::Truncated(_) => return Err(BadInput("a received message")),
     };
     let table = fields(kind);
-    if !race::believable(table.iter().map(|&(_, limit)| limit), &values) {
-        note_unbelievable(player);
+    if let Some((field, limit, value)) =
+        race::first_refused(table.iter().map(|&(_, limit)| limit), &values)
+    {
+        note_unbelievable(player, kind, field, limit, value);
         crate::net::health::refused(player);
         return Ok(());
     }
