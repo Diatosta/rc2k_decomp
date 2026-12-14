@@ -313,6 +313,7 @@ pub(super) fn probe_choose_point(editor: &mut Editor, n: usize, last: Option<usi
 pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
     if let Some(done) = super::road_presets::probe(editor, what)
         .or_else(|| super::wall_presets::probe(editor, what))
+        .or_else(|| super::lines_attach_ui::probe(editor, what))
     {
         return done;
     }

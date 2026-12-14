@@ -106,3 +106,58 @@ pub(super) fn buttons(ui: &Ui, editor: &mut Editor, line: &Line) {
         }
     }
 }
+
+/// A button of the Item panel pressed by the remote: `attach start|end [ROAD]` (the end of the line
+/// being edited attached to the nearest road offered, or to ROAD), `detach start|end`, or `height M`
+/// / `height clear` (the chosen points' fixed height, in metres, as the Item panel's field gives it; `height M slope` makes them part of the road's long slope, not bumps).
+#[cfg(feature = "remote")]
+pub(super) fn probe(editor: &mut Editor, what: &str) -> Option<String> {
+    let words: Vec<&str> = what.split_whitespace().collect();
+    let line = super::lines::current(editor)?.clone();
+    let last = line.points.len().checked_sub(1)?;
+    let end_of = |name: &str| match name {
+        "start" => Some(0),
+        "end" => Some(last),
+        _ => None,
+    };
+    match words.as_slice() {
+        ["attach", name, rest @ ..] => {
+            let Some(end) = end_of(name) else {
+                return Some("attach start|end [ROAD]".to_owned());
+            };
+            let near = road_attach::offers(editor.session.lines(), &line, end);
+            let wanted: Option<u32> = rest.first().and_then(|r| r.parse().ok());
+            let Some(&(road, way, _)) = near.iter().find(|n| wanted.is_none_or(|w| w == n.0))
+            else {
+                return Some("no road near that end to attach it to".to_owned());
+            };
+            set(editor, line.id, end, Some(Attach { road, way }));
+            Some(editor.message.clone())
+        }
+        ["detach", name] => {
+            let Some(end) = end_of(name) else {
+                return Some("detach start|end".to_owned());
+            };
+            set(editor, line.id, end, None);
+            Some(editor.message.clone())
+        }
+        ["height", value, rest @ ..] => {
+            let slope = rest.first() == Some(&"slope");
+            let height = if *value == "clear" {
+                None
+            } else {
+                Some(rc2k_core::stage_edit::line_tool::typed_millimetres(
+                    value.parse().ok()?,
+                ))
+            };
+            super::lines::edit(editor, |l, chosen| {
+                rc2k_core::stage_edit::line_tool::set_height(l, chosen, height);
+                if slope {
+                    rc2k_core::stage_edit::line_tool::set_bump(l, chosen, false);
+                }
+            });
+            Some(format!("height {value} set on the chosen points"))
+        }
+        _ => None,
+    }
+}
