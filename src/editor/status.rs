@@ -64,6 +64,13 @@ impl Status {
         self.refusals += 1;
     }
 
+    /// A warning of a build: the build was made, and the history keeps what may be wrong with the
+    /// place it is at (its entry shows the place again).
+    pub fn warned(&mut self, text: &str, place: Where) {
+        self.log
+            .push_at(clock(), &format!("Warning: {text}"), false, Some(place));
+    }
+
     /// A line that is for the history and not for the status line (what the editor did by itself).
     pub fn noted(&mut self, text: &str) {
         self.log.push(clock(), text, false);

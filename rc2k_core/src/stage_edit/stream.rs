@@ -481,10 +481,16 @@ pub fn build_stream(
         .map(|(n, r)| (n, r.road.fords(), r.road))
         .collect();
     // A bridge's mouths are cross-sections of their own, at the road's edges.
+    let mut warnings = Vec::new();
     let found = match &stream.bridge {
-        Some(_) => stream_bridge::crossings(&stations, &fords, reach, &label, &|n| {
-            roads[n].label.clone()
-        })?,
+        Some(_) => stream_bridge::crossings(
+            &stations,
+            &fords,
+            reach,
+            &label,
+            &|n| roads[n].label.clone(),
+            &mut warnings,
+        )?,
         None => Vec::new(),
     };
     let (stations, spans) = stream_bridge::with_mouths(&stations, &found);
@@ -519,7 +525,10 @@ pub fn build_stream(
     let deck_roads: Vec<&TieRoad> = found.iter().map(|c| roads[c.road].road).collect();
     let off_deck = |g: u32| cuttable(g) && !on_deck(image, g, &deck_roads);
     let first = image.points.len() as u32;
-    let mut made = Made::default();
+    let mut made = Made {
+        warnings,
+        ..Made::default()
+    };
     let mut places = places_of(&made, first);
     let mut cells: Vec<Cell> = Vec::new();
     let mut candidates: Vec<u32> = Vec::new();
@@ -1804,7 +1813,8 @@ mod tests {
     }
 
     #[test]
-    fn a_crossing_inside_a_slanting_junction_s_zone_is_refused_naming_it_and_the_real_gap() {
+    fn a_crossing_inside_a_slanting_junction_s_zone_is_built_and_warned_of_naming_it_and_the_real_gap()
+     {
         let image = grid(12);
         let line = bridged_line(&[(5.0, 60.0), (115.0, 60.0)]);
         let (main_line, main) = north_road(false);
@@ -1828,25 +1838,31 @@ mod tests {
         let zones = worked[0].cut_zones();
         let (from, to, junction) = zones[0];
         assert!(junction && from < 60.0 && to > 60.0, "{zones:?}");
-        let refs = [
-            RoadRef {
-                label: "Road line 2".to_owned(),
-                road: &worked[0],
-            },
-            RoadRef {
-                label: "Road line 3".to_owned(),
-                road: &worked[1],
-            },
-        ];
-        let why = lay(&image, &line, &refs).unwrap_err().0;
+        // (The stream crosses the main road only: the side road is not in the way.)
+        let refs = [RoadRef {
+            label: "Road line 2".to_owned(),
+            road: &worked[0],
+        }];
+        let made = lay(&image, &line, &refs).unwrap_or_else(|e| panic!("{e}"));
         // The crossing is 60 m along the road, inside the zone: the gap is 0, the zone's own stretch
-        // is named, not the crossing's distance from its middle.
+        // is named, not the crossing's distance from its middle. The bridge is built all the same,
+        // and the warning is at the crossing.
+        assert_eq!(made.warnings.len(), 1, "{:?}", made.warnings);
+        let warning = &made.warnings[0];
+        let why = &warning.message;
         assert!(
             why.contains("a junction of the road that takes")
                 && why.contains(&format!("{from:.1} to {to:.1} m of it"))
                 && why.contains("is 0.0 m from"),
             "{why}"
         );
+        assert!(
+            (55_000..=65_000).contains(&warning.place.at[1])
+                || (55_000..=65_000).contains(&warning.place.at[0]),
+            "{:?}",
+            warning.place
+        );
+        assert!(!made.faces.is_empty());
     }
 
     /// The texture of each face of `made` that is none of the water's (the water is a second picture).

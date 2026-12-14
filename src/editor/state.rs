@@ -369,6 +369,10 @@ pub struct Editor {
     pub laid_reference: Option<Vec<u8>>,
     /// The notes about junctions from the last Apply: those laid by claims where a curved hub was tried (with the reasons), and those of roads that differ in having sidewalks.
     pub build_notes: Vec<String>,
+    /// What the last build (a road line's Apply, or a line's of the other kinds) was laid with that
+    /// may look or drive wrong: each is ringed in the view where it is, and listed in the Lines
+    /// panel. Kept beside the build, not in it.
+    pub build_warnings: Vec<rc2k_core::stage_edit::trouble::Warning>,
     /// Objects a step moved that the course does not show moved yet: (where the course shows it,
     /// where the steps asked so far put it).
     pub moving: Vec<([i32; 3], [i32; 3])>,

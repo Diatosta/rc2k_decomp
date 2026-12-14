@@ -13,6 +13,11 @@ use rc2k_core::stage_edit::trouble::{STRETCH, Where};
 
 /// The colour of the ring and the stretch.
 pub(super) const RED: [f32; 4] = [1.0, 0.15, 0.12, 1.0];
+/// The colour of the rings of a build's warnings (the build was made; these may look wrong).
+pub(super) const AMBER: [f32; 4] = [1.0, 0.7, 0.1, 1.0];
+/// The warnings' ring is a little smaller than the refusal's and thinner.
+const WARNING_RADIUS: f32 = 1.0;
+const WARNING_THICKNESS: f32 = 0.16;
 /// How far above the ground the marker is drawn, in metres.
 const LIFT: f64 = 0.3;
 /// The ring's radius and thickness, in font sizes.
@@ -39,6 +44,7 @@ fn point_of(editor: &Editor, line: u32, k: usize) -> Option<Point> {
 /// The marker: a ring at the place, and a red stretch of the line from the point before to the
 /// point after, cut to `STRETCH` metres each side of the place.
 pub(super) fn draw(ui: &Ui, screen: &Screen, editor: &Editor) {
+    draw_warnings(ui, screen, editor);
     let Some(place) = editor.lines.preview.place() else {
         return;
     };
@@ -80,6 +86,23 @@ pub(super) fn draw(ui: &Ui, screen: &Screen, editor: &Editor) {
     }
 }
 
+/// An amber ring at each warning of the last build (all at once, in every view).
+fn draw_warnings(ui: &Ui, screen: &Screen, editor: &Editor) {
+    if editor.build_warnings.is_empty() {
+        return;
+    }
+    let list = ui.get_foreground_draw_list();
+    let size = ui.current_font_size();
+    for warning in &editor.build_warnings {
+        let centre = world_of(editor, &warning.place, LIFT);
+        if let Some(at) = screen.on_window(centre) {
+            list.add_circle(at, size * WARNING_RADIUS, AMBER)
+                .thickness(size * WARNING_THICKNESS)
+                .build();
+        }
+    }
+}
+
 /// Whether a face with these corners is in the stretch at fault (its middle within `STRETCH` metres
 /// of the place on the ground), to be drawn red.
 pub(super) fn in_stretch(place: &Where, corners: &[Point]) -> bool {
@@ -108,6 +131,11 @@ pub(super) fn show(editor: &mut Editor) {
     let Some(place) = editor.lines.preview.place() else {
         return;
     };
+    look_at(editor, place);
+}
+
+/// The camera put to look at `place`, with no refusal's marker.
+pub(super) fn look_at(editor: &mut Editor, place: Where) {
     // Found again if the course changed.
     let _ = ground_of(editor);
     let at = world_of(editor, &place, 0.0).map(|c| f64::from(c) / f64::from(UNIT));

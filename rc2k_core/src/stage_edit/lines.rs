@@ -1322,6 +1322,8 @@ pub struct Made {
     pub points: Vec<Point>,
     pub faces: Vec<AddedFace>,
     pub notes: Vec<String>,
+    /// What the line was built with that may look or drive wrong, each with its place.
+    pub warnings: Vec<super::trouble::Warning>,
     /// The faces of the course that were cut: they are taken away, their pieces are in `faces`.
     pub replaces: Vec<u32>,
 }

@@ -1069,7 +1069,8 @@ mod tests {
             made.faces.len(),
             made.replaces.len(),
             made.notes.len(),
-            check_number(format!("{made:?}").as_bytes()),
+            // (The warnings are told beside what the line makes, not part of it.)
+            check_number(format!("{made:?}").replace(", warnings: []", "").as_bytes()),
         )
     }
 

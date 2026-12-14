@@ -139,13 +139,36 @@ pub(super) fn apply_built(editor: &mut Editor, id: u32) {
         .apply_line(&mut editor.image, id, &made, &tables)
     {
         Ok(applied) => {
-            let message = line_tool::built_message(&line.label(), &applied, &notes);
+            let mut message = line_tool::built_message(&line.label(), &applied, &notes);
             said(editor, Some(applied.changed), "");
             editor.refusal = None;
+            if !made.warnings.is_empty() {
+                message.push_str(&warnings_tail(made.warnings.len()));
+            }
+            told_warnings(editor, made.warnings);
             editor.message = message;
         }
         Err(why) => editor.refuse(format!("not applied: {}", why.0)),
     }
+}
+
+/// What a build's message says of its warnings.
+pub(in crate::editor) fn warnings_tail(count: usize) -> String {
+    format!(
+        " - WARNING: {count} place(s) may look or drive wrong, ringed in the view (the Lines panel lists them)"
+    )
+}
+
+/// The warnings of the build just made become the ones ringed in the view, and each is in the
+/// history with its place.
+pub(in crate::editor) fn told_warnings(
+    editor: &mut Editor,
+    warnings: Vec<rc2k_core::stage_edit::trouble::Warning>,
+) {
+    for warning in &warnings {
+        editor.status.warned(&warning.message, warning.place);
+    }
+    editor.build_warnings = warnings;
 }
 
 /// The lines the road line's Apply left to build again, now that the new course is the editor's:
@@ -304,6 +327,7 @@ pub(super) fn apply_road(editor: &mut Editor, line: &Line) {
     editor.carry_count = laid.carried.unplaced_count;
     editor.carry_stuck = laid.carried.stuck;
     editor.build_notes = laid.built.notes;
+    told_warnings(editor, laid.built.warnings);
     // A junction laid by claims may look wrong at the corner: each is in the Messages window too,
     // and the stage still saves.
     for note in &editor.build_notes {
@@ -318,6 +342,10 @@ pub(super) fn apply_road(editor: &mut Editor, line: &Line) {
         editor.message.push_str(&format!(
             " - WARNING: {claimed} junction(s) laid by claims, not as a curved hub (see the Lines panel and the Messages window)"
         ));
+    }
+    if !editor.build_warnings.is_empty() {
+        let tail = warnings_tail(editor.build_warnings.len());
+        editor.message.push_str(&tail);
     }
     editor.reapply_lines = finished.others;
     editor.refusal = None;
@@ -443,6 +471,7 @@ pub(super) fn go_to(
     editor.carry_count = 0;
     editor.carry_stuck.clear();
     editor.build_notes.clear();
+    editor.build_warnings.clear();
     editor.keep_message = true;
     editor.refusal = None;
     editor.message = message.to_owned();

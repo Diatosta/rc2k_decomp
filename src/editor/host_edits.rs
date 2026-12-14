@@ -496,6 +496,11 @@ fn lay_line(editor: &mut Editor) {
                 made.faces.len(),
                 made.replaces.len()
             );
+            if !made.warnings.is_empty() {
+                let tail = super::lines::warnings_tail(made.warnings.len());
+                editor.message.push_str(&tail);
+            }
+            super::lines::told_warnings(editor, made.warnings);
             editor.refusal = None;
             send(editor, edit);
         }
