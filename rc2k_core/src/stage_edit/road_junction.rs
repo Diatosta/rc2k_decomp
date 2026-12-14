@@ -1209,9 +1209,10 @@ pub(super) fn plan(
     for m in found.iter().filter(|m| !m.hub) {
         let arm = &preps[m.arm];
         let end = usize::from(m.way_arm >= arm.length / 2.0);
-        let Some(radius) = arm.mouth[end].filter(|&r| r > 0.0) else {
+        let radius = arm.mouth[end].unwrap_or_else(|| arm_kerb(arm));
+        if radius <= 0.0 {
             continue;
-        };
+        }
         // Two mouths close together along a road share the room between them: each kerb's arc
         // takes no more than half of it, so that the two arcs never lie over one another.
         let asked = radius;
@@ -1402,8 +1403,8 @@ fn fork_stretch(host: &Prep, arm: &Prep, m: &Meeting) -> ForkStretch {
     let alpha = portable::atan2(sine, (1.0 - sine * sine).sqrt());
     let (half_host, half_arm) = (claim_road(host, way_host), claim_road(arm, at_arm));
     let radius = arm.mouth[usize::from(end)]
-        .filter(|&r| r > 0.0)
-        .unwrap_or(0.0);
+        .unwrap_or_else(|| arm_kerb(arm))
+        .max(0.0);
     // Where the arm's edge on the host's side meets the host's edge, along the arm, and the nose's
     // fill beyond it along the bisector.
     let nose = (half_host + half_arm / portable::cos(alpha)) / portable::sin(alpha);
@@ -2755,10 +2756,16 @@ fn mouth_faces(host: &Prep, arm: &Prep, m: &Meeting, radius: f64) -> Result<Mout
     let half_arm = claim_road(arm, at_arm);
     // How far along the arm's edge the host's edge is looked for: the arm of a fork meets the edge
     // of the host far from where it starts.
-    let reach = MOUTH_REACH.max(m.zone);
+    // A wide arc touches both edges farther from the corner (at the radius over the tangent of
+    // half the angle), so the looking reaches that much farther.
+    let sine = m.sine.clamp(1.0e-3, 1.0);
+    let angle = portable::atan2(sine, (1.0 - sine * sine).sqrt());
+    let arc_reach = radius / portable::tan(angle / 2.0);
+    // (Where the corner is wide the arc's tangent points are that far beyond where the edges meet.)
+    let reach = MOUTH_REACH.max(m.zone) + (arc_reach * 1.25 - 10.0).max(0.0);
     // The host's edges, both sides, as polylines along it.
-    let from = (m.way_host - MOUTH_REACH - m.zone).max(0.0);
-    let to = (m.way_host + MOUTH_REACH + m.zone).min(host.length);
+    let from = (m.way_host - reach - m.zone).max(0.0);
+    let to = (m.way_host + reach + m.zone).min(host.length);
     let ways: Vec<f64> = sample(host, from, to).into_iter().map(|(w, _)| w).collect();
     let edges: Vec<Vec<(f64, V2)>> = [1.0, -1.0]
         .iter()
@@ -7382,8 +7389,19 @@ mod tests {
                 0, 3000, 6000, 12_000, 20_000, 30_000, 40_000, 50_000, 60_000,
             ] {
                 let what = format!("{degrees} degrees, kerb radius {radius}");
-                let built = stage(&road_set_roads(degrees, radius, 8000))
-                    .unwrap_or_else(|e| panic!("{what}: {}", e.0));
+                let built = match stage(&road_set_roads(degrees, radius, 8000)) {
+                    Ok(built) => built,
+                    Err(e) => {
+                        // The arc touches the side road's edge `radius / tan(angle / 2)` from the
+                        // corner: where that is past the side road's end (200 m), nothing can be
+                        // built, and the reason says the largest that fits.
+                        let tangent =
+                            f64::from(radius) / 1000.0 / portable::tan(degrees.to_radians() / 2.0);
+                        assert!(tangent > 190.0, "{what}: {}", e.0);
+                        assert!(e.0.contains("the largest that fits"), "{what}: {}", e.0);
+                        continue;
+                    }
+                };
                 assert_eq!(course_problem(&built.image.pack()), None, "{what}");
                 let found = all_overlaps(&built);
                 assert!(found.is_empty(), "{what}: overlaps {found:?}");
