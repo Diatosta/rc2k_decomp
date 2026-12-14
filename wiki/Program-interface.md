@@ -211,13 +211,13 @@ is the race the program described; anything else is refused with its reason, nev
 | Mode | `SingleRally`, `TimeTrial` | `Arcade`: "the arcade is started from its levels, not by a description" |
 | Course | `CourseRef::Rally(id)`: the **whole rally** of the game (`game:N`, the first six), run as the championship runs a rally ([below](#a-whole-rally)); `CourseRef::RallyStage { rally, stage }`: one stage of a rally of the game (`game:N`) or of a mod (`modid:name`), a race of its own | a stage by its course number, a list of stages, a course source: "only a rally or one of its stages can be started by its id so far ..."; an id that is not there; a rally the mode does not list; a whole rally of a mod, in another mode than the rally mode, with two players or more, or with no opponents; a stage past the rally's last |
 | Players | 1 to 4 in the single rally, 1 or 2 in the time trial | "N players: the mode has 1 to M" |
-| A player's car | a car id, or empty for the player's own choice | "the car ... is not there" |
+| A player's car | a car id (not empty: a program names the car; the car screen's `PickCar` lets the player choose) | "the car ... is not there" |
 | Set-up | left empty | "a car's set-up is not applied yet" |
 | Modifiers | `power`, `grip`, `brakes`: any figure from 0 to 65535 (thousandths of the car's own figure, 1000 is as it is; [behaviour at each end](#what-the-modifiers-do-from-low-to-high)); `mass` and `durability` stay 1000 | "player 1 gives a car a mass modifier of N, not 0 to 65535" (a figure that does not fit), "a mass modifier of N: the game has no mass figure to change yet ..." |
 | Start state | the gauges and the tyres' wear the car starts with (below) | "the gauge G at N: a gauge runs 0 to 100", "tyre 1 is 5 in the damage list and 6 in the tyre wear: say it once" |
 | Opponents | 1 to 7 of the game's own cars and a skill 0 to 100 (below) | "N opponents, not 1 to 7", "an opponents' skill of N", "the opponent's car ... is a mod's: ..." |
 | Conditions, rules | left at their defaults | "the weather, time of day, surface and laps are not applied yet", "the rules are not applied yet" |
-| Records key | empty, or the rally's own | "the records key ... is not the rally's own (...)" |
+| Records key | the rally's own key (`RallyRecord::records_key`; a key is never empty) | "the records key ... is not the rally's own (...)" |
 
 ### A whole rally
 
