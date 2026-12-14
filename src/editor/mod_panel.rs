@@ -156,7 +156,114 @@ fn widget_ui(ui: &Ui, widget: &Widget) -> Option<(u32, PageValue)> {
                 .then_some((*token, PageValue::Int(now)))
         }
         Widget::Divider => None,
+        Widget::Picture { source, .. } => {
+            // The game's page lays the picture over its rows; the panel names it.
+            ui.text(match source {
+                rc2k_program::page::PictureSource::Own(file) => format!("[picture {file}]"),
+                rc2k_program::page::PictureSource::Slide { car, number } => {
+                    format!("[slideshow picture {car}/{number}]")
+                }
+                rc2k_program::page::PictureSource::Stage { place, country } => {
+                    format!(
+                        "[stage {place}'s {}]",
+                        if *country {
+                            "route on the map"
+                        } else {
+                            "route"
+                        }
+                    )
+                }
+            });
+            None
+        }
+        Widget::Entry {
+            token,
+            label,
+            text,
+            max,
+        } => {
+            // The field keeps what is typed while it is active; what it holds when it is left is the text.
+            let mut typed = text.clone();
+            ui.input_text(label, &mut typed).build();
+            if ui.is_item_deactivated_after_edit() {
+                let kept: String = typed.chars().take(usize::from(*max)).collect();
+                return (kept != *text).then_some((*token, PageValue::Text(kept)));
+            }
+            None
+        }
+        Widget::Ask {
+            token,
+            label,
+            question,
+        } => {
+            // A button; a small popup asks the question.
+            if ui.button(label) {
+                ui.open_popup(question);
+            }
+            let mut answer = None;
+            ui.popup(question, || {
+                ui.text(question);
+                if ui.button("Yes") {
+                    answer = Some((*token, PageValue::Bool(true)));
+                    ui.close_current_popup();
+                }
+                ui.same_line();
+                if ui.button("No") {
+                    answer = Some((*token, PageValue::Bool(false)));
+                    ui.close_current_popup();
+                }
+            });
+            answer
+        }
         Widget::Button { token, label } => ui.button(label).then_some((*token, PageValue::None)),
+        Widget::State { .. } => None,
+        Widget::Heading(text) => {
+            ui.separator();
+            ui.text(text);
+            None
+        }
+        Widget::Gauge { label, value, max } => {
+            let percent = rc2k_core::programs::interface::page_rows::gauge_percent(*value, *max);
+            ui.text_disabled(label);
+            ui.same_line_with_pos(wide * LABEL_SHARE);
+            ui.text(format!("{percent}%  ({value}/{max})"));
+            None
+        }
+        Widget::Table { columns, rows } => {
+            let weights: Vec<(u8, bool)> = columns.iter().map(|c| (c.weight, c.right)).collect();
+            let spans = rc2k_core::programs::interface::page_rows::column_spans(
+                &weights,
+                0,
+                wide as i32,
+                8,
+            );
+            for (span, column) in spans.iter().zip(columns) {
+                ui.same_line_with_pos(span.0 as f32);
+                ui.text_disabled(&column.head);
+            }
+            ui.new_line();
+            let mut change = None;
+            for (n, row) in rows.iter().enumerate() {
+                let _id = ui.push_id(n as i32);
+                let _red = row
+                    .highlight
+                    .then(|| ui.push_style_color(StyleColor::Text, SKIPPED));
+                let pickable = row.token != 0;
+                let first = row.cells.first().map_or("", String::as_str);
+                if pickable {
+                    if ui.selectable(first) {
+                        change = Some((row.token, PageValue::Index(n as u32)));
+                    }
+                } else {
+                    ui.text(first);
+                }
+                for (span, cell) in spans.iter().zip(&row.cells).skip(1) {
+                    ui.same_line_with_pos(span.0 as f32);
+                    ui.text(cell);
+                }
+            }
+            change
+        }
     }
 }
 

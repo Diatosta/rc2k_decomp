@@ -460,8 +460,40 @@ A program makes its pages when the game asks (`page.build`, given the page's num
 | `Number` | `token`, `label`, `min`, `max`, `step`, `value`, `decimals` (0 to 6) |
 | `Slider` | `token`, `label`, `min`, `max`, `step`, `value` (whole numbers, `min` below `max`) |
 | `Button` | `token`, `label` |
+| `Entry` | `token`, `label`, `text`, `max` (1 to 24 characters; `text` no longer than `max`): a text the player types |
+| `Ask` | `token`, `label`, `question`: a row that asks a yes or no question when picked |
+| `Picture` | `source`, `rows` (2 to 8): a picture laid over that many rows of the page; `source` is `Own(file)`, a PNG of the mod's own `programs/` folder (`programs/car.png`), or `Slide { car, number }`, picture `number` (1 to 99) of car `car` (0 to 23) of the game's car slideshow, or `Stage { place, country }`, the picture the stage page lays for a stage (`place`: a game stage's course number, 41 to 26 as the stage records give them, or a mod's stage from 1000 on): a stage of the game its route map, a mod's stage its own menu picture or else its base stage's route map, with `country` the game's map of the country under it as the stage page shows it |
 | `Divider` | no fields: ends the page's header (at most one to a page) |
 | `Fact` | `label`, `value`: a line that cannot be changed |
+| `Heading` | a line of text in the game's heading style, over the rows that follow |
+| `Gauge` | `label`, `value`, `max`: a bar, filled to `value` of `max`, that cannot be changed |
+| `State` | `token`, `enabled`, `highlight`, `tick`, `help`: how the widget, list item or table row with that token is shown (not a row itself) |
+| `Table` | `columns` (1 to 6: `head`, `weight` 1 to 8, `right`, `kind`, `colour`), `rows` (`cells` as many as the columns, `highlight`, `token`) |
+
+A `Picture` takes its `rows` rows (blank, never picked) and the game draws the picture over them at the left, as large
+as the rows' height and 320 pixels of width allow and in the picture's own proportions (a PNG of 8 bits a channel, with or without an alpha channel: a pixel's alpha lets the page show through, and no colour is clear in its place; the game's own slideshow pictures keep the game's pictures' magenta as clear). A picture never straddles the end of a screen of a long page: when the screen's last rows would cut it, the page puts blank rows before it, so that it starts the next screen (a picture in the header stays in the header). A page holds at most two pictures, a file may be at most 8 MiB and 2048 pixels on a
+side; a picture whose file is missing, is not a PNG, or is too large stops the program with the reason (the mod's
+page of refusals), and a page with a picture outside `programs/` or a number out of range is refused when it is built. A picture is drawn on
+the screen where its first row is: on a page of several screens put it in the header (before the `Divider`) or at a screen's
+start, since the rows a screen cuts off from it are blank on the next. The stage editor's panel names a picture in text.
+
+A `State` names a token that a widget, list item or table row has (once; otherwise the page is refused): `enabled: false`
+makes the row grey and the moves pass it (any widget), `highlight` draws it in the player's own row's font, `tick` draws a
+switch as the options checklist's tick or cross instead of "on" and "off", and a non-empty `help` replaces the keys' line
+under the rows while the row is the one chosen. A choice's arrows are the page's own setting marker, drawn on every
+choice, switch and number row.
+
+A column's `kind` is `Text`, `Flag` or `Car`: in a `Flag` column each cell is a nationality's number in decimal (0 to 39) and in a
+`Car` column a car's number (0 to 33), and the game draws the flag or the car's picture the way its own tables do (a program that
+needs a car's number asks for the car's record; a cell that is not a number in range makes the page refused).
+A column's `colour` is `Plain` (the tables' usual text), `Own` (the colour of the player's own row) or `Grey` (the grey of
+a row that cannot be used); the texts of a highlighted row are always in the own-row colour, and the head is not
+coloured.
+A table's columns share the width by their weights; a column with `right` ends its cells at its right edge (times,
+points), the others begin them at its left. A row with a nonzero `token` can be picked (the program is told the row's place
+in the table); a row with `highlight` is drawn in the colour the game gives the player's own row in its tables. A gauge's
+`value` is 0 to `max`, `max` above 0. A table's rows count as list items against the 512 and their cells as text; tokens
+of the rows are unique within the table (0 is no token).
 
 A number's `min`, `max`, `step` and `value` are whole counts of the least unit shown: 12.50 with 2 decimals is 1250. A
 page has at most 64 widgets, 512 list items in all and 4096 bytes of text; labels are at most 64 characters; the
@@ -490,8 +522,12 @@ a program built for an earlier game works, its texts being plain. The `rules::fi
 A page is shown on a list screen in the game's menu style and font (the one the Mods page uses): the page's title at
 the top right with the line "mod: <the mod's name>" under it (a page cannot pass for the game's own), then a row for
 each line of the widgets, ten rows to a screen. A page of more rows has a button, **more**, that goes on to the next
-screen of rows (the first after the last) and a "n/m" after the mod's name; the highlight starts on the first row that
-can be worked.
+screen of rows (the first after the last) and a "n/m" after the mod's name. A page of more than one screen also shows the
+game's **page arrows**, as its results pages do: a button with an arrow at each end and the rows on show between them
+("1-10", "11-16": the rows after the header, counted from 1) at the bottom of the screen. Left and right on a row they
+change nothing on (a line to pick, a button, an entry, an ask) turn the screens back and on, round the ends; a page of one
+screen does not turn, and a switch, a choice, a number or a slider keeps its own left and right. The highlight starts on the
+first row that can be worked.
 
 | Widget | Row | Keys |
 | --- | --- | --- |
@@ -502,6 +538,11 @@ can be worked.
 | `Toggle` | label, "on" or "off" | Enter, left or right turn it over (`PageValue::Bool`) |
 | `Slider` | label on the left; on the right a bar as the game's own sliders (the volume page's, the service area's setup bars) filled to the value's place between `min` and `max`, and the number beside it | right: up one `step`, left: down one, held at `min` and `max` (`PageValue::Int`); Enter does nothing |
 | `Choice` | with a `label`: the label, and the selected option on the right; without: the selected option and "n/m" | Enter and right: the next option, left: the one before, round the ends (`PageValue::Index`) |
+| `Entry` | label on the left, the text on the right | Enter starts the typing: the text with a `_` after it, characters typed (up to `max`; the game's own name fields' keys: Backspace takes one off, Delete clears, Escape gives up, a controller's on-screen keyboard as in the name fields); Enter ends it and tells the program the text (`PageValue::Text`) |
+| `Ask` | label on the left | Enter puts the question in place of the rows, in the font of the game's own questions, with the answer chosen on the game's arrow button below it (no to begin with, as the game's "leave?" question shows it); the arrow keys turn it between yes and no, Enter answers with the one shown, the first key of the game's yes or no word answers at once, Escape answers no; the answer is told to the program (`PageValue::Bool`) |
+| `Heading` | its text in the game's box-text font | none: the moves pass it |
+| `Gauge` | label on the left, the bar of the sound page's volumes on the right | none: the moves pass it |
+| `Table` | a head row (small font), then a row of cells for each table row (flags and car pictures where the columns say so); a highlighted row in the font of the player's own row in the game's best-times pages | Enter picks a row that has a token (`PageValue::Index`, its place in the table); the others are passed |
 | `Number` | label, the number with its decimals ("12.50") | right: up one `step`, left: down one, held at `min` and `max` (a key that changes nothing tells the program nothing); Enter: up, and from the top round to `min` (`PageValue::Int`) |
 
 A page may have a **header**: the widgets before its `Divider` are shown on every screen of a page of more than ten rows
@@ -533,6 +574,11 @@ An entry of the mod's page in the Mods list can open pages too (`OpenPage` from 
 goes back to the entries. The sandbox limits hold: a `page.build` or `page.event` call is a menu call (20 million
 instructions, 0.5 s, 256 KB), the page has at most 64 widgets, 512 list items and 4096 bytes of text, and a program
 whose page is refused is stopped with the reason.
+
+### The widgets gallery
+
+`mods/widgets_gallery` (program: `tools/programs/widgets_gallery`, built with its `build.sh`) is a sample mod whose one
+page, picked as "Widgets" in the rally modes menu, shows every widget once, to be looked at beside the game's own pages.
 
 ## Queries
 

@@ -1181,8 +1181,8 @@ pub fn in_force_ids() -> Vec<String> {
 }
 
 /// The file `key` of mod `mod_id` (in force), within `most` bytes: `Ok(None)` when the mod has no
-/// such file. The editor reads what a mod ships for it this way (its presets).
-#[cfg(debug_ui)]
+/// such file. The editor reads what a mod ships for it this way (its presets), and a program's
+/// page its pictures.
 pub fn own_file(mod_id: &str, key: &str, most: u64) -> Result<Option<Vec<u8>>, String> {
     let place = {
         let guard = state();

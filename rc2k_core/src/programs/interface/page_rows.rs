@@ -11,7 +11,7 @@
 //! turn a switch over.
 
 use rc2k_program::limits::MAX_OPEN_PAGES;
-use rc2k_program::page::{Page, PageValue, Widget};
+use rc2k_program::page::{ColumnColour, ColumnKind, Page, PageValue, PictureSource, Widget};
 
 /// How many rows a page of the screen shows. A longer page has more screens, turned by a button.
 pub const ROWS_PER_SCREEN: usize = crate::options::advanced::MODS_PER_PAGE;
@@ -96,6 +96,16 @@ pub enum Act {
         step: i32,
         value: i32,
     },
+    /// A question asked when the row is picked (`Row::question`); the answer is the event.
+    Ask {
+        token: u32,
+        question: String,
+    },
+    /// A text the player types: Enter starts the typing (`Row::entry`).
+    Entry {
+        token: u32,
+        max: u8,
+    },
     /// A bar: the keys move it as they do a number; Enter does nothing.
     Slider {
         token: u32,
@@ -106,9 +116,54 @@ pub enum Act {
     },
 }
 
+/// How a line is drawn beyond its two texts.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Look {
+    /// The label on the left, the value on the right.
+    #[default]
+    Plain,
+    /// The game's heading style, over the rows that follow.
+    Heading,
+    /// The label, then a bar filled to `percent` (0 to 100).
+    Gauge { percent: u8 },
+    /// Cells in columns; the head row of a table or one of its rows.
+    Cells(Cells),
+    /// The first of the `rows` rows a picture lies over (the rest are blank lines).
+    Picture { source: PictureSource, rows: u8 },
+}
+
+/// A table line's cells and how they are set in the columns.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Cells {
+    /// Each column's weight and whether its cells end at the column's right edge.
+    pub columns: Vec<(u8, bool)>,
+    pub texts: Vec<String>,
+    /// What each column holds: text, or the number of a flag or a car picture.
+    pub kinds: Vec<ColumnKind>,
+    /// The colour each column's texts are drawn in.
+    pub colours: Vec<ColumnColour>,
+    /// The table's head: drawn in the heading's style, never picked.
+    pub head: bool,
+    /// The row is drawn in the colour of the player's own row.
+    pub highlight: bool,
+}
+
+/// How a row is shown beyond its look: what a `State` of the page set.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Shown {
+    /// In the colour of the player's own row.
+    pub highlight: bool,
+    /// A switch as a tick or a cross.
+    pub tick: bool,
+    /// A line of help while the row is the one chosen.
+    pub help: String,
+}
+
 /// A line of the screen.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
+    pub look: Look,
+    pub shown: Shown,
     pub left: String,
     pub right: String,
     pub act: Act,
@@ -118,6 +173,23 @@ pub struct Row {
 
 /// What a change tells the program: the widget's token and its new value.
 pub type Event = (u32, PageValue);
+
+impl Act {
+    /// The token of the widget, list item or table row the row works (0: none).
+    pub fn token(&self) -> u32 {
+        match *self {
+            Act::None => 0,
+            Act::Button { token }
+            | Act::ListRow { token, .. }
+            | Act::Toggle { token, .. }
+            | Act::Choice { token, .. }
+            | Act::Number { token, .. }
+            | Act::Slider { token, .. }
+            | Act::Entry { token, .. }
+            | Act::Ask { token, .. } => token,
+        }
+    }
+}
 
 impl Row {
     /// Whether the moves up and down stop on the row.
@@ -154,8 +226,38 @@ impl Row {
                     nudged(value, step, true, min, max)
                 }),
             )),
-            Act::Slider { .. } => None,
+            Act::Slider { .. } | Act::Entry { .. } | Act::Ask { .. } => None,
         }
+    }
+
+    /// The row's question, when it is one that can be asked: its token and the question.
+    pub fn question(&self) -> Option<(u32, &str)> {
+        match &self.act {
+            Act::Ask { token, question } if self.enabled => Some((*token, question)),
+            _ => None,
+        }
+    }
+
+    /// The row's text entry, when it is one that can be used: its token and the most characters.
+    pub fn entry(&self) -> Option<(u32, u8)> {
+        match self.act {
+            Act::Entry { token, max } if self.enabled => Some((token, max)),
+            _ => None,
+        }
+    }
+
+    /// Whether the left and right keys on the row turn the page's screens: a row they change
+    /// nothing on (a line to pick, a button, a question, a text) leaves them to the page; a switch,
+    /// a choice, a number or a slider keeps them even at the end of its range.
+    pub fn turns_screens(&self) -> bool {
+        matches!(
+            self.act,
+            Act::None
+                | Act::Button { .. }
+                | Act::ListRow { .. }
+                | Act::Ask { .. }
+                | Act::Entry { .. }
+        )
     }
 
     /// The left key (`up` false) or the right key on the row. Nothing when the key changes
@@ -233,7 +335,42 @@ pub fn number_text(value: i32, decimals: u8) -> String {
 /// the screen says on or off in the game's language. `room` is what a paragraph's line has and
 /// `width` measures a text, in the same unit (pixels, as the screen's font does).
 pub fn rows(page: &Page, room: i32, width: &dyn Fn(&str) -> i32) -> Vec<Row> {
-    widget_rows(&page.widgets, room, width)
+    let header = header_rows(page, room, width);
+    keep_pictures_whole(widget_rows(&page.widgets, room, width), header)
+}
+
+/// `rows` with blank rows put before every picture of the body that a screen's end would cut, so
+/// that it starts the next screen instead (a picture taller than a screen's body is left: it is
+/// cut). The first `header` rows are on every screen and are not moved.
+fn keep_pictures_whole(rows: Vec<Row>, header: usize) -> Vec<Row> {
+    let per_screen = ROWS_PER_SCREEN.saturating_sub(header);
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        if let Look::Picture { rows: count, .. } = row.look
+            && out.len() >= header
+            && per_screen > 0
+        {
+            let count = usize::from(count);
+            let used = (out.len() - header) % per_screen;
+            if count <= per_screen && used + count > per_screen {
+                out.extend((0..per_screen - used).map(|_| blank_row()));
+            }
+        }
+        out.push(row);
+    }
+    out
+}
+
+/// A line with nothing in it that cannot be worked.
+fn blank_row() -> Row {
+    Row {
+        look: Look::Plain,
+        shown: Shown::default(),
+        left: String::new(),
+        right: String::new(),
+        act: Act::None,
+        enabled: true,
+    }
 }
 
 /// How many of the rows of `page` are its header: those of the widgets before its divider (none
@@ -256,6 +393,8 @@ const MIN_BODY_ROWS: usize = 3;
 fn widget_rows(widgets: &[Widget], room: i32, width: &dyn Fn(&str) -> i32) -> Vec<Row> {
     let mut rows = Vec::new();
     let told = |left: &str, right: &str| Row {
+        look: Look::Plain,
+        shown: Shown::default(),
         left: left.to_owned(),
         right: right.to_owned(),
         act: Act::None,
@@ -264,6 +403,51 @@ fn widget_rows(widgets: &[Widget], room: i32, width: &dyn Fn(&str) -> i32) -> Ve
     for widget in widgets {
         match widget {
             Widget::Divider => {}
+            Widget::Picture {
+                source,
+                rows: count,
+            } => {
+                for at in 0..*count {
+                    rows.push(Row {
+                        look: if at == 0 {
+                            Look::Picture {
+                                source: source.clone(),
+                                rows: *count,
+                            }
+                        } else {
+                            Look::Plain
+                        },
+                        ..told("", "")
+                    });
+                }
+            }
+            Widget::Ask {
+                token,
+                label,
+                question,
+            } => rows.push(Row {
+                look: Look::Plain,
+                shown: Shown::default(),
+                left: label.clone(),
+                right: String::new(),
+                act: Act::Ask {
+                    token: *token,
+                    question: question.clone(),
+                },
+                enabled: true,
+            }),
+            Widget::Entry {
+                token,
+                label,
+                text,
+                max,
+            } => rows.push(Row {
+                act: Act::Entry {
+                    token: *token,
+                    max: *max,
+                },
+                ..told(label, text)
+            }),
             Widget::Slider {
                 token,
                 label,
@@ -272,6 +456,8 @@ fn widget_rows(widgets: &[Widget], room: i32, width: &dyn Fn(&str) -> i32) -> Ve
                 step,
                 value,
             } => rows.push(Row {
+                look: Look::Plain,
+                shown: Shown::default(),
                 left: label.clone(),
                 right: value.to_string(),
                 act: Act::Slider {
@@ -289,9 +475,56 @@ fn widget_rows(widgets: &[Widget], room: i32, width: &dyn Fn(&str) -> i32) -> Ve
                 }
             }
             Widget::Fact { label, value } => rows.push(told(label, value)),
+            Widget::State { .. } => {}
+            Widget::Heading(text) => rows.push(Row {
+                look: Look::Heading,
+                ..told(text, "")
+            }),
+            Widget::Gauge { label, value, max } => rows.push(Row {
+                look: Look::Gauge {
+                    percent: gauge_percent(*value, *max),
+                },
+                ..told(label, "")
+            }),
+            Widget::Table {
+                columns,
+                rows: table_rows,
+            } => {
+                let kinds: Vec<ColumnKind> = columns.iter().map(|c| c.kind).collect();
+                let colours: Vec<ColumnColour> = columns.iter().map(|c| c.colour).collect();
+                let layout: Vec<(u8, bool)> = columns.iter().map(|c| (c.weight, c.right)).collect();
+                let line = |texts: Vec<String>, head: bool, highlight: bool| Row {
+                    look: Look::Cells(Cells {
+                        columns: layout.clone(),
+                        texts: texts.clone(),
+                        kinds: kinds.clone(),
+                        colours: colours.clone(),
+                        head,
+                        highlight,
+                    }),
+                    ..told(texts.first().map_or("", String::as_str), "")
+                };
+                rows.push(line(
+                    columns.iter().map(|c| c.head.clone()).collect(),
+                    true,
+                    false,
+                ));
+                for (index, row) in table_rows.iter().enumerate() {
+                    let mut line = line(row.cells.clone(), false, row.highlight);
+                    if row.token != 0 {
+                        line.act = Act::ListRow {
+                            token: row.token,
+                            index: index as u32,
+                        };
+                    }
+                    rows.push(line);
+                }
+            }
             Widget::List(items) => {
                 for (index, item) in items.iter().enumerate() {
                     rows.push(Row {
+                        look: Look::Plain,
+                        shown: Shown::default(),
                         left: item.label.clone(),
                         right: item.value.clone(),
                         act: Act::ListRow {
@@ -303,12 +536,16 @@ fn widget_rows(widgets: &[Widget], room: i32, width: &dyn Fn(&str) -> i32) -> Ve
                 }
             }
             Widget::Button { token, label } => rows.push(Row {
+                look: Look::Plain,
+                shown: Shown::default(),
                 left: label.clone(),
                 right: String::new(),
                 act: Act::Button { token: *token },
                 enabled: true,
             }),
             Widget::Toggle { token, label, on } => rows.push(Row {
+                look: Look::Plain,
+                shown: Shown::default(),
                 left: label.clone(),
                 // The screen words the state in the game's language.
                 right: String::new(),
@@ -324,6 +561,8 @@ fn widget_rows(widgets: &[Widget], room: i32, width: &dyn Fn(&str) -> i32) -> Ve
                 options,
                 selected,
             } => rows.push(Row {
+                look: Look::Plain,
+                shown: Shown::default(),
                 left: if label.is_empty() {
                     options.get(*selected as usize).cloned().unwrap_or_default()
                 } else {
@@ -350,6 +589,8 @@ fn widget_rows(widgets: &[Widget], room: i32, width: &dyn Fn(&str) -> i32) -> Ve
                 value,
                 decimals,
             } => rows.push(Row {
+                look: Look::Plain,
+                shown: Shown::default(),
                 left: label.clone(),
                 right: number_text(*value, *decimals),
                 act: Act::Number {
@@ -363,7 +604,55 @@ fn widget_rows(widgets: &[Widget], room: i32, width: &dyn Fn(&str) -> i32) -> Ve
             }),
         }
     }
+    for widget in widgets {
+        let Widget::State {
+            token,
+            enabled,
+            highlight,
+            tick,
+            help,
+        } = widget
+        else {
+            continue;
+        };
+        for row in rows.iter_mut().filter(|r| r.act.token() == *token) {
+            row.enabled &= *enabled;
+            row.shown = Shown {
+                highlight: *highlight,
+                tick: *tick,
+                help: help.clone(),
+            };
+        }
+    }
     rows
+}
+
+/// A gauge's fill: `value` of `max` as a whole percent, held within 0 to 100.
+pub fn gauge_percent(value: i32, max: i32) -> u8 {
+    if max <= 0 {
+        return 0;
+    }
+    (i64::from(value.max(0)) * 100 / i64::from(max)).min(100) as u8
+}
+
+/// Where a table's columns lie between `left` and `right`: each column's start and end, the
+/// width shared by the weights; `gap` is kept between neighbours.
+pub fn column_spans(columns: &[(u8, bool)], left: i32, right: i32, gap: i32) -> Vec<(i32, i32)> {
+    let total: i32 = columns.iter().map(|&(w, _)| i32::from(w)).sum();
+    if total == 0 {
+        return Vec::new();
+    }
+    let room = (right - left - gap * (columns.len() as i32 - 1)).max(0);
+    let mut spans = Vec::with_capacity(columns.len());
+    let (mut taken, mut x) = (0, left);
+    for &(weight, _) in columns {
+        taken += i32::from(weight);
+        // The edge of the share so far, so the last column ends exactly at `right`.
+        let end = left + room * taken / total + gap * spans.len() as i32;
+        spans.push((x, end));
+        x = end + gap;
+    }
+    spans
 }
 
 /// The number of screens `rows` rows make when the first `header` of them are on every screen
@@ -387,10 +676,126 @@ pub fn screen_rows(screen: usize, rows: usize, header: usize) -> Vec<usize> {
     (0..header).chain(body.map(|at| header + at)).collect()
 }
 
+/// The screen the page arrows turn to from `screen` of `screens`: the next (`on`) or the one
+/// before, round the end; a page of one screen stays on it.
+pub fn screen_after(screen: usize, screens: usize, on: bool) -> usize {
+    let screens = screens.max(1);
+    let screen = screen.min(screens - 1);
+    if on {
+        (screen + 1) % screens
+    } else {
+        (screen + screens - 1) % screens
+    }
+}
+
+/// The numbers of the first and last body row (the rows after the header, counted from 1) the
+/// screen shows, for the page arrows' caption; `None` when the screen shows none.
+pub fn screen_range(screen: usize, rows: usize, header: usize) -> Option<(usize, usize)> {
+    let header = header.min(rows);
+    let shown = crate::menu::places::page_rows(
+        screen,
+        rows - header,
+        ROWS_PER_SCREEN.saturating_sub(header),
+    );
+    (!shown.is_empty()).then(|| (shown.start + 1, shown.end))
+}
+
+/// The page arrows' caption for rows `first` to `last`.
+pub fn range_caption(first: usize, last: usize) -> String {
+    format!("{first}-{last}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use rc2k_program::page::ListItem;
+
+    #[test]
+    fn a_picture_never_straddles_a_screens_end() {
+        let fact = |n: usize| Widget::Fact {
+            label: format!("f{n}"),
+            value: String::new(),
+        };
+        let picture = |rows| Widget::Picture {
+            source: PictureSource::Slide { car: 1, number: 1 },
+            rows,
+        };
+        let starts = |rows: &[Row]| {
+            rows.iter()
+                .position(|r| matches!(r.look, Look::Picture { .. }))
+                .unwrap()
+        };
+        // Seven rows, then a picture of four: it would cross the end of the screen at ten, so it
+        // starts the next screen.
+        let mut widgets: Vec<Widget> = (0..7).map(fact).collect();
+        widgets.push(picture(4));
+        let made = rows(&page(widgets), 40, &chars);
+        assert_eq!(starts(&made), ROWS_PER_SCREEN);
+        assert!(made[7..ROWS_PER_SCREEN].iter().all(Row::is_static));
+        // One that fits is not moved.
+        let mut widgets: Vec<Widget> = (0..6).map(fact).collect();
+        widgets.push(picture(4));
+        assert_eq!(starts(&rows(&page(widgets), 40, &chars)), 6);
+        // With a header on every screen the screens are shorter: header of two, body of eight.
+        let mut widgets = vec![fact(0), fact(1), Widget::Divider];
+        widgets.extend((0..6).map(fact));
+        widgets.push(picture(3));
+        let paged = page(widgets);
+        assert_eq!(header_rows(&paged, 40, &chars), 2);
+        assert_eq!(starts(&rows(&paged, 40, &chars)), ROWS_PER_SCREEN);
+        // A picture in the header stays where it is.
+        let paged = page(vec![picture(3), Widget::Divider, fact(0)]);
+        assert_eq!(starts(&rows(&paged, 40, &chars)), 0);
+    }
+
+    #[test]
+    fn a_picture_takes_its_rows_and_marks_the_first() {
+        let page = page(vec![
+            Widget::Heading("h".into()),
+            Widget::Picture {
+                source: PictureSource::Slide { car: 1, number: 1 },
+                rows: 3,
+            },
+            Widget::Fact {
+                label: "a".into(),
+                value: "b".into(),
+            },
+        ]);
+        let rows = rows(&page, 40, &chars);
+        assert_eq!(rows.len(), 5);
+        assert!(matches!(rows[1].look, Look::Picture { rows: 3, .. }));
+        assert!(
+            rows[2..4]
+                .iter()
+                .all(|r| r.look == Look::Plain && r.is_static())
+        );
+        assert_eq!(rows[4].left, "a");
+    }
+
+    #[test]
+    fn the_page_arrows_turn_round_and_a_single_screen_stays() {
+        assert_eq!(screen_after(0, 1, true), 0);
+        assert_eq!(screen_after(0, 1, false), 0);
+        assert_eq!(screen_after(0, 3, true), 1);
+        assert_eq!(screen_after(2, 3, true), 0);
+        assert_eq!(screen_after(0, 3, false), 2);
+        assert_eq!(screen_after(1, 3, false), 0);
+        // A screen number past the end (the page got shorter) is taken as the last.
+        assert_eq!(screen_after(9, 3, true), 0);
+        assert_eq!(screen_after(0, 0, true), 0);
+    }
+
+    #[test]
+    fn the_arrows_caption_names_the_rows_shown() {
+        let per = ROWS_PER_SCREEN;
+        assert_eq!(screen_range(0, 25, 0), Some((1, per)));
+        assert_eq!(screen_range(1, 25, 0), Some((per + 1, 2 * per)));
+        assert_eq!(screen_range(2, 25, 0), Some((2 * per + 1, 25)));
+        assert_eq!(screen_range(3, 25, 0), None);
+        // The header's rows are not counted: the body's rows are numbered from 1.
+        assert_eq!(screen_range(0, 25, 2), Some((1, per - 2)));
+        assert_eq!(range_caption(11, 20), "11-20");
+    }
 
     fn chars(text: &str) -> i32 {
         text.chars().count() as i32
@@ -405,6 +810,8 @@ mod tests {
 
     fn number(value: i32) -> Row {
         Row {
+            look: Look::Plain,
+            shown: Shown::default(),
             left: "Laps".into(),
             right: number_text(value, 0),
             act: Act::Number {
@@ -495,6 +902,8 @@ mod tests {
     #[test]
     fn enter_and_the_arrows_tell_the_program_what_the_widget_became() {
         let button = Row {
+            look: Look::Plain,
+            shown: Shown::default(),
             left: "Buy".into(),
             right: String::new(),
             act: Act::Button { token: 6 },
@@ -503,12 +912,16 @@ mod tests {
         assert_eq!(button.pick(), Some((6, PageValue::None)));
         assert_eq!(button.step(true), None);
         let list = Row {
+            look: Look::Plain,
+            shown: Shown::default(),
             act: Act::ListRow { token: 8, index: 3 },
             ..button.clone()
         };
         assert_eq!(list.pick(), Some((8, PageValue::Index(3))));
         assert_eq!(
             Row {
+                look: Look::Plain,
+                shown: Shown::default(),
                 enabled: false,
                 ..list
             }
@@ -516,6 +929,8 @@ mod tests {
             None
         );
         let toggle = Row {
+            look: Look::Plain,
+            shown: Shown::default(),
             act: Act::Toggle { token: 4, on: true },
             ..button.clone()
         };
@@ -523,6 +938,8 @@ mod tests {
             assert_eq!(event, Some((4, PageValue::Bool(false))));
         }
         let choice = |selected| Row {
+            look: Look::Plain,
+            shown: Shown::default(),
             act: Act::Choice {
                 token: 3,
                 options: 3,
@@ -535,6 +952,8 @@ mod tests {
         assert_eq!(choice(1).step(true), Some((3, PageValue::Index(2))));
         assert_eq!(
             Row {
+                look: Look::Plain,
+                shown: Shown::default(),
                 act: Act::None,
                 ..button
             }
@@ -555,6 +974,8 @@ mod tests {
         assert_eq!(number(9).pick(), Some((5, PageValue::Int(1))));
         // A step of 0 or less still moves by one.
         let zero = Row {
+            look: Look::Plain,
+            shown: Shown::default(),
             act: Act::Number {
                 token: 1,
                 min: 0,
@@ -567,6 +988,8 @@ mod tests {
         assert_eq!(zero.step(true), Some((1, PageValue::Int(3))));
         // The extremes of the range do not overflow.
         let wide = Row {
+            look: Look::Plain,
+            shown: Shown::default(),
             act: Act::Number {
                 token: 1,
                 min: i32::MIN,
@@ -668,5 +1091,134 @@ mod tests {
             widgets: vec![fact("a")],
         };
         assert_eq!(header_rows(&none, 40, &wide), 0);
+    }
+
+    #[test]
+    fn gauge_percent_is_held_within_the_bar() {
+        assert_eq!(gauge_percent(30, 120), 25);
+        assert_eq!(gauge_percent(0, 10), 0);
+        assert_eq!(gauge_percent(15, 10), 100);
+        assert_eq!(gauge_percent(-4, 10), 0);
+        assert_eq!(gauge_percent(4, 0), 0);
+    }
+
+    #[test]
+    fn columns_share_the_width_by_weight_and_fill_it() {
+        let spans = column_spans(&[(3, false), (1, true)], 40, 440, 8);
+        assert_eq!(spans.len(), 2);
+        assert_eq!(spans[0].0, 40);
+        assert_eq!(spans[1].1, 440);
+        assert_eq!(spans[1].0 - spans[0].1, 8);
+        assert!(spans[0].1 - spans[0].0 > 2 * (spans[1].1 - spans[1].0));
+        assert!(column_spans(&[], 0, 100, 4).is_empty());
+    }
+
+    #[test]
+    fn an_ask_is_a_row_that_holds_its_question_and_is_not_picked() {
+        let wide = |t: &str| t.chars().count() as i32;
+        let page = Page {
+            title: "t".into(),
+            widgets: vec![Widget::Ask {
+                token: 8,
+                label: "Reset".into(),
+                question: "Reset the laps?".into(),
+            }],
+        };
+        let mut rows = rows(&page, 40, &wide);
+        assert_eq!(rows[0].left, "Reset");
+        assert_eq!(rows[0].question(), Some((8, "Reset the laps?")));
+        assert_eq!(rows[0].pick(), None);
+        assert_eq!(rows[0].step(true), None);
+        assert!(!rows[0].is_static());
+        rows[0].enabled = false;
+        assert_eq!(rows[0].question(), None);
+    }
+
+    #[test]
+    fn an_entry_is_a_row_that_starts_typing_and_is_not_picked() {
+        let wide = |t: &str| t.chars().count() as i32;
+        let page = Page {
+            title: "t".into(),
+            widgets: vec![Widget::Entry {
+                token: 4,
+                label: "Name".into(),
+                text: "Ana".into(),
+                max: 12,
+            }],
+        };
+        let rows = rows(&page, 40, &wide);
+        assert_eq!(rows[0].left, "Name");
+        assert_eq!(rows[0].right, "Ana");
+        assert_eq!(rows[0].entry(), Some((4, 12)));
+        assert_eq!(rows[0].pick(), None);
+        assert_eq!(rows[0].step(true), None);
+        assert!(!rows[0].is_static());
+        let mut off = rows[0].clone();
+        off.enabled = false;
+        assert_eq!(off.entry(), None);
+    }
+
+    #[test]
+    fn a_table_is_a_head_row_then_a_row_each_and_picked_by_token() {
+        use rc2k_program::page::{Column, TableRow};
+        let page = Page {
+            title: "t".into(),
+            widgets: vec![Widget::Table {
+                columns: vec![Column {
+                    kind: ColumnKind::Text,
+                    head: "A".into(),
+                    weight: 1,
+                    right: false,
+                    colour: Default::default(),
+                }],
+                rows: vec![
+                    TableRow {
+                        cells: vec!["x".into()],
+                        highlight: true,
+                        token: 0,
+                    },
+                    TableRow {
+                        cells: vec!["y".into()],
+                        highlight: false,
+                        token: 5,
+                    },
+                ],
+            }],
+        };
+        let rows = rows(&page, 40, &|t| t.len() as i32);
+        assert_eq!(rows.len(), 3);
+        assert!(rows[0].is_static() && rows[1].is_static());
+        assert_eq!(rows[2].pick(), Some((5, PageValue::Index(1))));
+        let Look::Cells(cells) = &rows[1].look else {
+            panic!("a cells row")
+        };
+        assert!(cells.highlight && !cells.head);
+    }
+
+    #[test]
+    fn a_state_switches_off_marks_and_helps_the_row_with_its_token() {
+        let page = Page {
+            title: "t".into(),
+            widgets: vec![
+                Widget::Toggle {
+                    token: 3,
+                    label: "T".into(),
+                    on: true,
+                },
+                Widget::State {
+                    token: 3,
+                    enabled: false,
+                    highlight: true,
+                    tick: true,
+                    help: "why".into(),
+                },
+            ],
+        };
+        let rows = rows(&page, 40, &|t| t.len() as i32);
+        assert_eq!(rows.len(), 1);
+        assert!(!rows[0].enabled && rows[0].is_static());
+        assert!(rows[0].shown.highlight && rows[0].shown.tick);
+        assert_eq!(rows[0].shown.help, "why");
+        assert_eq!(rows[0].pick(), None);
     }
 }

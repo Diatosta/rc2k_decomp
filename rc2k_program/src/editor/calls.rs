@@ -551,28 +551,6 @@ pub enum EditorCallIn {
     Translate(TranslateIn),
 }
 
-fn write_value(out: &mut Out, value: PageValue) {
-    match value {
-        PageValue::None => out.u8(0).u32(0),
-        PageValue::Index(i) => out.u8(1).u32(i),
-        PageValue::Bool(b) => out.u8(2).u32(u32::from(b)),
-        PageValue::Int(i) => out.u8(3).i32(i),
-    };
-}
-
-fn read_value(f: &mut Fields<'_>) -> Option<PageValue> {
-    let kind = f.u8()?;
-    let raw = f.u32()?;
-    Some(match (kind, raw) {
-        (0, 0) => PageValue::None,
-        (1, i) => PageValue::Index(i),
-        (2, 0) => PageValue::Bool(false),
-        (2, 1) => PageValue::Bool(true),
-        (3, i) => PageValue::Int(i as i32),
-        _ => return None,
-    })
-}
-
 fn write_object(out: &mut Out, o: &PutObject) {
     out.u32(o.kind)
         .i32(o.at[0])
@@ -741,7 +719,7 @@ impl EditorCallIn {
             }
             EditorCallIn::PanelEvent(e) => {
                 out.text(&e.section).u32(e.token);
-                write_value(out, e.value);
+                e.value.write(out);
             }
             EditorCallIn::Overlay(o) => o.write(out),
             EditorCallIn::Translate(t) => t.write(out),
@@ -796,7 +774,7 @@ impl EditorCallIn {
                 tag::IN_EDITOR_PANEL_EVENT => EditorCallIn::PanelEvent(PanelEventIn {
                     section: String::from(f.text()?),
                     token: f.u32()?,
-                    value: read_value(f)?,
+                    value: PageValue::read(f)?,
                 }),
                 tag::IN_EDITOR_OVERLAY => EditorCallIn::Overlay(OverlayIn::read(f)?),
                 tag::IN_EDITOR_TRANSLATE => EditorCallIn::Translate(TranslateIn::read(f)?),

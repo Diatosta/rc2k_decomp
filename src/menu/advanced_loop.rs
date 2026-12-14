@@ -2,10 +2,22 @@
 //! the renderer). Screen-specific part of `menu::screen_loop`: the graphics page's background,
 //! scene and overlay, and its own draw list (`screens::advanced_page`); leaving is not asked
 //! about, and the changes are applied by its "apply" item (`menu::advanced_items`).
+use crate::errors::Refused;
 use crate::menu::draw_lists_store::DRAW_LISTS;
 use crate::menu::screen_id::ScreenId;
 use crate::menu::screen_items_store::slot;
-use crate::menu::screen_loop::{Callee, List, Screen, ScreenFlag, Step, screen_entry};
+use crate::menu::screen_loop::Callee;
+use crate::menu::screen_loop::{Entry, Flow, Frames, List, Screen, ScreenFlag, Step, screen_entry};
+
+/// A text entry of a program's page being typed into has the frame: the keys are its own.
+fn each_frame(entry: &Entry) -> Result<Flow, Refused> {
+    // A page that turned to a screen with other pictures has the background loaded again.
+    crate::menu::program_page::sync_pictures(entry.owners)?;
+    if crate::menu::program_page::type_frame(entry.owners, entry.owners.input)? {
+        return Ok(Flow::NextFrame);
+    }
+    Ok(Flow::On)
+}
 
 pub const SCREEN: Screen = Screen {
     lists: &[
@@ -31,9 +43,11 @@ pub const SCREEN: Screen = Screen {
         Step::WriteFlag(ScreenFlag::EventLeft, false),
         Step::WriteFlag(ScreenFlag::LeaveScreen, false),
     ],
-    background: &[Step::Call(Callee::LoadBackground(|m| {
-        &m.texts.visual_options_picture
-    }))],
+    background: &[Step::Call(Callee::LoadPageBackground)],
+    frames: Frames {
+        each_frame: &[Step::DoFlow(each_frame)],
+        ..Frames::DEFAULT
+    },
     ..Screen::new(
         module_path!(),
         |m| m.tables.menus.advanced.id(),

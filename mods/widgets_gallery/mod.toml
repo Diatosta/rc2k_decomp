@@ -1,0 +1,12 @@
+id = "widgets_gallery"
+name = "text:name"
+version = "1.0.0"
+author = "Sample"
+description = "text:description"
+default_language = "en"
+game = ">= 0.1"
+
+[[programs]]
+file = "programs/widgets_gallery.wasm"
+api = 2
+kind = "interface"

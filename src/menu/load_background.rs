@@ -24,8 +24,22 @@ pub fn load_background_in(
     gfx: &Gfx,
     system: &System,
 ) -> Result<(), Refused> {
+    load_background_laid_in(path, canvas, menus, gfx, system, &mut |_| Ok(()))
+}
+
+/// `load_background_in`, with `lay` called on the picture as loaded, before it is converted (a
+/// screen that puts pictures of its own over the background).
+pub fn load_background_laid_in(
+    path: &dyn crate::memory::session::TextPlace,
+    canvas: &mut dyn Canvas,
+    menus: &crate::menu::owner::Menus,
+    gfx: &Gfx,
+    system: &System,
+    lay: &mut dyn FnMut(&Gfx) -> Result<(), Refused>,
+) -> Result<(), Refused> {
     // Whether the file was read is not looked at.
     load_picture_with(path, gfx, system)?;
+    lay(gfx)?;
     convert_picture_now_in(gfx)?;
     crate::gfx::picture_as_surface::take_mode_flags(gfx);
     picture_as_surface(gfx)?;

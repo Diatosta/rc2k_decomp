@@ -5,6 +5,7 @@
 use crate::block::{Block, BlockError, BlockWriter, Fields};
 use crate::tags::interface as tag;
 use crate::wire::{Out, Rec};
+use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -58,6 +59,33 @@ pub enum Widget {
         label: String,
         value: String,
     },
+    /// A line in the game's heading style, over the rows that follow.
+    Heading(String),
+    /// A bar that cannot be changed: `value` of `max` (both whole counts of one unit), the label
+    /// on its left.
+    Gauge {
+        label: String,
+        value: i32,
+        max: i32,
+    },
+    /// Rows of cells under column heads. A row with a token can be picked (the program is told
+    /// the row's place); one marked `highlight` is drawn in the game's own-row colour.
+    Table {
+        columns: Vec<Column>,
+        rows: Vec<TableRow>,
+    },
+    /// How the widget, list item or table row with `token` is shown. It is not a row itself.
+    State {
+        token: u32,
+        /// False: the row is grey and the moves pass it.
+        enabled: bool,
+        /// The row is drawn in the colour of the player's own row.
+        highlight: bool,
+        /// A switch is drawn as the game's tick or cross, not as words.
+        tick: bool,
+        /// A line shown under the rows while the row is the one chosen; empty for none.
+        help: String,
+    },
     /// A whole number in a range shown as a bar with a marker, as the game's setup bars are; the
     /// left and right keys move it by `step`.
     Slider {
@@ -68,11 +96,167 @@ pub enum Widget {
         step: i32,
         value: i32,
     },
+    /// A text the player types, as the game's name fields take one: Enter starts the typing, Enter
+    /// ends it and tells the program the text (`PageValue::Text`), Escape gives it up. The text has at
+    /// most `max` characters (1 to `MAX_ENTRY_CHARS`).
+    Entry {
+        token: u32,
+        label: String,
+        text: String,
+        max: u8,
+    },
+    /// A row that asks a yes or no question when picked, in a box over the page as the game's own
+    /// questions are asked; the answer is told to the program (`PageValue::Bool`). Escape answers no.
+    Ask {
+        token: u32,
+        label: String,
+        question: String,
+    },
+    /// A picture laid over `rows` rows of the page (as many rows are taken, blank), at the left:
+    /// as large as the rows allow in the picture's own proportions.
+    Picture {
+        source: PictureSource,
+        rows: u8,
+    },
     /// Ends the page's header: the widgets before it (at most one divider to a page) are shown on
     /// every screen of a page too long for one, the rest are shared among the screens. It shows
     /// nothing itself.
     Divider,
 }
+
+/// Where a page's picture comes from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PictureSource {
+    /// A PNG file of the mod's own `programs/` folder, by its path there (`programs/car.png`).
+    Own(String),
+    /// A picture of the game's car slideshow: car `car` (0 to `MAX_SLIDE_CAR`), picture `number`
+    /// (1 to `MAX_SLIDE_NUMBER`) of its pictures.
+    Slide { car: u8, number: u8 },
+    /// The picture the stage page lays for a stage: its route on the map, as that page draws it.
+    /// `place` is the stage's place as the stage records give it (a stage of the game by its
+    /// course number, a mod's stage from 1000); with `country` the game's map of the country is
+    /// under the route (the whole picture the page shows), without it only the route is drawn.
+    Stage { place: u32, country: bool },
+}
+
+/// The fewest and most rows a picture covers, and the most pictures a page holds.
+pub const MIN_PICTURE_ROWS: u8 = 2;
+pub const MAX_PICTURE_ROWS: u8 = 8;
+pub const MAX_PICTURES: usize = 2;
+
+/// The three letters the file names of each car's slideshow pictures begin with, by car.
+const SLIDE_CARS: [&str; 24] = [
+    "mgn", "vxa", "stc", "hyc", "sbi", "pgo", "mxp", "mtl", "vwg", "nsa", "ptw", "cts", "hnc",
+    "nsm", "pgt", "frt", "sdo", "sti", "sdf", "ptc", "fmx", "fpm", "osc", "rcl",
+];
+
+/// The game's file of slideshow picture `number` of car `car`, as a program's files are keyed
+/// (`files/g/slides/ctssl01.png`); none for a car or number past the limits.
+pub fn slide_file(car: u8, number: u8) -> Option<String> {
+    let letters = SLIDE_CARS.get(usize::from(car))?;
+    (1..=MAX_SLIDE_NUMBER)
+        .contains(&number)
+        .then(|| format!("files/g/slides/{letters}sl{number:02}.png"))
+}
+
+/// The last car of the game's slideshow and the most pictures it numbers to a car.
+pub const MAX_SLIDE_CAR: u8 = SLIDE_CARS.len() as u8 - 1;
+pub const MAX_SLIDE_NUMBER: u8 = 99;
+
+/// What a table column's cells hold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ColumnKind {
+    /// Text.
+    Text,
+    /// A nationality's flag: the cell is its number in decimal (0 to `MAX_FLAG`), drawn as the game's
+    /// tables draw it.
+    Flag,
+    /// A car's picture: the cell is the car's number in decimal (0 to `MAX_CAR_PICTURE`), drawn as the
+    /// game's tables draw it.
+    Car,
+}
+
+impl ColumnKind {
+    pub fn code(self) -> u8 {
+        match self {
+            ColumnKind::Text => 0,
+            ColumnKind::Flag => 1,
+            ColumnKind::Car => 2,
+        }
+    }
+
+    pub fn from_code(code: u8) -> Option<ColumnKind> {
+        Some(match code {
+            0 => ColumnKind::Text,
+            1 => ColumnKind::Flag,
+            2 => ColumnKind::Car,
+            _ => return None,
+        })
+    }
+}
+
+/// The colour a table column's texts are drawn in (a highlighted row is drawn in the own-row
+/// colour whatever its columns say).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ColumnColour {
+    /// The tables' usual text.
+    #[default]
+    Plain,
+    /// The colour of the player's own row.
+    Own,
+    /// The grey of a row that cannot be used.
+    Grey,
+}
+
+impl ColumnColour {
+    pub fn code(self) -> u8 {
+        match self {
+            ColumnColour::Plain => 0,
+            ColumnColour::Own => 1,
+            ColumnColour::Grey => 2,
+        }
+    }
+
+    pub fn from_code(code: u8) -> Option<ColumnColour> {
+        Some(match code {
+            0 => ColumnColour::Plain,
+            1 => ColumnColour::Own,
+            2 => ColumnColour::Grey,
+            _ => return None,
+        })
+    }
+}
+
+/// The last flag and the last car picture the game has.
+pub const MAX_FLAG: u32 = 39;
+pub const MAX_CAR_PICTURE: u32 = 33;
+
+/// A table's column: its head, its share of the width and whether its cells end at the right.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Column {
+    pub kind: ColumnKind,
+    pub head: String,
+    /// A share of the width, 1 to `MAX_COLUMN_WEIGHT`.
+    pub weight: u8,
+    pub right: bool,
+    pub colour: ColumnColour,
+}
+
+/// A table's row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TableRow {
+    pub cells: Vec<String>,
+    pub highlight: bool,
+    /// What the game echoes back when the row is picked; 0 for a row that cannot be.
+    pub token: u32,
+}
+
+/// The most columns a table has, and the most a column's weight.
+pub const MAX_TABLE_COLUMNS: usize = 6;
+pub const MAX_COLUMN_WEIGHT: u8 = 8;
+
+/// The most characters a text entry holds (the game's names hold 24).
+pub const MAX_ENTRY_CHARS: u8 = 24;
 
 /// The most decimals a number shows.
 pub const MAX_NUMBER_DECIMALS: u8 = 6;
@@ -110,8 +294,15 @@ impl Widget {
             Widget::Number { .. } => tag::OUT_WIDGET_NUMBER,
             Widget::Button { .. } => tag::OUT_WIDGET_BUTTON,
             Widget::Fact { .. } => tag::OUT_WIDGET_FACT,
+            Widget::Heading(_) => tag::OUT_WIDGET_HEADING,
+            Widget::Gauge { .. } => tag::OUT_WIDGET_GAUGE,
+            Widget::Table { .. } => tag::OUT_WIDGET_TABLE,
+            Widget::State { .. } => tag::OUT_WIDGET_STATE,
             Widget::Slider { .. } => tag::OUT_WIDGET_SLIDER,
             Widget::Divider => tag::OUT_WIDGET_DIVIDER,
+            Widget::Entry { .. } => tag::OUT_WIDGET_ENTRY,
+            Widget::Ask { .. } => tag::OUT_WIDGET_ASK,
+            Widget::Picture { .. } => tag::OUT_WIDGET_PICTURE,
         }
     }
 
@@ -170,6 +361,44 @@ impl Widget {
             Widget::Fact { label, value } => {
                 out.text(label).text(value);
             }
+            Widget::Heading(text) => {
+                out.text(text);
+            }
+            Widget::Gauge { label, value, max } => {
+                out.text(label).i32(*value).i32(*max);
+            }
+            Widget::State {
+                token,
+                enabled,
+                highlight,
+                tick,
+                help,
+            } => {
+                out.u32(*token)
+                    .bool(*enabled)
+                    .bool(*highlight)
+                    .bool(*tick)
+                    .text(help);
+            }
+            Widget::Table { columns, rows } => {
+                out.count(columns.len());
+                for column in columns {
+                    out.text(&column.head)
+                        .u8(column.weight)
+                        .bool(column.right)
+                        .u8(column.kind.code())
+                        .u8(column.colour.code());
+                }
+                out.count(rows.len());
+                for row in rows {
+                    out.bool(row.highlight)
+                        .u32(row.token)
+                        .count(row.cells.len());
+                    for cell in &row.cells {
+                        out.text(cell);
+                    }
+                }
+            }
             Widget::Slider {
                 token,
                 label,
@@ -186,6 +415,35 @@ impl Widget {
                     .i32(*value);
             }
             Widget::Divider => {}
+            Widget::Entry {
+                token,
+                label,
+                text,
+                max,
+            } => {
+                out.u32(*token).text(label).text(text).u8(*max);
+            }
+            Widget::Ask {
+                token,
+                label,
+                question,
+            } => {
+                out.u32(*token).text(label).text(question);
+            }
+            Widget::Picture { source, rows } => {
+                match source {
+                    PictureSource::Own(file) => {
+                        out.u8(0).text(file);
+                    }
+                    PictureSource::Slide { car, number } => {
+                        out.u8(1).u8(*car).u8(*number);
+                    }
+                    PictureSource::Stage { place, country } => {
+                        out.u8(2).u32(*place).bool(*country);
+                    }
+                }
+                out.u8(*rows);
+            }
         }
     }
 
@@ -240,6 +498,46 @@ impl Widget {
                 label: String::from(f.text()?),
                 value: String::from(f.text()?),
             },
+            tag::OUT_WIDGET_HEADING => Widget::Heading(String::from(f.text()?)),
+            tag::OUT_WIDGET_GAUGE => Widget::Gauge {
+                label: String::from(f.text()?),
+                value: f.i32()?,
+                max: f.i32()?,
+            },
+            tag::OUT_WIDGET_STATE => Widget::State {
+                token: f.u32()?,
+                enabled: f.bool()?,
+                highlight: f.bool()?,
+                tick: f.bool()?,
+                help: String::from(f.text()?),
+            },
+            tag::OUT_WIDGET_TABLE => {
+                let mut columns = Vec::new();
+                for _ in 0..f.u16()? {
+                    columns.push(Column {
+                        head: String::from(f.text()?),
+                        weight: f.u8()?,
+                        right: f.bool()?,
+                        kind: ColumnKind::from_code(f.u8()?)?,
+                        colour: ColumnColour::from_code(f.u8()?)?,
+                    });
+                }
+                let mut rows = Vec::new();
+                for _ in 0..f.u16()? {
+                    let highlight = f.bool()?;
+                    let token = f.u32()?;
+                    let mut cells = Vec::new();
+                    for _ in 0..f.u16()? {
+                        cells.push(String::from(f.text()?));
+                    }
+                    rows.push(TableRow {
+                        cells,
+                        highlight,
+                        token,
+                    });
+                }
+                Widget::Table { columns, rows }
+            }
             tag::OUT_WIDGET_SLIDER => Widget::Slider {
                 token: f.u32()?,
                 label: String::from(f.text()?),
@@ -248,7 +546,36 @@ impl Widget {
                 step: f.i32()?,
                 value: f.i32()?,
             },
+            tag::OUT_WIDGET_ASK => Widget::Ask {
+                token: f.u32()?,
+                label: String::from(f.text()?),
+                question: String::from(f.text()?),
+            },
+            tag::OUT_WIDGET_PICTURE => {
+                let source = match f.u8()? {
+                    0 => PictureSource::Own(String::from(f.text()?)),
+                    1 => PictureSource::Slide {
+                        car: f.u8()?,
+                        number: f.u8()?,
+                    },
+                    2 => PictureSource::Stage {
+                        place: f.u32()?,
+                        country: f.bool()?,
+                    },
+                    _ => return None,
+                };
+                Widget::Picture {
+                    source,
+                    rows: f.u8()?,
+                }
+            }
             tag::OUT_WIDGET_DIVIDER => Widget::Divider,
+            tag::OUT_WIDGET_ENTRY => Widget::Entry {
+                token: f.u32()?,
+                label: String::from(f.text()?),
+                text: String::from(f.text()?),
+                max: f.u8()?,
+            },
             tag::OUT_WIDGET_BUTTON => Widget::Button {
                 token: f.u32()?,
                 label: String::from(f.text()?),
@@ -259,7 +586,7 @@ impl Widget {
 }
 
 /// The value a widget changed to, for `page.event`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PageValue {
     /// A button, nothing else.
     None,
@@ -267,40 +594,55 @@ pub enum PageValue {
     Index(u32),
     Bool(bool),
     Int(i32),
+    /// What a text entry was ended with.
+    Text(String),
 }
 
 /// A change the player made on a page.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PageEventIn {
     pub page: u32,
     pub token: u32,
     pub value: PageValue,
 }
 
-impl PageEventIn {
+impl PageValue {
+    /// Adds the value to a record: its kind, a number and, for a text, the text.
     pub fn write(&self, out: &mut Out) {
-        out.u32(self.page).u32(self.token);
-        match self.value {
+        match self {
             PageValue::None => out.u8(0).u32(0),
-            PageValue::Index(i) => out.u8(1).u32(i),
-            PageValue::Bool(b) => out.u8(2).u32(u32::from(b)),
-            PageValue::Int(i) => out.u8(3).i32(i),
+            PageValue::Index(i) => out.u8(1).u32(*i),
+            PageValue::Bool(b) => out.u8(2).u32(u32::from(*b)),
+            PageValue::Int(i) => out.u8(3).i32(*i),
+            PageValue::Text(text) => out.u8(4).u32(0).text(text),
         };
     }
 
-    pub fn read(f: &mut Fields<'_>) -> Option<PageEventIn> {
-        let page = f.u32()?;
-        let token = f.u32()?;
+    pub fn read(f: &mut Fields<'_>) -> Option<PageValue> {
         let kind = f.u8()?;
         let raw = f.u32()?;
-        let value = match (kind, raw) {
+        Some(match (kind, raw) {
             (0, 0) => PageValue::None,
             (1, i) => PageValue::Index(i),
             (2, 0) => PageValue::Bool(false),
             (2, 1) => PageValue::Bool(true),
             (3, i) => PageValue::Int(i as i32),
+            (4, 0) => PageValue::Text(String::from(f.text()?)),
             _ => return None,
-        };
+        })
+    }
+}
+
+impl PageEventIn {
+    pub fn write(&self, out: &mut Out) {
+        out.u32(self.page).u32(self.token);
+        self.value.write(out);
+    }
+
+    pub fn read(f: &mut Fields<'_>) -> Option<PageEventIn> {
+        let page = f.u32()?;
+        let token = f.u32()?;
+        let value = PageValue::read(f)?;
         Some(PageEventIn { page, token, value })
     }
 }
@@ -392,6 +734,32 @@ pub(crate) mod tests {
                 value: 70,
             },
             Widget::Divider,
+            Widget::Ask {
+                token: 11,
+                label: "Reset".into(),
+                question: "Reset the laps?".into(),
+            },
+            Widget::Picture {
+                source: PictureSource::Own("programs/car.png".into()),
+                rows: 5,
+            },
+            Widget::Picture {
+                source: PictureSource::Slide { car: 3, number: 2 },
+                rows: 4,
+            },
+            Widget::Picture {
+                source: PictureSource::Stage {
+                    place: 41,
+                    country: true,
+                },
+                rows: 6,
+            },
+            Widget::Entry {
+                token: 9,
+                label: "Name".into(),
+                text: "Ana".into(),
+                max: 12,
+            },
             Widget::Number {
                 token: 5,
                 label: "Laps".into(),
@@ -458,6 +826,7 @@ pub(crate) mod tests {
             PageValue::Bool(true),
             PageValue::Bool(false),
             PageValue::Int(-4),
+            PageValue::Text("Ana".into()),
         ] {
             let event = PageEventIn {
                 page: 3,
@@ -488,7 +857,10 @@ pub(crate) mod tests {
             token: 3,
             value: PageValue::Int(-8),
         };
-        assert_eq!(PageEventIn::parse(&event.block().unwrap()), Some(event));
+        assert_eq!(
+            PageEventIn::parse(&event.block().unwrap()),
+            Some(event.clone())
+        );
         // Each call's input is its own record, not the other's.
         assert_eq!(PageEventIn::parse(&build.block().unwrap()), None);
         assert_eq!(PageBuildIn::parse(&event.block().unwrap()), None);

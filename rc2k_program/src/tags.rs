@@ -176,6 +176,22 @@ pub mod interface {
     pub const OUT_WIDGET_BUTTON: u16 = 0x028D;
     /// A two-column line: a label and a value that cannot be changed.
     pub const OUT_WIDGET_FACT: u16 = 0x028E;
+    /// A line of the game's heading style over the rows that follow.
+    pub const OUT_WIDGET_HEADING: u16 = 0x029C;
+    /// A read-only bar with a label, filled to a share of its maximum.
+    pub const OUT_WIDGET_GAUGE: u16 = 0x029D;
+    /// A table: column heads and rows of cells, a row optionally picked or highlighted.
+    pub const OUT_WIDGET_TABLE: u16 = 0x029E;
+    /// How the widget (or list item, or table row) with a token is shown: switched off, highlighted,
+    /// a switch drawn as a tick or cross, and a line of help while it is the row chosen.
+    pub const OUT_WIDGET_STATE: u16 = 0x029F;
+    /// A line of text the player types: a label and the text, as the game's name fields show one.
+    pub const OUT_WIDGET_ENTRY: u16 = 0x029B;
+    /// A row that asks a yes or no question when picked, as the game's own questions are asked.
+    pub const OUT_WIDGET_ASK: u16 = 0x02A9;
+    /// A picture laid on the page over a few of its rows: a picture file of the mod or one of the
+    /// game's car slideshow pictures.
+    pub const OUT_WIDGET_PICTURE: u16 = 0x02AA;
     /// A bar with a marker, worked with the left and right keys: a number as the game's setup bars
     /// show one.
     pub const OUT_WIDGET_SLIDER: u16 = 0x028F;
@@ -234,6 +250,13 @@ pub mod interface {
         OUT_WIDGET_NUMBER,
         OUT_WIDGET_BUTTON,
         OUT_WIDGET_FACT,
+        OUT_WIDGET_HEADING,
+        OUT_WIDGET_GAUGE,
+        OUT_WIDGET_TABLE,
+        OUT_WIDGET_STATE,
+        OUT_WIDGET_ENTRY,
+        OUT_WIDGET_ASK,
+        OUT_WIDGET_PICTURE,
         OUT_WIDGET_SLIDER,
         OUT_WIDGET_DIVIDER,
     ];

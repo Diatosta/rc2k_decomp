@@ -13,7 +13,10 @@
 use crate::errors::Refused;
 use crate::owners::Owners;
 use crate::programs::{menus::Picked, pages};
-use rc2k_core::programs::interface::page_rows::{Event, Row, TooDeep, Trail, screen_rows, screens};
+use rc2k_core::programs::interface::page_rows::{
+    Event, Row, TooDeep, Trail, range_caption, screen_after, screen_range, screen_rows, screens,
+};
+use rc2k_program::page::PageValue;
 use std::sync::{Mutex, MutexGuard};
 
 /// Where the pages were opened from: what leaving the first page does.
@@ -38,6 +41,10 @@ struct Open {
     header: usize,
     /// Which screen of rows is shown (a page of more than `ROWS_PER_SCREEN` rows has several).
     screen: usize,
+    /// The text entry being typed into, when there is one.
+    editing: Option<Editing>,
+    /// The yes or no question being asked, when there is one.
+    asking: Option<Asking>,
 }
 
 static OPEN: Mutex<Option<Open>> = Mutex::new(None);
@@ -74,6 +81,11 @@ pub struct View {
     pub rows: Vec<Row>,
     pub screen: usize,
     pub screens: usize,
+    /// The rows the screen shows, as the page arrows' caption says them ("11-20"); none when the
+    /// page has one screen.
+    pub range: Option<String>,
+    /// The question being asked and whether yes is the answer chosen.
+    pub asking: Option<(String, bool)>,
 }
 
 pub fn view() -> Option<View> {
@@ -83,9 +95,24 @@ pub fn view() -> Option<View> {
     Some(View {
         mod_name: open.mod_name.clone(),
         title: open.title.clone(),
-        rows: range.iter().map(|&at| open.rows[at].clone()).collect(),
+        rows: range
+            .iter()
+            .map(|&at| {
+                let mut row = open.rows[at].clone();
+                // The text typed so far, with the cursor.
+                if let Some(editing) = open.editing.as_ref().filter(|e| e.at == at) {
+                    row.right = rc2k_core::files::ansi::ansi_text(&editing.text) + "_";
+                }
+                row
+            })
+            .collect(),
         screen: open.screen,
         screens: screens(open.rows.len(), open.header),
+        range: (screens(open.rows.len(), open.header) > 1)
+            .then(|| screen_range(open.screen, open.rows.len(), open.header))
+            .flatten()
+            .map(|(first, last)| range_caption(first, last)),
+        asking: open.asking.as_ref().map(|a| (a.question.clone(), a.yes)),
     })
 }
 
@@ -100,6 +127,7 @@ pub(super) fn open(
 ) -> bool {
     // A page asked for after a race belongs to that race, not to a page opened afresh.
     pages::forget_asked();
+    super::page_pictures::forget();
     let mut next = Open {
         mod_id: mod_id.to_owned(),
         mod_name: mod_name.to_owned(),
@@ -109,6 +137,8 @@ pub(super) fn open(
         rows: Vec::new(),
         header: 0,
         screen: 0,
+        editing: None,
+        asking: None,
     };
     if !rebuild(o, &mut next) {
         log(&format!("{mod_id}: its page {page} did not open"));
@@ -137,11 +167,67 @@ pub(super) fn close() {
     pages::forget_asked();
 }
 
+/// The pictures of the screen shown and the mod they are of: each starts at the row of its look
+/// and covers the rows the screen has left of it.
+fn placed_pictures(open: &Open) -> Vec<super::page_pictures::Placed> {
+    let shown = screen_of(open);
+    shown
+        .iter()
+        .enumerate()
+        .filter_map(|(slot, row)| match &row.look {
+            rc2k_core::programs::interface::page_rows::Look::Picture { source, rows } => {
+                Some(super::page_pictures::Placed {
+                    source: source.clone(),
+                    slot,
+                    rows: usize::from(*rows).min(shown.len() - slot),
+                })
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The page's pictures laid over the background picture as it is loaded (none when no page is
+/// open: the pictures noted as laid are cleared).
+pub(super) fn lay_pictures(gfx: &crate::gfx::owner::Gfx) -> Result<(), Refused> {
+    let (mod_id, placed) = {
+        let guard = open_page();
+        match guard.as_ref() {
+            Some(open) => (open.mod_id.clone(), placed_pictures(open)),
+            None => (String::new(), Vec::new()),
+        }
+    };
+    super::page_pictures::lay(gfx, &mod_id, &placed)
+}
+
+/// Each frame: when the screen shown has other pictures than the background has, the background
+/// is loaded again.
+pub(super) fn sync_pictures(o: Owners<'static>) -> Result<(), Refused> {
+    let wanted = open_page()
+        .as_ref()
+        .map(placed_pictures)
+        .unwrap_or_default();
+    if super::page_pictures::changed(&wanted) {
+        super::advanced_items::reload_background(o)?;
+    }
+    Ok(())
+}
+
 /// Builds the page the trail shows, and lays out its rows. False when the program gave none.
 fn rebuild(o: Owners<'static>, open: &mut Open) -> bool {
     let Some(page) = pages::build(o, &open.mod_id, open.trail.shown()) else {
         return false;
     };
+    // A picture the page names is read now: one that cannot be stops the program with the reason.
+    for widget in &page.widgets {
+        if let rc2k_program::page::Widget::Picture { source, .. } = widget
+            && let Err(why) = super::page_pictures::read(&open.mod_id, source)
+        {
+            log(&format!("{}: {why}", open.mod_id));
+            crate::programs::session::refuse(&open.mod_id, &why);
+            return false;
+        }
+    }
     open.title = page.title.clone();
     open.rows = rc2k_core::programs::interface::page_rows::rows(&page, TEXT_CHARS, &chars);
     open.header = rc2k_core::programs::interface::page_rows::header_rows(&page, TEXT_CHARS, &chars);
@@ -194,12 +280,51 @@ fn keep_highlight(o: Owners<'static>) {
 
 /// Enter on the row slot `slot` of the screen: the row's widget is worked as Enter does it.
 pub(super) fn choose(o: Owners<'static>, slot: u8) -> Result<(), Refused> {
+    if begin_typing(slot) || begin_asking(slot) {
+        return Ok(());
+    }
     work(o, slot, Row::pick)
 }
 
 /// The left key (`up` false) or the right key on the row slot `slot`.
 pub(super) fn step(o: Owners<'static>, slot: u8, up: bool) -> Result<(), Refused> {
+    // A row the keys change nothing on leaves them to the page arrows.
+    if turn_by_arrows(o, slot, up) {
+        return Ok(());
+    }
     work(o, slot, |row| row.step(up))
+}
+
+/// The page arrows: the right key (`up`) or the left on a row that takes neither turns the page's
+/// screens on or back, round the ends; a page of one screen stays as it is. True when the key was
+/// the arrows'.
+fn turn_by_arrows(o: Owners<'static>, slot: u8, up: bool) -> bool {
+    {
+        let mut guard = open_page();
+        let Some(open) = guard.as_mut() else {
+            return false;
+        };
+        let count = screens(open.rows.len(), open.header);
+        let on_a_turning_row = screen_rows(open.screen, open.rows.len(), open.header)
+            .get(usize::from(slot))
+            .and_then(|&at| open.rows.get(at))
+            .is_some_and(Row::turns_screens);
+        if count < 2 || !on_a_turning_row {
+            return false;
+        }
+        open.screen = screen_after(open.screen, count, up);
+    }
+    // The highlight stays on its place when the new screen has a row there to go on turning from.
+    let keeps = {
+        let guard = open_page();
+        let rows = guard.as_ref().map(screen_of).unwrap_or_default();
+        rows.get(usize::from(slot))
+            .filter(|row| row.turns_screens() && !row.is_static())
+            .map(|_| usize::from(slot))
+            .unwrap_or_else(|| first_choosable(&rows))
+    };
+    super::advanced_items::highlight_row(o, keeps);
+    true
 }
 
 /// What the player did on the row in `slot` (`event` says what it comes to for the row) is told to
@@ -209,7 +334,7 @@ fn work(
     slot: u8,
     event: impl Fn(&Row) -> Option<Event>,
 ) -> Result<(), Refused> {
-    let (mod_id, mod_name, page, (token, value)) = {
+    let change = {
         let guard = open_page();
         let Some(open) = guard.as_ref() else {
             return Ok(());
@@ -217,14 +342,25 @@ fn work(
         let at = screen_rows(open.screen, open.rows.len(), open.header)
             .get(usize::from(slot))
             .copied();
-        let Some(change) = at.and_then(|at| open.rows.get(at)).and_then(event) else {
+        at.and_then(|at| open.rows.get(at)).and_then(event)
+    };
+    match change {
+        Some(change) => tell(o, change),
+        None => Ok(()),
+    }
+}
+
+/// A change of the open page is told to the program, and what it answers is done.
+fn tell(o: Owners<'static>, (token, value): Event) -> Result<(), Refused> {
+    let (mod_id, mod_name, page) = {
+        let guard = open_page();
+        let Some(open) = guard.as_ref() else {
             return Ok(());
         };
         (
             open.mod_id.clone(),
             open.mod_name.clone(),
             open.trail.shown(),
-            change,
         )
     };
     let picked = pages::event(o, &mod_id, &mod_name, page, token, value)?;
@@ -233,6 +369,182 @@ fn work(
     stay_on_the_page(o);
     super::advanced_items::reload_background(o)?;
     done(o, &mod_id, picked)
+}
+
+/// A text the player is typing on an entry row.
+struct Editing {
+    token: u32,
+    /// Where the row is among the page's rows.
+    at: usize,
+    /// The text so far, as the game's name fields keep text (Windows-1252).
+    text: Vec<u8>,
+    max: usize,
+}
+
+/// Enter on the row in `slot`, when it is a text entry: the typing begins with its text.
+fn begin_typing(slot: u8) -> bool {
+    let mut guard = open_page();
+    let Some(open) = guard.as_mut() else {
+        return false;
+    };
+    let Some(at) = screen_rows(open.screen, open.rows.len(), open.header)
+        .get(usize::from(slot))
+        .copied()
+    else {
+        return false;
+    };
+    let Some((token, max)) = open.rows.get(at).and_then(Row::entry) else {
+        return false;
+    };
+    let mut text = crate::files::ansi_bytes(&open.rows[at].right);
+    text.truncate(usize::from(max));
+    open.editing = Some(Editing {
+        token,
+        at,
+        text,
+        max: usize::from(max),
+    });
+    true
+}
+
+/// A yes or no question asked on an ask row.
+struct Asking {
+    token: u32,
+    question: String,
+    /// Whether the answer chosen is yes (it starts as no).
+    yes: bool,
+}
+
+/// Enter on the row in `slot`, when it is an ask row: its question is put to the player.
+fn begin_asking(slot: u8) -> bool {
+    let mut guard = open_page();
+    let Some(open) = guard.as_mut() else {
+        return false;
+    };
+    let Some(at) = screen_rows(open.screen, open.rows.len(), open.header)
+        .get(usize::from(slot))
+        .copied()
+    else {
+        return false;
+    };
+    let Some((token, question)) = open.rows.get(at).and_then(Row::question) else {
+        return false;
+    };
+    open.asking = Some(Asking {
+        token,
+        question: question.to_owned(),
+        yes: false,
+    });
+    true
+}
+
+/// One frame of a question: the arrow keys turn the answer on the button between yes and no (the
+/// game's spinner, which two answers make a toggle), Enter answers with the one shown, the key of the game's yes word and of its no
+/// word answer at once, Escape answers no. What the program is told is `PageValue::Bool`.
+fn ask_frame(o: Owners<'static>, input: &crate::input::owner::Input) -> Result<(), Refused> {
+    use rc2k_core::input::key_meaning::KeyMeaning;
+    let key = crate::input::take_key::take_key(input);
+    let answer = {
+        let mut guard = open_page();
+        let Some(asking) = guard.as_mut().and_then(|open| open.asking.as_mut()) else {
+            return Ok(());
+        };
+        match KeyMeaning::of(key) {
+            KeyMeaning::Left | KeyMeaning::Up | KeyMeaning::Right | KeyMeaning::Down => {
+                asking.yes = !asking.yes;
+                None
+            }
+            KeyMeaning::Enter => Some(asking.yes),
+            KeyMeaning::Escape => Some(false),
+            KeyMeaning::Delete | KeyMeaning::Backspace | KeyMeaning::Digit | KeyMeaning::Other => {
+                match crate::input::yes_no_key::answer_for_key(
+                    o.string_owners(),
+                    input,
+                    u32::from(key),
+                )? {
+                    crate::input::yes_no_key::YES => Some(true),
+                    crate::input::yes_no_key::NO => Some(false),
+                    _ => None,
+                }
+            }
+        }
+        .map(|yes| (asking.token, yes))
+    };
+    if let Some((token, yes)) = answer {
+        if let Some(open) = open_page().as_mut() {
+            open.asking = None;
+        }
+        tell(o, (token, PageValue::Bool(yes)))?;
+    }
+    Ok(())
+}
+
+/// Whether a text entry is being typed into or a question asked: the page's keys are theirs.
+pub fn typing() -> bool {
+    open_page()
+        .as_ref()
+        .is_some_and(|open| open.editing.is_some() || open.asking.is_some())
+}
+
+/// One frame of the typing: the characters typed are added (the game's name fields' limits:
+/// printable, and no more than the entry holds), Backspace takes one off, Delete clears, Enter ends
+/// the typing and tells the program the text, Escape gives it up. False when no typing is going on.
+pub(super) fn type_frame(
+    o: Owners<'static>,
+    input: &crate::input::owner::Input,
+) -> Result<bool, Refused> {
+    use rc2k_core::menu::text_entry::{Key, key};
+    if !typing() {
+        return Ok(false);
+    }
+    if open_page()
+        .as_ref()
+        .is_some_and(|open| open.asking.is_some())
+    {
+        ask_frame(o, input)?;
+        return Ok(true);
+    }
+    let typed = crate::input::typed_text::take();
+    let pressed = key(crate::input::take_key::take_key(input));
+    let told = {
+        let mut guard = open_page();
+        let Some(open) = guard.as_mut() else {
+            return Ok(false);
+        };
+        let Some(editing) = open.editing.as_mut() else {
+            return Ok(false);
+        };
+        for &c in &typed.chars {
+            if c >= 0x20 && editing.text.len() < editing.max {
+                editing.text.push(c);
+            }
+        }
+        match pressed {
+            Key::Backspace => {
+                editing.text.pop();
+                None
+            }
+            Key::Clear => {
+                editing.text.clear();
+                None
+            }
+            Key::Escape => {
+                open.editing = None;
+                None
+            }
+            Key::Enter => open.editing.take().map(|editing| {
+                (
+                    editing.token,
+                    PageValue::Text(rc2k_core::files::ansi::ansi_text(&editing.text)),
+                )
+            }),
+            Key::None | Key::Other(_) => None,
+        }
+    };
+    if let Some(change) = told {
+        tell(o, change)?;
+    }
+    Ok(true)
 }
 
 /// What a race left set on its way out (the player chose the main menu, or the event was over)
@@ -294,6 +606,8 @@ fn open_on_top(o: Owners<'static>, page: u32) -> Result<(), Refused> {
         return leave(o);
     }
     open.screen = 0;
+    // A page opened afresh reads its pictures again.
+    super::page_pictures::forget();
     let built = rebuild(o, open);
     drop(guard);
     if !built {

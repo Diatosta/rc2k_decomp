@@ -16,9 +16,15 @@ use rc2k_core::options::advanced::{
     shorten_to_width, shorten_words_to_width, wrap_note,
 };
 use rc2k_core::screens::menus::Behind;
-use rc2k_core::screens::settings_pages::SPLIT_LEFT_CHARS;
+use rc2k_core::screens::settings_pages::{
+    GAUGE_X, SPLIT_LEFT_CHARS, SPLIT_LEFT_X, TABLE_GAP, TABLE_RIGHT,
+};
+use rc2k_core::screens::settings_pages::{
+    PageCell, PageLine, Tint, car_sprite, flag_sprite, slider_percent,
+};
 use rc2k_core::strings::format::{Pad, decimal};
 use rc2k_core::strings::own::id;
+use rc2k_program::page::{ColumnColour, ColumnKind};
 
 /// What the menu's table gives the "apply" button behind its text.
 const APPLY_BEHIND: Behind = Behind::RightButton;
@@ -504,12 +510,17 @@ fn draw_program_page(
     use crate::screens::game_screen::SettingsScreen;
     use rc2k_core::programs::interface::page_rows::{Act, Row};
     use rc2k_core::screens::settings_pages::{
-        PAGE_HEAD_RIGHT, PAGE_TITLE_ROOM, advanced_notes_below, advanced_sliders,
-        advanced_split_marked, page_head,
+        PAGE_HEAD_RIGHT, PAGE_TITLE_ROOM, advanced_notes_below, page_head, program_page_lines,
     };
     let own = |n: u32| own_text(o.strings, n);
+    // A question takes the rows' place while it is asked.
+    let shown_rows: &[rc2k_core::programs::interface::page_rows::Row] = if view.asking.is_some() {
+        &[]
+    } else {
+        &view.rows
+    };
     for slot in 0..ROW_SLOTS {
-        let row = view.rows.get(slot);
+        let row = shown_rows.get(slot);
         let look = Look {
             string: id::BLANK,
             passed_over: row.is_none_or(Row::is_static),
@@ -520,7 +531,12 @@ fn draw_program_page(
             None | Some(Act::None) => ItemSprite::None,
             Some(Act::Button { .. } | Act::ListRow { .. }) => ItemSprite::Sprite(ACTION_SPRITE),
             Some(
-                Act::Toggle { .. } | Act::Choice { .. } | Act::Number { .. } | Act::Slider { .. },
+                Act::Toggle { .. }
+                | Act::Choice { .. }
+                | Act::Number { .. }
+                | Act::Slider { .. }
+                | Act::Entry { .. }
+                | Act::Ask { .. },
             ) => ItemSprite::Sprite(SETTING_SPRITE),
         };
         let item = crate::menu::item_at::item_at(o.menus, 2 + slot as u32)?;
@@ -531,44 +547,12 @@ fn draw_program_page(
     }
     set_apply_button(o, false, id::APPLY)?;
     set_turn_button_shown(o, id::PAGE_MORE, view.screens > 1)?;
-    let mut width = |text: &str| -> i32 {
-        crate::text::measure_text::text_width(
-            crate::gfx::typefaces::fonts::LIST,
-            &crate::files::ansi_bytes(text),
-            canvas,
-        )
+    let mut measure = |font: crate::gfx::typefaces::FontId, bytes: &[u8]| -> i32 {
+        crate::text::measure_text::text_width(font, bytes, canvas)
     };
-    let mut values: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
-    for row in &view.rows {
-        let right = match &row.act {
-            Act::Toggle { on, .. } => Some(latin1(&own(if *on { id::ON } else { id::OFF }))),
-            // A slider's number is drawn beside its bar.
-            Act::Slider { .. } => None,
-            _ if row.right.is_empty() => None,
-            _ => Some(row.right.clone()),
-        };
-        let (left_room, right_room) = menu_text_room(right.is_some());
-        values.push((
-            crate::files::ansi_bytes(&shorten_words_to_width(&row.left, left_room, &mut width)),
-            right.map_or_else(Vec::new, |text| {
-                crate::files::ansi_bytes(&shorten_words_to_width(&text, right_room, &mut width))
-            }),
-        ));
-    }
-    // The rows the program switched off are grey, a font that ends its text where it is drawn.
-    let grey: Vec<Option<(i32, i32)>> = view
-        .rows
+    let lines: Vec<PageLine> = shown_rows
         .iter()
-        .zip(&values)
-        .map(|(row, (left, right))| {
-            (!row.enabled).then(|| {
-                let font = crate::gfx::typefaces::fonts::ITEM_GREY;
-                (
-                    crate::text::measure_text::text_width(font, left, canvas),
-                    crate::text::measure_text::text_width(font, right, canvas),
-                )
-            })
-        })
+        .map(|row| page_line(row, &own, &mut measure))
         .collect();
     // The title, as long as its room, and the mod's line, each ending at the screen's right margin.
     let mut head = |font: crate::gfx::typefaces::FontId, text: &str, room: i32| -> (Vec<u8>, i32) {
@@ -598,24 +582,196 @@ fn draw_program_page(
         &by_text,
         PAGE_TITLE_ROOM,
     );
-    let notes = vec![own(id::PAGE_HELP)];
-    let under = view.rows.len().saturating_sub(NOTES_BASE_ROWS);
+    // The chosen row's own help, when it has one, takes the place of the keys' line.
+    let chosen = o
+        .menus
+        .screens
+        .loop_flags
+        .read()
+        .item
+        .saturating_sub(crate::menu::advanced_items::FIRST_ROW_ITEM) as usize;
+    let notes = match view.rows.get(chosen).map(|row| row.shown.help.as_str()) {
+        Some(help) if !help.is_empty() => vec![crate::files::ansi_bytes(help)],
+        _ => vec![own(id::PAGE_HELP)],
+    };
+    let under = shown_rows.len().saturating_sub(NOTES_BASE_ROWS);
+    let since_key = o
+        .system
+        .clocks()
+        .frame
+        .get()
+        .wrapping_sub(o.menus.play.champ_view.read().key_clock.last_key_time);
+    // The page arrows' caption, "11-20", with its width.
+    let arrows = view.range.as_ref().map(|range| {
+        let bytes = crate::files::ansi_bytes(range);
+        let width = crate::text::measure_text::text_width(
+            crate::gfx::typefaces::fonts::MEASURE,
+            &bytes,
+            canvas,
+        );
+        (bytes, width)
+    });
+    // The question's text and the answer chosen, with the width of each.
+    let asked = view.asking.as_ref().map(|(question, yes)| {
+        let question = crate::files::ansi_bytes(question);
+        let answer = own(if *yes { id::YES } else { id::NO });
+        let mut wide =
+            |font, text: &[u8]| crate::text::measure_text::text_width(font, text, canvas);
+        let widths = (
+            wide(crate::gfx::typefaces::fonts::TITLE, &question),
+            wide(crate::gfx::typefaces::fonts::MEASURE, &answer),
+        );
+        (question, answer, widths)
+    });
     let mut screen = SettingsScreen::new(canvas, o);
     page_head(&mut screen, (&title.0, title.1), (&by.0, by.1))?;
-    advanced_split_marked(&mut screen, &values, &grey)?;
-    let bars: Vec<Option<(i32, i32, i32)>> = view
-        .rows
-        .iter()
-        .map(|row| match row.act {
-            Act::Slider {
-                min, max, value, ..
-            } => Some((min, max, value)),
-            _ => None,
-        })
-        .collect();
-    advanced_sliders(&mut screen, &bars)?;
+    program_page_lines(&mut screen, &lines)?;
+    if let Some((question, answer, (question_width, answer_width))) = &asked {
+        rc2k_core::screens::settings_pages::program_page_question(
+            &mut screen,
+            &rc2k_core::screens::settings_pages::PageQuestion {
+                question: (
+                    question,
+                    rc2k_core::screens::settings_pages::question_place(*question_width),
+                ),
+                answer: (answer, *answer_width),
+                since_key,
+            },
+        )?;
+    }
+    if let (Some((range, width)), None) = (&arrows, &asked) {
+        rc2k_core::screens::settings_pages::caption_button_with(
+            &mut screen,
+            range,
+            *width,
+            since_key,
+        )?;
+    }
     advanced_notes_below(&mut screen, &notes, under)?;
     Ok(())
+}
+
+/// What a row of a program's page draws: its texts cut to their room, in the style its look names.
+fn page_line(
+    row: &rc2k_core::programs::interface::page_rows::Row,
+    own: &dyn Fn(u32) -> Vec<u8>,
+    measure: &mut dyn FnMut(crate::gfx::typefaces::FontId, &[u8]) -> i32,
+) -> PageLine {
+    use rc2k_core::programs::interface::page_rows::{Act, Look, column_spans};
+    fn cut(
+        text: &str,
+        room: i32,
+        measure: &mut dyn FnMut(crate::gfx::typefaces::FontId, &[u8]) -> i32,
+    ) -> Vec<u8> {
+        crate::files::ansi_bytes(&shorten_words_to_width(text, room, &mut |t: &str| {
+            measure(
+                crate::gfx::typefaces::fonts::LIST,
+                &crate::files::ansi_bytes(t),
+            )
+        }))
+    }
+    match &row.look {
+        Look::Heading => {
+            let text = cut(&row.left, TABLE_RIGHT - SPLIT_LEFT_X, &mut *measure);
+            let width = measure(crate::gfx::typefaces::fonts::BOX_TEXT, &text);
+            PageLine::Heading(text, width)
+        }
+        Look::Gauge { percent } => PageLine::Gauge {
+            label: cut(&row.left, GAUGE_X - SPLIT_LEFT_X - 8, measure),
+            percent: *percent,
+        },
+        Look::Cells(cells) => {
+            let spans = column_spans(&cells.columns, SPLIT_LEFT_X, TABLE_RIGHT, TABLE_GAP);
+            let placed = spans
+                .iter()
+                .zip(&cells.texts)
+                .zip(&cells.columns)
+                .zip(&cells.kinds)
+                .zip(&cells.colours)
+                .map(|((((&(from, to), text), &(_, right)), kind), colour)| {
+                    let number = text.parse::<u32>().unwrap_or(0);
+                    match (kind, cells.head) {
+                        (ColumnKind::Flag, false) => {
+                            return PageCell::Sprite(flag_sprite(number), from);
+                        }
+                        (ColumnKind::Car, false) => {
+                            return PageCell::Sprite(car_sprite(number), from);
+                        }
+                        _ => {}
+                    }
+                    let bytes = cut(text, to - from, &mut *measure);
+                    // A highlighted row has its own colour; a head its own font.
+                    let tint = match colour {
+                        _ if cells.head || cells.highlight => Tint::Row,
+                        ColumnColour::Plain => Tint::Row,
+                        ColumnColour::Own => Tint::Own,
+                        ColumnColour::Grey => Tint::Grey,
+                    };
+                    let font = match (cells.head, cells.highlight, tint) {
+                        (true, ..) => crate::gfx::typefaces::fonts::SMALL,
+                        (_, true, _) | (_, _, Tint::Own) => {
+                            crate::gfx::typefaces::fonts::MARKED_NAME
+                        }
+                        (_, _, Tint::Grey) => crate::gfx::typefaces::fonts::ITEM_GREY,
+                        _ => crate::gfx::typefaces::fonts::NAME,
+                    };
+                    let shown = measure(font, &bytes);
+                    let start = if right { to - shown } else { from };
+                    // The grey font ends its text where it is drawn.
+                    let at = if tint == Tint::Grey {
+                        start + shown
+                    } else {
+                        start
+                    };
+                    PageCell::Text(bytes, at, tint)
+                })
+                .collect();
+            PageLine::Cells {
+                cells: placed,
+                head: cells.head,
+                marked: cells.highlight,
+            }
+        }
+        Look::Plain | Look::Picture { .. } => {
+            let tick = match (&row.act, row.shown.tick) {
+                (Act::Toggle { on, .. }, true) => Some(*on),
+                _ => None,
+            };
+            let right = match &row.act {
+                Act::Toggle { on, .. } => Some(latin1(&own(if *on { id::ON } else { id::OFF }))),
+                _ if row.right.is_empty() => None,
+                _ => Some(row.right.clone()),
+            };
+            let (left_room, right_room) = menu_text_room(right.is_some());
+            let left = cut(&row.left, left_room, &mut *measure);
+            let right = right.map_or_else(Vec::new, |text| cut(&text, right_room, &mut *measure));
+            // A row the program switched off is grey, a font that ends its text where it is
+            // drawn.
+            let grey = (!row.enabled).then(|| {
+                let font = crate::gfx::typefaces::fonts::ITEM_GREY;
+                (measure(font, &left), measure(font, &right))
+            });
+            if let Act::Slider {
+                min, max, value, ..
+            } = row.act
+            {
+                return PageLine::Slider {
+                    label: left,
+                    number: crate::files::ansi_bytes(&value.to_string()),
+                    percent: slider_percent(min, max, value),
+                    grey,
+                    marked: row.shown.highlight,
+                };
+            }
+            PageLine::Split {
+                left,
+                right,
+                grey,
+                marked: row.shown.highlight,
+                tick,
+            }
+        }
+    }
 }
 
 /// `text` with each "{}" put for the next of `numbers`.

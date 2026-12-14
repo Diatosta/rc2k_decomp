@@ -86,7 +86,30 @@ pub fn resolve_texts(
                         each(label)?;
                         each(value)?;
                     }
-                    Widget::Divider => {}
+                    Widget::Heading(text) => each(text)?,
+                    Widget::Gauge { label, .. } => each(label)?,
+                    Widget::State { help, .. } => each(help)?,
+                    Widget::Table { columns, rows } => {
+                        for column in columns {
+                            each(&mut column.head)?;
+                        }
+                        for row in rows {
+                            for cell in &mut row.cells {
+                                each(cell)?;
+                            }
+                        }
+                    }
+                    Widget::Divider | Widget::Picture { .. } => {}
+                    Widget::Ask {
+                        label, question, ..
+                    } => {
+                        each(label)?;
+                        each(question)?;
+                    }
+                    Widget::Entry { label, text, .. } => {
+                        each(label)?;
+                        each(text)?;
+                    }
                 }
             }
         }

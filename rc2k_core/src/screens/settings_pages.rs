@@ -19,6 +19,17 @@ pub enum Font {
     Line,
     /// A row that cannot be used (a program's page: a list row it switched off).
     Grey,
+    /// A program's table cell.
+    Cell,
+    /// The player's own row (a program's table row it marked).
+    Marked,
+    /// A question's text (the game's own questions' font).
+    Question,
+    /// The caption button's text, in its two looks and the one blended from them by the time since
+    /// the last key.
+    CaptionA,
+    CaptionB,
+    Caption,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,49 +155,190 @@ pub fn advanced_split_marked<S: Screen<Font = Font, Work = Work>>(
     Ok(last)
 }
 
-/// Where a slider's bar starts in a row of the split rows (the value column), how long it is and
-/// how far under the row's text line it sits; the bar is the volume page's, so it looks as the
-/// game's own sliders do.
+/// A line of a program's page, as the screen draws it.
+pub enum PageLine {
+    /// Texts in the two columns, the grey widths of a row that cannot be used.
+    Split {
+        left: Vec<u8>,
+        right: Vec<u8>,
+        grey: Option<(i32, i32)>,
+        /// In the player's own row's font.
+        marked: bool,
+        /// A switch's state drawn as the checklist's tick (true) or cross in place of the right text.
+        tick: Option<bool>,
+    },
+    /// A label, a bar filled to `percent` and the value's number beside the bar.
+    Slider {
+        label: Vec<u8>,
+        number: Vec<u8>,
+        percent: u8,
+        grey: Option<(i32, i32)>,
+        marked: bool,
+    },
+    /// A heading over the rows that follow, with its width in its font (which centres its
+    /// text on the x it is given).
+    Heading(Vec<u8>, i32),
+    /// A label and a bar filled to `percent`.
+    Gauge { label: Vec<u8>, percent: u8 },
+    /// A table's cells, each at its own x; `head` draws them as column heads, `marked` in the
+    /// player's own row's font.
+    Cells {
+        cells: Vec<PageCell>,
+        head: bool,
+        marked: bool,
+    },
+}
+
+/// A colour a table column asks for in place of the row's.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Tint {
+    Row,
+    Own,
+    Grey,
+}
+
+/// A table cell, placed at its x.
+pub enum PageCell {
+    /// A text at its x, in the row's font or (`tint`) in the colour its column asks for.
+    Text(Vec<u8>, i32, Tint),
+    /// A flag or a car's picture: the number of the sprite (see `best_scores`).
+    Sprite(u32, i32),
+}
+
+/// A nationality's flag sprite and a car's, as the game's tables draw them.
+pub fn flag_sprite(nation: u32) -> u32 {
+    crate::screens::best_scores::flag_glyph(nation)
+}
+
+pub fn car_sprite(car: u32) -> u32 {
+    crate::screens::best_scores::car_glyph(car)
+}
+
+/// The cross's sprite; the tick is the next.
+const CROSS_SPRITE: u32 = 0x9E;
+
+/// How far below its row the tables' pictures lie.
+const PICTURE_DROP: i32 = 4;
+
+/// Where a gauge's bar starts and how long it is (the volume page's bar, in the values' column).
+pub const GAUGE_X: i32 = 0x1D1;
+pub const GAUGE_WIDTH: i32 = 0x76;
+/// Where a table's columns end at the right and the space kept between them.
+pub const TABLE_RIGHT: i32 = 0x2F0;
+pub const TABLE_GAP: i32 = 12;
+
+/// A program's page's lines, row `n` at the advanced page's row `n`.
+pub fn program_page_lines<S: Screen<Font = Font, Work = Work>>(
+    s: &mut S,
+    lines: &[PageLine],
+) -> Result<Drawn, S::Error> {
+    let mut last = Drawn::default();
+    for (row, line) in lines.iter().enumerate() {
+        let y = 0xBE + 0x1B * row as i32;
+        match line {
+            PageLine::Split {
+                left,
+                right,
+                grey,
+                marked,
+                tick,
+            } => {
+                let (font, left_x, right_x) = match (grey, marked) {
+                    (Some((l, r)), _) => (Font::Grey, SPLIT_LEFT_X + l, 0x1D1 + r),
+                    (None, true) => (Font::Marked, SPLIT_LEFT_X, 0x1D1),
+                    (None, false) => (Font::Value, SPLIT_LEFT_X, 0x1D1),
+                };
+                last = s.line(font, left, left_x, y)?;
+                match tick {
+                    Some(on) => s.sprite(CROSS_SPRITE + u32::from(*on), 0x1D1, y + PICTURE_DROP)?,
+                    None => last = s.line(font, right, right_x, y)?,
+                }
+            }
+            PageLine::Slider {
+                label,
+                number,
+                percent,
+                grey,
+                marked,
+            } => {
+                let font = match (grey, marked) {
+                    (Some(_), _) => Font::Grey,
+                    (None, true) => Font::Marked,
+                    (None, false) => Font::Value,
+                };
+                let (left_shift, number_shift) = grey.unwrap_or((0, 0));
+                s.line(font, label, SPLIT_LEFT_X + left_shift, y)?;
+                s.sprite(0x19, SLIDER_X + 1, y + SLIDER_DY)?;
+                s.bar(Bar {
+                    x: SLIDER_X,
+                    y: y + SLIDER_DY,
+                    width: 0x76,
+                    fill_glyph: 0x18,
+                    end_glyph: 0x87,
+                    percent: i32::from(*percent),
+                })?;
+                last = s.line(font, number, SLIDER_X + 0x76 + SLIDER_GAP + number_shift, y)?;
+            }
+            PageLine::Heading(text, width) => {
+                // The font centres its text on the x it is given.
+                last = s.line(Font::Title, text, SPLIT_LEFT_X + width / 2, y)?;
+            }
+            PageLine::Gauge { label, percent } => {
+                s.line(Font::Value, label, SPLIT_LEFT_X, y)?;
+                s.sprite(0x19, GAUGE_X + 1, y + 0x0C)?;
+                s.bar(Bar {
+                    x: GAUGE_X,
+                    y: y + 0x0C,
+                    width: GAUGE_WIDTH,
+                    fill_glyph: 0x18,
+                    end_glyph: 0x87,
+                    percent: i32::from(*percent),
+                })?;
+                last = Drawn { y, too_wide: false };
+            }
+            PageLine::Cells {
+                cells,
+                head,
+                marked,
+            } => {
+                let font = match (head, marked) {
+                    (true, _) => Font::Small,
+                    (_, true) => Font::Marked,
+                    _ => Font::Cell,
+                };
+                for cell in cells {
+                    match cell {
+                        PageCell::Text(text, x, tint) => {
+                            let font = match (tint, head) {
+                                (Tint::Own, false) => Font::Marked,
+                                (Tint::Grey, false) => Font::Grey,
+                                _ => font,
+                            };
+                            last = s.line(font, text, *x, y)?;
+                        }
+                        PageCell::Sprite(glyph, x) => s.sprite(*glyph, *x, y + PICTURE_DROP)?,
+                    }
+                }
+            }
+        }
+    }
+    Ok(last)
+}
+
+/// Where a slider's bar starts in a row (the value column), how long it is and how far under the
+/// row's text line it sits; the bar is the volume page's, so it looks as the game's own sliders do.
 const SLIDER_X: i32 = 0x1D1;
 const SLIDER_DY: i32 = 0x02;
 /// The gap between the bar and the number beside it.
 const SLIDER_GAP: i32 = 0x0C;
 
-/// The bars of the split rows that are sliders: for each row `Some((min, max, value))` draws the
-/// volume page's bar background and bar filled to the value's place in its range, with the value as
-/// a number beside it.
-pub fn advanced_sliders<S: Screen<Font = Font, Work = Work>>(
-    s: &mut S,
-    rows: &[Option<(i32, i32, i32)>],
-) -> Result<(), S::Error> {
-    for (row, slider) in rows.iter().enumerate() {
-        let Some(&(min, max, value)) = slider.as_ref() else {
-            continue;
-        };
-        let y = 0xBE + 0x1B * row as i32;
-        let span = i64::from(max) - i64::from(min);
-        let percent = if span <= 0 {
-            0
-        } else {
-            ((i64::from(value) - i64::from(min)) * 100 / span).clamp(0, 100) as i32
-        };
-        s.sprite(0x19, SLIDER_X + 1, y + SLIDER_DY)?;
-        s.bar(Bar {
-            x: SLIDER_X,
-            y: y + SLIDER_DY,
-            width: 0x76,
-            fill_glyph: 0x18,
-            end_glyph: 0x87,
-            percent,
-        })?;
-        s.line(
-            Font::Value,
-            value.to_string().as_bytes(),
-            SLIDER_X + 0x76 + SLIDER_GAP,
-            y,
-        )?;
+/// A slider's fill: `value`'s place between `min` and `max` as a whole percent.
+pub fn slider_percent(min: i32, max: i32, value: i32) -> u8 {
+    let span = i64::from(max) - i64::from(min);
+    if span <= 0 {
+        return 0;
     }
-    Ok(())
+    ((i64::from(value) - i64::from(min)) * 100 / span).clamp(0, 100) as u8
 }
 
 /// The advanced page's notes (mods: why one was refused, what the keys do): `lines` (no NUL) in
@@ -234,6 +386,136 @@ pub fn page_head<S: Screen<Font = Font, Work = Work>>(
 ) -> Result<Drawn, S::Error> {
     s.line(Font::Head, title.0, title.1, PAGE_TITLE_Y)?;
     s.line(Font::Small, by.0, by.1, PAGE_MOD_Y)
+}
+
+/// Where a program's page puts a yes or no question (it takes the rows' place): the question in
+/// the title font in the middle of the screen, as the game's own questions are, and the answer
+/// chosen on the caption button.
+pub const QUESTION_CENTRE: i32 = 0x197;
+pub const QUESTION_Y: i32 = 0x122;
+
+/// The caption button of the game's own screens (the highlighted entry's caption, the answer of a
+/// question, the page numbers of a table): centred on x `CAPTION_CENTRE`, its left end (with the
+/// left arrow), whole middle pieces, a last one overlapping them, its right end.
+pub const CAPTION_CENTRE: i32 = 0x197;
+pub const CAPTION_BUTTON_Y: i32 = 0x1FE;
+pub const CAPTION_TEXT_Y: i32 = 0x1FB;
+/// Where the caption's text is drawn from: the caption fonts centre their text on it.
+pub const CAPTION_TEXT_X: i32 = 0x195;
+const CAPTION_LEFT_END: u32 = 0x0F;
+const CAPTION_MIDDLE: u32 = 0x0B;
+const CAPTION_RIGHT_END: u32 = 0x10;
+/// The width an end piece takes, a middle piece, and the room the caption's text keeps beyond its
+/// measured width.
+const CAPTION_END_WIDTH: i32 = 0x22;
+const CAPTION_MIDDLE_WIDTH: i32 = 32;
+const CAPTION_PADDING: i32 = 12;
+
+/// The caption button's pieces for a text `text_width` wide: the x of the left end, of each middle
+/// piece and of the right end.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CaptionButton {
+    pub left: i32,
+    pub middles: Vec<i32>,
+    pub right: i32,
+}
+
+pub fn caption_button(text_width: i32) -> CaptionButton {
+    let width = text_width.max(0) + CAPTION_PADDING;
+    let left = CAPTION_CENTRE - (width / 2 + CAPTION_END_WIDTH);
+    let mut x = left + CAPTION_END_WIDTH;
+    let (wholes, rest) = (
+        (width / CAPTION_MIDDLE_WIDTH).max(1),
+        width % CAPTION_MIDDLE_WIDTH,
+    );
+    let mut middles = Vec::new();
+    for _ in 0..wholes {
+        middles.push(x);
+        x += CAPTION_MIDDLE_WIDTH;
+    }
+    if rest != 0 && width >= CAPTION_MIDDLE_WIDTH {
+        // The last piece is put so that it ends where the button does.
+        x = x - CAPTION_MIDDLE_WIDTH + rest;
+        middles.push(x);
+        x += CAPTION_MIDDLE_WIDTH;
+    }
+    CaptionButton {
+        left,
+        middles,
+        right: x,
+    }
+}
+
+/// The caption button with `text` (`text_width` wide, measured in the measuring font) on it, its
+/// colour pulsing with the time since the last key (`since_key`).
+pub fn caption_button_with<S: Screen<Font = Font, Work = Work>>(
+    s: &mut S,
+    text: &[u8],
+    text_width: i32,
+    since_key: u32,
+) -> Result<Drawn, S::Error> {
+    let button = caption_button(text_width);
+    s.sprite(CAPTION_LEFT_END, button.left, CAPTION_BUTTON_Y)?;
+    for x in &button.middles {
+        s.sprite(CAPTION_MIDDLE, *x, CAPTION_BUTTON_Y)?;
+    }
+    s.sprite(CAPTION_RIGHT_END, button.right, CAPTION_BUTTON_Y)?;
+    s.blend(since_key, Font::CaptionA, Font::CaptionB)?;
+    s.line(Font::Caption, text, CAPTION_TEXT_X, CAPTION_TEXT_Y)
+}
+
+/// The question's text and the x it starts at, and the text of the answer chosen with its width.
+pub struct PageQuestion<'a> {
+    pub question: (&'a [u8], i32),
+    pub answer: (&'a [u8], i32),
+    /// The time since the last key.
+    pub since_key: u32,
+}
+
+/// Where the question starts, given its width: centred.
+pub fn question_place(question: i32) -> i32 {
+    QUESTION_CENTRE - question / 2
+}
+
+/// A program's page asking a yes or no question.
+pub fn program_page_question<S: Screen<Font = Font, Work = Work>>(
+    s: &mut S,
+    q: &PageQuestion<'_>,
+) -> Result<Drawn, S::Error> {
+    s.line(Font::Question, q.question.0, q.question.1, QUESTION_Y)?;
+    caption_button_with(s, q.answer.0, q.answer.1, q.since_key)
+}
+
+/// Where a page's picture lies: its rows' lines start at y `PICTURE_TOP` and come every
+/// `PICTURE_ROW`; the picture is fitted into the rows' height (less a margin) and at most
+/// `PICTURE_MAX_WIDTH` wide, in its own proportions, at the left.
+pub const PICTURE_TOP: i32 = 0xBE - 2;
+pub const PICTURE_ROW: i32 = 0x1B;
+pub const PICTURE_MAX_WIDTH: i32 = 0x140;
+const PICTURE_MARGIN: i32 = 4;
+
+/// A picture's box: its x and y and its width and height, for a picture of `size` (width,
+/// height) laid over `rows` rows from row `slot`; none for a picture with no size or no rows.
+pub fn picture_box(slot: usize, rows: usize, size: (usize, usize)) -> Option<(i32, i32, i32, i32)> {
+    let (width, height) = (i64::try_from(size.0).ok()?, i64::try_from(size.1).ok()?);
+    let room_height =
+        i64::from(PICTURE_ROW) * i64::try_from(rows).ok()? - i64::from(PICTURE_MARGIN);
+    let room_width = i64::from(PICTURE_MAX_WIDTH);
+    if width == 0 || height == 0 || room_height <= 0 {
+        return None;
+    }
+    // The scale that fits both ways, as a fraction: the smaller of the two.
+    let (w, h) = if room_width * height <= room_height * width {
+        (room_width, (height * room_width / width).max(1))
+    } else {
+        ((width * room_height / height).max(1), room_height)
+    };
+    Some((
+        SPLIT_LEFT_X,
+        PICTURE_TOP + PICTURE_ROW * i32::try_from(slot).ok()?,
+        i32::try_from(w).ok()?,
+        i32::try_from(h).ok()?,
+    ))
 }
 
 /// The visual preferences page: nine names from y 0xC8 every 0x1D. Returns the last name's
@@ -409,11 +691,77 @@ mod tests {
     #[test]
     fn a_slider_row_has_its_bar_at_the_value_and_its_number() {
         let mut s = Record::default();
-        advanced_sliders(&mut s, &[None, Some((0, 100, 70)), Some((0, 4, 1))]).unwrap();
+        let line = |percent| PageLine::Slider {
+            label: b"a".to_vec(),
+            number: b"1".to_vec(),
+            percent,
+            grey: None,
+            marked: false,
+        };
+        let gap = PageLine::Gauge {
+            label: Vec::new(),
+            percent: 0,
+        };
+        program_page_lines(
+            &mut s,
+            &[
+                gap,
+                line(slider_percent(0, 100, 70)),
+                line(slider_percent(0, 4, 1)),
+            ],
+        )
+        .unwrap();
         // Rows 1 and 2 are 0x1B lines apart from 0xBE; the bar sits a little under the line.
         assert!(s.0.contains(&"bar 219 70".to_string()));
         assert!(s.0.contains(&"bar 246 25".to_string()));
         assert!(!s.0.iter().any(|l| l.starts_with("bar 190 ")));
+    }
+
+    #[test]
+    fn a_picture_is_fitted_into_its_rows_in_its_proportions() {
+        // 640 x 480 over 6 rows: the height (158) decides.
+        let (x, y, w, h) = picture_box(2, 6, (640, 480)).unwrap();
+        assert_eq!((x, y), (SPLIT_LEFT_X, PICTURE_TOP + 2 * PICTURE_ROW));
+        assert_eq!(h, 6 * PICTURE_ROW - 4);
+        assert_eq!(w, 640 * h / 480);
+        // A wide picture over many rows: the width decides.
+        let (_, _, w, h) = picture_box(0, 8, (1000, 100)).unwrap();
+        assert_eq!((w, h), (PICTURE_MAX_WIDTH, 32));
+        assert!(picture_box(0, 4, (0, 10)).is_none() && picture_box(0, 0, (10, 10)).is_none());
+        // Never past the box, however small the picture.
+        let (_, _, w, h) = picture_box(0, 3, (1, 1)).unwrap();
+        assert!(w <= PICTURE_MAX_WIDTH && h <= 3 * PICTURE_ROW);
+    }
+
+    #[test]
+    fn a_question_is_centred() {
+        assert_eq!(question_place(200), QUESTION_CENTRE - 100);
+    }
+
+    #[test]
+    fn the_caption_button_is_centred_on_its_text() {
+        // Narrow text: one middle piece; the ends beside it.
+        let narrow = caption_button(10);
+        assert_eq!(narrow.middles.len(), 1);
+        assert_eq!(
+            narrow.right,
+            narrow.left + CAPTION_END_WIDTH + CAPTION_MIDDLE_WIDTH
+        );
+        for width in [0, 1, 20, 31, 32, 33, 64, 100, 200] {
+            let button = caption_button(width);
+            let inside = width + CAPTION_PADDING;
+            // The pieces run without a gap from the left end to the right end, which stands
+            // where the room for the text ends (at least one middle piece wide).
+            assert_eq!(
+                button.left,
+                CAPTION_CENTRE - (inside / 2 + CAPTION_END_WIDTH)
+            );
+            assert_eq!(
+                button.right,
+                button.left + CAPTION_END_WIDTH + inside.max(CAPTION_MIDDLE_WIDTH),
+                "{width}"
+            );
+        }
     }
 
     #[test]

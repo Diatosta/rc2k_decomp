@@ -3,12 +3,17 @@
 
 use super::text::check_text;
 use super::{block_problem, malformed, open_block, open_record, read_record, too_many};
+use crate::content::registry::MOD_STAGE_FIRST;
 use crate::programs::Refusal;
 use rc2k_program::limits::{
     MAX_CHOICE_OPTIONS, MAX_INTERFACE_OUTPUT_BYTES, MAX_LABEL_CHARS, MAX_LIST_ITEMS,
     MAX_PAGE_TEXT_BYTES, MAX_PAGE_WIDGETS,
 };
-use rc2k_program::page::{MAX_NUMBER_DECIMALS, Page, Widget};
+use rc2k_program::page::{
+    Column, ColumnKind, MAX_CAR_PICTURE, MAX_COLUMN_WEIGHT, MAX_ENTRY_CHARS, MAX_FLAG,
+    MAX_NUMBER_DECIMALS, MAX_PICTURE_ROWS, MAX_PICTURES, MAX_SLIDE_CAR, MAX_SLIDE_NUMBER,
+    MAX_TABLE_COLUMNS, MIN_PICTURE_ROWS, Page, PictureSource, TableRow, Widget,
+};
 use rc2k_program::tags::interface as tag;
 use std::collections::HashSet;
 
@@ -57,7 +62,54 @@ pub fn decode_page(bytes: &[u8]) -> Result<Page, Refusal> {
         check_widget(&widget, &mut budget, &mut tokens, &mut items, &mut dividers)?;
         widgets.push(widget);
     }
+    check_states(&widgets)?;
+    let pictures = widgets
+        .iter()
+        .filter(|w| matches!(w, Widget::Picture { .. }))
+        .count();
+    if pictures > MAX_PICTURES {
+        return Err(Refusal::new(format!(
+            "has {pictures} pictures, more than the {MAX_PICTURES} allowed"
+        )));
+    }
     Ok(Page { title, widgets })
+}
+
+/// Every `State` names a token some widget, list item or table row has, and each token has one.
+fn check_states(widgets: &[Widget]) -> Result<(), Refusal> {
+    let mut known = HashSet::new();
+    for widget in widgets {
+        match widget {
+            Widget::Choice { token, .. }
+            | Widget::Toggle { token, .. }
+            | Widget::Number { token, .. }
+            | Widget::Slider { token, .. }
+            | Widget::Entry { token, .. }
+            | Widget::Ask { token, .. }
+            | Widget::Button { token, .. } => {
+                known.insert(*token);
+            }
+            Widget::List(items) => known.extend(items.iter().map(|i| i.token)),
+            Widget::Table { rows, .. } => known.extend(rows.iter().map(|r| r.token)),
+            _ => {}
+        }
+    }
+    let mut stated = HashSet::new();
+    for widget in widgets {
+        if let Widget::State { token, .. } = widget {
+            if *token == 0 || !known.contains(token) {
+                return Err(Refusal::new(format!(
+                    "has a state for the token {token}, which no row has"
+                )));
+            }
+            if !stated.insert(*token) {
+                return Err(Refusal::new(format!(
+                    "has two states for the token {token}"
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn check_widget(
@@ -163,6 +215,38 @@ fn check_widget(
                 )));
             }
         }
+        Widget::Entry {
+            token: t,
+            label,
+            text,
+            max,
+        } => {
+            token(*t)?;
+            budget.label("entry label", label, false)?;
+            budget.label("entry text", text, true)?;
+            if *max == 0 || *max > MAX_ENTRY_CHARS || text.chars().count() > usize::from(*max) {
+                return Err(Refusal::new(format!(
+                    "has an entry of at most {max} characters (1 to {MAX_ENTRY_CHARS}) holding more or fewer than it may"
+                )));
+            }
+        }
+        Widget::Ask {
+            token: t,
+            label,
+            question,
+        } => {
+            token(*t)?;
+            budget.label("ask label", label, false)?;
+            budget.label("question", question, false)?;
+        }
+        Widget::Picture { source, rows } => {
+            if !(MIN_PICTURE_ROWS..=MAX_PICTURE_ROWS).contains(rows) {
+                return Err(Refusal::new(format!(
+                    "has a picture over {rows} rows ({MIN_PICTURE_ROWS} to {MAX_PICTURE_ROWS})"
+                )));
+            }
+            check_picture(source)?;
+        }
         Widget::Divider => {
             if *dividers > 0 {
                 return Err(Refusal::new("has two dividers".to_owned()));
@@ -176,6 +260,113 @@ fn check_widget(
         Widget::Fact { label, value } => {
             budget.label("fact label", label, false)?;
             budget.label("fact value", value, true)?;
+        }
+        Widget::Heading(text) => budget.label("heading", text, false)?,
+        Widget::Gauge { label, value, max } => {
+            budget.label("gauge label", label, false)?;
+            if *max <= 0 || !(0..=*max).contains(value) {
+                return Err(Refusal::new(format!(
+                    "has a gauge at {value} outside 0 to its maximum {max}"
+                )));
+            }
+        }
+        Widget::Table { columns, rows } => check_table(columns, rows, budget, items)?,
+        Widget::State { help, .. } => budget.label("help", help, true)?,
+    }
+    Ok(())
+}
+
+/// A picture's source: a PNG of the mod's own `programs/` folder under a path the overlay takes,
+/// or a car and a picture number the slideshow has.
+/// The most mod stages a page may name a picture of.
+const MOST_MOD_STAGES: u32 = 10_000;
+
+fn check_picture(source: &PictureSource) -> Result<(), Refusal> {
+    match source {
+        PictureSource::Own(file) => {
+            let lower = file.to_ascii_lowercase();
+            if !lower.starts_with("programs/")
+                || !lower.ends_with(".png")
+                || crate::mods::overlay::key(file.as_bytes()).is_none()
+            {
+                return Err(Refusal::new(format!(
+                    "has a picture \"{file}\", which is not a .png file of its programs/ folder"
+                )));
+            }
+        }
+        PictureSource::Stage { place, .. } => {
+            let mods = MOD_STAGE_FIRST..MOD_STAGE_FIRST + MOST_MOD_STAGES;
+            if crate::mods::rally::track_of_course(*place).is_none() && !mods.contains(place) {
+                return Err(Refusal::new(format!(
+                    "has a picture of stage {place}, which is no stage of the game and no mod's stage (the game's by course number, a mod's from {MOD_STAGE_FIRST})"
+                )));
+            }
+        }
+        PictureSource::Slide { car, number } => {
+            if *car > MAX_SLIDE_CAR || !(1..=MAX_SLIDE_NUMBER).contains(number) {
+                return Err(Refusal::new(format!(
+                    "has a slideshow picture of car {car}, number {number} (cars 0 to {MAX_SLIDE_CAR}, numbers 1 to {MAX_SLIDE_NUMBER})"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A table: 1 to `MAX_TABLE_COLUMNS` columns with sane weights, every row with as many cells as
+/// there are columns, row tokens (0 for none) not repeated; its rows count as list items.
+fn check_table(
+    columns: &[Column],
+    rows: &[TableRow],
+    budget: &mut TextBudget,
+    items: &mut usize,
+) -> Result<(), Refusal> {
+    if columns.is_empty() || columns.len() > MAX_TABLE_COLUMNS {
+        return Err(Refusal::new(format!(
+            "has a table of {} columns (1 to {MAX_TABLE_COLUMNS})",
+            columns.len()
+        )));
+    }
+    for column in columns {
+        budget.label("table head", &column.head, true)?;
+        if column.weight == 0 || column.weight > MAX_COLUMN_WEIGHT {
+            return Err(Refusal::new(format!(
+                "has a table column of weight {} (1 to {MAX_COLUMN_WEIGHT})",
+                column.weight
+            )));
+        }
+    }
+    let mut picked = HashSet::new();
+    for row in rows {
+        *items += 1;
+        if *items > MAX_LIST_ITEMS {
+            return Err(too_many("list items", MAX_LIST_ITEMS));
+        }
+        if row.cells.len() != columns.len() {
+            return Err(Refusal::new(format!(
+                "has a table row of {} cells under {} columns",
+                row.cells.len(),
+                columns.len()
+            )));
+        }
+        for (cell, column) in row.cells.iter().zip(columns) {
+            budget.label("table cell", cell, true)?;
+            let last = match column.kind {
+                ColumnKind::Text => continue,
+                ColumnKind::Flag => MAX_FLAG,
+                ColumnKind::Car => MAX_CAR_PICTURE,
+            };
+            if !cell.parse::<u32>().is_ok_and(|n| n <= last) {
+                return Err(Refusal::new(format!(
+                    "has the table cell {cell:?} where a number 0 to {last} is needed"
+                )));
+            }
+        }
+        if row.token != 0 && !picked.insert(row.token) {
+            return Err(Refusal::new(format!(
+                "gives two table rows the token {}",
+                row.token
+            )));
         }
     }
     Ok(())
@@ -389,5 +580,194 @@ mod tests {
         page(vec![]).write(&mut block).unwrap();
         block.record(tag::OUT_ACTION, &[1, 0, 0]).unwrap();
         assert!(decode_page(&block.finish()).is_err());
+    }
+
+    fn table(rows: Vec<TableRow>) -> Widget {
+        Widget::Table {
+            columns: vec![
+                Column {
+                    kind: ColumnKind::Text,
+                    head: "Name".into(),
+                    weight: 3,
+                    right: false,
+                    colour: Default::default(),
+                },
+                Column {
+                    kind: ColumnKind::Text,
+                    head: "Time".into(),
+                    weight: 1,
+                    right: true,
+                    colour: Default::default(),
+                },
+            ],
+            rows,
+        }
+    }
+
+    fn row(token: u32) -> TableRow {
+        TableRow {
+            cells: vec!["Mika".into(), "1:02.3".into()],
+            highlight: token == 7,
+            token,
+        }
+    }
+
+    #[test]
+    fn heading_gauge_and_table_round_trip() {
+        let page = page(vec![
+            Widget::Heading("Standings".into()),
+            Widget::Gauge {
+                label: "Damage".into(),
+                value: 30,
+                max: 120,
+            },
+            table(vec![row(0), row(7)]),
+        ]);
+        assert_eq!(decode_page(&bytes(&page)).unwrap(), page);
+    }
+
+    #[test]
+    fn bad_gauges_and_tables_are_refused() {
+        let gauge = |value, max| {
+            page(vec![Widget::Gauge {
+                label: "g".into(),
+                value,
+                max,
+            }])
+        };
+        assert!(decode_page(&bytes(&gauge(5, 0))).is_err());
+        assert!(decode_page(&bytes(&gauge(-1, 10))).is_err());
+        assert!(decode_page(&bytes(&gauge(11, 10))).is_err());
+        assert!(decode_page(&bytes(&page(vec![table(vec![row(3), row(3)])]))).is_err());
+        let mut short = row(0);
+        short.cells.pop();
+        assert!(decode_page(&bytes(&page(vec![table(vec![short])]))).is_err());
+        let Widget::Table { mut columns, rows } = table(vec![]) else {
+            unreachable!()
+        };
+        columns[0].weight = 0;
+        assert!(decode_page(&bytes(&page(vec![Widget::Table { columns, rows }]))).is_err());
+        let none = Widget::Table {
+            columns: vec![],
+            rows: vec![],
+        };
+        assert!(decode_page(&bytes(&page(vec![none]))).is_err());
+    }
+
+    #[test]
+    fn table_rows_count_as_list_items() {
+        let many: Vec<TableRow> = (0..=MAX_LIST_ITEMS as u32).map(|n| row(n + 1000)).collect();
+        assert!(decode_page(&bytes(&page(vec![table(many)]))).is_err());
+    }
+
+    #[test]
+    fn a_picture_is_a_file_of_the_mods_programs_folder_or_a_slide_over_a_few_rows() {
+        let picture = |source, rows| Widget::Picture { source, rows };
+        let own = |file: &str| PictureSource::Own(file.into());
+        let ok = |w| decode_page(&bytes(&page(vec![w]))).is_ok();
+        assert!(ok(picture(own("programs/car.png"), 5)));
+        assert!(ok(picture(PictureSource::Slide { car: 23, number: 1 }, 2)));
+        assert!(!ok(picture(own("programs/car.png"), 1)));
+        assert!(!ok(picture(own("programs/car.png"), 9)));
+        for bad in [
+            "car.png",
+            "programs/car.jpg",
+            "../programs/car.png",
+            "programs/../x.png",
+            "/programs/a.png",
+            "files/g/slides/a.png",
+        ] {
+            assert!(!ok(picture(own(bad), 4)), "{bad}");
+        }
+        assert!(!ok(picture(PictureSource::Slide { car: 24, number: 1 }, 4)));
+        assert!(!ok(picture(PictureSource::Slide { car: 0, number: 0 }, 4)));
+        let stage = |place| PictureSource::Stage {
+            place,
+            country: false,
+        };
+        assert!(ok(picture(stage(41), 4)));
+        assert!(ok(picture(stage(1000), 4)));
+        assert!(!ok(picture(stage(40), 4)));
+        assert!(!ok(picture(stage(999), 4)));
+        // Three pictures are one too many.
+        let three = vec![picture(own("programs/a.png"), 3); 3];
+        assert!(decode_page(&bytes(&page(three))).is_err());
+        let two = vec![picture(own("programs/a.png"), 3); 2];
+        assert!(decode_page(&bytes(&page(two))).is_ok());
+    }
+
+    #[test]
+    fn an_ask_has_a_question_and_a_token_of_its_own() {
+        let ask = |question: &str, token| Widget::Ask {
+            token,
+            label: "Reset".into(),
+            question: question.into(),
+        };
+        assert!(decode_page(&bytes(&page(vec![ask("Sure?", 1)]))).is_ok());
+        assert!(decode_page(&bytes(&page(vec![ask("", 1)]))).is_err());
+        assert!(decode_page(&bytes(&page(vec![ask("Sure?", 1), ask("Again?", 1)]))).is_err());
+    }
+
+    #[test]
+    fn an_entry_holds_no_more_than_it_may_and_has_a_token_of_its_own() {
+        let entry = |text: &str, max| Widget::Entry {
+            token: 1,
+            label: "Name".into(),
+            text: text.into(),
+            max,
+        };
+        assert!(decode_page(&bytes(&page(vec![entry("Ana", 3)]))).is_ok());
+        assert!(decode_page(&bytes(&page(vec![entry("Anas", 3)]))).is_err());
+        assert!(decode_page(&bytes(&page(vec![entry("", 0)]))).is_err());
+        assert!(decode_page(&bytes(&page(vec![entry("", MAX_ENTRY_CHARS + 1)]))).is_err());
+        let two = vec![entry("a", 3), entry("b", 3)];
+        assert!(decode_page(&bytes(&page(two))).is_err());
+    }
+
+    #[test]
+    fn picture_columns_hold_numbers_the_game_has() {
+        let table = |kind, cell: &str| Widget::Table {
+            columns: vec![Column {
+                kind,
+                head: String::new(),
+                weight: 1,
+                right: false,
+                colour: Default::default(),
+            }],
+            rows: vec![TableRow {
+                cells: vec![cell.into()],
+                highlight: false,
+                token: 0,
+            }],
+        };
+        let ok = |kind, cell: &str| decode_page(&bytes(&page(vec![table(kind, cell)]))).is_ok();
+        assert!(ok(ColumnKind::Flag, "39"));
+        assert!(!ok(ColumnKind::Flag, "40"));
+        assert!(ok(ColumnKind::Car, "33"));
+        assert!(!ok(ColumnKind::Car, "34"));
+        assert!(!ok(ColumnKind::Car, "Ford"));
+        assert!(!ok(ColumnKind::Flag, "-1"));
+        assert!(ok(ColumnKind::Text, "Ford"));
+    }
+
+    #[test]
+    fn states_name_rows_that_exist_once() {
+        let state = |token| Widget::State {
+            token,
+            enabled: false,
+            highlight: true,
+            tick: false,
+            help: "h".into(),
+        };
+        let button = Widget::Button {
+            token: 4,
+            label: "b".into(),
+        };
+        let ok = |widgets| decode_page(&bytes(&page(widgets))).is_ok();
+        assert!(ok(vec![button.clone(), state(4)]));
+        assert!(ok(vec![state(7), table(vec![row(7)])]));
+        assert!(!ok(vec![button.clone(), state(5)]));
+        assert!(!ok(vec![button.clone(), state(4), state(4)]));
+        assert!(!ok(vec![table(vec![row(0)]), state(0)]));
     }
 }
