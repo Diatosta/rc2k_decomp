@@ -1026,7 +1026,6 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         last_click: [f32::NEG_INFINITY; 2],
         quit_after: false,
         course_revision: 0,
-        format_cache: super::format_ui::Cache::default(),
         mod_overlays: super::mod_overlays::ModOverlays::default(),
         modes: super::mode::ModState::default(),
         program: None,

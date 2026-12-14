@@ -616,8 +616,6 @@ pub struct Editor {
     /// How many times the course the editor holds changed since it was opened (an edit, an undo, a
     /// move in a drag): what a mod's overlay drawing is good for is counted by it.
     pub course_revision: u32,
-    /// What the Format line says needs the extended course format (worked out on change).
-    pub(super) format_cache: super::format_ui::Cache,
     /// The overlays the mods' editor modes offer.
     pub mod_overlays: super::mod_overlays::ModOverlays,
     /// The modes the mods offer, and the one that is open with its document.
