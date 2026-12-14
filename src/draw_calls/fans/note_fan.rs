@@ -92,7 +92,6 @@ fn note_fan(part: &PartScratch, vertices: &[crate::render::rasteriser::Vertex]) 
     });
 }
 
-#[cfg(debug_ui)]
 /// A fan of the program's own drawn with the picture `texture` (`texture_store::levels::make_picture_level`)
 /// and the render states `part` has now with `changes` set over them: the states the game's own
 /// drawing goes on with are left as they were.

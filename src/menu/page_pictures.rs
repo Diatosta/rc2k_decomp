@@ -12,8 +12,9 @@ use std::sync::{Arc, Mutex};
 /// The most bytes a picture file may have, and the most pixels along a side.
 const MOST_BYTES: u64 = 8 << 20;
 const MOST_SIDE: u32 = 2048;
-/// The most pictures kept for a page that is open (it holds two; pages opened by turns add more).
-const MOST_KEPT: usize = 8;
+/// The most pictures kept for a page that is open (it holds two pictures or carousels, a carousel
+/// has up to twelve items; pages opened by turns add more).
+const MOST_KEPT: usize = 16;
 
 /// A picture on the screen shown: where it comes from, the row it starts at and the rows it covers.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,8 +36,17 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 /// What a page that is opened afresh reads again (a mod's file may have changed).
 pub fn forget() {
+    super::page_ring::forget();
     lock(&READ).clear();
     *lock(&LAID) = (Vec::new(), Vec::new());
+}
+
+/// The picture `source` of mod `mod_id` as `read` kept it.
+pub fn kept(mod_id: &str, source: &PictureSource) -> Option<Arc<BigPicture>> {
+    lock(&READ)
+        .iter()
+        .find(|(m, s, _)| m == mod_id && s == source)
+        .map(|(_, _, picture)| picture.clone())
 }
 
 /// Reads and decodes the picture `source` of mod `mod_id`, and keeps it. Refused, in words: no

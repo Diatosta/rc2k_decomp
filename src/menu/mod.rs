@@ -183,6 +183,7 @@ mod overall_stage_results_loop;
 pub(crate) mod own_settings;
 pub(crate) mod owner;
 pub(crate) mod page_pictures;
+pub(crate) mod page_ring;
 pub(crate) mod pages_store;
 mod picture_frame;
 mod play_films;

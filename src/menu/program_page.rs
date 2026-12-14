@@ -172,6 +172,7 @@ pub(super) fn resume(aside: SetAside) {
 
 /// The screen is left: no page stays open for the next screen's keys.
 pub(super) fn close() {
+    super::page_ring::forget();
     *open_page() = None;
     pages::forget_asked();
 }
@@ -184,13 +185,17 @@ fn placed_pictures(open: &Open) -> Vec<super::page_pictures::Placed> {
         .iter()
         .enumerate()
         .filter_map(|(slot, row)| match &row.look {
-            rc2k_core::programs::interface::page_rows::Look::Picture { source, rows, .. } => {
-                Some(super::page_pictures::Placed {
-                    source: source.clone(),
-                    slot,
-                    rows: usize::from(*rows).min(shown.len() - slot),
-                })
-            }
+            // A carousel's pictures turn on the ring the scene draws, not on the background.
+            rc2k_core::programs::interface::page_rows::Look::Picture {
+                source,
+                rows,
+                ring: None,
+                ..
+            } => Some(super::page_pictures::Placed {
+                source: source.clone(),
+                slot,
+                rows: usize::from(*rows).min(shown.len() - slot),
+            }),
             _ => None,
         })
         .collect()
@@ -242,16 +247,17 @@ fn rebuild(o: Owners<'static>, open: &mut Open) -> bool {
     };
     // A picture the page names is read now: one that cannot be stops the program with the reason.
     for widget in &page.widgets {
-        // A carousel's chosen item's picture is the one laid.
-        let source = match widget {
-            rc2k_program::page::Widget::Picture { source, .. } => Some(source),
-            rc2k_program::page::Widget::Carousel {
-                items, selected, ..
-            } => items.get(*selected as usize).map(|item| &item.source),
-            _ => None,
+        // Every picture of a carousel turns on its ring.
+        let sources: Vec<&rc2k_program::page::PictureSource> = match widget {
+            rc2k_program::page::Widget::Picture { source, .. } => vec![source],
+            rc2k_program::page::Widget::Carousel { items, .. } => {
+                items.iter().map(|item| &item.source).collect()
+            }
+            _ => Vec::new(),
         };
-        if let Some(source) = source
-            && let Err(why) = super::page_pictures::read(&open.mod_id, source)
+        if let Some(why) = sources
+            .into_iter()
+            .find_map(|source| super::page_pictures::read(&open.mod_id, source).err())
         {
             log(&format!("{}: {why}", open.mod_id));
             crate::programs::session::refuse(&open.mod_id, &why);
@@ -338,7 +344,61 @@ pub(super) fn choose(o: Owners<'static>, slot: u8) -> Result<(), Refused> {
     if begin_typing(slot) || begin_asking(slot) {
         return Ok(());
     }
+    // Enter on a carousel steps it on, as the right key does.
+    turn_ring(o, slot, true);
     work(o, slot, Row::pick)
+}
+
+/// What the screen draws of a carousel on the page: its items and the one in front, and the rows
+/// of the screen it is over.
+pub struct RingView {
+    pub mod_id: String,
+    pub items: Vec<rc2k_program::page::PictureSource>,
+    pub selected: u32,
+    /// The screen's row the carousel starts at and the rows it covers.
+    pub slot: usize,
+    pub rows: usize,
+}
+
+/// The carousel of the screen shown, if the page has one.
+pub fn ring_view() -> Option<RingView> {
+    use rc2k_core::programs::interface::page_rows::Look;
+    let guard = open_page();
+    let open = guard.as_ref()?;
+    let shown = screen_of(open);
+    shown
+        .iter()
+        .enumerate()
+        .find_map(|(slot, row)| match &row.look {
+            Look::Picture {
+                rows,
+                ring: Some(ring),
+                ..
+            } => Some(RingView {
+                mod_id: open.mod_id.clone(),
+                items: ring.items.clone(),
+                selected: ring.selected,
+                slot,
+                rows: usize::from(*rows).min(shown.len() - slot),
+            }),
+            _ => None,
+        })
+}
+
+/// A key on the carousel row in `slot` turns the game's ring (`up`: the right key); the program is
+/// told the item's place as for any choice.
+fn turn_ring(o: Owners<'static>, slot: u8, up: bool) {
+    let is_ring = {
+        let guard = open_page();
+        guard.as_ref().is_some_and(|open| {
+            screen_of(open)
+                .get(usize::from(slot))
+                .is_some_and(|row| row.is_ring() && row.enabled)
+        })
+    };
+    if is_ring {
+        super::page_ring::turn(o.menus, up);
+    }
 }
 
 /// The left key (`up` false) or the right key on the row slot `slot`.
@@ -347,6 +407,7 @@ pub(super) fn step(o: Owners<'static>, slot: u8, up: bool) -> Result<(), Refused
     if turn_by_arrows(o, slot, up) {
         return Ok(());
     }
+    turn_ring(o, slot, up);
     work(o, slot, |row| row.step(up))
 }
 

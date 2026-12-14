@@ -273,6 +273,7 @@ pub struct DrawLists {
     pub player_axes_draw: DrawList,
     pub player_axis_draw: DrawList,
     pub advanced_draw: DrawList,
+    pub advanced_scene: DrawList,
 }
 
 impl DrawLists {
@@ -521,6 +522,7 @@ impl DrawLists {
             player_axes_draw: DrawList(301),
             player_axis_draw: DrawList(302),
             advanced_draw: DrawList(303),
+            advanced_scene: DrawList(304),
         }
     }
 }
