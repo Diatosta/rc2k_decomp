@@ -95,7 +95,7 @@ pub(super) fn claim_order(
     let nets: Vec<NetRoad> = preps
         .iter()
         .zip(lines)
-        .map(|(prep, line)| NetRoad::of(prep, line))
+        .map(|(prep, line)| NetRoad::of(prep, line, preps))
         .collect();
     let net = Network::new(&nets, overrides);
     let index = |id: u32| preps.iter().position(|p| p.id == id);
