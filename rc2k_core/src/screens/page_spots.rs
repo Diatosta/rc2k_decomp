@@ -214,7 +214,7 @@ fn clear_of_bands(quad: Quad) -> Vec<Quad> {
         .filter_map(|(from, to)| {
             let top = quad.y.max(from);
             let bottom = (quad.y + quad.h).min(to);
-            (top < bottom).then_some(Quad {
+            (top < bottom).then(|| Quad {
                 y: top,
                 h: bottom - top,
                 ..quad
