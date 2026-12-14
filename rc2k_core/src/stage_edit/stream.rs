@@ -19,7 +19,8 @@
 //!
 //! Where the line comes near a road line's road it must pass at the road's ford (`road_ford`): the
 //! road's water takes the stream's place there, and the channel stops short of the ford's banks at its
-//! full width, walled up. A road that has no ford at the crossing refuses the stream, naming the place.
+//! full width, walled up. Where a road has no ford (and no bridge) the stretch of the stream near it is
+//! left out, and a warning names the place.
 //!
 //! Everything is worked out with the four basic operations and the square root only, so the same
 //! line makes the same faces on every machine.
@@ -34,6 +35,7 @@ use super::road_ford::{BED_LIGHT, OPAQUE, WATER_LIGHT, smooth, water_look};
 use super::road_line::{FordSpan, TieRoad};
 use super::road_sections::RoadRun;
 use super::stream_bridge::{self, Bridge, Deck, Span};
+use super::trouble::{Cause, STRETCH, Warning, Where};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
@@ -506,27 +508,44 @@ pub fn build_stream(
             }
         }
     }
-    if let Some((i, &Meets::Road(n, way))) = states
-        .iter()
-        .enumerate()
-        .find(|(_, m)| matches!(m, Meets::Road(..)))
-    {
-        return Err(EditError::new(format!(
-            "{label} comes within {ROAD_MARGIN} m of {} at {}, {way:.0} m along it, where the road has no ford: make a ford there (the road line's point near it: Make a ford here){}, or move the stream",
-            roads[n].label,
-            say(frames[i].at),
-            if stream.bridge.is_some() {
-                " or lay the stream across the road to pass under it as a bridge"
-            } else {
-                ", or choose a bridge for the stream"
-            }
-        )));
+    // A stretch of the channel that reaches a road with no ford (and no bridge) is left out of the
+    // stream, as a ford's is; each such stretch is told with its place.
+    let mut i = 0;
+    while i < states.len() {
+        let Meets::Road(n, way) = states[i] else {
+            i += 1;
+            continue;
+        };
+        let first = i;
+        while i < states.len() && matches!(states[i], Meets::Road(m, _) if m == n) {
+            i += 1;
+        }
+        warnings.push(
+            Warning::new(
+                Where::ground(frames[first].at),
+                format!(
+                    "{label} comes within {ROAD_MARGIN} m of {} at {}, {way:.0} m along it, where the road has no ford: the stretch of the stream there ({:.0} m) is left out; make a ford there (the road line's point near it: Make a ford here){}, or move the stream",
+                    roads[n].label,
+                    say(frames[first].at),
+                    frames[first..i]
+                        .windows(2)
+                        .map(|w| length(sub(w[1].at, w[0].at)))
+                        .sum::<f64>(),
+                    if stream.bridge.is_some() {
+                        " or lay the stream across the road to pass under it as a bridge"
+                    } else {
+                        ", or choose a bridge for the stream"
+                    }
+                ),
+            )
+            .because(Cause::StreamOnRoad),
+        );
     }
     let deck_roads: Vec<&TieRoad> = found.iter().map(|c| roads[c.road].road).collect();
     let off_deck = |g: u32| cuttable(g) && !on_deck(image, g, &deck_roads);
     let first = image.points.len() as u32;
     let mut made = Made {
-        warnings,
+        warnings: Warning::once_each(warnings, STRETCH),
         ..Made::default()
     };
     let mut places = places_of(&made, first);
@@ -1555,17 +1574,25 @@ mod tests {
     fn a_stream_meets_a_road_only_at_its_ford_and_stops_short_of_the_ford_s_bank() {
         let image = grid(12);
         let line = stream_line(&[(5.0, 60.0), (115.0, 60.0)]);
-        // No ford: refused, naming the road and the place.
+        // No ford: the stretch near the road is left out, and told with the road and the place.
         let (road_line, road) = north_road(false);
         let worked = tie_roads(&[(&road_line, road)]).unwrap();
         let refs = [RoadRef {
             label: "Road line 2".to_owned(),
             road: &worked[0],
         }];
-        let why = lay(&image, &line, &refs).unwrap_err().0;
+        let made = lay(&image, &line, &refs).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(made.warnings.len(), 1, "{:?}", made.warnings);
+        let why = &made.warnings[0].message;
         assert!(
-            why.contains("Road line 2") && why.contains("no ford"),
+            why.contains("Road line 2") && why.contains("no ford") && why.contains("left out"),
             "{why}"
+        );
+        assert!(
+            (30_000..=90_000).contains(&made.warnings[0].place.at[0])
+                && (50_000..=70_000).contains(&made.warnings[0].place.at[1]),
+            "{:?}",
+            made.warnings[0].place
         );
         // A ford at the crossing: the stream is laid in two stretches that stay off the road.
         let (road_line, road) = north_road(true);
@@ -1791,7 +1818,8 @@ mod tests {
     }
 
     #[test]
-    fn a_bridge_is_refused_where_it_does_not_fit_naming_how_far_off_it_is() {
+    fn a_bridge_is_refused_where_it_does_not_fit_naming_how_far_off_it_is_and_a_stream_beginning_on_the_road_is_told()
+     {
         // Across the road at an angle.
         let why = lay_over_the_road(&[(5.0, 5.0), (115.0, 75.0)])
             .unwrap_err()
@@ -1800,11 +1828,16 @@ mod tests {
             why.contains("degrees off square") && why.contains("Road line 2"),
             "{why}"
         );
-        // Beginning on the road.
-        let why = lay_over_the_road(&[(60.0, 40.0), (115.0, 40.0)])
-            .unwrap_err()
-            .0;
-        assert!(why.contains("begins on Road line 2"), "{why}");
+        // Beginning on the road: built without a bridge there, and told where it begins.
+        let (_, made) =
+            lay_over_the_road(&[(60.0, 40.0), (115.0, 40.0)]).unwrap_or_else(|e| panic!("{e}"));
+        let begins: Vec<&Warning> = made
+            .warnings
+            .iter()
+            .filter(|w| w.message.contains("begins on Road line 2"))
+            .collect();
+        assert_eq!(begins.len(), 1, "{:?}", made.warnings);
+        assert_eq!(begins[0].place.at, [60_000, 40_000]);
         // Too near the line's end.
         let why = lay_over_the_road(&[(45.0, 40.0), (115.0, 40.0)])
             .unwrap_err()

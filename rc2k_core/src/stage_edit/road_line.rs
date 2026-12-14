@@ -2652,7 +2652,6 @@ pub(super) fn lay(
     }
     clip_crossings(
         plan,
-        &zone_of,
         label,
         length,
         &CutLines {
@@ -2661,6 +2660,7 @@ pub(super) fn lay(
             ways: &ways,
             along: &along,
             inner: &inner,
+            zone_of: &zone_of,
         },
         &mut ground,
         &mut told,
@@ -3037,6 +3037,8 @@ struct CutLines<'a> {
     ways: &'a [V2],
     along: &'a [f64],
     inner: &'a [[f64; 2]],
+    /// The bend each cut is in the zone of, if any.
+    zone_of: &'a [Option<usize>],
 }
 
 /// The ground of cuts whose lines across the road cross each other is cut short where they cross
@@ -3046,7 +3048,6 @@ struct CutLines<'a> {
 /// of ground is told, and has what ground there is room for (none at the least).
 fn clip_crossings(
     plan: &Plan,
-    zone_of: &[Option<usize>],
     label: &str,
     length: f64,
     cuts: &CutLines,
@@ -3060,6 +3061,7 @@ fn clip_crossings(
         ways,
         along,
         inner,
+        zone_of,
     } = *cuts;
     let n = places.len();
     // The line across each cut, from the negative side's end to the positive side's.

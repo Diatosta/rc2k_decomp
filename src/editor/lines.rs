@@ -1635,6 +1635,7 @@ fn warnings_list(ui: &Ui, editor: &mut Editor) {
         editor.build_warnings.len()
     );
     let mut show = None;
+    let mut mend = None;
     if ui.collapsing_header(&header, TreeNodeFlags::DEFAULT_OPEN) {
         let _wrap = ui.push_text_wrap_pos(0.0);
         for (n, warning) in editor.build_warnings.iter().enumerate() {
@@ -1643,10 +1644,21 @@ fn warnings_list(ui: &Ui, editor: &mut Editor) {
             if ui.small_button("Show it") {
                 show = Some(warning.place);
             }
+            // A road whose heights bend too sharply at a junction: what mends it is offered.
+            if warning.place.height.is_some() {
+                ui.same_line();
+                if ui.small_button("Mend the heights") {
+                    mend = Some(warning.place);
+                }
+            }
         }
     }
     if let Some(place) = show {
         super::problem_spot::look_at(editor, place);
+    }
+    if let Some(place) = mend {
+        // The place becomes the marked one: the heights window offers its mending there.
+        super::problem_spot::show_again(editor, place);
     }
 }
 

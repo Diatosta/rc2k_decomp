@@ -1,5 +1,6 @@
-//! What the editor offers when the road builder refuses a road for its heights: a small window in
-//! the view that says in plain words what is wrong and has two buttons, "Set it" (the reach of the
+//! What the editor offers when the road builder refuses a road for its heights, or warns that its
+//! heights bend too sharply where a junction meets them: a small window in the view that says in
+//! plain words what is wrong and has two buttons, "Set it" (the reach of the
 //! bump that causes it, set to what mends it) and "Level the road here" (the fixed heights that
 //! reach the place let go). Both are one undo step. What is offered is worked out by
 //! `rc2k_core::stage_edit::height_fix` on the road as it is now, and found again when it changes.
@@ -11,7 +12,7 @@ use rc2k_core::stage_edit::line_tool::ReachSide;
 use rc2k_core::stage_edit::lines::{Line, LinePoint};
 use rc2k_core::stage_edit::trouble::{HeightTrouble, Where};
 
-/// What was offered for a refusal: the place and the line's points it was worked out from, so that
+/// What was offered for a refusal or a warning: the place and the line's points it was worked out from, so that
 /// it is found again when either changes.
 #[derive(Default)]
 pub struct OfferCache {
@@ -19,7 +20,7 @@ pub struct OfferCache {
 }
 
 impl OfferCache {
-    /// The offer for the refusal at `place` of `line`.
+    /// The offer for the trouble at `place` of `line`.
     fn of(&mut self, line: &Line, place: &Where) -> Option<Offer> {
         if let Some((was, points, offer)) = &self.worked
             && was == place
@@ -96,14 +97,15 @@ fn say(place: &Where, trouble: HeightTrouble, reach: &[ReachFix]) -> String {
     };
     match trouble {
         HeightTrouble::Uneven { zone_mm } => format!(
-            "{whereabouts} the road is not level where another road meets it: it must be level for \
-             {:.0} m each side. {mend}",
+            "{whereabouts} the road's height bends too sharply where another road meets it: the \
+             junction's faces cannot follow it (it is best level for {:.0} m each side). {mend}",
             f64::from(zone_mm) / 1000.0
         ),
     }
 }
 
-/// The window, while the refusal at the marked place is one about heights of the road line being
+/// The window, while the refusal at the marked place (or a warning's, once its mending is asked
+/// for) is one about heights of the road line being
 /// edited and there is something to offer.
 pub(super) fn window(ui: &Ui, editor: &mut Editor) {
     if editor.tool != Tool::Line {
@@ -127,58 +129,59 @@ pub(super) fn window(ui: &Ui, editor: &mut Editor) {
     let size = ui.current_font_size();
     let display = ui.io().display_size();
     let mut chosen: Option<Action> = None;
-    ui.window(format!("{} cannot be applied###height_offer", line.label()))
-        .flags(
-            WindowFlags::NO_SAVED_SETTINGS
-                | WindowFlags::ALWAYS_AUTO_RESIZE
-                | WindowFlags::NO_COLLAPSE,
-        )
-        .position(
-            [display[0] * 0.5 - size * 14.0, display[1] * 0.25],
-            Condition::Appearing,
-        )
-        .bg_alpha(0.95)
-        .build(|| {
-            {
-                let _wrap = ui.push_text_wrap_pos(size * 28.0);
-                ui.text(say(&place, trouble, &offer.reach));
+    ui.window(format!(
+        "{}: heights at a junction###height_offer",
+        line.label()
+    ))
+    .flags(
+        WindowFlags::NO_SAVED_SETTINGS | WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::NO_COLLAPSE,
+    )
+    .position(
+        [display[0] * 0.5 - size * 14.0, display[1] * 0.25],
+        Condition::Appearing,
+    )
+    .bg_alpha(0.95)
+    .build(|| {
+        {
+            let _wrap = ui.push_text_wrap_pos(size * 28.0);
+            ui.text(say(&place, trouble, &offer.reach));
+        }
+        if let Some(first) = offer.reach.first() {
+            if ui.button(format!(
+                "Set it (reach {})##height_set",
+                reach_say(&offer.reach)
+            )) {
+                chosen = Some(Action::Reach);
             }
-            if let Some(first) = offer.reach.first() {
-                if ui.button(format!(
-                    "Set it (reach {})##height_set",
-                    reach_say(&offer.reach)
-                )) {
-                    chosen = Some(Action::Reach);
-                }
-                if ui.is_item_hovered() {
-                    super::hint::tip(
-                        ui,
-                        format!(
-                            "Sets the reach {} of point {} to {}.",
-                            sides_say(&offer.reach),
-                            first.point + 1,
-                            reach_say(&offer.reach)
-                        ),
-                    );
-                }
-                ui.same_line();
+            if ui.is_item_hovered() {
+                super::hint::tip(
+                    ui,
+                    format!(
+                        "Sets the reach {} of point {} to {}.",
+                        sides_say(&offer.reach),
+                        first.point + 1,
+                        reach_say(&offer.reach)
+                    ),
+                );
             }
-            if !offer.level.is_empty() {
-                if ui.button("Level the road here##height_level") {
-                    chosen = Some(Action::Level);
-                }
-                if ui.is_item_hovered() {
-                    super::hint::tip(
-                        ui,
-                        format!(
-                            "Lets go the fixed heights of {}: the road's height is worked out again \
+            ui.same_line();
+        }
+        if !offer.level.is_empty() {
+            if ui.button("Level the road here##height_level") {
+                chosen = Some(Action::Level);
+            }
+            if ui.is_item_hovered() {
+                super::hint::tip(
+                    ui,
+                    format!(
+                        "Lets go the fixed heights of {}: the road's height is worked out again \
                              there, so the road is level (undo brings them back).",
-                            points_say(&offer.level)
-                        ),
-                    );
-                }
+                        points_say(&offer.level)
+                    ),
+                );
             }
-        });
+        }
+    });
     match chosen {
         Some(Action::Reach) => {
             super::lines::edit(editor, |l, _| apply_reach(l, &offer.reach));

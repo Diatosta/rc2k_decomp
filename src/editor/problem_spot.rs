@@ -86,12 +86,13 @@ pub(super) fn draw(ui: &Ui, screen: &Screen, editor: &Editor) {
     }
 }
 
-/// An amber ring at each warning of the last build (all at once, in every view).
+/// An amber ring at each warning of the last build (all at once, in every view). Drawn under the
+/// windows, so that a ring beyond the view does not cover a panel.
 fn draw_warnings(ui: &Ui, screen: &Screen, editor: &Editor) {
     if editor.build_warnings.is_empty() {
         return;
     }
-    let list = ui.get_foreground_draw_list();
+    let list = ui.get_background_draw_list();
     let size = ui.current_font_size();
     for warning in &editor.build_warnings {
         let centre = world_of(editor, &warning.place, LIFT);

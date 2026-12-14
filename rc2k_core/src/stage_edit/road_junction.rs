@@ -38,7 +38,7 @@ use super::road_mouth::{self, MouthFace};
 use super::road_over::{self, Fades};
 use super::road_retri;
 use super::road_work::RoadWork;
-use super::trouble::{Cause, Warning};
+use super::trouble::{Cause, HeightTrouble, Warning};
 use crate::math::portable;
 use std::collections::{HashMap, HashSet};
 
@@ -3049,8 +3049,8 @@ impl Zone {
 /// The knots of arm `arm` over the stretch a junction with `host` takes: its heights are the
 /// host's surface at the arm's places, so that the arm's middle meets the host's faces and runs
 /// with the host's grade across it. Where the host's surface bends faster than knots a `RAMP_STEP`
-/// apart can follow, the knots are kept and a warning (with the most the faces are off) goes to
-/// `warnings`.
+/// apart can follow, the knots are kept and a warning (with the most the faces are off, and the
+/// mending of the host's heights its place offers) goes to `warnings`.
 fn ramp_on_host(
     arm: &Prep,
     host: &Prep,
@@ -3079,7 +3079,14 @@ fn ramp_on_host(
     }
     if worst > MOST_SAG_ON_HOST {
         let way = m.way_host.clamp(0.0, host.length);
-        let spot = host.centre.spot(m.way_host).on(host.id);
+        // (The place carries the trouble it is, for the editor to offer its mending.)
+        let spot = host
+            .centre
+            .spot(m.way_host)
+            .on(host.id)
+            .with_height(HeightTrouble::Uneven {
+                zone_mm: (m.zone * 1000.0).round() as u32,
+            });
         warnings.push(Warning::new(
             spot,
             format!(

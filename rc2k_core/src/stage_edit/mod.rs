@@ -119,6 +119,8 @@ pub mod view;
 pub mod wall_columns;
 pub mod wall_pattern;
 pub mod wall_preset;
+#[cfg(test)]
+mod warning_stage;
 pub mod weld;
 pub mod wheel;
 pub mod window_fit;

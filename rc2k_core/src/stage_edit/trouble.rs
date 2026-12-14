@@ -49,6 +49,8 @@ pub enum Cause {
     General,
     /// Two roads that do not meet come nearer than their widths.
     RoadsTooNear,
+    /// A stream begins, ends or runs on a road that has neither a ford nor a bridge there.
+    StreamOnRoad,
 }
 
 impl Warning {
