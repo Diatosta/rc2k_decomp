@@ -5,7 +5,9 @@
 use crate::owners::Owners;
 use rc2k_core::programs::game_tables::{self, Tables, name_text};
 use rc2k_core::saves::rankings::HistoryEntry;
-use rc2k_program::query::{ModRecord, RankingRow, RecordRow, StandingRow};
+use rc2k_program::query::{
+    ArcadeLevelRecord, BindingRecord, ModRecord, RankingRow, RecordRow, StandingRow,
+};
 
 /// The car ids of the game's own cars; a car past them is a mod's, named by the registry.
 const GAME_CARS: u32 = rc2k_core::race::car_def::CARS as u32;
@@ -65,6 +67,60 @@ fn standing_of(o: Owners<'static>, ids: &mut Option<Vec<String>>, e: &HistoryEnt
         overall: e.overall,
         stages: e.stage,
     }
+}
+
+/// The arcade's levels as the level choice counts them: its first item and the five after it (the
+/// game's six rallies from the last to the first), then the levels the mods make.
+fn arcade_levels(o: Owners<'static>) -> Vec<ArcadeLevelRecord> {
+    let names = super::content::game_rally_names(o).unwrap_or_default();
+    let mod_names = crate::mods::arcade_level_names();
+    let stages = o.system.records().stage_tables();
+    let game = rc2k_core::menu::launch::ARCADE_LEVELS as usize;
+    let mut levels = Vec::new();
+    for shown in 1..=(game + mod_names.len()) as u32 {
+        let level = shown - 1;
+        let name = if shown as usize <= game {
+            // The first level is the sixth rally's, the sixth level the first's.
+            names
+                .get(game - shown as usize)
+                .cloned()
+                .unwrap_or_default()
+        } else {
+            mod_names[shown as usize - game - 1].clone()
+        };
+        levels.push(ArcadeLevelRecord {
+            level: shown,
+            name,
+            stages: stages.stages_in_level(level),
+            open: crate::menu::launch::arcade_level_problem(o, shown).is_none(),
+            records_key: rc2k_core::programs::interface::start::arcade_records_key(shown),
+        });
+    }
+    levels
+}
+
+/// The first player's driving keys, by the name the keys pages show.
+fn bindings(o: Owners<'static>) -> Vec<BindingRecord> {
+    use rc2k_core::programs::game_options::KEY_ACTIONS;
+    let Some(player) = crate::game_data::player::player(&o.data.slots, 0) else {
+        return Vec::new();
+    };
+    let keys = player.get().keys;
+    KEY_ACTIONS
+        .iter()
+        .filter_map(|action| {
+            let (name, _) = crate::input::append_key_name::append_key_name(
+                o.string_owners(),
+                o.input,
+                u32::from(keys[action.place]),
+            )
+            .ok()?;
+            Some(BindingRecord {
+                action: action.id.to_owned(),
+                key: name_text(&name),
+            })
+        })
+        .collect()
 }
 
 /// Takes the tables as the game holds them now.
@@ -148,5 +204,10 @@ pub(crate) fn refresh(o: Owners<'static>) {
         levels,
         standings,
         ranking,
+        arcade_levels: arcade_levels(o),
+        options: super::game_options::records(o),
+        bindings: bindings(o),
+        savegames: super::slots::savegames(o),
+        replays: super::slots::replays(o),
     });
 }

@@ -12,9 +12,13 @@
 
 use crate::errors::Refused;
 use crate::owners::Owners;
-use crate::programs::{menus::Picked, pages};
+use crate::programs::{
+    menus::{Picked, Unable},
+    pages,
+};
 use rc2k_core::programs::interface::page_rows::{
-    Event, Row, TooDeep, Trail, range_caption, screen_after, screen_range, screen_rows, screens,
+    Event, Look, Row, TooDeep, Trail, range_caption, screen_after, screen_range, screen_rows,
+    screens,
 };
 use rc2k_program::page::PageValue;
 use std::sync::{Mutex, MutexGuard};
@@ -45,6 +49,10 @@ struct Open {
     editing: Option<Editing>,
     /// The yes or no question being asked, when there is one.
     asking: Option<Asking>,
+    /// The key being captured for an action, when there is one.
+    capturing: Option<Capturing>,
+    /// The token of the widget whose event the program is answering now.
+    event_token: u32,
     /// The backdrop the page asks for.
     backdrop: Option<rc2k_program::page::Backdrop>,
     /// How the page's rows are laid out.
@@ -109,6 +117,22 @@ pub fn view() -> Option<View> {
                 if let Some(editing) = open.editing.as_ref().filter(|e| e.at == at) {
                     row.right = rc2k_core::files::ansi::ansi_text(&editing.text) + "_";
                 }
+                // The row whose widget asked for a key waits for it.
+                if open
+                    .capturing
+                    .as_ref()
+                    .is_some_and(|c| c.token != 0 && c.token == row.act.token())
+                {
+                    match &mut row.look {
+                        // A table row's last cell is where its key is told.
+                        Look::Cells(cells) => {
+                            if let Some(last) = cells.texts.last_mut() {
+                                *last = CAPTURE_PROMPT.to_owned();
+                            }
+                        }
+                        _ => row.right = CAPTURE_PROMPT.to_owned(),
+                    }
+                }
                 row
             })
             .collect(),
@@ -146,6 +170,8 @@ pub(super) fn open(
         screen: 0,
         editing: None,
         asking: None,
+        capturing: None,
+        event_token: 0,
         backdrop: None,
         layout: rc2k_program::page::PageLayout::List,
     };
@@ -418,12 +444,88 @@ fn tell(o: Owners<'static>, (token, value): Event) -> Result<(), Refused> {
             open.trail.shown(),
         )
     };
+    if let Some(open) = open_page().as_mut() {
+        open.event_token = token;
+    }
     let picked = pages::event(o, &mod_id, &mod_name, page, token, value)?;
     // The program may have run a race or shown a message: the screen goes on with its page, the
     // page's background is loaded again.
     stay_on_the_page(o);
     super::advanced_items::reload_background(o)?;
     done(o, &mod_id, picked)
+}
+
+/// What the row shows while the game waits for the player's key.
+const CAPTURE_PROMPT: &str = "press a key";
+
+/// A key being captured for one of the driving actions.
+struct Capturing {
+    /// The token of the widget that asked.
+    token: u32,
+    /// The mod whose program asked: it is asked for the page again when the capture ends.
+    mod_id: String,
+}
+
+/// The program asked for the key of `action` to be captured (`CaptureKey`): the game's own
+/// redefining starts on the action's key place, with the player's keys as its work copy, and the
+/// page's keys are the redefining's until a key is taken or Escape ends it. Refused, in words: an
+/// action the game has not, a page not open, a capture already going on.
+pub(crate) fn begin_capture(o: Owners<'static>, mod_id: &str, action: &str) -> Result<(), Unable> {
+    let place = rc2k_core::programs::game_options::key_action(action)
+        .ok_or_else(|| {
+            Unable::Asked(format!(
+                "captures a key for the action {action:?}, which the game has not"
+            ))
+        })?
+        .place as u32;
+    let mut guard = open_page();
+    let Some(open) = guard.as_mut() else {
+        return Err(Unable::Asked("captures a key with no page open".into()));
+    };
+    if open.capturing.is_some() {
+        return Err(Unable::Asked(
+            "captures a key while another capture is going on".into(),
+        ));
+    }
+    let player = crate::game_data::player::player(&o.data.slots, 0)
+        .ok_or_else(|| Unable::Now("there is no player to give a key to".into()))?;
+    let keys = player.get().keys;
+    o.menus.keys.tables_mut().redefined_keys[..keys.len()].copy_from_slice(&keys);
+    super::choose_key::choose_key(&o.menus.screens, place);
+    open.capturing = Some(Capturing {
+        token: open.event_token,
+        mod_id: mod_id.to_owned(),
+    });
+    Ok(())
+}
+
+/// One frame of a key's capture: the game's redefining takes the key (Escape gives it up, a
+/// reserved key is not taken and the wait goes on). When it ends, the keys are kept and the page is
+/// asked for again. True while the capture goes on.
+fn capture_frame(o: Owners<'static>) -> Result<bool, Refused> {
+    let waiting = open_page()
+        .as_ref()
+        .is_some_and(|open| open.capturing.is_some());
+    if !waiting {
+        return Ok(false);
+    }
+    super::redefine_keys::redefine_key(
+        o.menus,
+        o.input,
+        crate::game_data::player::player(&o.data.slots, 0),
+    )?;
+    if o.menus.screens.entry.read().redefining_key {
+        return Ok(true);
+    }
+    let mod_id = open_page()
+        .as_mut()
+        .and_then(|open| open.capturing.take())
+        .map(|c| c.mod_id);
+    crate::saves::save_game_data::save_options_when_left(o);
+    if let Some(mod_id) = mod_id {
+        done(o, &mod_id, Some(Picked::Done))?;
+    }
+    Ok(true)
 }
 
 /// A text the player is typing on an entry row.
@@ -536,9 +638,9 @@ fn ask_frame(o: Owners<'static>, input: &crate::input::owner::Input) -> Result<(
 
 /// Whether a text entry is being typed into or a question asked: the page's keys are theirs.
 pub fn typing() -> bool {
-    open_page()
-        .as_ref()
-        .is_some_and(|open| open.editing.is_some() || open.asking.is_some())
+    open_page().as_ref().is_some_and(|open| {
+        open.editing.is_some() || open.asking.is_some() || open.capturing.is_some()
+    })
 }
 
 /// One frame of the typing: the characters typed are added (the game's name fields' limits:
@@ -551,6 +653,9 @@ pub(super) fn type_frame(
     use rc2k_core::menu::text_entry::{Key, key};
     if !typing() {
         return Ok(false);
+    }
+    if capture_frame(o)? {
+        return Ok(true);
     }
     if open_page()
         .as_ref()

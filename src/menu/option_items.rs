@@ -166,6 +166,51 @@ fn volume_item(var: StepOperand, up: bool, then: Then) -> Item {
     }
 }
 
+/// The variable a volume is kept in, as the sound pages step it; none for the films' volume, which
+/// lives with the platform's sound.
+pub(crate) fn volume_operand(which: VolumeKind) -> Option<StepOperand> {
+    Some(match which {
+        VolumeKind::General => var!(@atomic audio.levels.general_volume),
+        VolumeKind::RaceMusic => var!(@plain menus.options; race_music_level),
+        VolumeKind::RaceEffects => var!(@atomic audio.levels.race_effects_volume),
+        VolumeKind::MenuEffects => var!(@plain menus.options; menu_effects_volume),
+        VolumeKind::MenuMusic => var!(@plain menus.options; menu_music_volume),
+        VolumeKind::MenuVoices => var!(@plain menus.options; menu_voices_volume),
+        VolumeKind::CodriverVoice => var!(@atomic audio.levels.codriver_voice_volume),
+        VolumeKind::Engine => var!(@atomic audio.levels.engine_volume),
+        VolumeKind::Film => return None,
+    })
+}
+
+/// The volume `which` as the sound pages show it (0 to 0x40).
+pub(crate) fn volume_now(o: Owners<'static>, which: VolumeKind) -> i32 {
+    match volume_operand(which) {
+        Some(operand) => get(&o, operand),
+        None => {
+            crate::platform::sound::FILM_VOLUME.load(std::sync::atomic::Ordering::Relaxed) as i32
+        }
+    }
+}
+
+/// The volume `which` made `value` (0 to 0x40) the way the sound pages make it: the variable is
+/// brought to the step before `value` and the page's own step then reaches it, so what a step
+/// does besides (sending it to the audio thread, a sound to hear it by) happens once, as it does for
+/// the player. The films' volume is only kept.
+pub(crate) fn set_volume(o: Owners<'static>, which: VolumeKind, value: i32) -> Result<(), Refused> {
+    let Some(operand) = volume_operand(which) else {
+        crate::platform::sound::FILM_VOLUME
+            .store(value as u32, std::sync::atomic::Ordering::Relaxed);
+        return Ok(());
+    };
+    let now = get(&o, operand);
+    if now == value {
+        return Ok(());
+    }
+    let up = value > now;
+    set(&o, operand, if up { value - 1 } else { value + 1 });
+    volume(o, which, up)
+}
+
 /// `ItemFn::Volume { which, up }`: the volume `which` one step up or down on the sound
 /// pages (the first four on the sound page: general, race music, race effects, menu effects;
 /// the others on the volume page).
@@ -179,31 +224,22 @@ pub fn volume(o: Owners<'static>, which: VolumeKind, up: bool) -> Result<(), Ref
         crate::platform::sound::FILM_VOLUME.store(next as u32, Relaxed);
         return Ok(());
     }
+    let operand = |which| volume_operand(which).expect("a volume kept by the game");
     let item = match which {
-        VolumeKind::General => {
-            volume_item(var!(@atomic audio.levels.general_volume), up, Then::Send)
-        }
+        VolumeKind::General => volume_item(operand(which), up, Then::Send),
         VolumeKind::RaceMusic => volume_item(
-            var!(@plain menus.options; race_music_level),
+            operand(which),
             up,
             Then::Store(var!(@plain sound.menu.options; race_music_volume)),
         ),
-        VolumeKind::RaceEffects => volume_item(
-            var!(@atomic audio.levels.race_effects_volume),
-            up,
-            Then::Sound(0x80),
-        ),
-        VolumeKind::MenuEffects => volume_item(
-            var!(@plain menus.options; menu_effects_volume),
-            up,
-            Then::Sound(1),
-        ),
+        VolumeKind::RaceEffects => volume_item(operand(which), up, Then::Sound(0x80)),
+        VolumeKind::MenuEffects => volume_item(operand(which), up, Then::Sound(1)),
         // The volumes the page's own steps handle (`menu::option_steps::volume_step`).
         VolumeKind::MenuMusic => {
             volume_step(
                 o,
                 Volume {
-                    value: var!(@plain menus.options; menu_music_volume),
+                    value: operand(which),
                     up,
                     then: StepThen::Music,
                 },
@@ -214,7 +250,7 @@ pub fn volume(o: Owners<'static>, which: VolumeKind, up: bool) -> Result<(), Ref
             volume_step(
                 o,
                 Volume {
-                    value: var!(@plain menus.options; menu_voices_volume),
+                    value: operand(which),
                     up,
                     then: StepThen::Speech,
                 },
@@ -227,7 +263,7 @@ pub fn volume(o: Owners<'static>, which: VolumeKind, up: bool) -> Result<(), Ref
             volume_step(
                 o,
                 Volume {
-                    value: var!(@atomic audio.levels.codriver_voice_volume),
+                    value: operand(which),
                     up,
                     then: StepThen::Sound(sound),
                 },
@@ -239,7 +275,7 @@ pub fn volume(o: Owners<'static>, which: VolumeKind, up: bool) -> Result<(), Ref
             volume_step(
                 o,
                 Volume {
-                    value: var!(@atomic audio.levels.engine_volume),
+                    value: operand(which),
                     up,
                     then: StepThen::Sound(0x40),
                 },
@@ -250,15 +286,9 @@ pub fn volume(o: Owners<'static>, which: VolumeKind, up: bool) -> Result<(), Ref
     option_item(o, item)
 }
 
-/// `ItemFn::OptionSwitch(which)`: the switch flipped; the visual ones also flip or copy
-/// the setting the game reads, the audio ones apply the audio choices.
-pub fn switch(o: Owners<'static>, which: OptionSwitch) -> Result<(), Refused> {
-    if which == OptionSwitch::SoundInBackground {
-        use std::sync::atomic::Ordering::Relaxed;
-        let on = &crate::platform::sound::SOUND_IN_BACKGROUND;
-        on.store(!on.load(Relaxed), Relaxed);
-        return Ok(());
-    }
+/// The variable an options switch flips and how: none for the sound-in-the-background switch,
+/// which lives with the platform's sound.
+fn switch_item(which: OptionSwitch) -> Option<(StepOperand, Kind)> {
     let copy = |other: StepOperand| Kind::SwitchCopy { other, flip: false };
     let flip = |other: StepOperand| Kind::SwitchCopy { other, flip: true };
     let (var, kind) = match which {
@@ -303,7 +333,32 @@ pub fn switch(o: Owners<'static>, which: OptionSwitch) -> Result<(), Refused> {
         ),
         OptionSwitch::Dolby => (var!(@plain menus.options; dolby), Kind::SwitchAudio),
         OptionSwitch::Channels => (var!(@plain menus.options; channels), Kind::SwitchAudio),
-        OptionSwitch::SoundInBackground => return Ok(()),
+        OptionSwitch::SoundInBackground => return None,
+    };
+    Some((var, kind))
+}
+
+/// Whether the options switch `which` is on now.
+pub(crate) fn switch_on(o: Owners<'static>, which: OptionSwitch) -> bool {
+    match switch_item(which) {
+        Some((var, _)) => get(&o, var) & 1 == 1,
+        None => {
+            crate::platform::sound::SOUND_IN_BACKGROUND.load(std::sync::atomic::Ordering::Relaxed)
+        }
+    }
+}
+
+/// `ItemFn::OptionSwitch(which)`: the switch flipped; the visual ones also flip or copy
+/// the setting the game reads, the audio ones apply the audio choices.
+pub fn switch(o: Owners<'static>, which: OptionSwitch) -> Result<(), Refused> {
+    if which == OptionSwitch::SoundInBackground {
+        use std::sync::atomic::Ordering::Relaxed;
+        let on = &crate::platform::sound::SOUND_IN_BACKGROUND;
+        on.store(!on.load(Relaxed), Relaxed);
+        return Ok(());
+    }
+    let Some((var, kind)) = switch_item(which) else {
+        return Ok(());
     };
     option_item(o, Item { var, kind })
 }
