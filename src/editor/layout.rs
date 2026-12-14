@@ -247,6 +247,8 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
         super::hover::update(ui, &screen, editor);
         super::road_job::poll(editor);
         super::road_preview::refresh(editor);
+        super::network_overlay::refresh(editor);
+        super::network_overlay::draw(ui, &screen, editor);
         super::road_preview::draw(ui, &screen, editor);
         super::lines::frame(ui, &screen, editor);
         super::point_box::track(&screen, editor);
@@ -613,6 +615,7 @@ fn view_group(ui: &Ui, editor: &mut Editor) {
         editor.nearby = None;
     }
     super::overlaps::section(ui, editor, wide);
+    super::network_overlay::section(ui, editor);
     super::mod_overlays::shelf_box(ui, editor);
 }
 

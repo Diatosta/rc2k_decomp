@@ -1018,6 +1018,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         wireframe: false,
         show_gaps: false,
         show_overlaps: false,
+        network_view: Default::default(),
         overlap_all: None,
         overlap_at: None,
         nearby: None,
