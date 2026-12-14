@@ -584,6 +584,11 @@ goes back to the entries. The sandbox limits hold: a `page.build` or `page.event
 instructions, 0.5 s, 256 KB), the page has at most 64 widgets, 512 list items and 4096 bytes of text, and a program
 whose page is refused is stopped with the reason.
 
+### The sample menus
+
+`mods/menus_demo` (program: `tools/programs/menus_demo`) rebuilds the game's menus as pages from the game's own data; see
+[Sample menus demo](Sample-menus-demo).
+
 ### The widgets gallery
 
 `mods/widgets_gallery` (program: `tools/programs/widgets_gallery`, built with its `build.sh`) is a sample mod whose one
@@ -605,12 +610,16 @@ newer version only appends fields. The topics:
 | 6 | `MenuState` | in `menu.entries` and `menu.pick` calls only | none |
 | 7 | `TextWidth` | in presentation calls (not the course builder's); refused (-8) until the game has its fonts | the texts as ids, and the font as the one number |
 | 8 | `ServiceTable` | in presentation calls; a car of the game only | the car's id (`game:N`): its service table (`rc2k_program::service::ServiceTable`): for each of the 14 parts the seconds of repair at the least damage and at the most, and the four flat times (gear ratio, tyre, ride height, stiffness) |
+| 9 | `Mods` | in presentation calls | none: every mod installed, in the Mods page's order (`ModRecord`: id, name, version, author, the switch, whether its files are in use) |
+| 10 | `Records` | in presentation calls; a table the game has not read is refused (-8) | two numbers: the table (0 the best scores, group 0 to 4; 1 the arcade levels' scores, level 0 to 6) and its group: the table's first ten rows (`RecordRow`: name, figure (a score, or a time in hundredths), nationality 0 to 39, car id, whether it is the player's own new entry) |
+| 11 | `Standings` | in presentation calls; refused (-8) while the game holds no championship history | none, or one number, the class (0 to 3) to keep: a row for each driver (`StandingRow`: place, name, nationality, car id, class, player's, the six rounds' overall points and their total, the six rounds' stage points and their total) |
+| 12 | `Ranking` | in presentation calls; refused (-8) while the game holds no ranked times | none, or the class to keep: the ranked times of the race or rally the game shows now (`RankingRow`: place, name, nationality, car id, class, player's, the stage time and the time over the rally, in hundredths of a second) |
 
 Rallies, stages, cars and modes are the game's own with the mods' after them, in the order the menus show them. A
 game row is `game:N` (its place in the game's table, from 0); a mod's is `modid:name`. Lengths are metres, power
 bhp, mass kilograms; a car's class is `class0` to `class3`. `MenuState` holds the page open, the key of the entry the
 player is on, the number of players and the cars chosen so far. A topic the game has no data for is refused with -8,
-never answered empty. Play handlers (the course builder) may ask only topics 1 to 5. Topics 8 to 11 do not exist.
+never answered empty. Play handlers (the course builder) may ask only topics 1 to 5. Topics 13 and up do not exist. The tables of topics 9 to 12 are copied by the game before it calls a program (never for a HUD frame), so every query of a call sees the same tables; names are the Latin-1 letters of the game's fonts, a car is `game:N` (a mod's car by its own id), and a driver's nationality is the number a `Flag` cell takes.
 
 `TextWidth` tells how wide texts are when the game draws them, so a program can size what lies behind a text (a
 panel, a button) to the text: the fonts are not monospaced (an "I" is narrower than a "W"), and a label in another

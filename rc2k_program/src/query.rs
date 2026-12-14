@@ -32,6 +32,18 @@ pub enum Topic {
     TextWidth = 7,
     /// A car's service table (`service::ServiceTable`): the ids are the car, one id.
     ServiceTable = 8,
+    /// The mods installed, switched on or off (`ModRecord`), in the Mods page's order.
+    Mods = 9,
+    /// A table of the game's best scores (`RecordRow`): the ints are the table (0 the best scores,
+    /// 1 the arcade levels' scores) and its group (0 to 4, or the level 0 to 6), the first ten
+    /// rows of it.
+    Records = 10,
+    /// The championship's standings, the history of its six rounds (`StandingRow`), one row for
+    /// each driver; an int names the class to keep (none: every class).
+    Standings = 11,
+    /// The ranked times of the race or rally shown now (`RankingRow`), one row for each driver of
+    /// the field; an int names the class to keep (none: every class).
+    Ranking = 12,
 }
 
 /// Which handlers may ask a topic.
@@ -45,7 +57,7 @@ pub enum Availability {
 }
 
 impl Topic {
-    pub const ALL: [Topic; 8] = [
+    pub const ALL: [Topic; 12] = [
         Topic::Rallies,
         Topic::Stages,
         Topic::Cars,
@@ -54,6 +66,10 @@ impl Topic {
         Topic::MenuState,
         Topic::TextWidth,
         Topic::ServiceTable,
+        Topic::Mods,
+        Topic::Records,
+        Topic::Standings,
+        Topic::Ranking,
     ];
 
     pub const fn code(self) -> u32 {
@@ -93,6 +109,10 @@ impl Topic {
             Topic::MenuState => tag::ANSWER_MENU_STATE,
             Topic::TextWidth => tag::ANSWER_TEXT_WIDTH,
             Topic::ServiceTable => tag::ANSWER_SERVICE_TABLE,
+            Topic::Mods => tag::ANSWER_MOD,
+            Topic::Records => tag::ANSWER_RECORD,
+            Topic::Standings => tag::ANSWER_STANDING,
+            Topic::Ranking => tag::ANSWER_RANKING,
         }
     }
 
@@ -215,6 +235,68 @@ pub struct MenuState {
     pub cars: Vec<String>,
 }
 
+/// A mod installed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModRecord {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub author: String,
+    /// The mod's switch on the Mods page.
+    pub enabled: bool,
+    /// Whether its files are in use now (a switched on mod that passed its checks).
+    pub in_force: bool,
+}
+
+/// A row of a table of the game's best scores: the driver and what ranks it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecordRow {
+    /// The name as the game's pages show it (the Latin-1 letters of its font).
+    pub name: String,
+    /// A score, or a time in hundredths of a second.
+    pub figure: u32,
+    /// The nationality, 0 to 39 (a `Flag` cell of a page).
+    pub nation: u32,
+    /// The car's id (`game:N`); empty for a car the game's tables do not name.
+    pub car: String,
+    /// The row is the player's own, made in this event.
+    pub own: bool,
+}
+
+/// A driver of the championship's standings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StandingRow {
+    /// The place in the standings of the driver's class, from 1.
+    pub position: u32,
+    pub name: String,
+    pub nation: u32,
+    pub car: String,
+    /// The class (0 to 3).
+    pub class: u32,
+    /// A player's, not a computer driver's.
+    pub own: bool,
+    /// The points of the six rounds' overall results, then their total.
+    pub overall: [u32; 7],
+    /// The points of the six rounds' stage results, then their total.
+    pub stages: [u32; 7],
+}
+
+/// A driver of the ranked times of the race or rally shown now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RankingRow {
+    /// The place in the driver's class, from 1; 0 when the game gives none.
+    pub position: u32,
+    pub name: String,
+    pub nation: u32,
+    pub car: String,
+    pub class: u32,
+    pub own: bool,
+    /// The driver's time in hundredths of a second on the stage.
+    pub time: u32,
+    /// The driver's time over the rally so far, in hundredths of a second.
+    pub rally_time: u32,
+}
+
 /// The width of a text drawn in a game font, as a share of the height of its line: what the
 /// text's width in HUD units is when it is drawn `size` units high is `thousandths / 1000 * size`.
 /// The fonts' letters are not all as wide (and the game moves some pairs together), so only the
@@ -333,6 +415,115 @@ impl CarRecord {
             image: String::from(f.text()?),
             power_hp: f.u32()?,
             mass_kg: f.u32()?,
+        })
+    }
+}
+
+impl ModRecord {
+    pub fn write(&self, out: &mut Out) {
+        out.text(&self.id)
+            .text(&self.name)
+            .text(&self.version)
+            .text(&self.author)
+            .bool(self.enabled)
+            .bool(self.in_force);
+    }
+
+    pub fn read(f: &mut Fields<'_>) -> Option<ModRecord> {
+        Some(ModRecord {
+            id: String::from(f.text()?),
+            name: String::from(f.text()?),
+            version: String::from(f.text()?),
+            author: String::from(f.text()?),
+            enabled: f.bool()?,
+            in_force: f.bool()?,
+        })
+    }
+}
+
+impl RecordRow {
+    pub fn write(&self, out: &mut Out) {
+        out.text(&self.name)
+            .u32(self.figure)
+            .u32(self.nation)
+            .text(&self.car)
+            .bool(self.own);
+    }
+
+    pub fn read(f: &mut Fields<'_>) -> Option<RecordRow> {
+        Some(RecordRow {
+            name: String::from(f.text()?),
+            figure: f.u32()?,
+            nation: f.u32()?,
+            car: String::from(f.text()?),
+            own: f.bool()?,
+        })
+    }
+}
+
+impl StandingRow {
+    pub fn write(&self, out: &mut Out) {
+        out.u32(self.position)
+            .text(&self.name)
+            .u32(self.nation)
+            .text(&self.car)
+            .u32(self.class)
+            .bool(self.own);
+        for v in self.overall.iter().chain(&self.stages) {
+            out.u32(*v);
+        }
+    }
+
+    pub fn read(f: &mut Fields<'_>) -> Option<StandingRow> {
+        let position = f.u32()?;
+        let name = String::from(f.text()?);
+        let nation = f.u32()?;
+        let car = String::from(f.text()?);
+        let class = f.u32()?;
+        let own = f.bool()?;
+        let mut overall = [0; 7];
+        for v in &mut overall {
+            *v = f.u32()?;
+        }
+        let mut stages = [0; 7];
+        for v in &mut stages {
+            *v = f.u32()?;
+        }
+        Some(StandingRow {
+            position,
+            name,
+            nation,
+            car,
+            class,
+            own,
+            overall,
+            stages,
+        })
+    }
+}
+
+impl RankingRow {
+    pub fn write(&self, out: &mut Out) {
+        out.u32(self.position)
+            .text(&self.name)
+            .u32(self.nation)
+            .text(&self.car)
+            .u32(self.class)
+            .bool(self.own)
+            .u32(self.time)
+            .u32(self.rally_time);
+    }
+
+    pub fn read(f: &mut Fields<'_>) -> Option<RankingRow> {
+        Some(RankingRow {
+            position: f.u32()?,
+            name: String::from(f.text()?),
+            nation: f.u32()?,
+            car: String::from(f.text()?),
+            class: f.u32()?,
+            own: f.bool()?,
+            time: f.u32()?,
+            rally_time: f.u32()?,
         })
     }
 }
@@ -552,6 +743,57 @@ mod tests {
             },
             MenuState::write,
             MenuState::read,
+        );
+        check(
+            ModRecord {
+                id: "a".into(),
+                name: "A mod".into(),
+                version: "1.2.0".into(),
+                author: "Me".into(),
+                enabled: true,
+                in_force: false,
+            },
+            ModRecord::write,
+            ModRecord::read,
+        );
+        check(
+            RecordRow {
+                name: "Makinen".into(),
+                figure: 6231,
+                nation: 7,
+                car: "game:2".into(),
+                own: true,
+            },
+            RecordRow::write,
+            RecordRow::read,
+        );
+        check(
+            StandingRow {
+                position: 2,
+                name: "Sainz".into(),
+                nation: 3,
+                car: "game:7".into(),
+                class: 1,
+                own: false,
+                overall: [1, 2, 3, 4, 5, 6, 21],
+                stages: [7, 6, 5, 4, 3, 2, 27],
+            },
+            StandingRow::write,
+            StandingRow::read,
+        );
+        check(
+            RankingRow {
+                position: 1,
+                name: "Auriol".into(),
+                nation: 5,
+                car: "game:3".into(),
+                class: 0,
+                own: false,
+                time: 6258,
+                rally_time: 18000,
+            },
+            RankingRow::write,
+            RankingRow::read,
         );
         check(
             TextWidthRecord { thousandths: 4210 },

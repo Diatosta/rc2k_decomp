@@ -50,6 +50,11 @@ pub(crate) fn call(
     mod_id: &str,
     call: &EventCall<'_>,
 ) -> CallResult {
+    // The game's tables are copied before the program may ask for them (not for each frame's HUD
+    // piece, which is no menu).
+    if call.event != rc2k_program::event::Event::HudFrame {
+        crate::programs::game_tables::refresh(o);
+    }
     with(|host| {
         host.call(mod_id, call, &mut |id| {
             crate::programs::answers::take(o, id)

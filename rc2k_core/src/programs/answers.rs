@@ -211,6 +211,20 @@ fn no_arguments(topic: Topic, args: &QueryArgs) -> Result<(), AnswerError> {
     }
 }
 
+/// The class a table's query keeps: one number, or none for every class.
+fn class_of(topic: Topic, args: &QueryArgs) -> Result<Option<u32>, AnswerError> {
+    if !args.ids.is_empty() {
+        return Err(AnswerError::BadArguments(topic, "name ids"));
+    }
+    match args.ints[..] {
+        [] => Ok(None),
+        [class] => u32::try_from(class)
+            .map(Some)
+            .map_err(|_| AnswerError::BadArguments(topic, "name a class below 0")),
+        _ => Err(AnswerError::BadArguments(topic, "name more than one class")),
+    }
+}
+
 fn block(
     topic: Topic,
     version: u16,
@@ -301,6 +315,35 @@ pub fn answer(
                 "name a car with no service table",
             ))?;
             block(topic, version, 1, |_, out| table.write(out))?
+        }
+        Topic::Mods => {
+            no_arguments(topic, args)?;
+            let mods = super::game_tables::mods();
+            block(topic, version, mods.len(), |n, out| mods[n].write(out))?
+        }
+        Topic::Records => {
+            let [table, group] = args.ints[..] else {
+                return Err(AnswerError::BadArguments(
+                    topic,
+                    "do not name a table and a group",
+                ));
+            };
+            if !args.ids.is_empty() {
+                return Err(AnswerError::BadArguments(topic, "name ids"));
+            }
+            let rows =
+                super::game_tables::records(table, group).ok_or(AnswerError::NotKept(topic))?;
+            block(topic, version, rows.len(), |n, out| rows[n].write(out))?
+        }
+        Topic::Standings => {
+            let class = class_of(topic, args)?;
+            let rows = super::game_tables::standings(class).ok_or(AnswerError::NotKept(topic))?;
+            block(topic, version, rows.len(), |n, out| rows[n].write(out))?
+        }
+        Topic::Ranking => {
+            let class = class_of(topic, args)?;
+            let rows = super::game_tables::ranking(class).ok_or(AnswerError::NotKept(topic))?;
+            block(topic, version, rows.len(), |n, out| rows[n].write(out))?
         }
         Topic::TextWidth => {
             let fonts = content.text_fonts.ok_or(AnswerError::NotKept(topic))?;
@@ -717,6 +760,89 @@ mod tests {
             ("season".into(), Value::Choice("snow".into())),
         ];
         assert!(own_setting_records(&defs, &missing).is_err());
+    }
+
+    #[test]
+    fn the_games_tables_are_answered_filtered_and_refused_when_not_held() {
+        use super::super::game_tables::{self as held, Tables};
+        use rc2k_program::query::{ModRecord, RecordRow, StandingRow};
+        let standing = |class| StandingRow {
+            position: 1,
+            name: "A".into(),
+            nation: 0,
+            car: String::new(),
+            class,
+            own: false,
+            overall: [0; 7],
+            stages: [0; 7],
+        };
+        // The only test that sets the shared tables.
+        held::set(Tables {
+            mods: vec![ModRecord {
+                id: "m".into(),
+                name: "M".into(),
+                version: "1.0.0".into(),
+                author: String::new(),
+                enabled: true,
+                in_force: true,
+            }],
+            scores: vec![
+                Some(vec![RecordRow {
+                    name: "X".into(),
+                    figure: 5,
+                    nation: 1,
+                    car: "game:1".into(),
+                    own: false,
+                }]),
+                None,
+            ],
+            standings: Some(vec![standing(0), standing(1), standing(1)]),
+            ..Tables::default()
+        });
+        let registry = registry();
+        let content = content(&registry);
+        let ask = |topic, ints: &[i64]| {
+            answer(&query(topic, &[], ints), &content, &mut Budget::per_call())
+        };
+        let count = |bytes: Vec<u8>, topic: Topic| {
+            rc2k_program::block::Block::parse(&bytes)
+                .unwrap()
+                .all(topic.answer_tag())
+                .count()
+        };
+        assert_eq!(count(ask(Topic::Mods, &[]).unwrap(), Topic::Mods), 1);
+        assert!(ask(Topic::Mods, &[1]).is_err());
+        assert_eq!(
+            count(ask(Topic::Records, &[0, 0]).unwrap(), Topic::Records),
+            1
+        );
+        assert_eq!(
+            ask(Topic::Records, &[0, 1]),
+            Err(AnswerError::NotKept(Topic::Records))
+        );
+        assert_eq!(
+            ask(Topic::Records, &[1, 0]),
+            Err(AnswerError::NotKept(Topic::Records))
+        );
+        assert!(matches!(
+            ask(Topic::Records, &[0]),
+            Err(AnswerError::BadArguments(..))
+        ));
+        assert_eq!(
+            count(ask(Topic::Standings, &[]).unwrap(), Topic::Standings),
+            3
+        );
+        assert_eq!(
+            count(ask(Topic::Standings, &[1]).unwrap(), Topic::Standings),
+            2
+        );
+        assert!(ask(Topic::Standings, &[-1]).is_err());
+        assert!(ask(Topic::Standings, &[1, 2]).is_err());
+        assert_eq!(
+            ask(Topic::Ranking, &[]),
+            Err(AnswerError::NotKept(Topic::Ranking))
+        );
+        held::set(Tables::default());
     }
 
     #[test]

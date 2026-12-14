@@ -95,7 +95,7 @@ pub(super) fn walked_b(tables: &BestTables) -> Result<usize, BadInput> {
 }
 
 /// The walked entries of table A, copied out.
-pub(super) fn walked_entries_a(
+pub fn walked_entries_a(
     tables: &BestTables,
 ) -> Result<Vec<rc2k_core::saves::entries::BestTime>, BadInput> {
     let n = walked_a(tables)?;
