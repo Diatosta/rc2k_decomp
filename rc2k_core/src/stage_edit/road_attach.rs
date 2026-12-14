@@ -420,7 +420,8 @@ mod tests {
         resolve(&mut lines).unwrap();
         let (x, z) = end_of(&lines, 2, 1);
         let (px, pz) = (lines[0].points[4].x, lines[0].points[4].z);
-        let apart = f64::from(x - px).hypot(f64::from(z - pz)) / 1000.0;
+        let (dx, dz) = (f64::from(x - px), f64::from(z - pz));
+        let apart = (dx * dx + dz * dz).sqrt() / 1000.0;
         // Still 2 m along the road from the point (the road there is no longer straight, so the
         // straight distance is a little less), not left 402 m along the old road.
         assert!((1.5..=2.0).contains(&apart), "{apart}");
