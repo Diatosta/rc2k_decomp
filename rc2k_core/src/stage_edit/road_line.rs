@@ -3493,6 +3493,7 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
     );
     let n = along.len();
     let mut image = CourseImage {
+        pictures: Default::default(),
         header: header(),
         points: resolved.points.clone(),
         faces: Vec::with_capacity(resolved.faces.len() + 2 * count + 4 * count / CAMERA_EVERY),

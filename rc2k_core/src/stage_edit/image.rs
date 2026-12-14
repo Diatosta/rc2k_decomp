@@ -6,9 +6,10 @@
 //! markers (the next link of a chain marker, the ground face each marker names) follow.
 
 use super::EditError;
-use crate::race::extended_course::{self, Extras};
+use crate::race::extended_course::{self, Extras, FacePicture, PictureCorners};
 use crate::race::faces::{BYTE_TEXTURES, HIGH_TEXTURES_AT, second_texture_of, texture_of};
-use std::collections::HashMap;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashMap};
 
 /// The header's size.
 pub const HEADER: usize = 0x100;
@@ -99,6 +100,10 @@ pub struct CourseImage {
     pub header: [u8; HEADER],
     pub points: Vec<Point>,
     pub faces: Vec<FaceBytes>,
+    /// The faces (by their place in `faces`) that carry picture corners of their own (see
+    /// `extended_course::FacePicture`). They go with their faces through `retain_faces` and every
+    /// packing, and a course with any is saved in the extended format.
+    pub pictures: BTreeMap<u32, PictureCorners>,
 }
 
 impl CourseImage {
@@ -154,16 +159,22 @@ impl CourseImage {
             header,
             points: points_list,
             faces: faces_list,
+            pictures: BTreeMap::new(),
         })
     }
 
     /// The lists of a course file of either format: the plain one (its drawn faces' high texture
     /// bits, which it does not have, cleared) or the extended container, with what it adds (the textures
-    /// past the first 256 and their pictures; nothing in a plain file). Refused as `parse`, and a
-    /// container that is not one.
+    /// past the first 256 and their pictures; nothing in a plain file). The faces' own picture corners
+    /// are in the image (`pictures`), not in the extras. Refused as `parse`, and a container that is not
+    /// one.
     pub fn parse_file(file: &[u8]) -> Result<(Self, Extras), EditError> {
-        let parts = extended_course::split(file).map_err(|e| EditError::new(e.0))?;
+        let mut parts = extended_course::split(file).map_err(|e| EditError::new(e.0))?;
         let mut image = Self::parse(parts.course)?;
+        image.pictures = std::mem::take(&mut parts.extras.face_pictures)
+            .into_iter()
+            .map(|p| (p.face, p.corners))
+            .collect();
         if !parts.extended {
             for face in &mut image.faces {
                 if is_drawn(face) {
@@ -188,7 +199,53 @@ impl CourseImage {
     /// extended container with `extras` cut to the textures the faces use (and the frames of their
     /// animations; `extras` must reach them).
     pub fn to_file(&self, extras: &Extras) -> Result<Vec<u8>, EditError> {
-        Self::wrapped(self.pack(), self.textures_used(), extras, false)
+        let packed = self.pack_mapped();
+        let extras = self.carrying_pictures(extras, |face| Some(packed.faces[face as usize]));
+        Self::wrapped(packed.file, self.textures_used(), &extras, false)
+    }
+
+    /// Gives a face its own picture corners, or takes them away (`None`). Refused: a face that is
+    /// not there or not drawn.
+    pub fn set_picture(
+        &mut self,
+        face: usize,
+        corners: Option<PictureCorners>,
+    ) -> Result<(), EditError> {
+        if !self.faces.get(face).is_some_and(is_drawn) {
+            return Err(EditError::new(format!(
+                "face {face} is not a drawn face: it cannot have picture corners"
+            )));
+        }
+        match corners {
+            Some(corners) => self.pictures.insert(face as u32, corners),
+            None => self.pictures.remove(&(face as u32)),
+        };
+        Ok(())
+    }
+
+    /// `extras` with the faces' own picture corners added, each face numbered as `number` says
+    /// (a face it gives none, a face gone, has its corners left out): what a file is written with.
+    pub(super) fn carrying_pictures<'a>(
+        &self,
+        extras: &'a Extras,
+        number: impl Fn(u32) -> Option<u32>,
+    ) -> Cow<'a, Extras> {
+        if self.pictures.is_empty() {
+            return Cow::Borrowed(extras);
+        }
+        let mut with = extras.clone();
+        with.face_pictures = self
+            .pictures
+            .iter()
+            .filter_map(|(&face, &corners)| {
+                Some(FacePicture {
+                    face: number(face)?,
+                    corners,
+                })
+            })
+            .collect();
+        with.face_pictures.sort_unstable_by_key(|p| p.face);
+        Cow::Owned(with)
     }
 
     /// The plain course file `plain`, whose faces name `used` textures, in the format they need:
@@ -346,6 +403,10 @@ impl CourseImage {
         }
         remap_links(&mut kept, &map);
         self.faces = kept;
+        self.pictures = std::mem::take(&mut self.pictures)
+            .into_iter()
+            .filter_map(|(face, corners)| Some((map[face as usize]?, corners)))
+            .collect();
         map
     }
 
@@ -463,7 +524,10 @@ impl CourseImage {
         kept.retain_faces(keep);
         let file = std::mem::take(&mut packed.file);
         let used = kept.textures_used().max(named);
-        packed.file = Self::wrapped(file, used, extras, carry_table)?;
+        let extras = self.carrying_pictures(extras, |face| {
+            packed.faces.get(face as usize).copied().flatten()
+        });
+        packed.file = Self::wrapped(file, used, &extras, carry_table)?;
         Ok(packed)
     }
 
@@ -680,6 +744,7 @@ pub(crate) mod tests {
     /// then a chain marker over each, linked in order, naming its quad, then one tree.
     pub(crate) fn straight(n: usize, x0: i32, z0: i32) -> CourseImage {
         let mut image = CourseImage {
+            pictures: Default::default(),
             header: [0; HEADER],
             points: Vec::new(),
             faces: Vec::new(),

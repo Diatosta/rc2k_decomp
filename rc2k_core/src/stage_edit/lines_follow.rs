@@ -490,6 +490,7 @@ mod tests {
     /// A flat course of `nx` by `nz` quads of 10 metres from the origin, with the corners shared.
     fn grid(nx: u32, nz: u32) -> CourseImage {
         let mut image = CourseImage {
+            pictures: Default::default(),
             header: [0; HEADER],
             points: Vec::new(),
             faces: Vec::new(),
@@ -596,6 +597,7 @@ mod tests {
     /// no number joins it to them. The numbers here are this test's, the places the game's.
     fn builder_gap() -> CourseImage {
         let mut image = CourseImage {
+            pictures: Default::default(),
             header: [0; HEADER],
             points: Vec::new(),
             faces: Vec::new(),

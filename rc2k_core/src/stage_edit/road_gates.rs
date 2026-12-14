@@ -119,6 +119,7 @@ mod tests {
     /// A route of markers at the given points, all timed, each naming the next.
     fn route_image(points: &[Point]) -> CourseImage {
         let mut image = CourseImage {
+            pictures: Default::default(),
             header: [0; HEADER],
             points: points.to_vec(),
             faces: Vec::new(),

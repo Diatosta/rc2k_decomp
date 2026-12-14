@@ -1225,6 +1225,7 @@ mod editor_overlay {
     fn snapshot(first: [i32; 3]) -> EditorSnapshot {
         EditorSnapshot {
             image: Arc::new(CourseImage {
+                pictures: Default::default(),
                 header: [0; HEADER],
                 points: vec![first, [7 * 65536, 8 * 65536, 9 * 65536]],
                 faces: Vec::new(),
@@ -1888,6 +1889,7 @@ mod editor_markers {
         fn snapshot(&self) -> Arc<EditorSnapshot> {
             Arc::new(EditorSnapshot {
                 image: Arc::new(CourseImage {
+                    pictures: Default::default(),
                     header: [0; HEADER],
                     points: Vec::new(),
                     faces: Vec::new(),

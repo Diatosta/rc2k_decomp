@@ -105,6 +105,7 @@ impl Course {
                     pictures: Vec::new(),
                     object_slots: Vec::new(),
                     skins: Vec::new(),
+                    face_pictures: Vec::new(),
                     asset_ids: Vec::new(),
                 }),
                 pending_file: RefCell::new(None),

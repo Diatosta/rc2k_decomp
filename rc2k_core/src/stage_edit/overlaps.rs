@@ -300,6 +300,7 @@ mod tests {
     /// metre of x, corners in the game's order, wound to face up when `up`.
     fn course(quads: &[([f64; 4], f64, f64, bool)]) -> CourseImage {
         let mut image = CourseImage {
+            pictures: Default::default(),
             header: [0; super::super::image::HEADER],
             points: Vec::new(),
             faces: Vec::new(),

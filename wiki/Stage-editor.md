@@ -682,7 +682,10 @@ reasons"); open it for the reasons, each with what it is, how many faces or text
 looks at them) and what to do to drop it. What needs the extended format: faces using a texture numbered 256 or on (the
 table's kinds up to the highest used go with it, and the frames of the animations among them, with their pictures, records and
 tints), lines naming such a texture, and the carried textures' own traits (a place, a mirrored repeat, an info record of their
-own, a picture of the stage's own, an animation, a tint), and the object slots and picture skins the stage sets. Textures added
+own, a picture of the stage's own, an animation, a tint), the object slots and picture skins the stage sets, and faces that carry
+**picture corners of their own** (a face a builder cut out of a tile, which shows its part of the tile's picture with no texture of
+its own for the cut: the reason says how many faces and *Show it* selects them; taking the corners away, which the editor has no
+button for yet, shows the faces with their texture's whole picture again). Textures added
 to the table but not used by any face are not kept in the original format. The edit list of a game stage carries such a texture
 as a `[[texture]]` entry (a kind and a record) and the stage the game loads from it is in the original format when none of the
 reasons holds; a list that names a texture the stage's table and its own entries lack is refused when saved with that reason.

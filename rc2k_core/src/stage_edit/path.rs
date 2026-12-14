@@ -203,6 +203,7 @@ mod tests {
     /// corners shared.
     fn grid(nx: u32, nz: u32) -> CourseImage {
         let mut image = CourseImage {
+            pictures: Default::default(),
             header: [0; HEADER],
             points: Vec::new(),
             faces: Vec::new(),

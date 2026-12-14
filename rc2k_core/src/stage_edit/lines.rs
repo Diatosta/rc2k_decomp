@@ -2230,6 +2230,7 @@ mod tests {
     /// high along x 10 (the ends at height 0).
     fn ridge_ground(ridge: f64) -> CourseImage {
         let mut image = CourseImage {
+            pictures: Default::default(),
             header: [0; super::super::image::HEADER],
             points: Vec::new(),
             faces: Vec::new(),
