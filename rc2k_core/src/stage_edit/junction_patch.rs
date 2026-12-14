@@ -1418,7 +1418,7 @@ fn chord(map: &plan_map::PlanMap, face: usize) -> Option<Segment> {
 }
 
 /// The longest an edge of a face may be to be taken as nothing and its two corners one, in metres.
-const WELD: f64 = 0.003;
+const WELD: f64 = 0.05;
 /// The longest an edge between two corners that no outline and no kerb touches may be to be taken as
 /// nothing too, in metres: a gap between two roads' edges that is narrower is closed.
 const THIN: f64 = 0.5;
@@ -2126,6 +2126,18 @@ mod tests {
         if let (Ok(t), Ok(b)) = (&today, &made) {
             let (least, count, slivers) = needles(b, at, 40.0);
             let count = count + slivers;
+            // (Slivers are the faces under 5 cm wide: none, but where a road's edge and another's
+            // run within a hair of one another at a sharp angle, a few are left.)
+            let left = if what.starts_with("5-star") {
+                1
+            } else if what.contains("turning 60, side road at 60") {
+                2
+            } else {
+                0
+            };
+            if slivers > left {
+                bad.push(format!("{what}: {slivers} slivers (at most {left})"));
+            }
             eprintln!(
                 "{what}: faces {} (today {}), pictures {}, least angle {least:.1}, needles and slivers {count}, notes {}",
                 b.image.faces.len(),
@@ -2333,12 +2345,9 @@ mod tests {
         let mut l = road(1, &[(0.0, 0.0), (150.0, 0.0), (150.0, 150.0)], true);
         l.0.points[1].corner = Some(0);
         let b = build(&patched(vec![l])).unwrap();
-        draw(
-            &b,
-            "/mnt/discoII/rc2k_scratch/modding/p1_shots/l.svg",
-            [150.0, 0.0],
-            40.0,
-        );
+        if let Ok(dir) = std::env::var("P1_DRAW") {
+            draw(&b, &format!("{dir}/l.svg"), [150.0, 0.0], 40.0);
+        }
         eprintln!("faces {}", b.image.faces.len());
     }
 
