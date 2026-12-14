@@ -21,5 +21,6 @@ pub mod osk;
 pub mod profile;
 pub mod rumble;
 pub mod scan_codes;
+pub mod steam_pad;
 pub mod tick_gap;
 pub mod touch;
