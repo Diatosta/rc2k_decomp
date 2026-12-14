@@ -66,14 +66,58 @@ pub fn flipped(order: u8, axis: FaceAxis) -> u8 {
     order_for(|k| picture_at(order, k ^ bit)).expect("the eight orders are closed under a flip")
 }
 
+/// How far, in metres, the corners of an upright face may lie from its vertical plane.
+const UPRIGHT_TOLERANCE: f64 = 0.01;
+
 /// The face's corners on the ground: x and z in metres (a triangle's fourth corner is its third).
+/// A face that stands upright has no extent on the ground to speak of: its corners are laid as a
+/// viewer in front of it sees them, across to his right (x) and up (the second number), the front
+/// being the side its first three corners run counter-clockwise from, so that its picture turns and
+/// flips as it looks to him.
 fn flat(corners: [Point; 4]) -> [V2; 4] {
-    corners.map(|p| {
-        [
-            f64::from(p[0]) / f64::from(super::image::UNIT),
-            f64::from(p[2]) / f64::from(super::image::UNIT),
-        ]
-    })
+    let metres = |p: Point| p.map(|v| f64::from(v) / f64::from(super::image::UNIT));
+    let p = corners.map(metres);
+    if let Some(right) = upright_right(&p) {
+        return p.map(|q| [q[0] * right[0] + q[2] * right[1], q[1]]);
+    }
+    p.map(|q| [q[0], q[2]])
+}
+
+/// For corners `p` (metres) of an upright face, the horizontal direction (x, z) that runs to the right
+/// of a viewer in front of it; `None` when the face does not stand upright.
+fn upright_right(p: &[[f64; 3]; 4]) -> Option<V2> {
+    // The horizontal direction along which the corners are the most spread.
+    let spread = |d: V2| {
+        let along: Vec<f64> = p.iter().map(|q| q[0] * d[0] + q[2] * d[1]).collect();
+        along.iter().cloned().fold(f64::NEG_INFINITY, f64::max)
+            - along.iter().cloned().fold(f64::INFINITY, f64::min)
+    };
+    let mut best: Option<V2> = None;
+    for a in p {
+        for b in p {
+            let d = [b[0] - a[0], b[2] - a[2]];
+            let n = (d[0] * d[0] + d[1] * d[1]).sqrt();
+            if n > UPRIGHT_TOLERANCE && best.is_none_or(|e| spread(e) < n) {
+                best = Some([d[0] / n, d[1] / n]);
+            }
+        }
+    }
+    let along = best?;
+    // Every corner within the tolerance of the plane through the first corner along `along`.
+    let off = |q: &[f64; 3]| (q[0] - p[0][0]) * -along[1] + (q[2] - p[0][2]) * along[0];
+    if p.iter().any(|q| off(q).abs() > UPRIGHT_TOLERANCE) {
+        return None;
+    }
+    // The normal of the first three corners (counter-clockwise toward the viewer), horizontal.
+    let e1 = [p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]];
+    let e2 = [p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]];
+    let normal = [e1[1] * e2[2] - e1[2] * e2[1], e1[0] * e2[1] - e1[1] * e2[0]];
+    // The viewer looks along minus the normal; his right is that direction crossed with up.
+    // (d x up for d = (dx, 0, dz) and up = (0, 1, 0) is (-dz, 0, dx).)
+    let (dx, dz) = (-normal[0], -normal[1]);
+    let right = [-dz, dx];
+    let n = (right[0] * right[0] + right[1] * right[1]).sqrt();
+    (n > 0.0).then(|| [right[0] / n, right[1] / n])
 }
 
 /// The face's side and down on the ground (a triangle's are its own edges from corner 0; a quad's
@@ -677,6 +721,55 @@ mod tests {
             let want = [-u0[1], u0[0]];
             assert!(dot(unit(u1), unit(want)) > 0.99, "order {order}");
         }
+    }
+
+    /// An upright wall across the channel along the x axis: top left, bottom left, top right, bottom
+    /// right as a viewer standing at larger z (looking along -z) sees them, 6 m wide, 2 m high.
+    fn wall() -> [Point; 4] {
+        let m = |x: i32, y: i32| [x * UNIT, y * UNIT, 0];
+        [m(-3, 2), m(-3, 0), m(3, 2), m(3, 0)]
+    }
+
+    #[test]
+    fn an_upright_face_has_axes_as_a_viewer_in_front_of_it_sees_them() {
+        let (side, down) = axes(wall()).expect("an upright face has axes");
+        // Corner 0 to 1 runs down the wall and 0 to 2 across it to the viewer's right.
+        assert!(
+            side[0].abs() < 1e-9 && (side[1] + 2.0).abs() < 1e-9,
+            "{side:?}"
+        );
+        assert!(
+            (down[0] - 6.0).abs() < 1e-9 && down[1].abs() < 1e-9,
+            "{down:?}"
+        );
+    }
+
+    #[test]
+    fn an_upright_face_takes_turns_and_flips_and_four_turns_come_round() {
+        let face = wall();
+        for order in 0..8 {
+            let mut at = order;
+            for _ in 0..4 {
+                let next = turned(at, face, Turn::Left).expect("an upright face turns");
+                assert_ne!(next, at);
+                assert_eq!(turned(next, face, Turn::Right), Some(at));
+                at = next;
+            }
+            assert_eq!(at, order);
+        }
+        assert_eq!(longest_axis(face), Some(FaceAxis::Down));
+        assert!(along_longest(0, face).is_some());
+    }
+
+    #[test]
+    fn a_face_seen_from_the_other_side_turns_the_other_way_round_on_the_ground() {
+        // The same wall listed as seen from behind: its right is the other way along x.
+        let behind: [Point; 4] = {
+            let w = wall();
+            [w[2], w[3], w[0], w[1]]
+        };
+        let (_, down) = axes(behind).expect("axes");
+        assert!((down[0] - 6.0).abs() < 1e-9, "{down:?}");
     }
 
     #[test]

@@ -227,7 +227,7 @@ fn the_overlay_stays_under_its_allowance_while_a_face_is_grabbed() {
         mod_id: MOD.to_owned(),
         mod_name: "Connected rally".to_owned(),
         file: "programs/connected_editor.wasm".to_owned(),
-        api: 2,
+        api: 1,
         hash: Digest::of(&wasm),
         load: Box::new(move || Ok(wasm.clone())),
         world: 0,

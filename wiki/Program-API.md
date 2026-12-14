@@ -8,18 +8,11 @@ written in Rust with the `rc2k_program` crate never sees a code or a pointer; th
 does for it, and what a program in another language must do itself. A first program is on
 [Mod programs](Mod-programs).
 
-## Versions
+## Version
 
-| `api` | Has | For |
-| --- | --- | --- |
-| 1 | `read`, `size`, `log`, `progress`, `fail` | course builders |
-| 2 | the same, `query` and the store (`store_get`, `store_put`, `store_delete`) | interface programs; a course builder may use `query` too |
-
-- A version only adds. A module built for api 1 gets its functions exactly as version 1 defined them.
-- The `api` of the mod's `[[programs]]` table must be what the module's `rc2k_api` export answers.
-- The game runs api 1 and 2. Another number refuses the mod: `api 3 is not one this game runs (it runs
-  1..=2)`.
-- An interface program needs api 2.
+The game runs one version of the API, `api = 1`. The `api` of the mod's `[[programs]]` table must be what the
+module's `rc2k_api` export answers. Another number refuses the mod: `api 2 is not the one this game runs (it
+runs 1)`. A mod built for a later game says so with `game = ">= x.y"` as well.
 
 ## What the game gives: the imports
 
@@ -34,10 +27,10 @@ parameters, is refused when it is loaded, naming the import.
 | `log(level: i32, ptr: i32, len: i32) -> i32` | 0 | A line for `rc2k.log`, with the mod's name in front. Levels: 0 error, 1 warning, 2 info, 3 debug. |
 | `progress(done: i32, total: i32) -> i32` | 0, or 1 when the player cancelled | Moves the loading bar. On 1 the module should return soon. |
 | `fail(ptr: i32, len: i32) -> i32` | 0 | The reason the module is about to give up with; the game shows it when the call answers a failure. |
-| `query(topic: i32, version: i32, args_ptr: i32, args_len: i32, dst_ptr: i32, dst_len: i32) -> i32` | the answer's length | Api 2. A read-only answer from the game, copied into the module's memory as a block. The topics are on [Interface programs](Program-interface) and [Editor modes](Program-editor-modes). |
-| `store_get(key_ptr: i32, key_len: i32, dst_ptr: i32, dst_len: i32) -> i32` | the value's length | Api 2, interface programs. A key of the mod's own store, copied to `dst`; `NotFound` for a key that is not there. See [the store](Program-interface#the-programs-own-store). |
-| `store_put(key_ptr: i32, key_len: i32, value_ptr: i32, value_len: i32) -> i32` | 0 | Api 2, interface programs. Sets a key of the store; the write stays only if the handler ends well. |
-| `store_delete(key_ptr: i32, key_len: i32) -> i32` | 0 | Api 2, interface programs. Takes a key away (one that is not there is fine). |
+| `query(topic: i32, version: i32, args_ptr: i32, args_len: i32, dst_ptr: i32, dst_len: i32) -> i32` | the answer's length | A read-only answer from the game, copied into the module's memory as a block. The topics are on [Interface programs](Program-interface) and [Editor modes](Program-editor-modes). |
+| `store_get(key_ptr: i32, key_len: i32, dst_ptr: i32, dst_len: i32) -> i32` | the value's length | A key of the mod's own store, copied to `dst`; `NotFound` for a key that is not there. See [the store](Program-interface#the-programs-own-store). |
+| `store_put(key_ptr: i32, key_len: i32, value_ptr: i32, value_len: i32) -> i32` | 0 | Sets a key of the store; the write stays only if the handler ends well. |
+| `store_delete(key_ptr: i32, key_len: i32) -> i32` | 0 | Takes a key away (one that is not there is fine). |
 
 In Rust (`rc2k_program::guest`):
 

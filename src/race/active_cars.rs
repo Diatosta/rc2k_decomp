@@ -158,6 +158,14 @@ pub fn icon_of(number: u32) -> Option<rc2k_core::race::car_def::IconPictures> {
     active().cars.get(number as usize)?.icon
 }
 
+/// The game's path of the file a mod gave car `number` for `slot` (backslashes between the parts, as
+/// the game writes its paths), when it did.
+pub fn media_path(number: u32, slot: rc2k_core::race::car_media::Slot) -> Option<Vec<u8>> {
+    let car = active().added_car(number)?;
+    let key = car.car.media.game_key(&car.id, slot)?;
+    Some(key.replace('/', "\\").into_bytes())
+}
+
 /// The place of the own light record of car `number`, for a car with a model of its own.
 pub fn own_record_of(number: u32) -> Option<u32> {
     active()

@@ -150,7 +150,7 @@ fn draw_results_page(
                     not_timed: time_at(&e) == NONE,
                     time: time_at(&e),
                     nation: e.head.nation,
-                    car: crate::race::active_cars::model_of(e.head.car),
+                    car: crate::gfx::results_glyphs::row_car(e.head.car),
                 })
             })
             .collect::<Result<_, BadInput>>()?;

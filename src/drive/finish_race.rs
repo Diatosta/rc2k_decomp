@@ -97,6 +97,9 @@ pub fn finish_race(race: &'static Race, o: crate::owners::Owners<'static>) -> Re
     log_text(c"[car1.ctd_carnum]");
     log_number(race.car_blocks().cars[0].start_slot_value);
     set_up(race);
+    // The ending scene is drawn in the race's frame (the window's size), not the menus' 800 x 600;
+    // the tidying below puts the menus' mode back.
+    crate::race::race_shell::set_race_screen_mode(o.gfx, o.system);
     crate::race::stage_loading::load_stage(race, o)?;
     set_var(race, finish_routine::BEFORE_RUN, 0);
     crate::drive::finish_run::finish_run(race, o)?;

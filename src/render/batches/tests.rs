@@ -63,6 +63,18 @@ fn a_clear_is_cut_to_the_target_and_only_touches_depth() {
     );
 }
 
+#[test]
+fn a_clear_writes_the_farthest_depth_of_the_form_the_renderers_compare() {
+    // (A menu's 3D is drawn after such a clear: written nearest, it hid every object of the pass.)
+    let b = Batches::of(&list([TestCommand::Clear([0, 0, 64, 48])]), 640, 480, None);
+    assert_eq!(b.batches[0].vertices, 3);
+    for v in &b.vertices[..3] {
+        assert_eq!(f32::from_bits(v[2]), rc2k_core::draw_calls::depth::CLEAR);
+    }
+    // Any face of the game's depths is nearer than what the clear wrote.
+    assert!(rc2k_core::draw_calls::depth::nearness(1.0) > f32::from_bits(b.vertices[0][2]));
+}
+
 /// A triangle over x `left ..= right`, y 0 ..= 10, marked by its first vertex's colour.
 fn triangle(left: f32, right: f32, mark: u32, states: [u32; STATES]) -> TestCommand {
     let corner = |x: f32, y: f32| [x.to_bits(), y.to_bits(), 0, 0, mark, 0, 0, 0];

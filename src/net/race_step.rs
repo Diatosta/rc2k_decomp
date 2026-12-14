@@ -15,6 +15,7 @@ pub fn race_step(race: &Race, net: &Net) -> Result<(), Refused> {
     }
     if race.shared.work().current_car == net.race_slot.player() {
         send_turn::send_turn(race, net)?;
+        crate::net::health::tick(net);
         crate::net::progress::send(race, net);
         apply_received::apply_received(race, net)
     } else if net.race_slot.is_bot(race.shared.work().current_car) && net.vars.own.state().is_host()

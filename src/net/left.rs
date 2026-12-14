@@ -88,6 +88,7 @@ pub(super) fn player_destroyed(net: &Net, id: PlayerId) {
             .is_ok_and(|b| b.id.get() == Some(id));
         if known && n != net.race_slot.player() {
             LEFT[n as usize].store(true, Ordering::SeqCst);
+            crate::net::health::left(n);
         }
     }
 }

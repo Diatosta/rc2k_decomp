@@ -170,13 +170,18 @@ impl Session {
                 Some(PINGS) => {
                     let Some(count) = r.u32() else { break };
                     let mut pings = HashMap::new();
+                    let mut trips = HashMap::new();
                     for _ in 0..count.min(CONNECTIONS_MOST as u32) {
-                        let (Some(machine), Some(ms)) = (r.u32(), r.u32()) else {
+                        let (Some(machine), Some(ms), Some(last)) = (r.u32(), r.u32(), r.u32())
+                        else {
                             break;
                         };
                         pings.insert(machine, ms);
+                        trips.insert(machine, last);
                     }
-                    self.lock().pings = pings;
+                    let mut s = self.lock();
+                    s.pings = pings;
+                    s.trips = trips;
                 }
                 Some(MODS) => {
                     let Some(offer) = r.bytes() else { break };

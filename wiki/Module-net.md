@@ -24,6 +24,7 @@ received messages, the lobby screens' variables. Parts are in `src/net/store.rs`
 | `lobby_loop` | `src/menu/net_screens/lobby_loop.rs` | The lobby screen. |
 | `player_sync` | `src/net/player_sync.rs` | The players' states and the sync between the machines, for the lobby and the race's wait. |
 | `password` | `src/net/password.rs` | The host's password (typed on the settings screen, kept in `rc2k.toml`) and the joiner's answer (this join only), with `menu::net_screens::password_prompt`, the question a joiner is asked; `rc2k_core/src/net/password.rs` makes the salted key and the proofs. |
+| `health` | `src/net/health.rs`, `rc2k_core/src/net/health.rs` | A network race's health: messages by kind and player, gaps, round trips (the host's pings, with the latest as well as the average), refusals, jumps and glides; the trouble they make goes to the log, rate limited; the debug window's Network tab shows them. |
 | `progress` | `src/net/progress.rs` | Each racing player's progress through the stage in percent: sent from the race's step, shown in the lobby's table. |
 | `loading` | `src/net/loading.rs` | Each player's stage-load percentage: sent from the loading bar, listed on the loading screen. |
 | `host_session`, `join_session` | files of the same names | Starting or joining a game. |

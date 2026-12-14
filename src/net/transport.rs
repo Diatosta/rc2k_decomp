@@ -341,6 +341,36 @@ impl Transport {
         self.session().ok()?.ping_of(player)
     }
 
+    /// The latest round trip to the host, and the average of them, in ms, of the machine
+    /// `player` is on (`Session::round_trip_of`).
+    pub(crate) fn round_trip_of(&self, player: PlayerId) -> Option<(u32, u32)> {
+        self.session().ok()?.round_trip_of(player)
+    }
+
+    /// What the connection is, for the debug window: its kind, the lobby when Steam's, and
+    /// whether this machine hosts or joined.
+    #[cfg(debug_ui)]
+    pub(crate) fn describe(&self) -> String {
+        let connection = match &self.lock().connection {
+            Some(Connection::TcpIp { host, port }) => {
+                format!("TCP/IP, host \"{host}\", port {port}")
+            }
+            Some(Connection::Steam) => "Steam".to_string(),
+            None => "none".to_string(),
+        };
+        let Ok(session) = self.session() else {
+            return format!("{connection}, no session");
+        };
+        let role = if session.is_host() {
+            "hosting"
+        } else {
+            "joined"
+        };
+        let lobby = crate::net::steam::lobby_of(&session.world().desc.instance)
+            .map_or(String::new(), |lobby| format!(", lobby {lobby}"));
+        format!("{connection}{lobby}, {role}")
+    }
+
     // ---- messages ----
 
     pub(crate) fn send(&self, from: PlayerId, to: Target, data: &[u8]) -> Result<(), NetError> {

@@ -138,8 +138,44 @@ shape, as the game's masks are: black where the icon is, white where it is see-t
 names no icon shows the icon of its `model` car, the game's own behaviour for a car that has no picture of its own.
 A name that `assets.toml` does not list, a picture that is not 256 x 256, or an `icon` without its `icon_mask` (or the
 other way round) refuses the mod with the reason, for example `cars/box.toml: car.icon: pictures/box_icon.pcx: it is
-82 x 42 pixels and an icon picture is 256 x 256 (the icon in its top left 82 x 42)`. The menus' pictures (the car's spec
-page, its slides) stay those of `model`.
+82 x 42 pixels and an icon picture is 256 x 256 (the icon in its top left 82 x 42)`.
+
+**The car's own sounds and menu pictures** are files of the mod, named in two optional sections of the car's file by
+their place in the mod's folder (any folder but `pictures/` and `models/`, which are for `assets.toml`). What is left
+out is the model's, as before.
+
+<!-- example: car name=boxy -->
+
+```toml
+# cars/boxy.toml
+[car]
+name = "Boxy"
+model = 3
+
+[sounds]                              # each a PCM WAVE of the mod
+revs = "media/boxy_revs.wav"          # the engine's loop: its pitch follows the revs
+throttle = "media/boxy_throttle.wav"  # the loop whose volume follows the throttle
+announcer = "media/boxy_name.wav"     # said in the car choice when the car is shown
+
+[pictures]
+service = "media/boxy_service.png"    # the service area's background, 800 x 600 (PNG or PCX)
+pages = ["media/p1.png", "media/p2.png", "media/p3.png", "media/p4.png"]  # the car choice's four pages, 800 x 600
+results = "media/boxy_small.pcx"      # the small car in the results, standings and times rows
+```
+
+| Key | What it is | The game checks |
+| --- | --- | --- |
+| `sounds.revs`, `sounds.throttle` | the engine's two loops (the whole file loops: make its end meet its start) | mono, 16 bits, 8000 to 48000 Hz, at least 2000 samples, at most 1 MB |
+| `sounds.announcer` | the line the car choice plays when the car is shown | the same, any length up to 8 MB |
+| `pictures.service` | the service area's background | a PNG or PCX of exactly 800 x 600 |
+| `pictures.pages` | the car choice's pages (description, engine, transmission, vehicle) behind the game's texts: exactly 4 | each 800 x 600 |
+| `pictures.results` | the small car beside a driver in the results, the standings and the best times | a PCX of full colour (3 planes of 8 bits), at most 64 x 32 pixels; magenta (255, 0, 255) around the car is see-through; a picture of more or fewer than one shape is left out with a line in the log |
+
+A file the mod does not hold, one of the wrong kind or size, refuses the mod with the reason, for example
+`cars/boxy.toml: sounds.revs: media/boxy_revs.wav: it has 2 channel(s) of 16 bits; a car's sound is mono, 16 bits`.
+Only these sounds are a car's own: the gear change, turbo, back-fire, tyre and hit sounds are one set for all cars and
+the slideshow of the car page stays the model's. A computer's cars drive with the shared engine sound. Sound is not
+part of the race, so replays are not changed by it.
 
 A new car's name and description lines are texts of their own, apart from the rallies' 256.
 

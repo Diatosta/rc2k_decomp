@@ -342,10 +342,14 @@ lock_mark = "[trancada] "
 password_prompt = "Sessão trancada. Palavra-passe e Enter (Esc: volta)"
 password_wrong = "Errada. Outra vez e Enter (Esc: volta)"
 port_in_use = "A porta {} está a ser usada por outro programa."
+steam_input = "O Steam ficou com o comando: o Steam Input está ligado para o Spacewar, a aplicação com que o jogo em rede corre. No Steam, clique com o botão direito em Spacewar na Biblioteca, escolha Propriedades, depois Comando, e ponha Substituir para o Spacewar em Desactivar o Steam Input. Depois volte a iniciar o jogo."
 left_race = "{} saiu da corrida"
 host_left = "O anfitrião {} saiu: a sessão terminou"
 
 # O diálogo de erro: os títulos, as saídas, a indicação do registo e a linha das teclas.
+[car_picker]
+refused = "Este carro não pode ser escolhido."
+
 [dialog]
 error = "O Rally Championship parou"
 notice = "Aviso"

@@ -56,7 +56,7 @@ fn draw_stage_best_and_fastest(
         let best = Holder {
             nation: times.head.nation,
             name: HeldText::Held(name),
-            car: crate::race::active_cars::model_of(times.head.car),
+            car: crate::gfx::results_glyphs::row_car(times.head.car),
             figure: times.head.key,
         };
         let held = record
@@ -67,7 +67,7 @@ fn draw_stage_best_and_fastest(
             name: HeldText::Held(
                 record.holder_text(&system.records().stage_tables(), RecordHolder::Fastest)?,
             ),
-            car: crate::race::active_cars::model_of(held.car),
+            car: crate::gfx::results_glyphs::row_car(held.car),
             figure: held.speed,
         };
         rc2k_core::screens::stage_panel::records(

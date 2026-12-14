@@ -9,7 +9,7 @@
 //! a purchase shows at once. Anything that must outlive the session is in the store (`career`).
 
 use crate::career::{self, Career};
-use crate::rules::{self, CARS_FOR_SALE, EVENTS, NotRepaired, PARTS, Part, Terms};
+use crate::rules::{self, Dealing, EVENTS, NotRepaired, PARTS, Part, Terms};
 use rc2k_program::action::{
     Action, CourseRef, Environment, MessageKind, Mode, Modifiers, Opponents, PlayerSpec, Rules,
     StartSpec, StartState,
@@ -19,6 +19,7 @@ use rc2k_program::event::Event;
 use rc2k_program::guest::{Failure, Level, log, query};
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, Order, PickIn, Place, Visibility};
 use rc2k_program::page::{ListItem, Page, PageBuildIn, PageEventIn, PageValue, Widget};
+use rc2k_program::picker::{CarOffer, CarPickedIn, CarPicker};
 use rc2k_program::query::{CarRecord, QueryArgs, RallyRecord, Topic};
 use rc2k_program::registration::{InitOut, Param, Registration};
 use rc2k_program::results::{Outcome, ResultsIn, ServiceIn, StartedIn};
@@ -33,6 +34,7 @@ const FINISHED: u32 = 4;
 const BUILD: u32 = 5;
 const EVENT: u32 = 6;
 const SERVICE: u32 = 7;
+const CAR_PICKED: u32 = 8;
 
 /// What a query's answer may take.
 const ROOM: usize = 64 << 10;
@@ -40,6 +42,8 @@ const ROOM: usize = 64 << 10;
 const LABEL: usize = 64;
 /// The tokens of this program's races: the base and the event's number from 1.
 const TOKEN_BASE: u64 = 0x4341_5245_0000;
+/// The token of the dealer's car choice.
+const DEALER_TOKEN: u64 = 0x4341_5245_1000;
 
 /// The key of the entry in the rally modes menu.
 const ENTRY_KEY: &str = "career";
@@ -62,7 +66,8 @@ const GO_ASK: u32 = 7;
 const GO_HOME: u32 = 8;
 const BACK: u32 = 9;
 const REPAIR_ALL: u32 = 10;
-const BUY: u32 = 100;
+/// The garage's button that opens the game's car choice with the dealer's cars.
+const DEALER: u32 = 11;
 const UPGRADE: u32 = 200;
 const EVENT_AT: u32 = 300;
 /// A part of the service's page: this and its number.
@@ -208,13 +213,12 @@ fn catalog() -> Result<Catalog, Failure> {
     let mut cars = records(Topic::Cars, CarRecord::read)?;
     cars.retain(|c| c.id.starts_with("game:"));
     cars.sort_by_key(|c| c.power_hp);
-    let for_sale = cars
-        .iter()
-        .take(CARS_FOR_SALE)
-        .map(|c| CarInfo {
-            id: c.id.clone(),
-            name: c.name.clone(),
-            price: rules::car_price(c.power_hp),
+    let for_sale = rules::for_sale(cars.len())
+        .into_iter()
+        .map(|n| CarInfo {
+            id: cars[n].id.clone(),
+            name: cars[n].name.clone(),
+            price: rules::car_price(cars[n].power_hp),
         })
         .collect();
     let rivals = cars.iter().map(|c| c.id.clone()).collect();
@@ -264,6 +268,7 @@ pub fn init() -> Result<InitOut, Failure> {
             registration(Event::RaceStarted, STARTED, Param::None),
             registration(Event::RallyFinished, FINISHED, Param::None),
             registration(Event::RallyService, SERVICE, Param::None),
+            registration(Event::CarPicked, CAR_PICKED, Param::None),
         ],
         ..Default::default()
     })
@@ -397,28 +402,66 @@ fn home(career: &Career, catalog: &Catalog) -> Page {
     }
 }
 
-fn garage(career: &Career, catalog: &Catalog) -> Page {
-    let mut cars = Vec::new();
-    for (n, car) in catalog.cars.iter().enumerate() {
-        let token = BUY + n as u32;
-        cars.push(if career.car.as_deref() == Some(car.id.as_str()) {
-            row(token, &car.name, "text:you_have_it", false)
-        } else if car.price > career.money {
-            row(
-                token,
-                &told("buy", &[car.name.clone()]),
-                &told("not_enough", &[car.price.to_string()]),
-                false,
-            )
-        } else {
-            row(
-                token,
-                &told("buy", &[car.name.clone()]),
-                &car.price.to_string(),
-                true,
-            )
-        });
+/// The dealer's cars as the game's car choice shows them: the price beside each, the car the
+/// player has marked, a car that costs more than the money refused with the reason.
+fn dealer_picker(career: &Career, catalog: &Catalog) -> CarPicker {
+    let offers = catalog
+        .cars
+        .iter()
+        .map(|car| {
+            let owned = career.car.as_deref() == Some(car.id.as_str());
+            let (note, choosable, reason) = match rules::dealing(car.price, career.money, owned) {
+                Dealing::Owned => ("text:you_have_it".to_owned(), false, "text:you_have_it"),
+                Dealing::TooDear => (car.price.to_string(), false, "text:dealer_no_money"),
+                Dealing::Buy => (car.price.to_string(), true, ""),
+            };
+            CarOffer {
+                car: car.id.clone(),
+                note,
+                choosable,
+                reason: reason.to_owned(),
+            }
+        })
+        .collect();
+    CarPicker {
+        token: DEALER_TOKEN,
+        title: "text:dealer_title".to_owned(),
+        start: career.car.clone().unwrap_or_default(),
+        offers,
     }
+}
+
+/// The player chose a car at the dealer's (or left it): the car is bought when the money allows.
+fn car_picked(input: &[u8]) -> Result<Vec<u8>, Failure> {
+    let given = CarPickedIn::parse(input)
+        .ok_or_else(|| Failure("the car.picked input does not read".into()))?;
+    if given.token == DEALER_TOKEN
+        && let Some(id) = given.car
+        && let Some(mut career) = career::load()?
+    {
+        with_catalog(|catalog| {
+            let car = catalog.cars.iter().find(|c| c.id == id);
+            if let Some(car) = car.filter(|c| {
+                rules::dealing(c.price, career.money, career.car.as_deref() == Some(&c.id))
+                    == Dealing::Buy
+            }) {
+                career.money -= car.price;
+                // A new car is a new car: no upgrades, no damage.
+                career.car = Some(car.id.clone());
+                career.ups = [0; rules::UPGRADES];
+                career.damage.clear();
+                career::save(&career)
+            } else {
+                Ok(())
+            }
+        })??;
+    }
+    Action::Nothing
+        .block()
+        .map_err(|e| blocked("the action does not fit a block", format!("{e:?}")))
+}
+
+fn garage(career: &Career, catalog: &Catalog) -> Page {
     let mut upgrades = Vec::new();
     for n in 0..career.ups.len() {
         let token = UPGRADE + n as u32;
@@ -442,7 +485,8 @@ fn garage(career: &Career, catalog: &Catalog) -> Page {
         title: "text:garage".to_owned(),
         widgets: vec![
             fact("text:money", &career.money.to_string()),
-            Widget::List(cars),
+            fact("text:car", &owned_name(catalog, career)),
+            button(DEALER, "text:dealer"),
             Widget::List(upgrades),
             button(BACK, "text:back"),
         ],
@@ -807,18 +851,7 @@ fn act(token: u32, career: &mut Career, catalog: &Catalog) -> Result<Action, Fai
         GO_REPAIR => return begin_garage_service(career),
         REPAIR_ALL => return repair(career, None),
         PART_AT..SETUP_AT => return repair(career, Some((token - PART_AT) as usize)),
-        BUY..UPGRADE => {
-            let Some(car) = catalog.cars.get((token - BUY) as usize) else {
-                return Ok(Action::Nothing);
-            };
-            if cost(car.price, career) {
-                // A new car is a new car: no upgrades, no damage.
-                career.car = Some(car.id.clone());
-                career.ups = [0; rules::UPGRADES];
-                career.damage.clear();
-                career::save(career)?;
-            }
-        }
+        DEALER => return Ok(Action::PickCar(Box::new(dealer_picker(career, catalog)))),
         UPGRADE..EVENT_AT => {
             let n = (token - UPGRADE) as usize;
             let level = career.ups.get(n).copied().unwrap_or(rules::MAX_LEVEL);
@@ -1110,6 +1143,7 @@ pub fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {
         STARTED => started(input),
         FINISHED => finished(input),
         SERVICE => service(input),
+        CAR_PICKED => car_picked(input),
         other => Err(Failure(format!("no handler {other}"))),
     }
 }

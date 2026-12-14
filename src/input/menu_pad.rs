@@ -125,6 +125,11 @@ pub struct MenuPad {
     held: Vec<PadButton>,
     /// When the repeating button next repeats (ms).
     repeat_due: u64,
+    /// Buttons given up on as held (they never came up): ignored, and not repeating, until
+    /// their release is seen once.
+    ignored: Vec<PadButton>,
+    /// Whether the hold in force has told the log that it repeats.
+    repeat_logged: bool,
     /// When START's Escape is let go.
     leave_until: Option<u64>,
     /// The direction each stick axis (x, y) is leaning past the press line, if any.
@@ -146,6 +151,45 @@ impl MenuPad {
         (bits & !old, old & !bits)
     }
 
+    /// Every held or ignored button forgotten, as after a window focus change or a screen that
+    /// ran its own loops: a release the pad's events never delivered must not leave a
+    /// button repeating (or the pad waiting on it).
+    pub fn reset(&mut self) {
+        self.held.clear();
+        self.ignored.clear();
+        self.stick = [None; 2];
+        self.hat = 0;
+        self.bound_hats = [0; 4];
+        self.leave_until = None;
+    }
+
+    /// The buttons held and given up on, for the log.
+    pub fn describe(&self) -> String {
+        format!("held {:?}, ignored {:?}", self.held, self.ignored)
+    }
+
+    /// Whether a button that enters (the south one, START) is held down now.
+    pub fn confirm_held(&self) -> bool {
+        self.held
+            .iter()
+            .any(|&b| matches!(b, PadButton::South | PadButton::Start))
+    }
+
+    /// The confirming buttons held now are given up on: a button that reports held for ever
+    /// (a phantom press) would repeat Enter for ever. They are ignored until each one is seen
+    /// released; the rest of the pad goes on working. Returns whether there was one.
+    pub fn give_up_confirm(&mut self) -> bool {
+        let before = self.held.len();
+        let (confirms, rest): (Vec<_>, Vec<_>) = self
+            .held
+            .iter()
+            .copied()
+            .partition(|b| matches!(b, PadButton::South | PadButton::Start));
+        self.held = rest;
+        self.ignored.extend(confirms);
+        self.held.len() != before
+    }
+
     /// A button went down or up at `now` (ms); in a race START is the pause (the keyboard's
     /// Escape), and in a menu it enters.
     pub fn button(
@@ -156,9 +200,12 @@ impl MenuPad {
         now: u64,
     ) -> Option<MenuAction> {
         if edge == PadEdge::Released {
+            self.ignored.retain(|&b| b != button);
             self.let_go(button, now);
             return None;
         }
+        // A new press of a button given up on: it was let go unseen.
+        self.ignored.retain(|&b| b != button);
         Some(match button {
             PadButton::South => {
                 self.hold(button, now);
@@ -187,6 +234,7 @@ impl MenuPad {
 
     /// `button` went down at `now`: it is the one that repeats, after the first wait.
     fn hold(&mut self, button: PadButton, now: u64) {
+        self.repeat_logged = false;
         self.held.retain(|&held| held != button);
         self.held.push(button);
         self.repeat_due = now + REPEAT_AFTER;
@@ -267,6 +315,12 @@ impl MenuPad {
             return None;
         }
         self.repeat_due = now + REPEAT_EVERY;
+        if !self.repeat_logged {
+            self.repeat_logged = true;
+            crate::program_log::log(&format!(
+                "platform: the pad's {button:?} is held and repeats as a key does"
+            ));
+        }
         repeat_of(button)
     }
 }
@@ -476,6 +530,72 @@ mod tests {
         assert_eq!(p.hat(0, 410), None);
         assert_eq!(p.tick(5000), None);
         assert_eq!(p.hat(1, 6000), Some(MenuAction::Up));
+    }
+
+    #[test]
+    fn a_confirm_given_up_on_stops_repeating_and_the_pad_goes_on() {
+        let mut p = MenuPad::default();
+        p.button(PadButton::South, PadEdge::Pressed, PadContext::Menu, 0);
+        assert!(p.give_up_confirm());
+        assert!(!p.confirm_held());
+        assert_eq!(p.tick(5000), None);
+        // The rest of the pad works.
+        assert_eq!(
+            p.button(
+                PadButton::DpadDown,
+                PadEdge::Pressed,
+                PadContext::Menu,
+                5100
+            ),
+            Some(MenuAction::Down)
+        );
+        assert_eq!(p.tick(5600), Some(MenuAction::Down));
+        p.button(
+            PadButton::DpadDown,
+            PadEdge::Released,
+            PadContext::Menu,
+            5700,
+        );
+        assert_eq!(p.tick(9000), None);
+        // Its release seen, it presses as usual.
+        p.button(PadButton::South, PadEdge::Released, PadContext::Menu, 9100);
+        assert_eq!(
+            p.button(PadButton::South, PadEdge::Pressed, PadContext::Menu, 9200),
+            Some(MenuAction::Enter)
+        );
+        assert!(p.confirm_held());
+    }
+
+    #[test]
+    fn a_reset_forgets_every_held_button() {
+        let mut p = MenuPad::default();
+        p.button(PadButton::South, PadEdge::Pressed, PadContext::Menu, 0);
+        p.button(PadButton::DpadRight, PadEdge::Pressed, PadContext::Menu, 10);
+        p.stick(StickAxis::X, 30000, 20);
+        p.reset();
+        assert!(!p.confirm_held());
+        assert_eq!(p.tick(9000), None);
+        assert_eq!(
+            p.button(
+                PadButton::DpadLeft,
+                PadEdge::Pressed,
+                PadContext::Menu,
+                9100
+            ),
+            Some(MenuAction::Left)
+        );
+    }
+
+    #[test]
+    fn a_held_confirm_is_known_until_let_go() {
+        let mut p = MenuPad::default();
+        assert!(!p.confirm_held());
+        p.button(PadButton::South, PadEdge::Pressed, PadContext::Menu, 0);
+        assert!(p.confirm_held());
+        p.button(PadButton::South, PadEdge::Released, PadContext::Menu, 50);
+        assert!(!p.confirm_held());
+        p.button(PadButton::DpadUp, PadEdge::Pressed, PadContext::Menu, 60);
+        assert!(!p.confirm_held());
     }
 
     #[test]

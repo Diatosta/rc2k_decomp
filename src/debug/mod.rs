@@ -63,6 +63,8 @@ mod frame_figures;
 mod gpu_cuts;
 #[cfg(debug_ui)]
 mod kstar;
+#[cfg(debug_ui)]
+pub(crate) mod network;
 pub(crate) mod overlay;
 #[cfg(debug_ui)]
 mod players;

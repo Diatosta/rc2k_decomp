@@ -275,7 +275,7 @@ impl Page {
         title.text(&self.title);
         block.record_out(tag::OUT_PAGE_TITLE, title)?;
         for widget in &self.widgets {
-            let mut out = Out::new(widget.record_version());
+            let mut out = Out::new(Widget::RECORD_VERSION);
             widget.write(&mut out);
             block.record_out(widget.tag(), out)?;
         }
@@ -306,19 +306,8 @@ impl Widget {
         }
     }
 
-    /// The version its record is written in: a number's second version appends its decimals.
-    pub fn record_version(&self) -> u16 {
-        Self::version_of(self.tag())
-    }
-
-    /// The newest version of the record under `record_tag` this crate knows.
-    pub fn version_of(record_tag: u16) -> u16 {
-        if record_tag == tag::OUT_WIDGET_NUMBER {
-            2
-        } else {
-            1
-        }
-    }
+    /// The version every widget's record is written in.
+    pub const RECORD_VERSION: u16 = 1;
 
     pub fn write(&self, out: &mut Out) {
         match self {
@@ -458,8 +447,8 @@ impl Widget {
         }
     }
 
-    /// Reads the widget a record of `record_tag` and `version` holds.
-    pub fn read(record_tag: u16, version: u16, f: &mut Fields<'_>) -> Option<Widget> {
+    /// Reads the widget a record of `record_tag` holds.
+    pub fn read(record_tag: u16, f: &mut Fields<'_>) -> Option<Widget> {
         Some(match record_tag {
             tag::OUT_WIDGET_TEXT => Widget::Text(String::from(f.text()?)),
             tag::OUT_WIDGET_LIST => {
@@ -503,7 +492,7 @@ impl Widget {
                 max: f.i32()?,
                 step: f.i32()?,
                 value: f.i32()?,
-                decimals: if version >= 2 { f.u8()? } else { 0 },
+                decimals: f.u8()?,
             },
             tag::OUT_WIDGET_FACT => Widget::Fact {
                 label: String::from(f.text()?),
@@ -803,53 +792,30 @@ pub(crate) mod tests {
     #[test]
     fn every_widget_round_trips_under_its_tag() {
         for widget in sample_widgets() {
-            let mut out = Out::new(widget.record_version());
+            let mut out = Out::new(Widget::RECORD_VERSION);
             widget.write(&mut out);
             let bytes = out.finish().unwrap();
             let mut rec = Rec::open(&bytes).unwrap();
             assert_eq!(
-                Widget::read(widget.tag(), rec.version, &mut rec.fields),
+                Widget::read(widget.tag(), &mut rec.fields),
                 Some(widget.clone())
             );
-            assert!(rec.ends(Widget::version_of(widget.tag())));
+            assert!(rec.ends(Widget::RECORD_VERSION));
         }
-        assert_eq!(Widget::read(0x0201, 1, &mut Fields::new(&[])), None);
+        assert_eq!(Widget::read(0x0201, &mut Fields::new(&[])), None);
     }
 
     #[test]
     fn truncated_widgets_are_refused() {
         for widget in sample_widgets() {
-            let mut out = Out::new(widget.record_version());
+            let mut out = Out::new(Widget::RECORD_VERSION);
             widget.write(&mut out);
             let bytes = out.finish().unwrap();
             for cut in 2..bytes.len() {
                 let mut rec = Rec::open(&bytes[..cut]).unwrap();
-                assert_eq!(
-                    Widget::read(widget.tag(), rec.version, &mut rec.fields),
-                    None
-                );
+                assert_eq!(Widget::read(widget.tag(), &mut rec.fields), None);
             }
         }
-    }
-
-    #[test]
-    fn a_numbers_first_version_has_no_decimals() {
-        let mut out = Out::new(1);
-        out.u32(5).text("Laps").i32(1).i32(9).i32(1).i32(3);
-        let bytes = out.finish().unwrap();
-        let mut rec = Rec::open(&bytes).unwrap();
-        assert_eq!(
-            Widget::read(tag::OUT_WIDGET_NUMBER, rec.version, &mut rec.fields),
-            Some(Widget::Number {
-                token: 5,
-                label: "Laps".into(),
-                min: 1,
-                max: 9,
-                step: 1,
-                value: 3,
-                decimals: 0,
-            })
-        );
     }
 
     #[test]

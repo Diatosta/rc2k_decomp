@@ -52,13 +52,14 @@ mod kind_props;
 #[cfg(debug_ui)]
 mod layout;
 #[cfg(debug_ui)]
-mod legacy_import;
 #[cfg(debug_ui)]
 mod light_shaft_ui;
 #[cfg(debug_ui)]
 mod line_grab;
 #[cfg(debug_ui)]
 mod lines;
+#[cfg(debug_ui)]
+mod lines_attach_ui;
 #[cfg(debug_ui)]
 mod lines_join_ui;
 #[cfg(debug_ui)]
@@ -120,6 +121,8 @@ mod road_preview;
 mod road_scan_survey;
 #[cfg(debug_ui)]
 mod steps;
+#[cfg(all(test, debug_ui))]
+mod stream_survey;
 #[cfg(debug_ui)]
 mod test_drive;
 // Only the remote test driver asks the editor questions.
@@ -154,6 +157,8 @@ mod state;
 #[cfg(debug_ui)]
 mod status;
 #[cfg(debug_ui)]
+mod stream_looks;
+#[cfg(debug_ui)]
 mod texture_pick;
 #[cfg(debug_ui)]
 mod thumbs;
@@ -169,6 +174,8 @@ mod views;
 mod wall_presets;
 #[cfg(debug_ui)]
 mod words;
+#[cfg(debug_ui)]
+mod worked;
 #[cfg(debug_ui)]
 mod workspace_ui;
 

@@ -73,6 +73,9 @@ const OUTLINE: [f32; 4] = [0.0, 0.0, 0.0, 0.85];
 /// How much wider the dark edge is than the line, in pixels at the base font size.
 const OUTLINE_EXTRA: f32 = 3.0;
 const CHOSEN: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+/// The share of its opacity a line has where it is the ground's line under a road's (and for a
+/// height the road works out).
+const FAINT: f32 = 0.45;
 const FLAGGED: [f32; 4] = [1.0, 0.15, 0.15, 1.0];
 const WARNING: [f32; 4] = [1.0, 0.75, 0.25, 1.0];
 /// The colour of a "Pick..." button while it waits for a texture, and the name of the layer's one.
@@ -146,6 +149,8 @@ pub struct LineTool {
     pub tie: super::lines_tie_ui::TieTool,
     /// The side-on height strip's handle being dragged.
     pub strip: super::height_strip::StripState,
+    /// The heights the road lines' unfixed points are worked out to.
+    pub worked: super::worked::WorkedCache,
     /// What the editor offers for a refusal about heights.
     pub offers: super::height_offer::OfferCache,
     /// The ground, as the course was when it was found.
@@ -308,6 +313,7 @@ pub(super) fn probe_choose_point(editor: &mut Editor, n: usize, last: Option<usi
 pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
     if let Some(done) = super::road_presets::probe(editor, what)
         .or_else(|| super::wall_presets::probe(editor, what))
+        .or_else(|| super::lines_attach_ui::probe(editor, what))
     {
         return done;
     }
@@ -481,6 +487,10 @@ pub(super) fn missing_textures(editor: &Editor) -> Option<String> {
 
 /// Makes the lines `after` (one step).
 pub(super) fn set_lines(editor: &mut Editor, after: Vec<Line>) {
+    if let Some(why) = rc2k_core::stage_edit::road_attach::refusal(editor.session.lines(), &after) {
+        editor.refuse(why);
+        return;
+    }
     let did = editor.session.set_lines(&mut editor.image, after);
     said(editor, did, "");
 }
@@ -608,6 +618,10 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
             ..line.clone()
         };
         let follow = followed.as_ref().filter(|_| mine);
+        // A road line is drawn at the height it will be built at (its unfixed points at the
+        // height the slope gives them), with the ground's own line faint beneath.
+        let worked = editor.lines.worked.of(&shown);
+        let lifted = editor.lines.worked.lifted(&shown);
         if let Some(follow) = follow {
             for pair in follow.places.windows(2) {
                 // Along an edge between two corners: the snapped colour; elsewhere the line's own.
@@ -667,10 +681,35 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
                 .map(|run| run.path(step))
                 .collect()
         };
+        let ground_tone = [colour[0], colour[1], colour[2], colour[3] * FAINT];
+        let mut last: Option<Point> = None;
+        for &(at, height) in worked.iter().flat_map(|w| &w.curve) {
+            let here = line_tool::raised(at, height);
+            if let Some(before) = last
+                && let Some((a, b)) = screen.segment(before, here)
+            {
+                if !mine {
+                    list.add_line(a, b, OUTLINE)
+                        .thickness((2.0 + OUTLINE_EXTRA) * scale)
+                        .build();
+                }
+                list.add_line(a, b, colour).thickness(2.0 * scale).build();
+            }
+            last = Some(here);
+        }
         for path in &paths {
             let mut last: Option<Point> = None;
             for p in path {
                 let here = line_tool::draped(&ground, *p);
+                if worked.is_some() {
+                    if let Some(before) = last
+                        && let Some((a, b)) = screen.segment(before, here)
+                    {
+                        list.add_line(a, b, ground_tone).thickness(scale).build();
+                    }
+                    last = Some(here);
+                    continue;
+                }
                 if let Some(before) = last
                     && let Some((a, b)) = screen.segment(before, here)
                 {
@@ -692,6 +731,9 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
             &shown.points
         };
         for (k, p) in points.iter().enumerate() {
+            // The point's own height, else the road's at it.
+            let own = p.height;
+            let p = &lifted.points[k];
             let spot = match follow.and_then(|f| f.points.get(k).copied().flatten()) {
                 Some([x, z]) => LinePoint {
                     x: (x * 1000.0).round() as i32,
@@ -758,8 +800,14 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
                     );
                 }
             }
-            // A point that fixes its height stands on a stem from the ground, with the height named.
+            // A point up off the ground stands on a stem from it, with the height named: a point
+            // that fixes its height in full, one the road's slope gives a height to faint.
             if let Some(h) = p.height {
+                let tone = if own.is_some() {
+                    tone
+                } else {
+                    [tone[0], tone[1], tone[2], tone[3] * FAINT]
+                };
                 let below = world(&ground, &LinePoint { height: None, ..*p }, 0.15);
                 if let Some(foot) = screen.on_window(below) {
                     list.add_line(foot, at, tone).thickness(scale).build();
@@ -768,7 +816,11 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
                     list.add_text(
                         [at[0] + r * 1.4, at[1] - r * 3.6],
                         tone,
-                        format!("{:.1} m", f64::from(h) / 1000.0),
+                        if own.is_some() {
+                            format!("{:.1} m", f64::from(h) / 1000.0)
+                        } else {
+                            format!("{:.1} m (slope)", f64::from(h) / 1000.0)
+                        },
                     );
                 }
             }
@@ -831,7 +883,9 @@ pub(super) fn press(
         return true;
     }
     let ground = ground_of(editor);
-    let nearest = |line: &Line| -> Option<usize> {
+    let nearest = |editor: &Editor, line: &Line| -> Option<usize> {
+        // The points as they are drawn: at the heights the road works out for them.
+        let line = editor.lines.worked.lifted(line);
         let places = line
             .points
             .iter()
@@ -842,14 +896,14 @@ pub(super) fn press(
     // A point of the line being edited first; else a point of any other line chooses that line.
     let mut found = current(editor)
         .filter(|l| l.tie.is_none())
-        .and_then(|l| Some((l.clone(), nearest(l)?)));
+        .and_then(|l| Some((l.clone(), nearest(editor, l)?)));
     if found.is_none() {
         found = editor
             .session
             .lines()
             .iter()
             .filter(|l| l.tie.is_none() && Some(l.id) != editor.lines.current)
-            .find_map(|l| Some((l.clone(), nearest(l)?)));
+            .find_map(|l| Some((l.clone(), nearest(editor, l)?)));
         if let Some((line, _)) = &found {
             choose_line(editor, line.id);
         }
@@ -860,7 +914,15 @@ pub(super) fn press(
     line_tool::press_point(&mut editor.lines.selected, k, shift);
     let start = ground_click(editor, screen, at).unwrap_or([line.points[k].x, line.points[k].z]);
     let vertical = up
-        .then(|| vertical_start(editor, screen, &ground, &line, at))
+        .then(|| {
+            vertical_start(
+                editor,
+                screen,
+                &ground,
+                &editor.lines.worked.lifted(&line),
+                at,
+            )
+        })
         .flatten();
     editor.lines.drag = Some(PointDrag {
         points: editor
@@ -1153,6 +1215,8 @@ pub(super) fn box_select(
     let ground = ground_of(editor);
     let rect = Rect::between(game_place(screen, from), game_place(screen, to));
     let inside = |line: &Line| -> Vec<u32> {
+        // The points as they are drawn: at the heights the road works out for them.
+        let line = editor.lines.worked.lifted(line);
         line.points
             .iter()
             .enumerate()
@@ -1223,6 +1287,17 @@ fn remove_current(editor: &mut Editor) {
         return;
     };
     editor.lines.selected.clear();
+    let hosted = editor.session.lines().iter().any(|o| {
+        o.id != id
+            && rc2k_core::stage_edit::road_attach::ends(o)
+                .iter()
+                .any(|(_, a)| a.road == id)
+    });
+    if hosted {
+        editor.lines.current = Some(id);
+        editor.refuse("not taken away: a road is attached to it, detach that road first");
+        return;
+    }
     let was_main = editor
         .session
         .line(id)
@@ -1518,6 +1593,7 @@ pub(super) fn actions(ui: &Ui, editor: &mut Editor) {
     if ui.button("Take the line away") {
         remove_current(editor);
     }
+    super::lines_attach_ui::buttons(ui, editor, &line);
     super::lines_join_ui::buttons(ui, editor, &line);
     // The status keeps a place of two lines, so that nothing below it moves when it changes; the
     // whole of a longer text is in its hover.
@@ -1634,37 +1710,14 @@ fn stream_options(ui: &Ui, editor: &mut Editor, stream: Stream) {
     if let Some(mm) = metres_field(ui, "Water below the ground (m)##streamsink", stream.sink) {
         set(editor, &|s| s.sink = clamp(mm, &stream_rules::SINKS));
     }
-    {
-        let _id = ui.push_id("stream water");
-        look_picker(
-            ui,
-            editor,
-            PickTarget::StreamWater,
-            "Water",
-            "none chosen",
-            stream.water,
-            |editor, look| set(editor, &|s| s.water = look),
-        );
-    }
-    {
-        let _id = ui.push_id("stream bed");
-        look_picker(
-            ui,
-            editor,
-            PickTarget::StreamBed,
-            "Bed and banks",
-            "the ground's own",
-            stream.bed,
-            |editor, look| set(editor, &|s| s.bed = look),
-        );
-        if stream.bed.texture != 0 && ui.button("Use the ground's own picture") {
-            set(editor, &|s| s.bed = Look::default());
-        }
+    super::stream_looks::whole_looks(ui, editor, stream);
+    for part in rc2k_core::stage_edit::stream::StreamPart::ALL {
+        super::stream_looks::part_rows(ui, editor, stream, part);
     }
     bridge_options(ui, editor, stream, &set);
     let _wrap = ui.push_text_wrap_pos(0.0);
     ui.text_disabled(format!(
-        "Width {} to {} m, depth {} to {} m, bank {} to {} m, sink {} to {} m.",
+        "Width {} to {} m, depth {} to {} m, bank {} to {} m, sink {} to {} m (a bank of 0 is an upright side).",
         f64::from(*stream_rules::WIDTHS.start()) / 1000.0,
         f64::from(*stream_rules::WIDTHS.end()) / 1000.0,
         f64::from(*stream_rules::DEPTHS.start()) / 1000.0,
@@ -1949,6 +2002,22 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
                 l.spec = Spec::Road(now);
             });
         }
+    }
+    let mut blend = road.blend;
+    if ui.checkbox("Blend where the picture changes##roadblend", &mut blend.on) {
+        edit(editor, |l, _| l.spec = Spec::Road(Road { blend, ..road }));
+    }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "Where a section gives the road, its verge or its sidewalk a different picture (tarmac to gravel, say), the new picture fades in over the faces before the section's start instead of cutting: Apply lays it over their own with more of it at each cut across the road, whole where the section starts. A face with a picture over its own already keeps it.",
+        );
+    }
+    if blend.on
+        && let Some(mm) = metres_field(ui, "Blend length (m)##roadblendlen", blend.length)
+    {
+        blend.length = mm;
+        edit(editor, |l, _| l.spec = Spec::Road(Road { blend, ..road }));
     }
     // The posts at the start line, the splits and the finish line are the main road's.
     if road.main {

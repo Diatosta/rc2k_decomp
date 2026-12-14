@@ -782,6 +782,19 @@ fn run(o: &Owners<'static>, line: &str) {
             crate::debug::overlay::toggle_ui();
             Some("ok".to_string())
         }
+        // The debug window's Network tab selected (the window itself is shown by `debugui`).
+        #[cfg(debug_ui)]
+        ("nettab", []) => {
+            crate::debug::network::ask_tab();
+            Some("ok".to_string())
+        }
+        // This machine's race messages held back for the given ms (the Network tab's switch).
+        ("netdrop", [ms]) => ms.parse::<u64>().ok().map(|ms| {
+            crate::net::health::stop_sends_for(ms);
+            "ok".to_string()
+        }),
+        // The Network tab's figures as one line a player (for the checks of two copies).
+        ("nethealth", []) => Some(crate::net::health::with(|h| h.summary().join(" | "))),
         // The stage editor's list of stages opened, from whatever menu is up (a key then chooses),
         // as the advanced page's row does (`tools/remote.py editorlist`).
         ("editorlist", []) => Some(
@@ -801,9 +814,9 @@ fn run(o: &Owners<'static>, line: &str) {
             | "editorgaps" | "editoroverlaps" | "editorpoint" | "editorface" | "editorfades"
             | "editorcar" | "editorsound" | "editorinfo" | "editorcheckpoint" | "editorsections"
             | "editorobject" | "editorline" | "editorobjects" | "editorslot" | "editorscene"
-            | "editornewscene" | "editorput" | "editorpicture" | "editoraddpicture"
-            | "editoraddasset" | "editorchoose" | "editormap" | "editormakepicture"
-            | "editormeasure",
+            | "editornewscene" | "editorput" | "editortarget" | "editorpicture"
+            | "editoraddpicture" | "editoraddasset" | "editorchoose" | "editormap"
+            | "editormakepicture" | "editormeasure",
             words,
         ) => {
             let mut question = vec![&command["editor".len()..]];
@@ -862,6 +875,11 @@ fn run(o: &Owners<'static>, line: &str) {
                 provider: rc2k_core::net::address::SP_TCPIP,
                 instance: None,
             });
+            Some("ok".to_string())
+        }
+        // An ending scene run as the menus run it: the arcade finale, or the demonstration.
+        ("ending", [which @ ("finale" | "demo")]) => {
+            crate::debug::dev_front_end::ask_ending(*which == "finale");
             Some("ok".to_string())
         }
         ("quit", []) => {

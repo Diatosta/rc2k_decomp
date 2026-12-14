@@ -7,6 +7,7 @@ pub mod editing;
 pub mod error;
 #[cfg(test)]
 mod frozen;
+pub mod health;
 pub mod ids;
 pub mod inbox;
 pub mod invite;

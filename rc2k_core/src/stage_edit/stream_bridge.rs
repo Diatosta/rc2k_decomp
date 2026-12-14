@@ -15,14 +15,10 @@ use crate::math::portable;
 use serde::{Deserialize, Serialize};
 use std::ops::RangeInclusive;
 
-/// Millimetres in a metre.
-const MM: f64 = 1000.0;
 /// The headroom between the water and the road above it, in millimetres.
 pub const HEADROOMS: RangeInclusive<i32> = 600..=4000;
 /// The headroom a new bridge has, in millimetres.
 pub const DEFAULT_HEADROOM: i32 = 1500;
-/// How far a bank may drop for each metre it is wide: the dip under the road is the headroom deep.
-pub const MOST_DIP_SLOPE: f64 = 1.2;
 /// How far from the bridge, in metres, the water has risen back to where it would be without it.
 pub const RAMP: f64 = 6.0;
 /// The least and the most the road may be wide where it crosses the stream (its built width, in
@@ -95,9 +91,9 @@ impl Bridge {
         }
     }
 
-    /// Why the bridge cannot be made with a stream whose banks are `bank` millimetres wide, if it
-    /// cannot (the pictures are looked at by `problem`).
-    pub fn limit_problem(&self, label: &str, bank: i32) -> Option<String> {
+    /// Why the bridge's numbers are past what a bridge may have, if they are (the pictures are looked
+    /// at by `problem`). The banks may be any width: a narrow bank is a steeper one.
+    pub fn limit_problem(&self, label: &str) -> Option<String> {
         if !HEADROOMS.contains(&self.headroom) {
             return Some(format!(
                 "{label}: the bridge's headroom is {} mm, it must be {} to {}",
@@ -106,27 +102,17 @@ impl Bridge {
                 HEADROOMS.end()
             ));
         }
-        let steepest = f64::from(bank) / MM * MOST_DIP_SLOPE;
-        if f64::from(self.headroom) / MM > steepest {
-            return Some(format!(
-                "{label}: the banks are {:.1} m wide, too narrow for the dip under the road ({:.1} m of headroom needs {:.1} m of bank at the least): widen the banks or lower the headroom to {:.1} m",
-                f64::from(bank) / MM,
-                f64::from(self.headroom) / MM,
-                f64::from(self.headroom) / MM / MOST_DIP_SLOPE,
-                steepest
-            ));
-        }
         None
     }
 
     /// Why the bridge cannot be made, if it cannot.
-    pub fn problem(&self, label: &str, bank: i32) -> Option<String> {
+    pub fn problem(&self, label: &str) -> Option<String> {
         if self.arch.texture == 0 || self.stone.texture == 0 {
             return Some(format!(
                 "{label}: choose the bridge's arch and stone pictures first"
             ));
         }
-        self.limit_problem(label, bank)
+        self.limit_problem(label)
     }
 }
 
@@ -333,13 +319,26 @@ fn check_fit(
             say(crossing.enter)
         )));
     }
-    for (from, to) in road.cuts() {
-        let room = JUNCTION_ROOM + reach;
-        let gap = (from - crossing.way).max(crossing.way - to);
-        if gap < room {
+    // The bridge's span along the road is the channel's width round the crossing; a junction's zone
+    // or a ford's water keeps `JUNCTION_ROOM` clear of it.
+    for (from, to, junction) in road.cut_zones() {
+        let (span_from, span_to) = (crossing.way - reach, crossing.way + reach);
+        let gap = (from - span_to).max(span_from - to);
+        if gap < JUNCTION_ROOM {
+            let (what, took) = if junction {
+                (
+                    "a junction",
+                    "the mouths of the road that meets it and their kerbs",
+                )
+            } else {
+                ("a ford", "its water and ramps")
+            };
             return Err(EditError::new(format!(
-                "{label} crosses {name} at {} {:.1} m from a junction or ford of the road: a bridge needs {room:.1} m (move the crossing along the road)",
+                "{label} crosses {name} at {} {:.1} m along it, where the bridge's span ({:.1} to {:.1} m) is {:.1} m from {what} of the road that takes {from:.1} to {to:.1} m of it ({took}): a bridge needs {JUNCTION_ROOM:.0} m clear (move the crossing along the road)",
                 say(crossing.enter),
+                crossing.way,
+                span_from,
+                span_to,
                 gap.max(0.0)
             )));
         }
@@ -529,7 +528,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_default_bridge_fits_the_default_banks_and_a_narrow_bank_is_refused() {
+    fn a_bridge_needs_its_pictures_and_a_headroom_in_range_whatever_the_banks() {
         let bridge = Bridge {
             arch: Look {
                 texture: 3,
@@ -541,16 +540,14 @@ mod tests {
             },
             ..Bridge::default()
         };
-        assert_eq!(bridge.problem("Stream 1", 4000), None);
-        let why = bridge.problem("Stream 1", 1000).expect("too narrow");
-        assert!(why.contains("1.0 m wide") && why.contains("1.2 m"), "{why}");
-        let why = Bridge::default().problem("Stream 1", 4000).expect("none");
+        assert_eq!(bridge.problem("Stream 1"), None);
+        let why = Bridge::default().problem("Stream 1").expect("none");
         assert!(why.contains("pictures"), "{why}");
         let high = Bridge {
             headroom: 5000,
             ..bridge
         };
-        assert!(high.problem("Stream 1", 30_000).unwrap().contains("5000"));
+        assert!(high.problem("Stream 1").unwrap().contains("5000"));
     }
 
     #[test]

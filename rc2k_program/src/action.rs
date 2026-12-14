@@ -7,6 +7,7 @@
 use crate::block::Fields;
 use crate::event::ActionRights;
 use crate::limits::{DAMAGE_GAUGES, MODIFIER_NEUTRAL, WHEELS};
+use crate::picker::CarPicker;
 use crate::wire::Out;
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -432,6 +433,9 @@ pub enum Action {
     /// `service::SETUPS` and the value (0 to the setup's most). Only from a page opened by
     /// `rally.service`.
     SetSetup { setup: u8, value: u32 },
+    /// The game's car choice screen, with these cars; the program is then told what the player
+    /// chose (`car.picked`). Only from a pick or a page's event.
+    PickCar(Box<CarPicker>),
 }
 
 /// An action's verb.
@@ -448,10 +452,11 @@ pub enum Verb {
     OpenEditor = 7,
     RepairParts = 8,
     SetSetup = 9,
+    PickCar = 10,
 }
 
 impl Verb {
-    pub const ALL: [Verb; 10] = [
+    pub const ALL: [Verb; 11] = [
         Verb::Nothing,
         Verb::ShowMessage,
         Verb::OpenPage,
@@ -462,6 +467,7 @@ impl Verb {
         Verb::OpenEditor,
         Verb::RepairParts,
         Verb::SetSetup,
+        Verb::PickCar,
     ];
 
     pub fn from_code(code: u8) -> Option<Verb> {
@@ -493,6 +499,7 @@ impl Action {
             Action::OpenEditor { .. } => Verb::OpenEditor,
             Action::RepairParts(_) => Verb::RepairParts,
             Action::SetSetup { .. } => Verb::SetSetup,
+            Action::PickCar(_) => Verb::PickCar,
         }
     }
 
@@ -528,6 +535,7 @@ impl Action {
             Action::SetSetup { setup, value } => {
                 out.u8(*setup).u32(*value);
             }
+            Action::PickCar(picker) => picker.write(out),
         }
     }
 
@@ -558,6 +566,7 @@ impl Action {
                 setup: f.u8()?,
                 value: f.u32()?,
             },
+            Verb::PickCar => Action::PickCar(Box::new(CarPicker::read(f)?)),
         })
     }
 }
@@ -664,6 +673,17 @@ pub(crate) mod tests {
                 setup: 2,
                 value: 55
             },
+            Action::PickCar(Box::new(crate::picker::CarPicker {
+                token: 5,
+                title: "Cars".into(),
+                start: String::new(),
+                offers: alloc::vec![crate::picker::CarOffer {
+                    car: "game:1".into(),
+                    note: "100".into(),
+                    choosable: true,
+                    reason: String::new(),
+                }],
+            })),
         ];
         for course in course_variants.drain(..) {
             actions.push(Action::StartRace(Box::new(StartSpec {

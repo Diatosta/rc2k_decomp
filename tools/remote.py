@@ -45,7 +45,11 @@
     remote.py teleportat X Y Z DEG       the first player's car put at a place (metres) and heading (degrees), at rest
     remote.py teleport N                 the first player's car put on checkpoint N (the debug window's teleport)
     remote.py debugui                    the debug window shown or hidden (Ctrl+F11)
+    remote.py nettab                     the debug window's Network tab selected (with debugui)
+    remote.py netdrop MS                 this machine's race messages held back for MS ms (a network race)
+    remote.py nethealth                  the network race's totals, a line a player
     remote.py editor MOD MODE TARGET     the stage editor opened on a mode of a mod and a target its program builds the course of, from any menu
+    remote.py ending finale|demo         the arcade finale or the credits' demonstration run as the menus run them (tests of their screen size)
     remote.py editorlist                 the stage editor's list of stages opened from any menu (a key then chooses: Return takes the one marked)
     remote.py editorcam X Y Z YAW PITCH  the open editor's camera put at a place (metres), looking along yaw / pitch (degrees; yaw 0 looks along +z)
                                          (the text of the Tools panel's "Copy view" is these five numbers: `editorcam "X Y Z YAW PITCH"` goes back to it)
@@ -63,7 +67,7 @@
     remote.py editorsections             the sections the editor holds, the checkpoint the camera is at, and whether the look shown is the preview's
     remote.py editorobject KIND          the New object tool up with the object of that kind chosen (as a click on its picture)
     remote.py editorline N               the Lines tool up with line N the one being edited (Return then applies it)
-    remote.py editorline point N [M] | button section | button sidewalks-both | button reverse | pick TARGET | give N   a point of the line (or points N to M) chosen / the chosen point's section started / a Pick... button pressed (line-road, section-verge, ...)
+    remote.py editorline point N [M] | button section | button sidewalks-both | button reverse | pick TARGET | give N | attach start|end [ROAD] | detach start|end | height M|clear|M slope   a point of the line (or points N to M) chosen / the chosen point's section started / a Pick... button pressed (line-road, section-verge, ...)
     remote.py editorobjects [KIND|all [COUNT]]     the objects on the course (face, kind, turn, place, window pixels), the nearest the camera first
     remote.py editorslot N               the scene's object slot N: the kind loaded into it and how many faces its model has
     remote.py editornewscene on|off      the next second phases of a mod's program shown by a new scene whatever they did (the fallback path), or not
@@ -71,6 +75,7 @@
     remote.py editorput TEXTURE          the texture put on the selected faces (as a click on it in the browser)
     remote.py editoraddpicture FILE      a picture file added to the stage as a texture (like the browser's button; made like the texture chosen last)
     remote.py editoraddasset ID          a picture a mod adds, by its id (mod/name), added as a texture like the one chosen last, with the surface the mod names
+    remote.py editortarget own|over      the next texture put goes on the faces' own picture or on the picture over it (the browser's radio buttons)
     remote.py editorchoose KIND          a texture of the game chosen by its kind, as a click on it in the list (added to the course's table first when it lacks it)
     remote.py editorpicture BUTTON       a Picture section button pressed (turn-left, turn-right, flip-along, flip-across, lay-along, from-above, repeat-2, repeat-half, mirror-across[-off], mirror-up-down[-off], shift-left/right/up/down)
     remote.py editormap [open|close]     the map window opened or closed; where its picture lies on the window (x y w h in pixels), its view and the camera's place on it
@@ -630,7 +635,7 @@ def main():
         sys.exit(0 if running() else 1)
     elif command == 'log':
         log(int(rest[0]) if rest else 30)
-    elif command in ('steer', 'key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'damage', 'setup', 'lit', 'cars', 'time', 'clock', 'chat', 'renderer', 'debugui', 'editor', 'editorlist', 'editorcam', 'editorat', 'editorray', 'editorpick', 'editorbelow', 'editornear', 'editorgaps', 'editoroverlaps', 'editorpoint', 'editorface', 'editorfades', 'editorcar', 'editorsound', 'editorinfo', 'editorcheckpoint', 'editorsections', 'editorobject', 'editorline', 'editorobjects', 'editorslot', 'editorscene', 'editornewscene', 'editorput', 'editorpicture', 'editoraddpicture', 'editoraddasset', 'editorchoose', 'editormap', 'editormakepicture', 'editormeasure', 'invite', 'clipset', 'clipget', 'camframe'):
+    elif command in ('steer', 'key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'damage', 'setup', 'lit', 'cars', 'time', 'clock', 'chat', 'renderer', 'debugui', 'nettab', 'netdrop', 'nethealth', 'ending', 'editor', 'editorlist', 'editorcam', 'editorat', 'editorray', 'editorpick', 'editorbelow', 'editornear', 'editorgaps', 'editoroverlaps', 'editorpoint', 'editorface', 'editorfades', 'editorcar', 'editorsound', 'editorinfo', 'editorcheckpoint', 'editorsections', 'editorobject', 'editorline', 'editorobjects', 'editorslot', 'editorscene', 'editornewscene', 'editorput', 'editortarget', 'editorpicture', 'editoraddpicture', 'editoraddasset', 'editorchoose', 'editormap', 'editormakepicture', 'editormeasure', 'invite', 'clipset', 'clipget', 'camframe'):
         print(ask(' '.join([command] + rest)))
     else:
         sys.exit(__doc__)

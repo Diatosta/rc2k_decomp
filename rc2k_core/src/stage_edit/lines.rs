@@ -18,6 +18,7 @@ use super::image::{CourseImage, FACE, FaceBytes, Point, UNIT, dword, is_drawn};
 use super::lines_follow::{CornerGraph, LEAST_REACH, MOST_REACH};
 use super::lines_tie::Tie;
 use super::look::{AddedFace, Look, NO_LIGHT, NOT_DRIVEN_ON};
+use super::road_attach::Attach;
 use super::road_ford::Ford;
 use super::road_height;
 use super::road_line::{self, Road};
@@ -112,6 +113,10 @@ pub struct LinePoint {
     /// the road's spacing makes (`Road::split_every`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub split: bool,
+    /// For the first or last point of a road line: the road it is attached to. The point stays on
+    /// that road's middle at that way along it, at the road's height there (`road_attach`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attach: Option<Attach>,
 }
 
 impl LinePoint {
@@ -130,6 +135,7 @@ impl LinePoint {
             corner: None,
             gap: false,
             split: false,
+            attach: None,
         }
     }
 
@@ -2724,6 +2730,42 @@ mod tests {
         assert_eq!(back.into_line(0..20).unwrap(), l);
         let bad: LineText = toml::from_str(&text).unwrap();
         assert!(bad.into_line(0..8).is_err());
+    }
+
+    #[test]
+    fn a_picture_blend_round_trips_through_the_text_at_any_setting() {
+        use super::super::road_blend::{DEFAULT_BLEND_LENGTH, PictureBlend};
+        for blend in [
+            PictureBlend {
+                on: true,
+                length: DEFAULT_BLEND_LENGTH,
+            },
+            PictureBlend {
+                on: true,
+                length: 3000,
+            },
+            PictureBlend {
+                on: false,
+                length: 3000,
+            },
+            PictureBlend {
+                on: false,
+                length: DEFAULT_BLEND_LENGTH,
+            },
+        ] {
+            let mut l = line(&[(0, 0), (1000, 0)]);
+            l.spec = Spec::Road(Road {
+                blend,
+                ..Road::default()
+            });
+            let text = toml::to_string(&LineText::of(&l)).unwrap();
+            let back: LineText = toml::from_str(&text).unwrap();
+            let back = back.into_line(0..20).unwrap();
+            match back.spec {
+                Spec::Road(r) => assert_eq!(r.blend, blend, "{text}"),
+                _ => panic!("not a road"),
+            }
+        }
     }
 
     #[test]

@@ -317,8 +317,7 @@ rally file with `_fwd` or `_back` added; the six drives of the connected rally n
 `ireland`, `kielder` and `jimclark`, so a document saved as `wales_fwd` is still Wales forwards. A drive with no
 `document` gets a name made of its mod, rally and place (`my_tour__three_lands_fwd`). The game gives the list of
 documents to the mod's page (the builder and the editor read no rally file), so there is one list, the rally files in
-force; the old joins file's import (`legacy_import` in `mod.toml`) is of the six old rallies only and its list of twelve
-names is a test's match for the rally file's. A replay of the connected rally made before the files named the documents
+force. A replay of the connected rally made before the files named the documents
 has no document in its record and is built with the one of the old rally its stages make (`legacy_target_of`), as it
 was.
 

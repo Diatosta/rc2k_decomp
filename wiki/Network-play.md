@@ -46,7 +46,8 @@ connection, between Steam accounts.
 
 What a player needs:
 1. The Steam client installed, running and signed in (any account: no purchase is needed).
-2. Valve's Steam library in the game program's folder, beside `rc2k` / `rc2k.exe`. A release that
+2. Valve's Steam library in the game program's folder, beside `rc2k` / `rc2k.exe` (the installer copies it into the
+   installed folder with the program when the copy you start has it). A release that
    offers Steam carries it; otherwise download the one file for your system (no sign-in needed) and
    put it there:
 
@@ -169,6 +170,18 @@ in a file of its own.
 
 ## If it does not work
 
+- The controller stops working once Steam has started (the keyboard still does): Steam Input is on
+  for Spacewar, the application the game runs as when it uses Steam, so the Steam client takes the
+  controller over, even when Steam Input for Xbox controllers is off in Steam's global settings. The
+  game tells you once, in a notice, when the controller changes just after Steam starts. In Steam:
+  Library, right-click **Spacewar**, **Properties**, **Controller**, set **Override for Spacewar**
+  to **Disable Steam Input**, then start the game again. The program's log (`rc2k.log`) lists the
+  controllers after "net: steam: started" and says which device the menus read.
+- The menu flickers between the network menu and Join or Configure: a confirm (Enter, the pad's
+  A or START) held down repeats like a held key and opened the screen again each time it ended.
+  The network screens now wait, for up to a second, until the confirm that opened them is let
+  go, and a message needs a new press. If it still happens, send `rc2k.log`: it says when a
+  network screen opens and ends and when a pad button is held and repeating.
 - No session listed: check the firewall and the port on the host; over the internet, give the
   host's address rather than leaving it empty (a broadcast does not leave the local network).
   With the address left empty the search also asks every peer of your Tailscale network (when the
@@ -181,6 +194,13 @@ in a file of its own.
 - "Could not start the session" when hosting for another reason: `rc2k.log` says "the session could not be hosted on port N" with the
   system's reason; every other way the network start ends in a failure message is logged too.
 - The session disappears: the host left or lost its connection.
+- A race that goes wrong (cars warping, one player frozen on the others' screens): both
+  machines' `rc2k.log` have `net:` lines for it, as it happens: "no message from player N" with
+  the seconds, "round trip to player N is .. ms", "car is .. m from its received place",
+  "a message no car could hold was refused", "left the race", and at the race's end a line of
+  totals for each player. The debug window's Network tab (Ctrl+F11, in the 64-bit desktop
+  builds) shows the same live, with each player's round trip and message rates
+  ([The debug window](The-debug-window)).
 - Anything else: both machines' `rc2k.log` say what the network layer saw
   ([Running and options](Running-and-options)).
 

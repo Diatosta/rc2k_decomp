@@ -132,10 +132,13 @@ pub enum CarList {
     NetFirst,
     /// The network game's list with a won car: `WithClio`'s cars, and those the session's mods add.
     NetWithClio,
+    /// The cars a mod's program asked the car screen to pick from (`PickCar`), in its order: kept
+    /// in memory for the one screen, never in the saved lists.
+    Picked,
 }
 
 impl CarList {
-    const ALL: [CarList; 9] = [
+    const ALL: [CarList; 10] = [
         Self::First,
         Self::Second,
         Self::WithClio,
@@ -145,6 +148,7 @@ impl CarList {
         Self::Shown,
         Self::NetFirst,
         Self::NetWithClio,
+        Self::Picked,
     ];
 
     /// The number a game variable keeps for the list (0 stands for none).
@@ -301,7 +305,7 @@ mod tests {
             assert_eq!(CarList::from_code(list.code()), Ok(Some(list)));
         }
         assert_eq!(CarList::from_code(0), Ok(None));
-        assert!(CarList::from_code(10).is_err());
+        assert!(CarList::from_code(11).is_err());
         assert_eq!(shown_car(&[7, 8], 1), Ok(8));
         assert!(shown_car(&[7, 8], 2).is_err());
         assert_eq!(place_if_missing(&[5, 6], 6), None);

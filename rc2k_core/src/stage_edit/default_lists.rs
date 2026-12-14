@@ -137,7 +137,7 @@ mod tests {
         };
         // Pictures 588 to 591 all hold shadow kinds: the record says so, not the picture's number.
         assert!(DefaultList::Shadows.has(591 * 16 + 4, &drawn(DrawKind::Shadow)));
-        assert!(!DefaultList::Shadows.has(589 * 16, &drawn(DrawKind::Plain)));
+        assert!(!DefaultList::Shadows.has(589 * 16, &drawn(DrawKind::Blended)));
         assert!(!DefaultList::Shadows.has(589 * 16, &facts(&[0])));
         assert!(DefaultList::Light.has(0x2E00, &drawn(DrawKind::Added)));
         assert!(!DefaultList::Light.has(0x2E00, &drawn(DrawKind::Shadow)));

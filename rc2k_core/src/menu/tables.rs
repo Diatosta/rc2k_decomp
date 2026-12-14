@@ -125,9 +125,11 @@ mod tests {
     // more items, for the mods' rallies, and the options menu one, the mods' page. It changed again with
     // the video card row's keys (previous and next card), and again with the mods' six arcade items
     // taking Up and Down as the level choice's page steps. Then the rally modes menu got three
-    // items, for the mods' programs' entries, before its way back.
-    const FROZEN_MENUS: u64 = 0x94ea_16c9_4c3f_7825;
-    const FROZEN_LISTS: u64 = 0xa9db_5fd8_cdce_a49a;
+    // items, for the mods' programs' entries, before its way back. Then the car choice's name
+    // button took `ChooseCar` (Enter takes the car, as `GoBack` does, unless a mod's picker is open
+    // and the car may not be chosen) and its draw list `DrawCarNote` (nothing unless a picker is open).
+    const FROZEN_MENUS: u64 = 0xe4c2_d555_6fb0_fc7d;
+    const FROZEN_LISTS: u64 = 0x7598_d38a_81a3_e0d8;
 
     /// A list screen's page steps know what the screen is for: the menus whose items name a save
     /// step by saving, the others by loading.

@@ -10,6 +10,10 @@ use rc2k_core::net::message::{Message, Payload};
 
 /// Sends `payload` as the next race message.
 pub(super) fn send_payload(net: &Net, payload: Payload) -> Result<(), Refused> {
+    if crate::net::health::sends_stopped() {
+        return Ok(());
+    }
+    crate::net::health::sent(crate::net::health::counted(&payload));
     let sequence = inbox::next_sequence(net.lobby().vals().sequence);
     let message = Message::Race { sequence, payload }.encode_for_send()?;
     net.lobby().vals_mut().sequence = sequence;

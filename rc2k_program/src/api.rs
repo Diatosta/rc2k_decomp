@@ -1,21 +1,14 @@
-//! The program API, version 1: the names a module imports from the game and exports to it, their
+//! The program API (one version): the names a module imports from the game and exports to it, their
 //! signatures, and the codes the game's functions return.
 //!
-//! A newer version only adds functions or kinds: a module built for version N gets its functions
-//! exactly as version N defined them. The game refuses a module that imports anything outside the
-//! list of its version, or asks for a version the game does not have.
+//! The game refuses a module that imports anything outside the list, or asks for a version the
+//! game does not run.
 
 use core::fmt;
 
-/// The API's version this crate describes. Version 2 adds the `query` function (what the interface
-/// kind of program reads of the game); version 1 modules run as they did.
-pub const API_VERSION: u32 = 2;
-/// The versions the game runs a module of.
-pub const SUPPORTED_VERSIONS: core::ops::RangeInclusive<u32> = 1..=API_VERSION;
-
-/// The version the `program!` macro of the guest feature builds for: the course builder's, which
-/// needs nothing version 2 adds.
-pub const GUEST_API_VERSION: u32 = 1;
+/// The API's version this crate describes: the one the game runs. A module built for another is
+/// refused.
+pub const API_VERSION: u32 = 1;
 
 /// The module every import is taken from.
 pub const IMPORT_MODULE: &str = "rc2k";
@@ -49,19 +42,18 @@ pub const FAIL: &str = "fail";
 
 /// `query(topic, version, args_ptr, args_len, dst_ptr, dst_len) -> the answer's length or a [`HostError`]`: a
 /// read-only answer from the game (its content, the module's settings, where the menus are) copied
-/// into the module's memory as a block of records. Version 2.
+/// into the module's memory as a block of records.
 pub const QUERY: &str = "query";
 
 /// `store_get(key_ptr, key_len, dst_ptr, dst_len) -> the value's length or a [`HostError`]`: the value
 /// of a key of the mod's own store (see `rc2k_core::programs::store`) copied into the module's
 /// memory; `NotFound` for a key that is not there, `NotAllowed` for a program that has no store.
-/// Version 2, interface programs only.
 pub const STORE_GET: &str = "store_get";
 /// `store_put(key_ptr, key_len, value_ptr, value_len) -> 0 or a [`HostError`]`: sets a key of the
-/// mod's own store; the writes of a call stay only if the call ends well. Version 2.
+/// mod's own store; the writes of a call stay only if the call ends well.
 pub const STORE_PUT: &str = "store_put";
 /// `store_delete(key_ptr, key_len) -> 0 or a [`HostError`]`: takes a key away (one that is not
-/// there is fine). Version 2.
+/// there is fine).
 pub const STORE_DELETE: &str = "store_delete";
 
 const READ_PARAMS: &[Value] = &[Value::I32, Value::I32, Value::I64, Value::I32, Value::I32];
@@ -79,8 +71,8 @@ const QUERY_PARAMS: &[Value] = &[
     Value::I32,
 ];
 
-/// What version 1 gives a module.
-pub const IMPORTS_V1: &[Import] = &[
+/// The functions the game gives a module: `read`, `size`, `log`, `progress`, `fail`, `query` and the store's three.
+pub const IMPORTS: &[Import] = &[
     Import {
         name: READ,
         params: READ_PARAMS,
@@ -106,15 +98,6 @@ pub const IMPORTS_V1: &[Import] = &[
         params: PATH_PARAMS,
         result: Value::I32,
     },
-];
-
-/// What version 2 gives a module: version 1's functions, `query` and the store's three.
-pub const IMPORTS_V2: &[Import] = &[
-    IMPORTS_V1[0],
-    IMPORTS_V1[1],
-    IMPORTS_V1[2],
-    IMPORTS_V1[3],
-    IMPORTS_V1[4],
     Import {
         name: QUERY,
         params: QUERY_PARAMS,
@@ -138,18 +121,14 @@ pub const IMPORTS_V2: &[Import] = &[
 ];
 
 /// The functions the game gives a module of API `version`: `None` for a version the game does not
-/// know.
+/// run.
 pub fn imports_of(version: u32) -> Option<&'static [Import]> {
-    match version {
-        1 => Some(IMPORTS_V1),
-        2 => Some(IMPORTS_V2),
-        _ => None,
-    }
+    (version == API_VERSION).then_some(IMPORTS)
 }
 
-/// The import of that name in `version`'s list, if the module may have it.
-pub fn import_named(version: u32, name: &str) -> Option<&'static Import> {
-    imports_of(version)?.iter().find(|i| i.name == name)
+/// The import of that name, if the module may have it.
+pub fn import_named(name: &str) -> Option<&'static Import> {
+    IMPORTS.iter().find(|i| i.name == name)
 }
 
 /// The module's linear memory.
@@ -260,25 +239,26 @@ mod tests {
     }
 
     #[test]
-    fn version_one_imports_are_the_five_functions() {
-        let names: alloc::vec::Vec<_> = IMPORTS_V1.iter().map(|i| i.name).collect();
-        assert_eq!(names, ["read", "size", "log", "progress", "fail"]);
-        assert_eq!(import_named(1, "read").unwrap().params.len(), 5);
-        assert!(import_named(1, "clock_time_get").is_none());
-        assert!(imports_of(0).is_none() && imports_of(3).is_none());
-        assert!(SUPPORTED_VERSIONS.contains(&API_VERSION));
-    }
-
-    #[test]
-    fn version_two_adds_query_and_the_store() {
-        let one: alloc::vec::Vec<_> = IMPORTS_V1.iter().map(|i| i.name).collect();
-        let two: alloc::vec::Vec<_> = IMPORTS_V2.iter().map(|i| i.name).collect();
-        assert_eq!(two[..5], one[..]);
+    fn the_imports_are_the_nine_functions() {
+        let names: alloc::vec::Vec<_> = IMPORTS.iter().map(|i| i.name).collect();
         assert_eq!(
-            two[5..],
-            ["query", "store_get", "store_put", "store_delete"]
+            names,
+            [
+                "read",
+                "size",
+                "log",
+                "progress",
+                "fail",
+                "query",
+                "store_get",
+                "store_put",
+                "store_delete"
+            ]
         );
-        assert_eq!(import_named(2, "query").unwrap().params.len(), 6);
-        assert!(import_named(1, "query").is_none());
+        assert_eq!(import_named("read").unwrap().params.len(), 5);
+        assert_eq!(import_named("query").unwrap().params.len(), 6);
+        assert!(import_named("clock_time_get").is_none());
+        assert!(imports_of(API_VERSION).is_some());
+        assert!(imports_of(0).is_none() && imports_of(2).is_none());
     }
 }

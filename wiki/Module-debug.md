@@ -25,7 +25,7 @@ in statics (the freeze flag in `src/debug/overlay.rs`, timings in `src/debug/tim
 
 ## How it is laid out
 
-One file per tab or page (`players.rs`, `effects_page.rs`, `screens.rs`, `wear_page.rs`), the
+One file per tab or page (`players.rs`, `network.rs` (the Network tab, reading `net::health`), `effects_page.rs`, `screens.rs`, `wear_page.rs`), the
 rows the display page shows (`display_rows.rs`, `watch_rows.rs`, `row_cells.rs`), and the
 ImGui glue.
 

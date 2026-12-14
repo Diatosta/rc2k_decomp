@@ -24,7 +24,7 @@ pub const DEFAULT_REACH: i32 = 30_000;
 pub const REACHES: RangeInclusive<i32> = 1000..=1_000_000;
 
 /// Two ways along the road this close are one place.
-const SAME_PLACE: f64 = 1.0e-6;
+pub(super) const SAME_PLACE: f64 = 1.0e-6;
 
 /// What the road line has at one of its points, for the height.
 #[derive(Clone, Copy, Debug, PartialEq)]

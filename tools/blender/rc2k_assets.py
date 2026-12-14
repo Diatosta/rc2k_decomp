@@ -92,7 +92,10 @@ def assets_toml(models, pictures):
     properties a dict of `hit`, `reach`, `sound`, `fades_at` (each present when set); `pictures` are names."""
     text = ""
     for name, title, used, like, props in models:
-        text += '[[model]]\nname = "%s"\ntitle = "%s"\n' % (name, title.replace('"', "'"))
+        text += '[[model]]\nname = "%s"\n' % name
+        # The title is the name the editor lists the model by; without one it is the name.
+        if title and title != name:
+            text += 'title = "%s"\n' % title.replace('"', "'")
         if used:
             text += "pictures = [%s]\n" % ", ".join('"%s"' % u for u in used)
         if like is not None:
@@ -105,7 +108,7 @@ def assets_toml(models, pictures):
                 text += "%s = %d\n" % (key, props[key])
         text += "\n"
     for name in pictures:
-        text += '[[picture]]\nname = "%s"\ntitle = "%s"\n\n' % (name, name)
+        text += '[[picture]]\nname = "%s"\n\n' % name
     return text
 
 

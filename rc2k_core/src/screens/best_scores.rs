@@ -57,8 +57,15 @@ pub(crate) fn flag_glyph(nation: u32) -> u32 {
     0x1C_u32.wrapping_add(nation)
 }
 
+/// A row names a car by a number from here on when the car's picture is a glyph a mod added: the number
+/// less this is the glyph.
+pub const OWN_GLYPH_BASE: u32 = 0x1000;
+
 /// A car's sprite (cars 0x18 and 0x19 swapped).
 pub(crate) fn car_glyph(car: u32) -> u32 {
+    if car >= OWN_GLYPH_BASE {
+        return car - OWN_GLYPH_BASE;
+    }
     let car = if (0x18..=0x19).contains(&car) {
         car ^ 1
     } else {

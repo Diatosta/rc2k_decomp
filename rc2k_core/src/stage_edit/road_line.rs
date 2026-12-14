@@ -21,8 +21,8 @@
 //! monotone cubic through the points (level at the ends and at every crest and dip, so no overshoot
 //! and no kink), the road is level across, and the verge keeps the road's height. The ground each
 //! side eases from the verge's edge down (or up) to the stage's flat height at the skirt's edge,
-//! no steeper than a bank (`MOST_BANK`). A road steeper than `MOST_GRADE` anywhere is refused, with
-//! the place named. A line with no height fixed is flat, as it always was. Everything is worked out with the four basic
+//! no steeper than a bank (`MOST_BANK`). A road may climb at any grade: only two points that fix
+//! different heights at one place (a step with no way along it) are refused. A line with no height fixed is flat, as it always was. Everything is worked out with the four basic
 //! operations and square roots, which every machine does alike, so the same line makes the same
 //! course bytes everywhere.
 
@@ -37,6 +37,7 @@ use super::new_stage::{
     MOST_SPAN, MOST_TIMED, RUN_OUT, RUN_UP, STRAIGHT, TILE, header, marker, plain,
 };
 use super::placement;
+use super::road_blend::PictureBlend;
 use super::road_ford::{self, Dip, FordPlan, MOST_LIFT, WET_FROM};
 use super::road_height;
 use super::road_hub;
@@ -47,7 +48,7 @@ use super::road_rivals::{Footprint, Rivals};
 use super::road_sections::{Along, Cross, EASE, RoadSection};
 use super::road_work::RoadWork;
 use super::route_map::{self, RouteDrawn};
-use super::trouble::{HeightTrouble, Where};
+use super::trouble::Where;
 use crate::math::portable;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -115,8 +116,6 @@ const OTHER_ROAD_SHARE: f64 = 0.6;
 const SQUARE: f64 = 32.0;
 /// The checkpoints between two places on the map the markers give, about.
 const MAP_ANCHOR_EVERY: usize = 16;
-/// The steepest grade the road may have (a rise over the way along it: 0.20 is 20%).
-pub const MOST_GRADE: f64 = 0.20;
 /// The steepest the ground each side of the verge may fall or rise to the skirt's edge (rise over run).
 const MOST_BANK: f64 = 1.0;
 /// Of the way from the verge's height to the skirt's edge's, the share the ground's middle point has.
@@ -165,6 +164,9 @@ pub struct Road {
     /// them (until a section says otherwise).
     #[serde(default, skip_serializing_if = "Fades::is_default")]
     pub fades: Fades,
+    /// Whether the pictures blend where a section changes them, and over how far.
+    #[serde(default, skip_serializing_if = "PictureBlend::is_default")]
+    pub blend: PictureBlend,
     /// Whether the stage's timed places are given the game's own posts (`road_gates`): this road's
     /// start line, splits and finish line, when it is the main road.
     #[serde(default = "is_main_by_default")]
@@ -191,6 +193,7 @@ impl Default for Road {
             main: true,
             turns: PictureTurns::default(),
             fades: Fades::default(),
+            blend: PictureBlend::default(),
             gates: true,
         }
     }
@@ -229,6 +232,9 @@ impl Road {
                 VERGES.start(),
                 VERGES.end()
             ));
+        }
+        if let Some(problem) = self.blend.problem(label) {
+            return Some(problem);
         }
         if self.split_every < LEAST_SPLIT {
             return Some(format!(
@@ -1002,7 +1008,7 @@ fn height_spots(
         )));
     }
     let reach = |mm: Option<i32>| f64::from(mm.unwrap_or(road_height::DEFAULT_REACH)) / MM;
-    Ok(points
+    let spots: Vec<road_height::Spot> = points
         .iter()
         .zip(ways)
         .map(|(p, way)| road_height::Spot {
@@ -1011,7 +1017,27 @@ fn height_spots(
             bump: p.bump,
             reach: [reach(p.reach_before), reach(p.reach_after)],
         })
-        .collect())
+        .collect();
+    // The road's height is a function of the way along it: two points at one place cannot fix
+    // two heights (a wall, not a road).
+    let fixed: Vec<(usize, &road_height::Spot)> = spots
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.height.is_some())
+        .collect();
+    for pair in fixed.windows(2) {
+        let ((a, first), (b, second)) = (pair[0], pair[1]);
+        let (low, high) = (first.height.unwrap_or(0.0), second.height.unwrap_or(0.0));
+        if second.way - first.way < road_height::SAME_PLACE && (high - low).abs() > 1.0e-3 {
+            return Err(EditError::new(format!(
+                "points {} and {} are at the same place along the road ({:.3} m) but fix different heights ({low:.3} m and {high:.3} m): a road cannot be exactly vertical, move one of them along the road by a little",
+                a + 1,
+                b + 1,
+                first.way
+            )));
+        }
+    }
+    Ok(spots)
 }
 
 /// What the road line's heights are made of, for mending them or drawing them side-on: its points'
@@ -1079,6 +1105,13 @@ pub(super) fn cuts(
             }
         }
     }
+    // The pictures blend from a cut across the road where each blend begins.
+    forced.extend(
+        sections
+            .blend_cuts()
+            .into_iter()
+            .filter(|&way| way > from + FORCED_GAP && way < to - FORCED_GAP),
+    );
     // The legs of a junction are cut across at their mouths and a station step apart between them.
     let stations: Vec<f64> = plan
         .leg_cuts()
@@ -1293,6 +1326,55 @@ pub fn point_facts(line: &Line, road: &Road, k: usize) -> Option<PointFacts> {
             way + 1.0e-6,
         ),
     })
+}
+
+/// How far apart the worked-out curve of a road line is sampled along its straight stretches, in
+/// metres.
+const WORKED_STEP: f64 = 2.0;
+
+/// The height a road line has at each of its points, and along its centre line, as the build gives
+/// it: what the editor shows before the line is applied.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Worked {
+    /// The height of each point of the line in metres (the stage's flat ground is 10): the fixed
+    /// height where it has one, else the one the road's slope works out.
+    pub heights: Vec<f64>,
+    /// The centre line as places (metres) with the height of the road there, a place at every
+    /// bend of the line and at least every `WORKED_STEP` metres between.
+    pub curve: Vec<(V2, f64)>,
+}
+
+/// The heights of road line `line` worked out as the build does (`profile_of`); none for a line
+/// that has no road (all its points in one place) or whose points the centre line has no place for.
+pub fn worked(line: &Line) -> Option<Worked> {
+    let points: Vec<LinePoint> = line
+        .points
+        .iter()
+        .map(|p| LinePoint {
+            smooth: p.corner.is_none(),
+            ..*p
+        })
+        .collect();
+    let centre = Centre::of(&points).ok()?;
+    let profile = profile_of(&points, &centre).ok()?;
+    let ways = point_ways(&points, &centre);
+    if ways.len() != points.len() {
+        return None;
+    }
+    let heights = ways.into_iter().map(|way| profile.at(way)).collect();
+    let mut curve: Vec<(V2, f64)> = Vec::with_capacity(centre.poly.len());
+    for (k, (&place, &way)) in centre.poly.iter().zip(&centre.along).enumerate() {
+        if k > 0 {
+            let before = centre.along[k - 1];
+            let parts = ((way - before) / WORKED_STEP).ceil().max(1.0) as usize;
+            for part in 1..parts {
+                let s = before + (way - before) * part as f64 / parts as f64;
+                curve.push((centre.at(s), profile.at(s)));
+            }
+        }
+        curve.push((place, profile.at(way)));
+    }
+    Some(Worked { heights, curve })
 }
 
 /// The points of a cut across the road, from the one side's outer edge to the other's, as the
@@ -1668,30 +1750,6 @@ fn fords_of(
         }
     }
     let plans: Vec<FordPlan> = plans.into_iter().map(|(_, p)| p).collect();
-    let dipped = profile
-        .clone()
-        .with_dips(plans.iter().map(|p| p.dip).collect());
-    for (n, plan) in plans.iter().enumerate() {
-        let (first, last) = plan.dip.span();
-        let mut s = first;
-        while s <= last {
-            let grade = dipped.slope(s).abs();
-            if grade > MOST_GRADE {
-                let spot = centre.spot(s);
-                return Err(EditError::at(
-                    spot,
-                    format!(
-                        "{label}: the ford {} is too steep: the road would fall or climb at {:.0}% {}, the most is {:.0}%: make the ford shallower, or fix the heights of the points level there",
-                        n + 1,
-                        grade * 100.0,
-                        spot.say(),
-                        MOST_GRADE * 100.0
-                    ),
-                ));
-            }
-            s += FORD_CHECK_STEP;
-        }
-    }
     Ok(plans)
 }
 
@@ -2052,8 +2110,28 @@ impl TieRoad {
     /// The stretches, as `(from, to)` ways ascending, where a line along the road is cut: the
     /// mouths of the roads that meet it and the fords' water, with their ramps.
     pub fn cuts(&self) -> Vec<(f64, f64)> {
-        let mut out: Vec<(f64, f64)> = self.mouths.clone();
-        out.extend(self.prep.fords.iter().map(|f| f.dip.span()));
+        let mut zones = self.cut_zones();
+        zones.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let out: Vec<(f64, f64)> = zones.into_iter().map(|(from, to, _)| (from, to)).collect();
+        Self::merged(out)
+    }
+
+    /// Each stretch `cuts` merges, as `(from, to, junction)`: a junction's zone (the mouths of the
+    /// road that meets this one, with its kerbs) or a ford's water with its ramps.
+    pub fn cut_zones(&self) -> Vec<(f64, f64, bool)> {
+        let mut out: Vec<(f64, f64, bool)> = self
+            .mouths
+            .iter()
+            .map(|&(from, to)| (from, to, true))
+            .collect();
+        out.extend(self.prep.fords.iter().map(|f| {
+            let (from, to) = f.dip.span();
+            (from, to, false)
+        }));
+        out
+    }
+
+    fn merged(mut out: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
         out.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut merged: Vec<(f64, f64)> = Vec::new();
         for c in out {
@@ -2094,6 +2172,45 @@ pub fn tie_roads(roads: &[(&Line, Road)]) -> Result<Vec<TieRoad>, EditError> {
                 .collect(),
         })
         .collect())
+}
+
+/// Where a road line's middle is `way` metres along it and its height there: the place in metres
+/// and the height in the measure of the points' heights, and the road's length. The road alone is
+/// worked out (no junction), so it is what a road attached to it can be put on whatever the
+/// junctions say.
+pub fn place_at(line: &Line, road: Road, way: f64) -> Result<(V2, f64, f64), EditError> {
+    let preps = preps_of(&[(line, road)], &RoadWork::new())?;
+    let prep = &preps[0];
+    let way = way.clamp(0.0, prep.length);
+    Ok((prep.centre.at(way), prep.profile.at(way), prep.length))
+}
+
+/// The way along a road line's middle nearest to `at` (metres) and how far the middle is from it,
+/// found every half metre and then closed in on (the road alone, as `place_at`).
+pub fn nearest_way(line: &Line, road: Road, at: V2) -> Result<(f64, f64), EditError> {
+    let preps = preps_of(&[(line, road)], &RoadWork::new())?;
+    let prep = &preps[0];
+    let steps = (prep.length / 0.5).ceil().max(1.0) as usize;
+    let near = |w: f64| dist(prep.centre.at(w.clamp(0.0, prep.length)), at);
+    let mut best = (0.0, near(0.0));
+    for k in 1..=steps {
+        let w = (k as f64 * 0.5).min(prep.length);
+        let d = near(w);
+        if d < best.1 {
+            best = (w, d);
+        }
+    }
+    let mut span = 0.5;
+    while span > 1.0e-4 {
+        for w in [best.0 - span, best.0 + span] {
+            let d = near(w);
+            if d < best.1 {
+                best = (w.clamp(0.0, prep.length), d);
+            }
+        }
+        span /= 2.0;
+    }
+    Ok(best)
 }
 
 /// The metres between two cross-sections of a secondary road, about (the main road's are its
@@ -2142,33 +2259,8 @@ pub(super) fn lay(
     let mut cross: Vec<Cross> = foot.cross.clone();
     let mut inner: Vec<[f64; 2]> = foot.inner.clone();
     let widest: Vec<f64> = inner.iter().map(|w| w[0].max(w[1])).collect();
-    // The road's height at each cut, and the grade: the steepest place is refused, named.
+    // The road's height at each cut.
     let rise: Vec<f64> = along.iter().map(|&s| profile.at(s)).collect();
-    let mut steepest = (0.0f64, 0.0f64);
-    for (i, &s) in along.iter().enumerate() {
-        work.along(i, n)?;
-        let mut grade = profile.slope(s).abs();
-        if let Some(&next) = along.get(i + 1) {
-            grade = grade.max(((rise[i + 1] - rise[i]) / (next - s)).abs());
-        }
-        if grade > steepest.0 {
-            steepest = (grade, s);
-        }
-    }
-    if steepest.0 > MOST_GRADE {
-        let spot = centre.spot(steepest.1).with_height(HeightTrouble::Steep {
-            grade: (steepest.0 * 1000.0).round().min(f64::from(u16::MAX)) as u16,
-        });
-        return Err(EditError::at(
-            spot,
-            format!(
-                "{label} climbs or falls at {:.0}%, {}: the most is {:.0}%; make the climb gentler: raise the Reach before or after of the bump (point box or Item panel), space the points that fix a height further apart, or fix them nearer in height",
-                steepest.0 * 100.0,
-                spot.say(),
-                MOST_GRADE * 100.0
-            ),
-        ));
-    }
     // The ford each cut is in (an index of `fords`) and whether the road is under its water there.
     let in_ford: Vec<Option<usize>> = along
         .iter()
@@ -2640,6 +2732,22 @@ pub(super) fn lay(
             } else {
                 [near, near, far, far]
             };
+            // Where a section ahead changes the strip's picture, the picture ahead shows over the
+            // face's own, more with each cut (`road_blend`): the same at both edges of the strip.
+            let towards = |cut: usize| -> Option<(u16, u8)> {
+                let ahead = cross[cut].ahead?;
+                let texture = match what {
+                    Band::Road => ahead.road,
+                    Band::Verge => ahead.verge,
+                    Band::Sidewalk => ahead.sidewalk[side],
+                    _ => None,
+                }?;
+                Some((texture, ahead.amount))
+            };
+            let (first, last) = (towards(i), towards(i + 1));
+            let blend_texture = last.or(first).map(|(texture, _)| texture);
+            let amount = |at: Option<(u16, u8)>| at.map_or(0, |(_, amount)| amount);
+            let mut blend_opacity = [amount(first), amount(last), amount(first), amount(last)];
             let place = |c: u32| points[c as usize];
             // A band with no width where a ramp starts or ends is a triangle (or nothing).
             match (
@@ -2650,10 +2758,22 @@ pub(super) fn lay(
                 (true, false) => {
                     corners = [corners[1], corners[3], corners[2], corners[2]];
                     opacity = [opacity[1], opacity[3], opacity[2], opacity[2]];
+                    blend_opacity = [
+                        blend_opacity[1],
+                        blend_opacity[3],
+                        blend_opacity[2],
+                        blend_opacity[2],
+                    ];
                 }
                 (false, true) => {
                     corners = [corners[0], corners[1], corners[2], corners[2]];
                     opacity = [opacity[0], opacity[1], opacity[2], opacity[2]];
+                    blend_opacity = [
+                        blend_opacity[0],
+                        blend_opacity[1],
+                        blend_opacity[2],
+                        blend_opacity[2],
+                    ];
                 }
                 (false, false) => {}
             }
@@ -2734,6 +2854,17 @@ pub(super) fn lay(
                     }
                 }
                 _ => look,
+            };
+            // A face that has a picture over its own already keeps it.
+            let (look, opacity) = match blend_texture {
+                Some(texture)
+                    if look.second_texture == 0
+                        && texture != look.texture
+                        && blend_opacity.iter().any(|&o| o > 0) =>
+                {
+                    (look.with_second(texture), blend_opacity)
+                }
+                _ => (look, opacity),
             };
             faces.push(LaidFace {
                 corners,
@@ -3943,18 +4074,6 @@ mod tests {
     }
 
     #[test]
-    fn a_ford_and_a_height_refusal_carry_their_place() {
-        let mut steep = line(&[(0, 0), (60, 0), (120, 0), (200, 0)]);
-        steep.points[1].height = Some(30_000);
-        let refused = build(&steep, &settings()).unwrap_err();
-        let place = refused.place().expect("a place");
-        let (a, b) = place.between;
-        assert!(a <= 1 && b >= 1 || a <= 2, "{place:?}");
-        assert!(place.along_m().is_some(), "{place:?}");
-        assert!(refused.0.contains("points"), "{refused}");
-    }
-
-    #[test]
     fn junction_refusals_carry_the_road_they_are_on_and_the_place() {
         // Two roads that meet at 30 degrees: the arm road's place, between its points.
         let refused = stage_of(&crossing(30.0, 0)).unwrap_err();
@@ -4338,16 +4457,9 @@ mod tests {
         let bottom = heights.iter().map(|h| h[1]).fold(f64::MAX, f64::min);
         assert!((top - 25.0).abs() < 0.05, "{top}");
         assert!((bottom - 10.0).abs() < 0.05, "{bottom}");
-        // The road is level across, and between two cuts it climbs by no more than the grade.
+        // The road is level across.
         for h in &heights {
             assert!((h[1] - h[2]).abs() < 1e-3);
-        }
-        for pair in heights.windows(2) {
-            let run = ((pair[1][0] - pair[0][0]).powi(2)).max(1e-9).sqrt();
-            assert!(
-                (pair[1][1] - pair[0][1]).abs() <= MOST_GRADE * (run + 12.0) + 0.01,
-                "{pair:?}"
-            );
         }
         // The dip is lower than the climb before it and the rise after it.
         let at = |x: f64| {
@@ -4422,17 +4534,68 @@ mod tests {
         assert_eq!(course_problem(&image.pack()), None);
     }
 
+    /// A road with a climb of `rise` metres over the 20 m between its second and third point.
+    fn climb_of(rise: f64, sidewalks: bool) -> Line {
+        let mut l = line(&[(0, 0), (150, 0), (170, 0), (400, 0)]);
+        l.points[1].height = Some(HEIGHT * 1000);
+        l.points[2].height = Some(HEIGHT * 1000 + (rise * 1000.0) as i32);
+        if sidewalks {
+            l.points[0].section = Some(town());
+        }
+        l
+    }
+
     #[test]
-    fn a_climb_too_steep_is_refused_naming_the_place() {
-        let mut l = line(&[(0, 0), (100, 0), (140, 0), (240, 0), (340, 0)]);
+    fn a_climb_of_any_grade_is_built_without_a_fold() {
+        // 50 %, 100 % and 500 % over the 20 m, plain and with sidewalks and a kerb.
+        for (rise, sidewalks) in [
+            (10.0, false),
+            (20.0, false),
+            (100.0, false),
+            (10.0, true),
+            (20.0, true),
+            (100.0, true),
+        ] {
+            let made = built(&climb_of(rise, sidewalks));
+            assert_eq!(course_problem(&made.image.pack()), None, "{rise}");
+            if sidewalks {
+                // The cut's points are the kerb's and the sidewalk's: the strip is looked at plain.
+                continue;
+            }
+            let heights = road_heights(&made.image);
+            let mut steepest = 0.0f64;
+            for pair in heights.windows(2) {
+                let run = pair[1][0] - pair[0][0];
+                assert!(run > 0.0, "{rise}: the road folds back: {pair:?}");
+                assert!(
+                    (pair[1][1] - pair[0][1]).abs() < rise + 0.01,
+                    "{rise}: {pair:?}"
+                );
+                steepest = steepest.max((pair[1][1] - pair[0][1]).abs() / run);
+            }
+            // The road really climbs at (about) the grade asked for, or more at its middle.
+            assert!(steepest >= rise / 20.0 * 0.9, "{rise}: {steepest}");
+            let top = heights.iter().map(|h| h[1]).fold(f64::MIN, f64::max);
+            assert!(
+                (top - f64::from(HEIGHT) - rise).abs() < 0.05,
+                "{rise}: {top}"
+            );
+        }
+    }
+
+    #[test]
+    fn two_points_at_one_place_fixing_two_heights_are_refused_with_the_numbers() {
+        let mut l = line(&[(0, 0), (150, 0), (150, 0), (400, 0)]);
         l.points[1].height = Some(10_000);
-        l.points[2].height = Some(25_000);
+        l.points[2].height = Some(30_000);
         let why = build(&l, &settings()).unwrap_err().0;
-        assert!(why.contains("%") && why.contains("m along it"), "{why}");
-        assert!(why.contains("Road line 1"), "{why}");
-        // The same climb spread over more road is built.
-        l.points[2].height = Some(14_000);
-        assert!(build(&l, &settings()).is_ok());
+        assert!(
+            why.contains("points 2 and 3")
+                && why.contains("10.000 m")
+                && why.contains("30.000 m")
+                && why.contains("vertical"),
+            "{why}"
+        );
     }
 
     #[test]
@@ -4676,6 +4839,117 @@ mod tests {
             ]
             .into_iter()
             .collect()
+        );
+    }
+
+    /// A line whose road changes from the picture 0x44 to 0x45 (and its verge from 0x50 to 0x51) at
+    /// 400 m, with the blend of `blend` metres (none: off).
+    fn switching(blend: Option<i32>) -> (Line, Road) {
+        let mut section = RoadSection::of_road(&settings());
+        section.road = section_look(0x45);
+        section.verge = section_look(0x51);
+        let mut l = line(&[(0, 0), (200, 0), (400, 0), (600, 0)]);
+        l.points[2].section = Some(section);
+        let road = Road {
+            blend: PictureBlend {
+                on: blend.is_some(),
+                length: blend.map_or(PictureBlend::default().length, |m| m * 1000),
+            },
+            ..settings()
+        };
+        l.spec = Spec::Road(road);
+        (l, road)
+    }
+
+    fn built_switching(blend: Option<i32>) -> Built {
+        let (l, road) = switching(blend);
+        build(&l, &road).unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    /// A face's own picture, the picture over it and each corner's x (metres) with its opacity.
+    type BlendedFace = (u16, u16, Vec<(f64, u8)>);
+
+    /// The faces of `band` with the second picture they show and their opacity at each corner's
+    /// way along x (metres), sorted along the road.
+    fn blended(made: &Built, band: Band) -> Vec<BlendedFace> {
+        let mut out: Vec<_> = faces_of(made, band)
+            .iter()
+            .map(|face| {
+                let look = Look::of(face);
+                let corners = made.image.corners(face);
+                let opacity = super::super::over::opacity_of(face);
+                let at: Vec<(f64, u8)> = corners
+                    .iter()
+                    .zip(opacity)
+                    .map(|(p, o)| (f64::from(p[0]) / f64::from(UNIT), o))
+                    .collect();
+                (look.texture, look.second_texture, at)
+            })
+            .collect();
+        out.sort_by(|a, b| a.2[0].0.total_cmp(&b.2[0].0));
+        out
+    }
+
+    #[test]
+    fn a_road_blends_into_the_next_picture_over_the_blend_length_before_the_section() {
+        let off = built_switching(None);
+        assert!(blended(&off, Band::Road).iter().all(|f| f.1 == 0));
+        let made = built_switching(Some(8));
+        assert_eq!(course_problem(&made.image.pack()), None);
+        for (band, own, next) in [(Band::Road, 0x44, 0x45), (Band::Verge, 0x50, 0x51)] {
+            let faces = blended(&made, band);
+            let mut shown = 0;
+            for (texture, over, corners) in &faces {
+                let x_far = corners.iter().map(|c| c.0).fold(f64::MIN, f64::max);
+                let x_near = corners.iter().map(|c| c.0).fold(f64::MAX, f64::min);
+                if *over == 0 {
+                    // Nothing laid over: far before the switch or after it (the next picture's own).
+                    assert!(
+                        x_far <= 392.0 + 1.0e-3 || x_near >= 400.0 - 1.0e-3 || *texture == next,
+                        "{band:?} {x_near}..{x_far}"
+                    );
+                    continue;
+                }
+                shown += 1;
+                assert_eq!((*texture, *over), (own, next), "{band:?}");
+                assert!(
+                    x_near >= 392.0 - 1.0e-3 && x_far <= 400.0 + 1.0e-3,
+                    "{band:?} {corners:?}"
+                );
+                // The opacity is the share of the blend each corner is along it (the fourth
+                // corner's byte keeps two bits for the face's way, so it is within 6 of it).
+                for &(x, o) in corners {
+                    let want = ((x - 392.0) / 8.0 * 255.0).round();
+                    assert!(
+                        (f64::from(o) - want).abs() <= 6.0,
+                        "{band:?} x {x} opacity {o} want {want}"
+                    );
+                }
+            }
+            assert!(shown >= 1, "{band:?} has blended faces");
+            // Whole where the section starts: the last blended face ends at 255.
+            let last = faces.iter().rfind(|f| f.1 != 0).unwrap();
+            assert!(last.2.iter().any(|&(x, o)| x > 399.9 && o >= 249));
+        }
+    }
+
+    #[test]
+    fn a_face_with_a_picture_over_its_own_keeps_it_in_a_blend() {
+        let (l, mut road) = switching(Some(8));
+        road.road.second_texture = 0x60;
+        let made = build(&l, &road).unwrap_or_else(|e| panic!("{e}"));
+        for (_, over, _) in blended(&made, Band::Road) {
+            assert!(over == 0 || over == 0x60);
+        }
+    }
+
+    #[test]
+    fn a_blend_cut_is_laid_where_it_begins() {
+        let made = built_switching(Some(8));
+        let cut = cut_at(&made.image, 392.0, 0);
+        assert!(
+            !cut.is_empty(),
+            "a cut across the road at the blend's start"
         );
     }
 
@@ -5917,6 +6191,68 @@ mod tests {
         // The same is told of the point (the Lines panel's facts).
         let facts = point_facts(&l, &settings(), 4).unwrap();
         assert!((facts.height - 14.0).abs() < 1e-9, "{}", facts.height);
+    }
+
+    /// The heights the editor shows for a road line's points before it is applied are the heights
+    /// the build gives the road there, the points that fix none included.
+    #[test]
+    fn the_worked_out_heights_are_the_ones_the_build_gives() {
+        let mut l = line(&[(0, 0), (100, 0), (200, 0), (300, 0), (400, 0), (500, 0)]);
+        l.points[1].height = Some(14_000);
+        l.points[4].height = Some(16_000);
+        let shown = worked(&l).unwrap();
+        assert_eq!(shown.heights.len(), 6);
+        assert!((shown.heights[1] - 14.0).abs() < 1e-9);
+        assert!((shown.heights[4] - 16.0).abs() < 1e-9);
+        // The points between follow the slope: strictly between the two fixed heights.
+        for k in [2, 3] {
+            assert!(shown.heights[k] > 14.0 && shown.heights[k] < 16.0, "{k}");
+        }
+        assert!(shown.heights[2] < shown.heights[3]);
+        let made = build(&l, &settings()).unwrap_or_else(|e| panic!("{e}"));
+        // Every corner of the built road between the first and the last point is at the height the
+        // worked-out curve has at its place.
+        let on_curve = |x: f64| {
+            let k = shown
+                .curve
+                .partition_point(|c| c.0[0] <= x)
+                .clamp(1, shown.curve.len() - 1);
+            let (a, b) = (shown.curve[k - 1], shown.curve[k]);
+            a.1 + (b.1 - a.1) * (x - a.0[0]) / (b.0[0] - a.0[0])
+        };
+        let mut checked = 0;
+        for (f, _) in made
+            .bands
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| **b == Band::Road)
+        {
+            for c in made.image.corners(&made.image.faces[f]) {
+                let x = f64::from(c[0]) / f64::from(UNIT);
+                if !(0.0..=500.0).contains(&x) {
+                    continue;
+                }
+                let built = f64::from(c[1]) / f64::from(UNIT);
+                assert!((built - on_curve(x)).abs() < 0.02, "x {x}: {built}");
+                checked += 1;
+            }
+        }
+        assert!(checked > 100, "{checked}");
+        // The curve runs through the same heights, and is sampled at least every WORKED_STEP.
+        assert!(shown.curve.windows(2).all(|w| {
+            // The road runs along x.
+            w[1].0[0] - w[0].0[0] <= WORKED_STEP + 1e-9
+        }));
+        let at = |x: f64| {
+            shown
+                .curve
+                .iter()
+                .find(|c| (c.0[0] - x).abs() < 1e-6)
+                .unwrap()
+                .1
+        };
+        assert!((at(100.0) - 14.0).abs() < 1e-9);
+        assert!((at(200.0) - shown.heights[2]).abs() < 1e-9);
     }
 
     /// The owner's street: the main road runs east along `corner`'s legs and turns `turn` degrees at

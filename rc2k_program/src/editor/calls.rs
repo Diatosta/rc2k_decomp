@@ -96,15 +96,6 @@ pub struct PanelEventIn {
     pub value: PageValue,
 }
 
-/// `editor.doc_parse`: the text of a file that is not the document's own (the old file a mod's
-/// `legacy_import` names) is to be read as entries of the document `document` of `target`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DocParseIn {
-    pub document: String,
-    pub target: String,
-    pub text: Vec<u8>,
-}
-
 /// One of the editor's own edits of faces a mode takes over (`HostEdits`): what the player did with
 /// the editor's own panel, to be made entries of the mode's document instead.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -557,7 +548,6 @@ pub enum EditorCallIn {
     Panel(PanelIn),
     PanelEvent(PanelEventIn),
     Overlay(OverlayIn),
-    DocParse(DocParseIn),
     Translate(TranslateIn),
 }
 
@@ -703,7 +693,6 @@ impl EditorCallIn {
             EditorCallIn::Panel(_) => tag::IN_EDITOR_PANEL,
             EditorCallIn::PanelEvent(_) => tag::IN_EDITOR_PANEL_EVENT,
             EditorCallIn::Overlay(_) => tag::IN_EDITOR_OVERLAY,
-            EditorCallIn::DocParse(_) => tag::IN_EDITOR_DOC_PARSE,
             EditorCallIn::Translate(_) => tag::IN_EDITOR_TRANSLATE,
         }
     }
@@ -733,9 +722,6 @@ impl EditorCallIn {
                 e.value.write(out);
             }
             EditorCallIn::Overlay(o) => o.write(out),
-            EditorCallIn::DocParse(d) => {
-                out.text(&d.document).text(&d.target).blob(&d.text);
-            }
             EditorCallIn::Translate(t) => t.write(out),
         }
     }
@@ -791,11 +777,6 @@ impl EditorCallIn {
                     value: PageValue::read(f)?,
                 }),
                 tag::IN_EDITOR_OVERLAY => EditorCallIn::Overlay(OverlayIn::read(f)?),
-                tag::IN_EDITOR_DOC_PARSE => EditorCallIn::DocParse(DocParseIn {
-                    document: String::from(f.text()?),
-                    target: String::from(f.text()?),
-                    text: f.blob()?.to_vec(),
-                }),
                 tag::IN_EDITOR_TRANSLATE => EditorCallIn::Translate(TranslateIn::read(f)?),
                 _ => continue,
             };
@@ -812,11 +793,6 @@ mod tests {
 
     fn all() -> Vec<EditorCallIn> {
         vec![
-            EditorCallIn::DocParse(DocParseIn {
-                document: "joins".into(),
-                target: "wales_fwd".into(),
-                text: b"version = 1\n".to_vec(),
-            }),
             EditorCallIn::Open(OpenIn {
                 mode: "markers:place".into(),
                 target: "stage-41".into(),

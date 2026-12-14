@@ -15,6 +15,29 @@ Each entry says:
 
 ---
 
+## Network race messages with a car's place below zero were refused
+
+**What it is:** a car's place goes over the network as whole numbers (1/65536 of a metre), and the check added to refuse values no car could hold read them as decimal numbers. A negative place, which is a place west or south of the stage's origin, then looked like an enormous or not-a-number decimal and the whole message was ignored. This is a bug of the Rust version's own check, not of the original.
+
+**In game:** in a network race the other player's car stood still, or sat far off, whenever it was on that side of the stage's origin (most of some stages), and came right for a few seconds where its place was positive. The log told it once ("net: player N's message has values no car could hold"), then stayed silent.
+
+**Fix:** a place is read as the whole number it is, and refused only past 30720 m from the origin (2048 m short of the edge of the world the course's cells address). Messages still refused are logged with the kind, the field, its value and the limit, the first five one by one, then the count every ten seconds.
+
+## The ending scenes (a championship's or an arcade level's finish, the credits' demonstration) drew at 800 x 600
+
+*Original*: these three scenes were drawn while the menus' 800 x 600 screen mode was still set; only a race changed to the race's mode.
+*Fixed*: 2026-12-13.
+
+- **What**: the finish routine (the scene after the last stage of a championship, and after an arcade level) and the
+  credits' demonstration load a stage and run a race frame by frame, but never set the race's screen mode first.
+- **In game**: the scene was drawn in a 800 x 600 frame and stretched to the window: blurred in a big window, and
+  4:3 whatever the window's shape.
+- **Seen**: in play, after finishing a championship (a wide window).
+- **Fix**: `drive::finish_race` and `race::credits_race` set the race's screen mode before loading the stage, so the
+  scenes are drawn at the window's size like a race; the menus' mode is put back as the scenes end.
+
+---
+
 ## Faces a hand apart swapped places across a wide window (a fence through a banner, a broken shadow)
 
 *Original*: the depth the game gives each vertex (its view depth over the farthest), interpolated across the screen by the renderers.
@@ -488,8 +511,8 @@ game stopped instead), and values that are not numbers kept the car searching fo
 every step, dropping the frame rate to almost nothing. A race message holding values no car could
 have is now ignored, with one line in the log. That includes a car's checkpoint past the last a
 course can have (found later in a code review): the map of the other cars read it past the
-checkpoint tables, which stopped the game of every other player. A car's place that is not a
-number, or is thousands of kilometres from the course, is ignored the same way.
+checkpoint tables, which stopped the game of every other player. (A check of the car's place as a decimal number, added after, refused every place west or
+south of the stage's origin: see "Network race messages with a car's place below zero were refused".)
 
 ## A modified player can send the lobby a car that does not exist
 

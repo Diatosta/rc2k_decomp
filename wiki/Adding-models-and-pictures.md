@@ -40,7 +40,7 @@ mods/roadside/
 ```toml
 [[model]]
 name = "post"                  # id: roadside/post
-title = "Marker post"          # what the editor lists it as (default: the name)
+title = "Marker post"          # optional: the name the editor lists it by (without it, the name)
 file = "models/post.ro3"       # default: models/<name>.ro3
 pictures = ["stripes"]
 behaves_like = 3               # optional: the game's object kind whose record the model starts from
@@ -51,7 +51,6 @@ fades_at = 120                 # optional: the distance it is drawn to (0: alway
 
 [[picture]]
 name = "stripes"               # id: roadside/stripes
-title = "Stripes"
 file = "pictures/stripes.pcx"  # default: pictures/<name>.pcx
 surface = "gravel"             # optional: what a car drives on where the picture is laid (see below)
 ```
@@ -133,7 +132,7 @@ stored in the stage, so the surface stays as it was when the picture was added.
 A face may have a second texture, its "picture over", drawn on top of its first. A texture's record says how it is drawn
 when it is that second texture, and a picture may say it with `draw`:
 
-- `plain`: laid over the first texture with its own transparency (what most pictures over do);
+- `blended`: blended over the first texture by its own opacity (what most pictures over do);
 - `shadow`: drawn as a shadow, as the game's shadow maps are (a picture of a dark blotch with soft edges); a car driving
   on the face is darkened by the picture's opacity too;
 - `added`: its colours added to what is under it, as the game's light shafts and water are.

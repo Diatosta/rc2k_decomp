@@ -115,6 +115,9 @@ pub mod id {
     pub const PASSWORD_WRONG: u32 = FIRST + 0xD4;
     /// The answer to hosting on a port another program holds ("{}" is the port's number).
     pub const PORT_IN_USE: u32 = FIRST + 0xD5;
+    /// The notice that Steam has taken the controller (Steam Input is on for the application
+    /// network play runs as).
+    pub const STEAM_INPUT: u32 = FIRST + 0xD6;
     /// The lobby's answers to the host's kick command: not the host, no such player, put out,
     /// could not be put out (4 ids).
     pub const KICK_ANSWERS: u32 = FIRST + 0xA0;
@@ -431,6 +434,9 @@ pub mod id {
     pub const MODS_DEFAULTS_ASK: u32 = FIRST + 0x1FE;
     /// The notice of a mod's picture the game cannot hold ("{}" the mod, the picture and why).
     pub const MOD_PICTURE_LOST: u32 = FIRST + 0x1FF;
+    /// A mod's car choice (`PickCar`): what Enter on a car that may not be chosen says when the
+    /// program gave no reason.
+    pub const PICKER_REFUSED: u32 = FIRST + 0x1B7;
     /// A mod program's page: what the keys do (the help line under the rows), the line that names
     /// the mod the page is the program of ("{}" the mod's name) and the button to the next rows of
     /// a page that has more than fit.
@@ -482,6 +488,7 @@ pub const KEYS: &[(&str, u32)] = &[
     ("network.password_prompt", id::PASSWORD_PROMPT),
     ("network.password_wrong", id::PASSWORD_WRONG),
     ("network.port_in_use", id::PORT_IN_USE),
+    ("network.steam_input", id::STEAM_INPUT),
     ("network.left_race", id::LEFT_RACE),
     ("network.host_left", id::HOST_LEFT),
     ("button_icons", id::BUTTON_ICONS),
@@ -650,6 +657,7 @@ pub const KEYS: &[(&str, u32)] = &[
     ("dialog.mods_defaults_title", id::MODS_DEFAULTS_TITLE),
     ("dialog.mods_defaults_ask", id::MODS_DEFAULTS_ASK),
     ("dialog.mod_picture_lost", id::MOD_PICTURE_LOST),
+    ("car_picker.refused", id::PICKER_REFUSED),
     ("stage_page.built_edits", id::BUILT_EDITS),
     ("stage_page.built_edits_stage", id::BUILT_EDITS_STAGE),
     ("stage_page.built_edits_stages", id::BUILT_EDITS_STAGES),

@@ -3,9 +3,10 @@ bonnet, spoiler, lamps, mirrors, a hull and a dented shape) with Blender and the
 this script:
 
     blender -b --python tools/test_assets/make_car.py -- <folder to write the mod into> [<folder>/rc2k_test_car]
-    python3 tools/test_assets/make_car_icon.py <the same folder>       # the car's HUD icon pictures
 
-The folder's name is the mod's id. The made `.ro3` and `.pcx` files are built output.
+The script also runs make_car_icon.py (the HUD icon) and make_car_media.py (the car's sounds and menu pictures) on the
+folder and gives the exporter their names as the collection's properties, so the folder it writes is the repository's
+`mods/rc2k_test_car`. The folder's name is the mod's id. The made `.ro3`, `.pcx`, `.png` and `.wav` files are built output.
 """
 
 import bmesh
@@ -13,6 +14,7 @@ import bpy
 import importlib.util
 import math
 import os
+import runpy
 import sys
 from mathutils import Matrix
 
@@ -36,6 +38,16 @@ def load_exporter():
     spec.loader.exec_module(module)
     module.register()
     return module
+
+
+def run_script(name, folder):
+    """Runs one of the test asset scripts beside this one on the mod's folder."""
+    saved = sys.argv
+    sys.argv = [name, folder]
+    try:
+        runpy.run_path(os.path.join(HERE, name), run_name="__main__")
+    finally:
+        sys.argv = saved
 
 
 def picture(name, colour_at):
@@ -62,7 +74,8 @@ def tyre(x, y):
 
 def material(name, image):
     mat = bpy.data.materials.new(name)
-    mat.use_nodes = True
+    if bpy.app.version < (5, 0, 0):  # from 5.0 a material has its node tree (the property is deprecated)
+        mat.use_nodes = True
     node = mat.node_tree.nodes.new("ShaderNodeTexImage")
     node.image = image
     mat.node_tree.links.new(node.outputs["Color"], mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
@@ -152,13 +165,24 @@ def main():
             point.co = (v.co.x * 0.5, v.co.y - 0.8, v.co.z - 0.3)
     bpy.context.scene.collection["rc2k_name"] = "Box Racer"
     bpy.context.scene.collection["rc2k_base"] = 3
-    # The HUD icon: pictures made by make_car_icon.py.
-    bpy.context.scene.collection["rc2k_icon"] = "box_icon"
-    bpy.context.scene.collection["rc2k_icon_mask"] = "box_icon_mask"
+    # The HUD icon and the car's own sounds and menu pictures: files made by make_car_icon.py and make_car_media.py,
+    # named by the collection's properties for the exporter.
+    run_script("make_car_media.py", folder)
+    collection = bpy.context.scene.collection
+    collection["rc2k_icon"] = "box_icon"
+    collection["rc2k_icon_mask"] = "box_icon_mask"
+    collection["rc2k_sound_revs"] = "media/box_revs.wav"
+    collection["rc2k_sound_throttle"] = "media/box_throttle.wav"
+    collection["rc2k_sound_announcer"] = "media/box_name.wav"
+    collection["rc2k_picture_service"] = "media/box_service.png"
+    collection["rc2k_pictures_pages"] = ",".join("media/box_page%d.png" % n for n in range(1, 5))
+    collection["rc2k_picture_results"] = "media/box_small.pcx"
     bpy.ops.object.select_all(action="DESELECT")
     for obj in objects.values():
         obj.select_set(True)
     bpy.ops.export_scene.rc2k_car(filepath=os.path.join(folder, "cars", CAR_ID + ".toml"))
+    # The icon's pictures (the exporter listed them in assets.toml).
+    run_script("make_car_icon.py", folder)
 
 
 main()

@@ -63,6 +63,14 @@ const TEST: u32 = 1;
 const FINISH: u32 = 2;
 const CREDITS: u32 = 3;
 const REPLAY: u32 = 4;
+const ARCADE_FINALE: u32 = 5;
+const DEMONSTRATION: u32 = 6;
+
+/// Asks for an ending scene as the game runs it from the menus (not round a race set up here):
+/// the arcade finale or the credits' demonstration. Tests only (`tools/remote.py ending`).
+pub fn ask_ending(finale: bool) {
+    WANTED.store(if finale { ARCADE_FINALE } else { DEMONSTRATION }, Relaxed);
+}
 
 /// The race's variables from the settings.
 fn set_up_race(race: &Race) -> Result<(), Refused> {
@@ -278,6 +286,11 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
         FINISH => finish_sequence,
         CREDITS => credits,
         REPLAY => last_replay,
+        ARCADE_FINALE => crate::menu::arcade_finale::arcade_finale,
+        DEMONSTRATION => |o| {
+            crate::race::race_shell::clear_player_absences(o.race);
+            crate::race::credits_race::credits_race(o.race, o)
+        },
         _ => return Ok(false),
     };
     // A test race is on the game's own stage, whatever the menus last showed.

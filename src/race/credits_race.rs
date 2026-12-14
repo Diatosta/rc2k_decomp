@@ -29,6 +29,9 @@ pub fn credits_race(race: &'static Race, o: crate::owners::Owners<'static>) -> R
     log_int(race.shared.vars().stage_number as i32, false, 1);
     crate::logfile::log_write::log_nul(word(1), false, 1);
     log_int(race.shared.vars().race_car_kinds[0] as i32, true, 1);
+    // The demonstration is drawn in the race's frame (the window's size), not the menus' 800 x 600;
+    // the tidying at its end puts the menus' mode back.
+    crate::race::race_shell::set_race_screen_mode(o.gfx, o.system);
     crate::race::stage_loading::load_stage(race, o)?;
     crate::race::frame_text::roll_credits(
         o.string_owners(),

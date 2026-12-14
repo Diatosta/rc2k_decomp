@@ -86,13 +86,16 @@ pub enum Event {
     /// The service between the stages of a program's rally: the program shows a page of its own
     /// where the game's service area would be.
     RallyService = 23,
+    /// The car choice screen a program opened (`PickCar`) is left: the program is told which car
+    /// the player chose, or that none was, and answers with one verb like a pick.
+    CarPicked = 24,
     /// A course is built (the course builder's job).
     CourseBuild = 64,
 }
 
 impl Event {
     /// Every event.
-    pub const ALL: [Event; 12] = [
+    pub const ALL: [Event; 13] = [
         Event::MenuEntries,
         Event::MenuPick,
         Event::PageBuild,
@@ -104,6 +107,7 @@ impl Event {
         Event::RaceFinished,
         Event::RallyFinished,
         Event::RallyService,
+        Event::CarPicked,
         Event::CourseBuild,
     ];
 
@@ -129,6 +133,7 @@ impl Event {
             Event::RaceFinished => "race.finished",
             Event::RallyFinished => "rally.finished",
             Event::RallyService => "rally.service",
+            Event::CarPicked => "car.picked",
             Event::CourseBuild => "course.build",
         }
     }
@@ -151,7 +156,7 @@ impl Event {
     /// Which verbs the event's output may carry.
     pub const fn rights(self) -> ActionRights {
         match self {
-            Event::MenuPick | Event::PageEvent => ActionRights::Pick,
+            Event::MenuPick | Event::PageEvent | Event::CarPicked => ActionRights::Pick,
             Event::StageFinished
             | Event::RaceFinished
             | Event::RallyFinished
@@ -164,7 +169,9 @@ impl Event {
     pub const fn reply(self) -> Reply {
         match self {
             Event::MenuEntries => Reply::Entries,
-            Event::MenuPick | Event::PageEvent => Reply::Action { required: true },
+            Event::MenuPick | Event::PageEvent | Event::CarPicked => {
+                Reply::Action { required: true }
+            }
             Event::PageBuild => Reply::Page,
             Event::HudFrame => Reply::Draw,
             Event::DebugSection => Reply::Debug,
