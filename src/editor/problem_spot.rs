@@ -104,6 +104,21 @@ fn draw_warnings(ui: &Ui, screen: &Screen, editor: &Editor) {
     }
 }
 
+/// The places of the last build's warnings on the ground, in the course's units (for a view that
+/// draws them itself: the whole-stage view).
+pub(super) fn warning_points(editor: &Editor) -> Vec<Point> {
+    editor
+        .build_warnings
+        .iter()
+        .map(|w| world_of(editor, &w.place, 0.0))
+        .collect()
+}
+
+/// The colour of a warning's ring in the whole-stage view.
+pub(super) fn warning_colour() -> [f32; 4] {
+    AMBER
+}
+
 /// Whether a face with these corners is in the stretch at fault (its middle within `STRETCH` metres
 /// of the place on the ground), to be drawn red.
 pub(super) fn in_stretch(place: &Where, corners: &[Point]) -> bool {

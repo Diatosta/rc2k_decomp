@@ -513,6 +513,17 @@ pub(super) fn draw(
     );
     list.add_line(here, there, CAMERA).thickness(2.0).build();
     list.add_circle(here, 4.0, CAMERA).filled(true).build();
+    // The warnings of the last build, each ringed where it is.
+    for point in super::problem_spot::warning_points(editor) {
+        let at = view.place(point).at;
+        list.add_circle(
+            [(middle[0] + at[0]) as f32, (middle[1] + at[1]) as f32],
+            9.0,
+            super::problem_spot::warning_colour(),
+        )
+        .thickness(2.5)
+        .build();
+    }
     let note = if drawn < total {
         format!(" ({drawn} of {total} faces drawn)")
     } else {
