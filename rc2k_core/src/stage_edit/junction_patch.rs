@@ -42,9 +42,6 @@ const SQUARE: f64 = 16.0;
 const LEAST_OVERLAP: f64 = 1.0e-3;
 /// A tile whose area is under this has no inside, in square metres.
 const NO_AREA: f64 = 1.0e-9;
-/// How far outside a tile (as a share of it) a place on its edge may come out, from the corners
-/// being on the grid.
-const EDGE_HAIR: f64 = 0.08;
 /// The widest a face may be across, in metres (the road builder's limit).
 const MOST_FACE_SPAN: f64 = 30.0;
 /// How much more of a road than the tiles that lie on another is taken into a patch, as a share of the
@@ -335,8 +332,6 @@ pub(super) struct Input<'a> {
     pub laid: &'a [Laid],
     /// The place of each road in the claim order (0 the strongest).
     pub rank: &'a [usize],
-    /// Whether two roads meet.
-    pub joined: &'a [Vec<bool>],
     /// How far beyond the tiles that lie on another each road's patch reaches, in metres.
     pub margin: &'a [f64],
     /// The ways along each road, in metres, where a ford's dip begins and ends.
@@ -1788,18 +1783,6 @@ fn clamped(v: f64) -> f64 {
 /// edge.
 const OFF_EDGE: f64 = 1.0e9;
 
-/// A place's parameter in a tile, a place on the tile's edge being exactly on it: the rounding of
-/// the corners to the grid leaves one a hair off.
-fn snapped(v: f64) -> f64 {
-    if (-EDGE_HAIR..0.0).contains(&v) {
-        0.0
-    } else if v > 1.0 && v <= 1.0 + EDGE_HAIR {
-        1.0
-    } else {
-        v
-    }
-}
-
 /// The opacity of the picture over a face at the place (s, t) of a tile, from the tile's own.
 fn mixed_opacity(tile: &Tile, (s, t): (f64, f64)) -> u8 {
     let o = |k: usize| f64::from(tile.opacity[k]);
@@ -2373,6 +2356,45 @@ mod tests {
             b.warnings.len(),
             today.warnings.len()
         );
+        if let Ok(dir) = std::env::var("P1_DRAW") {
+            let refs: Vec<(&Line, Road)> = roads.iter().map(|(l, r)| (l, *r)).collect();
+            let net = super::super::road_network::of_lines(&refs, &[]).unwrap();
+            let drawn = |b: &Built| -> Vec<u32> {
+                (0..b.image.faces.len() as u32)
+                    .filter(|&n| is_drawn(&b.image.faces[n as usize]))
+                    .collect()
+            };
+            for (k, place) in net.places.iter().filter(|p| p.is_meeting()).enumerate() {
+                draw(&today, &format!("{dir}/owner_{k}_hubs.svg"), place.at, 45.0);
+                draw(b, &format!("{dir}/owner_{k}_patch.svg"), place.at, 45.0);
+                let gaps = |b: &Built| {
+                    crate::stage_edit::gaps::gaps(
+                        &b.image,
+                        (place.at[0], place.at[1]),
+                        40.0,
+                        &drawn(b),
+                    )
+                    .len()
+                };
+                let near = |b: &Built| {
+                    j::all_overlaps(b)
+                        .iter()
+                        .filter(|o| {
+                            (o.at[0] - place.at[0]).abs() < 45.0
+                                && (o.at[2] - place.at[1]).abs() < 45.0
+                        })
+                        .count()
+                };
+                eprintln!(
+                    "junction {k} at {:?}: gaps hubs {} patch {}, overlaps hubs {} patch {}",
+                    place.at,
+                    gaps(&today),
+                    gaps(b),
+                    near(&today),
+                    near(b)
+                );
+            }
+        }
         let found = j::all_overlaps(b);
         for o in found.iter().take(8) {
             for n in [o.lower, o.upper] {

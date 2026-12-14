@@ -3484,8 +3484,8 @@ pub fn build_stage_pictured(
     if patch {
         // Laid once as they come, then again with each road's cuts moved onto the places where the
         // edges of the roads it meets cross its own.
-        for k in 0..preps.len() {
-            junctions.plans[k].split_corners = true;
+        for plan in &mut junctions.plans {
+            plan.split_corners = true;
         }
         let build = |junctions: &road_junction::Junctions| -> Result<Vec<Footprint>, EditError> {
             (0..preps.len())
@@ -3588,7 +3588,6 @@ pub fn build_stage_pictured(
             &junction_patch::Input {
                 laid: &laid,
                 rank: &rank,
-                joined: &rivals.joined,
                 margin: &margin,
                 fords: &fords,
                 mitres: &preps
