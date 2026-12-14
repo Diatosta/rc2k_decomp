@@ -21,7 +21,7 @@ use rc2k_program::query::{
     StandingRow, Topic,
 };
 use rc2k_program::registration::{InitOut, Param, Registration};
-use rc2k_program::results::{ResultsIn, ServiceIn};
+use rc2k_program::results::{RaceRefusedIn, ResultsIn, ServiceIn};
 use rc2k_program::wire::Rec;
 use std::cell::{Cell, RefCell};
 
@@ -33,6 +33,7 @@ const EVENT: u32 = 4;
 const CAR_PICKED: u32 = 5;
 const FINISHED: u32 = 6;
 const SERVICE: u32 = 7;
+const REFUSED: u32 = 8;
 
 // Pages.
 const MAIN: u32 = 1;
@@ -140,6 +141,7 @@ pub fn init() -> Result<InitOut, Failure> {
             registration(Event::PageBuild, BUILD, Param::None),
             registration(Event::PageEvent, EVENT, Param::None),
             registration(Event::CarPicked, CAR_PICKED, Param::None),
+            registration(Event::RaceRefused, REFUSED, Param::None),
             registration(Event::StageFinished, FINISHED, Param::None),
             registration(Event::RallyService, SERVICE, Param::None),
         ],
@@ -347,14 +349,7 @@ fn rally_page() -> Result<Page, Failure> {
             fact("Length", &format!("{:.1} km", f64::from(metres) / 1000.0)),
             fact("Car", &car),
             button(PICK_CAR, "Choose the car"),
-            button(
-                START,
-                if runs_whole(rally) {
-                    "Start the rally"
-                } else {
-                    "Start the first stage"
-                },
-            ),
+            button(START, "Start the rally"),
         ],
     })
 }
@@ -962,11 +957,6 @@ fn rivals(mode: Mode) -> Result<Option<Opponents>, Failure> {
     }))
 }
 
-/// Whether the game can run the rally whole (its own rallies only).
-fn runs_whole(rally: &RallyRecord) -> bool {
-    rally.source == "game"
-}
-
 fn start(mode: Mode) -> Result<Vec<u8>, Failure> {
     let rallies = single_rallies()?;
     let Some(rally) = rallies.get(RALLY_AT.get()) else {
@@ -976,11 +966,6 @@ fn start(mode: Mode) -> Result<Vec<u8>, Failure> {
         Mode::TimeTrial => CourseRef::RallyStage {
             rally: rally.id.clone(),
             stage: STAGE_AT.get() as u32 + 1,
-        },
-        // Only the game's own rallies are run whole: a mod's rally starts at its first stage.
-        _ if !runs_whole(rally) => CourseRef::RallyStage {
-            rally: rally.id.clone(),
-            stage: 1,
         },
         _ => CourseRef::Rally(rally.id.clone()),
     };
@@ -1140,6 +1125,14 @@ fn car_picked(input: &[u8]) -> Result<Vec<u8>, Failure> {
     action(Action::Nothing)
 }
 
+/// The game could not start the race asked for: the reason is shown to the player, and the
+/// program stays as it was.
+fn refused(input: &[u8]) -> Result<Vec<u8>, Failure> {
+    let refusal = RaceRefusedIn::parse(input)
+        .ok_or_else(|| Failure("race.refused's input does not read".into()))?;
+    message(&format!("The race could not start: {}", refusal.reason))
+}
+
 fn finished(input: &[u8]) -> Result<Vec<u8>, Failure> {
     let ResultsIn { results } = ResultsIn::parse(input)
         .ok_or_else(|| Failure("stage.finished's input does not read".into()))?;
@@ -1182,6 +1175,7 @@ pub fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {
         BUILD => build(input),
         EVENT => event(input),
         CAR_PICKED => car_picked(input),
+        REFUSED => refused(input),
         FINISHED => finished(input),
         SERVICE => service(input),
         other => Err(Failure(format!("no handler {other}"))),

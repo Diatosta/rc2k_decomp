@@ -102,6 +102,7 @@ in an output is refused.
 | `rally.finished` | 21 | presentation | none or `Param::AllRaces` | when a championship's finish is run, and when a whole rally a program started is over (finished, left or retired from) |
 | `rally.service` | 23 | presentation | none | at the service between two stages of a whole rally the program started, after the game has worked out the repair times; only the program of that rally is asked ([A whole rally](#a-whole-rally)) |
 | `car.picked` | 24 | presentation | none | when the car choice screen a program opened with `PickCar` is left ([The car choice](#the-car-choice)) |
+| `race.refused` | 25 | presentation | none | when a `StartRace` the program gave cannot be started: it is told why and answers with one verb ([A refused start](#a-refused-start)) |
 | `course.build` | 64 | play | none | when a race or the editor builds a course |
 
 What each is given and what it answers:
@@ -118,6 +119,7 @@ What each is given and what it answers:
 | `race.started` | `StartedIn { token, stage, stages }` | nothing |
 | `rally.service` | `ServiceIn { token, stage, stages, seconds_available, parts, setups, flat_seconds }`: the 14 parts' `ServicePart { damage, seconds }`, the car's six setups and the four flat times | `OpenPage(n)` for the service page, or `Nothing` for no service (notices) |
 | `car.picked` | `CarPickedIn { token, car }`: the picker's token and the id of the car chosen, `None` when the player left with Escape | one verb, required (`Nothing` is a verb) |
+| `race.refused` | `RaceRefusedIn { token, reason }`: the refused start's token and why, as text | one verb, required (not `StartRace`) |
 | `course.build` | the build's input | a course |
 
 `course.build` belongs to the other kind of program, the course builder
@@ -196,7 +198,7 @@ What the game refuses (the verb is not carried out, a line goes to the log and t
 
 Rights: an event with `ActionRights::None` may return `Nothing` only; `stage.finished`,
 `race.finished`, `rally.finished` and `rally.service` (notices) may return `Nothing`, `ShowMessage` or `OpenPage`;
-`menu.pick`, `page.event` and `car.picked` may return any verb. A verb outside the rights is refused.
+`menu.pick`, `page.event`, `car.picked` and `race.refused` may return any verb. A verb outside the rights is refused.
 
 `OpenEditor` opens the stage editor on a mode of the mod's own program and a target. It is allowed only from the pick
 of a menu entry. `mode` must be the id of a mode the mod's own program registered (`modid:name`); `target` is 1 to 48
@@ -214,7 +216,7 @@ is the race the program described; anything else is refused with its reason, nev
 | Part | What starts | What is refused, and the reason |
 | --- | --- | --- |
 | Mode | `SingleRally`, `TimeTrial`, `Arcade` (with `CourseRef::ArcadeLevel`, below) | |
-| Course | `CourseRef::ArcadeLevel(n)`, with `Mode::Arcade` and with nothing else (the one mode takes the one course): the game's own arcade flow runs from level `n`, counted as the arcade's level choice counts them (1 its first item, 2 to 6 the game's other levels, 7 on the mods' levels; the `ArcadeLevels` query lists them with whether each is open); `CourseRef::Rally(id)`: the **whole rally** of the game (`game:N`, the first six), run as the championship runs a rally ([below](#a-whole-rally)); `CourseRef::RallyStage { rally, stage }`: one stage of a rally of the game (`game:N`) or of a mod (`modid:name`), a race of its own | a stage by its course number, a list of stages, a course source: "only a rally or one of its stages can be started by its id so far ..."; an id that is not there; a rally the mode does not list; a whole rally of a mod, in another mode than the rally mode, with two players or more, or with no opponents; a stage past the rally's last |
+| Course | `CourseRef::ArcadeLevel(n)`, with `Mode::Arcade` and with nothing else (the one mode takes the one course): the game's own arcade flow runs from level `n`, counted as the arcade's level choice counts them (1 its first item, 2 to 6 the game's other levels, 7 on the mods' levels; the `ArcadeLevels` query lists them with whether each is open); `CourseRef::Rally(id)`: the **whole rally** of the game (`game:N`) or of a mod, run as the championship runs a rally ([below](#a-whole-rally)); `CourseRef::RallyStage { rally, stage }`: one stage of a rally of the game (`game:N`) or of a mod (`modid:name`), a race of its own | a stage by its course number, a list of stages, a course source: "only a rally or one of its stages can be started by its id so far ..."; an id that is not there; a rally the mode does not list; a whole rally in another mode than the rally mode, with two players or more, or with no opponents; a stage past the rally's last |
 | Players | 1 to 4 in the single rally, 1 or 2 in the time trial | "N players: the mode has 1 to M" |
 | A player's car | a car id (not empty: a program names the car; the car screen's `PickCar` lets the player choose) | "the car ... is not there" |
 | Set-up | left empty | "a car's set-up is not applied yet" |
@@ -224,9 +226,13 @@ is the race the program described; anything else is refused with its reason, nev
 | Conditions, rules | left at their defaults | "the weather, time of day, surface and laps are not applied yet", "the rules are not applied yet" |
 | Records key | the rally's own key (`RallyRecord::records_key`; a key is never empty) | "the records key ... is not the rally's own (...)" |
 
+### A refused start
+
+A `StartRace` the game cannot start as described (an id that is not there, a mode the rally does not list, a field outside the limits, a stage with no record) is **not misbehaviour**: the reason is written to the log (`asked for a race the game cannot start: ...`), and the program is told in `race.refused` (`RaceRefusedIn { token, reason }`), which it answers with a verb of a pick (a notice, a page). The program goes on running and keeps its menu entries. A program that registers no `race.refused` handler gets the reason as a notice. The one answer not allowed is another `StartRace` (it would be refused without end): the program is stopped for it. The program is stopped, as before, for what only a program that breaks the rules does: a verb outside its rights, a malformed reply, an id of its own page or entry that is not there.
+
 ### A whole rally
 
-Only the game's own six rallies are run whole so far: asking for a mod's rally whole (its id is `modid:name`) stops the program with the reason, as every refused race does, so a program that lists mod rallies (the `Rallies` query gives each one's `source`: `game` or the mod's id) starts one of those by `CourseRef::RallyStage` instead.
+Any rally in the `Rallies` query runs whole: the game's six (`game:N`) with their own section of the championship, and a mod's rally (`modid:name`, one to six stages) with a section made of its stages (the welcome, a service area after each pair of stages, the end), so a mod's rally runs as the game's Single rally page runs it, with its own stages, records and the stages a mod adds. A rally of drives (a course a program builds) is raced one drive at a time. Only an id that is not there is refused.
 
 `CourseRef::Rally(id)` with `Mode::SingleRally`, one player and the opponents runs the rally the way the game's
 championship runs one section: the stages in order, the **service** between them where the championship has one (the

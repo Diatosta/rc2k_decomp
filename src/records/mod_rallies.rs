@@ -105,6 +105,10 @@ pub struct ModRallyTable {
     /// header and the drive's own row, numbered 1; the rows of a rally without drives are the
     /// header's.
     pub drive_levels: [EventRecords; STAGES],
+    /// The rows of the rally run whole (`RecordTable::ModRun`): a section of the championship's
+    /// kind (a welcome, service areas between the stages, the end), `run_len` of them.
+    pub run: [Record; RUN_ROWS],
+    pub run_len: usize,
     /// How each stage is driven.
     pub directions: [Direction; STAGES],
     /// The stage record's original best-times slot, by stage (the map and the pictures are by
@@ -113,6 +117,54 @@ pub struct ModRallyTable {
     /// The stage of a mod each stage is driven on, where it is not the game's.
     pub mod_stages: [Option<ModStage>; STAGES],
 }
+
+/// The most rows of a rally run whole: its section's slots and the end.
+const RUN_ROWS: usize = rc2k_core::programs::race_setup::MOD_SECTION_SLOTS + 1;
+
+/// The rows of a rally of `stages` stages run whole: the section's slots with the stages' rows of
+/// `rows` (the header first), the welcome and the service area of the championship's first
+/// section, and its end.
+fn run_rows(
+    stages: &StageTables,
+    rows: &[[u32; Record::WORDS]; 7],
+    count: usize,
+    name_id: u32,
+) -> ([Record; RUN_ROWS], usize) {
+    use rc2k_core::programs::race_setup::{SectionSlot, mod_section};
+    let mut run = [Record::from_words(rows[0]); RUN_ROWS];
+    let end = *stages
+        .championship
+        .last()
+        .expect("the championship's records end with the end's record");
+    let mut len = 0;
+    for slot in mod_section(count) {
+        let row = match slot {
+            SectionSlot::Welcome => {
+                let mut welcome = stages.championship[0];
+                welcome.set_word(NAME_WORD, name_id);
+                welcome
+            }
+            SectionSlot::Service => stages.championship[1],
+            SectionSlot::Stage(n) => {
+                // The stage keeps its best times in the slot of its place in the section.
+                let mut stage = Record::from_words(rows[1 + n]);
+                stage.set_word(EVENT_SLOT_WORD, n as u32);
+                stage
+            }
+            SectionSlot::End => break,
+        };
+        run[len] = row;
+        len += 1;
+    }
+    run[len] = end;
+    (run, len + 1)
+}
+
+/// The record word that holds the record's name (a text id).
+const NAME_WORD: usize = 14;
+
+/// The record word that holds which ten entries of the best times are the stage's.
+const EVENT_SLOT_WORD: usize = 15;
 
 /// The record word that holds the stage's number in its rally (the heading's "1/6").
 const NUMBER_WORD: usize = 16;
@@ -209,6 +261,11 @@ impl ModRallyTable {
     pub fn drive_at(&self, table: RecordTable, place: usize) -> usize {
         match table {
             RecordTable::ModReversed(_) if self.reverses() => self.stage_count - 1 - place,
+            // The run's rows are the section's: a stage's place is found by its row's.
+            RecordTable::ModRun(_) => {
+                rc2k_core::programs::race_setup::mod_stage_at(self.stage_count, place + 1)
+                    .unwrap_or(usize::MAX)
+            }
             RecordTable::ModDrive(_, drive) => drive,
             _ => place,
         }
@@ -369,7 +426,11 @@ impl StageTables {
             .and_then(|k| {
                 let table = self.mod_rallies().get(k)?;
                 (!table.rally.rally.follows_set())
-                    .then(|| table.directions.get(record.index.checked_sub(1)?))
+                    .then(|| {
+                        table
+                            .directions
+                            .get(table.drive_at(record.table, record.index.checked_sub(1)?))
+                    })
                     .flatten()
             })
             .map_or(group, |d| {
@@ -472,7 +533,7 @@ fn build(stages: &StageTables, place: usize, rally: ModRally) -> ModRallyTable {
     // The header is the forward set's of the first stage's rally, with this rally's name.
     let header = &stages.events[6 + rally.stages[0].track as usize / STAGES].records[0];
     rows[0] = header.to_words();
-    rows[0][14] = name_id;
+    rows[0][NAME_WORD] = name_id;
     let mut original_slots = [0; STAGES];
     let stage_count = rally.rally.menu_stages();
     // The same rows with each stage the other way round: what the second stage set and the arcade
@@ -491,7 +552,10 @@ fn build(stages: &StageTables, place: usize, rally: ModRally) -> ModRallyTable {
             turned[1 + n][NUMBER_WORD] = n as u32 + 1;
         }
     }
+    let (run, run_len) = run_rows(stages, &rows, stage_count, name_id);
     let mut table = ModRallyTable {
+        run,
+        run_len,
         stage_count,
         drive_name_ids: std::array::from_fn(|n| {
             rally.rally.drives.get(n)?.name.as_ref()?;

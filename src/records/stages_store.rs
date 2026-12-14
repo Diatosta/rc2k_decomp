@@ -541,6 +541,7 @@ impl ImageName for RecordTable {
             // No place in the old image: past all of it.
             RecordTable::Mod(k) => 0x800000 + 0x480 * k as u32,
             RecordTable::ModReversed(k) => 0x900000 + 0x480 * k as u32,
+            RecordTable::ModRun(k) => 0xB00000 + 0x480 * k as u32,
             RecordTable::ModDrive(k, drive) => {
                 0xA00000 + 0x480 * (k * rc2k_core::mods::rally::STAGES + drive) as u32
             }
@@ -919,9 +920,13 @@ impl StageTables {
         }
     }
 
-    /// The championship's records.
+    /// The championship's records: while a program runs a mod's rally whole, the section made of
+    /// that rally's stages instead.
     pub fn championship(&self) -> RecordTable {
-        RecordTable::Championship
+        match crate::programs::race_setup::rally_of_mod() {
+            Some(k) if k < self.mod_rally_count() => RecordTable::ModRun(k),
+            _ => RecordTable::Championship,
+        }
     }
 
     /// Event table `k`.
@@ -957,15 +962,19 @@ pub enum RecordTable {
     /// One drive of a rally of drives (the rally `k` of the mods, the drive's place in its file) as
     /// an arcade level of its own: the heading and the one stage.
     ModDrive(usize, usize),
+    /// The rally `k` of the mods run whole, as a section of the championship's records: the
+    /// welcome, the stages with a service area between, and the end.
+    ModRun(usize),
 }
 
 impl RecordTable {
     /// The mod rally this table shows, in either order.
     pub fn mod_rally(self) -> Option<usize> {
         match self {
-            RecordTable::Mod(k) | RecordTable::ModReversed(k) | RecordTable::ModDrive(k, _) => {
-                Some(k)
-            }
+            RecordTable::Mod(k)
+            | RecordTable::ModReversed(k)
+            | RecordTable::ModDrive(k, _)
+            | RecordTable::ModRun(k) => Some(k),
             _ => None,
         }
     }
@@ -1005,6 +1014,10 @@ impl RecordTable {
             RecordTable::ModDrive(k, drive) => {
                 &stages.mod_rally(k).drive_levels[drive].records[..=1]
             }
+            RecordTable::ModRun(k) => {
+                let table = stages.mod_rally(k);
+                &table.run[..table.run_len]
+            }
         }
     }
 
@@ -1012,9 +1025,10 @@ impl RecordTable {
         match self {
             RecordTable::Championship => stages.championship_end,
             RecordTable::Event(k) => stages.events[k].end,
-            RecordTable::Mod(k) | RecordTable::ModReversed(k) | RecordTable::ModDrive(k, _) => {
-                stages.mod_rally(k).events.end
-            }
+            RecordTable::Mod(k)
+            | RecordTable::ModReversed(k)
+            | RecordTable::ModDrive(k, _)
+            | RecordTable::ModRun(k) => stages.mod_rally(k).events.end,
         }
     }
 
@@ -1024,9 +1038,10 @@ impl RecordTable {
         match self {
             RecordTable::Championship => Ok(&mut stages.championship),
             RecordTable::Event(k) => Ok(&mut stages.events[k].records),
-            RecordTable::Mod(_) | RecordTable::ModReversed(_) | RecordTable::ModDrive(..) => {
-                Err(BadInput("a mod's rally table is made, not written"))
-            }
+            RecordTable::Mod(_)
+            | RecordTable::ModReversed(_)
+            | RecordTable::ModDrive(..)
+            | RecordTable::ModRun(_) => Err(BadInput("a mod's rally table is made, not written")),
         }
     }
 

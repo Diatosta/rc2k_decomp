@@ -18,6 +18,7 @@ use rc2k_program::event::Event;
 use rc2k_program::menu::{BaseEntry, EntriesIn, Pick, PickIn, Place};
 use rc2k_program::query::MenuState;
 use rc2k_program::registration::Param;
+use rc2k_program::results::RaceRefusedIn;
 
 fn log(text: &str) {
     crate::program_log::log(&format!("mods: menus: {text}"));
@@ -353,14 +354,15 @@ pub(super) fn run(
                         Some(why) => Err(why),
                         None => Ok((launch, setup)),
                     }
-                })
-                .map_err(|why| {
-                    let why = format!("asked for a race the game cannot start: {why}");
-                    log(&format!("{mod_id}: {why}"));
-                    super::session::refuse(mod_id, &why);
                 });
-            if let Ok((launch, setup)) = started {
-                log(&format!("{mod_id}: starts a race ({})", spec.token));
+            let (launch, setup) = match started {
+                Ok(started) => started,
+                // A race the game cannot start as described is no misbehaviour: the program is
+                // told why and goes on.
+                Err(why) => return race_refused(o, mod_id, mod_name, spec.token, &why),
+            };
+            log(&format!("{mod_id}: starts a race ({})", spec.token));
+            {
                 // The race that the menus' flow makes first is this one; one the player makes
                 // after it, or none if the flow ends before, is the game's own.
                 let whole_rally = setup.rally.is_some();
@@ -378,6 +380,54 @@ pub(super) fn run(
             }
             Ok(Picked::Done)
         }
+    }
+}
+
+/// A race the program asked for cannot be started: the reason is logged and told to the program
+/// (`race.refused`), which answers with one verb. Its answer may not start a race again (it
+/// would be refused the same way, without end): the program is stopped for that.
+fn race_refused(
+    o: Owners<'static>,
+    mod_id: &str,
+    mod_name: &str,
+    token: u64,
+    why: &str,
+) -> Result<Picked, Refused> {
+    log(&format!(
+        "{mod_id}: asked for a race the game cannot start: {why}"
+    ));
+    let Ok(input) = (RaceRefusedIn {
+        token,
+        reason: why.to_owned(),
+    })
+    .block() else {
+        return Ok(Picked::Done);
+    };
+    let result = super::session::call(
+        o,
+        mod_id,
+        &EventCall {
+            event: Event::RaceRefused,
+            param: Param::None,
+            input: &input,
+            context: context(),
+            menu_state: Some(state_of("")),
+        },
+    );
+    match result {
+        CallResult::Reply(Decoded::Action(Action::StartRace(_))) => {
+            let why = "answered a refused race with another race";
+            log(&format!("{mod_id}: {why}"));
+            super::session::refuse(mod_id, why);
+            Ok(Picked::Done)
+        }
+        CallResult::Reply(Decoded::Action(action)) => run(o, mod_id, mod_name, action),
+        // No handler: the player is told, as the program cannot.
+        CallResult::NoHandler => {
+            crate::notices::notice(&format!("{mod_name}: {why}"));
+            Ok(Picked::Done)
+        }
+        _ => Ok(Picked::Done),
     }
 }
 
