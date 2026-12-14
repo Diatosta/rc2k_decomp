@@ -345,6 +345,34 @@ pub fn answer(
             let rows = super::game_tables::ranking(class).ok_or(AnswerError::NotKept(topic))?;
             block(topic, version, rows.len(), |n, out| rows[n].write(out))?
         }
+        Topic::ArcadeLevels => {
+            no_arguments(topic, args)?;
+            let rows = super::game_tables::arcade_levels();
+            block(topic, version, rows.len(), |n, out| rows[n].write(out))?
+        }
+        Topic::GameOptions => {
+            no_arguments(topic, args)?;
+            let rows = super::game_tables::options();
+            block(topic, version, rows.len(), |n, out| rows[n].write(out))?
+        }
+        Topic::Bindings => {
+            no_arguments(topic, args)?;
+            let rows = super::game_tables::bindings();
+            block(topic, version, rows.len(), |n, out| rows[n].write(out))?
+        }
+        Topic::Slots => {
+            let [kind] = args.ints[..] else {
+                return Err(AnswerError::BadArguments(
+                    topic,
+                    "do not name the kind of list",
+                ));
+            };
+            if !args.ids.is_empty() {
+                return Err(AnswerError::BadArguments(topic, "name ids"));
+            }
+            let rows = super::game_tables::slots(kind).ok_or(AnswerError::NotKept(topic))?;
+            block(topic, version, rows.len(), |n, out| rows[n].write(out))?
+        }
         Topic::TextWidth => {
             let fonts = content.text_fonts.ok_or(AnswerError::NotKept(topic))?;
             let [font] = args.ints[..] else {
@@ -797,6 +825,24 @@ mod tests {
                 None,
             ],
             standings: Some(vec![standing(0), standing(1), standing(1)]),
+            arcade_levels: vec![rc2k_program::query::ArcadeLevelRecord {
+                level: 1,
+                name: "L".into(),
+                stages: 6,
+                open: true,
+                records_key: "arcade:1".into(),
+            }],
+            bindings: vec![rc2k_program::query::BindingRecord {
+                action: "left".into(),
+                key: "Left".into(),
+            }],
+            savegames: Some(vec![rc2k_program::query::SlotRecord {
+                slot: 0,
+                name: String::new(),
+                date: String::new(),
+                taken: false,
+                writable: true,
+            }]),
             ..Tables::default()
         });
         let registry = registry();
@@ -842,6 +888,33 @@ mod tests {
             ask(Topic::Ranking, &[]),
             Err(AnswerError::NotKept(Topic::Ranking))
         );
+        assert_eq!(
+            count(ask(Topic::ArcadeLevels, &[]).unwrap(), Topic::ArcadeLevels),
+            1
+        );
+        assert!(ask(Topic::ArcadeLevels, &[1]).is_err());
+        assert_eq!(
+            count(ask(Topic::Bindings, &[]).unwrap(), Topic::Bindings),
+            1
+        );
+        assert_eq!(
+            count(ask(Topic::GameOptions, &[]).unwrap(), Topic::GameOptions),
+            0
+        );
+        assert_eq!(count(ask(Topic::Slots, &[0]).unwrap(), Topic::Slots), 1);
+        // A list the game does not hold, or that is no list, or a query naming none.
+        assert_eq!(
+            ask(Topic::Slots, &[1]),
+            Err(AnswerError::NotKept(Topic::Slots))
+        );
+        assert_eq!(
+            ask(Topic::Slots, &[2]),
+            Err(AnswerError::NotKept(Topic::Slots))
+        );
+        assert!(matches!(
+            ask(Topic::Slots, &[]),
+            Err(AnswerError::BadArguments(..))
+        ));
         held::set(Tables::default());
     }
 

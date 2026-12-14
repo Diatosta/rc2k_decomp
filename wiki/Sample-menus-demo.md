@@ -13,7 +13,10 @@ nothing to the game but one entry, **Menus**, in the rally modes menu. The progr
 | Best scores | the best scores pages | `Records` query: a table with flag, name, car and score; a choice picks the group |
 | Championship | the standings | `Standings` query: a table with position, flag, name, car, points; a choice picks the class |
 | Results | the stage results (class and overall) | `Ranking` query after a stage; `stage.finished` for the player's own place and time |
-| Options: sound, visual, controls | the options pages | sliders, ticks, a choice, kept in the program's own store (a program cannot change the game's own options); the controls page is a sample list |
+| Arcade | the arcade's level choice | `ArcadeLevels` query: a table of levels (level, name, stages, open or locked); `StartRace` in the arcade mode at the level picked, with the car chosen |
+| Options: gameplay, sound, visual | the options pages | `GameOptions` query and `SetGameOption`: the game's own options as ticks and sliders (a volume slider is heard as on the game's page) |
+| Options: controls | the redefine keys pages | `Bindings` query: a row for each driving action and its key; picking a row is `CaptureKey`, and the row asks for a key |
+| Saved games, replays | the load game and load replay screens | `Slots` query: a table of what is saved; picking a row is `LoadSlot` or `PlayReplay`; the replays page saves the last race's replay (`SaveSlot`) under a typed name |
 | Mods | the Mods page | `Mods` query |
 | Service area | the service area | `rally.service` and `RepairParts`, one gauge for each part |
 
@@ -23,8 +26,8 @@ to them, as the game shows the results before the service); a table the game doe
 demo shows a notice in its place. The time trial and rally pages start the race with the first car of the game's list until
 a car is chosen on the game's own car screen (the **Choose the car** button, `PickCar`).
 
-What a program cannot do yet, and so the demo shows as notices: start the arcade or list its levels, change the game's own
-options, capture a key, read saved games and replays, and anything of the network screens.
+What a program cannot do, and the demo does not show: anything of the network screens, and saving a game (a game is
+saved from a championship's own screens).
 
 To try it: build the mod's program, put `mods/menus_demo` in the game's `mods` folder, switch it on in the Mods page and
 pick **Menus** in the rally modes menu.

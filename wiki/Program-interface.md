@@ -23,7 +23,7 @@ A program of this kind is presentation only. It cannot change a race, and nothin
 
 Every event of the list below is called by the game. What the game never called is not in the API (the events
 `profile.loaded`, `profile.closing` and `progress.changed`, the places `main.modes`, `single.rallies`,
-`time_trial.rallies`, `arcade.rallies` and `options.pages`, the query topics 7 to 11, the `Sprite` draw command and the
+`time_trial.rallies`, `arcade.rallies` and `options.pages`, the `Sprite` draw command and the
 list of pictures, the `Paused` view mode, `editor.doc_write`, and a car's `penalty_ms` and `points` in the results): their
 codes are kept free and never come back.
 
@@ -176,6 +176,11 @@ A pick (`menu.pick`, `page.event`) answers with one verb. The closed list:
 | `OpenEditor { mode, target }` | Yes, in builds that have the stage editor (below). |
 | `SetSetup { setup, value }` | From `page.event`, on a page opened by `rally.service`: one of the car's setups (`setup` 0 to 5: gear ratio 0 to 4, tyre 0 to 5, ride height, suspension stiffness, brake balance, steering sensitivity, each 0 to 100) is set. A setup or value that is none is refused ("sets the setup N to V, which is not a setup's value"). |
 | `PickCar(picker)` | From `menu.pick`, `page.event` or `car.picked`: the game's own car choice screen opens with the program's cars ([The car choice](#the-car-choice)); the program is told the outcome with `car.picked`. |
+| `SetGameOption { name, value }` | From `page.event` only ([The player's own options, keys and saves](#the-players-own-options-keys-and-saves)): one of the game's options (the `GameOptions` query lists them) is set as the game's options pages set it. |
+| `CaptureKey { action }` | From `page.event` only: the game's own key redefining waits for the player's next key and binds it to the driving action. |
+| `LoadSlot { slot }` | From `page.event` only: the saved game in the slot is loaded and played on, as the game's load screen does. |
+| `SaveSlot { kind, slot, name }` | From `page.event` only: the last race's replay is saved into one of the player's own replay slots, as the replay save screen does (a saved game is saved from the championship's own screens: refused). |
+| `PlayReplay { slot }` | From `page.event` only: the replay in the slot is played by the game's replay viewer. |
 | `RepairParts(mask)` | From `page.event`, on a page opened by `rally.service`: the parts of the car whose bit is set (bit `n` is part `n` of the 14, below) are repaired as the game's service repairs them (damage and wear gone, the state bits of the tyres or the body back). Anywhere else the program is stopped ("asked to repair parts, which only a page of its rally's service may"); a bit past the 14th is refused. |
 
 What the game refuses (the verb is not carried out, a line goes to the log and the program is stopped with a notice):
@@ -208,8 +213,8 @@ is the race the program described; anything else is refused with its reason, nev
 
 | Part | What starts | What is refused, and the reason |
 | --- | --- | --- |
-| Mode | `SingleRally`, `TimeTrial` | `Arcade`: "the arcade is started from its levels, not by a description" |
-| Course | `CourseRef::Rally(id)`: the **whole rally** of the game (`game:N`, the first six), run as the championship runs a rally ([below](#a-whole-rally)); `CourseRef::RallyStage { rally, stage }`: one stage of a rally of the game (`game:N`) or of a mod (`modid:name`), a race of its own | a stage by its course number, a list of stages, a course source: "only a rally or one of its stages can be started by its id so far ..."; an id that is not there; a rally the mode does not list; a whole rally of a mod, in another mode than the rally mode, with two players or more, or with no opponents; a stage past the rally's last |
+| Mode | `SingleRally`, `TimeTrial`, `Arcade` (with `CourseRef::ArcadeLevel`, below) | |
+| Course | `CourseRef::ArcadeLevel(n)`, with `Mode::Arcade` and with nothing else (the one mode takes the one course): the game's own arcade flow runs from level `n`, counted as the arcade's level choice counts them (1 its first item, 2 to 6 the game's other levels, 7 on the mods' levels; the `ArcadeLevels` query lists them with whether each is open); `CourseRef::Rally(id)`: the **whole rally** of the game (`game:N`, the first six), run as the championship runs a rally ([below](#a-whole-rally)); `CourseRef::RallyStage { rally, stage }`: one stage of a rally of the game (`game:N`) or of a mod (`modid:name`), a race of its own | a stage by its course number, a list of stages, a course source: "only a rally or one of its stages can be started by its id so far ..."; an id that is not there; a rally the mode does not list; a whole rally of a mod, in another mode than the rally mode, with two players or more, or with no opponents; a stage past the rally's last |
 | Players | 1 to 4 in the single rally, 1 or 2 in the time trial | "N players: the mode has 1 to M" |
 | A player's car | a car id (not empty: a program names the car; the car screen's `PickCar` lets the player choose) | "the car ... is not there" |
 | Set-up | left empty | "a car's set-up is not applied yet" |
@@ -613,12 +618,16 @@ newer version only appends fields. The topics:
 | 10 | `Records` | in presentation calls; a table the game has not read is refused (-8) | two numbers: the table (0 the best scores, group 0 to 4; 1 the arcade levels' scores, level 0 to 6) and its group: the table's first ten rows (`RecordRow`: name, figure (a score, or a time in hundredths), nationality 0 to 39, car id, whether it is the player's own new entry) |
 | 11 | `Standings` | in presentation calls; refused (-8) while the game holds no championship history | none, or one number, the class (0 to 3) to keep: a row for each driver (`StandingRow`: place, name, nationality, car id, class, player's, the six rounds' overall points and their total, the six rounds' stage points and their total) |
 | 12 | `Ranking` | in presentation calls; refused (-8) while the game holds no ranked times | none, or the class to keep: the ranked times of the race or rally the game shows now (`RankingRow`: place, name, nationality, car id, class, player's, the stage time and the time over the rally, in hundredths of a second) |
+| 13 | `ArcadeLevels` | in presentation calls | none: the arcade's levels in the level choice's order (`ArcadeLevelRecord`: the level as `CourseRef::ArcadeLevel` names it, its name, how many stages it has, whether it is open now, the records key a race of it names) |
+| 14 | `GameOptions` | in presentation calls | none: every option of the game's options pages a program may set, with its value now (`GameOptionRecord`: name, group (0 gameplay, 1 sound, 2 visual), kind (0 a switch, 1 a level), the least and most values, the value) |
+| 15 | `Bindings` | in presentation calls | none: the driving keys of the first player (`BindingRecord`: the action's id, the key's name as the game's keys page shows it) |
+| 16 | `Slots` | in presentation calls | one number, the list (0 saved games, 1 replays): the slots that hold something and the player's own empty ones (`SlotRecord`: slot, name, date as `YYYY-MM-DD hh:mm`, whether it holds a file, whether the player saves into it) |
 
 Rallies, stages, cars and modes are the game's own with the mods' after them, in the order the menus show them. A
 game row is `game:N` (its place in the game's table, from 0); a mod's is `modid:name`. Lengths are metres, power
 bhp, mass kilograms; a car's class is `class0` to `class3`. `MenuState` holds the page open, the key of the entry the
 player is on, the number of players and the cars chosen so far. A topic the game has no data for is refused with -8,
-never answered empty. Play handlers (the course builder) may ask only topics 1 to 5. Topics 13 and up do not exist. The tables of topics 9 to 12 are copied by the game before it calls a program (never for a HUD frame), so every query of a call sees the same tables; names are the Latin-1 letters of the game's fonts, a car is `game:N` (a mod's car by its own id), and a driver's nationality is the number a `Flag` cell takes.
+never answered empty. Play handlers (the course builder) may ask only topics 1 to 5. Topics 17 and up do not exist. The tables of topics 9 to 16 are copied by the game before it calls a program (never for a HUD frame), so every query of a call sees the same tables; names are the Latin-1 letters of the game's fonts, a car is `game:N` (a mod's car by its own id), and a driver's nationality is the number a `Flag` cell takes.
 
 `TextWidth` tells how wide texts are when the game draws them, so a program can size what lies behind a text (a
 panel, a button) to the text: the fonts are not monospaced (an "I" is narrower than a "W"), and a label in another
@@ -1205,3 +1214,41 @@ Code: `rc2k_program/src/` (`event.rs`, `registration.rs`, `menu.rs`, `action.rs`
 `hud.rs`, `debug.rs`, `limits.rs`), `rc2k_core/src/programs/interface/`, `rc2k_core/src/programs/hud/`,
 `rc2k_core/src/mods/manifest.rs`, `src/programs/` (`menus.rs`, `hud.rs`, `debug_section.rs`, `interface.rs`),
 `tools/programs/damage_hud/`
+
+## The player's own options, keys and saves
+
+Five verbs let a page change what the player owns. A program never sees a key pressed, a file's path or a file's
+contents: it asks, and the game's own code does the work, as it does when the player works the game's own screens.
+Each is allowed from `page.event` only (an event of a page's widget, so the player has just worked something): from
+`menu.pick`, `car.picked`, a result event or a service it is refused ("asks for SetGameOption, which menu.pick may
+not") and the program is stopped. A verb asking for what the game has not (an option, an action, a slot or a name that
+is none) is refused with its reason and the program is stopped with a notice, as for any verb the game cannot carry
+out. A verb the game's state does not allow just now (no race's replay to save, a file that could not be written, no
+game in progress) is not done and the player is told in the game's notice, in the mod's name; the program goes on. The
+verbs never leave their work half done.
+
+- **`SetGameOption { name, value }`** sets one of the options the `GameOptions` query lists. A switch is 0 or 1, a level
+  is 0 to its most (a volume 0 to 64, the audio quality 0 to 3). The change goes through the code of the game's options
+  pages (a volume is sent to the audio thread and heard, the race's settings are copied, `var\ral.cfg` is written),
+  and is kept with the player's other options at once. It is the player's own choice: it is not in a replay and a
+  program that is off does not undo it. Refused: a name the game has not, a value outside the option's values.
+  The options are the advanced page's gameplay switches (`nonlinear_steering`, `auto_neutral`, `sensible_saving`,
+  `savegame_keys`, `auto_save_replays`, `auto_save_progress`), the sound pages' volumes (`general_volume`,
+  `menu_music_volume`, `race_music_volume`, `race_effects_volume`, `menu_voices_volume`, `codriver_voice_volume`,
+  `engine_volume`, `menu_effects_volume`, `film_volume`), switches (`race_music`, `sound_in_background`, `dolby`,
+  `channels`) and choice (`audio_quality`), and the visual preferences (`mipmapping`, `buffering`, `lens_flare`,
+  `reflections`, `car_shadows`, `headlights`, `rain_and_snow`, `smooth_frames`).
+- **`CaptureKey { action }`** starts the game's own key redefining for the action (`left`, `right`, `accelerate`,
+  `brake`, `gear_up`, `gear_down`, `handbrake`, `lights`, `camera`, `pause`, `reset`; the `Bindings` query lists them
+  with their keys). The row of the widget that asked shows "press a key" while the game waits; the player's next
+  key is taken (a key another action has swaps with it, a key the game keeps for itself is not taken and the
+  wait goes on, Escape gives it up), the keys are kept, and the page is built again. Refused: an action the game has
+  not, a capture asked while another goes on.
+- **`LoadSlot { slot }`** loads the saved game in the slot (the `Slots` query's number) and plays on from where it
+  stands, as the load screen does, and the page is back when it ends. Refused: a slot that holds no saved game.
+- **`PlayReplay { slot }`** plays the replay in the slot with the game's replay viewer. Refused: a slot that holds no
+  replay, a file the viewer cannot open.
+- **`SaveSlot { kind, slot, name }`** saves into one of the player's own slots (0 to 99) under a name of 1 to 31 plain
+  characters of the game's fonts' letters. A replay (`kind` 1) is the last race's, as the replay save screen saves it
+  (the player is told when the game holds none). A saved game (`kind` 0) is saved from a championship's own screens,
+  which a page is not part of: the player is told no game is in progress.

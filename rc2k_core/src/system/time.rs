@@ -45,6 +45,25 @@ pub fn pack(year: u16, month: u16, day: u16, hour: u16, minute: u16) -> u32 {
     stamp
 }
 
+/// A packed stamp's year, month, day, hour and minute (the inverse of `pack`).
+pub fn unpack(stamp: u32) -> (u16, u16, u16, u16, u16) {
+    let minute = (stamp & 0x3F) as u16;
+    let hour = ((stamp >> 6) & 0x1F) as u16;
+    let day = ((stamp >> 11) & 0x1F) as u16;
+    let month = ((stamp >> 16) & 0xF) as u16;
+    let year = (stamp >> 20) as u16;
+    (year, month, day, hour, minute)
+}
+
+/// A packed stamp as `YYYY-MM-DD hh:mm`; empty for a stamp that is no date (no month or day).
+pub fn stamp_text(stamp: u32) -> String {
+    let (year, month, day, hour, minute) = unpack(stamp);
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || minute > 59 {
+        return String::new();
+    }
+    format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}")
+}
+
 /// A reading of the game's millisecond clock: a count of ms that wraps round at 2^32. Readings
 /// are only compared by their difference, never by size, so a wrap between two of them is
 /// harmless.
@@ -129,5 +148,20 @@ mod tests {
             0xFFFF_FFE0
         );
         assert_eq!(Millis::new(0xFFFF_FFF0).get(), 0xFFFF_FFF0);
+    }
+}
+
+#[cfg(test)]
+mod stamp_tests {
+    use super::*;
+
+    #[test]
+    fn a_stamp_is_its_date_and_time_to_the_minute() {
+        let stamp = pack(2026, 12, 14, 9, 5);
+        assert_eq!(unpack(stamp), (2026, 12, 14, 9, 5));
+        assert_eq!(stamp_text(stamp), "2026-12-14 09:05");
+        assert_eq!(stamp_text(0), "");
+        assert_eq!(stamp_text(pack(2026, 13, 1, 0, 0)), "");
+        assert_eq!(stamp_text(pack(2026, 1, 1, 24, 0)), "");
     }
 }

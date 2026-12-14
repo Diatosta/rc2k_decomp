@@ -144,6 +144,22 @@ pub(crate) fn run_asked(o: Owners<'static>, launch: &Launch) -> Result<(), Refus
     run(o, launch)
 }
 
+/// The replay in the viewer's slot `slot` played by the game's viewer, for a mod's program: the
+/// page that asked is open under the viewer, whose keys are its own. Refused, in words: a file the
+/// viewer cannot open (its head or index is not a replay's).
+pub(crate) fn play_asked_replay(o: Owners<'static>, slot: u32) -> Result<(), String> {
+    let named = crate::race::replay_path::replay_path(o.race, slot)
+        .map_err(|e| format!("plays a replay slot the game cannot name: {e:?}"))?;
+    let path = crate::race::replay_path::file_to_load(slot, named.path);
+    if let Err(why) = replay_name(&path) {
+        return Err(format!("plays a replay that cannot be opened: {why}"));
+    }
+    let _handed_over = crate::menu::advanced_items::HandedOver::begin();
+    crate::menu::replay_viewer::launched_replay(o.race, o, slot, false)
+        .map(|_| ())
+        .map_err(|e| format!("could not play the replay: {e:?}"))
+}
+
 /// Why the race `launch` asks for could not make its field at its start, if it could not: the
 /// stage's record and its class times are read here, as the race reads them, so a program that
 /// asks for a stage whose record is not there is refused at its pick.
@@ -311,46 +327,66 @@ fn car_answers<'a>(
     }
 }
 
+/// Why the arcade level `launch` asks for cannot start, if it cannot: a level of a mod that the
+/// mods in force do not make, or a level not yet open (the level before it not won, the unlock
+/// cheat off).
+pub(crate) fn arcade_problem(o: Owners<'static>, launch: &Launch) -> Option<String> {
+    if launch.mode != Mode::Arcade {
+        return None;
+    }
+    arcade_level_problem(o, launch.level.unwrap_or(1))
+}
+
+/// Why the arcade level `shown` (as the level choice counts, 1 for its first item) cannot start,
+/// if it cannot.
+pub(crate) fn arcade_level_problem(o: Owners<'static>, shown: u32) -> Option<String> {
+    use rc2k_core::menu::arcade::level_open;
+    if shown == 1 {
+        return None;
+    }
+    let level = shown - 1;
+    if level >= rc2k_core::menu::arcade::FIRST_MOD_LEVEL {
+        // A mod's rally: open from the start, if the mods in force have it.
+        return (!crate::menu::arcade_levels::mod_level_exists(level)).then(|| {
+            format!(
+                "arcade level {shown} is a level of a mod, and the mods in force make no such level"
+            )
+        });
+    }
+    let play = &o.menus.play;
+    if level_open(o.data.cheats.read().cheats, || {
+        play.arcade.opened(level as usize - 1)
+    }) {
+        return None;
+    }
+    let marks: Vec<String> = (0..ARCADE_LEVELS as usize - 1)
+        .map(|i| play.arcade.opened(i).to_string())
+        .collect();
+    Some(format!(
+        "arcade level {shown} is not open (the opened marks of levels 2 .. {ARCADE_LEVELS}: {}): win the level before it, or turn on the Unlock Arcade cheat",
+        marks.join(" ")
+    ))
+}
+
 /// The arcade's level, as its item on the level screen starts it: the screen's first item
 /// starts the first level (the game's level 0) and is always open; each of the five after it
 /// starts a level (1 .. 5) that its opened mark, set by winning the level before, opens. A level
 /// not open is refused here (the item plays its closed sound).
 fn run_arcade(o: Owners<'static>, launch: &Launch) -> Result<(), Refused> {
     let data = o.data;
-    use rc2k_core::menu::arcade::level_open;
-    let (_menus, play) = (o.menus, &o.menus.play);
+    let play = &o.menus.play;
     // The level as the screen counts it: 1 is its start item, 2 .. 6 its level items 1 .. 5.
     let shown = launch.level.unwrap_or(1);
+    if let Some(why) = arcade_problem(o, launch) {
+        refuse(&why);
+    }
     let answers = GameAnswers {
         o,
         launch,
         stage: None,
     };
     let mut answer = car_answers(&answers, 1, data);
-    if shown == 1 {
-        play.arcade.start_level(0);
-    } else {
-        let level = shown - 1;
-        if level >= rc2k_core::menu::arcade::FIRST_MOD_LEVEL {
-            // A mod's rally: open from the start, if the mods in force have it.
-            if !crate::menu::arcade_levels::mod_level_exists(level) {
-                refuse(&format!(
-                    "arcade level {shown} is a level of a mod, and the mods in force make no such level"
-                ));
-            }
-        } else if !level_open(o.data.cheats.read().cheats, || {
-            play.arcade.opened(level as usize - 1)
-        }) {
-            let marks: Vec<String> = (0..ARCADE_LEVELS as usize - 1)
-                .map(|i| play.arcade.opened(i).to_string())
-                .collect();
-            refuse(&format!(
-                "arcade level {shown} is not open (the opened marks of levels 2 .. {ARCADE_LEVELS}: {}): win the level before it, or turn on the Unlock Arcade cheat",
-                marks.join(" ")
-            ));
-        }
-        play.arcade.start_level(level);
-    }
+    play.arcade.start_level(shown - 1);
     prepare_unwrapped(launch);
     crate::menu::take_player1_units::take_player1_units(o.strings, data)?;
     crate::menu::arcade_event::arcade_event_with(o, Some(&mut answer))

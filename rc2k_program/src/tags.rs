@@ -297,6 +297,10 @@ pub mod query {
     pub const ANSWER_RECORD: u16 = 0x030A;
     pub const ANSWER_STANDING: u16 = 0x030B;
     pub const ANSWER_RANKING: u16 = 0x030C;
+    pub const ANSWER_ARCADE_LEVEL: u16 = 0x030D;
+    pub const ANSWER_GAME_OPTION: u16 = 0x030E;
+    pub const ANSWER_BINDING: u16 = 0x030F;
+    pub const ANSWER_SLOT: u16 = 0x0310;
 
     /// The answers of the editor's topics (`editor::query`): a header, then one record per item.
     pub const ANSWER_EDITOR_HEADER: u16 = 0x0320;
@@ -428,6 +432,10 @@ mod tests {
             ANSWER_RECORD,
             ANSWER_STANDING,
             ANSWER_RANKING,
+            ANSWER_ARCADE_LEVEL,
+            ANSWER_GAME_OPTION,
+            ANSWER_BINDING,
+            ANSWER_SLOT,
             ANSWER_EDITOR_HEADER,
             ANSWER_EDITOR_INFO,
             ANSWER_EDITOR_FACE,

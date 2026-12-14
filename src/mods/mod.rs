@@ -1955,6 +1955,22 @@ pub fn arcade_level_count() -> usize {
     rc2k_core::menu::arcade::mod_levels(rallies().iter().map(|r| r.rally.drives.len())).len()
 }
 
+/// The names of the arcade levels the mods in force make, in the level choice's order: the rally's,
+/// and for each drive of a rally of drives the rally's name and the drive's number ("Rally 1").
+pub fn arcade_level_names() -> Vec<String> {
+    use rc2k_core::menu::arcade::ModLevel;
+    let rallies = rallies();
+    rc2k_core::menu::arcade::mod_levels(rallies.iter().map(|r| r.rally.drives.len()))
+        .into_iter()
+        .map(|level| match level {
+            ModLevel::Rally(k) => rallies[k].rally.name.clone(),
+            ModLevel::Drive { rally, number, .. } => {
+                format!("{} {number}", rallies[rally].rally.name)
+            }
+        })
+        .collect()
+}
+
 /// The page of the arcade's level choice shown (from 0): its six mod items stand for the levels of
 /// the page, and their names (`level_name`) are theirs.
 static ARCADE_PAGE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);

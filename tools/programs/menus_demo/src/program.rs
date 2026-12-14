@@ -4,11 +4,11 @@
 
 use rc2k_program::action::{
     Action, CourseRef, Environment, MessageKind, Mode, Modifiers, Opponents, PlayerSpec, Rules,
-    StartSpec,
+    SlotKind, StartSpec,
 };
 use rc2k_program::block::{Block, BlockWriter, Fields};
 use rc2k_program::event::Event;
-use rc2k_program::guest::{Failure, query, store_get, store_put};
+use rc2k_program::guest::{Failure, query};
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, Order, Place, Visibility};
 use rc2k_program::page::{
     Backdrop, Column, ColumnColour, ColumnKind, Page, PageBuildIn, PageEventIn, PageLayout,
@@ -16,8 +16,9 @@ use rc2k_program::page::{
 };
 use rc2k_program::picker::{CarOffer, CarPickedIn, CarPicker};
 use rc2k_program::query::{
-    CarRecord, ModRecord, QueryArgs, RallyRecord, RankingRow, RecordRow, StageRecord, StandingRow,
-    Topic,
+    ArcadeLevelRecord, BindingRecord, CarRecord, GameOptionRecord, ModRecord, OptionGroup,
+    OptionKind, QueryArgs, RallyRecord, RankingRow, RecordRow, SlotRecord, StageRecord,
+    StandingRow, Topic,
 };
 use rc2k_program::registration::{InitOut, Param, Registration};
 use rc2k_program::results::{ResultsIn, ServiceIn};
@@ -48,7 +49,10 @@ const VISUAL: u32 = 11;
 const CONTROLS: u32 = 12;
 const MODS: u32 = 13;
 const SERVICE_PAGE: u32 = 14;
-const NOT_THERE: u32 = 15;
+const ARCADE: u32 = 15;
+const SAVES: u32 = 16;
+const GAMEPLAY: u32 = 17;
+const REPLAYS: u32 = 18;
 
 // Tokens: the main menu's rows are the pages they open.
 const ROW: u32 = 1000;
@@ -56,8 +60,10 @@ const PICK_CAR: u32 = 1;
 const START: u32 = 2;
 const GROUP: u32 = 3;
 const CLASS: u32 = 4;
-const VOLUME: u32 = 10;
-const TICK: u32 = 20;
+/// A game option's widget: this plus the option's place in the list the game gives.
+const OPTION: u32 = 3000;
+const SAVE_REPLAY: u32 = 7;
+const SAVE_NAME: u32 = 8;
 const SERVICE_DONE: u32 = 6;
 const REPAIR: u32 = 100;
 const TABLE: u32 = 2000;
@@ -80,24 +86,6 @@ const PARTS: [&str; 14] = [
     "Gearbox",
     "Tyres",
 ];
-const VOLUMES: [&str; 3] = ["Music", "Engine sound", "Effects"];
-const TICKS: [&str; 4] = [
-    "Rear view mirror",
-    "Speedometer",
-    "Damage on the HUD",
-    "Skid marks",
-];
-const KEYS: [(&str, &str); 8] = [
-    ("Accelerate", "Up"),
-    ("Brake", "Down"),
-    ("Steer left", "Left"),
-    ("Steer right", "Right"),
-    ("Gear up", "A"),
-    ("Gear down", "Z"),
-    ("Handbrake", "Space"),
-    ("Look back", "L"),
-];
-
 thread_local! {
     static RALLY_AT: Cell<usize> = const { Cell::new(0) };
     static STAGE_AT: Cell<usize> = const { Cell::new(0) };
@@ -106,6 +94,7 @@ thread_local! {
     static CLASS_AT: Cell<u32> = const { Cell::new(0) };
     static LAST: RefCell<Option<Last>> = const { RefCell::new(None) };
     static SERVICING: RefCell<Option<Servicing>> = const { RefCell::new(None) };
+    static REPLAY_NAME: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
 /// The player's last stage, as `stage.finished` told it.
@@ -273,13 +262,14 @@ fn main_page() -> Page {
     let rows = [
         (RALLIES, "Single rally"),
         (STAGES, "Time trial"),
-        (NOT_THERE, "Arcade"),
+        (ARCADE, "Arcade"),
         (STANDINGS, "Championship"),
         (SCORES, "Best scores"),
         (RESULTS, "Last results"),
         (OPTIONS, "Options"),
         (MODS, "Mods"),
-        (NOT_THERE + 1, "Replays"),
+        (SAVES, "Saved games"),
+        (REPLAYS, "Replays"),
     ];
     let mut widgets = vec![Widget::Heading("The game's menus".to_owned())];
     widgets.extend(rows.iter().map(|(page, label)| button(ROW + page, label)));
@@ -593,24 +583,62 @@ fn results_page() -> Page {
     }
 }
 
-fn setting(name: &str, default: i32) -> i32 {
-    store_get(name, 16)
-        .ok()
-        .flatten()
-        .and_then(|bytes| String::from_utf8(bytes).ok())
-        .and_then(|text| text.parse().ok())
-        .unwrap_or(default)
+/// The game's options of one group, with their values now.
+fn game_options(group: OptionGroup) -> Vec<(usize, GameOptionRecord)> {
+    held(Topic::GameOptions, &[], GameOptionRecord::read)
+        .into_iter()
+        .enumerate()
+        .filter(|(_, o)| o.group == group)
+        .collect()
 }
 
-fn keep(name: &str, value: i32) -> Result<(), Failure> {
-    store_put(name, value.to_string().as_bytes())
-        .map_err(|e| blocked("the store refused a setting", e))
+/// "nonlinear_steering" as "Nonlinear steering".
+fn words(name: &str) -> String {
+    let mut text = name.replace('_', " ");
+    if let Some(first) = text.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    text
+}
+
+/// A widget for each option of a group: a switch is a ticked toggle, a level a slider.
+fn option_widgets(group: OptionGroup) -> Vec<Widget> {
+    let mut widgets = Vec::new();
+    for (place, option) in game_options(group) {
+        let token = OPTION + place as u32;
+        match option.kind {
+            OptionKind::Switch => {
+                widgets.push(Widget::Toggle {
+                    token,
+                    label: words(&option.name),
+                    on: option.value != 0,
+                });
+                widgets.push(Widget::State {
+                    token,
+                    enabled: true,
+                    highlight: false,
+                    tick: true,
+                    help: String::new(),
+                });
+            }
+            OptionKind::Level => widgets.push(Widget::Slider {
+                token,
+                label: words(&option.name),
+                min: option.min as i32,
+                max: option.max as i32,
+                step: 4,
+                value: option.value as i32,
+            }),
+        }
+    }
+    widgets
 }
 
 fn options_page() -> Page {
     Page {
         title: "Options".to_owned(),
         widgets: vec![
+            button(ROW + GAMEPLAY, "Gameplay"),
             button(ROW + SOUND, "Sound"),
             button(ROW + VISUAL, "Visual preferences"),
             button(ROW + CONTROLS, "Controls"),
@@ -618,26 +646,16 @@ fn options_page() -> Page {
     }
 }
 
+fn gameplay_page() -> Page {
+    Page {
+        title: "Gameplay".to_owned(),
+        widgets: option_widgets(OptionGroup::Gameplay),
+    }
+}
+
 fn sound_page() -> Page {
     let mut widgets = vec![Widget::Backdrop(Backdrop::Panel)];
-    for (n, name) in VOLUMES.iter().enumerate() {
-        widgets.push(Widget::Slider {
-            token: VOLUME + n as u32,
-            label: (*name).to_owned(),
-            min: 0,
-            max: 100,
-            step: 10,
-            value: setting(&format!("volume{n}"), 70),
-        });
-    }
-    widgets.push(Widget::Gauge {
-        label: "Loudness".to_owned(),
-        value: (0..3)
-            .map(|n| setting(&format!("volume{n}"), 70))
-            .sum::<i32>()
-            / 3,
-        max: 100,
-    });
+    widgets.extend(option_widgets(OptionGroup::Sound));
     Page {
         title: "Sound".to_owned(),
         widgets,
@@ -645,39 +663,134 @@ fn sound_page() -> Page {
 }
 
 fn visual_page() -> Page {
-    let mut widgets = Vec::new();
-    for (n, name) in TICKS.iter().enumerate() {
-        let token = TICK + n as u32;
-        widgets.push(Widget::Toggle {
-            token,
-            label: (*name).to_owned(),
-            on: setting(&format!("tick{n}"), 1) != 0,
-        });
-        widgets.push(Widget::State {
-            token,
-            enabled: true,
-            highlight: false,
-            tick: true,
-            help: String::new(),
-        });
-    }
-    widgets.push(Widget::Choice {
-        token: TICK + 10,
-        label: "Detail".to_owned(),
-        options: ["Low", "Medium", "High"].map(str::to_owned).to_vec(),
-        selected: setting("detail", 1) as u32,
-    });
     Page {
         title: "Visual preferences".to_owned(),
+        widgets: option_widgets(OptionGroup::Visual),
+    }
+}
+
+/// The driving keys: a row for each action and the key it has now. Picking one asks the game to
+/// take the player's next key for it.
+fn controls_page() -> Page {
+    let bindings = held(Topic::Bindings, &[], BindingRecord::read);
+    let rows = bindings
+        .iter()
+        .enumerate()
+        .map(|(n, b)| {
+            row(
+                vec![words(&b.action), b.key.clone()],
+                false,
+                TABLE + n as u32 + 1,
+            )
+        })
+        .collect();
+    Page {
+        title: "Controls".to_owned(),
+        widgets: vec![
+            Widget::Layout(PageLayout::Results),
+            Widget::Table {
+                columns: vec![
+                    column("Action", 5, false, ColumnKind::Text),
+                    column("Key", 3, false, ColumnKind::Text),
+                ],
+                rows,
+            },
+        ],
+    }
+}
+
+/// The arcade's levels: the car, and a row for each level; picking an open one starts it.
+fn arcade_page() -> Page {
+    let levels = held(Topic::ArcadeLevels, &[], ArcadeLevelRecord::read);
+    let rows = levels
+        .iter()
+        .enumerate()
+        .map(|(n, l)| {
+            row(
+                vec![
+                    l.level.to_string(),
+                    l.name.clone(),
+                    l.stages.to_string(),
+                    if l.open { "open" } else { "locked" }.to_owned(),
+                ],
+                false,
+                TABLE + n as u32 + 1,
+            )
+        })
+        .collect();
+    Page {
+        title: "Arcade".to_owned(),
+        widgets: vec![
+            Widget::Layout(PageLayout::Results),
+            button(PICK_CAR, "Choose the car"),
+            Widget::Table {
+                columns: vec![
+                    column("Level", 1, true, ColumnKind::Text),
+                    column("Name", 5, false, ColumnKind::Text),
+                    column("Stages", 2, true, ColumnKind::Text),
+                    column("", 2, false, ColumnKind::Text),
+                ],
+                rows,
+            },
+        ],
+    }
+}
+
+/// The slots of a list that hold something, as a table; picking a row is told by its place.
+fn slot_table(slots: &[SlotRecord]) -> Widget {
+    let rows = slots
+        .iter()
+        .filter(|s| s.taken)
+        .enumerate()
+        .map(|(n, s)| {
+            row(
+                vec![s.slot.to_string(), s.name.clone(), s.date.clone()],
+                false,
+                TABLE + n as u32 + 1,
+            )
+        })
+        .collect();
+    Widget::Table {
+        columns: vec![
+            column("Slot", 1, true, ColumnKind::Text),
+            column("Name", 5, false, ColumnKind::Text),
+            column("Saved", 4, false, ColumnKind::Text),
+        ],
+        rows,
+    }
+}
+
+fn saves_page() -> Page {
+    let slots = held(Topic::Slots, &[0], SlotRecord::read);
+    let mut widgets = vec![Widget::Layout(PageLayout::Results)];
+    if slots.iter().any(|s| s.taken) {
+        widgets.push(slot_table(&slots));
+    } else {
+        widgets.push(Widget::Text("No saved games.".to_owned()));
+    }
+    Page {
+        title: "Saved games".to_owned(),
         widgets,
     }
 }
 
-fn controls_page() -> Page {
-    let mut widgets = vec![Widget::Layout(PageLayout::Columns)];
-    widgets.extend(KEYS.iter().map(|(action, key)| fact(action, key)));
+fn replays_page() -> Page {
+    let slots = held(Topic::Slots, &[1], SlotRecord::read);
+    let mut widgets = vec![Widget::Layout(PageLayout::Results)];
+    widgets.push(Widget::Entry {
+        token: SAVE_NAME,
+        label: "Name".to_owned(),
+        text: REPLAY_NAME.with_borrow(String::clone),
+        max: 24,
+    });
+    widgets.push(button(SAVE_REPLAY, "Save the last race's replay"));
+    if slots.iter().any(|s| s.taken) {
+        widgets.push(slot_table(&slots));
+    } else {
+        widgets.push(Widget::Text("No saved replays.".to_owned()));
+    }
     Page {
-        title: "Controls".to_owned(),
+        title: "Replays".to_owned(),
         widgets,
     }
 }
@@ -758,18 +871,6 @@ fn service_page() -> Page {
     })
 }
 
-fn not_there(n: u32) -> Page {
-    let text = if n == NOT_THERE {
-        "The arcade cannot be started or listed by a program yet."
-    } else {
-        "Replays and saved games are not readable by a program yet."
-    };
-    Page {
-        title: "Not available".to_owned(),
-        widgets: vec![Widget::Text(text.to_owned())],
-    }
-}
-
 fn build(input: &[u8]) -> Result<Vec<u8>, Failure> {
     let asked = PageBuildIn::parse(input)
         .ok_or_else(|| Failure("the page.build input does not read".into()))?;
@@ -785,9 +886,12 @@ fn build(input: &[u8]) -> Result<Vec<u8>, Failure> {
         SOUND => sound_page(),
         VISUAL => visual_page(),
         CONTROLS => controls_page(),
+        GAMEPLAY => gameplay_page(),
+        ARCADE => arcade_page(),
+        SAVES => saves_page(),
+        REPLAYS => replays_page(),
         MODS => mods_page(),
         SERVICE_PAGE => service_page(),
-        n @ (NOT_THERE | 16) => not_there(n),
         _ => main_page(),
     };
     let mut block = BlockWriter::new();
@@ -875,6 +979,32 @@ fn start(mode: Mode) -> Result<Vec<u8>, Failure> {
     })))
 }
 
+/// The arcade level in the table's row `n`, started with the car chosen.
+fn start_arcade(n: usize) -> Result<Vec<u8>, Failure> {
+    let levels = held(Topic::ArcadeLevels, &[], ArcadeLevelRecord::read);
+    let Some(level) = levels.get(n) else {
+        return message("The level is not there.");
+    };
+    if !level.open {
+        return message("That level is locked: win the one before it.");
+    }
+    action(Action::StartRace(Box::new(StartSpec {
+        mode: Mode::Arcade,
+        course: CourseRef::ArcadeLevel(level.level),
+        players: vec![PlayerSpec {
+            car: chosen_car()?,
+            setup: Vec::new(),
+            modifiers: Modifiers::NEUTRAL,
+            start_state: None,
+        }],
+        environment: Environment::default(),
+        opponents: None,
+        rules: Rules::default(),
+        records_key: level.records_key.clone(),
+        token: RACE_TOKEN,
+    })))
+}
+
 fn event(input: &[u8]) -> Result<Vec<u8>, Failure> {
     let change = PageEventIn::parse(input)
         .ok_or_else(|| Failure("the page.event input does not read".into()))?;
@@ -904,13 +1034,58 @@ fn event(input: &[u8]) -> Result<Vec<u8>, Failure> {
         }
         (GROUP, PageValue::Index(n)) => GROUP_AT.set(n),
         (CLASS, PageValue::Index(n)) => CLASS_AT.set(n),
-        (t, PageValue::Int(n)) if (VOLUME..VOLUME + 3).contains(&t) => {
-            keep(&format!("volume{}", t - VOLUME), n)?;
+        (t, value) if (OPTION..OPTION + 100).contains(&t) => {
+            let options = held(Topic::GameOptions, &[], GameOptionRecord::read);
+            if let Some(option) = options.get((t - OPTION) as usize) {
+                let value = match value {
+                    PageValue::Bool(on) => i64::from(on),
+                    PageValue::Int(n) => i64::from(n),
+                    _ => return action(Action::Nothing),
+                };
+                return action(Action::SetGameOption {
+                    name: option.name.clone(),
+                    value,
+                });
+            }
         }
-        (t, PageValue::Bool(on)) if (TICK..TICK + 4).contains(&t) => {
-            keep(&format!("tick{}", t - TICK), i32::from(on))?;
+        (t, PageValue::Index(n)) if page == ARCADE && t > TABLE => {
+            return start_arcade(n as usize);
         }
-        (t, PageValue::Index(n)) if t == TICK + 10 => keep("detail", n as i32)?,
+        (t, PageValue::Index(n)) if page == CONTROLS && t > TABLE => {
+            let bindings = held(Topic::Bindings, &[], BindingRecord::read);
+            if let Some(binding) = bindings.get(n as usize) {
+                return action(Action::CaptureKey {
+                    action: binding.action.clone(),
+                });
+            }
+        }
+        (t, PageValue::Index(n)) if page == SAVES && t > TABLE => {
+            let slots = held(Topic::Slots, &[0], SlotRecord::read);
+            if let Some(slot) = slots.iter().filter(|s| s.taken).nth(n as usize) {
+                return action(Action::LoadSlot { slot: slot.slot });
+            }
+        }
+        (t, PageValue::Index(n)) if page == REPLAYS && t > TABLE => {
+            let slots = held(Topic::Slots, &[1], SlotRecord::read);
+            if let Some(slot) = slots.iter().filter(|s| s.taken).nth(n as usize) {
+                return action(Action::PlayReplay { slot: slot.slot });
+            }
+        }
+        (SAVE_NAME, PageValue::Text(text)) => REPLAY_NAME.set(text),
+        (SAVE_REPLAY, PageValue::None) => {
+            let slots = held(Topic::Slots, &[1], SlotRecord::read);
+            let name = REPLAY_NAME.with_borrow(String::clone);
+            let free = slots.iter().find(|s| s.writable && !s.taken);
+            return match (free, name.is_empty()) {
+                (Some(slot), false) => action(Action::SaveSlot {
+                    kind: SlotKind::Replay,
+                    slot: slot.slot,
+                    name,
+                }),
+                (None, _) => message("Every replay slot holds a replay."),
+                (_, true) => message("Type a name for the replay first."),
+            };
+        }
         (SERVICE_DONE, _) => return action(Action::ClosePage),
         (t, PageValue::None) if (REPAIR..REPAIR + 14).contains(&t) => {
             let part = (t - REPAIR) as usize;

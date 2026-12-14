@@ -43,19 +43,28 @@ fn highlighted_slot(pages: &MenuPages, loop_flags: &LoopFlags) -> u32 {
 /// The players' own records and names come back when the loaded championship is over or left
 /// (`menu::own_settings`).
 pub fn load_savegame(o: Owners<'static>) -> Result<(), Refused> {
+    let menus = o.menus;
+    load_slot(
+        o,
+        highlighted_slot(&menus.tables.pages, &menus.screens.loop_flags),
+    )
+}
+
+/// The saved game in listed slot `slot` loaded and played on, as the load screen's item does it
+/// for the slot (a program's `LoadSlot` runs this).
+pub fn load_slot(o: Owners<'static>, slot: u32) -> Result<(), Refused> {
     let data = o.data;
     let played = crate::mods::around_event(o, || {
-        crate::menu::own_settings::around_championship(|| load_and_run(o), data)
+        crate::menu::own_settings::around_championship(|| load_and_run(o, slot), data)
     });
     // Whether the game was played or not, the player's own mods are in force again.
     let back = crate::mods::leave_menus(o);
     played.and(back)
 }
 
-fn load_and_run(o: Owners<'static>) -> Result<(), Refused> {
+fn load_and_run(o: Owners<'static>, slot: u32) -> Result<(), Refused> {
     let data = o.data;
     let (menus, saves) = (o.menus, o.saves);
-    let slot = highlighted_slot(&menus.tables.pages, &menus.screens.loop_flags);
     if slot >= LISTED {
         return Err(BadInput("slot past the name list").into());
     }

@@ -315,6 +315,29 @@ pub(super) fn run(
             Ok(Picked::Done)
         }
         Action::PickCar(picker) => super::car_picker::run(o, mod_id, mod_name, &picker),
+        Action::SetGameOption { name, value } => {
+            let done = super::game_options::set(o, &name, value);
+            asked_or_refused(mod_id, mod_name, done)
+        }
+        Action::CaptureKey { action } => {
+            let begun = crate::menu::program_page::begin_capture(o, mod_id, &action);
+            asked_or_refused(mod_id, mod_name, begun)
+        }
+        Action::LoadSlot { slot } => {
+            let done = super::slots::load_game(o, slot);
+            asked_or_refused(mod_id, mod_name, done)
+        }
+        Action::PlayReplay { slot } => {
+            let done = super::slots::play_replay(o, slot);
+            asked_or_refused(mod_id, mod_name, done)
+        }
+        Action::SaveSlot { kind, slot, name } => {
+            let done = match kind {
+                rc2k_program::action::SlotKind::SavedGame => super::slots::save_game(o, slot),
+                rc2k_program::action::SlotKind::Replay => super::slots::save_replay(o, slot, &name),
+            };
+            asked_or_refused(mod_id, mod_name, done)
+        }
         Action::StartRace(spec) => {
             // Every id and number is looked up again now; a description the game cannot start as
             // it says is refused with the reason, and the program is told off.
@@ -324,6 +347,7 @@ pub(super) fn run(
                 })
                 .and_then(|(launch, setup)| {
                     match crate::menu::launch::stage_record_problem(o, &launch)
+                        .or_else(|| crate::menu::launch::arcade_problem(o, &launch))
                         .or_else(|| rally_problem(o, &setup))
                     {
                         Some(why) => Err(why),
@@ -355,6 +379,39 @@ pub(super) fn run(
             Ok(Picked::Done)
         }
     }
+}
+
+/// Why a verb that changes what the player owns was not carried out.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Unable {
+    /// The program asked for what the game has not or may not give (an option, a slot, a name that is
+    /// none): the program is stopped for it, with a notice, as for any verb the game cannot
+    /// carry out.
+    Asked(String),
+    /// What the game holds now does not allow it (no race to save a replay of, a file that could
+    /// not be written): the player is told, and the program goes on.
+    Now(String),
+}
+
+/// What a verb that changes what the player owns came to.
+fn asked_or_refused(
+    mod_id: &str,
+    mod_name: &str,
+    done: Result<(), Unable>,
+) -> Result<Picked, Refused> {
+    match done {
+        Ok(()) => {}
+        Err(Unable::Asked(why)) => {
+            let why = format!("asked to do what the game cannot: it {why}");
+            log(&format!("{mod_id}: {why}"));
+            super::session::refuse(mod_id, &why);
+        }
+        Err(Unable::Now(why)) => {
+            log(&format!("{mod_id}: not done: {why}"));
+            crate::notices::notice(&format!("{mod_name}: {why}"));
+        }
+    }
+    Ok(Picked::Done)
 }
 
 /// Why the championship's records cannot run the rally a program asked for whole, if they cannot.

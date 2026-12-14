@@ -1051,6 +1051,62 @@ fn a_page_program_builds_a_page_and_answers_a_change_on_it_with_a_verb() {
     assert!(host.take_notices().is_empty());
 }
 
+/// The verbs that change what the player owns (options, keys, saves and replays).
+fn owned_verbs() -> Vec<Action> {
+    vec![
+        Action::SetGameOption {
+            name: "general_volume".into(),
+            value: 12,
+        },
+        Action::CaptureKey {
+            action: "accelerate".into(),
+        },
+        Action::LoadSlot { slot: 2 },
+        Action::SaveSlot {
+            kind: rc2k_program::action::SlotKind::Replay,
+            slot: 1,
+            name: "Run".into(),
+        },
+        Action::PlayReplay { slot: 3 },
+    ]
+}
+
+#[test]
+fn a_page_event_may_ask_for_the_players_own_options_keys_and_saves_and_nothing_else_may() {
+    use rc2k_program::page::{PageEventIn, PageValue, Widget};
+    let page = rc2k_program::page::Page {
+        title: "Page".into(),
+        widgets: vec![Widget::Button {
+            token: 7,
+            label: "Go".into(),
+        }],
+    };
+    let change = PageEventIn {
+        page: 1,
+        token: 7,
+        value: PageValue::None,
+    }
+    .block()
+    .unwrap();
+    for verb in owned_verbs() {
+        // From a widget of a page it is the player's act and is given to the game.
+        let mut host = page_program(&page, &verb);
+        assert_eq!(
+            host.call(
+                "pages",
+                &menu_call(Event::PageEvent, Param::None, &change),
+                &mut sources
+            ),
+            CallResult::Reply(Decoded::Action(verb.clone()))
+        );
+        // From the pick of a menu entry the program is stopped for asking.
+        let mut host = menu_program(&one_entry("x"), &verb);
+        let pick = menu_call(Event::MenuPick, Param::None, &[]);
+        assert_eq!(host.call("menu", &pick, &mut sources), CallResult::Off);
+        assert!(stopped(&host, "menu").contains("may not"), "{verb:?}");
+    }
+}
+
 #[test]
 fn a_page_the_checks_refuse_stops_the_program() {
     // Two widgets with one token.

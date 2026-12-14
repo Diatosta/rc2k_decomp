@@ -24,8 +24,10 @@ pub enum ActionRights {
     None,
     /// A message or a page (a notice after a race, say), no more.
     Notices,
-    /// Every verb of a player's pick.
+    /// Every verb of a player's pick, but not the page-only ones.
     Pick,
+    /// Every verb: the event of a page's widget.
+    Page,
 }
 
 /// What an event's output holds.
@@ -156,7 +158,8 @@ impl Event {
     /// Which verbs the event's output may carry.
     pub const fn rights(self) -> ActionRights {
         match self {
-            Event::MenuPick | Event::PageEvent | Event::CarPicked => ActionRights::Pick,
+            Event::PageEvent => ActionRights::Page,
+            Event::MenuPick | Event::CarPicked => ActionRights::Pick,
             Event::StageFinished
             | Event::RaceFinished
             | Event::RallyFinished
@@ -245,7 +248,10 @@ mod tests {
                 assert_eq!(e.rights(), ActionRights::None);
             }
             let required = matches!(e.reply(), Reply::Action { required: true });
-            assert_eq!(required, e.rights() == ActionRights::Pick);
+            assert_eq!(
+                required,
+                matches!(e.rights(), ActionRights::Pick | ActionRights::Page)
+            );
             if matches!(e.reply(), Reply::Action { .. }) {
                 assert_ne!(e.rights(), ActionRights::None, "{}", e.name());
             }

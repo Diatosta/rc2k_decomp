@@ -28,6 +28,7 @@ pub(crate) mod course_build;
 #[cfg(debug_ui)]
 pub(crate) mod debug_section;
 pub(crate) mod game_files;
+pub(crate) mod game_options;
 pub(crate) mod game_tables;
 #[cfg(test)]
 mod hostile_tests;
@@ -45,6 +46,7 @@ pub(crate) mod rally;
 mod rebuild_test;
 pub(crate) mod runtime;
 pub(crate) mod session;
+pub(crate) mod slots;
 pub(crate) mod store_file;
 #[cfg(test)]
 mod tests;

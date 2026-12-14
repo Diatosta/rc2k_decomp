@@ -790,18 +790,32 @@ pub fn rain_and_snow_on(o: Owners<'static>) -> bool {
 /// The graphics page's rain and snow switch turned over: the game's variable changes (the next
 /// race loaded uses it) and the key in `var\ral.cfg` is written as the game reads it.
 pub fn toggle_rain_and_snow(o: Owners<'static>) -> Result<(), Refused> {
-    let number = flag_number(true, !rain_and_snow_on(o));
-    crate::settings::read_settings::set_value(o, NO_PRECIPITATION, number);
-    let path = cfg_path();
-    let file = set_key(
-        &std::fs::read(&path).unwrap_or_default(),
-        NO_PRECIPITATION,
-        number,
-    );
-    if let Err(e) = crate::files::write_file::write_whole_atomic(&path, &file) {
-        crate::program_log::log(&format!("graphics: var\\ral.cfg could not be written: {e}"));
-    }
+    set_rain_and_snow(o, !rain_and_snow_on(o))
+}
+
+/// Rain and snow on or off for the next race loaded, kept as the graphics page keeps it.
+pub fn set_rain_and_snow(o: Owners<'static>, on: bool) -> Result<(), Refused> {
+    set_cfg_flag(o, NO_PRECIPITATION, flag_number(true, on));
     Ok(())
+}
+
+/// The `var\ral.cfg` key `key` set to `number`: the game's variable changes (the next thing that
+/// reads it uses it) and the key is written as the game reads it.
+pub fn set_cfg_flag(o: Owners<'static>, key: &str, number: u32) {
+    crate::settings::read_settings::set_value(o, key, number);
+    let path = cfg_path();
+    let file = set_key(&std::fs::read(&path).unwrap_or_default(), key, number);
+    if let Err(e) = crate::files::write_file::write_whole_atomic(&path, &file) {
+        crate::program_log::log(&format!("settings: var\\ral.cfg could not be written: {e}"));
+    }
+}
+
+/// Whether the `var\ral.cfg` switch `key` shows on (`inverted`: the key names what is off).
+pub fn cfg_flag_shown(o: Owners<'static>, key: &str, inverted: bool) -> bool {
+    flag_shown(
+        inverted,
+        crate::settings::read_settings::value_of(o, key).unwrap_or(0),
+    )
 }
 
 /// Makes the changed rows real. On a mod's own page (its settings or its HUD pieces) the button

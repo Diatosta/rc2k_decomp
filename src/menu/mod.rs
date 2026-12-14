@@ -174,7 +174,7 @@ mod network_rally_loop;
 mod new_simulation_loop;
 pub(crate) mod next_record_kind;
 mod next_stage_loop;
-mod option_items;
+pub(crate) mod option_items;
 mod option_steps;
 mod options_loop;
 pub(crate) mod options_store;

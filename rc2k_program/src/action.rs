@@ -95,6 +95,11 @@ pub enum CourseRef {
     Stages(Vec<StageRef>),
     /// A play handler of the program builds it, from these arguments.
     Source { handler: u32, args: Vec<u8> },
+    /// A level of the arcade, numbered as the arcade's level choice counts them (1 for its first
+    /// item, 2 to 6 for the game's other levels, 7 on for the mods' levels; the `ArcadeLevels` query
+    /// lists them). Only with `Mode::Arcade`, and `Mode::Arcade` takes no other course: the game's
+    /// own arcade flow runs from that level.
+    ArcadeLevel(u32),
 }
 
 /// Bounded multipliers on a car's figures, in thousandths (1000 leaves it as it is).
@@ -211,6 +216,7 @@ const COURSE_STAGE: u8 = 1;
 const COURSE_STAGES: u8 = 2;
 const COURSE_SOURCE: u8 = 3;
 const COURSE_RALLY_STAGE: u8 = 4;
+const COURSE_ARCADE_LEVEL: u8 = 5;
 
 impl CourseRef {
     fn write(&self, out: &mut Out) {
@@ -233,6 +239,9 @@ impl CourseRef {
             }
             CourseRef::Source { handler, args } => {
                 out.u8(COURSE_SOURCE).u32(*handler).blob(args);
+            }
+            CourseRef::ArcadeLevel(level) => {
+                out.u8(COURSE_ARCADE_LEVEL).u32(*level);
             }
         }
     }
@@ -257,6 +266,7 @@ impl CourseRef {
                 handler: f.u32()?,
                 args: f.blob()?.to_vec(),
             },
+            COURSE_ARCADE_LEVEL => CourseRef::ArcadeLevel(f.u32()?),
             _ => return None,
         })
     }
@@ -436,6 +446,44 @@ pub enum Action {
     /// The game's car choice screen, with these cars; the program is then told what the player
     /// chose (`car.picked`). Only from a pick or a page's event.
     PickCar(Box<CarPicker>),
+    /// Sets one of the game's options (`GameOptions` lists them) as the player would on the
+    /// game's options pages: the choice is the player's own and stays after the program. Only
+    /// from a page's event.
+    SetGameOption { name: String, value: i64 },
+    /// The player presses the key the action is to be bound to, and the game's own redefining
+    /// takes it (`Bindings` lists the actions); the program never sees the key. Only from a page's
+    /// event.
+    CaptureKey { action: String },
+    /// Loads the saved game in the slot and plays on from where it stands, as the game's load
+    /// screen does. Only from a page's event.
+    LoadSlot { slot: u32 },
+    /// Saves into the slot, under the name, as the game's save screens do. Only from a page's
+    /// event.
+    SaveSlot {
+        kind: SlotKind,
+        slot: u32,
+        name: String,
+    },
+    /// Plays the replay in the slot with the game's replay viewer. Only from a page's event.
+    PlayReplay { slot: u32 },
+}
+
+/// What a slot of the game's lists holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum SlotKind {
+    SavedGame = 0,
+    Replay = 1,
+}
+
+impl SlotKind {
+    pub fn from_code(code: u8) -> Option<SlotKind> {
+        match code {
+            0 => Some(SlotKind::SavedGame),
+            1 => Some(SlotKind::Replay),
+            _ => None,
+        }
+    }
 }
 
 /// An action's verb.
@@ -453,10 +501,15 @@ pub enum Verb {
     RepairParts = 8,
     SetSetup = 9,
     PickCar = 10,
+    SetGameOption = 11,
+    CaptureKey = 12,
+    LoadSlot = 13,
+    SaveSlot = 14,
+    PlayReplay = 15,
 }
 
 impl Verb {
-    pub const ALL: [Verb; 11] = [
+    pub const ALL: [Verb; 16] = [
         Verb::Nothing,
         Verb::ShowMessage,
         Verb::OpenPage,
@@ -468,6 +521,11 @@ impl Verb {
         Verb::RepairParts,
         Verb::SetSetup,
         Verb::PickCar,
+        Verb::SetGameOption,
+        Verb::CaptureKey,
+        Verb::LoadSlot,
+        Verb::SaveSlot,
+        Verb::PlayReplay,
     ];
 
     pub fn from_code(code: u8) -> Option<Verb> {
@@ -481,8 +539,22 @@ impl Verb {
             ActionRights::Notices => {
                 matches!(self, Verb::Nothing | Verb::ShowMessage | Verb::OpenPage)
             }
-            ActionRights::Pick => true,
+            ActionRights::Pick => !self.page_only(),
+            ActionRights::Page => true,
         }
+    }
+
+    /// Whether only the event of a page's widget may ask for the verb: it changes what the player
+    /// owns (options, keys, saves), so it follows a widget the player worked.
+    pub const fn page_only(self) -> bool {
+        matches!(
+            self,
+            Verb::SetGameOption
+                | Verb::CaptureKey
+                | Verb::LoadSlot
+                | Verb::SaveSlot
+                | Verb::PlayReplay
+        )
     }
 }
 
@@ -500,6 +572,11 @@ impl Action {
             Action::RepairParts(_) => Verb::RepairParts,
             Action::SetSetup { .. } => Verb::SetSetup,
             Action::PickCar(_) => Verb::PickCar,
+            Action::SetGameOption { .. } => Verb::SetGameOption,
+            Action::CaptureKey { .. } => Verb::CaptureKey,
+            Action::LoadSlot { .. } => Verb::LoadSlot,
+            Action::SaveSlot { .. } => Verb::SaveSlot,
+            Action::PlayReplay { .. } => Verb::PlayReplay,
         }
     }
 
@@ -536,6 +613,18 @@ impl Action {
                 out.u8(*setup).u32(*value);
             }
             Action::PickCar(picker) => picker.write(out),
+            Action::SetGameOption { name, value } => {
+                out.text(name).i64(*value);
+            }
+            Action::CaptureKey { action } => {
+                out.text(action);
+            }
+            Action::LoadSlot { slot } | Action::PlayReplay { slot } => {
+                out.u32(*slot);
+            }
+            Action::SaveSlot { kind, slot, name } => {
+                out.u8(*kind as u8).u32(*slot).text(name);
+            }
         }
     }
 
@@ -567,6 +656,20 @@ impl Action {
                 value: f.u32()?,
             },
             Verb::PickCar => Action::PickCar(Box::new(CarPicker::read(f)?)),
+            Verb::SetGameOption => Action::SetGameOption {
+                name: String::from(f.text()?),
+                value: f.i64()?,
+            },
+            Verb::CaptureKey => Action::CaptureKey {
+                action: String::from(f.text()?),
+            },
+            Verb::LoadSlot => Action::LoadSlot { slot: f.u32()? },
+            Verb::SaveSlot => Action::SaveSlot {
+                kind: SlotKind::from_code(f.u8()?)?,
+                slot: f.u32()?,
+                name: String::from(f.text()?),
+            },
+            Verb::PlayReplay => Action::PlayReplay { slot: f.u32()? },
         })
     }
 }
@@ -635,6 +738,7 @@ pub(crate) mod tests {
                 rally: "game:3".into(),
                 stage: 2,
             },
+            CourseRef::ArcadeLevel(3),
             CourseRef::Stage(StageRef {
                 place: 4,
                 backwards: true,
@@ -673,6 +777,20 @@ pub(crate) mod tests {
                 setup: 2,
                 value: 55
             },
+            Action::SetGameOption {
+                name: "general_volume".into(),
+                value: 33,
+            },
+            Action::CaptureKey {
+                action: "accelerate".into(),
+            },
+            Action::LoadSlot { slot: 12 },
+            Action::SaveSlot {
+                kind: SlotKind::Replay,
+                slot: 3,
+                name: "Fast lap".into(),
+            },
+            Action::PlayReplay { slot: 7 },
             Action::PickCar(Box::new(crate::picker::CarPicker {
                 token: 5,
                 title: "Cars".into(),
@@ -722,6 +840,14 @@ pub(crate) mod tests {
         assert!(Verb::OpenPage.allowed(ActionRights::Notices));
         assert!(!Verb::StartRace.allowed(ActionRights::Notices));
         assert!(Verb::StartRace.allowed(ActionRights::Pick));
+        // What changes the player's own options, keys and saves follows a page's widget only.
+        for verb in Verb::ALL.into_iter().filter(|v| v.page_only()) {
+            assert!(verb.allowed(ActionRights::Page));
+            assert!(!verb.allowed(ActionRights::Pick));
+            assert!(!verb.allowed(ActionRights::Notices));
+            assert!(!verb.allowed(ActionRights::None));
+        }
+        assert!(Verb::StartRace.allowed(ActionRights::Page));
     }
 
     #[test]

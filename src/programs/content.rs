@@ -22,6 +22,23 @@ fn clean(bytes: &[u8]) -> String {
     ansi_text(bytes).trim().to_owned()
 }
 
+/// The names of the game's six rallies, in the game's order.
+pub(crate) fn game_rally_names(o: Owners<'static>) -> Result<Vec<String>, BadInput> {
+    let strings = o.string_owners();
+    let stages = o.system.records().stage_tables();
+    (0..GAME_RALLIES)
+        .map(|n| {
+            let mut bytes = Vec::new();
+            push_string(
+                strings,
+                &mut bytes,
+                stages.events[GAME_RALLIES + n].records[0].name(),
+            )?;
+            Ok(clean(&bytes))
+        })
+        .collect()
+}
+
 /// The game's own rows, from its stage and car tables; `text` gives the text of a string id.
 pub(crate) fn game_content(
     stages: &StageTables,
