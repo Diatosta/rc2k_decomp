@@ -1134,7 +1134,7 @@ struct OutlineEdge {
 /// Joins the edges that meet in a corner nothing else meets at and that run straight on, between
 /// the same two tiles, into one: a corner the faces would otherwise all have (a flat one where
 /// another tile's edge was crossed and is gone) is not one. The corners of `keep` stay.
-fn straighten(edges: &mut Vec<Option<OutlineEdge>>, keep: &BTreeMap<Pt, (usize, u32)>) {
+fn straighten(edges: &mut [Option<OutlineEdge>], keep: &BTreeMap<Pt, (usize, u32)>) {
     loop {
         let mut at: BTreeMap<Pt, Vec<usize>> = BTreeMap::new();
         for (k, e) in edges.iter().enumerate() {
@@ -1566,8 +1566,8 @@ mod tests {
                 gaps[0]
             ));
         }
-        if !gaps.is_empty() {
-            if std::env::var("P1_GAPS").is_ok() {
+        if !gaps.is_empty() && std::env::var("P1_GAPS").is_ok() {
+            {
                 let g = gaps[0].from;
                 for (n, f) in b.image.faces.iter().enumerate() {
                     if !is_drawn(f) {
@@ -1626,8 +1626,8 @@ mod tests {
     /// The faces round `at` as an SVG drawing in `path` (a look at what was made).
     fn draw(b: &Built, path: &str, at: [f64; 2], half: f64) {
         let scale = 1000.0 / (2.0 * half);
-        let mut svg = format!(
-            "<svg xmlns='http://www.w3.org/2000/svg' width='1000' height='1000' viewBox='0 0 1000 1000'><rect width='1000' height='1000' fill='white'/>"
+        let mut svg = String::from(
+            "<svg xmlns='http://www.w3.org/2000/svg' width='1000' height='1000' viewBox='0 0 1000 1000'><rect width='1000' height='1000' fill='white'/>",
         );
         for (n, f) in b.image.faces.iter().enumerate() {
             if !is_drawn(f) {
@@ -1705,7 +1705,10 @@ mod tests {
         ));
         let star = |k: usize| {
             let a = (72.0 * k as f64 + 20.0).to_radians();
-            (300.0 + 150.0 * a.cos(), 150.0 * a.sin())
+            (
+                300.0 + 150.0 * crate::math::portable::cos(a),
+                150.0 * crate::math::portable::sin(a),
+            )
         };
         bad.extend(report(
             "5-star",
@@ -1802,5 +1805,15 @@ mod tests {
         let (a, b) = (build(&roads).unwrap(), build(&roads).unwrap());
         assert_eq!(a.image.pack(), b.image.pack());
         assert_eq!(a.image.pictures, b.image.pictures);
+    }
+
+    #[test]
+    fn a_stage_with_square_corners_is_refused_by_the_patch_builder_with_the_reason() {
+        // The owner's track has square junction corners, which the patch builder does not lay yet.
+        let made = build(&patched(j::owner_track_roads()));
+        let why = made.expect_err("refused").0;
+        assert!(why.contains("square corner"), "{why}");
+        // The same roads are built with hubs as ever.
+        assert!(j::stage(&j::owner_track_roads()).is_ok());
     }
 }
