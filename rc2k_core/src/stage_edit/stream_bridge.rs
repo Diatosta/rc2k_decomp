@@ -11,6 +11,7 @@
 use super::EditError;
 use super::look::Look;
 use super::road_line::{FordSpan, TieRoad};
+use super::trouble::{Cause, Warning, Where};
 use crate::math::portable;
 use serde::{Deserialize, Serialize};
 use std::ops::RangeInclusive;
@@ -199,8 +200,10 @@ fn turn_between(road: &TieRoad, a: f64, b: f64) -> f64 {
 
 /// Every crossing of the path `stations` over the roads `roads` (each with its number in the list,
 /// its fords and the road): where it enters and leaves the road's built width. A crossing at a road's
-/// ford is the ford's, and is left out. The first refusal names the road and the place: the stream
-/// starts or ends on the road, or the bridge does not fit there (how far off it is is told).
+/// ford is the ford's, and is left out. The first refusal names the road and the place: the bridge
+/// does not fit there (how far off it is is told). A stream that starts or ends on the road has no
+/// bridge there (its stretch on the road is left out), and a bridge too near a junction or a ford
+/// is built: a warning with its place goes to `warnings` for each.
 /// `reach` is the channel's half width.
 pub fn crossings(
     stations: &[V2],
@@ -208,6 +211,7 @@ pub fn crossings(
     reach: f64,
     label: &str,
     road_label: &dyn Fn(usize) -> String,
+    warnings: &mut Vec<Warning>,
 ) -> Result<Vec<Crossing>, EditError> {
     let n = stations.len();
     let mut found: Vec<(usize, Crossing)> = Vec::new();
@@ -229,11 +233,21 @@ pub fn crossings(
             let last = i - 1;
             let name = road_label(*number);
             if first == 0 || last + 1 == n {
-                return Err(EditError::new(format!(
-                    "{label} {} {name} at {}: a stream passes under a road, it does not begin or end on one",
-                    if first == 0 { "begins on" } else { "ends on" },
-                    say(stations[if first == 0 { 0 } else { n - 1 }])
-                )));
+                // The line begins or ends on the road: no bridge can carry it there, and the
+                // stretch on the road is left out of the stream (told here with its place).
+                let at = stations[if first == 0 { 0 } else { n - 1 }];
+                warnings.push(
+                    Warning::new(
+                        Where::ground(at),
+                        format!(
+                            "{label} {} {name} at {}: a stream passes under a road, it does not begin or end on one, so no bridge is made there and the stretch of the stream on the road is left out (move the end of the line off the road, or past it)",
+                            if first == 0 { "begins on" } else { "ends on" },
+                            say(at)
+                        ),
+                    )
+                    .because(Cause::StreamOnRoad),
+                );
+                continue;
             }
             let enter = edge_between(road, stations[first - 1], stations[first]);
             let leave = edge_between(road, stations[last + 1], stations[last]);
@@ -247,7 +261,7 @@ pub fn crossings(
                 enter,
                 leave,
             };
-            check_fit(road, &name, label, reach, &crossing)?;
+            check_fit(road, &name, label, reach, &crossing, warnings)?;
             found.push((first - 1, crossing));
         }
     }
@@ -287,13 +301,15 @@ pub fn crossings(
 }
 
 /// Whether the bridge fits where `crossing` is: the deck's width, how square the stream crosses, a
-/// straight road and no junction or ford beside it. The refusal says by how much it does not.
+/// straight road. The refusal says by how much it does not. A junction or a ford beside it does
+/// not refuse: the bridge is built and the warning says by how much it is too near.
 fn check_fit(
     road: &TieRoad,
     name: &str,
     label: &str,
     reach: f64,
     crossing: &Crossing,
+    warnings: &mut Vec<Warning>,
 ) -> Result<(), EditError> {
     let deck = length(sub(crossing.leave, crossing.enter));
     if !(LEAST_DECK..=MOST_DECK).contains(&deck) {
@@ -333,14 +349,17 @@ fn check_fit(
             } else {
                 ("a ford", "its water and ramps")
             };
-            return Err(EditError::new(format!(
-                "{label} crosses {name} at {} {:.1} m along it, where the bridge's span ({:.1} to {:.1} m) is {:.1} m from {what} of the road that takes {from:.1} to {to:.1} m of it ({took}): a bridge needs {JUNCTION_ROOM:.0} m clear (move the crossing along the road)",
-                say(crossing.enter),
-                crossing.way,
-                span_from,
-                span_to,
-                gap.max(0.0)
-            )));
+            warnings.push(Warning::new(
+                Where::ground(crossing.enter),
+                format!(
+                    "{label} crosses {name} at {} {:.1} m along it, where the bridge's span ({:.1} to {:.1} m) is {:.1} m from {what} of the road that takes {from:.1} to {to:.1} m of it ({took}): a bridge needs {JUNCTION_ROOM:.0} m clear or its mouths and the junction's faces overlap (move the crossing along the road)",
+                    say(crossing.enter),
+                    crossing.way,
+                    span_from,
+                    span_to,
+                    gap.max(0.0)
+                ),
+            ));
         }
     }
     Ok(())

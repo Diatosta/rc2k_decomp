@@ -1621,6 +1621,45 @@ pub(super) fn actions(ui: &Ui, editor: &mut Editor) {
                 super::hint::tip(ui, &text);
             }
         });
+    warnings_list(ui, editor);
+}
+
+/// The warnings of the last build, each with a button that puts the camera at its place (they are
+/// ringed in the view in amber).
+fn warnings_list(ui: &Ui, editor: &mut Editor) {
+    if editor.build_warnings.is_empty() {
+        return;
+    }
+    let header = format!(
+        "{} warning(s) of the last build, ringed in the view",
+        editor.build_warnings.len()
+    );
+    let mut show = None;
+    let mut mend = None;
+    if ui.collapsing_header(&header, TreeNodeFlags::DEFAULT_OPEN) {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        for (n, warning) in editor.build_warnings.iter().enumerate() {
+            let _id = ui.push_id(n as i32);
+            ui.text_colored(WARNING, format!("- {}", warning.message));
+            if ui.small_button("Show it") {
+                show = Some(warning.place);
+            }
+            // A road whose heights bend too sharply at a junction: what mends it is offered.
+            if warning.place.height.is_some() {
+                ui.same_line();
+                if ui.small_button("Mend the heights") {
+                    mend = Some(warning.place);
+                }
+            }
+        }
+    }
+    if let Some(place) = show {
+        super::problem_spot::look_at(editor, place);
+    }
+    if let Some(place) = mend {
+        // The place becomes the marked one: the heights window offers its mending there.
+        super::problem_spot::show_again(editor, place);
+    }
 }
 
 /// The lines the Item panel's status under Apply has room for.

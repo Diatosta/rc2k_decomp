@@ -1799,6 +1799,7 @@ impl Hub {
             along: Vec::new(),
             water_points: Vec::new(),
             water_faces: Vec::new(),
+            warnings: Vec::new(),
             stations: Vec::new(),
         })
     }

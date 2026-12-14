@@ -8,9 +8,12 @@
 
 use super::EditError;
 use super::road_junction::Plan;
-use super::road_line::{Centre, Prep, Squares, V2, cuts, dist, segment_nearest, side_of, sub};
+use super::road_line::{
+    Centre, CutWarnings, Prep, Squares, V2, cuts, dist, segment_nearest, side_of, sub,
+};
 use super::road_sections::Cross;
 use super::road_work::RoadWork;
+use super::trouble::{Cause, Warning};
 
 /// How far a junction's ground is taken to reach along its roads, in metres: two roads that join
 /// are left to the junction near it.
@@ -138,9 +141,14 @@ pub(super) type Cap = Option<(f64, f64)>;
 
 impl Rivals {
     /// The room the roads that do not meet road `me` leave each side of each of its cuts: the line
-    /// halfway between the edges of the two roads. Refused, with where, when two road surfaces
-    /// would touch.
-    pub fn caps(&self, me: usize, work: &RoadWork) -> Result<Vec<[Cap; 2]>, EditError> {
+    /// halfway between the edges of the two roads. Where two road surfaces would touch, the ground
+    /// between them is none and a warning with the place goes to `told`.
+    pub fn caps(
+        &self,
+        me: usize,
+        work: &RoadWork,
+        told: &mut CutWarnings,
+    ) -> Result<Vec<[Cap; 2]>, EditError> {
         let mine = &self.feet[me];
         let n = mine.along.len();
         let mut caps: Vec<[Cap; 2]> = vec![[None; 2]; n];
@@ -210,17 +218,20 @@ impl Rivals {
                     let (start, k) = nearest(here, side);
                     if start < LEAST_BETWEEN {
                         let spot = mine.centre.spot(mine.along[i]);
-                        return Err(EditError::at(
-                            spot,
-                            format!(
-                                "{} comes within {:.1} m of {}, {} and {:.0} m along the other: two roads that do not meet need their road surfaces and sidewalks at least {LEAST_BETWEEN} m apart (draw them further apart, or join them)",
-                                mine.label,
-                                start + 2.0 * here,
-                                other.label,
-                                spot.say(),
-                                other.along[k].clamp(0.0, other.length),
-                            ),
-                        ));
+                        told.at(("touches", side), i, || {
+                                Warning::new(
+                                    spot,
+                                    format!(
+                                        "{} comes within {:.1} m of {}, {} and {:.0} m along the other: two roads that do not meet need their road surfaces and sidewalks at least {LEAST_BETWEEN} m apart, so their faces overlap there (draw them further apart, or join them)",
+                                        mine.label,
+                                        start + 2.0 * here,
+                                        other.label,
+                                        spot.say(),
+                                        other.along[k].clamp(0.0, other.length),
+                                    ),
+                                )
+                                .because(Cause::RoadsTooNear)
+                        });
                     }
                     if gap(far) > 0.0 {
                         continue;

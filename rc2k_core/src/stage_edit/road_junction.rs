@@ -38,7 +38,7 @@ use super::road_mouth::{self, MouthFace};
 use super::road_over::{self, Fades};
 use super::road_retri;
 use super::road_work::RoadWork;
-use super::trouble::HeightTrouble;
+use super::trouble::{Cause, HeightTrouble, Warning};
 use crate::math::portable;
 use std::collections::{HashMap, HashSet};
 
@@ -49,16 +49,11 @@ pub(super) fn refused(prep: &Prep, way: f64, reason: impl std::fmt::Display) -> 
     EditError::at(spot, format!("{reason} ({}, {})", prep.label, spot.say()))
 }
 
-/// A refusal about road `prep`'s height `way` metres along it, with the trouble it is (the editor
-/// offers its mending).
-fn refused_height(
-    prep: &Prep,
-    way: f64,
-    reason: impl std::fmt::Display,
-    trouble: HeightTrouble,
-) -> EditError {
-    let spot = prep.centre.spot(way).on(prep.id).with_height(trouble);
-    EditError::at(spot, format!("{reason} ({}, {})", prep.label, spot.say()))
+/// A warning about road `prep`, `way` metres along it: the build goes on and the place goes with
+/// the words, which tell it too.
+pub(super) fn warned(prep: &Prep, way: f64, reason: impl std::fmt::Display) -> Warning {
+    let spot = prep.centre.spot(way).on(prep.id);
+    Warning::new(spot, format!("{reason} ({}, {})", prep.label, spot.say()))
 }
 
 /// The smallest angle, in degrees, two roads may meet at as a T, and the smallest a side road may
@@ -132,8 +127,8 @@ fn level_over(host: &Prep, way_host: f64, zone: f64) -> bool {
 /// How far over its end a road must be to be an end at another road, beyond the other road's
 /// width, in metres.
 const END_MARGIN: f64 = 1.0;
-/// The longest stretch a junction may take of a road, in metres.
-const MOST_ZONE: f64 = 45.0;
+/// The stretch of a road a junction laid by claims may take before the build warns of it, in metres.
+const LONG_ZONE: f64 = 45.0;
 /// The metres over which a kerb comes down before a junction.
 const FADE: f64 = 8.0;
 /// The most a cross-section's cut across may be from another before they are one, in metres.
@@ -531,6 +526,7 @@ impl Patch {
             along: Vec::new(),
             water_points: Vec::new(),
             water_faces: Vec::new(),
+            warnings: Vec::new(),
             stations: Vec::new(),
         }
     }
@@ -548,6 +544,8 @@ pub(super) struct Junctions {
     pub hubs: Vec<HubPlan>,
     /// The junctions that are laid by claims where a hub was tried: where, and why.
     pub notes: Vec<String>,
+    /// What the junctions may leave wrong, each with its place: built all the same.
+    pub warnings: Vec<Warning>,
     /// Whether some junction is laid by claims (its faces are put together with the more careful
     /// pass of `resolve`).
     pub claimed: bool,
@@ -591,6 +589,7 @@ impl Junctions {
             patches: Vec::new(),
             hubs: Vec::new(),
             notes: Vec::new(),
+            warnings: Vec::new(),
         }
     }
 }
@@ -1011,14 +1010,14 @@ pub(super) fn plan(
     let mut out = Junctions::none(n);
     hubs_of(preps, &mut found, ranges, &mut out, work)?;
     out.claimed = found.iter().any(|m| !m.hub);
-    // A junction laid by claims (not as a hub) takes a stretch of each road: not too long a one.
+    // A junction laid by claims (not as a hub) takes a stretch of each road: a long one is told.
     for m in found.iter().filter(|m| !m.hub && !m.fork) {
-        if m.zone > MOST_ZONE {
-            return Err(refused(
+        if m.zone > LONG_ZONE {
+            out.warnings.push(warned(
                 &preps[m.arm],
                 m.way_arm,
                 format!(
-                    "{} meets {} {:.0} m along it so slantwise that the junction would take {:.0} m of road: the most is {MOST_ZONE:.0} m (meet at a wider angle or narrow the roads)",
+                    "{} meets {} {:.0} m along it so slantwise that the junction takes {:.0} m of road (over {LONG_ZONE:.0} m is long): the faces may look stretched, meet at a wider angle or narrow the roads",
                     preps[m.arm].label,
                     preps[m.host].label,
                     m.way_arm.clamp(0.0, preps[m.arm].length),
@@ -1027,17 +1026,18 @@ pub(super) fn plan(
             ));
         }
     }
-    // A ford is not laid where roads meet: its dip and its water would run into the junction.
+    // A ford is not laid where roads meet: its dip and its water would run into the junction. It is
+    // built as asked, and the clash is told.
     for m in &found {
         for (road, other, way) in [(m.host, m.arm, m.way_host), (m.arm, m.host, m.way_arm)] {
             for ford in &preps[road].fords {
                 let (first, last) = ford.dip.span();
                 if way + m.zone > first - FORD_CLEAR && way - m.zone < last + FORD_CLEAR {
-                    return Err(refused(
+                    out.warnings.push(warned(
                         &preps[road],
                         way,
                         format!(
-                            "{} has a ford {:.0} m to {:.0} m along it where {} meets it {:.0} m along it: a ford is not laid on a junction, move the ford (it needs {FORD_CLEAR:.0} m clear of the junction's {:.0} m each side) or the road",
+                            "{} has a ford {:.0} m to {:.0} m along it where {} meets it {:.0} m along it: the ford's dip and water run into the junction; move the ford (it needs {FORD_CLEAR:.0} m clear of the junction's {:.0} m each side) or the road",
                             preps[road].label,
                             first.max(0.0),
                             last,
@@ -1093,8 +1093,8 @@ pub(super) fn plan(
         placed[k] = true;
         order.push(k);
     }
-    // A road's runs along another road that are not junctions are refused.
-    check_apart(preps, &found, ranges, work)?;
+    // A road's runs along another road that are not junctions are told.
+    check_apart(preps, &found, ranges, work, &mut out.warnings)?;
     let sampled: Vec<Vec<(f64, V2)>> = preps
         .iter()
         .enumerate()
@@ -1107,22 +1107,23 @@ pub(super) fn plan(
             let host = &preps[m.host];
             let height = host.profile.at(m.way_host);
             if m.fork && !m.hub && (height - base).abs() > FORK_STEP_OFF_FLAT {
-                let spot = host.centre.spot(m.way_host).on(host.id);
-                out.notes.push(format!(
-                    "{} forks off {} {:.0} m along it where {} is {:.1} m {} the stage's flat ground ({}): the ground that banks beside the road may leave a step beside the fork's verge (the Gaps view shows it); mend it by hand, or make the side road leave at 30 degrees or more (a junction stands at any height)",
-                    preps[arm].label,
-                    host.label,
-                    m.way_host.clamp(0.0, host.length),
-                    host.label,
-                    (height - base).abs(),
-                    if height > base { "above" } else { "below" },
-                    spot.say()
+                out.warnings.push(warned(
+                    host,
+                    m.way_host,
+                    format!(
+                        "{} forks off {} where {} is {:.1} m {} the stage's flat ground: the ground that banks beside the road may leave a step beside the fork's verge (the Gaps view shows it); mend it by hand, or make the side road leave at 30 degrees or more (a junction stands at any height)",
+                        preps[arm].label,
+                        host.label,
+                        host.label,
+                        (height - base).abs(),
+                        if height > base { "above" } else { "below" },
+                    ),
                 ));
             }
             let ramp = if level_over(host, m.way_host, m.zone) {
                 Vec::new()
             } else {
-                ramp_on_host(&preps[arm], host, m)?
+                ramp_on_host(&preps[arm], host, m, &mut out.warnings)
             };
             zones.push(Zone {
                 way: m.way_arm,
@@ -1137,11 +1138,11 @@ pub(super) fn plan(
         zones.sort_by(|a, b| a.way.total_cmp(&b.way));
         for w in zones.windows(2) {
             if w[1].way - w[1].half < w[0].way + w[0].half {
-                return Err(refused(
+                out.warnings.push(warned(
                     &preps[arm],
                     w[1].way,
                     format!(
-                        "{}: two junctions are {:.0} m apart along it, they need {:.0} m",
+                        "{}: two junctions are {:.0} m apart along it, they need {:.0} m: their ground and faces overlap, move one of them",
                         preps[arm].label,
                         w[1].way - w[0].way,
                         w[0].half + w[1].half
@@ -1797,13 +1798,6 @@ fn hubs_of(
             &mut squeeze,
             work,
         )?;
-        if clashes.is_empty() {
-            preps.clone_from_slice(&tried_preps);
-            *found = tried_found;
-            ranges.copy_from_slice(&tried_ranges);
-            *out = tried_out;
-            return Ok(());
-        }
         let mut more = false;
         for c in &clashes {
             for (k, g) in [c.groups.0, c.groups.1].into_iter().enumerate() {
@@ -1816,18 +1810,28 @@ fn hubs_of(
             }
         }
         if !more {
-            let c = &clashes[0];
-            return Err(refused(
-                &preps[c.road],
-                c.ways.0,
-                format!(
-                    "{}: the junctions {:.0} m and {:.0} m along it are too close, even with the least ground and the smallest kerbs: move one of them at least {:.0} m further from the other",
-                    preps[c.road].label,
-                    c.ways.0,
+            // Nothing is left to give up: the hubs are laid as they are, overlapping, and each pair
+            // is told where it is.
+            for c in &clashes {
+                tried_out.warnings.push(warned(
+                    &tried_preps[c.road],
                     c.ways.1,
-                    c.overlap + 1.0
-                ),
-            ));
+                    format!(
+                        "{}: the junctions {:.0} m and {:.0} m along it are too close, even with the least ground and the smallest kerbs, so their faces overlap: move one of them at least {:.0} m further from the other",
+                        tried_preps[c.road].label,
+                        c.ways.0,
+                        c.ways.1,
+                        c.overlap + 1.0
+                    ),
+                ));
+            }
+        }
+        if clashes.is_empty() || !more {
+            preps.clone_from_slice(&tried_preps);
+            *found = tried_found;
+            ranges.copy_from_slice(&tried_ranges);
+            *out = tried_out;
+            return Ok(());
         }
     }
 }
@@ -3044,9 +3048,15 @@ impl Zone {
 
 /// The knots of arm `arm` over the stretch a junction with `host` takes: its heights are the
 /// host's surface at the arm's places, so that the arm's middle meets the host's faces and runs
-/// with the host's grade across it. Refused, with the numbers, where the host's surface bends
-/// faster than knots a `RAMP_STEP` apart can follow.
-fn ramp_on_host(arm: &Prep, host: &Prep, m: &Meeting) -> Result<Vec<(f64, f64, f64)>, EditError> {
+/// with the host's grade across it. Where the host's surface bends faster than knots a `RAMP_STEP`
+/// apart can follow, the knots are kept and a warning (with the most the faces are off, and the
+/// mending of the host's heights its place offers) goes to `warnings`.
+fn ramp_on_host(
+    arm: &Prep,
+    host: &Prep,
+    m: &Meeting,
+    warnings: &mut Vec<Warning>,
+) -> Vec<(f64, f64, f64)> {
     const EPS: f64 = 0.25;
     let surface = Surface::of(host, m.way_host);
     let at = |w: f64| surface.at(arm.centre.at(w.clamp(0.0, arm.length)));
@@ -3059,30 +3069,36 @@ fn ramp_on_host(arm: &Prep, host: &Prep, m: &Meeting) -> Result<Vec<(f64, f64, f
             (w, at(w), slope(w))
         })
         .collect();
+    let mut worst = 0.0_f64;
     for pair in knots.windows(2) {
         let (a, b) = (pair[0], pair[1]);
         let dx = b.0 - a.0;
         let mid = a.0 + dx / 2.0;
         let cubic = (a.1 + b.1) / 2.0 + (a.2 - b.2) * dx / 8.0;
-        let off = (cubic - at(mid)).abs();
-        if off > MOST_SAG_ON_HOST {
-            return Err(refused_height(
-                host,
-                m.way_host,
-                format!(
-                    "{} bends in its height too sharply where {} meets it {:.0} m along it: the junction's faces would be {:.2} m off its surface (at most {MOST_SAG_ON_HOST} m): ease the heights near there (a longer Reach on the points that fix them)",
-                    host.label,
-                    arm.label,
-                    m.way_host.clamp(0.0, host.length),
-                    off
-                ),
-                HeightTrouble::Uneven {
-                    zone_mm: (m.zone * 1000.0).round() as u32,
-                },
-            ));
-        }
+        worst = worst.max((cubic - at(mid)).abs());
     }
-    Ok(knots)
+    if worst > MOST_SAG_ON_HOST {
+        let way = m.way_host.clamp(0.0, host.length);
+        // (The place carries the trouble it is, for the editor to offer its mending.)
+        let spot = host
+            .centre
+            .spot(m.way_host)
+            .on(host.id)
+            .with_height(HeightTrouble::Uneven {
+                zone_mm: (m.zone * 1000.0).round() as u32,
+            });
+        warnings.push(Warning::new(
+            spot,
+            format!(
+                "{} bends in its height too sharply where {} meets it {way:.0} m along it: the junction's faces are up to {worst:.2} m off its surface (at most {MOST_SAG_ON_HOST} m is smooth): ease the heights near there (a longer Reach on the points that fix them) ({}, {})",
+                host.label,
+                arm.label,
+                host.label,
+                spot.say()
+            ),
+        ));
+    }
+    knots
 }
 
 /// A road's edge as a polyline over the sampled `line` of its middle: `lateral` is -1 or 1 for the
@@ -3194,13 +3210,14 @@ fn edge_meetings(
     out
 }
 
-/// Whether the polyline of a road comes nearer another road than their roads' widths without it
-/// being a junction.
+/// Where the polyline of a road comes nearer another road than their roads' widths without it
+/// being a junction: one warning for each stretch of it, at the place the stretch begins.
 fn check_apart(
     preps: &[Prep],
     found: &[Meeting],
     ranges: &[(f64, f64, f64)],
     work: &RoadWork,
+    warnings: &mut Vec<Warning>,
 ) -> Result<(), EditError> {
     let n = preps.len();
     let lines: Vec<Vec<(f64, V2)>> = (0..n)
@@ -3211,6 +3228,26 @@ fn check_apart(
             if host == arm {
                 continue;
             }
+            // The stretch being walked: where it began, and the nearest the roads come in it (the
+            // distance and the room the roads need).
+            let mut stretch: Option<(f64, f64, f64)> = None;
+            let mut told = |stretch: &mut Option<(f64, f64, f64)>| {
+                if let Some((w, d, need)) = stretch.take() {
+                    warnings.push(
+                        warned(
+                            &preps[arm],
+                            w,
+                            format!(
+                                "{} runs along {}: from {:.0} m along it the roads are down to {d:.1} m apart (their roads need {need:.1} m between their middles): their faces overlap, move a road or make a junction where they meet",
+                                preps[arm].label,
+                                preps[host].label,
+                                w.clamp(0.0, preps[arm].length),
+                            ),
+                        )
+                        .because(Cause::RoadsTooNear),
+                    );
+                }
+            };
             for (k, &(w, p)) in lines[arm].iter().step_by(2).enumerate() {
                 // Each sample is looked for along the whole of the other road: a long one takes a while.
                 work.along(k, lines[arm].len() / 2)?;
@@ -3219,25 +3256,25 @@ fn check_apart(
                         && ((m.arm == arm && (w - m.way_arm).abs() < m.zone + 6.0)
                             || (m.host == arm && (w - m.way_host).abs() < m.zone + 6.0))
                 }) {
+                    told(&mut stretch);
                     continue;
                 }
                 let (way, d) = nearest(&lines[host], p);
                 let wh = claim_road(&preps[host], way);
                 let wa = claim_road(&preps[arm], w.clamp(0.0, preps[arm].length));
                 if d < wh + wa - 0.5 {
-                    return Err(refused(
-                        &preps[arm],
-                        w,
-                        format!(
-                            "{} runs along {}: at {:.0} m along it the roads are {d:.1} m apart (their roads need {:.1} m between their middles, or a junction where they meet)",
-                            preps[arm].label,
-                            preps[host].label,
-                            w.clamp(0.0, preps[arm].length),
-                            wh + wa
-                        ),
-                    ));
+                    stretch = Some(match stretch {
+                        None => (w, d, wh + wa),
+                        Some((first, nearest_d, need)) if nearest_d <= d => {
+                            (first, nearest_d, need)
+                        }
+                        Some((first, _, _)) => (first, d, wh + wa),
+                    });
+                } else {
+                    told(&mut stretch);
                 }
             }
+            told(&mut stretch);
         }
     }
     Ok(())
@@ -5480,10 +5517,24 @@ mod tests {
         assert!(stage(&two).unwrap_err().0.contains("more than one main"));
         let none = [line(1, &[(0, 0), (300, 0), (600, 0)], false)];
         assert!(stage(&none).unwrap_err().0.contains("no main road"));
-        // A secondary road running along the main road.
+    }
+
+    #[test]
+    fn a_secondary_road_running_along_the_main_road_is_built_and_warned_of_once_where_nearest() {
         let along = [main_road(), line(2, &[(100, 3), (500, 3)], false)];
-        let why = stage(&along).unwrap_err().0;
-        assert!(why.contains("runs along"), "{why}");
+        let built = stage(&along).unwrap_or_else(|e| panic!("{}", e.0));
+        assert_eq!(course_problem(&built.image.pack()), None);
+        let runs: Vec<&Warning> = built
+            .warnings
+            .iter()
+            .filter(|w| w.message.contains("runs along") || w.message.contains("comes within"))
+            .collect();
+        assert_eq!(runs.len(), 1, "{:?}", built.warnings);
+        let place = runs[0].place;
+        assert!(place.line.is_some());
+        // Its place is on the stretch where the roads are close: along the secondary road at z = 3.
+        assert!((90_000..=510_000).contains(&place.at[0]), "{place:?}");
+        assert!(place.at[1].abs() <= 3_500, "{place:?}");
     }
 
     /// The heights of the road faces of the band that lie in the rectangle, in metres above the flat
@@ -5514,6 +5565,147 @@ mod tests {
         );
         // No face of the side road is steeper than the grade the roads are allowed.
         assert_eq!(cracks(&built, Band::Road), 0);
+    }
+
+    /// A road with a plain section of this half width and verge (millimetres).
+    fn with_widths(mut l: (Line, Road), half: i32, verge: i32) -> (Line, Road) {
+        l = plain(l);
+        if let Some(sec) = l.0.points[0].section.as_mut() {
+            sec.half_width = half;
+            sec.verge_width = verge;
+        }
+        l
+    }
+
+    /// What the build was warned of whose words hold `with`.
+    fn warned_of<'a>(built: &'a Built, with: &str) -> Vec<&'a Warning> {
+        built
+            .warnings
+            .iter()
+            .filter(|w| w.message.contains(with))
+            .collect()
+    }
+
+    #[test]
+    fn a_junction_taking_over_45_m_of_road_is_built_and_warned_of_at_the_side_road() {
+        // Wide roads (8 m of road, 8 m of verge) meeting at 40 degrees on a bend: the junction
+        // takes more than 45 m of each road.
+        let a = 40.0f64.to_radians();
+        let mut side = line(2, &[], false);
+        for p in [
+            (300.0, 0.0),
+            (300.0 + 200.0 * portable::cos(a), 200.0 * portable::sin(a)),
+        ] {
+            side.0
+                .points
+                .push(LinePoint::new((p.0 * 1000.0) as i32, (p.1 * 1000.0) as i32));
+        }
+        let roads = [
+            with_widths(main_road(), 8000, 8000),
+            with_widths(side, 8000, 8000),
+        ];
+        let built = stage(&roads).unwrap_or_else(|e| panic!("{}", e.0));
+        assert_eq!(course_problem(&built.image.pack()), None);
+        let long = warned_of(&built, "slantwise");
+        assert_eq!(long.len(), 1, "{:?}", built.warnings);
+        // The place is the side road's start, where it meets the main road's middle.
+        assert_eq!(long[0].place.line, Some(2));
+        assert_eq!(long[0].place.at, [300_000, 0]);
+        // The same roads meeting squarely have no warning at all.
+        let mut square = line(2, &[(300, 100), (300, 2)], false);
+        square.0.points[1] = LinePoint::new(300_000, 2_000);
+        let built = stage(&[
+            with_widths(main_road(), 8000, 8000),
+            with_widths(square, 8000, 8000),
+        ])
+        .unwrap();
+        assert!(built.warnings.is_empty(), "{:?}", built.warnings);
+    }
+
+    #[test]
+    fn two_junctions_too_close_for_their_faces_are_built_and_warned_of_where_they_overlap() {
+        // Two roads crossing the main road 10, 12 and 14 m apart: each crossing is a hub, and the
+        // hubs' ground cannot be squeezed to fit between them.
+        for gap in [10, 12, 14] {
+            let main = line(1, &[(0, 0), (150, 0), (300, 0), (450, 0), (600, 0)], true);
+            let first = line(2, &[(290, 100), (290, -100)], false);
+            let second = line(3, &[(290 + gap, 100), (290 + gap, -100)], false);
+            let built = stage(&[plain(main), plain(first), plain(second)])
+                .unwrap_or_else(|e| panic!("gap {gap}: {}", e.0));
+            assert_eq!(course_problem(&built.image.pack()), None, "gap {gap}");
+            let close = warned_of(&built, "are too close");
+            assert_eq!(close.len(), 1, "gap {gap}: {:?}", built.warnings);
+            assert_eq!(close[0].place.line, Some(1), "gap {gap}");
+            let at = close[0].place.at[0];
+            assert!(
+                (289_000..=(291_000 + gap * 1000)).contains(&at),
+                "gap {gap}: {at}"
+            );
+        }
+        // Far enough apart, there is none.
+        let main = line(1, &[(0, 0), (150, 0), (300, 0), (450, 0), (600, 0)], true);
+        let first = line(2, &[(290, 100), (290, -100)], false);
+        let second = line(3, &[(330, 100), (330, -100)], false);
+        let built = stage(&[plain(main), plain(first), plain(second)]).unwrap();
+        assert!(
+            warned_of(&built, "too close").is_empty(),
+            "{:?}",
+            built.warnings
+        );
+    }
+
+    #[test]
+    fn a_road_crossing_two_roads_closer_than_their_junctions_need_is_built_and_warned_of() {
+        // A road crossing the main road and a parallel road 30 m off: its two junctions' stretches
+        // of it overlap.
+        let main = line(1, &[(0, 0), (150, 0), (300, 0), (450, 0), (600, 0)], true);
+        let parallel = line(
+            2,
+            &[(0, 30), (150, 30), (300, 30), (450, 30), (600, 30)],
+            false,
+        );
+        let cross = line(3, &[(300, -100), (300, -20), (300, 100)], false);
+        let built = stage(&[plain(main), plain(parallel), plain(cross)])
+            .unwrap_or_else(|e| panic!("{}", e.0));
+        assert_eq!(course_problem(&built.image.pack()), None);
+        let apart = warned_of(&built, "two junctions are 30 m apart");
+        assert_eq!(apart.len(), 1, "{:?}", built.warnings);
+        assert_eq!(apart[0].place.line, Some(3));
+        assert_eq!(apart[0].place.at, [300_000, 30_000]);
+    }
+
+    #[test]
+    fn a_fork_s_warning_is_at_the_host_where_the_side_road_leaves() {
+        let mut fork = fork_roads(20.0, 0);
+        fork[0] = plain(lifted_main(20.0));
+        let built = stage(&fork).unwrap_or_else(|e| panic!("{}", e.0));
+        let step = warned_of(&built, "may leave a step");
+        assert_eq!(step.len(), 1, "{:?}", built.warnings);
+        assert_eq!(step[0].place.line, Some(1));
+        assert_eq!(step[0].place.at, [300_000, 0]);
+    }
+
+    #[test]
+    fn a_host_bending_in_height_faster_than_a_junction_can_follow_is_built_and_warned_of() {
+        // A bump 1 m long on the main road where a side road leaves slantwise: the side road's
+        // faces take the main road's heights along the slant and cannot follow the bump.
+        let mut main = main_road();
+        let p = &mut main.0.points[1];
+        p.height = Some(((f64::from(HEIGHT) + 5.0) * 1000.0) as i32);
+        p.bump = true;
+        p.reach_before = Some(1000);
+        p.reach_after = Some(1000);
+        let side = line(2, &[(300, 0), (400, 100)], false);
+        let built = stage(&[plain(main), plain(side)]).unwrap_or_else(|e| panic!("{}", e.0));
+        assert_eq!(course_problem(&built.image.pack()), None);
+        let sag = warned_of(&built, "bends in its height too sharply");
+        assert_eq!(sag.len(), 1, "{:?}", built.warnings);
+        assert_eq!(sag[0].place.line, Some(1));
+        assert!(
+            (290_000..=310_000).contains(&sag[0].place.at[0]),
+            "{:?}",
+            sag[0].place
+        );
     }
 
     /// The main road held `lift` metres above the flat ground along its length.
@@ -5636,9 +5828,10 @@ mod tests {
                 }
                 let Ok(built) = built else { continue };
                 let told: Vec<&String> = built
-                    .notes
+                    .warnings
                     .iter()
-                    .filter(|n| n.contains("may leave a step"))
+                    .filter(|n| n.message.contains("may leave a step"))
+                    .map(|w| &w.message)
                     .collect();
                 if lift.abs() > FORK_STEP_OFF_FLAT {
                     let right = told.len() == 1

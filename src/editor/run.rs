@@ -906,6 +906,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         carry_stuck: Vec::new(),
         laid_reference: kept_laid,
         build_notes: Vec::new(),
+        build_warnings: Vec::new(),
         laying: None,
         moving: Vec::new(),
         line_entries: std::collections::BTreeMap::new(),
