@@ -45,6 +45,9 @@
     remote.py teleportat X Y Z DEG       the first player's car put at a place (metres) and heading (degrees), at rest
     remote.py teleport N                 the first player's car put on checkpoint N (the debug window's teleport)
     remote.py debugui                    the debug window shown or hidden (Ctrl+F11)
+    remote.py nettab                     the debug window's Network tab selected (with debugui)
+    remote.py netdrop MS                 this machine's race messages held back for MS ms (a network race)
+    remote.py nethealth                  the network race's totals, a line a player
     remote.py editor MOD MODE TARGET     the stage editor opened on a mode of a mod and a target its program builds the course of, from any menu
     remote.py ending finale|demo         the arcade finale or the credits' demonstration run as the menus run them (tests of their screen size)
     remote.py editorlist                 the stage editor's list of stages opened from any menu (a key then chooses: Return takes the one marked)
@@ -632,7 +635,7 @@ def main():
         sys.exit(0 if running() else 1)
     elif command == 'log':
         log(int(rest[0]) if rest else 30)
-    elif command in ('steer', 'key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'damage', 'setup', 'lit', 'cars', 'time', 'clock', 'chat', 'renderer', 'debugui', 'ending', 'editor', 'editorlist', 'editorcam', 'editorat', 'editorray', 'editorpick', 'editorbelow', 'editornear', 'editorgaps', 'editoroverlaps', 'editorpoint', 'editorface', 'editorfades', 'editorcar', 'editorsound', 'editorinfo', 'editorcheckpoint', 'editorsections', 'editorobject', 'editorline', 'editorobjects', 'editorslot', 'editorscene', 'editornewscene', 'editorput', 'editortarget', 'editorpicture', 'editoraddpicture', 'editoraddasset', 'editorchoose', 'editormap', 'editormakepicture', 'editormeasure', 'invite', 'clipset', 'clipget', 'camframe'):
+    elif command in ('steer', 'key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'damage', 'setup', 'lit', 'cars', 'time', 'clock', 'chat', 'renderer', 'debugui', 'nettab', 'netdrop', 'nethealth', 'ending', 'editor', 'editorlist', 'editorcam', 'editorat', 'editorray', 'editorpick', 'editorbelow', 'editornear', 'editorgaps', 'editoroverlaps', 'editorpoint', 'editorface', 'editorfades', 'editorcar', 'editorsound', 'editorinfo', 'editorcheckpoint', 'editorsections', 'editorobject', 'editorline', 'editorobjects', 'editorslot', 'editorscene', 'editornewscene', 'editorput', 'editortarget', 'editorpicture', 'editoraddpicture', 'editoraddasset', 'editorchoose', 'editormap', 'editormakepicture', 'editormeasure', 'invite', 'clipset', 'clipget', 'camframe'):
         print(ask(' '.join([command] + rest)))
     else:
         sys.exit(__doc__)

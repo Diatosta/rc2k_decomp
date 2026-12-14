@@ -89,6 +89,16 @@ pub(super) fn take_messages(
             crate::net::bad_peer::dropped_message(Some(player), "a message only the host sends");
             continue;
         }
+        crate::net::health::received(
+            player,
+            match &parsed {
+                Message::Race { payload, .. } | Message::BotRace { payload, .. } => {
+                    crate::net::health::counted(payload)
+                }
+                _ => rc2k_core::net::health::Counted::Other,
+            },
+            bytes.len(),
+        );
         match parsed {
             // A joiner's line goes to the host, which orders it; a machine that is not the host
             // takes no such line.

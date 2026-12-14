@@ -21,8 +21,10 @@ pub fn lets_race(o: Owners<'static>) -> Result<(u32, bool), Refused> {
     crate::race::race_end::record_replay_header(race);
     crate::race::replay::open_replay(race, o)?;
     crate::net::left::begin_race();
+    crate::net::health::begin(o.net);
     let played = { crate::drive::play_race::play_race(race, o) };
     crate::net::left::end_race();
+    crate::net::health::end();
     crate::race::replay::close_replay(race, o.system)?;
     race.course.set_replay_mode(kept_mode);
     played?;

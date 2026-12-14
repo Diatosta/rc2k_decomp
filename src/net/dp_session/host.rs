@@ -277,6 +277,7 @@ impl Session {
         {
             let mut s = self.lock();
             s.pings.remove(&machine);
+            s.trips.remove(&machine);
             s.pings_outstanding.remove(&machine);
         }
         let gone: Vec<Id> = {
@@ -318,9 +319,10 @@ impl Session {
                 .get(&machine)
                 .map_or(trip, |&old| moving_average(old, trip));
             s.pings.insert(machine, average);
+            s.trips.insert(machine, trip);
             let mut w = W::default().u8(PINGS).u32(s.pings.len() as u32);
             for (&m, &ms) in &s.pings {
-                w = w.u32(m).u32(ms);
+                w = w.u32(m).u32(ms).u32(s.trips.get(&m).copied().unwrap_or(ms));
             }
             w.0
         };

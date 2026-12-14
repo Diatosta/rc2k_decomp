@@ -135,6 +135,8 @@ struct Shared {
     /// Each machine's round trip to the host in ms, a moving average: measured by the host,
     /// told by it to every machine.
     pings: HashMap<u32, u32>,
+    /// Each machine's latest round trip in ms, as told with the averages.
+    trips: HashMap<u32, u32>,
     /// The host's pings each machine has not answered yet (their stamps, oldest first, at most
     /// `PINGS_OUTSTANDING_MOST`): a `PONG` counts only for one of these.
     pings_outstanding: HashMap<u32, Vec<u32>>,
@@ -295,6 +297,7 @@ impl Session {
                 lost: false,
                 dropped: false,
                 pings: HashMap::new(),
+                trips: HashMap::new(),
                 pings_outstanding: HashMap::new(),
                 host_offer: None,
                 receiving: Default::default(),
@@ -389,6 +392,17 @@ impl Session {
             return None;
         }
         s.pings.get(&machine).copied()
+    }
+
+    /// The latest round trip to the host and the average of them, in ms, of the machine that
+    /// `player` is on (none as for `ping_of`).
+    pub fn round_trip_of(&self, player: PlayerId) -> Option<(u32, u32)> {
+        let s = self.lock();
+        let machine = s.world.players.get(&player.get())?.machine;
+        if machine == 1 {
+            return None;
+        }
+        Some((*s.trips.get(&machine)?, *s.pings.get(&machine)?))
     }
 
     pub fn world(&self) -> World {

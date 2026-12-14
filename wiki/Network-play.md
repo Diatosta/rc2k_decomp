@@ -194,6 +194,13 @@ in a file of its own.
 - "Could not start the session" when hosting for another reason: `rc2k.log` says "the session could not be hosted on port N" with the
   system's reason; every other way the network start ends in a failure message is logged too.
 - The session disappears: the host left or lost its connection.
+- A race that goes wrong (cars warping, one player frozen on the others' screens): both
+  machines' `rc2k.log` have `net:` lines for it, as it happens: "no message from player N" with
+  the seconds, "round trip to player N is .. ms", "car is .. m from its received place",
+  "a message no car could hold was refused", "left the race", and at the race's end a line of
+  totals for each player. The debug window's Network tab (Ctrl+F11, in the 64-bit desktop
+  builds) shows the same live, with each player's round trip and message rates
+  ([The debug window](The-debug-window)).
 - Anything else: both machines' `rc2k.log` say what the network layer saw
   ([Running and options](Running-and-options)).
 

@@ -45,6 +45,7 @@ pub(crate) mod free_messages;
 #[cfg(test)]
 pub(crate) mod frozen_formats;
 pub(crate) mod group_found;
+pub(crate) mod health;
 pub(crate) mod host_session;
 pub(crate) mod init_connection;
 pub(crate) mod invite;

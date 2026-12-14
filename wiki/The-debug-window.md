@@ -48,6 +48,7 @@ The window's size, place and open tabs are remembered in `var/imgui.ini`.
 | Effects | The effects code's own debug page (rain, snow, spray, windscreen). |
 | Dyno | A graph of the current car: drive force by speed for each gear, the drag, the gearbox's shift points and an acceleration test. Measured once per car; the car's state is put back afterwards. |
 | Players | Buttons that write each player's record and each car's state to the game's log, as two of the developers' dumps did. |
+| Network | A network game's connection (TCP/IP with its host and port, or Steam with the lobby; hosting or joined) and a table with a row for each player: the round trip to their machine (latest, average and worst, in ms), the messages that come each second by kind (`JGSM`, `PGSM`, `XGSM`, others), how long ago the last came, the longest gap, bytes, messages refused, how far the shown car was from the place the last position message gave (metres), the jumps and glides that corrected it, and the share by which their game clock runs fast or slow against this machine's. Two graphs show the round trips and the gaps of the last 30 seconds. A button holds this machine's race messages back for 3 seconds, to see how the others take a player going quiet. See below. |
 | Screens | Screens of the game that no menu leads to (the best times of each section of a stage), opened at the next menu frame. |
 | Console | The mods found at start (state, what each holds, its fingerprint, the reason a refused one was refused) and the last 400 lines of the program's log: [Mods](Mods). |
 | Developers | The settings and races of the developers' own front end, a quick menu that came before the real menus: a test course, the finish sequence, the credits, the last replay. |
@@ -96,6 +97,26 @@ A teleported race is not a fair one, as with the computer at the wheel: the play
 no record figure and no split times from it, and its replay is not saved by itself (the tape holds
 the inputs, not the jump, so it would play back another race). Nothing happens while a replay
 plays.
+
+## Network: the players' messages
+
+The Network tab reads what `net::health` counts during a network race (it counts in every
+build; only the tab is the debug window's). Round trips are the host's measure: the host pings
+every machine each second and tells all of them the figures, so a joined machine sees the
+host's players' round trip as none (they are on the host) and the others' as measured from the
+host. Messages lost or sent again are not shown: both transports (TCP, and Steam's relay) are
+reliable streams that do that themselves, so a bad link shows as a longer gap, not as a loss.
+"Refused" counts the messages whose values no car could hold (see [Network
+play](Network-play)). "Clock" compares how many input messages a second a player sends with
+this machine's: a machine whose game runs slow or fast sends fewer or more.
+
+The same figures put lines in `rc2k.log` when they turn to trouble, written as they happen
+for the first three of each kind for each player and then once in ten seconds with the count of
+those left out: no message from a player for over a second (and when they are heard again), a
+round trip over 250 ms, a shown car over 5 m from its received place for over 2 seconds, a
+refused message, a car jumped to its received place, a player leaving, and clocks more than a
+quarter apart for three seconds. Each line has the player's number and name and the figures. A
+race's end writes one line for each player with the totals.
 
 ## Things to know
 
