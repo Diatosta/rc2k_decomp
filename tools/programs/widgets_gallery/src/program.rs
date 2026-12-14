@@ -379,7 +379,6 @@ fn carousel_page() -> Page {
     Page {
         title: "text:carousel".to_owned(),
         widgets: vec![
-            Widget::Backdrop(Backdrop::Panel),
             Widget::Carousel {
                 token: CAROUSEL,
                 items: vec![

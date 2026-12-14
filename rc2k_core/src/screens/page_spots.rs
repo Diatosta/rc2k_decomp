@@ -76,6 +76,10 @@ impl Spot {
     }
 }
 
+/// The y of the notes' first line on a page with a carousel: over the ring, where the page has
+/// room, so that nothing of them lies behind the ring's items.
+pub const RING_NOTES_Y: i32 = 0xA0;
+
 /// The y of the notes' first line under `rows` rows of the screen, in the rows' layout. The
 /// list's notes lie under its rows, `base_rows` of which they leave room for.
 pub fn notes_y(layout: PageLayout, rows: usize, base_rows: usize) -> i32 {

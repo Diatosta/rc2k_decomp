@@ -529,6 +529,8 @@ fn draw_program_page(
         let sprite = match row.map(|row| &row.act) {
             None | Some(Act::None) => ItemSprite::None,
             Some(Act::Button { .. } | Act::ListRow { .. }) => ItemSprite::Sprite(ACTION_SPRITE),
+            // A carousel's arrows are on the caption button.
+            Some(Act::Choice { .. }) if row.is_some_and(Row::is_ring) => ItemSprite::None,
             Some(
                 Act::Toggle { .. }
                 | Act::Choice { .. }
@@ -666,11 +668,12 @@ fn draw_program_page(
             since_key,
         )?;
     }
-    advanced_notes_at(
-        &mut screen,
-        &notes,
-        notes_y(view.layout, shown_rows.len(), NOTES_BASE_ROWS),
-    )?;
+    let notes_at = if shown_rows.iter().any(Row::is_ring) {
+        rc2k_core::screens::page_spots::RING_NOTES_Y
+    } else {
+        notes_y(view.layout, shown_rows.len(), NOTES_BASE_ROWS)
+    };
+    advanced_notes_at(&mut screen, &notes, notes_at)?;
     Ok(())
 }
 
