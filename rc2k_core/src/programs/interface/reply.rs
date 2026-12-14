@@ -78,6 +78,11 @@ pub fn resolve_texts(
                             each(option)?;
                         }
                     }
+                    Widget::Carousel { items, .. } => {
+                        for item in items {
+                            each(&mut item.caption)?;
+                        }
+                    }
                     Widget::Toggle { label, .. }
                     | Widget::Number { label, .. }
                     | Widget::Slider { label, .. }
@@ -99,7 +104,10 @@ pub fn resolve_texts(
                             }
                         }
                     }
-                    Widget::Divider | Widget::Picture { .. } => {}
+                    Widget::Divider
+                    | Widget::Backdrop(_)
+                    | Widget::Layout(_)
+                    | Widget::Picture { .. } => {}
                     Widget::Ask {
                         label, question, ..
                     } => {

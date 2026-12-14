@@ -45,6 +45,10 @@ struct Open {
     editing: Option<Editing>,
     /// The yes or no question being asked, when there is one.
     asking: Option<Asking>,
+    /// The backdrop the page asks for.
+    backdrop: Option<rc2k_program::page::Backdrop>,
+    /// How the page's rows are laid out.
+    layout: rc2k_program::page::PageLayout,
 }
 
 static OPEN: Mutex<Option<Open>> = Mutex::new(None);
@@ -86,6 +90,8 @@ pub struct View {
     pub range: Option<String>,
     /// The question being asked and whether yes is the answer chosen.
     pub asking: Option<(String, bool)>,
+    /// How the rows are laid out.
+    pub layout: rc2k_program::page::PageLayout,
 }
 
 pub fn view() -> Option<View> {
@@ -113,6 +119,7 @@ pub fn view() -> Option<View> {
             .flatten()
             .map(|(first, last)| range_caption(first, last)),
         asking: open.asking.as_ref().map(|a| (a.question.clone(), a.yes)),
+        layout: open.layout,
     })
 }
 
@@ -139,6 +146,8 @@ pub(super) fn open(
         screen: 0,
         editing: None,
         asking: None,
+        backdrop: None,
+        layout: rc2k_program::page::PageLayout::List,
     };
     if !rebuild(o, &mut next) {
         log(&format!("{mod_id}: its page {page} did not open"));
@@ -175,7 +184,7 @@ fn placed_pictures(open: &Open) -> Vec<super::page_pictures::Placed> {
         .iter()
         .enumerate()
         .filter_map(|(slot, row)| match &row.look {
-            rc2k_core::programs::interface::page_rows::Look::Picture { source, rows } => {
+            rc2k_core::programs::interface::page_rows::Look::Picture { source, rows, .. } => {
                 Some(super::page_pictures::Placed {
                     source: source.clone(),
                     slot,
@@ -190,24 +199,37 @@ fn placed_pictures(open: &Open) -> Vec<super::page_pictures::Placed> {
 /// The page's pictures laid over the background picture as it is loaded (none when no page is
 /// open: the pictures noted as laid are cleared).
 pub(super) fn lay_pictures(gfx: &crate::gfx::owner::Gfx) -> Result<(), Refused> {
-    let (mod_id, placed) = {
+    let (mod_id, placed, backdrop) = {
         let guard = open_page();
         match guard.as_ref() {
-            Some(open) => (open.mod_id.clone(), placed_pictures(open)),
-            None => (String::new(), Vec::new()),
+            Some(open) => (
+                open.mod_id.clone(),
+                placed_pictures(open),
+                backdrop_quads(open),
+            ),
+            None => (String::new(), Vec::new(), Vec::new()),
         }
     };
-    super::page_pictures::lay(gfx, &mod_id, &placed)
+    super::page_pictures::lay(gfx, &mod_id, &placed, &backdrop)
+}
+
+/// The see-through quads of the page's backdrop (none when it has none): the game's own panels,
+/// tinted into the background so the page's pictures are laid over them.
+fn backdrop_quads(open: &Open) -> Vec<rc2k_core::screens::panels::Quad> {
+    rc2k_core::screens::page_spots::backdrop_quads(
+        open.layout,
+        open.backdrop,
+        rc2k_core::screens::panels::FULL_SEE,
+    )
 }
 
 /// Each frame: when the screen shown has other pictures than the background has, the background
 /// is loaded again.
 pub(super) fn sync_pictures(o: Owners<'static>) -> Result<(), Refused> {
-    let wanted = open_page()
-        .as_ref()
-        .map(placed_pictures)
-        .unwrap_or_default();
-    if super::page_pictures::changed(&wanted) {
+    let (wanted, backdrop) = open_page().as_ref().map_or_else(Default::default, |open| {
+        (placed_pictures(open), backdrop_quads(open))
+    });
+    if super::page_pictures::changed(&wanted, &backdrop) {
         super::advanced_items::reload_background(o)?;
     }
     Ok(())
@@ -220,7 +242,15 @@ fn rebuild(o: Owners<'static>, open: &mut Open) -> bool {
     };
     // A picture the page names is read now: one that cannot be stops the program with the reason.
     for widget in &page.widgets {
-        if let rc2k_program::page::Widget::Picture { source, .. } = widget
+        // A carousel's chosen item's picture is the one laid.
+        let source = match widget {
+            rc2k_program::page::Widget::Picture { source, .. } => Some(source),
+            rc2k_program::page::Widget::Carousel {
+                items, selected, ..
+            } => items.get(*selected as usize).map(|item| &item.source),
+            _ => None,
+        };
+        if let Some(source) = source
             && let Err(why) = super::page_pictures::read(&open.mod_id, source)
         {
             log(&format!("{}: {why}", open.mod_id));
@@ -228,7 +258,32 @@ fn rebuild(o: Owners<'static>, open: &mut Open) -> bool {
             return false;
         }
     }
+    // A car a table shows must be one in force: its picture is the game's or its mod's.
+    let cars = crate::race::active_cars::count() as u32;
+    if let Some(car) = rc2k_core::programs::interface::page_rows::highest_car(&page)
+        && car >= cars
+    {
+        let why = format!(
+            "its page shows car {car}, and the cars in force are 0 to {}",
+            cars - 1
+        );
+        log(&format!("{}: {why}", open.mod_id));
+        crate::programs::session::refuse(&open.mod_id, &why);
+        return false;
+    }
     open.title = page.title.clone();
+    open.layout = page
+        .widgets
+        .iter()
+        .find_map(|widget| match widget {
+            rc2k_program::page::Widget::Layout(layout) => Some(*layout),
+            _ => None,
+        })
+        .unwrap_or_default();
+    open.backdrop = page.widgets.iter().find_map(|widget| match widget {
+        rc2k_program::page::Widget::Backdrop(style) => Some(*style),
+        _ => None,
+    });
     open.rows = rc2k_core::programs::interface::page_rows::rows(&page, TEXT_CHARS, &chars);
     open.header = rc2k_core::programs::interface::page_rows::header_rows(&page, TEXT_CHARS, &chars);
     open.screen = open.screen.min(screens(open.rows.len(), open.header) - 1);

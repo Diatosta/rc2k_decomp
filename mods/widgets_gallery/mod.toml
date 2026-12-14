@@ -8,5 +8,5 @@ game = ">= 0.1"
 
 [[programs]]
 file = "programs/widgets_gallery.wasm"
-api = 2
+api = 1
 kind = "interface"

@@ -128,8 +128,14 @@ pub enum Look {
     Gauge { percent: u8 },
     /// Cells in columns; the head row of a table or one of its rows.
     Cells(Cells),
-    /// The first of the `rows` rows a picture lies over (the rest are blank lines).
-    Picture { source: PictureSource, rows: u8 },
+    /// The first of the `rows` rows a picture lies over (the rest are blank lines). A carousel's
+    /// first row has the caption of its chosen item, which the screen puts on the caption button
+    /// while the row is the one chosen.
+    Picture {
+        source: PictureSource,
+        rows: u8,
+        caption: Option<String>,
+    },
 }
 
 /// A table line's cells and how they are set in the columns.
@@ -402,7 +408,7 @@ fn widget_rows(widgets: &[Widget], room: i32, width: &dyn Fn(&str) -> i32) -> Ve
     };
     for widget in widgets {
         match widget {
-            Widget::Divider => {}
+            Widget::Divider | Widget::Backdrop(_) | Widget::Layout(_) => {}
             Widget::Picture {
                 source,
                 rows: count,
@@ -413,12 +419,46 @@ fn widget_rows(widgets: &[Widget], room: i32, width: &dyn Fn(&str) -> i32) -> Ve
                             Look::Picture {
                                 source: source.clone(),
                                 rows: *count,
+                                caption: None,
                             }
                         } else {
                             Look::Plain
                         },
                         ..told("", "")
                     });
+                }
+            }
+            Widget::Carousel {
+                token,
+                items,
+                selected,
+                rows: count,
+            } => {
+                // The chosen item's picture over the rows; the first row is the one the keys work.
+                let Some(shown) = items.get(*selected as usize) else {
+                    continue;
+                };
+                for at in 0..*count {
+                    let mut row = Row {
+                        look: if at == 0 {
+                            Look::Picture {
+                                source: shown.source.clone(),
+                                rows: *count,
+                                caption: Some(shown.caption.clone()),
+                            }
+                        } else {
+                            Look::Plain
+                        },
+                        ..told("", "")
+                    };
+                    if at == 0 {
+                        row.act = Act::Choice {
+                            token: *token,
+                            options: items.len() as u32,
+                            selected: *selected,
+                        };
+                    }
+                    rows.push(row);
                 }
             }
             Widget::Ask {
@@ -492,7 +532,10 @@ fn widget_rows(widgets: &[Widget], room: i32, width: &dyn Fn(&str) -> i32) -> Ve
             } => {
                 let kinds: Vec<ColumnKind> = columns.iter().map(|c| c.kind).collect();
                 let colours: Vec<ColumnColour> = columns.iter().map(|c| c.colour).collect();
-                let layout: Vec<(u8, bool)> = columns.iter().map(|c| (c.weight, c.right)).collect();
+                let layout: Vec<(u8, bool)> = columns
+                    .iter()
+                    .map(|c| (c.weight, c.right || c.kind == ColumnKind::Figures))
+                    .collect();
                 let line = |texts: Vec<String>, head: bool, highlight: bool| Row {
                     look: Look::Cells(Cells {
                         columns: layout.clone(),
@@ -625,6 +668,27 @@ fn widget_rows(widgets: &[Widget], room: i32, width: &dyn Fn(&str) -> i32) -> Ve
         }
     }
     rows
+}
+
+/// The highest car number the page's `Car` columns name (none when it has none): the cars a page
+/// shows must all be in force, so the screen refuses the page when this is not below their count.
+pub fn highest_car(page: &Page) -> Option<u32> {
+    page.widgets
+        .iter()
+        .filter_map(|widget| match widget {
+            Widget::Table { columns, rows } => Some((columns, rows)),
+            _ => None,
+        })
+        .flat_map(|(columns, rows)| {
+            rows.iter().flat_map(move |row| {
+                columns
+                    .iter()
+                    .zip(&row.cells)
+                    .filter(|(column, _)| column.kind == ColumnKind::Car)
+                    .filter_map(|(_, cell)| cell.parse::<u32>().ok())
+            })
+        })
+        .max()
 }
 
 /// A gauge's fill: `value` of `max` as a whole percent, held within 0 to 100.
@@ -770,6 +834,35 @@ mod tests {
                 .all(|r| r.look == Look::Plain && r.is_static())
         );
         assert_eq!(rows[4].left, "a");
+    }
+
+    #[test]
+    fn a_carousel_is_its_chosen_pictures_rows_the_first_stepped_by_the_keys() {
+        use rc2k_program::page::CarouselItem;
+        let item = |caption: &str, car| CarouselItem {
+            caption: caption.into(),
+            source: PictureSource::Slide { car, number: 1 },
+        };
+        let page = page(vec![Widget::Carousel {
+            token: 7,
+            items: vec![item("A", 1), item("B", 2), item("C", 3)],
+            selected: 2,
+            rows: 3,
+        }]);
+        let rows = rows(&page, 40, &chars);
+        assert_eq!(rows.len(), 3);
+        assert_eq!(
+            rows[0].look,
+            Look::Picture {
+                source: PictureSource::Slide { car: 3, number: 1 },
+                rows: 3,
+                caption: Some("C".into()),
+            }
+        );
+        assert!(rows[1..].iter().all(Row::is_static));
+        // The keys step round the ends and tell the program the item's place.
+        assert_eq!(rows[0].step(true), Some((7, PageValue::Index(0))));
+        assert_eq!(rows[0].step(false), Some((7, PageValue::Index(1))));
     }
 
     #[test]
@@ -1091,6 +1184,29 @@ mod tests {
             widgets: vec![fact("a")],
         };
         assert_eq!(header_rows(&none, 40, &wide), 0);
+    }
+
+    #[test]
+    fn the_highest_car_named_is_found_in_the_car_columns_only() {
+        use rc2k_program::page::{Column, TableRow};
+        let column = |kind| Column {
+            kind,
+            head: String::new(),
+            weight: 1,
+            right: false,
+            colour: Default::default(),
+        };
+        let row = |cells: [&str; 2]| TableRow {
+            cells: cells.map(str::to_owned).to_vec(),
+            highlight: false,
+            token: 0,
+        };
+        let table = Widget::Table {
+            columns: vec![column(ColumnKind::Car), column(ColumnKind::Flag)],
+            rows: vec![row(["3", "39"]), row(["34", "2"])],
+        };
+        assert_eq!(highest_car(&page(vec![table])), Some(34));
+        assert_eq!(highest_car(&page(vec![])), None);
     }
 
     #[test]

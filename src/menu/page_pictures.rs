@@ -4,6 +4,7 @@
 
 use crate::errors::{BadInput, Refused};
 use rc2k_core::gfx::big_picture::{BigPicture, decode_png, decode_png_unkeyed};
+use rc2k_core::screens::panels::Quad;
 use rc2k_core::screens::settings_pages::picture_box;
 use rc2k_program::page::{PictureSource, slide_file};
 use std::sync::{Arc, Mutex};
@@ -25,8 +26,8 @@ pub struct Placed {
 /// The pictures read for the open page, by the mod and the source: the few a page may hold.
 static READ: Mutex<Vec<(String, PictureSource, Arc<BigPicture>)>> = Mutex::new(Vec::new());
 
-/// The pictures laid over the background as it is loaded now.
-static LAID: Mutex<Vec<Placed>> = Mutex::new(Vec::new());
+/// The pictures and the backdrop laid over the background as it is loaded now.
+static LAID: Mutex<(Vec<Placed>, Vec<Quad>)> = Mutex::new((Vec::new(), Vec::new()));
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -35,7 +36,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// What a page that is opened afresh reads again (a mod's file may have changed).
 pub fn forget() {
     lock(&READ).clear();
-    lock(&LAID).clear();
+    *lock(&LAID) = (Vec::new(), Vec::new());
 }
 
 /// Reads and decodes the picture `source` of mod `mod_id`, and keeps it. Refused, in words: no
@@ -154,15 +155,24 @@ fn lay_at_corner(under: &mut BigPicture, over: &BigPicture) {
     }
 }
 
-/// Whether the pictures laid now are not the ones `wanted`: the background is then loaded again.
-pub fn changed(wanted: &[Placed]) -> bool {
-    *lock(&LAID) != wanted
+/// Whether the pictures and the backdrop laid now are not the ones wanted: the background is then
+/// loaded again.
+pub fn changed(wanted: &[Placed], backdrop: &[Quad]) -> bool {
+    let laid = lock(&LAID);
+    laid.0 != wanted || laid.1 != backdrop
 }
 
-/// Lays `wanted` (of mod `mod_id`) over the picture loaded into the picture buffer, and notes
-/// them as laid. Refused: a picture the page did not have read, or one past the picture's room.
-pub fn lay(gfx: &crate::gfx::owner::Gfx, mod_id: &str, wanted: &[Placed]) -> Result<(), Refused> {
-    *lock(&LAID) = wanted.to_vec();
+/// Tints the picture loaded into the picture buffer with the see-through `backdrop` quads (in
+/// order), then lays `wanted` (of mod `mod_id`) over it, and notes both as laid. Refused: a
+/// picture the page did not have read, or one past the picture's room.
+pub fn lay(
+    gfx: &crate::gfx::owner::Gfx,
+    mod_id: &str,
+    wanted: &[Placed],
+    backdrop: &[Quad],
+) -> Result<(), Refused> {
+    *lock(&LAID) = (wanted.to_vec(), backdrop.to_vec());
+    tint(gfx, backdrop)?;
     for placed in wanted {
         let picture = lock(&READ)
             .iter()
@@ -201,6 +211,31 @@ pub fn lay(gfx: &crate::gfx::owner::Gfx, mod_id: &str, wanted: &[Placed]) -> Res
             }
         })?;
     }
+    Ok(())
+}
+
+/// Blends each quad of `backdrop` over the picture buffer by its see-through (of 255).
+fn tint(gfx: &crate::gfx::owner::Gfx, backdrop: &[Quad]) -> Result<(), Refused> {
+    let row = gfx.pictures.picture.row_bytes.get() as usize;
+    let (screen_w, screen_h) = (
+        gfx.pictures.picture.width.get() as usize,
+        gfx.pictures.picture.height.get() as usize,
+    );
+    crate::gfx::picture::with_picture(&gfx.pictures, |to| {
+        for quad in backdrop {
+            let (x0, x1) = (quad.x as usize, (quad.x + quad.w) as usize);
+            let (y0, y1) = (quad.y as usize, (quad.y + quad.h) as usize);
+            for y in y0..y1.min(screen_h) {
+                for x in x0..x1.min(screen_w) {
+                    let Some(slot) = to.get_mut(y * row + x * 4..y * row + x * 4 + 4) else {
+                        return;
+                    };
+                    let under = u32::from_le_bytes([slot[0], slot[1], slot[2], slot[3]]);
+                    slot.copy_from_slice(&mix(under, quad.colour, quad.see).to_le_bytes());
+                }
+            }
+        }
+    })?;
     Ok(())
 }
 

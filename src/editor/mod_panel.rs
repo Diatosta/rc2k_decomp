@@ -156,6 +156,20 @@ fn widget_ui(ui: &Ui, widget: &Widget) -> Option<(u32, PageValue)> {
                 .then_some((*token, PageValue::Int(now)))
         }
         Widget::Divider => None,
+        Widget::Carousel {
+            items, selected, ..
+        } => {
+            ui.text(format!("[carousel, {} of {}]", selected + 1, items.len()));
+            None
+        }
+        Widget::Layout(layout) => {
+            ui.text(format!("[layout {layout:?}]"));
+            None
+        }
+        Widget::Backdrop(style) => {
+            ui.text(format!("[backdrop {style:?}]"));
+            None
+        }
         Widget::Picture { source, .. } => {
             // The game's page lays the picture over its rows; the panel names it.
             ui.text(match source {

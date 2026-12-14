@@ -122,6 +122,91 @@ pub enum Widget {
     /// every screen of a page too long for one, the rest are shared among the screens. It shows
     /// nothing itself.
     Divider,
+    /// Puts one of the game's see-through backdrops behind the page's text (at most one to a page);
+    /// it shows nothing else and is no row.
+    Backdrop(Backdrop),
+    /// Picks how the page's rows are laid on the screen (at most one to a page); it shows nothing
+    /// itself and is no row.
+    Layout(PageLayout),
+    /// A choice among pictures: the chosen item's picture is laid over `rows` rows of the page
+    /// (as a `Picture` is) and its caption is on the caption button at the foot of the screen with
+    /// the arrows while the row is the one chosen; the left and right keys (and Enter) step to
+    /// the item before and after, round the ends, and tell the program the item's place.
+    Carousel {
+        token: u32,
+        items: Vec<CarouselItem>,
+        selected: u32,
+        rows: u8,
+    },
+}
+
+/// An item of a carousel: the words on the caption button and the picture shown.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CarouselItem {
+    pub caption: String,
+    pub source: PictureSource,
+}
+
+/// How a page's rows are laid out on the screen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PageLayout {
+    /// One list down the screen, as the mods' own list screen has it.
+    #[default]
+    List,
+    /// As the game's results and standings pages set their rows: closer rows lower on the screen,
+    /// a table's columns from the left margin to the right (the see-through panel behind it,
+    /// unless the page names a backdrop).
+    Results,
+    /// As the game's two-column pages: the screen's rows in two columns side by side, the first
+    /// half down the left column and the rest down the right, under a rule each (the two-column
+    /// frame behind them, unless the page names a backdrop).
+    Columns,
+}
+
+impl PageLayout {
+    fn code(self) -> u8 {
+        match self {
+            PageLayout::List => 0,
+            PageLayout::Results => 1,
+            PageLayout::Columns => 2,
+        }
+    }
+
+    fn from_code(code: u8) -> Option<PageLayout> {
+        match code {
+            0 => Some(PageLayout::List),
+            1 => Some(PageLayout::Results),
+            2 => Some(PageLayout::Columns),
+            _ => None,
+        }
+    }
+}
+
+/// The see-through backdrops of the game's own pages that a program's page may have.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Backdrop {
+    /// The whole page in see-through blue but for the bottom bar's middle, as the service
+    /// area's and the results' pages have it.
+    Panel,
+    /// The two-column pages' frame: a top bar, two side bars, a bottom bar and a rule down the middle.
+    Frame,
+}
+
+impl Backdrop {
+    fn code(self) -> u8 {
+        match self {
+            Backdrop::Panel => 0,
+            Backdrop::Frame => 1,
+        }
+    }
+
+    fn from_code(code: u8) -> Option<Backdrop> {
+        match code {
+            0 => Some(Backdrop::Panel),
+            1 => Some(Backdrop::Frame),
+            _ => None,
+        }
+    }
 }
 
 /// Where a page's picture comes from.
@@ -139,10 +224,44 @@ pub enum PictureSource {
     Stage { place: u32, country: bool },
 }
 
-/// The fewest and most rows a picture covers, and the most pictures a page holds.
+impl PictureSource {
+    /// Adds the source to a record: its kind, then what names the picture.
+    fn write(&self, out: &mut Out) {
+        match self {
+            PictureSource::Own(file) => {
+                out.u8(0).text(file);
+            }
+            PictureSource::Slide { car, number } => {
+                out.u8(1).u8(*car).u8(*number);
+            }
+            PictureSource::Stage { place, country } => {
+                out.u8(2).u32(*place).bool(*country);
+            }
+        }
+    }
+
+    fn read(f: &mut Fields<'_>) -> Option<PictureSource> {
+        Some(match f.u8()? {
+            0 => PictureSource::Own(String::from(f.text()?)),
+            1 => PictureSource::Slide {
+                car: f.u8()?,
+                number: f.u8()?,
+            },
+            2 => PictureSource::Stage {
+                place: f.u32()?,
+                country: f.bool()?,
+            },
+            _ => return None,
+        })
+    }
+}
+
+/// The fewest and most rows a picture covers, and the most pictures a page holds (a carousel
+/// counts as one), and the most items a carousel has.
 pub const MIN_PICTURE_ROWS: u8 = 2;
 pub const MAX_PICTURE_ROWS: u8 = 8;
 pub const MAX_PICTURES: usize = 2;
+pub const MAX_CAROUSEL_ITEMS: usize = 12;
 
 /// The three letters the file names of each car's slideshow pictures begin with, by car.
 const SLIDE_CARS: [&str; 24] = [
@@ -171,9 +290,16 @@ pub enum ColumnKind {
     /// A nationality's flag: the cell is its number in decimal (0 to `MAX_FLAG`), drawn as the game's
     /// tables draw it.
     Flag,
-    /// A car's picture: the cell is the car's number in decimal (0 to `MAX_CAR_PICTURE`), drawn as the
-    /// game's tables draw it.
+    /// A car's picture: the cell is the car's number in decimal (0 to `MAX_CAR_NUMBER`; the game's
+    /// cars 0 to 33, then the cars the mods in force add, a car with no number refuses the page),
+    /// drawn as the game's tables draw it: the small picture a mod's car gave for the results rows,
+    /// else its model's.
     Car,
+    /// Figures the game draws one character at a time in fixed columns, as its results pages draw
+    /// their times and speeds: the cell is the figures (digits and `:` `.` `,` `-`, 1 to
+    /// `MAX_FIGURES` of them), then, after a space, a unit drawn after them in the row's font
+    /// (`1:02.31`, `143 km/h`). A column of figures ends its cells at its right edge.
+    Figures,
 }
 
 impl ColumnKind {
@@ -182,6 +308,7 @@ impl ColumnKind {
             ColumnKind::Text => 0,
             ColumnKind::Flag => 1,
             ColumnKind::Car => 2,
+            ColumnKind::Figures => 3,
         }
     }
 
@@ -190,6 +317,7 @@ impl ColumnKind {
             0 => ColumnKind::Text,
             1 => ColumnKind::Flag,
             2 => ColumnKind::Car,
+            3 => ColumnKind::Figures,
             _ => return None,
         })
     }
@@ -227,9 +355,11 @@ impl ColumnColour {
     }
 }
 
-/// The last flag and the last car picture the game has.
+/// The last flag the game has and the last car number a page may name (the game has cars 0 to 33;
+/// the mods in force add more, and a page naming a car that is not in force is refused when it
+/// is shown).
 pub const MAX_FLAG: u32 = 39;
-pub const MAX_CAR_PICTURE: u32 = 33;
+pub const MAX_CAR_NUMBER: u32 = 255;
 
 /// A table's column: its head, its share of the width and whether its cells end at the right.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -254,6 +384,19 @@ pub struct TableRow {
 /// The most columns a table has, and the most a column's weight.
 pub const MAX_TABLE_COLUMNS: usize = 6;
 pub const MAX_COLUMN_WEIGHT: u8 = 8;
+/// The most figures a `Figures` cell has (before its unit).
+pub const MAX_FIGURES: usize = 12;
+/// The characters the figures are made of.
+pub const FIGURE_CHARS: &str = "0123456789:.,-";
+
+/// A `Figures` cell cut into its figures and its unit (the text after the first space, which may
+/// be none).
+pub fn split_figures(cell: &str) -> (&str, &str) {
+    match cell.split_once(' ') {
+        Some((figures, unit)) => (figures, unit.trim_start()),
+        None => (cell, ""),
+    }
+}
 
 /// The most characters a text entry holds (the game's names hold 24).
 pub const MAX_ENTRY_CHARS: u8 = 24;
@@ -303,6 +446,9 @@ impl Widget {
             Widget::Entry { .. } => tag::OUT_WIDGET_ENTRY,
             Widget::Ask { .. } => tag::OUT_WIDGET_ASK,
             Widget::Picture { .. } => tag::OUT_WIDGET_PICTURE,
+            Widget::Backdrop(_) => tag::OUT_WIDGET_BACKDROP,
+            Widget::Layout(_) => tag::OUT_WIDGET_LAYOUT,
+            Widget::Carousel { .. } => tag::OUT_WIDGET_CAROUSEL,
         }
     }
 
@@ -415,6 +561,12 @@ impl Widget {
                     .i32(*value);
             }
             Widget::Divider => {}
+            Widget::Backdrop(style) => {
+                out.u8(style.code());
+            }
+            Widget::Layout(layout) => {
+                out.u8(layout.code());
+            }
             Widget::Entry {
                 token,
                 label,
@@ -431,18 +583,21 @@ impl Widget {
                 out.u32(*token).text(label).text(question);
             }
             Widget::Picture { source, rows } => {
-                match source {
-                    PictureSource::Own(file) => {
-                        out.u8(0).text(file);
-                    }
-                    PictureSource::Slide { car, number } => {
-                        out.u8(1).u8(*car).u8(*number);
-                    }
-                    PictureSource::Stage { place, country } => {
-                        out.u8(2).u32(*place).bool(*country);
-                    }
-                }
+                source.write(out);
                 out.u8(*rows);
+            }
+            Widget::Carousel {
+                token,
+                items,
+                selected,
+                rows,
+            } => {
+                out.u32(*token).count(items.len());
+                for item in items {
+                    out.text(&item.caption);
+                    item.source.write(out);
+                }
+                out.u32(*selected).u8(*rows);
             }
         }
     }
@@ -551,25 +706,30 @@ impl Widget {
                 label: String::from(f.text()?),
                 question: String::from(f.text()?),
             },
-            tag::OUT_WIDGET_PICTURE => {
-                let source = match f.u8()? {
-                    0 => PictureSource::Own(String::from(f.text()?)),
-                    1 => PictureSource::Slide {
-                        car: f.u8()?,
-                        number: f.u8()?,
-                    },
-                    2 => PictureSource::Stage {
-                        place: f.u32()?,
-                        country: f.bool()?,
-                    },
-                    _ => return None,
-                };
-                Widget::Picture {
-                    source,
+            tag::OUT_WIDGET_PICTURE => Widget::Picture {
+                source: PictureSource::read(f)?,
+                rows: f.u8()?,
+            },
+            tag::OUT_WIDGET_CAROUSEL => {
+                let token = f.u32()?;
+                let n = usize::from(f.u16()?);
+                let mut items = Vec::new();
+                for _ in 0..n {
+                    items.push(CarouselItem {
+                        caption: String::from(f.text()?),
+                        source: PictureSource::read(f)?,
+                    });
+                }
+                Widget::Carousel {
+                    token,
+                    items,
+                    selected: f.u32()?,
                     rows: f.u8()?,
                 }
             }
             tag::OUT_WIDGET_DIVIDER => Widget::Divider,
+            tag::OUT_WIDGET_BACKDROP => Widget::Backdrop(Backdrop::from_code(f.u8()?)?),
+            tag::OUT_WIDGET_LAYOUT => Widget::Layout(PageLayout::from_code(f.u8()?)?),
             tag::OUT_WIDGET_ENTRY => Widget::Entry {
                 token: f.u32()?,
                 label: String::from(f.text()?),
@@ -693,6 +853,15 @@ impl PageEventIn {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    #[test]
+    fn figures_split_into_the_figures_and_their_unit() {
+        use super::split_figures;
+        assert_eq!(split_figures("1:02.31"), ("1:02.31", ""));
+        assert_eq!(split_figures("143 km/h"), ("143", "km/h"));
+        assert_eq!(split_figures("7  laps"), ("7", "laps"));
+        assert_eq!(split_figures(""), ("", ""));
+    }
+
     use super::*;
     use crate::wire::Rec;
     use alloc::vec;
@@ -734,6 +903,23 @@ pub(crate) mod tests {
                 value: 70,
             },
             Widget::Divider,
+            Widget::Backdrop(Backdrop::Frame),
+            Widget::Layout(PageLayout::Columns),
+            Widget::Carousel {
+                token: 12,
+                items: vec![
+                    CarouselItem {
+                        caption: "Own".into(),
+                        source: PictureSource::Own("programs/a.png".into()),
+                    },
+                    CarouselItem {
+                        caption: "Slide".into(),
+                        source: PictureSource::Slide { car: 3, number: 2 },
+                    },
+                ],
+                selected: 1,
+                rows: 4,
+            },
             Widget::Ask {
                 token: 11,
                 label: "Reset".into(),
