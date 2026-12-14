@@ -17,8 +17,7 @@ use crate::programs::{
     pages,
 };
 use rc2k_core::programs::interface::page_rows::{
-    Event, Look, Row, TooDeep, Trail, range_caption, screen_after, screen_range, screen_rows,
-    screens,
+    Event, Look, Row, TooDeep, Trail, screen_after, screen_rows, screens,
 };
 use rc2k_program::page::PageValue;
 use std::sync::{Mutex, MutexGuard};
@@ -93,9 +92,6 @@ pub struct View {
     pub rows: Vec<Row>,
     pub screen: usize,
     pub screens: usize,
-    /// The rows the screen shows, as the page arrows' caption says them ("11-20"); none when the
-    /// page has one screen.
-    pub range: Option<String>,
     /// The question being asked and whether yes is the answer chosen.
     pub asking: Option<(String, bool)>,
     /// How the rows are laid out.
@@ -138,10 +134,6 @@ pub fn view() -> Option<View> {
             .collect(),
         screen: open.screen,
         screens: screens(open.rows.len(), open.header),
-        range: (screens(open.rows.len(), open.header) > 1)
-            .then(|| screen_range(open.screen, open.rows.len(), open.header))
-            .flatten()
-            .map(|(first, last)| range_caption(first, last)),
         asking: open.asking.as_ref().map(|a| (a.question.clone(), a.yes)),
         layout: open.layout,
     })

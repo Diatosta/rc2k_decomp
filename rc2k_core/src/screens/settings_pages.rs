@@ -204,30 +204,7 @@ pub enum PageCell {
     Text(Vec<u8>, i32, Tint),
     /// A flag or a car's picture: the number of the sprite (see `best_scores`).
     Sprite(u32, i32),
-    /// Figures drawn one character at a time in fixed columns, from `x` (see `figures_x`).
-    Figures(Vec<u8>, i32),
 }
-
-/// The fewest characters the game draws spaced out (a shorter run of figures is put right of blanks).
-const MIN_FIGURES: usize = 3;
-
-/// How far from the `x` it is given the game's spaced figures put their last character's place.
-const FIGURES_LAST: i32 = 0x32;
-
-/// `figures` as the game draws them spaced out: at least three characters, blanks before.
-pub fn figures_padded(figures: &str) -> String {
-    format!("{figures:>MIN_FIGURES$}")
-}
-
-/// The x to give the spaced figures so that their last character ends at `right` less the unit's
-/// width after them (`unit_width` 0: none), the last character `last_width` wide.
-pub fn figures_x(right: i32, last_width: i32, unit_width: i32) -> i32 {
-    let gap = if unit_width > 0 { FIGURES_GAP } else { 0 };
-    right - unit_width - gap - last_width - FIGURES_LAST
-}
-
-/// The space between spaced figures and the unit after them.
-const FIGURES_GAP: i32 = 6;
 
 /// A nationality's flag sprite and a car's, as the game's tables draw them.
 pub fn flag_sprite(nation: u32) -> u32 {
@@ -349,7 +326,6 @@ pub fn program_page_lines<S: Screen<Font = Font, Work = Work>>(
                             last = s.line(font, text, *x, y)?;
                         }
                         PageCell::Sprite(glyph, x) => s.sprite(*glyph, *x, y + PICTURE_DROP)?,
-                        PageCell::Figures(figures, x) => s.spaced(Font::Small, figures, *x, y)?,
                     }
                 }
             }
@@ -747,38 +723,6 @@ mod tests {
         fn fatal(&mut self, _: u32, m: &'static str) -> Invalid {
             Invalid(m)
         }
-    }
-
-    #[test]
-    fn figures_end_at_the_right_edge_before_their_unit() {
-        // The last character's place is 0x32 on from the x the game is given.
-        assert_eq!(figures_x(0x2EB, 12, 0), 0x2EB - 12 - 0x32);
-        assert_eq!(
-            figures_x(0x2EB, 12, 40),
-            0x2EB - 40 - FIGURES_GAP - 12 - 0x32
-        );
-        assert_eq!(figures_padded("7"), "  7");
-        assert_eq!(figures_padded("1:02.31"), "1:02.31");
-    }
-
-    #[test]
-    fn a_figures_cell_is_drawn_spaced_in_the_small_font() {
-        let mut s = Record::default();
-        let line = PageLine::Cells {
-            cells: vec![PageCell::Figures(b"1:02.31".to_vec(), 0x100)],
-            head: false,
-            marked: false,
-        };
-        program_page_lines(
-            &mut s,
-            &[line],
-            &[crate::screens::page_spots::spot(
-                rc2k_program::page::PageLayout::Results,
-                1,
-            )],
-        )
-        .unwrap();
-        assert_eq!(s.0, ["spaced Small \"1:02.31\" 0x100 0xfe"]);
     }
 
     #[test]

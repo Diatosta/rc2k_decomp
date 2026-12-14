@@ -16,14 +16,14 @@ use rc2k_core::options::advanced::{
     shorten_to_width, shorten_words_to_width, wrap_note,
 };
 use rc2k_core::screens::menus::Behind;
-use rc2k_core::screens::page_spots::{Spot, mod_line_y, notes_y, spot};
+use rc2k_core::screens::page_spots::{Spot, list_value_x, mod_line_y, notes_y, spot};
 use rc2k_core::screens::settings_pages::{
-    PageCell, PageLine, Tint, car_sprite, figures_padded, figures_x, flag_sprite, slider_percent,
+    PageCell, PageLine, Tint, car_sprite, flag_sprite, slider_percent,
 };
 use rc2k_core::screens::settings_pages::{SPLIT_LEFT_CHARS, TABLE_GAP};
 use rc2k_core::strings::format::{Pad, decimal};
 use rc2k_core::strings::own::id;
-use rc2k_program::page::{ColumnColour, ColumnKind, PageLayout, split_figures};
+use rc2k_program::page::{ColumnColour, ColumnKind, PageLayout};
 
 /// What the menu's table gives the "apply" button behind its text.
 const APPLY_BEHIND: Behind = Behind::RightButton;
@@ -554,9 +554,33 @@ fn draw_program_page(
     let mut measure = |font: crate::gfx::typefaces::FontId, bytes: &[u8]| -> i32 {
         crate::text::measure_text::text_width(font, bytes, canvas)
     };
-    let spots: Vec<Spot> = (0..shown_rows.len())
+    let mut spots: Vec<Spot> = (0..shown_rows.len())
         .map(|slot| spot(view.layout, slot))
         .collect();
+    // The list's value column starts where the widest label ends, not at the game's options
+    // page's fixed place, so a long value has the room the labels leave.
+    if view.layout == PageLayout::List {
+        let widest = shown_rows
+            .iter()
+            .filter(|row| {
+                matches!(
+                    row.look,
+                    rc2k_core::programs::interface::page_rows::Look::Plain
+                        | rc2k_core::programs::interface::page_rows::Look::Gauge { .. }
+                )
+            })
+            .map(|row| {
+                measure(
+                    crate::gfx::typefaces::fonts::LIST,
+                    &crate::files::ansi_bytes(&row.left),
+                )
+            })
+            .max()
+            .unwrap_or(0);
+        for spot in &mut spots {
+            spot.value = list_value_x(spot.left, spot.value, widest);
+        }
+    }
     let lines: Vec<PageLine> = shown_rows
         .iter()
         .zip(&spots)
@@ -609,14 +633,14 @@ fn draw_program_page(
         .frame
         .get()
         .wrapping_sub(o.menus.play.champ_view.read().key_clock.last_key_time);
-    // The caption button: the chosen carousel's item, else the page arrows' "11-20", with its
-    // width.
+    // The caption button: the chosen carousel's item. (The page's other screens are turned by the
+    // "more" button, which the mouse and the pad reach as the game's own buttons.)
     let caption = match chosen_row.map(|row| &row.look) {
         Some(rc2k_core::programs::interface::page_rows::Look::Picture {
             caption: Some(caption),
             ..
         }) => Some(caption),
-        _ => view.range.as_ref(),
+        _ => None,
     };
     let arrows = caption.map(|text| {
         let bytes = crate::files::ansi_bytes(text);
@@ -760,23 +784,9 @@ fn page_line(
                             from,
                         ));
                     }
-                    (ColumnKind::Figures, false) => {
-                        // The unit ends the cell, the figures end where it begins.
-                        let (figures, unit) = split_figures(text);
-                        let (unit_cell, unit_width) = text_cell(unit, true, &mut *measure);
-                        if !unit.is_empty() {
-                            placed.push(unit_cell);
-                        }
-                        let bytes = crate::files::ansi_bytes(&figures_padded(figures));
-                        let last = &bytes[bytes.len() - 1..];
-                        let last_width = measure(crate::gfx::typefaces::fonts::SMALL, last);
-                        placed.push(PageCell::Figures(
-                            bytes,
-                            figures_x(to, last_width, unit_width),
-                        ));
-                    }
-                    // A head over figures ends at the right edge as its figures do.
-                    (ColumnKind::Figures, true) => {
+                    // Figures end at the column's right edge, in the font of the other cells, so
+                    // that the figures of every row line up.
+                    (ColumnKind::Figures, _) => {
                         placed.push(text_cell(text, true, &mut *measure).0);
                     }
                     _ => placed.push(text_cell(text, right, &mut *measure).0),

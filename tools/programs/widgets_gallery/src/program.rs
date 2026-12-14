@@ -46,6 +46,8 @@ thread_local! {
     static DRIVER: RefCell<String> = const { RefCell::new(String::new()) };
     static PICKED: Cell<u32> = const { Cell::new(0) };
     static SHOWN: Cell<u32> = const { Cell::new(0) };
+    static DAMAGE: Cell<i32> = const { Cell::new(40) };
+    static PRESSES: Cell<u32> = const { Cell::new(0) };
 }
 
 fn blocked(what: &str, e: impl std::fmt::Debug) -> Failure {
@@ -155,10 +157,13 @@ fn page() -> Page {
                 label: "text:reset".to_owned(),
                 question: "text:reset_question".to_owned(),
             },
-            Widget::Gauge {
+            Widget::Slider {
+                token: SLIDER,
                 label: "text:damage".to_owned(),
-                value: LAPS.get() * 10,
+                min: 0,
                 max: 100,
+                step: 10,
+                value: DAMAGE.get(),
             },
             Widget::Heading("text:h_table".to_owned()),
             Widget::Table {
@@ -186,6 +191,10 @@ fn page() -> Page {
             Widget::Button {
                 token: BUTTON,
                 label: "text:button".to_owned(),
+            },
+            Widget::Fact {
+                label: "text:presses".to_owned(),
+                value: PRESSES.get().to_string(),
             },
             Widget::Button {
                 token: PICTURES,
@@ -223,10 +232,10 @@ fn page() -> Page {
             },
             Widget::State {
                 token: BUTTON,
-                enabled: false,
+                enabled: true,
                 highlight: false,
                 tick: false,
-                help: String::new(),
+                help: "text:help_button".to_owned(),
             },
         ],
     }
@@ -336,10 +345,15 @@ fn columns_page() -> Page {
         widgets: vec![
             Widget::Layout(PageLayout::Columns),
             fact("Stage", "Wales 3"),
-            fact("Weather", "Dry"),
+            Widget::Choice {
+                token: CHOICE,
+                label: String::new(),
+                options: ["Dry", "Wet", "Snow"].map(str::to_owned).to_vec(),
+                selected: CHOSEN.get(),
+            },
             fact("Surface", "Gravel"),
             fact("Laps", &LAPS.get().to_string()),
-            fact("Damage", "Full"),
+            fact("Presses", &PRESSES.get().to_string()),
             Widget::Toggle {
                 token: TOGGLE,
                 label: "text:toggle".to_owned(),
@@ -360,7 +374,12 @@ fn columns_page() -> Page {
                 min: 0,
                 max: 100,
                 step: 10,
-                value: 40,
+                value: DAMAGE.get(),
+            },
+            Widget::Gauge {
+                label: "Condition".to_owned(),
+                value: 100 - DAMAGE.get(),
+                max: 100,
             },
             Widget::Button {
                 token: BUTTON,
@@ -425,6 +444,8 @@ fn event(input: &[u8]) -> Result<Vec<u8>, Failure> {
         (TOGGLE, PageValue::Bool(on)) => ON.set(on),
         (CHOICE, PageValue::Index(n)) => CHOSEN.set(n),
         (NUMBER, PageValue::Int(n)) => LAPS.set(n),
+        (SLIDER, PageValue::Int(n)) => DAMAGE.set(n),
+        (BUTTON, PageValue::None) => PRESSES.set(PRESSES.get() + 1),
         (RESET, PageValue::Bool(true)) => LAPS.set(3),
         (NAME, PageValue::Text(text)) => DRIVER.with_borrow_mut(|name| *name = text),
         (PICTURES, PageValue::None) => {

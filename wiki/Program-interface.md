@@ -469,8 +469,8 @@ A program makes its pages when the game asks (`page.build`, given the page's num
 | `Picture` | `source`, `rows` (2 to 8): a picture laid over that many rows of the page; `source` is `Own(file)`, a PNG of the mod's own `programs/` folder (`programs/car.png`), or `Slide { car, number }`, picture `number` (1 to 99) of car `car` (0 to 23) of the game's car slideshow, or `Stage { place, country }`, the picture the stage page lays for a stage (`place`: a game stage's course number, 41 to 26 as the stage records give them, or a mod's stage from 1000 on): a stage of the game its route map, a mod's stage its own menu picture or else its base stage's route map, with `country` the game's map of the country under it as the stage page shows it |
 | `Carousel` | `token`, `items` (1 to 12: `caption`, `source` as a `Picture`'s, or `Car(number)`, a car of the game's from 0 to 255 whose 3D model turns on the ring as the car choice's cars do, drawn by the game's own car drawing; the cars the mods in force add count, and a number of no car in force refuses the page; a `Car` is no `Picture`'s source), `selected`, `rows` (2 to 8): a choice among pictures. The chosen item's picture is laid over `rows` rows of the page as a `Picture` is, and while the row is the one chosen its caption is on the caption button at the foot of the screen with the arrows (where the page arrows' rows caption goes otherwise); left, right and Enter step to the next or the item before, round the ends, and tell the program (`Index`, the item's place) with the page built again. A carousel mixes pictures and cars in one ring, and counts as a picture (a page holds two pictures and carousels together) and is refused on a layout other than the list's. The ring stands where the car choice's does, and the items stand on it: the chosen one in front, the one before and the next beside it and a little behind, and a key turns the ring to the next or the previous at the menus' own speed (with their click), the one that arrives coming forward as the one that leaves goes back; every item's picture is read when the page is built |
 | `Divider` | no fields: ends the page's header (at most one to a page) |
-| `Backdrop` | `style` (`Panel` or `Frame`; at most one to a page, no row): puts one of the game's see-through blue backdrops behind the page, tinted into the page's background so the page's pictures lie over it. `Panel`: the whole page but the middle of the bottom bar, as the service area's and results pages have it; `Frame`: the two-column pages' top bar, side bars, bottom bar and middle rule |
-| `Layout` | `layout` (`List`, `Results` or `Columns`; at most one to a page, no row): how the rows are laid on the screen. `List` is the default, the mods' own list screen. `Results` sets the rows as the game's results and standings pages do (the first row, a table's head, at the heads' place, a row each 23 pixels, a table running from the left margin to the right, the `Panel` backdrop behind unless the page names one). `Columns` sets the screen's ten rows in two columns as the game's two-column pages do (the first five down the left column, the rest down the right, a rule under each row, the `Frame` backdrop behind unless the page names one, the mod's name in the top corner). A page with a `Picture` has the `List` layout (a picture lies over the list's rows: another layout with one is refused) |
+| `Backdrop` | `style` (`Panel` or `Frame`; at most one to a page, no row): puts one of the game's see-through blue backdrops behind the page, tinted into the page's background so the page's pictures lie over it. `Panel`: the whole page but the middle of the bottom bar, as the service area's and results pages have it; `Frame`: the two-column pages' top bar, side bars and bottom bar, and, on a page with the `Columns` layout, the rule between the columns. Either leaves the black title band at the top and the black bar along the bottom of the menus' picture as they are |
+| `Layout` | `layout` (`List`, `Results` or `Columns`; at most one to a page, no row): how the rows are laid on the screen. `List` is the default, the mods' own list screen. `Results` sets the rows as the game's results and standings pages do (the first row, a table's head, at the heads' place, a row each 23 pixels, a table running from the left margin to the right, the `Panel` backdrop behind unless the page names one). `Columns` sets the screen's ten rows in two columns as the game's two-column pages do (the first five down the left column, the rest down the right, under the title band, a rule under each row, the `Frame` backdrop behind unless the page names one). A page with a `Picture` has the `List` layout (a picture lies over the list's rows: another layout with one is refused) |
 | `Fact` | `label`, `value`: a line that cannot be changed |
 | `Heading` | a line of text in the game's heading style, over the rows that follow |
 | `Gauge` | `label`, `value`, `max`: a bar, filled to `value` of `max`, that cannot be changed |
@@ -496,9 +496,8 @@ car list has them), and the game draws the flag or the car's picture the way its
 picture its `[pictures] results` gave, else its model's). A cell that is not a number in range makes the page refused when it is built,
 and a page that names a car that is not in force (a number the car list does not reach) is refused when it is shown, with that reason.
 A `Figures` cell is the figures of a time or a speed (1 to 12 of the digits and `: . , -`) and, after a space, a unit
-(`1:02.31`, `143 km/h`): the game draws the figures one character at a time in fixed columns, as it draws the speeds and times of its
-results pages, so that the figures of every row line up, with the unit after them in the table's font; the column always ends its
-cells (and its head) at its right edge, and a run of figures shorter than three is put right of blanks as the game does.
+(`1:02.31`, `143 km/h`): the cell is drawn in the table's font, the column always ending its cells (and its head) at its right edge so
+that the figures of every row line up.
 A column's `colour` is `Plain` (the tables' usual text), `Own` (the colour of the player's own row) or `Grey` (the grey of
 a row that cannot be used); the texts of a highlighted row are always in the own-row colour, and the head is not
 coloured.
@@ -535,11 +534,12 @@ a program built for an earlier game works, its texts being plain. The `rules::fi
 A page is shown on a list screen in the game's menu style and font (the one the Mods page uses): the page's title at
 the top right with the line "mod: <the mod's name>" under it (a page cannot pass for the game's own), then a row for
 each line of the widgets, ten rows to a screen. A page of more rows has a button, **more**, that goes on to the next
-screen of rows (the first after the last) and a "n/m" after the mod's name. A page of more than one screen also shows the
-game's **page arrows**, as its results pages do: a button with an arrow at each end and the rows on show between them
-("1-10", "11-16": the rows after the header, counted from 1) at the bottom of the screen. Left and right on a row they
-change nothing on (a line to pick, a button, an entry, an ask) turn the screens back and on, round the ends; a page of one
-screen does not turn, and a switch, a choice, a number or a slider keeps its own left and right. The highlight starts on the
+screen of rows (the first after the last) and a "n/m" after the mod's name. Left and right on a row they
+change nothing on (a line to pick, a button, an entry, an ask) turn the screens back and on as well, round the ends; a page of one
+screen does not turn, and a switch, a choice, a number or a slider keeps its own left and right. A table with its heading
+(a `Heading` widget right before it) is kept whole: when a screen's end would cut it, it starts the next screen, as a picture
+does (a table of more rows than a screen holds is cut where it must be). The **back** button and Escape both go one page back
+(the page that opened this one), and leave the pages from the first. The highlight starts on the
 first row that can be worked.
 
 | Widget | Row | Keys |
