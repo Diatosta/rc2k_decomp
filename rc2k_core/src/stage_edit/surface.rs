@@ -1,0 +1,696 @@
+//! The height of the whole surface of a set of roads, as a function of the plan.
+//!
+//! Every place of the plan has one height: a road's own surface on the road, its sidewalk and its
+//! verge (the road's profile along it, level across, as the road's cross-section lays it); the
+//! surface of the road that comes first where roads that meet lie over one another, each giving
+//! way to the other smoothly over the blend length beside it; and, on the ground, the height each
+//! road's bank would give it, averaged with weights that are everything at the edge of the road
+//! the bank hangs from and nothing where that road's ground ends. Two faces that share a corner
+//! have the one height there, so there is no crack and no step at a junction.
+//!
+//! Roads are given first to last in their order of strength: where two roads that meet lie on one
+//! place, the first one's surface is the place's. Heights are in metres above the stage's flat
+//! ground. Fords are not part of the surface (a ford's dip is the builder's, laid over it).
+
+use super::EditError;
+use super::road_line::{BANK_MIDDLE, MOST_BANK, Profile, V2, dist, side_of, sub};
+use super::road_over;
+use super::road_sections::Cross;
+
+/// The blend length a road has unless its line says otherwise, in metres.
+pub const DEFAULT_BLEND: f64 = 8.0;
+/// Two roads whose regions are this close or closer meet, in metres.
+const TOUCH: f64 = 1.0e-9;
+/// How far off an edge of a band (a verge's, a ground's end) a place still counts as on it, in metres.
+const EDGE_HAIR: f64 = 1.0e-6;
+/// A ground weight below this counts as nothing.
+const NO_WEIGHT: f64 = 1.0e-12;
+
+/// A sidewalk beside the road: the kerb's height, how far out the kerb's face leans (the sidewalk's
+/// top begins that far from the road's edge) and the sidewalk's width from the road's edge.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Walk {
+    pub kerb: f64,
+    pub run: f64,
+    pub width: f64,
+}
+
+/// The measures of a cross-section, in metres from the middle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Section {
+    /// Half the road's width.
+    pub half: f64,
+    /// Each side's sidewalk (side 0 is the positive offsets, `road_line::side_of`'s way).
+    pub walk: [Option<Walk>; 2],
+    /// Where each side's verge ends and the ground begins.
+    pub inner: [f64; 2],
+    /// The width of each side's ground.
+    pub ground: [f64; 2],
+}
+
+impl Section {
+    /// The measures of a road's cross-section at a cut, with where each side's verge ends and the
+    /// width of each side's ground.
+    pub(super) fn of(cross: &Cross, inner: [f64; 2], ground: [f64; 2]) -> Section {
+        let walk = |n: usize| {
+            let side = &cross.sides[n];
+            side.present.then(|| Walk {
+                kerb: side.kerb,
+                run: road_over::kerb_run(side.kerb, side.angle, side.width),
+                width: side.width,
+            })
+        };
+        Section {
+            half: cross.half,
+            walk: [walk(0), walk(1)],
+            inner,
+            ground,
+        }
+    }
+
+    fn mixed(a: &Section, b: &Section, t: f64) -> Section {
+        let lerp = |x: f64, y: f64| x + (y - x) * t;
+        let walk = |n: usize| match (a.walk[n], b.walk[n]) {
+            (Some(p), Some(q)) => Some(Walk {
+                kerb: lerp(p.kerb, q.kerb),
+                run: lerp(p.run, q.run),
+                width: lerp(p.width, q.width),
+            }),
+            (p, _) => p,
+        };
+        Section {
+            half: lerp(a.half, b.half),
+            walk: [walk(0), walk(1)],
+            inner: [lerp(a.inner[0], b.inner[0]), lerp(a.inner[1], b.inner[1])],
+            ground: [
+                lerp(a.ground[0], b.ground[0]),
+                lerp(a.ground[1], b.ground[1]),
+            ],
+        }
+    }
+
+    /// The height above the road's level of the hard surface (road, kerb, sidewalk, verge) at
+    /// `offset` from the middle on `side`; the shoulder's beyond the verge.
+    fn hard_up(&self, side: usize, offset: f64) -> f64 {
+        let Some(walk) = self.walk[side] else {
+            return 0.0;
+        };
+        if offset <= self.half {
+            0.0
+        } else if offset < self.half + walk.run {
+            walk.kerb * (offset - self.half) / walk.run
+        } else {
+            walk.kerb
+        }
+    }
+}
+
+/// A road of the surface.
+#[derive(Clone, Debug)]
+pub(super) struct SurfaceRoad {
+    /// The middle of the road (two places or more).
+    pub centre: Vec<V2>,
+    /// The road's height along it (above the stage's flat ground when `flat` is taken off).
+    pub profile: Profile,
+    /// The stage's flat height, in the profile's own measure.
+    pub flat: f64,
+    /// The cross-section from the way along the road it is at, ascending; between two the measures
+    /// ease straight.
+    pub sections: Vec<(f64, Section)>,
+    /// The metres beside a road it meets over which this road's surface gives way to it.
+    pub blend: f64,
+}
+
+/// A place of the plan seen from a road.
+#[derive(Clone, Copy, Debug)]
+struct Place {
+    way: f64,
+    /// The distance from the road's middle.
+    offset: f64,
+    side: usize,
+    /// The way from the middle to the place, a unit vector (the side's own at the middle).
+    out: V2,
+    centre: V2,
+}
+
+#[derive(Clone, Debug)]
+struct Laid {
+    road: SurfaceRoad,
+    along: Vec<f64>,
+    /// Whether each end lies on another road (then no ground hangs beyond it).
+    attached: [bool; 2],
+}
+
+impl Laid {
+    fn length(&self) -> f64 {
+        self.along.last().copied().unwrap_or(0.0)
+    }
+
+    fn section(&self, way: f64) -> Section {
+        let s = &self.road.sections;
+        match s.partition_point(|(w, _)| *w <= way) {
+            0 => s[0].1,
+            n if n == s.len() => s[n - 1].1,
+            n => {
+                let (a, b) = (&s[n - 1], &s[n]);
+                Section::mixed(&a.1, &b.1, (way - a.0) / (b.0 - a.0).max(1.0e-9))
+            }
+        }
+    }
+
+    fn level(&self, way: f64) -> f64 {
+        self.road.profile.at(way) - self.road.flat
+    }
+
+    fn place(&self, p: V2) -> Place {
+        let mut best = (f64::INFINITY, 0usize, 0.0f64);
+        for (k, pair) in self.road.centre.windows(2).enumerate() {
+            let d = sub(pair[1], pair[0]);
+            let l2 = d[0] * d[0] + d[1] * d[1];
+            let t = if l2 == 0.0 {
+                0.0
+            } else {
+                (((p[0] - pair[0][0]) * d[0] + (p[1] - pair[0][1]) * d[1]) / l2).clamp(0.0, 1.0)
+            };
+            let q = [pair[0][0] + d[0] * t, pair[0][1] + d[1] * t];
+            let away = dist(p, q);
+            if away < best.0 {
+                best = (away, k, t);
+            }
+        }
+        let (offset, k, t) = best;
+
+        let (a, b) = (self.road.centre[k], self.road.centre[k + 1]);
+        let seg = dist(a, b);
+        let tangent = if seg == 0.0 {
+            [1.0, 0.0]
+        } else {
+            [(b[0] - a[0]) / seg, (b[1] - a[1]) / seg]
+        };
+        let side_vec = side_of(tangent);
+        let centre = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+        let off = sub(p, centre);
+        let positive = off[0] * side_vec[0] + off[1] * side_vec[1] >= 0.0;
+        let out = if offset > 0.0 {
+            [off[0] / offset, off[1] / offset]
+        } else {
+            side_vec
+        };
+        Place {
+            way: self.along[k] + seg * t,
+            offset,
+            side: usize::from(!positive),
+            out,
+            centre,
+        }
+    }
+
+    /// The height of the road's hard surface where `place` is (the shoulder's beyond the verge).
+    fn hard_at(&self, place: &Place) -> f64 {
+        let sec = self.section(place.way);
+        let n = place.side;
+        self.level(place.way) + sec.hard_up(n, place.offset.min(sec.inner[n]))
+    }
+
+    /// How far `place` is beyond the road's hard region (nothing on it).
+    fn away(&self, place: &Place) -> f64 {
+        let sec = self.section(place.way);
+        (place.offset - sec.inner[place.side]).max(0.0)
+    }
+}
+
+/// The surface of a set of roads.
+#[derive(Clone, Debug)]
+pub(super) struct Surface {
+    roads: Vec<Laid>,
+    /// Whether two roads meet (their hard regions touch).
+    joined: Vec<Vec<bool>>,
+}
+
+fn smooth(t: f64) -> f64 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The least distance between the segments `a0 a1` and `b0 b1`.
+fn segments_apart(a0: V2, a1: V2, b0: V2, b1: V2) -> f64 {
+    let cross = |u: V2, v: V2| u[0] * v[1] - u[1] * v[0];
+    let (r, s) = (sub(a1, a0), sub(b1, b0));
+    let (den, qp) = (cross(r, s), sub(b0, a0));
+    if den != 0.0 {
+        let (t, u) = (cross(qp, s) / den, cross(qp, r) / den);
+        if (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u) {
+            return 0.0;
+        }
+    }
+    let to = |p: V2, a: V2, b: V2| {
+        let d = sub(b, a);
+        let l2 = d[0] * d[0] + d[1] * d[1];
+        let t = if l2 == 0.0 {
+            0.0
+        } else {
+            (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / l2).clamp(0.0, 1.0)
+        };
+        dist(p, [a[0] + d[0] * t, a[1] + d[1] * t])
+    };
+    to(a0, b0, b1)
+        .min(to(a1, b0, b1))
+        .min(to(b0, a0, a1))
+        .min(to(b1, a0, a1))
+}
+
+impl Surface {
+    /// The surface of `roads`, the strongest first.
+    pub(super) fn new(roads: Vec<SurfaceRoad>) -> Result<Self, EditError> {
+        let mut laid = Vec::with_capacity(roads.len());
+        for (n, road) in roads.into_iter().enumerate() {
+            if road.centre.len() < 2 || road.sections.is_empty() || road.blend <= 0.0 {
+                return Err(EditError::new(format!(
+                    "road {n} has no surface: it needs two places, a cross-section and a blend length over 0 m"
+                )));
+            }
+            let mut along = vec![0.0];
+            for pair in road.centre.windows(2) {
+                along.push(along[along.len() - 1] + dist(pair[0], pair[1]));
+            }
+            laid.push(Laid {
+                road,
+                along,
+                attached: [false; 2],
+            });
+        }
+        let reach = |l: &Laid| {
+            l.road
+                .sections
+                .iter()
+                .flat_map(|(_, s)| s.inner)
+                .fold(0.0, f64::max)
+        };
+        let n = laid.len();
+        let mut joined = vec![vec![false; n]; n];
+        for i in 0..n {
+            for j in i + 1..n {
+                let wide = reach(&laid[i]) + reach(&laid[j]);
+                let close = laid[i].road.centre.windows(2).any(|a| {
+                    laid[j]
+                        .road
+                        .centre
+                        .windows(2)
+                        .any(|b| segments_apart(a[0], a[1], b[0], b[1]) <= wide + TOUCH)
+                });
+                joined[i][j] = close;
+                joined[j][i] = close;
+            }
+        }
+        let mut surface = Self {
+            roads: laid,
+            joined,
+        };
+        for i in 0..n {
+            for end in 0..2 {
+                let at = surface.roads[i].road.centre[if end == 0 {
+                    0
+                } else {
+                    surface.roads[i].road.centre.len() - 1
+                }];
+                surface.roads[i].attached[end] = (0..n).any(|j| {
+                    j != i
+                        && surface.joined[i][j]
+                        && surface.roads[j].away(&surface.roads[j].place(at)) == 0.0
+                });
+            }
+        }
+        Ok(surface)
+    }
+
+    fn on(&self, places: &[Place]) -> Vec<usize> {
+        (0..self.roads.len())
+            .filter(|&i| self.roads[i].away(&places[i]) == 0.0)
+            .collect()
+    }
+
+    /// The height of the roads' surface at `p`, a place on a road, a verge, or beside one (where it
+    /// is the nearest road's, a rounded corner's fill).
+    pub(super) fn hard_height(&self, p: V2) -> f64 {
+        let places: Vec<Place> = self.roads.iter().map(|r| r.place(p)).collect();
+        let mut on = self.on(&places);
+        if on.is_empty() {
+            let near = (0..self.roads.len())
+                .min_by(|&a, &b| {
+                    self.roads[a]
+                        .away(&places[a])
+                        .total_cmp(&self.roads[b].away(&places[b]))
+                })
+                .unwrap_or(0);
+            on.push(near);
+        }
+        let mut up: Option<f64> = None;
+        for j in (0..self.roads.len()).rev() {
+            let share = if on.contains(&j) {
+                1.0
+            } else if let Some(&i) = on.iter().find(|&&i| self.joined[i][j]) {
+                smooth(1.0 - self.roads[j].away(&places[j]) / self.roads[i].road.blend)
+            } else {
+                continue;
+            };
+            if share <= 0.0 {
+                continue;
+            }
+            let own = self.roads[j].hard_at(&places[j]);
+            up = Some(match up {
+                None => own,
+                Some(z) => z + (own - z) * share,
+            });
+        }
+        up.unwrap_or(0.0)
+    }
+
+    /// The height of the ground at `p` (beyond every road's verge): the average of what each road
+    /// whose ground reaches it proposes, as its own bank would lie, weighted all to that road's
+    /// edge and none at the end of its ground; none where no road's ground reaches `p`.
+    pub(super) fn ground_at(&self, p: V2) -> Option<f64> {
+        let (mut sum, mut weights) = (0.0, 0.0);
+        let (mut plain, mut count) = (0.0, 0usize);
+        for road in &self.roads {
+            let place = road.place(p);
+            let sec = road.section(place.way);
+            let n = place.side;
+            let wide = sec.ground[n];
+            // (A place on a verge's edge, to a hair, is on the edge.)
+            let beyond = (place.offset - sec.inner[n]).max(0.0);
+            if wide <= 0.0 || place.offset - sec.inner[n] < -EDGE_HAIR || beyond > wide + EDGE_HAIR
+            {
+                continue;
+            }
+            let u = (beyond / wide).min(1.0);
+            let foot = [
+                place.centre[0] + place.out[0] * sec.inner[n],
+                place.centre[1] + place.out[1] * sec.inner[n],
+            ];
+            let edge = self.hard_height(foot);
+            let banked = bank(edge, u, wide);
+            plain += banked;
+            count += 1;
+            let mut weight = if u <= 0.0 {
+                f64::INFINITY
+            } else {
+                (1.0 - u) / u
+            };
+            // Where the road's end is on another road its ground counts less towards the end, so
+            // that it ends without a step beside the other road's ground.
+            for (end, attached) in road.attached.iter().enumerate() {
+                if *attached {
+                    let way = if end == 0 {
+                        place.way
+                    } else {
+                        road.length() - place.way
+                    };
+                    weight *= smooth(way / road.road.blend);
+                }
+            }
+            if weight.is_infinite() {
+                return Some(banked);
+            }
+            sum += banked * weight;
+            weights += weight;
+        }
+        if weights > NO_WEIGHT {
+            Some(sum / weights)
+        } else if count > 0 {
+            Some(plain / count as f64)
+        } else {
+            None
+        }
+    }
+
+    /// The height of the surface at `p`: the roads' where one is, else the ground's.
+    #[cfg(test)]
+    pub(super) fn height(&self, p: V2) -> f64 {
+        let places: Vec<Place> = self.roads.iter().map(|r| r.place(p)).collect();
+        if self.on(&places).is_empty() {
+            self.ground_at(p).unwrap_or(0.0)
+        } else {
+            self.hard_height(p)
+        }
+    }
+}
+
+/// The height of a bank that hangs from a verge at `edge` (above the flat ground) a share `u` of
+/// the way (0 to 1) to the end of its ground `wide` metres wide: it falls towards the flat height,
+/// by no more than `MOST_BANK` in 1, to `BANK_MIDDLE` of the fall at the middle of its width.
+pub(super) fn bank(edge: f64, u: f64, wide: f64) -> f64 {
+    let out = -edge.clamp(-MOST_BANK * wide, MOST_BANK * wide);
+    let fall = if u <= 0.5 {
+        BANK_MIDDLE * (u / 0.5)
+    } else {
+        BANK_MIDDLE + (1.0 - BANK_MIDDLE) * (u - 0.5) / 0.5
+    };
+    edge + out * fall
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::look::Look;
+    use super::super::new_stage::HEIGHT;
+    use super::super::road_line::{Road, cross_section};
+    use super::super::road_sections::{Along, RoadSection, Sides, Sidewalks};
+    use super::*;
+
+    const FLAT: f64 = HEIGHT as f64;
+    const GROUND: f64 = 30.0;
+
+    fn section(walk: bool) -> Section {
+        Section {
+            half: 4.0,
+            walk: if walk {
+                [
+                    Some(Walk {
+                        kerb: 0.15,
+                        run: 0.15,
+                        width: 2.0,
+                    }),
+                    None,
+                ]
+            } else {
+                [None, None]
+            },
+            inner: [if walk { 7.0 } else { 5.0 }, 5.0],
+            ground: [GROUND, GROUND],
+        }
+    }
+
+    fn road(centre: &[V2], knots: &[(f64, f64)], section: Section) -> SurfaceRoad {
+        SurfaceRoad {
+            centre: centre.to_vec(),
+            profile: Profile::new(knots.iter().map(|&(w, h)| (w, h + FLAT)).collect()),
+            flat: FLAT,
+            sections: vec![(0.0, section)],
+            blend: DEFAULT_BLEND,
+        }
+    }
+
+    /// A road straight from `a` to `b` at height `lift` all along.
+    fn level(a: V2, b: V2, lift: f64) -> SurfaceRoad {
+        let length = dist(a, b);
+        road(&[a, b], &[(0.0, lift), (length, lift)], section(false))
+    }
+
+    /// The most the surface rises or falls over a metre, along lines across `-size .. size`.
+    fn steepest(surface: &Surface, size: f64) -> (f64, V2) {
+        let step = 0.005;
+        let mut worst = (0.0, [0.0, 0.0]);
+        let lines = (size / 0.9) as i32;
+        for k in -lines..=lines {
+            let fixed = f64::from(k) * 0.9 + 0.13;
+            for vertical in [false, true] {
+                let at = |x: f64| if vertical { [fixed, x] } else { [x, fixed] };
+                let mut x = -size;
+                let mut before = surface.height(at(x));
+                while x < size {
+                    x += step;
+                    let h = surface.height(at(x));
+                    let slope = (h - before).abs() / step;
+                    if slope > worst.0 {
+                        worst = (slope, at(x));
+                    }
+                    before = h;
+                }
+            }
+        }
+        worst
+    }
+
+    /// No cliff: a bank is at most 2 in 1, a blend over 8 m at most as steep as 1.5 of its fall.
+    const MOST_SLOPE: f64 = 12.0;
+
+    #[test]
+    fn one_road_alone_is_the_cross_section_and_its_bank_exactly() {
+        for (walk, ground) in [(false, GROUND), (true, GROUND), (true, 3.0), (false, 2.0)] {
+            let sec = Section {
+                ground: [ground, ground],
+                ..section(walk)
+            };
+            let knots = [(0.0, 0.0), (100.0, 6.0), (200.0, -3.0)];
+            let surface =
+                Surface::new(vec![road(&[[0.0, 0.0], [200.0, 0.0]], &knots, sec)]).unwrap();
+            let mut made = RoadSection::of_road(&Road::default());
+            made.sidewalks = Sidewalks {
+                sides: if walk { Sides::Right } else { Sides::None },
+                kerb: 150,
+                kerb_angle: 100,
+                width: 2000,
+                look: Look::default(),
+                kerb_look: None,
+                left: None,
+            };
+            let along = Along::new(&Road::default(), &[(0.0, made)]);
+            let profile = &surface.roads[0].road.profile;
+            for s in [10.0, 55.5, 100.0, 147.0, 190.0] {
+                let cross = along.at(s, s);
+                let sec = Section {
+                    walk: Section::of(&cross, sec.inner, sec.ground).walk,
+                    ..sec
+                };
+                let surface = Surface::new(vec![SurfaceRoad {
+                    sections: vec![(0.0, sec)],
+                    ..surface.roads[0].road.clone()
+                }])
+                .unwrap();
+                let level = profile.at(s) - FLAT;
+                let layout =
+                    cross_section(&cross, Look::default(), sec.inner, sec.ground, level, None);
+                for pair in layout.points.windows(2) {
+                    for k in 0..=6 {
+                        let t = f64::from(k) / 6.0;
+                        let (d, up) = (
+                            pair[0].0 + (pair[1].0 - pair[0].0) * t,
+                            pair[0].1 + (pair[1].1 - pair[0].1) * t,
+                        );
+                        let got = surface.height([s, d]);
+                        assert!(
+                            (got - up).abs() < 1.0e-9,
+                            "walk {walk} ground {ground} way {s} offset {d}: {got} against {up}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    fn jump_free(roads: Vec<SurfaceRoad>, what: &str, size: f64) {
+        let (slope, at) = steepest(&Surface::new(roads).unwrap(), size);
+        assert!(
+            slope < MOST_SLOPE,
+            "{what}: a slope of {slope:.1} at {at:?}"
+        );
+    }
+
+    #[test]
+    fn a_fork_has_no_step_at_any_angle_or_height() {
+        for degrees in [5.0f64, 10.0, 20.0, 29.0] {
+            for lift in [0.0, 8.0, 20.0, -8.0, -40.0] {
+                let (sin, cos) = crate::math::portable::sin_cos(degrees.to_radians());
+                let host = level([-150.0, 0.0], [150.0, 0.0], lift);
+                // The side road runs on the host's level, then eases down to the flat ground.
+                let length = 150.0;
+                let arm = road(
+                    &[[0.0, 0.0], [cos * length, sin * length]],
+                    &[(0.0, lift), (30.0, lift), (length, lift * 0.5)],
+                    section(false),
+                );
+                jump_free(vec![host, arm], &format!("fork {degrees} at {lift}"), 40.0);
+            }
+        }
+    }
+
+    #[test]
+    fn a_crossroads_on_a_slope_a_crest_or_a_dip_has_no_step() {
+        let shapes: [(&str, Vec<(f64, f64)>); 4] = [
+            ("20 percent", vec![(0.0, -30.0), (300.0, 30.0)]),
+            ("crest", vec![(0.0, 0.0), (150.0, 8.0), (300.0, 0.0)]),
+            ("dip", vec![(0.0, 0.0), (150.0, -8.0), (300.0, 0.0)]),
+            ("flat", vec![(0.0, 0.0), (300.0, 0.0)]),
+        ];
+        for (name, knots) in shapes {
+            let host = road(&[[-150.0, 0.0], [150.0, 0.0]], &knots, section(false));
+            let at = host.profile.at(150.0) - FLAT;
+            let arm = |dir: f64| {
+                road(
+                    &[[0.0, 0.0], [0.0, dir * 150.0]],
+                    &[(0.0, at), (150.0, at * 0.2)],
+                    section(false),
+                )
+            };
+            jump_free(vec![host.clone(), arm(1.0), arm(-1.0)], name, 40.0);
+        }
+    }
+
+    #[test]
+    fn the_stronger_road_is_not_moved_by_the_one_that_meets_it() {
+        let host = level([-150.0, 0.0], [150.0, 0.0], 12.0);
+        let arm = level([0.0, 0.0], [0.0, 150.0], 0.0);
+        let alone = Surface::new(vec![host.clone()]).unwrap();
+        let both = Surface::new(vec![host, arm]).unwrap();
+        for x in [-30.0, -5.0, 0.0, 3.0, 25.0] {
+            for y in [-4.0, -1.0, 0.0, 2.0, 4.9] {
+                assert_eq!(both.height([x, y]), alone.height([x, y]));
+            }
+        }
+        // The side road gives way to the host over its blend length, from the host's edge.
+        assert_eq!(both.height([0.0, 5.0]), 12.0);
+        assert!(both.height([0.0, 5.0 + DEFAULT_BLEND / 2.0]) < 12.0);
+        assert!(both.height([0.0, 5.0 + DEFAULT_BLEND / 2.0]) > 0.0);
+        assert_eq!(both.height([0.0, 5.0 + DEFAULT_BLEND]), 0.0);
+    }
+
+    #[test]
+    fn two_roads_alongside_share_one_ground_that_meets_both_verges() {
+        // The edges are 3 m apart (the verges end at 5 m).
+        let (a, b) = (
+            level([0.0, 0.0], [200.0, 0.0], 6.0),
+            level([0.0, 13.0], [200.0, 13.0], 2.0),
+        );
+        let surface = Surface::new(vec![a.clone(), b.clone()]).unwrap();
+        assert_eq!(surface.height([100.0, 5.0]), 6.0);
+        assert_eq!(surface.height([100.0, 8.0]), 2.0);
+        let (alone_a, alone_b) = (
+            Surface::new(vec![a]).unwrap(),
+            Surface::new(vec![b]).unwrap(),
+        );
+        for k in 0..=300 {
+            let y = 5.0 + f64::from(k) * 0.01;
+            let (ha, hb) = (alone_a.height([100.0, y]), alone_b.height([100.0, y]));
+            let h = surface.height([100.0, y]);
+            assert!(
+                h >= ha.min(hb) - 1.0e-9 && h <= ha.max(hb) + 1.0e-9,
+                "{y}: {h}"
+            );
+        }
+        jump_free(
+            vec![
+                level([0.0, 0.0], [200.0, 0.0], 6.0),
+                level([0.0, 13.0], [200.0, 13.0], 2.0),
+            ],
+            "alongside",
+            30.0,
+        );
+    }
+
+    #[test]
+    fn the_ground_beyond_every_road_is_the_flat_ground() {
+        let surface = Surface::new(vec![level([0.0, 0.0], [100.0, 0.0], 10.0)]).unwrap();
+        assert_eq!(surface.height([50.0, 5.0 + GROUND + 1.0]), 0.0);
+        assert!(surface.height([50.0, 5.0 + GROUND]).abs() < 1.0e-9);
+        assert_eq!(surface.height([-200.0, 0.0]), 0.0);
+    }
+
+    #[test]
+    fn a_road_without_places_or_a_section_is_refused() {
+        let mut bad = level([0.0, 0.0], [10.0, 0.0], 0.0);
+        bad.sections.clear();
+        assert!(Surface::new(vec![bad]).is_err());
+        let mut bad = level([0.0, 0.0], [10.0, 0.0], 0.0);
+        bad.centre.truncate(1);
+        assert!(Surface::new(vec![bad]).is_err());
+    }
+}

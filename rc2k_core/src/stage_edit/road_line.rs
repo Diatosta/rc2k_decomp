@@ -39,6 +39,7 @@ use super::new_stage::{
 use super::placement;
 use super::road_blend::PictureBlend;
 use super::road_ford::{self, Dip, FordPlan, MOST_LIFT, WET_FROM};
+use super::road_fork_ground;
 use super::road_height;
 use super::road_hub;
 use super::road_junction::{self, Plan};
@@ -122,9 +123,9 @@ const MAP_ANCHOR_EVERY: usize = 16;
 /// run): about 63 degrees, still ground to the car (a face counts as ground while its normal points
 /// up by 0.3 or more). The ground of a road up to twice the skirt's width above or below the flat
 /// ground reaches the flat height at its edge; past that it ends in the air at the steepest bank.
-const MOST_BANK: f64 = 2.0;
+pub(super) const MOST_BANK: f64 = 2.0;
 /// Of the way from the verge's height to the skirt's edge's, the share the ground's middle point has.
-const BANK_MIDDLE: f64 = 0.35;
+pub(super) const BANK_MIDDLE: f64 = 0.35;
 /// The most the road may leave a straight chord between two cuts at a crest or a dip, in metres.
 const MOST_SAG: f64 = 0.05;
 /// The most the road under a ford may be off the water's level, as a share of the ford's depth.
@@ -1388,8 +1389,8 @@ pub fn worked(line: &Line) -> Option<Worked> {
 /// The points of a cut across the road, from the one side's outer edge to the other's, as the
 /// distance along the cross-section (positive to the right of the way) and the height above the
 /// stage's flat ground, with the look of each band between two and which band is the road.
-struct Layout {
-    points: Vec<(f64, f64)>,
+pub(super) struct Layout {
+    pub(super) points: Vec<(f64, f64)>,
     looks: Vec<(Look, Band)>,
     road_band: usize,
     /// For each band, whether a face of it is wet where the road is under water (the road, the
@@ -1412,7 +1413,7 @@ struct WaterEdge {
 /// What the ground of a cut has of a ford: the road has fords, so every cut has a point where the
 /// bank's top is.
 #[derive(Clone, Copy, Debug)]
-struct BankCut {
+pub(super) struct BankCut {
     /// The width of the bank each side (positive side first), in metres.
     run: [f64; 2],
     /// The road's height without the ford's dip, above the stage's flat ground: the ground beside
@@ -1429,7 +1430,7 @@ struct BankCut {
 /// verge and ground begin from that height. In a road that has fords `bank` says where the bank's top
 /// is, a point more of the ground each side that is on the ground's own line (the ground is laid from
 /// the road's height without the dip) except in a ford, where it is lifted to the water.
-fn cross_section(
+pub(super) fn cross_section(
     cross: &Cross,
     ground_look: Look,
     inner: [f64; 2],
@@ -3419,13 +3420,14 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
             }
         }
     }
-    let resolved = road_junction::resolve(
+    let mut resolved = road_junction::resolve(
         &laid,
         &hosts,
         roads,
         junctions.patches.len(),
         junctions.claimed,
     )?;
+    road_fork_ground::lay_on_surface(&mut resolved, &junctions.forks, &preps, &rivals.feet)?;
     let (centre, profile, road, along) = (
         &preps[main].centre,
         &preps[main].profile,
