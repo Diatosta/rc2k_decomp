@@ -128,6 +128,23 @@ pub enum Widget {
     /// Picks how the page's rows are laid on the screen (at most one to a page); it shows nothing
     /// itself and is no row.
     Layout(PageLayout),
+    /// A choice among pictures: the chosen item's picture is laid over `rows` rows of the page
+    /// (as a `Picture` is) and its caption is on the caption button at the foot of the screen with
+    /// the arrows while the row is the one chosen; the left and right keys (and Enter) step to
+    /// the item before and after, round the ends, and tell the program the item's place.
+    Carousel {
+        token: u32,
+        items: Vec<CarouselItem>,
+        selected: u32,
+        rows: u8,
+    },
+}
+
+/// An item of a carousel: the words on the caption button and the picture shown.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CarouselItem {
+    pub caption: String,
+    pub source: PictureSource,
 }
 
 /// How a page's rows are laid out on the screen.
@@ -207,10 +224,44 @@ pub enum PictureSource {
     Stage { place: u32, country: bool },
 }
 
-/// The fewest and most rows a picture covers, and the most pictures a page holds.
+impl PictureSource {
+    /// Adds the source to a record: its kind, then what names the picture.
+    fn write(&self, out: &mut Out) {
+        match self {
+            PictureSource::Own(file) => {
+                out.u8(0).text(file);
+            }
+            PictureSource::Slide { car, number } => {
+                out.u8(1).u8(*car).u8(*number);
+            }
+            PictureSource::Stage { place, country } => {
+                out.u8(2).u32(*place).bool(*country);
+            }
+        }
+    }
+
+    fn read(f: &mut Fields<'_>) -> Option<PictureSource> {
+        Some(match f.u8()? {
+            0 => PictureSource::Own(String::from(f.text()?)),
+            1 => PictureSource::Slide {
+                car: f.u8()?,
+                number: f.u8()?,
+            },
+            2 => PictureSource::Stage {
+                place: f.u32()?,
+                country: f.bool()?,
+            },
+            _ => return None,
+        })
+    }
+}
+
+/// The fewest and most rows a picture covers, and the most pictures a page holds (a carousel
+/// counts as one), and the most items a carousel has.
 pub const MIN_PICTURE_ROWS: u8 = 2;
 pub const MAX_PICTURE_ROWS: u8 = 8;
 pub const MAX_PICTURES: usize = 2;
+pub const MAX_CAROUSEL_ITEMS: usize = 12;
 
 /// The three letters the file names of each car's slideshow pictures begin with, by car.
 const SLIDE_CARS: [&str; 24] = [
@@ -397,6 +448,7 @@ impl Widget {
             Widget::Picture { .. } => tag::OUT_WIDGET_PICTURE,
             Widget::Backdrop(_) => tag::OUT_WIDGET_BACKDROP,
             Widget::Layout(_) => tag::OUT_WIDGET_LAYOUT,
+            Widget::Carousel { .. } => tag::OUT_WIDGET_CAROUSEL,
         }
     }
 
@@ -531,18 +583,21 @@ impl Widget {
                 out.u32(*token).text(label).text(question);
             }
             Widget::Picture { source, rows } => {
-                match source {
-                    PictureSource::Own(file) => {
-                        out.u8(0).text(file);
-                    }
-                    PictureSource::Slide { car, number } => {
-                        out.u8(1).u8(*car).u8(*number);
-                    }
-                    PictureSource::Stage { place, country } => {
-                        out.u8(2).u32(*place).bool(*country);
-                    }
-                }
+                source.write(out);
                 out.u8(*rows);
+            }
+            Widget::Carousel {
+                token,
+                items,
+                selected,
+                rows,
+            } => {
+                out.u32(*token).count(items.len());
+                for item in items {
+                    out.text(&item.caption);
+                    item.source.write(out);
+                }
+                out.u32(*selected).u8(*rows);
             }
         }
     }
@@ -651,21 +706,24 @@ impl Widget {
                 label: String::from(f.text()?),
                 question: String::from(f.text()?),
             },
-            tag::OUT_WIDGET_PICTURE => {
-                let source = match f.u8()? {
-                    0 => PictureSource::Own(String::from(f.text()?)),
-                    1 => PictureSource::Slide {
-                        car: f.u8()?,
-                        number: f.u8()?,
-                    },
-                    2 => PictureSource::Stage {
-                        place: f.u32()?,
-                        country: f.bool()?,
-                    },
-                    _ => return None,
-                };
-                Widget::Picture {
-                    source,
+            tag::OUT_WIDGET_PICTURE => Widget::Picture {
+                source: PictureSource::read(f)?,
+                rows: f.u8()?,
+            },
+            tag::OUT_WIDGET_CAROUSEL => {
+                let token = f.u32()?;
+                let n = usize::from(f.u16()?);
+                let mut items = Vec::new();
+                for _ in 0..n {
+                    items.push(CarouselItem {
+                        caption: String::from(f.text()?),
+                        source: PictureSource::read(f)?,
+                    });
+                }
+                Widget::Carousel {
+                    token,
+                    items,
+                    selected: f.u32()?,
                     rows: f.u8()?,
                 }
             }
@@ -847,6 +905,21 @@ pub(crate) mod tests {
             Widget::Divider,
             Widget::Backdrop(Backdrop::Frame),
             Widget::Layout(PageLayout::Columns),
+            Widget::Carousel {
+                token: 12,
+                items: vec![
+                    CarouselItem {
+                        caption: "Own".into(),
+                        source: PictureSource::Own("programs/a.png".into()),
+                    },
+                    CarouselItem {
+                        caption: "Slide".into(),
+                        source: PictureSource::Slide { car: 3, number: 2 },
+                    },
+                ],
+                selected: 1,
+                rows: 4,
+            },
             Widget::Ask {
                 token: 11,
                 label: "Reset".into(),

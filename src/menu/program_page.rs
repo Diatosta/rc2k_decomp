@@ -184,7 +184,7 @@ fn placed_pictures(open: &Open) -> Vec<super::page_pictures::Placed> {
         .iter()
         .enumerate()
         .filter_map(|(slot, row)| match &row.look {
-            rc2k_core::programs::interface::page_rows::Look::Picture { source, rows } => {
+            rc2k_core::programs::interface::page_rows::Look::Picture { source, rows, .. } => {
                 Some(super::page_pictures::Placed {
                     source: source.clone(),
                     slot,
@@ -242,7 +242,15 @@ fn rebuild(o: Owners<'static>, open: &mut Open) -> bool {
     };
     // A picture the page names is read now: one that cannot be stops the program with the reason.
     for widget in &page.widgets {
-        if let rc2k_program::page::Widget::Picture { source, .. } = widget
+        // A carousel's chosen item's picture is the one laid.
+        let source = match widget {
+            rc2k_program::page::Widget::Picture { source, .. } => Some(source),
+            rc2k_program::page::Widget::Carousel {
+                items, selected, ..
+            } => items.get(*selected as usize).map(|item| &item.source),
+            _ => None,
+        };
+        if let Some(source) = source
             && let Err(why) = super::page_pictures::read(&open.mod_id, source)
         {
             log(&format!("{}: {why}", open.mod_id));

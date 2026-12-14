@@ -128,8 +128,14 @@ pub enum Look {
     Gauge { percent: u8 },
     /// Cells in columns; the head row of a table or one of its rows.
     Cells(Cells),
-    /// The first of the `rows` rows a picture lies over (the rest are blank lines).
-    Picture { source: PictureSource, rows: u8 },
+    /// The first of the `rows` rows a picture lies over (the rest are blank lines). A carousel's
+    /// first row has the caption of its chosen item, which the screen puts on the caption button
+    /// while the row is the one chosen.
+    Picture {
+        source: PictureSource,
+        rows: u8,
+        caption: Option<String>,
+    },
 }
 
 /// A table line's cells and how they are set in the columns.
@@ -413,12 +419,46 @@ fn widget_rows(widgets: &[Widget], room: i32, width: &dyn Fn(&str) -> i32) -> Ve
                             Look::Picture {
                                 source: source.clone(),
                                 rows: *count,
+                                caption: None,
                             }
                         } else {
                             Look::Plain
                         },
                         ..told("", "")
                     });
+                }
+            }
+            Widget::Carousel {
+                token,
+                items,
+                selected,
+                rows: count,
+            } => {
+                // The chosen item's picture over the rows; the first row is the one the keys work.
+                let Some(shown) = items.get(*selected as usize) else {
+                    continue;
+                };
+                for at in 0..*count {
+                    let mut row = Row {
+                        look: if at == 0 {
+                            Look::Picture {
+                                source: shown.source.clone(),
+                                rows: *count,
+                                caption: Some(shown.caption.clone()),
+                            }
+                        } else {
+                            Look::Plain
+                        },
+                        ..told("", "")
+                    };
+                    if at == 0 {
+                        row.act = Act::Choice {
+                            token: *token,
+                            options: items.len() as u32,
+                            selected: *selected,
+                        };
+                    }
+                    rows.push(row);
                 }
             }
             Widget::Ask {
@@ -794,6 +834,35 @@ mod tests {
                 .all(|r| r.look == Look::Plain && r.is_static())
         );
         assert_eq!(rows[4].left, "a");
+    }
+
+    #[test]
+    fn a_carousel_is_its_chosen_pictures_rows_the_first_stepped_by_the_keys() {
+        use rc2k_program::page::CarouselItem;
+        let item = |caption: &str, car| CarouselItem {
+            caption: caption.into(),
+            source: PictureSource::Slide { car, number: 1 },
+        };
+        let page = page(vec![Widget::Carousel {
+            token: 7,
+            items: vec![item("A", 1), item("B", 2), item("C", 3)],
+            selected: 2,
+            rows: 3,
+        }]);
+        let rows = rows(&page, 40, &chars);
+        assert_eq!(rows.len(), 3);
+        assert_eq!(
+            rows[0].look,
+            Look::Picture {
+                source: PictureSource::Slide { car: 3, number: 1 },
+                rows: 3,
+                caption: Some("C".into()),
+            }
+        );
+        assert!(rows[1..].iter().all(Row::is_static));
+        // The keys step round the ends and tell the program the item's place.
+        assert_eq!(rows[0].step(true), Some((7, PageValue::Index(0))));
+        assert_eq!(rows[0].step(false), Some((7, PageValue::Index(1))));
     }
 
     #[test]

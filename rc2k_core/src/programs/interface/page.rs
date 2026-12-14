@@ -10,10 +10,10 @@ use rc2k_program::limits::{
     MAX_PAGE_TEXT_BYTES, MAX_PAGE_WIDGETS,
 };
 use rc2k_program::page::{
-    Column, ColumnKind, FIGURE_CHARS, MAX_CAR_NUMBER, MAX_COLUMN_WEIGHT, MAX_ENTRY_CHARS,
-    MAX_FIGURES, MAX_FLAG, MAX_NUMBER_DECIMALS, MAX_PICTURE_ROWS, MAX_PICTURES, MAX_SLIDE_CAR,
-    MAX_SLIDE_NUMBER, MAX_TABLE_COLUMNS, MIN_PICTURE_ROWS, Page, PageLayout, PictureSource,
-    TableRow, Widget, split_figures,
+    Column, ColumnKind, FIGURE_CHARS, MAX_CAR_NUMBER, MAX_CAROUSEL_ITEMS, MAX_COLUMN_WEIGHT,
+    MAX_ENTRY_CHARS, MAX_FIGURES, MAX_FLAG, MAX_NUMBER_DECIMALS, MAX_PICTURE_ROWS, MAX_PICTURES,
+    MAX_SLIDE_CAR, MAX_SLIDE_NUMBER, MAX_TABLE_COLUMNS, MIN_PICTURE_ROWS, Page, PageLayout,
+    PictureSource, TableRow, Widget, split_figures,
 };
 use rc2k_program::tags::interface as tag;
 use std::collections::HashSet;
@@ -67,7 +67,7 @@ pub fn decode_page(bytes: &[u8]) -> Result<Page, Refusal> {
     check_layout(&widgets)?;
     let pictures = widgets
         .iter()
-        .filter(|w| matches!(w, Widget::Picture { .. }))
+        .filter(|w| matches!(w, Widget::Picture { .. } | Widget::Carousel { .. }))
         .count();
     if pictures > MAX_PICTURES {
         return Err(Refusal::new(format!(
@@ -88,6 +88,7 @@ fn check_states(widgets: &[Widget]) -> Result<(), Refusal> {
             | Widget::Slider { token, .. }
             | Widget::Entry { token, .. }
             | Widget::Ask { token, .. }
+            | Widget::Carousel { token, .. }
             | Widget::Button { token, .. } => {
                 known.insert(*token);
             }
@@ -120,7 +121,9 @@ fn check_layout(widgets: &[Widget]) -> Result<(), Refusal> {
         Widget::Layout(layout) => Some(*layout),
         _ => None,
     });
-    let has_picture = widgets.iter().any(|w| matches!(w, Widget::Picture { .. }));
+    let has_picture = widgets
+        .iter()
+        .any(|w| matches!(w, Widget::Picture { .. } | Widget::Carousel { .. }));
     match layout {
         Some(layout) if layout != PageLayout::List && has_picture => Err(Refusal::new(
             "has a picture on a page whose layout is not the list's".to_owned(),
@@ -271,6 +274,35 @@ fn check_widget(
                 )));
             }
             check_picture(source)?;
+        }
+        Widget::Carousel {
+            token: t,
+            items,
+            selected,
+            rows,
+        } => {
+            token(*t)?;
+            if items.is_empty() || items.len() > MAX_CAROUSEL_ITEMS {
+                return Err(Refusal::new(format!(
+                    "has a carousel of {} items, not 1 to {MAX_CAROUSEL_ITEMS}",
+                    items.len()
+                )));
+            }
+            if (*selected as usize) >= items.len() {
+                return Err(Refusal::new(format!(
+                    "has a carousel with item {selected} chosen of {}",
+                    items.len()
+                )));
+            }
+            if !(MIN_PICTURE_ROWS..=MAX_PICTURE_ROWS).contains(rows) {
+                return Err(Refusal::new(format!(
+                    "has a carousel over {rows} rows ({MIN_PICTURE_ROWS} to {MAX_PICTURE_ROWS})"
+                )));
+            }
+            for item in items {
+                budget.label("carousel caption", &item.caption, false)?;
+                check_picture(&item.source)?;
+            }
         }
         Widget::Backdrop(_) => {
             if once.backdrops > 0 {
@@ -559,6 +591,43 @@ mod tests {
         let on = |layout| page(vec![Widget::Layout(layout), picture.clone()]);
         assert!(decode_page(&bytes(&on(PageLayout::Columns))).is_err());
         assert!(decode_page(&bytes(&on(PageLayout::List))).is_ok());
+    }
+
+    #[test]
+    fn a_carousel_has_items_one_chosen_and_picture_rows() {
+        use rc2k_program::page::CarouselItem;
+        let item = |file: &str| CarouselItem {
+            caption: "Item".into(),
+            source: PictureSource::Own(format!("programs/{file}.png")),
+        };
+        let carousel = |items: Vec<CarouselItem>, selected, rows| Widget::Carousel {
+            token: 1,
+            items,
+            selected,
+            rows,
+        };
+        let ok = |w: Widget| decode_page(&bytes(&page(vec![w]))).is_ok();
+        assert!(ok(carousel(vec![item("a"), item("b")], 1, 4)));
+        assert!(!ok(carousel(vec![], 0, 4)));
+        assert!(!ok(carousel(vec![item("a")], 1, 4)));
+        assert!(!ok(carousel(vec![item("a")], 0, 1)));
+        assert!(!ok(carousel(
+            (0..13).map(|n| item(&n.to_string())).collect(),
+            0,
+            4
+        )));
+        // A picture outside programs/ is refused as a picture's is.
+        let outside = CarouselItem {
+            caption: "x".into(),
+            source: PictureSource::Own("other/a.png".into()),
+        };
+        assert!(!ok(carousel(vec![outside], 0, 4)));
+        // It counts as a picture: a layout other than the list's refuses it.
+        let columns = page(vec![
+            Widget::Layout(PageLayout::Columns),
+            carousel(vec![item("a")], 0, 4),
+        ]);
+        assert!(decode_page(&bytes(&columns)).is_err());
     }
 
     #[test]

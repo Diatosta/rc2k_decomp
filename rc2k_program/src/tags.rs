@@ -201,6 +201,8 @@ pub mod interface {
     pub const OUT_WIDGET_BACKDROP: u16 = 0x02AB;
     /// Picks the page's layout (a record of one byte, the layout).
     pub const OUT_WIDGET_LAYOUT: u16 = 0x02AC;
+    /// A choice among pictures with captions (a record of a token, the items, the chosen one and the rows).
+    pub const OUT_WIDGET_CAROUSEL: u16 = 0x02AD;
 
     /// Output of `hud.frame`: a draw command each, in the order they are drawn.
     pub const OUT_DRAW_ANCHOR: u16 = 0x0290;
@@ -265,6 +267,7 @@ pub mod interface {
         OUT_WIDGET_DIVIDER,
         OUT_WIDGET_BACKDROP,
         OUT_WIDGET_LAYOUT,
+        OUT_WIDGET_CAROUSEL,
     ];
     pub const DRAW_TAGS: &[u16] = &[
         OUT_DRAW_ANCHOR,

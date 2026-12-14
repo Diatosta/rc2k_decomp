@@ -6,7 +6,7 @@ use rc2k_program::event::Event;
 use rc2k_program::guest::Failure;
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, Order, Place, Visibility};
 use rc2k_program::page::{
-    Backdrop, Column, ColumnColour, ColumnKind, ListItem, Page, PageBuildIn, PageEventIn, PageLayout, PageValue, PictureSource,
+    Backdrop, CarouselItem, Column, ColumnColour, ColumnKind, ListItem, Page, PageBuildIn, PageEventIn, PageLayout, PageValue, PictureSource,
     TableRow, Widget,
 };
 use rc2k_program::registration::{InitOut, Param, Registration};
@@ -20,6 +20,7 @@ const PICTURES_PAGE: u32 = 2;
 const STAGES_PAGE: u32 = 3;
 const RESULTS_PAGE: u32 = 4;
 const COLUMNS_PAGE: u32 = 5;
+const CAROUSEL_PAGE: u32 = 6;
 const ENTRY_KEY: &str = "gallery";
 
 const TOGGLE: u32 = 1;
@@ -33,6 +34,8 @@ const STAGES: u32 = 8;
 const SLIDER: u32 = 50;
 const RESULTS: u32 = 9;
 const COLUMNS: u32 = 10;
+const CAROUSEL_PAGE_BUTTON: u32 = 11;
+const CAROUSEL: u32 = 12;
 const LIST: u32 = 20;
 const TABLE: u32 = 100;
 
@@ -42,6 +45,7 @@ thread_local! {
     static LAPS: Cell<i32> = const { Cell::new(3) };
     static DRIVER: RefCell<String> = const { RefCell::new(String::new()) };
     static PICKED: Cell<u32> = const { Cell::new(0) };
+    static SHOWN: Cell<u32> = const { Cell::new(0) };
 }
 
 fn blocked(what: &str, e: impl std::fmt::Debug) -> Failure {
@@ -198,6 +202,10 @@ fn page() -> Page {
             Widget::Button {
                 token: COLUMNS,
                 label: "text:columns".to_owned(),
+            },
+            Widget::Button {
+                token: CAROUSEL_PAGE_BUTTON,
+                label: "text:carousel".to_owned(),
             },
             Widget::State {
                 token: TOGGLE,
@@ -362,6 +370,36 @@ fn columns_page() -> Page {
     }
 }
 
+/// The sixth page: a carousel of pictures with its caption on the caption button.
+fn carousel_page() -> Page {
+    let item = |caption: &str, source| CarouselItem {
+        caption: caption.to_owned(),
+        source,
+    };
+    Page {
+        title: "text:carousel".to_owned(),
+        widgets: vec![
+            Widget::Backdrop(Backdrop::Panel),
+            Widget::Carousel {
+                token: CAROUSEL,
+                items: vec![
+                    item("The gallery", PictureSource::Own("programs/gallery.png".to_owned())),
+                    item("A car", PictureSource::Slide { car: 11, number: 1 }),
+                    item(
+                        "A stage",
+                        PictureSource::Stage {
+                            place: 41,
+                            country: true,
+                        },
+                    ),
+                ],
+                selected: SHOWN.get(),
+                rows: 8,
+            },
+        ],
+    }
+}
+
 fn build(input: &[u8]) -> Result<Vec<u8>, Failure> {
     let asked = PageBuildIn::parse(input)
         .ok_or_else(|| Failure("the page.build input does not read".into()))?;
@@ -371,6 +409,7 @@ fn build(input: &[u8]) -> Result<Vec<u8>, Failure> {
         STAGES_PAGE => stages_page(),
         RESULTS_PAGE => results_page(),
         COLUMNS_PAGE => columns_page(),
+        CAROUSEL_PAGE => carousel_page(),
         _ => page(),
     };
     shown
@@ -408,6 +447,12 @@ fn event(input: &[u8]) -> Result<Vec<u8>, Failure> {
                 .block()
                 .map_err(|e| blocked("the action does not fit a block", e));
         }
+        (CAROUSEL_PAGE_BUTTON, PageValue::None) => {
+            return Action::OpenPage(CAROUSEL_PAGE)
+                .block()
+                .map_err(|e| blocked("the action does not fit a block", e));
+        }
+        (CAROUSEL, PageValue::Index(n)) => SHOWN.set(n),
         (token, _) if token > LIST => PICKED.set(token),
         _ => {}
     }

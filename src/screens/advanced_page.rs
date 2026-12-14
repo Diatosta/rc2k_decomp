@@ -596,7 +596,8 @@ fn draw_program_page(
         .read()
         .item
         .saturating_sub(crate::menu::advanced_items::FIRST_ROW_ITEM) as usize;
-    let notes = match view.rows.get(chosen).map(|row| row.shown.help.as_str()) {
+    let chosen_row = view.rows.get(chosen);
+    let notes = match chosen_row.map(|row| row.shown.help.as_str()) {
         Some(help) if !help.is_empty() => vec![crate::files::ansi_bytes(help)],
         _ => vec![own(id::PAGE_HELP)],
     };
@@ -606,9 +607,17 @@ fn draw_program_page(
         .frame
         .get()
         .wrapping_sub(o.menus.play.champ_view.read().key_clock.last_key_time);
-    // The page arrows' caption, "11-20", with its width.
-    let arrows = view.range.as_ref().map(|range| {
-        let bytes = crate::files::ansi_bytes(range);
+    // The caption button: the chosen carousel's item, else the page arrows' "11-20", with its
+    // width.
+    let caption = match chosen_row.map(|row| &row.look) {
+        Some(rc2k_core::programs::interface::page_rows::Look::Picture {
+            caption: Some(caption),
+            ..
+        }) => Some(caption),
+        _ => view.range.as_ref(),
+    };
+    let arrows = caption.map(|text| {
+        let bytes = crate::files::ansi_bytes(text);
         let width = crate::text::measure_text::text_width(
             crate::gfx::typefaces::fonts::MEASURE,
             &bytes,

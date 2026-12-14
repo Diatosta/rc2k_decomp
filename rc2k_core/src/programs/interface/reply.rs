@@ -78,6 +78,11 @@ pub fn resolve_texts(
                             each(option)?;
                         }
                     }
+                    Widget::Carousel { items, .. } => {
+                        for item in items {
+                            each(&mut item.caption)?;
+                        }
+                    }
                     Widget::Toggle { label, .. }
                     | Widget::Number { label, .. }
                     | Widget::Slider { label, .. }
