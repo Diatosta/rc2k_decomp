@@ -23,6 +23,9 @@
 //! "SKIN"  (optional) pictures put in places of the settings' picture lists that the stage leaves empty
 //!         (the pictures its added objects are drawn with): a u32 count and for each the kind the
 //!         place is of (u32, as `SKIN_KINDS`) and the picture's number (u32)
+//! "FPIC"  (optional) the faces that carry picture corners of their own: a u32 count and for each the
+//!         face's number in the course (u32, rising, a drawn face) and its four corners' picture
+//!         coordinates (u, v as u32 each, corner by corner: see `FacePicture`)
 //! "AIDS"  (optional) the ids (`mod/name`) of the models and pictures mods add that the entries above name:
 //!         a u32 count and for each a byte length and the id's bytes. An entry of "OBJS" (its kind),
 //!         "SKIN" (its picture) or "PICS" names one by `ASSET_FLAG` or its place in this list. The
@@ -33,9 +36,10 @@
 //! the face; the byte it uses is one that none of the game's drawn faces uses. A course whose
 //! textures fit a byte is kept in the plain format, which this container never replaces.
 
-use super::faces::{BYTE_TEXTURES, MOST_TEXTURES};
+use super::faces::{BYTE_TEXTURES, FACE_BYTES, MOST_FACES, MOST_TEXTURES};
 use crate::Invalid;
 use crate::mods::added::Assets;
+use crate::stage_edit::image::{HEADER, RECORD, is_drawn_kind};
 
 /// The container's first four bytes.
 pub const MAGIC: [u8; 4] = *b"RC2X";
@@ -52,6 +56,8 @@ const TRAITS: [u8; 4] = *b"TANI";
 /// The object slots' tag, and the skins' tag.
 const OBJECTS: [u8; 4] = *b"OBJS";
 const SKINS: [u8; 4] = *b"SKIN";
+/// The faces' own picture corners' tag.
+const FACE_PICTURES: [u8; 4] = *b"FPIC";
 /// The added assets' ids' tag.
 const ASSET_IDS: [u8; 4] = *b"AIDS";
 /// An entry's value with this bit set names an added asset: its place in `Extras::asset_ids` is in the
@@ -85,6 +91,27 @@ pub const MOST_OBJECT_KIND: u32 = 9999;
 pub const SKIN_KINDS: [std::ops::Range<u16>; 3] = [0..0x34, 0x40..0x70, 0x80..0x88];
 /// The most object slots and skins a container may carry.
 pub const MOST_OBJECT_ENTRIES: usize = 256;
+/// The bytes of a face's entry in the `FPIC` section: its number and its eight coordinates.
+const FACE_PICTURE_BYTES: usize = 4 + 8 * 4;
+/// The coordinate of a picture's far edge: one whole page of the picture's texture (a texel is
+/// `PAGE / 256`), as the polygon drawer takes coordinates. A coordinate is a whole number of
+/// 2^-24 pages, so a window is told to a 65536th of a texel, and the coordinates run to 255
+/// pages, enough for a picture repeated that many times across one face.
+pub const PAGE: u32 = 1 << 24;
+
+/// A face's own picture corners: where each of its four corners lies on its picture, as (u, v) in
+/// 2^-24 pages (`PAGE` is one whole page), corner by corner in the face's own order (corner 0 to 3,
+/// as the face record lists them). A face without them is laid by its texture's record, its
+/// order and the texture's place.
+pub type PictureCorners = [[u32; 2]; 4];
+
+/// A face that carries its own picture corners instead of its texture's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FacePicture {
+    /// The face's number in the course.
+    pub face: u32,
+    pub corners: PictureCorners,
+}
 
 /// How a texture past 255 is drawn: its tint, and its animation (the textures it shows in turn).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -118,6 +145,10 @@ pub struct Extras {
     pub object_slots: Vec<(u8, u32)>,
     /// Pictures (kind, picture) put into places of the stage's picture lists that it leaves empty.
     pub skins: Vec<(u16, u32)>,
+    /// The faces with picture corners of their own, by face number, rising. These are the file's
+    /// numbers: an editor keeps them with its faces (`CourseImage::pictures`) and turns them into
+    /// these when it writes the course.
+    pub face_pictures: Vec<FacePicture>,
     /// The ids of added assets the slots' kinds, the skins' pictures and the pictures name by
     /// `ASSET_FLAG` and their place here (instead of a game number: see `named` and `resolved`).
     pub asset_ids: Vec<String>,
@@ -135,6 +166,7 @@ impl Extras {
             && self.pictures.is_empty()
             && self.object_slots.is_empty()
             && self.skins.is_empty()
+            && self.face_pictures.is_empty()
     }
 
     /// Whether `value` names an id of this list.
@@ -231,6 +263,7 @@ impl Extras {
             .collect();
         kept.object_slots.clone_from(&self.object_slots);
         kept.skins.clone_from(&self.skins);
+        kept.face_pictures.clone_from(&self.face_pictures);
         kept.asset_ids.clone_from(&self.asset_ids);
         kept
     }
@@ -295,6 +328,16 @@ impl Extras {
             if self.skins[..n].iter().any(|&(k, _)| k == kind) {
                 return Some("a skin for one kind twice");
             }
+        }
+        if self.face_pictures.len() > MOST_FACES as usize {
+            return Some("more faces with picture corners than a course can have");
+        }
+        if self
+            .face_pictures
+            .windows(2)
+            .any(|w| w[0].face >= w[1].face)
+        {
+            return Some("faces with picture corners not in rising order of face number");
         }
         if self.asset_ids.len() > MOST_ASSET_IDS
             || self
@@ -365,6 +408,7 @@ struct Sections<'a> {
     traits: Option<&'a [u8]>,
     objects: Option<&'a [u8]>,
     skins: Option<&'a [u8]>,
+    face_pictures: Option<&'a [u8]>,
     ids: Option<&'a [u8]>,
 }
 
@@ -393,6 +437,7 @@ fn sections(file: &[u8]) -> Result<Sections<'_>, Invalid> {
             TRAITS => &mut found.traits,
             OBJECTS => &mut found.objects,
             SKINS => &mut found.skins,
+            FACE_PICTURES => &mut found.face_pictures,
             ASSET_IDS => &mut found.ids,
             _ => {
                 return Err(Invalid(
@@ -549,6 +594,27 @@ pub fn split(file: &[u8]) -> Result<Parts<'_>, Invalid> {
             })
             .collect();
     }
+    if let Some(body) = found.face_pictures {
+        let what = "the extended course's face pictures do not fill their section";
+        let (n, rest) = entries(body, FACE_PICTURE_BYTES, what)?;
+        if n > MOST_FACES as usize {
+            return Err(Invalid("an extended course with too many face pictures"));
+        }
+        extras.face_pictures = rest
+            .as_chunks::<FACE_PICTURE_BYTES>()
+            .0
+            .iter()
+            .map(|c| FacePicture {
+                face: dword(c, 0).unwrap_or(u32::MAX),
+                corners: std::array::from_fn(|k| {
+                    [
+                        dword(c, 4 + 8 * k).unwrap_or(0),
+                        dword(c, 8 + 8 * k).unwrap_or(0),
+                    ]
+                }),
+            })
+            .collect();
+    }
     if let Some(body) = found.ids {
         let what = "the extended course's asset ids do not fill their section";
         let n = dword(body, 0).ok_or(Invalid(what))? as usize;
@@ -571,11 +637,37 @@ pub fn split(file: &[u8]) -> Result<Parts<'_>, Invalid> {
     if let Some(why) = extras.problem() {
         return Err(Invalid(why));
     }
+    check_face_pictures(course, &extras.face_pictures)?;
     Ok(Parts {
         course,
         extras,
         extended: true,
     })
+}
+
+/// Refused: a face with picture corners that the course has no drawn face of that number for.
+fn check_face_pictures(course: &[u8], pictures: &[FacePicture]) -> Result<(), Invalid> {
+    let Some(last) = pictures.last() else {
+        return Ok(());
+    };
+    let wrong = Invalid("a face with picture corners that is not a drawn face of the course");
+    let records = dword(course, 4).ok_or(wrong)? as usize;
+    let faces = dword(course, 8).ok_or(wrong)?;
+    let faces_at = records
+        .checked_mul(RECORD)
+        .and_then(|n| n.checked_add(HEADER))
+        .ok_or(wrong)?;
+    if last.face >= faces {
+        return Err(wrong);
+    }
+    for picture in pictures {
+        let at = faces_at + picture.face as usize * FACE_BYTES;
+        let kind = *course.get(at).ok_or(wrong)?;
+        if !is_drawn_kind(kind) {
+            return Err(wrong);
+        }
+    }
+    Ok(())
 }
 
 fn section(file: &mut Vec<u8>, tag: &[u8; 4], body: &[u8]) {
@@ -665,6 +757,18 @@ pub fn join(course: &[u8], extras: &Extras) -> Result<Vec<u8>, Invalid> {
             skins.extend_from_slice(&picture.to_le_bytes());
         }
         body.push((SKINS, skins));
+    }
+    if !extras.face_pictures.is_empty() {
+        check_face_pictures(course, &extras.face_pictures)?;
+        let mut pictures = (extras.face_pictures.len() as u32).to_le_bytes().to_vec();
+        for picture in &extras.face_pictures {
+            pictures.extend_from_slice(&picture.face.to_le_bytes());
+            for [u, v] in picture.corners {
+                pictures.extend_from_slice(&u.to_le_bytes());
+                pictures.extend_from_slice(&v.to_le_bytes());
+            }
+        }
+        body.push((FACE_PICTURES, pictures));
     }
     if !extras.asset_ids.is_empty() {
         let mut ids = (extras.asset_ids.len() as u32).to_le_bytes().to_vec();

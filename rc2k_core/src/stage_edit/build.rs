@@ -453,6 +453,7 @@ mod tests {
     #[test]
     fn a_walls_end_caps_and_fins_do_not_change_its_foot_line() {
         let mut image = CourseImage {
+            pictures: Default::default(),
             header: [0; super::super::image::HEADER],
             points: Vec::new(),
             faces: Vec::new(),
@@ -484,6 +485,7 @@ mod tests {
     #[test]
     fn a_long_leg_at_a_right_angle_is_a_wall_not_a_cap() {
         let mut image = CourseImage {
+            pictures: Default::default(),
             header: [0; super::super::image::HEADER],
             points: Vec::new(),
             faces: Vec::new(),
@@ -575,6 +577,7 @@ mod tests {
     fn two_quads() -> (CourseImage, [u32; 2]) {
         let at = |x: i32, z: i32| [x * UNIT, 10 * UNIT, -z * UNIT];
         let mut image = CourseImage {
+            pictures: Default::default(),
             header: [0; super::super::image::HEADER],
             points: vec![at(0, 0), at(8, 0), at(0, 8), at(8, 8), at(16, 0), at(16, 8)],
             faces: Vec::new(),

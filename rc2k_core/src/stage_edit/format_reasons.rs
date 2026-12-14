@@ -29,6 +29,8 @@ pub enum Cause {
     TextureAnimated,
     /// A carried texture has a tint. `numbers`: them.
     TextureTinted,
+    /// Faces carry picture corners of their own. `faces`: those faces.
+    FacePicture,
     /// The stage sets slots of its table of objects. `numbers`: the slots.
     ObjectSlot,
     /// The stage puts pictures in places of its picture lists. `numbers`: the kinds they are for.
@@ -64,6 +66,11 @@ impl Reason {
             Cause::TextureOwnPicture => format!("{n} texture{s} of a picture of the stage's own"),
             Cause::TextureAnimated => format!("{n} animated texture{s}"),
             Cause::TextureTinted => format!("{n} tinted texture{s}"),
+            Cause::FacePicture => {
+                let n = self.faces.len();
+                let s = if n == 1 { "" } else { "s" };
+                format!("{n} face{s} with picture corners of their own")
+            }
             Cause::ObjectSlot => format!("{n} object slot{s} set by the stage"),
             Cause::Skin => format!("{n} picture{s} put in the picture lists"),
         }
@@ -82,6 +89,9 @@ impl Reason {
             Cause::TextureOwnPicture => "use a picture of the game",
             Cause::TextureAnimated => "use textures that do not animate",
             Cause::TextureTinted => "use textures without a tint",
+            Cause::FacePicture => {
+                "take the faces' own picture corners away (they then lay their texture's picture as its record says)"
+            }
             Cause::ObjectSlot => "put the objects back to the stage's own slots",
             Cause::Skin => "take the added objects' pictures out",
         }
@@ -95,7 +105,10 @@ type Has = fn(&ExtraTexture) -> bool;
 /// extras are `extras` needs the extended format: it is the only way to carry textures from 256 on
 /// and the tables of objects and pictures.
 pub fn needs_extended(used: usize, extras: &Extras) -> bool {
-    used > BYTE_TEXTURES || !extras.object_slots.is_empty() || !extras.skins.is_empty()
+    used > BYTE_TEXTURES
+        || !extras.object_slots.is_empty()
+        || !extras.skins.is_empty()
+        || !extras.face_pictures.is_empty()
 }
 
 /// Why the course of `image` (the faces `keep` is true of; `named`: one more than the highest
@@ -121,7 +134,18 @@ pub fn of(
         .max()
         .unwrap_or(0)
         .max(named);
-    if !needs_extended(used, extras) {
+    let with_pictures: Vec<u32> = image
+        .pictures
+        .keys()
+        .copied()
+        .filter(|&n| {
+            image
+                .faces
+                .get(n as usize)
+                .is_some_and(|f| keep(n as usize, f) && is_drawn(f))
+        })
+        .collect();
+    if !needs_extended(used, extras) && with_pictures.is_empty() {
         return Vec::new();
     }
     let mut reasons = Vec::new();
@@ -200,6 +224,13 @@ pub fn of(
             cause,
             faces,
             numbers,
+        });
+    }
+    if !with_pictures.is_empty() {
+        reasons.push(Reason {
+            cause: Cause::FacePicture,
+            faces: with_pictures,
+            numbers: Vec::new(),
         });
     }
     if !extras.object_slots.is_empty() {

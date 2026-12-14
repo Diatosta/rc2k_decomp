@@ -787,6 +787,7 @@ mod tests {
     /// tiles of row `road` the road's.
     fn field(road: i32, height: f64) -> CourseImage {
         let mut image = CourseImage {
+            pictures: Default::default(),
             header: [0; HEADER],
             points: Vec::new(),
             faces: Vec::new(),

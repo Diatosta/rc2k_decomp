@@ -305,6 +305,7 @@ mod tests {
     /// Two ground quads side by side that do not meet, and two upright quads (walls) end to end.
     fn course() -> CourseImage {
         let mut image = CourseImage {
+            pictures: Default::default(),
             header: [0; HEADER],
             points: Vec::new(),
             faces: Vec::new(),
@@ -417,6 +418,7 @@ mod tests {
     /// faces 3 .. 5, points 8 .. 11) and one below each bottom edge (6 .. 8, points 12 .. 15).
     fn strip() -> CourseImage {
         let mut image = CourseImage {
+            pictures: Default::default(),
             header: [0; HEADER],
             points: Vec::new(),
             faces: Vec::new(),

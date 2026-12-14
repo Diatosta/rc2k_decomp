@@ -323,6 +323,7 @@ mod tests {
     fn two_quads() -> CourseImage {
         let at = |x: i32, z: i32| [x * UNIT, 10 * UNIT, -z * UNIT];
         let mut image = CourseImage {
+            pictures: Default::default(),
             header: [0; HEADER],
             points: vec![at(0, 0), at(8, 0), at(0, 8), at(8, 8), at(16, 0), at(16, 8)],
             faces: Vec::new(),

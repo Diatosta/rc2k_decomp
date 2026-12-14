@@ -56,6 +56,7 @@ pub(super) fn load_prefs(race: &Race) -> Result<(), Refused> {
     let mut stored = course.stage_prefs.borrow_mut();
     stored.set_from_le_bytes(prefs.bytes())?;
     stored.extra_traits = extras.textures.iter().map(|t| t.traits).collect();
+    stored.face_pictures = extras.face_pictures;
     Ok(())
 }
 

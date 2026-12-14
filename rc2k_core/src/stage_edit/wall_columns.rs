@@ -237,6 +237,7 @@ mod tests {
     /// right, bottom left, bottom right as the wall is walked along +x).
     fn wall(pieces: usize, cell: impl Fn(usize, usize) -> (u16, u8)) -> CourseImage {
         let mut image = CourseImage {
+            pictures: Default::default(),
             header: [0; HEADER],
             points: Vec::new(),
             faces: Vec::new(),

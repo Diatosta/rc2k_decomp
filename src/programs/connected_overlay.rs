@@ -70,6 +70,7 @@ fn sources(_: &str) -> Result<Arc<Sources>, String> {
 /// A stage of quads in a row, each with points of its own.
 fn course() -> CourseImage {
     let mut image = CourseImage {
+        pictures: Default::default(),
         header: [0; HEADER],
         points: Vec::new(),
         faces: Vec::new(),
