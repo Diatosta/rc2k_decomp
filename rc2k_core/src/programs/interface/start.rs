@@ -120,7 +120,7 @@ pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceS
                     alike.join(", ")
                 ));
             }
-            cars[n] = Some(Choice::Name(car.record.name.clone()));
+            cars[n] = Some(Choice::Name(plain_letters(&car.record.name)));
         }
         if !player.setup.is_empty() {
             return Err("a car's set-up is not applied yet".into());
@@ -178,6 +178,32 @@ pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceS
     ))
 }
 
+/// `name` with its accented Latin-1 letters as the plain letters the race's car list spells them
+/// with ("Mégane" is "Megane" there), since a choice by name compares only ASCII letters and digits.
+fn plain_letters(name: &str) -> String {
+    name.chars()
+        .map(|c| match c {
+            'à'..='å' => 'a',
+            'À'..='Å' => 'A',
+            'ç' => 'c',
+            'Ç' => 'C',
+            'è'..='ë' => 'e',
+            'È'..='Ë' => 'E',
+            'ì'..='ï' => 'i',
+            'Ì'..='Ï' => 'I',
+            'ñ' => 'n',
+            'Ñ' => 'N',
+            'ò'..='ö' | 'ø' => 'o',
+            'Ò'..='Ö' | 'Ø' => 'O',
+            'ù'..='ü' => 'u',
+            'Ù'..='Ü' => 'U',
+            'ý' | 'ÿ' => 'y',
+            'Ý' => 'Y',
+            other => other,
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -233,6 +259,13 @@ mod tests {
 
     fn id_of_car(registry: &Registry, n: usize) -> String {
         registry.cars()[n].id.clone()
+    }
+
+    #[test]
+    fn a_name_with_accents_is_asked_by_its_plain_letters() {
+        assert_eq!(plain_letters("Renault Mégane (A7)"), "Renault Megane (A7)");
+        assert_eq!(plain_letters("Citroën Saxo"), "Citroen Saxo");
+        assert_eq!(plain_letters("Ford Puma"), "Ford Puma");
     }
 
     #[test]

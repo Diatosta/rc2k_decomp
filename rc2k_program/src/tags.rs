@@ -293,6 +293,10 @@ pub mod query {
     pub const ANSWER_MENU_STATE: u16 = 0x0306;
     pub const ANSWER_TEXT_WIDTH: u16 = 0x0307;
     pub const ANSWER_SERVICE_TABLE: u16 = 0x0308;
+    pub const ANSWER_MOD: u16 = 0x0309;
+    pub const ANSWER_RECORD: u16 = 0x030A;
+    pub const ANSWER_STANDING: u16 = 0x030B;
+    pub const ANSWER_RANKING: u16 = 0x030C;
 
     /// The answers of the editor's topics (`editor::query`): a header, then one record per item.
     pub const ANSWER_EDITOR_HEADER: u16 = 0x0320;
@@ -420,6 +424,10 @@ mod tests {
             ANSWER_MENU_STATE,
             ANSWER_TEXT_WIDTH,
             ANSWER_SERVICE_TABLE,
+            ANSWER_MOD,
+            ANSWER_RECORD,
+            ANSWER_STANDING,
+            ANSWER_RANKING,
             ANSWER_EDITOR_HEADER,
             ANSWER_EDITOR_INFO,
             ANSWER_EDITOR_FACE,

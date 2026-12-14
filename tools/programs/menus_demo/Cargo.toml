@@ -1,0 +1,22 @@
+[package]
+name = "menus_demo"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# A sample mod: the game's menus rebuilt as program pages, from the game's own data (queries),
+# to see beside the vanilla screens. Build it with `build.sh`.
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+rc2k_program = { path = "../../../rc2k_program", features = ["guest"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+
+# Not a member of the game's workspace.
+[workspace]

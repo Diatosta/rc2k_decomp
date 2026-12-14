@@ -1,0 +1,11 @@
+id = "menus_demo"
+name = "Menus demo"
+version = "1.0.0"
+author = "Sample"
+description = "The game's menus rebuilt as pages of a mod, from the game's own data. Pick Menus in the rally modes menu."
+game = ">= 0.1"
+
+[[programs]]
+file = "programs/menus_demo.wasm"
+api = 1
+kind = "interface"
