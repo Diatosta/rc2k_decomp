@@ -415,6 +415,10 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
         }
         ItemFn::Nothing => Ok(()),
         ItemFn::GoBack => {
+            // A page of a mod's pages goes one page back, as Escape does; any other screen leaves.
+            if crate::menu::advanced_items::escape_goes_back(o)? {
+                return Ok(());
+            }
             go_back::go_back(menus);
             Ok(())
         }

@@ -237,6 +237,17 @@ fn fact(label: &str, value: &str) -> Widget {
     }
 }
 
+/// The name of the car chosen (the first of the game's list until one is), as the game's car pages
+/// name it.
+fn car_name() -> Result<String, Failure> {
+    let chosen = chosen_car()?;
+    let cars = records(Topic::Cars, &QueryArgs::default(), CarRecord::read)?;
+    Ok(cars
+        .into_iter()
+        .find(|c| c.id == chosen)
+        .map_or(chosen, |c| c.name))
+}
+
 /// A car id's number for a `Car` cell: the id's place in the cars' list.
 fn car_numbers() -> Vec<String> {
     records(Topic::Cars, &QueryArgs::default(), CarRecord::read)
@@ -320,13 +331,7 @@ fn rally_page() -> Result<Page, Failure> {
         .map(|r| r.length_m)
         .sum();
     let first = rally.stages.first().map_or(0, |s| s.place);
-    let car = CAR.with_borrow(|c| {
-        if c.is_empty() {
-            "the first of the list".to_owned()
-        } else {
-            c.clone()
-        }
-    });
+    let car = car_name()?;
     Ok(Page {
         title: rally.name.clone(),
         widgets: vec![
@@ -394,13 +399,7 @@ fn stage_page() -> Result<Page, Failure> {
         .ok_or_else(|| Failure("the chosen stage is not there".into()))?
         .place;
     let record = stages.iter().find(|r| r.place == place);
-    let car = CAR.with_borrow(|c| {
-        if c.is_empty() {
-            "the first of the list".to_owned()
-        } else {
-            c.clone()
-        }
-    });
+    let car = car_name()?;
     Ok(Page {
         title: record.map_or_else(|| "Stage".to_owned(), |r| r.name.clone()),
         widgets: vec![
@@ -570,7 +569,7 @@ fn results_page() -> Page {
         columns: vec![
             column("", 1, false, ColumnKind::Text),
             column("", 1, false, ColumnKind::Flag),
-            column("Driver", 4, false, ColumnKind::Text),
+            column("Driver", 6, false, ColumnKind::Text),
             column("", 2, false, ColumnKind::Car),
             column("Stage", 3, true, ColumnKind::Figures),
             column("Rally", 3, true, ColumnKind::Figures),
@@ -846,6 +845,8 @@ fn service_page() -> Page {
             fact("Time available", &format!("{} s", s.available)),
             fact("Time used", &format!("{} s", s.used)),
             button(ROW + RESULTS, "Stage results"),
+            // On every screen, so the way on to the race is always there.
+            button(SERVICE_DONE, "Leave the service"),
             Widget::Divider,
         ];
         for (n, name) in PARTS.iter().enumerate() {
@@ -863,7 +864,6 @@ fn service_page() -> Page {
                 ));
             }
         }
-        widgets.push(button(SERVICE_DONE, "Leave the service"));
         Page {
             title: "Service area".to_owned(),
             widgets,
@@ -905,7 +905,8 @@ fn picker() -> Result<CarPicker, Failure> {
     Ok(CarPicker {
         token: RACE_TOKEN,
         title: "Menus demo".to_owned(),
-        start: String::new(),
+        // The ring starts at the car chosen (the first when none is).
+        start: CAR.with_borrow(String::clone),
         offers: cars
             .into_iter()
             .take(64)
