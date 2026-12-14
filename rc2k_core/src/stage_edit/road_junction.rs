@@ -7376,28 +7376,19 @@ mod tests {
     }
 
     #[test]
-    fn a_roads_kerb_radius_rounds_its_junction_corners_from_sharp_to_large() {
-        for degrees in [90.0, 30.0] {
-            let mut widths = Vec::new();
-            for radius in [0, 3000, 12_000, 20_000, 30_000, 40_000] {
+    fn a_roads_kerb_radius_rounds_its_junction_corners_from_sharp_to_very_large() {
+        for degrees in [90.0, 60.0, 30.0, 15.0] {
+            for radius in [
+                0, 3000, 6000, 12_000, 20_000, 30_000, 40_000, 50_000, 60_000,
+            ] {
                 let what = format!("{degrees} degrees, kerb radius {radius}");
-                match stage(&road_set_roads(degrees, radius, 8000)) {
-                    Ok(built) => {
-                        assert_eq!(course_problem(&built.image.pack()), None, "{what}");
-                        let found = all_overlaps(&built);
-                        assert!(found.is_empty(), "{what}: overlaps {found:?}");
-                        assert_eq!(cracks(&built, Band::Road), 0, "{what}");
-                        widths.push((radius, built.image.faces.len()));
-                    }
-                    Err(e) => {
-                        // A radius whose corner needs a face over 30 m is refused, naming the radius.
-                        assert!(radius >= 12_000, "{what}: {}", e.0);
-                        assert!(e.0.contains("kerb radius"), "{what}: {}", e.0);
-                    }
-                }
+                let built = stage(&road_set_roads(degrees, radius, 8000))
+                    .unwrap_or_else(|e| panic!("{what}: {}", e.0));
+                assert_eq!(course_problem(&built.image.pack()), None, "{what}");
+                let found = all_overlaps(&built);
+                assert!(found.is_empty(), "{what}: overlaps {found:?}");
+                assert_eq!(cracks(&built, Band::Road), 0, "{what}");
             }
-            assert!(widths.iter().any(|w| w.0 == 0), "a sharp corner is built");
-            assert!(widths.iter().any(|w| w.0 == 3000), "the default is built");
         }
     }
 
