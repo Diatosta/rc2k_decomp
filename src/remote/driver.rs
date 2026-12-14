@@ -793,6 +793,11 @@ fn run(o: &Owners<'static>, line: &str) {
             crate::net::health::stop_sends_for(ms);
             "ok".to_string()
         }),
+        // The next race message with a limited field sent with an impossible value there.
+        ("netbad", []) => {
+            crate::net::health::send_bad_next();
+            Some("ok".to_string())
+        }
         // The Network tab's figures as one line a player (for the checks of two copies).
         ("nethealth", []) => Some(crate::net::health::with(|h| h.summary().join(" | "))),
         // The stage editor's list of stages opened, from whatever menu is up (a key then chooses),

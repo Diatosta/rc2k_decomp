@@ -7,7 +7,7 @@
 use crate::net::owner::Net;
 use rc2k_core::net::health::{Counted, Health, PLAYERS, Trip};
 use rc2k_core::net::message::Payload;
-use rc2k_core::net::race::Kind;
+use rc2k_core::net::race::{Kind, Limit};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
@@ -86,8 +86,8 @@ pub fn sent(kind: Counted) {
 }
 
 /// A message of the player in `place` was refused as no car could hold it.
-pub fn refused(place: u32) {
-    with(|h| h.refused(place as usize, now_ms()));
+pub fn refused(place: u32, kind: Kind, field: usize, limit: Limit, value: u32) {
+    with(|h| h.refused(place as usize, (kind, field, limit, value), now_ms()));
 }
 
 /// A position message of the player in `place` met the car `off` units from its place.
@@ -153,4 +153,43 @@ pub fn stop_sends_for(ms: u64) {
 /// Whether the switch holds the race messages back now.
 pub fn sends_stopped() -> bool {
     now_ms() < SENDS_STOPPED_UNTIL.load(Ordering::Relaxed)
+}
+
+/// Whether the debug switch asked for the next race message with a limited field to carry a value
+/// no car could hold.
+#[cfg(any(debug_ui, feature = "remote"))]
+static SEND_BAD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Asks for the next message that has a limited field to carry an impossible value there (the
+/// Network tab's check of the refusals on the other machines).
+#[cfg(any(debug_ui, feature = "remote"))]
+pub fn send_bad_next() {
+    SEND_BAD.store(true, Ordering::Relaxed);
+    crate::program_log::log("net: debug switch: the next race message carries an impossible value");
+}
+
+/// `payload` with its first limited field spoilt when the switch is set (once).
+pub fn spoilt(payload: Payload) -> Payload {
+    #[cfg(any(debug_ui, feature = "remote"))]
+    if let Payload::Fields {
+        kind,
+        mut values,
+        trailing,
+    } = payload.clone()
+        && let Some(n) = crate::net::send_inputs::fields(kind)
+            .iter()
+            .position(|&(_, limit)| limit != Limit::Free)
+        && SEND_BAD.swap(false, Ordering::Relaxed)
+    {
+        values[n] = 0x7FC0_0000;
+        crate::program_log::log(&format!(
+            "net: debug switch: a {kind:?} message sent with field {n} spoilt"
+        ));
+        return Payload::Fields {
+            kind,
+            values,
+            trailing,
+        };
+    }
+    payload
 }
