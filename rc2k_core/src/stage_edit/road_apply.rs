@@ -10,6 +10,7 @@
 use super::EditError;
 use super::edits::EditList;
 use super::image::{CourseImage, UNIT};
+use super::junction_patch::PictureRecords;
 use super::line_sidecar::{self, Sidecar};
 use super::lines::{Line, RoadMade, Spec};
 use super::lines_tie::retie;
@@ -250,19 +251,21 @@ pub struct Inputs {
     pub was: Option<Vec<(Line, Road)>>,
     /// The posts of the gates (`road_gates`), for the roads whose main road has them.
     pub gates: Option<GateKit>,
+    /// The pictures of the stage's textures, which junctions laid as patches show parts of.
+    pub pictures: PictureRecords,
 }
 
 impl Inputs {
     /// The stage the roads `now` build, with the gates the main road asks for.
     pub fn build_now(&self, work: &RoadWork) -> Result<Built, EditError> {
-        build_gated(&self.now, self.gates.as_ref(), work)
+        build_gated(&self.now, self.gates.as_ref(), &self.pictures, work)
     }
 
     /// The stage the roads as they were made last time build (`None` when the main road was not
     /// made by a road line).
     pub fn build_was(&self, work: &RoadWork) -> Option<Result<Built, EditError>> {
         let was = self.was.as_ref()?;
-        Some(build_gated(was, self.gates.as_ref(), work))
+        Some(build_gated(was, self.gates.as_ref(), &self.pictures, work))
     }
 }
 
@@ -271,10 +274,11 @@ impl Inputs {
 fn build_gated(
     roads: &[(Line, Road)],
     kit: Option<&GateKit>,
+    pictures: &PictureRecords,
     work: &RoadWork,
 ) -> Result<Built, EditError> {
     let refs: Vec<(&Line, Road)> = roads.iter().map(|(l, r)| (l, *r)).collect();
-    let mut built = road_line::build_stage_with(&refs, work)?;
+    let mut built = road_line::build_stage_pictured(&refs, work, pictures)?;
     if let (Some(kit), Some((_, main))) = (kit, roads.iter().find(|(_, r)| r.main))
         && main.gates
     {
@@ -302,6 +306,7 @@ pub struct Plan {
     road: Road,
     new_ground: Look,
     gates: Option<GateKit>,
+    pictures: PictureRecords,
     /// What the last Apply laid is kept with the stage: it need not be built again.
     has_laid: bool,
 }
@@ -313,6 +318,7 @@ impl Plan {
             now: self.now.clone(),
             was: (self.was_main.is_some() && !self.has_laid).then(|| self.was.clone()),
             gates: self.gates.clone(),
+            pictures: self.pictures.clone(),
         }
     }
 }
@@ -362,6 +368,7 @@ pub fn plan(
         new_ground,
         has_laid,
         gates,
+        pictures: textures.picture_records(),
     })
 }
 

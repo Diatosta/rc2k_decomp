@@ -96,7 +96,22 @@ fn surface_of(roads: &[usize], preps: &[Prep], feet: &[Footprint]) -> Result<Sur
             let mut centre = Vec::new();
             let mut sections: Vec<(f64, Section)> = Vec::new();
             let mut last = f64::NEG_INFINITY;
-            for i in 0..foot.along.len() {
+            // The surface counts the ways from the first place of the middle: it begins at the
+            // road's start (the main road's cuts begin before it, with its run-up).
+            let start = foot.along.partition_point(|&w| w < -SAME_CUT);
+            if foot.along.get(start).is_some_and(|&w| w > SAME_CUT) {
+                centre.push(preps[k].centre.at(0.0));
+                sections.push((
+                    0.0,
+                    Section::of(
+                        &foot.cross[start],
+                        foot.inner[start],
+                        foot.cross[start].ground,
+                    ),
+                ));
+                last = 0.0;
+            }
+            for i in start..foot.along.len() {
                 if foot.along[i] - last < SAME_CUT {
                     continue;
                 }

@@ -1875,6 +1875,8 @@ impl Hub {
             water_faces: Vec::new(),
             warnings: Vec::new(),
             stations: Vec::new(),
+            face_cut: Vec::new(),
+            shape: Vec::new(),
         })
     }
 }

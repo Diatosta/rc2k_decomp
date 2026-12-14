@@ -2077,6 +2077,24 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
                 "Apply stands the game's own posts each side of the road at the start line, at every split and at the finish line, as its stages have them. They are the road line's: Apply puts them again where the timed places are; one you move or take away stays as you left it.",
             );
         }
+        // How the stage's junctions are built is the main road's setting.
+        let mut patch = road.junctions == road_line::JunctionBuild::Patch;
+        if ui.checkbox("Patch junctions (new builder)##roadpatch", &mut patch) {
+            let junctions = if patch {
+                road_line::JunctionBuild::Patch
+            } else {
+                road_line::JunctionBuild::Hubs
+            };
+            edit(editor, |l, _| {
+                l.spec = Spec::Road(Road { junctions, ..road });
+            });
+        }
+        if ui.is_item_hovered() {
+            super::hint::tip(
+                ui,
+                "Lays every junction of the stage with the patch builder: where roads meet, the road that comes first (the main road, then a road that goes on through, then the older line) keeps its faces whole, the others are cut to what is left of them and every corner has one height, so there is no crack or step at any angle. The pictures of the cut faces run on through the junction. Corners are sharp for now (the kerb radius waits for the rounded corners), square corners and a ford in a junction are not laid yet. Off: hubs and claims, as before.",
+            );
+        }
     }
 }
 

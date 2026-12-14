@@ -26,6 +26,7 @@ pub mod height_fix;
 pub mod image;
 pub mod inset;
 pub mod item_tabs;
+pub mod junction_patch;
 pub mod junction_place;
 pub mod light;
 pub mod light_shaft;

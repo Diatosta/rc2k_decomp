@@ -124,6 +124,20 @@ impl Footprint {
     }
 }
 
+impl Footprint {
+    /// The numbers of the stretches between cuts whose middle is within `reach` of `p`, in order.
+    pub fn stretches_near(&self, p: V2, reach: f64) -> Vec<usize> {
+        let mut found: Vec<usize> = self.squares.near(p, reach).collect();
+        found.sort_unstable();
+        found
+    }
+
+    /// How far the verge's and the ground's far edges reach from the middle, at most.
+    pub fn reach(&self) -> f64 {
+        self.reach
+    }
+}
+
 /// The middle of the stretch cut `i` is in (as `road_line` has it).
 use super::road_line::stretch_middle;
 
