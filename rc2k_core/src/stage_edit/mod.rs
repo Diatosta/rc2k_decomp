@@ -68,6 +68,7 @@ pub mod pick;
 pub mod picture;
 pub mod place;
 pub mod placement;
+pub mod plan_map;
 pub mod preset_list;
 pub mod rally_draft;
 pub mod raster;
