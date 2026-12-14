@@ -34,12 +34,22 @@ fn road(main: bool) -> Road {
 
 /// The section of a road 9 m of road and 9 m of verge wide, no sidewalks.
 fn wide_section() -> RoadSection {
+    section_of(9000)
+}
+
+/// The section of a road of the stage's usual width (4 m of road and 4 m of verge).
+fn usual_section() -> RoadSection {
+    section_of(4000)
+}
+
+/// A section of a road `half` millimetres of road and as much of verge wide.
+fn section_of(half: i32) -> RoadSection {
     RoadSection {
         run: Default::default(),
         road: look(4, 161),
         verge: look(6, 39),
-        half_width: 9000,
-        verge_width: 9000,
+        half_width: half,
+        verge_width: half,
         sidewalks: Sidewalks::default(),
         ground_right: DEFAULT_GROUND,
         ground_left: DEFAULT_GROUND,
@@ -109,6 +119,10 @@ pub fn lines() -> Vec<Line> {
         main_points.push(p);
     }
     main_points[0].section = Some(wide_section());
+    // (and of the usual width from x = 150 on: a small bridge is made across a road under 24 m wide)
+    if let Some(p) = main_points.iter_mut().find(|p| p.x == 150_000) {
+        p.section = Some(usual_section());
+    }
     out.push(line(1, true, main_points));
     let mut id = 2;
     let mut wide: Vec<u32> = Vec::new();
@@ -140,25 +154,33 @@ pub fn lines() -> Vec<Line> {
         vec![point(0.0, 0.0), point(200.0 * b.cos(), 200.0 * b.sin())],
     );
     wide.push(arm);
-    // 6. A secondary road along the main road, 3 m off its middle.
-    add(false, vec![point(180.0, 3.0), point(280.0, 3.0)]);
-    // 7. A road crossing the main road and a parallel road 30 m off: two junctions of the crossing
-    // road that overlap along it.
+    // 6. A secondary road along another, 3 m off its middle (far from the others: a road's strip
+    // goes on past its ends, and a stream bridged across it would meet it).
+    add(false, vec![point(-300.0, 1100.0), point(-100.0, 1100.0)]);
+    add(false, vec![point(-250.0, 1103.0), point(-150.0, 1103.0)]);
+    // 7. A road crossing two roads 30 m apart: its two junctions overlap along it.
     add(
         false,
         vec![
-            point(340.0, 30.0),
-            point(400.0, 30.0),
-            point(480.0, 30.0),
-            point(560.0, 30.0),
+            point(300.0, 900.0),
+            point(500.0, 900.0),
+            point(700.0, 900.0),
         ],
     );
     add(
         false,
         vec![
-            point(400.0, -100.0),
-            point(400.0, -20.0),
-            point(400.0, 100.0),
+            point(300.0, 930.0),
+            point(500.0, 930.0),
+            point(700.0, 930.0),
+        ],
+    );
+    add(
+        false,
+        vec![
+            point(500.0, 850.0),
+            point(500.0, 880.0),
+            point(500.0, 980.0),
         ],
     );
     // 8. A side road slantwise to the main road's bump: a host bending too sharply in height.
@@ -247,10 +269,10 @@ pub fn lines() -> Vec<Line> {
         }),
     );
     stream.points = vec![
-        point(632.0, 150.0),
         point(632.0, 30.0),
+        point(632.0, 12.0),
+        point(632.0, -12.0),
         point(632.0, -30.0),
-        point(632.0, -150.0),
     ];
     out.push(stream);
     for l in out.iter_mut().filter(|l| wide.contains(&l.id)) {

@@ -179,9 +179,13 @@ pub(in crate::editor) fn reapply(editor: &mut Editor) {
     }
     let ids = std::mem::take(&mut editor.reapply_lines);
     let before = editor.message.clone();
+    // The warnings of the road build stay, with those of each line built again after it.
+    let mut warned = std::mem::take(&mut editor.build_warnings);
     for &id in &ids {
         apply(editor, id);
+        warned.append(&mut editor.build_warnings);
     }
+    editor.build_warnings = warned;
     if editor.refusal.is_none() {
         editor.message = format!("{before} ({} line(s) built again)", ids.len());
     }
