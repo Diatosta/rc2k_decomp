@@ -7249,6 +7249,54 @@ mod tests {
         }
     }
 
+    fn owner_1214_roads() -> Vec<(Line, Road)> {
+        let text = include_str!("testdata/owner_track_1214_lines.toml");
+        let list = crate::stage_edit::edits::EditList::parse(text).unwrap();
+        list.lines
+            .iter()
+            .filter_map(|l| match &l.spec {
+                Spec::Road(r) => Some((l.clone(), *r)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The owner's track of 2026-12-14: a side road forks off a sunken main road, and the ground
+    /// between the two (the gore) was two banks that each climbed to the flat ground, a ridge a
+    /// few metres over both roads. The ground of the gore is now one bank between the verges.
+    #[test]
+    fn the_ground_of_a_fork_between_sunken_roads_is_no_ridge_over_them() {
+        let b = stage(&owner_1214_roads()).unwrap();
+        let near = |m: &[f64; 3]| (m[0] + 252.0).powi(2) + (m[2] - 525.0).powi(2) < 16.0 * 16.0;
+        let mut road_top = f64::NEG_INFINITY;
+        let mut ground_top = f64::NEG_INFINITY;
+        for (n, f) in b.image.faces.iter().enumerate() {
+            if !is_drawn(f) {
+                continue;
+            }
+            for p in b.image.corners(f) {
+                let m = metres(p);
+                if !near(&m) {
+                    continue;
+                }
+                let gore = (-262.0..=-242.0).contains(&m[0]) && (522.0..=530.0).contains(&m[2]);
+                if b.bands[n] == Band::Ground {
+                    if gore {
+                        ground_top = ground_top.max(m[1]);
+                    }
+                } else {
+                    road_top = road_top.max(m[1]);
+                }
+            }
+        }
+        assert!(road_top.is_finite() && ground_top.is_finite());
+        // (The flat ground of the stage is 10 m there, the roads 5.6 to 7.3 m.)
+        assert!(
+            ground_top <= road_top + 1.0,
+            "the ground rises to {ground_top:.2} m, the roads reach {road_top:.2} m"
+        );
+    }
+
     /// The owner's line 5 with its sidewalks `walk` mm wide and its third point `extra` metres
     /// further along from the second.
     fn owner_1213_with(walk: i32, extra: f64) -> Vec<(Line, Road)> {

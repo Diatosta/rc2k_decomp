@@ -9,7 +9,7 @@ use super::gaps;
 use super::image::{CourseImage, is_drawn};
 use super::image::{Point, UNIT};
 use super::new_stage::HEIGHT;
-use super::road_junction::{Fork, Resolved, warned};
+use super::road_junction::{Fork, HubPlan, Resolved, warned};
 use super::road_line::{Band, Prep, fixed_point};
 use super::road_rivals::Footprint;
 use super::surface::{DEFAULT_BLEND, Section, Surface, SurfaceRoad};
@@ -119,18 +119,27 @@ fn surface_of(roads: &[usize], preps: &[Prep], feet: &[Footprint]) -> Result<Sur
     Surface::new(made)
 }
 
-/// Puts the corners that only ground faces have, near a road of a fork, on the surface of the
-/// roads that forks are between.
+/// Puts the corners that only ground faces have, near a road of a fork or a hub, on the surface of
+/// the roads that the forks and hubs are between: the ground between two roads that meet is one
+/// bank, not two that each climb to the flat ground and make a ridge between them.
 pub(super) fn lay_on_surface(
     resolved: &mut Resolved,
     forks: &[Fork],
+    hubs: &[HubPlan],
     preps: &[Prep],
     feet: &[Footprint],
 ) -> Result<(), EditError> {
-    if forks.is_empty() {
+    let mut roads: Vec<usize> = forks
+        .iter()
+        .flat_map(|f| [f.host, f.arm])
+        .chain(
+            hubs.iter()
+                .flat_map(|h| h.refs.iter().map(|&(road, _)| road)),
+        )
+        .collect();
+    if roads.is_empty() {
         return Ok(());
     }
-    let mut roads: Vec<usize> = forks.iter().flat_map(|f| [f.host, f.arm]).collect();
     roads.sort_unstable();
     roads.dedup();
     let surface = surface_of(&roads, preps, feet)?;

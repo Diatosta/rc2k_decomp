@@ -3484,7 +3484,13 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
         junctions.patches.len(),
         junctions.claimed,
     )?;
-    road_fork_ground::lay_on_surface(&mut resolved, &junctions.forks, &preps, &rivals.feet)?;
+    road_fork_ground::lay_on_surface(
+        &mut resolved,
+        &junctions.forks,
+        &junctions.hubs,
+        &preps,
+        &rivals.feet,
+    )?;
     let (centre, profile, road, along) = (
         &preps[main].centre,
         &preps[main].profile,
