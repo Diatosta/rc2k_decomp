@@ -58,6 +58,59 @@ pub(super) const LEAST_HUB_ANGLE: f64 = 30.0;
 /// The longest a face of the hub may be across, in metres (a face of the game's stages is as small
 /// as the cell the car's face is found from).
 const MOST_FACE_SPAN: f64 = 30.0;
+/// The most splits into fans a face goes through (each at least halves it).
+const MOST_SPLITS: usize = 10;
+
+/// The outline of a face with every edge longer than `MOST_FACE_SPAN` split into equal parts. The
+/// parts depend on the edge alone (not on its direction or the face), so that the faces on both
+/// sides of an edge split it at the same places.
+fn refine_edges(ring: &[Vert]) -> Vec<Vert> {
+    let mut out = Vec::with_capacity(ring.len());
+    for k in 0..ring.len() {
+        let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+        out.push(a);
+        let length = ((b.at[0] - a.at[0]).powi(2) + (b.at[1] - a.at[1]).powi(2)).sqrt();
+        let parts = (length / MOST_FACE_SPAN).ceil() as usize;
+        if parts < 2 {
+            continue;
+        }
+        // Measured from the end that is first in the plan, in either direction.
+        let forward = a.at[0]
+            .total_cmp(&b.at[0])
+            .then(a.at[1].total_cmp(&b.at[1]))
+            .is_le();
+        let (from, to) = if forward { (a, b) } else { (b, a) };
+        let mut inner: Vec<Vert> = (1..parts)
+            .map(|i| {
+                let t = i as f64 / parts as f64;
+                Vert {
+                    key: if t < 0.5 { from.key } else { to.key },
+                    at: [
+                        from.at[0] + (to.at[0] - from.at[0]) * t,
+                        from.at[1] + (to.at[1] - from.at[1]) * t,
+                    ],
+                    up: from.up + (to.up - from.up) * t,
+                }
+            })
+            .collect();
+        if !forward {
+            inner.reverse();
+        }
+        out.extend(inner);
+    }
+    out
+}
+
+/// The middle of an outline's vertices.
+fn middle_of(ring: &[Vert]) -> Vert {
+    let n = ring.len() as f64;
+    let sum = |f: &dyn Fn(&Vert) -> f64| ring.iter().map(f).sum::<f64>() / n;
+    Vert {
+        key: ring[0].key,
+        at: [sum(&|v| v.at[0]), sum(&|v| v.at[1])],
+        up: sum(&|v| v.up),
+    }
+}
 /// The most a cut across a leg's zone is from the next, in metres.
 pub(super) const STATION_STEP: f64 = 8.0;
 /// The least a leg's near mouth is from the centre, in metres.
@@ -793,6 +846,8 @@ struct Builder {
     faces: Vec<LaidFace>,
     /// The opacity of the picture over the faces laid next (those whose look has one).
     over: u8,
+    /// How many times the face being laid has been split into a fan already.
+    depth: usize,
 }
 
 impl Builder {
@@ -879,6 +934,7 @@ impl Builder {
             kept.reverse();
             ids.reverse();
         }
+        let refined = refine_edges(&kept);
         let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
         for v in &kept {
             for a in 0..2 {
@@ -886,11 +942,28 @@ impl Builder {
                 hi[a] = hi[a].max(v.at[a]);
             }
         }
-        if hi[0] - lo[0] > MOST_FACE_SPAN || hi[1] - lo[1] > MOST_FACE_SPAN {
-            return Err(EditError::new(format!(
-                "a face of a junction at {:.0}, {:.0} would span more than {MOST_FACE_SPAN} m: make the junction's ground narrower",
-                kept[0].at[0], kept[0].at[1]
-            )));
+        if refined.len() > kept.len()
+            || hi[0] - lo[0] > MOST_FACE_SPAN
+            || hi[1] - lo[1] > MOST_FACE_SPAN
+        {
+            // A face too large (or with an edge too long) is laid as a fan of smaller faces round
+            // its middle, over its outline split at the same places in every face that has the
+            // edge, so that the neighbours' edges meet.
+            if self.depth >= MOST_SPLITS {
+                return Err(EditError::new(format!(
+                    "a face of a junction at {:.0}, {:.0} cannot be made small enough: make the junction's ground narrower or its kerb radius smaller",
+                    kept[0].at[0], kept[0].at[1]
+                )));
+            }
+            let middle = middle_of(&refined);
+            self.depth += 1;
+            for k in 0..refined.len() {
+                let next = refined[(k + 1) % refined.len()];
+                self.face(&[middle, refined[k], next], look, band, want, opacity)
+                    .inspect_err(|_| self.depth -= 1)?;
+            }
+            self.depth -= 1;
+            return Ok(());
         }
         let corners = if ids.len() == 3 {
             [ids[0], ids[1], ids[2], ids[2]]
@@ -1403,6 +1476,7 @@ impl Hub {
             index: HashMap::new(),
             faces: Vec::new(),
             over: 0,
+            depth: 0,
         };
         let looks: Vec<Looks> = (0..self.legs.len())
             .map(|leg| self.far_station(cuts, leg).map(|st| st.looks))

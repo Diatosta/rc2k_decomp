@@ -2045,6 +2045,7 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
             });
         }
     }
+    junction_settings(ui, editor, road);
     let mut blend = road.blend;
     if ui.checkbox("Blend where the picture changes##roadblend", &mut blend.on) {
         edit(editor, |l, _| l.spec = Spec::Road(Road { blend, ..road }));
@@ -2076,5 +2077,50 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
                 "Apply stands the game's own posts each side of the road at the start line, at every split and at the finish line, as its stages have them. They are the road line's: Apply puts them again where the timed places are; one you move or take away stays as you left it.",
             );
         }
+    }
+}
+
+/// The sliders of the road's junction settings: the kerb radius at the corners where it starts or
+/// ends on another road (0 sharp), and the blend length over which it eases into a junction.
+fn junction_settings(ui: &Ui, editor: &mut Editor, road: Road) {
+    let (kerb_low, kerb_high) = road_line::KERB_RADII.into_inner();
+    let (blend_low, blend_high) = road_line::BLEND_LENGTHS.into_inner();
+    ui.set_next_item_width(ui.current_font_size() * 14.0);
+    let kerb = Field::new(
+        "Kerb radius (m)##roadkerb",
+        Scale::Slider {
+            low: f64::from(kerb_low) / 1000.0,
+            high: f64::from(kerb_high) / 1000.0,
+        },
+        Format::metres(1),
+    )
+    .tip("The radius of the kerbs round the corners where this road starts or ends on another road: 0 is a sharp corner, up to 60 m a wide sweep (a corner the roads' edges are too short for to hold it is refused, with the largest that fits). A point's own kerb radius overrides it.");
+    if let Some(metres) = kerb.finished(ui, f64::from(road.kerb_radius) / 1000.0) {
+        let mm = line_tool::typed_kerb(metres);
+        edit(editor, |l, _| {
+            l.spec = Spec::Road(Road {
+                kerb_radius: mm,
+                ..road
+            });
+        });
+    }
+    ui.set_next_item_width(ui.current_font_size() * 14.0);
+    let blend = Field::new(
+        "Junction blend (m)##roadjoinblend",
+        Scale::Slider {
+            low: f64::from(blend_low) / 1000.0,
+            high: f64::from(blend_high) / 1000.0,
+        },
+        Format::metres(1),
+    )
+    .tip("The metres over which this road eases between a junction's straight stretch and its drawn curve; it is the room kept free between two near junctions on a bent road. 8 m unless set.");
+    if let Some(metres) = blend.finished(ui, f64::from(road.blend_length) / 1000.0) {
+        let mm = line_tool::typed_blend(metres);
+        edit(editor, |l, _| {
+            l.spec = Spec::Road(Road {
+                blend_length: mm,
+                ..road
+            });
+        });
     }
 }

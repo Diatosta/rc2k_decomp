@@ -43,7 +43,7 @@ them.
 | `reach_before`, `reach_after` | 1000 to 1 000 000 | 30 000 | A bump's reach before and after it. |
 | `smooth` | true / false | false | The line curves through the point (else a corner). |
 | `radius` | up to 1 000 000 (a bend of 1000 m) | none | The radius of the bend made through the point; not on an end. |
-| `corner` | kerb radius | none | A road's square junction corner (a T); not with `radius`, not on an end. |
+| `corner` | kerb radius, 0 to 60 000 | none (the road's `kerb_radius`) | A road's square junction corner (a T); not with `radius`, not on an end. |
 | `gap` | true / false | false | The line is cut before this point. |
 | `split` | true / false | false | The main road: a timed place here, besides the ones `split_every` makes. Not on an end. |
 | `attach` | `{ road, way }` | none | A road's first or last point only: attached to the road line `road` (its `id`) `way` millimetres along it. The point is put on that road's middle at its height there each time the lines change; the `x`, `z` and `height` are what it was last put at. |
@@ -107,6 +107,8 @@ for the bits. Every key below named *look* is such a table.
 | `half_width` | 2000 to 10 000 | needed | Half the road's width. |
 | `verge_width` | 500 to 10 000 | needed | The verge's width. |
 | `split_every` | at least 100 000 | needed | The spacing of the timed places along the main road. |
+| `kerb_radius` | 0 to 60 000 | 3000 | The radius, in millimetres, of the kerbs round the corners where the road starts or ends on another road: 0 is a sharp corner. A point's own `corner` overrides it. Not written when it is 3000. |
+| `blend_length` | 1000 to 60 000 | 8000 | The metres (in millimetres) the road keeps free for easing between two near junctions and its drawn curve. Not written when it is 8000. |
 | `main` | true / false | true | The stage's main road (the route, the timed places, the cameras and the map are its); false: a secondary road that joins the roads it meets. |
 | `gates` | true / false | true | The main road stands the game's posts at the start line, the splits and the finish. |
 | `blend` | `{ on, length }` | off, 6000 | Where a section gives the road, the verge or a sidewalk a different picture, the new picture fades in over `length` mm (500 to 40 000) before the section's start: it is laid over the faces' own with more of it at each cut across the road. A face with a picture over its own keeps it. |

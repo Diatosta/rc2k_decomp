@@ -65,6 +65,15 @@ pub const VERGES: std::ops::RangeInclusive<i32> = 500..=10_000;
 pub const HEIGHTS: std::ops::RangeInclusive<i32> =
     -super::lines::MOST_DISTANCE..=super::lines::MOST_DISTANCE;
 pub const LEAST_SPLIT: i32 = 100_000;
+/// The kerb radius a road's junction corners may be given, in millimetres: none (a sharp corner) to
+/// 60 m (about the most a corner can meet before the roads' edges that bound the arc run out), and
+/// the radius a road has unless set.
+pub const KERB_RADII: std::ops::RangeInclusive<i32> = 0..=60_000;
+pub const DEFAULT_KERB_RADIUS: i32 = 3000;
+/// The blend length a road's junctions may be given, in millimetres: 1 m (nearly abrupt) to 60 m
+/// (a long easing), and the length a road has unless set.
+pub const BLEND_LENGTHS: std::ops::RangeInclusive<i32> = 1000..=60_000;
+pub const DEFAULT_BLEND_LENGTH: i32 = 8000;
 /// The ground's width beyond the verge a road has unless a section says otherwise, in metres, and
 /// the least of it where it is not none.
 const SKIRT: f64 = 32.0;
@@ -176,6 +185,36 @@ pub struct Road {
     /// start line, splits and finish line, when it is the main road.
     #[serde(default = "is_main_by_default")]
     pub gates: bool,
+    /// The radius, in millimetres, of the kerbs round the corners where this road starts or ends on
+    /// another (a point's own `corner` overrides it); 0 is a sharp corner.
+    #[serde(
+        default = "default_kerb_radius",
+        skip_serializing_if = "is_default_kerb_radius"
+    )]
+    pub kerb_radius: i32,
+    /// The metres, in millimetres, over which this road eases between a junction's straight run and
+    /// its drawn curve.
+    #[serde(
+        default = "default_blend_length",
+        skip_serializing_if = "is_default_blend_length"
+    )]
+    pub blend_length: i32,
+}
+
+fn default_kerb_radius() -> i32 {
+    DEFAULT_KERB_RADIUS
+}
+
+fn is_default_kerb_radius(mm: &i32) -> bool {
+    *mm == DEFAULT_KERB_RADIUS
+}
+
+fn default_blend_length() -> i32 {
+    DEFAULT_BLEND_LENGTH
+}
+
+fn is_default_blend_length(mm: &i32) -> bool {
+    *mm == DEFAULT_BLEND_LENGTH
 }
 
 fn is_main_by_default() -> bool {
@@ -200,6 +239,8 @@ impl Default for Road {
             fades: Fades::default(),
             blend: PictureBlend::default(),
             gates: true,
+            kerb_radius: DEFAULT_KERB_RADIUS,
+            blend_length: DEFAULT_BLEND_LENGTH,
         }
     }
 }
@@ -240,6 +281,22 @@ impl Road {
         }
         if let Some(problem) = self.blend.problem(label) {
             return Some(problem);
+        }
+        if !KERB_RADII.contains(&self.kerb_radius) {
+            return Some(format!(
+                "{label}: the kerb radius is {} mm, it must be {} to {}",
+                self.kerb_radius,
+                KERB_RADII.start(),
+                KERB_RADII.end()
+            ));
+        }
+        if !BLEND_LENGTHS.contains(&self.blend_length) {
+            return Some(format!(
+                "{label}: the blend length is {} mm, it must be {} to {}",
+                self.blend_length,
+                BLEND_LENGTHS.start(),
+                BLEND_LENGTHS.end()
+            ));
         }
         if self.split_every < LEAST_SPLIT {
             return Some(format!(

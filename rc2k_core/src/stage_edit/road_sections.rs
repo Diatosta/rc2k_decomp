@@ -836,6 +836,7 @@ mod tests {
             fades: Fades::default(),
             blend: Default::default(),
             gates: true,
+            ..Road::default()
         }
     }
 
