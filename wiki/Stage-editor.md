@@ -632,14 +632,14 @@ The Item panel's **Picture** section (with faces selected; one undo step, saved 
 
 A button that cannot work on the faces selected (Repeat x2 on a picture that is a whole page, Shift or Turn on a picture laid from above, and so on) is greyed out before the click, and hovering it gives the reason the click would be refused with; the rule is the same one.
 
-A texture of its own may carry a **place**: four u16 (least u, least v, most u, most v, 8.8 pixels) at byte `0x30` of its 0x80-byte info record (always 0 in the game's own records, which repeat the whole page). Every renderer wraps the texture coordinates of such a texture inside the place, holding them half a texel inside so the filter never reads the neighbouring picture (the smaller mip levels still mix a little at the place's edge). A texture's record may also ask for the **mirrored repeat**: bit 0 of the u32 at byte `0x38` mirrors across (along u), bit 1 up and down (along v), each alone or both (0 in the game's own records, a plain repeat); every renderer follows it by flipping each copy of the place against its neighbour on those axes (the same rule on the GPU, GL ES and software renderers). A picture mirrored on an axis moves by two places along it where a plain one moves by one, so Shift and Repeat keep what is drawn. The record travels as it is in the extended course's `TINF`, the edit list's `[[texture]]` and a mod program's entries, so old files read the same and need no new section; a program older than this change ignores the place and shows the neighbours. Repeats are limited by the record's 255.99 pixels (a 64 pixel place repeats up to 3 times, a 128 pixel one twice).
+A texture of its own may carry a **place**: four u16 (least u, least v, most u, most v, 8.8 pixels) at byte `0x30` of its 0x80-byte info record (always 0 in the game's own records, which repeat the whole page). Every renderer wraps the texture coordinates of such a texture inside the place, holding them half a texel inside so the filter never reads the neighbouring picture (the smaller mip levels still mix a little at the place's edge). A texture's record may also ask for the **mirrored repeat**: bit 0 of the u32 at byte `0x38` mirrors across (along u), bit 1 up and down (along v), each alone or both (0 in the game's own records, a plain repeat); every renderer follows it by flipping each copy of the place against its neighbour on those axes (the same rule on the GPU, GL ES and software renderers). A picture mirrored on an axis moves by two places along it where a plain one moves by one, so Shift and Repeat keep what is drawn. The record travels as it is in the extended course's `TINF`, the edit list's `[[texture]]` and a mod program's entries. Repeats are limited by the record's 255.99 pixels (a 64 pixel place repeats up to 3 times, a 128 pixel one twice).
 
 Turning, flipping and laying along only change the corner order (the faces' looks, as ever). Laying from above, repeating and
 shifting need a **texture of their own** for the faces: the same picture with another mapping or window, made like a texture added
 from another stage (it is numbered from 256, after the stage's own) and shared by every face given the same placement. A stage of a
 mod keeps it in its course (the extended format); the edit list of a stage of the game keeps it as a `[[texture]]` entry (the
 kind of the game's texture it shows and its info record in hexadecimal), in the same undo step as the faces' looks; the stage then
-loads in the extended course format. A texture holds its picture's coordinates in 8.8 pixels up to 255.99 pixels, so a 256 pixel picture
+loads in the extended course format (the Format line lists why). A texture holds its picture's coordinates in 8.8 pixels up to 255.99 pixels, so a 256 pixel picture
 can be zoomed into and moved inside but not repeated by Repeat x2 (that is what Lay from above is for; a smaller picture repeats up to
 256 pixels); the button then says so. The table has room for 1024 textures: when it is full the button says so. A face whose picture is laid from the world does not turn or flip (the corners decide nothing):
 Lay along the longest edge puts it back to the corners' layout first. In a course a mod's program builds (the connected rally's join editor) the Picture section makes *Texture of faces* entries of the mode's document (with `order`, `second_order` and, for a picture laid another way, a `record`) and the click on a texture of the game's list that the course's table lacks makes a *Texture added to the course's table* entry; the course built again carries them in its table past the first 256 (the course's own entries lay a kind's picture another way by a record of their own), and the texture is then chosen as on any stage (new faces and walls get it). The mode must take texture edits (the join editor does); another mode that does not refuses the section with that reason.
@@ -675,12 +675,18 @@ from a file", type the name of a PCX or PNG file in "Picture file" (a path, or a
 The picture is made a PCX in the stage's folder (`stages/<name>/tx0902.pcx`, 0904 ... up to 0988: [a stage's own pictures](Mod-stages#the-stages-own-pictures)), the texture
 is the whole picture, and it is listed as the next texture. The stage has to be saved in the mod first (a new stage is, as it is made).
 
-**What is saved.** "Save the stage" writes the course in the plain format whenever every texture of its faces is below 256
-(the stage of a mod then reads on the game's own format and the added textures not used are not kept), and in the
-[extended course format](Course-files#the-extended-course-format) when a face uses one of 256 and on (the table's kinds up to
-the highest used go with it, and the frames of the animations among them, with their pictures, records and tints). The edit list
-of a game stage carries such a texture as a `[[texture]]` entry (a kind and a record); a list that names a texture the stage's table and its own entries lack is refused when saved
-with that reason. The game reads either format from a stage's `cdat00c`; a file of the extended format that is not whole is
+**What is saved.** "Save the stage" writes the course in the game's own (plain) format whenever the stage fits it, and in the
+[extended course format](Course-files#the-extended-course-format) only when something needs it, whatever format the file had
+when it was opened. The **Format** line under the shelf's Save button says which now ("Original format", or "Extended format: N
+reasons"); open it for the reasons, each with what it is, how many faces or textures, a **Show it** button (selects the faces and
+looks at them) and what to do to drop it. What needs the extended format: faces using a texture numbered 256 or on (the
+table's kinds up to the highest used go with it, and the frames of the animations among them, with their pictures, records and
+tints), lines naming such a texture, and the carried textures' own traits (a place, a mirrored repeat, an info record of their
+own, a picture of the stage's own, an animation, a tint), and the object slots and picture skins the stage sets. Textures added
+to the table but not used by any face are not kept in the original format. The edit list of a game stage carries such a texture
+as a `[[texture]]` entry (a kind and a record) and the stage the game loads from it is in the original format when none of the
+reasons holds; a list that names a texture the stage's table and its own entries lack is refused when saved with that reason.
+The game reads either format from a stage's `cdat00c`; a file of the extended format that is not whole is
 refused with the reason (the mod is refused at start, as for any course that is not one the game can run).
 
 ## The scene made again

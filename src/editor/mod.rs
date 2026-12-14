@@ -24,6 +24,8 @@ mod flow;
 #[cfg(debug_ui)]
 mod foreign_mod;
 #[cfg(debug_ui)]
+mod format_ui;
+#[cfg(debug_ui)]
 mod ghost;
 #[cfg(debug_ui)]
 mod give;

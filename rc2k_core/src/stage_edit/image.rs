@@ -194,15 +194,16 @@ impl CourseImage {
     /// The plain course file `plain`, whose faces name `used` textures, in the format they need:
     /// the extended container with `extras` (all of them with `carry_table`, else those up to the
     /// highest used) when they do not fit a byte or the table is to be carried.
-    fn wrapped(
+    pub(super) fn wrapped(
         plain: Vec<u8>,
         used: usize,
         extras: &Extras,
         carry_table: bool,
     ) -> Result<Vec<u8>, EditError> {
         let needed = used.saturating_sub(BYTE_TEXTURES);
-        let objects = !extras.object_slots.is_empty() || !extras.skins.is_empty();
-        if needed == 0 && !objects && (!carry_table || extras.textures.is_empty()) {
+        if !super::format_reasons::needs_extended(used, extras)
+            && (!carry_table || extras.textures.is_empty())
+        {
             return Ok(plain);
         }
         if extras.textures.len() < needed {

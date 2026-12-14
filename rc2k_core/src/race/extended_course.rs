@@ -5,7 +5,7 @@
 //! apart by its first four bytes):
 //!
 //! ```text
-//! "RC2X"  version (u32 = 1)  section count (u32)  then each section: tag (4 bytes), length (u32), bytes
+//! "RC2X"  section count (u32)  then each section: tag (4 bytes), length (u32), bytes
 //! "COUR"  the course, in the game's own layout; each drawn face's byte `HIGH_TEXTURES_AT` holds the
 //!         high four bits of its two texture numbers (`faces::set_textures`)
 //! "TKND"  (optional) the kinds of textures 256 and on, dwords in order (as the stage's `localdat`
@@ -39,8 +39,6 @@ use crate::mods::added::Assets;
 
 /// The container's first four bytes.
 pub const MAGIC: [u8; 4] = *b"RC2X";
-/// The container's version.
-pub const VERSION: u32 = 1;
 /// The course section's tag.
 const COURSE: [u8; 4] = *b"COUR";
 /// The extra texture kinds' tag.
@@ -63,7 +61,7 @@ pub const ASSET_FLAG: u32 = 0x8000_0000;
 pub const MOST_ASSET_IDS: usize = 2 * MOST_OBJECT_ENTRIES;
 const MOST_ID_BYTES: usize = 100;
 /// The bytes before the first section.
-const HEAD: usize = 12;
+const HEAD: usize = 8;
 /// The most extra textures.
 pub const MOST_EXTRA: usize = MOST_TEXTURES - BYTE_TEXTURES;
 /// The bytes of a texture's info record (those of a texture kind in the game's texture info).
@@ -372,12 +370,7 @@ struct Sections<'a> {
 
 /// The sections of a container.
 fn sections(file: &[u8]) -> Result<Sections<'_>, Invalid> {
-    if dword(file, 4) != Some(VERSION) {
-        return Err(Invalid(
-            "an extended course of a version this program does not know",
-        ));
-    }
-    let count = dword(file, 8).ok_or(Invalid("an extended course cut short in its head"))?;
+    let count = dword(file, 4).ok_or(Invalid("an extended course cut short in its head"))?;
     let (mut at, mut found) = (HEAD, Sections::default());
     for _ in 0..count {
         let tag: [u8; 4] = file
@@ -434,7 +427,7 @@ fn entries<'a>(
     Ok((n, rest))
 }
 
-/// A course file taken apart: a plain one is all course. Refused: a container of another version, a
+/// A course file taken apart: a plain one is all course. Refused: a
 /// section cut short, one met twice or not known, no course, or more textures, pictures or
 /// records than a stage has room for or that do not belong together.
 pub fn split(file: &[u8]) -> Result<Parts<'_>, Invalid> {
@@ -685,7 +678,6 @@ pub fn join(course: &[u8], extras: &Extras) -> Result<Vec<u8>, Invalid> {
         HEAD + 8 + course.len() + body.iter().map(|(_, b)| 8 + b.len()).sum::<usize>(),
     );
     file.extend_from_slice(&MAGIC);
-    file.extend_from_slice(&VERSION.to_le_bytes());
     file.extend_from_slice(&(1 + body.len() as u32).to_le_bytes());
     section(&mut file, &COURSE, course);
     for (tag, bytes) in &body {
@@ -834,19 +826,6 @@ mod tests {
     }
 
     #[test]
-    fn the_first_container_format_is_still_read() {
-        let mut file = MAGIC.to_vec();
-        file.extend_from_slice(&1u32.to_le_bytes());
-        file.extend_from_slice(&2u32.to_le_bytes());
-        file.extend_from_slice(b"COUR\x02\0\0\0\x01\x02");
-        file.extend_from_slice(b"TKND\x08\0\0\0\x01\0\0\0\x82\x2F\0\0");
-        let parts = split(&file).unwrap();
-        assert_eq!(parts.course, [1, 2]);
-        assert_eq!(parts.extras.kinds(), [0x2F82]);
-        assert!(parts.extras.pictures.is_empty());
-    }
-
-    #[test]
     fn a_plain_file_is_all_course() {
         let plain = [0u8, 1, 2, 3, 4, 5];
         let parts = split(&plain).unwrap();
@@ -860,9 +839,6 @@ mod tests {
         for len in 4..good.len() {
             assert!(split(&good[..len]).is_err(), "cut at {len}");
         }
-        let mut other_version = good.clone();
-        other_version[4] = 2;
-        assert!(split(&other_version).is_err());
         let mut unknown = good.clone();
         unknown[HEAD..HEAD + 4].copy_from_slice(b"XXXX");
         assert!(split(&unknown).is_err());

@@ -1128,12 +1128,14 @@ impl EditList {
         self.apply(&mut image)?;
         let plain = image.pack();
         let mut extras = self.extras();
-        if extras.is_empty() {
-            return Ok(plain);
-        }
         extras.named(assets).map_err(EditError::new)?;
-        // The stage's table of objects and picture lists change: the extended course carries them.
-        extended_course::join(&plain, &extras).map_err(|e| EditError::new(e.0))
+        // The game's format unless something needs the extended one (`format_reasons`).
+        CourseImage::wrapped(
+            plain,
+            image.textures_used().max(self.textures_named_by_lines()),
+            &extras,
+            false,
+        )
     }
 }
 
