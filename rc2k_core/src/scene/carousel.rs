@@ -134,6 +134,40 @@ pub fn drawn(count: u32, front: impl FnOnce() -> u32, turning: impl FnOnce() -> 
 /// The place a row has before the front entry (the row's number is signed).
 pub const BEFORE_FRONT: u32 = u32::MAX;
 
+/// Where the entries of a ring stand: the x spacing of the places, the y and z of the row, and how
+/// far the entry in front is brought forward (16.16 numbers, as the object's place is).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RingGeometry {
+    pub spacing: u32,
+    pub y: u32,
+    pub z: u32,
+    pub forward: u32,
+}
+
+/// The ring the cars' menus turn their cars on.
+pub const CARS_RING: RingGeometry = RingGeometry {
+    spacing: 0x36BC0,
+    y: 0xFFFF_4000,
+    z: 0x5F000,
+    forward: 0x20000,
+};
+
+/// The place (x, y, z) an entry has in the ring at `row` (`BEFORE_FRONT`, 0 the front, 1, 2),
+/// while the ring is `turn` of the way round its step (the carousel's angle, a fraction of 2^32;
+/// 0 at rest): the row moves sideways by the turn's share of a spacing, and the entry leaving
+/// the front goes back as the one arriving comes forward.
+pub fn ring_place(ring: RingGeometry, turn: u32, row: u32) -> [u32; 3] {
+    let high = |a: u32, b: u32| ((u64::from(a) * u64::from(b)) >> 32) as u32;
+    let x = high(ring.spacing, !turn)
+        .wrapping_add((ring.spacing as i32).wrapping_mul(row.wrapping_sub(1) as i32) as u32);
+    let z = match row {
+        0 => ring.z.wrapping_sub(high(!turn, ring.forward)),
+        1 => ring.z.wrapping_sub(high(turn, ring.forward)),
+        _ => ring.z,
+    };
+    [x, ring.y, z]
+}
+
 /// The first kind that has a place of its own (the kinds below it are the known ones and the
 /// car kinds; the number is signed).
 const FIRST_OWN_KIND: u32 = 0x259;
@@ -234,6 +268,29 @@ mod tests {
             (t[0], t[7], t[8], t[15], t[16], t[31]),
             (0x108, 0x10F, 0xF8, 0xFF, 0x100, 0x117)
         );
+    }
+
+    #[test]
+    fn a_ring_at_rest_has_its_entries_a_spacing_apart_and_the_front_forward() {
+        let ring = CARS_RING;
+        let at = |row| ring_place(ring, 0, row);
+        // At rest `!turn` is all ones: the high half of the spacing is the spacing less one, so
+        // the front is one short of the middle.
+        let x = |row: u32| at(row)[0] as i32;
+        let spacing = ring.spacing as i32;
+        assert_eq!(x(0), -1);
+        assert_eq!(x(BEFORE_FRONT), -1 - spacing);
+        assert_eq!(x(1), spacing - 1);
+        assert_eq!(x(2), 2 * spacing - 1);
+        // The front is brought forward and the rest stand at the row's depth.
+        assert_eq!(at(0)[2], ring.z - (ring.forward - 1));
+        assert_eq!([at(1)[2], at(2)[2]], [ring.z; 2]);
+        assert_eq!(at(1)[1], ring.y);
+        // A turn of half the way: the row has moved half a spacing, and the front and the next
+        // stand level in depth.
+        let half = |row| ring_place(ring, 0x8000_0000, row);
+        assert_eq!(half(0)[0] as i32, -(spacing / 2) - 1);
+        assert_eq!(half(0)[2], half(1)[2] + 1);
     }
 
     #[test]
