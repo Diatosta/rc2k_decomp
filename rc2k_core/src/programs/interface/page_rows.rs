@@ -693,7 +693,8 @@ fn widget_rows(widgets: &[Widget], room: i32, width: &dyn Fn(&str) -> i32) -> Ve
 /// The highest car number the page's `Car` columns name (none when it has none): the cars a page
 /// shows must all be in force, so the screen refuses the page when this is not below their count.
 pub fn highest_car(page: &Page) -> Option<u32> {
-    page.widgets
+    let in_tables = page
+        .widgets
         .iter()
         .filter_map(|widget| match widget {
             Widget::Table { columns, rows } => Some((columns, rows)),
@@ -707,8 +708,20 @@ pub fn highest_car(page: &Page) -> Option<u32> {
                     .filter(|(column, _)| column.kind == ColumnKind::Car)
                     .filter_map(|(_, cell)| cell.parse::<u32>().ok())
             })
+        });
+    let in_carousels = page
+        .widgets
+        .iter()
+        .filter_map(|widget| match widget {
+            Widget::Carousel { items, .. } => Some(items),
+            _ => None,
         })
-        .max()
+        .flatten()
+        .filter_map(|item| match item.source {
+            PictureSource::Car(car) => Some(u32::from(car)),
+            _ => None,
+        });
+    in_tables.chain(in_carousels).max()
 }
 
 /// A gauge's fill: `value` of `max` as a whole percent, held within 0 to 100.
@@ -1242,6 +1255,26 @@ mod tests {
         assert_eq!(gauge_percent(15, 10), 100);
         assert_eq!(gauge_percent(-4, 10), 0);
         assert_eq!(gauge_percent(4, 0), 0);
+    }
+
+    #[test]
+    fn the_highest_car_counts_a_carousels_cars_too() {
+        use rc2k_program::page::CarouselItem;
+        let item = |source| CarouselItem {
+            caption: String::new(),
+            source,
+        };
+        let carousel = Widget::Carousel {
+            token: 1,
+            items: vec![
+                item(PictureSource::Car(7)),
+                item(PictureSource::Slide { car: 40, number: 1 }),
+                item(PictureSource::Car(12)),
+            ],
+            selected: 0,
+            rows: 4,
+        };
+        assert_eq!(highest_car(&page(vec![carousel])), Some(12));
     }
 
     #[test]

@@ -25,7 +25,8 @@ fn each_frame(entry: &Entry) -> Result<Flow, Refused> {
 /// place, and the keys turn the ring themselves (the screen's own left and right do not).
 fn set_up_first(set_up: &SetUp) -> Result<(), Refused> {
     if crate::menu::program_page::is_open() {
-        set_up.set_view(7, 10, 0x100);
+        // The car choice's view, so that a car on the ring stands where it does there.
+        set_up.set_view(7, -50, 0x100);
         set_up.prepare_scene();
     }
     set_up.menus.screens.flow.write().turning = false;

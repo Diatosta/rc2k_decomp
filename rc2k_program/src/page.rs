@@ -222,6 +222,9 @@ pub enum PictureSource {
     /// course number, a mod's stage from 1000); with `country` the game's map of the country is
     /// under the route (the whole picture the page shows), without it only the route is drawn.
     Stage { place: u32, country: bool },
+    /// A car of the game's (0 to 255; the cars the mods in force add count): in a carousel only, the
+    /// item is the car's 3D model turning on the ring as the car choice's cars do.
+    Car(u8),
 }
 
 impl PictureSource {
@@ -237,6 +240,9 @@ impl PictureSource {
             PictureSource::Stage { place, country } => {
                 out.u8(2).u32(*place).bool(*country);
             }
+            PictureSource::Car(car) => {
+                out.u8(3).u8(*car);
+            }
         }
     }
 
@@ -251,6 +257,7 @@ impl PictureSource {
                 place: f.u32()?,
                 country: f.bool()?,
             },
+            3 => PictureSource::Car(f.u8()?),
             _ => return None,
         })
     }

@@ -9,20 +9,12 @@ use crate::errors::{BadInput, Refused};
 use crate::menu::owner::Menus;
 use crate::owners::Owners;
 use rc2k_core::menu::navigation::{Way, turn as turn_counter};
-use rc2k_core::scene::carousel::{BEFORE_FRONT, CARS_RING, Drawn, RingGeometry, drawn, ring_place};
+use rc2k_core::scene::carousel::{CARS_RING, CarouselMenu, Drawn, drawn, ring_place};
 use rc2k_core::scene::render_states::{PictureDepth, scene_picture};
 use rc2k_core::screens::settings_pages::{picture_box, picture_room};
 use rc2k_core::stage_edit::view::Projection;
 use rc2k_program::page::PictureSource;
 use std::sync::{Mutex, MutexGuard};
-
-/// How far from the front entry's middle the next entry's stands, as a share of the room the
-/// pictures are fitted into (the game's ring of cars spreads over the whole screen; the page's
-/// is as wide as its picture's room).
-const SPREAD: f64 = 0.85;
-
-/// The middle of the screen across, where the front entry stands.
-const MIDDLE_X: f64 = 400.0;
 
 /// The matrix of a view that has no turn or place of its own: the menus' camera.
 const IDENTITY: [f32; 16] = [
@@ -52,6 +44,9 @@ fn made() -> MutexGuard<'static, Vec<(String, PictureSource, Made)>> {
 
 /// The pictures' textures are let go (the page was left or opened afresh).
 pub fn forget() {
+    *SET_UP_FOR
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     for (_, _, texture) in made().drain(..) {
         crate::draw_calls::texture_store::levels::release_picture_level(texture.id);
     }
@@ -102,15 +97,59 @@ fn keep_in_step(menus: &Menus, count: u32, selected: u32) {
     }
 }
 
+/// The carousel's cars: for each item the game's car it is (a picture's place holds the first
+/// car, never drawn), in the list the cars' carousels are set up from.
+fn set_up_cars(o: Owners<'static>, view: &super::program_page::RingView) -> Result<(), Refused> {
+    use crate::game_data::cars_store::car_handle;
+    use crate::menu::lists_store::{CarList, CarListParts};
+    {
+        let mut tables = o.menus.lists.write();
+        tables.picked_cars.fill(u32::MAX);
+        for (slot, item) in tables.picked_cars.iter_mut().zip(&view.items) {
+            *slot = car_handle(match item {
+                PictureSource::Car(car) => usize::from(*car),
+                _ => 0,
+            });
+        }
+    }
+    o.menus.screens.carousel.write().menu = CarouselMenu::GivenCars;
+    crate::scene::set_up_carousel::set_up_carousel(
+        CarListParts::of(o.menus, o.data),
+        &o.scene.scratch,
+        Some(CarList::Picked),
+    )
+}
+
+/// What the cars' ring was last set up for: the mod and its items.
+static SET_UP_FOR: Mutex<Option<(String, Vec<PictureSource>)>> = Mutex::new(None);
+
 /// The ring of the page's carousel in the scene, if the screen shows one (the scene list's step).
 pub fn draw(o: Owners<'static>) -> Result<(), Refused> {
     let Some(view) = super::program_page::ring_view() else {
         return Ok(());
     };
-    let Some((_, room_y, room_w, room_h)) = picture_room(view.slot, view.rows) else {
+    if picture_room(view.slot, view.rows).is_none() {
         return Ok(());
-    };
+    }
     let menus = o.menus;
+    let cars = view
+        .items
+        .iter()
+        .any(|item| matches!(item, PictureSource::Car(_)));
+    if cars {
+        let wanted = (view.mod_id.clone(), view.items.clone());
+        let stale = SET_UP_FOR
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            != Some(&wanted);
+        if stale {
+            set_up_cars(o, &view)?;
+            *SET_UP_FOR
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(wanted);
+        }
+    }
     keep_in_step(menus, view.items.len() as u32, view.selected);
     super::step_carousel::step_carousel(&menus.screens, o.race).map_err(Refused::from)?;
     let (front, count, angle) = {
@@ -122,96 +161,104 @@ pub fn draw(o: Owners<'static>) -> Result<(), Refused> {
         Drawn::Lone => vec![(0, 0)],
         Drawn::Row(entries) => entries,
     };
-    let scratch = o.scene.scratch.front_end();
-    let ctx = crate::race::view_scratch::DrawCtx::new(
-        o.race,
-        o.scene,
-        o.input,
-        scratch,
-        o.scene.scratch.game_scratch(),
-        crate::scene::workers::DrawReads::on_game_thread(crate::scene::workers::LentOwners::of(o)),
-    );
-    let (scale, one_over_farthest) = {
-        let window = ctx.view.polygon.window.borrow();
-        (f64::from(window.view_scale), window.one_over_farthest)
-    };
-    if scale <= 0.0 {
-        return Err(BadInput("a menu view without a scale").into());
+    if cars {
+        crate::scene::draw_main_menu_objects::prepare(o)?;
     }
-    // The ring stands in the middle of the screen, as the cars' does, at the height of the rows it
-    // covers; the entry in front at rest fills its picture's box, and the others stand a spread
-    // away at the game's own depths.
-    let middle = [MIDDLE_X, f64::from(room_y) + f64::from(room_h) / 2.0];
-    let projection = Projection::new(IDENTITY, scale as f32, middle.map(|v| v as f32));
-    let ring = RingGeometry {
-        spacing: (SPREAD * f64::from(room_w) * f64::from(CARS_RING.z) / scale) as u32,
-        y: 0,
-        ..CARS_RING
-    };
-    let front_depth = f64::from(CARS_RING.z - CARS_RING.forward);
-    let mut standing: Vec<(f64, usize, [f64; 3])> = entries
-        .iter()
-        .filter_map(|&(entry, place)| {
-            let [x, y, z] = ring_place(ring, angle, place).map(|w| f64::from(w as i32));
-            (place == BEFORE_FRONT || entry < count).then_some((z, entry as usize, [x, y, z]))
-        })
-        .collect();
-    // The farthest first, so that the nearer is laid over it.
-    standing.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let states: Vec<(u32, u32)> = scene_picture(PictureDepth::Over)
-        .iter()
-        .map(|s| (s.state, s.value))
-        .collect();
-    for (_, entry, at) in standing {
-        let Some(source) = view.items.get(entry) else {
-            continue;
+    crate::scene::draw_main_menu_objects::draw(o, |menus, ctx| {
+        ctx.scene.light_work_mut().draw_mode = 0;
+        let (scale, centre, one_over_farthest) = {
+            let window = ctx.view.polygon.window.borrow();
+            (
+                f64::from(window.view_scale),
+                window.view_centre.map(f64::from),
+                window.one_over_farthest,
+            )
         };
-        let Some(picture) = texture(&view.mod_id, source) else {
-            continue;
-        };
-        let Some((_, _, w, h)) = picture_box(
-            view.slot,
-            view.rows,
-            (picture.width as usize, picture.height as usize),
-        ) else {
-            continue;
-        };
-        let (half_w, half_h) = (
-            f64::from(w) / 2.0 * front_depth / scale,
-            f64::from(h) / 2.0 * front_depth / scale,
-        );
-        let corners = [
-            ([at[0] - half_w, at[1] + half_h, at[2]], [0.0, 0.0]),
-            ([at[0] + half_w, at[1] + half_h, at[2]], [1.0, 0.0]),
-            ([at[0] + half_w, at[1] - half_h, at[2]], [1.0, 1.0]),
-            ([at[0] - half_w, at[1] - half_h, at[2]], [0.0, 1.0]),
-        ];
-        let Some(note) = crate::draw_calls::texture_store::levels::picture_note(
-            picture.id,
-            picture.width,
-            picture.height,
-        ) else {
-            continue;
-        };
-        let vertices: Vec<crate::render::rasteriser::Vertex> = projection
-            .project_textured(&corners)
+        if scale <= 0.0 {
+            return Err(BadInput("a menu view without a scale").into());
+        }
+        // The ring stands where the cars' does on the car choice (the view is its own), a
+        // picture in front at rest filling its box, and the entries stand at the game's own
+        // places and depths.
+        let projection = Projection::new(IDENTITY, scale as f32, centre.map(|v| v as f32));
+        let ring = CARS_RING;
+        let front_depth = f64::from(CARS_RING.z - CARS_RING.forward);
+        let mut standing: Vec<(f64, usize, u32, [f64; 3])> = entries
             .iter()
-            .map(|seen| {
-                let depth = (seen.depth as f32 * one_over_farthest)
-                    .clamp(f32::MIN_POSITIVE, FARTHEST_DEPTH);
-                [
-                    (seen.at[0] as f32).to_bits(),
-                    (seen.at[1] as f32).to_bits(),
-                    depth.to_bits(),
-                    (W_FACTOR / depth).to_bits(),
-                    0xFFFF_FFFF,
-                    0,
-                    (seen.uv[0] as f32).to_bits(),
-                    (seen.uv[1] as f32).to_bits(),
-                ]
+            .map(|&(entry, place)| {
+                let [x, y, z] = ring_place(ring, angle, place).map(|w| f64::from(w as i32));
+                (z, entry as usize, place, [x, y, z])
             })
             .collect();
-        crate::draw_calls::fans::note_fan::draw_picture_fan(ctx.part, &vertices, note, &states);
-    }
-    Ok(())
+        // The farthest first, so that the nearer is laid over it.
+        standing.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let states: Vec<(u32, u32)> = scene_picture(PictureDepth::Over)
+            .iter()
+            .map(|s| (s.state, s.value))
+            .collect();
+        for (_, entry, place, at) in standing {
+            let Some(source) = view.items.get(entry) else {
+                continue;
+            };
+            if matches!(source, PictureSource::Car(_)) {
+                crate::scene::draw_carousel_entry::draw_carousel_entry(
+                    &ctx.race.shared,
+                    ctx.view,
+                    menus,
+                    ctx.scene,
+                    entry as u32,
+                    place,
+                    &mut || crate::scene::draw_menu_object::draw_menu_object_with_steps(ctx),
+                )?;
+                continue;
+            }
+            let Some(picture) = texture(&view.mod_id, source) else {
+                continue;
+            };
+            let Some((_, _, w, h)) = picture_box(
+                view.slot,
+                view.rows,
+                (picture.width as usize, picture.height as usize),
+            ) else {
+                continue;
+            };
+            let (half_w, half_h) = (
+                f64::from(w) / 2.0 * front_depth / scale,
+                f64::from(h) / 2.0 * front_depth / scale,
+            );
+            let corners = [
+                ([at[0] - half_w, at[1] + half_h, at[2]], [0.0, 0.0]),
+                ([at[0] + half_w, at[1] + half_h, at[2]], [1.0, 0.0]),
+                ([at[0] + half_w, at[1] - half_h, at[2]], [1.0, 1.0]),
+                ([at[0] - half_w, at[1] - half_h, at[2]], [0.0, 1.0]),
+            ];
+            let Some(note) = crate::draw_calls::texture_store::levels::picture_note(
+                picture.id,
+                picture.width,
+                picture.height,
+            ) else {
+                continue;
+            };
+            let vertices: Vec<crate::render::rasteriser::Vertex> = projection
+                .project_textured(&corners)
+                .iter()
+                .map(|seen| {
+                    let depth = (seen.depth as f32 * one_over_farthest)
+                        .clamp(f32::MIN_POSITIVE, FARTHEST_DEPTH);
+                    [
+                        (seen.at[0] as f32).to_bits(),
+                        (seen.at[1] as f32).to_bits(),
+                        depth.to_bits(),
+                        (W_FACTOR / depth).to_bits(),
+                        0xFFFF_FFFF,
+                        0,
+                        (seen.uv[0] as f32).to_bits(),
+                        (seen.uv[1] as f32).to_bits(),
+                    ]
+                })
+                .collect();
+            crate::draw_calls::fans::note_fan::draw_picture_fan(ctx.part, &vertices, note, &states);
+        }
+        Ok(())
+    })
 }

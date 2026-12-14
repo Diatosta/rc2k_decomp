@@ -177,6 +177,7 @@ fn widget_ui(ui: &Ui, widget: &Widget) -> Option<(u32, PageValue)> {
                 rc2k_program::page::PictureSource::Slide { car, number } => {
                     format!("[slideshow picture {car}/{number}]")
                 }
+                rc2k_program::page::PictureSource::Car(car) => format!("[car {car}]"),
                 rc2k_program::page::PictureSource::Stage { place, country } => {
                     format!(
                         "[stage {place}'s {}]",

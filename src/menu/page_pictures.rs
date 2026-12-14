@@ -59,6 +59,8 @@ pub fn read(mod_id: &str, source: &PictureSource) -> Result<(), String> {
         return Ok(());
     }
     let (name, picture) = match source {
+        // A car is drawn as a model on the ring: it has no picture to read.
+        PictureSource::Car(_) => return Ok(()),
         PictureSource::Own(file) => {
             let bytes = crate::mods::own_file(mod_id, file, MOST_BYTES)?
                 .ok_or_else(|| format!("its picture {file} is not in the mod"))?;
