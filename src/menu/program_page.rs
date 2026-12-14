@@ -45,6 +45,8 @@ struct Open {
     editing: Option<Editing>,
     /// The yes or no question being asked, when there is one.
     asking: Option<Asking>,
+    /// The backdrop the page asks for.
+    backdrop: Option<rc2k_program::page::Backdrop>,
 }
 
 static OPEN: Mutex<Option<Open>> = Mutex::new(None);
@@ -139,6 +141,7 @@ pub(super) fn open(
         screen: 0,
         editing: None,
         asking: None,
+        backdrop: None,
     };
     if !rebuild(o, &mut next) {
         log(&format!("{mod_id}: its page {page} did not open"));
@@ -190,24 +193,39 @@ fn placed_pictures(open: &Open) -> Vec<super::page_pictures::Placed> {
 /// The page's pictures laid over the background picture as it is loaded (none when no page is
 /// open: the pictures noted as laid are cleared).
 pub(super) fn lay_pictures(gfx: &crate::gfx::owner::Gfx) -> Result<(), Refused> {
-    let (mod_id, placed) = {
+    let (mod_id, placed, backdrop) = {
         let guard = open_page();
         match guard.as_ref() {
-            Some(open) => (open.mod_id.clone(), placed_pictures(open)),
-            None => (String::new(), Vec::new()),
+            Some(open) => (
+                open.mod_id.clone(),
+                placed_pictures(open),
+                backdrop_quads(open),
+            ),
+            None => (String::new(), Vec::new(), Vec::new()),
         }
     };
-    super::page_pictures::lay(gfx, &mod_id, &placed)
+    super::page_pictures::lay(gfx, &mod_id, &placed, &backdrop)
+}
+
+/// The see-through quads of the page's backdrop (none when it asks for none): the game's own
+/// panels, tinted into the background so the page's pictures are laid over them.
+fn backdrop_quads(open: &Open) -> Vec<rc2k_core::screens::panels::Quad> {
+    use rc2k_core::screens::panels::{FULL_SEE, bottom_panel, two_column_panel};
+    use rc2k_program::page::Backdrop;
+    match open.backdrop {
+        Some(Backdrop::Panel) => bottom_panel(FULL_SEE).to_vec(),
+        Some(Backdrop::Frame) => two_column_panel(FULL_SEE).to_vec(),
+        None => Vec::new(),
+    }
 }
 
 /// Each frame: when the screen shown has other pictures than the background has, the background
 /// is loaded again.
 pub(super) fn sync_pictures(o: Owners<'static>) -> Result<(), Refused> {
-    let wanted = open_page()
-        .as_ref()
-        .map(placed_pictures)
-        .unwrap_or_default();
-    if super::page_pictures::changed(&wanted) {
+    let (wanted, backdrop) = open_page().as_ref().map_or_else(Default::default, |open| {
+        (placed_pictures(open), backdrop_quads(open))
+    });
+    if super::page_pictures::changed(&wanted, &backdrop) {
         super::advanced_items::reload_background(o)?;
     }
     Ok(())
@@ -229,6 +247,10 @@ fn rebuild(o: Owners<'static>, open: &mut Open) -> bool {
         }
     }
     open.title = page.title.clone();
+    open.backdrop = page.widgets.iter().find_map(|widget| match widget {
+        rc2k_program::page::Widget::Backdrop(style) => Some(*style),
+        _ => None,
+    });
     open.rows = rc2k_core::programs::interface::page_rows::rows(&page, TEXT_CHARS, &chars);
     open.header = rc2k_core::programs::interface::page_rows::header_rows(&page, TEXT_CHARS, &chars);
     open.screen = open.screen.min(screens(open.rows.len(), open.header) - 1);

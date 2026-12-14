@@ -402,7 +402,7 @@ fn widget_rows(widgets: &[Widget], room: i32, width: &dyn Fn(&str) -> i32) -> Ve
     };
     for widget in widgets {
         match widget {
-            Widget::Divider => {}
+            Widget::Divider | Widget::Backdrop(_) => {}
             Widget::Picture {
                 source,
                 rows: count,

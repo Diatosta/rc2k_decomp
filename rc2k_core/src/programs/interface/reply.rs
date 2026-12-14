@@ -99,7 +99,7 @@ pub fn resolve_texts(
                             }
                         }
                     }
-                    Widget::Divider | Widget::Picture { .. } => {}
+                    Widget::Divider | Widget::Backdrop(_) | Widget::Picture { .. } => {}
                     Widget::Ask {
                         label, question, ..
                     } => {

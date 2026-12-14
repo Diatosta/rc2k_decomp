@@ -464,6 +464,7 @@ A program makes its pages when the game asks (`page.build`, given the page's num
 | `Ask` | `token`, `label`, `question`: a row that asks a yes or no question when picked |
 | `Picture` | `source`, `rows` (2 to 8): a picture laid over that many rows of the page; `source` is `Own(file)`, a PNG of the mod's own `programs/` folder (`programs/car.png`), or `Slide { car, number }`, picture `number` (1 to 99) of car `car` (0 to 23) of the game's car slideshow, or `Stage { place, country }`, the picture the stage page lays for a stage (`place`: a game stage's course number, 41 to 26 as the stage records give them, or a mod's stage from 1000 on): a stage of the game its route map, a mod's stage its own menu picture or else its base stage's route map, with `country` the game's map of the country under it as the stage page shows it |
 | `Divider` | no fields: ends the page's header (at most one to a page) |
+| `Backdrop` | `style` (`Panel` or `Frame`; at most one to a page, no row): puts one of the game's see-through blue backdrops behind the page, tinted into the page's background so the page's pictures lie over it. `Panel`: the whole page but the middle of the bottom bar, as the service area's and results pages have it; `Frame`: the two-column pages' top bar, side bars, bottom bar and middle rule |
 | `Fact` | `label`, `value`: a line that cannot be changed |
 | `Heading` | a line of text in the game's heading style, over the rows that follow |
 | `Gauge` | `label`, `value`, `max`: a bar, filled to `value` of `max`, that cannot be changed |

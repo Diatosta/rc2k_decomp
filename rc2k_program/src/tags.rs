@@ -197,6 +197,8 @@ pub mod interface {
     pub const OUT_WIDGET_SLIDER: u16 = 0x028F;
     /// Ends the page's header (a record with no fields).
     pub const OUT_WIDGET_DIVIDER: u16 = 0x0284;
+    /// Gives the page one of the game's see-through backdrops (a record of one byte, the style).
+    pub const OUT_WIDGET_BACKDROP: u16 = 0x02AB;
 
     /// Output of `hud.frame`: a draw command each, in the order they are drawn.
     pub const OUT_DRAW_ANCHOR: u16 = 0x0290;
@@ -259,6 +261,7 @@ pub mod interface {
         OUT_WIDGET_PICTURE,
         OUT_WIDGET_SLIDER,
         OUT_WIDGET_DIVIDER,
+        OUT_WIDGET_BACKDROP,
     ];
     pub const DRAW_TAGS: &[u16] = &[
         OUT_DRAW_ANCHOR,

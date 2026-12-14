@@ -49,6 +49,7 @@ pub fn decode_page(bytes: &[u8]) -> Result<Page, Refusal> {
     let mut tokens = HashSet::new();
     let mut items = 0;
     let mut dividers = 0;
+    let mut backdrops = 0;
     for record in block.records().filter(|r| r.tag != tag::OUT_PAGE_TITLE) {
         if widgets.len() == MAX_PAGE_WIDGETS {
             return Err(too_many("widgets", MAX_PAGE_WIDGETS));
@@ -59,7 +60,13 @@ pub fn decode_page(bytes: &[u8]) -> Result<Page, Refusal> {
         if !rec.ends(Widget::RECORD_VERSION) {
             return Err(malformed(record.tag));
         }
-        check_widget(&widget, &mut budget, &mut tokens, &mut items, &mut dividers)?;
+        check_widget(
+            &widget,
+            &mut budget,
+            &mut tokens,
+            &mut items,
+            (&mut dividers, &mut backdrops),
+        )?;
         widgets.push(widget);
     }
     check_states(&widgets)?;
@@ -117,7 +124,7 @@ fn check_widget(
     budget: &mut TextBudget,
     tokens: &mut HashSet<u32>,
     items: &mut usize,
-    dividers: &mut usize,
+    (dividers, backdrops): (&mut usize, &mut usize),
 ) -> Result<(), Refusal> {
     let mut token = |token: u32| -> Result<(), Refusal> {
         if tokens.insert(token) {
@@ -246,6 +253,12 @@ fn check_widget(
                 )));
             }
             check_picture(source)?;
+        }
+        Widget::Backdrop(_) => {
+            if *backdrops > 0 {
+                return Err(Refusal::new("has two backdrops".to_owned()));
+            }
+            *backdrops += 1;
         }
         Widget::Divider => {
             if *dividers > 0 {
@@ -499,6 +512,18 @@ mod tests {
             selected: 0,
         };
         assert!(decode_page(&bytes(&page(vec![options]))).is_err());
+    }
+
+    #[test]
+    fn one_backdrop_passes_and_a_second_is_refused() {
+        use rc2k_program::page::Backdrop;
+        let one = page(vec![Widget::Backdrop(Backdrop::Panel)]);
+        assert_eq!(decode_page(&bytes(&one)).unwrap(), one);
+        let two = page(vec![
+            Widget::Backdrop(Backdrop::Panel),
+            Widget::Backdrop(Backdrop::Frame),
+        ]);
+        assert!(decode_page(&bytes(&two)).is_err());
     }
 
     #[test]

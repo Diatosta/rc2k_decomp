@@ -122,6 +122,36 @@ pub enum Widget {
     /// every screen of a page too long for one, the rest are shared among the screens. It shows
     /// nothing itself.
     Divider,
+    /// Puts one of the game's see-through backdrops behind the page's text (at most one to a page);
+    /// it shows nothing else and is no row.
+    Backdrop(Backdrop),
+}
+
+/// The see-through backdrops of the game's own pages that a program's page may have.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Backdrop {
+    /// The whole page in see-through blue but for the bottom bar's middle, as the service
+    /// area's and the results' pages have it.
+    Panel,
+    /// The two-column pages' frame: a top bar, two side bars, a bottom bar and a rule down the middle.
+    Frame,
+}
+
+impl Backdrop {
+    fn code(self) -> u8 {
+        match self {
+            Backdrop::Panel => 0,
+            Backdrop::Frame => 1,
+        }
+    }
+
+    fn from_code(code: u8) -> Option<Backdrop> {
+        match code {
+            0 => Some(Backdrop::Panel),
+            1 => Some(Backdrop::Frame),
+            _ => None,
+        }
+    }
 }
 
 /// Where a page's picture comes from.
@@ -303,6 +333,7 @@ impl Widget {
             Widget::Entry { .. } => tag::OUT_WIDGET_ENTRY,
             Widget::Ask { .. } => tag::OUT_WIDGET_ASK,
             Widget::Picture { .. } => tag::OUT_WIDGET_PICTURE,
+            Widget::Backdrop(_) => tag::OUT_WIDGET_BACKDROP,
         }
     }
 
@@ -415,6 +446,9 @@ impl Widget {
                     .i32(*value);
             }
             Widget::Divider => {}
+            Widget::Backdrop(style) => {
+                out.u8(style.code());
+            }
             Widget::Entry {
                 token,
                 label,
@@ -570,6 +604,7 @@ impl Widget {
                 }
             }
             tag::OUT_WIDGET_DIVIDER => Widget::Divider,
+            tag::OUT_WIDGET_BACKDROP => Widget::Backdrop(Backdrop::from_code(f.u8()?)?),
             tag::OUT_WIDGET_ENTRY => Widget::Entry {
                 token: f.u32()?,
                 label: String::from(f.text()?),
@@ -734,6 +769,7 @@ pub(crate) mod tests {
                 value: 70,
             },
             Widget::Divider,
+            Widget::Backdrop(Backdrop::Frame),
             Widget::Ask {
                 token: 11,
                 label: "Reset".into(),

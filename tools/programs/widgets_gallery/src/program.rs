@@ -6,7 +6,7 @@ use rc2k_program::event::Event;
 use rc2k_program::guest::Failure;
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, Order, Place, Visibility};
 use rc2k_program::page::{
-    Column, ColumnColour, ColumnKind, ListItem, Page, PageBuildIn, PageEventIn, PageValue, PictureSource,
+    Backdrop, Column, ColumnColour, ColumnKind, ListItem, Page, PageBuildIn, PageEventIn, PageValue, PictureSource,
     TableRow, Widget,
 };
 use rc2k_program::registration::{InitOut, Param, Registration};
@@ -216,6 +216,7 @@ fn pictures_page() -> Page {
     Page {
         title: "text:pictures".to_owned(),
         widgets: vec![
+            Widget::Backdrop(Backdrop::Panel),
             Widget::Picture {
                 source: PictureSource::Own("programs/gallery.png".to_owned()),
                 rows: 4,
@@ -238,6 +239,7 @@ fn stages_page() -> Page {
     Page {
         title: "text:stages".to_owned(),
         widgets: vec![
+            Widget::Backdrop(Backdrop::Frame),
             Widget::Picture {
                 source: PictureSource::Stage {
                     place: 41,
