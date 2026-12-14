@@ -601,7 +601,8 @@ smooth = true
 
 [line.points.attach]
 road = 1
-way = 867751
+point = 0
+from = 867751
 
 [[line.built_from.points]]
 x = -670176
@@ -682,7 +683,8 @@ smooth = true
 
 [line.built_from.points.attach]
 road = 1
-way = 867751
+point = 0
+from = 867751
 
 [line.built_from.road]
 half_width = 4000
@@ -978,7 +980,8 @@ outer = 144
 
 [line.points.attach]
 road = 1
-way = 526545
+point = 0
+from = 526545
 
 [[line.points]]
 x = -255995
@@ -1103,7 +1106,8 @@ outer = 144
 
 [line.built_from.points.attach]
 road = 1
-way = 526545
+point = 0
+from = 526545
 
 [[line.built_from.points]]
 x = -255995
