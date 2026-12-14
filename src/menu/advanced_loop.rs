@@ -7,7 +7,9 @@ use crate::menu::draw_lists_store::DRAW_LISTS;
 use crate::menu::screen_id::ScreenId;
 use crate::menu::screen_items_store::slot;
 use crate::menu::screen_loop::Callee;
-use crate::menu::screen_loop::{Entry, Flow, Frames, List, Screen, ScreenFlag, Step, screen_entry};
+use crate::menu::screen_loop::{
+    Entry, Flow, Frames, List, Screen, ScreenFlag, SetUp, Step, screen_entry,
+};
 
 /// A text entry of a program's page being typed into has the frame: the keys are its own.
 fn each_frame(entry: &Entry) -> Result<Flow, Refused> {
@@ -19,11 +21,23 @@ fn each_frame(entry: &Entry) -> Result<Flow, Refused> {
     Ok(Flow::On)
 }
 
+/// A page with a carousel turns it on the game's ring in the scene: the menus' camera is put in
+/// place, and the keys turn the ring themselves (the screen's own left and right do not).
+fn set_up_first(set_up: &SetUp) -> Result<(), Refused> {
+    if crate::menu::program_page::is_open() {
+        // The car choice's view, so that a car on the ring stands where it does there.
+        set_up.set_view(7, -50, 0x100);
+        set_up.prepare_scene();
+    }
+    set_up.menus.screens.flow.write().turning = false;
+    Ok(())
+}
+
 pub const SCREEN: Screen = Screen {
     lists: &[
         List {
             pointer: |m| &m.screens.flow.scene_list,
-            table: |_| DRAW_LISTS.visual_options_scene.id(),
+            table: |_| DRAW_LISTS.advanced_scene.id(),
             run: false,
         },
         List {
@@ -43,6 +57,7 @@ pub const SCREEN: Screen = Screen {
         Step::WriteFlag(ScreenFlag::EventLeft, false),
         Step::WriteFlag(ScreenFlag::LeaveScreen, false),
     ],
+    set_up_first: &[Step::DoSetUp(set_up_first)],
     background: &[Step::Call(Callee::LoadPageBackground)],
     frames: Frames {
         each_frame: &[Step::DoFlow(each_frame)],

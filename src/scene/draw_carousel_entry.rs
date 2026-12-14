@@ -22,7 +22,7 @@
 use crate::errors::{BadInput, Refused};
 use crate::menu::owner::Menus;
 use crate::race::owner_shared::RaceShared;
-use rc2k_core::scene::carousel::own_place_number;
+use rc2k_core::scene::carousel::{RingGeometry, own_place_number, ring_place};
 
 // ---- game data ----
 
@@ -71,24 +71,19 @@ fn settings(
     if entry >= ENTRIES {
         return Err(BadInput("a carousel entry past the table"));
     }
-    let [spacing, y, z, forward] = [
-        screens.carousel.read().spacing,
-        screens.carousel.read().y,
-        screens.carousel.read().z,
-        screens.carousel.read().forward,
-    ];
-    let turn: u32 = screens.carousel.read().angle;
-    let high = |a: u32, b: u32| ((a as u64 * b as u64) >> 32) as u32;
-    let x = high(spacing, !turn)
-        .wrapping_add((spacing as i32).wrapping_mul(row.wrapping_sub(1) as i32) as u32);
-    let z = match row {
-        0 => z.wrapping_sub(high(!turn, forward)),
-        1 => z.wrapping_sub(high(turn, forward)),
-        _ => z,
+    let ring = {
+        let carousel = screens.carousel.read();
+        RingGeometry {
+            spacing: carousel.spacing,
+            y: carousel.y,
+            z: carousel.z,
+            forward: carousel.forward,
+        }
     };
+    let place = ring_place(ring, screens.carousel.read().angle, row);
     let clock: u32 = shared.run().scene_clock;
     let mut set = Settings {
-        place: [x, y, z],
+        place,
         size: None,
         angle_x: 0,
         angle_y: ((clock as u16) << 3) as u32,

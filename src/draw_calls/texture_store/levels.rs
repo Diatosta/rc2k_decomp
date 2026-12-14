@@ -112,8 +112,7 @@ pub fn system_level_id(texture: u32) -> Option<TextureId> {
         .map(|l| l.id)
 }
 
-#[cfg(debug_ui)]
-/// A level of a picture of the program's own (the stage editor's reference pictures): `rgba` is its
+/// A level of a picture of the program's own (the stage editor's reference pictures, a page's carousel): `rgba` is its
 /// pixels as bytes of red, green, blue and alpha, rows `width` pixels long; they are kept as the game's
 /// 32-bit textures are (blue first). Made past the surfaces of the two pools, which no allocating
 /// or releasing of textures touches; the id to note fans with.
@@ -140,7 +139,6 @@ pub fn make_picture_level(width: u32, mut bytes: Vec<u8>) -> TextureId {
     id
 }
 
-#[cfg(debug_ui)]
 /// The note a fan reads picture level `id` by, its pixels `width` by `height` as `make_picture_level`
 /// laid them; `None` when the level is gone.
 pub fn picture_note(id: TextureId, width: u32, height: u32) -> Option<crate::render::TextureNote> {
@@ -157,7 +155,6 @@ pub fn picture_note(id: TextureId, width: u32, height: u32) -> Option<crate::ren
     })
 }
 
-#[cfg(debug_ui)]
 /// A picture level let go (what is noted that reads it is drawn first).
 pub fn release_picture_level(id: TextureId) {
     if reads_texture(id) {

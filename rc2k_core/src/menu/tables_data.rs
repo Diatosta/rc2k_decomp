@@ -791,6 +791,9 @@ pub enum ScreenFn {
     /// The car choice's note beside the car shown, when a mod's program opened the screen to pick
     /// a car (nothing otherwise).
     DrawCarNote,
+    /// The carousel of a mod's program page turning on the game's ring (nothing unless the
+    /// advanced screen shows such a page).
+    DrawPageRing,
 }
 
 impl ScreenFn {
@@ -887,6 +890,7 @@ impl ScreenFn {
         ScreenFn::Nothing,
         ScreenFn::NoteLockedItem3,
         ScreenFn::DrawCarNote,
+        ScreenFn::DrawPageRing,
     ];
 }
 
@@ -17232,7 +17236,7 @@ pub static MENUS: [Menu; 99] = [
     },
 ];
 
-pub static LISTS: [DrawList; 304] = [
+pub static LISTS: [DrawList; 305] = [
     DrawList {
         referenced: true,
         functions: &[],
@@ -18483,5 +18487,9 @@ pub static LISTS: [DrawList; 304] = [
     DrawList {
         referenced: true,
         functions: &[ScreenFn::DrawAdvanced],
+    },
+    DrawList {
+        referenced: true,
+        functions: &[ScreenFn::DrawPageRing],
     },
 ];

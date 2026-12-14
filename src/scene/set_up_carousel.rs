@@ -28,7 +28,7 @@ use crate::scene::carousel_set_ups::PLAIN;
 // ---- game data ----
 use crate::menu::carousel_store::Carousel;
 use rc2k_core::menu::navigation::Way;
-use rc2k_core::scene::carousel::{self, CarouselMenu};
+use rc2k_core::scene::carousel::{self, CARS_RING, CarouselMenu};
 
 /// A dword of the menus' carousel or of its list of textures.
 #[derive(Clone, Copy)]
@@ -82,10 +82,10 @@ const CARS_TAIL: [Op; 9] = [
     Op::Set(Field::Front, 0),
     Op::Set(Field::Angle, 0),
     Op::AtRest,
-    Op::Set(Field::Spacing, 0x36BC0),
-    Op::Set(Field::Y, 0xFFFF_4000),
-    Op::Set(Field::Z, 0x5F000),
-    Op::Set(Field::Forward, 0x20000),
+    Op::Set(Field::Spacing, CARS_RING.spacing),
+    Op::Set(Field::Y, CARS_RING.y),
+    Op::Set(Field::Z, CARS_RING.z),
+    Op::Set(Field::Forward, CARS_RING.forward),
     Op::Run(
         |scratch, value| scratch.front_end().object.borrow_mut().angles[0] = value,
         0x10FF,

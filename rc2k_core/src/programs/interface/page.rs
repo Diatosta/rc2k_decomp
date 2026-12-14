@@ -273,6 +273,11 @@ fn check_widget(
                     "has a picture over {rows} rows ({MIN_PICTURE_ROWS} to {MAX_PICTURE_ROWS})"
                 )));
             }
+            if matches!(source, PictureSource::Car(_)) {
+                return Err(Refusal::new(
+                    "has a car as a picture (a car is an item of a carousel)".to_owned(),
+                ));
+            }
             check_picture(source)?;
         }
         Widget::Carousel {
@@ -352,6 +357,8 @@ const MOST_MOD_STAGES: u32 = 10_000;
 
 fn check_picture(source: &PictureSource) -> Result<(), Refusal> {
     match source {
+        // Any car number is one; the game finds the car in force when the page is built.
+        PictureSource::Car(_) => {}
         PictureSource::Own(file) => {
             let lower = file.to_ascii_lowercase();
             if !lower.starts_with("programs/")
@@ -628,6 +635,34 @@ mod tests {
             carousel(vec![item("a")], 0, 4),
         ]);
         assert!(decode_page(&bytes(&columns)).is_err());
+    }
+
+    #[test]
+    fn a_car_is_an_item_of_a_carousel_and_no_picture() {
+        use rc2k_program::page::CarouselItem;
+        let car = |n| CarouselItem {
+            caption: "Car".into(),
+            source: PictureSource::Car(n),
+        };
+        let mixed = page(vec![Widget::Carousel {
+            token: 1,
+            items: vec![
+                car(0),
+                car(255),
+                CarouselItem {
+                    caption: "File".into(),
+                    source: PictureSource::Own("programs/a.png".into()),
+                },
+            ],
+            selected: 1,
+            rows: 4,
+        }]);
+        assert_eq!(decode_page(&bytes(&mixed)).unwrap(), mixed);
+        let alone = page(vec![Widget::Picture {
+            source: PictureSource::Car(3),
+            rows: 4,
+        }]);
+        assert!(decode_page(&bytes(&alone)).is_err());
     }
 
     #[test]

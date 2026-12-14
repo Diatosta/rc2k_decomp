@@ -95,7 +95,7 @@ mod tests {
         assert_eq!(MENUS.len(), 99);
         assert_eq!(MENUS.iter().map(|m| m.items.len()).sum::<usize>(), 622);
         assert_eq!(MENUS.iter().filter(|m| !m.referenced).count(), 8);
-        assert_eq!(LISTS.len(), 304);
+        assert_eq!(LISTS.len(), 305);
         assert_eq!(LISTS.iter().filter(|l| !l.referenced).count(), 10);
     }
 
@@ -127,9 +127,10 @@ mod tests {
     // taking Up and Down as the level choice's page steps. Then the rally modes menu got three
     // items, for the mods' programs' entries, before its way back. Then the car choice's name
     // button took `ChooseCar` (Enter takes the car, as `GoBack` does, unless a mod's picker is open
-    // and the car may not be chosen) and its draw list `DrawCarNote` (nothing unless a picker is open).
+    // and the car may not be chosen) and its draw list `DrawCarNote` (nothing unless a picker is open). The advanced screen got a scene list of its own
+    // (`DrawPageRing`, the ring of a mod's page carousel).
     const FROZEN_MENUS: u64 = 0xe4c2_d555_6fb0_fc7d;
-    const FROZEN_LISTS: u64 = 0x7598_d38a_81a3_e0d8;
+    const FROZEN_LISTS: u64 = 0x1ad2_40d9_c953_b183;
 
     /// A list screen's page steps know what the screen is for: the menus whose items name a save
     /// step by saving, the others by loading.

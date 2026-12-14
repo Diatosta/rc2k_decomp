@@ -370,7 +370,7 @@ fn columns_page() -> Page {
     }
 }
 
-/// The sixth page: a carousel of pictures with its caption on the caption button.
+/// The sixth page: a carousel of pictures and a car's model with its caption on the caption button.
 fn carousel_page() -> Page {
     let item = |caption: &str, source| CarouselItem {
         caption: caption.to_owned(),
@@ -379,12 +379,12 @@ fn carousel_page() -> Page {
     Page {
         title: "text:carousel".to_owned(),
         widgets: vec![
-            Widget::Backdrop(Backdrop::Panel),
             Widget::Carousel {
                 token: CAROUSEL,
                 items: vec![
                     item("The gallery", PictureSource::Own("programs/gallery.png".to_owned())),
                     item("A car", PictureSource::Slide { car: 11, number: 1 }),
+                    item("A car's model", PictureSource::Car(7)),
                     item(
                         "A stage",
                         PictureSource::Stage {

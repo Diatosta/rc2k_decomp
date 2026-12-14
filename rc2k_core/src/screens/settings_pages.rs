@@ -536,6 +536,18 @@ pub const PICTURE_ROW: i32 = 0x1B;
 pub const PICTURE_MAX_WIDTH: i32 = 0x140;
 const PICTURE_MARGIN: i32 = 4;
 
+/// The room a picture over `rows` rows from row `slot` is fitted into: its x and y and its width
+/// and height (the box of a picture that fills it). None for no rows.
+pub fn picture_room(slot: usize, rows: usize) -> Option<(i32, i32, i32, i32)> {
+    let height = PICTURE_ROW * i32::try_from(rows).ok()? - PICTURE_MARGIN;
+    (height > 0).then_some((
+        SPLIT_LEFT_X,
+        PICTURE_TOP + PICTURE_ROW * i32::try_from(slot).ok()?,
+        PICTURE_MAX_WIDTH,
+        height,
+    ))
+}
+
 /// A picture's box: its x and y and its width and height, for a picture of `size` (width,
 /// height) laid over `rows` rows from row `slot`; none for a picture with no size or no rows.
 pub fn picture_box(slot: usize, rows: usize, size: (usize, usize)) -> Option<(i32, i32, i32, i32)> {
@@ -815,6 +827,22 @@ mod tests {
         // Never past the box, however small the picture.
         let (_, _, w, h) = picture_box(0, 3, (1, 1)).unwrap();
         assert!(w <= PICTURE_MAX_WIDTH && h <= 3 * PICTURE_ROW);
+    }
+
+    #[test]
+    fn the_room_of_a_picture_is_the_box_one_that_fills_it_has() {
+        assert_eq!(
+            picture_room(2, 6),
+            Some((
+                SPLIT_LEFT_X,
+                PICTURE_TOP + 2 * PICTURE_ROW,
+                PICTURE_MAX_WIDTH,
+                6 * PICTURE_ROW - 4
+            ))
+        );
+        assert_eq!(picture_room(0, 0), None);
+        let (x, y, ..) = picture_box(2, 6, (1000, 1000)).unwrap();
+        assert_eq!((x, y), picture_room(2, 6).map(|r| (r.0, r.1)).unwrap());
     }
 
     #[test]
