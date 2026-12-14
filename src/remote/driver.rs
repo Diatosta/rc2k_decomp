@@ -877,7 +877,9 @@ fn run(o: &Owners<'static>, line: &str) {
             });
             Some("ok".to_string())
         }
-        // An ending scene run as the menus run it: the arcade finale, or the demonstration.
+        // An ending scene run as the menus run it: the arcade finale, or the demonstration (the
+        // development front end that runs it is built only with the debug window).
+        #[cfg(debug_ui)]
         ("ending", [which @ ("finale" | "demo")]) => {
             crate::debug::dev_front_end::ask_ending(*which == "finale");
             Some("ok".to_string())

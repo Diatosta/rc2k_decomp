@@ -15,6 +15,12 @@
 //! height = 1500
 //! columns = [{ texture = "added:mymod/hedge" }]
 //!
+//! [[stream]]
+//! name = "Mod brook"
+//! water = [{ texture = "added:mymod/water" }]
+//! bed = [{ texture = "added:mymod/water" }]
+//! banks = [{ texture = "added:mymod/moss" }, { texture = "game:5824" }]
+//!
 //! [[road]]
 //! name = "Mod gravel"
 //! pictures = [{ texture = "added:mymod/gravel1" }, { texture = "added:mymod/gravel2" }]
@@ -25,6 +31,7 @@
 
 use super::EditError;
 use super::road_preset::{self, RoadPreset, RoadText};
+use super::stream_look::{self, StreamLook, StreamText};
 use super::wall_preset::{self, Preset, PresetText};
 use serde::{Deserialize, Serialize};
 
@@ -44,6 +51,8 @@ struct FileText {
     wall: Vec<PresetText>,
     #[serde(default)]
     road: Vec<RoadText>,
+    #[serde(default)]
+    stream: Vec<StreamText>,
 }
 
 /// The presets a mod ships.
@@ -51,6 +60,7 @@ struct FileText {
 pub struct ModPresets {
     pub walls: Vec<Preset>,
     pub roads: Vec<RoadPreset>,
+    pub streams: Vec<StreamLook>,
 }
 
 impl ModPresets {
@@ -69,9 +79,12 @@ impl ModPresets {
                 file.format
             )));
         }
-        if file.wall.len() > MOST_PER_KIND || file.road.len() > MOST_PER_KIND {
+        if file.wall.len() > MOST_PER_KIND
+            || file.road.len() > MOST_PER_KIND
+            || file.stream.len() > MOST_PER_KIND
+        {
             return Err(named(&format!(
-                "more than {MOST_PER_KIND} wall or road presets"
+                "more than {MOST_PER_KIND} wall, road or stream presets"
             )));
         }
         let mut out = Self::default();
@@ -95,6 +108,16 @@ impl ModPresets {
             }
             out.roads.push(preset);
         }
+        for p in file.stream {
+            let look = stream_look::read_look(p).map_err(|e| named(&e.0))?;
+            if out.streams.iter().any(|k| k.name == look.name) {
+                return Err(named(&format!(
+                    "the stream preset \"{}\" is there twice",
+                    look.name
+                )));
+            }
+            out.streams.push(look);
+        }
         Ok(out)
     }
 
@@ -104,6 +127,7 @@ impl ModPresets {
             format: FORMAT,
             wall: self.walls.iter().map(wall_preset::preset_text).collect(),
             road: self.roads.iter().map(road_preset::preset_text).collect(),
+            stream: self.streams.iter().map(stream_look::look_text).collect(),
         };
         toml::to_string(&file)
             .map_err(|e| EditError::new(format!("the presets cannot be written as text: {e}")))
@@ -111,7 +135,7 @@ impl ModPresets {
 
     /// Whether the mod ships nothing.
     pub fn is_empty(&self) -> bool {
-        self.walls.is_empty() && self.roads.is_empty()
+        self.walls.is_empty() && self.roads.is_empty() && self.streams.is_empty()
     }
 }
 
@@ -134,12 +158,22 @@ columns = [{ texture = "added:sample/hedge" }]
 [[road]]
 name = "Mod gravel"
 pictures = [{ texture = "added:sample/gravel1" }, { texture = "added:sample/gravel2" }, { texture = "game:1000" }]
+
+[[stream]]
+name = "Mod brook"
+water = [{ texture = "added:sample/water" }]
+bed = [{ texture = "added:sample/water" }]
+banks = [{ texture = "added:sample/moss" }, { texture = "game:5824" }]
 "#;
 
     #[test]
     fn a_mods_presets_are_read_with_their_ids_and_written_back() {
         let ships = ModPresets::parse(GOOD).unwrap();
-        assert_eq!((ships.walls.len(), ships.roads.len()), (1, 1));
+        assert_eq!(
+            (ships.walls.len(), ships.roads.len(), ships.streams.len()),
+            (1, 1, 1)
+        );
+        assert_eq!(ships.streams[0].banks.len(), 2);
         assert_eq!(
             ships.roads[0].pictures[0].texture.to_string(),
             "added:sample/gravel1"
@@ -164,6 +198,16 @@ pictures = [{ texture = "added:sample/gravel1" }, { texture = "added:sample/grav
             (
                 format!(
                     "{GOOD}\n[[road]]\nname = \"Mod gravel\"\npictures = [{{ texture = \"game:9\" }}]\n"
+                ),
+                "twice",
+            ),
+            (
+                GOOD.replace("added:sample/moss", "mod:a:b:2"),
+                "stage's own",
+            ),
+            (
+                format!(
+                    "{GOOD}\n[[stream]]\nname = \"Mod brook\"\nwater = [{{ texture = \"game:9\" }}]\nbed = [{{ texture = \"game:9\" }}]\nbanks = [{{ texture = \"game:9\" }}]\n"
                 ),
                 "twice",
             ),
