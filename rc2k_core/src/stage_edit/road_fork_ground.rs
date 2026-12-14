@@ -5,12 +5,15 @@
 //! put on the surface's ground instead, which hangs from every road's edge near it.
 
 use super::EditError;
+use super::gaps;
+use super::image::{CourseImage, is_drawn};
 use super::image::{Point, UNIT};
 use super::new_stage::HEIGHT;
-use super::road_junction::Resolved;
+use super::road_junction::{Fork, Resolved, warned};
 use super::road_line::{Band, Prep, fixed_point};
 use super::road_rivals::Footprint;
 use super::surface::{DEFAULT_BLEND, Section, Surface, SurfaceRoad};
+use super::trouble::Warning;
 use std::collections::{HashMap, HashSet};
 
 /// Two cuts of a road this close along it are one place of its middle, in metres.
@@ -117,17 +120,17 @@ fn surface_of(roads: &[usize], preps: &[Prep], feet: &[Footprint]) -> Result<Sur
 }
 
 /// Puts the corners that only ground faces have, near a road of a fork, on the surface of the
-/// roads that forks are between. `forks` are the pairs (road, side road) of road numbers.
+/// roads that forks are between.
 pub(super) fn lay_on_surface(
     resolved: &mut Resolved,
-    forks: &[[usize; 2]],
+    forks: &[Fork],
     preps: &[Prep],
     feet: &[Footprint],
 ) -> Result<(), EditError> {
     if forks.is_empty() {
         return Ok(());
     }
-    let mut roads: Vec<usize> = forks.iter().flatten().copied().collect();
+    let mut roads: Vec<usize> = forks.iter().flat_map(|f| [f.host, f.arm]).collect();
     roads.sort_unstable();
     roads.dedup();
     let surface = surface_of(&roads, preps, feet)?;
@@ -171,4 +174,39 @@ pub(super) fn lay_on_surface(
         }
     }
     Ok(())
+}
+
+/// How far from where a fork leaves its road the gaps are looked for, in metres: the gore's
+/// ground and the side road's verge are within it (past it the side road's own free end is).
+const GAP_REACH: f64 = 30.0;
+
+/// A warning for each fork the built course has a gap at (where the sky may show), with the
+/// number of gaps and the place of the first, found by the gap finder of the Gaps view.
+pub(super) fn gap_warnings(image: &CourseImage, forks: &[Fork], preps: &[Prep]) -> Vec<Warning> {
+    let drawn: Vec<u32> = (0..image.faces.len() as u32)
+        .filter(|&n| is_drawn(&image.faces[n as usize]))
+        .collect();
+    forks
+        .iter()
+        .filter_map(|fork| {
+            let (host, arm) = (&preps[fork.host], &preps[fork.arm]);
+            let way = fork.way_host.clamp(0.0, host.length);
+            let at = host.centre.at(way);
+            let found = gaps::gaps(image, (at[0], at[1]), GAP_REACH, &drawn);
+            let first = found.first()?;
+            Some(warned(
+                host,
+                way,
+                format!(
+                    "{} forks off {}: the ground beside the fork has {} gap{} where the sky may show, the first at x {:.0} m, z {:.0} m (the Gaps view shows them); mend it by hand, or make the side road leave at a different angle",
+                    arm.label,
+                    host.label,
+                    found.len(),
+                    if found.len() == 1 { "" } else { "s" },
+                    first.from[0],
+                    first.from[2],
+                ),
+            ))
+        })
+        .collect()
 }

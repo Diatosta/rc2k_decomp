@@ -23,6 +23,9 @@ pub const DEFAULT_BLEND: f64 = 8.0;
 const TOUCH: f64 = 1.0e-9;
 /// How far off an edge of a band (a verge's, a ground's end) a place still counts as on it, in metres.
 const EDGE_HAIR: f64 = 1.0e-6;
+/// The share of a ground's width that is left between two edges, below which the ground between
+/// them gives way to the banks again.
+const NEAR_ENDS: f64 = 0.2;
 /// A ground weight below this counts as nothing.
 const NO_WEIGHT: f64 = 1.0e-12;
 
@@ -368,7 +371,24 @@ impl Surface {
     /// The height of the ground at `p` (beyond every road's verge): the average of what each road
     /// whose ground reaches it proposes, as its own bank would lie, weighted all to that road's
     /// edge and none at the end of its ground; none where no road's ground reaches `p`.
+    ///
+    /// Where the grounds of two roads overlap, the ground between them is one embankment (or one
+    /// cutting): on the straight line between a place of one verge's edge and the nearest place of
+    /// the other's it is exactly the line from the one edge's height to the other's, and it gives
+    /// way to the average of the banks over the blend length beside that line, so it never sags
+    /// below the line between two raised verges nor rises above it between two sunk ones.
     pub(super) fn ground_at(&self, p: V2) -> Option<f64> {
+        struct Reach {
+            beyond: f64,
+            wide: f64,
+            edge: f64,
+            foot: V2,
+            /// How much of the road's ground counts here: less towards an end that is on another
+            /// road.
+            share: f64,
+            blend: f64,
+        }
+        let mut reaches: Vec<Reach> = Vec::new();
         let (mut sum, mut weights) = (0.0, 0.0);
         let (mut plain, mut count) = (0.0, 0usize);
         for road in &self.roads {
@@ -398,6 +418,7 @@ impl Surface {
             };
             // Where the road's end is on another road its ground counts less towards the end, so
             // that it ends without a step beside the other road's ground.
+            let mut taper = 1.0;
             for (end, attached) in road.attached.iter().enumerate() {
                 if *attached {
                     let way = if end == 0 {
@@ -405,22 +426,58 @@ impl Surface {
                     } else {
                         road.length() - place.way
                     };
-                    weight *= smooth(way / road.road.blend);
+                    taper *= smooth(way / road.road.blend);
                 }
             }
+            weight *= taper;
             if weight.is_infinite() {
                 return Some(banked);
             }
             sum += banked * weight;
             weights += weight;
+            reaches.push(Reach {
+                beyond,
+                wide,
+                edge,
+                foot,
+                share: taper,
+                blend: road.road.blend,
+            });
         }
-        if weights > NO_WEIGHT {
-            Some(sum / weights)
+        let mut height = if weights > NO_WEIGHT {
+            sum / weights
         } else if count > 0 {
-            Some(plain / count as f64)
+            plain / count as f64
         } else {
-            None
+            return None;
+        };
+        for (i, a) in reaches.iter().enumerate() {
+            for b in &reaches[i + 1..] {
+                let apart = dist(a.foot, b.foot);
+                let room = 1.0 - apart / a.wide.min(b.wide);
+                if room <= 0.0 {
+                    continue;
+                }
+                // The two distances to the edges add up to the distance between the edges' places
+                // only on the straight line between them.
+                let excess = (a.beyond + b.beyond - apart).max(0.0);
+                let reach = |r: &Reach| {
+                    ((1.0 - r.beyond / r.wide) / (1.0 - apart / r.wide)).clamp(0.0, 1.0) * r.share
+                };
+                let share = smooth(1.0 - excess / a.blend.min(b.blend))
+                    * smooth(room / NEAR_ENDS)
+                    * reach(a)
+                    * reach(b);
+                let across = a.beyond + b.beyond;
+                let line = if across > 0.0 {
+                    (a.edge * b.beyond + b.edge * a.beyond) / across
+                } else {
+                    a.edge
+                };
+                height += share * (line - height);
+            }
         }
+        Some(height)
     }
 
     /// The height of the surface at `p`: the roads' where one is, else the ground's.
@@ -650,21 +707,16 @@ mod tests {
             level([0.0, 0.0], [200.0, 0.0], 6.0),
             level([0.0, 13.0], [200.0, 13.0], 2.0),
         );
-        let surface = Surface::new(vec![a.clone(), b.clone()]).unwrap();
+        let surface = Surface::new(vec![a, b]).unwrap();
         assert_eq!(surface.height([100.0, 5.0]), 6.0);
         assert_eq!(surface.height([100.0, 8.0]), 2.0);
-        let (alone_a, alone_b) = (
-            Surface::new(vec![a]).unwrap(),
-            Surface::new(vec![b]).unwrap(),
-        );
+        // The ground between them is the line from one verge to the other, never below it.
         for k in 0..=300 {
             let y = 5.0 + f64::from(k) * 0.01;
-            let (ha, hb) = (alone_a.height([100.0, y]), alone_b.height([100.0, y]));
+            let line = 6.0 + (2.0 - 6.0) * (y - 5.0) / 3.0;
             let h = surface.height([100.0, y]);
-            assert!(
-                h >= ha.min(hb) - 1.0e-9 && h <= ha.max(hb) + 1.0e-9,
-                "{y}: {h}"
-            );
+            assert!(h >= line - 1.0e-9, "{y}: {h} against {line}");
+            assert!((h - line).abs() < 1.0e-9, "{y}: {h} against {line}");
         }
         jump_free(
             vec![
@@ -674,6 +726,21 @@ mod tests {
             "alongside",
             30.0,
         );
+    }
+
+    #[test]
+    fn between_two_sunk_roads_the_ground_never_rises_above_the_line_between_their_verges() {
+        let (a, b) = (
+            level([0.0, 0.0], [200.0, 0.0], -6.0),
+            level([0.0, 13.0], [200.0, 13.0], -2.0),
+        );
+        let surface = Surface::new(vec![a, b]).unwrap();
+        for k in 0..=300 {
+            let y = 5.0 + f64::from(k) * 0.01;
+            let line = -6.0 + 4.0 * (y - 5.0) / 3.0;
+            let h = surface.height([100.0, y]);
+            assert!(h <= line + 1.0e-9, "{y}: {h} against {line}");
+        }
     }
 
     #[test]

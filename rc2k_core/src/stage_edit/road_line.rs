@@ -3661,6 +3661,11 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
             timed: &timed_places_xz,
         },
     )?;
+    warnings.extend(road_fork_ground::gap_warnings(
+        &image,
+        &junctions.forks,
+        &preps,
+    ));
     work.reached(1.0)?;
     Ok(Built {
         image,

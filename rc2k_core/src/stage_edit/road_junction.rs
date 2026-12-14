@@ -541,8 +541,16 @@ pub(super) struct Junctions {
     /// Whether some junction is laid by claims (its faces are put together with the more careful
     /// pass of `resolve`).
     pub claimed: bool,
-    /// The forks laid by claims: the road and the side road that leaves it.
-    pub forks: Vec<[usize; 2]>,
+    /// The forks laid by claims.
+    pub forks: Vec<Fork>,
+}
+
+/// A fork laid by claims: the road, the side road that leaves it and where along the road it leaves.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Fork {
+    pub host: usize,
+    pub arm: usize,
+    pub way_host: f64,
 }
 
 /// A hub and where each of its legs is among the roads' plans: the road and the number of the leg
@@ -1102,7 +1110,11 @@ pub(super) fn plan(
             let host = &preps[m.host];
             let height = host.profile.at(m.way_host);
             if m.fork && !m.hub {
-                out.forks.push([m.host, m.arm]);
+                out.forks.push(Fork {
+                    host: m.host,
+                    arm: m.arm,
+                    way_host: m.way_host,
+                });
             }
             let ramp = if level_over(host, m.way_host, m.zone) {
                 Vec::new()
@@ -5775,19 +5787,20 @@ mod tests {
         let mut trouble = Vec::new();
         for degrees in [5.0, 10.0, 20.0, 29.0] {
             for lift in [0.0, 8.0, 20.0, -8.0, -40.0] {
-                // The one cell still open: at 5 degrees, 8 m below the flat ground, the claim
-                // cuts leave a sliver 6 cm wide at the gore's nose (two short gaps in the Gaps
-                // view, beside the nose, not a step in the ground).
-                if degrees == 5.0 && lift == -8.0 {
-                    continue;
-                }
                 let mut fork = fork_roads(degrees, 0);
                 fork[0] = plain(lifted_main(lift));
                 let built = stage(&fork);
-                trouble.extend(unsound(&built, &format!("fork {degrees} {lift}")));
+                // The one cell still open: at 5 degrees, 8 m below the flat ground, the claim
+                // cuts leave a sliver 6 cm wide at the gore's nose (two short gaps in the Gaps
+                // view, beside the nose, not a step in the ground): it is built and told.
+                let open = degrees == 5.0 && lift == -8.0;
+                if !open {
+                    trouble.extend(unsound(&built, &format!("fork {degrees} {lift}")));
+                }
                 if let Ok(built) = built {
-                    for w in built.warnings.iter().filter(|w| w.message.contains("step")) {
-                        trouble.push(format!("fork {degrees} {lift}: told {}", w.message));
+                    let told = warned_of(&built, "where the sky may show").len();
+                    if told != usize::from(open) {
+                        trouble.push(format!("fork {degrees} {lift}: told {told} times"));
                     }
                 }
             }
