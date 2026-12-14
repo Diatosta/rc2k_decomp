@@ -28,6 +28,7 @@ use rc2k_core::race::car_def::CarFile;
 use rc2k_core::stage_edit::edits::EditList;
 use rc2k_core::stage_edit::mod_presets::ModPresets;
 use rc2k_core::stage_edit::road_preset::RoadPresetFile;
+use rc2k_core::stage_edit::stream_look::StreamLookFile;
 use rc2k_core::stage_edit::ui_scale::UiSettings;
 use rc2k_core::stage_edit::wall_preset::PresetFile;
 use rc2k_core::stage_edit::workspaces::Workspaces;
@@ -61,8 +62,12 @@ const KINDS: &[(&str, &str)] = &[
         "the stage editor's own road presets, `var/rc2k_road_presets.toml`",
     ),
     (
+        "stream_presets",
+        "the stage editor's own stream looks, `var/rc2k_stream_presets.toml`",
+    ),
+    (
         "mod_presets",
-        "the wall and road presets a mod ships, `presets.toml` in the mod",
+        "the wall, road and stream presets a mod ships, `presets.toml` in the mod",
     ),
     (
         "workspaces",
@@ -192,6 +197,9 @@ fn check(example: &Example, assets_of_page: &BTreeMap<String, Assets>) -> Result
         "records" => RecordsFile::parse(text).map(drop),
         "wall_presets" => PresetFile::parse(text).map(drop).map_err(|e| e.to_string()),
         "road_presets" => RoadPresetFile::parse(text)
+            .map(drop)
+            .map_err(|e| e.to_string()),
+        "stream_presets" => StreamLookFile::parse(text)
             .map(drop)
             .map_err(|e| e.to_string()),
         "mod_presets" => ModPresets::parse(text).map(drop).map_err(|e| e.to_string()),

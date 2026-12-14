@@ -3,6 +3,7 @@
 //! messages refused and how their positions were met. Pure: the caller gives the time (in ms) and
 //! writes the lines this hands back, so what counts as trouble is decided, and tested, here.
 
+use crate::net::race::{Kind, Limit};
 use std::collections::{HashMap, VecDeque};
 
 /// The players a race has room for.
@@ -97,6 +98,29 @@ pub struct Trip {
     pub last: u32,
 }
 
+/// What one field of one kind of message was refused for: how often, and the last value with
+/// the limit it broke.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Refusal {
+    pub kind: Kind,
+    /// The field's number in its kind's fields.
+    pub field: usize,
+    pub limit: Limit,
+    pub count: u32,
+    /// The last refused value, as the message's dword.
+    pub last_value: u32,
+}
+
+impl Refusal {
+    /// The refusal as short text: kind, field, how often, the limit and the last value.
+    pub fn describe(&self) -> String {
+        format!(
+            "{:?} field {}: {} x, past the {:?} limit, last {:#010x}",
+            self.kind, self.field, self.count, self.limit, self.last_value
+        )
+    }
+}
+
 /// One player's figures.
 #[derive(Clone, Debug, Default)]
 pub struct PlayerHealth {
@@ -119,6 +143,8 @@ pub struct PlayerHealth {
     pub trip_max: u32,
     /// Messages refused as no car could hold what they say.
     pub refused: u32,
+    /// The same, by kind and field (in the order first refused).
+    pub refusals: Vec<Refusal>,
     /// Positions jumped to, and glided to.
     pub jumps: u32,
     pub glides: u32,
@@ -217,17 +243,37 @@ impl Health {
     }
 
     /// A message of `player` that no car could hold was not applied.
-    pub fn refused(&mut self, player: usize, now: u64) {
+    /// `field` of its `kind` held `value`, past `limit`.
+    pub fn refused(&mut self, player: usize, refusal: (Kind, usize, Limit, u32), now: u64) {
         let Some(p) = self.players.get_mut(player) else {
             return;
         };
         p.refused += 1;
+        let (kind, field, limit, value) = refusal;
+        match p
+            .refusals
+            .iter_mut()
+            .find(|r| r.kind == kind && r.field == field)
+        {
+            Some(r) => {
+                r.count += 1;
+                r.limit = limit;
+                r.last_value = value;
+            }
+            None => p.refusals.push(Refusal {
+                kind,
+                field,
+                limit,
+                count: 1,
+                last_value: value,
+            }),
+        }
         let (number, name) = (p.refused, p.name.clone());
         self.trouble(
             player,
             Trouble::Refused,
             now,
-            &format!("net: player {} ({name}): a message no car could hold was refused (refused so far: {number})", player + 1),
+            &format!("net: player {} ({name}): a {kind:?} message no car could hold was refused: field {field} is {value:#010x}, past the {limit:?} limit (refused so far: {number})", player + 1),
         );
     }
 
@@ -399,7 +445,7 @@ impl Health {
             .filter(|(_, p)| p.received.iter().sum::<u64>() > 0 || p.refused > 0)
             .map(|(n, p)| {
                 format!(
-                    "net: race totals, player {} ({}): {} messages ({} bytes), longest silence {} ms, worst round trip {} ms, {} refused, {} jumps, {} glides",
+                    "net: race totals, player {} ({}): {} messages ({} bytes), longest silence {} ms, worst round trip {} ms, {} refused{}, {} jumps, {} glides",
                     n + 1,
                     p.name,
                     p.received.iter().sum::<u64>(),
@@ -407,6 +453,7 @@ impl Health {
                     p.longest_gap,
                     p.trip_max,
                     p.refused,
+                    refusals_text(&p.refusals),
                     p.jumps,
                     p.glides
                 )
@@ -445,6 +492,18 @@ fn push(history: &mut VecDeque<u32>, value: u32) {
         history.pop_front();
     }
     history.push_back(value);
+}
+
+/// The refusals for the totals line: " (Position field 3 x2; ...)", or nothing.
+fn refusals_text(refusals: &[Refusal]) -> String {
+    if refusals.is_empty() {
+        return String::new();
+    }
+    let list: Vec<String> = refusals
+        .iter()
+        .map(|r| format!("{:?} field {} x{}", r.kind, r.field, r.count))
+        .collect();
+    format!(" ({})", list.join("; "))
 }
 
 #[cfg(test)]
@@ -545,11 +604,20 @@ mod tests {
         assert!(lines[0].contains("round trip to player 2 (Ann) is 400 ms (average 300 ms"));
         assert_eq!(h.players[1].trip_max, 400);
         for t in 0..10 {
-            h.refused(1, t);
+            h.refused(1, (Kind::Position, 3, Limit::Gauge, 0x7FC0_0000), t);
         }
         // The first at once; the others are held back for the second, then the period.
         assert_eq!(h.take_lines().len(), 1);
         assert_eq!(h.players[1].refused, 10);
+        // Counted by kind and field, with the last value.
+        h.refused(1, (Kind::Extra, 0, Limit::Gear, 99), 11);
+        h.refused(1, (Kind::Position, 3, Limit::Gauge, 0x4000_0000), 12);
+        let r = &h.players[1].refusals;
+        assert_eq!(r.len(), 2);
+        assert_eq!((r[0].kind, r[0].field, r[0].count), (Kind::Position, 3, 11));
+        assert_eq!(r[0].last_value, 0x4000_0000);
+        assert_eq!((r[1].kind, r[1].count), (Kind::Extra, 1));
+        assert!(h.summary()[0].contains("(Position field 3 x11; Extra field 0 x1)"));
     }
 
     #[test]

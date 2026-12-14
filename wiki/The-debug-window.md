@@ -107,7 +107,9 @@ host's players' round trip as none (they are on the host) and the others' as mea
 host. Messages lost or sent again are not shown: both transports (TCP, and Steam's relay) are
 reliable streams that do that themselves, so a bad link shows as a longer gap, not as a loss.
 "Refused" counts the messages whose values no car could hold (see [Network
-play](Network-play)). "Clock" compares how many input messages a second a player sends with
+play](Network-play)); under the table each refusal is listed by player, kind of message and
+field with how often it came, the limit it broke and the last value (as the message's raw
+dword). "Clock" compares how many input messages a second a player sends with
 this machine's: a machine whose game runs slow or fast sends fewer or more.
 
 The same figures put lines in `rc2k.log` when they turn to trouble, written as they happen

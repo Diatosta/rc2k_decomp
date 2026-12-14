@@ -793,6 +793,11 @@ fn run(o: &Owners<'static>, line: &str) {
             crate::net::health::stop_sends_for(ms);
             "ok".to_string()
         }),
+        // The next race message with a limited field sent with an impossible value there.
+        ("netbad", []) => {
+            crate::net::health::send_bad_next();
+            Some("ok".to_string())
+        }
         // The Network tab's figures as one line a player (for the checks of two copies).
         ("nethealth", []) => Some(crate::net::health::with(|h| h.summary().join(" | "))),
         // The stage editor's list of stages opened, from whatever menu is up (a key then chooses),
@@ -877,7 +882,9 @@ fn run(o: &Owners<'static>, line: &str) {
             });
             Some("ok".to_string())
         }
-        // An ending scene run as the menus run it: the arcade finale, or the demonstration.
+        // An ending scene run as the menus run it: the arcade finale, or the demonstration (the
+        // development front end that runs it is built only with the debug window).
+        #[cfg(debug_ui)]
         ("ending", [which @ ("finale" | "demo")]) => {
             crate::debug::dev_front_end::ask_ending(*which == "finale");
             Some("ok".to_string())

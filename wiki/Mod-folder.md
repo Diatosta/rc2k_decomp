@@ -18,7 +18,7 @@ mods/
     cars/<NN>.toml              changes to one of the game's cars
     cars/<id>.toml              cars the mod adds
     assets.toml                 the list of added models and pictures
-    presets.toml                wall and road looks for the stage editor
+    presets.toml                wall, road and stream looks for the stage editor
     models/*.ro3                added models
     pictures/*.pcx, *.png       added pictures
     programs/*.wasm             programs, and data files of their own
@@ -38,7 +38,7 @@ mods/
 | `cars/<NN>.toml`, `cars/<id>.toml` | a changed car, a new car (with a model of its own: [Making a car](Making-a-car)) | behaviour | [Car files](Car-files) |
 | `lang/<code>.toml` | the mod's texts in one language | neither (a look) | [Mod texts](Mod-texts) |
 | `assets.toml`, `models/`, `pictures/` | added models and pictures | behaviour | [Asset packs](Adding-models-and-pictures) |
-| `presets.toml` | wall and road looks the stage editor lists under the mod's name | neither (the editor only) | [Presets a mod ships](Stage-editor-lines#presets-a-mod-ships) |
+| `presets.toml` | wall, road and stream looks the stage editor lists under the mod's name | neither (the editor only) | [Presets a mod ships](Stage-editor-lines#presets-a-mod-ships) |
 | a `.wasm` file a `[[programs]]` table names | a program | a course builder: behaviour; an interface program: neither | [Mod programs](Mod-programs) |
 | other files under `programs/` | data a program of the mod reads, and the documents of its editor modes | behaviour | [Editor modes](Program-editor-modes) |
 | the folder of a `[[files_if]]` table | files that stand for the mod's own while a setting has a value | as the file each stands for | [Settings and variants](Mod-settings) |

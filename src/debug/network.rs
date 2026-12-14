@@ -81,6 +81,7 @@ pub fn tab(o: &Owners<'static>, ui: &Ui) {
             h.sent.iter().sum::<u64>()
         ));
         table(o, ui, h, now);
+        refusals(ui, h);
         ui.separator();
         graphs(ui, h);
     });
@@ -189,6 +190,20 @@ fn table(o: &Owners<'static>, ui: &Ui, h: &Health, now: u64) {
         ui.table_next_column();
         let ratio = p.clock_ratio();
         ui.text(format!("{:+.0}%", ratio * 100.0));
+    }
+}
+
+/// What was refused, a line for each player's kind and field: how often, the limit and the last
+/// value (nothing when nothing was).
+fn refusals(ui: &Ui, h: &Health) {
+    if h.players.iter().all(|p| p.refusals.is_empty()) {
+        return;
+    }
+    ui.text("Refused messages, by field");
+    for (n, p) in h.players.iter().enumerate() {
+        for r in &p.refusals {
+            ui.text_colored(COLOURS[n], format!("player {}: {}", n + 1, r.describe()));
+        }
     }
 }
 
