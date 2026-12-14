@@ -162,7 +162,7 @@ static SEND_BAD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::
 
 /// Asks for the next message that has a limited field to carry an impossible value there (the
 /// Network tab's check of the refusals on the other machines).
-#[cfg(any(debug_ui, feature = "remote"))]
+#[cfg(feature = "remote")]
 pub fn send_bad_next() {
     SEND_BAD.store(true, Ordering::Relaxed);
     crate::program_log::log("net: debug switch: the next race message carries an impossible value");
