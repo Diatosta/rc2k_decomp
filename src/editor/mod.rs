@@ -59,6 +59,8 @@ mod line_grab;
 #[cfg(debug_ui)]
 mod lines;
 #[cfg(debug_ui)]
+mod lines_attach_ui;
+#[cfg(debug_ui)]
 mod lines_join_ui;
 #[cfg(debug_ui)]
 mod lines_over_ui;

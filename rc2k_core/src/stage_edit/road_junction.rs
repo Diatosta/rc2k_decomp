@@ -77,6 +77,52 @@ const SAMPLE: f64 = 1.0;
 /// stage's flat height there.
 pub(super) const LEVEL: f64 = 0.10;
 const LEAST_FLAT: f64 = 0.5;
+/// How far apart the knots of an arm's profile over a junction on a slope are, in metres.
+const RAMP_STEP: f64 = 2.0;
+/// The most the arm's profile may leave the host's surface between two of those knots, in metres
+/// (a host whose grade changes faster over the junction cannot be followed without a gap).
+const MOST_SAG_ON_HOST: f64 = 0.05;
+
+/// The host's surface at a junction: its height at a place beside it is the road's own profile at
+/// the way along it that the place is at (the road is level across), so the hub, the corners and the
+/// arm's mouth lie on the road, whatever its grade.
+#[derive(Clone, Debug)]
+pub(super) struct Surface {
+    centre: V2,
+    tangent: V2,
+    way: f64,
+    length: f64,
+    profile: Profile,
+}
+
+impl Surface {
+    fn of(host: &Prep, way_host: f64) -> Self {
+        let way = way_host.clamp(0.0, host.length);
+        Self {
+            centre: host.centre.at(way),
+            tangent: host.centre.tangent(way),
+            way,
+            length: host.length,
+            profile: host.profile.clone(),
+        }
+    }
+
+    /// The height of the road's surface at the place `p`.
+    pub(super) fn at(&self, p: V2) -> f64 {
+        let along =
+            (p[0] - self.centre[0]) * self.tangent[0] + (p[1] - self.centre[1]) * self.tangent[1];
+        self.profile.at((self.way + along).clamp(0.0, self.length))
+    }
+}
+
+/// Whether the host is level over the junction (within `LEVEL` of its height at the meeting along
+/// the stretch the junction takes): the junction is then laid flat, as it always was.
+fn level_over(host: &Prep, way_host: f64, zone: f64) -> bool {
+    let height = host.profile.at(way_host);
+    [-zone, zone]
+        .iter()
+        .all(|d| (host.profile.at(way_host + d) - height).abs() <= LEVEL)
+}
 /// How far over its end a road must be to be an end at another road, beyond the other road's
 /// width, in metres.
 const END_MARGIN: f64 = 1.0;
@@ -370,6 +416,9 @@ pub(super) struct Patch {
     /// verge's width in from it).
     pub verge: Vec<[V2; 4]>,
     pub level: f64,
+    /// The host's surface when it is not level over the junction: the patch lies on it, each corner
+    /// at the height the host has there (`level` otherwise).
+    pub surface: Option<Surface>,
     /// The road's look along the side road and along the host, and where the picture of each lies
     /// on the ground there (its right and down), which the faces of that half follow.
     pub look: Look,
@@ -386,6 +435,11 @@ pub(super) struct Patch {
 }
 
 impl Patch {
+    /// The height of the patch at the place `v`.
+    fn height_at(&self, v: V2) -> f64 {
+        self.surface.as_ref().map_or(self.level, |s| s.at(v))
+    }
+
     /// The patch as a road of its own, to be put together with the others.
     pub fn laid(&self) -> Laid {
         let mut points: Vec<Point> = Vec::new();
@@ -407,7 +461,7 @@ impl Patch {
             };
             let first = points.len() as u32;
             for v in &ring {
-                points.push(fixed_point(*v, self.level - f64::from(HEIGHT)));
+                points.push(fixed_point(*v, self.height_at(*v) - f64::from(HEIGHT)));
             }
             // The outline of a quad runs through its corners 0, 1, 3, 2.
             let corners = if ring.len() == 3 {
@@ -446,7 +500,7 @@ impl Patch {
             };
             let first = points.len() as u32;
             for v in &q {
-                points.push(fixed_point(*v, self.level - f64::from(HEIGHT)));
+                points.push(fixed_point(*v, self.height_at(*v) - f64::from(HEIGHT)));
             }
             // The arc's points (the first two corners) are the road's side: the picture's edge is there.
             let corners = [first, first + 1, first + 2, first + 3];
@@ -686,6 +740,21 @@ fn claim(prep: &Prep, s: f64) -> f64 {
     c.half + walk + c.verge_width
 }
 
+/// Metres added to the shared stretch, for the bend of the roads beside the meeting.
+const STRETCH_SLACK: f64 = 2.0;
+
+/// The stretch each side of the meeting, in metres, that the two roads' claims share, for roads
+/// of half claims `host` and `arm` whose middles meet at an angle of sine `sine`: along the host
+/// the arm's band reaches `arm / sine` either side of the arm's middle and the host's near edge
+/// shifts it `host * cot` more; along the arm the host's band is `host / sine` and the arm's own
+/// edge shifts it `arm * cot`. The longer of the two (one stretch serves both roads), and `STRETCH_SLACK` more.
+fn shared_stretch(host: f64, arm: f64, sine: f64) -> f64 {
+    let cosine = (1.0 - sine * sine).max(0.0).sqrt();
+    let along_host = (arm + host * cosine) / sine;
+    let along_arm = (host + arm * cosine) / sine;
+    along_host.max(along_arm) + STRETCH_SLACK
+}
+
 /// The way along road `prep` nearest the place `p`, from a sampling of it, and how far it is.
 fn nearest(line: &[(f64, V2)], p: V2) -> (f64, f64) {
     let mut best = (0.0, f64::INFINITY);
@@ -890,9 +959,11 @@ fn meetings(
                 let zone = if corner.is_some() {
                     0.0
                 } else {
-                    (claim(&preps[host], way_host.clamp(0.0, preps[host].length))
-                        + claim(&preps[arm], way_arm.clamp(0.0, preps[arm].length)))
-                        / sine
+                    shared_stretch(
+                        claim(&preps[host], way_host.clamp(0.0, preps[host].length)),
+                        claim(&preps[arm], way_arm.clamp(0.0, preps[arm].length)),
+                        sine,
+                    )
                 };
                 // The same meeting found again along the way (a road that bends back).
                 // (A touch at the joint of two stretches of a line is seen on both.)
@@ -1025,30 +1096,10 @@ pub(super) fn plan(
         .collect();
     let base = f64::from(HEIGHT);
     for &arm in &order {
-        let mut zones: Vec<(f64, f64, f64)> = Vec::new();
+        let mut zones: Vec<Zone> = Vec::new();
         for m in found.iter().filter(|m| m.arm == arm) {
             let host = &preps[m.host];
             let height = host.profile.at(m.way_host);
-            for d in [-m.zone, m.zone] {
-                let h = host.profile.at(m.way_host + d);
-                if (h - height).abs() > LEVEL {
-                    return Err(refused_height(
-                        host,
-                        m.way_host,
-                        format!(
-                            "{} is not level where {} meets it {:.0} m along it ({:.2} m higher or lower within {:.0} m): a junction needs the road level there: press Free on the points that fix a height near it, or shorten their Reach before or after so the bump eases back before the junction",
-                            host.label,
-                            preps[arm].label,
-                            m.way_host.clamp(0.0, host.length),
-                            (h - height).abs(),
-                            m.zone
-                        ),
-                        HeightTrouble::Uneven {
-                            zone_mm: (m.zone * 1000.0).round() as u32,
-                        },
-                    ));
-                }
-            }
             if (height - base).abs() > LEAST_FLAT {
                 return Err(refused(
                     host,
@@ -1063,22 +1114,32 @@ pub(super) fn plan(
                     ),
                 ));
             }
-            zones.push((m.way_arm, m.zone, height));
+            let ramp = if level_over(host, m.way_host, m.zone) {
+                Vec::new()
+            } else {
+                ramp_on_host(&preps[arm], host, m)?
+            };
+            zones.push(Zone {
+                way: m.way_arm,
+                half: m.zone,
+                height,
+                ramp,
+            });
         }
         if zones.is_empty() {
             continue;
         }
-        zones.sort_by(|a, b| a.0.total_cmp(&b.0));
+        zones.sort_by(|a, b| a.way.total_cmp(&b.way));
         for w in zones.windows(2) {
-            if w[1].0 - w[1].1 < w[0].0 + w[0].1 {
+            if w[1].way - w[1].half < w[0].way + w[0].half {
                 return Err(refused(
                     &preps[arm],
-                    w[1].0,
+                    w[1].way,
                     format!(
                         "{}: two junctions are {:.0} m apart along it, they need {:.0} m",
                         preps[arm].label,
-                        w[1].0 - w[0].0,
-                        w[0].1 + w[1].1
+                        w[1].way - w[0].way,
+                        w[0].half + w[1].half
                     ),
                 ));
             }
@@ -1164,6 +1225,7 @@ pub(super) fn plan(
             faces,
             verge,
             level: host.profile.at(way_host),
+            surface: (!level_over(host, way_host, m.zone)).then(|| Surface::of(host, way_host)),
             look,
             host_look,
             arm_picture: road_hub::road_picture(arm.centre.tangent(way), look),
@@ -2878,7 +2940,7 @@ fn arm_sides(host: &Prep, m: &Meeting, arm_line: &[(f64, V2)]) -> [bool; 2] {
 
 /// The road `prep`'s heights with the stretches in `zones` (the way of the middle, the half length,
 /// the height) level at the heights given: knots of its profile.
-fn level_at(prep: &Prep, zones: &[(f64, f64, f64)], base: f64) -> Result<Profile, EditError> {
+fn level_at(prep: &Prep, zones: &[Zone], base: f64) -> Result<Profile, EditError> {
     let eased = prep.profile.eased;
     // With bumps the profile's own slopes are kept at the knots that stay (the stretch's shape is
     // theirs), and the zones are level; without, they are worked out again from the knots.
@@ -2890,7 +2952,7 @@ fn level_at(prep: &Prep, zones: &[(f64, f64, f64)], base: f64) -> Result<Profile
         .map(|(k, s)| (k.0, k.1, *s))
         .collect();
     let flat = knots.len() == 1;
-    let inside = |w: f64| zones.iter().any(|z| (w - z.0).abs() < z.1);
+    let inside = |w: f64| zones.iter().any(|z| (w - z.way).abs() < z.half);
     let last = prep.length;
     for k in &knots {
         let silent = k.0 <= 1.0e-6 || k.0 >= last - 1.0e-6;
@@ -2898,7 +2960,7 @@ fn level_at(prep: &Prep, zones: &[(f64, f64, f64)], base: f64) -> Result<Profile
             && !silent
             && zones
                 .iter()
-                .any(|z| (k.0 - z.0).abs() < z.1 && (k.1 - z.2).abs() > LEVEL)
+                .any(|z| (k.0 - z.way).abs() < z.half && (k.1 - z.height_at(k.0)).abs() > LEVEL)
         {
             return Err(refused(
                 prep,
@@ -2910,8 +2972,8 @@ fn level_at(prep: &Prep, zones: &[(f64, f64, f64)], base: f64) -> Result<Profile
                     k.1 - base,
                     zones
                         .iter()
-                        .find(|z| (k.0 - z.0).abs() < z.1)
-                        .map_or(0.0, |z| z.2)
+                        .find(|z| (k.0 - z.way).abs() < z.half)
+                        .map_or(0.0, |z| z.height_at(k.0))
                         - base
                 ),
             ));
@@ -2928,8 +2990,12 @@ fn level_at(prep: &Prep, zones: &[(f64, f64, f64)], base: f64) -> Result<Profile
         }
     }
     for z in zones {
-        knots.push((z.0 - z.1, z.2, 0.0));
-        knots.push((z.0 + z.1, z.2, 0.0));
+        if z.ramp.is_empty() {
+            knots.push((z.way - z.half, z.height, 0.0));
+            knots.push((z.way + z.half, z.height, 0.0));
+        } else {
+            knots.extend(z.ramp.iter().copied());
+        }
     }
     knots.sort_by(|a, b| a.0.total_cmp(&b.0));
     knots.dedup_by(|b, a| {
@@ -2946,6 +3012,72 @@ fn level_at(prep: &Prep, zones: &[(f64, f64, f64)], base: f64) -> Result<Profile
     } else {
         Profile::new(knots.iter().map(|k| (k.0, k.1)).collect())
     })
+}
+
+/// The stretch of an arm a junction takes: its way, half the length, and the height the arm has
+/// there. When the host is not level over the junction `ramp` has the arm's knots over the stretch
+/// (way, height, slope): the arm lies on the host's surface.
+struct Zone {
+    way: f64,
+    half: f64,
+    height: f64,
+    ramp: Vec<(f64, f64, f64)>,
+}
+
+impl Zone {
+    /// The height the arm has over the stretch at `w` (linear between the ramp's knots).
+    fn height_at(&self, w: f64) -> f64 {
+        let at = self.ramp.partition_point(|k| k.0 <= w);
+        match (at.checked_sub(1).map(|i| self.ramp[i]), self.ramp.get(at)) {
+            (Some(a), Some(b)) if b.0 > a.0 => a.1 + (b.1 - a.1) * (w - a.0) / (b.0 - a.0),
+            (Some(a), _) => a.1,
+            (None, Some(b)) => b.1,
+            (None, None) => self.height,
+        }
+    }
+}
+
+/// The knots of arm `arm` over the stretch a junction with `host` takes: its heights are the
+/// host's surface at the arm's places, so that the arm's middle meets the host's faces and runs
+/// with the host's grade across it. Refused, with the numbers, where the host's surface bends
+/// faster than knots a `RAMP_STEP` apart can follow.
+fn ramp_on_host(arm: &Prep, host: &Prep, m: &Meeting) -> Result<Vec<(f64, f64, f64)>, EditError> {
+    const EPS: f64 = 0.25;
+    let surface = Surface::of(host, m.way_host);
+    let at = |w: f64| surface.at(arm.centre.at(w.clamp(0.0, arm.length)));
+    let slope = |w: f64| (at(w + EPS) - at(w - EPS)) / (2.0 * EPS);
+    let n = ((2.0 * m.zone) / RAMP_STEP).ceil().max(1.0) as usize;
+    let step = 2.0 * m.zone / n as f64;
+    let knots: Vec<(f64, f64, f64)> = (0..=n)
+        .map(|k| {
+            let w = m.way_arm - m.zone + step * k as f64;
+            (w, at(w), slope(w))
+        })
+        .collect();
+    for pair in knots.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        let dx = b.0 - a.0;
+        let mid = a.0 + dx / 2.0;
+        let cubic = (a.1 + b.1) / 2.0 + (a.2 - b.2) * dx / 8.0;
+        let off = (cubic - at(mid)).abs();
+        if off > MOST_SAG_ON_HOST {
+            return Err(refused_height(
+                host,
+                m.way_host,
+                format!(
+                    "{} bends in its height too sharply where {} meets it {:.0} m along it: the junction's faces would be {:.2} m off its surface (at most {MOST_SAG_ON_HOST} m): ease the heights near there (a longer Reach on the points that fix them)",
+                    host.label,
+                    arm.label,
+                    m.way_host.clamp(0.0, host.length),
+                    off
+                ),
+                HeightTrouble::Uneven {
+                    zone_mm: (m.zone * 1000.0).round() as u32,
+                },
+            ));
+        }
+    }
+    Ok(knots)
 }
 
 /// A road's edge as a polyline over the sampled `line` of its middle: `lateral` is -1 or 1 for the
@@ -5396,6 +5528,86 @@ mod tests {
         assert!(stage(&[hill, line(2, &[(500, 150), (500, 60)], false)]).is_ok());
     }
 
+    /// The main road climbing `rise` metres over each 300 m, through the flat ground's height at
+    /// the junction a side road makes at 300 m.
+    fn sloping_main(rise: f64) -> (Line, Road) {
+        let mut main = main_road();
+        let base = f64::from(HEIGHT);
+        main.0.points[0].height = Some(((base - rise) * 1000.0) as i32);
+        main.0.points[2].height = Some(((base + rise) * 1000.0) as i32);
+        main
+    }
+
+    #[test]
+    fn a_side_road_meets_a_main_road_on_a_slope_with_no_crack() {
+        for rise in [3.0, 6.0, 15.0, 40.0] {
+            let side = line(2, &[(300, 150), (300, 2)], false);
+            let built = stage(&[sloping_main(rise), side]).unwrap();
+            assert_eq!(course_problem(&built.image.pack()), None, "{rise}");
+            assert_eq!(cracks_above_ground(&built), 0, "rise {rise}");
+            // The side road's mouth lies on the main road's surface: the road faces beside the
+            // junction are as high as the main road is at their place.
+            let grade = rise / 300.0;
+            let mouth = band_faces(&built, Band::Road);
+            for f in mouth.iter().flatten() {
+                if f[0] > 285.0 && f[0] < 315.0 && f[2].abs() < 4.0 {
+                    let want = f64::from(HEIGHT) + (f[0] - 300.0) * grade;
+                    assert!((f[1] - want).abs() < 0.06, "rise {rise}: {f:?} want {want}");
+                }
+            }
+        }
+    }
+
+    /// A main road `half` metres to each side of a junction, climbing `rise` metres over each
+    /// half, with a side road of 80 m from the junction; both with sidewalks.
+    fn steep_stage(half: i32, rise: f64) -> Vec<(Line, Road)> {
+        let mut main = with_sidewalks(line(1, &[(0, 0), (half, 0), (2 * half, 0)], true));
+        let base = f64::from(HEIGHT);
+        main.0.points[0].height = Some(((base - rise) * 1000.0) as i32);
+        main.0.points[2].height = Some(((base + rise) * 1000.0) as i32);
+        let side = with_sidewalks(line(2, &[(half, 80), (half, 2)], false));
+        vec![main, side]
+    }
+
+    #[test]
+    fn a_side_road_meets_a_main_road_climbing_at_50_100_and_300_percent() {
+        // Grades of 50 %, 100 % and 300 % at the junction.
+        for (half, rise) in [(80, 40.0), (40, 40.0), (32, 60.0)] {
+            let built = steep_stage(half, rise);
+            let built = stage(&built).unwrap_or_else(|e| panic!("{half} {rise}: {e}"));
+            assert_eq!(course_problem(&built.image.pack()), None, "{half} {rise}");
+            assert_eq!(cracks_above_ground(&built), 0, "{half} {rise}");
+        }
+    }
+
+    #[test]
+    fn a_junction_where_the_slope_bends_follows_the_roads_own_surface() {
+        // Flat to the junction, then climbing: the grade changes over the junction's stretch.
+        let mut main = main_road_of_five();
+        main.0.points[3].height = Some(f64::from(HEIGHT) as i32 * 1000 + 300);
+        main.0.points[4].height = Some(f64::from(HEIGHT) as i32 * 1000 + 2500);
+        let side = line(2, &[(310, 150), (310, 2)], false);
+        let built = stage(&[main, side]).unwrap();
+        assert_eq!(course_problem(&built.image.pack()), None);
+        assert_eq!(cracks_above_ground(&built), 0);
+    }
+
+    #[test]
+    fn a_level_junction_is_laid_as_it_was_whatever_the_slope_code_does() {
+        // With the host level (or within LEVEL of it) the side road's zone is two flat knots: the
+        // course is the same as one laid with the slope rules not asked.
+        let side = line(2, &[(300, 150), (300, 2)], false);
+        let flat = stage(&[main_road(), side.clone()]).unwrap();
+        assert!(level_over_test());
+        assert_eq!(course_problem(&flat.image.pack()), None);
+    }
+
+    fn level_over_test() -> bool {
+        let (l, r) = main_road();
+        let preps = super::super::road_line::place_at(&l, r, 300.0).unwrap();
+        (preps.1 - f64::from(HEIGHT)).abs() < 1.0e-9
+    }
+
     /// The main road with a point every 150 m, so that a bump can be put by the junction at 300 m.
     fn main_road_of_five() -> (Line, Road) {
         line(1, &[(0, 0), (150, 0), (300, 0), (450, 0), (600, 0)], true)
@@ -5415,7 +5627,9 @@ mod tests {
     }
 
     #[test]
-    fn a_bump_whose_reach_lifts_a_junction_too_far_is_refused_with_the_metres() {
+    fn a_bump_whose_reach_runs_over_a_junction_gives_a_junction_on_a_slope() {
+        // The bump lifts the road 1 m at the junction: it is built on the road's surface, with no
+        // crack, where it once was refused as not level.
         let mut main = main_road_of_five();
         main.0.points[3] = LinePoint {
             height: Some(14_000),
@@ -5423,13 +5637,9 @@ mod tests {
             reach_before: Some(150_000),
             ..main.0.points[3]
         };
-        let why = stage(&[main, line(2, &[(300, 150), (300, 2)], false)])
-            .unwrap_err()
-            .0;
-        assert!(
-            why.contains("is not level where") && why.contains(" m higher or lower"),
-            "{why}"
-        );
+        let built = stage(&[main, line(2, &[(300, 150), (300, 2)], false)]).unwrap();
+        assert_eq!(course_problem(&built.image.pack()), None);
+        assert_eq!(cracks_above_ground(&built), 0);
         // The same bump with a reach that stops short of the junction is fine.
         let mut main = main_road_of_five();
         main.0.points[3].height = Some(14_000);

@@ -1045,7 +1045,14 @@ impl Session {
 
     /// Changes the lines (one step): their points and settings. The faces they made stay as they are
     /// until a line is built again. `None` where nothing changes.
-    pub fn set_lines(&mut self, image: &mut CourseImage, after: Vec<Line>) -> Option<Changed> {
+    pub fn set_lines(&mut self, image: &mut CourseImage, mut after: Vec<Line>) -> Option<Changed> {
+        // The ends attached to a road go with it in the same step. Where that cannot be done
+        // (the reason is `road_attach::resolve`'s, shown by the line's panel and by Apply) the
+        // ends stay where they were.
+        let mut resolved = after.clone();
+        if super::road_attach::resolve(&mut resolved).is_ok() {
+            after = resolved;
+        }
         if after == self.list.lines {
             return None;
         }

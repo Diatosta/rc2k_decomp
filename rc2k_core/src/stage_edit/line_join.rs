@@ -233,6 +233,7 @@ fn welded(first: &LinePoint, second: &LinePoint, section: Option<RoadSection>) -
         corner: None,
         gap: first.gap,
         split: first.split || second.split,
+        attach: None,
     }
 }
 
@@ -276,6 +277,19 @@ pub fn joined(
             kind(a),
             kind(b)
         ));
+    }
+    for l in [a, b] {
+        let hosted = lines.iter().any(|o| {
+            super::road_attach::ends(o)
+                .iter()
+                .any(|(_, at)| at.road == l.id)
+        });
+        if !super::road_attach::ends(l).is_empty() || hosted {
+            return Err(format!(
+                "{} has an end attached to a road, or a road attached to it: detach it first",
+                l.label()
+            ));
+        }
     }
     if a.points.len() < 2 || b.points.len() < 2 {
         return Err("a line with fewer than two points has no end to join".to_owned());

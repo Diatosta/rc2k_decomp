@@ -9,7 +9,6 @@ use crate::platform::ffi::imgui::ui::{Condition, Ui, WindowFlags};
 use rc2k_core::stage_edit::height_fix::{self, Offer, ReachFix, apply_level, apply_reach};
 use rc2k_core::stage_edit::line_tool::ReachSide;
 use rc2k_core::stage_edit::lines::{Line, LinePoint};
-use rc2k_core::stage_edit::road_line::MOST_GRADE;
 use rc2k_core::stage_edit::trouble::{HeightTrouble, Where};
 
 /// What was offered for a refusal: the place and the line's points it was worked out from, so that
@@ -87,12 +86,6 @@ fn say(place: &Where, trouble: HeightTrouble, reach: &[ReachFix]) -> String {
         format!("Between points {} and {}", a + 1, b + 1)
     };
     let mend = match (reach.first(), trouble) {
-        (Some(fix), HeightTrouble::Steep { .. }) => format!(
-            "Point {} needs a longer reach {} ({}), or the heights near it need to be level.",
-            fix.point + 1,
-            sides_say(reach),
-            reach_say(reach)
-        ),
         (Some(fix), HeightTrouble::Uneven { .. }) => format!(
             "Point {} needs a shorter reach {} ({}), or the heights near it need to be level.",
             fix.point + 1,
@@ -102,11 +95,6 @@ fn say(place: &Where, trouble: HeightTrouble, reach: &[ReachFix]) -> String {
         (None, _) => "The heights near it need to be level.".to_owned(),
     };
     match trouble {
-        HeightTrouble::Steep { grade } => format!(
-            "{whereabouts} the road climbs or falls at {:.0}%: the most is {:.0}%. {mend}",
-            f64::from(grade) / 10.0,
-            MOST_GRADE * 100.0
-        ),
         HeightTrouble::Uneven { zone_mm } => format!(
             "{whereabouts} the road is not level where another road meets it: it must be level for \
              {:.0} m each side. {mend}",

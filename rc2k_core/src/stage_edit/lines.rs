@@ -18,6 +18,7 @@ use super::image::{CourseImage, FACE, FaceBytes, Point, UNIT, dword, is_drawn};
 use super::lines_follow::{CornerGraph, LEAST_REACH, MOST_REACH};
 use super::lines_tie::Tie;
 use super::look::{AddedFace, Look, NO_LIGHT, NOT_DRIVEN_ON};
+use super::road_attach::Attach;
 use super::road_ford::Ford;
 use super::road_height;
 use super::road_line::{self, Road};
@@ -112,6 +113,10 @@ pub struct LinePoint {
     /// the road's spacing makes (`Road::split_every`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub split: bool,
+    /// For the first or last point of a road line: the road it is attached to. The point stays on
+    /// that road's middle at that way along it, at the road's height there (`road_attach`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attach: Option<Attach>,
 }
 
 impl LinePoint {
@@ -130,6 +135,7 @@ impl LinePoint {
             corner: None,
             gap: false,
             split: false,
+            attach: None,
         }
     }
 

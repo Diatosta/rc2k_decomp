@@ -164,7 +164,7 @@ pub(super) fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
             "Alt+drag or Ctrl+drag a chosen point raises or lowers it.",
             "Alt+drag or Ctrl+drag a chosen point raises or lowers it (a drag over the ground moves it \
              along). A point with a height fixes the road's height there (metres, the stage's flat \
-             ground is 10); the road climbs smoothly between them, no steeper than 20%, and is level \
+             ground is 10); the road climbs smoothly between them, at any grade, and is level \
              at each. The first and last point are at the flat ground unless fixed; a point with no \
              height follows the ones around it.",
         );

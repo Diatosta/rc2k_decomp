@@ -24,9 +24,6 @@ pub struct Where {
 /// What a refusal about a road's heights is, with what its mending needs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HeightTrouble {
-    /// The road climbs or falls too steeply at the place, at this many thousandths (a grade of
-    /// 300 is 30%).
-    Steep { grade: u16 },
     /// The road is not level where another road meets it: the junction takes this much road each
     /// side of the place, in millimetres.
     Uneven { zone_mm: u32 },
