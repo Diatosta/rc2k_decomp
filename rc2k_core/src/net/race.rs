@@ -28,6 +28,9 @@ pub enum Limit {
     Large,
     /// The pedals, the steering: a whole number within 0x4000_0000.
     Pedal,
+    /// A coordinate of the car's place: a whole number in 1/65536 of a metre (negative west or
+    /// south of the origin) within `POSITION_MOST`.
+    Position,
     /// A checkpoint: at most the last a course can have (one past it reads past the
     /// checkpoint tables, which ends the game).
     Checkpoint,
@@ -95,11 +98,17 @@ pub fn first_refused(
             Limit::Gauge => within(value, 2.0),
             Limit::Large => within(value, 1e7),
             Limit::Pedal => (value as i32).unsigned_abs() <= 0x4000_0000,
+            Limit::Position => (value as i32).unsigned_abs() <= POSITION_MOST,
             Limit::Checkpoint => value <= crate::physics::splits::LAST_CHECKPOINT,
             Limit::Free => true,
         })
         .map(|(n, (limit, &value))| (n, limit, value))
 }
+
+/// How far from the origin a car's place may be, in 1/65536 of a metre: the world the course's
+/// cells address is the whole of a 32-bit number (32768 m either way), and a place within 2048 m
+/// of its edge is refused, so that the sums of places and of their differences stay inside it.
+pub const POSITION_MOST: u32 = 0x7800_0000;
 
 /// The kinds in the order a step looks at them.
 pub const SENT: [Kind; 3] = [Kind::Inputs, Kind::Position, Kind::Extra];

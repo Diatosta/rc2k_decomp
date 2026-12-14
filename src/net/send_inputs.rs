@@ -10,7 +10,7 @@ use crate::net::send_message::send_payload;
 use crate::physics::car_store::Car;
 use crate::race::owner::Race;
 use rc2k_core::net::message::Payload;
-use rc2k_core::net::race::Limit::{Checkpoint, Free, Gauge, Gear, Large, Pedal};
+use rc2k_core::net::race::Limit::{Checkpoint, Free, Gauge, Gear, Large, Pedal, Position};
 use rc2k_core::net::race::{Kind, Limit};
 
 /// What one of the three sends: its log text  and its kind (the
@@ -46,12 +46,12 @@ const INPUT_FIELDS: [Field; 4] = [
     (|c| (&mut c.kept_brake_word).into(), Free),
 ];
 
-/// The place (whole numbers in 1/65536 of a metre, any of which is a place; put where the car is to be on arrival), the matrix's first
+/// The place (whole numbers in 1/65536 of a metre; put where the car is to be on arrival), the matrix's first
 /// twelve, the spin, the velocities, and others.
 const POSITION_FIELDS: [Field; 40] = [
-    (|c| (&mut c.position[0]).into(), Free),
-    (|c| (&mut c.position[1]).into(), Free),
-    (|c| (&mut c.position[2]).into(), Free),
+    (|c| (&mut c.position[0]).into(), Position),
+    (|c| (&mut c.position[1]).into(), Position),
+    (|c| (&mut c.position[2]).into(), Position),
     (|c| (&mut c.crash_matrix[0]).into(), Gauge),
     (|c| (&mut c.crash_matrix[1]).into(), Gauge),
     (|c| (&mut c.crash_matrix[2]).into(), Gauge),
@@ -178,6 +178,7 @@ mod tests {
                     0x64..=0x80 | 0xB4..=0xE0 | 0x600..=0x60C => Limit::Gauge,
                     0x184..=0x18C | 0x198..=0x1AC | 0x1B8 | 0x1BC | 0x1D8 => Limit::Large,
                     0x638..=0x648 => Limit::Pedal,
+                    0x134..=0x13C => Limit::Position,
                     // The checkpoints: limited since, where the old table took any value.
                     0x94 | 0x98 => Limit::Checkpoint,
                     _ => Limit::Free,

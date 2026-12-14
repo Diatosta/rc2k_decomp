@@ -21,7 +21,7 @@ Each entry says:
 
 **In game:** in a network race the other player's car stood still, or sat far off, whenever it was on that side of the stage's origin (most of some stages), and came right for a few seconds where its place was positive. The log told it once ("net: player N's message has values no car could hold"), then stayed silent.
 
-**Fix:** a place is accepted whatever its value. Messages still refused are logged with the kind, the field, its value and the limit, the first five one by one, then the count every ten seconds.
+**Fix:** a place is read as the whole number it is, and refused only past 30720 m from the origin (2048 m short of the edge of the world the course's cells address). Messages still refused are logged with the kind, the field, its value and the limit, the first five one by one, then the count every ten seconds.
 
 ## The ending scenes (a championship's or an arcade level's finish, the credits' demonstration) drew at 800 x 600
 
