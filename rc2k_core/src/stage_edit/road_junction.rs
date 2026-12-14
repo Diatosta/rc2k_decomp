@@ -65,9 +65,9 @@ pub const LEAST_FORK_ANGLE: f64 = 5.0;
 const FORK_ANGLE_SLACK: f64 = 0.01;
 /// How far a road that ends on another is taken on to find where its centre meets the other's, in
 /// metres.
-const REACH: f64 = 40.0;
+pub(super) const REACH: f64 = 40.0;
 /// How far apart the roads' centre lines are sampled, in metres.
-const SAMPLE: f64 = 1.0;
+pub(super) const SAMPLE: f64 = 1.0;
 /// The most a host may climb or fall over a junction and still be taken as level there, in metres.
 pub(super) const LEVEL: f64 = 0.10;
 /// How far apart the knots of an arm's profile over a junction on a slope are, in metres.
@@ -126,7 +126,7 @@ fn level_over(host: &Prep, way_host: f64, zone: f64) -> bool {
 }
 /// How far over its end a road must be to be an end at another road, beyond the other road's
 /// width, in metres.
-const END_MARGIN: f64 = 1.0;
+pub(super) const END_MARGIN: f64 = 1.0;
 /// The stretch of a road a junction laid by claims may take before the build warns of it, in metres.
 const LONG_ZONE: f64 = 45.0;
 /// The metres over which a kerb comes down before a junction.
@@ -639,7 +639,7 @@ const SAME_SIGHTING: f64 = 0.01;
 const NEAR: f64 = 1.0e-6;
 
 /// A road's centre sampled: the way along and the place, from `from` to `to`.
-fn sample(prep: &Prep, from: f64, to: f64) -> Vec<(f64, V2)> {
+pub(super) fn sample(prep: &Prep, from: f64, to: f64) -> Vec<(f64, V2)> {
     let n = ((to - from) / SAMPLE).ceil().max(1.0) as usize;
     let mut ways: Vec<f64> = (0..=n)
         .map(|k| if k == n { to } else { from + k as f64 * SAMPLE })
@@ -676,7 +676,7 @@ fn crossings(a: &[(f64, V2)], b: &[(f64, V2)]) -> Vec<(f64, f64, V2)> {
 }
 
 /// Every place the polyline `a` meets `b`: the way along each and the place.
-fn polylines_meet(
+pub(super) fn polylines_meet(
     a: &[(f64, V2)],
     b: &[(f64, V2)],
     work: &RoadWork,
@@ -734,7 +734,7 @@ fn bounds(line: &[(f64, V2)]) -> (V2, V2) {
 
 /// The width of a road's claim to the ground each side of its middle at the way `s`: the road's half
 /// width, a sidewalk and the verge (the widest side).
-fn claim(prep: &Prep, s: f64) -> f64 {
+pub(super) fn claim(prep: &Prep, s: f64) -> f64 {
     let c = prep.sections.at(s, s);
     let walk = c
         .sides
@@ -753,7 +753,7 @@ const STRETCH_SLACK: f64 = 2.0;
 /// the arm's band reaches `arm / sine` either side of the arm's middle and the host's near edge
 /// shifts it `host * cot` more; along the arm the host's band is `host / sine` and the arm's own
 /// edge shifts it `arm * cot`. The longer of the two (one stretch serves both roads), and `STRETCH_SLACK` more.
-fn shared_stretch(host: f64, arm: f64, sine: f64) -> f64 {
+pub(super) fn shared_stretch(host: f64, arm: f64, sine: f64) -> f64 {
     let cosine = (1.0 - sine * sine).max(0.0).sqrt();
     let along_host = (arm + host * cosine) / sine;
     let along_arm = (host + arm * cosine) / sine;

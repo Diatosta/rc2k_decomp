@@ -596,6 +596,8 @@ pub struct Editor {
     pub show_gaps: bool,
     /// The overlaps (B) are drawn in magenta, and counted over the whole course.
     pub show_overlaps: bool,
+    /// The road network overlay (View section).
+    pub network_view: super::network_overlay::NetworkView,
     /// The faces lying on each other over the whole course, found again after an edit while the
     /// overlaps are shown (`None`: not found yet or stale).
     pub overlap_all: Option<Vec<Overlap>>,
