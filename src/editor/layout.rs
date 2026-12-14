@@ -473,6 +473,7 @@ fn tool_bar(ui: &Ui, editor: &mut Editor) {
     if ui.is_item_hovered() {
         super::hint::tip(ui, "Closes the editor (Esc)");
     }
+    super::format_ui::line(ui, editor);
 }
 
 /// A full-width button of a group, with its key in the label when both fit, else in the tooltip with

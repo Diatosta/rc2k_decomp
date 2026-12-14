@@ -225,7 +225,6 @@ plain format whenever it can). The two are told apart by the file's first four b
 | Part | Meaning |
 | --- | --- |
 | `52 43 32 58` (`RC2X`) | Magic. |
-| u32 | Version, 1. |
 | u32 | The number of sections that follow. |
 | each section | A four-byte tag, a u32 length, the bytes. |
 
@@ -243,8 +242,8 @@ and each may be there once:
 | `SKIN` | A u32 count (at most 256) and for each a u32 texture kind (0 to 51, 64 to 111 or 128 to 135: the kinds the three picture lists of `LOCALDAT` give a place) and a u32 picture number (1 to `0xF9F`): the picture is put in that kind's place when the place is empty (0 or -1), before the pictures are set up; a place with a picture keeps it. Each kind once. |
 | `TANI` | A u32 count (that of `TKND`), then for each texture a tint (u32), a speed (u16, 0 for none, at most 255, as the stage's table of speeds) and eight frames (u16 each): the textures shown in turn, any of the stage's, past 255 or not. Written only when a texture has a tint or an animation. |
 
-A section the program does not know, one met twice, one cut short, bytes after the last section, an animation naming a
-texture the stage does not have, or another version is refused with its reason.
+A section the program does not know, one met twice, one cut short, bytes after the last section, or an animation naming a
+texture the stage does not have is refused with its reason.
 
 The byte `0x26` was chosen because no drawn face of the game's own 36 stages uses it (it is zero in all 1,034,454 of them), so the
 course stays in the game's own layout and every reader finds a face's texture in the face. A marker face keeps its check
