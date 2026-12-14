@@ -68,6 +68,7 @@ const DEMONSTRATION: u32 = 6;
 
 /// Asks for an ending scene as the game runs it from the menus (not round a race set up here):
 /// the arcade finale or the credits' demonstration. Tests only (`tools/remote.py ending`).
+#[cfg(feature = "remote")]
 pub fn ask_ending(finale: bool) {
     WANTED.store(if finale { ARCADE_FINALE } else { DEMONSTRATION }, Relaxed);
 }

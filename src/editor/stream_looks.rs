@@ -140,6 +140,7 @@ impl StreamPanel {
 }
 
 /// The look the stream line being edited makes, called `name`, kept as one of the player's.
+#[cfg(feature = "remote")]
 fn save_current(editor: &mut Editor, name: &str) -> Result<(), String> {
     let Some(Spec::Stream(stream)) = current(editor).map(|l| l.spec) else {
         return Err("no stream line is being edited".to_owned());
