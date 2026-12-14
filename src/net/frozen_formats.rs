@@ -2,7 +2,7 @@
 //! own (a boxed `Net`) or restored after: each case builds from fixed inputs, checks the exact
 //! bytes, and reads them back.
 
-use crate::net::apply_message::{apply_message, place, wanted};
+use crate::net::apply_message::{apply_message, place};
 use crate::net::owner::Net;
 use crate::net::send_inputs::{Message, fields, send_fields};
 use crate::net::send_message::send_message;
@@ -135,8 +135,8 @@ fn the_race_messages_are_built_from_the_car() {
 const POSITION_HASH: u64 = 10_747_184_649_910_218_868;
 
 /// Guards what a received race message does to a car: 'JGSM' sets the four input words, 'XGSM'
-/// the nine extra dwords, 'PGSM' glides to a place under ten metres off (the 32nd of the way
-/// kept, 32 steps armed) and jumps to a far one after the first thousand steps; a message with a
+/// the nine extra dwords, 'PGSM' leaves a place under ten metres off to the smoothing and jumps
+/// to a far one after the first thousand steps; a message with a
 /// value no car holds, an unknown tag, and a player past the eighth change nothing.
 #[test]
 fn a_received_message_is_put_into_the_senders_car() {
@@ -168,17 +168,22 @@ fn a_received_message_is_put_into_the_senders_car() {
     held[8] = 1;
     assert_eq!(bits(Kind::Extra), held);
 
-    // A place 3 metres off (units of 1/65536 metre), the steps past 1000: glided to.
+    // A place 3 metres off (units of 1/65536 metre), the steps past 1000: not jumped to; the
+    // car's own place stays for the smoothing to correct, a step at a time.
     let metre = 65536u32;
     {
         let mut own = r.shared.race_car_mut(2).expect("car 2");
         own.step_clock = 5000;
         own.position = ([1000 * metre, 0, 1000 * metre]).map(f32::from_bits);
+        own.crash_matrix[0] = 1.0;
+        own.crash_matrix[5] = 1.0;
+        own.crash_matrix[10] = 1.0;
     }
     let position = |at: [u32; 3]| -> Vec<u8> {
         let values: Vec<u32> = (0..40)
             .map(|n| match n {
                 0..=2 => at[n as usize],
+                3 | 8 | 13 => 1.0f32.to_bits(),
                 26 => 3,
                 3..=14 => 0,
                 _ => 0x10,
@@ -189,26 +194,27 @@ fn a_received_message_is_put_into_the_senders_car() {
     let near = [1000 * metre + 3 * metre, 0, 1000 * metre];
     assert!(apply_message(r, net, 2, &position(near)).is_ok());
     let own_car = || r.shared.race_car(2).expect("car 2");
-    assert_eq!(own_car().glide_steps_left, 0x20);
     assert_eq!(
-        wanted(&own_car()).map(f32::to_bits),
-        [(3 * metre) >> 5, 0, 0]
+        place(&own_car()).map(f32::to_bits),
+        [1000 * metre, 0, 1000 * metre]
     );
-    // A place 11 metres off: jumped to, the glide ended.
+    // A place 11 metres off: jumped to.
     let far = [1000 * metre + 11 * metre, 0, 1000 * metre];
     assert!(apply_message(r, net, 2, &position(far)).is_ok());
-    assert_eq!(place(&own_car()).map(f32::to_bits), far);
-    assert_eq!(own_car().glide_steps_left, 0);
+    // (The message's velocity is a tiny one, so carrying the place forward moves it by less
+    // than a unit.)
+    let jumped = place(&own_car()).map(f32::to_bits);
+    assert!(jumped[0].abs_diff(far[0]) < 64, "{jumped:?}");
     // Gear 9 is no gear: nothing is applied.
     let mut bad = position(near);
     bad[4 + 4 * 26..][..4].copy_from_slice(&9u32.to_le_bytes());
     {
         let mut own = r.shared.race_car_mut(2).expect("car 2");
         own.step_clock = 5000;
-        own.glide_steps_left = 0;
     }
+    let before_bad = place(&own_car()).map(f32::to_bits);
     assert!(apply_message(r, net, 2, &bad).is_ok());
-    assert_eq!(own_car().glide_steps_left, 0);
+    assert_eq!(place(&own_car()).map(f32::to_bits), before_bad);
     // An unknown tag and a player past the eighth change nothing.
     let before = bits(Kind::Inputs);
     assert!(apply_message(r, net, 2, &dwords(&[0x4D53_474B, 1, 2, 3, 4])).is_ok());

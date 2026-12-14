@@ -122,7 +122,7 @@ know which car it is.
 | 5 | `physics::gear_input_rules`, `drive::steer_inputs`, `drive::pedal_inputs` | Gear requests; steering eased towards the asked angle (keys) or taken from the device; pedals likewise. |
 | 6 | `drive::reset_request` | The reset key, held for a second at low speed, puts the car back on the road for a time penalty. |
 | 7 | `physics::car_physics_step` | The car moves: see [Car physics](Car-physics). |
-| 8 | `net::race_step` | In a network game: send this car's messages, or glide a remote car (see [Network internals](Network-internals)). |
+| 8 | `net::race_step` | In a network game: send this car's messages, or correct a remote car toward its last message (see [Network internals](Network-internals)). |
 | 9 | `drive::store_car` | Work car back to its block, its clocks one step on. |
 
 A car that is not running (no driver) skips 4 to 8.

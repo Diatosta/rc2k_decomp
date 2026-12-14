@@ -2,10 +2,10 @@
 //! the sender first. Players 8 and up are ignored.
 //! - 'JGSM': the four input dwords.
 //! - 'XGSM': nine extra dwords.
-//! - 'PGSM': the position the car should be at, then the remaining dwords. After the car's first
-//!   1000 steps, if the received position is 10 or more away from the car's, the car jumps there;
-//!   otherwise the target is set to a 32nd of the way and 32 glide steps are armed for
-//!   `net::follow_remote`.
+//! - 'PGSM': the position the car should be at, its axes, its motion, then the remaining dwords.
+//!   The place and the axes go through `net::smoothing`: carried forward by the message's age, and
+//!   after the car's first 1000 steps, if they are 10 or more away from the car's, the car jumps
+//!   there; otherwise `net::follow_remote` corrects the shown car toward them a step at a time.
 //! - Anything else: nothing.
 
 use crate::errors::BadInput;
@@ -15,7 +15,8 @@ use crate::net::send_inputs::fields;
 use crate::physics::car_store::Car;
 use crate::race::owner::Race;
 use rc2k_core::net::message::Payload;
-use rc2k_core::net::race::{self, Arrival, Kind, Limit};
+use rc2k_core::net::race::{self, Kind, Limit};
+use rc2k_core::net::smooth::{Shown, Snapshot};
 
 /// The log text before the sender's number.
 const TEXT: &std::ffi::CStr = c"rcvd fm plyr";
@@ -30,15 +31,13 @@ pub fn place_mut(car: &mut Car) -> &mut [f32; 3] {
     &mut car.position
 }
 
-/// Where a place received goes, to be glided to (`glide_target`).
-pub fn wanted(car: &Car) -> &[f32; 3] {
-    &car.glide_target
-}
-
-/// Where a place received goes, to write.
-pub fn wanted_mut(car: &mut Car) -> &mut [f32; 3] {
-    &mut car.glide_target
-}
+/// The position message's fields: the place, the matrix's twelve (rows of four), the velocity
+/// in the world, the velocity in the car's frame, the spin.
+const PLACE: usize = 0;
+const MATRIX: usize = 3;
+const VELOCITY: usize = 15;
+const VELOCITY_LAST: usize = VELOCITY + 2;
+const SPIN: usize = 21;
 
 /// How many refusals are told one by one before they are only counted.
 const TOLD_EACH: u32 = 5;
@@ -114,49 +113,49 @@ pub fn apply_message(race: &Race, net: &Net, player: u32, message: &[u8]) -> Res
         return Ok(());
     }
     let mut car = race.shared.race_car_mut(player as usize)?;
-    for (n, (&(field, _), &value)) in table.iter().zip(&values).enumerate() {
-        // The place received goes where the car is to be.
-        if kind == Kind::Position && n < 3 {
-            wanted_mut(&mut car)[n] = f32::from_bits(value);
-        } else {
+    if kind != Kind::Position {
+        for (&(field, _), &value) in table.iter().zip(&values) {
             field(&mut car).set_bits(value);
         }
-    }
-    if kind != Kind::Position {
         return Ok(());
     }
-    let wanted_place = bits3(wanted(&car));
-    let now = bits3(place(&car));
-    let steps = car.step_clock;
-    let arrival = race::arrival(wanted_place, now, steps, race::SNAP_FROM);
-    crate::net::health::met_position(
-        player,
-        distance(wanted_place, now),
-        matches!(arrival, Arrival::Jump),
-    );
-    match arrival {
-        Arrival::Jump => {
-            *place_mut(&mut car) = wanted_place.map(f32::from_bits);
-            // The glide target now holds a place, not a step: a glide under way ends.
-            car.glide_steps_left = 0;
+    // The place and the car's axes are not put into the car: they go through the smoothing, which
+    // carries them forward by the message's age and corrects the shown car toward them.
+    let float = |n: usize| f32::from_bits(values[n]);
+    let snapshot = Snapshot {
+        place: std::array::from_fn(|k| values[PLACE + k] as i32),
+        velocity: std::array::from_fn(|k| float(VELOCITY + k)),
+        spin: std::array::from_fn(|k| float(SPIN + k)),
+        rows: std::array::from_fn(|r| std::array::from_fn(|k| float(MATRIX + 4 * r + k))),
+    };
+    let shown = Shown {
+        place: place(&car).map(|v| v.to_bits() as i32),
+        rows: std::array::from_fn(|r| std::array::from_fn(|k| car.crash_matrix[4 * r + k])),
+        steps: car.step_clock,
+    };
+    let met = crate::net::smoothing::arrived(player as usize, &snapshot, &shown)
+        .ok_or(BadInput("a received message"))?;
+    crate::net::health::met_position(player, met.off as f32, met.jump);
+    for (n, (&(field, _), &value)) in table.iter().zip(&values).enumerate() {
+        let in_matrix = (MATRIX..MATRIX + 12).contains(&n) && (n - MATRIX) % 4 != 3;
+        if (PLACE..PLACE + 3).contains(&n) || in_matrix {
+            continue;
         }
-        Arrival::Glide(step) => {
-            *wanted_mut(&mut car) = step.map(f32::from_bits);
-            car.glide_steps_left = race::GLIDE;
+        let value = match n {
+            VELOCITY..=VELOCITY_LAST => met.velocity[n - VELOCITY].to_bits(),
+            _ => value,
+        };
+        field(&mut car).set_bits(value);
+    }
+    if met.jump {
+        *place_mut(&mut car) = met.place.map(|v| f32::from_bits(v as u32));
+    }
+    if met.snap_rows {
+        for (r, row) in met.rows.iter().enumerate() {
+            car.crash_matrix[4 * r..4 * r + 3].copy_from_slice(row);
         }
     }
     Ok(())
-}
-
-/// How far apart two places are, in the places' units (1/65536 of a metre).
-fn distance(a: [u32; 3], b: [u32; 3]) -> f32 {
-    let d = |k: usize| f64::from(a[k] as i32) - f64::from(b[k] as i32);
-    (d(0) * d(0) + d(1) * d(1) + d(2) * d(2)).sqrt() as f32
-}
-
-/// The bits of a place's three floats.
-fn bits3(place: &[f32; 3]) -> [u32; 3] {
-    place.map(f32::to_bits)
 }
 
 #[cfg(test)]
@@ -171,11 +170,6 @@ mod tests {
             offset_changed_by(|c| place_mut(c)[0] = f32::from_bits(1)),
             0x134
         );
-        assert_eq!(
-            offset_changed_by(|c| wanted_mut(c)[0] = f32::from_bits(1)),
-            0xFC0
-        );
-        assert_eq!(offset_changed_by(|c| c.glide_steps_left = 1), 0xFCC);
         assert_eq!(offset_changed_by(|c| c.step_clock = 1), 8);
     }
 }
