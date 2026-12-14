@@ -871,16 +871,19 @@ impl Centre {
         [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]
     }
 
+    /// The way along the road of each point of the line.
+    pub(super) fn point_ways(&self) -> Vec<f64> {
+        self.point_vertex
+            .iter()
+            .filter_map(|&v| self.along.get(v).copied())
+            .collect()
+    }
+
     /// The place `way` metres along the road, as a refusal tells it: the points either side of it
     /// and where it is on the ground.
     pub(super) fn spot(&self, way: f64) -> Where {
         let way = way.clamp(0.0, self.total);
-        let ways: Vec<f64> = self
-            .point_vertex
-            .iter()
-            .filter_map(|&v| self.along.get(v).copied())
-            .collect();
-        Where::along(&ways, way, self.at(way))
+        Where::along(&self.point_ways(), way, self.at(way))
     }
 
     /// Point `k` of the line, as a refusal tells it.
@@ -2298,11 +2301,90 @@ pub fn place_at(line: &Line, road: Road, way: f64) -> Result<(V2, f64, f64), Edi
     Ok((prep.centre.at(way), prep.profile.at(way), prep.length))
 }
 
+/// A place on a road line's middle given as a point of the line and a way from it: what
+/// `place_from_point` finds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PointPlace {
+    /// The place, in metres.
+    pub place: V2,
+    /// The road's height there, in the measure of the points' heights.
+    pub height: f64,
+    /// The way along the whole road, in metres (not held to the road: a way past its end shows).
+    pub way: f64,
+    /// The road's length.
+    pub length: f64,
+}
+
+/// Where a road line's middle is `from` metres along it from its point `point` (negative: back
+/// from it), worked out as `place_at`. The way of a point is where the road's middle passes it
+/// (a bend with a radius: the arc's vertex nearest the point). `None` when the line has no such
+/// point.
+pub fn place_from_point(
+    line: &Line,
+    road: Road,
+    point: usize,
+    from: f64,
+) -> Result<Option<PointPlace>, EditError> {
+    let preps = preps_of(&[(line, road)], &RoadWork::new())?;
+    let prep = &preps[0];
+    let Some(&at_point) = prep.centre.point_ways().get(point) else {
+        return Ok(None);
+    };
+    let way = at_point + from;
+    let held = way.clamp(0.0, prep.length);
+    Ok(Some(PointPlace {
+        place: prep.centre.at(held),
+        height: prep.profile.at(held),
+        way,
+        length: prep.length,
+    }))
+}
+
+/// A place on a road line's middle as a point of the line and a way from it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PointAnchor {
+    /// The point: the last one at or before the place (the first when the place is before all).
+    pub point: usize,
+    /// Metres along the road from the point to the place.
+    pub from: f64,
+    /// How far the road's middle is from the place asked for, in metres.
+    pub away: f64,
+}
+
+/// The place on the middle of road line `line` nearest to `at` (metres), as a point of the line and
+/// the way from it. A place within `snap` metres (along the road) of a point is that point exactly
+/// (`from` is 0), so that it is carried with it exactly.
+pub fn anchor_near(line: &Line, road: Road, at: V2, snap: f64) -> Result<PointAnchor, EditError> {
+    let preps = preps_of(&[(line, road)], &RoadWork::new())?;
+    let (way, away) = nearest_on(&preps[0], at);
+    let ways = preps[0].centre.point_ways();
+    let near = ways
+        .iter()
+        .enumerate()
+        .map(|(k, &w)| (k, (w - way).abs()))
+        .filter(|&(_, d)| d <= snap)
+        .min_by(|a, b| a.1.total_cmp(&b.1));
+    let point = match near {
+        Some((k, _)) => k,
+        None => ways.partition_point(|&w| w <= way).saturating_sub(1),
+    };
+    let from = if near.is_some() {
+        0.0
+    } else {
+        way - ways.get(point).copied().unwrap_or(0.0)
+    };
+    Ok(PointAnchor { point, from, away })
+}
+
 /// The way along a road line's middle nearest to `at` (metres) and how far the middle is from it,
 /// found every half metre and then closed in on (the road alone, as `place_at`).
 pub fn nearest_way(line: &Line, road: Road, at: V2) -> Result<(f64, f64), EditError> {
     let preps = preps_of(&[(line, road)], &RoadWork::new())?;
-    let prep = &preps[0];
+    Ok(nearest_on(&preps[0], at))
+}
+
+/// `nearest_way` on a road already prepared.
+fn nearest_on(prep: &Prep, at: V2) -> (f64, f64) {
     let steps = (prep.length / 0.5).ceil().max(1.0) as usize;
     let near = |w: f64| dist(prep.centre.at(w.clamp(0.0, prep.length)), at);
     let mut best = (0.0, near(0.0));
@@ -2323,7 +2405,7 @@ pub fn nearest_way(line: &Line, road: Road, at: V2) -> Result<(f64, f64), EditEr
         }
         span /= 2.0;
     }
-    Ok(best)
+    best
 }
 
 /// The metres between two cross-sections of a secondary road, about (the main road's are its

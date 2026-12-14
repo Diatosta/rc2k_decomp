@@ -34,6 +34,7 @@ use rc2k_core::stage_edit::new_stage::{self, HEIGHT};
 use rc2k_core::stage_edit::objects;
 use rc2k_core::stage_edit::pick::pick;
 use rc2k_core::stage_edit::road_apply;
+use rc2k_core::stage_edit::road_attach::{self, Renumber};
 use rc2k_core::stage_edit::road_carry;
 use rc2k_core::stage_edit::road_ford::{BANKS, BOTTOMS, DEPTHS, Ford};
 use rc2k_core::stage_edit::road_gates;
@@ -490,7 +491,7 @@ pub(super) fn missing_textures(editor: &Editor) -> Option<String> {
 
 /// Makes the lines `after` (one step).
 pub(super) fn set_lines(editor: &mut Editor, after: Vec<Line>) {
-    if let Some(why) = rc2k_core::stage_edit::road_attach::refusal(editor.session.lines(), &after) {
+    if let Some(why) = road_attach::refusal(editor.session.lines(), &after) {
         editor.refuse(why);
         return;
     }
@@ -501,6 +502,19 @@ pub(super) fn set_lines(editor: &mut Editor, after: Vec<Line>) {
 /// Changes the line being edited with `change` (one step); its points are given to `change`
 /// with the chosen ones' numbers.
 pub(super) fn edit(editor: &mut Editor, change: impl FnOnce(&mut Line, &mut BTreeSet<usize>)) {
+    edit_points(editor, |line, selected| {
+        change(line, selected);
+        None
+    });
+}
+
+/// `edit` for a change that may put points into the line, take some away or turn them round:
+/// `change` says which it did, and the ends attached to the line keep to the same points of it
+/// (`road_attach::renumber`).
+pub(super) fn edit_points(
+    editor: &mut Editor,
+    change: impl FnOnce(&mut Line, &mut BTreeSet<usize>) -> Option<Renumber>,
+) {
     let Some(id) = editor.lines.current else {
         return;
     };
@@ -509,8 +523,11 @@ pub(super) fn edit(editor: &mut Editor, change: impl FnOnce(&mut Line, &mut BTre
         return;
     };
     let mut selected = std::mem::take(&mut editor.lines.selected);
-    change(line, &mut selected);
+    let how = change(line, &mut selected);
     editor.lines.selected = selected;
+    if let Some(how) = how {
+        road_attach::renumber(&mut lines, id, &how);
+    }
     set_lines(editor, lines);
 }
 
@@ -1100,8 +1117,10 @@ pub(super) fn click(editor: &mut Editor, screen: &Screen, at: [f32; 2], font: f3
             .unwrap_or(1.0);
         let inside = line_tool::place_in_line(&line.points, metres, wide);
         let mut said = String::new();
-        edit(editor, |line, selected| {
+        edit_points(editor, |line, selected| {
+            let place = inside.unwrap_or(line.points.len());
             said = line_tool::put_point(line, selected, point, inside);
+            Some(Renumber::Inserted(place))
         });
         editor.message = said;
         if inside.is_none() {
@@ -1271,7 +1290,11 @@ pub(super) fn delete_selected(editor: &mut Editor) {
     }
     let count = editor.lines.selected.len();
     let id = editor.lines.current;
-    edit(editor, line_tool::remove_points);
+    edit_points(editor, |line, selected| {
+        let gone = selected.clone();
+        line_tool::remove_points(line, selected);
+        Some(Renumber::Removed(gone))
+    });
     if let Some(line) = id.and_then(|id| editor.session.line(id))
         && line.points.is_empty()
         && line.owned.is_empty()
@@ -1290,12 +1313,11 @@ fn remove_current(editor: &mut Editor) {
         return;
     };
     editor.lines.selected.clear();
-    let hosted = editor.session.lines().iter().any(|o| {
-        o.id != id
-            && rc2k_core::stage_edit::road_attach::ends(o)
-                .iter()
-                .any(|(_, a)| a.road == id)
-    });
+    let hosted = editor
+        .session
+        .lines()
+        .iter()
+        .any(|o| o.id != id && road_attach::ends(o).iter().any(|(_, a)| a.road == id));
     if hosted {
         editor.lines.current = Some(id);
         editor.refuse("not taken away: a road is attached to it, detach that road first");
@@ -1689,10 +1711,16 @@ pub(super) fn reverse_current(editor: &mut Editor) {
         return;
     }
     let mut refused = None;
-    edit(editor, |line, selected| match line_tool::reverse(line) {
+    edit_points(editor, |line, selected| match line_tool::reverse(line) {
         // The numbers of the chosen points are the other way round now.
-        Ok(()) => selected.clear(),
-        Err(why) => refused = Some(why),
+        Ok(()) => {
+            selected.clear();
+            Some(Renumber::Reversed)
+        }
+        Err(why) => {
+            refused = Some(why);
+            None
+        }
     });
     if let Some(why) = refused {
         editor.refuse(format!("the line is not reversed: {why}"));
