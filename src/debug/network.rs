@@ -92,23 +92,19 @@ pub fn tab(o: &Owners<'static>, ui: &Ui) {
 }
 
 fn table(o: &Owners<'static>, ui: &Ui, h: &Health, now: u64) {
-    let flags = TableFlags::BORDERS | TableFlags::ROW_BG | TableFlags::SCROLL_X;
+    let flags = TableFlags::BORDERS | TableFlags::ROW_BG;
     let heads = [
         "Slot",
         "Name",
         "Car",
         "RTT ms now/avg/max",
-        "JGSM/s",
-        "PGSM/s",
-        "XGSM/s",
-        "other/s",
+        "msgs/s J/P/X/other",
         "last message",
         "longest gap",
         "bytes",
         "refused",
         "off place m",
-        "jumps",
-        "glides",
+        "jumps/glides",
         "clock",
     ];
     let Some(_table) = ui.begin_table_with_flags("network", heads.len(), flags) else {
@@ -161,10 +157,12 @@ fn table(o: &Owners<'static>, ui: &Ui, h: &Health, now: u64) {
             }
             None => ui.text_disabled("none yet"),
         }
-        for kind in Counted::ALL {
-            ui.table_next_column();
-            ui.text(format!("{}", p.rate[kind.index()]));
-        }
+        ui.table_next_column();
+        ui.text(
+            Counted::ALL
+                .map(|k| p.rate[k.index()].to_string())
+                .join(" / "),
+        );
         ui.table_next_column();
         match p.last_at {
             Some(at) => {
@@ -187,9 +185,7 @@ fn table(o: &Owners<'static>, ui: &Ui, h: &Health, now: u64) {
         ui.table_next_column();
         ui.text(format!("{:.1}", p.off_m));
         ui.table_next_column();
-        ui.text(format!("{}", p.jumps));
-        ui.table_next_column();
-        ui.text(format!("{}", p.glides));
+        ui.text(format!("{} / {}", p.jumps, p.glides));
         ui.table_next_column();
         let ratio = p.clock_ratio();
         ui.text(format!("{:+.0}%", ratio * 100.0));

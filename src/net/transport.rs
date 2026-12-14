@@ -349,6 +349,7 @@ impl Transport {
 
     /// What the connection is, for the debug window: its kind, the lobby when Steam's, and
     /// whether this machine hosts or joined.
+    #[cfg(debug_ui)]
     pub(crate) fn describe(&self) -> String {
         let connection = match &self.lock().connection {
             Some(Connection::TcpIp { host, port }) => {

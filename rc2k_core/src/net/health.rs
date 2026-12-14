@@ -30,7 +30,8 @@ pub const DRIFT_LIMIT: f32 = 0.25;
 /// How many seconds in a row the rates are apart.
 pub const DRIFT_SECONDS: u32 = 3;
 
-/// The first lines of a kind of trouble for a player that are written at once; after them one
+/// The first lines of a kind of trouble for a player that are written as they happen (a second
+/// apart at least); after them one
 /// line each `LINE_PERIOD_MS`, with the count of those left out.
 pub const LINES_FIRST: u32 = 3;
 
@@ -188,6 +189,11 @@ impl Health {
         p.received[kind.index()] += 1;
         p.window[kind.index()] += 1;
         p.bytes += bytes as u64;
+        // Only the race's own messages say the player's game is going: the others (progress and
+        // such) come on a timer of their own.
+        if kind == Counted::Other {
+            return;
+        }
         let gap = p.last_at.map_or(0, |at| now.saturating_sub(at));
         let gap32 = u32::try_from(gap).unwrap_or(u32::MAX);
         p.window_gap = p.window_gap.max(gap32);
@@ -393,7 +399,7 @@ impl Health {
             .filter(|(_, p)| p.received.iter().sum::<u64>() > 0 || p.refused > 0)
             .map(|(n, p)| {
                 format!(
-                    "net: race over, player {} ({}): {} messages ({} bytes), longest silence {} ms, worst round trip {} ms, {} refused, {} jumps, {} glides",
+                    "net: race totals, player {} ({}): {} messages ({} bytes), longest silence {} ms, worst round trip {} ms, {} refused, {} jumps, {} glides",
                     n + 1,
                     p.name,
                     p.received.iter().sum::<u64>(),
@@ -417,7 +423,8 @@ impl Health {
     /// the count of those left out.
     fn trouble(&mut self, player: usize, kind: Trouble, now: u64, line: &str) {
         let slot = self.limits.entry((player, kind)).or_insert((0, now, 0));
-        if slot.0 < LINES_FIRST {
+        // The first lines are at least a second apart: a trouble that lasts is not told in a burst.
+        if slot.0 == 0 || (slot.0 < LINES_FIRST && now.saturating_sub(slot.1) >= SILENCE_MS) {
             slot.0 += 1;
             slot.1 = now;
             self.out.push(line.to_string());
@@ -487,6 +494,16 @@ mod tests {
     }
 
     #[test]
+    fn messages_of_other_kinds_do_not_end_a_silence_of_the_race_messages() {
+        let mut h = race();
+        h.received(1, Counted::Inputs, 18, 0);
+        h.received(1, Counted::Other, 3, 1500);
+        h.tick(1600, true);
+        assert!(h.take_lines()[0].contains("no message from player 2"));
+        assert_eq!(h.players[1].received, [1, 0, 0, 1]);
+    }
+
+    #[test]
     fn no_silence_is_told_in_a_lobby_or_before_a_first_message() {
         let mut h = race();
         h.tick(5000, true);
@@ -530,8 +547,8 @@ mod tests {
         for t in 0..10 {
             h.refused(1, t);
         }
-        // Three at once; the others are held back for the period.
-        assert_eq!(h.take_lines().len(), 3);
+        // The first at once; the others are held back for the second, then the period.
+        assert_eq!(h.take_lines().len(), 1);
         assert_eq!(h.players[1].refused, 10);
     }
 

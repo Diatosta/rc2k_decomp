@@ -38,6 +38,7 @@ mod absent;
 pub use absent::*;
 
 /// The lobby a session's instance stands for (none: not a Steam session's).
+#[cfg(debug_ui)]
 pub fn lobby_of(instance: &[u8; 16]) -> Option<u64> {
     lobby_data::instance_lobby(instance)
 }

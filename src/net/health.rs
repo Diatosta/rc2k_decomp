@@ -118,13 +118,17 @@ pub fn tick(net: &Net) {
                     .next()
                     .unwrap_or_default(),
             );
-            let trip = block
-                .id
-                .get()
-                .zip(transport.as_ref())
-                .and_then(|(id, t)| t.round_trip_of(id))
-                .map(|(last, average)| Trip { average, last });
-            (name, trip)
+            let measured = |id| transport.as_ref().and_then(|t| t.round_trip_of(id));
+            let mut trip = block.id.get().and_then(measured);
+            // The host's own players have none, as the host measures the others': a joined
+            // machine's own round trip is the one to the host.
+            if trip.is_none()
+                && block.id.get().is_some()
+                && block.id.get() == transport.as_ref().and_then(|t| t.host_player())
+            {
+                trip = net.link.own_player().and_then(measured);
+            }
+            (name, trip.map(|(last, average)| Trip { average, last }))
         })
         .collect();
     with(|h| {
@@ -138,6 +142,7 @@ pub fn tick(net: &Net) {
 
 /// Holds this machine's race messages back for `ms` (the debug window's switch, to look at what
 /// the others make of a machine that goes quiet).
+#[cfg(any(debug_ui, feature = "remote"))]
 pub fn stop_sends_for(ms: u64) {
     SENDS_STOPPED_UNTIL.store(now_ms() + ms, Ordering::Relaxed);
     crate::program_log::log(&format!(
