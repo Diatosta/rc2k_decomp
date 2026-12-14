@@ -69,7 +69,7 @@ pub const FORK_ANGLE: f64 = 15.0;
 /// The length a side road is given, in millimetres.
 pub const SIDE_ROAD_LENGTH: i32 = 40_000;
 /// The kerb radius a junction starts with, in millimetres.
-pub const KERB_RADIUS: i32 = 3000;
+pub const KERB_RADIUS: i32 = super::road_line::DEFAULT_KERB_RADIUS;
 /// The bend radius a bend starts with, in millimetres (never under the road's least).
 pub const BEND_RADIUS: i32 = 20_000;
 /// A road turning less than this at a point, in degrees, goes straight through it.

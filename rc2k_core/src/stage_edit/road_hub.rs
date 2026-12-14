@@ -888,7 +888,7 @@ impl Builder {
         }
         if hi[0] - lo[0] > MOST_FACE_SPAN || hi[1] - lo[1] > MOST_FACE_SPAN {
             return Err(EditError::new(format!(
-                "a face of a junction at {:.0}, {:.0} would span more than {MOST_FACE_SPAN} m: make the junction's ground narrower",
+                "a face of a junction at {:.0}, {:.0} would span more than {MOST_FACE_SPAN} m: make the junction's ground narrower or its kerb radius smaller (a corner's faces are no longer than 30 m)",
                 kept[0].at[0], kept[0].at[1]
             )));
         }

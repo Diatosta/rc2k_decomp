@@ -21,7 +21,6 @@
 
 use super::EditError;
 use super::image::{Point, UNIT};
-use super::junction_place;
 use super::lines_cut::{PICTURE_CORNER, picture_place};
 use super::look::Look;
 use super::new_stage::HEIGHT;
@@ -1215,7 +1214,20 @@ pub(super) fn plan(
         };
         // Two mouths close together along a road share the room between them: each kerb's arc
         // takes no more than half of it, so that the two arcs never lie over one another.
+        let asked = radius;
         let radius = radius.min(room_between_mouths(preps, &found, m) / 2.0);
+        if radius < asked - 0.05 {
+            let spot = arm.centre.spot(m.way_arm.clamp(0.0, arm.length)).on(arm.id);
+            out.warnings.push(Warning::new(
+                spot,
+                format!(
+                    "{}: the kerb radius of {asked:.1} m at its junction with {} is made {radius:.1} m: another junction's mouth is too near for more ({})",
+                    arm.label,
+                    preps[m.host].label,
+                    spot.say()
+                ),
+            ));
+        }
         if radius < LEAST_MOUTH_RADIUS {
             continue;
         }
@@ -1417,8 +1429,10 @@ fn fork_stretch(host: &Prep, arm: &Prep, m: &Meeting) -> ForkStretch {
 }
 
 /// The kerb radius, in metres, at the mouth of a road that starts or ends on another when its
-/// point has none set (the radius a junction from the palette starts with).
-const ARM_KERB: f64 = junction_place::KERB_RADIUS as f64 / 1000.0;
+/// point has none set: the road's own setting.
+fn arm_kerb(arm: &Prep) -> f64 {
+    f64::from(arm.road.kerb_radius) / 1000.0
+}
 
 /// The farthest a leg's far mouth may be from a hub's centre where its roads are laid as drawn,
 /// bending, in metres.
@@ -1964,7 +1978,7 @@ fn group_legs(
         }
         if m.arm_ends {
             let end = usize::from(way >= arm.length / 2.0);
-            let kerb = arm.mouth[end].unwrap_or(ARM_KERB);
+            let kerb = arm.mouth[end].unwrap_or_else(|| arm_kerb(arm));
             legs.push(leg_spec(arm, m.arm, way, end == 0, t, kerb, true));
         } else {
             // A road that goes on across is two legs of the hub, with the kerb radius of its
@@ -1991,10 +2005,6 @@ fn shared_room(distance: f64, needs: (f64, f64), blend: f64) -> (f64, f64) {
 /// junctions on roads drawn bending are where the bent roads' lines cross, a little off where
 /// straight legs' would.
 const ROOM_SLACK: f64 = 0.5;
-
-/// The metres left free between two junctions' rooms along a road that is drawn bending between
-/// them, where there are as many.
-const BLEND_ROOM: f64 = 8.0;
 
 /// Shares every road between the hubs that follow one another along it: the legs that face each
 /// other are given their room (`shared_room` of the least each needs: its far mouth with the
@@ -2061,7 +2071,12 @@ fn share_room(preps: &[Prep], centres: &[V2], specs: &mut [Vec<LegSpec>]) -> Vec
         let half = (distance / 2.0 - STRAIGHT_MARGIN).max(0.0);
         let straight = straight_for(&preps[road], middle, true, half, along)
             && straight_for(&preps[road], middle, false, half, along);
-        let blend = if straight { 0.0 } else { BLEND_ROOM };
+        // (Where it is bent, the road's own blend length is what is left free between the rooms.)
+        let blend = if straight {
+            0.0
+        } else {
+            f64::from(preps[road].road.blend_length) / 1000.0
+        };
         let (room_a, room_b) = shared_room(distance, (need_a[la], need_b[lb]), blend);
         for (hub, leg, room, theirs) in [(a, la, room_a, room_b), (b, lb, room_b, room_a)] {
             let spec = &mut specs[hub][leg];
@@ -2213,6 +2228,19 @@ fn hubs_once(
         let crossing = g.arms.iter().any(|&fi| !found[fi].arm_ends);
         let host_label = preps[g.host].label.clone();
         for leg in &mut legs {
+            if leg.kerb > most_kerb {
+                let spot = preps[g.host].centre.spot(g.way).on(preps[g.host].id);
+                out.warnings.push(Warning::new(
+                    spot,
+                    format!(
+                        "the junction on {} {:.0} m along it has its kerb radius of {:.1} m made {most_kerb:.1} m: another junction is too near for more ({})",
+                        preps[g.host].label,
+                        g.way.clamp(0.0, preps[g.host].length),
+                        leg.kerb,
+                        spot.say()
+                    ),
+                ));
+            }
             leg.kerb = leg.kerb.min(most_kerb);
         }
         // A junction no hub fits is laid by claims, and told.
@@ -5403,7 +5431,7 @@ mod tests {
             .iter()
             .filter(|k| {
                 k.iter()
-                    .all(|p| p[0] > 303.5 && p[0] < 304.5 && p[2] > 4.0 + ARM_KERB + 0.1)
+                    .all(|p| p[0] > 303.5 && p[0] < 304.5 && p[2] > 4.0 + 3.0 + 0.1)
             })
             .count();
         assert_eq!(low, 0, "no kerb stands along a side road with no sidewalk");
@@ -7188,12 +7216,12 @@ mod tests {
     fn two_junctions_share_the_road_between_them_by_their_needs() {
         // 62 m apart on a road that bends between them: 4 m and the slack stay between the far
         // mouths, 8 m for the bends, and they halve the rest.
-        let (a, b) = shared_room(62.0, (10.0, 14.0), BLEND_ROOM);
+        let (a, b) = shared_room(62.0, (10.0, 14.0), 8.0);
         assert!(
             (a - 22.75).abs() < 1.0e-9 && (b - 26.75).abs() < 1.0e-9,
             "{a} {b}"
         );
-        assert!(a + b + BLEND_ROOM + CLASH_APART <= 62.0);
+        assert!(a + b + 8.0 + CLASH_APART <= 62.0);
         // On a straight road nothing is kept for bends.
         let (a, b) = shared_room(62.0, (10.0, 14.0), 0.0);
         assert!(
@@ -7201,7 +7229,7 @@ mod tests {
             "{a} {b}"
         );
         // Too near for even their least: each has its least (and the two clash).
-        assert_eq!(shared_room(20.0, (10.0, 14.0), BLEND_ROOM), (10.0, 14.0));
+        assert_eq!(shared_room(20.0, (10.0, 14.0), 8.0), (10.0, 14.0));
     }
 
     /// The owner's track of 2026-12-12: a side road forking off the main road at 36 degrees, 53 m
@@ -7336,5 +7364,84 @@ mod tests {
                 "{broken} of {shared} shared edges break the picture at {x}, {z}"
             );
         }
+    }
+    /// A host along x with a side road leaving its middle at `degrees`, the side road's kerbs set by
+    /// the road's own radius (`kerb_radius` mm) and its blend length (`blend` mm).
+    fn road_set_roads(degrees: f64, kerb_radius: i32, blend: i32) -> Vec<(Line, Road)> {
+        let mut roads = fork_roads(degrees, 0);
+        roads[1].0.points[0].corner = None;
+        roads[1].1.kerb_radius = kerb_radius;
+        roads[1].1.blend_length = blend;
+        roads
+    }
+
+    #[test]
+    fn a_roads_kerb_radius_rounds_its_junction_corners_from_sharp_to_large() {
+        for degrees in [90.0, 30.0] {
+            let mut widths = Vec::new();
+            for radius in [0, 3000, 12_000, 20_000, 30_000, 40_000] {
+                let what = format!("{degrees} degrees, kerb radius {radius}");
+                match stage(&road_set_roads(degrees, radius, 8000)) {
+                    Ok(built) => {
+                        assert_eq!(course_problem(&built.image.pack()), None, "{what}");
+                        let found = all_overlaps(&built);
+                        assert!(found.is_empty(), "{what}: overlaps {found:?}");
+                        assert_eq!(cracks(&built, Band::Road), 0, "{what}");
+                        widths.push((radius, built.image.faces.len()));
+                    }
+                    Err(e) => {
+                        // A radius whose corner needs a face over 30 m is refused, naming the radius.
+                        assert!(radius >= 12_000, "{what}: {}", e.0);
+                        assert!(e.0.contains("kerb radius"), "{what}: {}", e.0);
+                    }
+                }
+            }
+            assert!(widths.iter().any(|w| w.0 == 0), "a sharp corner is built");
+            assert!(widths.iter().any(|w| w.0 == 3000), "the default is built");
+        }
+    }
+
+    #[test]
+    fn a_roads_kerb_radius_is_the_default_of_its_points_and_a_points_own_wins() {
+        let by_road = stage(&road_set_roads(90.0, 6000, 8000)).unwrap();
+        let mut by_point = fork_roads(90.0, 6000);
+        by_point[1].1.kerb_radius = 0;
+        let by_point = stage(&by_point).unwrap();
+        assert_eq!(by_road.image.pack(), by_point.image.pack());
+        // The default 3 m is what a palette junction starts with.
+        let mut plain_roads = fork_roads(90.0, 3000);
+        plain_roads[1].0.points[0].corner = None;
+        let by_default = stage(&plain_roads).unwrap();
+        let set_3 = stage(&road_set_roads(90.0, 3000, 8000)).unwrap();
+        assert_eq!(by_default.image.pack(), set_3.image.pack());
+        let sharp = stage(&road_set_roads(90.0, 0, 8000)).unwrap();
+        assert_ne!(sharp.image.pack(), set_3.image.pack());
+    }
+
+    #[test]
+    fn a_roads_blend_length_is_kept_in_its_file_and_limits() {
+        let mut road = Road::default();
+        assert_eq!((road.kerb_radius, road.blend_length), (3000, 8000));
+        assert_eq!(road.limit_problem("road"), None);
+        road.blend_length = 500;
+        assert!(road.limit_problem("road").unwrap().contains("blend length"));
+        road.blend_length = 60_000;
+        road.kerb_radius = 60_001;
+        assert!(road.limit_problem("road").unwrap().contains("kerb radius"));
+        assert_eq!(super::super::line_tool::typed_kerb(500.0), 60_000);
+        assert_eq!(super::super::line_tool::typed_blend(0.1), 1000);
+    }
+
+    #[test]
+    fn a_roads_blend_length_is_the_room_kept_free_between_two_near_junctions() {
+        let (a, b) = (
+            shared_room(62.0, (10.0, 14.0), 8.0),
+            shared_room(62.0, (10.0, 14.0), 30.0),
+        );
+        assert!(
+            b.0 + b.1 < a.0 + a.1,
+            "a longer blend leaves less to the rooms"
+        );
+        assert!(b.0 + b.1 + 30.0 + CLASH_APART <= 62.0 + 1.0e-9);
     }
 }

@@ -68,9 +68,20 @@ pub fn typed_radius(metres: f64) -> i32 {
     (metres * MM).round().clamp(0.0, MOST_TYPED) as i32
 }
 
-/// A kerb radius typed in metres as millimetres (none below 0).
+/// A kerb radius typed in metres as millimetres (none below 0, the most a road's kerbs have above).
 pub fn typed_kerb(metres: f64) -> i32 {
-    (metres.max(0.0) * MM).round().min(MOST_TYPED) as i32
+    let (least, most) = road_line::KERB_RADII.into_inner();
+    (metres * MM)
+        .round()
+        .clamp(f64::from(least), f64::from(most)) as i32
+}
+
+/// A blend length typed in metres as millimetres (within `road_line::BLEND_LENGTHS`).
+pub fn typed_blend(metres: f64) -> i32 {
+    let (least, most) = road_line::BLEND_LENGTHS.into_inner();
+    (metres * MM)
+        .round()
+        .clamp(f64::from(least), f64::from(most)) as i32
 }
 
 /// The most a bend or kerb radius slider reaches, in metres (the field takes more).
@@ -573,7 +584,7 @@ pub fn kerb_field(line: &Line, road: &Road, k: usize) -> Option<i32> {
     let p = line.points.get(k)?;
     let ends = k == 0 || k + 1 == line.points.len();
     if ends && !road.main {
-        Some(p.corner.unwrap_or(super::junction_place::KERB_RADIUS))
+        Some(p.corner.unwrap_or(road.kerb_radius))
     } else {
         p.corner
     }
