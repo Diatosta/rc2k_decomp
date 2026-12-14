@@ -45,6 +45,38 @@ pub fn take_devices_changed() -> bool {
     DEVICES_CHANGED.swap(false, std::sync::atomic::Ordering::AcqRel)
 }
 
+/// When the Steam library started, once it has.
+static STEAM_STARTED: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+
+/// Set when a device change soon after Steam started looks like Steam taking the controller.
+static STEAM_TOOK_PAD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The Steam library has started: device changes in the moments after are noted as Steam's.
+pub fn note_steam_started() {
+    *STEAM_STARTED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(std::time::Instant::now());
+}
+
+/// Notes a device change when it is Steam taking the controller (`rc2k_core::input::steam_pad`).
+fn note_change(change: rc2k_core::input::steam_pad::PadChange) {
+    let since = STEAM_STARTED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .map(|at| at.elapsed().as_millis() as u64);
+    if rc2k_core::input::steam_pad::steam_took_pad(since, change) {
+        log(
+            "platform: a controller change just after Steam started: Steam has taken the controller (Steam Input)",
+        );
+        STEAM_TOOK_PAD.store(true, std::sync::atomic::Ordering::Release);
+    }
+}
+
+/// Whether Steam took the controller since the last call (once for each time).
+pub fn take_steam_took_pad() -> bool {
+    STEAM_TOOK_PAD.swap(false, std::sync::atomic::Ordering::AcqRel)
+}
+
 /// The gamepads `pad_added` opened for the menus, by SDL's id.
 static MENU_PADS: Mutex<Vec<(SDL_JoystickID, Gamepad)>> = Mutex::new(Vec::new());
 
@@ -75,6 +107,7 @@ pub(super) fn pad_added(id: SDL_JoystickID) {
     log(&format!(
         "platform: {name} appeared; a gamepad for the menus: {opened}"
     ));
+    note_change(rc2k_core::input::steam_pad::PadChange::Added(&name));
     DEVICES_CHANGED.store(true, std::sync::atomic::Ordering::Release);
 }
 
@@ -127,6 +160,7 @@ pub fn editor_pad() -> Option<rc2k_core::stage_edit::pad::PadState> {
 
 /// A joystick has gone (SDL's event): the menus' gamepad of it closed.
 pub(super) fn pad_removed(id: SDL_JoystickID) {
+    note_change(rc2k_core::input::steam_pad::PadChange::Removed);
     log(&format!(
         "platform: {} was removed",
         sdl_input::joystick_name_for_id(id, "a joystick")

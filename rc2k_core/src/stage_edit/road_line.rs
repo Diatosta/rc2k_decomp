@@ -2110,8 +2110,28 @@ impl TieRoad {
     /// The stretches, as `(from, to)` ways ascending, where a line along the road is cut: the
     /// mouths of the roads that meet it and the fords' water, with their ramps.
     pub fn cuts(&self) -> Vec<(f64, f64)> {
-        let mut out: Vec<(f64, f64)> = self.mouths.clone();
-        out.extend(self.prep.fords.iter().map(|f| f.dip.span()));
+        let mut zones = self.cut_zones();
+        zones.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let out: Vec<(f64, f64)> = zones.into_iter().map(|(from, to, _)| (from, to)).collect();
+        Self::merged(out)
+    }
+
+    /// Each stretch `cuts` merges, as `(from, to, junction)`: a junction's zone (the mouths of the
+    /// road that meets this one, with its kerbs) or a ford's water with its ramps.
+    pub fn cut_zones(&self) -> Vec<(f64, f64, bool)> {
+        let mut out: Vec<(f64, f64, bool)> = self
+            .mouths
+            .iter()
+            .map(|&(from, to)| (from, to, true))
+            .collect();
+        out.extend(self.prep.fords.iter().map(|f| {
+            let (from, to) = f.dip.span();
+            (from, to, false)
+        }));
+        out
+    }
+
+    fn merged(mut out: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
         out.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut merged: Vec<(f64, f64)> = Vec::new();
         for c in out {

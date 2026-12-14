@@ -43,13 +43,21 @@ pub(super) enum Laying {
     Wall(Preset),
     /// A road preset on the section at point `point` of the line.
     Road(rc2k_core::stage_edit::road_preset::RoadPreset, usize),
+    /// A road look laid along the water, bed or banks of the stream line being edited.
+    Stream(
+        rc2k_core::stage_edit::road_preset::RoadPreset,
+        rc2k_core::stage_edit::stream::StreamPart,
+    ),
+    /// A stream look laid on the whole of the stream line being edited.
+    WholeStream(rc2k_core::stage_edit::stream_look::StreamLook),
 }
 
 impl Laying {
     fn name(&self) -> &str {
         match self {
             Laying::Wall(p) => &p.name,
-            Laying::Road(p, _) => &p.name,
+            Laying::Road(p, _) | Laying::Stream(p, _) => &p.name,
+            Laying::WholeStream(l) => &l.name,
         }
     }
 
@@ -58,7 +66,8 @@ impl Laying {
         let table = slot_table(editor);
         match self {
             Laying::Wall(p) => p.missing(&table),
-            Laying::Road(p, _) => p.missing(&table),
+            Laying::Road(p, _) | Laying::Stream(p, _) => p.missing(&table),
+            Laying::WholeStream(l) => l.missing(&table),
         }
     }
 }
@@ -203,6 +212,18 @@ fn lay_now(editor: &mut Editor, laying: &Laying, added: usize) -> Result<String,
         Laying::Road(preset, point) => {
             super::road_presets::lay_now(editor, preset, *point)?;
             Ok(format!("the road is laid as \"{}\"{note}", preset.name))
+        }
+        Laying::Stream(preset, part) => {
+            super::stream_looks::lay_now(editor, preset, *part)?;
+            Ok(format!(
+                "the stream's {} are laid as \"{}\"{note}",
+                part.name(),
+                preset.name
+            ))
+        }
+        Laying::WholeStream(look) => {
+            super::stream_looks::lay_whole_now(editor, look)?;
+            Ok(format!("the stream is laid as \"{}\"{note}", look.name))
         }
     }
 }

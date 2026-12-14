@@ -94,7 +94,9 @@ for the bits. Every key below named *look* is such a table.
 | `bank` | 0 to 30 000 | needed | The bank each side, from the water's edge to the ground; the narrower, the steeper (0 is an upright side). |
 | `sink` | 50 to 2000 | needed | How far the water lies below the lowest ground beside it. |
 | `water` | a look | needed | The water's picture (texture 0: not yet chosen, the line cannot be applied). |
-| `bed` | a look | needed | The bed's and banks' picture; texture 0 takes the picture of the ground under each. |
+| `bed` | a look | needed | The bed's picture; texture 0 takes the picture of the ground under it. |
+| `banks` | a look | the bed's | The banks' picture, texture 0 the ground's under each; left out (a stream saved before the banks had a picture of their own), the banks have the bed's. |
+| `water_run`, `bed_run`, `banks_run` | list of textures | none | Pictures laid after the look's own one after another along the stream, cell by cell (two metres), round again: up to 7 more (a run of 1 to 8 pictures with the look's own). A run needs the look's own picture (texture 0 of the bed or banks has none). |
 | `[line.bridge]` | a table | none | A small bridge where the line passes under a road line's road: without it a road near the line needs a ford. Its keys are `headroom` (600 to 4000, default 1500: how far above the water the road lies under it, in mm), `arch` (a look: the picture over the opening of each mouth, whose arch is see-through) and `stone` (a look: the stone beside the opening). Any bank width passes under a bridge. |
 
 ### Road (`kind = "road"`)

@@ -226,6 +226,14 @@ pub fn pump(o: crate::owners::Owners<'static>) {
             Event::Other => {}
         }
     }
+    // Steam took the controller (Steam Input is on for the application it runs as): said once.
+    if crate::platform::input::take_steam_took_pad() {
+        crate::notices::notice_own_once(
+            "steam-input",
+            rc2k_core::strings::own::id::STEAM_INPUT,
+            "",
+        );
+    }
     let now = u64::from(crate::platform::os::ticks());
     #[cfg(phone)]
     {

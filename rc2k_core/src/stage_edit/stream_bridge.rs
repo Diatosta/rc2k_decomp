@@ -319,13 +319,26 @@ fn check_fit(
             say(crossing.enter)
         )));
     }
-    for (from, to) in road.cuts() {
-        let room = JUNCTION_ROOM + reach;
-        let gap = (from - crossing.way).max(crossing.way - to);
-        if gap < room {
+    // The bridge's span along the road is the channel's width round the crossing; a junction's zone
+    // or a ford's water keeps `JUNCTION_ROOM` clear of it.
+    for (from, to, junction) in road.cut_zones() {
+        let (span_from, span_to) = (crossing.way - reach, crossing.way + reach);
+        let gap = (from - span_to).max(span_from - to);
+        if gap < JUNCTION_ROOM {
+            let (what, took) = if junction {
+                (
+                    "a junction",
+                    "the mouths of the road that meets it and their kerbs",
+                )
+            } else {
+                ("a ford", "its water and ramps")
+            };
             return Err(EditError::new(format!(
-                "{label} crosses {name} at {} {:.1} m from a junction or ford of the road: a bridge needs {room:.1} m (move the crossing along the road)",
+                "{label} crosses {name} at {} {:.1} m along it, where the bridge's span ({:.1} to {:.1} m) is {:.1} m from {what} of the road that takes {from:.1} to {to:.1} m of it ({took}): a bridge needs {JUNCTION_ROOM:.0} m clear (move the crossing along the road)",
                 say(crossing.enter),
+                crossing.way,
+                span_from,
+                span_to,
                 gap.max(0.0)
             )));
         }
