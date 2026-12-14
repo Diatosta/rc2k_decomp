@@ -13,6 +13,8 @@ the switches of the command line are on [Running and options](Running-and-option
 
 ## Highlights
 
+- **The stage editor's road line can blend a change of picture**: tick *Blend where the picture changes* on a road line and a section that switches the road (or verge, or sidewalk) from one picture to another, tarmac to gravel, fades the new picture in over a few metres instead of cutting ([Editor changes](Editor-changes)).
+- **The ending scenes are sharp**: the scene after a championship or an arcade level, and the credits' demonstration, are drawn at the window's size like a race, not at 800 x 600 ([Fixed bugs](Fixed-bugs)).
 - **A mod's program can open the game's own car choice screen as a picker**: with `PickCar` it names the cars (the game's and mods'), a short note beside each (a price, "owned") and whether each may be chosen, with the reason shown when not; Enter on a car that may not be chosen tells the reason, Escape leaves, and the program is told the car chosen (`car.picked`). The career test's car dealer uses it ([Interface programs](Program-interface#the-car-choice)). Every other car choice is as before.
 - **Safe mode: `--no-mods` starts the game with no mod at all**: nothing of the `mods` folder is read, a notice says so, and the mods page shows your list switched off for the run, unchanged for the next start; what needs a mod (a modded replay or saved game, the editor, a network game whose host plays with mods) is refused with its reason: [Mods](Mods#safe-mode).
 - **The results pages' arrows do nothing when everything fits on one page**: the stage, rally and championship results pages (overall and class) no longer page into empty tables or a caption such as "4294967294-7" ([Fixed bugs](Fixed-bugs)).

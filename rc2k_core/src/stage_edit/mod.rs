@@ -77,6 +77,7 @@ pub mod references;
 pub mod right_click;
 pub mod road_apply;
 pub mod road_attach;
+pub mod road_blend;
 pub mod road_carry;
 pub mod road_ford;
 pub mod road_gates;

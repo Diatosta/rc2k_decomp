@@ -243,7 +243,7 @@ mod start_menu {
     }
 }
 
-/// The program and its DLLs copied from the running program's folder into the current one,
+/// The program, its DLLs and Steam's library (when it is there) copied from the running program's folder into the current one,
 /// unless it is the same folder. False if a copy failed.
 pub(super) fn copy_program() -> bool {
     let Ok(exe) = std::env::current_exe() else {
@@ -261,6 +261,19 @@ pub(super) fn copy_program() -> bool {
     }
     let mut files = vec![(exe.clone(), to.join(PROGRAM))];
     files.extend(DLLS.iter().map(|d| (from.join(d), to.join(d))));
+    // Valve's Steam library is in a release that offers Steam and in no other: copied when the
+    // starting copy has it beside it, so the installed program offers Steam as the started one does.
+    #[cfg(steam_support)]
+    {
+        let steam = crate::platform::ffi::steam::LIBRARY;
+        if from.join(steam).is_file() {
+            files.push((from.join(steam), to.join(steam)));
+        } else {
+            crate::program_log::log(&format!(
+                "install: {steam} is not beside the program: the installed copy plays without Steam"
+            ));
+        }
+    }
     let mut all = true;
     for (a, b) in files {
         let done = std::fs::copy(&a, &b);

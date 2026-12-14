@@ -14,6 +14,7 @@
 //! four basic operations, so the same line makes the same bytes everywhere.
 
 use super::look::Look;
+use super::road_blend::{self, Ahead};
 use super::road_line::Road;
 use super::road_looks::{PictureTurn, PictureTurns};
 use super::road_over::{DEFAULT_KERB_ANGLE, Fade, Fades};
@@ -505,6 +506,8 @@ pub struct Cross {
     pub turns: PictureTurns,
     /// How the pictures over the road's strips fade.
     pub fades: Fades,
+    /// The pictures the road blends towards where a section ahead changes them (`road_blend`).
+    pub ahead: Option<Ahead>,
 }
 
 /// A section's place along the road and how far its ease runs.
@@ -522,6 +525,8 @@ pub struct Along {
     /// when it starts at the first point.
     base: RoadSection,
     starts: Vec<Start>,
+    /// The way over which the pictures blend where a section changes them, in metres (0: they cut).
+    blend: f64,
 }
 
 /// The share of the way through an ease: smooth, level at both ends.
@@ -560,7 +565,11 @@ impl Along {
                     .map_or(EASE, |next| (next.0 - list[k].0).min(EASE)),
             })
             .collect();
-        Self { base, starts }
+        Self {
+            base,
+            starts,
+            blend: road.blend.metres(),
+        }
     }
 
     /// These sections with the ease of every section that starts within a hair of one of `ways`
@@ -648,6 +657,54 @@ impl Along {
         out
     }
 
+    /// The section in force before the section that starts at `starts[k]`.
+    fn section_before(&self, k: usize) -> &RoadSection {
+        if k == 0 {
+            &self.base
+        } else {
+            &self.starts[k - 1].section
+        }
+    }
+
+    /// The blend towards the section that starts at `starts[k]`: where it begins and the pictures
+    /// it changes (none if the blend is off or the section keeps every picture).
+    fn blend_towards(&self, k: usize) -> Option<(f64, Ahead)> {
+        let next = self.starts.get(k)?;
+        if self.blend <= 0.0 {
+            return None;
+        }
+        let (was, now) = (self.section_before(k), &next.section);
+        let sidewalk = |n: usize| {
+            if was.sidewalks.sides.has(n) && now.sidewalks.sides.has(n) {
+                road_blend::changed(was.walk(n).look.texture, now.walk(n).look.texture)
+            } else {
+                None
+            }
+        };
+        let ahead = Ahead {
+            amount: 0,
+            road: road_blend::changed(was.road.texture, now.road.texture),
+            verge: road_blend::changed(was.verge.texture, now.verge.texture),
+            sidewalk: [sidewalk(0), sidewalk(1)],
+        };
+        if ahead.road.is_none() && ahead.verge.is_none() && ahead.sidewalk == [None, None] {
+            return None;
+        }
+        let from = road_blend::blend_start(
+            self.blend,
+            k.checked_sub(1).map(|j| self.starts[j].way),
+            next.way,
+        );
+        Some((from, ahead))
+    }
+
+    /// The ways a cut across the road is laid at for the blends (where each begins).
+    pub fn blend_cuts(&self) -> Vec<f64> {
+        (0..self.starts.len())
+            .filter_map(|k| self.blend_towards(k).map(|(from, _)| from))
+            .collect()
+    }
+
     /// The road at the way `s` as it is in the stretch whose middle is `piece_mid` (the same way at
     /// a break is the end of one stretch and the start of the next, with their own looks).
     pub fn at(&self, s: f64, piece_mid: f64) -> Cross {
@@ -702,6 +759,10 @@ impl Along {
                 kerb_turn: shown.kerb_turn,
             }
         };
+        let ahead = self.blend_towards(k).and_then(|(from, ahead)| {
+            let amount = road_blend::amount_at(s, from, self.starts[k].way)?;
+            Some(Ahead { amount, ..ahead })
+        });
         Cross {
             road: now.road,
             run: now.run,
@@ -732,6 +793,7 @@ impl Along {
             sides: [side(0), side(1)],
             turns: now.turns,
             fades: now.fades,
+            ahead,
         }
     }
 }
@@ -772,6 +834,7 @@ mod tests {
             main: true,
             turns: PictureTurns::default(),
             fades: Fades::default(),
+            blend: Default::default(),
             gates: true,
         }
     }

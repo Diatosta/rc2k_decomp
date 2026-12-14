@@ -2026,6 +2026,22 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
             });
         }
     }
+    let mut blend = road.blend;
+    if ui.checkbox("Blend where the picture changes##roadblend", &mut blend.on) {
+        edit(editor, |l, _| l.spec = Spec::Road(Road { blend, ..road }));
+    }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "Where a section gives the road, its verge or its sidewalk a different picture (tarmac to gravel, say), the new picture fades in over the faces before the section's start instead of cutting: Apply lays it over their own with more of it at each cut across the road, whole where the section starts. A face with a picture over its own already keeps it.",
+        );
+    }
+    if blend.on
+        && let Some(mm) = metres_field(ui, "Blend length (m)##roadblendlen", blend.length)
+    {
+        blend.length = mm;
+        edit(editor, |l, _| l.spec = Spec::Road(Road { blend, ..road }));
+    }
     // The posts at the start line, the splits and the finish line are the main road's.
     if road.main {
         let mut gates = road.gates;
