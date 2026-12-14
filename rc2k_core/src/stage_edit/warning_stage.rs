@@ -11,6 +11,7 @@ use super::road_line::{Built, Road, build_stage};
 use super::road_sections::{DEFAULT_GROUND, RoadSection, Sidewalks};
 use super::stream::Stream;
 use super::stream_bridge::Bridge;
+use crate::math::portable;
 
 const MM: f64 = 1000.0;
 
@@ -59,14 +60,7 @@ fn section_of(half: i32) -> RoadSection {
 }
 
 fn point(x: f64, z: f64) -> LinePoint {
-    let mut p = LinePoint::new((x * MM).round() as i32, (z * MM).round() as i32);
-    p
-}
-
-/// The point `p` as one the road curves through.
-fn curved(mut p: LinePoint) -> LinePoint {
-    p.smooth = true;
-    p
+    LinePoint::new((x * MM).round() as i32, (z * MM).round() as i32)
 }
 
 fn at_height(mut p: LinePoint, metres: f64) -> LinePoint {
@@ -138,7 +132,7 @@ pub fn lines() -> Vec<Line> {
         false,
         vec![
             point(-600.0, 0.0),
-            point(-600.0 + 200.0 * a.cos(), 200.0 * a.sin()),
+            point(-600.0 + 200.0 * portable::cos(a), 200.0 * portable::sin(a)),
         ],
     );
     // 3. A side road ending on the main road at the ford (x = -300): a ford on a junction.
@@ -151,7 +145,10 @@ pub fn lines() -> Vec<Line> {
     let b = 45.0f64.to_radians();
     let arm = add(
         false,
-        vec![point(0.0, 0.0), point(200.0 * b.cos(), 200.0 * b.sin())],
+        vec![
+            point(0.0, 0.0),
+            point(200.0 * portable::cos(b), 200.0 * portable::sin(b)),
+        ],
     );
     wide.push(arm);
     // 6. A secondary road along another, 3 m off its middle (far from the others: a road's strip
@@ -231,11 +228,11 @@ pub fn lines() -> Vec<Line> {
     add(
         false,
         vec![
-            curved(point(-200.0, -550.0)),
-            curved(point(-60.0, -550.0)),
-            curved(point(-60.0, -538.0)),
-            curved(point(-200.0, -538.0)),
-            curved(point(-300.0, -538.0)),
+            point(-200.0, -550.0),
+            point(-60.0, -550.0),
+            point(-60.0, -538.0),
+            point(-200.0, -538.0),
+            point(-300.0, -538.0),
         ],
     );
     // A square corner turning 142 degrees, 160 m along a road, with a leg of 200 m after it (the
@@ -245,8 +242,8 @@ pub fn lines() -> Vec<Line> {
         .map(|k| point(450.0 + 40.0 * f64::from(k), -700.0))
         .collect();
     mitre.push(point(
-        610.0 + 200.0 * turn.cos(),
-        -700.0 + 200.0 * turn.sin(),
+        610.0 + 200.0 * portable::cos(turn),
+        -700.0 + 200.0 * portable::sin(turn),
     ));
     mitre[4].corner = Some(3000);
     add(false, mitre);
