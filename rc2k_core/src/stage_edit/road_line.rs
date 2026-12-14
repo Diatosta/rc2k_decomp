@@ -60,8 +60,10 @@ const CHECKPOINT_STEP: f64 = TILE as f64;
 /// The fewest and the most a road's half width, a verge and a split spacing are, in millimetres.
 pub const HALF_WIDTHS: std::ops::RangeInclusive<i32> = 2000..=10_000;
 pub const VERGES: std::ops::RangeInclusive<i32> = 500..=10_000;
-/// The heights a point of a road line may fix, in millimetres.
-pub const HEIGHTS: std::ops::RangeInclusive<i32> = -50_000..=300_000;
+/// The heights a point of a road line may fix, in millimetres: the stage's world box, as for the
+/// ground plan (the course holds a height in the same 32 bits of 1/65536 metre).
+pub const HEIGHTS: std::ops::RangeInclusive<i32> =
+    -super::lines::MOST_DISTANCE..=super::lines::MOST_DISTANCE;
 pub const LEAST_SPLIT: i32 = 100_000;
 /// The ground's width beyond the verge a road has unless a section says otherwise, in metres, and
 /// the least of it where it is not none.
@@ -116,8 +118,11 @@ const OTHER_ROAD_SHARE: f64 = 0.6;
 const SQUARE: f64 = 32.0;
 /// The checkpoints between two places on the map the markers give, about.
 const MAP_ANCHOR_EVERY: usize = 16;
-/// The steepest the ground each side of the verge may fall or rise to the skirt's edge (rise over run).
-const MOST_BANK: f64 = 1.0;
+/// The steepest the ground each side of the verge may fall or rise to the skirt's edge (rise over
+/// run): about 63 degrees, still ground to the car (a face counts as ground while its normal points
+/// up by 0.3 or more). The ground of a road up to twice the skirt's width above or below the flat
+/// ground reaches the flat height at its edge; past that it ends in the air at the steepest bank.
+const MOST_BANK: f64 = 2.0;
 /// Of the way from the verge's height to the skirt's edge's, the share the ground's middle point has.
 const BANK_MIDDLE: f64 = 0.35;
 /// The most the road may leave a straight chord between two cuts at a crest or a dip, in metres.
@@ -4601,7 +4606,7 @@ mod tests {
     #[test]
     fn heights_out_of_range_are_a_problem_of_the_line() {
         let mut l = hills();
-        l.points[2].height = Some(400_000);
+        l.points[2].height = Some(40_000_000);
         assert!(l.problem().unwrap().contains("point 3"));
         l.points[2].height = Some(20_000);
         assert!(l.problem().is_none());
