@@ -429,6 +429,41 @@ mod tests {
     }
 
     #[test]
+    fn a_mods_rally_is_raced_stage_by_stage_not_whole() {
+        use crate::mods::id::ModId;
+        use crate::mods::rally::Rally;
+        let pack = ModId::new("pack").unwrap();
+        let text = (41..=46).fold(String::from("name = \"Tour\"\n"), |text, course| {
+            format!("{text}[[stage]]\ncourse = {course}\n")
+        });
+        let tour = Rally::parse(&pack, "tour", &text).unwrap();
+        let registry = registry_with(&ModRows {
+            rallies: vec![(pack, tour)],
+            ..ModRows::default()
+        });
+        let mut whole = spec();
+        whole.course = CourseRef::Rally("pack:tour".into());
+        whole.opponents = Some(Opponents {
+            cars: vec![id_of_car(&registry, 2)],
+            skill: 40,
+        });
+        let why = launch_of(&whole, &registry).unwrap_err();
+        assert!(
+            why.contains("pack:tour") && why.contains("only those"),
+            "{why}"
+        );
+        // One of its stages is a race of its own, in the place the rally has in the stage choice.
+        whole.course = CourseRef::RallyStage {
+            rally: "pack:tour".into(),
+            stage: 1,
+        };
+        whole.opponents = None;
+        let (launch, setup) = launch_of(&whole, &registry).unwrap();
+        assert_eq!(launch.stage, Some(Stage::Place { rally: 7, stage: 1 }));
+        assert_eq!(setup.rally, None);
+    }
+
+    #[test]
     fn a_car_named_as_another_is_refused_not_raced_as_the_other() {
         use crate::mods::id::{ContentId, ModId};
         use crate::race::car_def::CarFile;

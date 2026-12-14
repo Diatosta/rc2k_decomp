@@ -347,7 +347,14 @@ fn rally_page() -> Result<Page, Failure> {
             fact("Length", &format!("{:.1} km", f64::from(metres) / 1000.0)),
             fact("Car", &car),
             button(PICK_CAR, "Choose the car"),
-            button(START, "Start the rally"),
+            button(
+                START,
+                if runs_whole(rally) {
+                    "Start the rally"
+                } else {
+                    "Start the first stage"
+                },
+            ),
         ],
     })
 }
@@ -564,6 +571,10 @@ fn results_page() -> Page {
     widgets.push(Widget::Divider);
     if ranked.is_empty() {
         widgets.push(Widget::Text("No ranked times are held now.".to_owned()));
+        return Page {
+            title: "Results".to_owned(),
+            widgets,
+        };
     }
     widgets.push(Widget::Table {
         columns: vec![
@@ -951,6 +962,11 @@ fn rivals(mode: Mode) -> Result<Option<Opponents>, Failure> {
     }))
 }
 
+/// Whether the game can run the rally whole (its own rallies only).
+fn runs_whole(rally: &RallyRecord) -> bool {
+    rally.source == "game"
+}
+
 fn start(mode: Mode) -> Result<Vec<u8>, Failure> {
     let rallies = single_rallies()?;
     let Some(rally) = rallies.get(RALLY_AT.get()) else {
@@ -961,7 +977,17 @@ fn start(mode: Mode) -> Result<Vec<u8>, Failure> {
             rally: rally.id.clone(),
             stage: STAGE_AT.get() as u32 + 1,
         },
+        // Only the game's own rallies are run whole: a mod's rally starts at its first stage.
+        _ if !runs_whole(rally) => CourseRef::RallyStage {
+            rally: rally.id.clone(),
+            stage: 1,
+        },
         _ => CourseRef::Rally(rally.id.clone()),
+    };
+    let opponents = if matches!(course, CourseRef::Rally(_)) {
+        rivals(mode)?
+    } else {
+        None
     };
     action(Action::StartRace(Box::new(StartSpec {
         mode,
@@ -973,7 +999,7 @@ fn start(mode: Mode) -> Result<Vec<u8>, Failure> {
             start_state: None,
         }],
         environment: Environment::default(),
-        opponents: rivals(mode)?,
+        opponents,
         rules: Rules::default(),
         records_key: rally.records_key.clone(),
         token: RACE_TOKEN,
