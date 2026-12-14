@@ -6,7 +6,7 @@ use rc2k_core::mods::id::ModId;
 use rc2k_core::mods::rally::Rally;
 use rc2k_joined::doc_entries;
 
-const RALLY_FILE: &str = include_str!("../../mods/connected/rallies/connected.toml");
+const RALLY_FILE: &str = include_str!("../../../mods/connected/rallies/connected.toml");
 
 fn documents() -> Vec<DriveDocument> {
     let mod_id = ModId::new("connected").unwrap();

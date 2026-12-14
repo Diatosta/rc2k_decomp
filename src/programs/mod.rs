@@ -13,17 +13,8 @@
 pub(crate) mod answers;
 pub(crate) mod cache;
 pub(crate) mod car_picker;
-#[cfg(test)]
-mod connected_documents;
-#[cfg(test)]
-mod connected_golden;
-#[cfg(test)]
-mod connected_joins_golden;
-#[cfg(test)]
-mod connected_overlay;
-#[cfg(test)]
-mod connected_twins;
 pub(crate) mod content;
+// Golden tests of the connected mod, kept in its folder (they use the host's internals).
 pub(crate) mod course_build;
 #[cfg(debug_ui)]
 pub(crate) mod debug_section;
@@ -38,6 +29,9 @@ pub(crate) mod interface;
 mod interface_tests;
 pub(crate) mod interpreter;
 pub(crate) mod menus;
+#[cfg(test)]
+#[path = "../../tools/programs/connected_goldens/mod.rs"]
+mod mod_goldens;
 pub(crate) mod pages;
 pub(crate) mod race_events;
 pub(crate) mod race_setup;
