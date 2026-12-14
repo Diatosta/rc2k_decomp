@@ -173,6 +173,8 @@ pub struct LineTool {
     pub presets: super::wall_presets::PresetPanel,
     /// The road presets' panel.
     pub road_presets: super::road_presets::RoadPanel,
+    /// The stream looks' panel.
+    pub stream_presets: super::stream_looks::StreamPanel,
     /// The box of the chosen road point's fields and the junction palette.
     pub point_box: super::point_box::PointBox,
     /// The Item panel's tab for each kind of line.
@@ -312,6 +314,7 @@ pub(super) fn probe_choose_point(editor: &mut Editor, n: usize, last: Option<usi
 #[cfg(feature = "remote")]
 pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
     if let Some(done) = super::road_presets::probe(editor, what)
+        .or_else(|| super::stream_looks::probe(editor, what))
         .or_else(|| super::wall_presets::probe(editor, what))
         .or_else(|| super::lines_attach_ui::probe(editor, what))
     {
