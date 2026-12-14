@@ -3465,6 +3465,10 @@ pub fn build_stage_pictured(
     } else {
         (Vec::new(), Vec::new())
     };
+    if patch && let Some(lines) = junction_patch::end_heights(roads, &preps, &rank, &meet) {
+        let refs: Vec<(&Line, Road)> = lines.iter().zip(roads).map(|(l, r)| (l, r.1)).collect();
+        preps = preps_of(&refs, work)?;
+    }
     work.reached(PREPARING + JOINING)?;
     // Each note once, in the order they were told (a junction told twice by two of its meetings).
     let mut notes: Vec<String> = Vec::with_capacity(junctions.notes.len());

@@ -26,7 +26,7 @@ use super::look::Look;
 use super::new_stage::HEIGHT;
 use super::plan_map::{self, Cell, Pt, Segment};
 use super::road_junction::Resolved;
-use super::road_line::{Band, Laid, LaidFace, Mitre, Prep, V2, dist, side_of};
+use super::road_line::{Band, Laid, LaidFace, Mitre, Prep, Road, V2, dist, side_of};
 use super::road_network::{NetRoad, Network, PlaceOverride};
 use super::road_rivals::Footprint;
 use super::road_work::RoadWork;
@@ -279,6 +279,54 @@ pub(super) fn surface_of(
         })
         .collect();
     Surface::new(roads)
+}
+
+/// The lines with the heights of the ends that lie on a stronger road filled in: a secondary road
+/// whose end has no height of its own takes the height of the road it meets there, so it meets the
+/// road's surface and climbs or falls along its own length, and not in a steep ramp over the
+/// blend. `None` when no end needed it.
+pub(super) fn end_heights(
+    roads: &[(&Line, Road)],
+    preps: &[Prep],
+    rank: &[usize],
+    meet: &[Vec<bool>],
+) -> Option<Vec<Line>> {
+    /// How near an end's place must be to the road's middle to be on it, in metres.
+    const ON_ROAD: f64 = 2.0;
+    let mut lines: Vec<Line> = roads.iter().map(|r| r.0.clone()).collect();
+    let mut changed = false;
+    for k in 0..lines.len() {
+        if preps[k].road.main {
+            continue;
+        }
+        let last = lines[k].points.len().saturating_sub(1);
+        for end in [0, last] {
+            let Some(point) = lines[k].points.get(end) else {
+                continue;
+            };
+            if point.height.is_some() {
+                continue;
+            }
+            let at = point.metres();
+            let mut best: Option<(f64, f64)> = None;
+            for s in (0..lines.len()).filter(|&s| s != k && meet[k][s] && rank[s] < rank[k]) {
+                let host = &preps[s];
+                let steps = (host.length / 0.5).ceil().max(1.0) as usize;
+                for i in 0..=steps {
+                    let way = (i as f64 * 0.5).min(host.length);
+                    let d = dist(host.centre.at(way), at);
+                    if d <= ON_ROAD && best.is_none_or(|(bd, _)| d < bd) {
+                        best = Some((d, host.profile.at(way)));
+                    }
+                }
+            }
+            if let Some((_, up)) = best {
+                lines[k].points[end].height = Some((up * 1000.0).round() as i32);
+                changed = true;
+            }
+        }
+    }
+    changed.then_some(lines)
 }
 
 /// What the patches are laid from.
