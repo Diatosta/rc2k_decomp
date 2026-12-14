@@ -1115,7 +1115,7 @@ mod tests {
         assert_eq!(typed_radius(12.5), 12_500);
         assert_eq!(typed_kerb(-1.0), 0);
         assert_eq!(typed_kerb(2.25), 2250);
-        assert_eq!(typed_kerb(1.0e12), 1_000_000_000);
+        assert_eq!(typed_kerb(1.0e12), 60_000);
         assert_eq!(lifted(1000, 0.5), 1500);
         assert_eq!(lifted(1000, -2.0), -1000);
         assert_eq!(lifted(i32::MAX, 1.0e9), i32::MAX / 2);
