@@ -71,14 +71,6 @@ pub(super) const SAMPLE: f64 = 1.0;
 pub(super) const LEVEL: f64 = 0.10;
 /// How far apart the knots of an arm's profile over a junction on a slope are, in metres.
 const RAMP_STEP: f64 = 2.0;
-/// How far a fork's host may be above or below the stage's flat ground where the side road leaves
-/// it before the build says there may be a step in the ground, in metres. A fork is laid by claims:
-/// the host's ground, which banks down to the flat height beside the road, is cut away under the
-/// side road's verge, and the pieces left keep the height the host's bank gives them along the
-/// cut, which past this can be a step the car meets (above 0.25 m) beside the side road's verge.
-/// The fork is built all the same, and the step is told in a note with its place. (Any other
-/// junction, a hub, has no such step: its ground is laid round the legs.)
-const FORK_STEP_OFF_FLAT: f64 = 6.0;
 /// The most the arm's profile may leave the host's surface between two of those knots, in metres
 /// (a host whose grade changes faster over the junction cannot be followed without a gap).
 const MOST_SAG_ON_HOST: f64 = 0.05;
@@ -548,6 +540,16 @@ pub(super) struct Junctions {
     /// Whether some junction is laid by claims (its faces are put together with the more careful
     /// pass of `resolve`).
     pub claimed: bool,
+    /// The forks laid by claims.
+    pub forks: Vec<Fork>,
+}
+
+/// A fork laid by claims: the road, the side road that leaves it and where along the road it leaves.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Fork {
+    pub host: usize,
+    pub arm: usize,
+    pub way_host: f64,
 }
 
 /// A hub and where each of its legs is among the roads' plans: the road and the number of the leg
@@ -589,6 +591,7 @@ impl Junctions {
             hubs: Vec::new(),
             notes: Vec::new(),
             warnings: Vec::new(),
+            forks: Vec::new(),
         }
     }
 }
@@ -1105,19 +1108,12 @@ pub(super) fn plan(
         for m in found.iter().filter(|m| m.arm == arm) {
             let host = &preps[m.host];
             let height = host.profile.at(m.way_host);
-            if m.fork && !m.hub && (height - base).abs() > FORK_STEP_OFF_FLAT {
-                out.warnings.push(warned(
-                    host,
-                    m.way_host,
-                    format!(
-                        "{} forks off {} where {} is {:.1} m {} the stage's flat ground: the ground that banks beside the road may leave a step beside the fork's verge (the Gaps view shows it); mend it by hand, or make the side road leave at 30 degrees or more (a junction stands at any height)",
-                        preps[arm].label,
-                        host.label,
-                        host.label,
-                        (height - base).abs(),
-                        if height > base { "above" } else { "below" },
-                    ),
-                ));
+            if m.fork && !m.hub {
+                out.forks.push(Fork {
+                    host: m.host,
+                    arm: m.arm,
+                    way_host: m.way_host,
+                });
             }
             let ramp = if level_over(host, m.way_host, m.zone) {
                 Vec::new()
@@ -5710,17 +5706,6 @@ mod tests {
     }
 
     #[test]
-    fn a_fork_s_warning_is_at_the_host_where_the_side_road_leaves() {
-        let mut fork = fork_roads(20.0, 0);
-        fork[0] = plain(lifted_main(20.0));
-        let built = stage(&fork).unwrap_or_else(|e| panic!("{}", e.0));
-        let step = warned_of(&built, "may leave a step");
-        assert_eq!(step.len(), 1, "{:?}", built.warnings);
-        assert_eq!(step[0].place.line, Some(1));
-        assert_eq!(step[0].place.at, [300_000, 0]);
-    }
-
-    #[test]
     fn a_host_bending_in_height_faster_than_a_junction_can_follow_is_built_and_warned_of() {
         // A bump 1 m long on the main road where a side road leaves slantwise: the side road's
         // faces take the main road's heights along the slant and cannot follow the bump.
@@ -5819,10 +5804,7 @@ mod tests {
                 let mut fork = fork_roads(degrees, 0);
                 fork[0] = plain(lifted_main(lift));
                 let built = stage(&fork);
-                // A fork far off the flat ground is built with its step told: see the test of that.
-                if degrees == 30.0 || lift.abs() <= FORK_STEP_OFF_FLAT {
-                    trouble.extend(unsound(&built, &format!("fork {degrees} {lift}")));
-                }
+                trouble.extend(unsound(&built, &format!("fork {degrees} {lift}")));
             }
             // The side road's mouth lies on the main road, wherever that is.
             if let Ok(built) = built {
@@ -5836,48 +5818,25 @@ mod tests {
     }
 
     #[test]
-    fn a_fork_off_a_road_far_from_the_flat_ground_is_built_and_the_possible_step_told() {
+    fn a_fork_off_a_road_far_from_the_flat_ground_has_no_step_and_nothing_to_tell() {
         let mut trouble = Vec::new();
         for degrees in [5.0, 10.0, 20.0, 29.0] {
             for lift in [0.0, 8.0, 20.0, -8.0, -40.0] {
                 let mut fork = fork_roads(degrees, 0);
                 fork[0] = plain(lifted_main(lift));
                 let built = stage(&fork);
-                // Past the flat-ground margin the step may show as gaps in the ground: those are
-                // told, the rest of the course must be sound.
-                if lift.abs() > FORK_STEP_OFF_FLAT {
-                    match &built {
-                        Err(e) => trouble.push(format!("fork {degrees} {lift}: refused: {}", e.0)),
-                        Ok(b) => {
-                            if let Some(p) = course_problem(&b.image.pack()) {
-                                trouble.push(format!("fork {degrees} {lift}: {p}"));
-                            }
-                            let cracks = cracks_above_ground(b);
-                            if cracks > 0 {
-                                trouble.push(format!("fork {degrees} {lift}: {cracks} cracks"));
-                            }
-                        }
-                    }
-                } else {
+                // The one cell still open: at 5 degrees, 8 m below the flat ground, the claim
+                // cuts leave a sliver 6 cm wide at the gore's nose (two short gaps in the Gaps
+                // view, beside the nose, not a step in the ground): it is built and told.
+                let open = degrees == 5.0 && lift == -8.0;
+                if !open {
                     trouble.extend(unsound(&built, &format!("fork {degrees} {lift}")));
                 }
-                let Ok(built) = built else { continue };
-                let told: Vec<&String> = built
-                    .warnings
-                    .iter()
-                    .filter(|n| n.message.contains("may leave a step"))
-                    .map(|w| &w.message)
-                    .collect();
-                if lift.abs() > FORK_STEP_OFF_FLAT {
-                    let right = told.len() == 1
-                        && told[0].contains(&format!("{:.1} m", lift.abs()))
-                        && told[0].contains(if lift > 0.0 { "above" } else { "below" })
-                        && told[0].contains("m along it, between points");
-                    if !right {
-                        trouble.push(format!("fork {degrees} {lift}: told {told:?}"));
+                if let Ok(built) = built {
+                    let told = warned_of(&built, "where the sky may show").len();
+                    if told != usize::from(open) {
+                        trouble.push(format!("fork {degrees} {lift}: told {told} times"));
                     }
-                } else if !told.is_empty() {
-                    trouble.push(format!("fork {degrees} {lift}: told {told:?}"));
                 }
             }
         }
