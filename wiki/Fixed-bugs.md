@@ -1311,3 +1311,12 @@ has the same fixed addresses, but its network mode could not be run here to see 
 - **Seen or read**: seen by the owner in a race with a friend; read in `race::frame_draw::panel`.
 - **Fix**: marker `n` is car `n`'s distance in a network race.
 
+
+## A far lamp flashed the whole scene bright for a few frames
+
+*Fixed*: 2026-12-15.
+
+- **What**: a lamp's light on the view is ((0x200000 - its distance) x its strength) >> 17, held to 0 .. 255. The product was kept in 32 bits, so for a lamp far off (about 2.5 km, in the draw distance) with a strength of 13 or more it wrapped to a large positive number and the lamp lit the whole view white. A lamp's strength falls over a few steps, so the flash lasted one to three frames each time such a lamp came into the view.
+- **In game**: on Tholt-Y-Will the stage flashed between its normal dark shade and a lighter one for a frame or two, at irregular times; a paused frame always showed the lighter one.
+- **Seen or read**: seen by the owner in a network race and in the replay's video export; measured in the frames (the lamp's light of 0xFFFFFF with a distance of 0xA047301 and a strength of 13), and read in the lamp light of the lit places.
+- **Fix**: the product is no longer cut to 32 bits, so a far lamp gives no light (`rc2k_core::race::lights::lamp_grey`).
