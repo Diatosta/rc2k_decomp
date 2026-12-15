@@ -4,6 +4,7 @@
 //! the pictures beside a road (`PictureTurn`).
 
 use super::image::Point;
+use super::junction_patch::PictureRecords;
 use super::lines::LinePoint;
 use super::look::Look;
 use super::placement::{self, MAPPING_AT, Record};
@@ -250,6 +251,23 @@ impl Textures<'_> {
             .chain(self.extras.iter().map(|t| t.kind))
             .chain(self.listed.iter().copied())
             .nth(texture)
+    }
+
+    /// The pictures of every texture whose record is known (the stage's table's and the ones the
+    /// stage made itself), for the junctions that show a part of a tile's picture.
+    pub fn picture_records(&self) -> PictureRecords {
+        let mut out = PictureRecords::default();
+        for (n, record) in self.records {
+            if let Some(kind) = self.kind(usize::from(*n)) {
+                out.add(*n, kind, record);
+            }
+        }
+        for (k, t) in self.extras.iter().enumerate() {
+            if let Some(record) = &t.record {
+                out.add((k + BYTE_TEXTURES) as u16, t.kind, &record[..]);
+            }
+        }
+        out
     }
 
     fn record(&self, texture: u16) -> Option<&Record> {

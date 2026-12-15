@@ -39,6 +39,7 @@ use super::road_retri;
 use super::road_work::RoadWork;
 use super::trouble::{Cause, HeightTrouble, Warning};
 use crate::math::portable;
+use crate::race::extended_course::PictureCorners;
 use std::collections::{HashMap, HashSet};
 
 /// A refusal about road `prep`, `way` metres along it: its place goes with the reason, which is
@@ -173,6 +174,13 @@ pub(super) struct Plan {
     /// How wide the ground may be beyond a bent junction's far mouth, where it is not by the
     /// legs' wedge.
     pub partings: Vec<Parting>,
+    /// The ways along the road where a stronger road's edge crosses its middle (`junction_patch`):
+    /// a cut across the road that lies near one is moved onto it, so that the edge and the cut
+    /// meet in a corner and no thin face lies between them.
+    pub nudges: Vec<f64>,
+    /// Whether a square corner's two cuts face along their own legs (`junction_patch`, which lays
+    /// the corner's wedge itself) and not along the line that halves the corner.
+    pub split_corners: bool,
 }
 
 /// How wide the ground of a leg of a junction whose roads are drawn bending may be beyond the far
@@ -519,6 +527,8 @@ impl Patch {
             water_faces: Vec::new(),
             warnings: Vec::new(),
             stations: Vec::new(),
+            face_cut: Vec::new(),
+            shape: Vec::new(),
         }
     }
 }
@@ -3328,6 +3338,9 @@ pub(super) struct Resolved {
     /// The road and the laid face of that road each face came of (a face cut into parts, or one
     /// split at a corner, has parts that came of one).
     pub sources: Vec<(usize, usize)>,
+    /// The picture corners of the faces that show a part of a tile's picture (`junction_patch`),
+    /// by face number, ascending; none for the faces the other junction builders lay.
+    pub pictures: Vec<(usize, PictureCorners)>,
 }
 
 /// How much a band claims the place it is over: ground none, verge something, sidewalk and kerb
@@ -3663,6 +3676,7 @@ pub(super) fn resolve(
             points: laid[0].points.clone(),
             faces: laid[0].faces.clone(),
             sources: (0..laid[0].faces.len()).map(|f| (0, f)).collect(),
+            pictures: Vec::new(),
         });
     }
     // All the roads' points, a road's after the one before's.
@@ -3900,6 +3914,7 @@ pub(super) fn resolve(
         points: places.points,
         faces,
         sources,
+        pictures: Vec::new(),
     })
 }
 
@@ -4980,7 +4995,7 @@ pub(super) fn picture_cosines(built: &super::road_line::Built) -> Vec<Vec<f64>> 
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     fn owner_1213_roads() -> Vec<(Line, Road)> {
         let text = include_str!("testdata/owner_track_1213_lines.toml");
         let list = crate::stage_edit::edits::EditList::parse(text).unwrap();
@@ -5047,7 +5062,7 @@ mod tests {
     use super::super::road_sections::{RoadSection, Sides, Sidewalks};
     use super::*;
 
-    fn look(texture: u16) -> Look {
+    pub(crate) fn look(texture: u16) -> Look {
         Look {
             kind: 4,
             texture,
@@ -5055,7 +5070,7 @@ mod tests {
         }
     }
 
-    fn settings(main: bool) -> Road {
+    pub(crate) fn settings(main: bool) -> Road {
         Road {
             road: look(0x44),
             verge: look(0x50),
@@ -5065,7 +5080,7 @@ mod tests {
         }
     }
 
-    fn line(id: u32, metres: &[(i32, i32)], main: bool) -> (Line, Road) {
+    pub(crate) fn line(id: u32, metres: &[(i32, i32)], main: bool) -> (Line, Road) {
         let road = settings(main);
         let mut l = Line::new(id, Spec::Road(road));
         l.points = metres
@@ -5075,7 +5090,7 @@ mod tests {
         (l, road)
     }
 
-    fn with_sidewalks(mut l: (Line, Road)) -> (Line, Road) {
+    pub(crate) fn with_sidewalks(mut l: (Line, Road)) -> (Line, Road) {
         l.0.points[0].section = Some(RoadSection {
             run: Default::default(),
             road: look(0x45),
@@ -5099,17 +5114,17 @@ mod tests {
         l
     }
 
-    fn stage(roads: &[(Line, Road)]) -> Result<Built, EditError> {
+    pub(crate) fn stage(roads: &[(Line, Road)]) -> Result<Built, EditError> {
         let refs: Vec<(&Line, Road)> = roads.iter().map(|(l, r)| (l, *r)).collect();
         build_stage(&refs)
     }
 
-    fn main_road() -> (Line, Road) {
+    pub(crate) fn main_road() -> (Line, Road) {
         line(1, &[(0, 0), (300, 0), (600, 0)], true)
     }
 
     /// The drawn faces of a band: their corners in metres (x, z, up).
-    fn band_faces(b: &Built, band: Band) -> Vec<Vec<[f64; 3]>> {
+    pub(crate) fn band_faces(b: &Built, band: Band) -> Vec<Vec<[f64; 3]>> {
         b.bands
             .iter()
             .enumerate()
@@ -5149,7 +5164,7 @@ mod tests {
     }
 
     /// How many faces of the band are over the place.
-    fn covering(b: &Built, band: Band, x: f64, z: f64) -> usize {
+    pub(crate) fn covering(b: &Built, band: Band, x: f64, z: f64) -> usize {
         band_faces(b, band)
             .iter()
             .filter(|f| inside_face(f, x, z))
@@ -5170,7 +5185,7 @@ mod tests {
     /// face with the corner, and the corner. A corner of the face itself is no crack on its edge,
     /// and nor is one that a face on the other side of the edge has too (a thin needle's neighbour
     /// shares the edge and the corner both).
-    fn t_vertices(rings: &[Vec<[f64; 3]>]) -> Vec<(usize, usize, [f64; 3])> {
+    pub(crate) fn t_vertices(rings: &[Vec<[f64; 3]>]) -> Vec<(usize, usize, [f64; 3])> {
         let same = |p: [f64; 3], q: [f64; 3]| dist([p[0], p[2]], [q[0], q[2]]) < 1.0e-4;
         let has = |ring: &[[f64; 3]], p: [f64; 3]| ring.iter().any(|&q| same(p, q));
         let mut found = Vec::new();
@@ -5212,7 +5227,7 @@ mod tests {
     }
 
     /// The cracks among the faces of a band.
-    fn cracks(b: &Built, band: Band) -> usize {
+    pub(crate) fn cracks(b: &Built, band: Band) -> usize {
         let rings: Vec<Vec<[f64; 3]>> = band_faces(b, band).iter().map(|f| ring_of(f)).collect();
         t_vertices(&rings).len()
     }
@@ -5570,7 +5585,7 @@ mod tests {
 
     /// The heights of the road faces of the band that lie in the rectangle, in metres above the flat
     /// ground.
-    fn heights_in(b: &Built, band: Band, x: [f64; 2], z: [f64; 2]) -> Vec<f64> {
+    pub(crate) fn heights_in(b: &Built, band: Band, x: [f64; 2], z: [f64; 2]) -> Vec<f64> {
         band_faces(b, band)
             .iter()
             .flatten()
@@ -5729,7 +5744,7 @@ mod tests {
     }
 
     /// The main road held `lift` metres above the flat ground along its length.
-    fn lifted_main(lift: f64) -> (Line, Road) {
+    pub(crate) fn lifted_main(lift: f64) -> (Line, Road) {
         let mut main = main_road();
         for p in &mut main.0.points {
             p.height = Some(((f64::from(HEIGHT) + lift) * 1000.0) as i32);
@@ -5739,7 +5754,7 @@ mod tests {
 
     /// What is wrong with a built stage: a crack above the ground, a gap in the ground, a face on
     /// another, a course the game would refuse; or nothing.
-    fn unsound(built: &Result<Built, EditError>, what: &str) -> Option<String> {
+    pub(crate) fn unsound(built: &Result<Built, EditError>, what: &str) -> Option<String> {
         let built = match built {
             Ok(b) => b,
             Err(e) => return Some(format!("{what}: refused: {}", e.0)),
@@ -5845,7 +5860,7 @@ mod tests {
 
     /// The main road climbing `rise` metres over each 300 m, through the flat ground's height at
     /// the junction a side road makes at 300 m.
-    fn sloping_main(rise: f64) -> (Line, Road) {
+    pub(crate) fn sloping_main(rise: f64) -> (Line, Road) {
         let mut main = main_road();
         let base = f64::from(HEIGHT);
         main.0.points[0].height = Some(((base - rise) * 1000.0) as i32);
@@ -5875,7 +5890,7 @@ mod tests {
 
     /// A main road `half` metres to each side of a junction, climbing `rise` metres over each
     /// half, with a side road of 80 m from the junction; both with sidewalks.
-    fn steep_stage(half: i32, rise: f64) -> Vec<(Line, Road)> {
+    pub(crate) fn steep_stage(half: i32, rise: f64) -> Vec<(Line, Road)> {
         let mut main = with_sidewalks(line(1, &[(0, 0), (half, 0), (2 * half, 0)], true));
         let base = f64::from(HEIGHT);
         main.0.points[0].height = Some(((base - rise) * 1000.0) as i32);
@@ -5924,7 +5939,7 @@ mod tests {
     }
 
     /// The main road with a point every 150 m, so that a bump can be put by the junction at 300 m.
-    fn main_road_of_five() -> (Line, Road) {
+    pub(crate) fn main_road_of_five() -> (Line, Road) {
         line(1, &[(0, 0), (150, 0), (300, 0), (450, 0), (600, 0)], true)
     }
 
@@ -6028,6 +6043,8 @@ mod tests {
             legs: Vec::new(),
             gaps: Vec::new(),
             partings: Vec::new(),
+            nudges: Vec::new(),
+            split_corners: false,
         };
         assert_eq!(plan.factors(50.0), [1.0, 1.0]);
         assert_eq!(plan.factors(100.0), [0.0, 1.0]);
@@ -6220,7 +6237,12 @@ mod tests {
     }
 
     /// A line through `metres` turned `degrees` about the origin.
-    fn turned_line(id: u32, metres: &[(f64, f64)], degrees: f64, main: bool) -> (Line, Road) {
+    pub(crate) fn turned_line(
+        id: u32,
+        metres: &[(f64, f64)],
+        degrees: f64,
+        main: bool,
+    ) -> (Line, Road) {
         let (s, c) = (
             portable::sin(degrees.to_radians()),
             portable::cos(degrees.to_radians()),
@@ -6511,7 +6533,7 @@ mod tests {
     /// The centre line of a host `(0,0) .. corner .. corner + 150 m at `turn` degrees`, with a bend of
     /// `radius` metres at the corner: the place `s` metres along it, and the way `s` the arc is
     /// at its middle.
-    fn bent_centre(radius: f64, turn: f64) -> (impl Fn(f64) -> [f64; 2], f64) {
+    pub(crate) fn bent_centre(radius: f64, turn: f64) -> (impl Fn(f64) -> [f64; 2], f64) {
         let t = turn.to_radians();
         let tangent_length = radius * portable::tan(t / 2.0);
         let corner = [150.0, 0.0];
@@ -6546,7 +6568,12 @@ mod tests {
     /// A host with a bend of `radius` metres turning `turn` degrees, and a side road leaving it at
     /// the middle of the bend at `angle` degrees to the host's direction there (negative to the
     /// right), with kerbs of `kerb` millimetres.
-    fn bent_host_with_side(radius: f64, turn: f64, angle: f64, kerb: i32) -> Vec<(Line, Road)> {
+    pub(crate) fn bent_host_with_side(
+        radius: f64,
+        turn: f64,
+        angle: f64,
+        kerb: i32,
+    ) -> Vec<(Line, Road)> {
         let t = turn.to_radians();
         let corner = [150.0, 0.0];
         let end = [
@@ -6700,7 +6727,7 @@ mod tests {
     }
 
     /// A road with a plain section: 4 m half width, 3 m verge, no sidewalks.
-    fn plain(mut l: (Line, Road)) -> (Line, Road) {
+    pub(crate) fn plain(mut l: (Line, Road)) -> (Line, Road) {
         l.0.points[0].section = Some(RoadSection {
             run: Default::default(),
             road: look(0x44),
@@ -6717,7 +6744,7 @@ mod tests {
     }
 
     /// A straight host along x with a side road leaving its middle at `degrees` (towards +z).
-    fn fork_roads(degrees: f64, kerb: i32) -> Vec<(Line, Road)> {
+    pub(crate) fn fork_roads(degrees: f64, kerb: i32) -> Vec<(Line, Road)> {
         let a = degrees.to_radians();
         let mut side = line(2, &[], false);
         for p in [
@@ -6887,7 +6914,7 @@ mod tests {
 
     /// The host of the proof stage (a bent road with sidewalks) and a 15 degree fork road leaving
     /// at its bend, in millimetres.
-    fn proof_roads() -> Vec<(Line, Road)> {
+    pub(crate) fn proof_roads() -> Vec<(Line, Road)> {
         let host: [(i32, i32); 6] = [
             (93067, 392352),
             (64826, 452160),
@@ -6924,7 +6951,7 @@ mod tests {
 
     /// The places where two drawn faces of any band lie on each other (the editor's Overlaps view's
     /// rule), over the whole stage.
-    fn all_overlaps(b: &Built) -> Vec<crate::stage_edit::overlaps::Overlap> {
+    pub(crate) fn all_overlaps(b: &Built) -> Vec<crate::stage_edit::overlaps::Overlap> {
         let faces: Vec<u32> = (0..b.image.faces.len() as u32)
             .filter(|&n| is_drawn(&b.image.faces[n as usize]))
             .collect();
@@ -6933,7 +6960,7 @@ mod tests {
 
     /// The cracks among the faces of every band but the ground's, which the junctions leave
     /// triangulated as they come.
-    fn cracks_above_ground(b: &Built) -> usize {
+    pub(crate) fn cracks_above_ground(b: &Built) -> usize {
         [Band::Road, Band::Verge, Band::Sidewalk, Band::Kerb]
             .iter()
             .map(|&band| cracks(b, band))
@@ -7046,7 +7073,7 @@ mod tests {
     }
 
     /// The roads of the owner's Mod Track (five road lines, junctions of every kind between them).
-    fn owner_track_roads() -> Vec<(Line, Road)> {
+    pub(crate) fn owner_track_roads() -> Vec<(Line, Road)> {
         let text = include_str!("testdata/owner_track_lines.toml");
         let list = crate::stage_edit::edits::EditList::parse(text).unwrap();
         list.lines
@@ -7250,7 +7277,7 @@ mod tests {
     }
 
     fn owner_1214_roads() -> Vec<(Line, Road)> {
-        let text = include_str!("testdata/owner_track_1214_lines.toml");
+        let text = include_str!("testdata/owner_track_1214_hubs_lines.toml");
         let list = crate::stage_edit::edits::EditList::parse(text).unwrap();
         list.lines
             .iter()
@@ -7334,7 +7361,7 @@ mod tests {
 
     /// The least corner of a triangle (x, z, up), in degrees, and its width across its longest
     /// side, in metres.
-    fn thinness(ring: &[[f64; 3]]) -> (f64, f64) {
+    pub(crate) fn thinness(ring: &[[f64; 3]]) -> (f64, f64) {
         let at = |k: usize| [ring[k % 3][0], ring[k % 3][2]];
         let mut least = f64::INFINITY;
         let mut longest: f64 = 0.0;
@@ -7381,7 +7408,7 @@ mod tests {
     }
     /// A host along x with a side road leaving its middle at `degrees`, the side road's kerbs set by
     /// the road's own radius (`kerb_radius` mm) and its blend length (`blend` mm).
-    fn road_set_roads(degrees: f64, kerb_radius: i32, blend: i32) -> Vec<(Line, Road)> {
+    pub(crate) fn road_set_roads(degrees: f64, kerb_radius: i32, blend: i32) -> Vec<(Line, Road)> {
         let mut roads = fork_roads(degrees, 0);
         roads[1].0.points[0].corner = None;
         roads[1].1.kerb_radius = kerb_radius;

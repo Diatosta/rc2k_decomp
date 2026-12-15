@@ -135,7 +135,8 @@ impl PlanMap {
 
     /// The face cut into four-cornered convex cells where two triangles make one and triangles where not.
     pub fn cells(&self, face: usize) -> Result<Vec<Cell>, PlanError> {
-        let triangles = self.triangulate(face)?;
+        let mut triangles = self.triangulate(face)?;
+        triangulate::improve(&self.vertices, &mut triangles);
         Ok(triangulate::pair(&self.vertices, &triangles))
     }
 }

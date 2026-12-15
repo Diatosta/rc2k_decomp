@@ -1,3 +1,4 @@
+# check 3273929254
 # A stage edit list (the stage editor writes it): faces of the stage's own course
 # file taken away, each checked by its type byte, points moved, each checked by the
 # place it has in the file (16.16 fixed point: 65536 is one unit; y is up), faces
@@ -5,8 +6,6 @@
 # after the file's own.
 format = 1
 stage = 21
-file_faces = 4779
-file_points = 6863
 
 [[line]]
 id = 1
@@ -15,7 +14,7 @@ half_width = 4000
 verge_width = 4000
 split_every = 240000
 gates = true
-made_for = 2327540145
+made_for = 4136805548
 
 [line.road]
 kind = 4
@@ -37,6 +36,10 @@ texture = 39
 switches = 0
 second_kind = 0
 second_texture = 0
+
+[line.blend]
+on = true
+length = 6000
 
 [[line.points]]
 x = 95140
@@ -491,6 +494,10 @@ switches = 0
 second_kind = 0
 second_texture = 0
 
+[line.built_from.road.blend]
+on = true
+length = 6000
+
 [[line]]
 id = 2
 kind = "road"
@@ -499,7 +506,7 @@ verge_width = 4000
 split_every = 240000
 main = false
 gates = true
-made_for = 3751384045
+made_for = 656603500
 
 [line.road]
 kind = 4
@@ -525,6 +532,7 @@ second_texture = 0
 [[line.points]]
 x = -670176
 z = 315317
+height = 7996
 smooth = true
 corner = 3000
 
@@ -572,6 +580,11 @@ second_texture = 0
 inner = 0
 outer = 144
 
+[line.points.attach]
+road = 1
+point = 8
+from = 0
+
 [[line.points]]
 x = -720335
 z = 352220
@@ -594,19 +607,20 @@ z = 450120
 smooth = true
 
 [[line.points]]
-x = -608720
-z = 360929
+x = -608705
+z = 360937
 height = 7573
 smooth = true
 
 [line.points.attach]
 road = 1
-point = 0
-from = 867751
+point = 6
+from = 0
 
 [[line.built_from.points]]
 x = -670176
 z = 315317
+height = 7996
 smooth = true
 corner = 3000
 
@@ -654,6 +668,11 @@ second_texture = 0
 inner = 0
 outer = 144
 
+[line.built_from.points.attach]
+road = 1
+point = 8
+from = 0
+
 [[line.built_from.points]]
 x = -720335
 z = 352220
@@ -676,15 +695,15 @@ z = 450120
 smooth = true
 
 [[line.built_from.points]]
-x = -608720
-z = 360929
+x = -608705
+z = 360937
 height = 7573
 smooth = true
 
 [line.built_from.points.attach]
 road = 1
-point = 0
-from = 867751
+point = 6
+from = 0
 
 [line.built_from.road]
 half_width = 4000
@@ -722,7 +741,7 @@ verge_width = 4000
 split_every = 240000
 main = false
 gates = true
-made_for = 4190300382
+made_for = 415671777
 
 [line.road]
 kind = 4
@@ -748,8 +767,14 @@ second_texture = 0
 [[line.points]]
 x = -720335
 z = 352220
+height = 7967
 smooth = true
 corner = 3000
+
+[line.points.attach]
+road = 2
+point = 1
+from = 0
 
 [[line.points]]
 x = -746364
@@ -764,8 +789,14 @@ smooth = true
 [[line.built_from.points]]
 x = -720335
 z = 352220
+height = 7967
 smooth = true
 corner = 3000
+
+[line.built_from.points.attach]
+road = 2
+point = 1
+from = 0
 
 [[line.built_from.points]]
 x = -746364
@@ -813,7 +844,7 @@ verge_width = 4000
 split_every = 240000
 main = false
 gates = true
-made_for = 2440962065
+made_for = 3318479512
 
 [line.road]
 kind = 4
@@ -839,8 +870,14 @@ second_texture = 0
 [[line.points]]
 x = -785694
 z = 406325
+height = 7861
 smooth = true
 corner = 3000
+
+[line.points.attach]
+road = 2
+point = 2
+from = 0
 
 [[line.points]]
 x = -841743
@@ -855,8 +892,14 @@ smooth = true
 [[line.built_from.points]]
 x = -785694
 z = 406325
+height = 7861
 smooth = true
 corner = 3000
+
+[line.built_from.points.attach]
+road = 2
+point = 2
+from = 0
 
 [[line.built_from.points]]
 x = -841743
@@ -904,7 +947,7 @@ verge_width = 4000
 split_every = 240000
 main = false
 gates = true
-made_for = 3981528522
+made_for = 1098889717
 
 [line.road]
 kind = 4
@@ -980,8 +1023,8 @@ outer = 144
 
 [line.points.attach]
 road = 1
-point = 0
-from = 526545
+point = 4
+from = 0
 
 [[line.points]]
 x = -255995
@@ -1106,8 +1149,8 @@ outer = 144
 
 [line.built_from.points.attach]
 road = 1
-point = 0
-from = 526545
+point = 4
+from = 0
 
 [[line.built_from.points]]
 x = -255995
@@ -1215,7 +1258,7 @@ verge_width = 4000
 split_every = 240000
 main = false
 gates = true
-made_for = 3805576828
+made_for = 775464093
 
 [line.road]
 kind = 4
@@ -1241,8 +1284,14 @@ second_texture = 0
 [[line.points]]
 x = -452403
 z = -175017
+height = 9985
 smooth = true
 corner = 3000
+
+[line.points.attach]
+road = 1
+point = 13
+from = 0
 
 [[line.points]]
 x = -401154
@@ -1267,8 +1316,14 @@ smooth = true
 [[line.built_from.points]]
 x = -452403
 z = -175017
+height = 9985
 smooth = true
 corner = 3000
+
+[line.built_from.points.attach]
+road = 1
+point = 13
+from = 0
 
 [[line.built_from.points]]
 x = -401154
@@ -1319,71 +1374,6 @@ second_kind = 0
 second_texture = 0
 
 [[line]]
-id = 7
-kind = "stream"
-width = 1000
-depth = 250
-bank = 200
-sink = 300
-made_for = 3226259048
-
-[line.water]
-kind = 4
-texture = 240
-switches = 0
-second_kind = 0
-second_texture = 0
-
-[line.bed]
-kind = 0
-texture = 67
-switches = 0
-second_kind = 0
-second_texture = 0
-
-[line.bridge]
-headroom = 1500
-
-[line.bridge.arch]
-kind = 0
-texture = 258
-switches = 0
-second_kind = 0
-second_texture = 0
-
-[line.bridge.stone]
-kind = 0
-texture = 259
-switches = 0
-second_kind = 0
-second_texture = 0
-
-[[line.points]]
-x = -461650
-z = 120074
-smooth = true
-
-[[line.points]]
-x = -532349
-z = 103453
-smooth = true
-
-[[line.points]]
-x = -556004
-z = 96602
-smooth = true
-
-[[line.points]]
-x = -578564
-z = 90967
-smooth = true
-
-[[line.points]]
-x = -593266
-z = 87308
-smooth = true
-
-[[line]]
 id = 8
 kind = "road"
 half_width = 4000
@@ -1391,7 +1381,7 @@ verge_width = 4000
 split_every = 240000
 main = false
 gates = true
-made_for = 414571645
+made_for = 271558418
 
 [line.road]
 kind = 4
@@ -1417,8 +1407,14 @@ second_texture = 0
 [[line.points]]
 x = -568655
 z = 130707
+height = 9078
 smooth = true
 corner = 3000
+
+[line.points.attach]
+road = 1
+point = 10
+from = 0
 
 [[line.points]]
 x = -540234
@@ -1443,8 +1439,14 @@ smooth = true
 [[line.built_from.points]]
 x = -568655
 z = 130707
+height = 9078
 smooth = true
 corner = 3000
+
+[line.built_from.points.attach]
+road = 1
+point = 10
+from = 0
 
 [[line.built_from.points]]
 x = -540234
