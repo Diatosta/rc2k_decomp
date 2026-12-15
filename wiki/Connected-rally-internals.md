@@ -305,6 +305,42 @@ sets keep to the game's list of 2048 faces (the game drops the rest without a wo
 more than that in the first set): a set over it gives up first the cameras no checkpoint looks through, then those the
 fewest do.
 
+### The road's ground is the stage's own rows
+
+The pictures of a road's ground (the road, its edge strips, the verge and the land out to the backdrop) are not
+worked out from counts of a stage's faces: each stage gives a **strip**, a stretch of its own ground near the join,
+row by row (`rc2k_roadkit::strip`). The builder reads each picture's four surfaces from the game's texture kind records
+(the ones the wheels use) and takes as the road's surfaces those under at least 15% of the stage's checkpoints; a face
+is road, edge (road and land in one picture) or land by that alone, with no list of stages or pictures. The ground
+within 60 m of the route is put in rows of 8 m, and a row is clean when its road is of the usual width on both sides,
+no face of the road's surface lies beside the road (a lay-by, a side road, a yard), there is ground beyond both
+edges, and the route does not bend much. The strip is the clean run of at least 12 rows nearest the end (at most 48,
+within 2100 m), cut where it can be so that its first row follows its last with the same picture under the route
+(it then goes round with no seam). A stage whose road is walled in at its edges all along gives its road alone, and
+the land beside it comes from the other stage of the join.
+
+Each face of the road's ground takes the style of the stage's face at the same place across its road, in the row
+that comes round to it: the first stage's rows go on from its end in the order driven, the second's lead up to its
+start, so each stage's pattern and cycle of pictures run on unbroken. A face of the road's band takes a road or edge
+face only and a face of the land a land face only (the nearest of its kind on the same side), so no land lies in a
+road picture and no road picture on the land, whatever the two roads' widths; a face wider than the stage's takes the
+face that covers the most of it, so a narrow strip's picture is not stretched over a wide verge. The land farther out
+(behind the walls, to the backdrop) is the stage's **open land**: the picture most of its land on that side is laid in,
+by the metres across over all the rows (its own at that place may be a strip along its road, a wood's floor or a field
+behind walls that are not built here). Of a land face only the picture is taken, the rest is the measured land's (a
+face the car does not drive on is lit and drawn by other rules). The light is the band's measured one,
+not the row's (a row's own may be a tree's shade). The 400 m fade at the road's middle cross-fades the two stages'
+strips face by face as before, and the fades at the ends and the cycles of the older method are not used where a
+strip was given (they remain for a stage that gives none, which the build's report says: "no strip of its own
+ground", with the count of rows by fault). The road's geometry, its walls and backdrops are as before, so the join
+editor's entries and the corrections file, which name faces by their place, apply unchanged on top of the strips.
+`rc2k_joined`'s `transition_probe` example with `AUDIT=1` prints each join's ground as a map of surfaces, and with
+`STAGES=21b,54f,43b` builds a course of any stages (a number and `f` or `b` for the way).
+
+A wall that has no rows of other pictures above its own is at most one and a half times as tall as its own faces:
+where a fence stands before a wood, the faces of the wood at the same place no longer make the fence's one picture
+13 m tall.
+
 ## The stages the builder reads
 
 The builder reads each stage's `srclvls/level<NN>/cdat00c` through the host, which gives it the course with the edit

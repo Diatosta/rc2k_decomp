@@ -19,6 +19,7 @@ use super::profile::{
 };
 use super::roadside::{Rng, least_offset, mix};
 use super::sides::{HILL_SCALE, Spread, Wander, Waves, normal, unit};
+use super::strip::Want;
 
 /// The metres of road over which the textures fade, centred on the road's middle: the first
 /// stage's pictures alone before it, the second's alone after it.
@@ -1701,6 +1702,20 @@ fn face(style: &Style, ground: bool, quad: [[usize; 2]; 2], lit: Lit) -> [u8; FA
     f
 }
 
+/// The style `base` in the picture of `picture`, laid as that lays it: a face of the land taken
+/// from a stage's strip may be one the car does not drive on, lit and drawn by other rules than
+/// the land beside the road, and only its picture is wanted.
+fn pictured(base: Style, picture: Style) -> Style {
+    let mut template = base.template;
+    template[1] = picture.texture;
+    Style {
+        texture: picture.texture,
+        pattern: picture.pattern,
+        template,
+        ..base
+    }
+}
+
 /// How the light at a face's corners is set.
 #[derive(Clone, Copy)]
 enum Lit {
@@ -2078,6 +2093,22 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
         };
         profile.road_cycle[place % n]
     };
+    // The style an end's stage has itself at a place across the road, in the row of its strip
+    // that built row `r` takes: the first stage's rows go on from its end in the order driven, the
+    // second's lead up to its start. None where the stage gave no strip.
+    let from_strip =
+        |profile: &Profile, r: usize, across: (f64, f64), want: Want| -> Option<Style> {
+            let n = profile.strip.len();
+            if n == 0 {
+                return None;
+            }
+            let row = if std::ptr::eq(profile, spec.from_profile) {
+                r % n
+            } else {
+                n - 1 - (rows - r) % n
+            };
+            profile.strip.style_over(row, across, want)
+        };
     let mut centre_faces = Vec::with_capacity(rows + 1);
     let mut swaps = Vec::new();
     let mut fade_misses = Vec::new();
@@ -2160,7 +2191,18 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                     if is_beyond_backdrop(&grid_sections[r], (lo, hi), b, centre_band) {
                         far_land.push(image.faces.len());
                     }
-                    image.faces.push(face(&dominant.verge, false, quad, lit));
+                    // The land out there is the stage's open land (most of its land on that
+                    // side: its own at that place may be a strip along its road, a wood's floor
+                    // or a field behind walls that are not built here); a stage with no land
+                    // beside its road takes the other stage's.
+                    let on_left = grid_sections[r][lo].left + grid_sections[r][hi].left > 0.0;
+                    let land = [spec.from_profile, spec.to_profile]
+                        .into_iter()
+                        .filter(|p| std::ptr::eq(*p, dominant))
+                        .chain([spec.from_profile, spec.to_profile])
+                        .find_map(|p| p.strip.open_land(on_left))
+                        .map_or(dominant.verge, |style| pictured(dominant.verge, style));
+                    image.faces.push(face(&land, false, quad, lit));
                 }
                 continue;
             }
@@ -2177,7 +2219,39 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                 continue;
             }
             // The profile whose style the face has, where that stage has other pictures for it.
+            // A face of the ground takes the style of the stage's own face at its place across,
+            // where the stage gave a strip.
+            let across = (grid_sections[r][b].left, grid_sections[r][b + 1].left);
+            let own = |profile: &Profile| {
+                let want = match band {
+                    Band::Road => Want::Road,
+                    Band::Verge => Want::Land,
+                    Band::EdgeLeft | Band::EdgeRight => Want::Any,
+                    _ => return None,
+                };
+                // The light is the band's usual one: a row's own may be a tree's shade or a
+                // bank's, which did not come with it.
+                let light = match band {
+                    Band::Road => profile.road.light,
+                    Band::Verge => profile.verge.light,
+                    Band::EdgeLeft => profile.edge[0].light,
+                    _ => profile.edge[1].light,
+                };
+                [profile, spec.from_profile, spec.to_profile]
+                    .into_iter()
+                    .filter(|p| want == Want::Land || std::ptr::eq(*p, profile))
+                    .find_map(|p| from_strip(p, r, across, want))
+                    .map(|style| match want {
+                        Want::Land => Style {
+                            light,
+                            ..pictured(profile.verge, style)
+                        },
+                        _ => Style { light, ..style },
+                    })
+            };
+            let stripped = own(dominant);
             let (style, ground, source) = match band {
+                _ if stripped.is_some() => (stripped.unwrap_or(dominant.road), true, None),
                 Band::Road => (road_picture(dominant, r), true, Some(dominant)),
                 Band::Verge => (dominant.verge, true, Some(dominant)),
                 Band::EdgeLeft => (dominant.edge[0], true, None),
@@ -2224,17 +2298,20 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                 (None, false)
             } else if let Some(share) = mid {
                 let (from, to) = (spec.from_profile, spec.to_profile);
-                let light =
-                    |profile: &Profile| profile.styles()[bands].map_or(plain.light, |s| s.light);
-                let eased = light_between(light(from), light(to), share);
+                let picture = |profile: &Profile| {
+                    own(profile).unwrap_or_else(|| {
+                        if band == Band::Road {
+                            road_picture(profile, r)
+                        } else {
+                            profile.styles()[bands].copied().unwrap_or(plain)
+                        }
+                    })
+                };
+                let eased = light_between(picture(from).light, picture(to).light, share);
                 let rung = |profile: &Profile| Style {
                     switches: plain.switches,
                     light: eased,
-                    ..if band == Band::Road {
-                        road_picture(profile, r)
-                    } else {
-                        profile.styles()[bands].copied().unwrap_or(plain)
-                    }
+                    ..picture(profile)
                 };
                 let on = [r, r + 1].map(|row| middle_share(row as f64 * row_length, total));
                 let own_after = (on[0] + on[1]) / 2.0 >= 0.5;
@@ -2242,6 +2319,9 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                     Some(mix_between((rung(from), rung(to)), on, own_after)),
                     true,
                 )
+            } else if stripped.is_some() {
+                // The strip's rows are the stage's own to the join: nothing fades at the ends.
+                (None, false)
             } else {
                 let found = spec.ends.iter().flatten().find_map(|end| {
                     let share = end.share_at(row_middle, total)?;
@@ -2284,30 +2364,34 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                 Band::EdgeRight => Some(1),
                 _ => None,
             };
-            let cycle_pick = cycle_side.or(edge_side).and_then(|side| {
-                let draw = unit(&[seed, CYCLE_DRAW, r as u64, side as u64]);
-                spec.ends.iter().flatten().find_map(|end| {
-                    let cycle = if edge_side.is_some() {
-                        &end.edge_cycle[side]
-                    } else {
-                        &end.cycle[side]
-                    };
-                    let picture = end.cycle_style(cycle, row_middle, total, row_length, draw)?;
-                    let share = end.share(row_middle, total)?.clamp(0.0, 1.0);
-                    let light = f64::from(picture.light)
-                        + (f64::from(style.light) - f64::from(picture.light)) * share;
-                    Some(Style {
-                        light: light.round().clamp(0.0, 255.0) as u8,
-                        ..picture
+            let cycle_pick = cycle_side
+                .or(edge_side)
+                .filter(|_| stripped.is_none())
+                .and_then(|side| {
+                    let draw = unit(&[seed, CYCLE_DRAW, r as u64, side as u64]);
+                    spec.ends.iter().flatten().find_map(|end| {
+                        let cycle = if edge_side.is_some() {
+                            &end.edge_cycle[side]
+                        } else {
+                            &end.cycle[side]
+                        };
+                        let picture =
+                            end.cycle_style(cycle, row_middle, total, row_length, draw)?;
+                        let share = end.share(row_middle, total)?.clamp(0.0, 1.0);
+                        let light = f64::from(picture.light)
+                            + (f64::from(style.light) - f64::from(picture.light)) * share;
+                        Some(Style {
+                            light: light.round().clamp(0.0, 255.0) as u8,
+                            ..picture
+                        })
                     })
-                })
-            });
+                });
             // Beyond the end's fade the stage nearer (up to the road's middle) lays its edge strip's
             // pictures along the road in the cycle it has at the join, row after row from it. (The
             // land beside has its own band of pictures on the stage, at other places across and on
             // another slope: only the strip, whose place is the road's edge, is carried on.)
             let cycle_pick = cycle_pick.or_else(|| {
-                let side = edge_side?;
+                let side = edge_side.filter(|_| stripped.is_none())?;
                 let cycle = &dominant.edge_cycle[side];
                 let metres = if t < 0.5 {
                     row_middle
@@ -4229,6 +4313,63 @@ mod tests {
         // Before the second stage's first picture comes its second.
         let n = textures.len();
         assert_eq!(textures[n - 4..], [80, 81, 80, 81]);
+    }
+
+    #[test]
+    fn a_stage_that_gives_a_strip_has_its_own_rows_laid_on_from_its_end() {
+        use super::super::strip::{Cell, Ground, Strip};
+        // Rows of a road (to 4 m each side) and land beyond it; the road's picture differs in
+        // each of the three rows.
+        let stripped = |road: [u8; 3], land: u8| {
+            let mut profile = walled(31);
+            let cell = |across, ground, texture| Cell {
+                across,
+                ground,
+                driven: true,
+                style: picture(texture, 0),
+            };
+            profile.strip = Strip::of_rows(
+                road.iter()
+                    .map(|&t| {
+                        vec![
+                            cell((4.0, 30.0), Ground::Land, land),
+                            cell((-4.0, 4.0), Ground::Road, t),
+                            cell((-30.0, -4.0), Ground::Land, land),
+                        ]
+                    })
+                    .collect(),
+            );
+            profile
+        };
+        let (from, to) = (stripped([70, 71, 72], 75), stripped([80, 81, 82], 85));
+        let (image, first) = built(&from, &to, false);
+        let roads = [70, 71, 72, 80, 81, 82];
+        let mut rows: Vec<(f64, u8)> = image.faces[first..]
+            .iter()
+            .filter(|f| is_ground_face(f) && roads.contains(&f[1]))
+            .map(|f| (f64::from(image.corner(f, 0)[0]) / f64::from(UNIT), f[1]))
+            .collect();
+        rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+        rows.dedup_by(|a, b| (a.0 - b.0).abs() < 1.0);
+        let textures: Vec<u8> = rows.iter().map(|r| r.1).collect();
+        // The first stage's rows go on from its first, the second's end on its last.
+        assert_eq!(textures[..6], [70, 71, 72, 70, 71, 72]);
+        let n = textures.len();
+        assert_eq!(textures[n - 6..], [80, 81, 82, 80, 81, 82]);
+        // Neither stage's old styles are laid on the ground, and no road picture lies beyond
+        // the road's edge.
+        let old = [from.road.texture, from.verge.texture];
+        for f in image.faces[first..].iter().filter(|f| is_ground_face(f)) {
+            let across = (0..4)
+                .map(|k| (f64::from(image.corner(f, k)[2]) / f64::from(UNIT)).abs())
+                .fold(f64::MAX, f64::min);
+            assert!(
+                !roads.contains(&f[1]) || across < 8.0,
+                "{} at {across}",
+                f[1]
+            );
+            assert!(!old.contains(&f[1]) || !(8.0..20.0).contains(&across));
+        }
     }
 
     #[test]

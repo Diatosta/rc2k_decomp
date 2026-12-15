@@ -7,10 +7,11 @@
     clippy::type_complexity,
     reason = "a measuring tool for a developer's run, not the game's code"
 )]
+use rc2k_joined::Direction;
 use rc2k_joined::course::CourseImage;
 use rc2k_joined::doc_entries;
 use rc2k_joined::inspect;
-use rc2k_joined::program::{self, JOINS_FILE, ReadError, Request, Source};
+use rc2k_joined::program::{self, JOINS_FILE, ReadError, Request, Source, StageSource};
 
 struct Files {
     record: String,
@@ -23,6 +24,11 @@ impl Source for Files {
             format!("{}/joins.toml", self.programs)
         } else if let Some(name) = key.strip_prefix("programs/joins/") {
             format!("{}/joins/{name}", self.programs)
+        } else if let (Some(rest), Ok(root)) =
+            (key.strip_prefix("stages/"), std::env::var("MOD_ROOT"))
+        {
+            // A mod's stage, from the mod's folder.
+            format!("{root}/stages/{rest}")
         } else if std::env::var_os("INSTALL").is_some() {
             // The install's files, the names matched without regard to case; a stage's source
             // course is the packed one.
@@ -67,12 +73,55 @@ fn main() {
         programs: a[1].clone(),
     };
     let only = a.get(2).filter(|t| !t.is_empty());
-    for target in doc_entries::legacy_targets() {
-        if only.is_some_and(|t| *t != target) {
+    // STAGES names a course of any stages instead of the rallies: `21f,54b,mod-track@21f` (a
+    // stage of the game by its number or a mod's by its folder and the stage it is driven as,
+    // then f or b for the way driven).
+    let custom = std::env::var("STAGES").ok().map(|list| {
+        let mut request = Request::game(Vec::new(), Direction::Forward);
+        let mut ids = Vec::new();
+        for item in list.split(',') {
+            let (stage, way) = item.split_at(item.len() - 1);
+            request.ways.push(if way == "b" {
+                Direction::Backward
+            } else {
+                Direction::Forward
+            });
+            match stage.split_once('@') {
+                Some((name, base)) => {
+                    ids.push(
+                        rc2k_joined::stage_names::MOD_STAGE_NUMBER_FROM + ids.len() as u32 + 1,
+                    );
+                    request.sources.push(StageSource::Mod {
+                        name: name.to_owned(),
+                        base: base.parse().unwrap(),
+                    });
+                }
+                None => {
+                    ids.push(stage.parse().unwrap());
+                    request
+                        .sources
+                        .push(StageSource::Game(stage.parse().unwrap()));
+                }
+            }
+        }
+        request.places = rc2k_joined::course_joins::tags_of(&ids);
+        request
+    });
+    let targets = match &custom {
+        Some(_) => vec!["custom".to_owned()],
+        None => doc_entries::legacy_targets(),
+    };
+    for target in targets {
+        if custom.is_none() && only.is_some_and(|t| *t != target) {
             continue;
         }
-        let (places, direction) = doc_entries::legacy_stages_of(&target).unwrap();
-        let request = Request::game(places, direction);
+        let request = match &custom {
+            Some(request) => request.clone(),
+            None => {
+                let (places, direction) = doc_entries::legacy_stages_of(&target).unwrap();
+                Request::game(places, direction)
+            }
+        };
         let built = program::build(&mut files, &request, "").unwrap();
         let first = program::output(&built).unwrap();
         let (_, frame) = program::course_of(&mut files, &first, &request).unwrap();
@@ -83,6 +132,10 @@ fn main() {
             }
         }
         let joins: Vec<[u32; 2]> = frame.joins().collect();
+        if std::env::var_os("AUDIT").is_some() {
+            audit(&mut files, &built, &image, &frame, &target);
+            continue;
+        }
         for (join, stages) in joins.iter().enumerate() {
             let (from, to) = frame.ends(join).unwrap();
             let total = to - from;
@@ -111,6 +164,113 @@ fn main() {
                     );
                 }
             }
+        }
+    }
+}
+
+/// The surface letters by kind (the texture records' surface bytes).
+const SURFACE_LETTERS: &[u8; 16] = b".TGMSWDgrICsX???";
+
+/// AUDIT: for each join a map of the ground's surfaces (the game's own records of each picture's
+/// four cells) across the road, a line each 8 m from 120 m inside the stage before to 120 m inside
+/// the stage after, with the picture under the route's middle.
+fn audit(
+    files: &mut Files,
+    built: &rc2k_joined::Built,
+    image: &CourseImage,
+    frame: &rc2k_joined::join_frame::RouteFrame,
+    target: &str,
+) {
+    use rc2k_joined::course::{switches, texture_of};
+    let read = |files: &mut Files, key: &str| files.read(key).unwrap();
+    let (a, m, b) = (
+        read(files, "files/a/textinfo"),
+        read(files, "files/m/markinfo"),
+        read(files, "files/b/textinfo"),
+    );
+    let kinds = rc2k_joined::land_pictures::KindRecords::of_files(&a, &m, &b);
+    let offset: usize = std::env::var("AUDIT_AT")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0x20);
+    let letter = |face: usize, second: bool| -> char {
+        let f = &image.faces[face];
+        let entry = if second {
+            rc2k_joined::course::second_texture_of(f) as usize
+        } else {
+            texture_of(f) as usize
+        };
+        if second && entry == 0 {
+            return '.';
+        }
+        let own = built
+            .texture_records
+            .iter()
+            .find(|(e, _)| *e as usize == entry);
+        let record: Option<Vec<u8>> = match own {
+            Some((_, r)) => Some(r.to_vec()),
+            None => built
+                .textures
+                .get(entry)
+                .and_then(|t| kinds.record(t.number))
+                .map(|r| r.to_vec()),
+        };
+        let Some(record) = record else { return '?' };
+        let cells = &record[offset..offset + 4];
+        let first = SURFACE_LETTERS[usize::from(cells[0] & 0xF)] as char;
+        if cells.iter().all(|c| c & 0xF == cells[0] & 0xF) {
+            first
+        } else {
+            '+'
+        }
+    };
+    if std::env::var_os("AUDIT_DUMP").is_some() {
+        for (n, t) in built.textures.iter().enumerate().take(70) {
+            let hex: String = kinds
+                .record(t.number)
+                .map(|r| r.iter().map(|b| format!("{b:02x}")).collect())
+                .unwrap_or_default();
+            println!("DUMP {n} {} {hex}", t.number);
+        }
+    }
+    let joins: Vec<[u32; 2]> = frame.joins().collect();
+    for (join, stages) in joins.iter().enumerate() {
+        let (from, to) = frame.ends(join).unwrap();
+        let total = to - from;
+        println!(
+            "AUDIT {target} join {join} {}-{} {total:.0} m",
+            stages[0], stages[1]
+        );
+        let mut at = -120.0;
+        while at <= total + 120.0 {
+            let ((x, z), _, (lx, lz)) = frame.point_at(join, at).unwrap();
+            let near = inspect::faces_near(image, (x, z), 40.0);
+            let top = inspect::ground_under(image, &near, [x, 1.0e6, z], None);
+            let y = top.map_or(1.0e6, |(y, _)| y + 12.0);
+            let mut row = String::new();
+            let mut over = String::new();
+            for l in (-18..=18).rev() {
+                let (px, pz) = (x + lx * f64::from(l), z + lz * f64::from(l));
+                let found = inspect::ground_under(image, &near, [px, y, pz], None);
+                row.push(found.map_or(' ', |(_, face)| letter(face, false)));
+                over.push(found.map_or(' ', |(_, face)| letter(face, true)));
+                if l == 1 || l == 0 {
+                    row.push('|');
+                    over.push('|');
+                }
+            }
+            let mid = top.map(|(_, face)| {
+                let f = &image.faces[face];
+                format!(
+                    "{:x}:{}{}{}",
+                    f[0],
+                    texture_of(f),
+                    if f[0x21] != 0 { "*" } else { "" },
+                    if switches(f) & 0x80 != 0 { "!" } else { "" }
+                )
+            });
+            println!("AUDIT {at:6.0} {row} {over} {}", mid.unwrap_or_default());
+            at += 8.0;
         }
     }
 }

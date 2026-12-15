@@ -466,6 +466,10 @@ fn upright_style_of(list: &[Sample], fallback: Style) -> Style {
     style_of(if plain.is_empty() { list } else { &plain }, fallback)
 }
 
+/// How many times its own faces' height a wall of one picture may be: over more the picture is
+/// stretched out of all likeness (a fence of 1.6 m over the 13 m of the wood behind it).
+const ONE_PICTURE_MOST: f64 = 1.5;
+
 /// A face of the land beside the edge strip, seen near a route's end.
 #[derive(Clone, Copy)]
 struct LandSeen {
@@ -580,6 +584,9 @@ pub struct Profile {
     pub road_cycle: Vec<Style>,
     /// Which of `road_cycle` the stage's road has at the route's very end, where it is one of them.
     pub road_cycle_end: Option<usize>,
+    /// The stage's own ground row by row near the end (`strip::measure`): where it has rows, the
+    /// road laid on from the stage takes its faces' styles from them, not from the styles above.
+    pub strip: super::strip::Strip,
     /// The terrain's face (what the walls' styles fall back on; the road has no terrain).
     pub terrain: Style,
     /// The hedge wall's face, where there are walls.
@@ -725,6 +732,7 @@ impl Profile {
             cycle(&self.edge_cycle[1]),
             cycle(&self.road_cycle)
         );
+        let lumps = format!("{lumps}, {}", self.strip.describe());
         format!(
             "road {} to {:.1} m, edge {} / {} to {:.1} m, verge {} to {:.1} m, terrain {}, {}, land rising {} (ripple {:.2} m, {}), {}, {} objects in {:.0} m",
             style(&self.road),
@@ -813,6 +821,7 @@ impl Profile {
         styles.extend(self.rim_cycle.iter_mut().flatten());
         styles.extend(self.edge_cycle.iter_mut().flatten());
         styles.extend(self.road_cycle.iter_mut());
+        styles.extend(self.strip.styles_mut());
         styles.extend(self.wall.as_mut());
         styles.extend(self.crown.iter_mut().map(|c| &mut c.0));
         if let Some(dense) = &mut self.dense {
@@ -860,6 +869,7 @@ impl Profile {
             edge_cycle: [Vec::new(), Vec::new()],
             road_cycle: Vec::new(),
             road_cycle_end: None,
+            strip: Default::default(),
             road_tiles: true,
             terrain: Style {
                 switches: 0xC0,
@@ -891,7 +901,7 @@ pub enum End {
     Finish,
 }
 
-fn plan(p: [i32; 3]) -> (f64, f64) {
+pub(crate) fn plan(p: [i32; 3]) -> (f64, f64) {
     (
         f64::from(p[0]) / f64::from(UNIT),
         f64::from(p[2]) / f64::from(UNIT),
@@ -1470,7 +1480,14 @@ fn measure_between(
                 .clamp(0.5, 8.0);
             let stack = face + crown.iter().map(|c| c.1).sum::<f64>();
             let measured = stacked_height(&wall_faces, wall_left);
-            let total = if crown.is_empty() { measured } else { stack };
+            // With no rows of its own above it the wall's one picture is laid over all of it:
+            // faces of other pictures that stand there too (a wood behind a fence) do not make
+            // it taller than its picture can be laid.
+            let total = if crown.is_empty() {
+                measured.min(face * ONE_PICTURE_MOST)
+            } else {
+                stack
+            };
             (face, total.clamp(face, WALL_MOST))
         }
         None => (0.0, 0.0),
@@ -1506,6 +1523,7 @@ fn measure_between(
         edge_cycle,
         road_cycle,
         road_cycle_end: None,
+        strip: Default::default(),
         road_tiles,
         terrain,
         wall,
@@ -2571,7 +2589,7 @@ fn connected_reach(mut faces: Vec<(f64, f64)>) -> Vec<f64> {
 }
 
 /// The metres of route from its start to each point.
-fn distances(all: &[RoutePoint]) -> Vec<f64> {
+pub(crate) fn distances(all: &[RoutePoint]) -> Vec<f64> {
     let mut out = Vec::with_capacity(all.len());
     let mut walked = 0.0;
     for (i, p) in all.iter().enumerate() {
@@ -2585,7 +2603,7 @@ fn distances(all: &[RoutePoint]) -> Vec<f64> {
 }
 
 /// Route points in squares of the plan, to find the nearest of them to a place quickly.
-struct Nearby<'a> {
+pub(crate) struct Nearby<'a> {
     all: &'a [RoutePoint],
     size: f64,
     squares: HashMap<(i32, i32), Vec<usize>>,
@@ -2593,7 +2611,11 @@ struct Nearby<'a> {
 
 impl<'a> Nearby<'a> {
     /// The points `which` of `all`, in squares `size` metres wide.
-    fn new(all: &'a [RoutePoint], which: impl Iterator<Item = usize>, size: f64) -> Self {
+    pub(crate) fn new(
+        all: &'a [RoutePoint],
+        which: impl Iterator<Item = usize>,
+        size: f64,
+    ) -> Self {
         let mut squares: HashMap<(i32, i32), Vec<usize>> = HashMap::default();
         for i in which {
             squares
@@ -2610,7 +2632,7 @@ impl<'a> Nearby<'a> {
 
     /// The nearest point to `p` within `reach` metres (at most the squares' size), with its
     /// squared distance.
-    fn nearest(&self, p: (f64, f64), reach: f64) -> Option<(usize, f64)> {
+    pub(crate) fn nearest(&self, p: (f64, f64), reach: f64) -> Option<(usize, f64)> {
         let (sx, sz) = Self::square(p, self.size);
         let mut best: Option<(usize, f64)> = None;
         for dx in -1..=1 {
@@ -2690,7 +2712,7 @@ fn roadside_of(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     #[test]
     fn the_land_light_is_read_between_metres_that_have_one() {
         let side = SideLand {
