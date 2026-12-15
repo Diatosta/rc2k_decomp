@@ -8768,6 +8768,25 @@ mod tests {
                 ));
             }
         }
+        // The edge of the ground at the left horizon of the owner's first camera stays at the flat
+        // height (lowered, it showed the sky behind it).
+        for (n, f) in with.image.faces.iter().enumerate() {
+            if !is_drawn(f) {
+                continue;
+            }
+            for p in with.image.corners(f) {
+                let (x, y, z) = (
+                    f64::from(p[0]) / 65536.0,
+                    f64::from(p[1]) / 65536.0,
+                    f64::from(p[2]) / 65536.0,
+                );
+                if (-271.0..=-260.0).contains(&x) && (469.0..=470.5).contains(&z) && y < 9.99 {
+                    worse.push(format!(
+                        "face {n}: the rim at ({x:.1}, {z:.1}) is at {y:.2} m"
+                    ));
+                }
+            }
+        }
         assert!(worse.is_empty(), "{worse:?}");
     }
 

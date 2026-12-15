@@ -249,7 +249,38 @@ pub(super) fn lay_on_surface(
         hard_at.entry(place_key(original[h as usize])).or_insert(h);
     }
     let lay_all = lay;
+    // The rim of the ground, an edge only one face has with no face beyond it, stays at the flat
+    // height it has: beyond it is the sky, and a lowered rim would show it. (An edge with a face
+    // beyond it is a weld, which the corners on it follow.)
     let mut excluded: HashSet<u32> = HashSet::new();
+    for id in rim_corners(&original, &all, place_key) {
+        for &twin in twins
+            .get(&place_key(original[id as usize]))
+            .into_iter()
+            .flatten()
+        {
+            excluded.insert(twin);
+        }
+        excluded.insert(id);
+    }
+    // (A flat corner right beside the rim's is part of it: the rim's short sides are.)
+    let rim: Vec<Point> = excluded.iter().map(|&id| original[id as usize]).collect();
+    for &id in &ground_ids {
+        let at = original[id as usize];
+        if at[1] == HEIGHT * UNIT
+            && rim.iter().any(|r| {
+                let (dx, dz) = (f64::from(r[0] - at[0]), f64::from(r[2] - at[2]));
+                dx * dx + dz * dz <= (RIM_BESIDE * f64::from(UNIT)).powi(2)
+            })
+        {
+            excluded.insert(id);
+            for &twin in twins.get(&place_key(at)).into_iter().flatten() {
+                excluded.insert(twin);
+            }
+        }
+    }
+    // (What stays at the rim stays: no edge's ends move it either.)
+    let rim_frozen = excluded.clone();
     for _ in 0..MOST_REPAIRS {
         resolved.points.clone_from(&original);
         let lay: Vec<u32> = lay_all
@@ -263,6 +294,7 @@ pub(super) fn lay_on_surface(
         // when the edge's ends move (T-junctions at the edge of the reach, or beside another road).
         for &id in &ground_ids {
             if !laid.contains(&id)
+                && !rim_frozen.contains(&id)
                 && let Some(&(edge, t)) = under.get(&id)
             {
                 on_edges.push((id, edge, t));
@@ -296,7 +328,7 @@ pub(super) fn lay_on_surface(
             let up = resolved.points[id as usize][1];
             let key = place_key(original[id as usize]);
             for &twin in twins.get(&key).into_iter().flatten() {
-                if twin != id {
+                if twin != id && !excluded.contains(&twin) {
                     resolved.points[twin as usize][1] = up;
                 }
             }
@@ -323,6 +355,87 @@ pub(super) fn lay_on_surface(
         }
     }
     Ok(())
+}
+
+/// How far beyond an edge a face is looked for to tell the rim of the ground from a weld, in
+/// metres.
+const RIM_LOOK: f64 = 0.75;
+
+/// How far from a corner of the rim a flat corner is still the rim's, in metres.
+const RIM_BESIDE: f64 = 0.5;
+
+/// The corners at the stage's flat height of the edges that only one face has (two edges are one
+/// when their ends are at the same places, whatever the faces' own corner numbers) and that no
+/// face lies beyond.
+fn rim_corners(
+    points: &[Point],
+    faces: &[[u32; 4]],
+    key: impl Fn(Point) -> (i32, i32),
+) -> Vec<u32> {
+    type Ends = ((i32, i32), (i32, i32));
+    let rings: Vec<[V2; 4]> = faces
+        .iter()
+        .map(|c| [c[0], c[1], c[3], c[2]].map(|id| plan(points[id as usize])))
+        .collect();
+    let mut count: HashMap<Ends, (u32, usize, [u32; 2])> = HashMap::new();
+    for (n, corners) in faces.iter().enumerate() {
+        let ring = [corners[0], corners[1], corners[3], corners[2]];
+        for k in 0..4 {
+            let (a, b) = (ring[k], ring[(k + 1) % 4]);
+            let (ka, kb) = (key(points[a as usize]), key(points[b as usize]));
+            if ka == kb {
+                continue;
+            }
+            let ends = if ka < kb { (ka, kb) } else { (kb, ka) };
+            let entry = count.entry(ends).or_insert((0, n, [a, b]));
+            entry.0 += 1;
+        }
+    }
+    let mut rim = Vec::new();
+    for (n, own, [a, b]) in count.into_values() {
+        let (pa, pb) = (plan(points[a as usize]), plan(points[b as usize]));
+        if n != 1
+            || points[a as usize][1] != HEIGHT * UNIT
+            || points[b as usize][1] != HEIGHT * UNIT
+        {
+            continue;
+        }
+        let (dx, dz) = (pb[0] - pa[0], pb[1] - pa[1]);
+        let length = (dx * dx + dz * dz).sqrt();
+        if length < f64::EPSILON {
+            continue;
+        }
+        let mid = [(pa[0] + pb[0]) / 2.0, (pa[1] + pb[1]) / 2.0];
+        let normal = [-dz / length, dx / length];
+        let centre = rings[own]
+            .iter()
+            .fold([0.0, 0.0], |c, p| [c[0] + p[0] / 4.0, c[1] + p[1] / 4.0]);
+        let side = if (centre[0] - mid[0]) * normal[0] + (centre[1] - mid[1]) * normal[1] > 0.0 {
+            -RIM_LOOK
+        } else {
+            RIM_LOOK
+        };
+        let probe = [mid[0] + normal[0] * side, mid[1] + normal[1] * side];
+        if !rings.iter().any(|ring| covers(ring, probe)) {
+            rim.extend([a, b]);
+        }
+    }
+    rim
+}
+
+/// Whether the outline `ring` (a face's corners in order, a triangle repeating one) covers `at`
+/// in plan.
+fn covers(ring: &[V2; 4], at: V2) -> bool {
+    let mut inside = false;
+    for k in 0..4 {
+        let (p, q) = (ring[k], ring[(k + 1) % 4]);
+        if (p[1] > at[1]) != (q[1] > at[1])
+            && at[0] < (q[0] - p[0]) * (at[1] - p[1]) / (q[1] - p[1]) + p[0]
+        {
+            inside = !inside;
+        }
+    }
+    inside
 }
 
 /// Whether the corner `id`, `t` of the way along the edge, is on the edge (to a hair) in height too.
