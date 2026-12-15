@@ -8754,10 +8754,17 @@ mod tests {
         // within 60 m of a hub than the plain build has.
         let mut worse = Vec::new();
         for c in centres {
-            let (a, b) = (list(&with, c).len(), list(&without, c).len());
-            if a > b {
+            let (kept, plain) = (list(&with, c), list(&without, c));
+            if kept.len() > plain.len() {
+                let places: Vec<String> = kept
+                    .iter()
+                    .map(|g| format!("({:.1}, {:.1})", g.from[0], g.from[2]))
+                    .collect();
                 worse.push(format!(
-                    "hub at {c:.1?}: {a} gaps with the surface, {b} without"
+                    "hub at {c:.1?}: {} gaps with the surface, {} without; with at {}",
+                    kept.len(),
+                    plain.len(),
+                    places.join(" ")
                 ));
             }
         }

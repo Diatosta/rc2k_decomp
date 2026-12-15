@@ -34,8 +34,10 @@ type Edge = [u32; 2];
 fn edges_by_square(points: &[Point], faces: &[[u32; 4]]) -> HashMap<(i32, i32), Vec<Edge>> {
     let mut squares: HashMap<(i32, i32), Vec<Edge>> = HashMap::new();
     for corners in faces {
+        // (A quad's corners run 0, 1, 3, 2 round its outline; a triangle repeats its last.)
+        let ring = [corners[0], corners[1], corners[3], corners[2]];
         for k in 0..4 {
-            let (a, b) = (corners[k], corners[(k + 1) % 4]);
+            let (a, b) = (ring[k], ring[(k + 1) % 4]);
             if a == b {
                 continue;
             }
@@ -344,7 +346,7 @@ const PLACE_STEP: i32 = UNIT / 1000;
 
 /// Over how many metres inside the reach of a hub the ground eases from the surface to the
 /// roads' own cross-sections.
-const HUB_GROUND_EASE: f64 = 8.0;
+const HUB_GROUND_EASE: f64 = 3.0;
 
 /// A smooth rise from 0 to 1 as `t` goes from 0 to 1.
 fn ease(t: f64) -> f64 {
