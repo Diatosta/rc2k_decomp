@@ -18,6 +18,8 @@ const ABOVE: f64 = 1.0;
 const BELOW: f64 = 4.0;
 /// How many places along the foot are looked at (the ends and between).
 const ALONG: usize = 5;
+/// How near, in metres, a wall's foot lies to the top of the wall under it to stand on it.
+const STACKED: f64 = 0.3;
 
 fn metres(p: [i32; 3]) -> [f64; 3] {
     p.map(|v| f64::from(v) / f64::from(UNIT))
@@ -25,7 +27,9 @@ fn metres(p: [i32; 3]) -> [f64; 3] {
 
 /// Takes away the faces of `candidates` (a stage's number and the face's number in its file) that
 /// have no land at their foot: no level face of the course within `LOOK_SIDE` metres of the foot
-/// on either side, from `BELOW` metres under it to `ABOVE` over it. Returns how many were taken.
+/// on either side, from `BELOW` metres under it to `ABOVE` over it, and no wall that stays under
+/// them (a wall's upper faces stand on its lower ones: a tree wall's crowns on its trunks).
+/// Returns how many were taken.
 pub fn drop_unsupported(image: &mut CourseImage, candidates: &HashSet<(u32, u32)>) -> usize {
     let mut land = Land::default();
     for face in image.faces.iter().filter(|f| is_geometry(f)) {
@@ -33,6 +37,8 @@ pub fn drop_unsupported(image: &mut CourseImage, candidates: &HashSet<(u32, u32)
         land.add_face(&corners);
     }
     let mut gone = vec![false; image.faces.len()];
+    // The feet of the faces not held by land, and every face's corners with its lowest height.
+    let mut feet: Vec<(usize, [[f64; 3]; 2])> = Vec::new();
     for (n, face) in image.faces.iter().enumerate() {
         let wanted = image
             .origin
@@ -64,6 +70,61 @@ pub fn drop_unsupported(image: &mut CourseImage, candidates: &HashSet<(u32, u32)
             })
         });
         gone[n] = !held;
+        if !held {
+            feet.push((n, [a, b]));
+        }
+    }
+    // A face whose foot lies on a face that stays, which reaches down under it, stands on that
+    // one: looked at again while any was found, as a wall may be three faces tall.
+    let near = |p: [f64; 3], q: [f64; 3]| (0..3).all(|k| (p[k] - q[k]).abs() <= STACKED);
+    let mut grid: rc2k_roadkit::cheap::Map<[i64; 2], Vec<usize>> = Default::default();
+    let cell = |p: [f64; 3]| [(p[0] / 8.0).floor() as i64, (p[2] / 8.0).floor() as i64];
+    if !feet.is_empty() {
+        for (n, face) in image
+            .faces
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| is_geometry(f))
+        {
+            for k in 0..4 {
+                let at = cell(metres(image.corner(face, k)));
+                let list = grid.entry(at).or_default();
+                if list.last() != Some(&n) {
+                    list.push(n);
+                }
+            }
+        }
+    }
+    loop {
+        let mut found = false;
+        for &(n, foot) in &feet {
+            if !gone[n] {
+                continue;
+            }
+            let stands = foot.iter().all(|&end| {
+                let [cx, cz] = cell(end);
+                (-1..=1)
+                    .flat_map(|dx| (-1..=1).map(move |dz| [cx + dx, cz + dz]))
+                    .any(|at| {
+                        grid.get(&at).into_iter().flatten().any(|&under| {
+                            let face = &image.faces[under];
+                            let corners: Vec<[f64; 3]> =
+                                (0..4).map(|k| metres(image.corner(face, k))).collect();
+                            under != n
+                                && !gone[under]
+                                && corners.iter().any(|&c| near(c, end))
+                                && corners.iter().any(|c| c[1] < end[1] - STACKED)
+                        })
+                    })
+            });
+            if stands {
+                gone[n] = false;
+                found = true;
+            }
+        }
+        if !found {
+            break;
+        }
     }
     let count = gone.iter().filter(|&&g| g).count();
     if count > 0 {
@@ -140,6 +201,37 @@ mod tests {
         assert_eq!(drop_unsupported(&mut image, &all), 1);
         let left: Vec<u32> = image.origin.iter().flatten().map(|o| o.face).collect();
         assert_eq!(left, vec![0, 1]);
+    }
+
+    #[test]
+    fn a_walls_upper_faces_stay_with_the_lower_ones_they_stand_on() {
+        let mut image = course::tests::straight(300, 0, 0);
+        image.faces.clear();
+        image.origin.clear();
+        ground(&mut image, 0.0, 0);
+        // Three faces one over another on land, and three over none.
+        for (x, first) in [(0.0, 10), (40.0, 20)] {
+            for tier in 0..3u32 {
+                let (low, high) = (f64::from(tier) * 5.0, f64::from(tier + 1) * 5.0);
+                put(
+                    &mut image,
+                    [
+                        [x, low, 1.0],
+                        [x + 8.0, low, 1.0],
+                        [x, high, 1.0],
+                        [x + 8.0, high, 1.0],
+                    ],
+                    first + tier,
+                );
+            }
+        }
+        let candidates: HashSet<(u32, u32)> = [10, 11, 12, 20, 21, 22]
+            .into_iter()
+            .map(|n| (1, n))
+            .collect();
+        assert_eq!(drop_unsupported(&mut image, &candidates), 3);
+        let left: Vec<u32> = image.origin.iter().flatten().map(|o| o.face).collect();
+        assert_eq!(left, [0, 10, 11, 12]);
     }
 
     #[test]

@@ -176,6 +176,66 @@ fn main() {
             faces(&built, &image, &frame, &target, &spec);
             continue;
         }
+        if let Ok(spec) = std::env::var("NEAR") {
+            // NEAR="join metres radius [least]": every upright face at least `least` metres tall
+            // (3 unless given) with a corner within `radius` metres of the place that many
+            // metres along the join: each corner as metres along the route's way there, metres
+            // left of it and height over the place, then what the face is and where it is from.
+            let n: Vec<f64> = spec.split(' ').map(|v| v.parse().unwrap()).collect();
+            let ((x, z), (dx, dz), (lx, lz)) = frame.point_at(n[0] as usize, n[1]).unwrap();
+            let least = n.get(3).copied().unwrap_or(3.0);
+            let near = inspect::faces_near(&image, (x, z), n[2]);
+            let floor = inspect::ground_below(&image, &near, [x, 1.0e6, z], None).unwrap_or(0.0);
+            let number = |entry: u16| built.textures.get(entry as usize).map_or(0, |t| t.number);
+            let mut lines: Vec<(f64, String)> = Vec::new();
+            for index in near {
+                let Some(info) = inspect::describe(&image, &image.origin, index) else {
+                    continue;
+                };
+                let ys = info.corners.iter().map(|c| c[1]);
+                let tall = ys.clone().fold(f64::MIN, f64::max) - ys.fold(f64::MAX, f64::min);
+                let lying = std::env::var_os("LYING").is_some();
+                if lying != info.flatness.is_some_and(|f| f > 0.5) || (!lying && tall < least) {
+                    continue;
+                }
+                let f = &image.faces[index];
+                let corners: Vec<String> = (info.corners.iter())
+                    .map(|c| {
+                        let (rx, rz) = (c[0] - x, c[2] - z);
+                        format!(
+                            "({:.1} {:.1} {:.1})",
+                            rx * dx + rz * dz,
+                            rx * lx + rz * lz,
+                            c[1] - floor
+                        )
+                    })
+                    .collect();
+                let (rx, rz) = (info.centre[0] - x, info.centre[2] - z);
+                lines.push((
+                    rx * dx + rz * dz,
+                    format!(
+                        "NEAR {target} {} {} kind {:02x} pic {} over {} sw {:04x} light {:?}/{:?} {}",
+                        corners.join(" "),
+                        info.origin.map_or("made".to_owned(), |o| format!("stage{}", o.stage)),
+                        f[0],
+                        number(rc2k_joined::course::texture_of(f)),
+                        number(rc2k_joined::course::second_texture_of(f)),
+                        rc2k_joined::course::switches(f),
+                        &f[0x14..0x18],
+                        &f[0x28..0x2C],
+                        f[0x20..0x30]
+                            .iter()
+                            .map(|b| format!("{b:02x}"))
+                            .collect::<String>(),
+                    ),
+                ));
+            }
+            lines.sort_by(|a, b| a.0.total_cmp(&b.0));
+            for (_, line) in lines {
+                println!("{line}");
+            }
+            continue;
+        }
         if std::env::var_os("AUDIT").is_some() {
             audit(&mut files, &built, &image, &frame, &target);
             continue;

@@ -3097,9 +3097,9 @@ const SINK_MOST: f64 = 48.0;
 /// How far behind the other stage's wall a handed-over wall stands, in metres (closer than a
 /// second wall stands behind its first, `BACK_MEET`).
 const HAND_OVER_BEHIND: f64 = 0.3;
-/// A copied wall rises out of the ground at a join where the stage's own barrier there is
-/// lower than this share of it.
-const RISE_UNDER: f64 = 0.6;
+/// A copied wall rises out of the ground at a join where it is this many metres taller than
+/// the stage's own wall of its kind there: a lower step is not seen as one.
+const RISE_STEP: f64 = 1.0;
 
 /// A stretch of a side's copied walls that stands sunk into the ground (`lay_sunk_walls`).
 #[derive(Clone, Debug)]
@@ -3109,9 +3109,12 @@ struct Sunk {
     first: bool,
     /// The rows of the stretch.
     rows: std::ops::Range<usize>,
-    /// The row line the walls sink away from (or rise towards), and how deep they stand there.
+    /// The row line the walls leave the side's own wall's line at (`behind`).
     line: usize,
-    deep: f64,
+    /// The metres along the road the walls sink away from (or rise towards), and how deep the
+    /// side's wall and the one behind it stand there.
+    from: f64,
+    deep: [f64; 2],
     /// The metres along the road in which they sink one metre going away from the line
     /// (negative: they rise from that depth).
     run: f64,
@@ -3120,9 +3123,10 @@ struct Sunk {
 }
 
 impl Sunk {
-    /// How many metres under the land the walls' feet are at row line `line`.
-    fn at(&self, line: usize, row_length: f64) -> f64 {
-        self.deep + line.abs_diff(self.line) as f64 * row_length / self.run
+    /// How many metres under the land the feet of wall `k` (the side's, the one behind it) are
+    /// `along` metres along the road.
+    fn at(&self, along: f64, k: usize) -> f64 {
+        (self.deep[k] + (along - self.from).abs() / self.run).max(0.0)
     }
 }
 
@@ -3152,7 +3156,8 @@ impl Terrain<'_> {
                     first,
                     rows: handed,
                     line: change,
-                    deep: 0.0,
+                    from: change as f64 * row_length,
+                    deep: [0.0; 2],
                     run: SINK_RUN.min(SINK_MOST / tallest),
                     behind: HAND_OVER_BEHIND,
                 });
@@ -3161,11 +3166,13 @@ impl Terrain<'_> {
         out
     }
 
-    /// The copied walls that rise out of the ground at the road's ends: where the stage's own
-    /// barrier at the join is much lower than the wall its rows give (or it has none there)
-    /// and the wall is taller than a fence, it begins as tall as that barrier and comes up
-    /// along the road, instead of beginning as an upright slab. The road's own faces of those
-    /// rows are not laid.
+    /// The copied walls that rise out of the ground at the road's ends. A stage's rows are
+    /// copied from where its road is usual, and its own wall where it ends may be lower than
+    /// they are, or absent: a copy that began at its full height there would stand over the
+    /// stage's as an upright slab with the sky beside it. Each copied wall taller than a fence
+    /// begins as tall as the stage's own wall of its kind at the join (its tall wall, or the
+    /// one behind its fence; none: from the ground) and comes up along the road; a fence
+    /// begins upright, as the stages' do. The road's own faces of those rows are not laid.
     fn risen(&self, row_length: f64) -> Vec<Sunk> {
         let rows = rows_of(self.total);
         let reach = (SINK_MOST / row_length).ceil() as usize;
@@ -3176,25 +3183,43 @@ impl Terrain<'_> {
             } else {
                 (self.to, self.kept(left, false)[1])
             };
-            // The first row line beyond the stage's own wall.
-            let beyond = (kept / row_length).ceil() as usize;
-            let (line, risen) = if first {
-                (beyond, beyond..(beyond + reach).min(rows / 2))
+            // The rows that may rise: from the one the stage's own wall ends in.
+            let beyond = (kept / row_length).floor() as usize;
+            let (line, from, risen) = if first {
+                (beyond, kept, beyond..(beyond + reach).min(rows / 2))
             } else {
                 let line = rows.saturating_sub(beyond);
-                (line, line.saturating_sub(reach).max(rows / 2 + 1)..line)
+                let risen = line.saturating_sub(reach).max(rows / 2 + 1)..line;
+                (line, self.total - kept, risen)
             };
-            let tallest = (risen.clone())
-                .flat_map(|r| self.walls(r, left).iter().map(Stack::height))
-                .fold(0.0, f64::max);
-            let own = stage_barrier(end, left).map_or(0.0, |b| b.height);
-            let deep = tallest - own;
-            // (A wall no taller than a fence begins upright, as the stages' do.)
-            if own >= tallest * RISE_UNDER || deep <= FENCE_HEIGHT {
+            let Some(nearest) = (if first {
+                risen.clone().next()
+            } else {
+                risen.clone().next_back()
+            }) else {
+                continue;
+            };
+            // The stage's own tall wall at the join: its barrier, or the wall behind its fence.
+            let side = &end.meeting.sides[usize::from(!left)];
+            let own = [side.wall, side.far]
+                .into_iter()
+                .flatten()
+                .map(|b| b.height)
+                .find(|h| *h > FENCE_HEIGHT)
+                .unwrap_or(0.0);
+            let mut deep = [0.0; 2];
+            for (k, stack) in self.walls(nearest, left).iter().enumerate().take(2) {
+                let over = stack.height() - own;
+                if stack.height() > FENCE_HEIGHT && over > RISE_STEP {
+                    deep[k] = over;
+                }
+            }
+            let deepest = deep[0].max(deep[1]);
+            if deepest <= 0.0 {
                 continue;
             }
-            let run = SINK_RUN.min(SINK_MOST / deep);
-            let long = (deep * run / row_length).ceil() as usize;
+            let run = SINK_RUN.min(SINK_MOST / deepest);
+            let long = (deepest * run / row_length).ceil() as usize + 1;
             let risen = if first {
                 risen.start..(risen.start + long).min(risen.end)
             } else {
@@ -3205,6 +3230,7 @@ impl Terrain<'_> {
                 first,
                 rows: risen,
                 line,
+                from,
                 deep,
                 run: -run,
                 behind: 0.0,
@@ -3290,8 +3316,6 @@ fn lay_sunk_walls(
         Some((kept, land_up(&sections[line], kept)))
     };
     let stacks_at = |r: usize| terrain.walls_of(sunk.first, r, left);
-    // How deep the feet are at a row line (a wall that rises stands on the land in the end).
-    let deep = |line: usize| sunk.at(line, row_length).max(0.0);
     for r in sunk.rows.clone() {
         let (stacks, after) = (stacks_at(r), stacks_at(r + 1));
         let goes_on =
@@ -3303,31 +3327,55 @@ fn lay_sunk_walls(
             if spec.fixes.dropped(terrain.total, middle, left, k == 1) {
                 continue;
             }
+            // Where the stage's own wall still stands the copy begins after it.
+            let Some(clip) = row_clip(r, row_length, terrain.total, terrain.kept(left, k == 1))
+            else {
+                continue;
+            };
             let ends = [(r, stack), (r + 1, if goes_on { &after[k] } else { stack })];
             let (Some(from), Some(to)) = (stands(r, k), stands(r + 1, k)) else {
                 continue;
             };
             let foot = [from, to];
+            // A point of the wall at one of the row's two lines, `over` metres above its foot
+            // (not sunk), and the metres along the road there.
+            let at_line = |e: usize, over: f64| -> ([f64; 3], f64) {
+                let line = ends[e].0;
+                let (c, _) = places[line];
+                let (across, up) = foot[e];
+                // It leaves the side's own wall's line over its first row.
+                let behind = sunk.behind * (line.abs_diff(sunk.line) as f64).min(1.0);
+                let out = across + sign * behind;
+                let (nx, nz) = (-maths::sin(c.heading), maths::cos(c.heading));
+                (
+                    [
+                        c.x + nx * out,
+                        height_at(c.along) + up + over,
+                        c.z + nz * out,
+                    ],
+                    c.along,
+                )
+            };
+            // The same at an end of the part of the row that is laid, sunk as deep as the wall
+            // stands there.
+            let corner = |e: usize, over: [f64; 2]| -> ([f64; 3], f64) {
+                let share = [clip.0, clip.1][e];
+                let ((a, a_along), (b, b_along)) = (at_line(0, over[0]), at_line(1, over[1]));
+                let deep = sunk.at(lerp(a_along, b_along, share), k);
+                let mut p: [f64; 3] = std::array::from_fn(|i| lerp(a[i], b[i], share));
+                p[1] -= deep;
+                (p, lerp(over[0], over[1], share) - deep)
+            };
             let mut lows = [0.0; 2];
             for (t, tier) in stack.tiers.iter().enumerate() {
                 let tops: [f64; 2] = std::array::from_fn(|e| lows[e] + ends[e].1.tiers[t].height);
-                let seen = (0..2).any(|e| tops[e] - deep(ends[e].0) > WALL_LEAST);
+                let seen = (0..2).any(|e| corner(e, tops).1 > WALL_LEAST);
                 let stands = (0..2).all(|e| tops[e] - lows[e] >= WALL_LEAST);
                 if seen && stands {
                     let quad: [[usize; 2]; 2] = std::array::from_fn(|e| {
-                        let line = ends[e].0;
-                        let (c, _) = places[line];
-                        let (across, up) = foot[e];
-                        // It leaves the side's own wall's line over its first row.
-                        let behind = sunk.behind * (line.abs_diff(sunk.line) as f64).min(1.0);
-                        let out = across + sign * behind;
-                        let (nx, nz) = (-maths::sin(c.heading), maths::cos(c.heading));
-                        [lows[e], tops[e]].map(|over| {
-                            let y = height_at(c.along) + up + over - deep(line);
-                            image.points.push(
-                                [c.x + nx * out, y, c.z + nz * out]
-                                    .map(|v| (v * f64::from(UNIT)).round() as i32),
-                            );
+                        [lows, tops].map(|over| {
+                            let (p, _) = corner(e, over);
+                            (image.points).push(p.map(|v| (v * f64::from(UNIT)).round() as i32));
                             image.points.len() - 1
                         })
                     });
