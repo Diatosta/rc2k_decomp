@@ -316,7 +316,9 @@ within 60 m of the route is put in rows of 8 m, and a row is clean when its road
 no face of the road's surface lies beside the road (a lay-by, a side road, a yard), there is ground beyond both
 edges, and the route does not bend much. The strip is the clean run of at least 12 rows nearest the end (at most 48,
 within 2100 m), cut where it can be so that its first row follows its last with the same picture under the route
-(it then goes round with no seam). A stage whose road is walled in at its edges all along gives its road alone, and
+(it then goes round with no seam). A row that holds, on the road or within 12 m of its usual edge, a picture that
+fewer than 20% of the rows looked at hold (a field beside the road for a few rows, a patch) is taken only where the
+stage gives no stretch without such rows. A stage whose road is walled in at its edges all along gives its road alone, and
 the land beside it comes from the other stage of the join.
 
 Each face of the road's ground takes the style of the stage's face at the same place across its road, in the row
@@ -332,15 +334,48 @@ face the car does not drive on is lit and drawn by other rules). The light is th
 not the row's (a row's own may be a tree's shade). The 400 m fade at the road's middle cross-fades the two stages'
 strips face by face as before, and the fades at the ends and the cycles of the older method are not used where a
 strip was given (they remain for a stage that gives none, which the build's report says: "no strip of its own
-ground", with the count of rows by fault). The road's geometry, its walls and backdrops are as before, so the join
-editor's entries and the corrections file, which name faces by their place, apply unchanged on top of the strips.
+ground", with the count of rows by fault). The road's geometry is as before, so the join editor's entries and the
+corrections file, which name faces by their place, apply unchanged on top of the strips.
+
+A look that fewer than 15% of a strip's rows have at a place across (a face's picture together with the picture laid
+over it: a puddle, a patch, a lone tile of another verge) is a one-off of the stage's and is not replayed: the row
+takes the same picture with nothing odd over it where rows enough have that, else the commonest look at that place,
+from the nearest row that has it. A cycle of pictures (each in 15% of the rows or more) is kept. A face of the road
+or of its edge is the band's own kind of face with the band's switches, in the row's picture, turn and second
+picture: a row's own kind may be one the game draws by other rules (a face at full light among shaded ones).
 `rc2k_joined`'s `transition_probe` example with `AUDIT=1` prints each join's ground as a map of surfaces, and with
 `STAGES=21b,54f,43b` builds a course of any stages (a number and `f` or `b` for the way).
 
-A wall that has no rows of other pictures above its own is at most one and a half times as tall as its own faces:
-where a fence stands before a wood, the faces of the wood at the same place no longer make the fence's one picture
-13 m tall. The same holds for the barrier a stage has at a join: a fence's own faces (3.5 m at the most) set how
-tall its picture is laid, whatever stands stacked on them.
+### The road's walls are the stage's own rows too
+
+A strip also holds the stage's **walls** beside each of its rows, per side (`Strip::walls`). A face stands when it is
+not driven on, leans less than about 24 degrees, rises more than 0.8 m, runs at least 6 m along the route within
+30 m of it on one side, and runs along the road (its foot moves across the route by at most half of what it runs
+along it: a hedge between two fields does not count). The faces of a row within 1.5 m of the nearest one's distance are
+one wall, stacked from the lowest up (a face standing in another's height is the same wall drawn twice and is left
+out; six faces at the most); the next behind them are the second wall (a wood behind a fence, a hedge's far side); no
+more than two are kept. A side has as many walls as most of its rows have (none: the side is open and the wall is made
+by the measured rules below), each within 3 m or 35% of the distance and within one and a half times the height most
+rows have it at; a row with other walls (a gate, a face longer than a row, a clump of trees, a hedge running off)
+takes those of the nearest row that has the usual ones, and a wall's distance changes by at most 1.5 m from one row
+to the next (also where the rows go round). All faces of one picture along a side take the style of the one lit
+as most of them are (one under a lamp or in a tree's shade, replayed, would be a pattern of bright or dark faces).
+
+Where the stage of a road's half gave walls for a side, the road's wall there and the one behind it are copies of
+them, row by row with the ground's rows: each face as tall as the stage's own and in its own picture, kind and light,
+the stack's faces one on another (a cap stays on its wall), nothing stretched, scaled or eased in height, with no
+variants drawn. The wall stands as far out as the stage's (the two stages' distances eased into one another along
+the road, and the stage's barrier's distance at the join eased to it over the meeting), and the level ground ends half
+a metre before it. A row's faces end as tall as the next row's begin where the same wall goes on (the same stage, as
+many walls, the same pictures from the foot up), as the stage's own faces do; where the wall changes (another
+picture, the road's middle where the second stage's walls begin) each row's faces keep their own height and the wall
+ends upright. At a join the stage's own barrier ends where it ends and the copied wall begins there at once: no fence
+is run on and no wall is grown out of the ground. A side with no second wall has no backdrop.
+
+Where a stage gives no walls for a side (no strip, or the side open in most rows) the wall is made as before from
+what the profile measured: a wall that has no rows of other pictures above its own is at most one and a half times as
+tall as its own faces, and the barrier a stage has at a join is as tall as its own faces (a fence's 3.5 m at the
+most), whatever stands stacked on them.
 
 ## The stages the builder reads
 

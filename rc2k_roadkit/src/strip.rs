@@ -4,7 +4,7 @@
 //! styles from the stage's face at the same place across, in the stage's own order along the road,
 //! so that nothing about the stage's look is guessed.
 
-use super::course::{CourseImage, FACE, dword, is_geometry, is_ground, switches};
+use super::course::{CourseImage, FACE, UNIT, dword, is_geometry, is_ground, switches};
 use super::profile::{
     End, Nearby, RoutePoint, Style, corner_pattern, distances, plan, route, steepness,
 };
@@ -43,10 +43,48 @@ const LYING: f64 = 0.5;
 /// The share of a face of the land that the stage's face there must cover for its picture to be
 /// taken.
 const STRIP_COVERS: f64 = 0.5;
+/// A face's look (its picture and the one laid over it) that fewer than this share of a strip's
+/// rows have at a place across is a one-off there (a puddle, a patch, a lone tile of another
+/// verge): replayed all along a road it would be a pattern of them.
+const ONE_OFF_SHARE: f64 = 0.15;
+/// The fault of a row that holds a picture few of the stage's rows near the end have on or near
+/// the road (a field beside it for a few rows, a patch): replayed all along a road it would be a
+/// pattern of them. Rows with it are taken only where the stage gives no stretch without.
+const RARE_PICTURE: &str = "a picture few rows have";
+/// The share of the rows looked at that hold a picture, under which it is rare, and how far
+/// beyond the road's usual edge the pictures are counted, in metres.
+const RARE_SHARE: f64 = 0.2;
+const RARE_REACH: f64 = 12.0;
 /// The fault of a row whose ground ends at its road's edges.
 const NO_GROUND: &str = "no ground beside the road";
+/// Where a face holds the picture laid over its own (none: 0).
+const SECOND_PICTURE: usize = 0x21;
 /// How far from a face's edge a place across may lie to still take the face, in metres.
 const NEAR_CELL: f64 = 2.0;
+/// A face stands (a wall's, a fence's) up to this share of its normal's length that is height.
+const STANDING: f64 = 0.4;
+/// The least a standing face rises and the least it runs along the route (a tree's picture stood
+/// before a wall is narrower), in metres.
+const STANDING_LEAST: (f64, f64) = (0.8, 6.0);
+/// How far beside the route a row's walls are looked for, in metres.
+const WALL_REACH: f64 = 30.0;
+/// Faces within this many metres of the nearest one's distance are of one wall's stack.
+const STACK_BAND: f64 = 1.5;
+/// The share of its own height a face of a stack may begin under the top of the face below it,
+/// and the metres it may begin over it.
+const STACK_LAP: (f64, f64) = (0.3, 1.5);
+/// The most faces of a stack and the most walls one behind another that a row keeps per side.
+/// A wall is the side's usual one within this many metres, or this share, of the distance most
+/// rows have it at, and no more than this many times taller or lower than most.
+const USUAL_PLACE: (f64, f64) = (3.0, 0.35);
+const USUAL_HEIGHT: f64 = 1.5;
+/// The most a wall's distance from the route changes from one row to the next, in metres.
+const WALL_TURN: f64 = 1.5;
+/// A wall runs along the road: its foot moves no more across the route than this share of what
+/// it runs along it.
+const ALONG_ROAD: f64 = 0.5;
+pub const MOST_TIERS: usize = 6;
+pub const MOST_STACKS: usize = 2;
 
 /// The surfaces of a stage's pictures: for each entry of its texture table the four surface kinds
 /// of the picture's quarters, as the game's records give them (none for an entry with no record).
@@ -91,10 +129,160 @@ pub struct Cell {
     pub style: Style,
 }
 
+/// One face of a wall's stack: how tall it stands and its style.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tier {
+    pub height: f64,
+    pub style: Style,
+}
+
+/// A wall as it stands beside one row: its faces one over another, from its foot up.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stack {
+    /// Its foot's metres from the route.
+    pub distance: f64,
+    pub tiers: Vec<Tier>,
+}
+
+impl Stack {
+    /// How tall the whole stack stands.
+    pub fn height(&self) -> f64 {
+        self.tiers.iter().map(|t| t.height).sum()
+    }
+
+    /// Whether `other` is the same wall going on: the same pictures from the foot up.
+    pub fn goes_on_as(&self, other: &Self) -> bool {
+        self.tiers.len() == other.tiers.len()
+            && (self.tiers.iter().zip(&other.tiers))
+                .all(|(a, b)| a.style.texture == b.style.texture)
+    }
+}
+
+/// A face that stands beside a row.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Standing {
+    left: bool,
+    /// Its foot's metres from the route, its lowest and its highest point's height.
+    distance: f64,
+    lowest: f64,
+    highest: f64,
+    style: Style,
+}
+
+/// The walls of one side among `standing`, the nearest the route first: the faces about as far
+/// from the route as the nearest are one wall, stacked from the lowest up (a face that stands in
+/// another's height is not of the stack: one wall drawn twice), then the next behind it.
+fn stacks(standing: &[Standing], left: bool) -> Vec<Stack> {
+    let mut faces: Vec<&Standing> = standing.iter().filter(|s| s.left == left).collect();
+    faces.sort_by(|a, b| a.distance.total_cmp(&b.distance));
+    let mut out = Vec::new();
+    while let Some(nearest) = faces.first().map(|s| s.distance) {
+        let (mut here, rest): (Vec<&Standing>, Vec<&Standing>) = faces
+            .into_iter()
+            .partition(|s| s.distance <= nearest + STACK_BAND);
+        faces = rest;
+        here.sort_by(|a, b| a.lowest.total_cmp(&b.lowest));
+        let mut tiers: Vec<Tier> = Vec::new();
+        let mut top = f64::MIN;
+        for s in here {
+            let height = s.highest - s.lowest;
+            let stacked = s.lowest >= top - STACK_LAP.0 * height && s.lowest <= top + STACK_LAP.1;
+            if (tiers.is_empty() || stacked) && tiers.len() < MOST_TIERS {
+                top = s.highest;
+                tiers.push(Tier {
+                    height,
+                    style: s.style,
+                });
+            }
+        }
+        out.push(Stack {
+            distance: nearest,
+            tiers,
+        });
+        if out.len() == MOST_STACKS {
+            break;
+        }
+    }
+    out
+}
+
+/// The walls of each row of a side made alike: a side has as many walls one behind another as
+/// most of its rows have (none: the side is open), each about as far from the route and as tall
+/// as it usually is there (`usual_wall`). A row that has other walls (a gate, a face longer than
+/// a row, a hedge that runs off between two fields, a clump of trees) takes those of the nearest
+/// row that has the usual ones.
+fn walls_alike(rows: Vec<Vec<Stack>>) -> Vec<Vec<Stack>> {
+    let n = rows.len();
+    let count = (0..=MOST_STACKS)
+        .max_by_key(|&count| (rows.iter().filter(|r| r.len() == count).count(), count))
+        .unwrap_or(0);
+    let middle = |of: &dyn Fn(&Stack) -> f64, k: usize| {
+        let mut values: Vec<f64> = (rows.iter().filter(|r| r.len() == count))
+            .map(|r| of(&r[k]))
+            .collect();
+        values.sort_by(f64::total_cmp);
+        values[values.len() / 2]
+    };
+    let usual: Vec<(f64, f64)> = (0..count)
+        .map(|k| (middle(&|s| s.distance, k), middle(&Stack::height, k)))
+        .collect();
+    let is_usual = |row: &[Stack]| {
+        row.len() == count
+            && row.iter().zip(&usual).all(|(stack, &(distance, height))| {
+                (stack.distance - distance).abs() <= USUAL_PLACE.0.max(USUAL_PLACE.1 * distance)
+                    && stack.height() <= height * USUAL_HEIGHT
+                    && stack.height() >= height / USUAL_HEIGHT
+            })
+    };
+    let mut alike: Vec<Vec<Stack>> = (0..n)
+        .map(|k| {
+            // The rows go round: the nearest counts the way round too.
+            let apart = |j: &usize| ((j + n - k) % n).min((k + n - j) % n);
+            (0..n)
+                .filter(|&j| is_usual(&rows[j]))
+                .min_by_key(|j| (apart(j), *j))
+                .map_or_else(Vec::new, |j| rows[j].clone())
+        })
+        .collect();
+    // A wall's place changes little from one row to the next (where a row took another's walls,
+    // or the rows go round, it would jump): each row's walls stand within `WALL_TURN` of the row
+    // before, twice round so that the first row meets the last.
+    for k in 0..2 * n {
+        let before = alike[(k + n - 1) % n].first().map(|s| s.distance);
+        let (Some(before), Some(own)) = (before, alike[k % n].first().map(|s| s.distance)) else {
+            break;
+        };
+        let moved = own.clamp(before - WALL_TURN, before + WALL_TURN) - own;
+        for stack in &mut alike[k % n] {
+            stack.distance += moved;
+        }
+    }
+    // A wall's faces are lit as most faces of their picture are along the side: one under a
+    // lamp or in a tree's shade, replayed, would be a pattern of bright or dark faces.
+    let mut by_picture: BTreeMap<u8, Vec<Style>> = BTreeMap::new();
+    for tier in alike.iter().flatten().flat_map(|stack| &stack.tiers) {
+        by_picture
+            .entry(tier.style.texture)
+            .or_default()
+            .push(tier.style);
+    }
+    for styles in by_picture.values_mut() {
+        styles.sort_by_key(|style| style.light);
+    }
+    for tier in (alike.iter_mut().flatten()).flat_map(|stack| &mut stack.tiers) {
+        let styles = &by_picture[&tier.style.texture];
+        tier.style = styles[styles.len() / 2];
+    }
+    alike
+}
+
 /// The rows of a stage's clean stretch, in the order they are driven.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Strip {
     rows: Vec<Vec<Cell>>,
+    /// The walls beside each row, on the left and on the right (`walls`): none where the strip
+    /// has none measured or the side is open.
+    walls: [Vec<Vec<Stack>>; 2],
     /// Whether the pictures' surfaces tell the land from the road.
     land_tells: bool,
     /// Whether the rows go round with no seam (the row after the last is like the first).
@@ -136,21 +324,72 @@ impl Strip {
                 .collect();
             return format!("no strip of its own ground ({})", faults.join("; "));
         }
+        let walls = |side: usize| match self.walls[side].first() {
+            Some(first) if !first.is_empty() => {
+                let heights: Vec<String> = first
+                    .iter()
+                    .map(|s| format!("{:.1} m at {:.1} m", s.height(), s.distance))
+                    .collect();
+                heights.join(" and ")
+            }
+            _ => "none".to_string(),
+        };
         format!(
-            "its own ground in {} rows from {:.0} m in{}",
+            "its own ground in {} rows from {:.0} m in{}; its walls there, left {}, right {}",
             self.rows.len(),
             self.from_end,
             if self.seamless {
                 ", going round with no seam"
             } else {
                 ""
-            }
+            },
+            walls(0),
+            walls(1)
         )
     }
 
     /// Every style of the strip.
     pub fn styles_mut(&mut self) -> impl Iterator<Item = &mut Style> {
-        self.rows.iter_mut().flatten().map(|c| &mut c.style)
+        let walls = self
+            .walls
+            .iter_mut()
+            .flatten()
+            .flatten()
+            .flat_map(|stack| stack.tiers.iter_mut().map(|t| &mut t.style));
+        self.rows
+            .iter_mut()
+            .flatten()
+            .map(|c| &mut c.style)
+            .chain(walls)
+    }
+
+    /// The stage's walls beside row `row` (the rows go round) on a side, the nearest the route
+    /// first: none where the stage's side is open or no walls were measured.
+    pub fn walls(&self, row: usize, left: bool) -> &[Stack] {
+        let side = &self.walls[usize::from(!left)];
+        if side.is_empty() {
+            return &[];
+        }
+        &side[row % side.len()]
+    }
+
+    /// The most faces any of the strip's walls is stacked of.
+    pub fn most_tiers(&self) -> usize {
+        let stacks = self.walls.iter().flatten().flatten();
+        stacks.map(|s| s.tiers.len()).max().unwrap_or(0)
+    }
+
+    /// The farthest from the route any of the strip's walls nearest the road stands, in metres.
+    pub fn wall_reach(&self) -> f64 {
+        let nearest = self.walls.iter().flatten().filter_map(|row| row.first());
+        nearest.map(|s| s.distance).fold(0.0, f64::max)
+    }
+
+    /// The strip with the given walls beside its rows on the left and on the right, one list of
+    /// stacks per row.
+    pub fn with_walls(mut self, walls: [Vec<Vec<Stack>>; 2]) -> Self {
+        self.walls = walls;
+        self
     }
 
     fn row(&self, row: usize) -> &[Cell] {
@@ -198,21 +437,46 @@ impl Strip {
                     && (c.ground == Ground::Land || (!self.land_tells && c.ground != Ground::Edge))
             }
         };
-        let found = [row, row + 1, row + n - 1]
-            .into_iter()
-            .find_map(|r| match want {
-                Want::Any => Self::cell_in(self.row(r), left, wanted),
-                Want::Road | Want::Land => {
-                    let gap = |c: &Cell| (c.across.0 - left).max(left - c.across.1).max(0.0);
-                    let uncovered =
-                        |c: &Cell| (hi - lo) - (c.across.1.min(hi) - c.across.0.max(lo)).max(0.0);
-                    self.row(r).iter().filter(|c| wanted(c)).min_by(|a, b| {
-                        (uncovered(a), gap(a), a.across.1 - a.across.0)
-                            .partial_cmp(&(uncovered(b), gap(b), b.across.1 - b.across.0))
-                            .unwrap_or(std::cmp::Ordering::Equal)
-                    })
-                }
-            })?;
+        let in_row = |r: usize| match want {
+            Want::Any => Self::cell_in(self.row(r), left, wanted),
+            Want::Road | Want::Land => {
+                let gap = |c: &Cell| (c.across.0 - left).max(left - c.across.1).max(0.0);
+                let uncovered =
+                    |c: &Cell| (hi - lo) - (c.across.1.min(hi) - c.across.0.max(lo)).max(0.0);
+                self.row(r).iter().filter(|c| wanted(c)).min_by(|a, b| {
+                    (uncovered(a), gap(a), a.across.1 - a.across.0)
+                        .partial_cmp(&(uncovered(b), gap(b), b.across.1 - b.across.0))
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
+            }
+        };
+        let found = [row, row + 1, row + n - 1].into_iter().find_map(in_row)?;
+        // A look few rows have at this place is a one-off of the stage's: the row takes the
+        // commonest look there, from the nearest row that has it (the rows go round).
+        let look = |c: &Cell| (c.style.texture, c.style.template[SECOND_PICTURE]);
+        let there: Vec<(usize, &Cell)> = (0..n).filter_map(|r| Some((r, in_row(r)?))).collect();
+        let rows_with = |wanted: (u8, u8)| there.iter().filter(|(_, c)| look(c) == wanted).count();
+        let found = if (rows_with(look(found)) as f64) < there.len() as f64 * ONE_OFF_SHARE {
+            let commonest = there
+                .iter()
+                .map(|(_, c)| look(c))
+                // (The same picture with nothing odd laid over it, where rows enough have it.)
+                .max_by_key(|&l| {
+                    let rows = rows_with(l);
+                    let same_picture = l.0 == found.style.texture
+                        && rows as f64 >= there.len() as f64 * ONE_OFF_SHARE;
+                    (same_picture, rows, l)
+                })
+                .unwrap_or(look(found));
+            let apart = |r: usize| ((r + n - row % n) % n).min((row % n + n - r) % n);
+            there
+                .iter()
+                .filter(|(_, c)| look(c) == commonest)
+                .min_by_key(|(r, _)| (apart(*r), *r))
+                .map_or(found, |(_, c)| c)
+        } else {
+            found
+        };
         // Land much wider than the stage's face there is the open land's: a strip's picture
         // (a ditch's, a bank's) laid over a wide verge is not the stage's look.
         let covered = (found.across.1.min(hi) - found.across.0.max(lo)).max(0.0);
@@ -265,6 +529,8 @@ pub enum Want {
 /// turns along it.
 struct Judged {
     cells: Vec<Cell>,
+    /// The faces that stand beside the row.
+    standing: Vec<Standing>,
     /// The road's reach to the left and to the right of the route; none where the route's middle
     /// lies on no road face.
     road: Option<(f64, f64)>,
@@ -347,9 +613,17 @@ struct Rows {
     /// Half the usual width of the stage's road.
     usual: f64,
     land_tells: bool,
+    /// The pictures few rows have on or near the road (`RARE_PICTURE`).
+    rare: Vec<u8>,
 }
 
 impl Rows {
+    /// Whether a face lies on the road or within `RARE_REACH` of its usual edge.
+    fn near_road(usual: f64, c: &Cell) -> bool {
+        c.across.0.abs().min(c.across.1.abs()) <= usual + RARE_REACH
+            || c.across.0 * c.across.1 <= 0.0
+    }
+
     /// The rows of ground within `SEARCH` metres of `end`; none where the stage's surfaces are not
     /// known or the route lies on no road.
     fn judge(image: &CourseImage, chain: &[usize], end: End, surfaces: &Surfaces) -> Option<Self> {
@@ -381,6 +655,7 @@ impl Rows {
             })
         };
         let mut rows: BTreeMap<i64, Vec<Cell>> = BTreeMap::new();
+        let mut standing: BTreeMap<i64, Vec<Standing>> = BTreeMap::new();
         for face in image.faces.iter().filter(|f| is_geometry(f)) {
             let corners: [[i32; 3]; 4] = std::array::from_fn(|k| image.corner(face, k));
             let places = corners.map(plan);
@@ -404,6 +679,48 @@ impl Rows {
             // Land the car does not drive on counts where it lies flat and its picture has a
             // surface of the land's (a hedge's top lies flat too, and has none).
             let driven = is_ground(face);
+            let heights = corners.map(|c| f64::from(c[1]) / f64::from(UNIT));
+            let (lowest, highest) = heights
+                .iter()
+                .fold((f64::MAX, f64::MIN), |(l, h), &v| (l.min(v), h.max(v)));
+            let span = along.iter().fold(f64::MIN, |m, &a| m.max(a))
+                - along.iter().fold(f64::MAX, |m, &a| m.min(a));
+            let one_side = lefts.iter().all(|&l| l > 0.0) || lefts.iter().all(|&l| l < 0.0);
+            if !driven
+                && one_side
+                && steepness(&corners) < STANDING
+                && highest - lowest > STANDING_LEAST.0
+                && span >= STANDING_LEAST.1
+                && let Some(pattern) = corner_pattern(along, heights)
+            {
+                // The foot: the two lowest corners.
+                let mut by_height: [usize; 4] = [0, 1, 2, 3];
+                by_height.sort_by(|&a, &b| heights[a].total_cmp(&heights[b]));
+                let foot = [lefts[by_height[0]].abs(), lefts[by_height[1]].abs()];
+                let distance = (foot[0] + foot[1]) / 2.0;
+                if distance <= WALL_REACH && (foot[0] - foot[1]).abs() <= span * ALONG_ROAD {
+                    let at = cum[i] + along_of(centre);
+                    standing
+                        .entry((at / ROW).floor() as i64)
+                        .or_default()
+                        .push(Standing {
+                            left: lefts[0] > 0.0,
+                            distance,
+                            lowest,
+                            highest,
+                            style: Style {
+                                kind: face[0],
+                                texture: face[1],
+                                switches: switches(face),
+                                light: (face[0x14..0x18].iter().map(|&b| u32::from(b)).sum::<u32>()
+                                    / 4) as u8,
+                                template: *face,
+                                pattern,
+                            },
+                        });
+                }
+                continue;
+            }
             let scenery = || {
                 steepness(&corners) > LYING
                     && surfaces
@@ -452,6 +769,7 @@ impl Rows {
                 let (a, b) = (tangent(from), tangent(to));
                 let (sine, cosine) = (a.0 * b.1 - a.1 * b.0, a.0 * b.0 + a.1 * b.1);
                 let judged = Judged {
+                    standing: standing.remove(&n).unwrap_or_default(),
                     road: road_reach(&cells),
                     bend: if cosine > 0.0 { sine.abs() } else { SHARP },
                     from_end: from_end(from).min(from_end(to)),
@@ -482,10 +800,28 @@ impl Rows {
             .collect();
         let road_beside = beside.iter().filter(|c| c.ground == Ground::Road).count();
         let land_tells = (road_beside as f64) < beside.len() as f64 * LAND_TELLS_SHARE;
+        let mut held: BTreeMap<u8, usize> = BTreeMap::new();
+        for (_, j) in &judged {
+            let mut pictures: Vec<u8> = (j.cells.iter())
+                .filter(|c| Self::near_road(usual, c))
+                .map(|c| c.style.texture)
+                .collect();
+            pictures.sort_unstable();
+            pictures.dedup();
+            for picture in pictures {
+                *held.entry(picture).or_default() += 1;
+            }
+        }
+        let rare = held
+            .into_iter()
+            .filter(|&(_, rows)| (rows as f64) < judged.len() as f64 * RARE_SHARE)
+            .map(|(picture, _)| picture)
+            .collect();
         Some(Self {
             judged,
             usual,
             land_tells,
+            rare,
         })
     }
 
@@ -514,6 +850,10 @@ impl Rows {
             Some("a road surface beside the road")
         } else if reach(1.0) < left + LEAST_GROUND || reach(-1.0) < right + LEAST_GROUND {
             Some(NO_GROUND)
+        } else if (j.cells.iter())
+            .any(|c| Self::near_road(usual, c) && self.rare.contains(&c.style.texture))
+        {
+            Some(RARE_PICTURE)
         } else {
             None
         }
@@ -531,10 +871,14 @@ impl Rows {
         let (judged, land_tells) = (&self.judged, self.land_tells);
         // A stage walled in at its road's edges all along has no row with land beside the road:
         // its rows then give the road alone.
-        let walled_in = !judged.iter().any(|(_, j)| self.fault(j).is_none());
-        let clean = |j: &Judged, most_bend: f64| {
+        let passes = |fault: Option<&str>| fault.is_none() || fault == Some(RARE_PICTURE);
+        let walled_in = !judged.iter().any(|(_, j)| passes(self.fault(j)));
+        let clean = |j: &Judged, (most_bend, rare): (f64, bool)| {
             let fault = self.fault(j);
-            (fault.is_none() || (walled_in && fault == Some(NO_GROUND))) && j.bend <= most_bend
+            (fault.is_none()
+                || (rare && fault == Some(RARE_PICTURE))
+                || (walled_in && fault == Some(NO_GROUND)))
+                && j.bend <= most_bend
         };
         let mut faults: BTreeMap<&'static str, usize> = BTreeMap::new();
         for (_, j) in judged {
@@ -544,8 +888,12 @@ impl Rows {
         }
         // The runs of clean rows that follow one another, the nearest the end first; with the least
         // bend that gives a run long enough.
-        for (try_n, &most_bend) in BENDS.iter().enumerate() {
-            let least = if try_n + 1 == BENDS.len() {
+        // First with no row of a rare picture, then with them.
+        let tries = [false, true]
+            .into_iter()
+            .flat_map(|rare| BENDS.iter().map(move |&bend| (bend, rare)));
+        for most_bend in tries {
+            let least = if most_bend == (f64::MAX, true) {
                 1
             } else {
                 LEAST_ROWS
@@ -588,8 +936,16 @@ impl Rows {
                 Some((a, b)) => (&part[a..b], true),
                 None => (part, false),
             };
+            let walls = [true, false].map(|left| {
+                walls_alike(
+                    kept.iter()
+                        .map(|(_, j)| stacks(&j.standing, left))
+                        .collect(),
+                )
+            });
             return Strip {
                 rows: kept.iter().map(|(_, j)| j.cells.clone()).collect(),
+                walls,
                 land_tells,
                 seamless,
                 faults,
@@ -653,6 +1009,51 @@ mod tests {
                 assert_eq!(at(1.0, Want::Land), Some(5));
                 assert_eq!(at(-1.0, Want::Land), Some(5));
             }
+        }
+    }
+
+    #[test]
+    fn a_look_few_rows_have_at_a_place_is_not_replayed_and_a_cycle_is() {
+        let cell = |across, ground, texture, over: u8| {
+            let mut template = [0; FACE];
+            template[SECOND_PICTURE] = over;
+            Cell {
+                across,
+                ground,
+                driven: true,
+                style: Style {
+                    kind: 0,
+                    texture,
+                    switches: 0,
+                    light: 0x80,
+                    template,
+                    pattern: 0,
+                },
+            }
+        };
+        // Twelve rows: the road in two pictures in turn, with a puddle laid over it in one row;
+        // the verge in one picture, another in one row.
+        let rows = (0..12u8)
+            .map(|r| {
+                vec![
+                    cell((4.0, 8.0), Ground::Land, if r == 7 { 6 } else { 5 }, 0),
+                    cell(
+                        (-4.0, 4.0),
+                        Ground::Road,
+                        3 + r % 2,
+                        if r == 2 { 20 } else { 0 },
+                    ),
+                ]
+            })
+            .collect();
+        let strip = Strip::of_rows(rows);
+        for row in 0..12 {
+            let road = strip.style_at(row, 0.0, Want::Road).unwrap();
+            // The row with the puddle takes its picture with no puddle, from the nearest row.
+            assert_eq!(road.texture, 3 + row as u8 % 2, "row {row}");
+            assert_eq!(road.template[SECOND_PICTURE], 0, "row {row}");
+            let verge = strip.style_at(row, 6.0, Want::Land).unwrap();
+            assert_eq!(verge.texture, 5, "row {row}");
         }
     }
 
@@ -723,6 +1124,111 @@ mod tests {
         // (The route's last point ends the last row but one.)
         let wider = strip.faults["the road wider or narrower than usual"];
         assert!((29..=30).contains(&wider), "{wider}");
+    }
+
+    fn standing(distance: f64, lowest: f64, highest: f64, texture: u8) -> Standing {
+        let style = Strip::default()
+            .open_land(true)
+            .unwrap_or_else(|| measure_lined().style_at(0, 0.0, Want::Road).unwrap());
+        Standing {
+            left: true,
+            distance,
+            lowest,
+            highest,
+            style: Style { texture, ..style },
+        }
+    }
+
+    fn measure_lined() -> Strip {
+        let image = lined(150);
+        measure(&image, &image.chain().unwrap(), End::Finish, &surfaces())
+    }
+
+    #[test]
+    fn a_lined_roads_walls_are_copied_beside_every_row() {
+        // The wall stands on one side of the lined road; the other is open.
+        let strip = measure_lined();
+        let walled = !strip.walls(0, true).is_empty();
+        for row in 0..2 * strip.len() {
+            let walls = strip.walls(row, walled);
+            assert_eq!(walls.len(), 1, "row {row}");
+            assert_eq!(walls[0].tiers.len(), 1);
+            assert_eq!(walls[0].tiers[0].style.texture, 7);
+            assert!(
+                (walls[0].height() - 2.0).abs() < 1e-6,
+                "{}",
+                walls[0].height()
+            );
+            assert!(
+                (walls[0].distance - 8.0).abs() < 1e-6,
+                "{}",
+                walls[0].distance
+            );
+            assert!(strip.walls(row, !walled).is_empty());
+        }
+        assert_eq!(strip.most_tiers(), 1);
+    }
+
+    #[test]
+    fn faces_one_over_another_are_one_wall_and_a_wall_behind_is_the_next() {
+        let faces = [
+            // A hedge with its cap, the same hedge drawn again in the first's height, a fence
+            // 5 m behind them, and something floating well above the hedge.
+            standing(6.0, 0.0, 2.0, 10),
+            standing(6.2, 2.0, 2.5, 11),
+            standing(6.1, 0.5, 2.2, 12),
+            standing(6.0, 6.0, 7.0, 13),
+            standing(11.0, 0.0, 1.5, 14),
+        ];
+        let found = stacks(&faces, true);
+        let textures = |s: &Stack| s.tiers.iter().map(|t| t.style.texture).collect::<Vec<_>>();
+        assert_eq!(found.len(), 2);
+        assert_eq!(textures(&found[0]), [10, 11]);
+        assert!((found[0].height() - 2.5).abs() < 1e-9);
+        assert!((found[0].distance - 6.0).abs() < 1e-9);
+        assert_eq!(textures(&found[1]), [14]);
+        assert!(stacks(&faces, false).is_empty());
+    }
+
+    #[test]
+    fn a_row_with_other_walls_than_most_takes_the_nearest_rows() {
+        let wall = |texture: u8| stacks(&[standing(6.0, 0.0, 2.0, texture)], true);
+        // A gate in the third row; the walls go round.
+        let rows = vec![wall(1), wall(2), Vec::new(), wall(4), wall(5)];
+        let alike = walls_alike(rows);
+        let textures: Vec<u8> = alike.iter().map(|r| r[0].tiers[0].style.texture).collect();
+        assert_eq!(textures, [1, 2, 2, 4, 5]);
+        // A row whose wall stands far from where most do, or far taller, takes its neighbour's.
+        let at = |distance: f64, height: f64, texture: u8| {
+            stacks(&[standing(distance, 0.0, height, texture)], true)
+        };
+        let rows = vec![
+            at(6.0, 2.0, 1),
+            at(20.0, 2.0, 2),
+            at(8.9, 2.2, 3),
+            at(6.0, 9.0, 4),
+        ];
+        let alike = walls_alike(rows);
+        let textures: Vec<u8> = alike.iter().map(|r| r[0].tiers[0].style.texture).collect();
+        assert_eq!(textures, [1, 1, 3, 1]);
+        // And its place changes by no more than a wall turns in a row.
+        let distances: Vec<f64> = alike.iter().map(|r| r[0].distance).collect();
+        for k in 0..4 {
+            let step = (distances[k] - distances[(k + 3) % 4]).abs();
+            assert!(step <= WALL_TURN + 1e-9, "{distances:?}");
+        }
+        // The faces of a picture are all lit as most of them are.
+        let lit = |light: u8| {
+            let mut face = standing(6.0, 0.0, 2.0, 1);
+            face.style.light = light;
+            stacks(&[face], true)
+        };
+        let alike = walls_alike(vec![lit(10), lit(200), lit(12)]);
+        let lights: Vec<u8> = alike.iter().map(|r| r[0].tiers[0].style.light).collect();
+        assert_eq!(lights, [12, 12, 12]);
+        // A side open in most rows is open.
+        let open = walls_alike(vec![Vec::new(), wall(1), Vec::new()]);
+        assert!(open.iter().all(Vec::is_empty));
     }
 
     #[test]
