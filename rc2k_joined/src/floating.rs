@@ -1,8 +1,8 @@
-//! Walls that stand over nothing. A stage's walls and fences stay up to `CUT_FROM` metres beyond
-//! the end of its route, where the road's own walls meet them, and its land there is taken away
-//! for the road's land to lie over. Where the road turns away from the end's line, its land does
-//! not reach the stage's walls that stay: they hang in the air over a hole. Those walls are taken
-//! away.
+//! Walls that stand over nothing. A stage's walls and fences end at the joined end of its route
+//! (a face the cut could not shorten there stays whole and reaches beyond it), where the road's
+//! own walls meet them, and its land beyond is taken away for the road's land to lie over. Where
+//! the road turns away from the end's line, its land does not reach a wall of the stage that
+//! stays beyond it: it hangs in the air over a hole. Those walls are taken away.
 
 use super::course::{CourseImage, Origin, UNIT, is_geometry};
 use super::land::Land;

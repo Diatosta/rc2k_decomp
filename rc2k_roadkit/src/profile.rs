@@ -7,7 +7,6 @@
 
 use super::BuildError;
 use super::course::{CourseImage, FACE, UNIT, dword, is_geometry, is_ground, is_object, switches};
-use super::cut::CUT_FROM;
 use super::land::{LAND_FACE, Land, land_spread};
 use super::maths;
 use super::roadside::{self, Roadside, Seen};
@@ -2319,6 +2318,9 @@ const STACK_GAP: f64 = 1.5;
 /// a wall that wanders is measured where the road meets it.
 const NEAR_END: f64 = 12.0;
 
+/// A wall face that reaches this far or more beyond the end is none the cut left there.
+const KEPT_WITHIN: f64 = 12.0;
+
 /// The barrier beside a join's land: the wall faces that stand nearest to the route, their height
 /// from the lowest foot up as far as they stand on one another (a roof or a wire high above is no
 /// part of the wall), and the style of the faces at the foot. None where no few faces stand
@@ -2337,10 +2339,11 @@ fn barrier(pieces: &[Piece]) -> Option<Barrier> {
                 .collect::<Vec<_>>()
         })
         .find(|group| group.len() >= BARRIER_FACES)?;
-    // The faces the cut leaves standing beyond the end (the ones that stay whole within `CUT_FROM`).
+    // The faces the cut leaves standing beyond the end (the cut ends every face at the end that
+    // it can; one it could not shorten stays whole).
     let kept = group
         .iter()
-        .filter(|p| p.behind < CUT_FROM)
+        .filter(|p| p.behind < KEPT_WITHIN)
         .map(|p| p.behind)
         .fold(0.0, f64::max);
     let short = (group.iter())

@@ -39,7 +39,6 @@ pub mod stage_move;
 pub mod stage_names;
 
 pub(crate) use rc2k_roadkit::RoadPoint;
-pub(crate) use rc2k_roadkit::cut::CUT_FROM;
 pub(crate) use rc2k_roadkit::maths;
 pub use rc2k_roadkit::{
     BuildError, bow_tie, camera, course, cut, foot, inspect, land, map_raster, portable, profile,
@@ -533,24 +532,15 @@ fn clear_for_roads(
     // The roads' lines beyond the overlap, with the ground half width at each point.
     let mut in_road: Vec<(usize, Vec<RoadPoint>)> = Vec::new();
     // The joined ends of the stages: the route's end and a point a few checkpoints in.
-    let mut clips: Vec<(usize, profile::RoutePoint, profile::RoutePoint, cut::Behind)> = Vec::new();
+    let mut clips: Vec<(usize, profile::RoutePoint, profile::RoutePoint)> = Vec::new();
     for i in 0..images.len() {
         let flagged: Vec<usize> = (0..chains[i].len())
             .filter(|&k| images[i].faces[chains[i][k]][0x26] == 2)
             .collect();
         let route = profile::route(&images[i], &chains[i]);
-        let places = |range: std::ops::Range<usize>| -> Vec<(f64, f64)> {
-            route[range].iter().map(|p| p.place).collect()
-        };
-        // Before its start line and after its finish line: what the road drives through.
+        // What the road drives through where it overlaps the stage (the stage's own route
+        // outside its lines was taken out with what stood along it).
         let mut cleared: Vec<(usize, Vec<(f64, f64)>)> = Vec::new();
-        if i > 0 {
-            cleared.push((i, places(0..flagged.first().copied().unwrap_or(0))));
-        }
-        if i + 1 < images.len() {
-            let last = flagged.last().map_or(chains[i].len(), |&k| k + 1);
-            cleared.push((i, places(last..chains[i].len())));
-        }
         // The road's ends, as far as it overlaps the stage.
         if i > 0 {
             let line = road_line(&images[i - 1], &chains[i - 1], &images[i], &chains[i])?;
@@ -586,23 +576,11 @@ fn clear_for_roads(
             let before = profile::route(&images[i - 1], &chains[i - 1]);
             let (end, behind) = (&before[before.len() - 1], &before[before.len() - 9]);
             let to = cut::reach(&images[i - 1], &before, end, behind);
-            // The ground behind a barrier stays as far as the barrier's own faces do. Looking
-            // away from the route, the finish's left is the route's, the start's is its right.
-            let barrier = |profile: &Profile, flip: bool| {
-                let sides = &profile.meeting.sides;
-                let distance = |k: usize| sides[k].wall.map(|b| b.distance);
-                cut::Behind(if flip {
-                    [distance(1), distance(0)]
-                } else {
-                    [distance(0), distance(1)]
-                })
-            };
-            let held = [barrier(&measured[0], false), barrier(&measured[1], true)];
-            cut::beyond(&images[i - 1], end, behind, to, held[0], &mut gone[i - 1]);
-            clips.push((i - 1, *end, *behind, held[0]));
+            cut::beyond(&images[i - 1], end, behind, to, &mut gone[i - 1]);
+            clips.push((i - 1, *end, *behind));
             let to = cut::reach(&images[i], &route, &route[0], &route[8]);
-            cut::beyond(&images[i], &route[0], &route[8], to, held[1], &mut gone[i]);
-            clips.push((i, route[0], route[8], held[1]));
+            cut::beyond(&images[i], &route[0], &route[8], to, &mut gone[i]);
+            clips.push((i, route[0], route[8]));
         }
         // What closes the route where a road joins: the fences and gates across it.
         if let (Some(&first), Some(&last)) = (flagged.first(), flagged.last()) {
@@ -649,8 +627,8 @@ fn clear_for_roads(
         }
     }
     // What the cut leaves across a joined end is shortened to it.
-    for (stage, end, inward, behind) in &clips {
-        cut::clip_across(&mut images[*stage], end, inward, *behind);
+    for (stage, end, inward) in &clips {
+        cut::clip_across(&mut images[*stage], end, inward);
         // What the stage's walls have no ground behind where its walls close in at the end.
         cut::backfill(&mut images[*stage], end, inward);
         // What its walls hang above the ground at the gate get a skirt down to it.
@@ -661,7 +639,7 @@ fn clear_for_roads(
     // The walls that stay beyond the ends (their stage's number and face), for `floating`: the
     // ones the roads' land does not reach are taken once the roads are laid.
     let mut beyond = std::collections::HashSet::new();
-    for (stage, end, inward, _) in &clips {
+    for (stage, end, inward) in &clips {
         for n in cut::standing_beyond(&images[*stage], end, inward) {
             if let Some(origin) = images[*stage].origin.get(n).copied().flatten() {
                 beyond.insert((origin.stage, origin.face));
@@ -711,6 +689,25 @@ fn append(into: &mut CourseImage, stage: &CourseImage, chain: &[usize]) -> Vec<u
         into.faces.push(f);
     }
     chain.iter().map(|&c| c + nf as usize).collect()
+}
+
+/// The checkpoints of a stage's route that a joined course keeps: from its start line where a
+/// road leads to it (`joined_start`), to its finish line where one leads on (`joined_finish`);
+/// the first and the last of its timed lines. A stage with fewer than two timed lines is kept
+/// whole.
+fn timed_part(
+    image: &CourseImage,
+    chain: &[usize],
+    joined_start: bool,
+    joined_finish: bool,
+) -> std::ops::Range<usize> {
+    let mut timed = (0..chain.len()).filter(|&k| image.faces[chain[k]][0x26] == course::TIMED_LINE);
+    let (Some(first), Some(last)) = (timed.next(), timed.next_back()) else {
+        return 0..chain.len();
+    };
+    let from = if joined_start { first } else { 0 };
+    let to = if joined_finish { last + 1 } else { chain.len() };
+    from..to
 }
 
 /// Clears the marks (check byte 1) of the route's checkpoints but the first and the last: the
@@ -860,6 +857,26 @@ pub fn build_course(
                 .map_err(|e| BuildError::new(format!("stage {number}: {e}")))
         })
         .collect::<Result<Vec<_>, _>>()?;
+    // A stage is what lies between its start line and its finish line: where a road joins it,
+    // its route begins or ends at that line, and what it has beyond is the road's to make.
+    let mut chains = chains;
+    for (i, (image, chain)) in images.iter_mut().zip(&mut chains).enumerate() {
+        let (joined_start, joined_finish) = (i > 0, i + 1 < files.len());
+        let kept = timed_part(image, chain, joined_start, joined_finish);
+        if kept == (0..chain.len()) {
+            continue;
+        }
+        // What stands along the route left out (its lead-in, its run-out) goes with it.
+        let left_out = image.cut_route(chain, kept);
+        let standing: std::collections::HashSet<usize> =
+            profile::objects_near(image, &left_out, ROUTE_CLEAR)
+                .into_iter()
+                .collect();
+        image.retain_faces(|n, _| !standing.contains(&n));
+        *chain = image
+            .chain()
+            .map_err(|e| BuildError::new(format!("stage {}: {e}", numbers[i])))?;
+    }
     let shapes = images
         .iter()
         .zip(&chains)
@@ -895,7 +912,6 @@ pub fn build_course(
     // The road runs through each later stage's lead-in and the earlier stage's run-out, and
     // arrives at the start of the next stage through the ground behind it: what the stages have
     // there is taken away.
-    let mut chains = chains;
     let bulky = plan.slots_of(roadside::is_bulky_kind);
     let by_hand = joins::plan(
         joins,
@@ -980,10 +996,13 @@ pub fn build_course(
             before_chain.len() - 9,
             before_chain.len() - 1,
         );
-        // The next stage's route starts one chain; its start mark is cleared.
+        // The next stage's route goes on the one chain: a start mark of its own (a stage kept
+        // whole) is cleared.
         let mut next = images[i].clone();
         let start = chains[i][0];
-        next.faces[start][0x26] = 0;
+        if next.faces[start][0x26] == course::START_MARK {
+            next.faces[start][0x26] = 0;
+        }
         let stage_start = combined.faces.len();
         let next_chain = append(&mut combined, &next, &chains[i]);
         owners.push(entries::Owner {
@@ -1722,7 +1741,8 @@ pub(crate) mod tests {
         assert_eq!(report.roads.len(), 2);
         // The route: the stages' own checkpoints and the roads'.
         let road_checkpoints: usize = report.roads.iter().map(|r| r.checkpoints).sum();
-        assert_eq!(report.checkpoints, 3 * 300 + road_checkpoints);
+        // (the two later stages begin at their start lines, two checkpoints in)
+        assert_eq!(report.checkpoints, 3 * 300 - 2 * 2 + road_checkpoints);
         // Reading the file back gives one chain of that length.
         let image = CourseImage::parse(&built.course.file()).unwrap();
         let chain = image.chain().unwrap();
