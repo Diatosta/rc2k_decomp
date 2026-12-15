@@ -218,6 +218,37 @@ fn main() {
             }
             continue;
         }
+        if let Ok(list) = std::env::var("WHO") {
+            // WHO="n n ...": each face by its number: where it is from, what it is, its
+            // pictures (the game's numbers), switches, lights and corners.
+            let number = |entry: u16| built.textures.get(entry as usize).map_or(0, |t| t.number);
+            for n in list.split(' ').filter_map(|n| n.parse::<usize>().ok()) {
+                let Some(info) = inspect::describe(&image, &image.origin, n) else {
+                    println!("WHO {n} not a face");
+                    continue;
+                };
+                let f = &image.faces[n];
+                println!(
+                    "WHO {n} {} {:?} kind {:02x} pic {} over {} sw {:04x} light {:?}/{:?} flat {:.2} {} corners {:.1?}",
+                    info.origin
+                        .map_or("made".to_owned(), |o| format!("stage{}", o.stage)),
+                    info.class,
+                    f[0],
+                    number(rc2k_joined::course::texture_of(f)),
+                    number(rc2k_joined::course::second_texture_of(f)),
+                    rc2k_joined::course::switches(f),
+                    &f[0x14..0x18],
+                    &f[0x28..0x2C],
+                    info.flatness.unwrap_or(-1.0),
+                    f[0x20..0x30]
+                        .iter()
+                        .map(|b| format!("{b:02x}"))
+                        .collect::<String>(),
+                    info.corners,
+                );
+            }
+            continue;
+        }
         if let Ok(spec) = std::env::var("FACES") {
             faces(&built, &image, &frame, &target, &spec);
             continue;
@@ -313,10 +344,10 @@ fn main() {
                 let near = inspect::faces_near(&image, (x, z), 30.0);
                 inspect::ground_below(&image, &near, [x, 1.0e6, z], None)
             };
-            let yaw = dx.atan2(dz).to_degrees();
             for (view, back, up, pitch) in [("drive", 20.0, 1.3, -4.0), ("high", 38.0, 10.0, -15.0)]
             {
-                let (cx, cz) = (x - dx * back, z - dz * back);
+                let (cx, cz) = camera_place(&frame, join, at, back, (x, z), (dx, dz));
+                let yaw = (x - cx).atan2(z - cz).to_degrees();
                 let y = ground(cx, cz).or(ground(x, z)).unwrap_or(0.0) + up;
                 println!(
                     "CAM {target} {}_{view} {cx:.1} {y:.1} {cz:.1} {yaw:.1} {pitch:.1}",
@@ -341,11 +372,11 @@ fn main() {
                     ground(x, z).unwrap_or(0.0),
                 );
                 // The views of the place: a driver's, and one from above and behind.
-                let yaw = dx.atan2(dz).to_degrees();
                 for (view, back, up, pitch) in
                     [("drive", 20.0, 1.3, -4.0), ("high", 38.0, 10.0, -15.0)]
                 {
-                    let (cx, cz) = (x - dx * back, z - dz * back);
+                    let (cx, cz) = camera_place(&frame, join, at, back, (x, z), (dx, dz));
+                    let yaw = (x - cx).atan2(z - cz).to_degrees();
                     let y = ground(cx, cz).or(ground(x, z)).unwrap_or(0.0) + up;
                     println!(
                         "CAM {target} j{join}_{}_{}_{end}_{view} {cx:.1} {y:.1} {cz:.1} {yaw:.1} {pitch:.1}",
@@ -354,6 +385,23 @@ fn main() {
                 }
             }
         }
+    }
+}
+
+/// Where a view's camera stands: on the route `back` metres before the place it looks at (on
+/// the road round a bend, not beside it in a bank or a fence), or straight behind the place
+/// where the route does not reach that far back.
+fn camera_place(
+    frame: &rc2k_joined::join_frame::RouteFrame,
+    join: usize,
+    at: f64,
+    back: f64,
+    place: (f64, f64),
+    heading: (f64, f64),
+) -> (f64, f64) {
+    match frame.point_at(join, at - back) {
+        Some((behind, _, _)) => behind,
+        None => (place.0 - heading.0 * back, place.1 - heading.1 * back),
     }
 }
 
@@ -393,10 +441,39 @@ fn faces(
                 ys.clone().fold(f64::MAX, f64::min),
                 ys.fold(f64::MIN, f64::max),
             );
+            if std::env::var_os("CORNERS").is_some() {
+                // CORNERS: each face's corners instead, as metres along the join, left of the
+                // route and up (a plan's drawing reads these).
+                let local: Vec<String> = (info.corners.iter())
+                    .map(|c| {
+                        let (rx, rz) = (c[0] - x, c[2] - z);
+                        format!(
+                            "{:.2},{:.2},{:.2}",
+                            at + rx * dx + rz * dz,
+                            rx * lx + rz * lz,
+                            c[1]
+                        )
+                    })
+                    .collect();
+                lines.push((
+                    at + along,
+                    format!(
+                        "PLAN {index} {} {:?} {} {} {}",
+                        info.origin
+                            .map_or("made".to_owned(), |o| format!("stage{}", o.stage)),
+                        info.class,
+                        number(texture_of(f)),
+                        info.flatness.unwrap_or(-1.0),
+                        local.join(" ")
+                    ),
+                ));
+                continue;
+            }
             lines.push((
                 at + along,
                 format!(
-                    "FACE {target} j{join} {:7.1} {left:6.1} y {low:.1}..{high:.1} {:?} kind {:02x} pic {}({}) over {}({}) sw {:04x} light {:?}/{:?} flat {:.2} {}",
+                    "FACE {target} j{join} #{index} {} {:7.1} {left:6.1} y {low:.1}..{high:.1} {:?} kind {:02x} pic {}({}) over {}({}) sw {:04x} light {:?}/{:?} flat {:.2} {}",
+                    info.origin.map_or("made".to_owned(), |o| format!("stage{}", o.stage)),
                     at + along,
                     info.class,
                     f[0],

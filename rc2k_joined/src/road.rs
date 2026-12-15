@@ -3350,6 +3350,9 @@ const SINK_MOST: f64 = 48.0;
 /// How far behind the other stage's wall a handed-over wall stands, in metres (closer than a
 /// second wall stands behind its first, `BACK_MEET`).
 const HAND_OVER_BEHIND: f64 = 0.3;
+/// How far across, in metres, a copied wall that would rise out of the ground at a join may
+/// stand from what the stage has standing there to begin on its end instead (`Terrain::risen`).
+const JOINED_MOST: f64 = 24.0;
 /// A copied wall rises out of the ground at a join where it is this many metres taller than
 /// the stage's own wall of its kind there: a lower step is not seen as one.
 const RISE_STEP: f64 = 1.0;
@@ -3382,6 +3385,10 @@ struct Sunk {
     /// stage's line has nothing to go on from there), and sink only beyond `from`. None: the
     /// walls sink on both sides of `from`.
     carried_from: Option<f64>,
+    /// Where the side's wall begins at the join on the end of what the stage has standing
+    /// there (`risen`): that thing's metres from the road. The wall's first row runs from
+    /// there out to the wall's own place.
+    joined: Option<f64>,
 }
 
 impl Sunk {
@@ -3430,6 +3437,7 @@ impl Terrain<'_> {
                     behind: HAND_OVER_BEHIND,
                     own: None,
                     carried_from: None,
+                    joined: None,
                 });
             }
         }
@@ -3531,6 +3539,39 @@ impl Terrain<'_> {
             } else {
                 risen.end.saturating_sub(long).max(risen.start)..risen.end
             };
+            // A wall that comes up out of the ground beside the end of a fence or a wall of
+            // the stage's lets a car through between the two. Where the stage has something
+            // standing beside its last row within `JOINED_MOST` of the side's wall, the wall
+            // begins on its end at its full height instead, and runs out to its own place
+            // over its first row: the stage's tall wall going on (the nearest of them), else
+            // a wood's corner at the end of the stage's fence.
+            let joined = (self.walls(nearest, left).first())
+                .filter(|_| deep[0] > 0.0 && kept <= 0.0)
+                .and_then(|stack| {
+                    let standing: Vec<(f64, f64)> = (end.strip.end_walls(left).iter())
+                        .map(|s| (s.distance, s.height()))
+                        .chain(
+                            stage_barrier(end, left)
+                                .filter(|b| b.short <= WALL_MEETS)
+                                .map(|b| (b.distance, b.height)),
+                        )
+                        .filter(|(d, _)| (d - stack.distance).abs() <= JOINED_MOST)
+                        .collect();
+                    let nearest_of = |tall: bool| {
+                        (standing.iter())
+                            .filter(|(_, height)| (*height > FENCE_HEIGHT) == tall)
+                            .map(|(d, _)| *d)
+                            .min_by(|a, b| {
+                                (a - stack.distance)
+                                    .abs()
+                                    .total_cmp(&(b - stack.distance).abs())
+                            })
+                    };
+                    nearest_of(true).or_else(|| nearest_of(false))
+                });
+            if joined.is_some() {
+                deep[0] = 0.0;
+            }
             out.push(Sunk {
                 left,
                 first,
@@ -3542,6 +3583,7 @@ impl Terrain<'_> {
                 behind: 0.0,
                 own: None,
                 carried_from: None,
+                joined,
             });
         }
         out
@@ -3643,6 +3685,7 @@ impl Terrain<'_> {
                 behind: 0.0,
                 own: Some(own),
                 carried_from: Some(if first { 0.0 } else { self.total }),
+                joined: None,
             });
         }
         out
@@ -3726,6 +3769,11 @@ fn lay_sunk_walls(
         // A stage's own wall stands on the road's land as far out as it stood at the join.
         if let Some(own) = &sunk.own {
             let across = sign * own.get(k)?.distance;
+            return Some((across, land_up(&sections[line], across)));
+        }
+        // A wall that begins on the end of what the stage has standing at the join.
+        if let (0, Some(distance)) = (k, sunk.joined.filter(|_| line == sunk.line)) {
+            let across = sign * distance;
             return Some((across, land_up(&sections[line], across)));
         }
         if let Some(at) = feet(line)[k] {

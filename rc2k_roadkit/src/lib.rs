@@ -2,7 +2,7 @@
 //! shared by the connected rally's builder (`rc2k_joined`) and any other road builder. It reads a
 //! stage's course file (`course`, `inspect`), measures its ground (`land`, `cut`), reads the stage's
 //! road looks into a `profile` (cross-sections, barriers, `sides`, `roadside`), and finishes what a
-//! builder made (`stitch`, `foot`, `shade`, `wall_ends`, `bow_tie`), with the cameras (`camera`) and
+//! builder made (`stitch`, `seam`, `foot`, `shade`, `wall_ends`, `bow_tie`), with the cameras (`camera`) and
 //! the stage's map picture (`stage_map`, `map_raster`, `resample`). It reads and writes no file and
 //! calls nothing of the game.
 
@@ -21,6 +21,7 @@ pub mod portable;
 pub mod profile;
 pub mod resample;
 pub mod roadside;
+pub mod seam;
 pub mod shade;
 pub mod sides;
 pub mod stage_map;
