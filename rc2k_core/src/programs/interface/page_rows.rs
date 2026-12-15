@@ -803,21 +803,22 @@ pub fn screen_after(screen: usize, screens: usize, on: bool) -> usize {
     }
 }
 
-/// The numbers of the first and last body row (the rows after the header, counted from 1) the
-/// screen shows, for the page selector's caption; `None` when the screen shows none.
-pub fn screen_range(screen: usize, rows: usize, header: usize) -> Option<(usize, usize)> {
-    let header = header.min(rows);
-    let shown = crate::menu::places::page_rows(
-        screen,
-        rows - header,
-        ROWS_PER_SCREEN.saturating_sub(header),
-    );
-    (!shown.is_empty()).then(|| (shown.start + 1, shown.end))
-}
-
-/// The page selector's caption for rows `first` to `last`.
-pub fn range_caption(first: usize, last: usize) -> String {
-    format!("{first}-{last}")
+/// The page selector's caption for the screen `screen` of `rows` rows with `header` on every
+/// screen: the name of the screen when its first body row is a heading (the page's own name for
+/// that part), else "Page 2 of 3". `None` when the page has one screen or the screen is not one.
+pub fn screen_caption(screen: usize, rows: &[Row], header: usize) -> Option<String> {
+    let count = screens(rows.len(), header);
+    if count < 2 || screen >= count {
+        return None;
+    }
+    let first = screen_rows(screen, rows.len(), header)
+        .into_iter()
+        .find(|&at| at >= header.min(rows.len()))
+        .and_then(|at| rows.get(at));
+    Some(match first {
+        Some(row) if row.look == Look::Heading && !row.left.is_empty() => row.left.clone(),
+        _ => format!("Page {} of {count}", screen + 1),
+    })
 }
 
 /// The pictures the rows of a page show, each source once (a carousel's items included): what a
@@ -1275,15 +1276,22 @@ mod tests {
     }
 
     #[test]
-    fn the_selector_names_the_rows_a_screen_shows() {
-        let per = ROWS_PER_SCREEN;
-        assert_eq!(screen_range(0, 25, 0), Some((1, per)));
-        assert_eq!(screen_range(1, 25, 0), Some((per + 1, 2 * per)));
-        assert_eq!(screen_range(2, 25, 0), Some((2 * per + 1, 25)));
-        assert_eq!(screen_range(3, 25, 0), None);
-        // A header on every screen is not counted.
-        assert_eq!(screen_range(0, 25, 2), Some((1, per - 2)));
-        assert_eq!(range_caption(11, 20), "11-20");
+    fn the_selector_names_the_screen() {
+        let row = |look, left: &str| Row {
+            look,
+            shown: Shown::default(),
+            left: left.to_owned(),
+            right: String::new(),
+            act: Act::None,
+            enabled: true,
+        };
+        let plain = |n: usize| (0..n).map(|_| row(Look::Plain, "x")).collect::<Vec<_>>();
+        assert_eq!(screen_caption(0, &plain(5), 0), None);
+        let mut rows = plain(25);
+        assert_eq!(screen_caption(1, &rows, 0).as_deref(), Some("Page 2 of 3"));
+        assert_eq!(screen_caption(3, &rows, 0), None);
+        rows[ROWS_PER_SCREEN] = row(Look::Heading, "Standings");
+        assert_eq!(screen_caption(1, &rows, 0).as_deref(), Some("Standings"));
     }
 
     #[test]

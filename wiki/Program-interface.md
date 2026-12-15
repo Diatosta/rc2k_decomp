@@ -541,12 +541,13 @@ a program built for an earlier game works, its texts being plain. The `rules::fi
 
 A page is shown on a list screen in the game's menu style and font (the one the Mods page uses): the page's title at
 the top right with the line "mod: <the mod's name>" under it (a page cannot pass for the game's own), then a row for
-each line of the widgets, ten rows to a screen. A page of more rows has a button, **more**, that goes on to the next
-screen of rows (the first after the last) and a "n/m" after the mod's name. A page of more than one screen
-also has the game's **page selector**, the range button with an arrow at each end that the game's results pages have, between
-**more** and **back** on the right: it shows the rows on show ("1-10", "11-20": the rows after the header, counted from 1), takes
+each line of the widgets, ten rows to a screen, the rows well in from the left edge, on a clean blue backdrop (the `Panel`,
+unless the page names another). A page of more than one screen
+has the game's **page selector**, the range button with an arrow at each end that the game's results pages have, above
+**back** on the right: it shows the screen's name (the text of the heading that starts the screen, when one does) or
+"Page 2 of 3", takes
 the cursor, and its left and right keys (or the pad's) turn the screens back and on, Enter on it turns them on; a page of one
-screen has none. Left and right on a row they
+screen has none. A page the player leaves (back, or a page opened over it) is found again as it was left: the same screen with the highlight on the same row. Left and right on a row they
 change nothing on (a line to pick, a button, an entry, an ask) turn the screens back and on as well, round the ends; a page of one
 screen does not turn, and a switch, a choice, a number or a slider keeps its own left and right. A table with its heading
 (a `Heading` widget right before it) is kept whole: when a screen's end would cut it, it starts the next screen, as a picture
@@ -600,15 +601,17 @@ goes back to the entries. The sandbox limits hold: a `page.build` or `page.event
 instructions, 0.5 s, 256 KB), the page has at most 64 widgets, 512 list items and 4096 bytes of text, and a program
 whose page is refused is stopped with the reason.
 
-### The sample menus
+### Starting races and the pages after them
 
-`mods/menus_demo` (program: `tools/programs/menus_demo`) rebuilds the game's menus as pages from the game's own data; see
-[Sample menus demo](Sample-menus-demo).
+[Program examples: starting races and handling what comes after](Program-race-examples) has the calls for each
+mode (single rally, time trial, a whole rally, arcade) and for the pages after a race (results, a retired car, the
+ranked times, the records).
 
 ### The widgets gallery
 
 `mods/widgets_gallery` (program: `tools/programs/widgets_gallery`, built with its `build.sh`) is a sample mod whose one
-page, picked as "Widgets" in the rally modes menu, shows every widget once, to be looked at beside the game's own pages.
+page, picked as "Widgets" in the rally modes menu, shows every widget once, each labelled with what it is, with pages
+for the results layout, the two-column layout and a picture carousel, to be looked at beside the game's own pages.
 
 ## Queries
 
@@ -629,7 +632,7 @@ newer version only appends fields. The topics:
 | 9 | `Mods` | in presentation calls | none: every mod installed, in the Mods page's order (`ModRecord`: id, name, version, author, the switch, whether its files are in use) |
 | 10 | `Records` | in presentation calls; a table the game has not read is refused (-8) | two numbers: the table (0 the best scores, group 0 to 4; 1 the arcade levels' scores, level 0 to 6) and its group: the table's first ten rows (`RecordRow`: name, figure (a score, or a time in hundredths), nationality 0 to 39, car id, whether it is the player's own new entry) |
 | 11 | `Standings` | in presentation calls; refused (-8) while the game holds no championship history | none, or one number, the class (0 to 3) to keep: a row for each driver (`StandingRow`: place, name, nationality, car id, class, player's, the six rounds' overall points and their total, the six rounds' stage points and their total) |
-| 12 | `Ranking` | in presentation calls; refused (-8) while the game holds no ranked times | none, or the class to keep: the ranked times of the race or rally the game shows now (`RankingRow`: place, name, nationality, car id, class, player's, the stage time and the time over the rally, in hundredths of a second) |
+| 12 | `Ranking` | in presentation calls; refused (-8) while the game holds no ranked times | none, or the class to keep: the ranked times of the race or rally the game shows now (`RankingRow`: place, name, nationality, car id, class, player's, the stage time and the time over the rally, in hundredths of a second; a driver with no result, retired or left, has `NO_TIME`, 3 600 000, in both) |
 | 13 | `ArcadeLevels` | in presentation calls | none: the arcade's levels in the level choice's order (`ArcadeLevelRecord`: the level as `CourseRef::ArcadeLevel` names it, its name, how many stages it has, whether it is open now, the records key a race of it names) |
 | 14 | `GameOptions` | in presentation calls | none: every option of the game's options pages a program may set, with its value now (`GameOptionRecord`: name, group (0 gameplay, 1 sound, 2 visual), kind (0 a switch, 1 a level), the least and most values, the value) |
 | 15 | `Bindings` | in presentation calls | none: the driving keys of the first player (`BindingRecord`: the action's id, the key's name as the game's keys page shows it) |
