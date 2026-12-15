@@ -149,6 +149,21 @@ pub fn pace_share(k: u32) -> f32 {
     (0.95 - 0.04 * k as f32).max(0.6)
 }
 
+/// The car whose machine sends the bots' messages: the host's while the host is racing (as it
+/// always was), then the lowest-numbered human car not done, so the bots have one authority
+/// until every human has finished or left. None when every human is done. `is_host` and `done`
+/// say of a player's car whether it is the host's and whether it is out of the race.
+pub fn authority(
+    players: u32,
+    is_host: impl Fn(u32) -> bool,
+    done: impl Fn(u32) -> bool,
+) -> Option<u32> {
+    match (0..players).find(|&n| is_host(n)) {
+        Some(host) if !done(host) => Some(host),
+        _ => (0..players).find(|&n| !done(n)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -234,5 +249,29 @@ mod tests {
         assert_eq!(kinds(&candidates, 7, 4), vec![9, 12, 4, 9]);
         assert!(kinds(&[], 3, 2).is_empty());
         assert!(pace_share(0) > pace_share(1) && pace_share(7) >= 0.6);
+    }
+
+    #[test]
+    fn the_host_sends_the_bots_while_it_races() {
+        let host = |n: u32| n == 1;
+        assert_eq!(authority(3, host, |_| false), Some(1));
+        assert_eq!(authority(3, |_| false, |_| false), Some(0));
+    }
+
+    #[test]
+    fn the_authority_passes_to_the_lowest_player_not_done() {
+        let host = |n: u32| n == 0;
+        assert_eq!(authority(3, host, |n| n == 0), Some(1));
+        assert_eq!(authority(3, host, |n| n < 2), Some(2));
+        // A player who left is done: the next one takes over.
+        assert_eq!(authority(4, host, |n| n == 0 || n == 1 || n == 2), Some(3));
+        // A joiner that finishes first changes nothing while the host races.
+        assert_eq!(authority(3, host, |n| n == 1), Some(0));
+    }
+
+    #[test]
+    fn nobody_is_the_authority_when_everyone_is_done() {
+        assert_eq!(authority(3, |n| n == 0, |_| true), None);
+        assert_eq!(authority(0, |_| false, |_| false), None);
     }
 }

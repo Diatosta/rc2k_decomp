@@ -174,8 +174,11 @@ pub(super) fn take_messages(
                     &payload.encode(),
                 )?;
             }
-            // The host's message for a computer driver's car: filed in that car's inbox. Only the
-            // host sends them, and only for the race's bot cars.
+            // The bots' authority's message for a computer driver's car (the host's, or, once it
+            // has finished, the player's who took over: `net::bot_authority`): filed in that
+            // car's inbox. Only for the race's bot cars, and from a player other than the host
+            // only in a race being played.
+            Message::BotRace { .. } if !from_host && !crate::net::left::racing() => {}
             Message::BotRace {
                 car,
                 sequence,
@@ -184,6 +187,7 @@ pub(super) fn take_messages(
                 if !net.race_slot.is_bot(u32::from(car)) {
                     continue;
                 }
+                crate::net::bots::note_sequence(sequence);
                 let time = crate::clock::tick_count::tick_count(clock).get();
                 let mut inboxes = net.lock_received();
                 store_received(

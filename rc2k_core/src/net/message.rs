@@ -107,8 +107,9 @@ pub enum Message {
     /// A race message: the sequence byte (top bit set) and what follows it, at most
     /// `LONGEST` bytes.
     Race { sequence: u8, payload: Payload },
-    /// The host's race message for the computer driver's car `car`: the sequence byte (top bit
-    /// set) and what follows it, at most `LONGEST` bytes.
+    /// The bots' authority's race message for the computer driver's car `car` (the host's, or,
+    /// once it has finished, the player's who took over: `net::bots::authority`): the sequence
+    /// byte (top bit set) and what follows it, at most `LONGEST` bytes.
     BotRace {
         car: u8,
         sequence: u8,
@@ -122,12 +123,9 @@ pub enum Message {
 
 impl Message {
     /// Whether only the session's host sends this kind (the calls to wait, the host's order
-    /// for a chat line, the bots' race messages): taken from any other machine it is dropped.
+    /// for a chat line): taken from any other machine it is dropped.
     pub fn host_only(&self) -> bool {
-        matches!(
-            self,
-            Message::Call { .. } | Message::ChatRelayed { .. } | Message::BotRace { .. }
-        )
+        matches!(self, Message::Call { .. } | Message::ChatRelayed { .. })
     }
 
     pub fn parse(bytes: &[u8]) -> Message {
@@ -263,13 +261,19 @@ impl SystemMessage {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn the_calls_relayed_chat_and_bot_races_are_the_hosts_only() {
+    fn the_calls_and_relayed_chat_are_the_hosts_only() {
         use super::Message;
         let call = Message::Call {
             ready: true,
             round: 1,
         };
         assert!(call.host_only());
+        let bot = Message::BotRace {
+            car: 3,
+            sequence: 0x81,
+            payload: Payload::parse(&[]),
+        };
+        assert!(!bot.host_only());
         assert!(!Message::Chat(Vec::new()).host_only());
         assert!(!Message::Loading { share: 3 }.host_only());
         assert!(
