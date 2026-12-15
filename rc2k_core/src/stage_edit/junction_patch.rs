@@ -1752,6 +1752,23 @@ fn weld(
             }
         }
     }
+    // Corners that no edge of a cell joins but that lie within `WELD` of each other are candidates
+    // too: they leave a sliver between faces that meet only at one of them.
+    let mut by_x: Vec<u32> = (0..vertices.len() as u32).collect();
+    by_x.sort_by_key(|&v| (vertices[v as usize].x, v));
+    for (k, &a) in by_x.iter().enumerate() {
+        let pa = vertices[a as usize];
+        for &b in &by_x[k + 1..] {
+            let pb = vertices[b as usize];
+            let (dx, dy) = (i128::from(pb.x - pa.x), i128::from(pb.y - pa.y));
+            if dx > limit {
+                break;
+            }
+            if dx * dx + dy * dy <= limit * limit {
+                short.push((a.min(b), a.max(b)));
+            }
+        }
+    }
     short.sort_by_key(|&(a, b)| {
         let (pa, pb) = (vertices[a as usize], vertices[b as usize]);
         (
@@ -2799,10 +2816,7 @@ mod tests {
                         }
                     }
                 }
-                // One known leftover: two gaps at the second junction of the L's mitre, where two
-                // loose corners 4 cm apart cannot be joined without folding a face.
-                let known = (place.at[0] + 452.403).abs() < 0.01 && found.len() <= 2;
-                if !found.is_empty() && !known {
+                if !found.is_empty() {
                     bad.push(format!(
                         "{} gaps at {:?}, the first {:?}",
                         found.len(),
