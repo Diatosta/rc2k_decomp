@@ -7,7 +7,6 @@
 
 use super::BuildError;
 use super::course::{CourseImage, FACE, UNIT, dword, is_geometry, is_ground, is_object, switches};
-use super::cut::CUT_FROM;
 use super::land::{LAND_FACE, Land, land_spread};
 use super::maths;
 use super::roadside::{self, Roadside, Seen};
@@ -2027,7 +2026,8 @@ pub struct Barrier {
     /// The style of its lowest faces.
     pub style: Style,
     /// The metres beyond the route's end up to which the stage's own faces of it stay once the road
-    /// is joined (0 where they stop at the end): the road's own faces take over from there.
+    /// is joined: the road's own faces take over from there. A measured barrier's is 0, since a
+    /// joined stage is cut at its end.
     pub kept: f64,
     /// How far inwards of the route's end the nearest of the stage's own faces of it begins
     /// that stands beside the stage's road (0 where the wall stands at the end; infinite where
@@ -2195,7 +2195,6 @@ fn meet(image: &CourseImage, all: &[RoutePoint], end: End) -> Meeting {
         }
         let first = runs.iter().copied().fold(f64::MAX, f64::min);
         walls[usize::from(middle <= 0.0)].push(Piece {
-            behind: (-first).max(0.0),
             first,
             last: runs.iter().copied().fold(f64::MIN, f64::max),
             extent,
@@ -2281,8 +2280,6 @@ fn meet(image: &CourseImage, all: &[RoutePoint], end: End) -> Meeting {
 /// end) and what it is made of.
 #[derive(Clone, Copy)]
 struct Piece {
-    /// How far the face reaches beyond the route's end (0 where it stays within the route).
-    behind: f64,
     /// The face's nearest metre to the end, inwards of it (negative beyond it).
     first: f64,
     /// The face's farthest metre from the end, inwards of it (negative beyond it).
@@ -2337,12 +2334,6 @@ fn barrier(pieces: &[Piece]) -> Option<Barrier> {
                 .collect::<Vec<_>>()
         })
         .find(|group| group.len() >= BARRIER_FACES)?;
-    // The faces the cut leaves standing beyond the end (the ones that stay whole within `CUT_FROM`).
-    let kept = group
-        .iter()
-        .filter(|p| p.behind < CUT_FROM)
-        .map(|p| p.behind)
-        .fold(0.0, f64::max);
     let short = (group.iter())
         .filter(|p| p.last > 0.0)
         .map(|p| p.first.max(0.0))
@@ -2402,7 +2393,8 @@ fn barrier(pieces: &[Piece]) -> Option<Barrier> {
         height: height.clamp(0.5, WALL_MOST),
         foot,
         style,
-        kept,
+        // The cut ends every face at the route's end.
+        kept: 0.0,
         short,
     })
 }
@@ -3013,7 +3005,6 @@ pub(crate) mod tests {
         let mut face = [0u8; FACE];
         face[1] = tex;
         Piece {
-            behind: 0.0,
             first: 0.0,
             last: 8.0,
             spread: 0.0,
@@ -3067,26 +3058,25 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_barrier_is_measured_where_the_road_meets_it_and_keeps_what_the_cut_leaves() {
+    fn a_barrier_is_measured_where_the_road_meets_it() {
         // A tree wall that stands 30 m out far inside the stage and 20 m out at its end; pieces
-        // beyond the end reach 5 m (kept) and 15 m (taken whole by the cut).
-        let at = |extent: f64, first: f64, behind: f64| Piece {
+        // reach 5 m and 15 m beyond the end, where the cut ends them.
+        let at = |extent: f64, first: f64| Piece {
             first,
             last: first + 8.0,
-            behind,
             ..piece(extent, 1.0, 12.0, 80)
         };
         let pieces = [
-            at(30.0, 30.0, 0.0),
-            at(30.1, 30.0, 0.0),
-            at(20.0, 2.0, 0.0),
-            at(20.1, -5.0, 5.0),
-            at(20.2, -15.0, 15.0),
+            at(30.0, 30.0),
+            at(30.1, 30.0),
+            at(20.0, 2.0),
+            at(20.1, -5.0),
+            at(20.2, -15.0),
         ];
         let b = barrier(&pieces).unwrap();
         assert_eq!(b.short, 0.0);
         assert!((b.distance - 20.0).abs() < 0.5, "{}", b.distance);
-        assert_eq!(b.kept, 5.0);
+        assert_eq!(b.kept, 0.0);
         assert!((b.foot - 1.0).abs() < 1e-9);
     }
 

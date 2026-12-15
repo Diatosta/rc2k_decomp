@@ -1,16 +1,14 @@
-//! How far beyond a stage's route end (or behind its start) the stage's own ground is taken away
-//! where a road joins it: the road's ground lies over that place. The reach is `CUT_TO` metres,
-//! further where the stage's ground runs on past it (see `reach`).
+//! What a stage has beyond a joined end of its route (its finish line, or behind its start line)
+//! is taken away where a road joins it: the road's own ground and walls begin at the line. The
+//! reach is `CUT_TO` metres, further where the stage's ground runs on past it (see `reach`).
 
 use super::course::{self, CourseImage};
 use super::land::Land;
 use super::maths;
 use super::profile::{RoutePoint, steepness};
 
-/// The metres of a stage's ground beyond its route's end (or behind its start) that the road's
-/// ground replaces: from this far beyond the end, to `CUT_TO` (more where the ground runs on: see
-/// `reach`), and this far to each side.
-pub const CUT_FROM: f64 = 12.0;
+/// What a stage has beyond a joined end is taken away as far as `CUT_TO` metres on (more where
+/// the ground runs on: see `reach`), and `CUT_WIDTH` to each side.
 pub const CUT_TO: f64 = 400.0;
 pub const CUT_WIDTH: f64 = 150.0;
 
@@ -20,40 +18,12 @@ const RUN_GAP: f64 = 100.0;
 /// A face this level or more (see `profile::steepness`) is ground, not something that stands; a
 /// face the car can drive on is ground whatever its slope (a bank beside the road).
 const LEVEL: f64 = 0.4;
-/// The metres beyond a route's end from which the stage's level faces, those wholly beyond it, are
-/// taken away.
-const LEVEL_CUT_FROM: f64 = 0.0;
-/// A level face that reaches no more than this many metres back across the end is taken as wholly
-/// beyond it: what is left of it inside would be a sliver, and the rest of it would lie over the
-/// road's own ground in the stage's own lights.
-const LEVEL_STRADDLE: f64 = 0.5;
-/// The metres from the route beyond which the stage's ground, as far as it lies behind a barrier
-/// of the stage's own, stays beyond the end like the barrier does: the distances of the barrier
-/// each side of the end, looking away from the route (left, right), none where there is no
-/// barrier.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Behind(pub [Option<f64>; 2]);
-
-impl Behind {
-    /// No barrier either side.
-    pub const NONE: Behind = Behind([None, None]);
-
-    /// Whether a face whose corners lie at `sides` (metres to the left of the line leaving the
-    /// end, negative to the right) is wholly behind a barrier.
-    fn holds(&self, sides: impl Iterator<Item = f64>) -> bool {
-        let sides: Vec<f64> = sides.collect();
-        let left = sides.iter().all(|&s| s > 0.0);
-        let right = sides.iter().all(|&s| s < 0.0);
-        let index = if left {
-            0
-        } else if right {
-            1
-        } else {
-            return false;
-        };
-        self.0[index].is_some_and(|d| sides.iter().all(|s| s.abs() >= d))
-    }
-}
+/// A face that reaches no more than this many metres back across the end is taken as wholly
+/// beyond it: what is left of it inside would be a sliver.
+const STRADDLE: f64 = 0.5;
+/// The metres of the stage's own route beyond the end that do not hold the reach back: the end's
+/// own checkpoint and the ones beside it lie on the line.
+const OWN_END: f64 = 12.0;
 
 /// The metres kept clear of the stage's own route where the reach is cut short by it.
 const ROUTE_BUFFER: f64 = 40.0;
@@ -98,30 +68,30 @@ pub fn reach(
     let route_in_strip = route
         .iter()
         .filter_map(|p| in_strip(p.place.0, p.place.1))
-        .filter(|&a| a > CUT_FROM)
+        .filter(|&a| a > OWN_END)
         .fold(f64::INFINITY, f64::min);
     reach.min(route_in_strip - ROUTE_BUFFER).max(CUT_TO)
 }
 
 /// Marks the ground and scenery faces (not the markers) beyond a route's end `from`, looking away
-/// from `inward` (the route's point a few checkpoints in): at least `CUT_FROM` metres on (level
-/// faces from `LEVEL_CUT_FROM`), within `to` (see `reach`) and `CUT_WIDTH` of the end.
+/// from `inward` (the route's point a few checkpoints in): every face that lies beyond the end
+/// (one that reaches back across it by more than `STRADDLE` stays, and is cut at the end by
+/// `clip_across`), within `to` (see `reach`) and `CUT_WIDTH` of the end.
 pub fn beyond(
     image: &CourseImage,
     from: &RoutePoint,
     inward: &RoutePoint,
     to: f64,
-    behind: Behind,
     gone: &mut [bool],
 ) {
     let (dx, dz) = (from.place.0 - inward.place.0, from.place.1 - inward.place.1);
     let length = maths::hypot(dx, dz).max(1e-9);
     let (ox, oz) = (dx / length, dz / length);
+    let unit = f64::from(course::UNIT);
     for (n, face) in image.faces.iter().enumerate() {
         if !course::is_geometry(face) {
             continue;
         }
-        let unit = f64::from(course::UNIT);
         let aheads: Vec<(f64, f64)> = (0..4)
             .map(|k| {
                 let p = image.corner(face, k);
@@ -133,30 +103,8 @@ pub fn beyond(
             })
             .collect();
         let (ahead, side) = aheads[0];
-        // The road's own land lies over the stage's level ground from the end on (a face across
-        // the end stays: the road's first row starts there). What stands (walls, fences, trees)
-        // stays up to `CUT_FROM`, where the road's walls meet it, and a face that reaches past is
-        // taken whole.
-        let corners: Vec<[i32; 3]> = (0..4).map(|k| image.corner(face, k)).collect();
-        let (from_ahead, tested) = if steepness(&corners) >= LEVEL || course::is_ground(face) {
-            // Ground behind the stage's barrier stays as far as what stands on it does: the
-            // road's own ground there begins where its barrier does.
-            let from_ahead = if behind.holds(aheads.iter().map(|a| a.1)) {
-                CUT_FROM
-            } else {
-                LEVEL_CUT_FROM - LEVEL_STRADDLE
-            };
-            (
-                from_ahead,
-                aheads.iter().map(|a| a.0).fold(f64::MAX, f64::min),
-            )
-        } else {
-            (
-                CUT_FROM,
-                aheads.iter().map(|a| a.0).fold(f64::MIN, f64::max),
-            )
-        };
-        if tested >= from_ahead && ahead < to && side.abs() < CUT_WIDTH {
+        let nearest = aheads.iter().map(|a| a.0).fold(f64::MAX, f64::min);
+        if nearest >= -STRADDLE && ahead < to && side.abs() < CUT_WIDTH {
             gone[n] = true;
         }
     }
@@ -165,10 +113,10 @@ pub fn beyond(
 /// The shortest a face that stands must be to be a wall or a fence (not a kerb), in metres.
 const STANDING_LEAST: f64 = 0.5;
 
-/// The stage's faces that stand (walls, fences, trees) and begin beyond a joined end `from`
-/// (looking away from `inward`) that the cut left: what the cut leaves of what stands lies up to
-/// `CUT_FROM` metres on, where the road's own walls meet it, but where the road turns away
-/// from the end's line the road's land does not reach them (see `floating::drop_unsupported`).
+/// The stage's faces that stand (walls, fences, trees) and reach beyond a joined end `from`
+/// (looking away from `inward`) that the cut left (a face that crosses the end where
+/// `clip_across` could not cut it): where the road turns away from the end's line the road's
+/// land does not reach them (see `floating::drop_unsupported`).
 pub fn standing_beyond(image: &CourseImage, from: &RoutePoint, inward: &RoutePoint) -> Vec<usize> {
     let (dx, dz) = (from.place.0 - inward.place.0, from.place.1 - inward.place.1);
     let length = maths::hypot(dx, dz).max(1e-9);
@@ -186,8 +134,7 @@ pub fn standing_beyond(image: &CourseImage, from: &RoutePoint, inward: &RoutePoi
             }
             let heights = corners.iter().map(|c| f64::from(c[1]) / unit);
             let (low, high) = heights.fold((f64::MAX, f64::MIN), |(l, h), y| (l.min(y), h.max(y)));
-            // In the strip across the end, from `CUT_FROM` metres before it (where nothing is cut)
-            // to the metres beyond it the cut leaves what stands.
+            // In the strip across the end, from `OWN_END` metres before it.
             let frame: Vec<(f64, f64)> = corners
                 .iter()
                 .map(|c| {
@@ -203,7 +150,7 @@ pub fn standing_beyond(image: &CourseImage, from: &RoutePoint, inward: &RoutePoi
             let side = frame.iter().map(|f| f.1.abs()).fold(f64::MAX, f64::min);
             high - low >= STANDING_LEAST
                 && farthest > 0.0
-                && nearest >= -CUT_FROM
+                && nearest >= -OWN_END
                 && side < CUT_WIDTH
         })
         .map(|(n, _)| n)
@@ -213,19 +160,17 @@ pub fn standing_beyond(image: &CourseImage, from: &RoutePoint, inward: &RoutePoi
 /// The quad's edges, as corner pairs (the triangles are 0, 1, 2 and 3, 2, 1).
 const EDGES: [(usize, usize); 4] = [(0, 1), (0, 2), (1, 3), (2, 3)];
 
-/// Shortens the level faces of a stage that straddle its route's end `from` (looking away from
-/// `inward`) to the end: what the cut leaves of them lies over the road's own ground, in the
-/// stage's pictures and lights. A corner beyond the end moves along its shortest edge to a corner
-/// short of it, to where that edge crosses the end (a new point: the old one may be shared), the
-/// light easing with it. A face with a corner beyond the end that has no corner short of it on an
-/// edge is left as it is; a corner beyond whose both neighbours are beyond too takes a moved
-/// neighbour's place (what is left is a triangle).
-pub fn clip_across(
-    image: &mut CourseImage,
-    from: &RoutePoint,
-    inward: &RoutePoint,
-    behind: Behind,
-) {
+/// Shortens the faces of a stage that straddle its route's end `from` (looking away from
+/// `inward`) to the end, the ground and what stands on it alike: the road's own ground and walls
+/// begin at the end, and what a face keeps beyond it would lie over them. A corner beyond the end
+/// moves along its shortest edge to a corner short of it, to where that edge crosses the end (a
+/// new point: the old one may be shared), the light easing with it. A face with a corner beyond
+/// the end that has no corner short of it on an edge is left as it is; a corner beyond whose both
+/// neighbours are beyond too takes a moved neighbour's place (what is left is a triangle). A face
+/// with one corner alone beyond the end keeps five corners: the quad that the moved corner
+/// leaves, and a triangle laid beside it, from where the corner's other edge crosses the end
+/// (without it the face lost a wedge at the end, with the sky showing through the ground).
+pub fn clip_across(image: &mut CourseImage, from: &RoutePoint, inward: &RoutePoint) {
     let (dx, dz) = (from.place.0 - inward.place.0, from.place.1 - inward.place.1);
     let length = maths::hypot(dx, dz).max(1e-9);
     let (ox, oz) = (dx / length, dz / length);
@@ -236,9 +181,6 @@ pub fn clip_across(
             continue;
         }
         let corners: Vec<[i32; 3]> = (0..4).map(|k| image.corner(&face, k)).collect();
-        if steepness(&corners) < LEVEL && !course::is_ground(&face) {
-            continue;
-        }
         let ahead: Vec<f64> = corners
             .iter()
             .map(|p| {
@@ -246,19 +188,10 @@ pub fn clip_across(
                     + (f64::from(p[2]) / unit - from.place.1) * oz
             })
             .collect();
-        let sides: Vec<f64> = corners
-            .iter()
-            .map(|p| {
-                (f64::from(p[0]) / unit - from.place.0) * -oz
-                    + (f64::from(p[2]) / unit - from.place.1) * ox
-            })
-            .collect();
-        let side = sides[0];
+        let side = (f64::from(corners[0][0]) / unit - from.place.0) * -oz
+            + (f64::from(corners[0][2]) / unit - from.place.1) * ox;
         let least = ahead.iter().copied().fold(f64::MAX, f64::min);
-        if least >= LEVEL_CUT_FROM - LEVEL_STRADDLE
-            || side.abs() >= CUT_WIDTH
-            || behind.holds(sides.iter().copied())
-        {
+        if least >= -STRADDLE || side.abs() >= CUT_WIDTH {
             continue;
         }
         // The corners beyond the end and the short corner each moves towards; a beyond corner
@@ -324,6 +257,40 @@ pub fn clip_across(
             for at in [0x14, 0x28] {
                 made[at + k] = made[at + with];
             }
+        }
+        if let (&[k], &[(_, other)]) = (beyond.as_slice(), moves.as_slice())
+            && let Some(second) = neighbours(k).find(|&o| o != other)
+        {
+            // The wedge between the two crossings and the second neighbour: the face again, its
+            // corner beyond moved along the second edge, the first neighbour's corner on the
+            // first crossing and the far corner on the second neighbour.
+            let far = (0..4).find(|&c| c != k && c != other && c != second);
+            let share = ahead[k] / (ahead[k] - ahead[second]);
+            let point: [i32; 3] = std::array::from_fn(|i| {
+                (f64::from(corners[k][i])
+                    + (f64::from(corners[second][i]) - f64::from(corners[k][i])) * share)
+                    .round() as i32
+            });
+            image.points.push(point);
+            let mut wedge = face;
+            course::set_dword(&mut wedge, 4 + 4 * k, (image.points.len() - 1) as u32);
+            course::set_dword(&mut wedge, 4 + 4 * other, course::dword(&made, 4 + 4 * k));
+            for at in [0x14, 0x28] {
+                let (a, b) = (f64::from(face[at + k]), f64::from(face[at + second]));
+                wedge[at + k] = (a + (b - a) * share).round().clamp(0.0, 255.0) as u8;
+                wedge[at + other] = made[at + k];
+            }
+            if let Some(far) = far {
+                course::set_dword(
+                    &mut wedge,
+                    4 + 4 * far,
+                    course::dword(&face, 4 + 4 * second),
+                );
+                for at in [0x14, 0x28] {
+                    wedge[at + far] = face[at + second];
+                }
+            }
+            image.faces.push(wedge);
         }
         image.faces[n] = made;
     }
@@ -855,7 +822,7 @@ fn partner(k: usize, other: usize) -> Option<usize> {
 }
 
 /// Hangs a skirt under the foot of each wall of the stage within `BACKFILL_REACH` metres before a
-/// joined end `from` (looking away from `inward`), or up to `CUT_FROM` beyond it, whose foot
+/// joined end `from` (looking away from `inward`), or up to `OWN_END` beyond it, whose foot
 /// stands above the stage's ground under it (a gate's wall on a bank): the skirt is a copy of the
 /// wall's own face turned into a strip from the foot down to the ground, so that nothing shows
 /// under the wall. A wall over no ground gets none. Returns how many were laid.
@@ -884,7 +851,7 @@ pub fn skirt_walls(image: &mut CourseImage, from: &RoutePoint, inward: &RoutePoi
         let (nearest, farthest) = ahead
             .iter()
             .fold((f64::MAX, f64::MIN), |(lo, hi), &a| (lo.min(a), hi.max(a)));
-        if farthest > CUT_FROM || nearest < -BACKFILL_REACH {
+        if farthest > OWN_END || nearest < -BACKFILL_REACH {
             continue;
         }
         let (lowest, highest) = p.iter().fold((f64::MAX, f64::MIN), |(lo, hi), q| {
@@ -1024,7 +991,7 @@ mod tests {
             x,
         );
         image.faces[across][0x14..0x18].copy_from_slice(&[200, 200, 100, 100]);
-        clip_across(&mut image, end, inward, Behind::NONE);
+        clip_across(&mut image, end, inward);
         let face = image.faces[across];
         let ahead: Vec<f64> = (0..4)
             .map(|k| f64::from(image.corner(&face, k)[0]) / f64::from(course::UNIT) - x)
@@ -1053,7 +1020,7 @@ mod tests {
             [-1.0, 1.0, -3.0, 3.0],
             x,
         );
-        clip_across(&mut image, end, inward, Behind::NONE);
+        clip_across(&mut image, end, inward);
         let face = image.faces[across];
         for k in 0..4 {
             let ahead = f64::from(image.corner(&face, k)[0]) / f64::from(course::UNIT) - x;
@@ -1063,7 +1030,7 @@ mod tests {
     }
 
     #[test]
-    fn level_ground_goes_from_the_end_and_what_stands_from_the_cut_taken_whole() {
+    fn everything_beyond_the_end_goes_and_what_crosses_it_is_cut_there() {
         let mut image = straight(300, 0, 0);
         let chain = image.chain().unwrap();
         let points = route(&image, &chain);
@@ -1071,85 +1038,99 @@ mod tests {
         const FLAT: [f64; 4] = [-1.0, -1.0, 1.0, 1.0];
         const UPRIGHT: [f64; 4] = [3.0; 4];
         let x = end.place.0;
-        // Level ground: one before the end stays, one wholly beyond it goes, one across it stays. Walls (upright):
-        // one wholly short of the cut stays, one that reaches past it goes whole, and so does one
-        // beyond it.
+        // Level ground: one before the end stays, one wholly beyond it goes, one across it
+        // stays, a sliver inside it goes. Walls (upright) alike: one before the end stays, one
+        // across it stays and is cut at the end, one beyond it goes.
         let level_before = face_at(&mut image, [-6.0, -2.0, -6.0, -2.0], [0.0; 4], FLAT, x);
         let level_beyond = face_at(&mut image, [3.0, 7.0, 3.0, 7.0], [0.0; 4], FLAT, x);
         let level_across = face_at(&mut image, [-3.0, 5.0, -3.0, 5.0], [0.0; 4], FLAT, x);
         let level_sliver = face_at(&mut image, [-0.2, 7.0, -0.2, 7.0], [0.0; 4], FLAT, x);
-        let bank_beyond = face_at(
-            &mut image,
-            [3.0, 7.0, 3.0, 7.0],
-            [0.0, 0.0, 2.0, 2.0],
-            UPRIGHT,
-            x,
-        );
-        image.faces[bank_beyond][2..4].fill(0);
-        let wall_short = face_at(
-            &mut image,
-            [2.0, 9.0, 2.0, 9.0],
-            [0.0, 0.0, 2.0, 2.0],
-            UPRIGHT,
-            x,
-        );
-        let wall_past = face_at(
-            &mut image,
-            [8.0, 15.0, 8.0, 15.0],
-            [0.0, 0.0, 2.0, 2.0],
-            UPRIGHT,
-            x,
-        );
-        let wall_far = face_at(
-            &mut image,
-            [20.0, 27.0, 20.0, 27.0],
-            [0.0, 0.0, 2.0, 2.0],
-            UPRIGHT,
-            x,
-        );
+        let wall = |image: &mut CourseImage, from: f64, to: f64| {
+            face_at(
+                image,
+                [from, to, from, to],
+                [0.0, 0.0, 2.0, 2.0],
+                UPRIGHT,
+                x,
+            )
+        };
+        let wall_before = wall(&mut image, -9.0, -2.0);
+        let wall_across = wall(&mut image, -4.0, 4.0);
+        let wall_beyond = wall(&mut image, 2.0, 9.0);
         let mut gone = vec![false; image.faces.len()];
-        beyond(&image, end, inward, CUT_TO, Behind::NONE, &mut gone);
+        beyond(&image, end, inward, CUT_TO, &mut gone);
         assert!(!gone[level_before] && gone[level_beyond]);
         assert!(!gone[level_across], "a face that straddles the end stays");
         assert!(
             gone[level_sliver],
             "a face that is a sliver inside the end goes"
         );
+        assert!(!gone[wall_before] && !gone[wall_across] && gone[wall_beyond]);
+        clip_across(&mut image, end, inward);
+        let reach = |image: &CourseImage, n: usize| {
+            (0..4)
+                .map(|k| {
+                    f64::from(image.corner(&image.faces[n], k)[0]) / f64::from(course::UNIT) - x
+                })
+                .fold(f64::MIN, f64::max)
+        };
         assert!(
-            gone[bank_beyond],
-            "a steep face the car drives on goes like level ground"
+            reach(&image, wall_across).abs() < 0.01,
+            "the wall ends at the end"
         );
-        assert!(!gone[wall_short], "a wall inside the cut stays");
-        assert!(gone[wall_past] && gone[wall_far]);
+        assert!(reach(&image, level_across).abs() < 0.01);
+        assert!((reach(&image, wall_before) + 2.0).abs() < 0.01);
+    }
+
+    /// The area of a face on the plan, in square metres (its two triangles).
+    fn plan_area(image: &CourseImage, n: usize) -> f64 {
+        let p: Vec<(f64, f64)> = (0..4)
+            .map(|k| {
+                let c = image.corner(&image.faces[n], k);
+                (
+                    f64::from(c[0]) / f64::from(course::UNIT),
+                    f64::from(c[2]) / f64::from(course::UNIT),
+                )
+            })
+            .collect();
+        let triangle = |a: (f64, f64), b: (f64, f64), c: (f64, f64)| {
+            ((b.0 - a.0) * (c.1 - a.1) - (c.0 - a.0) * (b.1 - a.1)).abs() / 2.0
+        };
+        triangle(p[0], p[1], p[2]) + triangle(p[3], p[2], p[1])
     }
 
     #[test]
-    fn ground_behind_the_stages_barrier_stays_beyond_the_end_like_what_stands_on_it() {
+    fn a_face_with_one_corner_beyond_the_end_loses_that_corner_alone() {
         let mut image = straight(300, 0, 0);
         let chain = image.chain().unwrap();
         let points = route(&image, &chain);
         let (end, inward) = (&points[points.len() - 1], &points[points.len() - 9]);
         let x = end.place.0;
-        // A barrier 5 m out on the left (positive across) and none on the right.
-        let behind = Behind([Some(5.0), None]);
-        let flat = |image: &mut CourseImage, ahead: f64, across: f64| {
-            face_at(
-                image,
-                [ahead, ahead + 4.0, ahead, ahead + 4.0],
-                [0.0; 4],
-                [across, across, across + 4.0, across + 4.0],
-                x,
-            )
-        };
-        let behind_left = flat(&mut image, 3.0, 6.0);
-        let inside_left = flat(&mut image, 3.0, 1.0);
-        let right = flat(&mut image, 3.0, -10.0);
-        let behind_far = flat(&mut image, 13.0, 6.0);
-        let mut gone = vec![false; image.faces.len()];
-        beyond(&image, end, inward, CUT_TO, behind, &mut gone);
-        assert!(!gone[behind_left], "ground behind the barrier stays");
-        assert!(gone[inside_left] && gone[right]);
-        assert!(gone[behind_far], "and no further than what stands does");
+        // Level ground 8 m long and 2 m wide, set askew, one corner 2 m beyond the end: the cut
+        // takes that corner's triangle alone (the end crosses the long edge 2 m from the corner
+        // and the short edge a third of the way along: two thirds of a square metre).
+        let n = face_at(
+            &mut image,
+            [-6.0, 2.0, -12.0, -4.0],
+            [0.0; 4],
+            [-1.0, -1.0, 1.0, 1.0],
+            x,
+        );
+        let whole = plan_area(&image, n);
+        let faces = image.faces.len();
+        clip_across(&mut image, end, inward);
+        assert_eq!(image.faces.len(), faces + 1, "the wedge beside the quad");
+        let left = plan_area(&image, n) + plan_area(&image, faces);
+        let taken = whole - left;
+        assert!((taken - 2.0 / 3.0).abs() < 0.05, "{whole} {left}");
+        for f in [n, faces] {
+            let reach = (0..4)
+                .map(|k| {
+                    f64::from(image.corner(&image.faces[f], k)[0]) / f64::from(course::UNIT) - x
+                })
+                .fold(f64::MIN, f64::max);
+            assert!(reach < 0.01, "{reach}");
+        }
     }
 
     #[test]
@@ -1292,17 +1273,6 @@ mod tests {
             x,
         );
         assert_eq!(fill_voids(&mut wide, end, inward), 0);
-    }
-
-    #[test]
-    fn a_barrier_holds_ground_only_wholly_beyond_it_on_its_own_side() {
-        let behind = Behind([Some(5.0), Some(8.0)]);
-        assert!(behind.holds([5.0, 9.0, 6.0, 7.0].into_iter()));
-        assert!(!behind.holds([4.0, 9.0, 6.0, 7.0].into_iter()));
-        assert!(behind.holds([-8.0, -9.0].into_iter()));
-        assert!(!behind.holds([-7.0, -9.0].into_iter()));
-        assert!(!behind.holds([-9.0, 9.0].into_iter()));
-        assert!(!Behind::NONE.holds([9.0].into_iter()));
     }
 
     #[test]

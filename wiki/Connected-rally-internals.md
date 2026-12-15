@@ -20,14 +20,24 @@ program: the input names a rally's stages (the game's course numbers) and the wa
 their files, the texture info, the object models and the joins file of its mod (`programs/joins.toml`) through `read`,
 and answers with one course in which the stages are joined by generated road. It is the same code the game
 ran natively: the golden test (`tools/programs/connected_goldens/connected_golden.rs`) builds all six rallies, both ways, natively and in
-the program, and the two output blocks are the same bytes. A build takes 10 to 35 s in the interpreter (up to 191 000
+the program, and the two output blocks are the same bytes. A build takes 35 to 125 s in the interpreter (up to 540 000
 million instructions) and
-up to 280 MB of the 768 MB; the module is 1.6 MB.
+up to 502 MB of the 768 MB; the module is 1.6 MB.
 
 The builder lays each stage's preferences as the loader does, for what the course's looks are made of: the stage's own
 file, the source folder's over it, and, for the three stages the game fixes (courses 21, 62 and 54), the cars'
 headlight colour set to full white (the game does it when it loads those stages; without it the first Isle of Man
 stage's headlights, whose own file gives none, would light nothing in the joined course).
+
+A joined stage is cut at its timed lines. A stage's route runs on before its start line and after its finish line
+(some 60 m of run-in and run-out in most stages, up to 290 m in Kielder's), which the game only shows; the stage is
+made to look right between the lines. At each end of a stage that a road joins, the route's checkpoints beyond the
+line (the first and the last checkpoint the stage marks as timed; a stage with fewer than two keeps its whole route)
+are taken out, with the objects within the road's clearance of the part left out, and everything the stage has beyond
+the line goes: ground, walls, fences, barriers (a face that crosses the line is cut on it; one with a single corner beyond it is left as a quad and a triangle,
+so that no wedge of it is lost). The road begins on the
+line. The ends of a rally that no road joins (the first stage's start, the last one's finish) are whole. Inside the
+lines nothing of a stage is trimmed.
 
 Besides the course, banks, sections, places and report, the result may carry (all optional, `rc2k_program::built`):
 the course's one texture table of up to 1024 entries (`0x0187`), the preferences the race loads (`0x0186`), the object
@@ -147,8 +157,7 @@ stands, and the two ends lay a metre or three apart, with the sky showing throug
 moves.
 
 Where that leaves the road's wall apart from the stage's (the stage's end pieces turn in and stand further in than the
-road's wall, and a
-stage keeps its wall for up to 12 m beyond the route's end, where the road's wall starts), `wall_ends::join_walls`
+road's wall), `wall_ends::join_walls`
 joins them: a road's wall
 that starts inside a stage's wall and goes out across it (within 8 m) is cut short at the crossing; the faces of the
 road's wall that only
@@ -171,13 +180,12 @@ fence); the two share their foot corners only. The same where a tree wall ends i
 backdrop behind keeps its
 growth, and its tree-top strip (the crown rows) all along, also where the fence stands in front of it.
 
-A stage keeps its walls and fences for up to 12 m beyond its route's end, where the road's own walls meet them, and
-its land
-there is taken away for the road's land to lie over. Where the road turns away from the end's line its land does not
+A stage's walls and fences end at its line, where the road's own walls meet them, and its land beyond
+is taken away for the road's land to lie over. Where the road turns away from the end's line its land does not
 reach the
 stage's walls that stay, and they hung in the air over a hole. After the roads are laid (`rc2k_joined::floating`), the
 walls the cut
-left in the strip across a joined end (from 12 m before it to the 12 m beyond) that have no land within 2 m of their
+left in the strip across a joined end (the 12 m before it) that have no land within 2 m of their
 foot, from 4 m
 under it to 1 m over it, and no wall that stays right under them (a face whose foot lies on the corners of a face
 that reaches down under it stands on that one: a tree wall's crowns on its trunks, which went while the trunks
@@ -344,7 +352,20 @@ over it: a puddle, a patch, a lone tile of another verge) is a one-off of the st
 takes the same picture with nothing odd over it where rows enough have that, else the look of the strip at that place
 that most of the stage's rows hold (counted over every row looked at, within 2100 m of the end: a strip of a dozen
 rows may hold a puddle's picture as often as the plain road's, and by the strip's own count the puddle was laid in
-every row a one-off was taken from), from the nearest row that has it. A cycle of pictures (each in 15% of the rows or more) is kept. A face of the road
+every row a one-off was taken from), from the nearest row that has it. A cycle of pictures (each in 15% of the rows or more) is kept.
+A look whose second picture is graded along the road (opaque at one end of the face and clear at the other: how a
+stage turns one ground into another, once) is a transition and is treated as a one-off however many rows have it:
+laid face beside face it was a band of repeated fades. The row takes a plain look of the rows that have one; where
+none has, the look's first picture alone. The open land beyond the rows is the widest look that is no transition.
+A side's walls keep the stage's cycle of pictures as the ground does: each row keeps its own wall where it is the
+side's usual one (as many faces one over another, about as tall, standing no more than twice as far out as usual), and a
+row that has none takes the wall of the nearest row at the same place of the cycle (a line of trees of several
+pictures goes on as the stage draws it, not as one picture repeated); each wall's distance is smoothed on its own.
+A wall the stage has beside its last row that no copied wall stands for (the stage ends in a wood, its usual rows
+have open land) goes on from the line where it stands, in its own pictures, and sinks into the ground at a metre in
+three (48 m at most), as the walls handed over at a road's middle do: it does not end as a cut slab. The land beyond the
+backdrop, which rises away from the road, begins at a join as the stage's own land lies there and eases into its
+rise over the meeting. A face of the road
 or of its edge is the band's own kind of face with the band's switches, in the row's picture, turn and second
 picture: a row's own kind may be one the game draws by other rules (a face at full light among shaded ones).
 `rc2k_joined`'s `transition_probe` example with `AUDIT=1` prints each join's ground as a map of surfaces, and with

@@ -168,11 +168,13 @@ impl Stack {
         self.tiers.iter().map(|t| t.height).sum()
     }
 
-    /// Whether `other` is the same wall going on: the same pictures from the foot up.
+    /// Whether `other` is the same wall going on: as many faces from the foot up, each about
+    /// as tall (the pictures may be others: a wall's cycle of them).
     pub fn goes_on_as(&self, other: &Self) -> bool {
         self.tiers.len() == other.tiers.len()
-            && (self.tiers.iter().zip(&other.tiers))
-                .all(|(a, b)| a.style.texture == b.style.texture)
+            && (self.tiers.iter().zip(&other.tiers)).all(|(a, b)| {
+                a.height <= b.height * USUAL_HEIGHT && b.height <= a.height * USUAL_HEIGHT
+            })
     }
 }
 
@@ -251,12 +253,38 @@ fn stacks(standing: &[Standing], lying: &[Lying], left: bool) -> Vec<Stack> {
     out
 }
 
+/// A wall as tall as a usual one is that wall where it stands within this many times the usual
+/// distance of it (and its share of it).
+const WANDERS: f64 = 2.0;
+/// The most rows a wall's cycle of pictures is looked for over.
+const MOST_CYCLE: usize = 8;
+
+/// How many rows a wall's pictures take to come round: the fewest rows (two at the least,
+/// `MOST_CYCLE` at the most) such that every two rows of `pictures` that many rows, or a
+/// multiple of them, apart hold the same pictures, where the rows that hold any (a row where
+/// the wall was not seen holds none) do not all hold the same. None: one picture all along, or
+/// no order that comes round.
+fn cycle_of(pictures: &[Option<Vec<u8>>]) -> Option<usize> {
+    let seen: Vec<(usize, &Vec<u8>)> = (pictures.iter().enumerate())
+        .filter_map(|(k, p)| Some((k, p.as_ref()?)))
+        .collect();
+    if seen.windows(2).all(|pair| pair[0].1 == pair[1].1) {
+        return None;
+    }
+    (2..=MOST_CYCLE).find(|&cycle| {
+        (seen.iter().enumerate()).all(|(at, (j, a))| {
+            (seen[at + 1..].iter()).all(|(k, b)| (k - j) % cycle != 0 || a == b)
+        })
+    })
+}
+
 /// The walls of each row of a side made alike: a side has as many walls one behind another as
 /// most of its rows have (none: the side is open), each about as far from the route and as tall
-/// as it usually is there (`usual_wall`). A row that has other walls (a gate, a face longer than
-/// a row, a hedge that runs off between two fields, a clump of trees, a wall with fewer or more
-/// faces one over another than most rows' has: a tree wall whose crowns were not seen) takes
-/// those of the nearest row that has the usual ones.
+/// as it usually is there. A row keeps each of its own walls that is such a one; for one it has
+/// not (a gate, a face longer than a row, a hedge that runs off between two fields, a clump of
+/// trees, a wall with fewer or more faces one over another than most rows' has: a tree wall
+/// whose crowns were not seen) it takes the wall of the nearest row that has it, at the same
+/// place of the wall's cycle of pictures where it has one.
 fn walls_alike(rows: Vec<Vec<Stack>>) -> Vec<Vec<Stack>> {
     let n = rows.len();
     let count = (0..=MOST_STACKS)
@@ -287,36 +315,94 @@ fn walls_alike(rows: Vec<Vec<Stack>>) -> Vec<Vec<Stack>> {
             )
         })
         .collect();
-    let is_usual = |row: &[Stack]| {
-        row.len() == count
-            && (row.iter().zip(&usual)).all(|(stack, &(distance, height, faces))| {
-                (stack.distance - distance).abs() <= USUAL_PLACE.0.max(USUAL_PLACE.1 * distance)
-                    && stack.height() <= height * USUAL_HEIGHT
-                    && stack.height() >= height / USUAL_HEIGHT
-                    && stack.tiers.len() == faces
-            })
+    // Each row's own wall for each of the usual ones: the first of its walls that stands about
+    // where that one usually does, about as tall and of as many faces; else one as tall and of
+    // as many faces that stands nearer or farther (a line of trees that wanders from the road),
+    // moved to the nearest place the usual one stands at.
+    let reach = |distance: f64| USUAL_PLACE.0.max(USUAL_PLACE.1 * distance);
+    let as_tall = |stack: &Stack, &(_, height, faces): &(f64, f64, usize)| {
+        stack.height() <= height * USUAL_HEIGHT
+            && stack.height() >= height / USUAL_HEIGHT
+            && stack.tiers.len() == faces
     };
-    let mut alike: Vec<Vec<Stack>> = (0..n)
-        .map(|k| {
-            // The rows go round: the nearest counts the way round too.
-            let apart = |j: &usize| ((j + n - k) % n).min((k + n - j) % n);
-            (0..n)
-                .filter(|&j| is_usual(&rows[j]))
-                .min_by_key(|j| (apart(j), *j))
-                .map_or_else(Vec::new, |j| rows[j].clone())
+    let own: Vec<Vec<Option<Stack>>> = (usual.iter())
+        .map(|wall| {
+            let distance = wall.0;
+            let near = |stack: &&Stack| (stack.distance - distance).abs() <= reach(distance);
+            let wandered = |stack: &&Stack| {
+                stack.distance >= distance / WANDERS && stack.distance <= distance * WANDERS
+            };
+            (rows.iter())
+                .map(|row| {
+                    let mut like = row.iter().filter(|stack| as_tall(stack, wall));
+                    let found = like.clone().find(near).or_else(|| like.find(wandered))?;
+                    let mut stack = found.clone();
+                    stack.distance = (stack.distance)
+                        .clamp(distance - reach(distance), distance + reach(distance));
+                    Some(stack)
+                })
+                .collect()
         })
         .collect();
-    // A wall's place changes little from one row to the next (where a row took another's walls,
-    // or the rows go round, it would jump): each row's walls stand within `WALL_TURN` of the row
-    // before, twice round so that the first row meets the last.
-    for k in 0..2 * n {
-        let before = alike[(k + n - 1) % n].first().map(|s| s.distance);
-        let (Some(before), Some(own)) = (before, alike[k % n].first().map(|s| s.distance)) else {
-            break;
-        };
-        let moved = own.clamp(before - WALL_TURN, before + WALL_TURN) - own;
-        for stack in &mut alike[k % n] {
-            stack.distance += moved;
+    // A row that has not the wall takes it from a row that has, and from one at the same place
+    // of the wall's cycle of pictures where the rows that have it show one (`cycle_of`): a hedge
+    // drawn in two pictures by turns goes on in both, not in the nearest row's alone.
+    let filled: Vec<Vec<Option<Stack>>> = (own.iter())
+        .map(|seen| {
+            let pictures: Vec<Option<Vec<u8>>> = (seen.iter())
+                .map(|stack| {
+                    Some(
+                        stack
+                            .as_ref()?
+                            .tiers
+                            .iter()
+                            .map(|t| t.style.texture)
+                            .collect(),
+                    )
+                })
+                .collect();
+            let cycle = cycle_of(&pictures);
+            (0..n)
+                .map(|k| {
+                    if let Some(stack) = &seen[k] {
+                        return Some(stack.clone());
+                    }
+                    // The rows go round: the nearest counts the way round too.
+                    let apart = |j: &usize| ((j + n - k) % n).min((k + n - j) % n);
+                    let in_step = |j: &usize| cycle.is_some_and(|c| j.abs_diff(k) % c == 0);
+                    (0..n)
+                        .filter(|&j| seen[j].is_some())
+                        .min_by_key(|j| (!in_step(j), apart(j), *j))
+                        .and_then(|j| seen[j].clone())
+                })
+                .collect()
+        })
+        .collect();
+    let mut alike: Vec<Vec<Stack>> = (0..n)
+        .map(|k| {
+            (filled.iter())
+                .map(|wall| wall[k].clone())
+                .collect::<Option<Vec<Stack>>>()
+                .unwrap_or_default()
+        })
+        .collect();
+    // A wall's place changes little from one row to the next (where a row took another's wall,
+    // a line of trees wanders, or the rows go round, it would jump): each of a row's walls stands
+    // within `WALL_TURN` of the same wall of the row before, twice round so that the first row
+    // meets the last.
+    for wall in 0..count {
+        for k in 0..2 * n {
+            let before = alike[(k + n - 1) % n].get(wall).map(|s| s.distance);
+            let (Some(before), Some(stack)) = (before, alike[k % n].get_mut(wall)) else {
+                break;
+            };
+            stack.distance = (stack.distance).clamp(before - WALL_TURN, before + WALL_TURN);
+        }
+    }
+    // The wall behind never stands before the one in front of it.
+    for row in &mut alike {
+        for wall in 1..row.len() {
+            row[wall].distance = row[wall].distance.max(row[wall - 1].distance);
         }
     }
     // A wall that has its cap beside most rows has it beside all: a row whose cap was not seen
@@ -364,6 +450,9 @@ pub struct Strip {
     /// The walls beside each row, on the left and on the right (`walls`): none where the strip
     /// has none measured or the side is open.
     walls: [Vec<Vec<Stack>>; 2],
+    /// The walls beside the row nearest the route's end, as that row has them, on the left and
+    /// on the right (`end_walls`).
+    at_end: [Vec<Stack>; 2],
     /// Whether the pictures' surfaces tell the land from the road.
     land_tells: bool,
     /// How many of the stage's rows looked at, in the stretch or not, hold each look of the
@@ -438,9 +527,12 @@ impl Strip {
 
     /// Every style of the strip.
     pub fn styles_mut(&mut self) -> impl Iterator<Item = &mut Style> {
-        let walls = self.walls.iter_mut().flatten().flatten().flat_map(|stack| {
-            (stack.tiers.iter_mut().map(|t| &mut t.style)).chain(stack.cap.as_mut())
-        });
+        let beside = self.walls.iter_mut().flatten().flatten();
+        let walls = beside
+            .chain(self.at_end.iter_mut().flatten())
+            .flat_map(|stack| {
+                (stack.tiers.iter_mut().map(|t| &mut t.style)).chain(stack.cap.as_mut())
+            });
         self.rows
             .iter_mut()
             .flatten()
@@ -456,6 +548,19 @@ impl Strip {
             return &[];
         }
         &side[row % side.len()]
+    }
+
+    /// The walls the stage has beside the last row of its route at the end the strip was
+    /// measured for, the nearest the road first: what its walls end as at a join, which the
+    /// strip's own rows (taken from where the road is usual) may not have.
+    pub fn end_walls(&self, left: bool) -> &[Stack] {
+        &self.at_end[usize::from(!left)]
+    }
+
+    /// The strip with `walls` as what stands beside the end's last row (`end_walls`).
+    pub fn with_end_walls(mut self, walls: [Vec<Stack>; 2]) -> Self {
+        self.at_end = walls;
+        self
     }
 
     /// The most faces any of the strip's walls is stacked of.
@@ -557,7 +662,7 @@ impl Strip {
         }
         (seen.into_values())
             .max_by_key(|&(rows, style)| (rows, std::cmp::Reverse(style.texture)))
-            .map(|(_, style)| style)
+            .map(|(_, style)| tiled(style))
     }
 
     /// The cell of `cells` that `left` lies in (the narrowest of several), or the nearest within
@@ -728,7 +833,18 @@ impl Strip {
         // it (the rows go round).
         let there: Vec<(usize, &Cell)> = (0..n).filter_map(|r| Some((r, in_row(r)?))).collect();
         let rows_with = |wanted: (u8, u8)| there.iter().filter(|(_, c)| look(c) == wanted).count();
-        let found = if (rows_with(look(found)) as f64) < there.len() as f64 * ONE_OFF_SHARE {
+        // So is a transition along the road (the picture laid over the face graded from where
+        // the face begins to where it ends: grass that turns to mud over one row), however
+        // many rows of the stretch hold it: the stage lays it once, between what lies before
+        // it and what lies after, and replayed it would come round with every lap of the rows.
+        let lasting: Vec<(usize, &Cell)> = (there.iter().copied())
+            .filter(|(_, c)| !graded(&c.style).1)
+            .collect();
+        let along = graded(&found.style).1;
+        let found = if along && lasting.is_empty() {
+            return Some(tiled(found.style));
+        } else if along || (rows_with(look(found)) as f64) < there.len() as f64 * ONE_OFF_SHARE {
+            let there = if along { &lasting } else { &there };
             let commonest = there
                 .iter()
                 .map(|(_, c)| look(c))
@@ -775,18 +891,71 @@ impl Strip {
             .flatten()
             .filter(|c| c.ground == Ground::Land && (c.across.0 + c.across.1 > 0.0) == on_left);
         for cell in land {
-            let alike =
-                |s: &Style| s.texture == cell.style.texture && s.pattern == cell.style.pattern;
+            let alike = |s: &Style| {
+                s.texture == cell.style.texture
+                    && s.pattern == cell.style.pattern
+                    && graded(s).0 == graded(&cell.style).0
+            };
             match widths.iter_mut().find(|(s, _)| alike(s)) {
                 Some((_, width)) => *width += cell.across.1 - cell.across.0,
                 None => widths.push((cell.style, cell.across.1 - cell.across.0)),
             }
         }
-        widths
-            .into_iter()
-            .max_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
-            .map(|(style, _)| style)
+        // The land's own look is one that is no transition between two pictures (a field's
+        // edge fading into the next field is wide too); a side that has only such faces gives
+        // their own picture alone.
+        let plain = |graded_ones: bool| {
+            (widths.iter())
+                .filter(|(style, _)| graded(style).0 == graded_ones)
+                .max_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
+                .map(|(style, _)| tiled(*style))
+        };
+        plain(false).or_else(|| plain(true))
     }
+}
+
+/// A picture laid over a face's own is graded where its opacity at the face's corners differs
+/// by more than this: the face is then a transition from its own picture to the other, which the
+/// stage lays once, where the two meet.
+const GRADED: u8 = 64;
+
+/// Whether the picture laid over a face of `style` is graded at all (`GRADED`), and whether it
+/// is graded along the road (its mean opacity at the corners where the face begins against the
+/// corners where it ends).
+fn graded(style: &Style) -> (bool, bool) {
+    if style.template[SECOND_PICTURE] == 0 {
+        return (false, false);
+    }
+    let opacity = &style.template[SECOND_OPACITY];
+    let (least, most) =
+        (opacity.iter()).fold((u8::MAX, u8::MIN), |(l, m), &o| (l.min(o), m.max(o)));
+    let mut ends = [0i32; 2];
+    for k in 0..4 {
+        ends[pattern_place(style.pattern, k).0] += i32::from(opacity[k]);
+    }
+    (
+        most - least > GRADED,
+        (ends[0] - ends[1]).abs() > 2 * i32::from(GRADED),
+    )
+}
+
+/// `style` as it is laid face beside face (the land out to the backdrop, a face wider than the
+/// stage's, a place where the rows' usual look is wanted): a transition between two pictures
+/// (`graded`) is never laid so, a tile of it beside the next would show the change again and
+/// again; the face's own picture is laid alone, or, where the face has none of its own (the
+/// picture laid over it is all it shows), that one whole.
+fn tiled(mut style: Style) -> Style {
+    if !graded(&style).0 {
+        return style;
+    }
+    if style.texture == 0 {
+        set_second_opacity(&mut style.template, [u8::MAX; 4]);
+    } else {
+        style.template[0x20] = 0;
+        style.template[SECOND_PICTURE] = 0;
+        set_second_opacity(&mut style.template, [0; 4]);
+    }
+    style
 }
 
 /// A face's style with the picture laid over it as opaque at every corner as it is on the
@@ -1297,9 +1466,14 @@ impl Rows {
                     }
                 }
             }
+            let at_end = (judged.iter())
+                .min_by(|a, b| a.1.from_end.total_cmp(&b.1.from_end))
+                .map(|(_, j)| [true, false].map(|left| stacks(&j.standing, &j.lying, left)))
+                .unwrap_or_default();
             return Strip {
                 rows,
                 walls,
+                at_end,
                 land_tells,
                 held,
                 seamless,
@@ -1855,6 +2029,149 @@ mod tests {
         // A side open in most rows is open.
         let open = walls_alike(vec![Vec::new(), wall(1), Vec::new()]);
         assert!(open.iter().all(Vec::is_empty));
+    }
+
+    #[test]
+    fn a_wall_keeps_its_cycle_of_pictures_in_the_rows_that_have_it_not() {
+        let hedge = |texture: u8| standing(6.0, 0.0, 2.0, texture);
+        let trees = |distance: f64, texture: u8| standing(distance, 0.0, 10.0, texture);
+        let row = |faces: &[Standing]| stacks(faces, &[], true);
+        // A hedge in two pictures by turns in every row; behind it a line of trees in two
+        // pictures by turns that wanders from the road and is not seen beside two rows.
+        let rows = vec![
+            row(&[hedge(1), trees(20.0, 11)]),
+            row(&[hedge(2), trees(20.0, 12)]),
+            row(&[hedge(1)]),
+            row(&[hedge(2)]),
+            row(&[hedge(1), trees(29.0, 11)]),
+            row(&[hedge(2), trees(29.0, 12)]),
+            row(&[hedge(1), trees(20.0, 11)]),
+            row(&[hedge(2), trees(20.0, 12)]),
+        ];
+        let alike = walls_alike(rows);
+        let pictures = |wall: usize| -> Vec<u8> {
+            (alike.iter())
+                .map(|r| r[wall].tiers[0].style.texture)
+                .collect()
+        };
+        assert_eq!(pictures(0), [1, 2, 1, 2, 1, 2, 1, 2]);
+        assert_eq!(pictures(1), [11, 12, 11, 12, 11, 12, 11, 12]);
+        // Each wall's place changes by no more than a wall turns in a row, the trees' too.
+        for wall in 0..2 {
+            for k in 0..8 {
+                let step = (alike[k][wall].distance - alike[(k + 7) % 8][wall].distance).abs();
+                assert!(step <= WALL_TURN + 1e-9, "wall {wall} row {k}: {step}");
+            }
+        }
+        // The rows that have the wall hold no order that comes round: the nearest row's.
+        let lone = |texture: u8| Some(vec![texture]);
+        assert_eq!(
+            cycle_of(&[lone(1), lone(2), None, lone(1), lone(2)]),
+            Some(3)
+        );
+        assert_eq!(cycle_of(&[lone(1), lone(1), None, lone(1)]), None);
+        assert_eq!(
+            cycle_of(&[
+                lone(1),
+                lone(2),
+                lone(3),
+                lone(4),
+                lone(5),
+                lone(6),
+                lone(7),
+                lone(8),
+                lone(9),
+                lone(10),
+                lone(11),
+                lone(12),
+                lone(13),
+                lone(14),
+                lone(15),
+                lone(16),
+                lone(17),
+                lone(18)
+            ]),
+            None
+        );
+    }
+
+    #[test]
+    fn a_transition_between_two_pictures_is_never_laid_face_beside_face() {
+        // Corner k of the pattern: along high for k = 1 and 3, across high for k = 2 and 3.
+        const PATTERN: u8 = 0b11_10_01_00;
+        let cell = |across, ground, texture, over: u8, opacity: [u8; 4]| {
+            let mut template = [0; FACE];
+            template[SECOND_PICTURE] = over;
+            set_second_opacity(&mut template, opacity);
+            Cell {
+                across,
+                ground,
+                driven: true,
+                style: Style {
+                    kind: 0,
+                    texture,
+                    switches: 0,
+                    light: 0x80,
+                    template,
+                    pattern: PATTERN,
+                },
+            }
+        };
+        const ALONG: [u8; 4] = [0, 255, 0, 255];
+        const ACROSS: [u8; 4] = [0, 0, 255, 255];
+        // Twelve rows. The verge is grass (5) that turns to mud (7) over rows 3 and 4 and is
+        // mud after; beyond it a narrow strip (6), and in most rows a wide field's edge, grass
+        // (8) graded across into ploughed earth (9).
+        let rows: Vec<Vec<Cell>> = (0..12u8)
+            .map(|r| {
+                let verge = match r {
+                    0..=2 => cell((4.0, 8.0), Ground::Land, 5, 0, [0; 4]),
+                    3 | 4 => cell((4.0, 8.0), Ground::Land, 5, 7, ALONG),
+                    _ => cell((4.0, 8.0), Ground::Land, 7, 0, [0; 4]),
+                };
+                let far = if r < 9 {
+                    cell((10.0, 40.0), Ground::Land, 8, 9, ACROSS)
+                } else {
+                    cell((10.0, 14.0), Ground::Land, 6, 0, [0; 4])
+                };
+                vec![
+                    cell((-4.0, 4.0), Ground::Road, 3, 0, [0; 4]),
+                    verge,
+                    cell((8.0, 10.0), Ground::Land, 6, 0, [0; 4]),
+                    far,
+                ]
+            })
+            .collect();
+        let strip = Strip::of_rows(rows);
+        // The rows of the transition along the road take a look that lasts (their own picture
+        // with nothing over it, from the nearest row that has it), though two rows of twelve
+        // hold the transition.
+        let verge = |row: usize| {
+            let style = strip.style_at(row, 6.0, Want::Land).unwrap();
+            (style.texture, style.template[SECOND_PICTURE])
+        };
+        assert_eq!(
+            [verge(2), verge(3), verge(4), verge(5)],
+            [(5, 0), (5, 0), (5, 0), (7, 0)]
+        );
+        // A blend across the road stays in its own place in its row.
+        let edge = strip.style_at(0, 25.0, Want::Land).unwrap();
+        assert_eq!((edge.texture, edge.template[SECOND_PICTURE]), (8, 9));
+        // The open land is no transition: the land laid widest that is none (the strip, over
+        // all the rows; the field's edge is wider), and the field's edge alone gives the
+        // field's own picture with nothing over it.
+        let open = strip.open_land(true).unwrap();
+        assert_eq!((open.texture, open.template[SECOND_PICTURE]), (6, 0));
+        let edges = Strip::of_rows(vec![vec![
+            cell((-4.0, 4.0), Ground::Road, 3, 0, [0; 4]),
+            cell((10.0, 40.0), Ground::Land, 8, 9, ACROSS),
+        ]]);
+        let open = edges.open_land(true).unwrap();
+        assert_eq!((open.texture, open.template[SECOND_PICTURE]), (8, 0));
+        assert_eq!(open.template[SECOND_OPACITY], [0; 4]);
+        // And the usual look of a place takes no transition either.
+        let usual = strip.usual_land((12.0, 38.0), 4.0).unwrap();
+        assert_eq!((usual.texture, usual.template[SECOND_PICTURE]), (8, 0));
     }
 
     #[test]

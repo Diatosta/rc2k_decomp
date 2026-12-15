@@ -92,6 +92,11 @@ pub const CHAIN: u8 = 0x3E;
 /// A sound spot's marker.
 pub const SOUND: u8 = 0x3F;
 
+/// A route marker's check byte (0x26) at the route's start mark, where the cars stand.
+pub const START_MARK: u8 = 1;
+/// A route marker's check byte at a timed line: the start line, a split, the finish line.
+pub const TIMED_LINE: u8 = 2;
+
 /// The bits of a face's flags byte (at 0x25) that name the one direction it is for: 1 the stage's
 /// forwards, 2 its backwards, 0 both (3 neither).
 pub const WAY_BITS: u8 = 0x06;
@@ -363,16 +368,21 @@ impl CourseImage {
         self.points[dword(face, 4 + 4 * k) as usize]
     }
 
-    /// The route chain's faces in order: from the marker whose check byte is 1 along the next
-    /// links. The route ends at a link that leaves the chain, or that goes back to the marker
-    /// just before (how some stages' last checkpoint is linked). Refused: no start, or a link
-    /// that loops further back.
+    /// The route chain's faces in order: from the route's first marker along the next links. The
+    /// first marker is the one whose check byte is 1 (the start mark); a route cut at its start
+    /// line (`cut_route`) has none before its first timed line, and begins at the one marker
+    /// with a timed line's check byte (2) that no marker links to. The route ends at a link that
+    /// leaves the chain, or that goes back to the marker just before (how some stages' last
+    /// checkpoint is linked). Refused: no start, or a link that loops further back.
     pub fn chain(&self) -> Result<Vec<usize>, BuildError> {
-        let start = self
-            .faces
-            .iter()
-            .position(|f| is_marker(f, CHAIN) && f[0x26] == 1)
-            .ok_or_else(|| BuildError::new("a course with no route start"))?;
+        let start = match self.cut_start() {
+            Some(start) => start,
+            None => self
+                .faces
+                .iter()
+                .position(|f| is_marker(f, CHAIN) && f[0x26] == START_MARK)
+                .ok_or_else(|| BuildError::new("a course with no route start"))?,
+        };
         let mut out = vec![start];
         let mut seen = vec![false; self.faces.len()];
         seen[start] = true;
@@ -393,6 +403,49 @@ impl CourseImage {
             at = next;
         }
         Ok(out)
+    }
+
+    /// The first marker of a route that was cut at its start line: the one chain marker with a
+    /// timed line's check byte that no chain marker links to, where the marker with the start
+    /// mark's check byte (if any is left: a stage may flag its last checkpoint so too) is not
+    /// the head of a chain itself.
+    fn cut_start(&self) -> Option<usize> {
+        let mut linked = vec![false; self.faces.len()];
+        for face in self.faces.iter().filter(|f| is_marker(f, CHAIN)) {
+            if let Some(to) = linked.get_mut(dword(face, 0x0C) as usize) {
+                *to = true;
+            }
+        }
+        let head = |check: u8| {
+            let mut heads = (0..self.faces.len()).filter(|&n| {
+                let face = &self.faces[n];
+                is_marker(face, CHAIN) && face[0x26] == check && !linked[n]
+            });
+            (heads.next(), heads.next())
+        };
+        match (head(START_MARK), head(TIMED_LINE)) {
+            ((None, _), (Some(line), None)) => Some(line),
+            _ => None,
+        }
+    }
+
+    /// Cuts the route `chain` (as `chain` gave it) down to its checkpoints `keep`: the markers
+    /// before and after are taken out of the course, so the route begins and ends there for
+    /// everything that reads it after. A route cut at its start must begin at a timed line
+    /// (`chain` finds it by that). Returns the places of the markers taken out, in metres.
+    pub fn cut_route(&mut self, chain: &[usize], keep: std::ops::Range<usize>) -> Vec<(f64, f64)> {
+        let unit = f64::from(UNIT);
+        let mut gone = vec![false; self.faces.len()];
+        let mut places = Vec::new();
+        for (k, &marker) in chain.iter().enumerate() {
+            if !keep.contains(&k) {
+                gone[marker] = true;
+                let p = self.marker_place(marker);
+                places.push((f64::from(p[0]) / unit, f64::from(p[2]) / unit));
+            }
+        }
+        self.retain_faces(|n, _| !gone[n]);
+        places
     }
 
     /// The place of a marker (its point).
@@ -850,6 +903,32 @@ pub mod tests {
         // A link further back is a loop.
         set_dword(&mut image.faces[last], 0x0C, chain[1] as u32);
         assert!(image.chain().is_err());
+    }
+
+    #[test]
+    fn a_route_cut_at_its_timed_lines_begins_and_ends_there() {
+        // Checkpoint 0 is the start mark, 2 and the last are timed lines; one more in between.
+        let mut image = straight(12, 0, 0);
+        let chain = image.chain().unwrap();
+        image.faces[chain[9]][0x26] = TIMED_LINE;
+        let place = |image: &CourseImage, marker: usize| image.marker_place(marker);
+        let (line, split) = (place(&image, chain[2]), place(&image, chain[9]));
+        let faces = image.faces.len();
+        let left_out = image.cut_route(&chain, 2..10);
+        assert_eq!(left_out.len(), 4);
+        assert_eq!(image.faces.len(), faces - 4);
+        let cut = image.chain().unwrap();
+        assert_eq!(cut.len(), 8);
+        assert_eq!(place(&image, cut[0]), line);
+        assert_eq!(place(&image, cut[7]), split);
+        assert_eq!(image.faces[cut[0]][0x26], TIMED_LINE);
+        // Each marker still names the ground face under it.
+        assert_eq!(dword(&image.faces[cut[0]], 0x3C), 2);
+        // A route cut at its end alone still begins at its start mark.
+        let mut image = straight(12, 0, 0);
+        let chain = image.chain().unwrap();
+        image.cut_route(&chain, 0..6);
+        assert_eq!(image.chain().unwrap(), chain[..6]);
     }
 
     #[test]

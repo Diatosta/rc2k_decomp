@@ -7,6 +7,14 @@
 
 use crate::scene::light_tables::{fill_light_ramp, fill_light_scale};
 
+/// `RC2K_DAY_LIGHT` (a switch for review pictures, never the game's look): every scene is lit
+/// by the plain colours, whatever the stage's own, so that what stands in a night stage can be
+/// seen in a picture of it.
+fn day_light_asked() -> bool {
+    static ASKED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ASKED.get_or_init(|| std::env::var_os("RC2K_DAY_LIGHT").is_some_and(|v| v != "0"))
+}
+
 // Logic: `rc2k_core::scene::lamps::plain_light`
 /// The values of a run of the stage's prefs cells.
 pub fn fill_light_tables(
@@ -18,8 +26,8 @@ pub fn fill_light_tables(
     // Through the guard once, so that the tables below borrow apart.
     let t = &mut *guard;
     let prefs = course.stage_prefs.borrow().clone();
-    let plain =
-        rc2k_core::scene::lamps::plain_light(race.shared.switches.borrow().scene_set_up, || {
+    let plain = day_light_asked()
+        || rc2k_core::scene::lamps::plain_light(race.shared.switches.borrow().scene_set_up, || {
             prefs.lit_b
         });
     // The plain colours are two (the light and the dark); the stage's are two (the dark one

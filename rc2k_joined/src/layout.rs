@@ -119,16 +119,9 @@ impl Shape {
             cut::reach(image, &points, b, behind),
         );
         let mut start_cut = vec![false; image.faces.len()];
-        cut::beyond(
-            image,
-            a,
-            ahead,
-            start_reach,
-            cut::Behind::NONE,
-            &mut start_cut,
-        );
+        cut::beyond(image, a, ahead, start_reach, &mut start_cut);
         let mut end_cut = vec![false; image.faces.len()];
-        cut::beyond(image, b, behind, end_reach, cut::Behind::NONE, &mut end_cut);
+        cut::beyond(image, b, behind, end_reach, &mut end_cut);
         let cells_of = |keep: &dyn Fn(usize) -> bool| {
             let mut cells = HashSet::default();
             for (n, face) in image.faces.iter().enumerate() {

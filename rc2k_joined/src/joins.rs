@@ -59,7 +59,7 @@ use super::course_joins::{self, Ends, ends_from_word};
 use super::join_doc::{Entry, JoinEntries};
 use super::join_edit::{self, PlanEdit};
 use super::{
-    BuildError, CUT_FROM, Direction,
+    BuildError, Direction,
     course::{self, CourseImage},
 };
 
@@ -921,12 +921,12 @@ pub fn plan(source: &str, images: &[CourseImage], course: &Course) -> Result<Pla
             for e in &join.extend {
                 let l = line_of(source, e.span().start);
                 let e = e.get_ref();
-                let (at_first_end, left) = run(e.stage, l, e.side, CUT_FROM, CUT_FROM + e.length)?;
+                let (at_first_end, left) = run(e.stage, l, e.side, 0.0, e.length)?;
                 road.runs.push(Run {
                     at_first_end,
                     left,
-                    from: CUT_FROM,
-                    to: CUT_FROM + e.length,
+                    from: 0.0,
+                    to: e.length,
                     height: None,
                     distance: None,
                     picture: Picture::Barrier,
@@ -1260,7 +1260,7 @@ mod tests {
         assert_eq!(runs.len(), 2);
         assert!(!runs[0].at_first_end && runs[0].left && runs[0].picture == Picture::Texture(77));
         assert!(runs[1].at_first_end && !runs[1].left);
-        assert_eq!((runs[1].from, runs[1].to), (CUT_FROM, CUT_FROM + 20.0));
+        assert_eq!((runs[1].from, runs[1].to), (0.0, 20.0));
     }
 
     #[test]
