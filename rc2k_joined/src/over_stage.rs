@@ -141,8 +141,11 @@ const SLAB_MOST: f64 = 3.0;
 
 /// Takes away the stage's level faces that lie over the builder's land as a slab: at least
 /// `SLAB_PLACES` of the places over a face (the middle and the points between it and each corner)
-/// have builder land under them, from `SLAB_ABOVE` to `SLAB_MOST` metres below. Returns how many were taken.
-pub fn drop_slabs(image: &mut CourseImage, made: &[bool]) -> usize {
+/// have builder land under them, from `SLAB_ABOVE` to `SLAB_MOST` metres below. A face whose middle
+/// `own` says is the stage's own ground (the ground right behind a stage's joined end, which the
+/// builder's land runs a row under) stays: taken, it left a hole beside the stage's road at its
+/// line. Returns how many were taken.
+pub fn drop_slabs(image: &mut CourseImage, made: &[bool], own: impl Fn([f64; 2]) -> bool) -> usize {
     let mut builder = Land::default();
     for (n, face) in image
         .faces
@@ -180,7 +183,7 @@ pub fn drop_slabs(image: &mut CourseImage, made: &[bool]) -> usize {
                 over += 1;
             }
         }
-        gone[n] = over >= SLAB_PLACES;
+        gone[n] = over >= SLAB_PLACES && !own([middle[0], middle[2]]);
     }
     let count = gone.iter().filter(|&&g| g).count();
     if count > 0 {
@@ -307,7 +310,9 @@ mod tests {
         add(&mut image, ground(1.0, 8.0, 16.0));
         add(&mut image, ground(6.0, 0.0, 8.0));
         let made = [true, false, false, false];
-        assert_eq!(drop_slabs(&mut image, &made), 1);
+        // (The stage's own ground behind its line stays, whatever lies under it.)
+        assert_eq!(drop_slabs(&mut image.clone(), &made, |_| true), 0);
+        assert_eq!(drop_slabs(&mut image, &made, |_| false), 1);
         assert_eq!(image.faces.len(), 3);
     }
 }
