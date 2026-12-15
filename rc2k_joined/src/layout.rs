@@ -465,9 +465,11 @@ pub fn place_stages(shapes: &[Shape], copy_of: &[usize]) -> Result<Vec<Placement
             let mut budget = search.budget;
             if place(
                 1,
-                shapes,
-                copy_of,
-                &search,
+                Task {
+                    shapes,
+                    copy_of,
+                    search: &search,
+                },
                 &mut grounds,
                 &mut placements,
                 &mut taken,
@@ -482,17 +484,28 @@ pub fn place_stages(shapes: &[Shape], copy_of: &[usize]) -> Result<Vec<Placement
     ))
 }
 
+/// What a search lays out: the stages' shapes, which join each is a copy of, and its limits.
+#[derive(Clone, Copy)]
+struct Task<'a> {
+    shapes: &'a [Shape],
+    copy_of: &'a [usize],
+    search: &'a Search,
+}
+
 /// Places stage `i` and the ones after it; whether all were placed.
 fn place(
     i: usize,
-    shapes: &[Shape],
-    copy_of: &[usize],
-    search: &Search,
+    task: Task,
     grounds: &mut Grounds,
     placements: &mut Vec<Placement>,
     taken: &mut Taken,
     budget: &mut usize,
 ) -> bool {
+    let Task {
+        shapes,
+        copy_of,
+        search,
+    } = task;
     if i == shapes.len() {
         return true;
     }
@@ -628,9 +641,9 @@ fn place(
                 b_heading,
                 over_before: before.end_reach - JOIN_SHORT,
                 over_after: shape.start_reach - JOIN_SHORT,
+                longest: search.longest,
             },
             i,
-            search.longest,
         ) else {
             continue;
         };
@@ -641,16 +654,7 @@ fn place(
         );
         taken.push_road(road);
         placements.push(placement);
-        if place(
-            i + 1,
-            shapes,
-            copy_of,
-            search,
-            grounds,
-            placements,
-            taken,
-            budget,
-        ) {
+        if place(i + 1, task, grounds, placements, taken, budget) {
             return true;
         }
         placements.pop();
@@ -690,6 +694,8 @@ struct Join {
     over_before: f64,
     /// The metres from the road's end back to which it may lie over the next stage's ground.
     over_after: f64,
+    /// The longest road, in metres, the search takes.
+    longest: f64,
 }
 
 /// The cells a road's corridor takes if `shape` placed as `placement` fits (the road leaves the
@@ -703,7 +709,6 @@ fn fits(
     grounds: &mut Grounds,
     join: &Join,
     index: usize,
-    longest: f64,
 ) -> Option<HashSet<(i32, i32)>> {
     // The stage within the limit.
     let corners = [
@@ -734,7 +739,7 @@ fn fits(
     let start = placed(shape.start, placement);
     // A road is no shorter than the straight way between its ends: no line need be drawn to
     // tell that one is too long.
-    if maths::hypot(start.0 - join.a_end.0, start.1 - join.a_end.1) > longest {
+    if maths::hypot(start.0 - join.a_end.0, start.1 - join.a_end.1) > join.longest {
         return None;
     }
     let line = grounds.line(
@@ -752,7 +757,7 @@ fn fits(
         },
     )?;
     let total = line.last().map_or(0.0, |p| p.along);
-    if total > longest {
+    if total > join.longest {
         return None;
     }
     // Before the road's middle no part of the road may come within `MIDDLE_CLEAR` metres of the

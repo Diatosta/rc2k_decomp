@@ -8,8 +8,8 @@ use super::course::{
     CourseImage, FACE, UNIT, dword, is_geometry, is_ground, set_second_opacity, switches,
 };
 use super::profile::{
-    End, Nearby, RoutePoint, Style, corner_pattern, distances, pattern_place, plan, route,
-    steepness,
+    End, Nearby, RoutePoint, Style, TWO_SIDED, corner_pattern, distances, pattern_place, plan,
+    route, steepness,
 };
 use std::collections::BTreeMap;
 
@@ -132,6 +132,10 @@ pub enum Ground {
     /// None has: land.
     Land,
 }
+
+/// How far behind a see-through wall the dense layer given it stands, in metres
+/// (`Strip::back_see_through`).
+const LAYER_BEHIND: f64 = 6.0;
 
 /// A face of a row.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -569,16 +573,17 @@ impl Strip {
     pub fn end_style(&self, across: (f64, f64), want: Want) -> Option<Style> {
         let (lo, hi) = (across.0.min(across.1), across.0.max(across.1));
         let left = (lo + hi) / 2.0;
+        let gap = |c: &Cell| (c.across.0 - hi).max(lo - c.across.1).max(0.0);
+        let uncovered = |c: &Cell| (hi - lo) - (c.across.1.min(hi) - c.across.0.max(lo)).max(0.0);
         let wanted = |c: &Cell| match want {
-            Want::Any => c.driven,
+            // What lies at the place, driven on or not; beside it never the road alone.
+            Want::Any => gap(c) == 0.0 || (c.driven && c.ground != Ground::Road),
             Want::Road => c.driven && c.ground != Ground::Land,
             Want::Land => {
                 (c.across.0 + c.across.1) * left > 0.0
                     && (c.ground == Ground::Land || (!self.land_tells && c.ground != Ground::Edge))
             }
         };
-        let gap = |c: &Cell| (c.across.0 - hi).max(lo - c.across.1).max(0.0);
-        let uncovered = |c: &Cell| (hi - lo) - (c.across.1.min(hi) - c.across.0.max(lo)).max(0.0);
         (self.end_row.iter())
             .filter(|c| wanted(c) && gap(c) <= NEAR_CELL)
             .min_by(|a, b| {
@@ -587,6 +592,47 @@ impl Strip {
                     .unwrap_or(std::cmp::Ordering::Equal)
             })
             .map(|c| c.style)
+    }
+
+    /// Stands `layer` (a stage's dense layer of trees, its faces from the foot up) behind every
+    /// wall of the strip that is see-through, taller than `least` and has no wall behind it, on
+    /// each side and beside the end's last row: what lies beyond a see-through wall shows
+    /// between its trunks, and the stages stand their dense layer behind such a wall.
+    pub fn back_see_through(&mut self, layer: &[Tier], least: f64) {
+        if layer.is_empty() {
+            return;
+        }
+        let rows = self.walls.iter_mut().flatten();
+        for stacks in rows.chain(self.at_end.iter_mut()) {
+            let [wall] = stacks.as_slice() else {
+                continue;
+            };
+            let see_through =
+                (wall.tiers.first()).is_some_and(|tier| tier.style.kind & TWO_SIDED != 0);
+            if see_through && wall.height() > least {
+                let distance = wall.distance + LAYER_BEHIND;
+                stacks.push(Stack {
+                    distance,
+                    tiers: layer.to_vec(),
+                    cap: None,
+                });
+            }
+        }
+    }
+
+    /// The wall among the strip's (either side's, and those beside the end's last row) whose
+    /// lowest face has picture `texture`, the one nearest `height` tall: how the stage stacks
+    /// a wall of that picture, face over face.
+    pub fn stack_like(&self, texture: u8, height: f64) -> Option<&Stack> {
+        let rows = self.walls.iter().flatten();
+        rows.chain(self.at_end.iter())
+            .flatten()
+            .filter(|s| s.tiers.first().is_some_and(|t| t.style.texture == texture))
+            .min_by(|a, b| {
+                (a.height() - height)
+                    .abs()
+                    .total_cmp(&(b.height() - height).abs())
+            })
     }
 
     /// The strip with `cells` as the ground of the end's last row (`end_style`).
@@ -827,7 +873,16 @@ impl Strip {
             Want::Land => is_land(c, shown),
         };
         let in_row = |r: usize| match want {
-            Want::Any => Self::cell_in(self.row(r), left, wanted),
+            // The face that lies at the place, driven on or not (a stage may keep the car off
+            // its verge); where none does, the nearest one driven on, but never a face of the
+            // road alone: the road's edge strip beside a road in the road's own picture is a
+            // second lane.
+            Want::Any => Self::cell_in(self.row(r), left, |c| {
+                c.across.0 <= left && left <= c.across.1
+            })
+            .or_else(|| {
+                Self::cell_in(self.row(r), left, |c| wanted(c) && c.ground != Ground::Road)
+            }),
             Want::Road | Want::Land => {
                 let gap = |c: &Cell| (c.across.0 - left).max(left - c.across.1).max(0.0);
                 let uncovered =
@@ -1582,6 +1637,85 @@ mod tests {
                 assert_eq!(at(-1.0, Want::Land), Some(5));
             }
         }
+    }
+
+    /// A plain style in picture `texture` of kind `kind`.
+    fn plain(texture: u8, kind: u8) -> Style {
+        Style {
+            kind,
+            texture,
+            switches: 0,
+            light: 0x80,
+            template: [0; FACE],
+            pattern: 0,
+        }
+    }
+
+    #[test]
+    fn the_edge_beside_the_road_is_the_verge_driven_or_not_and_never_the_road_again() {
+        let cell = |across, ground, driven, texture| Cell {
+            across,
+            ground,
+            driven,
+            style: plain(texture, 0),
+        };
+        // A road 4 m wide with a verge the car is kept off on its left, and nothing but the
+        // road on its right.
+        let row = vec![
+            cell((2.0, 6.0), Ground::Land, false, 5),
+            cell((-2.0, 2.0), Ground::Road, true, 3),
+        ];
+        let strip = Strip::of_rows(vec![row.clone(); 12]).with_end_row(row);
+        let at = |left: f64| strip.style_at(0, left, Want::Any).map(|s| s.texture);
+        assert_eq!(at(3.0), Some(5));
+        assert_eq!(at(0.0), Some(3));
+        // Beside the road where the stage has no face: not the road's picture a second time.
+        assert_eq!(at(-3.0), None);
+        let end = |a: (f64, f64)| strip.end_style(a, Want::Any).map(|s| s.texture);
+        assert_eq!(end((2.5, 3.5)), Some(5));
+        assert_eq!(end((-3.5, -2.5)), None);
+    }
+
+    #[test]
+    fn a_see_through_wall_alone_gets_the_dense_layer_behind_it() {
+        let wall = |distance, kind, height| Stack {
+            distance,
+            tiers: vec![Tier {
+                height,
+                style: plain(40, kind),
+            }],
+            cap: None,
+        };
+        let thin = vec![wall(10.0, TWO_SIDED, 12.0)];
+        let pines = vec![wall(10.0, 0, 12.0)];
+        let hedge = vec![wall(5.0, TWO_SIDED, 2.0)];
+        let backed = vec![wall(10.0, TWO_SIDED, 12.0), wall(14.0, 0, 13.0)];
+        let mut strip = Strip::of_rows(vec![Vec::new(); 4])
+            .with_walls([
+                vec![thin.clone(), pines.clone(), hedge.clone(), backed.clone()],
+                vec![thin.clone(); 4],
+            ])
+            .with_end_walls([thin.clone(), pines.clone()]);
+        let layer = [Tier {
+            height: 9.0,
+            style: plain(80, 0),
+        }];
+        strip.back_see_through(&layer, 3.5);
+        // The see-through wall with nothing behind it, on both sides and at the end.
+        for stacks in [
+            strip.walls(0, true),
+            strip.walls(0, false),
+            strip.end_walls(true),
+        ] {
+            assert_eq!(stacks.len(), 2);
+            assert_eq!(stacks[1].distance, 10.0 + LAYER_BEHIND);
+            assert_eq!(stacks[1].tiers[0].style.texture, 80);
+        }
+        // Not the opaque wall, the low hedge or the wall that has one behind it already.
+        assert_eq!(strip.walls(1, true), pines.as_slice());
+        assert_eq!(strip.walls(2, true), hedge.as_slice());
+        assert_eq!(strip.walls(3, true), backed.as_slice());
+        assert_eq!(strip.end_walls(false), pines.as_slice());
     }
 
     #[test]
