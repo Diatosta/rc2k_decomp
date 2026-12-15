@@ -935,6 +935,7 @@ pub fn build_course(
     }];
     let mut whole: Vec<usize> = chains[0].clone();
     let mut far_land: Vec<usize> = Vec::new();
+    let mut stage_walls: Vec<[[f64; 2]; 2]> = Vec::new();
     let mut ranges: Vec<(u32, std::ops::Range<usize>)> = vec![(numbers[0], 0..whole.len())];
     // Each road's places in the plan for its map: its stage's last checkpoint, its own, the next
     // stage's first.
@@ -1039,6 +1040,7 @@ pub fn build_course(
         });
         swaps_pending.push((i - 1, made.swaps.clone()));
         far_land.extend(&made.far_land);
+        stage_walls.extend(&made.stage_walls);
         report.roads.push(RoadReport {
             from: numbers[i - 1],
             to: numbers[i],
@@ -1209,7 +1211,7 @@ pub fn build_course(
     let made: Vec<bool> = (0..combined.faces.len())
         .map(|n| combined.origin.get(n).copied().flatten().is_none())
         .collect();
-    over_stage::drop_on_stage_land(&mut combined, &made);
+    over_stage::drop_on_stage_land(&mut combined, &made, &stage_walls);
     let made: Vec<bool> = (0..combined.faces.len())
         .map(|n| combined.origin.get(n).copied().flatten().is_none())
         .collect();
