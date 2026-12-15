@@ -339,12 +339,28 @@ corrections file, which name faces by their place, apply unchanged on top of the
 
 A look that fewer than 15% of a strip's rows have at a place across (a face's picture together with the picture laid
 over it: a puddle, a patch, a lone tile of another verge) is a one-off of the stage's and is not replayed: the row
-takes the same picture with nothing odd over it where rows enough have that, else the commonest look at that place,
-from the nearest row that has it. A cycle of pictures (each in 15% of the rows or more) is kept. A face of the road
+takes the same picture with nothing odd over it where rows enough have that, else the look of the strip at that place
+that most of the stage's rows hold (counted over every row looked at, within 2100 m of the end: a strip of a dozen
+rows may hold a puddle's picture as often as the plain road's, and by the strip's own count the puddle was laid in
+every row a one-off was taken from), from the nearest row that has it. A cycle of pictures (each in 15% of the rows or more) is kept. A face of the road
 or of its edge is the band's own kind of face with the band's switches, in the row's picture, turn and second
 picture: a row's own kind may be one the game draws by other rules (a face at full light among shaded ones).
 `rc2k_joined`'s `transition_probe` example with `AUDIT=1` prints each join's ground as a map of surfaces, and with
-`STAGES=21b,54f,43b` builds a course of any stages (a number and `f` or `b` for the way).
+`STAGES=21b,54f,43b` builds a course of any stages (a number and `f` or `b` for the way); `FACES="join from to
+[reach]"` lists every face beside a stretch of a join's road (its place, kind, pictures, switches, light), `PIC=number`
+every face in a picture, `TABLE=1` the course's texture entries and `AT="join metres name"` the two views' camera
+lines of a place.
+
+The land is taken by how far beyond the road's edge it lies, not by its metres from the route
+(`Strip::land_beyond`): a stage's road is not as wide in every row, nor as wide as the road built, and by the metres
+from the route a face of the land took the stage's kerb (a picture with the road's rim drawn in it, land by its
+surfaces) wherever the stage's road was the wider: pale tiles with a kerb line in the verge.
+
+The open land behind the walls fades too: over the road's middle the first stage's open land has the second's laid
+over it with the opacity of the ground's fade (it changed at once at the middle, a straight seam across the view),
+and elsewhere the land right behind a wall's foot begins in the picture of the land before the wall and fades
+across its one face into the open land's (the second picture opaque at the foot's two corners and clear at the
+others), so the two pictures do not meet in a straight seam along a wall that is low or seen through.
 
 ### The road's walls are the stage's own rows too
 
@@ -370,7 +386,30 @@ a metre before it. A row's faces end as tall as the next row's begin where the s
 many walls, the same pictures from the foot up), as the stage's own faces do; where the wall changes (another
 picture, the road's middle where the second stage's walls begin) each row's faces keep their own height and the wall
 ends upright. At a join the stage's own barrier ends where it ends and the copied wall begins there at once: no fence
-is run on and no wall is grown out of the ground. A side with no second wall has no backdrop.
+is run on. A side with no second wall has no backdrop.
+
+A wall never ends or begins as a cut slab where the two stages meet (`road::lay_sunk_walls`). At the road's middle,
+where the copies change from the first stage's to the second's, each stage's walls go on past the change right
+behind the other's (0.3 m, leaving the other's line over their first row) and **sink into the ground**: the first
+stage's after the change, the second's before it, rising towards it. A sunk face stays whole and upright, as tall as
+the stage's own, its top and its foot sloping down together by a metre in three along the road (faster for a wall
+taller than 16 m, so that every wall is under the land within 48 m); the picture is neither cut nor squeezed, a line
+of trees seems to stand on falling ground, and the taller of the two walls is seen over the other and comes down
+behind it. A face whose top is under the land at both ends is not laid. At a join, where the stage's own barrier is
+lower than 0.6 of the wall its rows give (or it has none there) and the wall is taller than a fence (3.5 m), the
+copied wall begins as tall as that barrier and **rises** the same way from the first row line beyond the stage's own
+wall; a wall no taller than a fence begins upright, as the stages' do.
+
+A hedge's **top** is copied too: a face of the stage that lies (not driven on, not the land's by its picture's
+surfaces) from the top of a row's first wall to the top of the wall behind it, within 1.5 m of each and a metre of
+the first's top, is the first wall's cap (`Stack::cap`); a side whose rows mostly have one has it beside every row.
+The road lays it from the one copied top to the other, where the two are within 2 m in height and the road's own
+wall stands (not in the rows the stage's own wall still covers, nor on a wall that rises at a join). Without it a
+hedge seen from above was two thin lines.
+
+No face the builder makes keeps the switch bit that adds the stage's lamps' light (4): the lamp bytes of a face
+are baked for the place it stands at in its stage (and are the back's light on a two-sided face), so a copy laid
+where a look with lamps is drawn (a night stage's) shone at full light.
 
 Where a stage gives no walls for a side (no strip, or the side open in most rows) the wall is made as before from
 what the profile measured: a wall that has no rows of other pictures above its own is at most one and a half times as

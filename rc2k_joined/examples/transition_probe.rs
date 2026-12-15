@@ -132,8 +132,74 @@ fn main() {
             }
         }
         let joins: Vec<[u32; 2]> = frame.joins().collect();
+        if let Ok(wanted) = std::env::var("PIC") {
+            // PIC=number: every face in that picture of the game's, as FACES lists a face.
+            let wanted: u32 = wanted.parse().unwrap();
+            for (index, f) in image.faces.iter().enumerate() {
+                let entry = rc2k_joined::course::texture_of(f) as usize;
+                let Some(info) = inspect::describe(&image, &image.origin, index) else {
+                    continue;
+                };
+                if built.textures.get(entry).map(|t| t.number) != Some(wanted) {
+                    continue;
+                }
+                let ys = info.corners.iter().map(|c| c[1]);
+                println!(
+                    "PIC {target} at {:.0} {:.0} tall {:.1} {:?} kind {:02x} sw {:04x} light {:?}/{:?} {}",
+                    info.centre[0],
+                    info.centre[2],
+                    ys.clone().fold(f64::MIN, f64::max) - ys.fold(f64::MAX, f64::min),
+                    info.class,
+                    f[0],
+                    rc2k_joined::course::switches(f),
+                    &f[0x14..0x18],
+                    &f[0x28..0x2C],
+                    f[0x20..0x30]
+                        .iter()
+                        .map(|b| format!("{b:02x}"))
+                        .collect::<String>(),
+                );
+            }
+            continue;
+        }
+        if std::env::var_os("TABLE").is_some() {
+            // TABLE: the course's texture entries (entry, the game's number, tint, speed).
+            for (entry, t) in built.textures.iter().enumerate() {
+                println!(
+                    "TABLE {target} {entry} {} tint {:08x} speed {}",
+                    t.number, t.tint, t.speed
+                );
+            }
+            continue;
+        }
+        if let Ok(spec) = std::env::var("FACES") {
+            faces(&built, &image, &frame, &target, &spec);
+            continue;
+        }
         if std::env::var_os("AUDIT").is_some() {
             audit(&mut files, &built, &image, &frame, &target);
+            continue;
+        }
+        if let Ok(spec) = std::env::var("AT") {
+            // AT="join metres name": the two views' CAM lines of the place that many metres
+            // from the join's first end (before it or past its last: inside a stage).
+            let parts: Vec<&str> = spec.split(' ').collect();
+            let (join, at): (usize, f64) = (parts[0].parse().unwrap(), parts[1].parse().unwrap());
+            let ((x, z), (dx, dz), _) = frame.point_at(join, at).unwrap();
+            let ground = |x: f64, z: f64| {
+                let near = inspect::faces_near(&image, (x, z), 30.0);
+                inspect::ground_below(&image, &near, [x, 1.0e6, z], None)
+            };
+            let yaw = dx.atan2(dz).to_degrees();
+            for (view, back, up, pitch) in [("drive", 20.0, 1.3, -4.0), ("high", 38.0, 10.0, -15.0)]
+            {
+                let (cx, cz) = (x - dx * back, z - dz * back);
+                let y = ground(cx, cz).or(ground(x, z)).unwrap_or(0.0) + up;
+                println!(
+                    "CAM {target} {}_{view} {cx:.1} {y:.1} {cz:.1} {yaw:.1} {pitch:.1}",
+                    parts[2]
+                );
+            }
             continue;
         }
         for (join, stages) in joins.iter().enumerate() {
@@ -165,6 +231,72 @@ fn main() {
                 }
             }
         }
+    }
+}
+
+/// FACES="join from to [reach]": every face whose middle lies beside the join's road between
+/// `from` and `to` metres from its first end and within `reach` metres of the route (30 unless
+/// given): where it is (metres along, metres left of the route), its lowest and highest point,
+/// what it is, its kind, pictures (the course's entry and the game's number), switches and
+/// light, and the stage's face it came from (none: the builder's own).
+fn faces(
+    built: &rc2k_joined::Built,
+    image: &CourseImage,
+    frame: &rc2k_joined::join_frame::RouteFrame,
+    target: &str,
+    spec: &str,
+) {
+    use rc2k_joined::course::{second_texture_of, switches, texture_of};
+    let numbers: Vec<f64> = spec.split(' ').map(|v| v.parse().unwrap()).collect();
+    let (join, from, to) = (numbers[0] as usize, numbers[1], numbers[2]);
+    let reach = numbers.get(3).copied().unwrap_or(30.0);
+    let number = |entry: u16| built.textures.get(entry as usize).map_or(0, |t| t.number);
+    let mut lines: Vec<(f64, String)> = Vec::new();
+    let mut at = from;
+    while at < to {
+        let ((x, z), (dx, dz), (lx, lz)) = frame.point_at(join, at).unwrap();
+        for index in inspect::faces_near(image, (x, z), reach + 12.0) {
+            let Some(info) = inspect::describe(image, &image.origin, index) else {
+                continue;
+            };
+            let (rx, rz) = (info.centre[0] - x, info.centre[2] - z);
+            let (along, left) = (rx * dx + rz * dz, rx * lx + rz * lz);
+            if !(0.0..1.0).contains(&along) || left.abs() > reach {
+                continue;
+            }
+            let f = &image.faces[index];
+            let ys = info.corners.iter().map(|c| c[1]);
+            let (low, high) = (
+                ys.clone().fold(f64::MAX, f64::min),
+                ys.fold(f64::MIN, f64::max),
+            );
+            lines.push((
+                at + along,
+                format!(
+                    "FACE {target} j{join} {:7.1} {left:6.1} y {low:.1}..{high:.1} {:?} kind {:02x} pic {}({}) over {}({}) sw {:04x} light {:?}/{:?} flat {:.2} {}",
+                    at + along,
+                    info.class,
+                    f[0],
+                    texture_of(f),
+                    number(texture_of(f)),
+                    second_texture_of(f),
+                    number(second_texture_of(f)),
+                    switches(f),
+                    &f[0x14..0x18],
+                    &f[0x28..0x2C],
+                    info.flatness.unwrap_or(-1.0),
+                    f[0x20..0x30]
+                        .iter()
+                        .map(|b| format!("{b:02x}"))
+                        .collect::<String>(),
+                ),
+            ));
+        }
+        at += 1.0;
+    }
+    lines.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (_, line) in lines {
+        println!("{line}");
     }
 }
 

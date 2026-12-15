@@ -83,6 +83,8 @@ const WALL_TURN: f64 = 1.5;
 /// A wall runs along the road: its foot moves no more across the route than this share of what
 /// it runs along it.
 const ALONG_ROAD: f64 = 0.5;
+/// How far from a wall's top, in metres, a lying face's height may be to be the wall's cap.
+const CAP_OFF: f64 = 1.0;
 pub const MOST_TIERS: usize = 6;
 pub const MOST_STACKS: usize = 2;
 
@@ -142,6 +144,9 @@ pub struct Stack {
     /// Its foot's metres from the route.
     pub distance: f64,
     pub tiers: Vec<Tier>,
+    /// The face that lies from this wall's top to the top of the wall behind it, where the
+    /// stage has one (a hedge's top between its two sides).
+    pub cap: Option<Style>,
 }
 
 impl Stack {
@@ -169,13 +174,25 @@ struct Standing {
     style: Style,
 }
 
+/// A face that lies beside a row, not driven on and not the land's (a hedge's top).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Lying {
+    left: bool,
+    /// The metres from the route its near and its far edge lie at, and its height.
+    across: (f64, f64),
+    height: f64,
+    style: Style,
+}
+
 /// The walls of one side among `standing`, the nearest the route first: the faces about as far
 /// from the route as the nearest are one wall, stacked from the lowest up (a face that stands in
-/// another's height is not of the stack: one wall drawn twice), then the next behind it.
-fn stacks(standing: &[Standing], left: bool) -> Vec<Stack> {
+/// another's height is not of the stack: one wall drawn twice), then the next behind it. A face
+/// of `lying` that lies from the first wall's top to the second's is the first's cap.
+fn stacks(standing: &[Standing], lying: &[Lying], left: bool) -> Vec<Stack> {
     let mut faces: Vec<&Standing> = standing.iter().filter(|s| s.left == left).collect();
     faces.sort_by(|a, b| a.distance.total_cmp(&b.distance));
-    let mut out = Vec::new();
+    let mut out: Vec<Stack> = Vec::new();
+    let mut first_top = f64::MIN;
     while let Some(nearest) = faces.first().map(|s| s.distance) {
         let (mut here, rest): (Vec<&Standing>, Vec<&Standing>) = faces
             .into_iter()
@@ -195,13 +212,28 @@ fn stacks(standing: &[Standing], left: bool) -> Vec<Stack> {
                 });
             }
         }
+        if out.is_empty() {
+            first_top = top;
+        }
         out.push(Stack {
             distance: nearest,
             tiers,
+            cap: None,
         });
         if out.len() == MOST_STACKS {
             break;
         }
+    }
+    if let [wall, behind] = &mut out[..] {
+        wall.cap = lying
+            .iter()
+            .find(|l| {
+                l.left == left
+                    && (l.across.0 - wall.distance).abs() <= STACK_BAND
+                    && (l.across.1 - behind.distance).abs() <= STACK_BAND
+                    && (l.height - first_top).abs() <= CAP_OFF
+            })
+            .map(|l| l.style);
     }
     out
 }
@@ -257,6 +289,25 @@ fn walls_alike(rows: Vec<Vec<Stack>>) -> Vec<Vec<Stack>> {
             stack.distance += moved;
         }
     }
+    // A wall that has its cap beside most rows has it beside all: a row whose cap was not seen
+    // (a face longer than a row) takes the nearest row's.
+    let capped: Vec<(usize, Style)> = (alike.iter().enumerate())
+        .filter_map(|(k, row)| Some((k, row.first()?.cap?)))
+        .collect();
+    if capped.len() * 2 >= n {
+        for (k, row) in alike.iter_mut().enumerate() {
+            let apart = |j: usize| ((j + n - k) % n).min((k + n - j) % n);
+            if let Some(wall) = row.first_mut().filter(|wall| wall.cap.is_none()) {
+                wall.cap = (capped.iter())
+                    .min_by_key(|(j, _)| (apart(*j), *j))
+                    .map(|&(_, style)| style);
+            }
+        }
+    } else {
+        for wall in alike.iter_mut().filter_map(|row| row.first_mut()) {
+            wall.cap = None;
+        }
+    }
     // A wall's faces are lit as most faces of their picture are along the side: one under a
     // lamp or in a tree's shade, replayed, would be a pattern of bright or dark faces.
     let mut by_picture: BTreeMap<u8, Vec<Style>> = BTreeMap::new();
@@ -285,6 +336,10 @@ pub struct Strip {
     walls: [Vec<Vec<Stack>>; 2],
     /// Whether the pictures' surfaces tell the land from the road.
     land_tells: bool,
+    /// How many of the stage's rows looked at, in the stretch or not, hold each look of the
+    /// stretch's (a picture and the one laid over it): what the stage's ground usually looks
+    /// like. A look is named by a face that has it: its row and its place in the row.
+    held: Vec<(usize, usize, usize)>,
     /// Whether the rows go round with no seam (the row after the last is like the first).
     pub seamless: bool,
     /// How many metres from the route's end the stretch begins.
@@ -328,7 +383,10 @@ impl Strip {
             Some(first) if !first.is_empty() => {
                 let heights: Vec<String> = first
                     .iter()
-                    .map(|s| format!("{:.1} m at {:.1} m", s.height(), s.distance))
+                    .map(|s| {
+                        let cap = if s.cap.is_some() { " with a top" } else { "" };
+                        format!("{:.1} m at {:.1} m{cap}", s.height(), s.distance)
+                    })
                     .collect();
                 heights.join(" and ")
             }
@@ -350,12 +408,9 @@ impl Strip {
 
     /// Every style of the strip.
     pub fn styles_mut(&mut self) -> impl Iterator<Item = &mut Style> {
-        let walls = self
-            .walls
-            .iter_mut()
-            .flatten()
-            .flatten()
-            .flat_map(|stack| stack.tiers.iter_mut().map(|t| &mut t.style));
+        let walls = self.walls.iter_mut().flatten().flatten().flat_map(|stack| {
+            (stack.tiers.iter_mut().map(|t| &mut t.style)).chain(stack.cap.as_mut())
+        });
         self.rows
             .iter_mut()
             .flatten()
@@ -422,12 +477,48 @@ impl Strip {
     /// lies there too), or the nearest of that kind on the same side of the route; from the row
     /// before or after where the row has none.
     pub fn style_over(&self, row: usize, across: (f64, f64), want: Want) -> Option<Style> {
+        self.style_from(row, across, want, None)
+    }
+
+    /// The style of the stage's land for the land between `across.0` and `across.1` metres left
+    /// of the route in row `row`, beside a road whose ground reaches `edge` metres from the
+    /// route there: the stage's land as far beyond its own road's edge in each row as the place
+    /// lies beyond `edge` (`style_over` of that place, of the land). A stage's road is not as
+    /// wide in every row, nor as wide as the road built: by the metres from the route a face of
+    /// the land would take the stage's kerb or its road's rim where the stage's road is the wider.
+    pub fn land_beyond(&self, row: usize, across: (f64, f64), edge: f64) -> Option<Style> {
+        self.style_from(row, across, Want::Land, Some(edge))
+    }
+
+    /// `style_over`, the place counted from the road's edge where `edge` is given (`land_beyond`).
+    fn style_from(
+        &self,
+        row: usize,
+        across: (f64, f64),
+        want: Want,
+        edge: Option<f64>,
+    ) -> Option<Style> {
         if self.rows.is_empty() {
             return None;
         }
         let n = self.rows.len();
         let (lo, hi) = (across.0.min(across.1), across.0.max(across.1));
         let left = (lo + hi) / 2.0;
+        // The place in a row of the stage: moved by how much wider the stage's road is there.
+        let placed = |r: usize| -> (f64, f64) {
+            let reach = edge.zip(road_reach(self.row(r)));
+            match reach {
+                Some((edge, (to_left, _))) if left > 0.0 => {
+                    let wider = to_left - edge;
+                    (lo + wider, hi + wider)
+                }
+                Some((edge, (_, to_right))) if left < 0.0 => {
+                    let wider = to_right - edge;
+                    (lo - wider, hi - wider)
+                }
+                _ => (lo, hi),
+            }
+        };
         let wanted = |c: &Cell| match want {
             Want::Any => c.driven,
             Want::Road => c.driven && c.ground != Ground::Land,
@@ -440,6 +531,8 @@ impl Strip {
         let in_row = |r: usize| match want {
             Want::Any => Self::cell_in(self.row(r), left, wanted),
             Want::Road | Want::Land => {
+                let (lo, hi) = placed(r);
+                let left = (lo + hi) / 2.0;
                 let gap = |c: &Cell| (c.across.0 - left).max(left - c.across.1).max(0.0);
                 let uncovered =
                     |c: &Cell| (hi - lo) - (c.across.1.min(hi) - c.across.0.max(lo)).max(0.0);
@@ -452,8 +545,9 @@ impl Strip {
         };
         let found = [row, row + 1, row + n - 1].into_iter().find_map(in_row)?;
         // A look few rows have at this place is a one-off of the stage's: the row takes the
-        // commonest look there, from the nearest row that has it (the rows go round).
-        let look = |c: &Cell| (c.style.texture, c.style.template[SECOND_PICTURE]);
+        // stretch's look there that most of the stage's rows hold (a stretch of a dozen rows may
+        // hold a puddle's picture as often as the plain road's), from the nearest row that has
+        // it (the rows go round).
         let there: Vec<(usize, &Cell)> = (0..n).filter_map(|r| Some((r, in_row(r)?))).collect();
         let rows_with = |wanted: (u8, u8)| there.iter().filter(|(_, c)| look(c) == wanted).count();
         let found = if (rows_with(look(found)) as f64) < there.len() as f64 * ONE_OFF_SHARE {
@@ -465,7 +559,10 @@ impl Strip {
                     let rows = rows_with(l);
                     let same_picture = l.0 == found.style.texture
                         && rows as f64 >= there.len() as f64 * ONE_OFF_SHARE;
-                    (same_picture, rows, l)
+                    let in_stage = (self.held.iter())
+                        .find(|&&(r, c, _)| look(&self.rows[r][c]) == l)
+                        .map_or(0, |held| held.2);
+                    (same_picture, in_stage, rows, l)
                 })
                 .unwrap_or(look(found));
             let apart = |r: usize| ((r + n - row % n) % n).min((row % n + n - r) % n);
@@ -479,6 +576,7 @@ impl Strip {
         };
         // Land much wider than the stage's face there is the open land's: a strip's picture
         // (a ditch's, a bank's) laid over a wide verge is not the stage's look.
+        let (lo, hi) = placed(row);
         let covered = (found.across.1.min(hi) - found.across.0.max(lo)).max(0.0);
         if want == Want::Land
             && covered < (hi - lo) * STRIP_COVERS
@@ -514,6 +612,11 @@ impl Strip {
     }
 }
 
+/// A face's look: its picture and the one laid over it (none: 0).
+fn look(c: &Cell) -> (u8, u8) {
+    (c.style.texture, c.style.template[SECOND_PICTURE])
+}
+
 /// Which of a row's faces a place across takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Want {
@@ -531,6 +634,8 @@ struct Judged {
     cells: Vec<Cell>,
     /// The faces that stand beside the row.
     standing: Vec<Standing>,
+    /// The faces that lie beside the row and are not ground (hedges' tops).
+    lying: Vec<Lying>,
     /// The road's reach to the left and to the right of the route; none where the route's middle
     /// lies on no road face.
     road: Option<(f64, f64)>,
@@ -613,6 +718,8 @@ struct Rows {
     /// Half the usual width of the stage's road.
     usual: f64,
     land_tells: bool,
+    /// How many rows hold each look (`Strip::held`).
+    looks: BTreeMap<(u8, u8), usize>,
     /// The pictures few rows have on or near the road (`RARE_PICTURE`).
     rare: Vec<u8>,
 }
@@ -656,6 +763,7 @@ impl Rows {
         };
         let mut rows: BTreeMap<i64, Vec<Cell>> = BTreeMap::new();
         let mut standing: BTreeMap<i64, Vec<Standing>> = BTreeMap::new();
+        let mut lying: BTreeMap<i64, Vec<Lying>> = BTreeMap::new();
         for face in image.faces.iter().filter(|f| is_geometry(f)) {
             let corners: [[i32; 3]; 4] = std::array::from_fn(|k| image.corner(face, k));
             let places = corners.map(plan);
@@ -729,6 +837,33 @@ impl Rows {
                     && ground_of(face) == Some(Ground::Land)
             };
             if !driven && !scenery() {
+                // A face that lies there all the same may be a hedge's top.
+                if steepness(&corners) > LYING
+                    && one_side
+                    && let Some(pattern) = corner_pattern(along, lefts)
+                {
+                    let reach = lefts.iter().fold((f64::MAX, f64::MIN), |(l, h), &v| {
+                        (l.min(v.abs()), h.max(v.abs()))
+                    });
+                    let at = cum[i] + along_of(centre);
+                    lying
+                        .entry((at / ROW).floor() as i64)
+                        .or_default()
+                        .push(Lying {
+                            left: lefts[0] > 0.0,
+                            across: reach,
+                            height: heights.iter().sum::<f64>() / 4.0,
+                            style: Style {
+                                kind: face[0],
+                                texture: face[1],
+                                switches: switches(face),
+                                light: (face[0x14..0x18].iter().map(|&b| u32::from(b)).sum::<u32>()
+                                    / 4) as u8,
+                                template: *face,
+                                pattern,
+                            },
+                        });
+                }
                 continue;
             }
             let (Some(pattern), true, Some(ground)) =
@@ -770,6 +905,7 @@ impl Rows {
                 let (sine, cosine) = (a.0 * b.1 - a.1 * b.0, a.0 * b.0 + a.1 * b.1);
                 let judged = Judged {
                     standing: standing.remove(&n).unwrap_or_default(),
+                    lying: lying.remove(&n).unwrap_or_default(),
                     road: road_reach(&cells),
                     bend: if cosine > 0.0 { sine.abs() } else { SHARP },
                     from_end: from_end(from).min(from_end(to)),
@@ -817,10 +953,20 @@ impl Rows {
             .filter(|&(_, rows)| (rows as f64) < judged.len() as f64 * RARE_SHARE)
             .map(|(picture, _)| picture)
             .collect();
+        let mut looks: BTreeMap<(u8, u8), usize> = BTreeMap::new();
+        for (_, j) in &judged {
+            let mut row: Vec<(u8, u8)> = j.cells.iter().map(look).collect();
+            row.sort_unstable();
+            row.dedup();
+            for held in row {
+                *looks.entry(held).or_default() += 1;
+            }
+        }
         Some(Self {
             judged,
             usual,
             land_tells,
+            looks,
             rare,
         })
     }
@@ -939,14 +1085,27 @@ impl Rows {
             let walls = [true, false].map(|left| {
                 walls_alike(
                     kept.iter()
-                        .map(|(_, j)| stacks(&j.standing, left))
+                        .map(|(_, j)| stacks(&j.standing, &j.lying, left))
                         .collect(),
                 )
             });
+            let rows: Vec<Vec<Cell>> = kept.iter().map(|(_, j)| j.cells.clone()).collect();
+            let mut held: Vec<(usize, usize, usize)> = Vec::new();
+            for (r, cells) in rows.iter().enumerate() {
+                for (c, cell) in cells.iter().enumerate() {
+                    if !held
+                        .iter()
+                        .any(|&(r, c, _)| look(&rows[r][c]) == look(cell))
+                    {
+                        held.push((r, c, self.looks.get(&look(cell)).copied().unwrap_or(0)));
+                    }
+                }
+            }
             return Strip {
-                rows: kept.iter().map(|(_, j)| j.cells.clone()).collect(),
+                rows,
                 walls,
                 land_tells,
+                held,
                 seamless,
                 faults,
                 from_end: kept
@@ -1055,6 +1214,77 @@ mod tests {
             let verge = strip.style_at(row, 6.0, Want::Land).unwrap();
             assert_eq!(verge.texture, 5, "row {row}");
         }
+    }
+
+    #[test]
+    fn a_one_off_takes_the_look_most_of_the_stages_rows_hold_not_the_stretchs_commonest() {
+        let cell = |texture| Cell {
+            across: (-4.0, 4.0),
+            ground: Ground::Road,
+            driven: true,
+            style: Style {
+                kind: 0,
+                texture,
+                switches: 0,
+                light: 0x80,
+                template: [0; FACE],
+                pattern: 0,
+            },
+        };
+        // Twelve rows of a stretch: the plain road (3) in three, a puddle's picture (4) in four,
+        // five other pictures once each. Over the stage the plain road is by far the commonest.
+        let pictures = [3, 4, 10, 4, 11, 3, 4, 12, 13, 4, 14, 3];
+        let strip = Strip {
+            rows: pictures.iter().map(|&p| vec![cell(p)]).collect(),
+            held: vec![(0, 0, 100), (1, 0, 10)],
+            land_tells: true,
+            seamless: true,
+            ..Strip::default()
+        };
+        for (row, &own) in pictures.iter().enumerate() {
+            let road = strip.style_at(row, 0.0, Want::Road).unwrap().texture;
+            let wanted = if own == 3 || own == 4 { own } else { 3 };
+            assert_eq!(road, wanted, "row {row}");
+        }
+    }
+
+    #[test]
+    fn the_land_is_taken_by_how_far_beyond_the_roads_edge_it_lies() {
+        let cell = |across, ground, texture| Cell {
+            across,
+            ground,
+            driven: true,
+            style: Style {
+                kind: 0,
+                texture,
+                switches: 0,
+                light: 0x80,
+                template: [0; FACE],
+                pattern: 0,
+            },
+        };
+        // A road 6 m to each side with a kerb of 2 m (7) and fields beyond (5).
+        let row = vec![
+            cell((8.0, 30.0), Ground::Land, 5),
+            cell((6.0, 8.0), Ground::Land, 7),
+            cell((-6.0, 6.0), Ground::Road, 3),
+            cell((-8.0, -6.0), Ground::Land, 7),
+            cell((-30.0, -8.0), Ground::Land, 5),
+        ];
+        let strip = Strip::of_rows(vec![row; 12]);
+        let land = |across, edge| strip.land_beyond(0, across, edge).map(|s| s.texture);
+        // Beside a road built 4 m to each side, the land 3 m beyond its edge is the field, on
+        // either side, though it lies where the stage has its kerb; the land at the edge is the
+        // kerb.
+        assert_eq!(land((7.0, 8.0), 4.0), Some(5));
+        assert_eq!(land((-8.0, -7.0), 4.0), Some(5));
+        assert_eq!(land((4.0, 5.0), 4.0), Some(7));
+        assert_eq!(land((-5.0, -4.0), 4.0), Some(7));
+        // By the metres from the route it would be the kerb.
+        let by_metres = strip
+            .style_over(0, (7.0, 8.0), Want::Land)
+            .map(|s| s.texture);
+        assert_eq!(by_metres, Some(7));
     }
 
     #[test]
@@ -1180,19 +1410,48 @@ mod tests {
             standing(6.0, 6.0, 7.0, 13),
             standing(11.0, 0.0, 1.5, 14),
         ];
-        let found = stacks(&faces, true);
+        let found = stacks(&faces, &[], true);
         let textures = |s: &Stack| s.tiers.iter().map(|t| t.style.texture).collect::<Vec<_>>();
         assert_eq!(found.len(), 2);
         assert_eq!(textures(&found[0]), [10, 11]);
         assert!((found[0].height() - 2.5).abs() < 1e-9);
         assert!((found[0].distance - 6.0).abs() < 1e-9);
         assert_eq!(textures(&found[1]), [14]);
-        assert!(stacks(&faces, false).is_empty());
+        assert!(stacks(&faces, &[], false).is_empty());
+    }
+
+    #[test]
+    fn a_face_lying_from_a_walls_top_to_the_top_of_the_wall_behind_is_its_cap() {
+        let lying = |across, height| Lying {
+            left: true,
+            across,
+            height,
+            style: standing(0.0, 0.0, 1.0, 9).style,
+        };
+        // A hedge: its near side at 6 m, its far side at 8 m, both 2 m tall.
+        let sides = [standing(6.0, 0.0, 2.0, 7), standing(8.0, 0.0, 2.0, 8)];
+        let cap = |faces: &[Lying]| stacks(&sides, faces, true)[0].cap.map(|s| s.texture);
+        assert_eq!(cap(&[lying((6.0, 8.0), 2.0)]), Some(9));
+        // Not a face at the hedge's foot, one that reaches further than the far side, nor one
+        // of the other side of the road.
+        assert_eq!(cap(&[lying((6.0, 8.0), 0.2)]), None);
+        assert_eq!(cap(&[lying((6.0, 14.0), 2.0)]), None);
+        let other = Lying {
+            left: false,
+            ..lying((6.0, 8.0), 2.0)
+        };
+        assert_eq!(cap(&[other]), None);
+        // The far side has none, and a wall with nothing behind it has none.
+        assert_eq!(stacks(&sides, &[lying((6.0, 8.0), 2.0)], true)[1].cap, None);
+        assert_eq!(
+            stacks(&sides[..1], &[lying((6.0, 8.0), 2.0)], true)[0].cap,
+            None
+        );
     }
 
     #[test]
     fn a_row_with_other_walls_than_most_takes_the_nearest_rows() {
-        let wall = |texture: u8| stacks(&[standing(6.0, 0.0, 2.0, texture)], true);
+        let wall = |texture: u8| stacks(&[standing(6.0, 0.0, 2.0, texture)], &[], true);
         // A gate in the third row; the walls go round.
         let rows = vec![wall(1), wall(2), Vec::new(), wall(4), wall(5)];
         let alike = walls_alike(rows);
@@ -1200,7 +1459,7 @@ mod tests {
         assert_eq!(textures, [1, 2, 2, 4, 5]);
         // A row whose wall stands far from where most do, or far taller, takes its neighbour's.
         let at = |distance: f64, height: f64, texture: u8| {
-            stacks(&[standing(distance, 0.0, height, texture)], true)
+            stacks(&[standing(distance, 0.0, height, texture)], &[], true)
         };
         let rows = vec![
             at(6.0, 2.0, 1),
@@ -1221,7 +1480,7 @@ mod tests {
         let lit = |light: u8| {
             let mut face = standing(6.0, 0.0, 2.0, 1);
             face.style.light = light;
-            stacks(&[face], true)
+            stacks(&[face], &[], true)
         };
         let alike = walls_alike(vec![lit(10), lit(200), lit(12)]);
         let lights: Vec<u8> = alike.iter().map(|r| r[0].tiers[0].style.light).collect();
