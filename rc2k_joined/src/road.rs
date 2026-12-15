@@ -3236,7 +3236,7 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
         .chain(&risen)
         .chain(&ended)
     {
-        lay_sunk_walls(
+        let staying = lay_sunk_walls(
             image,
             &terrain,
             spec,
@@ -3244,8 +3244,8 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
             row_length,
             &height_at,
             sunk,
-            &mut stage_walls,
         );
+        stage_walls.extend(staying);
     }
     // The joins file's runs of wall or fence, laid over what the rules made.
     for run in &spec.runs {
@@ -3840,7 +3840,8 @@ fn land_up(section: &[Station], left: f64) -> f64 {
 /// Lays the copied walls of `sunk`'s rows sunk into the ground: a wall's faces stay whole and
 /// upright, their tops and feet sloping down together (a picture is neither cut nor squeezed, a
 /// line of trees seems to stand on falling ground) until the top is under the land. The feet
-/// of the faces that begin on the end of a stage's own (`Sunk::joined`) are added to `staying`.
+/// of the faces that begin on the end of a stage's own (`Sunk::joined`) are returned: the two
+/// ends of each on the plan.
 fn lay_sunk_walls(
     image: &mut CourseImage,
     terrain: &Terrain,
@@ -3849,8 +3850,8 @@ fn lay_sunk_walls(
     row_length: f64,
     height_at: &dyn Fn(f64) -> f64,
     sunk: &Sunk,
-    staying: &mut Vec<[[f64; 2]; 2]>,
-) {
+) -> Vec<[[f64; 2]; 2]> {
+    let mut staying = Vec::new();
     let left = sunk.left;
     let sign = if left { 1.0 } else { -1.0 };
     // The stations at the feet of the wall and of the one behind it, on this side.
@@ -3993,6 +3994,7 @@ fn lay_sunk_walls(
             }
         }
     }
+    staying
 }
 
 /// Lays one run of the joins file as faces one row long at most: a wall or fence standing on the
