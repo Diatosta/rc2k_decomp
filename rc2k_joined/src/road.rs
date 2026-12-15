@@ -2971,7 +2971,11 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
         (&next, &risen),
         row_length,
     );
-    for sunk in terrain.handed_over(row_length).iter().chain(&risen) {
+    let ended = terrain.ended(row_length);
+    for sunk in (terrain.handed_over(row_length).iter())
+        .chain(&risen)
+        .chain(&ended)
+    {
         lay_sunk_walls(
             image,
             &terrain,
@@ -3209,6 +3213,9 @@ struct Sunk {
     run: f64,
     /// How far behind the side's wall they stand once a row from the line.
     behind: f64,
+    /// The walls laid where they are not the road's copied ones of those rows: the stage's own
+    /// at its end, each standing as far from the road as it does there (`ended`).
+    own: Option<Vec<Stack>>,
 }
 
 impl Sunk {
@@ -3249,6 +3256,7 @@ impl Terrain<'_> {
                     deep: [0.0; 2],
                     run: SINK_RUN.min(SINK_MOST / tallest),
                     behind: HAND_OVER_BEHIND,
+                    own: None,
                 });
             }
         }
@@ -3358,6 +3366,61 @@ impl Terrain<'_> {
                 deep,
                 run: -run,
                 behind: 0.0,
+                own: None,
+            });
+        }
+        out
+    }
+
+    /// The stages' own walls that go on past a join and sink into the ground. A stage's rows
+    /// are copied from where its road is usual, and the wall it has beside its last row may be
+    /// none of theirs (a wood the stage ends in, where the copied rows have open land): ended at
+    /// the line it was an upright slab, cut through, with the sky beside it. Each wall of the
+    /// stage's last row taller than a fence that no copied wall stands for (one as near the
+    /// road or nearer, and as tall) is laid on from the join where it stands, in its own
+    /// pictures, and comes down along the road as a handed-over wall does.
+    fn ended(&self, row_length: f64) -> Vec<Sunk> {
+        let rows = rows_of(self.total);
+        let reach = (SINK_MOST / row_length).ceil() as usize;
+        let mut out = Vec::new();
+        for (left, first) in [(true, true), (true, false), (false, true), (false, false)] {
+            let end = if first { self.from } else { self.to };
+            let nearest = if first { 0 } else { rows.saturating_sub(1) };
+            let copied = self.walls_of(first, nearest, left);
+            let stood_for = |own: &Stack| {
+                copied.iter().any(|c| {
+                    c.distance <= own.distance + WALL_MEETS
+                        && c.height() + RISE_STEP >= own.height()
+                })
+            };
+            let own: Vec<Stack> = (end.strip.end_walls(left).iter())
+                .filter(|s| s.height() > FENCE_HEIGHT && !stood_for(s))
+                .take(2)
+                .cloned()
+                .collect();
+            let tallest = own.iter().map(Stack::height).fold(0.0, f64::max);
+            if own.is_empty() {
+                continue;
+            }
+            let (line, from, sinking) = if first {
+                (0, 0.0, 0..reach.min(rows / 2))
+            } else {
+                (
+                    rows,
+                    self.total,
+                    rows.saturating_sub(reach).max(rows / 2 + 1)..rows,
+                )
+            };
+            out.push(Sunk {
+                left,
+                first,
+                rows: sinking,
+                line,
+                from,
+                deep: [0.0; 2],
+                run: SINK_RUN.min(SINK_MOST / tallest),
+                behind: 0.0,
+                own: Some(own),
             });
         }
         out
@@ -3438,6 +3501,11 @@ fn lay_sunk_walls(
     // place across the road of the nearest line towards the walls' own that has one, on the land
     // as it lies there.
     let stands = |line: usize, k: usize| -> Option<(f64, f64)> {
+        // A stage's own wall stands on the road's land as far out as it stood at the join.
+        if let Some(own) = &sunk.own {
+            let across = sign * own.get(k)?.distance;
+            return Some((across, land_up(&sections[line], across)));
+        }
         if let Some(at) = feet(line)[k] {
             return Some((sections[line][at].left, sections[line][at].up));
         }
@@ -3458,7 +3526,10 @@ fn lay_sunk_walls(
         let kept = sections[near][at].left;
         Some((kept, land_up(&sections[line], kept)))
     };
-    let stacks_at = |r: usize| terrain.walls_of(sunk.first, r, left);
+    let stacks_at = |r: usize| match &sunk.own {
+        Some(own) => own.as_slice(),
+        None => terrain.walls_of(sunk.first, r, left),
+    };
     for r in sunk.rows.clone() {
         let (stacks, after) = (stacks_at(r), stacks_at(r + 1));
         let goes_on =
@@ -3471,8 +3542,12 @@ fn lay_sunk_walls(
                 continue;
             }
             // Where the stage's own wall still stands the copy begins after it.
-            let Some(clip) = row_clip(r, row_length, terrain.total, terrain.kept(left, k == 1))
-            else {
+            let clip = if sunk.own.is_some() {
+                Some((0.0, 1.0))
+            } else {
+                row_clip(r, row_length, terrain.total, terrain.kept(left, k == 1))
+            };
+            let Some(clip) = clip else {
                 continue;
             };
             let ends = [(r, stack), (r + 1, if goes_on { &after[k] } else { stack })];
@@ -5439,6 +5514,49 @@ mod tests {
             .fold(f64::MIN, f64::max);
         // (The road runs at a height of 50 m.)
         assert!((top - 50.0).abs() < 2.0, "{top}");
+    }
+
+    #[test]
+    fn a_stages_wall_that_the_copied_rows_have_not_goes_on_past_the_join_and_sinks() {
+        // The stage's usual rows have a low wall; beside its last row stands a wood 12 m tall,
+        // 10 m from the road.
+        let low = vec![Stack {
+            distance: 8.0,
+            tiers: vec![tier(95, 1.2)],
+            cap: None,
+        }];
+        let wood = vec![Stack {
+            distance: 10.0,
+            tiers: vec![tier(90, 12.0)],
+            cap: None,
+        }];
+        let mut from = stripped(low.clone(), 75, 75);
+        from.strip = from.strip.clone().with_end_walls([wood, Vec::new()]);
+        let to = stripped(low, 75, 75);
+        let (image, first) = built(&from, &to, false);
+        let trees: Vec<Vec<[f64; 3]>> = image.faces[first..]
+            .iter()
+            .filter(|f| f[1] == 90)
+            .map(|f| corners_of(&image, f))
+            .collect();
+        // Five rows of 8 m on the left alone: 36 m to sink 12 m, a metre in three.
+        assert_eq!(trees.len(), 5, "{}", trees.len());
+        let begins = (trees.iter().flatten())
+            .map(|p| p[0])
+            .fold(f64::MAX, f64::min);
+        for c in &trees {
+            let (lowest, highest) = c
+                .iter()
+                .fold((f64::MAX, f64::MIN), |(l, h), p| (l.min(p[1]), h.max(p[1])));
+            // Whole and upright, coming down along the road.
+            assert!(highest - lowest > 12.0, "{}", highest - lowest);
+        }
+        // At the join it stands at its full height on the land (the road runs at 50 m).
+        let top = (trees.iter().flatten())
+            .filter(|p| (p[0] - begins).abs() < 0.01)
+            .map(|p| p[1])
+            .fold(f64::MIN, f64::max);
+        assert!((top - 62.0).abs() < 2.0, "{top}");
     }
 
     #[test]

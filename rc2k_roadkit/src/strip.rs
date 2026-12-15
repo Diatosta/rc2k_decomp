@@ -450,6 +450,9 @@ pub struct Strip {
     /// The walls beside each row, on the left and on the right (`walls`): none where the strip
     /// has none measured or the side is open.
     walls: [Vec<Vec<Stack>>; 2],
+    /// The walls beside the row nearest the route's end, as that row has them, on the left and
+    /// on the right (`end_walls`).
+    at_end: [Vec<Stack>; 2],
     /// Whether the pictures' surfaces tell the land from the road.
     land_tells: bool,
     /// How many of the stage's rows looked at, in the stretch or not, hold each look of the
@@ -524,9 +527,12 @@ impl Strip {
 
     /// Every style of the strip.
     pub fn styles_mut(&mut self) -> impl Iterator<Item = &mut Style> {
-        let walls = self.walls.iter_mut().flatten().flatten().flat_map(|stack| {
-            (stack.tiers.iter_mut().map(|t| &mut t.style)).chain(stack.cap.as_mut())
-        });
+        let beside = self.walls.iter_mut().flatten().flatten();
+        let walls = beside
+            .chain(self.at_end.iter_mut().flatten())
+            .flat_map(|stack| {
+                (stack.tiers.iter_mut().map(|t| &mut t.style)).chain(stack.cap.as_mut())
+            });
         self.rows
             .iter_mut()
             .flatten()
@@ -542,6 +548,19 @@ impl Strip {
             return &[];
         }
         &side[row % side.len()]
+    }
+
+    /// The walls the stage has beside the last row of its route at the end the strip was
+    /// measured for, the nearest the road first: what its walls end as at a join, which the
+    /// strip's own rows (taken from where the road is usual) may not have.
+    pub fn end_walls(&self, left: bool) -> &[Stack] {
+        &self.at_end[usize::from(!left)]
+    }
+
+    /// The strip with `walls` as what stands beside the end's last row (`end_walls`).
+    pub fn with_end_walls(mut self, walls: [Vec<Stack>; 2]) -> Self {
+        self.at_end = walls;
+        self
     }
 
     /// The most faces any of the strip's walls is stacked of.
@@ -1441,9 +1460,14 @@ impl Rows {
                     }
                 }
             }
+            let at_end = (judged.iter())
+                .min_by(|a, b| a.1.from_end.total_cmp(&b.1.from_end))
+                .map(|(_, j)| [true, false].map(|left| stacks(&j.standing, &j.lying, left)))
+                .unwrap_or_default();
             return Strip {
                 rows,
                 walls,
+                at_end,
                 land_tells,
                 held,
                 seamless,
