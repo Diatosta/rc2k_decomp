@@ -15,6 +15,14 @@ Each entry says:
 
 ---
 
+## Network race: the computer drivers' cars drifted apart once the host had finished
+
+**What it is:** in a network race with computer drivers ("bots"), every machine drives its own copies of the bots, and the host's messages (their place and motion, every 32 steps) keep the copies together. The host's messages stopped when its own car finished, while the others still raced. This is a bug of the Rust version's own bot feature, not of the original.
+
+**In game:** with the host finished and two or more other players still racing, each player's bots went on alone and drifted apart: the players saw the bots in different places and different results. With one other player there was nobody to disagree with.
+
+**Fix:** the bots have one authority until every human has finished or left: the host's machine while its car races, then the machine of the lowest-numbered player not yet done. Every machine works out who that is from the same facts (cars out of the race, players who left, records that say "raced"), the new authority sends the bots' messages from its own copies (already corrected by the host's), and the others take them from it. The host goes on to its results and the lobby as before. Races without bots, single-player and arcade races and replays are unchanged. Code: `src/net/bot_authority.rs`, `rc2k_core/src/net/bots.rs` (`authority`).
+
 ## Network race messages with a car's place below zero were refused
 
 **What it is:** a car's place goes over the network as whole numbers (1/65536 of a metre), and the check added to refuse values no car could hold read them as decimal numbers. A negative place, which is a place west or south of the stage's origin, then looked like an enormous or not-a-number decimal and the whole message was ignored. This is a bug of the Rust version's own check, not of the original.
