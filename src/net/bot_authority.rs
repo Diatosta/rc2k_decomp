@@ -5,11 +5,15 @@
 //! player who left, a record that says raced. The new authority's bots are its own copies, which
 //! the messages so far have corrected, so the handover is a small step.
 
+use crate::errors::Refused;
 use crate::net::owner::Net;
 use crate::race::owner::Race;
+use rc2k_core::net::bots::{HANDOVER_GRACE_MS, applies_bot_message};
 use rc2k_core::net::players::State;
 use rc2k_core::race::cars::DriverKind;
 use rc2k_core::race::outcome::RaceOutcome;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 /// Whether this machine sends the bots' messages. Outside a live race (a replay of one) it is the
 /// host, as it was.
@@ -62,12 +66,127 @@ fn done(race: &Race, net: &Net, n: u32) -> bool {
         })
 }
 
-/// The player whose bot message was last taken without being the host's.
-static LAST_SENDER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
+/// A bot message heard and not yet judged: the game thread knows the authority, the receiving
+/// thread does not.
+struct Staged {
+    car: u8,
+    sender: u32,
+    sequence: u8,
+    time: u32,
+    bytes: Vec<u8>,
+}
+
+/// The most messages kept waiting for the game thread (the oldest go first).
+const MOST_STAGED: usize = 64;
+
+static STAGED: Mutex<Vec<Staged>> = Mutex::new(Vec::new());
+
+/// What the game thread has seen of the authority.
+struct Track {
+    current: Option<u32>,
+    previous: Option<u32>,
+    changed_at: Option<Instant>,
+    /// Whether a refused message has been logged.
+    told: bool,
+    /// The player whose bot message was last applied without being the host's.
+    last_sender: Option<u32>,
+}
+
+static TRACK: Mutex<Track> = Mutex::new(Track {
+    current: None,
+    previous: None,
+    changed_at: None,
+    told: false,
+    last_sender: None,
+});
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// A race begins: nothing is waiting and no authority has been seen.
+pub fn reset() {
+    lock(&STAGED).clear();
+    let mut track = lock(&TRACK);
+    *track = Track {
+        current: None,
+        previous: None,
+        changed_at: None,
+        told: false,
+        last_sender: None,
+    };
+}
+
+/// The receiving thread: a bot message from player `sender` waits for the game thread.
+pub fn stage(car: u8, sender: u32, sequence: u8, time: u32, bytes: Vec<u8>) {
+    let mut staged = lock(&STAGED);
+    if staged.len() == MOST_STAGED {
+        staged.remove(0);
+    }
+    staged.push(Staged {
+        car,
+        sender,
+        sequence,
+        time,
+        bytes,
+    });
+}
+
+/// The game thread: the waiting bot messages go to their cars' inboxes when their sender is the
+/// authority (or, for a moment after a handover, the previous one); the others are dropped, the
+/// first with a line in the log.
+pub fn apply_staged(race: &Race, net: &Net) -> Result<(), Refused> {
+    let waiting = std::mem::take(&mut *lock(&STAGED));
+    if waiting.is_empty() {
+        return Ok(());
+    }
+    let current = authority(race, net);
+    let (previous, in_grace) = {
+        let mut track = lock(&TRACK);
+        if current != track.current {
+            track.previous = track.current;
+            track.current = current;
+            track.changed_at = Some(Instant::now());
+        }
+        let in_grace = track
+            .changed_at
+            .is_some_and(|at| at.elapsed() < Duration::from_millis(u64::from(HANDOVER_GRACE_MS)));
+        (track.previous, in_grace)
+    };
+    for message in waiting {
+        if !applies_bot_message(message.sender, current, previous, in_grace) {
+            let mut track = lock(&TRACK);
+            if !std::mem::replace(&mut track.told, true) {
+                crate::program_log::log(&format!(
+                    "net: a bot message from player {} is dropped: not the bots' authority \
+                     (that is {current:?})",
+                    message.sender
+                ));
+            }
+            continue;
+        }
+        crate::net::bots::note_sequence(message.sequence);
+        if !net
+            .vars
+            .player_block(message.sender)
+            .is_ok_and(|block| block.record.state().is_host())
+        {
+            note_sender(message.sender);
+        }
+        crate::net::store_received::store_received(
+            message.sequence,
+            crate::net::store::inbox_of(&mut net.lock_received(), u32::from(message.car))?,
+            message.time,
+            &message.bytes,
+        )?;
+    }
+    Ok(())
+}
 
 /// Logs that the bots' messages now come from `player` (not the host), once for each change.
-pub fn note_sender(player: u32) {
-    if LAST_SENDER.swap(player, std::sync::atomic::Ordering::Relaxed) != player {
+fn note_sender(player: u32) {
+    let mut track = lock(&TRACK);
+    if track.last_sender.replace(player) != Some(player) {
         crate::program_log::log(&format!(
             "net: the bots' messages now come from player {player}"
         ));

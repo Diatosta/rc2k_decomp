@@ -175,9 +175,9 @@ pub(super) fn take_messages(
                 )?;
             }
             // The bots' authority's message for a computer driver's car (the host's, or, once it
-            // has finished, the player's who took over: `net::bot_authority`): filed in that
-            // car's inbox. Only for the race's bot cars, and from a player other than the host
-            // only in a race being played.
+            // has finished, the player's who took over: `net::bot_authority`). Only for the
+            // race's bot cars, and from a player other than the host only in a race being
+            // played. It waits for the game thread, which knows the authority and applies it.
             Message::BotRace { .. } if !from_host && !crate::net::left::racing() => {}
             Message::BotRace {
                 car,
@@ -187,18 +187,8 @@ pub(super) fn take_messages(
                 if !net.race_slot.is_bot(u32::from(car)) {
                     continue;
                 }
-                crate::net::bots::note_sequence(sequence);
-                if !from_host {
-                    crate::net::bot_authority::note_sender(player);
-                }
                 let time = crate::clock::tick_count::tick_count(clock).get();
-                let mut inboxes = net.lock_received();
-                store_received(
-                    sequence,
-                    inbox_of(&mut inboxes, u32::from(car))?,
-                    time,
-                    &payload.encode(),
-                )?;
+                crate::net::bot_authority::stage(car, player, sequence, time, payload.encode());
             }
             Message::Malformed(_) | Message::Unknown(_) => {}
         }

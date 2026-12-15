@@ -11,6 +11,7 @@ pub(super) fn apply_received(race: &Race, net: &Net) -> Result<(), Refused> {
     if count() == 0 || count() > MOST_PLAYERS {
         return Err(BadInput("no players, or more than the blocks' 8").into());
     }
+    crate::net::bot_authority::apply_staged(race, net)?;
     let handed = copy_received(net, &mut net.lock_received())?;
     let mut player = 0;
     loop {

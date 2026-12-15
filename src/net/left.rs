@@ -58,6 +58,7 @@ fn notices() -> std::sync::MutexGuard<'static, Vec<Notice>> {
 /// A network race begins: nobody has left it.
 pub(super) fn begin_race() {
     forget();
+    crate::net::bot_authority::reset();
     RACING.store(true, Ordering::SeqCst);
 }
 

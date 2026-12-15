@@ -164,6 +164,21 @@ pub fn authority(
     }
 }
 
+/// How long, after the bots' authority has changed, the previous authority's messages are still
+/// taken (those in flight when it handed over), in milliseconds.
+pub const HANDOVER_GRACE_MS: u32 = 1000;
+
+/// Whether a bot message from player `sender` is applied: it is when the sender is the authority
+/// this machine works out, or the previous authority within the grace after a handover.
+pub fn applies_bot_message(
+    sender: u32,
+    authority: Option<u32>,
+    previous: Option<u32>,
+    in_grace: bool,
+) -> bool {
+    authority == Some(sender) || (in_grace && previous == Some(sender))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -273,5 +288,18 @@ mod tests {
     fn nobody_is_the_authority_when_everyone_is_done() {
         assert_eq!(authority(3, |n| n == 0, |_| true), None);
         assert_eq!(authority(0, |_| false, |_| false), None);
+    }
+
+    #[test]
+    fn only_the_authority_and_in_the_grace_the_previous_one_are_heard() {
+        assert!(applies_bot_message(0, Some(0), None, false));
+        assert!(!applies_bot_message(1, Some(0), None, false));
+        // After a handover to player 1: its messages, and for a moment the host's.
+        assert!(applies_bot_message(1, Some(1), Some(0), true));
+        assert!(applies_bot_message(0, Some(1), Some(0), true));
+        assert!(!applies_bot_message(0, Some(1), Some(0), false));
+        // Not the previous one's grace for a third player, nor when nobody is the authority.
+        assert!(!applies_bot_message(2, Some(1), Some(0), true));
+        assert!(!applies_bot_message(0, None, None, false));
     }
 }
