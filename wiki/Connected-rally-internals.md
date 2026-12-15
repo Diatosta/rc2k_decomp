@@ -351,13 +351,9 @@ picture: a row's own kind may be one the game draws by other rules (a face at fu
 every face in a picture, `TABLE=1` the course's texture entries and `AT="join metres name"` the two views' camera
 lines of a place.
 
-The land is taken by how far beyond the road's edge it lies, not by its metres from the route
-(`Strip::land_beyond`): a stage's road is not as wide in every row, nor as wide as the road built, and by the metres
-from the route a face of the land took the stage's kerb (a picture with the road's rim drawn in it, land by its
-surfaces) wherever the stage's road was the wider: pale tiles with a kerb line in the verge. And land more than
-half a metre clear of the built road's edge never takes a picture the stage lays only as the land right beside its
-road while it has other land beyond (`Strip::rim_pictures`): such a face is wide in some rows, and the land farther
-out took it tile by tile.
+Land more than half a metre clear of the built road's edge never takes a picture the stage lays only as the land
+right beside its road while it has other land beyond (`Strip::land_beyond`, `rim_pictures`: a kerb's, with the
+road's rim drawn in it): such a face is wide in some rows, and the land farther out took it tile by tile.
 
 The open land behind the walls fades too: over the road's middle the first stage's open land has the second's laid
 over it with the opacity of the ground's fade (it changed at once at the middle, a straight seam across the view),

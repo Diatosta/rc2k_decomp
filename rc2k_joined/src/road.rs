@@ -2243,7 +2243,7 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
             } else {
                 n - 1 - (rows - r) % n
             };
-            // The land is taken by how far beyond the road's edge it lies.
+            // The land clear of the road's edge takes no picture of the stage's road's rim.
             if want == Want::Land {
                 let band = if across.0 + across.1 > 0.0 {
                     Band::EdgeLeft

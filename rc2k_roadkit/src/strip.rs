@@ -484,10 +484,8 @@ impl Strip {
 
     /// The style of the stage's land for the land between `across.0` and `across.1` metres left
     /// of the route in row `row`, beside a road whose ground reaches `edge` metres from the
-    /// route there: the stage's land as far beyond its own road's edge in each row as the place
-    /// lies beyond `edge` (`style_over` of that place, of the land). A stage's road is not as
-    /// wide in every row, nor as wide as the road built: by the metres from the route a face of
-    /// the land would take the stage's kerb or its road's rim where the stage's road is the wider.
+    /// route there: `style_over` of that place, of the land, but clear of the road's edge never
+    /// in a picture the stage lays only right beside its road (`rim_pictures`).
     pub fn land_beyond(&self, row: usize, across: (f64, f64), edge: f64) -> Option<Style> {
         self.style_from(row, across, Want::Land, Some(edge))
     }
@@ -515,7 +513,7 @@ impl Strip {
         if beyond.is_empty() { Vec::new() } else { first }
     }
 
-    /// `style_over`, the place counted from the road's edge where `edge` is given (`land_beyond`).
+    /// `style_over`, beside a road whose ground reaches `edge` metres where given (`land_beyond`).
     fn style_from(
         &self,
         row: usize,
@@ -538,21 +536,6 @@ impl Strip {
             }
             _ => Vec::new(),
         };
-        // The place in a row of the stage: moved by how much wider the stage's road is there.
-        let placed = |r: usize| -> (f64, f64) {
-            let reach = edge.zip(road_reach(self.row(r)));
-            match reach {
-                Some((edge, (to_left, _))) if left > 0.0 => {
-                    let wider = to_left - edge;
-                    (lo + wider, hi + wider)
-                }
-                Some((edge, (_, to_right))) if left < 0.0 => {
-                    let wider = to_right - edge;
-                    (lo - wider, hi - wider)
-                }
-                _ => (lo, hi),
-            }
-        };
         let wanted = |c: &Cell| match want {
             Want::Any => c.driven,
             Want::Road => c.driven && c.ground != Ground::Land,
@@ -566,8 +549,6 @@ impl Strip {
         let in_row = |r: usize| match want {
             Want::Any => Self::cell_in(self.row(r), left, wanted),
             Want::Road | Want::Land => {
-                let (lo, hi) = placed(r);
-                let left = (lo + hi) / 2.0;
                 let gap = |c: &Cell| (c.across.0 - left).max(left - c.across.1).max(0.0);
                 let uncovered =
                     |c: &Cell| (hi - lo) - (c.across.1.min(hi) - c.across.0.max(lo)).max(0.0);
@@ -616,7 +597,6 @@ impl Strip {
         };
         // Land much wider than the stage's face there is the open land's: a strip's picture
         // (a ditch's, a bank's) laid over a wide verge is not the stage's look.
-        let (lo, hi) = placed(row);
         let covered = (found.across.1.min(hi) - found.across.0.max(lo)).max(0.0);
         if want == Want::Land
             && covered < (hi - lo) * STRIP_COVERS
@@ -1289,7 +1269,7 @@ mod tests {
     }
 
     #[test]
-    fn the_land_is_taken_by_how_far_beyond_the_roads_edge_it_lies() {
+    fn land_clear_of_the_roads_edge_takes_no_picture_laid_only_beside_the_stages_road() {
         let cell = |across, ground, texture| Cell {
             across,
             ground,
@@ -1303,7 +1283,8 @@ mod tests {
                 pattern: 0,
             },
         };
-        // A road 6 m to each side with a kerb of 2 m (7) and fields beyond (5).
+        // A road 6 m to each side with a kerb of 2 m (7) and fields beyond (5); in one row the
+        // kerb is a wide face.
         let row = vec![
             cell((8.0, 30.0), Ground::Land, 5),
             cell((6.0, 8.0), Ground::Land, 7),
@@ -1311,32 +1292,26 @@ mod tests {
             cell((-8.0, -6.0), Ground::Land, 7),
             cell((-30.0, -8.0), Ground::Land, 5),
         ];
-        let strip = Strip::of_rows(vec![row.clone(); 12]);
-        let land = |across, edge| strip.land_beyond(0, across, edge).map(|s| s.texture);
-        // Beside a road built 4 m to each side, the land 3 m beyond its edge is the field, on
-        // either side, though it lies where the stage has its kerb; the land at the edge is the
-        // kerb.
-        assert_eq!(land((7.0, 8.0), 4.0), Some(5));
-        assert_eq!(land((-8.0, -7.0), 4.0), Some(5));
-        assert_eq!(land((4.0, 5.0), 4.0), Some(7));
-        assert_eq!(land((-5.0, -4.0), 4.0), Some(7));
-        // By the metres from the route it would be the kerb.
-        let by_metres = strip
-            .style_over(0, (7.0, 8.0), Want::Land)
-            .map(|s| s.texture);
-        assert_eq!(by_metres, Some(7));
-        // Where a row's kerb is a wide face, the land clear of the road's edge still takes no
-        // picture the stage lays only beside its road.
         let wide = vec![
             cell((14.0, 30.0), Ground::Land, 5),
             cell((6.0, 14.0), Ground::Land, 7),
             cell((-6.0, 6.0), Ground::Road, 3),
         ];
-        let mut rows = vec![row.clone(); 11];
+        let mut rows = vec![row; 11];
         rows.push(wide);
         let strip = Strip::of_rows(rows);
-        let land = strip.land_beyond(11, (7.0, 10.0), 4.0).map(|s| s.texture);
-        assert_eq!(land, Some(5));
+        let land = |row, across, edge| strip.land_beyond(row, across, edge).map(|s| s.texture);
+        // Right beside the built road's edge the land is the kerb, on either side.
+        assert_eq!(land(0, (6.0, 8.0), 6.0), Some(7));
+        assert_eq!(land(0, (-8.0, -6.0), 6.0), Some(7));
+        // Clear of it the land is the field, where the stage has its kerb too (beside a
+        // narrower road, in the row of the wide kerb).
+        assert_eq!(land(0, (6.5, 8.0), 4.0), Some(5));
+        assert_eq!(land(0, (-8.0, -6.5), 4.0), Some(5));
+        assert_eq!(land(11, (7.0, 10.0), 4.0), Some(5));
+        // By the place alone it is the kerb where the stage has it.
+        let by_place = strip.style_over(0, (6.5, 8.0), Want::Land);
+        assert_eq!(by_place.map(|s| s.texture), Some(7));
     }
 
     #[test]
