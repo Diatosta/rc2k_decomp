@@ -20,7 +20,7 @@ program: the input names a rally's stages (the game's course numbers) and the wa
 their files, the texture info, the object models and the joins file of its mod (`programs/joins.toml`) through `read`,
 and answers with one course in which the stages are joined by generated road. It is the same code the game
 ran natively: the golden test (`tools/programs/connected_goldens/connected_golden.rs`) builds all six rallies, both ways, natively and in
-the program, and the two output blocks are the same bytes. A build takes 35 to 125 s in the interpreter (up to 540 000
+the program, and the two output blocks are the same bytes. A build takes 36 to 73 s in the interpreter (up to 391 000
 million instructions) and
 up to 502 MB of the 768 MB; the module is 1.6 MB.
 
