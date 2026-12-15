@@ -179,7 +179,9 @@ stage's walls that stay, and they hung in the air over a hole. After the roads a
 walls the cut
 left in the strip across a joined end (from 12 m before it to the 12 m beyond) that have no land within 2 m of their
 foot, from 4 m
-under it to 1 m over it, are taken away. The report counts them.
+under it to 1 m over it, and no wall that stays right under them (a face whose foot lies on the corners of a face
+that reaches down under it stands on that one: a tree wall's crowns on its trunks, which went while the trunks
+stayed, flat-topped with the sky over them), are taken away. The report counts them.
 
 The road's height runs from the first end's to the second's in an eased curve, and the route a stage ends on may be
 climbing: a
@@ -355,6 +357,21 @@ Land more than half a metre clear of the built road's edge never takes a picture
 right beside its road while it has other land beyond (`Strip::land_beyond`, `rim_pictures`: a kerb's, with the
 road's rim drawn in it): such a face is wide in some rows, and the land farther out took it tile by tile.
 
+A land face copied from a row keeps the verge's kind and switches and takes the row's face's whole look
+(`pictured`): its picture, the way the picture is turned on the face (the corners' order and the turn bits of the
+kind, which go together: with the verge's own turn a kerb's line drawn in a picture ran across the road at the row
+lines) and the picture the stage's face lays over it, with its opacities.
+
+Over the road's middle, where the two stages' looks fade into each other, a face's two pictures are the two
+stages', so a row's own blend of two of its stage's pictures cannot be shown: there the land takes, at each place
+across, the picture most of the strip's rows lay there (`Strip::usual_land`), and not the row's own, whose looks
+without their blends met in straight seams across the road.
+
+The land's light is drawn from the measure of all the stage's land, but beside the road it is the light of the
+road's edge strip, eased into the land's own over 16 m from the strip (`beside_road`): the stages light the land
+at the road's side as the road's edge and shade it away from it (a forest's snow is bright at the road and dark
+under the trees, and the measure alone laid it flat grey).
+
 The open land behind the walls fades too: over the road's middle the first stage's open land has the second's laid
 over it with the opacity of the ground's fade (it changed at once at the middle, a straight seam across the view),
 and elsewhere the land right behind a wall's foot begins in the picture of the land before the wall and fades
@@ -372,6 +389,7 @@ out; six faces at the most); the next behind them are the second wall (a wood be
 more than two are kept. A side has as many walls as most of its rows have (none: the side is open and the wall is made
 by the measured rules below), each within 3 m or 35% of the distance and within one and a half times the height most
 rows have it at; a row with other walls (a gate, a face longer than a row, a clump of trees, a hedge running off)
+or a wall of fewer or more faces one over another than most rows' has (a tree wall whose crowns were not seen)
 takes those of the nearest row that has the usual ones, and a wall's distance changes by at most 1.5 m from one row
 to the next (also where the rows go round). All faces of one picture along a side take the style of the one lit
 as most of them are (one under a lamp or in a tree's shade, replayed, would be a pattern of bright or dark faces).
@@ -395,10 +413,12 @@ the stage's own, its top and its foot sloping down together by a metre in three 
 taller than 16 m, so that every wall is under the land within 48 m); the picture is neither cut nor squeezed, a line
 of trees seems to stand on falling ground, and the taller of the two walls is seen over the other and comes down
 behind it. A face whose top is under the land at both ends is not laid. Where the other stage has no wall on that
-side, the sinking wall keeps its place across the road and stands on the land as it lies there. At a join, where the stage's own barrier is
-lower than 0.6 of the wall its rows give (or it has none there) and the wall is taller than a fence (3.5 m), the
-copied wall begins as tall as that barrier and **rises** the same way from the first row line beyond the stage's own
-wall; a wall no taller than a fence begins upright, as the stages' do.
+side, the sinking wall keeps its place across the road and stands on the land as it lies there. At a join each
+copied wall taller than a fence (3.5 m) that stands more than a metre over the stage's own tall wall there (its
+barrier, or the tree wall behind its fence; none: over the ground) begins as tall as that wall and **rises** the
+same way from the place the stage's own wall ends, the side's wall and the one behind it each by its own depth
+(`Terrain::risen`): a stage's rows are copied from where its road is usual, and its wall where it ends is often
+lower. A wall no taller than a fence begins upright, as the stages' do.
 
 A hedge's **top** is copied too: a face of the stage that lies (not driven on, not the land's by its picture's
 surfaces) from the top of a row's first wall to the top of the wall behind it, within 1.5 m of each and a metre of

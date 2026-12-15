@@ -178,11 +178,12 @@ fn main() {
         }
         if let Ok(spec) = std::env::var("NEAR") {
             // NEAR="join metres radius [least]": every upright face at least `least` metres tall
-            // (3 unless given) with a corner within `radius` metres of the place that many
-            // metres along the join: each corner as metres along the route's way there, metres
-            // left of it and height over the place, then what the face is and where it is from.
+            // (3 unless given; LYING: the lying faces instead) with a corner within `radius`
+            // metres of the place that many metres along the join: each corner as metres along
+            // the route from that place, metres left of the route and height over the place,
+            // then what the face is and where it is from.
             let n: Vec<f64> = spec.split(' ').map(|v| v.parse().unwrap()).collect();
-            let ((x, z), (dx, dz), (lx, lz)) = frame.point_at(n[0] as usize, n[1]).unwrap();
+            let ((x, z), (dx, dz), _) = frame.point_at(n[0] as usize, n[1]).unwrap();
             let least = n.get(3).copied().unwrap_or(3.0);
             let near = inspect::faces_near(&image, (x, z), n[2]);
             let floor = inspect::ground_below(&image, &near, [x, 1.0e6, z], None).unwrap_or(0.0);
@@ -201,13 +202,21 @@ fn main() {
                 let f = &image.faces[index];
                 let corners: Vec<String> = (info.corners.iter())
                     .map(|c| {
-                        let (rx, rz) = (c[0] - x, c[2] - z);
-                        format!(
-                            "({:.1} {:.1} {:.1})",
-                            rx * dx + rz * dz,
-                            rx * lx + rz * lz,
-                            c[1] - floor
-                        )
+                        // The route's place nearest the corner.
+                        let (mut best, mut at) = ((f64::MAX, 0.0, 0.0), n[1] - n[2]);
+                        while at <= n[1] + n[2] {
+                            if let Some(((px, pz), (dx, dz), (lx, lz))) =
+                                frame.point_at(n[0] as usize, at)
+                            {
+                                let (rx, rz) = (c[0] - px, c[2] - pz);
+                                let along = rx * dx + rz * dz;
+                                if along.abs() < best.0 {
+                                    best = (along.abs(), at + along - n[1], rx * lx + rz * lz);
+                                }
+                            }
+                            at += 1.0;
+                        }
+                        format!("({:.1} {:.1} {:.1})", best.1, best.2, c[1] - floor)
                     })
                     .collect();
                 let (rx, rz) = (info.centre[0] - x, info.centre[2] - z);

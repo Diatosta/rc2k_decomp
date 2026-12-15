@@ -43,6 +43,9 @@ const LYING: f64 = 0.5;
 /// The share of a face of the land that the stage's face there must cover for its picture to be
 /// taken.
 const STRIP_COVERS: f64 = 0.5;
+/// How far before a stage's wall a face of its land begins at least to be land before the wall,
+/// in metres (a face that begins at the wall's foot lies behind it).
+const BEFORE_WALL: f64 = 0.5;
 /// How far beyond the road's edge land begins that takes no picture of the road's rim, in metres.
 const RIM_CLEAR: f64 = 0.5;
 /// A face's look (its picture and the one laid over it) that fewer than this share of a strip's
@@ -243,8 +246,9 @@ fn stacks(standing: &[Standing], lying: &[Lying], left: bool) -> Vec<Stack> {
 /// The walls of each row of a side made alike: a side has as many walls one behind another as
 /// most of its rows have (none: the side is open), each about as far from the route and as tall
 /// as it usually is there (`usual_wall`). A row that has other walls (a gate, a face longer than
-/// a row, a hedge that runs off between two fields, a clump of trees) takes those of the nearest
-/// row that has the usual ones.
+/// a row, a hedge that runs off between two fields, a clump of trees, a wall with fewer or more
+/// faces one over another than most rows' has: a tree wall whose crowns were not seen) takes
+/// those of the nearest row that has the usual ones.
 fn walls_alike(rows: Vec<Vec<Stack>>) -> Vec<Vec<Stack>> {
     let n = rows.len();
     let count = (0..=MOST_STACKS)
@@ -257,15 +261,31 @@ fn walls_alike(rows: Vec<Vec<Stack>>) -> Vec<Vec<Stack>> {
         values.sort_by(f64::total_cmp);
         values[values.len() / 2]
     };
-    let usual: Vec<(f64, f64)> = (0..count)
-        .map(|k| (middle(&|s| s.distance, k), middle(&Stack::height, k)))
+    // How many faces one over another wall `k` has beside most rows.
+    let faces = |k: usize| {
+        (1..=MOST_TIERS)
+            .max_by_key(|&tiers| {
+                let rows = rows.iter().filter(|r| r.len() == count);
+                (rows.filter(|r| r[k].tiers.len() == tiers).count(), tiers)
+            })
+            .unwrap_or(1)
+    };
+    let usual: Vec<(f64, f64, usize)> = (0..count)
+        .map(|k| {
+            (
+                middle(&|s| s.distance, k),
+                middle(&Stack::height, k),
+                faces(k),
+            )
+        })
         .collect();
     let is_usual = |row: &[Stack]| {
         row.len() == count
-            && row.iter().zip(&usual).all(|(stack, &(distance, height))| {
+            && (row.iter().zip(&usual)).all(|(stack, &(distance, height, faces))| {
                 (stack.distance - distance).abs() <= USUAL_PLACE.0.max(USUAL_PLACE.1 * distance)
                     && stack.height() <= height * USUAL_HEIGHT
                     && stack.height() >= height / USUAL_HEIGHT
+                    && stack.tiers.len() == faces
             })
     };
     let mut alike: Vec<Vec<Stack>> = (0..n)
@@ -453,6 +473,55 @@ impl Strip {
         &self.rows[row % self.rows.len()]
     }
 
+    /// The land's usual style between `across.0` and `across.1` metres left of the route,
+    /// beside a road whose ground reaches `edge` metres from the route: the picture most rows
+    /// lay there (`land_beyond` of each row), as a row that has no other picture over it lays
+    /// it where one does. Where two stages' looks fade into each other a face's two pictures
+    /// are theirs, and a row's own blend of two of its stage's pictures cannot be shown: the
+    /// rows' looks laid without their blends would meet in straight seams across the road.
+    pub fn usual_land(&self, across: (f64, f64), edge: f64) -> Option<Style> {
+        self.usual(|row| self.land_beyond(row, across, edge))
+    }
+
+    /// The usual style of the ground of the kind `want` between `across.0` and `across.1`
+    /// metres left of the route (`style_over` of each row), as `usual_land` is the land's.
+    pub fn usual_over(&self, across: (f64, f64), want: Want) -> Option<Style> {
+        self.usual(|row| self.style_over(row, across, want))
+    }
+
+    /// The light the stage's land usually has `left` metres left of the route (negative: to its
+    /// right): the middle one of the lights of the rows' land faces that lie there, driven on
+    /// or not (the land behind a stage's wall is lit by its own rules: a forest's floor). None
+    /// where no row has land there.
+    pub fn usual_light(&self, left: f64) -> Option<u8> {
+        let mut lights: Vec<u8> = (self.rows.iter())
+            .filter_map(|row| {
+                Self::cell_in(row, left, |c| {
+                    c.ground == Ground::Land && (c.across.0 + c.across.1) * left > 0.0
+                })
+            })
+            .map(|c| c.style.light)
+            .collect();
+        lights.sort_unstable();
+        lights.get(lights.len() / 2).copied()
+    }
+
+    /// The style most rows have by `of` (a row's style at a place): that of the picture most
+    /// rows have, from a row that lays no other picture over it where one does.
+    fn usual(&self, of: impl Fn(usize) -> Option<Style>) -> Option<Style> {
+        let mut seen: BTreeMap<u8, (usize, Style)> = BTreeMap::new();
+        for style in (0..self.len()).filter_map(of) {
+            let entry = seen.entry(style.texture).or_insert((0, style));
+            entry.0 += 1;
+            if entry.1.template[SECOND_PICTURE] != 0 && style.template[SECOND_PICTURE] == 0 {
+                entry.1 = style;
+            }
+        }
+        (seen.into_values())
+            .max_by_key(|&(rows, style)| (rows, std::cmp::Reverse(style.texture)))
+            .map(|(_, style)| style)
+    }
+
     /// The cell of `cells` that `left` lies in (the narrowest of several), or the nearest within
     /// `NEAR_CELL`, among those `keep` takes.
     fn cell_in(cells: &[Cell], left: f64, keep: impl Fn(&Cell) -> bool) -> Option<&Cell> {
@@ -485,7 +554,9 @@ impl Strip {
     /// The style of the stage's land for the land between `across.0` and `across.1` metres left
     /// of the route in row `row`, beside a road whose ground reaches `edge` metres from the
     /// route there: `style_over` of that place, of the land, but clear of the road's edge never
-    /// in a picture the stage lays only right beside its road (`rim_pictures`).
+    /// in a picture the stage lays only right beside its road (`rim_pictures`), and never a
+    /// face the stage has behind its own wall (where it has no land before its wall, the look
+    /// of its ground nearest the place: its road's edge runs to the wall).
     pub fn land_beyond(&self, row: usize, across: (f64, f64), edge: f64) -> Option<Style> {
         self.style_from(row, across, Want::Land, Some(edge))
     }
@@ -546,20 +617,48 @@ impl Strip {
                     && !rims.contains(&c.style.texture)
             }
         };
+        // The land beside a built road lies before the road's wall: it takes no face the stage
+        // has behind its own wall of that row (a forest's floor, lit and pictured as what lies
+        // under the trees).
+        let before_wall = |r: usize, c: &Cell| {
+            let wall = (edge.filter(|_| want == Want::Land))
+                .and_then(|_| self.walls(r, left > 0.0).first());
+            wall.is_none_or(|wall| {
+                c.across.0.abs().min(c.across.1.abs()) < wall.distance - BEFORE_WALL
+            })
+        };
         let in_row = |r: usize| match want {
             Want::Any => Self::cell_in(self.row(r), left, wanted),
             Want::Road | Want::Land => {
                 let gap = |c: &Cell| (c.across.0 - left).max(left - c.across.1).max(0.0);
                 let uncovered =
                     |c: &Cell| (hi - lo) - (c.across.1.min(hi) - c.across.0.max(lo)).max(0.0);
-                self.row(r).iter().filter(|c| wanted(c)).min_by(|a, b| {
-                    (uncovered(a), gap(a), a.across.1 - a.across.0)
-                        .partial_cmp(&(uncovered(b), gap(b), b.across.1 - b.across.0))
-                        .unwrap_or(std::cmp::Ordering::Equal)
-                })
+                let cells = self.row(r).iter();
+                cells
+                    .filter(|c| wanted(c) && before_wall(r, c))
+                    .min_by(|a, b| {
+                        (uncovered(a), gap(a), a.across.1 - a.across.0)
+                            .partial_cmp(&(uncovered(b), gap(b), b.across.1 - b.across.0))
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                    })
             }
         };
         let Some(found) = [row, row + 1, row + n - 1].into_iter().find_map(in_row) else {
+            // A stage with no land before its wall: its road's edge runs to the wall, and so
+            // does the built road's, in the look of the stage's ground nearest the place.
+            if edge.is_some()
+                && want == Want::Land
+                && !self.walls(row, left > 0.0).is_empty()
+                && rims.is_empty()
+            {
+                let gap = |c: &Cell| (c.across.0 - left).max(left - c.across.1).max(0.0);
+                return (self.row(row).iter())
+                    .filter(|c| {
+                        c.driven && (c.across.0 + c.across.1) * left > 0.0 && before_wall(row, c)
+                    })
+                    .min_by(|a, b| gap(a).total_cmp(&gap(b)))
+                    .map(|c| c.style);
+            }
             // (Rows with the rim's picture alone: the side's open land.)
             return (!rims.is_empty())
                 .then(|| self.open_land(left > 0.0))
@@ -1312,6 +1411,131 @@ mod tests {
         // By the place alone it is the kerb where the stage has it.
         let by_place = strip.style_over(0, (6.5, 8.0), Want::Land);
         assert_eq!(by_place.map(|s| s.texture), Some(7));
+    }
+
+    #[test]
+    fn the_lands_usual_style_is_the_picture_most_rows_lay_there_with_none_over_it() {
+        let cell = |across, ground, texture, over: u8| {
+            let mut template = [0; FACE];
+            template[SECOND_PICTURE] = over;
+            Cell {
+                across,
+                ground,
+                driven: true,
+                style: Style {
+                    kind: 0,
+                    texture,
+                    switches: 0,
+                    light: 0x80,
+                    template,
+                    pattern: 0,
+                },
+            }
+        };
+        // Twelve rows: the land in picture 5 (the first two rows with another over it), four
+        // rows in picture 6.
+        let rows = (0..12u8)
+            .map(|r| {
+                vec![
+                    cell(
+                        (4.0, 12.0),
+                        Ground::Land,
+                        if r >= 8 { 6 } else { 5 },
+                        if r < 2 { 9 } else { 0 },
+                    ),
+                    cell((-4.0, 4.0), Ground::Road, 3, 0),
+                ]
+            })
+            .collect();
+        let strip = Strip::of_rows(rows);
+        let usual = strip.usual_land((6.0, 10.0), 4.0).unwrap();
+        assert_eq!((usual.texture, usual.template[SECOND_PICTURE]), (5, 0));
+        let road = strip.usual_over((-2.0, 2.0), Want::Any).unwrap();
+        assert_eq!(road.texture, 3);
+        assert_eq!(Strip::default().usual_land((6.0, 10.0), 4.0), None);
+    }
+
+    #[test]
+    fn the_lands_usual_light_at_a_place_is_the_middle_one_of_the_rows_faces_there() {
+        let cell = |across, driven, light| Cell {
+            across,
+            ground: Ground::Land,
+            driven,
+            style: Style {
+                kind: 0,
+                texture: 5,
+                switches: 0,
+                light,
+                template: [0; FACE],
+                pattern: 0,
+            },
+        };
+        // Bright land beside the road, and darker land behind a wall that is not driven on,
+        // one row of it in a tree's shade.
+        let rows = (0..5u8)
+            .map(|r| {
+                vec![
+                    cell((4.0, 8.0), true, 200),
+                    cell((8.0, 30.0), false, if r == 2 { 10 } else { 90 + r }),
+                ]
+            })
+            .collect();
+        let strip = Strip::of_rows(rows);
+        assert_eq!(strip.usual_light(6.0), Some(200));
+        assert_eq!(strip.usual_light(20.0), Some(91));
+        assert_eq!(strip.usual_light(-20.0), None);
+        assert_eq!(Strip::default().usual_light(6.0), None);
+    }
+
+    #[test]
+    fn the_land_before_a_wall_takes_no_face_the_stage_has_behind_its_wall() {
+        let cell = |across, ground, driven, texture| Cell {
+            across,
+            ground,
+            driven,
+            style: Style {
+                kind: 0,
+                texture,
+                switches: 0,
+                light: 0x80,
+                template: [0; FACE],
+                pattern: 0,
+            },
+        };
+        let wall = |distance| {
+            vec![Stack {
+                distance,
+                tiers: vec![Tier {
+                    height: 8.0,
+                    style: cell((0.0, 0.0), Ground::Land, false, 9).style,
+                }],
+                cap: None,
+            }]
+        };
+        // On the left the road's edge runs to a wall of trees at 6 m, with the forest's floor
+        // behind it; on the right a verge lies before the wall and the floor behind.
+        let rows: Vec<Vec<Cell>> = (0..12)
+            .map(|_| {
+                vec![
+                    cell((6.0, 20.0), Ground::Land, false, 7),
+                    cell((2.0, 6.0), Ground::Edge, true, 4),
+                    cell((-2.0, 2.0), Ground::Road, true, 3),
+                    cell((-6.0, -2.0), Ground::Land, true, 5),
+                    cell((-20.0, -6.0), Ground::Land, false, 7),
+                ]
+            })
+            .collect();
+        let strip = Strip::of_rows(rows).with_walls([vec![wall(6.0); 12], vec![wall(6.0); 12]]);
+        let land = |across| strip.land_beyond(0, across, 4.0).map(|s| s.texture);
+        assert_eq!(land((4.0, 6.0)), Some(4));
+        assert_eq!(land((-6.0, -4.0)), Some(5));
+        // (The land of no built road's side is taken where it lies.)
+        assert_eq!(
+            strip
+                .style_over(0, (8.0, 12.0), Want::Land)
+                .map(|s| s.texture),
+            Some(7)
+        );
     }
 
     #[test]
