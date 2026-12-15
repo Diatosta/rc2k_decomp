@@ -453,6 +453,8 @@ pub struct Strip {
     /// The walls beside the row nearest the route's end, as that row has them, on the left and
     /// on the right (`end_walls`).
     at_end: [Vec<Stack>; 2],
+    /// The ground of the row nearest the route's end, as that row has it (`end_style`).
+    end_row: Vec<Cell>,
     /// Whether the pictures' surfaces tell the land from the road.
     land_tells: bool,
     /// How many of the stage's rows looked at, in the stretch or not, hold each look of the
@@ -536,6 +538,7 @@ impl Strip {
         self.rows
             .iter_mut()
             .flatten()
+            .chain(self.end_row.iter_mut())
             .map(|c| &mut c.style)
             .chain(walls)
     }
@@ -555,6 +558,41 @@ impl Strip {
     /// strip's own rows (taken from where the road is usual) may not have.
     pub fn end_walls(&self, left: bool) -> &[Stack] {
         &self.at_end[usize::from(!left)]
+    }
+
+    /// The style of the stage's ground between `across.0` and `across.1` metres left of the
+    /// route in the last row of its route at the end the strip was measured for, of the kind
+    /// `want`: the face of that kind that covers the most of the place and lies on it or within
+    /// `NEAR_CELL` of it. What the stage's ground ends as at a join, which the strip's own rows
+    /// (taken from where the road is usual) may not have: a yard, a patch of mud, a finish laid
+    /// in another surface. None where that row has no such face there.
+    pub fn end_style(&self, across: (f64, f64), want: Want) -> Option<Style> {
+        let (lo, hi) = (across.0.min(across.1), across.0.max(across.1));
+        let left = (lo + hi) / 2.0;
+        let wanted = |c: &Cell| match want {
+            Want::Any => c.driven,
+            Want::Road => c.driven && c.ground != Ground::Land,
+            Want::Land => {
+                (c.across.0 + c.across.1) * left > 0.0
+                    && (c.ground == Ground::Land || (!self.land_tells && c.ground != Ground::Edge))
+            }
+        };
+        let gap = |c: &Cell| (c.across.0 - hi).max(lo - c.across.1).max(0.0);
+        let uncovered = |c: &Cell| (hi - lo) - (c.across.1.min(hi) - c.across.0.max(lo)).max(0.0);
+        (self.end_row.iter())
+            .filter(|c| wanted(c) && gap(c) <= NEAR_CELL)
+            .min_by(|a, b| {
+                (uncovered(a), gap(a))
+                    .partial_cmp(&(uncovered(b), gap(b)))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .map(|c| c.style)
+    }
+
+    /// The strip with `cells` as the ground of the end's last row (`end_style`).
+    pub fn with_end_row(mut self, cells: Vec<Cell>) -> Self {
+        self.end_row = cells;
+        self
     }
 
     /// The strip with `walls` as what stands beside the end's last row (`end_walls`).
@@ -1470,10 +1508,15 @@ impl Rows {
                 .min_by(|a, b| a.1.from_end.total_cmp(&b.1.from_end))
                 .map(|(_, j)| [true, false].map(|left| stacks(&j.standing, &j.lying, left)))
                 .unwrap_or_default();
+            let end_row = (judged.iter())
+                .min_by(|a, b| a.1.from_end.total_cmp(&b.1.from_end))
+                .map(|(_, j)| j.cells.clone())
+                .unwrap_or_default();
             return Strip {
                 rows,
                 walls,
                 at_end,
+                end_row,
                 land_tells,
                 held,
                 seamless,

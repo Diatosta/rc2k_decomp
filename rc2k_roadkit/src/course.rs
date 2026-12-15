@@ -7,7 +7,7 @@
 //! markers (the next link of a chain marker, the ground face each marker names) follow.
 
 use super::BuildError;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// The header's size.
 pub const HEADER: usize = 0x100;
@@ -642,14 +642,23 @@ impl CourseImage {
     }
 }
 
-/// The new numbers of the faces a chain marker links to and the ground face a marker names.
+/// How many checkpoints along its chain a checkpoint whose ground face is gone looks for one
+/// that still names its own.
+const NAMED_REACH: usize = 16;
+
+/// The new numbers of the faces a chain marker links to and the ground face a marker names. A
+/// checkpoint whose ground face is gone (the last one of a route cut at its line: its face lay
+/// across the line) names the ground face of the nearest checkpoint along its chain that still
+/// has one (within `NAMED_REACH`), not a face somewhere else on the course.
 fn remap_links(faces: &mut [FaceBytes], map: &[Option<u32>]) {
     let count = map.len();
-    for face in faces {
+    let mut lost: Vec<usize> = Vec::new();
+    for (n, face) in faces.iter_mut().enumerate() {
         if face[0] != MARKER {
             continue;
         }
-        if is_chain_kind(face[1]) {
+        let chained = is_chain_kind(face[1]);
+        if chained {
             let next = dword(face, 0x0C) as usize;
             if next < count {
                 // A link to a face that is gone leaves the chain: a number no face has.
@@ -659,6 +668,46 @@ fn remap_links(faces: &mut [FaceBytes], map: &[Option<u32>]) {
         let named = dword(face, 0x3C) as usize;
         if named < count {
             set_dword(face, 0x3C, map[named].unwrap_or(0));
+            if chained && map[named].is_none() {
+                lost.push(n);
+            }
+        }
+    }
+    if lost.is_empty() {
+        return;
+    }
+    let is_lost: HashSet<usize> = lost.iter().copied().collect();
+    let next_of = |faces: &[FaceBytes], n: usize| {
+        let next = dword(&faces[n], 0x0C) as usize;
+        (next < faces.len() && faces[next][0] == MARKER && faces[next][1] == faces[n][1])
+            .then_some(next)
+    };
+    let mut before: HashMap<usize, usize> = HashMap::default();
+    for n in 0..faces.len() {
+        if faces[n][0] == MARKER
+            && is_chain_kind(faces[n][1])
+            && let Some(next) = next_of(faces, n)
+        {
+            before.insert(next, n);
+        }
+    }
+    for &n in &lost {
+        let (mut ahead, mut behind) = (Some(n), Some(n));
+        let mut found = None;
+        for _ in 0..NAMED_REACH {
+            ahead = ahead.and_then(|at| next_of(faces, at));
+            behind = behind.and_then(|at| before.get(&at).copied());
+            found = [behind, ahead]
+                .into_iter()
+                .flatten()
+                .find(|at| !is_lost.contains(at));
+            if found.is_some() || (ahead.is_none() && behind.is_none()) {
+                break;
+            }
+        }
+        if let Some(at) = found {
+            let named = dword(&faces[at], 0x3C);
+            set_dword(&mut faces[n], 0x3C, named);
         }
     }
 }
@@ -889,8 +938,19 @@ pub mod tests {
         assert_eq!(chain.len(), 6);
         // Checkpoint 3 named quad 3, now number 1.
         assert_eq!(dword(&image.faces[chain[3]], 0x3C), 1);
-        // A marker whose quad went names the first face.
+        // A checkpoint whose quad went names the quad of the nearest one that kept its own.
         assert_eq!(dword(&image.faces[chain[0]], 0x3C), 0);
+        assert_eq!(dword(&image.faces[chain[1]], 0x3C), 0);
+    }
+
+    #[test]
+    fn the_last_checkpoint_whose_quad_went_names_the_quad_of_the_one_before() {
+        let mut image = straight(6, 0, 0);
+        let last = image.faces[5];
+        image.retain_faces(|_, f| *f != last);
+        let chain = image.chain().unwrap();
+        assert_eq!(dword(&image.faces[chain[5]], 0x3C), 4);
+        assert_eq!(dword(&image.faces[chain[4]], 0x3C), 4);
     }
 
     #[test]

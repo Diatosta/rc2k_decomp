@@ -11,6 +11,7 @@ use super::profile::route;
 use super::road::{CentrePoint, Place, centre_line, heading_gap};
 use super::{BuildError, MIDDLE_CLEAR};
 use rc2k_roadkit::cheap::{Map as HashMap, Set as HashSet};
+use std::rc::Rc;
 
 /// How far from the origin any point may lie, in metres: the points are 16.16 numbers, which end
 /// at 32768.
@@ -173,6 +174,7 @@ fn turn_cell(mut c: (i32, i32), turns: u32) -> (i32, i32) {
 }
 
 /// The cells of `set` turned and moved by a placement.
+#[cfg(test)]
 fn placed_cells(set: &HashSet<(i32, i32)>, p: &Placement) -> HashSet<(i32, i32)> {
     set.iter()
         .map(|&c| {
@@ -212,11 +214,58 @@ fn middle(shape: &Shape, placement: &Placement) -> (f64, f64) {
     placed((x, z), placement)
 }
 
+/// A stage's ground cells turned by a number of quarter turns (not yet moved), and those cells
+/// with their margin: what a search asks of a stage at every place it tries, worked out once (a
+/// search tries thousands of places, and the sets are the same but for the move).
+struct Turned {
+    cells: Vec<(i32, i32)>,
+    margined: HashSet<(i32, i32)>,
+}
+
+/// The turned grounds the searches of a layout have asked for: by stage, whether its ground is
+/// counted without what the joins take away, and the turns.
+#[derive(Default)]
+struct Grounds {
+    known: HashMap<(usize, bool, u32), Rc<Turned>>,
+    /// The roads' lines already drawn, by their two ends (`Grounds::line`).
+    lines: HashMap<[u64; 6], Option<Rc<Vec<CentrePoint>>>>,
+}
+
+impl Grounds {
+    fn of(&mut self, shapes: &[Shape], search: &Search, i: usize, turns: u32) -> Rc<Turned> {
+        let turned = self
+            .known
+            .entry((i, search.cut_aware, turns % 4))
+            .or_insert_with(|| {
+                let ground = shapes[i].ground_for(search.joined(i, shapes.len()));
+                let cells: Vec<(i32, i32)> = ground.iter().map(|&c| turn_cell(c, turns)).collect();
+                let margined = with_margin(&cells.iter().copied().collect(), MARGIN);
+                Rc::new(Turned { cells, margined })
+            });
+        Rc::clone(turned)
+    }
+
+    /// The line of a road between two ends for the layout's checks (`centre_line`, a point
+    /// every `CHECK_STEP` metres; none where no road can be drawn), drawn once for each pair of
+    /// ends: the searches come back to the same places many times (each search and each of its
+    /// shaken runs begins again from the first stage), and drawing the line is most of what a
+    /// place tried costs.
+    fn line(&mut self, from: Place, to: Place) -> Option<Rc<Vec<CentrePoint>>> {
+        let key = [from.x, from.z, from.heading, to.x, to.z, to.heading].map(f64::to_bits);
+        let line = self.lines.entry(key).or_insert_with(|| {
+            let ends = [from, to].map(|p| Place { y: 0.0, ..p });
+            centre_line(ends[0], ends[1], CHECK_STEP).ok().map(Rc::new)
+        });
+        line.clone()
+    }
+}
+
 /// What a placed stage and its road have occupied.
 #[derive(Default)]
 struct Taken {
-    /// Each placed stage's ground cells with their margin.
-    stages: Vec<HashSet<(i32, i32)>>,
+    /// Each placed stage's ground (its cells with their margin, turned) and the cells it is
+    /// moved by.
+    stages: Vec<(Rc<Turned>, (i32, i32))>,
     /// Where each placed stage's middle is, in metres.
     middles: Vec<(f64, f64)>,
     /// Each road's cells with their margin.
@@ -243,15 +292,31 @@ impl Taken {
         }
     }
 
-    fn push_stage(&mut self, cells: HashSet<(i32, i32)>, middle: (f64, f64)) {
-        self.add(&cells);
-        self.stages.push(cells);
+    /// Whether a cell is one of placed stage `n`'s, with its margin.
+    fn in_stage(&self, n: usize, cell: (i32, i32)) -> bool {
+        let (ground, by) = &self.stages[n];
+        ground.margined.contains(&(cell.0 - by.0, cell.1 - by.1))
+    }
+
+    fn push_stage(&mut self, ground: Rc<Turned>, by: (i32, i32), middle: (f64, f64)) {
+        for c in &ground.margined {
+            *self.occupied.entry((c.0 + by.0, c.1 + by.1)).or_default() += 1;
+        }
+        self.stages.push((ground, by));
         self.middles.push(middle);
     }
 
     fn pop_stage(&mut self) {
-        if let Some(cells) = self.stages.pop() {
-            self.remove(&cells);
+        if let Some((ground, by)) = self.stages.pop() {
+            for c in &ground.margined {
+                let cell = (c.0 + by.0, c.1 + by.1);
+                if let Some(n) = self.occupied.get_mut(&cell) {
+                    *n -= 1;
+                    if *n == 0 {
+                        self.occupied.remove(&cell);
+                    }
+                }
+            }
         }
         self.middles.pop();
     }
@@ -378,6 +443,7 @@ const SEARCHES: [Search; 4] = [
 /// the same and what is said of the join (in metres from its ends, or at a place of the course
 /// moved by `shifts_of`) holds at every place it occurs.
 pub fn place_stages(shapes: &[Shape], copy_of: &[usize]) -> Result<Vec<Placement>, BuildError> {
+    let mut grounds = Grounds::default();
     for level in SEARCHES {
         for shake in 0..=level.shakes {
             let search = Search {
@@ -391,9 +457,9 @@ pub fn place_stages(shapes: &[Shape], copy_of: &[usize]) -> Result<Vec<Placement
             };
             let mut placements = vec![Placement::HOME];
             let mut taken = Taken::default();
-            let first = shapes[0].ground_for(search.joined(0, shapes.len()));
             taken.push_stage(
-                with_margin(first, MARGIN),
+                grounds.of(shapes, &search, 0, 0),
+                (0, 0),
                 middle(&shapes[0], &Placement::HOME),
             );
             let mut budget = search.budget;
@@ -402,6 +468,7 @@ pub fn place_stages(shapes: &[Shape], copy_of: &[usize]) -> Result<Vec<Placement
                 shapes,
                 copy_of,
                 &search,
+                &mut grounds,
                 &mut placements,
                 &mut taken,
                 &mut budget,
@@ -421,6 +488,7 @@ fn place(
     shapes: &[Shape],
     copy_of: &[usize],
     search: &Search,
+    grounds: &mut Grounds,
     placements: &mut Vec<Placement>,
     taken: &mut Taken,
     budget: &mut usize,
@@ -525,8 +593,7 @@ fn place(
             }
         }
     }
-    let ground = shape.ground_for(search.joined(i, shapes.len()));
-    let mut turned_by: [Option<Vec<(i32, i32)>>; 4] = [None, None, None, None];
+    let mut turned_by: [Option<Rc<Turned>>; 4] = [None, None, None, None];
     for (k, swing, gap) in candidates {
         if *budget == 0 {
             return false;
@@ -534,8 +601,9 @@ fn place(
         *budget -= 1;
         let b_heading = shape.start_heading + f64::from(k) * std::f64::consts::FRAC_PI_2;
         let rotated_start = turn_units(shape.start.0, shape.start.1, k);
-        let turned = turned_by[k as usize]
-            .get_or_insert_with(|| ground.iter().map(|&c| turn_cell(c, k)).collect());
+        let turned = Rc::clone(
+            turned_by[(k % 4) as usize].get_or_insert_with(|| grounds.of(shapes, search, i, k)),
+        );
         let direction = a_heading + swing.to_radians();
         let target = (
             a_end.0 + gap * maths::cos(direction),
@@ -549,9 +617,10 @@ fn place(
         });
         let Some(road) = fits(
             shape,
-            turned,
+            &turned,
             &placement,
             taken,
+            grounds,
             &Join {
                 a_end,
                 a_heading,
@@ -566,12 +635,22 @@ fn place(
             continue;
         };
         taken.push_stage(
-            with_margin(&placed_cells(ground, &placement), MARGIN),
+            turned,
+            (placement.cells_x, placement.cells_z),
             middle(shape, &placement),
         );
         taken.push_road(road);
         placements.push(placement);
-        if place(i + 1, shapes, copy_of, search, placements, taken, budget) {
+        if place(
+            i + 1,
+            shapes,
+            copy_of,
+            search,
+            grounds,
+            placements,
+            taken,
+            budget,
+        ) {
             return true;
         }
         placements.pop();
@@ -615,12 +694,13 @@ struct Join {
 
 /// The cells a road's corridor takes if `shape` placed as `placement` fits (the road leaves the
 /// previous stage and arrives at the stage's start, as `join` says), else `None`. `turned` is the
-/// shape's ground cells turned by the placement's turns (not yet moved).
+/// shape's ground turned by the placement's turns (not yet moved).
 fn fits(
     shape: &Shape,
-    turned: &[(i32, i32)],
+    turned: &Turned,
     placement: &Placement,
     taken: &Taken,
+    grounds: &mut Grounds,
     join: &Join,
     index: usize,
     longest: f64,
@@ -644,6 +724,7 @@ fn fits(
     // Ground over earlier ground or an earlier road.
     let moved = |&(x, z): &(i32, i32)| (x + placement.cells_x, z + placement.cells_z);
     if turned
+        .cells
         .iter()
         .map(moved)
         .any(|c| taken.occupied.contains_key(&c))
@@ -651,7 +732,12 @@ fn fits(
         return None;
     }
     let start = placed(shape.start, placement);
-    let line = centre_line(
+    // A road is no shorter than the straight way between its ends: no line need be drawn to
+    // tell that one is too long.
+    if maths::hypot(start.0 - join.a_end.0, start.1 - join.a_end.1) > longest {
+        return None;
+    }
+    let line = grounds.line(
         Place {
             x: join.a_end.0,
             z: join.a_end.1,
@@ -664,9 +750,7 @@ fn fits(
             y: join.a_height,
             heading: join.b_heading,
         },
-        CHECK_STEP,
-    )
-    .ok()?;
+    )?;
     let total = line.last().map_or(0.0, |p| p.along);
     if total > longest {
         return None;
@@ -688,7 +772,7 @@ fn fits(
 
     // The cells near the stage's own start the road may not lie over (but at its end).
     let mut near_start: Vec<(i32, i32)> = Vec::new();
-    for p in &line {
+    for p in line.iter() {
         let c = cell_of(
             (p.x * f64::from(UNIT)) as i32,
             (p.z * f64::from(UNIT)) as i32,
@@ -700,11 +784,8 @@ fn fits(
             for dz in -1..=1 {
                 let cell = (c.0 + dx, c.1 + dz);
                 if taken.occupied.contains_key(&cell)
-                    && (taken
-                        .stages
-                        .iter()
-                        .enumerate()
-                        .any(|(n, s)| s.contains(&cell) && !(n + 1 == index && !on_before))
+                    && ((0..taken.stages.len())
+                        .any(|n| taken.in_stage(n, cell) && !(n + 1 == index && !on_before))
                         || taken.roads.iter().any(|r| r.contains(&cell)))
                 {
                     return None;
@@ -716,9 +797,13 @@ fn fits(
             }
         }
     }
-    let own: HashSet<(i32, i32)> = turned.iter().map(moved).collect();
-    let ground = with_margin(&own, MARGIN);
-    if near_start.iter().any(|cell| ground.contains(cell)) {
+    // (The stage's own ground with its margin, moved: asked for by the cell moved back.)
+    let own = |cell: &(i32, i32)| {
+        turned
+            .margined
+            .contains(&(cell.0 - placement.cells_x, cell.1 - placement.cells_z))
+    };
+    if near_start.iter().any(own) {
         return None;
     }
     Some(with_margin(&road, MARGIN))

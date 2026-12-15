@@ -40,6 +40,10 @@ struct Mix {
     own_second: Option<[f64; 2]>,
 }
 
+/// Over how many rows from a join the stage's ground as it is at its line lies over the road's
+/// own and fades away (`Strip::end_style`).
+const END_LOOK_ROWS: f64 = 2.0;
+
 /// The share of a fade's way that a style's own second picture takes to fade in or out, at the
 /// end of the fade the style is at (`mix_between`).
 const SECOND_LEG: f64 = 0.25;
@@ -2461,13 +2465,14 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
             // A face of the ground takes the style of the stage's own face at its place across,
             // where the stage gave a strip.
             let across = (grid_sections[r][b].left, grid_sections[r][b + 1].left);
-            let own = |profile: &Profile| {
-                let want = match band {
-                    Band::Road => Want::Road,
-                    Band::Verge => Want::Land,
-                    Band::EdgeLeft | Band::EdgeRight => Want::Any,
-                    _ => return None,
-                };
+            let want = match band {
+                Band::Road => Some(Want::Road),
+                Band::Verge => Some(Want::Land),
+                Band::EdgeLeft | Band::EdgeRight => Some(Want::Any),
+                _ => None,
+            };
+            // A face of the stage's ground as the band's face of a built row.
+            let dressed = |profile: &Profile, want: Want, style: Style| {
                 // The light is the band's usual one: a row's own may be a tree's shade or a
                 // bank's, which did not come with it.
                 let light = match band {
@@ -2476,32 +2481,36 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                     Band::EdgeLeft => profile.edge[0].light,
                     _ => profile.edge[1].light,
                 };
+                match want {
+                    Want::Land => Style {
+                        light,
+                        ..pictured(profile.verge, style)
+                    },
+                    // The road's and its edge's faces are the band's kind of face with its
+                    // switches, in the row's picture laid as the row lays it (its turn, its
+                    // second picture): a row's own kind may be one drawn by other rules.
+                    _ => {
+                        let base = match band {
+                            Band::Road => profile.road,
+                            Band::EdgeLeft => profile.edge[0],
+                            _ => profile.edge[1],
+                        };
+                        Style {
+                            light,
+                            kind: (base.kind & !TURN_BITS) | (style.kind & TURN_BITS),
+                            switches: base.switches,
+                            ..style
+                        }
+                    }
+                }
+            };
+            let own = |profile: &Profile| {
+                let want = want?;
                 [profile, spec.from_profile, spec.to_profile]
                     .into_iter()
                     .filter(|p| want == Want::Land || std::ptr::eq(*p, profile))
                     .find_map(|p| from_strip(p, r, across, want, mid.is_some()))
-                    .map(|style| match want {
-                        Want::Land => Style {
-                            light,
-                            ..pictured(profile.verge, style)
-                        },
-                        // The road's and its edge's faces are the band's kind of face with its
-                        // switches, in the row's picture laid as the row lays it (its turn, its
-                        // second picture): a row's own kind may be one drawn by other rules.
-                        _ => {
-                            let base = match band {
-                                Band::Road => profile.road,
-                                Band::EdgeLeft => profile.edge[0],
-                                _ => profile.edge[1],
-                            };
-                            Style {
-                                light,
-                                kind: (base.kind & !TURN_BITS) | (style.kind & TURN_BITS),
-                                switches: base.switches,
-                                ..style
-                            }
-                        }
-                    })
+                    .map(|style| dressed(profile, want, style))
             };
             let stripped = own(dominant);
             let (style, ground, source) = match band {
@@ -2589,9 +2598,40 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                     Some(mix_between((rung(from), rung(to)), on, own_after)),
                     true,
                 )
-            } else if stripped.is_some() {
-                // The strip's rows are the stage's own to the join: nothing fades at the ends.
-                (None, false)
+            } else if let Some(row_style) = stripped {
+                // The strip's rows are the stage's own, taken from where its road is usual; what
+                // its ground is at its line (a yard, mud, a finish in another surface) lies over
+                // the road's first rows and fades away along them, so that it does not end on
+                // the line as if cut off.
+                let first = t < 0.5;
+                let on = [r, r + 1].map(|line| {
+                    let from_join = if first {
+                        line as f64
+                    } else {
+                        rows as f64 - line as f64
+                    };
+                    (from_join / END_LOOK_ROWS).clamp(0.0, 1.0)
+                });
+                let ended = want
+                    .filter(|_| on[0].min(on[1]) < 1.0)
+                    .and_then(|want| {
+                        let style = dominant.strip.end_style(across, want)?;
+                        Some(dressed(dominant, want, style))
+                    })
+                    .map(|ended| Style {
+                        light: row_style.light,
+                        ..ended
+                    });
+                match ended {
+                    Some(ended) if first => {
+                        (Some(mix_between((ended, row_style), on, true)), false)
+                    }
+                    Some(ended) => (
+                        Some(mix_between((row_style, ended), on.map(|s| 1.0 - s), false)),
+                        false,
+                    ),
+                    None => (None, false),
+                }
             } else {
                 let found = spec.ends.iter().flatten().find_map(|end| {
                     let share = end.share_at(row_middle, total)?;

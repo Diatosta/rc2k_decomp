@@ -1124,7 +1124,9 @@ fn measure_between(
                 let (low, high) = lefts
                     .iter()
                     .fold((f64::MAX, f64::MIN), |(l, h), &v| (l.min(v), h.max(v)));
-                Some((high - low) / 2.0)
+                // A face the checkpoint does not stand on (the name of one whose own face a cut
+                // took) is not the road there.
+                (low <= 0.0 && high >= 0.0).then_some((high - low) / 2.0)
             })
             .collect(),
     );
