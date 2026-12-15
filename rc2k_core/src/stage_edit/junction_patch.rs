@@ -1106,7 +1106,7 @@ fn notch_tiles(
     };
     let angle = |a: u32, b: u32| {
         let (p, q) = (at(a), at(b));
-        (q[1] - p[1]).atan2(q[0] - p[0])
+        crate::math::portable::atan2(q[1] - p[1], q[0] - p[0])
     };
     let bend = |x: f64, y: f64| {
         (x - y + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI
@@ -1199,7 +1199,7 @@ fn notch_tiles(
             }
             let d2 = [(e2[0] - s2[0]) / len2, (e2[1] - s2[1]) / len2];
             // Side by side and running the other way.
-            if d1[0] * d2[0] + d1[1] * d2[1] > -NOTCH_PARALLEL.cos() {
+            if d1[0] * d2[0] + d1[1] * d2[1] > -crate::math::portable::cos(NOTCH_PARALLEL) {
                 continue;
             }
             let Some(t2) = tile_of(*f2) else { continue };
