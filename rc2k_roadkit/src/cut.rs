@@ -166,7 +166,10 @@ const EDGES: [(usize, usize); 4] = [(0, 1), (0, 2), (1, 3), (2, 3)];
 /// moves along its shortest edge to a corner short of it, to where that edge crosses the end (a
 /// new point: the old one may be shared), the light easing with it. A face with a corner beyond
 /// the end that has no corner short of it on an edge is left as it is; a corner beyond whose both
-/// neighbours are beyond too takes a moved neighbour's place (what is left is a triangle).
+/// neighbours are beyond too takes a moved neighbour's place (what is left is a triangle). A face
+/// with one corner alone beyond the end keeps five corners: the quad that the moved corner
+/// leaves, and a triangle laid beside it, from where the corner's other edge crosses the end
+/// (without it the face lost a wedge at the end, with the sky showing through the ground).
 pub fn clip_across(image: &mut CourseImage, from: &RoutePoint, inward: &RoutePoint) {
     let (dx, dz) = (from.place.0 - inward.place.0, from.place.1 - inward.place.1);
     let length = maths::hypot(dx, dz).max(1e-9);
@@ -254,6 +257,40 @@ pub fn clip_across(image: &mut CourseImage, from: &RoutePoint, inward: &RoutePoi
             for at in [0x14, 0x28] {
                 made[at + k] = made[at + with];
             }
+        }
+        if let (&[k], &[(_, other)]) = (beyond.as_slice(), moves.as_slice())
+            && let Some(second) = neighbours(k).find(|&o| o != other)
+        {
+            // The wedge between the two crossings and the second neighbour: the face again, its
+            // corner beyond moved along the second edge, the first neighbour's corner on the
+            // first crossing and the far corner on the second neighbour.
+            let far = (0..4).find(|&c| c != k && c != other && c != second);
+            let share = ahead[k] / (ahead[k] - ahead[second]);
+            let point: [i32; 3] = std::array::from_fn(|i| {
+                (f64::from(corners[k][i])
+                    + (f64::from(corners[second][i]) - f64::from(corners[k][i])) * share)
+                    .round() as i32
+            });
+            image.points.push(point);
+            let mut wedge = face;
+            course::set_dword(&mut wedge, 4 + 4 * k, (image.points.len() - 1) as u32);
+            course::set_dword(&mut wedge, 4 + 4 * other, course::dword(&made, 4 + 4 * k));
+            for at in [0x14, 0x28] {
+                let (a, b) = (f64::from(face[at + k]), f64::from(face[at + second]));
+                wedge[at + k] = (a + (b - a) * share).round().clamp(0.0, 255.0) as u8;
+                wedge[at + other] = made[at + k];
+            }
+            if let Some(far) = far {
+                course::set_dword(
+                    &mut wedge,
+                    4 + 4 * far,
+                    course::dword(&face, 4 + 4 * second),
+                );
+                for at in [0x14, 0x28] {
+                    wedge[at + far] = face[at + second];
+                }
+            }
+            image.faces.push(wedge);
         }
         image.faces[n] = made;
     }
@@ -1043,6 +1080,57 @@ mod tests {
         );
         assert!(reach(&image, level_across).abs() < 0.01);
         assert!((reach(&image, wall_before) + 2.0).abs() < 0.01);
+    }
+
+    /// The area of a face on the plan, in square metres (its two triangles).
+    fn plan_area(image: &CourseImage, n: usize) -> f64 {
+        let p: Vec<(f64, f64)> = (0..4)
+            .map(|k| {
+                let c = image.corner(&image.faces[n], k);
+                (
+                    f64::from(c[0]) / f64::from(course::UNIT),
+                    f64::from(c[2]) / f64::from(course::UNIT),
+                )
+            })
+            .collect();
+        let triangle = |a: (f64, f64), b: (f64, f64), c: (f64, f64)| {
+            ((b.0 - a.0) * (c.1 - a.1) - (c.0 - a.0) * (b.1 - a.1)).abs() / 2.0
+        };
+        triangle(p[0], p[1], p[2]) + triangle(p[3], p[2], p[1])
+    }
+
+    #[test]
+    fn a_face_with_one_corner_beyond_the_end_loses_that_corner_alone() {
+        let mut image = straight(300, 0, 0);
+        let chain = image.chain().unwrap();
+        let points = route(&image, &chain);
+        let (end, inward) = (&points[points.len() - 1], &points[points.len() - 9]);
+        let x = end.place.0;
+        // Level ground 8 m long and 2 m wide, set askew, one corner 2 m beyond the end: the cut
+        // takes that corner's triangle alone (the end crosses the long edge 2 m from the corner
+        // and the short edge a third of the way along: two thirds of a square metre).
+        let n = face_at(
+            &mut image,
+            [-6.0, 2.0, -12.0, -4.0],
+            [0.0; 4],
+            [-1.0, -1.0, 1.0, 1.0],
+            x,
+        );
+        let whole = plan_area(&image, n);
+        let faces = image.faces.len();
+        clip_across(&mut image, end, inward);
+        assert_eq!(image.faces.len(), faces + 1, "the wedge beside the quad");
+        let left = plan_area(&image, n) + plan_area(&image, faces);
+        let taken = whole - left;
+        assert!((taken - 2.0 / 3.0).abs() < 0.05, "{whole} {left}");
+        for f in [n, faces] {
+            let reach = (0..4)
+                .map(|k| {
+                    f64::from(image.corner(&image.faces[f], k)[0]) / f64::from(course::UNIT) - x
+                })
+                .fold(f64::MIN, f64::max);
+            assert!(reach < 0.01, "{reach}");
+        }
     }
 
     #[test]

@@ -942,9 +942,15 @@ fn graded(style: &Style) -> (bool, bool) {
 /// `style` as it is laid face beside face (the land out to the backdrop, a face wider than the
 /// stage's, a place where the rows' usual look is wanted): a transition between two pictures
 /// (`graded`) is never laid so, a tile of it beside the next would show the change again and
-/// again; the face's own picture is laid alone.
+/// again; the face's own picture is laid alone, or, where the face has none of its own (the
+/// picture laid over it is all it shows), that one whole.
 fn tiled(mut style: Style) -> Style {
-    if graded(&style).0 {
+    if !graded(&style).0 {
+        return style;
+    }
+    if style.texture == 0 {
+        set_second_opacity(&mut style.template, [u8::MAX; 4]);
+    } else {
         style.template[0x20] = 0;
         style.template[SECOND_PICTURE] = 0;
         set_second_opacity(&mut style.template, [0; 4]);
