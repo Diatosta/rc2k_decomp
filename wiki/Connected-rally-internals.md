@@ -34,7 +34,8 @@ A joined stage is cut at its timed lines. A stage's route runs on before its sta
 made to look right between the lines. At each end of a stage that a road joins, the route's checkpoints beyond the
 line (the first and the last checkpoint the stage marks as timed; a stage with fewer than two keeps its whole route)
 are taken out, with the objects within the road's clearance of the part left out, and everything the stage has beyond
-the line goes: ground, walls, fences, barriers (a face that crosses the line is cut on it). The road begins on the
+the line goes: ground, walls, fences, barriers (a face that crosses the line is cut on it; one with a single corner beyond it is left as a quad and a triangle,
+so that no wedge of it is lost). The road begins on the
 line. The ends of a rally that no road joins (the first stage's start, the last one's finish) are whole. Inside the
 lines nothing of a stage is trimmed.
 

@@ -110,6 +110,8 @@ reaches whoever is using the machine; `RC2K_REMOTE_LOUD=1` keeps the calling she
 settings, for a test about sound or controllers. The installed game is looked for in
 `~/.local/share/rally-championship` (`~/rally` on a Mac), or the folder named in
 `RC2K_REMOTE_INSTALLED`; the working copy is in `~/.cache/rc2k_remote`, or `RC2K_REMOTE_HOME`.
+`RC2K_DAY_LIGHT=1` (passed on to the game) lights every scene with the plain day colours, whatever the
+stage's own: a switch for review pictures of night stages, never the game's look.
 
 With `--handheld`, or `RC2K_REMOTE_HOST=root@address`, the same commands drive the handheld
 over SSH. The script holds no address or key of its own: it reads `RC2K_REMOTE_HOST` and
