@@ -898,6 +898,95 @@ pub fn skirt_walls(image: &mut CourseImage, from: &RoutePoint, inward: &RoutePoi
     count
 }
 
+/// A wall this tall or taller (metres) that the cut left ending on the line is brought down to
+/// the ground there (`taper_ends`); a fence or a low wall ends upright, as the stages' own do.
+const TAPER_LEAST: f64 = 3.5;
+/// A wall of the builder's with a corner this near (metres, on the plan) the place a stage's
+/// wall ends at on the line goes on from it: the stage's wall keeps its upright end.
+const TAPER_MET: f64 = 3.0;
+/// How near the line (metres) a corner lies to be on it.
+const ON_LINE: f64 = 0.05;
+/// The places on the line are told apart by the plan, to this many metres.
+const TAPER_PLACE: f64 = 0.5;
+
+/// Brings the stage's walls that the cut left ending on the line of a joined end `from` (looking
+/// away from `inward`) down to the ground there, where no wall of the builder's goes on from
+/// them: such a wall stood as an upright slab, cut through, with the sky beside it. Every corner
+/// that the stage's upright faces (`is_made` says which faces are the builder's) have on the
+/// line at one place of the plan, where they reach `TAPER_LEAST` or more over the lowest of
+/// them, is laid on that lowest one: the wall's last face slopes down to its foot (the faces
+/// stacked on it with it), a line of trees ending. Returns how many places were brought down.
+pub fn taper_ends(
+    image: &mut CourseImage,
+    from: &RoutePoint,
+    inward: &RoutePoint,
+    is_made: impl Fn(usize) -> bool,
+) -> usize {
+    let (dx, dz) = (from.place.0 - inward.place.0, from.place.1 - inward.place.1);
+    let length = maths::hypot(dx, dz).max(1e-9);
+    let (ox, oz) = (dx / length, dz / length);
+    let unit = f64::from(course::UNIT);
+    let metres = |p: [i32; 3]| p.map(|v| f64::from(v) / unit);
+    // Metres ahead of the line and to its side.
+    let frame = |p: [f64; 3]| {
+        let (rx, rz) = (p[0] - from.place.0, p[2] - from.place.1);
+        (rx * ox + rz * oz, -rx * oz + rz * ox)
+    };
+    let place_of = |side: f64| (side / TAPER_PLACE).round() as i64;
+    // The corners on the line of the stage's upright faces, by their place along it: the face,
+    // the corner and its height.
+    let mut ends: std::collections::BTreeMap<i64, Vec<(usize, usize, f64)>> =
+        std::collections::BTreeMap::new();
+    // Where the builder's walls have their corners near the line, along it.
+    let mut met: Vec<f64> = Vec::new();
+    for (n, face) in image.faces.iter().enumerate() {
+        if !course::is_geometry(face) {
+            continue;
+        }
+        let corners: Vec<[i32; 3]> = (0..4).map(|k| image.corner(face, k)).collect();
+        if steepness(&corners) >= LEVEL {
+            continue;
+        }
+        let p: Vec<[f64; 3]> = corners.iter().map(|&c| metres(c)).collect();
+        let tall = p.iter().map(|q| q[1]).fold(f64::MIN, f64::max)
+            - p.iter().map(|q| q[1]).fold(f64::MAX, f64::min);
+        if tall < STANDING_LEAST {
+            continue;
+        }
+        for (k, q) in p.iter().enumerate() {
+            let (ahead, side) = frame(*q);
+            if side.abs() >= CUT_WIDTH {
+                continue;
+            }
+            if is_made(n) {
+                if ahead.abs() <= TAPER_MET {
+                    met.push(side);
+                }
+            } else if ahead.abs() <= ON_LINE && !course::is_ground(face) {
+                ends.entry(place_of(side)).or_default().push((n, k, q[1]));
+            }
+        }
+    }
+    let mut count = 0;
+    for (place, corners) in ends {
+        let side = place as f64 * TAPER_PLACE;
+        let lowest = corners.iter().map(|c| c.2).fold(f64::MAX, f64::min);
+        let highest = corners.iter().map(|c| c.2).fold(f64::MIN, f64::max);
+        if highest - lowest < TAPER_LEAST || met.iter().any(|m| (m - side).abs() <= TAPER_MET) {
+            continue;
+        }
+        let Some(&(face, corner, _)) = corners.iter().find(|c| c.2 == lowest) else {
+            continue;
+        };
+        let foot = course::dword(&image.faces[face], 4 + 4 * corner);
+        for &(n, k, _) in &corners {
+            course::set_dword(&mut image.faces[n], 4 + 4 * k, foot);
+        }
+        count += 1;
+    }
+    count
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -973,6 +1062,68 @@ mod tests {
         }
         image.faces.push(face);
         image.faces.len() - 1
+    }
+
+    #[test]
+    fn a_tall_wall_cut_at_the_line_comes_down_to_its_foot_unless_a_built_wall_goes_on() {
+        let build = |met: bool| {
+            let mut image = straight(300, 0, 0);
+            let chain = image.chain().unwrap();
+            let points = route(&image, &chain);
+            let (end, inward) = (points[points.len() - 1], points[points.len() - 9]);
+            let x = end.place.0;
+            // A wall 10 m tall, 12 m aside, in two faces one on the other, whose last 8 m end
+            // on the line (corners 1 and 3 there); a fence 1 m tall on the other side.
+            let lower = face_at(
+                &mut image,
+                [-8.0, 0.0, -8.0, 0.0],
+                [0.0, 0.0, 5.0, 5.0],
+                [12.0; 4],
+                x,
+            );
+            let upper = face_at(
+                &mut image,
+                [-8.0, 0.0, -8.0, 0.0],
+                [5.0, 5.0, 10.0, 10.0],
+                [12.0; 4],
+                x,
+            );
+            let fence = face_at(
+                &mut image,
+                [-8.0, 0.0, -8.0, 0.0],
+                [0.0, 0.0, 1.0, 1.0],
+                [-12.0; 4],
+                x,
+            );
+            // The builder's wall going on from the tall one, where there is one.
+            let made = met.then(|| {
+                face_at(
+                    &mut image,
+                    [0.0, 8.0, 0.0, 8.0],
+                    [0.0, 0.0, 10.0, 10.0],
+                    [12.5; 4],
+                    x,
+                )
+            });
+            let count = taper_ends(&mut image, &end, &inward, |n| Some(n) == made);
+            let tops = [lower, upper, fence].map(|n| {
+                let face = image.faces[n];
+                (0..4)
+                    .map(|k| image.corner(&face, k))
+                    .filter(|c| (f64::from(c[0]) / f64::from(course::UNIT) - x).abs() < 0.01)
+                    .map(|c| f64::from(c[1]) / f64::from(course::UNIT) - 50.0)
+                    .fold(f64::MIN, f64::max)
+            });
+            (count, tops)
+        };
+        // Alone: both faces' corners on the line lie at the foot; the fence stands.
+        let (count, tops) = build(false);
+        assert_eq!(count, 1);
+        assert_eq!(tops, [0.0, 0.0, 1.0]);
+        // Met by a built wall: it keeps its upright end.
+        let (count, tops) = build(true);
+        assert_eq!(count, 0);
+        assert_eq!(tops, [5.0, 10.0, 1.0]);
     }
 
     #[test]

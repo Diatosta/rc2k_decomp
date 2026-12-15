@@ -20,7 +20,7 @@ program: the input names a rally's stages (the game's course numbers) and the wa
 their files, the texture info, the object models and the joins file of its mod (`programs/joins.toml`) through `read`,
 and answers with one course in which the stages are joined by generated road. It is the same code the game
 ran natively: the golden test (`tools/programs/connected_goldens/connected_golden.rs`) builds all six rallies, both ways, natively and in
-the program, and the two output blocks are the same bytes. A build takes 35 to 125 s in the interpreter (up to 540 000
+the program, and the two output blocks are the same bytes. A build takes 36 to 73 s in the interpreter (up to 391 000
 million instructions) and
 up to 502 MB of the 768 MB; the module is 1.6 MB.
 
@@ -410,6 +410,20 @@ road's side grey), and the land begins in the light of the strip's far side. The
 own land usually is at that place across (`Strip::usual_light`: the middle one of the rows' land faces' lights
 there), by the measure only where the stages gave no rows.
 
+The road's **edge strip** takes the stage's face that lies at its place, driven on or not (a stage may keep the car
+off its verge), and where none lies there the nearest one driven on that is not the road's alone: an edge strip in
+the road's own picture was a second lane beside the road. The join's road is as wide as the stage's road under its
+line's checkpoint: only faces the checkpoint stands on are measured (`profile::centre_half`), and a chain marker
+whose named ground face the cut removed takes the named face of the nearest checkpoint left
+(`course::remap_links`). At each join the look of the stage's **last row** (`Strip::end_style`: mud, a puddle, a
+darker road) is laid over the road's first two rows and fades out across them, so the stage's ground does not end
+in a straight line. After the points are welded the builder's land is **lit alike where its faces meet**
+(`shade::even_lights`): every corner takes the mean light of the builder's corners at its place, or the stage's
+own light where a stage's land has a corner there (a joined end's line), so two rows or bands styled on
+differently lit faces do not meet in a step, and a stage that ends in the shade goes on in it and comes out of it
+over the road's first faces. A strip of land laid from one stage's edge to another (`stitch::lay_on_land`) is not
+laid over any driven ground that lies at or below it: it was a roof over the road between two walls' tops.
+
 The open land behind the walls fades too: over the road's middle the first stage's open land has the second's laid
 over it with the opacity of the ground's fade (it changed at once at the middle, a straight seam across the view),
 and elsewhere the land right behind a wall's foot begins in the picture of the land before the wall and fades
@@ -466,6 +480,31 @@ upright, as the stages' do. A wall made by the measured rules (a side whose stag
 upright slab: at the road's middle, where the other half's walls are copied, and at a join where the stage has
 no such wall beside the last of its road. Its faces are whole, lowered by the depth at each row line, and not
 laid while their tops are under the land.
+
+A copied wall **goes on from the stage's own** where there is one to go on from (`Terrain::risen`, `WALL_GOES_ON`):
+it begins as tall as the tallest wall the stage has at the join within 8 m of its own distance from the road (the
+barrier measured there, or what stands beside the stage's last row, `Strip::end_walls`), and out of the ground
+only where none stands there; a wall the stage has far behind it is another wall and is not counted. At the join
+the copy stands where that wall of the stage stands and eases out to its own distance over the meeting (it eased
+from the stage's barrier, which may be another wall: a low one before a wood, and the wood's copy then began as a
+slab beside the road while the stage's wood ended cut, 15 m further out). A stage's
+own tall wall at its end that no copied wall stands for (**a wood the stage ends in, where its usual rows have a
+fence or open land**) is **carried on** (`Terrain::ended`): each wall beside the stage's last row, and each barrier
+measured at the join that ends within 48 m of the line, is laid from the join where it stands as far as the road's
+middle at its full height and sinks only from there, as a handed-over wall does. A barrier that ends short of
+the line comes up out of the ground at the join; it is stacked as the stage stacks a wall of that picture in its
+rows (`Strip::stack_like`: the face heights and pictures one over another, never one picture stretched over the
+whole height), and is not laid where the rows have no wall of that picture. A stage's tall wall (3.5 m or more)
+that the cut left ending on the line with no wall of the builder's within 3 m to go on from it is brought down to
+its foot there (`cut::taper_ends`: its corners on the line, the faces stacked on it with them, are laid on the
+lowest one), so no wall stands as a slab cut through.
+
+A **see-through wall of trees always has a dense layer behind it** (`Strip::back_see_through`): where a side's rows
+(or the end's last row) have one wall alone, taller than a fence and drawn from both sides, the stage's dense layer
+(its picture, height and crown, as the profile measured them) is stood 6 m behind it as the second wall, on both
+sides alike. A wall of trees that is not seen through (7 m or taller, drawn from one side) **has no land behind
+it**: the floor and the land beyond it are not laid in the rows where it stands whole (`Terrain::hides`; they are
+laid where the wall rises out of the ground at a join, and where the joins file drops the wall).
 
 A hedge's **top** is copied too: a face of the stage that lies (not driven on, not the land's by its picture's
 surfaces) from the top of a row's first wall to the top of the wall behind it, within 1.5 m of each and a metre of

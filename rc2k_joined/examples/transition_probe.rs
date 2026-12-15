@@ -162,6 +162,48 @@ fn main() {
             }
             continue;
         }
+        if std::env::var_os("WALLPICS").is_some() {
+            // WALLPICS: the upright faces (a metre tall or more) whose picture is one the
+            // route's checkpoints stand on (a road's), and where they are: a wall in a road's
+            // picture is a stage's own parapet or bank, or a fault of the builder's near a join.
+            let number = |f: &[u8; 64]| {
+                let entry = rc2k_joined::course::texture_of(f) as usize;
+                built.textures.get(entry).map(|t| t.number)
+            };
+            let mut roads = std::collections::BTreeMap::<u32, usize>::new();
+            for &c in &image.chain().unwrap() {
+                let named = rc2k_joined::course::dword(&image.faces[c], 0x3C) as usize;
+                if let Some(n) = image.faces.get(named).and_then(number) {
+                    *roads.entry(n).or_default() += 1;
+                }
+            }
+            roads.retain(|_, count| *count >= 8);
+            let mut found = 0;
+            for (index, f) in image.faces.iter().enumerate() {
+                let Some(info) = inspect::describe(&image, &image.origin, index) else {
+                    continue;
+                };
+                let ys = info.corners.iter().map(|c| c[1]);
+                let tall = ys.clone().fold(f64::MIN, f64::max) - ys.fold(f64::MAX, f64::min);
+                let Some(n) = number(f).filter(|n| roads.contains_key(n)) else {
+                    continue;
+                };
+                if info.flatness.is_none_or(|flat| flat > 0.3) || tall < 1.0 {
+                    continue;
+                }
+                found += 1;
+                println!(
+                    "WALLPIC {target} at {:.0} {:.0} {:.0} tall {tall:.1} pic {n} kind {:02x} sw {:04x}",
+                    info.centre[0],
+                    info.centre[1],
+                    info.centre[2],
+                    f[0],
+                    rc2k_joined::course::switches(f),
+                );
+            }
+            println!("WALLPICS {target} {found}");
+            continue;
+        }
         if std::env::var_os("TABLE").is_some() {
             // TABLE: the course's texture entries (entry, the game's number, tint, speed).
             for (entry, t) in built.textures.iter().enumerate() {

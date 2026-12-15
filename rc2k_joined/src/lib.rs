@@ -518,6 +518,14 @@ fn road_line(
 /// where a road overlaps it, the fences and gates that close its route at a joined end
 /// (`closure`), and its ground and scenery beyond the end of its route (and behind
 /// its start), which the road's own would lie over. The routes are found again after.
+/// What `clear_for_roads` leaves for the steps after the roads are laid.
+struct Cleared {
+    /// The stages' walls that stay beyond the joined ends (their stage's number and face).
+    standing_beyond: std::collections::HashSet<(u32, u32)>,
+    /// The joined ends' lines: each route's end and its point a few checkpoints in.
+    lines: Vec<(profile::RoutePoint, profile::RoutePoint)>,
+}
+
 fn clear_for_roads(
     images: &mut [CourseImage],
     chains: &mut [Vec<usize>],
@@ -525,7 +533,7 @@ fn clear_for_roads(
     by_hand: &joins::Plan,
     furniture: &std::collections::HashSet<u8>,
     reaches: &Reaches,
-) -> Result<std::collections::HashSet<(u32, u32)>, BuildError> {
+) -> Result<Cleared, BuildError> {
     let mut gone: Vec<Vec<bool>> = images.iter().map(|i| vec![false; i.faces.len()]).collect();
     // The roads' whole lines, for the bulky objects' wider reach.
     let mut wide: Vec<(usize, Vec<(f64, f64)>)> = Vec::new();
@@ -646,7 +654,13 @@ fn clear_for_roads(
             }
         }
     }
-    Ok(beyond)
+    Ok(Cleared {
+        standing_beyond: beyond,
+        lines: clips
+            .iter()
+            .map(|(_, end, inward)| (*end, *inward))
+            .collect(),
+    })
 }
 
 /// Appends `stage` to `into` (faces and points numbered on from `into`'s), returns where its route
@@ -933,7 +947,7 @@ pub fn build_course(
         model: model_reaches,
         known: std::cell::RefCell::default(),
     };
-    let standing_beyond = clear_for_roads(
+    let cleared = clear_for_roads(
         &mut images,
         &mut chains,
         &bulky,
@@ -962,6 +976,17 @@ pub fn build_course(
             .map(|((image, chain), surfaces)| {
                 let mut profile = profile::measure(image, chain, end, &furniture);
                 profile.strip = strip::measure(image, chain, end, surfaces);
+                // A see-through wall of trees has the stage's dense layer behind it wherever the
+                // strip's rows gave it no wall behind.
+                if let Some(dense) = &profile.dense {
+                    let layer: Vec<strip::Tier> = std::iter::once((dense.style, dense.height))
+                        .chain(dense.crown.iter().copied())
+                        .map(|(style, height)| strip::Tier { height, style })
+                        .collect();
+                    profile
+                        .strip
+                        .back_see_through(&layer, profile::FENCE_HEIGHT);
+                }
                 profile
             })
             .collect()
@@ -1237,7 +1262,15 @@ pub fn build_course(
     wall_ends::join_walls(&mut combined, |face| made[face], &route);
     // The stages' walls that stand beyond a joined end over no land, where the road turned away,
     // are taken away.
-    report.floating_walls = floating::drop_unsupported(&mut combined, &standing_beyond);
+    report.floating_walls = floating::drop_unsupported(&mut combined, &cleared.standing_beyond);
+    // A stage's wall that ends on a joined end's line with none of the builder's going on from
+    // it comes down to the ground there.
+    let made: Vec<bool> = (0..combined.faces.len())
+        .map(|n| combined.origin.get(n).copied().flatten().is_none())
+        .collect();
+    for (end, inward) in &cleared.lines {
+        cut::taper_ends(&mut combined, end, inward, |face| made[face]);
+    }
     let made: Vec<bool> = (0..combined.faces.len())
         .map(|n| combined.origin.get(n).copied().flatten().is_none())
         .collect();
@@ -1269,6 +1302,8 @@ pub fn build_course(
     report.welded_points = stitch::weld_near_points(&mut combined, |face| made[face]);
     // No face of the builder's is half undrawn (a quad whose two triangles face opposite ways).
     bow_tie::unfold(&mut combined, |face| made[face]);
+    // The builder's land is lit alike where its faces meet, and as the stages' land at their edges.
+    shade::even_lights(&mut combined, |face| made[face]);
     // Every tree wall's foot has the shade the stages' walls have: the builder's land at the foot
     // is darkened, the second rows' and those at joins too.
     // (The faces it cuts are the builder's, past the end of `made`.)

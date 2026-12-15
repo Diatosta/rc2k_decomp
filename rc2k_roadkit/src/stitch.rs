@@ -42,7 +42,9 @@ const LAPPED: f64 = 2.0;
 /// A strip whose edges are further apart than this (metres) is a bridge over what lies between
 /// them: it is not laid where that is ground the car drives on (a road runs between them).
 const WIDE: f64 = 3.0;
-/// How far (metres) a driven face may lie below or above a bridging strip's middle to be under it.
+/// How far (metres) over a bridging strip's middle a driven face may lie and still be under it:
+/// driven ground at the strip's height or anywhere below it is a road the strip would roof over
+/// (two walls' tops facing each other across a lane are edges four metres over it).
 const OVER_ROAD: f64 = 1.0;
 /// A strip that ends this near (metres) an end of either edge goes on to it.
 const END_REACH: f64 = 1.0;
@@ -545,7 +547,7 @@ fn lay_strips(
                         let m = lerp(a, b, u);
                         driven
                             .top(m[0], m[2])
-                            .is_some_and(|top| (top - m[1]).abs() <= OVER_ROAD)
+                            .is_some_and(|top| top - m[1] <= OVER_ROAD)
                     })
                 });
                 if over_road {
@@ -1085,6 +1087,28 @@ mod tests {
             );
             assert!(high - low < 4.0, "{xs:?}");
         }
+    }
+
+    #[test]
+    fn no_strip_roofs_over_a_road_that_runs_far_below_the_two_edges() {
+        // Two walls' tops 8 m apart, and the lane between them 4 m under them.
+        let mut image = scene(8.0, 0.0, [0.0, 8.0]);
+        let unit = f64::from(UNIT);
+        let mut road = [0u8; FACE];
+        for (k, c) in [
+            [-8.0, -3.0, 0.0],
+            [0.0, -3.0, 0.0],
+            [-8.0, -3.0, 8.0],
+            [0.0, -3.0, 8.0],
+        ]
+        .iter()
+        .enumerate()
+        {
+            image.points.push(c.map(|v| (v * unit) as i32));
+            set_dword(&mut road, 4 + 4 * k, (image.points.len() - 1) as u32);
+        }
+        image.faces.push(road);
+        assert_eq!(lay_on_land(&mut image, |n| n == 1).faces, 0);
     }
 
     #[test]

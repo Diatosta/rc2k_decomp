@@ -656,6 +656,51 @@ fn split_crossed(image: &mut CourseImage, mine: &impl Fn(usize) -> bool, feet: &
     cut
 }
 
+/// Places are the same to this many metres (`even_lights`).
+const SAME_PLACE: f64 = 0.02;
+
+/// Makes the light of the builder's land the same at every place its faces meet, as the stages'
+/// own is (their land is lit corner by corner, and the faces round a corner share its light):
+/// each row and band of the builder's takes the light of the stage's face it is styled on, and
+/// two beside each other that differ showed the step as a sudden change of the grass's shade.
+/// Where a stage's own land has a corner at the place (a joined end's line), the builder's
+/// corners there take its light, so a stage that ends in the shade goes on in it and comes
+/// out of it over the road's first faces; elsewhere they take the mean of theirs. `mine` says
+/// which faces the builder made. Returns how many corners changed.
+pub fn even_lights(image: &mut CourseImage, mine: impl Fn(usize) -> bool) -> usize {
+    let key = |c: [f64; 3]| c.map(|v| (v / SAME_PLACE).round() as i64);
+    // By place: the sum and the count of the stages' lights there and of the builder's.
+    let mut at: HashMap<[i64; 3], [(u32, u32); 2]> = HashMap::default();
+    let mut lands: Vec<(usize, Vec<[f64; 3]>)> = Vec::new();
+    for n in 0..image.faces.len() {
+        let Some(corners) = land_corners(image, n) else {
+            continue;
+        };
+        let whose = usize::from(mine(n));
+        for (k, c) in corners.iter().enumerate() {
+            let sums = at.entry(key(*c)).or_default();
+            sums[whose].0 += u32::from(image.faces[n][0x14 + k]);
+            sums[whose].1 += 1;
+        }
+        if whose == 1 {
+            lands.push((n, corners));
+        }
+    }
+    let mut changed = 0;
+    for (n, corners) in lands {
+        for (k, c) in corners.iter().enumerate() {
+            let [stages, made] = at[&key(*c)];
+            let (sum, count) = if stages.1 > 0 { stages } else { made };
+            let light = ((f64::from(sum) / f64::from(count)).round()) as u8;
+            if image.faces[n][0x14 + k] != light {
+                image.faces[n][0x14 + k] = light;
+                changed += 1;
+            }
+        }
+    }
+    changed
+}
+
 /// Darkens the land the builder made at the feet of every tree wall of the course (the stages'
 /// kept ones, the road's, the second rows) as the stages' land is darkened at theirs: a land
 /// corner that stands on a wall's foot is given the dark light the stages have at their feet near
@@ -740,6 +785,30 @@ mod tests {
             faces: Vec::new(),
             origin: Vec::new(),
         }
+    }
+
+    #[test]
+    fn the_builders_land_is_lit_alike_where_its_faces_meet_and_as_the_stage_at_its_edge() {
+        let mut image = empty();
+        let square = |x: f64| {
+            [
+                [x, 0.0, 0.0],
+                [x + 8.0, 0.0, 0.0],
+                [x, 0.0, 8.0],
+                [x + 8.0, 0.0, 8.0],
+            ]
+        };
+        // A stage's dark land, then two of the builder's faces: a light one and a dark one.
+        quad(&mut image, square(0.0), [60; 4]);
+        quad(&mut image, square(8.0), [200; 4]);
+        quad(&mut image, square(16.0), [100; 4]);
+        let changed = even_lights(&mut image, |n| n > 0);
+        assert_eq!(changed, 6);
+        let lights = |n: usize| image.faces[n][0x14..0x18].to_vec();
+        assert_eq!(lights(0), [60; 4]);
+        // The stage's light at its edge, the mean where the builder's two meet, its own beyond.
+        assert_eq!(lights(1), [60, 150, 60, 150]);
+        assert_eq!(lights(2), [150, 100, 150, 100]);
     }
 
     fn quad(image: &mut CourseImage, corners: [[f64; 3]; 4], light: [u8; 4]) {
