@@ -109,6 +109,7 @@ for the bits. Every key below named *look* is such a table.
 | `split_every` | at least 100 000 | needed | The spacing of the timed places along the main road. |
 | `kerb_radius` | 0 to 60 000 | 3000 | The radius, in millimetres, of the kerbs round the corners where the road starts or ends on another road: 0 is a sharp corner. A point's own `corner` overrides it. Not written when it is 3000. |
 | `blend_length` | 1000 to 60 000 | 8000 | The metres (in millimetres) the road keeps free for easing between two near junctions and its drawn curve. Not written when it is 8000. |
+| `junctions` | `"hubs"` or `"patch"` | `"hubs"` | How the stage's junctions are built; the **main road's** value is the stage's (the other roads' is ignored). `"hubs"`: the hubs and claims the builder has always laid. `"patch"`: the patch builder (see [Stage editor lines](Stage-editor-lines), "Patch junctions"). Not written when it is `"hubs"`. |
 | `main` | true / false | true | The stage's main road (the route, the timed places, the cameras and the map are its); false: a secondary road that joins the roads it meets. |
 | `gates` | true / false | true | The main road stands the game's posts at the start line, the splits and the finish. |
 | `blend` | `{ on, length }` | off, 6000 | Where a section gives the road, the verge or a sidewalk a different picture, the new picture fades in over `length` mm (500 to 40 000) before the section's start: it is laid over the faces' own with more of it at each cut across the road. A face with a picture over its own keeps it. |

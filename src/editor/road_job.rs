@@ -268,6 +268,7 @@ mod tests {
             now: Vec::new(),
             was: None,
             gates: None,
+            pictures: Default::default(),
             told: Vec::new(),
         };
         jobs.start(inputs, Purpose::Apply(1));
@@ -289,6 +290,7 @@ mod tests {
             now: Vec::new(),
             was: None,
             gates: None,
+            pictures: Default::default(),
             told: Vec::new(),
         };
         let mut jobs = RoadJobs::default();

@@ -150,6 +150,7 @@ pub(super) fn refresh(editor: &mut Editor) {
                     .collect(),
                 was: None,
                 gates: None,
+                pictures: Default::default(),
                 told: editor.session.junctions().to_vec(),
             };
             // Built on a thread of its own (a very long road takes a while): the last picture

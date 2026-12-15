@@ -199,15 +199,18 @@ pub(super) fn length(a: Metres) -> f64 {
 /// A triangle whose normal (twice its area, in square metres) is shorter than this has no plane.
 const SHORTEST_NORMAL: f64 = 1e-6;
 
-/// The share of the normal of the polygon that points up, the normal taken from the first of its
-/// triangles that has a plane (a quad with two corners at one place is a triangle: its first
-/// triangle is a line); `None` for a line.
+/// The share of the normal of the polygon that points up, the normal taken from the one of its
+/// triangles with the largest normal (a quad with two corners at one place has a line for its first
+/// triangle, and a sliver's normal is noise: the face is as flat as its widest triangle); `None`
+/// for a line.
 fn flatness(corners: &[Metres]) -> Option<f64> {
-    triangles(corners).into_iter().find_map(|[a, b, c]| {
-        let normal = cross(sub(b, a), sub(c, a));
-        let l = length(normal);
-        (l > SHORTEST_NORMAL).then(|| normal[1].abs() / l)
-    })
+    triangles(corners)
+        .into_iter()
+        .map(|[a, b, c]| cross(sub(b, a), sub(c, a)))
+        .map(|normal| (length(normal), normal[1].abs()))
+        .filter(|&(l, _)| l > SHORTEST_NORMAL)
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(l, up)| up / l)
 }
 
 /// The distance from `p` to the triangle `a b c`.

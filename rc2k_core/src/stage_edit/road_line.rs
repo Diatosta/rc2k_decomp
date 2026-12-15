@@ -30,6 +30,7 @@ use super::EditError;
 use super::build::TWO_SIDED;
 use super::check::{CHECK, FIRST, MOST_FACES, NEXT, TIMED};
 use super::image::{CAMERA_FIRST, CAMERA_SECOND, CHAIN, CHAIN_BACK, CourseImage, Point, UNIT};
+use super::junction_patch::{self, PictureRecords};
 use super::lines::{Line, LinePoint, bends, curve_tagged};
 use super::look::{AddedFace, Look, switch};
 use super::new_stage::{
@@ -108,6 +109,9 @@ const STREET_REACH: f64 = 1.0;
 const LEAST_CUT: f64 = 1.0;
 /// A cut laid for a junction is not laid within this of another, in metres.
 const FORCED_GAP: f64 = 0.25;
+/// How far a cut may be moved onto the place a stronger road's edge crosses the road's middle, as a
+/// share of the shorter tile beside it.
+const NUDGE_SHARE: f64 = 0.3;
 /// A cut of a junction's leg this far beyond where the next cut would be is the next cut, in metres.
 const STATION_REACH: f64 = 2.0;
 /// The most cuts a road has (seven faces each).
@@ -201,6 +205,27 @@ pub struct Road {
         skip_serializing_if = "is_default_blend_length"
     )]
     pub blend_length: i32,
+    /// How the stage's junctions are built (the main road's setting is the stage's).
+    #[serde(default, skip_serializing_if = "JunctionBuild::is_default")]
+    pub junctions: JunctionBuild,
+}
+
+/// How a stage's junctions are built.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum JunctionBuild {
+    /// Hubs and claims, as the builder has always laid them.
+    #[default]
+    Hubs,
+    /// Patches (`junction_patch`): the places where roads meet are cut out of the roads' own
+    /// faces and laid again from one picture of the plan and one height for every place.
+    Patch,
+}
+
+impl JunctionBuild {
+    fn is_default(&self) -> bool {
+        *self == JunctionBuild::Hubs
+    }
 }
 
 fn default_kerb_radius() -> i32 {
@@ -243,6 +268,7 @@ impl Default for Road {
             gates: true,
             kerb_radius: DEFAULT_KERB_RADIUS,
             blend_length: DEFAULT_BLEND_LENGTH,
+            junctions: JunctionBuild::default(),
         }
     }
 }
@@ -1158,6 +1184,9 @@ pub(super) fn cuts(
     // A junction's leg changes at its far mouth, where its verge and ground begin: cut twice there.
     let mut breaks: Vec<f64> = sections.breaks();
     breaks.extend(plan.splits());
+    if plan.split_corners {
+        breaks.extend(centre.mitres.iter().map(|m| m.way));
+    }
     breaks.retain(|&b| b > from && b < to);
     breaks.sort_by(f64::total_cmp);
     breaks.dedup();
@@ -1269,6 +1298,33 @@ pub(super) fn cuts(
                 "the road would need more than {MOST_CUTS} cuts across it: it is too long or bends too much"
             )));
         }
+    }
+    // A cut near the place a stronger road's edge crosses the road's middle is moved onto it, unless
+    // it is one the road needs where it is.
+    let fixed = |way: f64| {
+        breaks
+            .iter()
+            .chain(&forced)
+            .any(|&b| (b - way).abs() < FORCED_GAP)
+    };
+    let mut moved = vec![false; out.len()];
+    for &way in &plan.nudges {
+        let Some(k) = (1..out.len().saturating_sub(1))
+            .filter(|&k| !moved[k])
+            .min_by(|&a, &b| (out[a] - way).abs().total_cmp(&(out[b] - way).abs()))
+        else {
+            continue;
+        };
+        let room = (out[k] - out[k - 1]).min(out[k + 1] - out[k]);
+        if out[k - 1] == out[k]
+            || out[k + 1] == out[k]
+            || fixed(out[k])
+            || (out[k] - way).abs() > NUDGE_SHARE * room
+        {
+            continue;
+        }
+        out[k] = way;
+        moved[k] = true;
     }
     Ok(out)
 }
@@ -1733,6 +1789,12 @@ pub(super) struct Laid {
     /// points). It is laid over the road after the roads are put together, so no junction cuts it.
     pub water_points: Vec<Point>,
     pub water_faces: Vec<LaidFace>,
+    /// The cut each face lies after (the strip between cut `i` and the next), by face number; the
+    /// faces of a hub or a mouth have none.
+    pub face_cut: Vec<usize>,
+    /// Where each cut's verge ends and how wide its ground is as laid (the room the ground had
+    /// left it), by cut.
+    pub shape: Vec<([f64; 2], [f64; 2])>,
     /// What the road laid may leave wrong, each with its place (a trouble that lasts over several
     /// cuts in a row is told once).
     pub warnings: Vec<Warning>,
@@ -2915,6 +2977,8 @@ pub(super) fn lay(
         layouts.push(layout);
     }
     let mut road_face: Vec<Option<usize>> = vec![None; n];
+    let mut face_cut: Vec<usize> = Vec::with_capacity((n - 1) * BANDS);
+    let shape: Vec<([f64; 2], [f64; 2])> = (0..n).map(|i| (inner[i], ground[i])).collect();
     // The road's faces counted from the start of the section in force: the run's picture each takes.
     let mut run_at = 0usize;
     let mut run_from = None;
@@ -3095,6 +3159,7 @@ pub(super) fn lay(
                 }
                 _ => (look, opacity),
             };
+            face_cut.push(i);
             faces.push(LaidFace {
                 corners,
                 look,
@@ -3112,6 +3177,8 @@ pub(super) fn lay(
     Ok(Laid {
         points,
         faces,
+        face_cut,
+        shape,
         road_face,
         along,
         water_points,
@@ -3439,6 +3506,18 @@ pub fn build_stage_with(
     told: &[PlaceOverride],
     work: &RoadWork,
 ) -> Result<Built, EditError> {
+    build_stage_pictured(roads, told, work, &PictureRecords::default())
+}
+
+/// `build_stage_with`, with the pictures of the stage's textures (`pictures`) for the junctions a
+/// stage has laid as patches: a face cut out of a tile shows its part of the tile's picture. Without
+/// them the cut faces show the whole picture, and the build says so.
+pub fn build_stage_pictured(
+    roads: &[(&Line, Road)],
+    told: &[PlaceOverride],
+    work: &RoadWork,
+    pictures: &PictureRecords,
+) -> Result<Built, EditError> {
     let mains: Vec<usize> = (0..roads.len()).filter(|&k| roads[k].1.main).collect();
     let main = match mains.as_slice() {
         [one] => *one,
@@ -3464,11 +3543,24 @@ pub fn build_stage_with(
     let count = RUN_UP + span + RUN_OUT + 1;
     let mut ranges = laying_ranges(&preps, main, step);
     work.window(PREPARING, PREPARING + JOINING);
-    let junctions = if roads.len() > 1 || preps.iter().any(|p| !p.centre.mitres.is_empty()) {
+    let patch = roads[main].1.junctions == JunctionBuild::Patch;
+    let junctions = if patch {
+        road_junction::Junctions::none(preps.len())
+    } else if roads.len() > 1 || preps.iter().any(|p| !p.centre.mitres.is_empty()) {
         road_junction::plan(&mut preps, main, &mut ranges, told, work)?
     } else {
         road_junction::Junctions::none(1)
     };
+    let (rank, meet) = if patch {
+        let lines: Vec<&Line> = roads.iter().map(|r| r.0).collect();
+        junction_patch::claim_order(&lines, &preps, &[])
+    } else {
+        (Vec::new(), Vec::new())
+    };
+    if patch && let Some(lines) = junction_patch::end_heights(roads, &preps, &rank, &meet) {
+        let refs: Vec<(&Line, Road)> = lines.iter().zip(roads).map(|(l, r)| (l, r.1)).collect();
+        preps = preps_of(&refs, work)?;
+    }
     work.reached(PREPARING + JOINING)?;
     // Each note once, in the order they were told (a junction told twice by two of its meetings).
     let mut notes: Vec<String> = Vec::with_capacity(junctions.notes.len());
@@ -3479,19 +3571,55 @@ pub fn build_stage_with(
     }
     let mut warnings: Vec<Warning> = preps.iter().flat_map(|p| p.warnings.clone()).collect();
     warnings.extend(junctions.warnings.iter().cloned());
+    let mut junctions = junctions;
     let mut feet: Vec<Footprint> = Vec::with_capacity(preps.len());
-    for k in 0..preps.len() {
-        let (from, to, step) = ranges[k];
-        feet.push(Footprint::new(
-            &preps[k],
-            &junctions.plans[k],
-            from,
-            to,
-            step,
-            work,
-        )?);
+    if patch {
+        // Laid once as they come, then again with each road's cuts moved onto the places where the
+        // edges of the roads it meets cross its own.
+        for plan in &mut junctions.plans {
+            plan.split_corners = true;
+        }
+        let build = |junctions: &road_junction::Junctions| -> Result<Vec<Footprint>, EditError> {
+            (0..preps.len())
+                .map(|k| {
+                    let (from, to, step) = ranges[k];
+                    let mut foot =
+                        Footprint::new(&preps[k], &junctions.plans[k], from, to, step, work)?;
+                    // Roads that meet are laid whole and cut against one another afterwards: they
+                    // share no ground between them.
+                    foot.by_junction.fill(true);
+                    Ok(foot)
+                })
+                .collect()
+        };
+        let first = build(&junctions)?;
+        for k in 0..preps.len() {
+            for s in 0..preps.len() {
+                if s != k && meet[k][s] {
+                    let ways = junction_patch::nudges(&first[k], &first[s]);
+                    junctions.plans[k].nudges.extend(ways);
+                }
+            }
+            junctions.plans[k].nudges.sort_by(f64::total_cmp);
+        }
+        feet.extend(build(&junctions)?);
+    } else {
+        for k in 0..preps.len() {
+            let (from, to, step) = ranges[k];
+            feet.push(Footprint::new(
+                &preps[k],
+                &junctions.plans[k],
+                from,
+                to,
+                step,
+                work,
+            )?);
+        }
     }
     let mut joined = vec![vec![false; preps.len()]; preps.len()];
+    if patch {
+        joined.clone_from(&meet);
+    }
     let mut join = |a: usize, b: usize| {
         joined[a][b] = true;
         joined[b][a] = true;
@@ -3537,45 +3665,115 @@ pub fn build_stage_with(
         laid.push(road_laid);
     }
     work.reached(PREPARING + JOINING + LAYING)?;
+    let mut patch_report: Option<junction_patch::Report> = None;
+    let patched = if patch {
+        let surface = junction_patch::surface_of(&rank, &preps, &rivals.feet, &laid)?;
+        let margin: Vec<f64> = preps
+            .iter()
+            .map(|p| f64::from(p.road.blend_length) / MM)
+            .collect();
+        let fords: Vec<Vec<(f64, f64)>> = preps
+            .iter()
+            .map(|p| p.fords.iter().map(|f| f.dip.span()).collect())
+            .collect();
+        let (resolved, report) = junction_patch::assemble(
+            &junction_patch::Input {
+                laid: &laid,
+                rank: &rank,
+                margin: &margin,
+                fords: &fords,
+                mitres: &preps
+                    .iter()
+                    .map(|p| {
+                        p.centre
+                            .mitres
+                            .iter()
+                            .map(|m| (*m, p.centre.at(m.way)))
+                            .collect()
+                    })
+                    .collect::<Vec<Vec<_>>>(),
+                surface: &surface,
+                pictures,
+            },
+            work,
+        )?;
+        for &(road, way) in &report.fords {
+            warnings.push(Warning::new(
+                preps[road].centre.spot(way).on(preps[road].id),
+                format!(
+                    "{}: a ford lies in a junction: the junction is laid on the surface of the roads, which has no ford's dip, so the road is not sunk under the water there",
+                    preps[road].label
+                ),
+            ));
+        }
+        if report.whole_picture > 0 {
+            notes.push(format!(
+                "{} faces cut out at junctions show the whole picture of their tile (the pictures of the stage's textures were not at hand)",
+                report.whole_picture
+            ));
+        }
+        if preps.iter().any(|p| p.road.kerb_radius > 0) {
+            notes.push(
+                "the patch junctions lay sharp corners: the kerb radius is kept for the rounded corners to come"
+                    .to_owned(),
+            );
+        }
+        patch_report = Some(report);
+        Some(resolved)
+    } else {
+        None
+    };
     // The rounded corners at the junctions' mouths and the junctions' hubs are laid as roads of their
     // own after the others.
     let roads = laid.len();
-    let hubs = junctions
-        .hubs
-        .iter()
-        .map(|h| h.laid(&laid))
-        .collect::<Result<Vec<_>, _>>()?;
-    laid.extend(junctions.patches.iter().map(road_junction::Patch::laid));
-    laid.extend(hubs);
-    let mut hosts = junctions.hosts.clone();
-    for row in &mut hosts {
-        row.resize(laid.len(), false);
-    }
-    hosts.resize(laid.len(), vec![false; laid.len()]);
-    // A mouth's verge is over the verges of the two roads it is at.
-    for (k, patch) in junctions.patches.iter().enumerate() {
-        for road in patch.roads {
-            hosts[roads + k][road] = true;
-        }
-    }
-    // Roads that do not meet: where their grounds (or verges) lie on each other after all (the line
-    // between them is laid through the roads' cuts, so it is a few cut-lengths' chord off), the
-    // earlier road's is the one that stays.
-    for a in 0..roads {
-        for b in a + 1..roads {
-            if !rivals.joined[a][b] {
-                hosts[a][b] = true;
+    let resolved = match patched {
+        Some(resolved) => resolved,
+        None => {
+            let hubs = junctions
+                .hubs
+                .iter()
+                .map(|h| h.laid(&laid))
+                .collect::<Result<Vec<_>, _>>()?;
+            laid.extend(junctions.patches.iter().map(road_junction::Patch::laid));
+            laid.extend(hubs);
+            let mut hosts = junctions.hosts.clone();
+            for row in &mut hosts {
+                row.resize(laid.len(), false);
             }
+            hosts.resize(laid.len(), vec![false; laid.len()]);
+            // A mouth's verge is over the verges of the two roads it is at.
+            for (k, patch) in junctions.patches.iter().enumerate() {
+                for road in patch.roads {
+                    hosts[roads + k][road] = true;
+                }
+            }
+            // Roads that do not meet: where their grounds (or verges) lie on each other after all (the line
+            // between them is laid through the roads' cuts, so it is a few cut-lengths' chord off), the
+            // earlier road's is the one that stays.
+            for a in 0..roads {
+                for b in a + 1..roads {
+                    if !rivals.joined[a][b] {
+                        hosts[a][b] = true;
+                    }
+                }
+            }
+            let mut resolved = road_junction::resolve(
+                &laid,
+                &hosts,
+                roads,
+                junctions.patches.len(),
+                junctions.claimed,
+            )?;
+            road_fork_ground::lay_on_surface(
+                &mut resolved,
+                &junctions.forks,
+                &junctions.hubs,
+                &preps,
+                &rivals.feet,
+            )?;
+            resolved
         }
-    }
-    let mut resolved = road_junction::resolve(
-        &laid,
-        &hosts,
-        roads,
-        junctions.patches.len(),
-        junctions.claimed,
-    )?;
-    road_fork_ground::lay_on_surface(&mut resolved, &junctions.forks, &preps, &rivals.feet)?;
+    };
     let (centre, profile, road, along) = (
         &preps[main].centre,
         &preps[main].profile,
@@ -3600,6 +3798,9 @@ pub fn build_stage_with(
         }
         image.faces.push(added.to_bytes());
         bands.push(face.band);
+    }
+    for &(face, corners) in &resolved.pictures {
+        image.pictures.insert(face as u32, corners);
     }
     // The water of every ford, over the roads put together.
     for road_laid in &laid {
@@ -3815,6 +4016,9 @@ pub fn build_stage_with(
         &junctions.forks,
         &preps,
     ));
+    if let Some(report) = &patch_report {
+        warnings.extend(junction_patch::gap_warnings(&image, report, &preps));
+    }
     work.reached(1.0)?;
     Ok(Built {
         image,
@@ -8812,6 +9016,83 @@ mod tests {
         assert_eq!(hub_legs(&roads)[1], 1);
         let made = stage_of(&roads).unwrap();
         assert_eq!(solid_overlaps(&made), vec![]);
+    }
+
+    /// The roads of the owner's track of 2026-12-14.
+    fn owner_1214_roads() -> Vec<(Line, Road)> {
+        let text = include_str!("testdata/owner_track_1214_hubs_lines.toml");
+        let list = super::super::edits::EditList::parse(text).unwrap();
+        list.lines
+            .iter()
+            .filter_map(|l| match &l.spec {
+                Spec::Road(r) => Some((l.clone(), *r)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The gaps within 60 m of each hub of the owner's track, with the ground of hubs laid on the
+    /// surface and without: the surface opens none the old build did not have.
+    #[test]
+    fn the_surface_of_hubs_opens_no_gap_the_plain_build_did_not_have() {
+        let roads = owner_1214_roads();
+        let refs: Vec<(&Line, Road)> = roads.iter().map(|(l, r)| (l, *r)).collect();
+        let work = RoadWork::new();
+        let mut preps = preps_of(&refs, &work).unwrap();
+        let main = refs.iter().position(|r| r.1.main).unwrap();
+        let step = preps[main].length / (preps[main].length / CHECKPOINT_STEP).round().max(1.0);
+        let mut ranges = laying_ranges(&preps, main, step);
+        let plans = road_junction::plan(&mut preps, main, &mut ranges, &[], &work).unwrap();
+        let centres: Vec<V2> = plans.hubs.iter().map(|h| h.hub.centre).collect();
+        assert!(!centres.is_empty());
+        let list = |b: &Built, c: V2| {
+            let drawn: Vec<u32> = (0..b.image.faces.len() as u32)
+                .filter(|&n| is_drawn(&b.image.faces[n as usize]))
+                .collect();
+            crate::stage_edit::gaps::gaps(&b.image, (c[0], c[1]), 60.0, &drawn)
+        };
+        let with = build_stage(&refs).unwrap();
+        super::road_fork_ground::tests::NO_HUBS.with(|f| f.set(true));
+        let without = build_stage(&refs).unwrap();
+        super::road_fork_ground::tests::NO_HUBS.with(|f| f.set(false));
+        // The surface moves heights only: it must not leave more gaps (where the sky shows)
+        // within 60 m of a hub than the plain build has.
+        let mut worse = Vec::new();
+        for c in centres {
+            let (kept, plain) = (list(&with, c), list(&without, c));
+            if kept.len() > plain.len() {
+                let places: Vec<String> = kept
+                    .iter()
+                    .map(|g| format!("({:.1}, {:.1})", g.from[0], g.from[2]))
+                    .collect();
+                worse.push(format!(
+                    "hub at {c:.1?}: {} gaps with the surface, {} without; with at {}",
+                    kept.len(),
+                    plain.len(),
+                    places.join(" ")
+                ));
+            }
+        }
+        // The edge of the ground at the left horizon of the owner's first camera stays at the flat
+        // height (lowered, it showed the sky behind it).
+        for (n, f) in with.image.faces.iter().enumerate() {
+            if !is_drawn(f) {
+                continue;
+            }
+            for p in with.image.corners(f) {
+                let (x, y, z) = (
+                    f64::from(p[0]) / 65536.0,
+                    f64::from(p[1]) / 65536.0,
+                    f64::from(p[2]) / 65536.0,
+                );
+                if (-271.0..=-260.0).contains(&x) && (469.0..=470.5).contains(&z) && y < 9.99 {
+                    worse.push(format!(
+                        "face {n}: the rim at ({x:.1}, {z:.1}) is at {y:.2} m"
+                    ));
+                }
+            }
+        }
+        assert!(worse.is_empty(), "{worse:?}");
     }
 
     /// The roads of the owner's track of 2026-12-12 (`road_junction`'s tests lay them).
