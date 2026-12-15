@@ -6,6 +6,7 @@
 //! the stage's map picture (`stage_map`, `map_raster`, `resample`). It reads and writes no file and
 //! calls nothing of the game.
 
+pub mod barrier_line;
 pub mod bow_tie;
 pub mod camera;
 pub mod cheap;

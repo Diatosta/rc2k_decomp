@@ -41,8 +41,9 @@ pub mod stage_names;
 pub(crate) use rc2k_roadkit::RoadPoint;
 pub(crate) use rc2k_roadkit::maths;
 pub use rc2k_roadkit::{
-    BuildError, bow_tie, camera, course, cut, foot, inspect, land, map_raster, portable, profile,
-    resample, roadside, shade, sides, stage_map, stitch, strip, twins, wall_ends,
+    BuildError, barrier_line, bow_tie, camera, course, cut, foot, inspect, land, map_raster,
+    portable, profile, resample, roadside, shade, sides, stage_map, stitch, strip, twins,
+    wall_ends,
 };
 
 use course::{CHAIN, CourseImage, Packed, UNIT, dword, set_dword};
@@ -63,6 +64,13 @@ pub const MOST_PLACES: usize = 0x100;
 /// The metres from the route within which a stage's own objects are taken away in the part of it
 /// the road runs through.
 const ROUTE_CLEAR: f64 = 14.0;
+/// A stage's ground within this many metres behind its joined end's line is its own, whatever of
+/// the builder's lies under it (`over_stage::drop_slabs`): the builder's land runs a row past
+/// the line, under the stage's.
+const OWN_BEHIND_LINE: f64 = 16.0;
+/// How far into the stages at a built road's two ends (metres) the line of walls beside it is
+/// looked at for gaps (`barrier_line::close`): a road's wall may begin off the stage's barrier.
+const LINE_MARGIN: f64 = 16.0;
 
 /// The metres of a road at each end where a stage's own objects are taken away: the road runs over
 /// what lies beyond the stage's route there.
@@ -217,6 +225,9 @@ pub struct Report {
     /// The stages' walls beyond a joined end that stood over no land and were taken away
     /// (`floating::drop_unsupported`).
     pub floating_walls: usize,
+    /// The gaps between one wall's end and the next that a car could drive through, closed with
+    /// the builder's wall laid across (`barrier_line::close`).
+    pub wall_gaps: usize,
     /// The land corners at the feet of tree walls darkened as the stages' are, and those left for
     /// want of any dark foot in the course to read the dark from (`shade::shade_feet`).
     pub foot_shade: shade::Shaded,
@@ -265,6 +276,12 @@ impl Report {
             out.push(format!(
                 "  {} faces of the stages' walls beyond the joined ends, over no land, taken away",
                 self.floating_walls
+            ));
+        }
+        if self.wall_gaps > 0 {
+            out.push(format!(
+                "  {} gaps between a wall's end and the next closed with the wall laid across",
+                self.wall_gaps
             ));
         }
         if self.foot_shade.corners > 0 || self.foot_shade.unmeasured > 0 {
@@ -987,6 +1004,7 @@ pub fn build_course(
                         .strip
                         .back_see_through(&layer, profile::FENCE_HEIGHT);
                 }
+                road::settle_barriers(&mut profile);
                 profile
             })
             .collect()
@@ -1259,10 +1277,42 @@ pub fn build_course(
             ]
         })
         .collect();
+    // (The stretches of the route the builder laid, each with a margin into its stages: where
+    // the line of walls beside them is looked at below.)
+    let built_runs: Vec<Vec<barrier_line::Sample>> = {
+        let built: Vec<bool> = whole.iter().map(|&c| made[c]).collect();
+        let mut runs = Vec::new();
+        let mut k = 0;
+        while k < built.len() {
+            if !built[k] {
+                k += 1;
+                continue;
+            }
+            let first = k;
+            while k + 1 < built.len() && built[k + 1] {
+                k += 1;
+            }
+            runs.push(barrier_line::samples_along(&route, first, k, LINE_MARGIN));
+            k += 1;
+        }
+        runs
+    };
     wall_ends::join_walls(&mut combined, |face| made[face], &route);
     // The stages' walls that stand beyond a joined end over no land, where the road turned away,
     // are taken away.
     report.floating_walls = floating::drop_unsupported(&mut combined, &cleared.standing_beyond);
+    // Where a car could drive through between the end of one wall and the next (a wall that
+    // begins off the line of the one before it), the builder's wall is laid across: before the
+    // stages' cut walls are brought down, so that one a piece is joined to keeps its end.
+    let made: Vec<bool> = (0..combined.faces.len())
+        .map(|n| combined.origin.get(n).copied().flatten().is_none())
+        .collect();
+    // (The faces it lays are the builder's too.)
+    report.wall_gaps = barrier_line::close(
+        &mut combined,
+        |face| made.get(face).copied().unwrap_or(true),
+        &built_runs,
+    );
     // A stage's wall that ends on a joined end's line with none of the builder's going on from
     // it comes down to the ground there.
     let made: Vec<bool> = (0..combined.faces.len())
@@ -1293,7 +1343,27 @@ pub fn build_course(
     let made: Vec<bool> = (0..combined.faces.len())
         .map(|n| combined.origin.get(n).copied().flatten().is_none())
         .collect();
-    over_stage::drop_slabs(&mut combined, &made);
+    // (Not a stage's own ground right behind its line: the builder's land runs a row under it.)
+    let behind_line = |p: [f64; 2]| {
+        cleared.lines.iter().any(|(end, inward)| {
+            let (dx, dz) = (inward.place.0 - end.place.0, inward.place.1 - end.place.1);
+            let length = maths::hypot(dx, dz).max(1e-9);
+            let (rx, rz) = (p[0] - end.place.0, p[1] - end.place.1);
+            let (ahead, side) = ((rx * dx + rz * dz) / length, (rz * dx - rx * dz) / length);
+            (0.0..=OWN_BEHIND_LINE).contains(&ahead) && side.abs() <= cut::CUT_WIDTH
+        })
+    };
+    over_stage::drop_slabs(&mut combined, &made, behind_line);
+    // The line of walls once more, now that the walls that had to go are gone and the cut
+    // ones are brought down: what those left open is closed too.
+    let made: Vec<bool> = (0..combined.faces.len())
+        .map(|n| combined.origin.get(n).copied().flatten().is_none())
+        .collect();
+    report.wall_gaps += barrier_line::close(
+        &mut combined,
+        |face| made.get(face).copied().unwrap_or(true),
+        &built_runs,
+    );
     // Points of the builder's a hair from another point of the course are that point: the editor
     // shows the places the points make, and two a few millimetres apart are two.
     let made: Vec<bool> = (0..combined.faces.len())

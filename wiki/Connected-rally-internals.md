@@ -506,6 +506,41 @@ sides alike. A wall of trees that is not seen through (7 m or taller, drawn from
 it**: the floor and the land beyond it are not laid in the rows where it stands whole (`Terrain::hides`; they are
 laid where the wall rises out of the ground at a join, and where the joins file drops the wall).
 
+The land behind an opaque wall is laid all the same wherever the wall **may be seen over**
+(`Terrain::seen_over`): in the rows where a wall comes up out of the ground, at the road's two ends (the stage's
+own wall there may be lower) and at its middle, with three rows about each.
+
+What a stage has **beside its last row** is looked for out to 60 m from the route (a row's own walls within 30 m):
+a wood the stage ends in may stand well back from its road. A tall barrier measured at the join where a few of its
+faces stand nearest the road may be measured well inwards of the line and metres off the place the wall has at the
+line (a wall that wanders); where a tall wall stands beside the last row within 8 m of such a barrier, the barrier
+is that wall (`road::settle_barriers`): it stands where that wall stands and reaches the line, so the road's wall
+goes on from it at once, at its full height and at its place, and does not come up out of the ground beside it.
+
+After the walls are laid, their ends are **closed on the real faces** (`wall_ends`): a free end of the builder's
+wall (the walls that end there all go on the one way: a wall and the one stood behind it that begin at one place
+are one end) is moved onto the end of the stage's wall it continues, laid on a stage's wall it begins beside (on
+the wall's own end where it lies within half a metre of it) or drawn out to a stage's free end.
+
+**No gap a car could drive through** is left in the line of walls beside a built road (`barrier_line`). Every
+metre along the road, and 16 m into the stages at its two ends, the nearest standing face on each side is looked
+for (a face stands where its top is 0.8 m or more over the land: a wall that comes up out of the ground holds
+nothing until then). Where that nearest face is suddenly another one, more than 1.5 m nearer or farther, and the
+stretch between the two places has nothing standing within 0.9 m of it for 1.8 m or more (a car's width), the
+builder's wall that stands at one end of the stretch (the lower one where the builder's stand at both) is laid
+across it, its stack of faces standing on the land at full height, drawn and lit from both sides, in pieces no
+longer than its own faces: a wood's corner, a fence turned in. A
+hole in a line (the line goes out to what stands behind and comes back within 32 m) is closed along the line, not
+out to what stands behind. A stretch wider than 24 m is left (a wall that far across the land would be a wall of
+its own), and so is a gap between two walls of a stage's own. The build's report counts the gaps closed, and
+`transition_probe` with `GAPS=1` lists those left (`SLITS=1`: the ends of the stages' tall walls at the lines with
+how far the nearest wall of the builder's stands from each).
+
+A stage's **own ground right behind its line stays** whatever of the builder's lies under it: the builder's land
+runs a row past each line, under the stage's, and the pass that takes away a stage's face lying as a slab over
+the builder's land (`over_stage::drop_slabs`) took the stage's verge beside its road's first row where that verge
+rises (blue wedges of sky beside the road at the line). Faces within 16 m behind a joined end's line are left.
+
 A hedge's **top** is copied too: a face of the stage that lies (not driven on, not the land's by its picture's
 surfaces) from the top of a row's first wall to the top of the wall behind it, within 1.5 m of each and a metre of
 the first's top, is the first wall's cap (`Stack::cap`); a side whose rows mostly have one has it beside every row.

@@ -429,6 +429,9 @@ const BACK_LEAST: f64 = 14.0;
 /// A backdrop of a stage's dense layer this tall (metres) or taller is opaque to the eye: nothing
 /// is laid beyond it.
 const OPAQUE_BACK_LEAST: f64 = TREE_WALL_LEAST;
+/// The rows about a place where a wall rises, sinks or begins in which the land behind an
+/// opaque wall is laid all the same (`Terrain::seen_over`): the eye sees over the wall there.
+const SEEN_OVER_MARGIN: usize = 3;
 /// A copied wall goes on from a stage's own wall at the join that stands within this many
 /// metres of it, from the road: it begins as tall as that one, not out of the ground.
 const WALL_GOES_ON: f64 = 8.0;
@@ -1059,6 +1062,41 @@ fn stage_walls_at_join(end: &Profile, left: bool) -> Vec<(f64, f64)> {
         .collect()
 }
 
+/// Settles a stage's barriers measured at a join with the walls that stand beside its last row
+/// (`Strip::end_walls`). A tall barrier is measured where a few of its faces stand nearest the
+/// road, which for a wall that wanders may be well inwards of the line and metres off the place
+/// the wall has at the line: where a tall wall stands beside the last row within `WALL_GOES_ON`
+/// of such a barrier, the barrier is that wall, standing where it stands and reaching the line,
+/// so the road's wall goes on from it at once and at its place.
+pub fn settle_barriers(profile: &mut Profile) {
+    for left in [true, false] {
+        let ends: Vec<f64> = (profile.strip.end_walls(left).iter())
+            .filter(|stack| stack.height() > FENCE_HEIGHT)
+            .map(|stack| stack.distance)
+            .collect();
+        let side = &mut profile.meeting.sides[usize::from(!left)];
+        for barrier in [side.wall.as_mut(), side.far.as_mut()]
+            .into_iter()
+            .flatten()
+        {
+            let nearest = (ends.iter().copied())
+                .filter(|distance| (distance - barrier.distance).abs() <= WALL_GOES_ON)
+                .min_by(|a, b| {
+                    (a - barrier.distance)
+                        .abs()
+                        .total_cmp(&(b - barrier.distance).abs())
+                });
+            if let Some(distance) = nearest
+                && barrier.height > FENCE_HEIGHT
+                && barrier.short > WALL_MEETS
+            {
+                barrier.distance = distance;
+                barrier.short = 0.0;
+            }
+        }
+    }
+}
+
 /// The width of the faces of the land a stage has between its fence and the tree wall behind it
 /// (the floor it ends in at the join): the floor's width in as many faces of at most `LAND_FACE`
 /// as it takes. None where the stage has no such floor.
@@ -1289,6 +1327,23 @@ impl<'a> Terrain<'a> {
         };
         let walls = if beyond_all { here.len() } else { 1 };
         (0..walls.min(here.len())).any(|k| opaque(&here[k]) && after.get(k).is_some_and(opaque))
+    }
+
+    /// Whether what lies behind the copied walls of built row `row` on a side may be seen over
+    /// them though they are opaque: where a wall comes up out of the ground (`risen`), at the
+    /// road's two ends (the stage's own wall there may be lower, or brought down to its foot)
+    /// and at its middle (the two stages' walls change there, one sinking and one rising),
+    /// each with `SEEN_OVER_MARGIN` rows about it. The land behind is laid there.
+    fn seen_over(&self, row: usize, left: bool, risen: &[Sunk]) -> bool {
+        let rows = rows_of(self.total);
+        let change = (0..=rows).find(|&r| !self.is_first(r)).unwrap_or(rows);
+        let near = |range: &std::ops::Range<usize>| {
+            row + SEEN_OVER_MARGIN >= range.start && row < range.end + SEEN_OVER_MARGIN
+        };
+        near(&(0..0))
+            || near(&(rows..rows))
+            || near(&(change..change))
+            || risen.iter().any(|s| s.left == left && near(&s.rows))
     }
 
     /// Whether the walls of built row `row` on a side go on in the row after it: the same stage's,
@@ -2386,14 +2441,14 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                         continue;
                     }
                     // Nor behind a copied wall of trees that is not seen through, where it
-                    // stands whole (not where it comes up out of the ground at a join).
+                    // stands whole (not where it may be seen over: `Terrain::seen_over`).
                     {
                         let left = grid_sections[r][outer].left > 0.0;
                         let beyond =
                             is_beyond_backdrop(&grid_sections[r], (lo, hi), b, centre_band);
                         let middle = (r as f64 + 0.5) * row_length;
                         if terrain.hides(r, left, beyond)
-                            && !risen.iter().any(|s| s.left == left && s.rows.contains(&r))
+                            && !terrain.seen_over(r, left, &risen)
                             && ![false, true]
                                 .into_iter()
                                 .any(|back| spec.fixes.dropped(total, middle, left, back))
@@ -3509,10 +3564,17 @@ impl Terrain<'_> {
             let end = if first { self.from } else { self.to };
             let nearest = if first { 0 } else { rows.saturating_sub(1) };
             let copied = self.walls_of(first, nearest, left);
+            // (Where the side's wall is made by the measured rules, it stands for the stage's
+            // barrier it goes on from at the line.)
+            let measured_wall = stage_barrier(end, left)
+                .filter(|b| copied.is_empty() && b.height > FENCE_HEIGHT && b.short <= WALL_MEETS);
             let stood_for = |own: &Stack| {
                 copied.iter().any(|c| {
                     c.distance <= own.distance + WALL_MEETS
                         && c.height() + RISE_STEP >= own.height()
+                }) || measured_wall.is_some_and(|b| {
+                    (b.distance - own.distance).abs() <= WALL_MEETS
+                        && b.height + RISE_STEP >= own.height()
                 })
             };
             // What the stage has beside its last row, then its barriers as they were measured
@@ -3545,8 +3607,10 @@ impl Terrain<'_> {
                 });
             let at_end = end.strip.end_walls(left).iter().cloned().map(|s| (s, 0.0));
             for (stack, deep) in at_end.chain(measured) {
+                // (A barrier measured within `WALL_GOES_ON` of a wall beside the last row is
+                // that wall, measured further in.)
                 let known = own.iter().any(|(o, _)| {
-                    (o.distance - stack.distance).abs() <= WALL_MEETS
+                    (o.distance - stack.distance).abs() <= WALL_GOES_ON
                         && o.height() + RISE_STEP >= stack.height()
                 });
                 if stack.height() > FENCE_HEIGHT && !stood_for(&stack) && !known && own.len() < 2 {
@@ -5672,6 +5736,57 @@ mod tests {
             .fold(f64::MIN, f64::max);
         // (The road runs at a height of 50 m.)
         assert!((top - 50.0).abs() < 2.0, "{top}");
+    }
+
+    #[test]
+    fn a_barrier_measured_short_of_the_line_is_the_wall_beside_the_last_row_near_it() {
+        // The stage's wood wanders: its faces nearest the road stand 42 m out and 27 m inwards
+        // of the line, and beside the last row it stands 49 m out.
+        let wood = |distance: f64| Stack {
+            distance,
+            tiers: vec![tier(90, 14.0)],
+            cap: None,
+        };
+        let measured = Barrier {
+            distance: 42.0,
+            height: 14.0,
+            foot: 0.0,
+            style: tier(90, 14.0).style,
+            kept: 0.0,
+            short: 27.0,
+        };
+        let mut profile = stripped(Vec::new(), 75, 75);
+        profile.strip =
+            (profile.strip.clone()).with_end_walls([vec![wood(49.0)], vec![wood(55.0)]]);
+        profile.meeting.sides[0].wall = Some(measured);
+        profile.meeting.sides[1].wall = Some(measured);
+        settle_barriers(&mut profile);
+        // On the left the wall beside the last row is within reach: the barrier is that wall.
+        let left = profile.meeting.sides[0].wall.unwrap();
+        assert_eq!((left.distance, left.short), (49.0, 0.0));
+        // On the right it stands too far behind the barrier to be the same wall.
+        assert_eq!(profile.meeting.sides[1].wall, Some(measured));
+    }
+
+    #[test]
+    fn the_land_behind_an_opaque_wall_is_laid_where_the_wall_may_be_seen_over() {
+        let low = vec![Stack {
+            distance: 8.0,
+            tiers: vec![tier(95, 1.2)],
+            cap: None,
+        }];
+        let (from, to) = (stripped(low.clone(), 75, 75), stripped(low, 75, 75));
+        let terrain = Terrain::new(&from, &to, 1000.0, 7, [None; 2], &NO_FIXES);
+        let rows = rows_of(1000.0);
+        let seen: Vec<usize> = (0..rows)
+            .filter(|&r| terrain.seen_over(r, true, &[]))
+            .collect();
+        // The road's two ends and its middle, three rows about each.
+        let middle = rows / 2;
+        let mut wanted: Vec<usize> = (0..3).collect();
+        wanted.extend(middle - 3..middle + 3);
+        wanted.extend(rows - 3..rows);
+        assert_eq!(seen, wanted);
     }
 
     #[test]

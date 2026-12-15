@@ -125,7 +125,11 @@ fn main() {
         let built = program::build(&mut files, &request, "").unwrap();
         let first = program::output(&built).unwrap();
         let (_, frame) = program::course_of(&mut files, &first, &request).unwrap();
-        let image = CourseImage::parse(&built.course.file()).unwrap();
+        let mut image = CourseImage::parse(&built.course.file()).unwrap();
+        // Which stage each face is from (none: the builder's own), for the listings.
+        image.origin = (built.course.origins.iter())
+            .map(|o| o.filter(|o| o.stage != rc2k_joined::course::MADE_STAGE))
+            .collect();
         if std::env::var_os("REPORT").is_some() {
             for line in built.report.lines() {
                 println!("REPORT {target} {line}");
@@ -285,6 +289,14 @@ fn main() {
             for (_, line) in lines {
                 println!("{line}");
             }
+            continue;
+        }
+        if std::env::var_os("GAPS").is_some() {
+            gaps(&image, &frame, &target, &joins);
+            continue;
+        }
+        if std::env::var_os("SLITS").is_some() {
+            slits(&image, &frame, &target, &joins);
             continue;
         }
         if std::env::var_os("AUDIT").is_some() {
@@ -514,6 +526,140 @@ fn audit(
             });
             println!("AUDIT {at:6.0} {row} {over} {}", mid.unwrap_or_default());
             at += 8.0;
+        }
+    }
+}
+
+/// SLITS: at each join's two ends, every end of a stage's tall wall (3.5 m or more) within 6 m
+/// before the line that no wall of the stage goes on from towards the road, with how far (on
+/// the plan) the nearest wall of the builder's stands from it: a gap is a slit the sky shows
+/// through. Each line: the end's metres before the line, to the left and its height, the gap.
+fn slits(
+    image: &CourseImage,
+    frame: &rc2k_joined::join_frame::RouteFrame,
+    target: &str,
+    joins: &[[u32; 2]],
+) {
+    for (join, stages) in joins.iter().enumerate() {
+        let (from, to) = frame.ends(join).unwrap();
+        for (name, at, sign) in [("start", 0.0, 1.0), ("end", to - from, -1.0)] {
+            let ((x, z), (dx, dz), (lx, lz)) = frame.point_at(join, at).unwrap();
+            // A place as metres on towards the road and to the left.
+            let place = |c: [f64; 3]| {
+                let (rx, rz) = (c[0] - x, c[2] - z);
+                (sign * (rx * dx + rz * dz), rx * lx + rz * lz)
+            };
+            // The feet of the tall upright faces near the line: their two ends, top, and whose.
+            let mut feet: Vec<([[f64; 3]; 2], f64, bool)> = Vec::new();
+            for index in inspect::faces_near(image, (x, z), 80.0) {
+                let Some(info) = inspect::describe(image, &image.origin, index) else {
+                    continue;
+                };
+                if info.corners.len() != 4 || info.flatness.is_none_or(|f| f > 0.5) {
+                    continue;
+                }
+                let mut c = info.corners.clone();
+                c.sort_by(|a, b| a[1].total_cmp(&b[1]));
+                let tall = c[3][1] - c[0][1];
+                let made = info.origin.is_none();
+                if tall < if made { 2.0 } else { 3.5 } {
+                    continue;
+                }
+                feet.push(([c[0], c[1]], c[3][1], made));
+            }
+            let near = |a: [f64; 3], b: [f64; 3]| (a[0] - b[0]).hypot(a[2] - b[2]);
+            for (ends, top, made) in &feet {
+                if *made {
+                    continue;
+                }
+                for k in 0..2 {
+                    let (end, other) = (ends[k], ends[1 - k]);
+                    let (on, left) = place(end);
+                    if !(-6.0..=0.3).contains(&on) || left.abs() > 60.0 || place(other).0 > on {
+                        continue;
+                    }
+                    // No wall of the stage goes on from here towards the road.
+                    let goes_on = feet.iter().any(|(e, _, m)| {
+                        !*m && (0..2)
+                            .any(|j| near(e[j], end) < 0.15 && place(e[1 - j]).0 > on + 0.3)
+                    });
+                    if goes_on {
+                        continue;
+                    }
+                    let gap = (feet.iter().filter(|f| f.2))
+                        .map(|(e, _, _)| {
+                            let (ax, az) = (e[1][0] - e[0][0], e[1][2] - e[0][2]);
+                            let t = (((end[0] - e[0][0]) * ax + (end[2] - e[0][2]) * az)
+                                / (ax * ax + az * az).max(1e-9))
+                            .clamp(0.0, 1.0);
+                            (end[0] - e[0][0] - ax * t).hypot(end[2] - e[0][2] - az * t)
+                        })
+                        .fold(f64::MAX, f64::min);
+                    println!(
+                        "SLIT {target} {join} {}-{} {name} on {on:.1} left {left:.1} tall {:.1} gap {}",
+                        stages[0],
+                        stages[1],
+                        top - end[1],
+                        if gap > 100.0 {
+                            "none".to_owned()
+                        } else {
+                            format!("{gap:.1}")
+                        },
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// GAPS: the gaps left in the line of walls beside each join (`barrier_line::find`, 16 m into
+/// the stages at each end): where a car could drive through between one wall's end and the
+/// next. Each line: the metres along the join and to the left of each end, whose wall stands
+/// at each, and how wide the gap is.
+fn gaps(
+    image: &CourseImage,
+    frame: &rc2k_joined::join_frame::RouteFrame,
+    target: &str,
+    joins: &[[u32; 2]],
+) {
+    use rc2k_joined::barrier_line::{STEP, Sample, find};
+    for (join, stages) in joins.iter().enumerate() {
+        let (from, to) = frame.ends(join).unwrap();
+        let total = to - from;
+        let mut run = Vec::new();
+        let mut at = -16.0;
+        while at <= total + 16.0 {
+            let ((x, z), _, (lx, lz)) = frame.point_at(join, at).unwrap();
+            run.push(Sample {
+                place: [x, z],
+                left: [lx, lz],
+            });
+            at += STEP;
+        }
+        for gap in find(
+            image,
+            |n| image.origin.get(n).copied().flatten().is_none(),
+            &[run],
+        ) {
+            let place = |p: [f64; 2]| {
+                frame
+                    .locate((p[0], p[1]))
+                    .map_or((0.0, 0.0), |l| (l.at, l.side))
+            };
+            let (a, b) = (place(gap.ends[0]), place(gap.ends[1]));
+            let whose = |made: bool| if made { "made" } else { "stage" };
+            println!(
+                "GAP {target} {join} {}-{} at {:.0} of {total:.0} left {:.1} ({}) to {:.0} left {:.1} ({}) wide {:.1}",
+                stages[0],
+                stages[1],
+                a.0,
+                a.1,
+                whose(gap.faces[0].1),
+                b.0,
+                b.1,
+                whose(gap.faces[1].1),
+                (gap.ends[0][0] - gap.ends[1][0]).hypot(gap.ends[0][1] - gap.ends[1][1]),
+            );
         }
     }
 }
