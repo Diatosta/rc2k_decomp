@@ -35,19 +35,19 @@ fn middle_share(along: f64, total: f64) -> f64 {
 struct Mix {
     style: Style,
     over: Option<(Style, [u8; 2], u8)>,
+    /// Where the face keeps the second picture its own style lays (a blend of the stage's): the
+    /// share (0 up to 1) of that picture's own opacity it has at the face's two rows.
+    own_second: Option<[f64; 2]>,
 }
+
+/// The share of a fade's way that a style's own second picture takes to fade in or out, at the
+/// end of the fade the style is at (`mix_between`).
+const SECOND_LEG: f64 = 0.25;
 
 /// Why a face in a fade could not be given the two pictures: it changes at once, from one picture
 /// to the other, and the builder reports it (`FadeMiss`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FadeWhy {
-    /// The style the fade starts from already has a second picture of its own (a blend the stage
-    /// lays), and a face holds two pictures.
-    SecondInFirst,
-    /// The style the fade ends in has one.
-    SecondInLast,
-    /// Both have.
-    SecondInBoth,
     /// The far picture has no texture.
     NoTexture,
     /// The far picture's corners cannot be laid on the face as its own stage lays them.
@@ -58,9 +58,6 @@ impl FadeWhy {
     /// The reason in words.
     pub fn words(self) -> &'static str {
         match self {
-            Self::SecondInFirst => "the first style has a second picture of its own",
-            Self::SecondInLast => "the last style has a second picture of its own",
-            Self::SecondInBoth => "both styles have a second picture of their own",
             Self::NoTexture => "the far picture has no texture",
             Self::Corners => "the far picture's corners cannot be laid as its stage lays them",
         }
@@ -92,20 +89,70 @@ fn without_dead_second(mut style: Style) -> Style {
     style
 }
 
+/// `style` with its first picture alone.
+fn without_second(mut style: Style) -> Style {
+    style.template[0x20..0x26].fill(0);
+    style
+}
+
 /// The pictures a ground face shows in a fade from the style `before` to the style `after`, when
 /// its two rows lie at the shares `on` of the way (0 .. 1): the face's own picture is the nearer
 /// one (`own_after`: the later; what the wheels feel follows it) and the other is laid over it, as
 /// the face's second picture, opaque in the share of the way on the rows are (the renderer
 /// blends the face's corners' opacity across it), so the pictures change smoothly along the road
-/// with no step and no new picture. Refused: the face cannot hold two pictures (one of the
-/// styles already has a second) or the second's corners cannot be laid as its stage lays them on
-/// the face's.
+/// with no step and no new picture.
+///
+/// A face holds two pictures, so a style that lays a second picture of its own (a blend of the
+/// stage's: grass down the middle of a track, a verge fading into the road) fades in legs: over
+/// the first `SECOND_LEG` of the way the first style's second picture fades out over its own,
+/// then the first pictures fade one into the other, and over the last `SECOND_LEG` the last
+/// style's second picture fades in. A face is in the leg its middle lies in.
+///
+/// Refused: the second's corners cannot be laid as its stage lays them on the face's, or it has
+/// no texture.
 fn mix_between(
     (before, after): (Style, Style),
     on: [f64; 2],
     own_after: bool,
 ) -> Result<Mix, FadeWhy> {
     let (before, after) = (without_dead_second(before), without_dead_second(after));
+    let lead = if before.template[0x21] != 0 {
+        SECOND_LEG
+    } else {
+        0.0
+    };
+    let trail = if after.template[0x21] != 0 {
+        SECOND_LEG
+    } else {
+        0.0
+    };
+    let alike = before.entries() == after.entries()
+        && before.pattern == after.pattern
+        && before.orders() == after.orders();
+    let middle = (on[0] + on[1]) / 2.0;
+    if !alike && middle < lead {
+        return Ok(Mix {
+            style: before,
+            over: None,
+            own_second: Some(on.map(|p| 1.0 - (p / lead).clamp(0.0, 1.0))),
+        });
+    }
+    if !alike && trail > 0.0 && middle >= 1.0 - trail {
+        return Ok(Mix {
+            style: after,
+            over: None,
+            own_second: Some(on.map(|p| ((p - (1.0 - trail)) / trail).clamp(0.0, 1.0))),
+        });
+    }
+    let (before, after, on) = if alike || lead + trail == 0.0 {
+        (before, after, on)
+    } else {
+        (
+            without_second(before),
+            without_second(after),
+            on.map(|p| (p - lead) / (1.0 - lead - trail)),
+        )
+    };
     let (first, second) = if own_after {
         (after, before)
     } else {
@@ -116,27 +163,20 @@ fn mix_between(
         let share = if own_after { 1.0 - share } else { share };
         (share * f64::from(OVER_OPAQUE)).round() as u8
     });
+    let plain = |style| Mix {
+        style,
+        over: None,
+        own_second: None,
+    };
     if opacity == [0, 0]
         || first.entries() == second.entries()
             && first.pattern == second.pattern
             && first.orders() == second.orders()
     {
-        return Ok(Mix {
-            style: first,
-            over: None,
-        });
+        return Ok(plain(first));
     }
     if opacity == [OVER_OPAQUE; 2] {
-        return Ok(Mix {
-            style: second,
-            over: None,
-        });
-    }
-    match (before.template[0x21] != 0, after.template[0x21] != 0) {
-        (false, false) => {}
-        (true, false) => return Err(FadeWhy::SecondInFirst),
-        (false, true) => return Err(FadeWhy::SecondInLast),
-        (true, true) => return Err(FadeWhy::SecondInBoth),
+        return Ok(plain(second));
     }
     if second.texture == 0 {
         return Err(FadeWhy::NoTexture);
@@ -150,6 +190,7 @@ fn mix_between(
     Ok(Mix {
         style: first,
         over: Some((second, opacity, order)),
+        own_second: None,
     })
 }
 
@@ -1965,6 +2006,22 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
         }
         land
     };
+    // The road's picture at a row for an end's stage: the stage's own, or where it lays several
+    // in turn (`Profile::road_cycle`) the one whose turn it is, counted from the stage's own
+    // face at the join (the first stage's on from its last, the second's back from its first).
+    let road_picture = |profile: &Profile, r: usize| -> Style {
+        let n = profile.road_cycle.len();
+        if n == 0 {
+            return profile.road;
+        }
+        let at_end = profile.road_cycle_end.unwrap_or(0);
+        let place = if std::ptr::eq(profile, spec.from_profile) {
+            at_end + 1 + r
+        } else {
+            at_end + n - 1 - (rows - r) % n
+        };
+        profile.road_cycle[place % n]
+    };
     let mut centre_faces = Vec::with_capacity(rows + 1);
     let mut swaps = Vec::new();
     let mut fade_misses = Vec::new();
@@ -2064,7 +2121,7 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
             }
             // The profile whose style the face has, where that stage has other pictures for it.
             let (style, ground, source) = match band {
-                Band::Road => (dominant.road, true, Some(dominant)),
+                Band::Road => (road_picture(dominant, r), true, Some(dominant)),
                 Band::Verge => (dominant.verge, true, Some(dominant)),
                 Band::EdgeLeft => (dominant.edge[0], true, None),
                 Band::EdgeRight => (dominant.edge[1], true, None),
@@ -2116,7 +2173,11 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                 let rung = |profile: &Profile| Style {
                     switches: plain.switches,
                     light: eased,
-                    ..profile.styles()[bands].copied().unwrap_or(plain)
+                    ..if band == Band::Road {
+                        road_picture(profile, r)
+                    } else {
+                        profile.styles()[bands].copied().unwrap_or(plain)
+                    }
                 };
                 let on = [r, r + 1].map(|row| middle_share(row as f64 * row_length, total));
                 let own_after = (on[0] + on[1]) / 2.0 >= 0.5;
@@ -2226,6 +2287,10 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
             let room = mix.as_ref().is_none_or(|m| m.over.is_none());
             let alternate = source.filter(|_| unchanged && room).and_then(|profile| {
                 if band == Band::Road {
+                    // A road laid in pictures in turn has each row's already.
+                    if !profile.road_cycle.is_empty() {
+                        return None;
+                    }
                     let draw = unit(&[seed, ALTERNATE, r as u64, outer as u64, b as u64]);
                     return pick_alternate(profile.alternates.road.as_slice(), draw)
                         .map(|a| (profile, *a, None));
@@ -2357,6 +2422,17 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                     set_second_opacity(
                         &mut made,
                         std::array::from_fn(|k| opacity[pattern_place(style.pattern, k).0]),
+                    );
+                }
+                if let Some(shares) = mix.as_ref().and_then(|m| m.own_second) {
+                    // The style's own second picture, in the share of it the face's rows have.
+                    let own: [u8; 4] = std::array::from_fn(|k| made[0x22 + k]);
+                    set_second_opacity(
+                        &mut made,
+                        std::array::from_fn(|k| {
+                            let share = shares[pattern_place(style.pattern, k).0];
+                            (f64::from(own[k]) * share).round() as u8
+                        }),
                     );
                 }
                 made
@@ -4005,15 +4081,8 @@ mod tests {
     }
 
     #[test]
-    fn a_face_that_cannot_hold_two_pictures_says_why() {
+    fn a_face_whose_far_picture_has_no_texture_says_why() {
         let (before, after) = (picture(7, 0), picture(8, 0));
-        let mut own = after;
-        own.template[0x21] = 9;
-        own.template[0x22..0x26].fill(200);
-        assert_eq!(
-            mix_between((before, own), [0.2, 0.4], false).err(),
-            Some(FadeWhy::SecondInLast)
-        );
         let mut none = after;
         none.texture = 0;
         assert_eq!(
@@ -4023,7 +4092,76 @@ mod tests {
         // A second picture that is never drawn (all its opacities are 0) is no second picture.
         let mut dead = after;
         dead.template[0x21] = 9;
-        assert!(mix_between((before, dead), [0.2, 0.4], false).is_ok());
+        let mix = mix_between((before, dead), [0.2, 0.4], false).unwrap();
+        assert_eq!(mix.own_second, None);
+        assert_eq!(mix.over.unwrap().1, [51, 102]);
+    }
+
+    #[test]
+    fn a_style_with_a_second_picture_of_its_own_fades_in_legs() {
+        let blend = |texture: u8, second: u8| {
+            let mut style = picture(texture, 0);
+            style.template[0x21] = second;
+            style.template[0x22..0x26].fill(200);
+            style
+        };
+        let (before, after) = (blend(7, 17), blend(8, 18));
+        // The first leg: the first style, its second picture fading out along the rows.
+        let first = mix_between((before, after), [0.0, SECOND_LEG / 2.0], true).unwrap();
+        assert_eq!(first.style, before);
+        assert_eq!(first.over, None);
+        assert_eq!(first.own_second, Some([1.0, 0.5]));
+        // Between: the first pictures alone, one over the other, all the way over the leg.
+        let half = SECOND_LEG + (1.0 - 2.0 * SECOND_LEG) / 2.0;
+        let between = mix_between((before, after), [SECOND_LEG, half], true).unwrap();
+        assert_eq!(between.style.entries(), [8, 0]);
+        let (over, opacity, _) = between.over.unwrap();
+        assert_eq!(over.entries(), [7, 0]);
+        assert_eq!(opacity, [255, 128]);
+        assert_eq!(between.own_second, None);
+        // The last leg: the last style, its second picture fading in.
+        let last = mix_between((before, after), [1.0 - SECOND_LEG / 2.0, 1.0], true).unwrap();
+        assert_eq!(last.style, after);
+        assert_eq!(last.own_second, Some([0.5, 1.0]));
+        // The rows the legs share show the same from both sides: the first picture alone.
+        let ends = mix_between((before, after), [SECOND_LEG / 2.0, SECOND_LEG], true).unwrap();
+        assert_eq!(ends.own_second.unwrap()[1], 0.0);
+        // A style without a second picture has no leg: the fade is the whole way's.
+        let plain = mix_between((picture(7, 0), after), [0.0, 0.1], true).unwrap();
+        assert_eq!(plain.over.unwrap().1[0], 255);
+        // Two faces of one style are that style, whole.
+        let same = mix_between((before, before), [0.0, 0.1], true).unwrap();
+        assert_eq!(
+            (same.style, same.over, same.own_second),
+            (before, None, None)
+        );
+    }
+
+    #[test]
+    fn a_road_of_pictures_laid_in_turn_goes_on_in_turn_from_each_stages_own_face() {
+        let cycled = |textures: [u8; 2], at_end: usize| {
+            let mut profile = walled(31);
+            profile.road = picture(textures[0], 0);
+            profile.road_cycle = textures.map(|t| picture(t, 0)).to_vec();
+            profile.road_cycle_end = Some(at_end);
+            profile
+        };
+        // The first stage ends on its second picture, the second begins on its first.
+        let (from, to) = (cycled([70, 71], 1), cycled([80, 81], 0));
+        let (image, first) = built(&from, &to, false);
+        // The road's faces in the order they lie along it (the road runs along x).
+        let mut rows: Vec<(f64, u8)> = image.faces[first..]
+            .iter()
+            .filter(|f| is_ground_face(f) && [70, 71, 80, 81].contains(&f[1]))
+            .map(|f| (f64::from(image.corner(f, 0)[0]) / f64::from(UNIT), f[1]))
+            .collect();
+        rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let textures: Vec<u8> = rows.iter().map(|r| r.1).collect();
+        // After the first stage's second picture comes its first, and so on in turn.
+        assert_eq!(textures[..4], [70, 71, 70, 71]);
+        // Before the second stage's first picture comes its second.
+        let n = textures.len();
+        assert_eq!(textures[n - 4..], [80, 81, 80, 81]);
     }
 
     #[test]

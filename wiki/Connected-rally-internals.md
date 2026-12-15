@@ -243,17 +243,27 @@ out (a vertex of the land draws one, and the faces round it show it as their sec
 clear at the
 others) instead of whole faces with hard edges, and a stage's road that alternates between two pictures (those that a
 quarter of the
-faces under its checkpoints each have) alternates between them on the road too; and the fades of the textures (over
+faces under its checkpoints each have) alternates between them on the road too (every picture that 15% of the
+checkpoints of a stretch stand on is the road's, never the land's; where each picture is mostly followed by another
+and the pictures come round, as a track's ruts drawn over two pictures that only join one another, the road lays them
+in that turn, counted from the stage's own face at each join); and the fades of the textures (over
 the road's middle for 400 m, and from a stage's own pictures at a join, which are those of the last 150 m of its
-route, for up to 160 m beyond the first metres the road still eases from the stage's width) are a blend along the road
+route (not the road's where that picture does not follow itself there: a picture between two others, such as a track
+narrowing, repeated along the road would show every face's end, so the road keeps its own from the join; and the
+land's picture is its own alone where the stage's face blends a second picture across it, clear at some corners and
+opaque at others, as a strip fading into the road does: on face beside face of the land it would show every face's
+edge), for up to 160 m beyond the first metres the road still eases from the stage's width) are a blend along the road
 with no step in it and no picture made for it: a face of the road, the land or an edge strip that has no second
 picture of its own shows the nearer stage's picture as its own and the other stage's laid over it as its second
 picture, with an opacity at each end of the face that follows the road's length (the renderer blends it across the
 face; the other stage's picture is laid on the face as that stage lays it, so it runs along the road as in its own
 stage), rising from none to all over the fade; the wheels' surface follows the face's own picture, so it changes at
-the fade's middle (at a join it is the road's from the first metre). A face that cannot hold two pictures (one of the
-two styles already has a second picture of its own, which the stage lays as a blend; the far picture has none; or its
-corners cannot be laid as the far stage lays them) changes at once from one picture to the other, and the build's
+the fade's middle (at a join it is the road's from the first metre). A face holds two pictures, so a style that
+already has a second picture of its own (a blend the stage lays: grass down the middle of a track, a verge fading into
+the road) fades in legs: over the first quarter of the fade the first style's second picture fades out over its own,
+then the two first pictures fade one into the other, and over the last quarter the last style's second picture fades
+in. A face that still cannot show both pictures (the far picture has none, or its corners cannot be laid as the far
+stage lays them) changes at once from one picture to the other, and the build's
 report counts these faces for each road and `rc2k_joined`'s `time_build` example (`MISSES=1`) lists them with where
 they are and why. The wall's pieces are not faded: one kind of wall stands at any place, the nearer stage's. Where a
 stage lays the land beside its edge strip in a cycle of pictures (the places of one picture, a face each, in turn
