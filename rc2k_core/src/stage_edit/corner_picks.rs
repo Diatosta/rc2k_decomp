@@ -51,6 +51,23 @@ pub fn add_new(points: &[Point], picks: &mut Vec<Corner>, found: &[Corner]) -> u
     picks.len() - before
 }
 
+/// The picks that remain after an edit: those whose point is still in the course and is used
+/// (`in_use`), each place once (an edit that merged corners leaves one pick at the merged place).
+pub fn kept_after_edit(
+    points: &[Point],
+    picks: &[Corner],
+    in_use: impl Fn(u32) -> bool,
+) -> Vec<Corner> {
+    let living: Vec<Corner> = picks
+        .iter()
+        .filter(|c| (c.point as usize) < points.len() && in_use(c.point))
+        .copied()
+        .collect();
+    let mut kept = Vec::new();
+    add_new(points, &mut kept, &living);
+    kept
+}
+
 /// The picks that stand at a place of `found` taken away. Returns how many went.
 pub fn take_away(points: &[Point], picks: &mut Vec<Corner>, found: &[Corner]) -> usize {
     let places: Vec<Point> = found.iter().filter_map(|c| at(points, c)).collect();
@@ -140,6 +157,22 @@ mod tests {
             [UNIT, 0, 0],
             [UNIT / 100, 0, 0],
         ]
+    }
+
+    #[test]
+    fn picks_kept_after_an_edit_are_those_still_used_and_each_place_once() {
+        let points = points();
+        let picks = [
+            corner(1, 0),
+            corner(2, 1),
+            corner(3, 2),
+            corner(4, 3),
+            corner(5, 9),
+        ];
+        // Point 3 is no longer used by a face; point 9 is gone; 0 and 1 stand at one place.
+        let kept = kept_after_edit(&points, &picks, |p| p != 3);
+        assert_eq!(kept, vec![corner(1, 0), corner(3, 2)]);
+        assert!(kept_after_edit(&points, &[], |_| true).is_empty());
     }
 
     #[test]

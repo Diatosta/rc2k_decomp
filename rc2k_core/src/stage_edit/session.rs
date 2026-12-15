@@ -227,6 +227,9 @@ pub enum Changed {
     Structure,
     /// As `Structure`, and these points are somewhere else now (a merge that took faces away).
     Reshaped(Vec<u32>),
+    /// Points are somewhere else now and faces are taken away or put back (a merge that took faces
+    /// away): no face changed its number, so what was picked is still there.
+    Settled(Vec<u32>),
     /// These faces look different now (their records are in the image).
     Looks(Vec<u32>),
     /// The lines (their points and settings) changed; no face did.
@@ -1521,6 +1524,7 @@ impl Session {
                 let mut looked: Vec<u32> = Vec::new();
                 let mut moved: Vec<u32> = Vec::new();
                 let mut structure = false;
+                let mut settled = false;
                 let mut textures = false;
                 for step in steps {
                     let changed = self.take(image, step);
@@ -1531,17 +1535,20 @@ impl Session {
                         (_, Changed::Looks(faces)) => looked.extend(faces),
                         (_, Changed::Points(points)) => {
                             moved.extend(points);
-                            structure = true;
+                            settled = true;
                         }
+                        (_, Changed::Face { .. } | Changed::Faces { .. }) => settled = true,
                         _ => structure = true,
                     }
                 }
+                moved.sort_unstable();
+                moved.dedup();
                 if structure && !moved.is_empty() {
-                    moved.sort_unstable();
-                    moved.dedup();
                     Changed::Reshaped(moved)
                 } else if structure {
                     Changed::Structure
+                } else if settled {
+                    Changed::Settled(moved)
                 } else {
                     looked.sort_unstable();
                     looked.dedup();
@@ -1641,14 +1648,15 @@ mod tests {
         let changed = s
             .move_points_removing(&mut image, &[(0, was_other)], &[2, 3])
             .unwrap();
-        assert_eq!(changed, Changed::Reshaped(vec![0]));
+        // No face changes its number, so the picks made before it stand (merge, undo and redo).
+        assert_eq!(changed, Changed::Settled(vec![0]));
         assert_eq!(image.points[0], was_other);
         assert!(s.is_removed(2) && s.is_removed(3));
         assert_eq!(s.steps(), 1);
-        s.undo(&mut image).unwrap();
+        assert_eq!(s.undo(&mut image).unwrap(), Changed::Settled(vec![0]));
         assert_eq!(image.points[0], was_point);
         assert!(!s.is_removed(2) && !s.is_removed(3));
-        s.redo(&mut image).unwrap();
+        assert_eq!(s.redo(&mut image).unwrap(), Changed::Settled(vec![0]));
         assert!(s.is_removed(3) && image.points[0] == was_other);
         // Nothing to take away: a plain move; nothing to move: refused.
         let (mut image, mut s) = session();
