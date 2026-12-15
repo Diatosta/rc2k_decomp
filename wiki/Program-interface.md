@@ -243,7 +243,7 @@ rally's own final standings (class and overall), where it ends: the championship
 championship over all six rallies) are not shown for a program's rally. The field is the program's: the `opponents` become the drivers of the rally (their cars, a
 time on each stage from the stage's class times and the skill, as the single stage's field), in the player's class,
 and the championship's own drivers are the game's again afterwards (the results pages show the field and the player, a few rows, not the championship's two hundred; a car of the game's lowest class races in the first class, as the championship's overall results are of the classes from the first). Nothing of the rally is saved as a championship
-(the review has no save item) and its times are not the game's records. Leaving the rally (the review's quit, the
+(the review has no save item) and its times are not the game's records: a rally of the game's stages enters nothing, a rally of a mod's own stages enters its stage times in the mod's own best times (shown on the best-times page after a stage, kept with the mod's records), never in the game's. Leaving the rally (the review's quit, the
 Escape of the results) or a stage with no result (retired, crashed out, left) ends it. The splits of each stage rank the
 player against the field as the championship's do: against the very times the stage's results then show (the place on the screen while driving is the place the results give).
 

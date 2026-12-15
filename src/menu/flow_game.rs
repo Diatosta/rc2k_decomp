@@ -215,6 +215,16 @@ fn key(code: u8) -> Option<u8> {
     (code != 0).then_some(code)
 }
 
+impl Game<'_> {
+    /// Whether the rally being run is a program's and not a mod's own: its times are for nobody's
+    /// records in the game. A mod's rally enters its times in the mod's own table, whatever
+    /// field and cars the program gave it.
+    fn times_stay_with_the_program(&self) -> bool {
+        use crate::programs::race_setup as setup;
+        setup::rally_section().is_some() && setup::rally_of_mod().is_none()
+    }
+}
+
 impl flow::Game for Game<'_> {
     type Error = Refused;
 
@@ -453,6 +463,13 @@ impl flow::Game for Game<'_> {
                     entry,
                     tables,
                 )?;
+            }
+            // A program's rally keeps its times out of the game's records: only a mod's own
+            // rally enters them, in the mod's own table.
+            C::KeepRecordBest | C::RecordEntriesPass if self.times_stay_with_the_program() => {
+                crate::program_log::log(
+                    "menu: a program's rally time is not entered in the game's records",
+                );
             }
             C::KeepRecordBest => {
                 m::keep_record_best::keep_record_best(menus, self.owners.system, self.owners.data)?;

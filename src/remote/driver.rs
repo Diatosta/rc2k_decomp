@@ -762,6 +762,12 @@ fn run(o: &Owners<'static>, line: &str) {
             crate::drive::pilot::set_on(*switch == "on");
             Some("ok".to_string())
         }
+        // Whether a race the computer drove counts for the records (`counting on`): a test of the
+        // records' own paths (what a finished stage writes) cannot be driven by hand headless.
+        ("counting", [switch @ ("on" | "off")]) => {
+            RECORDS_COUNT_ANYWAY.store(*switch == "on", std::sync::atomic::Ordering::Relaxed);
+            Some("ok".to_string())
+        }
         // The computer driver's steering word forced (-512 .. 511), or given back with `off`.
         ("steer", [word]) => {
             let word = if *word == "off" {
@@ -1088,6 +1094,18 @@ fn held_step() -> u32 {
             .filter(|n| (1..=10).contains(n))
             .unwrap_or(10)
     })
+}
+
+/// Set by the `counting on` command: the computer's race counts for the records all the same.
+/// A test-only switch of the remote build (the shipped build has none: `remote::off`), off by
+/// default, so that the paths that keep a finished stage's records can be tried with the
+/// computer at the wheel.
+static RECORDS_COUNT_ANYWAY: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Whether a race the computer drove counts for the records all the same (`counting on`).
+pub fn records_count_anyway() -> bool {
+    RECORDS_COUNT_ANYWAY.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// A held race was asked for (`RC2K_HELD_RACE`, remote builds).

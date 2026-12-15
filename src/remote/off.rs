@@ -53,6 +53,11 @@ pub fn starting_speed() -> u32 {
 }
 
 #[inline(always)]
+pub fn records_count_anyway() -> bool {
+    false
+}
+
+#[inline(always)]
 pub fn held_race() -> bool {
     false
 }
