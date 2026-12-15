@@ -179,7 +179,9 @@ stage's walls that stay, and they hung in the air over a hole. After the roads a
 walls the cut
 left in the strip across a joined end (from 12 m before it to the 12 m beyond) that have no land within 2 m of their
 foot, from 4 m
-under it to 1 m over it, are taken away. The report counts them.
+under it to 1 m over it, and no wall that stays right under them (a face whose foot lies on the corners of a face
+that reaches down under it stands on that one: a tree wall's crowns on its trunks, which went while the trunks
+stayed, flat-topped with the sky over them), are taken away. The report counts them.
 
 The road's height runs from the first end's to the second's in an eased curve, and the route a stage ends on may be
 climbing: a
@@ -249,17 +251,27 @@ out (a vertex of the land draws one, and the faces round it show it as their sec
 clear at the
 others) instead of whole faces with hard edges, and a stage's road that alternates between two pictures (those that a
 quarter of the
-faces under its checkpoints each have) alternates between them on the road too; and the fades of the textures (over
+faces under its checkpoints each have) alternates between them on the road too (every picture that 15% of the
+checkpoints of a stretch stand on is the road's, never the land's; where each picture is mostly followed by another
+and the pictures come round, as a track's ruts drawn over two pictures that only join one another, the road lays them
+in that turn, counted from the stage's own face at each join); and the fades of the textures (over
 the road's middle for 400 m, and from a stage's own pictures at a join, which are those of the last 150 m of its
-route, for up to 160 m beyond the first metres the road still eases from the stage's width) are a blend along the road
+route (not the road's where that picture does not follow itself there: a picture between two others, such as a track
+narrowing, repeated along the road would show every face's end, so the road keeps its own from the join; and the
+land's picture is its own alone where the stage's face blends a second picture across it, clear at some corners and
+opaque at others, as a strip fading into the road does: on face beside face of the land it would show every face's
+edge), for up to 160 m beyond the first metres the road still eases from the stage's width) are a blend along the road
 with no step in it and no picture made for it: a face of the road, the land or an edge strip that has no second
 picture of its own shows the nearer stage's picture as its own and the other stage's laid over it as its second
 picture, with an opacity at each end of the face that follows the road's length (the renderer blends it across the
 face; the other stage's picture is laid on the face as that stage lays it, so it runs along the road as in its own
 stage), rising from none to all over the fade; the wheels' surface follows the face's own picture, so it changes at
-the fade's middle (at a join it is the road's from the first metre). A face that cannot hold two pictures (one of the
-two styles already has a second picture of its own, which the stage lays as a blend; the far picture has none; or its
-corners cannot be laid as the far stage lays them) changes at once from one picture to the other, and the build's
+the fade's middle (at a join it is the road's from the first metre). A face holds two pictures, so a style that
+already has a second picture of its own (a blend the stage lays: grass down the middle of a track, a verge fading into
+the road) fades in legs: over the first quarter of the fade the first style's second picture fades out over its own,
+then the two first pictures fade one into the other, and over the last quarter the last style's second picture fades
+in. A face that still cannot show both pictures (the far picture has none, or its corners cannot be laid as the far
+stage lays them) changes at once from one picture to the other, and the build's
 report counts these faces for each road and `rc2k_joined`'s `time_build` example (`MISSES=1`) lists them with where
 they are and why. The wall's pieces are not faded: one kind of wall stands at any place, the nearer stage's. Where a
 stage lays the land beside its edge strip in a cycle of pictures (the places of one picture, a face each, in turn
@@ -294,6 +306,161 @@ sees them. Both
 sets keep to the game's list of 2048 faces (the game drops the rest without a word, and Kielder's stages alone hold
 more than that in the first set): a set over it gives up first the cameras no checkpoint looks through, then those the
 fewest do.
+
+### The road's ground is the stage's own rows
+
+The pictures of a road's ground (the road, its edge strips, the verge and the land out to the backdrop) are not
+worked out from counts of a stage's faces: each stage gives a **strip**, a stretch of its own ground near the join,
+row by row (`rc2k_roadkit::strip`). The builder reads each picture's four surfaces from the game's texture kind records
+(the ones the wheels use) and takes as the road's surfaces those under at least 15% of the stage's checkpoints; a face
+is road, edge (road and land in one picture) or land by that alone, with no list of stages or pictures. The ground
+within 60 m of the route is put in rows of 8 m, and a row is clean when its road is of the usual width on both sides,
+no face of the road's surface lies beside the road (a lay-by, a side road, a yard), there is ground beyond both
+edges, and the route does not bend much. The strip is the clean run of at least 12 rows nearest the end (at most 48,
+within 2100 m), cut where it can be so that its first row follows its last with the same picture under the route
+(it then goes round with no seam). A row that holds, on the road or within 12 m of its usual edge, a picture that
+fewer than 20% of the rows looked at hold (a field beside the road for a few rows, a patch) is taken only where the
+stage gives no stretch without such rows. A stage whose road is walled in at its edges all along gives its road alone, and
+the land beside it comes from the other stage of the join.
+
+Each face of the road's ground takes the style of the stage's face at the same place across its road, in the row
+that comes round to it: the first stage's rows go on from its end in the order driven, the second's lead up to its
+start, so each stage's pattern and cycle of pictures run on unbroken. A face of the road's band takes a road or edge
+face only and a face of the land a land face only (the nearest of its kind on the same side), so no land lies in a
+road picture and no road picture on the land, whatever the two roads' widths; a face wider than the stage's takes the
+face that covers the most of it, so a narrow strip's picture is not stretched over a wide verge. The land farther out
+(behind the walls, to the backdrop) is the stage's **open land**: the picture most of its land on that side is laid in,
+by the metres across over all the rows (its own at that place may be a strip along its road, a wood's floor or a field
+behind walls that are not built here). Of a land face only the picture is taken, the rest is the measured land's (a
+face the car does not drive on is lit and drawn by other rules). The light is the band's measured one,
+not the row's (a row's own may be a tree's shade). The 400 m fade at the road's middle cross-fades the two stages'
+strips face by face as before, and the fades at the ends and the cycles of the older method are not used where a
+strip was given (they remain for a stage that gives none, which the build's report says: "no strip of its own
+ground", with the count of rows by fault). The road's geometry is as before, so the join editor's entries and the
+corrections file, which name faces by their place, apply unchanged on top of the strips.
+
+A look that fewer than 15% of a strip's rows have at a place across (a face's picture together with the picture laid
+over it: a puddle, a patch, a lone tile of another verge) is a one-off of the stage's and is not replayed: the row
+takes the same picture with nothing odd over it where rows enough have that, else the look of the strip at that place
+that most of the stage's rows hold (counted over every row looked at, within 2100 m of the end: a strip of a dozen
+rows may hold a puddle's picture as often as the plain road's, and by the strip's own count the puddle was laid in
+every row a one-off was taken from), from the nearest row that has it. A cycle of pictures (each in 15% of the rows or more) is kept. A face of the road
+or of its edge is the band's own kind of face with the band's switches, in the row's picture, turn and second
+picture: a row's own kind may be one the game draws by other rules (a face at full light among shaded ones).
+`rc2k_joined`'s `transition_probe` example with `AUDIT=1` prints each join's ground as a map of surfaces, and with
+`STAGES=21b,54f,43b` builds a course of any stages (a number and `f` or `b` for the way); `FACES="join from to
+[reach]"` lists every face beside a stretch of a join's road (its place, kind, pictures, switches, light), `PIC=number`
+every face in a picture, `TABLE=1` the course's texture entries and `AT="join metres name"` the two views' camera
+lines of a place.
+
+Land more than half a metre clear of the built road's edge never takes a picture the stage lays only as the land
+right beside its road while it has other land beyond (`Strip::land_beyond`, `rim_pictures`: a kerb's, with the
+road's rim drawn in it): such a face is wide in some rows, and the land farther out took it tile by tile. Nor
+does the land that begins at the built road's edge, where the stage's face of that picture lies under the road's
+edge strip too and ends within the land's face (a road built wider than the stage's): the strip shows the kerb
+already, and the land beside it showed its line a second time. (Where the row has no other land before its wall
+the picture stays.)
+
+A land face copied from a row keeps the verge's kind and switches and takes the row's face's whole look
+(`pictured`): its picture, the way the picture is turned on the face (the corners' order and the turn bits of the
+kind, which go together: with the verge's own turn a kerb's line drawn in a picture ran across the road at the row
+lines) and the picture the stage's face lays over it, with its opacities.
+
+Over the road's middle, where the two stages' looks fade into each other, a face's two pictures are the two
+stages', so a row's own blend of two of its stage's pictures cannot be shown: there the land and the road's edge
+strip take, at each place across, the picture most of the strip's rows lay there (`Strip::usual_land`,
+`usual_over`), and not the row's own, whose looks without their blends met in straight seams across the road.
+The road itself keeps its rows' pictures, which the stages lay in turn.
+
+The land beside the built road lies before the road's wall, so it takes no face the stage has behind its own
+wall of that row (one that begins less than half a metre before the wall: a forest's floor, pictured and lit as
+what lies under the trees). A stage with no land before its wall has its road's edge run to the wall, and the
+built road's land beyond its own edge strip goes on in the look the stage's edge has at its far side: the picture
+laid over it as opaque all over as it is there (snow that fades into a forest's floor is the floor from there
+on).
+
+The land's light is drawn from the measure of all the stage's land, but beside the road it is the light of the
+road's edge strip, eased into the land's own over 16 m from the strip (`beside_road`): the stages light the land
+at the road's side as the road's edge and shade it away from it (a forest's snow is bright at the road and dark
+under the trees, and the measure alone laid it flat grey). The edge strip itself is lit across as the stage
+lights its own (`Strip::usual_lights`, `edge_slope`: the usual lights of its faces' two sides about the strip's
+light, bright where it meets the road and in shade at the trees' feet; one flat light made the snow at a forest
+road's side grey), and the land begins in the light of the strip's far side. The floor behind a copied wall is lit as the stage's
+own land usually is at that place across (`Strip::usual_light`: the middle one of the rows' land faces' lights
+there), by the measure only where the stages gave no rows.
+
+The open land behind the walls fades too: over the road's middle the first stage's open land has the second's laid
+over it with the opacity of the ground's fade (it changed at once at the middle, a straight seam across the view),
+and elsewhere the land right behind a wall's foot begins in the picture of the land before the wall and fades
+across its one face into the open land's (the second picture opaque at the foot's two corners and clear at the
+others), so the two pictures do not meet in a straight seam along a wall that is low or seen through.
+
+### The road's walls are the stage's own rows too
+
+A strip also holds the stage's **walls** beside each of its rows, per side (`Strip::walls`). A face stands when it is
+not driven on, leans less than about 24 degrees, rises more than 0.8 m, runs at least 6 m along the route within
+30 m of it on one side, and runs along the road (its foot moves across the route by at most half of what it runs
+along it: a hedge between two fields does not count). The faces of a row within 1.5 m of the nearest one's distance are
+one wall, stacked from the lowest up (a face standing in another's height is the same wall drawn twice and is left
+out; six faces at the most); the next behind them are the second wall (a wood behind a fence, a hedge's far side); no
+more than two are kept. A side has as many walls as most of its rows have (none: the side is open and the wall is made
+by the measured rules below), each within 3 m or 35% of the distance and within one and a half times the height most
+rows have it at; a row with other walls (a gate, a face longer than a row, a clump of trees, a hedge running off)
+or a wall of fewer or more faces one over another than most rows' has (a tree wall whose crowns were not seen)
+takes those of the nearest row that has the usual ones, and a wall's distance changes by at most 1.5 m from one row
+to the next (also where the rows go round). All faces of one picture along a side take the style of the one lit
+as most of them are (one under a lamp or in a tree's shade, replayed, would be a pattern of bright or dark faces).
+
+Where the stage of a road's half gave walls for a side, the road's wall there and the one behind it are copies of
+them, row by row with the ground's rows: each face as tall as the stage's own and in its own picture, kind and light,
+the stack's faces one on another (a cap stays on its wall), nothing stretched, scaled or eased in height, with no
+variants drawn. The wall stands as far out as the stage's (the two stages' distances eased into one another along
+the road, and the stage's barrier's distance at the join eased to it over the meeting), and the level ground ends half
+a metre before it. A row's faces end as tall as the next row's begin where the same wall goes on (the same stage, as
+many walls, the same pictures from the foot up), as the stage's own faces do; where the wall changes (another
+picture, the road's middle where the second stage's walls begin) each row's faces keep their own height and the wall
+ends upright. At a join the stage's own barrier ends where it ends and the copied wall begins there at once: no fence
+is run on. A side with no second wall has no backdrop.
+
+A wall never ends or begins as a cut slab where the two stages meet (`road::lay_sunk_walls`). At the road's middle,
+where the copies change from the first stage's to the second's, each stage's walls go on past the change right
+behind the other's (0.3 m, leaving the other's line over their first row) and **sink into the ground**: the first
+stage's after the change, the second's before it, rising towards it. A sunk face stays whole and upright, as tall as
+the stage's own, its top and its foot sloping down together by a metre in three along the road (faster for a wall
+taller than 16 m, so that every wall is under the land within 48 m); the picture is neither cut nor squeezed, a line
+of trees seems to stand on falling ground, and the taller of the two walls is seen over the other and comes down
+behind it. A face whose top is under the land at both ends is not laid. Where the other stage has no wall on that
+side, the sinking wall keeps its place across the road and stands on the land as it lies there. At a join each
+copied wall taller than a fence (3.5 m) that stands more than a metre over the stage's own tall wall there (its
+barrier, or the tree wall behind its fence; none: over the ground) begins as tall as that wall and **rises** the
+same way from the place the stage's own wall ends, the side's wall and the one behind it each by its own depth
+(`Terrain::risen`): a stage's rows are copied from where its road is usual, and its wall where it ends is often
+lower. The stage's own wall counts only where it stands beside the last of the stage's road, its nearest face
+there beginning no more than 4 m inwards of the stage's end (`Barrier::short`, `WALL_MEETS`): a wall measured
+from faces further in, or from faces beyond the end alone (which the road's ground replaces), is no wall for
+the road's to go on from. Nor is the wall of a stage whose gate face at its end (the measure moves the wall
+in to the gate) is much lower than the wall itself. A wall no taller than a fence begins
+upright, as the stages' do. A wall made by the measured rules (a side whose stage gave no walls in its rows)
+**rises** out of the ground the same way (`Terrain::measured_depth`) in the two places it would begin as an
+upright slab: at the road's middle, where the other half's walls are copied, and at a join where the stage has
+no such wall beside the last of its road. Its faces are whole, lowered by the depth at each row line, and not
+laid while their tops are under the land.
+
+A hedge's **top** is copied too: a face of the stage that lies (not driven on, not the land's by its picture's
+surfaces) from the top of a row's first wall to the top of the wall behind it, within 1.5 m of each and a metre of
+the first's top, is the first wall's cap (`Stack::cap`); a side whose rows mostly have one has it beside every row.
+The road lays it from the one copied top to the other, where the two are within 2 m in height and the road's own
+wall stands (not in the rows the stage's own wall still covers, nor on a wall that rises at a join). Without it a
+hedge seen from above was two thin lines.
+
+No face the builder makes keeps the switch bit that adds the stage's lamps' light (4): the lamp bytes of a face
+are baked for the place it stands at in its stage (and are the back's light on a two-sided face), so a copy laid
+where a look with lamps is drawn (a night stage's) shone at full light.
+
+Where a stage gives no walls for a side (no strip, or the side open in most rows) the wall is made as before from
+what the profile measured: a wall that has no rows of other pictures above its own is at most one and a half times as
+tall as its own faces, and the barrier a stage has at a join is as tall as its own faces (a fence's 3.5 m at the
+most), whatever stands stacked on them.
 
 ## The stages the builder reads
 

@@ -15,7 +15,7 @@ use super::sides::{
     HILL_OFFSETS, Hills, LandFace, LandLook, STRETCH, WallSlice, Wander, measure_foot, measure_land,
 };
 use crate::cheap::Map as HashMap;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 /// How many metres of the route are measured, from `SKIP` metres in from the end.
 pub const WINDOW: f64 = 1500.0;
@@ -307,6 +307,157 @@ fn style_of(list: &[Sample], fallback: Style) -> Style {
     }
 }
 
+/// The most the opacity of a face's second picture may differ between its corners for the picture
+/// to lie evenly over the face (`without_blend_across`).
+const EVEN_OPACITY: u8 = 24;
+
+/// `style` as the land is laid in it, face beside face: with its own picture alone where its
+/// second picture is a blend across the face (clear at some corners, opaque at others: a strip
+/// fading into the road or into the land beside it), which laid on every face of the land would
+/// show each face's edge. A second picture that lies evenly over the face is kept.
+fn without_blend_across(mut style: Style) -> Style {
+    let opacity = &style.template[0x22..0x26];
+    let (least, most) = opacity
+        .iter()
+        .fold((u8::MAX, u8::MIN), |(l, m), &o| (l.min(o), m.max(o)));
+    if style.template[0x21] != 0 && most - least > EVEN_OPACITY {
+        style.template[0x20..0x26].fill(0);
+    }
+    style
+}
+
+/// The share of a window's checkpoints that stand on a picture for it to be one of the road's.
+const ROAD_PICTURE_SHARE: f64 = 0.15;
+/// A face in one of the road's other pictures is the road's when it comes this near the route
+/// (metres): the same picture further out is the land's.
+const ROAD_NEAR: f64 = 1.0;
+/// The least share of the faces after a road picture that have the picture it is followed by most
+/// for the two to be laid in turn (`road_cycle`).
+const ROAD_FOLLOW_SHARE: f64 = 0.4;
+
+/// What tells one picture of a road from another: the face's kind (the picture's turn) and its
+/// texture.
+type RoadKey = (u8, u8);
+
+fn road_key(sample: &Sample) -> RoadKey {
+    (sample.0, sample.1)
+}
+
+/// For each road picture, how often each picture follows it.
+type RoadFollows = BTreeMap<RoadKey, BTreeMap<RoadKey, usize>>;
+
+/// How often each road picture is followed by each along `seen` (the faces under a route's
+/// checkpoints in the order they are driven).
+fn road_follows(seen: &[Sample]) -> RoadFollows {
+    let mut follows = RoadFollows::new();
+    for pair in seen.windows(2) {
+        *follows
+            .entry(road_key(&pair[0]))
+            .or_default()
+            .entry(road_key(&pair[1]))
+            .or_default() += 1;
+    }
+    follows
+}
+
+/// The picture that follows `key` most along a road, where `ROAD_FOLLOW_SHARE` of the faces after
+/// it have it (the first of those that follow it as often).
+fn road_next(follows: &RoadFollows, key: RoadKey) -> Option<RoadKey> {
+    let after = follows.get(&key)?;
+    let all: usize = after.values().sum();
+    let (&next, &count) = after.iter().rev().max_by_key(|&(_, &count)| count)?;
+    (count as f64 >= all as f64 * ROAD_FOLLOW_SHARE).then_some(next)
+}
+
+/// Whether the road picture `style` is followed by itself along `seen`: a road of that picture
+/// alone looks as the stage's does.
+fn follows_itself(seen: &[Sample], style: &Style) -> bool {
+    let key = (style.kind, style.texture);
+    road_next(&road_follows(seen), key).is_none_or(|next| next == key)
+}
+
+/// The pictures a stage lays its road in, in turn (a track's ruts drawn over two or more pictures
+/// that only join one another): from `road`'s, each followed by the picture that follows it most
+/// along `seen`, back to `road`'s. None where `road`'s picture follows itself, or where the
+/// pictures do not come round to it within `CYCLE_MOST`. Each picture's style is that of the
+/// road faces `styles` that have it.
+fn road_cycle(seen: &[Sample], styles: &[Sample], road: Style) -> Vec<Style> {
+    let follows = road_follows(seen);
+    let first = (road.kind, road.texture);
+    let mut keys = vec![first];
+    loop {
+        let Some(next) = road_next(&follows, keys[keys.len() - 1]) else {
+            return Vec::new();
+        };
+        if next == first {
+            break;
+        }
+        if keys.contains(&next) || keys.len() == CYCLE_MOST {
+            return Vec::new();
+        }
+        keys.push(next);
+    }
+    if keys.len() < 2 {
+        return Vec::new();
+    }
+    keys.into_iter()
+        .map(|key| {
+            let same: Vec<Sample> = styles
+                .iter()
+                .chain(seen)
+                .filter(|s| road_key(s) == key)
+                .copied()
+                .collect();
+            style_of(&same, road)
+        })
+        .collect()
+}
+
+/// How many faces in from a route's end one of the road's cycle is looked for.
+const CYCLE_SEARCH: usize = 8;
+
+/// Which picture of `cycle` (a stage's `road_cycle`) the road's face at the route's `end` has:
+/// from the first face in from the end that has one of them, counted back to the end as the
+/// stage lays them in turn. None where the cycle is none or no face near the end has one of its
+/// pictures.
+fn cycle_place_at_end(
+    image: &CourseImage,
+    chain: &[usize],
+    end: End,
+    cycle: &[Style],
+) -> Option<usize> {
+    if cycle.is_empty() {
+        return None;
+    }
+    let inward: Vec<usize> = match end {
+        End::Start => chain.to_vec(),
+        End::Finish => chain.iter().rev().copied().collect(),
+    };
+    let mut faces: Vec<usize> = Vec::new();
+    for marker in inward {
+        let n = dword(&image.faces[marker], 0x3C) as usize;
+        if faces.last() == Some(&n) || !image.faces.get(n).is_some_and(is_geometry) {
+            continue;
+        }
+        faces.push(n);
+        if faces.len() == CYCLE_SEARCH {
+            break;
+        }
+    }
+    let n = cycle.len();
+    faces.iter().enumerate().find_map(|(steps, &face)| {
+        let face = &image.faces[face];
+        let place = cycle
+            .iter()
+            .position(|s| (s.kind, s.texture) == (face[0], face[1]))?;
+        // Going in from the start is the way the route is driven; from the finish, against it.
+        Some(match end {
+            End::Start => (place + n - steps % n) % n,
+            End::Finish => (place + steps) % n,
+        })
+    })
+}
+
 /// The style of a wall's faces (`style_of`), from those with no second picture over them where
 /// there are any: an upright face with one is where the stage turns one kind of wall into another
 /// along the face, and a wall laid of copies of it would show the other picture all along.
@@ -314,6 +465,10 @@ fn upright_style_of(list: &[Sample], fallback: Style) -> Style {
     let plain: Vec<Sample> = list.iter().filter(|v| v.4[0x21] == 0).copied().collect();
     style_of(if plain.is_empty() { list } else { &plain }, fallback)
 }
+
+/// How many times its own faces' height a wall of one picture may be: over more the picture is
+/// stretched out of all likeness (a fence of 1.6 m over the 13 m of the wood behind it).
+const ONE_PICTURE_MOST: f64 = 1.5;
 
 /// A face of the land beside the edge strip, seen near a route's end.
 #[derive(Clone, Copy)]
@@ -411,6 +566,8 @@ pub struct Profile {
     /// The half width of the faces the checkpoints stand on over the stretch measured (none where
     /// no checkpoint stands on a face): `join_road_half` for the stretch at the end.
     centre_half: Option<f64>,
+    /// Whether the road's picture follows itself over the stretch measured (`follows_itself`).
+    road_tiles: bool,
     /// The styles of the ground's four bands (`styles`) at the route's very end, where the road
     /// meets the stage: none for a band the end has none of.
     pub rim: [Option<Style>; BANDS],
@@ -421,6 +578,15 @@ pub struct Profile {
     /// The same for the edge strip itself (the faces that border the road): for each side the
     /// pictures it lays in turn at the join, the nearest first, none where it lays no cycle.
     pub edge_cycle: [Vec<Style>; 2],
+    /// The pictures the stage lays its road in, in turn along the route, where it has no one
+    /// picture that follows itself (`road_cycle`): in the order the route is driven, `road`'s
+    /// first. None where the road is one picture.
+    pub road_cycle: Vec<Style>,
+    /// Which of `road_cycle` the stage's road has at the route's very end, where it is one of them.
+    pub road_cycle_end: Option<usize>,
+    /// The stage's own ground row by row near the end (`strip::measure`): where it has rows, the
+    /// road laid on from the stage takes its faces' styles from them, not from the styles above.
+    pub strip: super::strip::Strip,
     /// The terrain's face (what the walls' styles fall back on; the road has no terrain).
     pub terrain: Style,
     /// The hedge wall's face, where there are walls.
@@ -558,13 +724,15 @@ impl Profile {
                 .join(",")
         };
         let lumps = format!(
-            "{lumps}, hills {} m, {others}, land cycle left [{}] right [{}], edge cycle left [{}] right [{}]",
+            "{lumps}, hills {} m, {others}, land cycle left [{}] right [{}], edge cycle left [{}] right [{}], road cycle [{}]",
             hills.join(" "),
             cycle(&self.rim_cycle[0]),
             cycle(&self.rim_cycle[1]),
             cycle(&self.edge_cycle[0]),
-            cycle(&self.edge_cycle[1])
+            cycle(&self.edge_cycle[1]),
+            cycle(&self.road_cycle)
         );
+        let lumps = format!("{lumps}, {}", self.strip.describe());
         format!(
             "road {} to {:.1} m, edge {} / {} to {:.1} m, verge {} to {:.1} m, terrain {}, {}, land rising {} (ripple {:.2} m, {}), {}, {} objects in {:.0} m",
             style(&self.road),
@@ -652,6 +820,8 @@ impl Profile {
         styles.extend(self.rim.iter_mut().flatten());
         styles.extend(self.rim_cycle.iter_mut().flatten());
         styles.extend(self.edge_cycle.iter_mut().flatten());
+        styles.extend(self.road_cycle.iter_mut());
+        styles.extend(self.strip.styles_mut());
         styles.extend(self.wall.as_mut());
         styles.extend(self.crown.iter_mut().map(|c| &mut c.0));
         if let Some(dense) = &mut self.dense {
@@ -697,6 +867,10 @@ impl Profile {
             rim: [None; BANDS],
             rim_cycle: [Vec::new(), Vec::new()],
             edge_cycle: [Vec::new(), Vec::new()],
+            road_cycle: Vec::new(),
+            road_cycle_end: None,
+            strip: Default::default(),
+            road_tiles: true,
             terrain: Style {
                 switches: 0xC0,
                 ..style
@@ -727,7 +901,7 @@ pub enum End {
     Finish,
 }
 
-fn plan(p: [i32; 3]) -> (f64, f64) {
+pub(crate) fn plan(p: [i32; 3]) -> (f64, f64) {
     (
         f64::from(p[0]) / f64::from(UNIT),
         f64::from(p[2]) / f64::from(UNIT),
@@ -857,9 +1031,15 @@ pub fn measure(image: &CourseImage, chain: &[usize], end: End, furniture: &HashS
     if let Some(rim) = measure_between(image, chain, end, furniture, (0.0, RIM_WINDOW)) {
         let styles = rim.styles();
         profile.rim = std::array::from_fn(|band| styles[band].copied());
+        // A road picture that does not follow itself there (one of several the stage lays in
+        // turn) is no picture to begin the road in: the road keeps its own from the join.
+        if !rim.road_tiles {
+            profile.rim[0] = None;
+        }
         profile.rim_cycle = rim.rim_cycle;
         profile.edge_cycle = rim.edge_cycle;
     }
+    profile.road_cycle_end = cycle_place_at_end(image, chain, end, &profile.road_cycle);
     if let Some(half) = measure_between(image, chain, end, furniture, (0.0, JOIN_WINDOW))
         .and_then(|at| at.centre_half)
     {
@@ -899,6 +1079,34 @@ fn measure_between(
         .map(|n| &image.faces[n])
         .collect();
     let road_texture = mode(named.iter().map(|f| f[1]))?;
+    // A stage may lay its road in several pictures in turn: every picture a fair share of the
+    // window's checkpoints stand on is the road's.
+    let road_textures: HashSet<u8> = {
+        let mut counts: BTreeMap<u8, usize> = BTreeMap::new();
+        for face in &named {
+            *counts.entry(face[1]).or_default() += 1;
+        }
+        let least = (named.len() as f64 * ROAD_PICTURE_SHARE).ceil() as usize;
+        counts
+            .into_iter()
+            .filter(|&(texture, count)| texture == road_texture || count >= least)
+            .map(|(texture, _)| texture)
+            .collect()
+    };
+    // The faces under the window's checkpoints in the order the route is driven, each once.
+    let mut road_seen: Vec<Sample> = Vec::new();
+    let mut last_seen = usize::MAX;
+    for &i in &window {
+        let n = dword(&image.faces[chain[i]], 0x3C) as usize;
+        if n == last_seen {
+            continue;
+        }
+        if let Some(face) = image.faces.get(n).filter(|f| is_geometry(f)) {
+            last_seen = n;
+            let light = (face[0x14..0x18].iter().map(|&b| u32::from(b)).sum::<u32>() / 4) as u8;
+            road_seen.push((face[0], face[1], switches(face), light, *face, None));
+        }
+    }
     // The faces the checkpoints stand on are the route's own road: how wide they are across the
     // route, half of it.
     let centre_half = median(
@@ -997,6 +1205,10 @@ fn measure_between(
             (p[1].0 - p[0].0) * (p[2].1 - p[0].1) - (p[1].1 - p[0].1) * (p[2].0 - p[0].0) < 0.0
         };
         let mut sample: Sample = (face[0], face[1], switches(face), light, *face, None);
+        // A face in another of the road's pictures that lies on the route is the road's.
+        let other_road = face[1] != road_texture
+            && road_textures.contains(&face[1])
+            && lefts.iter().fold(f64::MAX, |m, l| m.min(l.abs())) < ROAD_NEAR;
         if is_ground(face) {
             sample.5 = across(false).filter(|_| wound);
             {
@@ -1023,13 +1235,18 @@ fn measure_between(
                     (points, lights),
                     inner,
                     (extent, sized),
-                    face[1] == road_texture,
+                    face[1] == road_texture || other_road,
                 ));
             }
             if extent > GROUND_REACH {
                 continue;
             }
             ground_extent.push(extent);
+            if other_road {
+                // The road's, in another of its pictures: not the land's look, and the road's
+                // width and style are measured on the faces of its commonest picture.
+                continue;
+            }
             if face[1] == road_texture {
                 let crosses = lefts.iter().any(|&l| l < 0.0) && lefts.iter().any(|&l| l > 0.0);
                 let near = if crosses {
@@ -1130,6 +1347,8 @@ fn measure_between(
             pattern: ACROSS_FIRST,
         },
     );
+    let road_cycle = road_cycle(&road_seen, &road_styles, road);
+    let road_tiles = follows_itself(&road_seen, &road);
     let road_half = median(connected_reach(road_faces))
         .unwrap_or(4.0)
         .clamp(2.0, 12.0);
@@ -1159,7 +1378,7 @@ fn measure_between(
     // A stage without land beside the edge strip has the strip's look all the way, one without a
     // strip on a side has the other side's.
     let any_edge = style_of(&edge_of(None), road);
-    let verge = style_of(&land_styles, any_edge);
+    let verge = without_blend_across(style_of(&land_styles, any_edge));
     let rim_cycle = land_seen.clone().map(|seen| {
         let land: Vec<LandSeen> = seen.into_iter().filter(|s| !is_edge(s.inner)).collect();
         land_cycle(&land, verge)
@@ -1261,7 +1480,14 @@ fn measure_between(
                 .clamp(0.5, 8.0);
             let stack = face + crown.iter().map(|c| c.1).sum::<f64>();
             let measured = stacked_height(&wall_faces, wall_left);
-            let total = if crown.is_empty() { measured } else { stack };
+            // With no rows of its own above it the wall's one picture is laid over all of it:
+            // faces of other pictures that stand there too (a wood behind a fence) do not make
+            // it taller than its picture can be laid.
+            let total = if crown.is_empty() {
+                measured.min(face * ONE_PICTURE_MOST)
+            } else {
+                stack
+            };
             (face, total.clamp(face, WALL_MOST))
         }
         None => (0.0, 0.0),
@@ -1295,6 +1521,10 @@ fn measure_between(
         rim: [None; BANDS],
         rim_cycle,
         edge_cycle,
+        road_cycle,
+        road_cycle_end: None,
+        strip: Default::default(),
+        road_tiles,
         terrain,
         wall,
         wall_height,
@@ -1799,6 +2029,10 @@ pub struct Barrier {
     /// The metres beyond the route's end up to which the stage's own faces of it stay once the road
     /// is joined (0 where they stop at the end): the road's own faces take over from there.
     pub kept: f64,
+    /// How far inwards of the route's end the nearest of the stage's own faces of it begins
+    /// that stands beside the stage's road (0 where the wall stands at the end; infinite where
+    /// its faces stand only beyond the end, which the road's ground replaces).
+    pub short: f64,
 }
 
 impl SideLand {
@@ -1865,7 +2099,8 @@ fn meet(image: &CourseImage, all: &[RoutePoint], end: End) -> Meeting {
     // Wall faces by side.
     let mut walls: [Vec<Piece>; 2] = [Vec::new(), Vec::new()];
     // How far from the route the stage's gate walls stand where the stage ends, by side.
-    let mut gates: [Vec<f64>; 2] = [Vec::new(), Vec::new()];
+    // (Each gate face: its metres from the route at the end, and how tall it is.)
+    let mut gates: [Vec<(f64, f64)>; 2] = [Vec::new(), Vec::new()];
     for face in image.faces.iter().filter(|f| is_geometry(f)) {
         let c0 = plan(image.corner(face, 0));
         let (dx, dz) = (c0.0 - r.place.0, c0.1 - r.place.1);
@@ -1954,7 +2189,7 @@ fn meet(image: &CourseImage, all: &[RoutePoint], end: End) -> Meeting {
                 let at_end = (0..4)
                     .min_by(|&a, &b| runs[a].total_cmp(&runs[b]))
                     .map(|k| ((q[k].0 - r.place.0) * n.0 + (q[k].1 - r.place.1) * n.1).abs());
-                gates[usize::from(middle <= 0.0)].extend(at_end);
+                gates[usize::from(middle <= 0.0)].extend(at_end.map(|at| (at, highest - lowest)));
             }
             continue;
         }
@@ -1962,6 +2197,7 @@ fn meet(image: &CourseImage, all: &[RoutePoint], end: End) -> Meeting {
         walls[usize::from(middle <= 0.0)].push(Piece {
             behind: (-first).max(0.0),
             first,
+            last: runs.iter().copied().fold(f64::MIN, f64::max),
             extent,
             spread,
             lowest: lowest - r.height,
@@ -2002,10 +2238,16 @@ fn meet(image: &CourseImage, all: &[RoutePoint], end: End) -> Meeting {
         // the road's wall begins at the gate and goes out from it, so that no gap is left between
         // the gate and the wall further out.
         if let Some(w) = wall.as_mut()
-            && let Some(gate) = gates[k].iter().copied().min_by(f64::total_cmp)
+            && let Some((gate, tall)) =
+                (gates[k].iter().copied()).min_by(|a, b| a.0.total_cmp(&b.0))
             && gate + MEET_WALL_BAND < w.distance
         {
             w.distance = gate;
+            // (The wall itself stands further out: at the gate only the gate's face does, and
+            // one much lower than the wall is no wall for the road's to go on from.)
+            if tall + FENCE_HEIGHT < w.height {
+                w.short = f64::INFINITY;
+            }
         }
         let far = wall.and_then(|near_wall| {
             let behind = |pieces: &[Piece]| -> Option<Barrier> {
@@ -2043,6 +2285,8 @@ struct Piece {
     behind: f64,
     /// The face's nearest metre to the end, inwards of it (negative beyond it).
     first: f64,
+    /// The face's farthest metre from the end, inwards of it (negative beyond it).
+    last: f64,
     extent: f64,
     /// How far across the route the face reaches (a face along the route has little; the walls that
     /// slant in at a stage's gate have much).
@@ -2099,6 +2343,10 @@ fn barrier(pieces: &[Piece]) -> Option<Barrier> {
         .filter(|p| p.behind < CUT_FROM)
         .map(|p| p.behind)
         .fold(0.0, f64::max);
+    let short = (group.iter())
+        .filter(|p| p.last > 0.0)
+        .map(|p| p.first.max(0.0))
+        .fold(f64::INFINITY, f64::min);
     group.sort_by(|a, b| a.lowest.total_cmp(&b.lowest));
     let foot = group[0].lowest;
     let mut top = foot;
@@ -2133,12 +2381,29 @@ fn barrier(pieces: &[Piece]) -> Option<Barrier> {
         template: template.4,
         pattern: ACROSS_FIRST,
     };
+    let style = style_of(&samples, fallback);
+    // The barrier's one picture is laid over all of it: faces of other pictures stacked on a
+    // fence's own (a wood's above it) do not make the fence taller than its picture can be laid.
+    // (A tall wall under a crown of another picture stays one wall, as tall as the stack.)
+    let own = median(
+        at_foot
+            .iter()
+            .filter(|p| p.sample.1 == style.texture)
+            .map(|p| p.highest - p.lowest)
+            .collect(),
+    );
+    let stacked = top - foot;
+    let height = match own {
+        Some(own) if own <= FENCE_HEIGHT => stacked.min(own * ONE_PICTURE_MOST),
+        _ => stacked,
+    };
     Some(Barrier {
         distance,
-        height: (top - foot).clamp(0.5, WALL_MOST),
+        height: height.clamp(0.5, WALL_MOST),
         foot,
-        style: style_of(&samples, fallback),
+        style,
         kept,
+        short,
     })
 }
 
@@ -2359,7 +2624,7 @@ fn connected_reach(mut faces: Vec<(f64, f64)>) -> Vec<f64> {
 }
 
 /// The metres of route from its start to each point.
-fn distances(all: &[RoutePoint]) -> Vec<f64> {
+pub(crate) fn distances(all: &[RoutePoint]) -> Vec<f64> {
     let mut out = Vec::with_capacity(all.len());
     let mut walked = 0.0;
     for (i, p) in all.iter().enumerate() {
@@ -2373,7 +2638,7 @@ fn distances(all: &[RoutePoint]) -> Vec<f64> {
 }
 
 /// Route points in squares of the plan, to find the nearest of them to a place quickly.
-struct Nearby<'a> {
+pub(crate) struct Nearby<'a> {
     all: &'a [RoutePoint],
     size: f64,
     squares: HashMap<(i32, i32), Vec<usize>>,
@@ -2381,7 +2646,11 @@ struct Nearby<'a> {
 
 impl<'a> Nearby<'a> {
     /// The points `which` of `all`, in squares `size` metres wide.
-    fn new(all: &'a [RoutePoint], which: impl Iterator<Item = usize>, size: f64) -> Self {
+    pub(crate) fn new(
+        all: &'a [RoutePoint],
+        which: impl Iterator<Item = usize>,
+        size: f64,
+    ) -> Self {
         let mut squares: HashMap<(i32, i32), Vec<usize>> = HashMap::default();
         for i in which {
             squares
@@ -2398,7 +2667,7 @@ impl<'a> Nearby<'a> {
 
     /// The nearest point to `p` within `reach` metres (at most the squares' size), with its
     /// squared distance.
-    fn nearest(&self, p: (f64, f64), reach: f64) -> Option<(usize, f64)> {
+    pub(crate) fn nearest(&self, p: (f64, f64), reach: f64) -> Option<(usize, f64)> {
         let (sx, sz) = Self::square(p, self.size);
         let mut best: Option<(usize, f64)> = None;
         for dx in -1..=1 {
@@ -2478,7 +2747,7 @@ fn roadside_of(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     #[test]
     fn the_land_light_is_read_between_metres_that_have_one() {
         let side = SideLand {
@@ -2492,6 +2761,84 @@ mod tests {
 
     use super::*;
     use crate::course::{MARKER, set_dword};
+
+    /// A road face's sample: its kind (the picture's turn) and its texture.
+    fn road_sample(kind: u8, texture: u8) -> Sample {
+        let mut face = [0u8; FACE];
+        face[0] = kind;
+        face[1] = texture;
+        (kind, texture, 0, 0x80, face, None)
+    }
+
+    fn road_style(kind: u8, texture: u8) -> Style {
+        style_of(&[road_sample(kind, texture)], Profile::plain(1).road)
+    }
+
+    #[test]
+    fn the_lands_style_has_no_second_picture_that_blends_across_the_face() {
+        let mut style = road_style(4, 6);
+        style.template[0x21] = 9;
+        style.template[0x22..0x26].copy_from_slice(&[0, 255, 0, 153]);
+        let alone = without_blend_across(style);
+        assert_eq!(alone.entries(), [6, 0]);
+        assert_eq!(alone.template[0x22..0x26], [0; 4]);
+        // A second picture that lies evenly over the face is the land's look.
+        style.template[0x22..0x26].copy_from_slice(&[200, 200, 200, 194]);
+        assert_eq!(without_blend_across(style), style);
+    }
+
+    #[test]
+    fn a_road_laid_in_pictures_in_turn_has_them_as_its_cycle() {
+        let (a, b, c) = (road_sample(4, 6), road_sample(4, 9), road_sample(6, 9));
+        // Two pictures in turn, with a stray one: from the road's own, round to it.
+        let seen = [a, b, a, b, a, c, a, b, a, b];
+        let cycle = road_cycle(&seen, &seen, road_style(4, 6));
+        let keys: Vec<(u8, u8)> = cycle.iter().map(|s| (s.kind, s.texture)).collect();
+        assert_eq!(keys, [(4, 6), (4, 9)]);
+        assert!(!follows_itself(&seen, &road_style(4, 6)));
+        // The same picture turned is another picture of the cycle.
+        let seen = [a, b, c, a, b, c, a, b, c];
+        assert_eq!(road_cycle(&seen, &seen, road_style(4, 6)).len(), 3);
+        // A picture that follows itself is the road's alone, whatever lies between at places.
+        let seen = [a, a, a, b, a, a, a, a, c, a, a];
+        assert!(road_cycle(&seen, &seen, road_style(4, 6)).is_empty());
+        assert!(follows_itself(&seen, &road_style(4, 6)));
+        // A picture between two others (a track narrowing) does not follow itself.
+        assert!(!follows_itself(&seen, &road_style(4, 9)));
+        // Pictures that never come round to the road's are no cycle.
+        let seen = [a, b, c, b, c, b, c];
+        assert!(road_cycle(&seen, &seen, road_style(4, 6)).is_empty());
+    }
+
+    #[test]
+    fn the_cycles_place_at_a_routes_end_is_counted_back_from_the_first_face_that_has_one() {
+        let mut image = lined(12);
+        let chain = image.chain().unwrap();
+        // The road faces under the checkpoints in turn: textures 3, 4, 3, 4, ...; the faces at the
+        // two ends have a picture of their own.
+        let under: Vec<usize> = chain
+            .iter()
+            .map(|&c| dword(&image.faces[c], 0x3C) as usize)
+            .collect();
+        for (k, &face) in under.iter().enumerate() {
+            image.faces[face][1] = if k % 2 == 0 { 3 } else { 4 };
+        }
+        image.faces[under[0]][1] = 30;
+        image.faces[*under.last().unwrap()][1] = 30;
+        let cycle = [road_style(0, 3), road_style(0, 4)];
+        // The second face has the cycle's second picture, so the first is at the first's place.
+        assert_eq!(
+            cycle_place_at_end(&image, &chain, End::Start, &cycle),
+            Some(0)
+        );
+        let last = under.len() - 1;
+        let before_last = usize::from((last - 1) % 2 == 1);
+        assert_eq!(
+            cycle_place_at_end(&image, &chain, End::Finish, &cycle),
+            Some((before_last + 1) % 2)
+        );
+        assert_eq!(cycle_place_at_end(&image, &chain, End::Start, &[]), None);
+    }
 
     /// A straight route along x with a road, a verge, a hedge wall and terrain each side, and
     /// trees.
@@ -2668,6 +3015,7 @@ mod tests {
         Piece {
             behind: 0.0,
             first: 0.0,
+            last: 8.0,
             spread: 0.0,
             extent,
             lowest,
@@ -2704,6 +3052,18 @@ mod tests {
         let wall = [piece(9.0, 2.0, 8.0, 21), piece(9.1, 7.5, 12.0, 5)];
         let b = barrier(&wall).unwrap();
         assert!((b.height - 10.0).abs() < 1e-9 && b.style.texture == 21);
+        // A wood's faces stacked on a fence's do not stretch the fence's picture over them.
+        let fence = [
+            piece(9.0, 0.0, 1.6, 66),
+            piece(9.1, 0.0, 1.6, 66),
+            piece(9.2, 1.5, 13.0, 21),
+        ];
+        let b = barrier(&fence).unwrap();
+        assert!(
+            (b.height - 2.4).abs() < 1e-9 && b.style.texture == 66,
+            "{}",
+            b.height
+        );
     }
 
     #[test]
@@ -2712,6 +3072,7 @@ mod tests {
         // beyond the end reach 5 m (kept) and 15 m (taken whole by the cut).
         let at = |extent: f64, first: f64, behind: f64| Piece {
             first,
+            last: first + 8.0,
             behind,
             ..piece(extent, 1.0, 12.0, 80)
         };
@@ -2723,6 +3084,7 @@ mod tests {
             at(20.2, -15.0, 15.0),
         ];
         let b = barrier(&pieces).unwrap();
+        assert_eq!(b.short, 0.0);
         assert!((b.distance - 20.0).abs() < 0.5, "{}", b.distance);
         assert_eq!(b.kept, 5.0);
         assert!((b.foot - 1.0).abs() < 1e-9);

@@ -6,8 +6,8 @@
 use super::BuildError;
 use super::CUT_FROM;
 use super::course::{
-    CHAIN, CourseImage, FACE, HIDE_PAIR_BITS, UNIT, dword, is_geometry, is_marker, set_dword,
-    set_second_opacity,
+    CHAIN, CourseImage, FACE, HIDE_PAIR_BITS, LAMP_LIT_BIT, UNIT, WAY_BITS, dword, is_geometry,
+    is_marker, set_dword, set_second_opacity,
 };
 use super::joins::{Fixes, Picture, Run};
 use super::land::{LAND_FACE, Land, RIPPLE_GROWS, smooth};
@@ -19,6 +19,7 @@ use super::profile::{
 };
 use super::roadside::{Rng, least_offset, mix};
 use super::sides::{HILL_SCALE, Spread, Wander, Waves, normal, unit};
+use super::strip::{Stack, Want};
 
 /// The metres of road over which the textures fade, centred on the road's middle: the first
 /// stage's pictures alone before it, the second's alone after it.
@@ -35,19 +36,19 @@ fn middle_share(along: f64, total: f64) -> f64 {
 struct Mix {
     style: Style,
     over: Option<(Style, [u8; 2], u8)>,
+    /// Where the face keeps the second picture its own style lays (a blend of the stage's): the
+    /// share (0 up to 1) of that picture's own opacity it has at the face's two rows.
+    own_second: Option<[f64; 2]>,
 }
+
+/// The share of a fade's way that a style's own second picture takes to fade in or out, at the
+/// end of the fade the style is at (`mix_between`).
+const SECOND_LEG: f64 = 0.25;
 
 /// Why a face in a fade could not be given the two pictures: it changes at once, from one picture
 /// to the other, and the builder reports it (`FadeMiss`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FadeWhy {
-    /// The style the fade starts from already has a second picture of its own (a blend the stage
-    /// lays), and a face holds two pictures.
-    SecondInFirst,
-    /// The style the fade ends in has one.
-    SecondInLast,
-    /// Both have.
-    SecondInBoth,
     /// The far picture has no texture.
     NoTexture,
     /// The far picture's corners cannot be laid on the face as its own stage lays them.
@@ -58,9 +59,6 @@ impl FadeWhy {
     /// The reason in words.
     pub fn words(self) -> &'static str {
         match self {
-            Self::SecondInFirst => "the first style has a second picture of its own",
-            Self::SecondInLast => "the last style has a second picture of its own",
-            Self::SecondInBoth => "both styles have a second picture of their own",
             Self::NoTexture => "the far picture has no texture",
             Self::Corners => "the far picture's corners cannot be laid as its stage lays them",
         }
@@ -92,20 +90,70 @@ fn without_dead_second(mut style: Style) -> Style {
     style
 }
 
+/// `style` with its first picture alone.
+fn without_second(mut style: Style) -> Style {
+    style.template[0x20..0x26].fill(0);
+    style
+}
+
 /// The pictures a ground face shows in a fade from the style `before` to the style `after`, when
 /// its two rows lie at the shares `on` of the way (0 .. 1): the face's own picture is the nearer
 /// one (`own_after`: the later; what the wheels feel follows it) and the other is laid over it, as
 /// the face's second picture, opaque in the share of the way on the rows are (the renderer
 /// blends the face's corners' opacity across it), so the pictures change smoothly along the road
-/// with no step and no new picture. Refused: the face cannot hold two pictures (one of the
-/// styles already has a second) or the second's corners cannot be laid as its stage lays them on
-/// the face's.
+/// with no step and no new picture.
+///
+/// A face holds two pictures, so a style that lays a second picture of its own (a blend of the
+/// stage's: grass down the middle of a track, a verge fading into the road) fades in legs: over
+/// the first `SECOND_LEG` of the way the first style's second picture fades out over its own,
+/// then the first pictures fade one into the other, and over the last `SECOND_LEG` the last
+/// style's second picture fades in. A face is in the leg its middle lies in.
+///
+/// Refused: the second's corners cannot be laid as its stage lays them on the face's, or it has
+/// no texture.
 fn mix_between(
     (before, after): (Style, Style),
     on: [f64; 2],
     own_after: bool,
 ) -> Result<Mix, FadeWhy> {
     let (before, after) = (without_dead_second(before), without_dead_second(after));
+    let lead = if before.template[0x21] != 0 {
+        SECOND_LEG
+    } else {
+        0.0
+    };
+    let trail = if after.template[0x21] != 0 {
+        SECOND_LEG
+    } else {
+        0.0
+    };
+    let alike = before.entries() == after.entries()
+        && before.pattern == after.pattern
+        && before.orders() == after.orders();
+    let middle = (on[0] + on[1]) / 2.0;
+    if !alike && middle < lead {
+        return Ok(Mix {
+            style: before,
+            over: None,
+            own_second: Some(on.map(|p| 1.0 - (p / lead).clamp(0.0, 1.0))),
+        });
+    }
+    if !alike && trail > 0.0 && middle >= 1.0 - trail {
+        return Ok(Mix {
+            style: after,
+            over: None,
+            own_second: Some(on.map(|p| ((p - (1.0 - trail)) / trail).clamp(0.0, 1.0))),
+        });
+    }
+    let (before, after, on) = if alike || lead + trail == 0.0 {
+        (before, after, on)
+    } else {
+        (
+            without_second(before),
+            without_second(after),
+            on.map(|p| (p - lead) / (1.0 - lead - trail)),
+        )
+    };
     let (first, second) = if own_after {
         (after, before)
     } else {
@@ -116,27 +164,20 @@ fn mix_between(
         let share = if own_after { 1.0 - share } else { share };
         (share * f64::from(OVER_OPAQUE)).round() as u8
     });
+    let plain = |style| Mix {
+        style,
+        over: None,
+        own_second: None,
+    };
     if opacity == [0, 0]
         || first.entries() == second.entries()
             && first.pattern == second.pattern
             && first.orders() == second.orders()
     {
-        return Ok(Mix {
-            style: first,
-            over: None,
-        });
+        return Ok(plain(first));
     }
     if opacity == [OVER_OPAQUE; 2] {
-        return Ok(Mix {
-            style: second,
-            over: None,
-        });
-    }
-    match (before.template[0x21] != 0, after.template[0x21] != 0) {
-        (false, false) => {}
-        (true, false) => return Err(FadeWhy::SecondInFirst),
-        (false, true) => return Err(FadeWhy::SecondInLast),
-        (true, true) => return Err(FadeWhy::SecondInBoth),
+        return Ok(plain(second));
     }
     if second.texture == 0 {
         return Err(FadeWhy::NoTexture);
@@ -150,6 +191,7 @@ fn mix_between(
     Ok(Mix {
         style: first,
         over: Some((second, opacity, order)),
+        own_second: None,
     })
 }
 
@@ -842,6 +884,22 @@ struct Station {
     covered: bool,
 }
 
+/// The bits of a face's kind that say how its picture is turned on it.
+const TURN_BITS: u8 = 7;
+
+/// How a side's wall is drawn at a row's stations.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Seen {
+    /// As the place has it by itself.
+    Own,
+    /// Where a fence closes on the road's wall: as the fence's stack (`true`) or as the tree
+    /// wall's, the faces of the row before ending on the stack of their own kind.
+    Stack(bool),
+    /// As tall as the faces of the given built row are: a wall copied from a stage's rows ends at
+    /// its own height where the row after it has another wall.
+    Row(usize),
+}
+
 /// The widths at a place along the road, blended from the first end's to the second's.
 #[derive(Clone, Copy)]
 struct Widths {
@@ -1040,6 +1098,7 @@ impl<'a> Terrain<'a> {
             };
             // The backdrop's rows are the stack of the dense layer where the profile has one.
             wall.max(p.dense.as_ref().map_or(1, |d| 1 + d.crown.len()))
+                .max(p.strip.most_tiers())
         };
         // The land the stages have between their fence and the tree wall behind it, at the joins.
         let floor = [from, to]
@@ -1062,6 +1121,7 @@ impl<'a> Terrain<'a> {
                     p.wall_left.max(p.ground_half + LEAST_LAND + 0.5) + p.wander.distance.up,
                     barriers[0],
                     barriers[1],
+                    p.strip.wall_reach(),
                 ]
             })
             .fold(0.0, f64::max);
@@ -1165,20 +1225,60 @@ impl<'a> Terrain<'a> {
         smooth(roadside_share(false, along / self.total))
     }
 
-    /// All stations from the rightmost to the leftmost, at `along` metres.
-    fn cross_section(&self, widths: &Widths, along: f64, row: usize) -> Vec<Station> {
-        self.cross_section_as(widths, along, row, [None; 2])
+    /// The walls an end's stage has itself beside the row of its strip that built row `row`
+    /// takes (as the ground's rows are taken: the first stage's go on from its end in the order
+    /// driven, the second's lead up to its start), the nearest the road first. None where the
+    /// stage gave no strip or its side is open.
+    fn walls_of(&self, first: bool, row: usize, left: bool) -> &'a [Stack] {
+        let rows = rows_of(self.total);
+        let profile = if first { self.from } else { self.to };
+        let n = profile.strip.len();
+        if n == 0 {
+            return &[];
+        }
+        let strip_row = if first {
+            row % n
+        } else {
+            n - 1 - (rows - row.min(rows)) % n
+        };
+        profile.strip.walls(strip_row, left)
     }
 
-    /// `cross_section` with a side's wall drawn as the fence (`Some(true)`) or as the tree wall
-    /// (`Some(false)`) wherever a fence closes on the road's wall: the faces of the row before
-    /// end on the stack of their own kind. The sides are the left's, then the right's.
+    /// Whether built row `row` is laid in the first stage's look (the half of the road nearer it).
+    fn is_first(&self, row: usize) -> bool {
+        let rows = rows_of(self.total);
+        (row.min(rows) as f64 + 0.5) / (rows as f64) < 0.5
+    }
+
+    /// The walls built row `row` copies on a side: those of the stage whose half of the road it
+    /// lies in (`walls_of`). None where the wall is made by the measured rules instead.
+    fn walls(&self, row: usize, left: bool) -> &'a [Stack] {
+        self.walls_of(self.is_first(row), row, left)
+    }
+
+    /// Whether the walls of built row `row` on a side go on in the row after it: the same stage's,
+    /// as many, each in the same pictures from the foot up. The faces of the row then end as
+    /// tall as the next begin, as the stage's own do; else each row's faces keep their own height.
+    fn walls_go_on(&self, row: usize, left: bool) -> bool {
+        let (here, after) = (self.walls(row, left), self.walls(row + 1, left));
+        self.is_first(row) == self.is_first(row + 1)
+            && here.len() == after.len()
+            && here.iter().zip(after).all(|(a, b)| a.goes_on_as(b))
+    }
+
+    /// All stations from the rightmost to the leftmost, at `along` metres.
+    fn cross_section(&self, widths: &Widths, along: f64, row: usize) -> Vec<Station> {
+        self.cross_section_as(widths, along, row, [Seen::Own; 2])
+    }
+
+    /// `cross_section` with each side's wall drawn as `kinds` has it (`Seen`): the left's, then the
+    /// right's.
     fn cross_section_as(
         &self,
         widths: &Widths,
         along: f64,
         row: usize,
-        kinds: [Option<bool>; 2],
+        kinds: [Seen; 2],
     ) -> Vec<Station> {
         let mut right = self.side_as(widths, along, row, false, kinds[1]);
         right.reverse();
@@ -1189,20 +1289,34 @@ impl<'a> Terrain<'a> {
     /// A side's stations from the centre strip outwards, for the road's row `row`.
     #[cfg(test)]
     fn side(&self, widths: &Widths, along: f64, row: usize, left: bool) -> Vec<Station> {
-        self.side_as(widths, along, row, left, None)
+        self.side_as(widths, along, row, left, Seen::Own)
     }
 
-    /// `side`, the wall's stack drawn as the fence's (`Some(true)`) or the tree wall's
-    /// (`Some(false)`) where a fence closes on it, whichever the place has by itself (`None`).
+    /// `side`, the wall drawn as `seen` has it.
+    ///
+    /// Where the stage whose half of the road the row lies in gave its own walls (`walls`), the
+    /// wall and the one behind it are copies of the stage's: each face as tall as the stage's
+    /// own and in its picture, nothing stretched or eased in height, standing as far out as the
+    /// stage's (the two stages' distances eased into one another along the road). Elsewhere the
+    /// wall is made from what the profiles measured.
     fn side_as(
         &self,
         widths: &Widths,
         along: f64,
         row: usize,
         left: bool,
-        kind: Option<bool>,
+        seen: Seen,
     ) -> Vec<Station> {
         let sign = if left { 1.0 } else { -1.0 };
+        let (kind, face_row) = match seen {
+            Seen::Own => (None, row),
+            Seen::Stack(kind) => (Some(kind), row),
+            Seen::Row(face_row) => (None, face_row),
+        };
+        // The walls copied from the stage: their heights are the face row's, their places the
+        // station's own (so that a row's faces end where the next begin).
+        let copied = self.walls(face_row, left);
+        let placed = [true, false].map(|first| self.walls_of(first, row, left));
         let later = self.later(along);
         let (end, metres, meet) = self.nearer_end(along);
         let ease = smooth(metres / meet);
@@ -1223,8 +1337,18 @@ impl<'a> Terrain<'a> {
         let wander = |f: fn(&Wander) -> Spread, draw: f64| {
             Spread::between(f(&self.from.wander), f(&self.to.wander), later).of(draw)
         };
-        let own_wall = lerp(own_left(self.from), own_left(self.to), later)
-            + wander(|w| w.distance, self.wanders[side_index][0].at(along));
+        let stood = |k: usize, p: &Profile| {
+            placed[k]
+                .first()
+                .map_or_else(|| own_left(p), |s| s.distance)
+        };
+        let own_wall = lerp(stood(0, self.from), stood(1, self.to), later)
+            + if placed.iter().all(|stacks| stacks.is_empty()) {
+                wander(|w| w.distance, self.wanders[side_index][0].at(along))
+            } else {
+                // A copied wall stands where its stage's does, row by row.
+                0.0
+            };
         let jitter = lerp(self.from.wander.jitter, self.to.wander.jitter, later);
         let own_tall = (lerp(own_total(self.from), own_total(self.to), later)
             + wander(|w| w.height, self.wanders[side_index][1].at(along))
@@ -1236,7 +1360,8 @@ impl<'a> Terrain<'a> {
         // A fence runs on from the join at its own distance and height, then angles out to the
         // road's wall and closes on it, which grows out of the ground behind it; a wall eases
         // to the road's own over the whole meeting.
-        let fence = local.filter(|b| b.height <= FENCE_HEIGHT);
+        // (A copied wall begins at the join as it is: the stage's fence ends where it ends.)
+        let fence = local.filter(|b| b.height <= FENCE_HEIGHT && copied.is_empty());
         let funnel = fence.map_or(meet, |b| {
             (FUNNEL_SLOPE * (own_wall - b.distance).abs())
                 .clamp(FUNNEL_LEAST, FUNNEL_MOST)
@@ -1255,16 +1380,30 @@ impl<'a> Terrain<'a> {
         // beside the road, or end at a barrier), and widens from there.
         let level = side_land.level_to(JOIN_LEVEL);
         let (widen, lower) = self.fixes.land(self.total, along, left);
+        // A copied wall stands where the stage's does, and the level ground ends before it.
+        let own_ground = if copied.is_empty() {
+            widths.ground
+        } else {
+            widths
+                .ground
+                .min(own_wall - EDGE_GAP)
+                .max(widths.road + EDGE_GAP)
+        };
         let ground = lerp(
             local
                 .map_or(level, |b| level.min(b.distance - EDGE_GAP))
                 .min(widths.ground)
                 .max(widths.road + EDGE_GAP),
-            widths.ground,
+            own_ground,
             shift,
         ) + widen;
-        let wall_left = lerp(local.map_or(own_wall, |w| w.distance), own_wall, shift)
-            .max(ground + local.map_or(LEAST_LAND + 1.0, |_| EDGE_GAP));
+        let least_land = if local.is_some() || !copied.is_empty() {
+            EDGE_GAP
+        } else {
+            LEAST_LAND + 1.0
+        };
+        let wall_left =
+            lerp(local.map_or(own_wall, |w| w.distance), own_wall, shift).max(ground + least_land);
         // The joins file may stand the wall elsewhere.
         let wall_left = match self.fixes.moved_wall(self.total, along, left) {
             Some((distance, share)) => {
@@ -1434,7 +1573,17 @@ impl<'a> Terrain<'a> {
         let rows = stack_rows(crown_share);
         // The backdrop is the tree wall wherever it stands: it keeps its crown behind a fence too.
         let back_rows = stack_of(back_row_height, 1.0);
-        let wall_rises = row_rises(&rows, wall_tall);
+        // A copied stack's faces are as tall as the stage's own, a row it has none of has no height.
+        let copied_rises = |stack: Option<&Stack>| -> Vec<f64> {
+            (0..self.wall_rows)
+                .map(|k| stack.and_then(|s| s.tiers.get(k)).map_or(0.0, |t| t.height))
+                .collect()
+        };
+        let wall_rises = if copied.is_empty() {
+            row_rises(&rows, wall_tall)
+        } else {
+            copied_rises(copied.first())
+        };
         let mut up = foot;
         for (k, rise) in wall_rises.iter().enumerate() {
             up += rise;
@@ -1534,6 +1683,21 @@ impl<'a> Terrain<'a> {
         } else {
             back_tall
         };
+        // Behind a copied wall stands the stage's second wall, where its rows have one, as far
+        // behind it as the stage's (eased between the two stages), on the wall's own foot.
+        let (back_left, back_foot, back_rises) = if copied.is_empty() {
+            (back_left, back_foot, row_rises(&back_rows, back_tall))
+        } else {
+            let behind = |k: usize| match placed[k] {
+                [wall, back, ..] => (back.distance - wall.distance).max(BACK_MEET),
+                _ => BACK_GAP,
+            };
+            (
+                wall_left + lerp(behind(0), behind(1), later),
+                foot,
+                copied_rises(copied.get(1)),
+            )
+        };
         // The land between the wall and the backdrop, in faces as wide as the stages': where the
         // stage's land goes on behind its fence the stages' faces have corners at this spacing, and
         // the builder's land is laid on them from the outside (`stitch`).
@@ -1567,7 +1731,7 @@ impl<'a> Terrain<'a> {
             covered: false,
         });
         let mut up = back_foot;
-        for (k, rise) in row_rises(&back_rows, back_tall).iter().enumerate() {
+        for (k, rise) in back_rises.iter().enumerate() {
             up += rise;
             out.push(Station {
                 left: sign * back_left,
@@ -1624,11 +1788,14 @@ fn face(style: &Style, ground: bool, quad: [[usize; 2]; 2], lit: Lit) -> [u8; FA
     let mut f = style.template;
     f[0] = style.kind;
     f[1] = style.texture;
+    // Nor the bit that adds the stage's lamps' light: the face's lamp bytes were baked for the
+    // place of the stage's face, and where a look with lamps is drawn (a night stage's) a copy
+    // elsewhere would shine at full light.
     let switches = if ground {
         style.switches & !0xC0
     } else {
         style.switches | 0x80
-    } & !HIDE_PAIR_BITS;
+    } & !(HIDE_PAIR_BITS | LAMP_LIT_BIT);
     f[2..4].copy_from_slice(&switches.to_le_bytes());
     for (k, p) in points.into_iter().enumerate() {
         set_dword(&mut f, 4 + 4 * k, p as u32);
@@ -1659,6 +1826,32 @@ fn face(style: &Style, ground: bool, quad: [[usize; 2]; 2], lit: Lit) -> [u8; FA
     }
     f
 }
+
+/// The style `base` in the picture of `picture`, laid as that lays it: a face of the land taken
+/// from a stage's strip may be one the car does not drive on, lit and drawn by other rules than
+/// the land beside the road, and only its look is wanted. The look is the picture, the way it is
+/// turned on the face (the corners' order and the kind's turn, which go together: a kerb's line
+/// drawn in a picture runs along the road only when both are the picture's own) and the picture
+/// the stage's face lays over it, with its opacities.
+fn pictured(base: Style, picture: Style) -> Style {
+    let mut template = base.template;
+    template[1] = picture.texture;
+    template[SECOND_LOOK].copy_from_slice(&picture.template[SECOND_LOOK]);
+    // (The byte of the last corner's opacity also says which way driven the face is for: the
+    // road's faces are for both, as the verge's is.)
+    template[0x25] = (template[0x25] & !WAY_BITS) | (base.template[0x25] & WAY_BITS);
+    Style {
+        kind: (base.kind & !TURN_BITS) | (picture.kind & TURN_BITS),
+        texture: picture.texture,
+        pattern: picture.pattern,
+        template,
+        ..base
+    }
+}
+
+/// The bytes of a face that hold the picture laid over its own: that picture's turn, its
+/// texture, its opacity at the four corners and the two pictures' high texture bits.
+const SECOND_LOOK: std::ops::Range<usize> = 0x20..0x27;
 
 /// How the light at a face's corners is set.
 #[derive(Clone, Copy)]
@@ -1944,19 +2137,28 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
             .iter()
             .any(|s| s.inward == Band::Wall && (s.left > 0.0) == left && s.fence.is_some())
     };
-    let mut next: Vec<Option<(Vec<Station>, Vec<usize>)>> = vec![None; rows + 1];
+    let mut next: Vec<Option<RowAs>> = vec![None; rows + 1];
     for (r, slot) in next.iter_mut().enumerate() {
-        let kinds: [Option<bool>; 2] = [true, false].map(|left| {
+        let kinds: [Seen; 2] = [true, false].map(|left| {
+            // A wall copied from a stage's rows: a row's faces end as tall as the next begin
+            // only where the same wall goes on.
+            if !terrain.walls(r, left).is_empty() || !terrain.walls(r + 1, left).is_empty() {
+                return if terrain.walls_go_on(r, left) {
+                    Seen::Own
+                } else {
+                    Seen::Row(r)
+                };
+            }
             match (
                 walled(&grid_sections[r], left),
                 walled(&grid_sections[r + 1], left),
             ) {
-                (true, false) => Some(true),
-                (false, true) => Some(false),
-                _ => None,
+                (true, false) => Seen::Stack(true),
+                (false, true) => Seen::Stack(false),
+                _ => Seen::Own,
             }
         });
-        if kinds == [None; 2] {
+        if kinds == [Seen::Own; 2] {
             continue;
         }
         let (c, widths) = &grid_places[r + 1];
@@ -1967,8 +2169,10 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
             .iter()
             .enumerate()
             .map(|(k, s)| {
-                if s.inward == Band::Wall && (s.up - grid_sections[r + 1][k].up).abs() > 1e-9 {
-                    point(image, c.x + nx * s.left, y + s.up, c.z + nz * s.left)
+                // Only the heights are the row's own: the faces stand where the next row's do.
+                let own = grid_sections[r + 1][k];
+                if matches!(s.inward, Band::Wall | Band::Back) && (s.up - own.up).abs() > 1e-9 {
+                    point(image, c.x + nx * own.left, y + s.up, c.z + nz * own.left)
                 } else {
                     grid[r + 1][k]
                 }
@@ -2021,6 +2225,65 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
         }
         land
     };
+    // The road's picture at a row for an end's stage: the stage's own, or where it lays several
+    // in turn (`Profile::road_cycle`) the one whose turn it is, counted from the stage's own
+    // face at the join (the first stage's on from its last, the second's back from its first).
+    let road_picture = |profile: &Profile, r: usize| -> Style {
+        let n = profile.road_cycle.len();
+        if n == 0 {
+            return profile.road;
+        }
+        let at_end = profile.road_cycle_end.unwrap_or(0);
+        let place = if std::ptr::eq(profile, spec.from_profile) {
+            at_end + 1 + r
+        } else {
+            at_end + n - 1 - (rows - r) % n
+        };
+        profile.road_cycle[place % n]
+    };
+    // The style an end's stage has itself at a place across the road, in the row of its strip
+    // that built row `r` takes: the first stage's rows go on from its end in the order driven, the
+    // second's lead up to its start. None where the stage gave no strip. `usual`: the land and
+    // the road's edge in the picture most of the strip's rows lay at the place, not the row's
+    // own (where the two stages' looks fade into each other over the road's middle); the road
+    // keeps its rows' pictures, which the stages lay in turn.
+    let from_strip = |profile: &Profile,
+                      r: usize,
+                      across: (f64, f64),
+                      want: Want,
+                      usual: bool|
+     -> Option<Style> {
+        let n = profile.strip.len();
+        if n == 0 {
+            return None;
+        }
+        let row = if std::ptr::eq(profile, spec.from_profile) {
+            r % n
+        } else {
+            n - 1 - (rows - r) % n
+        };
+        // The land clear of the road's edge takes no picture of the stage's road's rim.
+        if want == Want::Land {
+            let band = if across.0 + across.1 > 0.0 {
+                Band::EdgeLeft
+            } else {
+                Band::EdgeRight
+            };
+            let edge = (grid_sections[r].iter())
+                .find(|s| s.inward == band)
+                .map_or(grid_places[r].1.edge, |s| s.left.abs());
+            if usual {
+                profile.strip.usual_land(across, edge)
+            } else {
+                profile.strip.land_beyond(row, across, edge)
+            }
+        } else if usual && want == Want::Any {
+            profile.strip.usual_over(across, want)
+        } else {
+            profile.strip.style_over(row, across, want)
+        }
+    };
+    let risen = terrain.risen(row_length);
     let mut centre_faces = Vec::with_capacity(rows + 1);
     let mut swaps = Vec::new();
     let mut fade_misses = Vec::new();
@@ -2103,11 +2366,84 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                     if is_beyond_backdrop(&grid_sections[r], (lo, hi), b, centre_band) {
                         far_land.push(image.faces.len());
                     }
-                    image.faces.push(face(&dominant.verge, false, quad, lit));
+                    // The land out there is the stage's open land (most of its land on that
+                    // side: its own at that place may be a strip along its road, a wood's floor
+                    // or a field behind walls that are not built here); a stage with no land
+                    // beside its road takes the other stage's.
+                    let on_left = grid_sections[r][lo].left + grid_sections[r][hi].left > 0.0;
+                    let land_of = |near: &Profile| {
+                        [near, spec.from_profile, spec.to_profile]
+                            .into_iter()
+                            .find_map(|p| p.strip.open_land(on_left))
+                            .map_or(dominant.verge, |style| pictured(dominant.verge, style))
+                    };
+                    let land = land_of(dominant);
+                    // Over the road's middle the one stage's open land fades into the other's
+                    // along the road, as the ground's pictures do. Elsewhere the land right
+                    // behind the wall's foot begins in the picture of the land before the wall
+                    // and fades across into the open land's, so the two do not meet in a
+                    // straight seam where the wall is low or seen through.
+                    let (inner, station) = if on_left { (0, lo) } else { (1, hi) };
+                    let over: Option<(Style, Style, [u8; 4])> = if mid.is_some() {
+                        let on = [r, r + 1].map(|row| middle_share(row as f64 * row_length, total));
+                        let own_after = (on[0] + on[1]) / 2.0 >= 0.5;
+                        let ends = (land_of(spec.from_profile), land_of(spec.to_profile));
+                        mix_between(ends, on, own_after).ok().and_then(|mix| {
+                            let (over, opacity, _) = mix.over?;
+                            let corners = std::array::from_fn(|k| {
+                                opacity[pattern_place(mix.style.pattern, k).0]
+                            });
+                            Some((mix.style, over, corners))
+                        })
+                    } else if grid_sections[r][station].inward == Band::Verge {
+                        let foot = grid_sections[r][station].left;
+                        let before = (foot - foot.signum() * LAND_SEAM, foot);
+                        from_strip(dominant, r, before, Want::Land, mid.is_some())
+                            .filter(|near| near.texture != land.texture)
+                            .map(|near| {
+                                let corners = std::array::from_fn(|k| {
+                                    if pattern_place(land.pattern, k).1 == inner {
+                                        OVER_OPAQUE
+                                    } else {
+                                        0
+                                    }
+                                });
+                                (land, pictured(land, near), corners)
+                            })
+                    } else {
+                        None
+                    };
+                    let made = match over {
+                        Some((own, over, corners)) => {
+                            let order = Laying {
+                                pattern: over.pattern,
+                                order: over.orders()[0],
+                            }
+                            .order_on(own.pattern);
+                            let mut made = face(&own, false, quad, lit);
+                            if let Some(order) = order {
+                                made[0x20] = order;
+                                made[0x21] = over.texture;
+                                set_second_opacity(&mut made, corners);
+                            }
+                            made
+                        }
+                        None => face(&land, false, quad, lit),
+                    };
+                    image.faces.push(made);
                 }
                 continue;
             }
             let wall = matches!(band, Band::Wall | Band::Back);
+            // A copied wall that rises out of the ground at a join is laid sunk instead
+            // (`lay_sunk_walls`).
+            if wall && {
+                let left = grid_sections[r][outer].left > 0.0;
+                !terrain.walls(r, left).is_empty()
+                    && risen.iter().any(|s| s.left == left && s.rows.contains(&r))
+            } {
+                continue;
+            }
             // The joins file may leave the wall's or the backdrop's face out.
             if wall
                 && spec.fixes.dropped(
@@ -2120,12 +2456,75 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                 continue;
             }
             // The profile whose style the face has, where that stage has other pictures for it.
+            // A face of the ground takes the style of the stage's own face at its place across,
+            // where the stage gave a strip.
+            let across = (grid_sections[r][b].left, grid_sections[r][b + 1].left);
+            let own = |profile: &Profile| {
+                let want = match band {
+                    Band::Road => Want::Road,
+                    Band::Verge => Want::Land,
+                    Band::EdgeLeft | Band::EdgeRight => Want::Any,
+                    _ => return None,
+                };
+                // The light is the band's usual one: a row's own may be a tree's shade or a
+                // bank's, which did not come with it.
+                let light = match band {
+                    Band::Road => profile.road.light,
+                    Band::Verge => profile.verge.light,
+                    Band::EdgeLeft => profile.edge[0].light,
+                    _ => profile.edge[1].light,
+                };
+                [profile, spec.from_profile, spec.to_profile]
+                    .into_iter()
+                    .filter(|p| want == Want::Land || std::ptr::eq(*p, profile))
+                    .find_map(|p| from_strip(p, r, across, want, mid.is_some()))
+                    .map(|style| match want {
+                        Want::Land => Style {
+                            light,
+                            ..pictured(profile.verge, style)
+                        },
+                        // The road's and its edge's faces are the band's kind of face with its
+                        // switches, in the row's picture laid as the row lays it (its turn, its
+                        // second picture): a row's own kind may be one drawn by other rules.
+                        _ => {
+                            let base = match band {
+                                Band::Road => profile.road,
+                                Band::EdgeLeft => profile.edge[0],
+                                _ => profile.edge[1],
+                            };
+                            Style {
+                                light,
+                                kind: (base.kind & !TURN_BITS) | (style.kind & TURN_BITS),
+                                switches: base.switches,
+                                ..style
+                            }
+                        }
+                    })
+            };
+            let stripped = own(dominant);
             let (style, ground, source) = match band {
-                Band::Road => (dominant.road, true, Some(dominant)),
+                _ if stripped.is_some() => (stripped.unwrap_or(dominant.road), true, None),
+                Band::Road => (road_picture(dominant, r), true, Some(dominant)),
                 Band::Verge => (dominant.verge, true, Some(dominant)),
                 Band::EdgeLeft => (dominant.edge[0], true, None),
                 Band::EdgeRight => (dominant.edge[1], true, None),
                 Band::Gap | Band::Floor => continue,
+                // A wall copied from the stage's rows: each face in the picture of the stage's
+                // face at its place in the stack (the wall, then the one behind it).
+                Band::Wall | Band::Back
+                    if !terrain
+                        .walls(r, grid_sections[r][outer].left > 0.0)
+                        .is_empty() =>
+                {
+                    let stacks = terrain.walls(r, grid_sections[r][outer].left > 0.0);
+                    let tier = stacks
+                        .get(usize::from(band == Band::Back))
+                        .and_then(|stack| stack.tiers.get(grid_sections[r][outer].row));
+                    match tier {
+                        Some(tier) => (tier.style, false, None),
+                        None => continue,
+                    }
+                }
                 Band::Wall | Band::Back => match grid_sections[r][outer].fence {
                     Some(fence) => (fence, false, None),
                     // The backdrop of a dense layer is laid in the layer's rows as the stage has them:
@@ -2167,13 +2566,20 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                 (None, false)
             } else if let Some(share) = mid {
                 let (from, to) = (spec.from_profile, spec.to_profile);
-                let light =
-                    |profile: &Profile| profile.styles()[bands].map_or(plain.light, |s| s.light);
-                let eased = light_between(light(from), light(to), share);
+                let picture = |profile: &Profile| {
+                    own(profile).unwrap_or_else(|| {
+                        if band == Band::Road {
+                            road_picture(profile, r)
+                        } else {
+                            profile.styles()[bands].copied().unwrap_or(plain)
+                        }
+                    })
+                };
+                let eased = light_between(picture(from).light, picture(to).light, share);
                 let rung = |profile: &Profile| Style {
                     switches: plain.switches,
                     light: eased,
-                    ..profile.styles()[bands].copied().unwrap_or(plain)
+                    ..picture(profile)
                 };
                 let on = [r, r + 1].map(|row| middle_share(row as f64 * row_length, total));
                 let own_after = (on[0] + on[1]) / 2.0 >= 0.5;
@@ -2181,6 +2587,9 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                     Some(mix_between((rung(from), rung(to)), on, own_after)),
                     true,
                 )
+            } else if stripped.is_some() {
+                // The strip's rows are the stage's own to the join: nothing fades at the ends.
+                (None, false)
             } else {
                 let found = spec.ends.iter().flatten().find_map(|end| {
                     let share = end.share_at(row_middle, total)?;
@@ -2223,30 +2632,34 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                 Band::EdgeRight => Some(1),
                 _ => None,
             };
-            let cycle_pick = cycle_side.or(edge_side).and_then(|side| {
-                let draw = unit(&[seed, CYCLE_DRAW, r as u64, side as u64]);
-                spec.ends.iter().flatten().find_map(|end| {
-                    let cycle = if edge_side.is_some() {
-                        &end.edge_cycle[side]
-                    } else {
-                        &end.cycle[side]
-                    };
-                    let picture = end.cycle_style(cycle, row_middle, total, row_length, draw)?;
-                    let share = end.share(row_middle, total)?.clamp(0.0, 1.0);
-                    let light = f64::from(picture.light)
-                        + (f64::from(style.light) - f64::from(picture.light)) * share;
-                    Some(Style {
-                        light: light.round().clamp(0.0, 255.0) as u8,
-                        ..picture
+            let cycle_pick = cycle_side
+                .or(edge_side)
+                .filter(|_| stripped.is_none())
+                .and_then(|side| {
+                    let draw = unit(&[seed, CYCLE_DRAW, r as u64, side as u64]);
+                    spec.ends.iter().flatten().find_map(|end| {
+                        let cycle = if edge_side.is_some() {
+                            &end.edge_cycle[side]
+                        } else {
+                            &end.cycle[side]
+                        };
+                        let picture =
+                            end.cycle_style(cycle, row_middle, total, row_length, draw)?;
+                        let share = end.share(row_middle, total)?.clamp(0.0, 1.0);
+                        let light = f64::from(picture.light)
+                            + (f64::from(style.light) - f64::from(picture.light)) * share;
+                        Some(Style {
+                            light: light.round().clamp(0.0, 255.0) as u8,
+                            ..picture
+                        })
                     })
-                })
-            });
+                });
             // Beyond the end's fade the stage nearer (up to the road's middle) lays its edge strip's
             // pictures along the road in the cycle it has at the join, row after row from it. (The
             // land beside has its own band of pictures on the stage, at other places across and on
             // another slope: only the strip, whose place is the road's edge, is carried on.)
             let cycle_pick = cycle_pick.or_else(|| {
-                let side = edge_side?;
+                let side = edge_side.filter(|_| stripped.is_none())?;
                 let cycle = &dominant.edge_cycle[side];
                 let metres = if t < 0.5 {
                     row_middle
@@ -2283,6 +2696,10 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
             let room = mix.as_ref().is_none_or(|m| m.over.is_none());
             let alternate = source.filter(|_| unchanged && room).and_then(|profile| {
                 if band == Band::Road {
+                    // A road laid in pictures in turn has each row's already.
+                    if !profile.road_cycle.is_empty() {
+                        return None;
+                    }
                     let draw = unit(&[seed, ALTERNATE, r as u64, outer as u64, b as u64]);
                     return pick_alternate(profile.alternates.road.as_slice(), draw)
                         .map(|a| (profile, *a, None));
@@ -2384,16 +2801,86 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                     quad = clip_quad(image, &grid, r, [low, high], (from, to));
                 }
             }
+            // A wall made by the measured rules that would begin as an upright slab (at the
+            // road's middle beside a copied one, at a join where the stage has none) rises out
+            // of the ground from there: its faces whole, lowered by as much as it stands sunk at
+            // each of the row's lines, and not laid while their tops are under the land.
+            if wall
+                && let left = grid_sections[r][outer].left > 0.0
+                && terrain.walls(r, left).is_empty()
+                && let Some((foot, top)) = stack_span(&grid_sections[r], left, band)
+            {
+                let tall = grid_sections[r][top].up - grid_sections[r][foot].up;
+                let lines = [(r, &grid[r]), (r + 1, after)];
+                let deep = lines.map(|(line, _)| {
+                    let along = line as f64 * row_length;
+                    terrain.measured_depth(r, along, left, band == Band::Back, tall)
+                });
+                if deep.iter().any(|d| *d > 0.0) {
+                    let height = |id: usize| f64::from(image.points[id][1]) / f64::from(UNIT);
+                    let seen = (0..2).any(|e| {
+                        height(quad[e][1]) - deep[e] > height(lines[e].1[foot]) + WALL_LEAST
+                    });
+                    if !seen {
+                        continue;
+                    }
+                    quad = std::array::from_fn(|e| {
+                        quad[e].map(|id| {
+                            let mut p = image.points[id];
+                            p[1] -= (deep[e] * f64::from(UNIT)).round() as i32;
+                            image.points.push(p);
+                            image.points.len() - 1
+                        })
+                    });
+                }
+            }
             // A wall is one face, seen from the road's side (the stages' have no back).
-            let lit = match (
-                band,
+            let corners = [
                 lights[r][b],
                 lights[r][b + 1],
                 lights[r + 1][b],
                 lights[r + 1][b + 1],
-            ) {
-                (Band::Verge, Some(a), Some(c), Some(d), Some(e)) => {
+            ];
+            // The road's edge strip is lit across as the stages light theirs (bright where it
+            // meets the road, in shade at the trees' feet): the usual lights of its two sides
+            // about the strip's own, the one stage's easing into the other's over the middle,
+            // the far side's reached at the foot of the side's wall.
+            let slope = match band {
+                Band::EdgeLeft | Band::EdgeRight => {
+                    let side = usize::from(band == Band::EdgeRight);
+                    let of = |p: &Profile| edge_slope(p, side).unwrap_or([0.0; 2]);
+                    let slope = match mid {
+                        Some(share) => {
+                            let (from, to) = (of(spec.from_profile), of(spec.to_profile));
+                            [0, 1].map(|k| lerp(from[k], to[k], share))
+                        }
+                        None => of(dominant),
+                    };
+                    slope.iter().any(|s| s.abs() >= 1.0).then_some(slope)
+                }
+                _ => None,
+            };
+            let lit = match (band, corners) {
+                _ if let Some([near, far]) = slope => {
+                    let lines = [&grid_sections[r], &grid_sections[r + 1]];
+                    Lit::Vertices(lines.map(|section| {
+                        [b, b + 1].map(|k| {
+                            let share = towards_wall(section, section[k].left);
+                            let light = f64::from(style.light) + lerp(near, far, share);
+                            light.round().clamp(0.0, 255.0) as u8
+                        })
+                    }))
+                }
+                (Band::Verge, [Some(a), Some(c), Some(d), Some(e)]) => {
                     Lit::Vertices([[a, c], [d, e]])
+                }
+                // A face of the verge with a corner that has no light of its own (its stations
+                // have met) takes the mean of those that have: the style's flat light is not the
+                // land's where the land is lit by its shape.
+                (Band::Verge, _) if corners.iter().any(Option::is_some) => {
+                    let known: Vec<u32> = corners.iter().flatten().map(|&l| u32::from(l)).collect();
+                    let mean = (known.iter().sum::<u32>() / known.len() as u32) as u8;
+                    Lit::Vertices([[mean; 2]; 2])
                 }
                 _ => Lit::Flat,
             };
@@ -2414,6 +2901,17 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                     set_second_opacity(
                         &mut made,
                         std::array::from_fn(|k| opacity[pattern_place(style.pattern, k).0]),
+                    );
+                }
+                if let Some(shares) = mix.as_ref().and_then(|m| m.own_second) {
+                    // The style's own second picture, in the share of it the face's rows have.
+                    let own: [u8; 4] = std::array::from_fn(|k| made[0x22 + k]);
+                    set_second_opacity(
+                        &mut made,
+                        std::array::from_fn(|k| {
+                            let share = shares[pattern_place(style.pattern, k).0];
+                            (f64::from(own[k]) * share).round() as u8
+                        }),
                     );
                 }
                 made
@@ -2462,6 +2960,25 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                 centre_faces.push(image.faces.len() - 1);
             }
         }
+    }
+    lay_caps(
+        image,
+        &terrain,
+        spec,
+        (&grid, &grid_sections),
+        (&next, &risen),
+        row_length,
+    );
+    for sunk in terrain.handed_over(row_length).iter().chain(&risen) {
+        lay_sunk_walls(
+            image,
+            &terrain,
+            spec,
+            (&grid_sections, &grid_places),
+            row_length,
+            &height_at,
+            sunk,
+        );
     }
     // The joins file's runs of wall or fence, laid over what the rules made.
     for run in &spec.runs {
@@ -2580,6 +3097,436 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
         far_land,
         stage_walls,
     })
+}
+
+/// How many metres of the land before a wall's foot tell the picture the land behind the wall
+/// begins in.
+const LAND_SEAM: f64 = 1.0;
+
+/// A row line as the faces of the row before it have it where that differs from the line's own
+/// (`Seen`): its stations and their points.
+type RowAs = (Vec<Station>, Vec<usize>);
+
+/// The most a copied wall's top and the top of the wall behind it may differ in height, in
+/// metres, for the cap between them to be laid (`lay_caps`): the stages' caps lie about flat.
+const CAP_STEP: f64 = 2.0;
+
+/// The caps of the copied walls: where the stage has a face lying from its wall's top to the
+/// top of the wall behind it (a hedge's top between its two sides, `Stack::cap`), the road's
+/// copy has it too, row by row, from the one top to the other. Without it a hedge seen from
+/// above is two thin lines with the land between them. None where the stage's own wall still
+/// stands (the first metres at a join) or the two tops are not about level.
+fn lay_caps(
+    image: &mut CourseImage,
+    terrain: &Terrain,
+    spec: &RoadSpec,
+    (grid, sections): (&[Vec<usize>], &[Vec<Station>]),
+    (next, risen): (&[Option<RowAs>], &[Sunk]),
+    row_length: f64,
+) {
+    let rows = rows_of(terrain.total);
+    for r in 0..rows {
+        for left in [true, false] {
+            if risen.iter().any(|s| s.left == left && s.rows.contains(&r)) {
+                continue;
+            }
+            let Some(cap) = (match terrain.walls(r, left) {
+                [wall, _behind, ..] => wall.cap,
+                _ => None,
+            }) else {
+                continue;
+            };
+            let middle = (r as f64 + 0.5) * row_length;
+            let whole = [false, true].into_iter().all(|back| {
+                !spec.fixes.dropped(terrain.total, middle, left, back)
+                    && row_clip(r, row_length, terrain.total, terrain.kept(left, back))
+                        == Some((0.0, 1.0))
+            });
+            if !whole {
+                continue;
+            }
+            // The stations at the top of the wall and of the one behind it.
+            let tops = |line: &[Station]| {
+                [Band::Wall, Band::Back].map(|band| {
+                    (0..line.len())
+                        .filter(|&k| line[k].inward == band && (line[k].left > 0.0) == left)
+                        .max_by(|&a, &b| line[a].up.total_cmp(&line[b].up))
+                })
+            };
+            let (after, after_points) = match &next[r] {
+                Some((stations, points)) => (stations.as_slice(), points.as_slice()),
+                None => (sections[r + 1].as_slice(), grid[r + 1].as_slice()),
+            };
+            let ([Some(a), Some(b)], [Some(c), Some(d)]) = (tops(&sections[r]), tops(after)) else {
+                continue;
+            };
+            if (sections[r][a].up - sections[r][b].up).abs() > CAP_STEP
+                || (after[c].up - after[d].up).abs() > CAP_STEP
+            {
+                continue;
+            }
+            // Across the road towards the left: the left side's wall, then the one behind it.
+            let quad = if left {
+                [[grid[r][a], grid[r][b]], [after_points[c], after_points[d]]]
+            } else {
+                [[grid[r][b], grid[r][a]], [after_points[d], after_points[c]]]
+            };
+            image.faces.push(face(&cap, false, quad, Lit::Kept));
+        }
+    }
+}
+
+/// How many metres along the road a wall takes to sink one metre into the ground where it is
+/// handed over or begins at a join (`lay_sunk_walls`).
+const SINK_RUN: f64 = 3.0;
+/// The most metres a wall takes to sink: a taller wall sinks faster.
+const SINK_MOST: f64 = 48.0;
+/// How far behind the other stage's wall a handed-over wall stands, in metres (closer than a
+/// second wall stands behind its first, `BACK_MEET`).
+const HAND_OVER_BEHIND: f64 = 0.3;
+/// A copied wall rises out of the ground at a join where it is this many metres taller than
+/// the stage's own wall of its kind there: a lower step is not seen as one.
+const RISE_STEP: f64 = 1.0;
+
+/// A stretch of a side's copied walls that stands sunk into the ground (`lay_sunk_walls`).
+#[derive(Clone, Debug)]
+struct Sunk {
+    left: bool,
+    /// Whether the walls are the first stage's.
+    first: bool,
+    /// The rows of the stretch.
+    rows: std::ops::Range<usize>,
+    /// The row line the walls leave the side's own wall's line at (`behind`).
+    line: usize,
+    /// The metres along the road the walls sink away from (or rise towards), and how deep the
+    /// side's wall and the one behind it stand there.
+    from: f64,
+    deep: [f64; 2],
+    /// The metres along the road in which they sink one metre going away from the line
+    /// (negative: they rise from that depth).
+    run: f64,
+    /// How far behind the side's wall they stand once a row from the line.
+    behind: f64,
+}
+
+impl Sunk {
+    /// How many metres under the land the feet of wall `k` (the side's, the one behind it) are
+    /// `along` metres along the road.
+    fn at(&self, along: f64, k: usize) -> f64 {
+        (self.deep[k] + (along - self.from).abs() / self.run).max(0.0)
+    }
+}
+
+impl Terrain<'_> {
+    /// The walls handed over where the road's walls change from the first stage's copies to
+    /// the second's (the road's middle): each stage's walls go on past the change, right
+    /// behind the other's, and sink into the ground along the way, the first stage's after the
+    /// change and the second's before it (rising towards it), so no wall ends as a cut slab:
+    /// the taller of the two is seen over the other and comes down behind it.
+    fn handed_over(&self, row_length: f64) -> Vec<Sunk> {
+        let rows = rows_of(self.total);
+        let change = (0..=rows).find(|&r| !self.is_first(r)).unwrap_or(rows);
+        let reach = (SINK_MOST / row_length).ceil() as usize;
+        let mut out = Vec::new();
+        for (left, first) in [(true, true), (true, false), (false, true), (false, false)] {
+            let handed = if first {
+                change..(change + reach).min(rows)
+            } else {
+                change.saturating_sub(reach)..change
+            };
+            let tallest = (handed.clone())
+                .flat_map(|r| self.walls_of(first, r, left).iter().map(Stack::height))
+                .fold(0.0, f64::max);
+            if tallest >= WALL_LEAST {
+                out.push(Sunk {
+                    left,
+                    first,
+                    rows: handed,
+                    line: change,
+                    from: change as f64 * row_length,
+                    deep: [0.0; 2],
+                    run: SINK_RUN.min(SINK_MOST / tallest),
+                    behind: HAND_OVER_BEHIND,
+                });
+            }
+        }
+        out
+    }
+
+    /// How deep a wall made by the measured rules stands sunk `along` metres along the road,
+    /// in built row `row` on a side, where it is `tall` (`back`: the wall behind a fence). Such
+    /// a wall would begin as an upright slab in two places, and rises out of the ground there
+    /// as a copied wall does at a join (a metre in `SINK_RUN`, in `SINK_MOST` metres at most):
+    /// at the road's middle, where the other half's walls are copied from its stage's rows
+    /// (the two kinds do not ease into each other), and at a join where the stage has no such
+    /// wall beside the last of its road for it to go on from, if it is taller than a fence.
+    fn measured_depth(&self, row: usize, along: f64, left: bool, back: bool, tall: f64) -> f64 {
+        if tall < WALL_LEAST {
+            return 0.0;
+        }
+        let first = self.is_first(row);
+        let run = SINK_RUN.min(SINK_MOST / tall);
+        let rising_from = |begins: f64| (tall - (along - begins).abs() / run).max(0.0);
+        let from_middle = if self.walls_of(!first, row, left).is_empty() {
+            0.0
+        } else {
+            let rows = rows_of(self.total);
+            let change = (0..=rows).find(|&r| !self.is_first(r)).unwrap_or(rows);
+            rising_from(change as f64 * self.total / rows as f64)
+        };
+        let end = if first { self.from } else { self.to };
+        let side = &end.meeting.sides[usize::from(!left)];
+        let own = if back { side.far } else { side.wall };
+        let from_join = if tall <= FENCE_HEIGHT || own.is_some_and(|b| b.short <= WALL_MEETS) {
+            0.0
+        } else {
+            let kept = self.kept(left, back)[usize::from(!first)];
+            rising_from(if first { kept } else { self.total - kept })
+        };
+        from_middle.max(from_join)
+    }
+
+    /// The copied walls that rise out of the ground at the road's ends. A stage's rows are
+    /// copied from where its road is usual, and its own wall where it ends may be lower than
+    /// they are, or absent: a copy that began at its full height there would stand over the
+    /// stage's as an upright slab with the sky beside it. Each copied wall taller than a fence
+    /// begins as tall as the stage's own wall of its kind at the join (its tall wall, or the
+    /// one behind its fence, that stands beside the last of the stage's road; none: from the
+    /// ground) and comes up along the road; a fence
+    /// begins upright, as the stages' do. The road's own faces of those rows are not laid.
+    fn risen(&self, row_length: f64) -> Vec<Sunk> {
+        let rows = rows_of(self.total);
+        let reach = (SINK_MOST / row_length).ceil() as usize;
+        let mut out = Vec::new();
+        for (left, first) in [(true, true), (true, false), (false, true), (false, false)] {
+            let (end, kept) = if first {
+                (self.from, self.kept(left, false)[0])
+            } else {
+                (self.to, self.kept(left, false)[1])
+            };
+            // The rows that may rise: from the one the stage's own wall ends in.
+            let beyond = (kept / row_length).floor() as usize;
+            let (line, from, risen) = if first {
+                (beyond, kept, beyond..(beyond + reach).min(rows / 2))
+            } else {
+                let line = rows.saturating_sub(beyond);
+                let risen = line.saturating_sub(reach).max(rows / 2 + 1)..line;
+                (line, self.total - kept, risen)
+            };
+            let Some(nearest) = (if first {
+                risen.clone().next()
+            } else {
+                risen.clone().next_back()
+            }) else {
+                continue;
+            };
+            // The stage's own tall wall at the join: its barrier, or the wall behind its fence.
+            let side = &end.meeting.sides[usize::from(!left)];
+            let own = [side.wall, side.far]
+                .into_iter()
+                .flatten()
+                .filter(|b| b.short <= WALL_MEETS)
+                .map(|b| b.height)
+                .find(|h| *h > FENCE_HEIGHT)
+                .unwrap_or(0.0);
+            let mut deep = [0.0; 2];
+            for (k, stack) in self.walls(nearest, left).iter().enumerate().take(2) {
+                let over = stack.height() - own;
+                if stack.height() > FENCE_HEIGHT && over > RISE_STEP {
+                    deep[k] = over;
+                }
+            }
+            let deepest = deep[0].max(deep[1]);
+            if deepest <= 0.0 {
+                continue;
+            }
+            let run = SINK_RUN.min(SINK_MOST / deepest);
+            let long = (deepest * run / row_length).ceil() as usize + 1;
+            let risen = if first {
+                risen.start..(risen.start + long).min(risen.end)
+            } else {
+                risen.end.saturating_sub(long).max(risen.start)..risen.end
+            };
+            out.push(Sunk {
+                left,
+                first,
+                rows: risen,
+                line,
+                from,
+                deep,
+                run: -run,
+                behind: 0.0,
+            });
+        }
+        out
+    }
+}
+
+/// The stations of a side's wall (`Band::Wall`) or of the one behind it (`Band::Back`) in a
+/// row line's section: the one at its foot and the one at its top. None where the side has no
+/// such wall.
+fn stack_span(section: &[Station], left: bool, band: Band) -> Option<(usize, usize)> {
+    let side = (0..section.len()).filter(|&k| (section[k].left > 0.0) == left);
+    let outward: Vec<usize> = if left {
+        side.collect()
+    } else {
+        side.rev().collect()
+    };
+    let first = outward.iter().position(|&k| section[k].inward == band)?;
+    let top = outward.iter().rposition(|&k| section[k].inward == band)?;
+    Some((outward[first.checked_sub(1)?], outward[top]))
+}
+
+/// A stage's own wall goes on into the road's where it stands beside the last of the stage's
+/// road: its nearest face there begins no more than this many metres inwards of the stage's end.
+const WALL_MEETS: f64 = 4.0;
+
+/// How high above the road the land of a row line lies `left` metres left of the route: between
+/// its stations on the ground (not the walls' tops), the nearest one's beyond them.
+fn land_up(section: &[Station], left: f64) -> f64 {
+    let mut ground: Vec<(f64, f64)> = (section.iter())
+        .filter(|s| !matches!(s.inward, Band::Wall | Band::Back))
+        .map(|s| (s.left, s.up))
+        .collect();
+    ground.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let Some(after) = ground.iter().position(|g| g.0 >= left) else {
+        return ground.last().map_or(0.0, |g| g.1);
+    };
+    if after == 0 {
+        return ground[0].1;
+    }
+    let (a, b) = (ground[after - 1], ground[after]);
+    let share = if b.0 > a.0 {
+        (left - a.0) / (b.0 - a.0)
+    } else {
+        0.0
+    };
+    a.1 + (b.1 - a.1) * share
+}
+
+/// Lays the copied walls of `sunk`'s rows sunk into the ground: a wall's faces stay whole and
+/// upright, their tops and feet sloping down together (a picture is neither cut nor squeezed, a
+/// line of trees seems to stand on falling ground) until the top is under the land.
+fn lay_sunk_walls(
+    image: &mut CourseImage,
+    terrain: &Terrain,
+    spec: &RoadSpec,
+    (sections, places): (&[Vec<Station>], &[(CentrePoint, Widths)]),
+    row_length: f64,
+    height_at: &dyn Fn(f64) -> f64,
+    sunk: &Sunk,
+) {
+    let left = sunk.left;
+    let sign = if left { 1.0 } else { -1.0 };
+    // The stations at the feet of the wall and of the one behind it, on this side.
+    let feet = |line: usize| -> [Option<usize>; 2] {
+        let side = (0..sections[line].len()).filter(|&k| (sections[line][k].left > 0.0) == left);
+        let outward: Vec<usize> = if left {
+            side.collect()
+        } else {
+            side.rev().collect()
+        };
+        [Band::Wall, Band::Back].map(|band| {
+            let at = (outward.iter()).position(|&k| sections[line][k].inward == band)?;
+            Some(outward[at.checked_sub(1)?])
+        })
+    };
+    // Where a foot stands at a row line: metres left of the route and above the road. Where the
+    // side has no wall of its own at the line (the other stage has none), the foot keeps the
+    // place across the road of the nearest line towards the walls' own that has one, on the land
+    // as it lies there.
+    let stands = |line: usize, k: usize| -> Option<(f64, f64)> {
+        if let Some(at) = feet(line)[k] {
+            return Some((sections[line][at].left, sections[line][at].up));
+        }
+        // (The walls' own rows lie before the line for the first stage's walls handed over and
+        // the second's risen, after it for the others.)
+        let before = sunk.first == (sunk.run > 0.0);
+        let mut near = line;
+        let at = loop {
+            if let Some(at) = feet(near)[k] {
+                break at;
+            }
+            near = if before {
+                near.checked_sub(1)?
+            } else {
+                Some(near + 1).filter(|&n| n < sections.len())?
+            };
+        };
+        let kept = sections[near][at].left;
+        Some((kept, land_up(&sections[line], kept)))
+    };
+    let stacks_at = |r: usize| terrain.walls_of(sunk.first, r, left);
+    for r in sunk.rows.clone() {
+        let (stacks, after) = (stacks_at(r), stacks_at(r + 1));
+        let goes_on =
+            stacks.len() == after.len() && stacks.iter().zip(after).all(|(a, b)| a.goes_on_as(b));
+        let centre = places[r].0;
+        let toward = (centre.x * f64::from(UNIT), centre.z * f64::from(UNIT));
+        for (k, stack) in stacks.iter().enumerate().take(2) {
+            let middle = (r as f64 + 0.5) * row_length;
+            if spec.fixes.dropped(terrain.total, middle, left, k == 1) {
+                continue;
+            }
+            // Where the stage's own wall still stands the copy begins after it.
+            let Some(clip) = row_clip(r, row_length, terrain.total, terrain.kept(left, k == 1))
+            else {
+                continue;
+            };
+            let ends = [(r, stack), (r + 1, if goes_on { &after[k] } else { stack })];
+            let (Some(from), Some(to)) = (stands(r, k), stands(r + 1, k)) else {
+                continue;
+            };
+            let foot = [from, to];
+            // A point of the wall at one of the row's two lines, `over` metres above its foot
+            // (not sunk), and the metres along the road there.
+            let at_line = |e: usize, over: f64| -> ([f64; 3], f64) {
+                let line = ends[e].0;
+                let (c, _) = places[line];
+                let (across, up) = foot[e];
+                // It leaves the side's own wall's line over its first row.
+                let behind = sunk.behind * (line.abs_diff(sunk.line) as f64).min(1.0);
+                let out = across + sign * behind;
+                let (nx, nz) = (-maths::sin(c.heading), maths::cos(c.heading));
+                (
+                    [
+                        c.x + nx * out,
+                        height_at(c.along) + up + over,
+                        c.z + nz * out,
+                    ],
+                    c.along,
+                )
+            };
+            // The same at an end of the part of the row that is laid, sunk as deep as the wall
+            // stands there.
+            let corner = |e: usize, over: [f64; 2]| -> ([f64; 3], f64) {
+                let share = [clip.0, clip.1][e];
+                let ((a, a_along), (b, b_along)) = (at_line(0, over[0]), at_line(1, over[1]));
+                let deep = sunk.at(lerp(a_along, b_along, share), k);
+                let mut p: [f64; 3] = std::array::from_fn(|i| lerp(a[i], b[i], share));
+                p[1] -= deep;
+                (p, lerp(over[0], over[1], share) - deep)
+            };
+            let mut lows = [0.0; 2];
+            for (t, tier) in stack.tiers.iter().enumerate() {
+                let tops: [f64; 2] = std::array::from_fn(|e| lows[e] + ends[e].1.tiers[t].height);
+                let seen = (0..2).any(|e| corner(e, tops).1 > WALL_LEAST);
+                let stands = (0..2).all(|e| tops[e] - lows[e] >= WALL_LEAST);
+                if seen && stands {
+                    let quad: [[usize; 2]; 2] = std::array::from_fn(|e| {
+                        [lows, tops].map(|over| {
+                            let (p, _) = corner(e, over);
+                            (image.points).push(p.map(|v| (v * f64::from(UNIT)).round() as i32));
+                            image.points.len() - 1
+                        })
+                    });
+                    let made = face_toward(image, &tier.style, quad, toward);
+                    image.faces.push(made);
+                }
+                lows = tops;
+            }
+        }
+    }
 }
 
 /// Lays one run of the joins file as faces one row long at most: a wall or fence standing on the
@@ -2756,7 +3703,8 @@ fn land_lights(
                     }
                     let curvature = height(r, s) - around.iter().sum::<f64>() / around.len() as f64;
                     let at = unit(&[terrain.seed, LIGHT, r as u64, s as u64]);
-                    let own = drawn_light(terrain, curvature, at, later);
+                    let own = drawn_light(terrain, curvature, at, later)
+                        .map(|own| beside_road(terrain, stations, s, later, own));
                     eased_light(terrain, stations, s, r as f64 * row_length, own)
                 })
                 .collect()
@@ -2813,6 +3761,87 @@ fn drawn_light(terrain: &Terrain, curvature: f64, unit: f64, later: f64) -> Opti
     )
 }
 
+/// The light `own` drawn for the land's vertex at station `s`, eased from the light of the
+/// road's edge strip beside it: the stages light their land beside the road as they light the
+/// road's edge, and darken or brighten it away from the road (a forest's floor lies in shade
+/// and the snow at its road's side does not), while the measure of a stage's land is of all of
+/// it. The land has the edge strip's light where it meets the strip and its own from
+/// `EDGE_LIGHT_REACH` metres on.
+fn beside_road(terrain: &Terrain, stations: &[Station], s: usize, later: f64, own: u8) -> u8 {
+    let left = stations[s].left;
+    let (band, side) = if left > 0.0 {
+        (Band::EdgeLeft, 0)
+    } else {
+        (Band::EdgeRight, 1)
+    };
+    let Some(edge) = (stations.iter())
+        .find(|o| o.inward == band)
+        .map(|o| o.left.abs())
+    else {
+        return own;
+    };
+    // (The strip's light as far towards the side's wall as the station lies.)
+    let towards = towards_wall(stations, left);
+    let there = |p: &Profile| {
+        let slope = edge_slope(p, side).map_or(0.0, |[near, far]| lerp(near, far, towards));
+        (f64::from(p.edge[side].light) + slope).clamp(0.0, 255.0)
+    };
+    let strip = lerp(there(terrain.from), there(terrain.to), later);
+    let share = smooth(((left.abs() - edge) / EDGE_LIGHT_REACH).clamp(0.0, 1.0));
+    lerp(strip, f64::from(own), share).round().clamp(0.0, 255.0) as u8
+}
+
+/// How the light of a stage's road's edge strip on a side (0: the left) differs across it from
+/// the strip's own: at its side by the road and at its far side, about the mean of the two.
+/// None where the stage gave no rows.
+fn edge_slope(profile: &Profile, side: usize) -> Option<[f64; 2]> {
+    let place = (profile.road_half + profile.edge_half) / 2.0;
+    let lights = (profile.strip).usual_lights(if side == 0 { place } else { -place })?;
+    let [right, left] = lights.map(f64::from);
+    let mean = (right + left) / 2.0;
+    let (near, far) = if side == 0 {
+        (right, left)
+    } else {
+        (left, right)
+    };
+    Some([near - mean, far - mean])
+}
+
+/// How far from the road's side towards the foot of its side's wall a place `left` metres left
+/// of the route lies in a row line's section (0 at the road, 1 at the wall's foot): the stages
+/// light the ground between the two from the road's light down to the shade at the trees'
+/// feet, however wide it is. A side with no wall has the far light from the edge strip's far
+/// side on.
+fn towards_wall(section: &[Station], left: f64) -> f64 {
+    let is_left = left > 0.0;
+    let band = if is_left {
+        Band::EdgeLeft
+    } else {
+        Band::EdgeRight
+    };
+    let Some(strip) = (section.iter())
+        .find(|o| o.inward == band)
+        .map(|o| o.left.abs())
+    else {
+        return 1.0;
+    };
+    let road = (section.iter())
+        .filter(|o| (o.left > 0.0) == is_left && o.inward == Band::Road)
+        .map(|o| o.left.abs())
+        .fold(0.0, f64::max)
+        .min(strip);
+    let foot = stack_span(section, is_left, Band::Wall)
+        .map_or(strip, |(foot, _)| section[foot].left.abs())
+        .max(strip);
+    if foot - road < LAND_LEAST {
+        return 1.0;
+    }
+    ((left.abs() - road) / (foot - road)).clamp(0.0, 1.0)
+}
+
+/// How far from the road's edge strip the land takes its own light, in metres (`beside_road`).
+const EDGE_LIGHT_REACH: f64 = 16.0;
+
 /// The light at the foot of the wall on a side, `FOOT_DRAW` of the way through the distribution of
 /// the stages' land there (their baked shade): each stage's where it has walls on that side, the
 /// open land's where it has none, the two mixed by `later`; none for a road whose stages' land
@@ -2868,9 +3897,11 @@ fn eased_light(
 }
 
 /// The light at the stations of the floor between a wall's foot and a backdrop's (the faces of
-/// `lo` and `hi` of the rows `r` and `r + 1`): the level land's, as the stages' lit land has it
-/// (the middle of the distribution at no curvature), eased from the stage's own beside a join, so
-/// that the floor is as bright as the land it joins. None where the stages' land gave no measure.
+/// `lo` and `hi` of the rows `r` and `r + 1`): the stages' own land's at that place across where
+/// they gave their rows (`Strip::usual_light`), else the level land's, as the stages' lit land has
+/// it (the middle of the distribution at no curvature); eased from the stage's own beside a join,
+/// so that the floor is as bright as the land it joins. None where the stages' land gave no
+/// measure.
 fn floor_light(
     terrain: &Terrain,
     stations: &[Station],
@@ -2879,7 +3910,14 @@ fn floor_light(
     row_length: f64,
 ) -> Option<u8> {
     let along = r as f64 * row_length;
-    let own = drawn_light(terrain, 0.0, FLOOR_DRAW, terrain.later(along));
+    let later = terrain.later(along);
+    // Where the stages gave their rows, the floor is lit as their own land usually is at that
+    // place across (a stage that shades all its land may still light the floor behind a wall
+    // of bare trunks).
+    let left = stations[s].left;
+    let usual = |p: &Profile| p.strip.usual_light(left);
+    let own = mixed_light(usual(terrain.from), usual(terrain.to), later)
+        .or_else(|| drawn_light(terrain, 0.0, FLOOR_DRAW, later));
     eased_light(terrain, stations, s, along, own)
 }
 
@@ -3103,6 +4141,7 @@ mod tests {
                     foot: 0.0,
                     style: p.terrain,
                     kept: 0.0,
+                    short: 0.0,
                 }),
                 far: None,
             },
@@ -3235,6 +4274,7 @@ mod tests {
             foot: 0.0,
             style,
             kept: 0.0,
+            short: 0.0,
         });
         let other = shaped(8.0);
         let terrain = Terrain::new(&fenced, &other, 2000.0, 7, [None; 2], &NO_FIXES);
@@ -3297,6 +4337,7 @@ mod tests {
                 foot: 0.0,
                 style: fence,
                 kept: 0.0,
+                short: 0.0,
             });
         }
         let to = walled(31);
@@ -3361,6 +4402,7 @@ mod tests {
                 foot: 0.0,
                 style: fence,
                 kept: 0.0,
+                short: 0.0,
             });
         }
         from.wall_total = 14.0;
@@ -3400,6 +4442,7 @@ mod tests {
                 foot: 0.0,
                 style: fence,
                 kept: 0.0,
+                short: 0.0,
             });
             side.far = Some(Barrier {
                 distance: 30.0,
@@ -3407,6 +4450,7 @@ mod tests {
                 foot: 0.0,
                 style: tall,
                 kept: 0.0,
+                short: 0.0,
             });
         }
         let to = walled(32);
@@ -4019,17 +5063,18 @@ mod tests {
     }
 
     #[test]
-    fn a_made_face_is_hidden_by_no_face_under_the_car() {
+    fn a_made_face_is_hidden_by_no_face_under_the_car_and_takes_no_lamps_light() {
         let mut style = walled(31).road;
-        style.switches = 0x00FE;
+        style.switches = 0x01FE;
         let quad = [[0, 1], [2, 3]];
         let switches = |ground: bool| {
             let made = face(&style, ground, quad, Lit::Flat);
             u16::from_le_bytes([made[2], made[3]])
         };
-        // The pairs' bits (2, 8, 16, 32) are gone, the rest kept (a wall is not ground).
-        assert_eq!(switches(true), 0x0004);
-        assert_eq!(switches(false), 0x00C4);
+        // The pairs' bits (2, 8, 16, 32) and the lamps' bit (4) are gone, the rest kept (a wall
+        // is not ground).
+        assert_eq!(switches(true), 0x0100);
+        assert_eq!(switches(false), 0x01C0);
     }
 
     /// A style of the verge with the texture `texture`, in a kind that lays its picture in `order`.
@@ -4072,15 +5117,8 @@ mod tests {
     }
 
     #[test]
-    fn a_face_that_cannot_hold_two_pictures_says_why() {
+    fn a_face_whose_far_picture_has_no_texture_says_why() {
         let (before, after) = (picture(7, 0), picture(8, 0));
-        let mut own = after;
-        own.template[0x21] = 9;
-        own.template[0x22..0x26].fill(200);
-        assert_eq!(
-            mix_between((before, own), [0.2, 0.4], false).err(),
-            Some(FadeWhy::SecondInLast)
-        );
         let mut none = after;
         none.texture = 0;
         assert_eq!(
@@ -4090,7 +5128,439 @@ mod tests {
         // A second picture that is never drawn (all its opacities are 0) is no second picture.
         let mut dead = after;
         dead.template[0x21] = 9;
-        assert!(mix_between((before, dead), [0.2, 0.4], false).is_ok());
+        let mix = mix_between((before, dead), [0.2, 0.4], false).unwrap();
+        assert_eq!(mix.own_second, None);
+        assert_eq!(mix.over.unwrap().1, [51, 102]);
+    }
+
+    #[test]
+    fn a_style_with_a_second_picture_of_its_own_fades_in_legs() {
+        let blend = |texture: u8, second: u8| {
+            let mut style = picture(texture, 0);
+            style.template[0x21] = second;
+            style.template[0x22..0x26].fill(200);
+            style
+        };
+        let (before, after) = (blend(7, 17), blend(8, 18));
+        // The first leg: the first style, its second picture fading out along the rows.
+        let first = mix_between((before, after), [0.0, SECOND_LEG / 2.0], true).unwrap();
+        assert_eq!(first.style, before);
+        assert_eq!(first.over, None);
+        assert_eq!(first.own_second, Some([1.0, 0.5]));
+        // Between: the first pictures alone, one over the other, all the way over the leg.
+        let half = SECOND_LEG + (1.0 - 2.0 * SECOND_LEG) / 2.0;
+        let between = mix_between((before, after), [SECOND_LEG, half], true).unwrap();
+        assert_eq!(between.style.entries(), [8, 0]);
+        let (over, opacity, _) = between.over.unwrap();
+        assert_eq!(over.entries(), [7, 0]);
+        assert_eq!(opacity, [255, 128]);
+        assert_eq!(between.own_second, None);
+        // The last leg: the last style, its second picture fading in.
+        let last = mix_between((before, after), [1.0 - SECOND_LEG / 2.0, 1.0], true).unwrap();
+        assert_eq!(last.style, after);
+        assert_eq!(last.own_second, Some([0.5, 1.0]));
+        // The rows the legs share show the same from both sides: the first picture alone.
+        let ends = mix_between((before, after), [SECOND_LEG / 2.0, SECOND_LEG], true).unwrap();
+        assert_eq!(ends.own_second.unwrap()[1], 0.0);
+        // A style without a second picture has no leg: the fade is the whole way's.
+        let plain = mix_between((picture(7, 0), after), [0.0, 0.1], true).unwrap();
+        assert_eq!(plain.over.unwrap().1[0], 255);
+        // Two faces of one style are that style, whole.
+        let same = mix_between((before, before), [0.0, 0.1], true).unwrap();
+        assert_eq!(
+            (same.style, same.over, same.own_second),
+            (before, None, None)
+        );
+    }
+
+    #[test]
+    fn a_road_of_pictures_laid_in_turn_goes_on_in_turn_from_each_stages_own_face() {
+        let cycled = |textures: [u8; 2], at_end: usize| {
+            let mut profile = walled(31);
+            profile.road = picture(textures[0], 0);
+            profile.road_cycle = textures.map(|t| picture(t, 0)).to_vec();
+            profile.road_cycle_end = Some(at_end);
+            profile
+        };
+        // The first stage ends on its second picture, the second begins on its first.
+        let (from, to) = (cycled([70, 71], 1), cycled([80, 81], 0));
+        let (image, first) = built(&from, &to, false);
+        // The road's faces in the order they lie along it (the road runs along x).
+        let mut rows: Vec<(f64, u8)> = image.faces[first..]
+            .iter()
+            .filter(|f| is_ground_face(f) && [70, 71, 80, 81].contains(&f[1]))
+            .map(|f| (f64::from(image.corner(f, 0)[0]) / f64::from(UNIT), f[1]))
+            .collect();
+        rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let textures: Vec<u8> = rows.iter().map(|r| r.1).collect();
+        // After the first stage's second picture comes its first, and so on in turn.
+        assert_eq!(textures[..4], [70, 71, 70, 71]);
+        // Before the second stage's first picture comes its second.
+        let n = textures.len();
+        assert_eq!(textures[n - 4..], [80, 81, 80, 81]);
+    }
+
+    #[test]
+    fn a_stage_that_gives_a_strip_has_its_own_rows_laid_on_from_its_end() {
+        use super::super::strip::{Cell, Ground, Strip};
+        // Rows of a road (to 4 m each side) and land beyond it; the road's picture differs in
+        // each of the three rows.
+        let stripped = |road: [u8; 3], land: u8| {
+            let mut profile = walled(31);
+            let cell = |across, ground, texture| Cell {
+                across,
+                ground,
+                driven: true,
+                style: picture(texture, 0),
+            };
+            profile.strip = Strip::of_rows(
+                road.iter()
+                    .map(|&t| {
+                        vec![
+                            cell((4.0, 30.0), Ground::Land, land),
+                            cell((-4.0, 4.0), Ground::Road, t),
+                            cell((-30.0, -4.0), Ground::Land, land),
+                        ]
+                    })
+                    .collect(),
+            );
+            profile
+        };
+        let (from, to) = (stripped([70, 71, 72], 75), stripped([80, 81, 82], 85));
+        let (image, first) = built(&from, &to, false);
+        let roads = [70, 71, 72, 80, 81, 82];
+        let mut rows: Vec<(f64, u8)> = image.faces[first..]
+            .iter()
+            .filter(|f| is_ground_face(f) && roads.contains(&f[1]))
+            .map(|f| (f64::from(image.corner(f, 0)[0]) / f64::from(UNIT), f[1]))
+            .collect();
+        rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+        rows.dedup_by(|a, b| (a.0 - b.0).abs() < 1.0);
+        let textures: Vec<u8> = rows.iter().map(|r| r.1).collect();
+        // The first stage's rows go on from its first, the second's end on its last.
+        assert_eq!(textures[..6], [70, 71, 72, 70, 71, 72]);
+        let n = textures.len();
+        assert_eq!(textures[n - 6..], [80, 81, 82, 80, 81, 82]);
+        // Neither stage's old styles are laid on the ground, and no road picture lies beyond
+        // the road's edge.
+        let old = [from.road.texture, from.verge.texture];
+        for f in image.faces[first..].iter().filter(|f| is_ground_face(f)) {
+            let across = (0..4)
+                .map(|k| (f64::from(image.corner(f, k)[2]) / f64::from(UNIT)).abs())
+                .fold(f64::MAX, f64::min);
+            assert!(
+                !roads.contains(&f[1]) || across < 8.0,
+                "{} at {across}",
+                f[1]
+            );
+            assert!(!old.contains(&f[1]) || !(8.0..20.0).contains(&across));
+        }
+    }
+
+    #[test]
+    fn a_stage_that_gives_its_walls_has_them_copied_as_tall_as_they_stand() {
+        use super::super::strip::{Cell, Ground, Stack, Strip, Tier};
+        // Three rows of a road with land beside it and the same walls on both sides.
+        let with_walls = |stacks: Vec<Stack>| {
+            let mut profile = walled(31);
+            let cell = |across, ground, texture| Cell {
+                across,
+                ground,
+                driven: true,
+                style: picture(texture, 0),
+            };
+            let row = vec![
+                cell((4.0, 30.0), Ground::Land, 75),
+                cell((-4.0, 4.0), Ground::Road, 70),
+                cell((-30.0, -4.0), Ground::Land, 75),
+            ];
+            profile.strip =
+                Strip::of_rows(vec![row; 3]).with_walls([vec![stacks.clone(); 3], vec![stacks; 3]]);
+            profile
+        };
+        let tier = |texture: u8, height: f64| {
+            let mut style = walled(31).wall.unwrap();
+            style.texture = texture;
+            style.template[1] = texture;
+            Tier { height, style }
+        };
+        // A hedge with a cap; a low wall with a wood behind it.
+        let from = with_walls(vec![Stack {
+            distance: 7.0,
+            tiers: vec![tier(90, 2.0), tier(91, 0.5)],
+            cap: None,
+        }]);
+        let to = with_walls(vec![
+            Stack {
+                distance: 9.0,
+                tiers: vec![tier(95, 1.2)],
+                cap: None,
+            },
+            Stack {
+                distance: 15.0,
+                tiers: vec![tier(96, 8.0)],
+                cap: None,
+            },
+        ]);
+        let (image, first) = built(&from, &to, false);
+        // How much a face rises at each of its two ends: its corners pair up by their place.
+        let rises = |f: &[u8; FACE]| -> Vec<f64> {
+            let c: Vec<[f64; 3]> = (0..4)
+                .map(|k| image.corner(f, k).map(|v| f64::from(v) / f64::from(UNIT)))
+                .collect();
+            let apart = |a: usize, b: usize| maths::hypot(c[a][0] - c[b][0], c[a][2] - c[b][2]);
+            let mate = (1..4)
+                .min_by(|&a, &b| apart(0, a).total_cmp(&apart(0, b)))
+                .unwrap();
+            let rest: Vec<usize> = (1..4).filter(|&k| k != mate).collect();
+            vec![
+                (c[0][1] - c[mate][1]).abs(),
+                (c[rest[0]][1] - c[rest[1]][1]).abs(),
+            ]
+        };
+        let made = &image.faces[first..];
+        for (texture, height) in [(90, 2.0), (91, 0.5), (95, 1.2), (96, 8.0)] {
+            let faces: Vec<&[u8; FACE]> = made.iter().filter(|f| f[1] == texture).collect();
+            assert!(faces.len() > 40, "{texture}: {}", faces.len());
+            for f in faces {
+                for rise in rises(f) {
+                    assert!((rise - height).abs() < 0.01, "{texture}: {rise}");
+                }
+            }
+        }
+        // The cap stands on every face of its hedge, and no wall is made from what was measured.
+        let count = |texture: u8| made.iter().filter(|f| f[1] == texture).count();
+        assert_eq!(count(90), count(91));
+        assert!(!made.iter().any(|f| f[1] == 31 && !is_ground_face(f)));
+    }
+
+    /// A profile whose strip has three rows of a road with land beside it (a band in
+    /// `near_land` up to 14 m, `open_land` beyond) and `stacks` on both sides.
+    fn stripped(stacks: Vec<Stack>, near_land: u8, open_land: u8) -> Profile {
+        use super::super::strip::{Cell, Ground, Strip};
+        let mut profile = walled(31);
+        let cell = |across, ground, texture| Cell {
+            across,
+            ground,
+            driven: true,
+            style: picture(texture, 0),
+        };
+        let row = vec![
+            cell((14.0, 40.0), Ground::Land, open_land),
+            cell((4.0, 14.0), Ground::Land, near_land),
+            cell((-4.0, 4.0), Ground::Road, 70),
+            cell((-14.0, -4.0), Ground::Land, near_land),
+            cell((-40.0, -14.0), Ground::Land, open_land),
+        ];
+        profile.strip =
+            Strip::of_rows(vec![row; 3]).with_walls([vec![stacks.clone(); 3], vec![stacks; 3]]);
+        profile
+    }
+
+    fn tier(texture: u8, height: f64) -> super::super::strip::Tier {
+        let mut style = walled(31).wall.unwrap();
+        style.texture = texture;
+        style.template[1] = texture;
+        super::super::strip::Tier { height, style }
+    }
+
+    /// A face's corners in metres.
+    fn corners_of(image: &CourseImage, f: &[u8; FACE]) -> Vec<[f64; 3]> {
+        (0..4)
+            .map(|k| image.corner(f, k).map(|v| f64::from(v) / f64::from(UNIT)))
+            .collect()
+    }
+
+    #[test]
+    fn at_the_middle_each_stages_wall_goes_on_behind_the_others_and_sinks_into_the_ground() {
+        // A line of trees 12 m tall; a low wall.
+        let wall = |texture, height| {
+            vec![Stack {
+                distance: 8.0,
+                tiers: vec![tier(texture, height)],
+                cap: None,
+            }]
+        };
+        let (from, to) = (
+            stripped(wall(90, 12.0), 75, 75),
+            stripped(wall(95, 1.2), 75, 75),
+        );
+        let (image, first) = built(&from, &to, false);
+        // A wall's face that sinks: as tall at both ends, its foot more than a metre lower at
+        // one end than at the other (the road's own land is nearly level along a row).
+        let sinking = |texture: u8| -> Vec<Vec<[f64; 3]>> {
+            image.faces[first..]
+                .iter()
+                .filter(|f| f[1] == texture)
+                .map(|f| corners_of(&image, f))
+                .filter(|c| {
+                    let mut heights: Vec<f64> = c.iter().map(|p| p[1]).collect();
+                    heights.sort_by(f64::total_cmp);
+                    heights[1] - heights[0] > 1.0
+                })
+                .collect()
+        };
+        // Where the first stage's trees stand whole, the last of them ends at the road's middle.
+        let whole = |c: &Vec<[f64; 3]>| !sinking(90).contains(c);
+        let middle = image.faces[first..]
+            .iter()
+            .filter(|f| f[1] == 90)
+            .map(|f| corners_of(&image, f))
+            .filter(whole)
+            .flat_map(|c| c.into_iter().map(|p| p[0]))
+            .fold(f64::MIN, f64::max);
+        // The trees take 36 m to sink their 12 m (a metre in three): five rows on each side of
+        // the road past its middle; the low wall is under the ground within its first row
+        // before it.
+        let (handed, risen): (Vec<_>, Vec<_>) = sinking(90)
+            .into_iter()
+            .partition(|c| c.iter().all(|p| p[0] >= middle - 0.01));
+        let low = sinking(95);
+        assert_eq!(handed.len(), 10, "{}", handed.len());
+        assert_eq!(low.len(), 2, "{}", low.len());
+        assert!(low.iter().flatten().all(|p| p[0] <= middle + 0.01));
+        for c in handed.iter().chain(&low).chain(&risen) {
+            // Whole and upright: each end as tall as the stage's face.
+            let tall = c.iter().map(|p| p[1]).fold(f64::MIN, f64::max)
+                - c.iter().map(|p| p[1]).fold(f64::MAX, f64::min);
+            assert!(tall > 1.2 + 2.0, "{tall}");
+        }
+        // At the join, where the stage has no wall of its own, the trees rise out of the ground
+        // over as many rows, and the low wall at the other end stands as it is.
+        assert_eq!(risen.len(), 10, "{}", risen.len());
+        let start = (risen.iter().flatten())
+            .min_by(|a, b| a[0].total_cmp(&b[0]))
+            .unwrap();
+        let top = (risen.iter().flatten())
+            .filter(|p| (p[0] - start[0]).abs() < 0.01)
+            .map(|p| p[1])
+            .fold(f64::MIN, f64::max);
+        // (The road runs at a height of 50 m.)
+        assert!((top - 50.0).abs() < 2.0, "{top}");
+    }
+
+    #[test]
+    fn a_measured_wall_rises_out_of_the_ground_from_the_middle_beside_a_copied_one() {
+        // The first stage gives its rows, with a low hedge; the second gives none, and its wall
+        // of 8 m is made by the measured rules.
+        let hedge = vec![Stack {
+            distance: 8.0,
+            tiers: vec![tier(90, 1.2)],
+            cap: None,
+        }];
+        let (from, to) = (stripped(hedge, 75, 75), walled(96));
+        let (image, first) = built(&from, &to, false);
+        let wall: Vec<Vec<[f64; 3]>> = image.faces[first..]
+            .iter()
+            .filter(|f| is_geometry(f) && f[1] == 96)
+            .map(|f| corners_of(&image, f))
+            .collect();
+        assert!(wall.len() > 50, "{}", wall.len());
+        // The measured wall's first faces: their tops come out of the ground (the road runs at
+        // a height of 50 m) and no face stands upright over it there.
+        let begins = wall.iter().flatten().map(|p| p[0]).fold(f64::MAX, f64::min);
+        let top_at = |from: f64, to: f64| {
+            (wall.iter().flatten())
+                .filter(|p| p[0] >= begins + from && p[0] < begins + to)
+                .map(|p| p[1])
+                .fold(f64::MIN, f64::max)
+        };
+        assert!(top_at(0.0, 1.0) < 50.0 + 3.5, "{}", top_at(0.0, 1.0));
+        // It is whole 24 m on (a metre in three), and stands on the land from there.
+        assert!(top_at(30.0, 60.0) > 50.0 + 7.0, "{}", top_at(30.0, 60.0));
+        let lowest = (wall.iter().flatten())
+            .filter(|p| p[0] >= begins + 40.0)
+            .map(|p| p[1])
+            .fold(f64::MAX, f64::min);
+        assert!(lowest > 50.0 - 1.5, "{lowest}");
+        // Each rising face is whole, as tall at both of its ends but for the top's raggedness
+        // (squeezed between the land and its top it would grow by 2.7 m a row).
+        let rising = wall
+            .iter()
+            .filter(|c| c.iter().all(|p| p[0] < begins + 24.5));
+        for c in rising {
+            let mut by_end = c.clone();
+            by_end.sort_by(|a, b| a[0].total_cmp(&b[0]));
+            let tall = |ends: &[[f64; 3]]| (ends[0][1] - ends[1][1]).abs();
+            assert!(
+                (tall(&by_end[..2]) - tall(&by_end[2..])).abs() < 1.6,
+                "{c:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_hedges_top_is_laid_from_its_one_side_to_the_other() {
+        let hedge = vec![
+            Stack {
+                distance: 7.0,
+                tiers: vec![tier(90, 2.0)],
+                cap: Some(tier(92, 0.0).style),
+            },
+            Stack {
+                distance: 9.0,
+                tiers: vec![tier(91, 2.0)],
+                cap: None,
+            },
+        ];
+        let (from, to) = (stripped(hedge.clone(), 75, 75), stripped(hedge, 75, 75));
+        let (image, first) = built(&from, &to, false);
+        let made = &image.faces[first..];
+        let tops: Vec<Vec<[f64; 3]>> = (made.iter())
+            .filter(|f| f[1] == 92)
+            .map(|f| corners_of(&image, f))
+            .collect();
+        // A top over every row of the hedge that has both of its sides (the rows at the joins,
+        // where the stage's own wall still stands, apart).
+        let sides = made.iter().filter(|f| f[1] == 91).count();
+        assert!(
+            tops.len() > 80 && tops.len() + 8 >= sides,
+            "{} {sides}",
+            tops.len()
+        );
+        for c in &tops {
+            // It lies level, two metres wide.
+            let (low, high) = c
+                .iter()
+                .fold((f64::MAX, f64::MIN), |(l, h), p| (l.min(p[1]), h.max(p[1])));
+            assert!(high - low < 0.5, "{}", high - low);
+            let wide = (c.iter().map(|p| p[2]).fold(f64::MIN, f64::max)
+                - c.iter().map(|p| p[2]).fold(f64::MAX, f64::min))
+            .abs();
+            assert!((1.5..4.5).contains(&wide), "{wide}");
+        }
+    }
+
+    #[test]
+    fn the_land_behind_a_wall_begins_in_the_lands_picture_before_it_and_fades_at_the_middle() {
+        let wall = |texture| {
+            vec![Stack {
+                distance: 7.0,
+                tiers: vec![tier(texture, 1.5)],
+                cap: None,
+            }]
+        };
+        // The first stage: a band of land (74) beside its road, open land (75) beyond; the
+        // second's land is all one picture (76).
+        let (from, to) = (stripped(wall(90), 74, 75), stripped(wall(95), 76, 76));
+        let (image, first) = built(&from, &to, true);
+        let land = |own: u8, over: u8| {
+            image.faces[first..]
+                .iter()
+                .filter(|f| is_geometry(f) && !is_ground_face(f) && f[1] == own && f[0x21] == over)
+                .count()
+        };
+        // Behind the first stage's wall the open land begins in the band's picture.
+        assert!(land(75, 74) > 40, "{}", land(75, 74));
+        // Over the middle the one open land lies over the other; the second stage's land is
+        // plain elsewhere.
+        assert!(
+            land(75, 76) > 10 && land(76, 75) > 10,
+            "{} {}",
+            land(75, 76),
+            land(76, 75)
+        );
+        assert!(land(76, 0) > 40, "{}", land(76, 0));
     }
 
     #[test]
@@ -4446,6 +5916,10 @@ mod tests {
     fn the_land_at_the_foot_of_a_wall_the_stages_have_there_is_shaded_as_theirs_is() {
         let mut p = walled(31);
         p.land.light = Some(crate::sides::LandLight::even(250));
+        // (The land beside the road's edge strip is lit as the strip is.)
+        for edge in &mut p.edge {
+            edge.light = 250;
+        }
         // The stages shade the foot of their walls on the left, and have none on the right.
         // (Most of the feet are dark, the rest bright: every foot of the road's gets the dark.)
         let feet: Vec<u8> = (0..80).map(|k| if k < 56 { 20 + k } else { 250 }).collect();
@@ -4959,6 +6433,7 @@ mod tests {
             foot: 0.0,
             style: fenced.terrain,
             kept: 0.0,
+            short: 0.0,
         });
         fenced.meeting.sides[0].far = Some(Barrier {
             distance: 30.0,
@@ -4966,6 +6441,7 @@ mod tests {
             foot: 0.0,
             style: fenced.terrain,
             kept: 0.0,
+            short: 0.0,
         });
         let terrain = Terrain::new(&fenced, &fenced, 2000.0, 7, [None; 2], &NO_FIXES);
         let place = |along: f64, band: Band| {
@@ -5132,6 +6608,7 @@ mod tests {
             foot: 0.0,
             style: fenced.terrain,
             kept: 0.0,
+            short: 0.0,
         });
         fenced.meeting.sides[0].far = Some(Barrier {
             distance: 30.0,
@@ -5139,6 +6616,7 @@ mod tests {
             foot: 0.0,
             style: fenced.terrain,
             kept: 0.0,
+            short: 0.0,
         });
         let other = shaped(8.0);
         let terrain = Terrain::new(&fenced, &other, 2000.0, 7, [None; 2], &NO_FIXES);
@@ -5191,6 +6669,7 @@ mod tests {
                 foot: 0.0,
                 style: tall,
                 kept: 20.0,
+                short: 0.0,
             });
         }
         let (image, at) = built(&p, &p, false);

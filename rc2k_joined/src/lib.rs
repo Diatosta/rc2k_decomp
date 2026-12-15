@@ -43,7 +43,7 @@ pub(crate) use rc2k_roadkit::cut::CUT_FROM;
 pub(crate) use rc2k_roadkit::maths;
 pub use rc2k_roadkit::{
     BuildError, bow_tie, camera, course, cut, foot, inspect, land, map_raster, portable, profile,
-    resample, roadside, shade, sides, stage_map, stitch, twins, wall_ends,
+    resample, roadside, shade, sides, stage_map, stitch, strip, twins, wall_ends,
 };
 
 use course::{CHAIN, CourseImage, Packed, UNIT, dword, set_dword};
@@ -797,6 +797,23 @@ pub fn build_rally(
     build_course(files, &ways, joins, model_reaches, kinds)
 }
 
+/// Where a texture kind's record holds the surface kinds of its picture's four quarters.
+const SURFACES_AT: usize = 0x20;
+
+/// The surfaces of the pictures of a stage's texture table `bank` (its preferences), from the
+/// game's records of the texture kinds.
+fn stage_surfaces(bank: &[u8], kinds: &land_pictures::KindRecords) -> strip::Surfaces {
+    strip::Surfaces::new(
+        (0..prefs::TEXTURES)
+            .map(|entry| {
+                let number = dword(bank, prefs::TEXTURES_AT + 4 * entry);
+                let record = kinds.record(number)?;
+                Some(std::array::from_fn(|k| record[SURFACES_AT + k]))
+            })
+            .collect(),
+    )
+}
+
 /// Builds a course of stages each driven its own way (`ways`, one for each of `files`; a stage
 /// that is driven backwards is turned as `build_rally` turns them all), and that may hold a stage
 /// more than once: each occurrence has files of its own, its number (`StageFiles::number`) a tag
@@ -915,16 +932,25 @@ pub fn build_course(
         .map(|(image, chain)| stage_anchors(image, chain))
         .collect();
     // The ends' own look, measured in the placed stages.
-    let starts: Vec<Profile> = images
+    // Each stage's pictures' surfaces, as the game's records give them: what tells its road from
+    // its land.
+    let surfaces: Vec<strip::Surfaces> = prefs
         .iter()
-        .zip(&chains)
-        .map(|(i, c)| profile::measure(i, c, End::Start, &furniture))
+        .map(|bank| stage_surfaces(bank, kinds))
         .collect();
-    let finishes: Vec<Profile> = images
-        .iter()
-        .zip(&chains)
-        .map(|(i, c)| profile::measure(i, c, End::Finish, &furniture))
-        .collect();
+    let measured = |end: End| -> Vec<Profile> {
+        images
+            .iter()
+            .zip(&chains)
+            .zip(&surfaces)
+            .map(|((image, chain), surfaces)| {
+                let mut profile = profile::measure(image, chain, end, &furniture);
+                profile.strip = strip::measure(image, chain, end, surfaces);
+                profile
+            })
+            .collect()
+    };
+    let (starts, finishes) = (measured(End::Start), measured(End::Finish));
     // The one course: the first stage, then each road and stage.
     let mut combined = images[0].clone();
     // Whose faces each part of the course is, for the one table of textures: a stage's faces name

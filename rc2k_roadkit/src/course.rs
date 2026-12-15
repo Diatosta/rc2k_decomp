@@ -113,6 +113,10 @@ pub const WALL_BITS: u16 = 0xC00;
 /// none of these bits is drawn whatever the car is on.
 pub const HIDE_PAIR_BITS: u16 = 0x3A;
 
+/// The switch bit that adds the stage's lamps' light to a face's corners, by the lamp bytes baked
+/// into the face for the place it stands at (the bytes a two-sided face keeps its back's light in).
+pub const LAMP_LIT_BIT: u16 = 0x04;
+
 /// A face's bytes.
 pub type FaceBytes = [u8; FACE];
 

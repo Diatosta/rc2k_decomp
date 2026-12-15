@@ -24,6 +24,7 @@ pub mod shade;
 pub mod sides;
 pub mod stage_map;
 pub mod stitch;
+pub mod strip;
 pub mod twins;
 pub mod wall_ends;
 
