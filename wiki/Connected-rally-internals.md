@@ -484,7 +484,10 @@ laid while their tops are under the land.
 A copied wall **goes on from the stage's own** where there is one to go on from (`Terrain::risen`, `WALL_GOES_ON`):
 it begins as tall as the tallest wall the stage has at the join within 8 m of its own distance from the road (the
 barrier measured there, or what stands beside the stage's last row, `Strip::end_walls`), and out of the ground
-only where none stands there; a wall the stage has far behind it is another wall and is not counted. A stage's
+only where none stands there; a wall the stage has far behind it is another wall and is not counted. At the join
+the copy stands where that wall of the stage stands and eases out to its own distance over the meeting (it eased
+from the stage's barrier, which may be another wall: a low one before a wood, and the wood's copy then began as a
+slab beside the road while the stage's wood ended cut, 15 m further out). A stage's
 own tall wall at its end that no copied wall stands for (**a wood the stage ends in, where its usual rows have a
 fence or open land**) is **carried on** (`Terrain::ended`): each wall beside the stage's last row, and each barrier
 measured at the join that ends within 48 m of the line, is laid from the join where it stands as far as the road's

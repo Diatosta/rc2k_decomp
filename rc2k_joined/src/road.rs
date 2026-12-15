@@ -1044,6 +1044,21 @@ fn stage_barrier(end: &Profile, left: bool) -> Option<Barrier> {
         .filter(|b| end.wall.is_some() || b.height <= FENCE_HEIGHT)
 }
 
+/// The walls a stage has on a side where it is joined, each with its metres from the road and
+/// its height: its barrier and the wall behind it, where they stand beside the last of the
+/// stage's road (`WALL_MEETS`), and what stands beside the stage's last row as its rows have it
+/// (a wall whose last face ends a few metres short of the line is still there to go on from).
+fn stage_walls_at_join(end: &Profile, left: bool) -> Vec<(f64, f64)> {
+    let side = &end.meeting.sides[usize::from(!left)];
+    [side.wall, side.far]
+        .into_iter()
+        .flatten()
+        .filter(|b| b.short <= WALL_MEETS)
+        .map(|b| (b.distance, b.height))
+        .chain((end.strip.end_walls(left).iter()).map(|s| (s.distance, s.height())))
+        .collect()
+}
+
 /// The width of the faces of the land a stage has between its fence and the tree wall behind it
 /// (the floor it ends in at the join): the floor's width in as many faces of at most `LAND_FACE`
 /// as it takes. None where the stage has no such floor.
@@ -1422,8 +1437,24 @@ impl<'a> Terrain<'a> {
         } else {
             LEAST_LAND + 1.0
         };
-        let wall_left =
-            lerp(local.map_or(own_wall, |w| w.distance), own_wall, shift).max(ground + least_land);
+        // (A copied wall eases from the place of the stage's wall it goes on from, where there
+        // is one: the stage's barrier may be another wall, a low one before a wood.)
+        let from_place = match copied.first() {
+            Some(stack) => (stage_walls_at_join(end, left).into_iter())
+                .filter(|(distance, height)| {
+                    (distance - stack.distance).abs() <= WALL_GOES_ON
+                        && (*height > FENCE_HEIGHT) == (stack.height() > FENCE_HEIGHT)
+                })
+                .map(|(distance, _)| distance)
+                .min_by(|a, b| {
+                    (a - stack.distance)
+                        .abs()
+                        .total_cmp(&(b - stack.distance).abs())
+                })
+                .unwrap_or(own_wall),
+            None => local.map_or(own_wall, |w| w.distance),
+        };
+        let wall_left = lerp(from_place, own_wall, shift).max(ground + least_land);
         // The joins file may stand the wall elsewhere.
         let wall_left = match self.fixes.moved_wall(self.total, along, left) {
             Some((distance, share)) => {
@@ -3417,18 +3448,10 @@ impl Terrain<'_> {
             }) else {
                 continue;
             };
-            // The stage's own tall wall at the join: its barrier, or the wall behind its fence.
-            let side = &end.meeting.sides[usize::from(!left)];
-            // (Or what stands beside the stage's last row, as its rows have it: a wall whose last
-            // face ends a few metres short of the line is still the wall the copy goes on from.)
+            // The stage's own tall walls at the join.
             // Each with its metres from the road: a copy goes on from the stage's wall only
             // where it stands about as far out; a wall far behind it is another.
-            let own: Vec<(f64, f64)> = [side.wall, side.far]
-                .into_iter()
-                .flatten()
-                .filter(|b| b.short <= WALL_MEETS)
-                .map(|b| (b.distance, b.height))
-                .chain((end.strip.end_walls(left).iter()).map(|s| (s.distance, s.height())))
+            let own: Vec<(f64, f64)> = (stage_walls_at_join(end, left).into_iter())
                 .filter(|(_, height)| *height > FENCE_HEIGHT)
                 .collect();
             let mut deep = [0.0; 2];
