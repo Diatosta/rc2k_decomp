@@ -84,7 +84,10 @@ pub fn reaches_driving(race: &Race) -> bool {
         ))
 }
 
-pub fn drive_computer_car(race: &Race) -> Result<(), Refused> {
+/// With `own_recovery` the car's stuck check and reversing are kept in its own slot of the
+/// per-car arrays (a network race's computer drivers); without, in the first, which every
+/// computer car shares.
+pub fn drive_computer_car(race: &Race, own_recovery: bool) -> Result<(), Refused> {
     let course = &race.course;
     let reaches = reaches_driving(race);
     if reaches && race.shared.vars().checkpoint_count == 0 {
@@ -105,10 +108,15 @@ pub fn drive_computer_car(race: &Race) -> Result<(), Refused> {
     // The car's slot too: every computer car uses the per-car arrays' first entry
     // (the game's own slip, kept as is).
     w.driver_slot = 0;
+    let r = if own_recovery {
+        w.current_car.min(9)
+    } else {
+        0
+    };
     if !reaches {
         return Ok(());
     }
-    let slot = w.driver_slot;
+    let slot = r;
     // The slot's points by their byte offset in the tables (only `slot_point` reads them).
     w.driver_point_now = slot << 4;
     w.driver_point_then = slot << 4;
@@ -292,53 +300,41 @@ pub fn drive_computer_car(race: &Race) -> Result<(), Refused> {
         race.shared.car().gear == -1,
     );
     w.driver_steer = steer;
-    let s = w.driver_slot;
-    let (left, reversing, handbrake) =
-        driver::reverse_step(w.driver_reverse_left[s as usize], race.shared.car().gear);
-    if let Some(left) = left {
-        w.driver_reverse_left[s as usize] = left;
-    }
-    if reversing {
+    // A network race's computer drivers recover each on its own slot; the single-player game's
+    // share the first (every car's stuck check lands on whichever car the count falls on).
+    let r = r as usize;
+    let here = slot_point(slot)?;
+    let (x, z) = (
+        w.driver_points_now[here.start],
+        w.driver_points_now[here.start + 2],
+    );
+    let mut slot = driver::Recovery {
+        steps: w.driver_steps[r],
+        reverse_left: w.driver_reverse_left[r],
+        tries: w.driver_reverse_tries[r],
+        then: (
+            w.driver_points_then[here.start],
+            w.driver_points_then[here.start + 2],
+        ),
+    };
+    let turn = driver::recovery_turn(&mut slot, (x, z), race.shared.car().gear);
+    w.driver_steps[r] = slot.steps;
+    w.driver_reverse_left[r] = slot.reverse_left;
+    w.driver_reverse_tries[r] = slot.tries;
+    w.driver_points_then[here.start] = slot.then.0;
+    w.driver_points_then[here.start + 2] = slot.then.1;
+    if turn.reversing {
         w.driver_flags[2] = 1;
         w.driver_brake = 0x100;
     }
-    if handbrake {
+    if turn.handbrake {
         w.driver_flags[1] = 1;
     }
-    let s = w.driver_slot;
-    let steps = w.driver_steps[s as usize].wrapping_add(1);
-    w.driver_steps[s as usize] = steps;
-    if !driver::check_due(steps) {
-        return Ok(());
+    if let Some(moved) = turn.moved {
+        w.driver_moved = moved;
     }
-    w.driver_steps[s as usize] = 0;
-    let (now, then) = (slot_point(slot)?, slot_point(slot)?);
-    let (ax, az) = (
-        w.driver_points_now[now.start],
-        w.driver_points_now[now.start + 2],
-    );
-    let (cx, cz) = (
-        w.driver_points_then[then.start],
-        w.driver_points_then[then.start + 2],
-    );
-    w.driver_points_then[then.start] = ax;
-    w.driver_points_then[then.start + 2] = az;
-    let moved = driver::moved((ax, az), (cx, cz));
-    w.driver_moved = moved;
-    if !driver::stuck(moved) {
-        return Ok(());
-    }
-    if race.shared.car().gear != -1 {
-        let at = w.driver_slot as usize;
-        w.driver_reverse_left[at] = driver::REVERSE_STEPS;
-        return Ok(());
-    }
-    let s = w.driver_slot;
-    w.driver_reverse_left[s as usize] = 0;
-    let (tries, fourth) = driver::reverse_tries(w.driver_reverse_tries[s as usize]);
-    if fourth {
+    if turn.fourth {
         w.driver_flags[3] = 1;
     }
-    w.driver_reverse_tries[s as usize] = tries;
     Ok(())
 }
