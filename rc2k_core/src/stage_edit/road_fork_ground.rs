@@ -183,6 +183,7 @@ pub(super) fn lay_on_surface(
             .fold(0.0, f64::max)
     };
     let mut shares: HashMap<u32, f64> = HashMap::new();
+    let mut of_forks: HashSet<u32> = HashSet::new();
     for (face, source) in resolved.faces.iter().zip(&resolved.sources) {
         if face.band != Band::Ground {
             continue;
@@ -193,6 +194,7 @@ pub(super) fn lay_on_surface(
                 .entry(id)
                 .or_insert_with(|| if of_fork { 1.0 } else { share(id) });
             if of_fork {
+                of_forks.insert(id);
                 shares.insert(id, 1.0);
             }
         }
@@ -249,11 +251,15 @@ pub(super) fn lay_on_surface(
         hard_at.entry(place_key(original[h as usize])).or_insert(h);
     }
     let lay_all = lay;
-    // The rim of the ground, an edge only one face has with no face beyond it, stays at the flat
+    // The rim of the ground (a hub's: a fork's ground hangs from its roads' edges all the way out),
+    // an edge only one face has with no face beyond it, stays at the flat
     // height it has: beyond it is the sky, and a lowered rim would show it. (An edge with a face
     // beyond it is a weld, which the corners on it follow.)
     let mut excluded: HashSet<u32> = HashSet::new();
-    for id in rim_corners(&original, &all, place_key) {
+    for id in rim_corners(&original, &all, place_key)
+        .into_iter()
+        .filter(|id| !of_forks.contains(id))
+    {
         for &twin in twins
             .get(&place_key(original[id as usize]))
             .into_iter()
@@ -268,6 +274,7 @@ pub(super) fn lay_on_surface(
     for &id in &ground_ids {
         let at = original[id as usize];
         if at[1] == HEIGHT * UNIT
+            && !of_forks.contains(&id)
             && rim.iter().any(|r| {
                 let (dx, dz) = (f64::from(r[0] - at[0]), f64::from(r[2] - at[2]));
                 dx * dx + dz * dz <= (RIM_BESIDE * f64::from(UNIT)).powi(2)
