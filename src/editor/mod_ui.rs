@@ -165,7 +165,6 @@ pub(super) fn step_document(editor: &mut Editor, redo: bool) -> bool {
     let Some(step) = step else {
         return false;
     };
-    editor.drop_picks();
     editor.message = format!(
         "{}: {}",
         if redo { "done again" } else { "undone" },
@@ -494,6 +493,8 @@ pub(super) fn carry_out(editor: &mut Editor, ops: Vec<Op>) {
             }
             Op::Hide { faces } => {
                 editor.view_hidden.extend(faces);
+                // Hidden faces are not there to be picked (as the outliner's eye does).
+                editor.selected.retain(|f| !editor.view_hidden.contains(f));
                 editor.scene_stale = true;
                 editor.course_changed();
             }
@@ -501,8 +502,8 @@ pub(super) fn carry_out(editor: &mut Editor, ops: Vec<Op>) {
         }
     }
     if applied.steps > 0 {
-        // The document's entries moved places: the places picked are not where they were.
-        editor.drop_picks();
+        // The picks stay: the rebuild that shows the entries keeps the points' numbers, and the
+        // picks are made again from it.
         if !said {
             editor.message = format!("{who}: the document changed (Ctrl+Z takes it back)");
         }

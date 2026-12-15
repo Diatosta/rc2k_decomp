@@ -1174,6 +1174,18 @@ impl Editor {
         self.corners.clear();
     }
 
+    /// The corner picks after an edit: those whose point is still in the course and used by a face
+    /// that is not taken away stay picked (a merged place once), and `corners` follow.
+    pub fn keep_corner_picks(&mut self) {
+        let users = &self.users;
+        let session = &self.session;
+        let kept = corner_picks::kept_after_edit(&self.image.points, &self.merge_picks, |p| {
+            users.of(p).iter().any(|f| !session.is_removed(*f))
+        });
+        self.merge_picks = kept;
+        self.sync_corners();
+    }
+
     /// `corners` made again from the picks: the points a face uses that stand at a picked place, in
     /// the order the places were picked (a place's own point among them).
     pub fn sync_corners(&mut self) {

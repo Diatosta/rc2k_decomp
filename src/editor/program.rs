@@ -334,7 +334,12 @@ fn finished(editor: &mut Editor, run: Running) {
         editor.session.list().removed.keys().copied().collect();
     match show(editor, built) {
         Ok(tier) => {
+            // The faces and points below the first phase's keep their numbers through a rebuild
+            // (the shown course is the first phase's with a list of changes), so what is picked
+            // stays picked while the course still has it; a course shown by a new scene (the
+            // numbers are the second phase's) lets go of the picks when the scene is made.
             editor.drop_lost_picks(&was_away);
+            editor.keep_corner_picks();
             let skipped = note_skipped(editor, skipped);
             let timing = Timing {
                 total_ms: started.elapsed().as_millis(),
@@ -575,10 +580,13 @@ fn changed_course(editor: &mut Editor) {
     editor.points_stale = true;
     editor.check_structure = true;
     editor.nearby_stale = true;
+    let picked = editor.picked_face();
     editor
         .hits
         .retain(|h| (h.face as usize) < editor.image.faces.len());
-    editor.picked = 0;
+    editor.picked = picked
+        .and_then(|face| editor.hits.iter().position(|h| h.face == face))
+        .unwrap_or(0);
     editor.course_changed();
     // A new scene is not waited for: the player's last change is the change.
     editor.last_edit = Instant::now()

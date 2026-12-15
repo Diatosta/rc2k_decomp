@@ -362,7 +362,6 @@ pub(super) fn done(editor: &mut Editor) {
             }
             editor.modes.timeline.undo();
         }
-        editor.drop_picks();
         return;
     }
     if let Some(line) = job.line {

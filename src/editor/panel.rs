@@ -126,6 +126,19 @@ pub(super) fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
                 editor.session.list().added_points.len()
             );
         }
+        Some(Changed::Settled(points)) => {
+            // Points moved and faces went or came back, and every face kept its number: what is
+            // picked stays picked (the corners that are still used, a merged place once).
+            editor.touched.extend(points.iter().copied());
+            editor.scene_stale = true;
+            editor.points_stale = true;
+            editor.course_changed();
+            editor.keep_corner_picks();
+            editor.message = format!(
+                "{} moved, faces taken away or put back",
+                super::words::count(points.len(), "point")
+            );
+        }
         Some(Changed::Looks(faces)) => {
             editor.looks_dirty.extend(faces.iter().copied());
             editor.message = format!("{} face(s) look different", faces.len());
@@ -1183,7 +1196,7 @@ fn apply_merge(editor: &mut Editor, at: Place) {
         Ok(changed) => {
             let count = editor.merge_picks.len();
             said(editor, Some(changed), "");
-            editor.drop_picks();
+            editor.keep_corner_picks();
             editor.refusal = None;
             editor.message = format!("merged {count} corners: {}", at.name());
         }
@@ -1395,7 +1408,7 @@ fn merged_rungs(editor: &mut Editor, what: &str, at: Place, rungs: Vec<[Point; 2
     match did {
         Ok((changed, pairs, away)) => {
             said(editor, Some(changed), "");
-            editor.drop_picks();
+            editor.keep_corner_picks();
             editor.refusal = None;
             editor.message = format!(
                 "{what}: {pairs} place(s), {away} face(s) taken away ({})",
