@@ -8713,6 +8713,57 @@ mod tests {
         assert_eq!(solid_overlaps(&made), vec![]);
     }
 
+    /// The roads of the owner's track of 2026-12-14.
+    fn owner_1214_roads() -> Vec<(Line, Road)> {
+        let text = include_str!("testdata/owner_track_1214_lines.toml");
+        let list = super::super::edits::EditList::parse(text).unwrap();
+        list.lines
+            .iter()
+            .filter_map(|l| match &l.spec {
+                Spec::Road(r) => Some((l.clone(), *r)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The gaps within 60 m of each hub of the owner's track, with the ground of hubs laid on the
+    /// surface and without: the surface opens none the old build did not have.
+    #[test]
+    fn the_surface_of_hubs_opens_no_gap_the_plain_build_did_not_have() {
+        let roads = owner_1214_roads();
+        let refs: Vec<(&Line, Road)> = roads.iter().map(|(l, r)| (l, *r)).collect();
+        let work = RoadWork::new();
+        let mut preps = preps_of(&refs, &work).unwrap();
+        let main = refs.iter().position(|r| r.1.main).unwrap();
+        let step = preps[main].length / (preps[main].length / CHECKPOINT_STEP).round().max(1.0);
+        let mut ranges = laying_ranges(&preps, main, step);
+        let plans = road_junction::plan(&mut preps, main, &mut ranges, &work).unwrap();
+        let centres: Vec<V2> = plans.hubs.iter().map(|h| h.hub.centre).collect();
+        assert!(!centres.is_empty());
+        let list = |b: &Built, c: V2| {
+            let drawn: Vec<u32> = (0..b.image.faces.len() as u32)
+                .filter(|&n| is_drawn(&b.image.faces[n as usize]))
+                .collect();
+            crate::stage_edit::gaps::gaps(&b.image, (c[0], c[1]), 60.0, &drawn)
+        };
+        let with = build_stage(&refs).unwrap();
+        super::road_fork_ground::tests::NO_HUBS.with(|f| f.set(true));
+        let without = build_stage(&refs).unwrap();
+        super::road_fork_ground::tests::NO_HUBS.with(|f| f.set(false));
+        // The surface moves heights only: it must not leave more gaps (where the sky shows)
+        // within 60 m of a hub than the plain build has.
+        let mut worse = Vec::new();
+        for c in centres {
+            let (a, b) = (list(&with, c).len(), list(&without, c).len());
+            if a > b {
+                worse.push(format!(
+                    "hub at {c:.1?}: {a} gaps with the surface, {b} without"
+                ));
+            }
+        }
+        assert!(worse.is_empty(), "{worse:?}");
+    }
+
     /// The roads of the owner's track of 2026-12-12 (`road_junction`'s tests lay them).
     fn owner_1212_roads() -> Vec<(Line, Road)> {
         let text = include_str!("testdata/owner_track_1212_lines.toml");

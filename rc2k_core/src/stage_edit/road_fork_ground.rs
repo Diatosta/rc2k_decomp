@@ -129,6 +129,12 @@ pub(super) fn lay_on_surface(
     preps: &[Prep],
     feet: &[Footprint],
 ) -> Result<(), EditError> {
+    #[cfg(test)]
+    let hubs: &[HubPlan] = if tests::NO_HUBS.with(std::cell::Cell::get) {
+        &[]
+    } else {
+        hubs
+    };
     let fork_roads: HashSet<usize> = forks.iter().flat_map(|f| [f.host, f.arm]).collect();
     let mut roads: Vec<usize> = fork_roads
         .iter()
@@ -161,24 +167,38 @@ pub(super) fn lay_on_surface(
             (h.hub.centre, far + HUB_GROUND_REACH)
         })
         .collect();
-    let near_hub = |id: u32| {
+    // How much of the surface a corner takes: all of it near a hub, easing to none over
+    // `HUB_GROUND_EASE` metres at the edge of the reach, so that two corners a hair apart on either
+    // side of it do not stand at different heights (a crack).
+    let share = |id: u32| {
         let at = plan(resolved.points[id as usize]);
         reaches
             .iter()
-            .any(|&(c, reach)| (at[0] - c[0]).powi(2) + (at[1] - c[1]).powi(2) <= reach * reach)
+            .map(|&(c, reach)| {
+                let d = ((at[0] - c[0]).powi(2) + (at[1] - c[1]).powi(2)).sqrt();
+                ease((reach - d) / HUB_GROUND_EASE)
+            })
+            .fold(0.0, f64::max)
     };
-    let ground: HashSet<u32> = resolved
-        .faces
+    let mut shares: HashMap<u32, f64> = HashMap::new();
+    for (face, source) in resolved.faces.iter().zip(&resolved.sources) {
+        if face.band != Band::Ground {
+            continue;
+        }
+        let of_fork = fork_roads.contains(&source.0);
+        for id in face.corners {
+            shares
+                .entry(id)
+                .or_insert_with(|| if of_fork { 1.0 } else { share(id) });
+            if of_fork {
+                shares.insert(id, 1.0);
+            }
+        }
+    }
+    let ground: HashSet<u32> = shares
         .iter()
-        .zip(&resolved.sources)
-        .filter(|(f, _)| f.band == Band::Ground)
-        .flat_map(|(f, source)| {
-            let of_fork = fork_roads.contains(&source.0);
-            f.corners
-                .into_iter()
-                .filter(|&id| of_fork || near_hub(id))
-                .collect::<Vec<_>>()
-        })
+        .filter(|&(_, &w)| w > 0.0)
+        .map(|(&id, _)| id)
         .collect();
     // A corner that lies on the edge of another face (and is not one of its corners) is on that
     // edge afterwards too, so that the two faces have no gap between them; every other corner
@@ -187,7 +207,6 @@ pub(super) fn lay_on_surface(
     let squares = edges_by_square(&resolved.points, &all);
     let mut lay: Vec<u32> = ground.difference(&hard).copied().collect();
     lay.sort_unstable();
-    let mut on_edges: Vec<(u32, Edge, f64)> = Vec::new();
     // (Where each corner is, to find the ground corners that lie at the same place as one moved.)
     let place_key = |p: Point| (p[0].div_euclid(PLACE_STEP), p[2].div_euclid(PLACE_STEP));
     let mut twins: HashMap<(i32, i32), Vec<u32>> = HashMap::new();
@@ -203,44 +222,135 @@ pub(super) fn lay_on_surface(
             }
         }
     }
-    let moved = lay.clone();
-    for id in lay {
-        if let Some((edge, t)) = edge_under(&squares, &resolved.points, id) {
-            on_edges.push((id, edge, t));
-        } else {
-            let at = plan(resolved.points[id as usize]);
-            if let Some(up) = surface.ground_at(at) {
-                resolved.points[id as usize] = fixed_point(at, up);
+    let original = resolved.points.clone();
+    // The ground corners that lie on the edge of a face (T-junctions), which the edge's ends keep
+    // them on, and the corners that cannot move (the roads', verges') that lie on a ground edge.
+    let mut ground_ids: Vec<u32> = twins.values().flatten().copied().collect();
+    ground_ids.sort_unstable();
+    let under: HashMap<u32, (Edge, f64)> = ground_ids
+        .iter()
+        .filter_map(|&id| Some((id, edge_under(&squares, &original, id)?)))
+        .collect();
+    let mut tees: Vec<(u32, Edge, f64)> = Vec::new();
+    let mut hard_ids: Vec<u32> = hard.iter().copied().collect();
+    hard_ids.sort_unstable();
+    for id in hard_ids {
+        if let Some((edge, t)) = edge_under(&squares, &original, id) {
+            // (Only those that lie on the edge in the plain build: a crack there is not ours.)
+            if on_line(&original, id, edge, t) {
+                tees.push((id, edge, t));
             }
         }
     }
-    for _ in 0..PASSES {
-        for &(id, [a, b], t) in &on_edges {
-            let (ya, yb) = (
-                f64::from(resolved.points[a as usize][1]),
-                f64::from(resolved.points[b as usize][1]),
-            );
-            resolved.points[id as usize][1] = (ya + (yb - ya) * t).round() as i32;
-        }
+    let mut hard_at: HashMap<(i32, i32), u32> = HashMap::new();
+    for &h in &hard {
+        hard_at.entry(place_key(original[h as usize])).or_insert(h);
     }
-    // A corner of another face at the place of one that moved (a face laid beyond the reach, or
-    // by another road, has its own corner there) moves with it, or a crack opens between them.
-    for id in moved {
-        let up = resolved.points[id as usize][1];
-        // (The twins were found at the places before anything moved: plan places do not change.)
-        let key = place_key(resolved.points[id as usize]);
-        for &twin in twins.get(&key).into_iter().flatten() {
-            if twin != id {
-                resolved.points[twin as usize][1] = up;
+    let lay_all = lay;
+    let mut excluded: HashSet<u32> = HashSet::new();
+    for _ in 0..MOST_REPAIRS {
+        resolved.points.clone_from(&original);
+        let lay: Vec<u32> = lay_all
+            .iter()
+            .copied()
+            .filter(|id| !excluded.contains(id))
+            .collect();
+        let laid: HashSet<u32> = lay.iter().copied().collect();
+        let mut on_edges: Vec<(u32, Edge, f64)> = Vec::new();
+        // A ground corner that was not moved but lies on the edge of a face is kept on that edge
+        // when the edge's ends move (T-junctions at the edge of the reach, or beside another road).
+        for &id in &ground_ids {
+            if !laid.contains(&id)
+                && let Some(&(edge, t)) = under.get(&id)
+            {
+                on_edges.push((id, edge, t));
             }
+        }
+        for &id in &lay {
+            if let Some(&(edge, t)) = under.get(&id) {
+                on_edges.push((id, edge, t));
+            } else {
+                let at = plan(original[id as usize]);
+                if let Some(up) = surface.ground_at(at) {
+                    let was =
+                        f64::from(original[id as usize][1]) / f64::from(UNIT) - f64::from(HEIGHT);
+                    resolved.points[id as usize] = fixed_point(at, was + shares[&id] * (up - was));
+                }
+            }
+        }
+        for _ in 0..PASSES {
+            for &(id, [a, b], t) in &on_edges {
+                let (ya, yb) = (
+                    f64::from(resolved.points[a as usize][1]),
+                    f64::from(resolved.points[b as usize][1]),
+                );
+                resolved.points[id as usize][1] = (ya + (yb - ya) * t).round() as i32;
+            }
+        }
+        // A corner of another face at the place of one that moved (a face laid beyond the reach,
+        // or by another road, has its own corner there) moves with it, or a crack opens between
+        // them.
+        for &id in &lay {
+            let up = resolved.points[id as usize][1];
+            let key = place_key(original[id as usize]);
+            for &twin in twins.get(&key).into_iter().flatten() {
+                if twin != id {
+                    resolved.points[twin as usize][1] = up;
+                }
+            }
+        }
+        // A ground corner at the place of a corner of the roads takes its height.
+        for &id in ground_ids.iter().filter(|id| !excluded.contains(id)) {
+            if let Some(&h) = hard_at.get(&place_key(original[id as usize])) {
+                resolved.points[id as usize][1] = original[h as usize][1];
+            }
+        }
+        // Where a road's corner lies on a ground edge whose ends moved off the line it was on, the
+        // ends stay where they were: the ground has no way to meet the road there.
+        let mut again = false;
+        for &(h, [a, b], t) in &tees {
+            if on_line(&resolved.points, h, [a, b], t) {
+                continue;
+            }
+            for end in [a, b] {
+                again |= excluded.insert(end);
+            }
+        }
+        if !again {
+            break;
         }
     }
     Ok(())
 }
 
+/// Whether the corner `id`, `t` of the way along the edge, is on the edge (to a hair) in height too.
+fn on_line(points: &[Point], id: u32, [a, b]: Edge, t: f64) -> bool {
+    let (ya, yb) = (
+        f64::from(points[a as usize][1]),
+        f64::from(points[b as usize][1]),
+    );
+    (f64::from(points[id as usize][1]) - (ya + (yb - ya) * t)).abs() <= ON_LINE * f64::from(UNIT)
+}
+
+/// How far a corner may be off the line of the edge it lies on, in metres.
+const ON_LINE: f64 = 0.03;
+
+/// How many times the corners put back to where they were are looked for again.
+const MOST_REPAIRS: usize = 8;
+
 /// The size of a cell the corners at one place are found in, in the course's units (a thousandth
 /// of a metre).
 const PLACE_STEP: i32 = UNIT / 1000;
+
+/// Over how many metres inside the reach of a hub the ground eases from the surface to the
+/// roads' own cross-sections.
+const HUB_GROUND_EASE: f64 = 8.0;
+
+/// A smooth rise from 0 to 1 as `t` goes from 0 to 1.
+fn ease(t: f64) -> f64 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
 
 /// How far beyond a hub's far mouths its ground is looked after, in metres: the ground's own
 /// width and the corner's slant.
@@ -279,4 +389,14 @@ pub(super) fn gap_warnings(image: &CourseImage, forks: &[Fork], preps: &[Prep]) 
             ))
         })
         .collect()
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    use std::cell::Cell;
+
+    thread_local! {
+        /// Set by a test to lay the build as if hubs had no surface of their own.
+        pub(in crate::stage_edit) static NO_HUBS: Cell<bool> = const { Cell::new(false) };
+    }
 }
