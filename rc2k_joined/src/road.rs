@@ -5333,6 +5333,56 @@ mod tests {
     }
 
     #[test]
+    fn a_measured_wall_rises_out_of_the_ground_from_the_middle_beside_a_copied_one() {
+        // The first stage gives its rows, with a low hedge; the second gives none, and its wall
+        // of 8 m is made by the measured rules.
+        let hedge = vec![Stack {
+            distance: 8.0,
+            tiers: vec![tier(90, 1.2)],
+            cap: None,
+        }];
+        let (from, to) = (stripped(hedge, 75, 75), walled(96));
+        let (image, first) = built(&from, &to, false);
+        let wall: Vec<Vec<[f64; 3]>> = image.faces[first..]
+            .iter()
+            .filter(|f| is_geometry(f) && f[1] == 96)
+            .map(|f| corners_of(&image, f))
+            .collect();
+        assert!(wall.len() > 50, "{}", wall.len());
+        // The measured wall's first faces: their tops come out of the ground (the road runs at
+        // a height of 50 m) and no face stands upright over it there.
+        let begins = wall.iter().flatten().map(|p| p[0]).fold(f64::MAX, f64::min);
+        let top_at = |from: f64, to: f64| {
+            (wall.iter().flatten())
+                .filter(|p| p[0] >= begins + from && p[0] < begins + to)
+                .map(|p| p[1])
+                .fold(f64::MIN, f64::max)
+        };
+        assert!(top_at(0.0, 1.0) < 50.0 + 3.5, "{}", top_at(0.0, 1.0));
+        // It is whole 24 m on (a metre in three), and stands on the land from there.
+        assert!(top_at(30.0, 60.0) > 50.0 + 7.0, "{}", top_at(30.0, 60.0));
+        let lowest = (wall.iter().flatten())
+            .filter(|p| p[0] >= begins + 40.0)
+            .map(|p| p[1])
+            .fold(f64::MAX, f64::min);
+        assert!(lowest > 50.0 - 1.5, "{lowest}");
+        // Each rising face is whole, as tall at both of its ends but for the top's raggedness
+        // (squeezed between the land and its top it would grow by 2.7 m a row).
+        let rising = wall
+            .iter()
+            .filter(|c| c.iter().all(|p| p[0] < begins + 24.5));
+        for c in rising {
+            let mut by_end = c.clone();
+            by_end.sort_by(|a, b| a[0].total_cmp(&b[0]));
+            let tall = |ends: &[[f64; 3]]| (ends[0][1] - ends[1][1]).abs();
+            assert!(
+                (tall(&by_end[..2]) - tall(&by_end[2..])).abs() < 1.6,
+                "{c:?}"
+            );
+        }
+    }
+
+    #[test]
     fn a_hedges_top_is_laid_from_its_one_side_to_the_other() {
         let hedge = vec![
             Stack {
