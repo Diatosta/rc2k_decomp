@@ -13,7 +13,11 @@ pub fn race_step(race: &Race, net: &Net) -> Result<(), Refused> {
     if !net.race_slot.is_on() {
         return Ok(());
     }
+    if net.race_slot.is_bot(race.shared.work().current_car) {
+        crate::net::diagnostics::bot(race, net);
+    }
     if race.shared.work().current_car == net.race_slot.player() {
+        crate::net::diagnostics::light(race, net);
         send_turn::send_turn(race, net)?;
         crate::net::health::tick(net);
         crate::net::progress::send(race, net);

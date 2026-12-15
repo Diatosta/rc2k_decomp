@@ -157,6 +157,9 @@ pub struct PlayerHealth {
     window: [u32; KINDS],
     window_gap: u32,
     silent_since: Option<u64>,
+    /// The player's own race is done (finished or given up): it sends no more race messages,
+    /// and that is no trouble.
+    finished: bool,
     off_since: Option<u64>,
     apart: u32,
     ratio: f32,
@@ -198,6 +201,18 @@ impl Health {
         }
     }
 
+    /// Whether `player`'s own race is done: it sends no race messages from then on, so its
+    /// silence is no longer watched (and one told so far is ended without a line). Messages that
+    /// come again put it back to being watched.
+    pub fn set_finished(&mut self, player: usize, finished: bool) {
+        if let Some(p) = self.players.get_mut(player) {
+            p.finished = finished;
+            if finished {
+                p.silent_since = None;
+            }
+        }
+    }
+
     /// The name of a player, for the lines.
     pub fn set_name(&mut self, player: usize, name: &str) {
         if let Some(p) = self.players.get_mut(player)
@@ -225,6 +240,7 @@ impl Health {
         p.window_gap = p.window_gap.max(gap32);
         p.longest_gap = p.longest_gap.max(gap32);
         p.last_at = Some(now);
+        p.finished = false;
         if let Some(since) = p.silent_since.take() {
             let line = format!(
                 "net: player {} ({}) is heard again after {:.1} s",
@@ -349,7 +365,7 @@ impl Health {
         if racing {
             for n in 0..PLAYERS {
                 let p = &mut self.players[n];
-                if !p.active {
+                if !p.active || p.finished {
                     continue;
                 }
                 let quiet = p.last_at.map_or(0, |at| now.saturating_sub(at));
@@ -550,6 +566,24 @@ mod tests {
         assert!(lines[3].contains("more since the last line"));
         h.received(1, Counted::Inputs, 18, 40_100);
         assert!(h.take_lines()[0].contains("heard again after 40.1 s"));
+    }
+
+    #[test]
+    fn a_player_whose_race_is_done_is_not_told_silent() {
+        let mut h = race();
+        h.received(1, Counted::Inputs, 18, 0);
+        h.tick(1500, true);
+        assert!(h.take_lines()[0].contains("no message from player 2"));
+        h.set_finished(1, true);
+        for t in (2000..=40_000).step_by(100) {
+            h.tick(t, true);
+        }
+        assert!(h.take_lines().is_empty());
+        // Messages again (the player races on): the silence is watched afresh.
+        h.received(1, Counted::Inputs, 18, 41_000);
+        assert!(h.take_lines().is_empty());
+        h.tick(42_500, true);
+        assert!(h.take_lines()[0].contains("no message from player 2"));
     }
 
     #[test]
