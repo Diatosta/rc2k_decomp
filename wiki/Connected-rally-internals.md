@@ -438,7 +438,8 @@ same way from the place the stage's own wall ends, the side's wall and the one b
 lower. The stage's own wall counts only where it stands beside the last of the stage's road, its nearest face
 there beginning no more than 4 m inwards of the stage's end (`Barrier::short`, `WALL_MEETS`): a wall measured
 from faces further in, or from faces beyond the end alone (which the road's ground replaces), is no wall for
-the road's to go on from. A wall no taller than a fence begins
+the road's to go on from. Nor is the wall of a stage whose gate face at its end (the measure moves the wall
+in to the gate) is much lower than the wall itself. A wall no taller than a fence begins
 upright, as the stages' do. A wall made by the measured rules (a side whose stage gave no walls in its rows)
 **rises** out of the ground the same way (`Terrain::measured_depth`) in the two places it would begin as an
 upright slab: at the road's middle, where the other half's walls are copied, and at a join where the stage has
