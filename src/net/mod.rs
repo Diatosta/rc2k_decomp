@@ -33,6 +33,7 @@ pub(crate) mod copy_received;
 pub(crate) mod create_group;
 pub(crate) mod create_player;
 pub(crate) mod destroy_connection;
+pub(crate) mod diagnostics;
 pub(crate) mod disable_new_players;
 pub(crate) mod dp_session;
 pub(crate) mod drain_chat;
