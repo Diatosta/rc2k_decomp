@@ -367,15 +367,15 @@ mod tests {
             let mut gears = [1i32; 4];
             let mut reversed_the_mover = 0;
             for turn in 0..2000u32 {
-                for car in 0..4usize {
+                for (car, gear) in gears.iter_mut().enumerate() {
                     let at = if car == 0 {
                         (turn * 0x2_0000, 0)
                     } else {
                         (0x100_0000 + car as u32 * 0x10_0000, 0)
                     };
                     let slot = if shared { 0 } else { car };
-                    let out = recovery_turn(&mut slots[slot], at, gears[car]);
-                    gears[car] = if out.reversing { -1 } else { 1 };
+                    let out = recovery_turn(&mut slots[slot], at, *gear);
+                    *gear = if out.reversing { -1 } else { 1 };
                     if car == 0 && out.reversing {
                         reversed_the_mover += 1;
                     }
