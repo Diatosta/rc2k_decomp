@@ -3,8 +3,8 @@
 *Category: [Modding](Modding)*
 
 `career_test` is a small career built on the [interface programs'](Program-interface) API. It is a test, not a
-game mode: it shows that the pieces a career needs work together, so that a modder can start from it. It is not
-shipped with the game's sample mods (`mods/`): its source and its mod folder are in the repository's `tools/programs/career_test/`.
+game mode: it shows that the pieces a career needs work together, so that a modder can start from it. Its mod folder is `mods/career_test` and its
+source is in the repository's `tools/programs/career_test/`; the mod's [README](Sample-mods) walks through it.
 
 ## What it shows
 

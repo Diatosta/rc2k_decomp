@@ -16,7 +16,7 @@ disk.
 4. Take out what is not the mod's: notes, sources, backups (`.bak` files the editor left). **Every file in
    a mod counts**: a file the game does not know is taken as a data file, changes the fingerprint and
    puts the game's own records aside ([looks and behaviour](Mod-folder#looks-and-behaviour)). Only names
-   that begin with a dot, `Thumbs.db` and `desktop.ini` are not looked at.
+   that begin with a dot, `Thumbs.db`, `desktop.ini` and a `README.md` at the mod's root are not looked at.
 5. Build the programs, if the mod has any: the `.wasm` files must be in the mod, where `[[programs]]`
    names them.
 6. Run through [Testing a mod](Testing-a-mod).
@@ -110,7 +110,7 @@ The formats are made so that a mod need not hold any of it:
 ## A note to put beside the zip
 
 A mod's page shows its `description`, 200 characters at most. Whatever else a player should know goes
-beside the zip, not in it:
+beside the zip, or in a `README.md` at the mod's root (the game does not look at it), and not in any other file:
 
 - what it changes, and whether it changes play (replays, records);
 - the version of the game it needs, and the mods it depends on;

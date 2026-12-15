@@ -7,7 +7,7 @@ publish = false
 # A sample mod written in Rust: a small career on the interface programs' API (a store that
 # keeps money, a car and its upgrades; races started with a start state, modifiers and rivals;
 # the race events that pay the prize and offer the repair). Not a game of its own: it shows
-# the pieces work together. Build it with `build.sh`; `mod/` is the mod's folder, the `.wasm`
+# the pieces work together. Build it with `build.sh`; `mods/career_test` is the mod's folder, the `.wasm`
 # goes in its `programs/`.
 
 [lib]

@@ -5,7 +5,7 @@
 //! of an archive, which the program keeps to read its files out of it.
 
 use rc2k_core::mods::MOST_FOLDER_DEPTH as MOST_DEPTH;
-use rc2k_core::mods::assess::{Accepted, Found, assess_in, is_clutter};
+use rc2k_core::mods::assess::{Accepted, Found, assess_in, is_clutter, is_notes};
 use rc2k_core::mods::fingerprint::Area;
 use rc2k_core::mods::install::{BYTES_MOST, FILES_MOST};
 use rc2k_core::mods::overlay::{ARCHIVE_ENDING, key};
@@ -171,18 +171,20 @@ enum Source {
 }
 
 impl Source {
-    /// The mod's files as paths from its root with `/`, the manifest and the litter left out.
+    /// The mod's files as paths from its root with `/`, the manifest, the notes (`README.md`) and the
+    /// litter left out.
     fn files(&self) -> Result<Vec<String>, String> {
         match self {
             Source::Folder(dir) => {
                 let mut files = Vec::new();
                 files_under(dir, dir, 0, &mut files)?;
+                files.retain(|name| !is_notes(name));
                 Ok(files)
             }
             Source::Archive(archive) => Ok(archive
                 .names()
                 .into_iter()
-                .filter(|name| !name.eq_ignore_ascii_case(MANIFEST))
+                .filter(|name| !name.eq_ignore_ascii_case(MANIFEST) && !is_notes(name))
                 .collect()),
         }
     }
@@ -791,6 +793,48 @@ mod tests {
             "{:?}",
             by("l").result.as_ref().err()
         );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn the_notes_of_a_mod_are_not_its_files() {
+        let root = scratch("notes");
+        let pic = pcx_head();
+        write(&root.join("f/mod.toml"), manifest("f").as_bytes());
+        write(&root.join("f/files/a/tx1.pcx"), &pic);
+        write(&root.join("g/mod.toml"), manifest("g").as_bytes());
+        write(&root.join("g/files/a/tx1.pcx"), &pic);
+        write(&root.join("g/README.md"), b"# what this mod is");
+        let with_notes = |name: &str, notes: bool| {
+            let mut entries = vec![
+                ("mod.toml", manifest(name).into_bytes()),
+                ("files/a/tx1.pcx", pic.clone()),
+            ];
+            if notes {
+                entries.push(("readme.md", b"notes".to_vec()));
+            }
+            let entries: Vec<(&str, &[u8])> =
+                entries.iter().map(|(n, b)| (*n, b.as_slice())).collect();
+            zip_of(&entries)
+        };
+        write(&root.join("h.zip"), &with_notes("h", false));
+        write(&root.join("i.zip"), &with_notes("i", true));
+        let found = scan(&root, 0).unwrap();
+        let ok = |n: &str| {
+            let f = found.iter().find(|f| f.name == n).unwrap();
+            f.result.as_ref().unwrap_or_else(|e| panic!("{n}: {e}"))
+        };
+        // The notes change neither the list of files nor the fingerprint.
+        assert_eq!(ok("f").keys, ok("g").keys);
+        assert_eq!(ok("g").keys, ["files/a/tx1.pcx"]);
+        assert_eq!(ok("f").fingerprint, ok("g").fingerprint);
+        assert_eq!(ok("h").keys, ok("i").keys);
+        assert_eq!(ok("h").fingerprint, ok("i").fingerprint);
+        // Notes deeper in the folder are a file of the mod, as before.
+        write(&root.join("f/files/README.md"), b"x");
+        let again = scan(&root, 0).unwrap();
+        let f = again.iter().find(|f| f.name == "f").unwrap();
+        assert!(f.result.as_ref().unwrap().keys.len() > 1);
         std::fs::remove_dir_all(root).unwrap();
     }
 

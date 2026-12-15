@@ -14,6 +14,7 @@
 **[Modding](Modding)**
 - [Your first mod](Your-first-mod)
 - [Making a mod](Making-a-mod)
+- [Sample mods](Sample-mods)
 - [Mods (the mods page)](Mods)
 - Files: [mod.toml](Mod-manifest), [What goes in a mod folder](Mod-folder),
   [Replacing the game's files](Replacing-the-games-files),

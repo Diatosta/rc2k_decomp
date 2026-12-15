@@ -22,7 +22,7 @@ a part that varies, the part is written between `<` and `>`.
   member of the set of mods in force: it is "left out" when it needs a mod that is not in force, when its rallies do not
   fit after the mods before it, and so on. Both show as `refused` with the reason.
 - **Not looked at.** Names that begin with a dot, `Thumbs.db` and `desktop.ini` (any case) are skipped everywhere in a
-  mod: they are not files of the mod and are never refused.
+  mod, and so is `README.md` (any case) at the mod's root: they are not files of the mod and are never refused.
 - **The messages are in English** whatever the game's language is.
 
 ## The manifest

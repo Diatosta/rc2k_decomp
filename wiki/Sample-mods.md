@@ -1,0 +1,46 @@
+# Sample mods
+
+*Category: [Modding](Modding)*
+
+The repository's `mods/` folder holds mods to read and to copy from. Each has a `README.md` at the root of its
+folder. It says what the mod does, how its files fit together, which ideas it shows and how to make a mod like it.
+This wiki may be read apart from the repository, so each README's path in the repository is given here. A built game
+carries the same folders in its own `mods` folder, all switched off. None holds anything of the original game.
+
+The game does not look at a `README.md` at a mod's root: it is not a file of the mod and does not change its
+fingerprint ([What goes in a mod folder](Mod-folder#the-tree)). Keep one in your own mod too.
+
+## The mods
+
+| Mod | What it is | README in the repository |
+| --- | --- | --- |
+| `sample_track` | A stage with a texture of its own, and a switch for a second picture. | `mods/sample_track/README.md` |
+| `sample_rally` | A rally of that stage and five of the game's; `depends` on another mod. | `mods/sample_rally/README.md` |
+| `sample_car` | A new car that borrows a game car's model, and more power for one of the game's. | `mods/sample_car/README.md` |
+| `hires_sample` | One 2048 x 2048 picture in place of a texture. | `mods/hires_sample/README.md` |
+| `damage_hud` | A piece of HUD drawn by an interface program (WebAssembly). | `mods/damage_hud/README.md` |
+| `widgets_gallery` | One page with every widget a program's page can draw. | `mods/widgets_gallery/README.md` |
+| `career_test` | A small career on the programs' API: a store, pages, races with upgrades, prizes. | `mods/career_test/README.md` |
+| `connected` | A course builder that joins stages into one course, a join editor mode, a HUD piece. | `mods/connected/README.md` |
+| `rc2k_test_car` | A test fixture: a made-up car with a model, pictures and sounds of its own. | `mods/rc2k_test_car/README.md` |
+| `rc2k_test_pack` | A test fixture: an asset pack of three models and three pictures. | `mods/rc2k_test_pack/README.md` |
+
+The folder `mods/` has a `README.md` of its own, `mods/README.md`, with the list and the build commands.
+
+## Where to start
+
+| You want to | Read |
+| --- | --- |
+| Change a picture | `hires_sample`, then [Your first mod](Your-first-mod) |
+| Add a stage, a rally, a car | `sample_track`, `sample_rally`, `sample_car` |
+| Add a car with a model of its own | `rc2k_test_car` |
+| Add models and pictures for stage makers | `rc2k_test_pack` |
+| Draw on the HUD | `damage_hud` |
+| Make a page of your own | `widgets_gallery`, then `career_test` |
+| Build a course by program, or add an editor mode | `connected` |
+
+## The programs' source
+
+A program mod's source is in `tools/programs/<name>/`: `damage_hud`, `widgets_gallery`, `career_test`,
+`connected_builder` and `connected_editor`. Its README lists the files. `tools/programs/build_mods.sh` builds every
+mod's programs; each program also has a `build.sh`. See [Mod programs](Mod-programs).
