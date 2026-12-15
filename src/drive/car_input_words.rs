@@ -46,8 +46,11 @@ pub fn car_input_words(
     for (k, v) in words.iter().enumerate() {
         race_owner.shared.run_mut().input_words[k] = *v;
     }
-    if HELD.load(std::sync::atomic::Ordering::Relaxed)
-        && net.race_slot.get().is_some_and(|n| n.player == car)
+    // A paused machine's car, or the host's finished car while the race goes on for the bots,
+    // stays where it is.
+    if (HELD.load(std::sync::atomic::Ordering::Relaxed)
+        && net.race_slot.get().is_some_and(|n| n.player == car))
+        || crate::net::bot_tail::holds_own(race, net, car)
     {
         race_owner.shared.run_mut().input_words = HELD_WORDS;
     }

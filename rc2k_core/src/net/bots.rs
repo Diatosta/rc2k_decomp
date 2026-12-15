@@ -149,6 +149,15 @@ pub fn pace_share(k: u32) -> f32 {
     (0.95 - 0.04 * k as f32).max(0.6)
 }
 
+/// Whether a live network race goes on for the bots after this machine's own car is out: the
+/// host's copies of the bots are the ones the others follow (their messages), so while any human
+/// player has not finished (or left) the host keeps the race running, and keeps sending, with
+/// its own car held still. `is_host`: this machine is the host; `bots`: the race's bots;
+/// `players`: the human players; `done`: whether a player (by car number) is out.
+pub fn host_keeps_bots(is_host: bool, bots: u32, players: u32, done: impl Fn(u32) -> bool) -> bool {
+    is_host && bots != 0 && !(0..players).all(done)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -234,5 +243,16 @@ mod tests {
         assert_eq!(kinds(&candidates, 7, 4), vec![9, 12, 4, 9]);
         assert!(kinds(&[], 3, 2).is_empty());
         assert!(pace_share(0) > pace_share(1) && pace_share(7) >= 0.6);
+    }
+
+    #[test]
+    fn the_host_keeps_the_bots_until_every_human_is_done() {
+        let done = |n: u32| n < 2;
+        assert!(host_keeps_bots(true, 2, 3, done));
+        assert!(!host_keeps_bots(true, 2, 2, done));
+        // A joiner's finish, no bots, or no humans left to follow change nothing.
+        assert!(!host_keeps_bots(false, 2, 3, done));
+        assert!(!host_keeps_bots(true, 0, 3, done));
+        assert!(!host_keeps_bots(true, 2, 0, done));
     }
 }
