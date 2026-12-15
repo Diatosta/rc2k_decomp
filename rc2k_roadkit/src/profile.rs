@@ -307,6 +307,14 @@ fn style_of(list: &[Sample], fallback: Style) -> Style {
     }
 }
 
+/// The style of a wall's faces (`style_of`), from those with no second picture over them where
+/// there are any: an upright face with one is where the stage turns one kind of wall into another
+/// along the face, and a wall laid of copies of it would show the other picture all along.
+fn upright_style_of(list: &[Sample], fallback: Style) -> Style {
+    let plain: Vec<Sample> = list.iter().filter(|v| v.4[0x21] == 0).copied().collect();
+    style_of(if plain.is_empty() { list } else { &plain }, fallback)
+}
+
 /// A face of the land beside the edge strip, seen near a route's end.
 #[derive(Clone, Copy)]
 struct LandSeen {
@@ -470,8 +478,13 @@ impl Profile {
         });
         let dense = match (&self.dense, self.tree_wall()) {
             (Some(d), _) => format!(
-                "{} tree wall(s), dense layer {} {:.1} m, other pictures [{}], crown rows [{}]",
+                "{} tree wall(s){}, dense layer {} {:.1} m, other pictures [{}], crown rows [{}]",
                 self.walls,
+                if self.back_wall() && self.walls < 2 {
+                    " (see-through: the dense layer stands behind as a second)"
+                } else {
+                    ""
+                },
                 style(&d.style),
                 d.height,
                 d.alternates
@@ -577,6 +590,15 @@ impl Profile {
     /// is not: its picture stretched tall would not look like what the stage has beyond it.
     pub fn tree_wall(&self) -> bool {
         self.wall.is_some() && self.wall_total >= TREE_WALL_LEAST
+    }
+
+    /// Whether a second tree wall stands behind the first at this end of the stage: where two were
+    /// counted (`walls`), and where the one counted is see-through faces with the dense layer
+    /// right behind them (the two stand too close to count as two, and the see-through wall alone
+    /// would show what lies beyond it).
+    pub fn back_wall(&self) -> bool {
+        self.walls >= 2
+            || (self.dense.is_some() && self.wall.is_some_and(|w| w.kind & TWO_SIDED != 0))
     }
 
     /// How wooded the scenery is, 0 (fields and hedges) to 1 (woods): from how tall and how
@@ -1056,6 +1078,8 @@ fn measure_between(
                     extent,
                     height: highest - lowest,
                     foot: lowest - r.height,
+                    along: cum[i] + along.iter().sum::<f64>() / 4.0,
+                    left: lefts.iter().sum::<f64>() > 0.0,
                 };
                 if face[0] & TWO_SIDED != 0 {
                     crown_seen.push(upright);
@@ -1182,14 +1206,17 @@ fn measure_between(
         let (samples, heights) = rank(0);
         let foot = if depth >= 2 && samples.len() >= 5 {
             foot_heights = heights;
-            wall_alternates.push(alternates_of(&samples, &style_of(&samples, terrain)));
-            style_of(&samples, terrain)
+            wall_alternates.push(alternates_of(
+                &samples,
+                &upright_style_of(&samples, terrain),
+            ));
+            upright_style_of(&samples, terrain)
         } else {
             wall_alternates.push(alternates_of(
                 &wall_styles,
-                &style_of(&wall_styles, terrain),
+                &upright_style_of(&wall_styles, terrain),
             ));
-            style_of(&wall_styles, terrain)
+            upright_style_of(&wall_styles, terrain)
         };
         if !foot_heights.is_empty() {
             for k in 1..depth.min(WALL_ROWS) {
@@ -1198,7 +1225,7 @@ fn measure_between(
                     break;
                 }
                 let height = median(heights).unwrap_or(2.0).clamp(0.5, WALL_MOST);
-                let style = style_of(&samples, terrain);
+                let style = upright_style_of(&samples, terrain);
                 wall_alternates.push(alternates_of(&samples, &style));
                 crown.push((style, height));
             }
@@ -1344,7 +1371,7 @@ fn measure_between(
 }
 
 /// The kind bit of a face drawn from both sides: the see-through pictures of foliage.
-const TWO_SIDED: u8 = 0x08;
+pub const TWO_SIDED: u8 = 0x08;
 
 /// The least faces of a stage's dense layer that make it one.
 const DENSE_FACES_LEAST: usize = 5;
@@ -1357,8 +1384,15 @@ const CROWN_OVER: f64 = 8.0;
 /// The metres of foot within which see-through faces are one row of the crown.
 const CROWN_ROW: f64 = 2.0;
 
+/// How far along the route (metres) a crown's face may stand from the layer's face under it.
+const CROWN_ALONG: f64 = 8.0;
+
 /// The least faces of one crown row.
 const CROWN_FACES_LEAST: usize = 5;
+
+/// How far (of 255) the light of a picture of a dense layer may lie from the light of the layer's
+/// commonest picture: one lit otherwise belongs to another kind of wall of the stage.
+const DENSE_LIGHT_NEAR: f64 = 48.0;
 
 /// An upright face of a wall seen beside the route.
 #[derive(Clone, Copy)]
@@ -1369,12 +1403,15 @@ struct Upright {
     height: f64,
     /// Its foot over the route's height there.
     foot: f64,
+    /// Where it stands: the metres of route from the route's start to its middle, and its side.
+    along: f64,
+    left: bool,
 }
 
 /// The dense layer of a tree wall: the opaque (one-sided) tall faces seen at the wall's place
 /// (`wall_place`, metres from the route) or behind it, with the crown over them: the see-through
-/// faces that stand stacked on the layer's faces (their foot at the layer's top) at the layer's
-/// own distance. None where there are too few dense faces, as where the stage's tree wall has only
+/// faces that stand stacked on the layer's faces (their foot at the top of the layer's face
+/// beside them). None where there are too few dense faces, as where the stage's tree wall has only
 /// see-through faces.
 fn dense_layer(
     seen: &[Upright],
@@ -1391,30 +1428,74 @@ fn dense_layer(
         return None;
     }
     let samples: Vec<Sample> = behind.iter().map(|d| d.sample).collect();
-    let style = style_of(&samples, *terrain);
-    let height = median(behind.iter().map(|d| d.height).collect()).unwrap_or(TREE_WALL_LEAST);
-    let extent = median(behind.iter().map(|d| d.extent).collect()).unwrap_or(place);
-    let top = median(behind.iter().map(|d| d.foot + d.height).collect()).unwrap_or(height);
-    // The see-through faces stacked on the layer, in rows by foot.
-    let mut over: Vec<&Upright> = crowns
-        .iter()
-        .filter(|c| (c.extent - extent).abs() <= 2.0 * MEET_WALL_BAND)
-        .filter(|c| (top - CROWN_UNDER..=top + CROWN_OVER).contains(&c.foot))
+    let style = upright_style_of(&samples, *terrain);
+    // The layer is the faces of the pictures lit as its commonest is: a stage has more than one
+    // kind of opaque tree wall along a route (the dark depth of a wood seen between the trunks
+    // before it, and a bright line of trees standing by itself), and a picture of the other kind
+    // laid as this one's variant, with this one's light, is a wall of another place.
+    let mut lights: HashMap<u8, Vec<f64>> = HashMap::default();
+    for sample in &samples {
+        lights
+            .entry(sample.1)
+            .or_default()
+            .push(f64::from(sample.3));
+    }
+    let lit_alike: HashSet<u8> = lights
+        .into_iter()
+        .filter(|(_, of)| {
+            percentile(of.clone(), LIGHT_PERCENTILE)
+                .is_some_and(|light| (light - f64::from(style.light)).abs() <= DENSE_LIGHT_NEAR)
+        })
+        .map(|(texture, _)| texture)
         .collect();
-    over.sort_by(|a, b| a.foot.total_cmp(&b.foot));
+    let behind: Vec<&Upright> = behind
+        .into_iter()
+        .filter(|d| lit_alike.contains(&d.sample.1))
+        .collect();
+    let samples: Vec<Sample> = behind.iter().map(|d| d.sample).collect();
+    let height = median(behind.iter().map(|d| d.height).collect()).unwrap_or(TREE_WALL_LEAST);
+    // The see-through faces stacked on the layer, in rows by how far the foot of each lies over
+    // the top of the layer's face it stands on (the one beside it along the route): the land
+    // rises and falls along a route, and feet measured from the route alone would make several
+    // rows of one.
+    let mut over: Vec<(f64, &Upright)> = crowns
+        .iter()
+        .filter_map(|c| {
+            let under = behind
+                .iter()
+                .filter(|d| {
+                    d.left == c.left
+                        && (d.along - c.along).abs() <= CROWN_ALONG
+                        && (d.extent - c.extent).abs() <= 2.0 * MEET_WALL_BAND
+                })
+                .min_by(|a, b| {
+                    (a.along - c.along)
+                        .abs()
+                        .total_cmp(&(b.along - c.along).abs())
+                })?;
+            let over = c.foot - (under.foot + under.height);
+            (-CROWN_UNDER..=CROWN_OVER)
+                .contains(&over)
+                .then_some((over, c))
+        })
+        .collect();
+    over.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut crown: Vec<(Style, f64)> = Vec::new();
     let mut start = 0;
     while start < over.len() && crown.len() + 1 < WALL_ROWS {
-        let first = over[start].foot;
+        let first = over[start].0;
         let end = over[start..]
             .iter()
-            .position(|c| c.foot - first > CROWN_ROW)
+            .position(|c| c.0 - first > CROWN_ROW)
             .map_or(over.len(), |n| start + n);
-        let row = &over[start..end];
+        let row: Vec<&Upright> = over[start..end].iter().map(|c| c.1).collect();
         if row.len() >= CROWN_FACES_LEAST {
             let samples: Vec<Sample> = row.iter().map(|c| c.sample).collect();
             let height = median(row.iter().map(|c| c.height).collect()).unwrap_or(0.0);
-            crown.push((style_of(&samples, *terrain), height.clamp(0.5, WALL_MOST)));
+            crown.push((
+                upright_style_of(&samples, *terrain),
+                height.clamp(0.5, WALL_MOST),
+            ));
         }
         start = end;
     }
@@ -2910,6 +2991,8 @@ mod pattern_tests {
             extent,
             height,
             foot,
+            along: 0.0,
+            left: true,
         }
     }
 
@@ -2949,6 +3032,110 @@ mod pattern_tests {
                 .crown
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn a_crown_over_a_dense_layer_is_one_row_where_the_land_rises_along_the_route() {
+        let terrain = Profile::plain(1).terrain;
+        // The wall climbs 10 m over 160 m of route: every face of the layer has its crown on it.
+        let at = |kind: u8, texture: u8, n: usize, foot: f64, height: f64| Upright {
+            along: 8.0 * n as f64,
+            foot: foot + 0.5 * n as f64,
+            ..upright(kind, texture, 12.0, 0.0, height)
+        };
+        let layer: Vec<Upright> = (0..20).map(|n| at(0, 10, n, 0.0, 9.0)).collect();
+        let crown: Vec<Upright> = (0..20)
+            .map(|n| at(8, 20 + (n % 2) as u8, n, 9.0, 4.5))
+            .collect();
+        let found = dense_layer(&layer, &crown, Some(12.0), &terrain).unwrap();
+        assert_eq!(found.crown.len(), 1, "{:?}", found.crown);
+        // A crown on the other side of the road stands on no face of this layer.
+        let across: Vec<Upright> = crown
+            .iter()
+            .map(|c| Upright { left: false, ..*c })
+            .collect();
+        let found = dense_layer(&layer, &across, Some(12.0), &terrain).unwrap();
+        assert!(found.crown.is_empty());
+    }
+
+    #[test]
+    fn a_dense_layer_takes_only_the_pictures_lit_as_its_commonest_is() {
+        let terrain = Style {
+            kind: 0,
+            texture: 0,
+            switches: 0,
+            light: 0,
+            template: [0; FACE],
+            pattern: 0,
+        };
+        let lit = |texture: u8, light: u8, height: f64| Upright {
+            sample: (0, texture, 0, light, [0; FACE], None),
+            extent: 12.0,
+            height,
+            foot: 0.0,
+            along: 0.0,
+            left: true,
+        };
+        // The dark depth of a wood in two pictures, and a bright line of trees of another place of
+        // the stage in a third, taller.
+        let mut seen: Vec<Upright> = (0..12).map(|_| lit(10, 40, 9.0)).collect();
+        seen.extend((0..6).map(|_| lit(11, 44, 9.0)));
+        seen.extend((0..6).map(|_| lit(30, 170, 14.0)));
+        let layer = dense_layer(&seen, &[], Some(12.0), &terrain).unwrap();
+        assert_eq!(layer.style.texture, 10);
+        let others: Vec<u8> = layer.alternates.iter().map(|a| a.texture).collect();
+        assert_eq!(
+            others,
+            [11],
+            "the bright picture is no variant of the dark layer"
+        );
+        assert!((layer.height - 9.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_walls_style_is_a_face_with_no_second_picture_where_there_is_one() {
+        let fallback = Profile::plain(1).terrain;
+        let sample = |second: u8, light: u8| -> Sample {
+            let mut face = [0u8; FACE];
+            face[0x21] = second;
+            (8, 20, 0, light, face, None)
+        };
+        // Most faces have a second picture, and the one lit nearest the style's has too.
+        let mut list: Vec<Sample> = (0..6).map(|_| sample(84, 200)).collect();
+        list.push(sample(0, 180));
+        assert_eq!(upright_style_of(&list, fallback).template[0x21], 0);
+        assert_eq!(style_of(&list, fallback).template[0x21], 84);
+        // Only such faces: theirs.
+        assert_eq!(upright_style_of(&list[..6], fallback).template[0x21], 84);
+    }
+
+    #[test]
+    fn a_see_through_wall_with_a_dense_layer_has_a_wall_behind_it() {
+        let mut p = Profile::plain(1);
+        let wall = |kind: u8| Style { kind, ..p.terrain };
+        let dense = Dense {
+            style: wall(0),
+            alternates: Vec::new(),
+            height: 10.0,
+            crown: Vec::new(),
+        };
+        p.walls = 1;
+        p.wall = Some(wall(0));
+        p.dense = Some(dense.clone());
+        assert!(!p.back_wall(), "an opaque wall stands alone");
+        p.wall = Some(wall(TWO_SIDED));
+        assert!(
+            p.back_wall(),
+            "a see-through wall has its dense layer behind"
+        );
+        p.dense = None;
+        assert!(
+            !p.back_wall(),
+            "no dense layer was found: nothing to stand behind"
+        );
+        p.wall = Some(wall(0));
+        p.walls = 2;
+        assert!(p.back_wall(), "two walls counted");
     }
 
     #[test]

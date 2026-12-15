@@ -341,6 +341,24 @@ fn main() {
             }
         }
     }
+    if let Some((a, b)) = std::env::var("ROUTE").ok().and_then(|r| {
+        let (a, b) = r.split_once('-')?;
+        Some((a.parse::<usize>().ok()?, b.parse::<usize>().ok()?))
+    }) {
+        // The checkpoints `a` to `b` of the route (`ROUTE=a-b`): each one's number, place and the
+        // yaw along the route there (an editor's camera stood on the road).
+        let image = rc2k_joined::course::CourseImage::parse(&built.course.file()).unwrap();
+        let chain = image.chain().unwrap();
+        let place = |c: usize| image.marker_place(chain[c]).map(|v| f64::from(v) / 65536.0);
+        for at in a..b.min(chain.len() - 1) {
+            let (p, q) = (place(at), place(at + 1));
+            let yaw = (q[0] - p[0]).atan2(q[2] - p[2]).to_degrees();
+            println!(
+                "checkpoint {at}: {:.1} {:.1} {:.1} {yaw:.1}",
+                p[0], p[1], p[2]
+            );
+        }
+    }
     if std::env::var_os("MISSES").is_some() {
         // The faces of the texture fades that could not show both pictures: one line a face, and
         // the count of each road by reason and part.
