@@ -355,7 +355,11 @@ lines of a place.
 
 Land more than half a metre clear of the built road's edge never takes a picture the stage lays only as the land
 right beside its road while it has other land beyond (`Strip::land_beyond`, `rim_pictures`: a kerb's, with the
-road's rim drawn in it): such a face is wide in some rows, and the land farther out took it tile by tile.
+road's rim drawn in it): such a face is wide in some rows, and the land farther out took it tile by tile. Nor
+does the land that begins at the built road's edge, where the stage's face of that picture lies under the road's
+edge strip too and ends within the land's face (a road built wider than the stage's): the strip shows the kerb
+already, and the land beside it showed its line a second time. (Where the row has no other land before its wall
+the picture stays.)
 
 A land face copied from a row keeps the verge's kind and switches and takes the row's face's whole look
 (`pictured`): its picture, the way the picture is turned on the face (the corners' order and the turn bits of the
@@ -370,13 +374,16 @@ The road itself keeps its rows' pictures, which the stages lay in turn.
 
 The land beside the built road lies before the road's wall, so it takes no face the stage has behind its own
 wall of that row (one that begins less than half a metre before the wall: a forest's floor, pictured and lit as
-what lies under the trees). A stage with no land before its wall has its road's edge run to the wall, and the
-built road's land there takes the look of the stage's ground nearest the place.
+what lies under the trees). A stage with no land before its wall gives the built road's land no look: it is laid
+by the measured rules, in the verge the stage has at the join.
 
 The land's light is drawn from the measure of all the stage's land, but beside the road it is the light of the
 road's edge strip, eased into the land's own over 16 m from the strip (`beside_road`): the stages light the land
 at the road's side as the road's edge and shade it away from it (a forest's snow is bright at the road and dark
-under the trees, and the measure alone laid it flat grey). The floor behind a copied wall is lit as the stage's
+under the trees, and the measure alone laid it flat grey). The edge strip itself is lit across as the stage
+lights its own (`Strip::usual_lights`, `edge_slope`: the usual lights of its faces' two sides about the strip's
+light, bright where it meets the road and in shade at the trees' feet; one flat light made the snow at a forest
+road's side grey), and the land begins in the light of the strip's far side. The floor behind a copied wall is lit as the stage's
 own land usually is at that place across (`Strip::usual_light`: the middle one of the rows' land faces' lights
 there), by the measure only where the stages gave no rows.
 
@@ -426,10 +433,15 @@ copied wall taller than a fence (3.5 m) that stands more than a metre over the s
 barrier, or the tree wall behind its fence; none: over the ground) begins as tall as that wall and **rises** the
 same way from the place the stage's own wall ends, the side's wall and the one behind it each by its own depth
 (`Terrain::risen`): a stage's rows are copied from where its road is usual, and its wall where it ends is often
-lower. A wall no taller than a fence begins upright, as the stages' do. A wall made by the measured rules (a
-side whose stage gave no walls in its rows) that begins at the road's middle, where the other half's walls are
-copied, **rises** out of the ground from the middle the same way (`Terrain::rising_from_middle`): its faces
-whole, lowered by the depth at each row line, and not laid while their tops are under the land.
+lower. The stage's own wall counts only where it stands beside the last of the stage's road, its nearest face
+there beginning no more than 4 m inwards of the stage's end (`Barrier::short`, `WALL_MEETS`): a wall measured
+from faces further in, or from faces beyond the end alone (which the road's ground replaces), is no wall for
+the road's to go on from. A wall no taller than a fence begins
+upright, as the stages' do. A wall made by the measured rules (a side whose stage gave no walls in its rows)
+**rises** out of the ground the same way (`Terrain::measured_depth`) in the two places it would begin as an
+upright slab: at the road's middle, where the other half's walls are copied, and at a join where the stage has
+no such wall beside the last of its road. Its faces are whole, lowered by the depth at each row line, and not
+laid while their tops are under the land.
 
 A hedge's **top** is copied too: a face of the stage that lies (not driven on, not the land's by its picture's
 surfaces) from the top of a row's first wall to the top of the wall behind it, within 1.5 m of each and a metre of

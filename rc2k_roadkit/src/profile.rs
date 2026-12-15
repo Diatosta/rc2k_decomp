@@ -2029,6 +2029,10 @@ pub struct Barrier {
     /// The metres beyond the route's end up to which the stage's own faces of it stay once the road
     /// is joined (0 where they stop at the end): the road's own faces take over from there.
     pub kept: f64,
+    /// How far inwards of the route's end the nearest of the stage's own faces of it begins
+    /// that stands beside the stage's road (0 where the wall stands at the end; infinite where
+    /// its faces stand only beyond the end, which the road's ground replaces).
+    pub short: f64,
 }
 
 impl SideLand {
@@ -2192,6 +2196,7 @@ fn meet(image: &CourseImage, all: &[RoutePoint], end: End) -> Meeting {
         walls[usize::from(middle <= 0.0)].push(Piece {
             behind: (-first).max(0.0),
             first,
+            last: runs.iter().copied().fold(f64::MIN, f64::max),
             extent,
             spread,
             lowest: lowest - r.height,
@@ -2273,6 +2278,8 @@ struct Piece {
     behind: f64,
     /// The face's nearest metre to the end, inwards of it (negative beyond it).
     first: f64,
+    /// The face's farthest metre from the end, inwards of it (negative beyond it).
+    last: f64,
     extent: f64,
     /// How far across the route the face reaches (a face along the route has little; the walls that
     /// slant in at a stage's gate have much).
@@ -2329,6 +2336,10 @@ fn barrier(pieces: &[Piece]) -> Option<Barrier> {
         .filter(|p| p.behind < CUT_FROM)
         .map(|p| p.behind)
         .fold(0.0, f64::max);
+    let short = (group.iter())
+        .filter(|p| p.last > 0.0)
+        .map(|p| p.first.max(0.0))
+        .fold(f64::INFINITY, f64::min);
     group.sort_by(|a, b| a.lowest.total_cmp(&b.lowest));
     let foot = group[0].lowest;
     let mut top = foot;
@@ -2385,6 +2396,7 @@ fn barrier(pieces: &[Piece]) -> Option<Barrier> {
         foot,
         style,
         kept,
+        short,
     })
 }
 
@@ -2996,6 +3008,7 @@ pub(crate) mod tests {
         Piece {
             behind: 0.0,
             first: 0.0,
+            last: 8.0,
             spread: 0.0,
             extent,
             lowest,
@@ -3052,6 +3065,7 @@ pub(crate) mod tests {
         // beyond the end reach 5 m (kept) and 15 m (taken whole by the cut).
         let at = |extent: f64, first: f64, behind: f64| Piece {
             first,
+            last: first + 8.0,
             behind,
             ..piece(extent, 1.0, 12.0, 80)
         };
@@ -3063,6 +3077,7 @@ pub(crate) mod tests {
             at(20.2, -15.0, 15.0),
         ];
         let b = barrier(&pieces).unwrap();
+        assert_eq!(b.short, 0.0);
         assert!((b.distance - 20.0).abs() < 0.5, "{}", b.distance);
         assert_eq!(b.kept, 5.0);
         assert!((b.foot - 1.0).abs() < 1e-9);
