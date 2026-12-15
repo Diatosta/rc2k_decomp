@@ -3,7 +3,7 @@ checker, stripes and arrow) with Blender and the asset exporter, from nothing bu
 
     blender -b --python tools/test_assets/make_pack.py -- <folder to write the mod into> [<folder>/rc2k_test_pack]
 
-The folder's name is the mod's id. The made `.ro3` and `.pcx` files are built output and are not kept in git.
+The folder's name is the mod's id. The made `.ro3` and `.pcx` files are built output, kept in git so the mod works without Blender; run this again after changing it.
 Every model asks to behave like the game's object kind 3, so a car that runs into one is stopped as by a tree.
 """
 
