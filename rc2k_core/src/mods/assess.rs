@@ -149,6 +149,13 @@ pub fn is_clutter(name: &str) -> bool {
         || name.eq_ignore_ascii_case("desktop.ini")
 }
 
+/// Whether a path from a mod's root is the mod's own notes: `README.md` (any case) at the root. The
+/// notes are for the people who read the mod; the game does not look at them, so they are not a
+/// file of the mod and cannot change its fingerprint. One deeper in the folder stays a file.
+pub fn is_notes(path: &str) -> bool {
+    path.eq_ignore_ascii_case("readme.md")
+}
+
 /// How the program hands a file's bytes over: the file's path from the mod's root and, for a
 /// head only, how many bytes (none: the whole file).
 pub type Read<'a> = dyn FnMut(&str, Option<usize>) -> Result<Vec<u8>, String> + 'a;
@@ -1311,6 +1318,16 @@ mod tests {
         }
         for name in ["mod.toml", "thumbs.png", "a.db", "files"] {
             assert!(!is_clutter(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_notes_at_the_root_are_not_a_file_of_the_mod() {
+        for path in ["README.md", "readme.MD", "Readme.md"] {
+            assert!(is_notes(path), "{path}");
+        }
+        for path in ["files/README.md", "README.txt", "README.md.bak", "mod.toml"] {
+            assert!(!is_notes(path), "{path}");
         }
     }
 

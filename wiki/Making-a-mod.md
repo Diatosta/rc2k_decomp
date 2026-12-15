@@ -138,7 +138,7 @@ depends = { sample_track = ">= 1.0" }     # the track mod must be on, version 1.
 # mods/sample_rally/rallies/mixed.toml
 name = "Sample Mix"
 
-[[stage]]                      # exactly six, in the order they are driven
+[[stage]]                      # 1 to 6, in the order they are driven
 stage = "sample_track:flat"    # a stage of another mod: its id, a colon, the stage's name
 
 [[stage]]

@@ -55,7 +55,9 @@ Not allowed:
 Any other file is taken as a data file of the game's, and **a data file counts as behaviour**. A
 `README.txt` in a mod gives it a fingerprint and takes the game's own records out of use while the mod is
 on, as a changed table would. Keep notes, sources and licence texts out of the mod's folder, or in a file
-whose name begins with a dot, which is not looked at.
+whose name begins with a dot, which is not looked at. The one exception is `README.md` at the mod's root
+(any case): the mod's own notes, which are not looked at either. A `README.md` in a deeper folder is a
+file like any other.
 
 ## Names
 
@@ -75,8 +77,8 @@ whose name begins with a dot, which is not looked at.
   buffer of 256 characters. A game installed deep in the disk leaves less room; the refusal says how much.
 - **Depth**: folders at most 16 deep.
 - **Links** and other special files are refused. A mod holds plain files and folders.
-- **Not looked at**: names that begin with a dot (`.git`, `.DS_Store`), `Thumbs.db` and `desktop.ini`.
-  They cannot refuse a mod or change its fingerprint.
+- **Not looked at**: names that begin with a dot (`.git`, `.DS_Store`), `Thumbs.db` and `desktop.ini`, and
+  `README.md` at the mod's root. They cannot refuse a mod or change its fingerprint.
 
 ## Which file wins
 
