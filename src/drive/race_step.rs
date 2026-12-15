@@ -17,8 +17,7 @@ pub fn race_step(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), R
             crate::debug::timing::note_tick();
             { crate::drive::race_tick::race_tick(o, race) }?;
             crate::remote::sim_hash_step(race);
-            let out = crate::race::frame::players_all_out(race, &o.net.race_slot)?
-                && !crate::net::bot_tail::goes_on(race, o.net);
+            let out = crate::race::frame::players_all_out(race, &o.net.race_slot)?;
             Ok::<_, Refused>((out, ecx))
         })?;
     }

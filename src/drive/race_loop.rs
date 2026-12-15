@@ -238,11 +238,6 @@ pub fn race_loop(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
                 if LEAVE_ON_ESCAPE.load(std::sync::atomic::Ordering::Relaxed) {
                     return Ok(());
                 }
-                // The host's car is out and the race goes on for the bots: Escape ends it,
-                // keeping the finish (no quit question, no answer put into the car).
-                if players_all_out(race, &o.net.race_slot)? {
-                    return Ok(());
-                }
                 let answer = { crate::drive::quit_question::quit_question(race, o) }?;
                 if answer == 0 {
                     pause_binding.answered();
@@ -273,9 +268,7 @@ pub fn race_loop(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
             { crate::drive::race_step::race_step(o, race) }?;
             crate::debug::timing::stop(crate::debug::timing::Stage::Physics, begun);
             tyre_change(o)?;
-            if players_all_out(race, &o.net.race_slot)?
-                && !crate::net::bot_tail::goes_on(race, o.net)
-            {
+            if players_all_out(race, &o.net.race_slot)? {
                 if race.shared.work().in_credits != 0 {
                     crate::program_log::log(&format!(
                         "drive::race_loop: the credits race ends: every player out, frame {}",

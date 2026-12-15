@@ -61,11 +61,6 @@ pub(super) fn begin_race() {
     RACING.store(true, Ordering::SeqCst);
 }
 
-/// Whether a live network race (not a replay of one) is being played.
-pub fn racing() -> bool {
-    RACING.load(Ordering::SeqCst)
-}
-
 /// The network race is over.
 pub(super) fn end_race() {
     RACING.store(false, Ordering::SeqCst);
