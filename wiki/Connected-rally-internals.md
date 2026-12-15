@@ -374,8 +374,10 @@ The road itself keeps its rows' pictures, which the stages lay in turn.
 
 The land beside the built road lies before the road's wall, so it takes no face the stage has behind its own
 wall of that row (one that begins less than half a metre before the wall: a forest's floor, pictured and lit as
-what lies under the trees). A stage with no land before its wall gives the built road's land no look: it is laid
-by the measured rules, in the verge the stage has at the join.
+what lies under the trees). A stage with no land before its wall has its road's edge run to the wall, and the
+built road's land beyond its own edge strip goes on in the look the stage's edge has at its far side: the picture
+laid over it as opaque all over as it is there (snow that fades into a forest's floor is the floor from there
+on).
 
 The land's light is drawn from the measure of all the stage's land, but beside the road it is the light of the
 road's edge strip, eased into the land's own over 16 m from the strip (`beside_road`): the stages light the land

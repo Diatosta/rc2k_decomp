@@ -4,7 +4,9 @@
 //! styles from the stage's face at the same place across, in the stage's own order along the road,
 //! so that nothing about the stage's look is guessed.
 
-use super::course::{CourseImage, FACE, UNIT, dword, is_geometry, is_ground, switches};
+use super::course::{
+    CourseImage, FACE, UNIT, dword, is_geometry, is_ground, set_second_opacity, switches,
+};
 use super::profile::{
     End, Nearby, RoutePoint, Style, corner_pattern, distances, pattern_place, plan, route,
     steepness,
@@ -591,7 +593,8 @@ impl Strip {
     /// of the route in row `row`, beside a road whose ground reaches `edge` metres from the
     /// route there: `style_over` of that place, of the land, but clear of the road's edge never
     /// in a picture the stage lays only right beside its road (`rim_pictures`), and never a
-    /// face the stage has behind its own wall (None where it has no land before its wall).
+    /// face the stage has behind its own wall (where it has no land before its wall, the look
+    /// its ground nearest the place has at its far side: its road's edge runs to the wall).
     pub fn land_beyond(&self, row: usize, across: (f64, f64), edge: f64) -> Option<Style> {
         self.style_from(row, across, Want::Land, Some(edge))
     }
@@ -697,7 +700,23 @@ impl Strip {
             }
         };
         let Some(found) = near_rows.into_iter().find_map(in_row) else {
-            // (A stage with no land before its wall gives none: the road's own rules lay it.)
+            // A stage with no land before its wall: its road's edge runs to the wall, and the
+            // built road's land beyond its own edge strip goes on in the look the stage's edge
+            // has at its far side (the picture laid over it as opaque as it is there all over:
+            // snow that fades into a forest's floor is the floor from there on).
+            if edge.is_some()
+                && want == Want::Land
+                && !self.walls(row, left > 0.0).is_empty()
+                && rims.is_empty()
+            {
+                let gap = |c: &Cell| (c.across.0 - left).max(left - c.across.1).max(0.0);
+                return (self.row(row).iter())
+                    .filter(|c| {
+                        c.driven && (c.across.0 + c.across.1) * left > 0.0 && before_wall(row, c)
+                    })
+                    .min_by(|a, b| gap(a).total_cmp(&gap(b)))
+                    .map(|c| far_side_look(&c.style, left > 0.0));
+            }
             // (Rows with the rim's picture alone: the side's open land.)
             return (!rims.is_empty())
                 .then(|| self.open_land(left > 0.0))
@@ -769,6 +788,25 @@ impl Strip {
             .map(|(style, _)| style)
     }
 }
+
+/// A face's style with the picture laid over it as opaque at every corner as it is on the
+/// face's side away from the route (`left`: the face lies left of the route).
+fn far_side_look(style: &Style, left: bool) -> Style {
+    let mut style = *style;
+    let far: Vec<u8> = (0..4)
+        .filter(|&k| (pattern_place(style.pattern, k).1 == 1) == left)
+        .map(|k| style.template[SECOND_OPACITY.start + k])
+        .collect();
+    if style.template[SECOND_PICTURE] != 0
+        && let Some(&opacity) = far.iter().max()
+    {
+        set_second_opacity(&mut style.template, [opacity; 4]);
+    }
+    style
+}
+
+/// Where a face holds how opaque the picture laid over it is at its four corners.
+const SECOND_OPACITY: std::ops::Range<usize> = 0x22..0x26;
 
 /// A face's look: its picture and the one laid over it (none: 0).
 fn look(c: &Cell) -> (u8, u8) {
@@ -1605,7 +1643,7 @@ mod tests {
             .collect();
         let strip = Strip::of_rows(rows).with_walls([vec![wall(6.0); 12], vec![wall(6.0); 12]]);
         let land = |across| strip.land_beyond(0, across, 4.0).map(|s| s.texture);
-        assert_eq!(land((4.0, 6.0)), None);
+        assert_eq!(land((4.0, 6.0)), Some(4));
         assert_eq!(land((-6.0, -4.0)), Some(5));
         // (The land of no built road's side is taken where it lies.)
         assert_eq!(

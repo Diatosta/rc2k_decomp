@@ -2099,7 +2099,8 @@ fn meet(image: &CourseImage, all: &[RoutePoint], end: End) -> Meeting {
     // Wall faces by side.
     let mut walls: [Vec<Piece>; 2] = [Vec::new(), Vec::new()];
     // How far from the route the stage's gate walls stand where the stage ends, by side.
-    let mut gates: [Vec<f64>; 2] = [Vec::new(), Vec::new()];
+    // (Each gate face: its metres from the route at the end, and how tall it is.)
+    let mut gates: [Vec<(f64, f64)>; 2] = [Vec::new(), Vec::new()];
     for face in image.faces.iter().filter(|f| is_geometry(f)) {
         let c0 = plan(image.corner(face, 0));
         let (dx, dz) = (c0.0 - r.place.0, c0.1 - r.place.1);
@@ -2188,7 +2189,7 @@ fn meet(image: &CourseImage, all: &[RoutePoint], end: End) -> Meeting {
                 let at_end = (0..4)
                     .min_by(|&a, &b| runs[a].total_cmp(&runs[b]))
                     .map(|k| ((q[k].0 - r.place.0) * n.0 + (q[k].1 - r.place.1) * n.1).abs());
-                gates[usize::from(middle <= 0.0)].extend(at_end);
+                gates[usize::from(middle <= 0.0)].extend(at_end.map(|at| (at, highest - lowest)));
             }
             continue;
         }
@@ -2237,10 +2238,16 @@ fn meet(image: &CourseImage, all: &[RoutePoint], end: End) -> Meeting {
         // the road's wall begins at the gate and goes out from it, so that no gap is left between
         // the gate and the wall further out.
         if let Some(w) = wall.as_mut()
-            && let Some(gate) = gates[k].iter().copied().min_by(f64::total_cmp)
+            && let Some((gate, tall)) =
+                (gates[k].iter().copied()).min_by(|a, b| a.0.total_cmp(&b.0))
             && gate + MEET_WALL_BAND < w.distance
         {
             w.distance = gate;
+            // (The wall itself stands further out: at the gate only the gate's face does, and
+            // one much lower than the wall is no wall for the road's to go on from.)
+            if tall + FENCE_HEIGHT < w.height {
+                w.short = f64::INFINITY;
+            }
         }
         let far = wall.and_then(|near_wall| {
             let behind = |pieces: &[Piece]| -> Option<Barrier> {
