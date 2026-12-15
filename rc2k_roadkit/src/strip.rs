@@ -40,6 +40,9 @@ const LAND_TELLS_SHARE: f64 = 0.3;
 /// A face the car does not drive on lies flat enough to be land from this share of its normal's
 /// length that is height.
 const LYING: f64 = 0.5;
+/// The share of a face of the land that the stage's face there must cover for its picture to be
+/// taken.
+const STRIP_COVERS: f64 = 0.5;
 /// The fault of a row whose ground ends at its road's edges.
 const NO_GROUND: &str = "no ground beside the road";
 /// How far from a face's edge a place across may lie to still take the face, in metres.
@@ -195,7 +198,7 @@ impl Strip {
                     && (c.ground == Ground::Land || (!self.land_tells && c.ground != Ground::Edge))
             }
         };
-        [row, row + 1, row + n - 1]
+        let found = [row, row + 1, row + n - 1]
             .into_iter()
             .find_map(|r| match want {
                 Want::Any => Self::cell_in(self.row(r), left, wanted),
@@ -209,8 +212,17 @@ impl Strip {
                             .unwrap_or(std::cmp::Ordering::Equal)
                     })
                 }
-            })
-            .map(|c| c.style)
+            })?;
+        // Land much wider than the stage's face there is the open land's: a strip's picture
+        // (a ditch's, a bank's) laid over a wide verge is not the stage's look.
+        let covered = (found.across.1.min(hi) - found.across.0.max(lo)).max(0.0);
+        if want == Want::Land
+            && covered < (hi - lo) * STRIP_COVERS
+            && let Some(open) = self.open_land(left > 0.0)
+        {
+            return Some(open);
+        }
+        Some(found.style)
     }
 
     /// The picture most of the stage's land on one side of its road is laid in (by the metres
@@ -671,6 +683,22 @@ mod tests {
         let over = |across, want| strip.style_over(1, across, want).map(|s| s.texture);
         assert_eq!(over((4.0, 20.0), Want::Land), Some(9));
         assert_eq!(over((4.0, 6.5), Want::Land), Some(5));
+        // A face far wider than any of the stage's there is the open land's.
+        assert_eq!(over((-30.0, -4.0), Want::Land), Some(6));
+        let narrow = Strip::of_rows(vec![
+            vec![
+                cell((4.0, 5.0), Ground::Land, 5),
+                cell((5.0, 30.0), Ground::Land, 9),
+                cell((-4.0, 4.0), Ground::Road, 3),
+            ];
+            2
+        ]);
+        assert_eq!(
+            narrow
+                .style_over(0, (4.0, 4.9), Want::Land)
+                .map(|s| s.texture),
+            Some(5)
+        );
         // The land of the other side is never taken, nor the road for the land.
         assert_eq!(over((-20.0, -1.0), Want::Land), Some(6));
         assert_eq!(over((-9.0, -5.0), Want::Road), Some(3));

@@ -2534,15 +2534,23 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                 }
             }
             // A wall is one face, seen from the road's side (the stages' have no back).
-            let lit = match (
-                band,
+            let corners = [
                 lights[r][b],
                 lights[r][b + 1],
                 lights[r + 1][b],
                 lights[r + 1][b + 1],
-            ) {
-                (Band::Verge, Some(a), Some(c), Some(d), Some(e)) => {
+            ];
+            let lit = match (band, corners) {
+                (Band::Verge, [Some(a), Some(c), Some(d), Some(e)]) => {
                     Lit::Vertices([[a, c], [d, e]])
+                }
+                // A face of the verge with a corner that has no light of its own (its stations
+                // have met) takes the mean of those that have: the style's flat light is not the
+                // land's where the land is lit by its shape.
+                (Band::Verge, _) if corners.iter().any(Option::is_some) => {
+                    let known: Vec<u32> = corners.iter().flatten().map(|&l| u32::from(l)).collect();
+                    let mean = (known.iter().sum::<u32>() / known.len() as u32) as u8;
+                    Lit::Vertices([[mean; 2]; 2])
                 }
                 _ => Lit::Flat,
             };
