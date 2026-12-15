@@ -140,7 +140,7 @@ fn set_apply_button(
 }
 
 /// The page selector of a program's page of several screens, on the "apply" button's item (right,
-/// between the turn button and "back"): the rows the screen shows ("11-20") on the game's range
+/// between the turn button and "back"): the screen's name or "Page 2 of 3" on the game's range
 /// button with an arrow at each end. Hidden, and passed over by the cursor, with `None`.
 fn set_page_selector(
     o: crate::owners::Owners<'static>,
@@ -582,7 +582,8 @@ fn draw_program_page(
         });
     }
     set_page_selector(o, view.range.as_deref().filter(|_| view.asking.is_none()))?;
-    set_turn_button_shown(o, id::PAGE_MORE, view.screens > 1)?;
+    // The page selector turns the screens: a program's page has no "more" button.
+    set_turn_button_shown(o, id::PAGE_MORE, false)?;
     let mut measure = |font: crate::gfx::typefaces::FontId, bytes: &[u8]| -> i32 {
         crate::text::measure_text::text_width(font, bytes, canvas)
     };
@@ -637,10 +638,8 @@ fn draw_program_page(
         .0,
         PAGE_HEAD_RIGHT,
     );
-    let mut by_text = latin1(&own(id::PAGE_MOD)).replace("{}", &view.mod_name);
-    if view.screens > 1 {
-        by_text.push_str(&format!("   {}/{}", view.screen + 1, view.screens));
-    }
+    // The page selector names the screen shown: the mod's line does not repeat it.
+    let by_text = latin1(&own(id::PAGE_MOD)).replace("{}", &view.mod_name);
     let by = head(
         crate::gfx::typefaces::fonts::SMALL,
         &by_text,
@@ -666,7 +665,7 @@ fn draw_program_page(
         .get()
         .wrapping_sub(o.menus.play.champ_view.read().key_clock.last_key_time);
     // The caption button: the chosen carousel's item. (The page's other screens are turned by the
-    // "more" button, which the mouse and the pad reach as the game's own buttons.)
+    // page selector, which the mouse and the pad reach as the game's own button.)
     let caption = match chosen_row.map(|row| &row.look) {
         Some(rc2k_core::programs::interface::page_rows::Look::Picture {
             caption: Some(caption),

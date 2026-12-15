@@ -4,7 +4,7 @@
 use crate::screens::panels::{
     BLUE, COLUMNS, GREY, Quad, ROW_STEP, ROWS, bottom_panel, column_rules, two_column_panel,
 };
-use crate::screens::settings_pages::{SPLIT_LEFT_X, TABLE_RIGHT};
+use crate::screens::settings_pages::TABLE_RIGHT;
 use rc2k_program::page::PageLayout;
 
 /// The rows a screen of a page holds (the list screen's ten).
@@ -15,7 +15,7 @@ pub const COLUMN_ROWS: usize = SCREEN_ROWS / 2;
 
 /// The y of the first row of the two-column layout: under the title band, in the page's content
 /// area (the game's own two-column pages have no title band above their rows).
-pub const COLUMNS_TOP: i32 = 0x90;
+pub const COLUMNS_TOP: i32 = 0xA4;
 
 /// How far the game's two-column frame and rules are moved down to meet `COLUMNS_TOP`.
 const COLUMNS_SHIFT: u32 = (COLUMNS_TOP - 0x48) as u32;
@@ -24,6 +24,10 @@ const COLUMNS_SHIFT: u32 = (COLUMNS_TOP - 0x48) as u32;
 /// title), and the page bar's first row (black along the bottom): a backdrop leaves both alone.
 const TITLE_BAND: (u32, u32) = (0x32, 0x17);
 const PAGE_BAR_Y: u32 = 0x24C;
+
+/// The x the list layout's rows start at: well in from the page's edge, as the game's own menus'
+/// rows are, so that the caret and the text are easy to follow.
+pub const LIST_LEFT_X: i32 = 0x58;
 
 /// The width of a column of the two-column pages (a rule's length).
 const COLUMN_WIDTH: i32 = 0x14C;
@@ -48,9 +52,10 @@ pub fn spot(layout: PageLayout, row: usize) -> Spot {
     match layout {
         PageLayout::List => Spot {
             y: 0xBE + 0x1B * row as i32,
-            left: SPLIT_LEFT_X,
+            left: LIST_LEFT_X,
             value: crate::options::advanced::MENU_RIGHT_X,
-            right: TABLE_RIGHT,
+            // A table keeps clear of the caret, which stands at the row's right end.
+            right: TABLE_RIGHT - 2 * crate::options::advanced::MENU_CARET_GAP,
             caret: crate::options::advanced::MENU_CARET_X as i32,
         },
         // The results pages' rows: the heads at 0xE7, a row each 0x17 lower.
@@ -103,6 +108,10 @@ impl Spot {
 /// room, so that nothing of them lies behind the ring's items.
 pub const RING_NOTES_Y: i32 = 0xA0;
 
+/// How far the notes' first line is above the next row's place under a list's last row: a gap is
+/// left between the row and the notes.
+const NOTES_UNDER_LAST_ROW: i32 = 0x04;
+
 /// The y of the notes' first line under `rows` rows of the screen, in the rows' layout. The
 /// list's notes lie under its rows, `base_rows` of which they leave room for.
 pub fn notes_y(layout: PageLayout, rows: usize, base_rows: usize) -> i32 {
@@ -113,7 +122,7 @@ pub fn notes_y(layout: PageLayout, rows: usize, base_rows: usize) -> i32 {
                 + if under == 0 {
                     0
                 } else {
-                    0x1B * under as i32 - 0x0E
+                    0x1B * under as i32 - NOTES_UNDER_LAST_ROW
                 }
         }
         // Under the last row, kept above the bottom bar's caption.
@@ -136,7 +145,8 @@ pub fn mod_line_y(layout: PageLayout) -> i32 {
 pub fn implied_backdrop(layout: PageLayout) -> Option<rc2k_program::page::Backdrop> {
     use rc2k_program::page::Backdrop;
     match layout {
-        PageLayout::List => None,
+        // A clean panel: the menus' picture behind a page is a screen of options text.
+        PageLayout::List => Some(Backdrop::Panel),
         PageLayout::Results => Some(Backdrop::Panel),
         PageLayout::Columns => Some(Backdrop::Frame),
     }
@@ -170,6 +180,13 @@ pub fn backdrop_quads(
         None => Vec::new(),
     };
     if layout == PageLayout::Columns {
+        // The frame leaves the page between its rows and its bottom bar as the menus' picture has
+        // it (a screen of options text): a clean panel goes under it.
+        let under = bottom_panel(see)
+            .into_iter()
+            .filter(|quad| quad.colour != GREY)
+            .chain([bar_middle_fill(see)]);
+        quads.splice(0..0, under);
         quads.extend(moved_down(
             column_rules(see)
                 .into_iter()
@@ -230,36 +247,41 @@ mod tests {
     #[test]
     fn the_list_layout_is_the_list_screens_rows() {
         let first = spot(PageLayout::List, 0);
-        assert_eq!((first.y, first.left, first.value), (0xBE, 0x28, 0x1D1));
+        assert_eq!(
+            (first.y, first.left, first.value),
+            (0xBE, LIST_LEFT_X, 0x1D1)
+        );
         assert_eq!(spot(PageLayout::List, 3).y, 0xBE + 3 * 0x1B);
     }
 
     #[test]
     fn the_lists_value_column_follows_its_labels() {
         let fixed = spot(PageLayout::List, 0).value;
-        assert_eq!(list_value_x(0x28, fixed, 0), LIST_VALUE_MIN_X);
+        assert_eq!(list_value_x(LIST_LEFT_X, fixed, 0), LIST_VALUE_MIN_X);
         assert_eq!(
-            list_value_x(0x28, fixed, 0x100),
-            0x28 + 0x100 + LIST_VALUE_GAP
+            list_value_x(LIST_LEFT_X, fixed, 0x100),
+            LIST_LEFT_X + 0x100 + LIST_VALUE_GAP
         );
-        assert_eq!(list_value_x(0x28, fixed, 0x400), fixed);
+        assert_eq!(list_value_x(LIST_LEFT_X, fixed, 0x400), fixed);
     }
 
     #[test]
-    fn the_lists_text_room_is_the_mod_pages() {
+    fn the_lists_text_room_is_the_mod_pages_less_its_indent() {
         let list = spot(PageLayout::List, 0);
+        let indent = LIST_LEFT_X - crate::screens::settings_pages::SPLIT_LEFT_X;
         for has_right in [false, true] {
-            assert_eq!(
-                list.text_room(has_right),
-                crate::options::advanced::menu_text_room(has_right)
-            );
+            let (left, right) = crate::options::advanced::menu_text_room(has_right);
+            assert_eq!(list.text_room(has_right), (left - indent, right));
         }
     }
 
     #[test]
     fn the_notes_lie_under_the_rows() {
         assert_eq!(notes_y(PageLayout::List, 6, 6), 0x170);
-        assert_eq!(notes_y(PageLayout::List, 10, 6), 0x170 + 4 * 0x1B - 0x0E);
+        assert_eq!(
+            notes_y(PageLayout::List, 10, 6),
+            0x170 + 4 * 0x1B - NOTES_UNDER_LAST_ROW
+        );
         assert!(notes_y(PageLayout::Results, 10, 6) <= 0x1D8);
         assert!(notes_y(PageLayout::Columns, 10, 6) > spot(PageLayout::Columns, 4).y + 0x1B);
         // The two-column rows start under the title band.
@@ -297,15 +319,24 @@ mod tests {
         let framed = Some(rc2k_program::page::Backdrop::Frame);
         let frame = backdrop_quads(PageLayout::List, framed, 0xEE).len();
         // The frame, the rule between the columns and a rule under each row of each column.
-        assert_eq!(quads.len(), frame + 1 + 2 * COLUMN_ROWS);
-        // A named backdrop wins over the layout's; the list has none unless named.
+        let panel = backdrop_quads(PageLayout::List, None, 0xEE).len();
+        assert_eq!(quads.len(), panel + frame + 1 + 2 * COLUMN_ROWS);
+        // A named backdrop wins over the layout's; the list has the panel unless named.
         // The panel has no grey strip, and its big quad and its bottom bar are cut by the bands.
         assert!(
             backdrop_quads(PageLayout::Results, None, 0xEE)
                 .iter()
                 .all(|quad| quad.colour != GREY)
         );
-        assert!(backdrop_quads(PageLayout::List, None, 0xEE).is_empty());
+        assert_eq!(
+            backdrop_quads(PageLayout::List, None, 0xEE).len(),
+            backdrop_quads(
+                PageLayout::List,
+                Some(rc2k_program::page::Backdrop::Panel),
+                0xEE
+            )
+            .len()
+        );
         let named = Some(rc2k_program::page::Backdrop::Panel);
         assert!(
             backdrop_quads(PageLayout::Columns, named, 0xEE)
@@ -332,8 +363,8 @@ mod tests {
     }
 
     #[test]
-    fn only_the_new_layouts_bring_a_backdrop() {
-        assert_eq!(implied_backdrop(PageLayout::List), None);
+    fn every_layout_has_a_clean_backdrop() {
+        assert!(implied_backdrop(PageLayout::List).is_some());
         assert!(implied_backdrop(PageLayout::Columns).is_some());
     }
 }

@@ -4,6 +4,7 @@
 
 use crate::screens::page_spots::Spot;
 use crate::screens::screen::{BAR_HAS_NO_LENGTH, Bar, Buffer, Drawn, Screen};
+use crate::screens::service::DAMAGE_BAR;
 use crate::strings::format::{Pad, decimal};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -221,9 +222,8 @@ const CROSS_SPRITE: u32 = 0x9E;
 /// How far below its row the tables' pictures lie.
 const PICTURE_DROP: i32 = 4;
 
-/// Where a gauge's bar starts and how long it is (the volume page's bar, in the values' column).
-pub const GAUGE_X: i32 = 0x1D1;
-pub const GAUGE_WIDTH: i32 = 0x76;
+/// How far below its row a gauge's bar lies.
+const GAUGE_DROP: i32 = 3;
 /// Where a table's columns end at the right and the space kept between them.
 pub const TABLE_RIGHT: i32 = 0x2F0;
 pub const TABLE_GAP: i32 = 12;
@@ -294,13 +294,14 @@ pub fn program_page_lines<S: Screen<Font = Font, Work = Work>>(
             }
             PageLine::Gauge { label, percent } => {
                 s.line(Font::Value, label, spot.left, y)?;
-                s.sprite(0x19, spot.value + 1, y + 0x0C)?;
+                // The service area's own condition bar.
+                let (width, fill_glyph, end_glyph) = DAMAGE_BAR;
                 s.bar(Bar {
                     x: spot.value,
-                    y: y + 0x0C,
-                    width: GAUGE_WIDTH,
-                    fill_glyph: 0x18,
-                    end_glyph: 0x87,
+                    y: y + GAUGE_DROP,
+                    width,
+                    fill_glyph,
+                    end_glyph,
                     percent: i32::from(*percent),
                 })?;
                 last = Drawn { y, too_wide: false };

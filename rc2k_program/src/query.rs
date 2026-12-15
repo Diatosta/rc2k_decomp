@@ -301,6 +301,11 @@ pub struct StandingRow {
     pub stages: [u32; 7],
 }
 
+/// The time (in hundredths of a second) the game ranks a driver with when the driver has no
+/// result: retired, crashed out or left. It is the `time` and `rally_time` of such a driver's
+/// `RankingRow`; a page shows it as a word, not as a clock.
+pub const NO_TIME: u32 = 3_600_000;
+
 /// A driver of the ranked times of the race or rally shown now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RankingRow {
@@ -311,9 +316,9 @@ pub struct RankingRow {
     pub car: String,
     pub class: u32,
     pub own: bool,
-    /// The driver's time in hundredths of a second on the stage.
+    /// The driver's time in hundredths of a second on the stage (`NO_TIME` with no result).
     pub time: u32,
-    /// The driver's time over the rally so far, in hundredths of a second.
+    /// The driver's time over the rally so far, in hundredths of a second (`NO_TIME` with none).
     pub rally_time: u32,
 }
 
