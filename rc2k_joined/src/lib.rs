@@ -1301,6 +1301,18 @@ pub fn build_course(
     // The stages' walls that stand beyond a joined end over no land, where the road turned away,
     // are taken away.
     report.floating_walls = floating::drop_unsupported(&mut combined, &cleared.standing_beyond);
+    // Where a car could drive through between the end of one wall and the next (a wall that
+    // begins off the line of the one before it), the builder's wall is laid across: before the
+    // stages' cut walls are brought down, so that one a piece is joined to keeps its end.
+    let made: Vec<bool> = (0..combined.faces.len())
+        .map(|n| combined.origin.get(n).copied().flatten().is_none())
+        .collect();
+    // (The faces it lays are the builder's too.)
+    report.wall_gaps = barrier_line::close(
+        &mut combined,
+        |face| made.get(face).copied().unwrap_or(true),
+        &built_runs,
+    );
     // A stage's wall that ends on a joined end's line with none of the builder's going on from
     // it comes down to the ground there.
     let made: Vec<bool> = (0..combined.faces.len())
@@ -1342,13 +1354,12 @@ pub fn build_course(
         })
     };
     over_stage::drop_slabs(&mut combined, &made, behind_line);
-    // Where a car could drive through between the end of one wall and the next (a wall that
-    // begins off the line of the one before it), the builder's wall is laid across.
+    // The line of walls once more, now that the walls that had to go are gone and the cut
+    // ones are brought down: what those left open is closed too.
     let made: Vec<bool> = (0..combined.faces.len())
         .map(|n| combined.origin.get(n).copied().flatten().is_none())
         .collect();
-    // (The faces it lays are the builder's too.)
-    report.wall_gaps = barrier_line::close(
+    report.wall_gaps += barrier_line::close(
         &mut combined,
         |face| made.get(face).copied().unwrap_or(true),
         &built_runs,

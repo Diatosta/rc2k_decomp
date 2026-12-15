@@ -527,8 +527,9 @@ metre along the road, and 16 m into the stages at its two ends, the nearest stan
 for (a face stands where its top is 0.8 m or more over the land: a wall that comes up out of the ground holds
 nothing until then). Where that nearest face is suddenly another one, more than 1.5 m nearer or farther, and the
 stretch between the two places has nothing standing within 0.9 m of it for 1.8 m or more (a car's width), the
-builder's wall that stands at one end of the stretch is laid across it, its stack of faces standing on the land at
-full height, drawn from both sides, in pieces no longer than its own faces: a wood's corner, a fence turned in. A
+builder's wall that stands at one end of the stretch (the lower one where the builder's stand at both) is laid
+across it, its stack of faces standing on the land at full height, drawn and lit from both sides, in pieces no
+longer than its own faces: a wood's corner, a fence turned in. A
 hole in a line (the line goes out to what stands behind and comes back within 32 m) is closed along the line, not
 out to what stands behind. A stretch wider than 24 m is left (a wall that far across the land would be a wall of
 its own), and so is a gap between two walls of a stage's own. The build's report counts the gaps closed, and

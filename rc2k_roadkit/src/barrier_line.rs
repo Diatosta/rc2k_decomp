@@ -432,7 +432,7 @@ fn stack_at(
 /// Closes the gaps in the line of walls beside the runs of `samples` where the builder's wall
 /// stands at one end of a gap at least (`mine` says which faces are the builder's; a gap
 /// between two of a stage's own walls is the stage's): the stack of the builder's wall that
-/// stands there (the one nearer the road where both ends are the builder's) is laid across the
+/// stands there (the lower one where both ends are the builder's) is laid across the
 /// gap from end to end, standing on the land at its full height, in faces no longer than its
 /// own, drawn from both sides. Returns how many gaps were closed.
 pub fn close(
@@ -453,16 +453,19 @@ pub fn close(
         if closed.iter().any(same) {
             continue;
         }
-        // The builder's wall at an end: the first end's where both are (the samples go along
-        // the road, and either will do).
-        let Some(k) = (0..2).find(|&k| gap.faces[k].1) else {
+        // The builder's wall at an end: the lower one where both are (a fence turned in is
+        // less of a thing across the land than a wood's corner).
+        let stacks = (0..2)
+            .filter(|&k| gap.faces[k].1)
+            .map(|k| (k, stack_at(image, &mine, gap.faces[k].0, gap.ends[k])))
+            .filter(|(_, (tiers, _, _))| !tiers.is_empty());
+        let tall = |tiers: &[Tier]| tiers.iter().map(|t| t.span.1).fold(0.0, f64::max);
+        let Some((k, (tiers, long, base))) =
+            stacks.min_by(|a, b| tall(&a.1.0).total_cmp(&tall(&b.1.0)))
+        else {
             continue;
         };
         let (from, to) = (gap.ends[k], gap.ends[1 - k]);
-        let (tiers, long, base) = stack_at(image, &mine, gap.faces[k].0, from);
-        if tiers.is_empty() {
-            continue;
-        }
         let across = apart(from, to);
         let pieces = (across / long.clamp(SHORTEST, PIECE)).ceil().max(1.0) as usize;
         let on = |n: usize| {
@@ -494,8 +497,12 @@ pub fn close(
                 set(tier.here[1], on(n), ground[n] + tier.span.1);
                 set(tier.there[0], on(n + 1), ground[n + 1] + tier.span.0);
                 set(tier.there[1], on(n + 1), ground[n + 1] + tier.span.1);
-                // Seen from the road on either side of it.
+                // Seen from the road on either side of it: a face drawn from one side takes
+                // its light for the other side too (it has none of its own, and was black).
                 made[0] |= TWO_SIDED;
+                if made[0x28..0x2C].iter().all(|&light| light == 0) {
+                    made.copy_within(0x14..0x18, 0x28);
+                }
                 // What the file holds only for the game to work out: the normals.
                 made[0x18..0x20].fill(0);
                 made[0x30..0x40].fill(0);
@@ -563,6 +570,7 @@ mod tests {
         let unit = f64::from(UNIT);
         let mut face = [0u8; FACE];
         face[2] = 0x80;
+        face[0x14..0x18].fill(200);
         for (k, c) in corners.iter().enumerate() {
             image.points.push(c.map(|v| (v * unit) as i32));
             set_dword(&mut face, 4 + 4 * k, (image.points.len() - 1) as u32);
@@ -635,6 +643,7 @@ mod tests {
             let top = p.iter().map(|c| c[1]).fold(f64::MIN, f64::max);
             assert!(top == 6.0 || top == 9.0, "{top}");
             assert_ne!(face[0] & TWO_SIDED, 0);
+            assert_eq!(face[0x14..0x18], face[0x28..0x2C]);
         }
     }
 
