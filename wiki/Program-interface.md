@@ -102,6 +102,7 @@ in an output is refused.
 | `rally.finished` | 21 | presentation | none or `Param::AllRaces` | when a championship's finish is run, and when a whole rally a program started is over (finished, left or retired from) |
 | `rally.service` | 23 | presentation | none | at the service between two stages of a whole rally the program started, after the game has worked out the repair times; only the program of that rally is asked ([A whole rally](#a-whole-rally)) |
 | `car.picked` | 24 | presentation | none | when the car choice screen a program opened with `PickCar` is left ([The car choice](#the-car-choice)) |
+| `race.refused` | 25 | presentation | none | when a `StartRace` the program gave cannot be started: it is told why and answers with one verb ([A refused start](#a-refused-start)) |
 | `course.build` | 64 | play | none | when a race or the editor builds a course |
 
 What each is given and what it answers:
@@ -118,6 +119,7 @@ What each is given and what it answers:
 | `race.started` | `StartedIn { token, stage, stages }` | nothing |
 | `rally.service` | `ServiceIn { token, stage, stages, seconds_available, parts, setups, flat_seconds }`: the 14 parts' `ServicePart { damage, seconds }`, the car's six setups and the four flat times | `OpenPage(n)` for the service page, or `Nothing` for no service (notices) |
 | `car.picked` | `CarPickedIn { token, car }`: the picker's token and the id of the car chosen, `None` when the player left with Escape | one verb, required (`Nothing` is a verb) |
+| `race.refused` | `RaceRefusedIn { token, reason }`: the refused start's token and why, as text | one verb, required (not `StartRace`) |
 | `course.build` | the build's input | a course |
 
 `course.build` belongs to the other kind of program, the course builder
@@ -196,7 +198,7 @@ What the game refuses (the verb is not carried out, a line goes to the log and t
 
 Rights: an event with `ActionRights::None` may return `Nothing` only; `stage.finished`,
 `race.finished`, `rally.finished` and `rally.service` (notices) may return `Nothing`, `ShowMessage` or `OpenPage`;
-`menu.pick`, `page.event` and `car.picked` may return any verb. A verb outside the rights is refused.
+`menu.pick`, `page.event`, `car.picked` and `race.refused` may return any verb. A verb outside the rights is refused.
 
 `OpenEditor` opens the stage editor on a mode of the mod's own program and a target. It is allowed only from the pick
 of a menu entry. `mode` must be the id of a mode the mod's own program registered (`modid:name`); `target` is 1 to 48
@@ -214,7 +216,7 @@ is the race the program described; anything else is refused with its reason, nev
 | Part | What starts | What is refused, and the reason |
 | --- | --- | --- |
 | Mode | `SingleRally`, `TimeTrial`, `Arcade` (with `CourseRef::ArcadeLevel`, below) | |
-| Course | `CourseRef::ArcadeLevel(n)`, with `Mode::Arcade` and with nothing else (the one mode takes the one course): the game's own arcade flow runs from level `n`, counted as the arcade's level choice counts them (1 its first item, 2 to 6 the game's other levels, 7 on the mods' levels; the `ArcadeLevels` query lists them with whether each is open); `CourseRef::Rally(id)`: the **whole rally** of the game (`game:N`, the first six), run as the championship runs a rally ([below](#a-whole-rally)); `CourseRef::RallyStage { rally, stage }`: one stage of a rally of the game (`game:N`) or of a mod (`modid:name`), a race of its own | a stage by its course number, a list of stages, a course source: "only a rally or one of its stages can be started by its id so far ..."; an id that is not there; a rally the mode does not list; a whole rally of a mod, in another mode than the rally mode, with two players or more, or with no opponents; a stage past the rally's last |
+| Course | `CourseRef::ArcadeLevel(n)`, with `Mode::Arcade` and with nothing else (the one mode takes the one course): the game's own arcade flow runs from level `n`, counted as the arcade's level choice counts them (1 its first item, 2 to 6 the game's other levels, 7 on the mods' levels; the `ArcadeLevels` query lists them with whether each is open); `CourseRef::Rally(id)`: the **whole rally** of the game (`game:N`) or of a mod, run as the championship runs a rally ([below](#a-whole-rally)); `CourseRef::RallyStage { rally, stage }`: one stage of a rally of the game (`game:N`) or of a mod (`modid:name`), a race of its own | a stage by its course number, a list of stages, a course source: "only a rally or one of its stages can be started by its id so far ..."; an id that is not there; a rally the mode does not list; a whole rally in another mode than the rally mode, with two players or more, or with no opponents; a stage past the rally's last |
 | Players | 1 to 4 in the single rally, 1 or 2 in the time trial | "N players: the mode has 1 to M" |
 | A player's car | a car id (not empty: a program names the car; the car screen's `PickCar` lets the player choose) | "the car ... is not there" |
 | Set-up | left empty | "a car's set-up is not applied yet" |
@@ -224,7 +226,13 @@ is the race the program described; anything else is refused with its reason, nev
 | Conditions, rules | left at their defaults | "the weather, time of day, surface and laps are not applied yet", "the rules are not applied yet" |
 | Records key | the rally's own key (`RallyRecord::records_key`; a key is never empty) | "the records key ... is not the rally's own (...)" |
 
+### A refused start
+
+A `StartRace` the game cannot start as described (an id that is not there, a mode the rally does not list, a field outside the limits, a stage with no record) is **not misbehaviour**: the reason is written to the log (`asked for a race the game cannot start: ...`), and the program is told in `race.refused` (`RaceRefusedIn { token, reason }`), which it answers with a verb of a pick (a notice, a page). The program goes on running and keeps its menu entries. A program that registers no `race.refused` handler gets the reason as a notice. The one answer not allowed is another `StartRace` (it would be refused without end): the program is stopped for it. The program is stopped, as before, for what only a program that breaks the rules does: a verb outside its rights, a malformed reply, an id of its own page or entry that is not there.
+
 ### A whole rally
+
+Any rally in the `Rallies` query runs whole: the game's six (`game:N`) with their own section of the championship, and a mod's rally (`modid:name`, one to six stages) with a section made of its stages (the welcome, a service area after each pair of stages, the end), with its own stages, the stages a mod adds and its own best-times slots, so a mod's play never writes the game's own best times or record holders. There is no welcome picture for it, as the Single rally page shows none. A rally of drives (a course a program builds) is raced one drive at a time. Only an id that is not there is refused.
 
 `CourseRef::Rally(id)` with `Mode::SingleRally`, one player and the opponents runs the rally the way the game's
 championship runs one section: the stages in order, the **service** between them where the championship has one (the
@@ -235,7 +243,7 @@ rally's own final standings (class and overall), where it ends: the championship
 championship over all six rallies) are not shown for a program's rally. The field is the program's: the `opponents` become the drivers of the rally (their cars, a
 time on each stage from the stage's class times and the skill, as the single stage's field), in the player's class,
 and the championship's own drivers are the game's again afterwards (the results pages show the field and the player, a few rows, not the championship's two hundred; a car of the game's lowest class races in the first class, as the championship's overall results are of the classes from the first). Nothing of the rally is saved as a championship
-(the review has no save item) and its times are not the game's records. Leaving the rally (the review's quit, the
+(the review has no save item) and its times are not the game's records: a rally of the game's stages enters nothing, a rally of a mod's own stages enters its stage times in the mod's own best times (shown on the best-times page after a stage, kept with the mod's records), never in the game's. Leaving the rally (the review's quit, the
 Escape of the results) or a stage with no result (retired, crashed out, left) ends it. The splits of each stage rank the
 player against the field as the championship's do: against the very times the stage's results then show (the place on the screen while driving is the place the results give).
 
@@ -469,8 +477,8 @@ A program makes its pages when the game asks (`page.build`, given the page's num
 | `Picture` | `source`, `rows` (2 to 8): a picture laid over that many rows of the page; `source` is `Own(file)`, a PNG of the mod's own `programs/` folder (`programs/car.png`), or `Slide { car, number }`, picture `number` (1 to 99) of car `car` (0 to 23) of the game's car slideshow, or `Stage { place, country }`, the picture the stage page lays for a stage (`place`: a game stage's course number, 41 to 26 as the stage records give them, or a mod's stage from 1000 on): a stage of the game its route map, a mod's stage its own menu picture or else its base stage's route map, with `country` the game's map of the country under it as the stage page shows it |
 | `Carousel` | `token`, `items` (1 to 12: `caption`, `source` as a `Picture`'s, or `Car(number)`, a car of the game's from 0 to 255 whose 3D model turns on the ring as the car choice's cars do, drawn by the game's own car drawing; the cars the mods in force add count, and a number of no car in force refuses the page; a `Car` is no `Picture`'s source), `selected`, `rows` (2 to 8): a choice among pictures. The chosen item's picture is laid over `rows` rows of the page as a `Picture` is, and while the row is the one chosen its caption is on the caption button at the foot of the screen with the arrows (where the page arrows' rows caption goes otherwise); left, right and Enter step to the next or the item before, round the ends, and tell the program (`Index`, the item's place) with the page built again. A carousel mixes pictures and cars in one ring, and counts as a picture (a page holds two pictures and carousels together) and is refused on a layout other than the list's. The ring stands where the car choice's does, and the items stand on it: the chosen one in front, the one before and the next beside it and a little behind, and a key turns the ring to the next or the previous at the menus' own speed (with their click), the one that arrives coming forward as the one that leaves goes back; every item's picture is read when the page is built |
 | `Divider` | no fields: ends the page's header (at most one to a page) |
-| `Backdrop` | `style` (`Panel` or `Frame`; at most one to a page, no row): puts one of the game's see-through blue backdrops behind the page, tinted into the page's background so the page's pictures lie over it. `Panel`: the whole page but the middle of the bottom bar, as the service area's and results pages have it; `Frame`: the two-column pages' top bar, side bars, bottom bar and middle rule |
-| `Layout` | `layout` (`List`, `Results` or `Columns`; at most one to a page, no row): how the rows are laid on the screen. `List` is the default, the mods' own list screen. `Results` sets the rows as the game's results and standings pages do (the first row, a table's head, at the heads' place, a row each 23 pixels, a table running from the left margin to the right, the `Panel` backdrop behind unless the page names one). `Columns` sets the screen's ten rows in two columns as the game's two-column pages do (the first five down the left column, the rest down the right, a rule under each row, the `Frame` backdrop behind unless the page names one, the mod's name in the top corner). A page with a `Picture` has the `List` layout (a picture lies over the list's rows: another layout with one is refused) |
+| `Backdrop` | `style` (`Panel` or `Frame`; at most one to a page, no row): puts one of the game's see-through blue backdrops behind the page, tinted into the page's background so the page's pictures lie over it. `Panel`: the whole page but the middle of the bottom bar, as the service area's and results pages have it; `Frame`: the two-column pages' top bar, side bars and bottom bar, and, on a page with the `Columns` layout, the rule between the columns. Either leaves the black title band at the top and the black bar along the bottom of the menus' picture as they are |
+| `Layout` | `layout` (`List`, `Results` or `Columns`; at most one to a page, no row): how the rows are laid on the screen. `List` is the default, the mods' own list screen. `Results` sets the rows as the game's results and standings pages do (the first row, a table's head, at the heads' place, a row each 23 pixels, a table running from the left margin to the right, the `Panel` backdrop behind unless the page names one). `Columns` sets the screen's ten rows in two columns as the game's two-column pages do (the first five down the left column, the rest down the right, under the title band, a rule under each row, the `Frame` backdrop behind unless the page names one). A page with a `Picture` has the `List` layout (a picture lies over the list's rows: another layout with one is refused) |
 | `Fact` | `label`, `value`: a line that cannot be changed |
 | `Heading` | a line of text in the game's heading style, over the rows that follow |
 | `Gauge` | `label`, `value`, `max`: a bar, filled to `value` of `max`, that cannot be changed |
@@ -496,9 +504,8 @@ car list has them), and the game draws the flag or the car's picture the way its
 picture its `[pictures] results` gave, else its model's). A cell that is not a number in range makes the page refused when it is built,
 and a page that names a car that is not in force (a number the car list does not reach) is refused when it is shown, with that reason.
 A `Figures` cell is the figures of a time or a speed (1 to 12 of the digits and `: . , -`) and, after a space, a unit
-(`1:02.31`, `143 km/h`): the game draws the figures one character at a time in fixed columns, as it draws the speeds and times of its
-results pages, so that the figures of every row line up, with the unit after them in the table's font; the column always ends its
-cells (and its head) at its right edge, and a run of figures shorter than three is put right of blanks as the game does.
+(`1:02.31`, `143 km/h`): the cell is drawn in the table's font, the column always ending its cells (and its head) at its right edge so
+that the figures of every row line up.
 A column's `colour` is `Plain` (the tables' usual text), `Own` (the colour of the player's own row) or `Grey` (the grey of
 a row that cannot be used); the texts of a highlighted row are always in the own-row colour, and the head is not
 coloured.
@@ -535,11 +542,16 @@ a program built for an earlier game works, its texts being plain. The `rules::fi
 A page is shown on a list screen in the game's menu style and font (the one the Mods page uses): the page's title at
 the top right with the line "mod: <the mod's name>" under it (a page cannot pass for the game's own), then a row for
 each line of the widgets, ten rows to a screen. A page of more rows has a button, **more**, that goes on to the next
-screen of rows (the first after the last) and a "n/m" after the mod's name. A page of more than one screen also shows the
-game's **page arrows**, as its results pages do: a button with an arrow at each end and the rows on show between them
-("1-10", "11-16": the rows after the header, counted from 1) at the bottom of the screen. Left and right on a row they
-change nothing on (a line to pick, a button, an entry, an ask) turn the screens back and on, round the ends; a page of one
-screen does not turn, and a switch, a choice, a number or a slider keeps its own left and right. The highlight starts on the
+screen of rows (the first after the last) and a "n/m" after the mod's name. A page of more than one screen
+also has the game's **page selector**, the range button with an arrow at each end that the game's results pages have, between
+**more** and **back** on the right: it shows the rows on show ("1-10", "11-20": the rows after the header, counted from 1), takes
+the cursor, and its left and right keys (or the pad's) turn the screens back and on, Enter on it turns them on; a page of one
+screen has none. Left and right on a row they
+change nothing on (a line to pick, a button, an entry, an ask) turn the screens back and on as well, round the ends; a page of one
+screen does not turn, and a switch, a choice, a number or a slider keeps its own left and right. A table with its heading
+(a `Heading` widget right before it) is kept whole: when a screen's end would cut it, it starts the next screen, as a picture
+does (a table of more rows than a screen holds is cut where it must be). The **back** button and Escape both go one page back
+(the page that opened this one), and leave the pages from the first. The highlight starts on the
 first row that can be worked.
 
 | Widget | Row | Keys |

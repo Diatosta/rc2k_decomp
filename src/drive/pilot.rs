@@ -86,6 +86,9 @@ pub fn counts(car: u32) -> bool {
 
 /// Car `car`'s race does not count for the records from now on, for `why` (logged the first time).
 pub fn note_uncounted(car: u32, why: &str) {
+    if crate::remote::records_count_anyway() {
+        return;
+    }
     let mut driven = DRIVEN
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);

@@ -93,8 +93,8 @@ pub struct View {
     pub rows: Vec<Row>,
     pub screen: usize,
     pub screens: usize,
-    /// The rows the screen shows, as the page arrows' caption says them ("11-20"); none when the
-    /// page has one screen.
+    /// The rows the screen shows, as the page selector's caption says them ("11-20"); none when
+    /// the page has one screen.
     pub range: Option<String>,
     /// The question being asked and whether yes is the answer chosen.
     pub asking: Option<(String, bool)>,
@@ -911,12 +911,23 @@ pub(super) fn escape(o: Owners<'static>) -> bool {
 /// The button of a page that has more rows than a screen shows: the next screen of rows, the first
 /// after the last.
 pub(super) fn turn_screen(o: Owners<'static>) {
-    {
-        let mut guard = open_page();
-        let Some(open) = guard.as_mut() else {
-            return;
-        };
-        open.screen = (open.screen + 1) % screens(open.rows.len(), open.header);
+    if turn_to(true) {
+        highlight_first(o);
     }
-    highlight_first(o);
+}
+
+/// The page selector's left or right key (`up`: the right one): the screen back or on, round the
+/// ends, with the selector still the highlighted item.
+pub(super) fn step_screen(up: bool) {
+    turn_to(up);
+}
+
+/// Turns the open page's screen on (`up`) or back; false when no page is open.
+fn turn_to(up: bool) -> bool {
+    let mut guard = open_page();
+    let Some(open) = guard.as_mut() else {
+        return false;
+    };
+    open.screen = screen_after(open.screen, screens(open.rows.len(), open.header), up);
+    true
 }

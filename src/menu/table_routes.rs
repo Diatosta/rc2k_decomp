@@ -180,6 +180,10 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
         ItemFn::AdvancedStep { row, up } => crate::menu::advanced_items::step(o, row, up),
         ItemFn::ApplyAdvanced => crate::menu::advanced_items::apply(o),
         ItemFn::AdvancedTurnPage => crate::menu::advanced_items::turn_page(o),
+        ItemFn::AdvancedScreen { up } => {
+            crate::menu::program_page::step_screen(up);
+            Ok(())
+        }
         ItemFn::AdvancedChoose { row } => crate::menu::advanced_items::choose(o, row),
         ItemFn::TurnControlsPage => {
             axes_items::turn_controls_page(
@@ -415,6 +419,10 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
         }
         ItemFn::Nothing => Ok(()),
         ItemFn::GoBack => {
+            // A page of a mod's pages goes one page back, as Escape does; any other screen leaves.
+            if crate::menu::advanced_items::escape_goes_back(o)? {
+                return Ok(());
+            }
             go_back::go_back(menus);
             Ok(())
         }

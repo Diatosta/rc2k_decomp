@@ -91,13 +91,17 @@ pub enum Event {
     /// The car choice screen a program opened (`PickCar`) is left: the program is told which car
     /// the player chose, or that none was, and answers with one verb like a pick.
     CarPicked = 24,
+    /// A race the program asked to start (`StartRace`) cannot be started: the program is told
+    /// why and answers with one verb like a pick (a notice, a page). It goes on running; only a
+    /// start in answer to this is refused.
+    RaceRefused = 25,
     /// A course is built (the course builder's job).
     CourseBuild = 64,
 }
 
 impl Event {
     /// Every event.
-    pub const ALL: [Event; 13] = [
+    pub const ALL: [Event; 14] = [
         Event::MenuEntries,
         Event::MenuPick,
         Event::PageBuild,
@@ -110,6 +114,7 @@ impl Event {
         Event::RallyFinished,
         Event::RallyService,
         Event::CarPicked,
+        Event::RaceRefused,
         Event::CourseBuild,
     ];
 
@@ -136,6 +141,7 @@ impl Event {
             Event::RallyFinished => "rally.finished",
             Event::RallyService => "rally.service",
             Event::CarPicked => "car.picked",
+            Event::RaceRefused => "race.refused",
             Event::CourseBuild => "course.build",
         }
     }
@@ -159,7 +165,7 @@ impl Event {
     pub const fn rights(self) -> ActionRights {
         match self {
             Event::PageEvent => ActionRights::Page,
-            Event::MenuPick | Event::CarPicked => ActionRights::Pick,
+            Event::MenuPick | Event::CarPicked | Event::RaceRefused => ActionRights::Pick,
             Event::StageFinished
             | Event::RaceFinished
             | Event::RallyFinished
@@ -172,7 +178,7 @@ impl Event {
     pub const fn reply(self) -> Reply {
         match self {
             Event::MenuEntries => Reply::Entries,
-            Event::MenuPick | Event::PageEvent | Event::CarPicked => {
+            Event::MenuPick | Event::PageEvent | Event::CarPicked | Event::RaceRefused => {
                 Reply::Action { required: true }
             }
             Event::PageBuild => Reply::Page,

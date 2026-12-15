@@ -302,10 +302,9 @@ pub enum ColumnKind {
     /// drawn as the game's tables draw it: the small picture a mod's car gave for the results rows,
     /// else its model's.
     Car,
-    /// Figures the game draws one character at a time in fixed columns, as its results pages draw
-    /// their times and speeds: the cell is the figures (digits and `:` `.` `,` `-`, 1 to
-    /// `MAX_FIGURES` of them), then, after a space, a unit drawn after them in the row's font
-    /// (`1:02.31`, `143 km/h`). A column of figures ends its cells at its right edge.
+    /// Figures of a time or a speed: the cell is the figures (digits and `:` `.` `,` `-`, 1 to
+    /// `MAX_FIGURES` of them), then, after a space, a unit (`1:02.31`, `143 km/h`). A column of
+    /// figures ends its cells at its right edge, in the font of the table's other cells.
     Figures,
 }
 

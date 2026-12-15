@@ -21,7 +21,7 @@ use rc2k_program::query::{
     StandingRow, Topic,
 };
 use rc2k_program::registration::{InitOut, Param, Registration};
-use rc2k_program::results::{ResultsIn, ServiceIn};
+use rc2k_program::results::{RaceRefusedIn, ResultsIn, ServiceIn};
 use rc2k_program::wire::Rec;
 use std::cell::{Cell, RefCell};
 
@@ -33,6 +33,7 @@ const EVENT: u32 = 4;
 const CAR_PICKED: u32 = 5;
 const FINISHED: u32 = 6;
 const SERVICE: u32 = 7;
+const REFUSED: u32 = 8;
 
 // Pages.
 const MAIN: u32 = 1;
@@ -140,6 +141,7 @@ pub fn init() -> Result<InitOut, Failure> {
             registration(Event::PageBuild, BUILD, Param::None),
             registration(Event::PageEvent, EVENT, Param::None),
             registration(Event::CarPicked, CAR_PICKED, Param::None),
+            registration(Event::RaceRefused, REFUSED, Param::None),
             registration(Event::StageFinished, FINISHED, Param::None),
             registration(Event::RallyService, SERVICE, Param::None),
         ],
@@ -237,6 +239,17 @@ fn fact(label: &str, value: &str) -> Widget {
     }
 }
 
+/// The name of the car chosen (the first of the game's list until one is), as the game's car pages
+/// name it.
+fn car_name() -> Result<String, Failure> {
+    let chosen = chosen_car()?;
+    let cars = records(Topic::Cars, &QueryArgs::default(), CarRecord::read)?;
+    Ok(cars
+        .into_iter()
+        .find(|c| c.id == chosen)
+        .map_or(chosen, |c| c.name))
+}
+
 /// A car id's number for a `Car` cell: the id's place in the cars' list.
 fn car_numbers() -> Vec<String> {
     records(Topic::Cars, &QueryArgs::default(), CarRecord::read)
@@ -320,13 +333,7 @@ fn rally_page() -> Result<Page, Failure> {
         .map(|r| r.length_m)
         .sum();
     let first = rally.stages.first().map_or(0, |s| s.place);
-    let car = CAR.with_borrow(|c| {
-        if c.is_empty() {
-            "the first of the list".to_owned()
-        } else {
-            c.clone()
-        }
-    });
+    let car = car_name()?;
     Ok(Page {
         title: rally.name.clone(),
         widgets: vec![
@@ -394,13 +401,7 @@ fn stage_page() -> Result<Page, Failure> {
         .ok_or_else(|| Failure("the chosen stage is not there".into()))?
         .place;
     let record = stages.iter().find(|r| r.place == place);
-    let car = CAR.with_borrow(|c| {
-        if c.is_empty() {
-            "the first of the list".to_owned()
-        } else {
-            c.clone()
-        }
-    });
+    let car = car_name()?;
     Ok(Page {
         title: record.map_or_else(|| "Stage".to_owned(), |r| r.name.clone()),
         widgets: vec![
@@ -565,12 +566,16 @@ fn results_page() -> Page {
     widgets.push(Widget::Divider);
     if ranked.is_empty() {
         widgets.push(Widget::Text("No ranked times are held now.".to_owned()));
+        return Page {
+            title: "Results".to_owned(),
+            widgets,
+        };
     }
     widgets.push(Widget::Table {
         columns: vec![
             column("", 1, false, ColumnKind::Text),
             column("", 1, false, ColumnKind::Flag),
-            column("Driver", 4, false, ColumnKind::Text),
+            column("Driver", 6, false, ColumnKind::Text),
             column("", 2, false, ColumnKind::Car),
             column("Stage", 3, true, ColumnKind::Figures),
             column("Rally", 3, true, ColumnKind::Figures),
@@ -846,6 +851,8 @@ fn service_page() -> Page {
             fact("Time available", &format!("{} s", s.available)),
             fact("Time used", &format!("{} s", s.used)),
             button(ROW + RESULTS, "Stage results"),
+            // On every screen, so the way on to the race is always there.
+            button(SERVICE_DONE, "Leave the service"),
             Widget::Divider,
         ];
         for (n, name) in PARTS.iter().enumerate() {
@@ -863,7 +870,6 @@ fn service_page() -> Page {
                 ));
             }
         }
-        widgets.push(button(SERVICE_DONE, "Leave the service"));
         Page {
             title: "Service area".to_owned(),
             widgets,
@@ -905,7 +911,8 @@ fn picker() -> Result<CarPicker, Failure> {
     Ok(CarPicker {
         token: RACE_TOKEN,
         title: "Menus demo".to_owned(),
-        start: String::new(),
+        // The ring starts at the car chosen (the first when none is).
+        start: CAR.with_borrow(String::clone),
         offers: cars
             .into_iter()
             .take(64)
@@ -962,6 +969,11 @@ fn start(mode: Mode) -> Result<Vec<u8>, Failure> {
         },
         _ => CourseRef::Rally(rally.id.clone()),
     };
+    let opponents = if matches!(course, CourseRef::Rally(_)) {
+        rivals(mode)?
+    } else {
+        None
+    };
     action(Action::StartRace(Box::new(StartSpec {
         mode,
         course,
@@ -972,7 +984,7 @@ fn start(mode: Mode) -> Result<Vec<u8>, Failure> {
             start_state: None,
         }],
         environment: Environment::default(),
-        opponents: rivals(mode)?,
+        opponents,
         rules: Rules::default(),
         records_key: rally.records_key.clone(),
         token: RACE_TOKEN,
@@ -1113,6 +1125,14 @@ fn car_picked(input: &[u8]) -> Result<Vec<u8>, Failure> {
     action(Action::Nothing)
 }
 
+/// The game could not start the race asked for: the reason is shown to the player, and the
+/// program stays as it was.
+fn refused(input: &[u8]) -> Result<Vec<u8>, Failure> {
+    let refusal = RaceRefusedIn::parse(input)
+        .ok_or_else(|| Failure("race.refused's input does not read".into()))?;
+    message(&format!("The race could not start: {}", refusal.reason))
+}
+
 fn finished(input: &[u8]) -> Result<Vec<u8>, Failure> {
     let ResultsIn { results } = ResultsIn::parse(input)
         .ok_or_else(|| Failure("stage.finished's input does not read".into()))?;
@@ -1155,6 +1175,7 @@ pub fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {
         BUILD => build(input),
         EVENT => event(input),
         CAR_PICKED => car_picked(input),
+        REFUSED => refused(input),
         FINISHED => finished(input),
         SERVICE => service(input),
         other => Err(Failure(format!("no handler {other}"))),

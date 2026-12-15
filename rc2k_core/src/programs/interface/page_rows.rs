@@ -357,29 +357,47 @@ pub fn number_text(value: i32, decimals: u8) -> String {
 /// `width` measures a text, in the same unit (pixels, as the screen's font does).
 pub fn rows(page: &Page, room: i32, width: &dyn Fn(&str) -> i32) -> Vec<Row> {
     let header = header_rows(page, room, width);
-    keep_pictures_whole(widget_rows(&page.widgets, room, width), header)
+    keep_blocks_whole(widget_rows(&page.widgets, room, width), header)
 }
 
-/// `rows` with blank rows put before every picture of the body that a screen's end would cut, so
-/// that it starts the next screen instead (a picture taller than a screen's body is left: it is
-/// cut). The first `header` rows are on every screen and are not moved.
-fn keep_pictures_whole(rows: Vec<Row>, header: usize) -> Vec<Row> {
+/// `rows` with blank rows put before every block of the body that a screen's end would cut, so
+/// that it starts the next screen instead (a block taller than a screen's body is left: it is
+/// cut). A block is a picture, or a table with the heading right before it. The first `header`
+/// rows are on every screen and are not moved.
+fn keep_blocks_whole(rows: Vec<Row>, header: usize) -> Vec<Row> {
     let per_screen = ROWS_PER_SCREEN.saturating_sub(header);
     let mut out = Vec::with_capacity(rows.len());
-    for row in rows {
-        if let Look::Picture { rows: count, .. } = row.look
-            && out.len() >= header
-            && per_screen > 0
-        {
-            let count = usize::from(count);
+    let mut at = 0;
+    while at < rows.len() {
+        let count = block_len(&rows[at..]);
+        if out.len() >= header && per_screen > 0 && count > 1 {
             let used = (out.len() - header) % per_screen;
             if count <= per_screen && used + count > per_screen {
                 out.extend((0..per_screen - used).map(|_| blank_row()));
             }
         }
-        out.push(row);
+        out.extend_from_slice(&rows[at..at + count]);
+        at += count;
     }
     out
+}
+
+/// How many of the rows given belong with the first: a picture's rows, or a table's head and rows
+/// (and the heading before them); one for any other.
+fn block_len(rows: &[Row]) -> usize {
+    let head_of_table = |row: &Row| matches!(&row.look, Look::Cells(cells) if cells.head);
+    let table_len = |rows: &[Row]| {
+        1 + rows[1..]
+            .iter()
+            .take_while(|row| matches!(&row.look, Look::Cells(cells) if !cells.head))
+            .count()
+    };
+    match &rows[0].look {
+        Look::Picture { rows: count, .. } => usize::from(*count).min(rows.len()),
+        Look::Heading if rows.get(1).is_some_and(head_of_table) => 1 + table_len(&rows[1..]),
+        Look::Cells(cells) if cells.head => table_len(rows),
+        _ => 1,
+    }
 }
 
 /// A line with nothing in it that cannot be worked.
@@ -786,7 +804,7 @@ pub fn screen_after(screen: usize, screens: usize, on: bool) -> usize {
 }
 
 /// The numbers of the first and last body row (the rows after the header, counted from 1) the
-/// screen shows, for the page arrows' caption; `None` when the screen shows none.
+/// screen shows, for the page selector's caption; `None` when the screen shows none.
 pub fn screen_range(screen: usize, rows: usize, header: usize) -> Option<(usize, usize)> {
     let header = header.min(rows);
     let shown = crate::menu::places::page_rows(
@@ -797,7 +815,7 @@ pub fn screen_range(screen: usize, rows: usize, header: usize) -> Option<(usize,
     (!shown.is_empty()).then(|| (shown.start + 1, shown.end))
 }
 
-/// The page arrows' caption for rows `first` to `last`.
+/// The page selector's caption for rows `first` to `last`.
 pub fn range_caption(first: usize, last: usize) -> String {
     format!("{first}-{last}")
 }
@@ -895,6 +913,51 @@ mod tests {
     }
 
     #[test]
+    fn a_table_with_its_heading_is_never_split_by_a_screens_end() {
+        use rc2k_program::page::{Column, TableRow};
+        let fact = |n: usize| Widget::Fact {
+            label: format!("f{n}"),
+            value: String::new(),
+        };
+        let table = |count: usize| Widget::Table {
+            columns: vec![Column {
+                kind: ColumnKind::Text,
+                head: "A".into(),
+                weight: 1,
+                right: false,
+                colour: Default::default(),
+            }],
+            rows: (0..count)
+                .map(|n| TableRow {
+                    cells: vec![format!("r{n}")],
+                    highlight: false,
+                    token: n as u32 + 1,
+                })
+                .collect(),
+        };
+        let heading_at = |rows: &[Row]| rows.iter().position(|r| r.look == Look::Heading).unwrap();
+        // Seven rows, a heading and a table of four rows with its head: eleven rows would cross
+        // the screen's end, so the heading starts the next screen.
+        let mut widgets: Vec<Widget> = (0..7).map(fact).collect();
+        widgets.push(Widget::Heading("Standings".into()));
+        widgets.push(table(4));
+        let made = rows(&page(widgets), 40, &chars);
+        assert_eq!(heading_at(&made), ROWS_PER_SCREEN);
+        // A table that fits is not moved.
+        let mut widgets: Vec<Widget> = (0..3).map(fact).collect();
+        widgets.push(Widget::Heading("Standings".into()));
+        widgets.push(table(4));
+        assert_eq!(heading_at(&rows(&page(widgets), 40, &chars)), 3);
+        // A table longer than a screen is cut where it must be.
+        let mut widgets: Vec<Widget> = (0..3).map(fact).collect();
+        widgets.push(table(ROWS_PER_SCREEN));
+        assert_eq!(
+            rows(&page(widgets), 40, &chars).len(),
+            3 + 1 + ROWS_PER_SCREEN
+        );
+    }
+
+    #[test]
     fn a_picture_takes_its_rows_and_marks_the_first() {
         let page = page(vec![
             Widget::Heading("h".into()),
@@ -964,18 +1027,6 @@ mod tests {
         // A screen number past the end (the page got shorter) is taken as the last.
         assert_eq!(screen_after(9, 3, true), 0);
         assert_eq!(screen_after(0, 0, true), 0);
-    }
-
-    #[test]
-    fn the_arrows_caption_names_the_rows_shown() {
-        let per = ROWS_PER_SCREEN;
-        assert_eq!(screen_range(0, 25, 0), Some((1, per)));
-        assert_eq!(screen_range(1, 25, 0), Some((per + 1, 2 * per)));
-        assert_eq!(screen_range(2, 25, 0), Some((2 * per + 1, 25)));
-        assert_eq!(screen_range(3, 25, 0), None);
-        // The header's rows are not counted: the body's rows are numbered from 1.
-        assert_eq!(screen_range(0, 25, 2), Some((1, per - 2)));
-        assert_eq!(range_caption(11, 20), "11-20");
     }
 
     fn chars(text: &str) -> i32 {
@@ -1221,6 +1272,18 @@ mod tests {
         assert_eq!(screens(11, 0), 2);
         assert_eq!(screen_rows(1, 11, 0), vec![10]);
         assert!(screen_rows(5, 11, 0).is_empty());
+    }
+
+    #[test]
+    fn the_selector_names_the_rows_a_screen_shows() {
+        let per = ROWS_PER_SCREEN;
+        assert_eq!(screen_range(0, 25, 0), Some((1, per)));
+        assert_eq!(screen_range(1, 25, 0), Some((per + 1, 2 * per)));
+        assert_eq!(screen_range(2, 25, 0), Some((2 * per + 1, 25)));
+        assert_eq!(screen_range(3, 25, 0), None);
+        // A header on every screen is not counted.
+        assert_eq!(screen_range(0, 25, 2), Some((1, per - 2)));
+        assert_eq!(range_caption(11, 20), "11-20");
     }
 
     #[test]

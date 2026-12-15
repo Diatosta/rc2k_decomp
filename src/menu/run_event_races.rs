@@ -147,8 +147,12 @@ impl races::EventRaces for Game<'_> {
                 crate::menu::copy_standings_summary::copy_standings_summary(screens, tables)?;
             }
             Step::RaceInfo => {
-                // An event's stage is the game's own, whatever the stage choice last showed.
-                crate::mods::stage_redirect::clear();
+                // An event's stage is the game's own, whatever the stage choice last showed; a
+                // mod's rally run whole drives the stages the mod adds.
+                let stages = self.owners.system.records().stage_tables();
+                let record =
+                    crate::menu::calc_cpu_times::record(screens, self.owners.system, tables)?;
+                crate::mods::stage_redirect::select(stages.mod_stage_of(record).as_ref());
                 crate::race::program_course::finish();
                 // The summary's block, 0 for none (the race reads it:
                 // `RACE_STATE.settings.rivals`).

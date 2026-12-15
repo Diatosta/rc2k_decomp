@@ -18,6 +18,7 @@ use rc2k_program::event::Event;
 use rc2k_program::menu::{BaseEntry, EntriesIn, Pick, PickIn, Place};
 use rc2k_program::query::MenuState;
 use rc2k_program::registration::Param;
+use rc2k_program::results::RaceRefusedIn;
 
 fn log(text: &str) {
     crate::program_log::log(&format!("mods: menus: {text}"));
@@ -353,14 +354,15 @@ pub(super) fn run(
                         Some(why) => Err(why),
                         None => Ok((launch, setup)),
                     }
-                })
-                .map_err(|why| {
-                    let why = format!("asked for a race the game cannot start: {why}");
-                    log(&format!("{mod_id}: {why}"));
-                    super::session::refuse(mod_id, &why);
                 });
-            if let Ok((launch, setup)) = started {
-                log(&format!("{mod_id}: starts a race ({})", spec.token));
+            let (launch, setup) = match started {
+                Ok(started) => started,
+                // A race the game cannot start as described is no misbehaviour: the program is
+                // told why and goes on.
+                Err(why) => return race_refused(o, mod_id, mod_name, spec.token, &why),
+            };
+            log(&format!("{mod_id}: starts a race ({})", spec.token));
+            {
                 // The race that the menus' flow makes first is this one; one the player makes
                 // after it, or none if the flow ends before, is the game's own.
                 let whole_rally = setup.rally.is_some();
@@ -378,6 +380,134 @@ pub(super) fn run(
             }
             Ok(Picked::Done)
         }
+    }
+}
+
+/// A race the program asked for cannot be started: the reason is logged and told to the program
+/// (`race.refused`), which answers with one verb. Its answer may not start a race again (it
+/// would be refused the same way, without end): the program is stopped for that.
+fn race_refused(
+    o: Owners<'static>,
+    mod_id: &str,
+    mod_name: &str,
+    token: u64,
+    why: &str,
+) -> Result<Picked, Refused> {
+    log(&format!(
+        "{mod_id}: asked for a race the game cannot start: {why}"
+    ));
+    let Ok(input) = (RaceRefusedIn {
+        token,
+        reason: why.to_owned(),
+    })
+    .block() else {
+        return Ok(Picked::Done);
+    };
+    let result = super::session::call(
+        o,
+        mod_id,
+        &EventCall {
+            event: Event::RaceRefused,
+            param: Param::None,
+            input: &input,
+            context: context(),
+            menu_state: Some(state_of("")),
+        },
+    );
+    match after_refusal(result) {
+        AfterRefusal::Run(action) => run(o, mod_id, mod_name, action),
+        AfterRefusal::Stop(why) => {
+            log(&format!("{mod_id}: {why}"));
+            super::session::refuse(mod_id, why);
+            Ok(Picked::Done)
+        }
+        // No handler: the player is told, as the program cannot.
+        AfterRefusal::Notice => {
+            crate::notices::notice(&format!("{mod_name}: {why}"));
+            Ok(Picked::Done)
+        }
+        AfterRefusal::Nothing => Ok(Picked::Done),
+    }
+}
+
+/// What is done after the program was told its race was refused.
+#[derive(Debug)]
+enum AfterRefusal {
+    /// The verb it answered with.
+    Run(Action),
+    /// Misbehaviour: the program is stopped, for this reason.
+    Stop(&'static str),
+    /// It has no handler: the player is told the reason.
+    Notice,
+    /// Its answer did not come (the program goes on all the same).
+    Nothing,
+}
+
+/// The answer of the program to `race.refused`. Only another start is misbehaviour (it would be
+/// refused the same way, without end); a refusal itself never stops the program.
+fn after_refusal(result: CallResult) -> AfterRefusal {
+    match result {
+        CallResult::Reply(Decoded::Action(Action::StartRace(_))) => {
+            AfterRefusal::Stop("answered a refused race with another race")
+        }
+        CallResult::Reply(Decoded::Action(action)) => AfterRefusal::Run(action),
+        CallResult::NoHandler => AfterRefusal::Notice,
+        _ => AfterRefusal::Nothing,
+    }
+}
+
+#[cfg(test)]
+mod refusal_tests {
+    use super::*;
+    use rc2k_program::action::{MessageKind, Rules, StartSpec};
+
+    fn start() -> Action {
+        Action::StartRace(Box::new(StartSpec {
+            mode: rc2k_program::action::Mode::SingleRally,
+            course: rc2k_program::action::CourseRef::Rally("game:1".into()),
+            players: Vec::new(),
+            environment: Default::default(),
+            opponents: None,
+            rules: Rules::default(),
+            records_key: String::new(),
+            token: 1,
+        }))
+    }
+
+    #[test]
+    fn a_refused_race_gives_the_reason_back_and_the_program_goes_on() {
+        // The reason is what the program is given.
+        let given = RaceRefusedIn {
+            token: 7,
+            reason: "the rally is not there".into(),
+        };
+        assert_eq!(RaceRefusedIn::parse(&given.block().unwrap()), Some(given));
+        // Whatever the program answers but another start, it is not stopped (a stop is the only
+        // thing that takes its menu entries).
+        let say = Action::ShowMessage {
+            text: "no".into(),
+            kind: MessageKind::Info,
+        };
+        for answer in [
+            CallResult::Reply(Decoded::Action(say)),
+            CallResult::Reply(Decoded::Action(Action::Nothing)),
+            CallResult::NoHandler,
+            CallResult::Reply(Decoded::Nothing),
+        ] {
+            assert!(
+                !matches!(after_refusal(answer), AfterRefusal::Stop(_)),
+                "stopped"
+            );
+        }
+        assert!(matches!(
+            after_refusal(CallResult::NoHandler),
+            AfterRefusal::Notice
+        ));
+        // Another start would be refused again and again: that is misbehaviour.
+        assert!(matches!(
+            after_refusal(CallResult::Reply(Decoded::Action(start()))),
+            AfterRefusal::Stop(_)
+        ));
     }
 }
 
