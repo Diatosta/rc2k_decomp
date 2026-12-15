@@ -159,26 +159,53 @@ fn feet(image: &CourseImage, mine: &impl Fn(usize) -> bool) -> Vec<Foot> {
     feet
 }
 
-/// Moves the ends of the builder's walls that stand free (no other wall ends there) onto the end
+/// The least the cosine of the angle is between the ways two walls go on from a place they both
+/// end at, for the two to be one end: a wall and the one stood right behind it (a line of trees
+/// behind a fence, brought to the same place where they begin), not a wall and its next face.
+const ONE_END: f64 = 0.9;
+
+/// The ways the walls go on from each place a wall's foot ends at.
+struct FreeEnds {
+    ways: HashMap<[i64; 2], Vec<(f64, f64)>>,
+}
+
+impl FreeEnds {
+    fn of(feet: &[Foot]) -> FreeEnds {
+        let mut ways: HashMap<[i64; 2], Vec<(f64, f64)>> = HashMap::default();
+        for foot in feet {
+            for k in 0..2 {
+                ways.entry(plan_key(foot.ends[k]))
+                    .or_default()
+                    .push(way(foot.ends[k], foot.ends[1 - k]));
+            }
+        }
+        FreeEnds { ways }
+    }
+
+    /// Whether the walls that end at `end` all go on from it the one way (`ONE_END`): no wall
+    /// goes on from it on its other side, so the walls end there.
+    fn is_free(&self, end: Metres) -> bool {
+        self.ways.get(&plan_key(end)).is_some_and(|ways| {
+            ways.iter()
+                .all(|a| ways.iter().all(|b| a.0 * b.0 + a.1 * b.1 >= ONE_END))
+        })
+    }
+}
+
+/// Moves the ends of the builder's walls that stand free (no wall goes on from there the other way) onto the end
 /// of the stage's wall they continue, when it lies within `REACH` metres on the plan and
 /// `MOST_STEP` in height: the points of the builder's faces at the end (the wall's foot and
 /// top, the land corner at its foot) go to the stage's end, at its height at the foot. `mine`
 /// says which faces are the builder's; no point a stage's face uses moves.
 pub fn close_wall_ends(image: &mut CourseImage, mine: impl Fn(usize) -> bool) -> Closed {
     let feet = feet(image, &mine);
-    // How many walls end at each place.
-    let mut count: HashMap<[i64; 2], usize> = HashMap::default();
-    for foot in &feet {
-        for end in foot.ends {
-            *count.entry(plan_key(end)).or_default() += 1;
-        }
-    }
+    let ends = FreeEnds::of(&feet);
     // The ends of the builder's walls that stand free, with the way the wall goes on from them.
     let mut free: Vec<(Metres, (f64, f64))> = Vec::new();
     for foot in feet.iter().filter(|f| f.mine) {
         for k in 0..2 {
             let (end, other) = (foot.ends[k], foot.ends[1 - k]);
-            if count.get(&plan_key(end)) == Some(&1) {
+            if ends.is_free(end) {
                 free.push((end, way(end, other)));
             }
         }
@@ -403,13 +430,8 @@ pub fn join_walls(
     for pass in 0..3 {
         let own = |n: usize| owned[n];
         let feet = feet(image, &own);
-        let mut count: HashMap<[i64; 2], usize> = HashMap::default();
-        for foot in &feet {
-            for end in foot.ends {
-                *count.entry(plan_key(end)).or_default() += 1;
-            }
-        }
-        let is_free = |end: Metres| count.get(&plan_key(end)) == Some(&1);
+        let ends = FreeEnds::of(&feet);
+        let is_free = |end: Metres| ends.is_free(end);
         let stages = FootGrid::of(&feet, |f| !f.mine);
         let builts = FootGrid::of(&feet, |f| f.mine);
         match pass {
@@ -445,6 +467,13 @@ pub fn join_walls(
                             for stage in stages.around(end, NEAR_WALL).iter().map(|&n| &feet[n]) {
                                 let [p, q] = stage.ends;
                                 let (at, d) = nearest_on_foot(p, q, end);
+                                // (Right beside the stage's wall's own end it is that end: a
+                                // wall laid a hand's breadth along from it was taken for a free
+                                // end again and drawn off to another wall.)
+                                let at = [p, q]
+                                    .into_iter()
+                                    .find(|e| plan_distance(*e, at) < SHORTEST_FOOT)
+                                    .unwrap_or(at);
                                 // Close it lies on the wall; further off the builder's wall may
                                 // turn a little to reach it.
                                 let turn = way(other, at);
@@ -670,6 +699,34 @@ mod tests {
         assert!((place(&image, 1, 1)[0] + 9.0).abs() < 1e-3);
         assert!((place(&image, 0, 0)[0]).abs() < 1e-3);
         assert!((place(&image, 0, 1)[0] - 8.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn two_walls_of_the_road_that_begin_at_one_place_are_both_moved_onto_the_stages_end() {
+        // A wall and the one stood behind it begin at the same place, 2 m off the stage's end.
+        let mut image = empty();
+        upright(&mut image, [[0.0, 0.0], [8.0, 0.0]], 1.0, 12.0);
+        upright(&mut image, [[-1.0, 2.0], [-9.0, 2.0]], 1.0, 10.0);
+        upright(&mut image, [[-1.0, 2.0], [-9.0, 2.2]], 1.0, 14.0);
+        let closed = close_wall_ends(&mut image, |n| n >= 1);
+        assert_eq!(closed.ends, 1);
+        for n in [1, 2] {
+            let p = place(&image, n, 0);
+            assert!(p[0].abs() < 1e-3 && p[2].abs() < 1e-3, "{p:?}");
+        }
+    }
+
+    #[test]
+    fn a_wall_laid_on_a_stages_wall_right_beside_its_end_is_laid_on_the_end() {
+        // The road's wall begins 0.3 m along the stage's wall from its end, 2 m off its line,
+        // and turns away too far to be its continuation: it is laid on the stage's wall, at
+        // the end itself, so that it is not a free end beside it.
+        let mut image = empty();
+        upright(&mut image, [[0.0, 0.0], [8.0, 0.0]], 1.0, 12.0);
+        upright(&mut image, [[0.3, 2.0], [0.3, 10.0]], 1.0, 12.0);
+        join_walls(&mut image, |n| n == 1, &[]);
+        let p = place(&image, 1, 0);
+        assert!(p[0].abs() < 1e-3 && p[2].abs() < 1e-3, "{p:?}");
     }
 
     #[test]

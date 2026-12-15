@@ -987,6 +987,7 @@ pub fn build_course(
                         .strip
                         .back_see_through(&layer, profile::FENCE_HEIGHT);
                 }
+                road::settle_barriers(&mut profile);
                 profile
             })
             .collect()

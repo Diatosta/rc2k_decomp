@@ -125,7 +125,11 @@ fn main() {
         let built = program::build(&mut files, &request, "").unwrap();
         let first = program::output(&built).unwrap();
         let (_, frame) = program::course_of(&mut files, &first, &request).unwrap();
-        let image = CourseImage::parse(&built.course.file()).unwrap();
+        let mut image = CourseImage::parse(&built.course.file()).unwrap();
+        // Which stage each face is from (none: the builder's own), for the listings.
+        image.origin = (built.course.origins.iter())
+            .map(|o| o.filter(|o| o.stage != rc2k_joined::course::MADE_STAGE))
+            .collect();
         if std::env::var_os("REPORT").is_some() {
             for line in built.report.lines() {
                 println!("REPORT {target} {line}");
@@ -285,6 +289,14 @@ fn main() {
             for (_, line) in lines {
                 println!("{line}");
             }
+            continue;
+        }
+        if std::env::var_os("GAPS").is_some() {
+            gaps(&image, &frame, &target, &joins);
+            continue;
+        }
+        if std::env::var_os("SLITS").is_some() {
+            slits(&image, &frame, &target, &joins);
             continue;
         }
         if std::env::var_os("AUDIT").is_some() {
@@ -514,6 +526,210 @@ fn audit(
             });
             println!("AUDIT {at:6.0} {row} {over} {}", mid.unwrap_or_default());
             at += 8.0;
+        }
+    }
+}
+
+/// SLITS: at each join's two ends, every end of a stage's tall wall (3.5 m or more) within 6 m
+/// before the line that no wall of the stage goes on from towards the road, with how far (on
+/// the plan) the nearest wall of the builder's stands from it: a gap is a slit the sky shows
+/// through. Each line: the end's metres before the line, to the left and its height, the gap.
+fn slits(
+    image: &CourseImage,
+    frame: &rc2k_joined::join_frame::RouteFrame,
+    target: &str,
+    joins: &[[u32; 2]],
+) {
+    for (join, stages) in joins.iter().enumerate() {
+        let (from, to) = frame.ends(join).unwrap();
+        for (name, at, sign) in [("start", 0.0, 1.0), ("end", to - from, -1.0)] {
+            let ((x, z), (dx, dz), (lx, lz)) = frame.point_at(join, at).unwrap();
+            // A place as metres on towards the road and to the left.
+            let place = |c: [f64; 3]| {
+                let (rx, rz) = (c[0] - x, c[2] - z);
+                (sign * (rx * dx + rz * dz), rx * lx + rz * lz)
+            };
+            // The feet of the tall upright faces near the line: their two ends, top, and whose.
+            let mut feet: Vec<([[f64; 3]; 2], f64, bool)> = Vec::new();
+            for index in inspect::faces_near(image, (x, z), 80.0) {
+                let Some(info) = inspect::describe(image, &image.origin, index) else {
+                    continue;
+                };
+                if info.corners.len() != 4 || info.flatness.is_none_or(|f| f > 0.5) {
+                    continue;
+                }
+                let mut c = info.corners.clone();
+                c.sort_by(|a, b| a[1].total_cmp(&b[1]));
+                let tall = c[3][1] - c[0][1];
+                let made = info.origin.is_none();
+                if tall < if made { 2.0 } else { 3.5 } {
+                    continue;
+                }
+                feet.push(([c[0], c[1]], c[3][1], made));
+            }
+            let near = |a: [f64; 3], b: [f64; 3]| (a[0] - b[0]).hypot(a[2] - b[2]);
+            for (ends, top, made) in &feet {
+                if *made {
+                    continue;
+                }
+                for k in 0..2 {
+                    let (end, other) = (ends[k], ends[1 - k]);
+                    let (on, left) = place(end);
+                    if !(-6.0..=0.3).contains(&on) || left.abs() > 60.0 || place(other).0 > on {
+                        continue;
+                    }
+                    // No wall of the stage goes on from here towards the road.
+                    let goes_on = feet.iter().any(|(e, _, m)| {
+                        !*m && (0..2)
+                            .any(|j| near(e[j], end) < 0.15 && place(e[1 - j]).0 > on + 0.3)
+                    });
+                    if goes_on {
+                        continue;
+                    }
+                    let gap = (feet.iter().filter(|f| f.2))
+                        .map(|(e, _, _)| {
+                            let (ax, az) = (e[1][0] - e[0][0], e[1][2] - e[0][2]);
+                            let t = (((end[0] - e[0][0]) * ax + (end[2] - e[0][2]) * az)
+                                / (ax * ax + az * az).max(1e-9))
+                            .clamp(0.0, 1.0);
+                            (end[0] - e[0][0] - ax * t).hypot(end[2] - e[0][2] - az * t)
+                        })
+                        .fold(f64::MAX, f64::min);
+                    println!(
+                        "SLIT {target} {join} {}-{} {name} on {on:.1} left {left:.1} tall {:.1} gap {}",
+                        stages[0],
+                        stages[1],
+                        top - end[1],
+                        if gap > 100.0 {
+                            "none".to_owned()
+                        } else {
+                            format!("{gap:.1}")
+                        },
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// GAPS: along each join (and 12 m into the stages), every end of a run of walls that a car
+/// could pass: an end of the builder's wall, or of a stage's within 12 m of the join, where
+/// what stands there (a metre or more over the ground) stops, with how far (on the plan) the
+/// nearest other standing face is. Each line: the end's metres along the join, to the left,
+/// whose it is, the gap ("open": none within 30 m).
+fn gaps(
+    image: &CourseImage,
+    frame: &rc2k_joined::join_frame::RouteFrame,
+    target: &str,
+    joins: &[[u32; 2]],
+) {
+    const STANDS: f64 = 1.0;
+    for (join, stages) in joins.iter().enumerate() {
+        let (from, to) = frame.ends(join).unwrap();
+        let total = to - from;
+        let mut near: Vec<usize> = Vec::new();
+        let mut at = -20.0;
+        while at <= total + 20.0 {
+            let ((x, z), _, _) = frame.point_at(join, at).unwrap();
+            near.extend(inspect::faces_near(image, (x, z), 75.0));
+            at += 40.0;
+        }
+        near.sort_unstable();
+        near.dedup();
+        // The standing stretches: two plan ends, and whether the builder's.
+        let mut stand: Vec<([[f64; 2]; 2], bool)> = Vec::new();
+        for &index in &near {
+            let Some(info) = inspect::describe(image, &image.origin, index) else {
+                continue;
+            };
+            if info.corners.len() != 4 || info.flatness.is_none_or(|f| f > 0.5) {
+                continue;
+            }
+            let mut c = info.corners.clone();
+            c.sort_by(|a, b| a[1].total_cmp(&b[1]));
+            let (a, b) = (c[0], c[1]);
+            if (a[0] - b[0]).hypot(a[2] - b[2]) < 0.5 {
+                continue;
+            }
+            // The top over each end of the foot.
+            let top = |f: [f64; 3]| {
+                let d = |t: [f64; 3]| (t[0] - f[0]).hypot(t[2] - f[2]);
+                if d(c[2]) <= d(c[3]) { c[2][1] } else { c[3][1] }
+            };
+            let ground = |f: [f64; 3]| {
+                let around = inspect::faces_near(image, (f[0], f[2]), 20.0);
+                inspect::ground_below(image, &around, [f[0], 1.0e6, f[2]], None).unwrap_or(f[1])
+            };
+            let (ga, gb) = (ground(a), ground(b));
+            if a[1] - ga > 1.5 && b[1] - gb > 1.5 {
+                continue;
+            }
+            let (ca, cb) = (top(a) - ga - STANDS, top(b) - gb - STANDS);
+            if ca < 0.0 && cb < 0.0 {
+                continue;
+            }
+            // The part of the foot over which the face stands.
+            let (ta, tb) = if ca < 0.0 {
+                (ca / (ca - cb), 1.0)
+            } else if cb < 0.0 {
+                (0.0, ca / (ca - cb))
+            } else {
+                (0.0, 1.0)
+            };
+            let on = |t: f64| [a[0] + (b[0] - a[0]) * t, a[2] + (b[2] - a[2]) * t];
+            stand.push(([on(ta), on(tb)], info.origin.is_none()));
+        }
+        let apart = |p: [f64; 2], s: &[[f64; 2]; 2]| {
+            let (ax, az) = (s[1][0] - s[0][0], s[1][1] - s[0][1]);
+            let t = (((p[0] - s[0][0]) * ax + (p[1] - s[0][1]) * az)
+                / (ax * ax + az * az).max(1e-9))
+            .clamp(0.0, 1.0);
+            (p[0] - s[0][0] - ax * t).hypot(p[1] - s[0][1] - az * t)
+        };
+        let mut seen: Vec<[f64; 2]> = Vec::new();
+        for (n, (ends, made)) in stand.iter().enumerate() {
+            for k in 0..2 {
+                let p = ends[k];
+                let Some(place) = frame.locate((p[0], p[1])) else {
+                    continue;
+                };
+                if place.join != join || place.side.abs() > 45.0 {
+                    continue;
+                }
+                let within = if *made { 0.0 } else { 12.0 };
+                if place.at < -12.0 || place.to_second < -12.0 {
+                    continue;
+                }
+                if !*made && place.at > within && place.to_second > within {
+                    continue;
+                }
+                // The nearest other standing stretch that is not this one drawn again.
+                let gap = (stand.iter().enumerate())
+                    .filter(|&(m, (other, _))| {
+                        m != n
+                            && !(0..2)
+                                .all(|j| apart(other[j], ends) < 0.3 && apart(ends[j], other) < 0.3)
+                    })
+                    .map(|(_, (other, _))| apart(p, other))
+                    .fold(f64::MAX, f64::min);
+                if gap < 1.8 || seen.iter().any(|q| (q[0] - p[0]).hypot(q[1] - p[1]) < 0.5) {
+                    continue;
+                }
+                seen.push(p);
+                println!(
+                    "GAP {target} {join} {}-{} at {:.0} of {total:.0} left {:.1} {} gap {}",
+                    stages[0],
+                    stages[1],
+                    place.at,
+                    place.side,
+                    if *made { "made" } else { "stage" },
+                    if gap > 30.0 {
+                        "open".to_owned()
+                    } else {
+                        format!("{gap:.1}")
+                    },
+                );
+            }
         }
     }
 }

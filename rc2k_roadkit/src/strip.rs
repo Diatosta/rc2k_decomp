@@ -81,6 +81,9 @@ const STANDING: f64 = 0.4;
 const STANDING_LEAST: (f64, f64) = (0.8, 6.0);
 /// How far beside the route a row's walls are looked for, in metres.
 const WALL_REACH: f64 = 30.0;
+/// How far beside the route the walls beside the end's last row are looked for (`end_walls`):
+/// a wood a stage ends in may stand well back from its road, and it goes on into the join.
+const END_WALL_REACH: f64 = 60.0;
 /// Faces within this many metres of the nearest one's distance are of one wall's stack.
 const STACK_BAND: f64 = 1.5;
 /// The share of its own height a face of a stack may begin under the top of the face below it,
@@ -1092,6 +1095,8 @@ struct Judged {
     cells: Vec<Cell>,
     /// The faces that stand beside the row.
     standing: Vec<Standing>,
+    /// The faces that stand farther from it than a row's walls are looked for.
+    standing_far: Vec<Standing>,
     /// The faces that lie beside the row and are not ground (hedges' tops).
     lying: Vec<Lying>,
     /// The road's reach to the left and to the right of the route; none where the route's middle
@@ -1221,6 +1226,8 @@ impl Rows {
         };
         let mut rows: BTreeMap<i64, Vec<Cell>> = BTreeMap::new();
         let mut standing: BTreeMap<i64, Vec<Standing>> = BTreeMap::new();
+        // (Those beyond `WALL_REACH`, which only the end's last row keeps.)
+        let mut standing_far: BTreeMap<i64, Vec<Standing>> = BTreeMap::new();
         let mut lying: BTreeMap<i64, Vec<Lying>> = BTreeMap::new();
         for face in image.faces.iter().filter(|f| is_geometry(f)) {
             let corners: [[i32; 3]; 4] = std::array::from_fn(|k| image.corner(face, k));
@@ -1264,9 +1271,14 @@ impl Rows {
                 by_height.sort_by(|&a, &b| heights[a].total_cmp(&heights[b]));
                 let foot = [lefts[by_height[0]].abs(), lefts[by_height[1]].abs()];
                 let distance = (foot[0] + foot[1]) / 2.0;
-                if distance <= WALL_REACH && (foot[0] - foot[1]).abs() <= span * ALONG_ROAD {
+                if distance <= END_WALL_REACH && (foot[0] - foot[1]).abs() <= span * ALONG_ROAD {
                     let at = cum[i] + along_of(centre);
-                    standing
+                    let beside = if distance <= WALL_REACH {
+                        &mut standing
+                    } else {
+                        &mut standing_far
+                    };
+                    beside
                         .entry((at / ROW).floor() as i64)
                         .or_default()
                         .push(Standing {
@@ -1363,6 +1375,7 @@ impl Rows {
                 let (sine, cosine) = (a.0 * b.1 - a.1 * b.0, a.0 * b.0 + a.1 * b.1);
                 let judged = Judged {
                     standing: standing.remove(&n).unwrap_or_default(),
+                    standing_far: standing_far.remove(&n).unwrap_or_default(),
                     lying: lying.remove(&n).unwrap_or_default(),
                     road: road_reach(&cells),
                     bend: if cosine > 0.0 { sine.abs() } else { SHARP },
@@ -1561,7 +1574,11 @@ impl Rows {
             }
             let at_end = (judged.iter())
                 .min_by(|a, b| a.1.from_end.total_cmp(&b.1.from_end))
-                .map(|(_, j)| [true, false].map(|left| stacks(&j.standing, &j.lying, left)))
+                .map(|(_, j)| {
+                    let all: Vec<Standing> =
+                        (j.standing.iter().chain(&j.standing_far).copied()).collect();
+                    [true, false].map(|left| stacks(&all, &j.lying, left))
+                })
                 .unwrap_or_default();
             let end_row = (judged.iter())
                 .min_by(|a, b| a.1.from_end.total_cmp(&b.1.from_end))
