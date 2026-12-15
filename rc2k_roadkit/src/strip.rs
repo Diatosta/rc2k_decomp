@@ -43,6 +43,8 @@ const LYING: f64 = 0.5;
 /// The share of a face of the land that the stage's face there must cover for its picture to be
 /// taken.
 const STRIP_COVERS: f64 = 0.5;
+/// How far beyond the road's edge land begins that takes no picture of the road's rim, in metres.
+const RIM_CLEAR: f64 = 0.5;
 /// A face's look (its picture and the one laid over it) that fewer than this share of a strip's
 /// rows have at a place across is a one-off there (a puddle, a patch, a lone tile of another
 /// verge): replayed all along a road it would be a pattern of them.
@@ -490,6 +492,29 @@ impl Strip {
         self.style_from(row, across, Want::Land, Some(edge))
     }
 
+    /// The pictures of the land on one side that the stage lays only as the land right beside
+    /// its road, in rows that have other land beyond (none where the side has no other picture).
+    fn rim_pictures(&self, left: bool) -> Vec<u8> {
+        let mut first = Vec::new();
+        let mut beyond = Vec::new();
+        for row in &self.rows {
+            let mut land: Vec<&Cell> = (row.iter())
+                .filter(|c| c.ground == Ground::Land && (c.across.0 + c.across.1 > 0.0) == left)
+                .collect();
+            land.sort_by(|a, b| {
+                let near = |c: &Cell| c.across.0.abs().min(c.across.1.abs());
+                near(a).total_cmp(&near(b))
+            });
+            if let Some((rim, rest)) = land.split_first() {
+                first.push(rim.style.texture);
+                beyond.extend(rest.iter().map(|c| c.style.texture));
+            }
+        }
+        first.retain(|t| !beyond.contains(t));
+        first.dedup();
+        if beyond.is_empty() { Vec::new() } else { first }
+    }
+
     /// `style_over`, the place counted from the road's edge where `edge` is given (`land_beyond`).
     fn style_from(
         &self,
@@ -504,6 +529,15 @@ impl Strip {
         let n = self.rows.len();
         let (lo, hi) = (across.0.min(across.1), across.0.max(across.1));
         let left = (lo + hi) / 2.0;
+        // Land clear of the road's edge is never in a picture the stage lays only as the land
+        // right beside its road (a kerb's, the road's rim drawn in it): such a face may be wide
+        // in some rows, and the land farther out would take it tile by tile.
+        let rims = match edge {
+            Some(edge) if want == Want::Land && lo.abs().min(hi.abs()) > edge + RIM_CLEAR => {
+                self.rim_pictures(left > 0.0)
+            }
+            _ => Vec::new(),
+        };
         // The place in a row of the stage: moved by how much wider the stage's road is there.
         let placed = |r: usize| -> (f64, f64) {
             let reach = edge.zip(road_reach(self.row(r)));
@@ -526,6 +560,7 @@ impl Strip {
             Want::Land => {
                 (c.across.0 + c.across.1) * left > 0.0
                     && (c.ground == Ground::Land || (!self.land_tells && c.ground != Ground::Edge))
+                    && !rims.contains(&c.style.texture)
             }
         };
         let in_row = |r: usize| match want {
@@ -543,7 +578,12 @@ impl Strip {
                 })
             }
         };
-        let found = [row, row + 1, row + n - 1].into_iter().find_map(in_row)?;
+        let Some(found) = [row, row + 1, row + n - 1].into_iter().find_map(in_row) else {
+            // (Rows with the rim's picture alone: the side's open land.)
+            return (!rims.is_empty())
+                .then(|| self.open_land(left > 0.0))
+                .flatten();
+        };
         // A look few rows have at this place is a one-off of the stage's: the row takes the
         // stretch's look there that most of the stage's rows hold (a stretch of a dozen rows may
         // hold a puddle's picture as often as the plain road's), from the nearest row that has
@@ -1271,7 +1311,7 @@ mod tests {
             cell((-8.0, -6.0), Ground::Land, 7),
             cell((-30.0, -8.0), Ground::Land, 5),
         ];
-        let strip = Strip::of_rows(vec![row; 12]);
+        let strip = Strip::of_rows(vec![row.clone(); 12]);
         let land = |across, edge| strip.land_beyond(0, across, edge).map(|s| s.texture);
         // Beside a road built 4 m to each side, the land 3 m beyond its edge is the field, on
         // either side, though it lies where the stage has its kerb; the land at the edge is the
@@ -1285,6 +1325,18 @@ mod tests {
             .style_over(0, (7.0, 8.0), Want::Land)
             .map(|s| s.texture);
         assert_eq!(by_metres, Some(7));
+        // Where a row's kerb is a wide face, the land clear of the road's edge still takes no
+        // picture the stage lays only beside its road.
+        let wide = vec![
+            cell((14.0, 30.0), Ground::Land, 5),
+            cell((6.0, 14.0), Ground::Land, 7),
+            cell((-6.0, 6.0), Ground::Road, 3),
+        ];
+        let mut rows = vec![row.clone(); 11];
+        rows.push(wide);
+        let strip = Strip::of_rows(rows);
+        let land = strip.land_beyond(11, (7.0, 10.0), 4.0).map(|s| s.texture);
+        assert_eq!(land, Some(5));
     }
 
     #[test]

@@ -354,7 +354,10 @@ lines of a place.
 The land is taken by how far beyond the road's edge it lies, not by its metres from the route
 (`Strip::land_beyond`): a stage's road is not as wide in every row, nor as wide as the road built, and by the metres
 from the route a face of the land took the stage's kerb (a picture with the road's rim drawn in it, land by its
-surfaces) wherever the stage's road was the wider: pale tiles with a kerb line in the verge.
+surfaces) wherever the stage's road was the wider: pale tiles with a kerb line in the verge. And land more than
+half a metre clear of the built road's edge never takes a picture the stage lays only as the land right beside its
+road while it has other land beyond (`Strip::rim_pictures`): such a face is wide in some rows, and the land farther
+out took it tile by tile.
 
 The open land behind the walls fades too: over the road's middle the first stage's open land has the second's laid
 over it with the opacity of the ground's fade (it changed at once at the middle, a straight seam across the view),
@@ -395,7 +398,8 @@ stage's after the change, the second's before it, rising towards it. A sunk face
 the stage's own, its top and its foot sloping down together by a metre in three along the road (faster for a wall
 taller than 16 m, so that every wall is under the land within 48 m); the picture is neither cut nor squeezed, a line
 of trees seems to stand on falling ground, and the taller of the two walls is seen over the other and comes down
-behind it. A face whose top is under the land at both ends is not laid. At a join, where the stage's own barrier is
+behind it. A face whose top is under the land at both ends is not laid. Where the other stage has no wall on that
+side, the sinking wall keeps its place across the road and stands on the land as it lies there. At a join, where the stage's own barrier is
 lower than 0.6 of the wall its rows give (or it has none there) and the wall is taller than a fence (3.5 m), the
 copied wall begins as tall as that barrier and **rises** the same way from the first row line beyond the stage's own
 wall; a wall no taller than a fence begins upright, as the stages' do.

@@ -3214,6 +3214,29 @@ impl Terrain<'_> {
     }
 }
 
+/// How high above the road the land of a row line lies `left` metres left of the route: between
+/// its stations on the ground (not the walls' tops), the nearest one's beyond them.
+fn land_up(section: &[Station], left: f64) -> f64 {
+    let mut ground: Vec<(f64, f64)> = (section.iter())
+        .filter(|s| !matches!(s.inward, Band::Wall | Band::Back))
+        .map(|s| (s.left, s.up))
+        .collect();
+    ground.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let Some(after) = ground.iter().position(|g| g.0 >= left) else {
+        return ground.last().map_or(0.0, |g| g.1);
+    };
+    if after == 0 {
+        return ground[0].1;
+    }
+    let (a, b) = (ground[after - 1], ground[after]);
+    let share = if b.0 > a.0 {
+        (left - a.0) / (b.0 - a.0)
+    } else {
+        0.0
+    };
+    a.1 + (b.1 - a.1) * share
+}
+
 /// Lays the copied walls of `sunk`'s rows sunk into the ground: a wall's faces stay whole and
 /// upright, their tops and feet sloping down together (a picture is neither cut nor squeezed, a
 /// line of trees seems to stand on falling ground) until the top is under the land.
@@ -3241,6 +3264,31 @@ fn lay_sunk_walls(
             Some(outward[at.checked_sub(1)?])
         })
     };
+    // Where a foot stands at a row line: metres left of the route and above the road. Where the
+    // side has no wall of its own at the line (the other stage has none), the foot keeps the
+    // place across the road of the nearest line towards the walls' own that has one, on the land
+    // as it lies there.
+    let stands = |line: usize, k: usize| -> Option<(f64, f64)> {
+        if let Some(at) = feet(line)[k] {
+            return Some((sections[line][at].left, sections[line][at].up));
+        }
+        // (The walls' own rows lie before the line for the first stage's walls handed over and
+        // the second's risen, after it for the others.)
+        let before = sunk.first == (sunk.run > 0.0);
+        let mut near = line;
+        let at = loop {
+            if let Some(at) = feet(near)[k] {
+                break at;
+            }
+            near = if before {
+                near.checked_sub(1)?
+            } else {
+                Some(near + 1).filter(|&n| n < sections.len())?
+            };
+        };
+        let kept = sections[near][at].left;
+        Some((kept, land_up(&sections[line], kept)))
+    };
     let stacks_at = |r: usize| terrain.walls_of(sunk.first, r, left);
     // How deep the feet are at a row line (a wall that rises stands on the land in the end).
     let deep = |line: usize| sunk.at(line, row_length).max(0.0);
@@ -3256,7 +3304,7 @@ fn lay_sunk_walls(
                 continue;
             }
             let ends = [(r, stack), (r + 1, if goes_on { &after[k] } else { stack })];
-            let (Some(from), Some(to)) = (feet(r)[k], feet(r + 1)[k]) else {
+            let (Some(from), Some(to)) = (stands(r, k), stands(r + 1, k)) else {
                 continue;
             };
             let foot = [from, to];
@@ -3269,13 +3317,13 @@ fn lay_sunk_walls(
                     let quad: [[usize; 2]; 2] = std::array::from_fn(|e| {
                         let line = ends[e].0;
                         let (c, _) = places[line];
-                        let station = sections[line][foot[e]];
+                        let (across, up) = foot[e];
                         // It leaves the side's own wall's line over its first row.
                         let behind = sunk.behind * (line.abs_diff(sunk.line) as f64).min(1.0);
-                        let out = station.left + sign * behind;
+                        let out = across + sign * behind;
                         let (nx, nz) = (-maths::sin(c.heading), maths::cos(c.heading));
                         [lows[e], tops[e]].map(|over| {
-                            let y = height_at(c.along) + station.up + over - deep(line);
+                            let y = height_at(c.along) + up + over - deep(line);
                             image.points.push(
                                 [c.x + nx * out, y, c.z + nz * out]
                                     .map(|v| (v * f64::from(UNIT)).round() as i32),
