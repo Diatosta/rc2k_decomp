@@ -198,7 +198,7 @@ pub fn take_wheel(
     // A player's car has no computer's skill (its blend near 0 holds the wanted speed down), so
     // it drives at the full blend.
     shared.work_mut().driver_start_blend = 1.0f32;
-    crate::drive::drive_computer_car::drive_computer_car(race)?;
+    crate::drive::drive_computer_car::drive_computer_car(race, false)?;
     let w = shared.work();
     let flags = w.driver_flags;
     let controls = DriverControls {

@@ -1320,3 +1320,12 @@ has the same fixed addresses, but its network mode could not be run here to see 
 - **In game**: on Tholt-Y-Will the stage flashed between its normal dark shade and a lighter one for a frame or two, at irregular times; a paused frame always showed the lighter one.
 - **Seen or read**: seen by the owner in a network race and in the replay's video export; measured in the frames (the lamp's light of 0xFFFFFF with a distance of 0xA047301 and a strength of 13), and read in the lamp light of the lit places.
 - **Fix**: the product is no longer cut to 32 bits, so a far lamp gives no light (`rc2k_core::race::lights::lamp_grey`).
+
+## One computer driver's stuck check sent every other bot reversing in a network race
+
+*Fixed*: 2026-12-15.
+
+- **What**: every computer driver shares the first entry of the driver's per-car arrays (the game's own slip): the steps since its last stuck check, the place that check saw, and the count of reversing steps. The check falls on whichever car the shared step count lands on. While six cars are driven the check lands on a different car each time and finds none stuck; once some bots have finished (standing at the line) or rolled over (not driven), a driven count that divides 200 (four, five, two, one) lands it on the same car each time, a car standing at the finish, which is "stuck": the shared reverse count was set, and every bot still racing went into reverse gear and brake for a quarter of the time, into walls and off the road.
+- **In game**: in a network race with bots, once the host or some bots had finished or rolled, the bots still racing drove backwards into walls or stood still (seen by the owner on two stages).
+- **Seen or read**: seen by the owner in a race with a friend; read in `drive::drive_computer_car` and measured in the client's replay (the bots' last checkpoints and tilts), the cause worked out from the code.
+- **Fix**: in a network race each bot's stuck check and reversing are kept in its own slot (`rc2k_core::drive::computer_driver::recovery_turn`, tested: with a slot each a car that drives on is never sent reversing). Single-player and replays are unchanged: a network replay records the bots' states and does not drive them.

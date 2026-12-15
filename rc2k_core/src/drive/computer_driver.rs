@@ -232,6 +232,68 @@ pub fn reverse_tries(tries: u32) -> (u32, bool) {
     if t >= 4 { (0, true) } else { (t, false) }
 }
 
+/// What the driver's recovery keeps for one slot of the per-car arrays: the steps since its last
+/// stuck check, the steps of reversing left, the reverse tries, and the place the last check saw
+/// (x and z).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Recovery {
+    pub steps: u32,
+    pub reverse_left: u32,
+    pub tries: u32,
+    pub then: (u32, u32),
+}
+
+/// What one step of the recovery asks of the car.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RecoveryTurn {
+    /// Reverse gear wanted, with the brake word 0x100.
+    pub reversing: bool,
+    /// The handbrake wanted.
+    pub handbrake: bool,
+    /// How far the car moved since the last check, when one was made this step.
+    pub moved: Option<u32>,
+    /// The fourth setting (the reverse tries came round).
+    pub fourth: bool,
+}
+
+/// One step of a slot's recovery for a car at `now` (x and z) in gear `gear`: the reverse count's
+/// step, then every `check_due` steps the stuck check against the place the slot's last check saw.
+/// A car stuck and not in reverse is sent reversing for `REVERSE_STEPS`; stuck in reverse the
+/// count is cleared and the tries go on.
+///
+/// The slot is the car's own in a network race. Where cars share one slot (the single-player
+/// game's), the check lands on whichever car the steps' count falls on, and a car standing at a
+/// finish line sends every other car reversing.
+pub fn recovery_turn(slot: &mut Recovery, now: (u32, u32), gear: i32) -> RecoveryTurn {
+    let mut turn = RecoveryTurn::default();
+    let (left, reversing, handbrake) = reverse_step(slot.reverse_left, gear);
+    if let Some(left) = left {
+        slot.reverse_left = left;
+    }
+    turn.reversing = reversing;
+    turn.handbrake = handbrake;
+    slot.steps = slot.steps.wrapping_add(1);
+    if !check_due(slot.steps) {
+        return turn;
+    }
+    slot.steps = 0;
+    let moved = moved(now, slot.then);
+    slot.then = now;
+    turn.moved = Some(moved);
+    if !stuck(moved) {
+        return turn;
+    }
+    if gear != -1 {
+        slot.reverse_left = REVERSE_STEPS;
+        return turn;
+    }
+    slot.reverse_left = 0;
+    let (tries, fourth) = reverse_tries(slot.tries);
+    turn.fourth = fourth;
+    slot.tries = tries;
+    turn
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -292,5 +354,56 @@ mod tests {
         assert!(stuck(0x7FFF) && !stuck(0x8000));
         assert_eq!(reverse_tries(2), (3, false));
         assert_eq!(reverse_tries(3), (0, true));
+    }
+
+    /// Cars that share one slot send each other reversing: four cars driven in turn, three
+    /// standing at a finish line and one driving on (the first), whose steps make the check fall on a
+    /// standing car (the 200th step is the fourth car's). With a slot each, the driving car is never sent
+    /// reversing and the standing ones only for their own stillness.
+    #[test]
+    fn cars_with_a_slot_each_do_not_send_each_other_reversing() {
+        let run = |shared: bool| {
+            let mut slots = [Recovery::default(); 4];
+            let mut gears = [1i32; 4];
+            let mut reversed_the_mover = 0;
+            for turn in 0..2000u32 {
+                for car in 0..4usize {
+                    let at = if car == 0 {
+                        (turn * 0x2_0000, 0)
+                    } else {
+                        (0x100_0000 + car as u32 * 0x10_0000, 0)
+                    };
+                    let slot = if shared { 0 } else { car };
+                    let out = recovery_turn(&mut slots[slot], at, gears[car]);
+                    gears[car] = if out.reversing { -1 } else { 1 };
+                    if car == 0 && out.reversing {
+                        reversed_the_mover += 1;
+                    }
+                }
+            }
+            reversed_the_mover
+        };
+        assert_eq!(
+            run(false),
+            0,
+            "a car that drives on is never sent reversing"
+        );
+        assert!(
+            run(true) > 0,
+            "the shared slot sends the moving car reversing"
+        );
+    }
+
+    #[test]
+    fn a_car_that_stands_is_sent_reversing() {
+        let mut slot = Recovery::default();
+        let mut reversed = false;
+        for _ in 0..400 {
+            let out = recovery_turn(&mut slot, (5, 5), 1);
+            reversed |= out.reversing;
+        }
+        assert!(reversed);
+        // The second check, at step 400, sends it again.
+        assert_eq!(slot.reverse_left, REVERSE_STEPS);
     }
 }
