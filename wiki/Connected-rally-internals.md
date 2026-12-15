@@ -540,8 +540,23 @@ how far the nearest wall of the builder's stands from each).
 A wall that would **come up out of the ground beside something the stage has standing** at the join (a fence, a
 barrier that meets the join, a wall beside its last row; within 24 m across of the wall's own place,
 `JOINED_MOST`) begins on that thing's end instead, at its full height, and runs out to its own place over its
-first row: the stage's tall wall where there is one (the nearest), else the low thing. The wall is then a wood's
-corner at the end of the stage's fence, and `barrier_line` has no gap to close there with a piece across.
+first row: the stage's tall wall where there is one (the nearest), else the low thing. It begins at that thing's
+foot (`Strip::end_wall_feet`, a barrier's `foot`: a wall on a bank stands above the road), and the face stays
+though its end stands on the stage's land. A gap left between a stage's fence that ends at the line and the wall
+is closed by `barrier_line` with the lower of the two ends' walls, the stage's included: the fence goes on to the
+wood as the fence it is, not as a slab of the wood across the land.
+
+The **land behind an opaque wall** is laid wherever a wall stands part of its height in the ground, with three
+rows about it: where one comes up at a join and all along the stretch where the one stage's walls are handed
+over to the other's at the road's middle (`Terrain::comes_up`), behind a dense layer's backdrop too. Without it
+the land ended at the middle as an edge against the sky, seen over the sinking wall, and a stage's objects
+beyond a line hung over nothing.
+
+A **dark wall is lit as one** (`stack_lights`): where the lowest faces of a wall's stack are flatly lit and dark
+(under 96: a dense layer, the depth of a wood), every row of the stack is lit from that light at the foot and 3
+lighter with each metre up, each row beginning as light as the one under it ends. The stages light such a layer
+flatly dark and its crown flatly bright, which they hide behind the trunks before it; laid as a backdrop or
+sinking at a handover they showed as a dark band under a bright one.
 
 **The seam at a line** (`seam`). The stage's land is cut at its line and the road's land begins there, but the two
 are not the same shape: the stage's has kinks (a bank's top) between the places where the road's rows have their

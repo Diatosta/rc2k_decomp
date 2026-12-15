@@ -472,6 +472,8 @@ pub struct Strip {
     /// The walls beside the row nearest the route's end, as that row has them, on the left and
     /// on the right (`end_walls`).
     at_end: [Vec<Stack>; 2],
+    /// How high over the route each of `at_end`'s walls has its foot, in metres.
+    end_feet: [Vec<f64>; 2],
     /// The ground of the row nearest the route's end, as that row has it (`end_style`).
     end_row: Vec<Cell>,
     /// Whether the pictures' surfaces tell the land from the road.
@@ -583,6 +585,12 @@ impl Strip {
         &self.at_end[usize::from(!left)]
     }
 
+    /// How high over the route's own height there each of `end_walls` has its foot, in metres:
+    /// a wall on a bank stands above the road.
+    pub fn end_wall_feet(&self, left: bool) -> &[f64] {
+        &self.end_feet[usize::from(!left)]
+    }
+
     /// The style of the stage's ground between `across.0` and `across.1` metres left of the
     /// route in the last row of its route at the end the strip was measured for, of the kind
     /// `want`: the face of that kind that covers the most of the place and lies on it or within
@@ -662,6 +670,7 @@ impl Strip {
 
     /// The strip with `walls` as what stands beside the end's last row (`end_walls`).
     pub fn with_end_walls(mut self, walls: [Vec<Stack>; 2]) -> Self {
+        self.end_feet = [0, 1].map(|side| vec![0.0; walls[side].len()]);
         self.at_end = walls;
         self
     }
@@ -1120,6 +1129,8 @@ struct Judged {
     road: Option<(f64, f64)>,
     bend: f64,
     from_end: f64,
+    /// The route's height at the row's middle.
+    height: f64,
 }
 
 impl Judged {
@@ -1406,10 +1417,8 @@ impl Rows {
             beside.entry(row).or_default().push(stood);
         }
         // Each row judged, in the order driven.
-        let tangent = |along: f64| {
-            let i = cum.partition_point(|&c| c < along).min(all.len() - 1);
-            all[i].tangent
-        };
+        let point = |along: f64| &all[cum.partition_point(|&c| c < along).min(all.len() - 1)];
+        let tangent = |along: f64| point(along).tangent;
         let judged: Vec<(i64, Judged)> = rows
             .into_iter()
             .map(|(n, cells)| {
@@ -1423,6 +1432,7 @@ impl Rows {
                     road: road_reach(&cells),
                     bend: if cosine > 0.0 { sine.abs() } else { SHARP },
                     from_end: from_end(from).min(from_end(to)),
+                    height: point((from + to) / 2.0).height,
                     cells,
                 };
                 (n, judged)
@@ -1615,12 +1625,29 @@ impl Rows {
                     }
                 }
             }
-            let at_end = (judged.iter())
+            let (at_end, end_feet) = (judged.iter())
                 .min_by(|a, b| a.1.from_end.total_cmp(&b.1.from_end))
                 .map(|(_, j)| {
                     let all: Vec<Standing> =
                         (j.standing.iter().chain(&j.standing_far).copied()).collect();
-                    [true, false].map(|left| stacks(&all, &j.lying, left))
+                    let walls = [true, false].map(|left| stacks(&all, &j.lying, left));
+                    // Each wall's foot: the lowest of the side's faces that stand where it does.
+                    let feet = [true, false].map(|left| {
+                        (walls[usize::from(!left)].iter())
+                            .map(|stack| {
+                                (all.iter())
+                                    .filter(|s| {
+                                        s.left == left
+                                            && s.distance >= stack.distance
+                                            && s.distance <= stack.distance + STACK_BAND
+                                    })
+                                    .map(|s| s.lowest - j.height)
+                                    .fold(f64::MAX, f64::min)
+                            })
+                            .map(|foot| if foot == f64::MAX { 0.0 } else { foot })
+                            .collect::<Vec<f64>>()
+                    });
+                    (walls, feet)
                 })
                 .unwrap_or_default();
             let end_row = (judged.iter())
@@ -1631,6 +1658,7 @@ impl Rows {
                 rows,
                 walls,
                 at_end,
+                end_feet,
                 end_row,
                 land_tells,
                 held,

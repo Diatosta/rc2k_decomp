@@ -253,6 +253,37 @@ fn main() {
             faces(&built, &image, &frame, &target, &spec);
             continue;
         }
+        if let Ok(spec) = std::env::var("OBJECTS") {
+            // OBJECTS="join metres radius": every object within `radius` metres of the place
+            // that many metres along the join: metres on from the place, metres left of the
+            // route, its height, where it is from, and the land under and over it there.
+            let n: Vec<f64> = spec.split(' ').map(|v| v.parse().unwrap()).collect();
+            let ((x, z), (dx, dz), (lx, lz)) = frame.point_at(n[0] as usize, n[1]).unwrap();
+            for index in 0..image.faces.len() {
+                if !rc2k_joined::course::is_object(&image.faces[index]) {
+                    continue;
+                }
+                let p = image
+                    .marker_place(index)
+                    .map(|v| f64::from(v) / f64::from(rc2k_joined::course::UNIT));
+                let (rx, rz) = (p[0] - x, p[2] - z);
+                if rx.hypot(rz) > n[2] {
+                    continue;
+                }
+                let near = inspect::faces_near(&image, (p[0], p[2]), 60.0);
+                let under = inspect::ground_below(&image, &near, [p[0], p[1] + 0.5, p[2]], None);
+                let top = inspect::ground_below(&image, &near, [p[0], 1.0e6, p[2]], None);
+                println!(
+                    "OBJECT {target} #{index} on {:.1} left {:.1} y {:.2} from {:?} land under {:?} top {:?}",
+                    rx * dx + rz * dz,
+                    rx * lx + rz * lz,
+                    p[1],
+                    image.origin[index].map(|o| (o.stage, o.face)),
+                    under.map(|y| (y * 100.0).round() / 100.0),
+                    top.map(|y| (y * 100.0).round() / 100.0),
+                );
+            }
+        }
         if let Ok(spec) = std::env::var("NEAR") {
             // NEAR="join metres radius [least]": every upright face at least `least` metres tall
             // (3 unless given; LYING: the lying faces instead) with a corner within `radius`

@@ -371,11 +371,12 @@ struct Tier {
     span: (f64, f64),
 }
 
-/// The stack of the builder's faces that stand on the foot of face `face`, as they stand at the
-/// end of the foot nearest `near`, how long the foot is and how high the stack's foot is there.
+/// The stack of the faces (those `wanted`: the builder's, or the stages') that stand on the
+/// foot of face `face`, as they stand at the end of the foot nearest `near`, how long the foot
+/// is and how high the stack's foot is there.
 fn stack_at(
     image: &CourseImage,
-    mine: &impl Fn(usize) -> bool,
+    wanted: &impl Fn(usize) -> bool,
     face: usize,
     near: [f64; 2],
 ) -> (Vec<Tier>, f64, f64) {
@@ -396,7 +397,7 @@ fn stack_at(
     };
     let mut tiers = Vec::new();
     for n in 0..image.faces.len() {
-        if !mine(n) || !course::is_geometry(&image.faces[n]) {
+        if !wanted(n) || !course::is_geometry(&image.faces[n]) {
             continue;
         }
         let corners: [[i32; 3]; 4] = std::array::from_fn(|k| image.corner(&image.faces[n], k));
@@ -431,8 +432,8 @@ fn stack_at(
 
 /// Closes the gaps in the line of walls beside the runs of `samples` where the builder's wall
 /// stands at one end of a gap at least (`mine` says which faces are the builder's; a gap
-/// between two of a stage's own walls is the stage's): the stack of the builder's wall that
-/// stands there (the lower one where both ends are the builder's) is laid across the
+/// between two of a stage's own walls is the stage's): the stack of the wall that stands at
+/// one of its ends (the lower of the two, the builder's or a stage's) is laid across the
 /// gap from end to end, standing on the land at its full height, in faces no longer than its
 /// own, drawn from both sides. Returns how many gaps were closed.
 pub fn close(
@@ -453,11 +454,19 @@ pub fn close(
         if closed.iter().any(same) {
             continue;
         }
-        // The builder's wall at an end: the lower one where both are (a fence turned in is
-        // less of a thing across the land than a wood's corner).
+        // A gap between two walls of a stage's own is the stage's.
+        if !gap.faces.iter().any(|face| face.1) {
+            continue;
+        }
+        // The wall at an end, the builder's or the stage's: the lower of the two (a fence
+        // turned in is less of a thing across the land than a wood's corner, and a stage's
+        // fence that ends beside the builder's wood goes on to it as the fence it is).
         let stacks = (0..2)
-            .filter(|&k| gap.faces[k].1)
-            .map(|k| (k, stack_at(image, &mine, gap.faces[k].0, gap.ends[k])))
+            .map(|k| {
+                let (face, built) = gap.faces[k];
+                let same = |n: usize| mine(n) == built;
+                (k, stack_at(image, &same, face, gap.ends[k]))
+            })
             .filter(|(_, (tiers, _, _))| !tiers.is_empty());
         let tall = |tiers: &[Tier]| tiers.iter().map(|t| t.span.1).fold(0.0, f64::max);
         let Some((k, (tiers, long, base))) =
@@ -645,6 +654,28 @@ mod tests {
             assert_ne!(face[0] & TWO_SIDED, 0);
             assert_eq!(face[0x14..0x18], face[0x28..0x2C]);
         }
+    }
+
+    #[test]
+    fn a_stages_fence_that_ends_beside_the_roads_wood_goes_on_to_it_as_a_fence() {
+        // The stage's fence stands 8 m out as far as x 50; the road's wood begins there 20 m
+        // out, five times as tall.
+        let mut image = empty();
+        land(&mut image);
+        wall(&mut image, 0.0, 50.0, 8.0, 0.0, 2.0);
+        wall(&mut image, 50.0, 100.0, 20.0, 0.0, 10.0);
+        let samples = vec![route()];
+        let made = |n: usize| n >= 2;
+        assert_eq!(find(&image, made, &samples).len(), 1);
+        let before = image.faces.len();
+        assert_eq!(close(&mut image, made, &samples), 1);
+        assert!(image.faces.len() > before);
+        // Every piece is as tall as the fence, not as the wood.
+        for face in &image.faces[before..] {
+            let top = (0..4).map(|k| metres(image.corner(face, k))[1]);
+            assert_eq!(top.fold(f64::MIN, f64::max), 2.0);
+        }
+        assert!(find(&image, made, &samples).is_empty());
     }
 
     #[test]
