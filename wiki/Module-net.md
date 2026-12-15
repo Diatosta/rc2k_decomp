@@ -32,7 +32,8 @@ received messages, the lobby screens' variables. Parts are in `src/net/store.rs`
 | `send_message` | `src/net/send_message.rs` | Sends one message to the other players. |
 | `race_step` | `src/net/race_step.rs` | Each simulation step of the own car: sends inputs, place and motion at their intervals. |
 | `copy_received`, `apply_received` | files of the same names | Takes the received messages under the lock and applies them to the remote cars. |
-| `follow_remote` | `src/net/follow_remote.rs` | Glides a remote car towards the place last received. |
+| `follow_remote` | `src/net/follow_remote.rs` | A remote car's step: the correction its smoothing still owes the place and axes. |
+| `smoothing` | `src/net/smoothing.rs`, `rc2k_core/src/net/smooth.rs` | The remote cars' smoothing: each position message's age, the place and heading carried forward, the spring that corrects the shown car. |
 | `shut_down` | `src/net/shut_down.rs` | Ends the network at the game's end. |
 | `Transport` | `src/net/transport.rs` | What the lobby and the race ask of a connection, as plain calls with typed ids and results: choose a connection, host or join a session, players and groups, `send`, `receive`, `close`. |
 | `Session` | `src/net/dp_session/mod.rs` | A session: its host, players and groups. |

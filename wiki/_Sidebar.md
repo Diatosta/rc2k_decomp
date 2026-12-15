@@ -24,6 +24,7 @@
 - [Stage editor](Stage-editor): [windows and keys](Stage-editor-windows), [lines and roads](Stage-editor-lines), [saving, maps, new stages](Stage-editor-stages), [lines in edit lists](Line-files)
 - Programs: [Mod programs](Mod-programs), [The API](Program-API),
   [Course builders](Program-course-builders), [Interface programs](Program-interface),
+  [Starting races, pages after them](Program-race-examples),
   [Editor modes](Program-editor-modes), [Sample: career test](Sample-career-test),
   [The connected rally, internals](Connected-rally-internals)
 - [Mod texts in several languages](Mod-texts)

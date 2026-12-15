@@ -128,8 +128,9 @@ mod tests {
     // items, for the mods' programs' entries, before its way back. Then the car choice's name
     // button took `ChooseCar` (Enter takes the car, as `GoBack` does, unless a mod's picker is open
     // and the car may not be chosen) and its draw list `DrawCarNote` (nothing unless a picker is open). The advanced screen got a scene list of its own
-    // (`DrawPageRing`, the ring of a mod's page carousel).
-    const FROZEN_MENUS: u64 = 0xe4c2_d555_6fb0_fc7d;
+    // (`DrawPageRing`, the ring of a mod's page carousel). Its "apply" item then became a mod page's
+    // page selector too (left and right asked of `AdvancedScreen`).
+    const FROZEN_MENUS: u64 = 0x6df6_8a32_d804_6068;
     const FROZEN_LISTS: u64 = 0x1ad2_40d9_c953_b183;
 
     /// A list screen's page steps know what the screen is for: the menus whose items name a save
@@ -220,10 +221,26 @@ mod tests {
         assert_eq!(behind(Behind::OwnButton) + behind(Behind::Sprite), 0);
         let links = |l| items().flat_map(|i| i.links).filter(|&k| k == l).count();
         // The arcade's six mod items page the level choice up and down (12 links asked).
-        assert_eq!(links(Link::Ask), 290);
-        assert_eq!(links(Link::None), 660);
+        assert_eq!(links(Link::Ask), 292);
+        assert_eq!(links(Link::None), 658);
         assert_eq!(items().filter(|i| i.passed_over).count(), 2);
         assert_eq!(items().filter(|i| i.sprites == ItemSprite::None).count(), 1);
+    }
+
+    #[test]
+    fn the_advanced_pages_apply_item_is_reached_sideways_for_the_page_selector() {
+        // The item between the turn button and "back" is a mod page's selector: its left and right
+        // keys are asked of its function, and the cursor reaches it from both buttons.
+        let page = MENUS.last().unwrap();
+        let item = |id: u32| page.items.iter().find(|i| i.id == id).unwrap();
+        let apply = item(0xe);
+        assert_eq!(apply.action, ItemFn::ApplyAdvanced);
+        assert_eq!(apply.links[2..], [Link::Ask, Link::Ask]);
+        assert_eq!(apply.on_key[2], ItemFn::AdvancedScreen { up: false });
+        assert_eq!(apply.on_key[3], ItemFn::AdvancedScreen { up: true });
+        assert_eq!(item(0xf).links[1], Link::To(0xe));
+        assert_eq!(apply.links[0], Link::To(0xf));
+        assert_eq!(apply.links[1], Link::To(0x1));
     }
 
     #[test]

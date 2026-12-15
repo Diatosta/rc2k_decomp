@@ -1395,9 +1395,18 @@ pub(super) fn choose_added(editor: &mut Editor) {
     }
 }
 
-/// A texture of the game chosen by its kind as a click on it in the list does (for the test driver).
+/// A texture of the game chosen by its kind as a click on it in the list does (for the test driver):
+/// with the catalogue's entry for it, so that a texture the course's table lacks is added.
 #[cfg(feature = "remote")]
 pub(super) fn choose_game_texture(editor: &mut Editor, kind: u32) {
     let table = editor.texture_table();
-    apply(editor, &table, &TextureId::Game(kind), None);
+    editor.browser.ensure();
+    let entry = editor.browser.catalogue.as_ref().and_then(|catalogue| {
+        catalogue
+            .entries
+            .iter()
+            .find(|e| e.id == TextureId::Game(kind))
+            .cloned()
+    });
+    apply(editor, &table, &TextureId::Game(kind), entry.as_ref());
 }

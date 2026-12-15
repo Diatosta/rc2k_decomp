@@ -79,7 +79,7 @@ struct Course {
     /// What begins each section's event.
     next_section: Call,
     /// The one section a program's rally runs (the first championship's, for its field of
-    /// drivers): no welcome, no saving, no best times, the review without a save item, and the
+    /// drivers): no welcome, no saving, the host decides the best times, the review without a save item, and the
     /// end after the rally's own results (none of the season's standings pages).
     rally: Option<u32>,
 }
@@ -402,13 +402,12 @@ fn races<G: Game>(e: &mut G, course: Course) -> Result<At, G::Error> {
             return stop(e);
         }
     }
-    // A program's rally keeps its times out of the game's records.
-    if course.rally.is_none() {
-        e.run(Call::KeepRecordBest)?;
-        e.run(Call::RecordEntriesPass)?;
-        if e.flag(Switch::Entered) && screens(e, &[Call::BestTimesLoop])? {
-            return stop(e);
-        }
+    // A program's rally takes these steps too: the host keeps its times out of the game's
+    // records, and enters them in a mod rally's own.
+    e.run(Call::KeepRecordBest)?;
+    e.run(Call::RecordEntriesPass)?;
+    if e.flag(Switch::Entered) && screens(e, &[Call::BestTimesLoop])? {
+        return stop(e);
     }
     let reviewed = match e.next_record_kind()? {
         THE_END => false,
@@ -554,7 +553,7 @@ mod tests {
     }
 
     /// A program's rally: the field's drivers installed after the new game's set-up, no welcome,
-    /// no save, no best times, the review without a save item, the section and nothing after the
+    /// no save, the host decides the best times, the review without a save item, the section and nothing after the
     /// standings, and the programs told before the options come back.
     #[test]
     fn a_programs_rally_is_one_section_with_no_saving_and_no_records() {
@@ -581,8 +580,6 @@ mod tests {
         assert!(log.has("InstallField") && at("InstallField") > at("ResetDriverCondition"));
         for absent in [
             "ChampionshipWelcome",
-            "KeepRecordBest",
-            "RecordEntriesPass",
             "AutoSaveProgress",
             "ChampionshipServiceReview",
             "SectionFinish",

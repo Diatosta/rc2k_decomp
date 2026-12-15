@@ -362,5 +362,22 @@ pub fn view_light(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
     light_colour_at(ctx.reads, &ctx.part.points, lamps, object_light)?;
     let light: u32 = object_light.borrow().light_colour;
     object_light.borrow_mut().view_light = add_colours(car.borrow().light_colour, light);
+    if ctx.reads.net_race.get().is_some() {
+        crate::net::diagnostics::drawn_light(
+            drawn_view,
+            car.borrow().light_colour,
+            light,
+            plan_lights(&lamps.borrow()),
+            lamps.borrow().lamp_count,
+        );
+    }
     Ok(())
+}
+
+/// How many headlights the view's plan holds.
+fn plan_lights(lamps: &crate::race::lamp_work::LampValues) -> usize {
+    lamps
+        .headlights
+        .as_ref()
+        .map_or(0, |plan| plan.lights().len())
 }

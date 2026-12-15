@@ -159,6 +159,35 @@ A wall or pole line **tied** to a road follows it: its points are worked out fro
 | `from`, `to` | 0 to 100 000 000, `to` at least 1000 past `from` | needed | The stretch along the road. |
 | `distance` | 0 to 100 000 | needed | From the road's edge (from the sidewalk's outer edge where it has one). |
 
+### A place told which road runs through it (`[[junction]]`)
+
+Where two side roads cross, one of them runs through and the other is laid as its arm (the older line, the lower
+number, unless told). The editor's [Road network overlay](Stage-editor-windows#road-network) can tell a place which
+road runs through it; that is a `[[junction]]` table of the edit list, beside the `[[line]]` tables. It is kept
+through edits of other lines.
+
+| Key | Range | Default | Meaning |
+| --- | --- | --- | --- |
+| `road` | a line number | needed | With `way_mm`, names the place: the lowest line number of the roads that meet there. |
+| `way_mm` | millimetres along that road | needed | Where the place is along it (a place within 2 m of it is the same place). |
+| `runs_through` | a road line's `id` | needed | The road that runs through the place. |
+
+A place is named once (a second table for the same place is refused). Only a road that goes on past the place can be
+named, and not where the main road is (it always runs through); an entry no place takes (the roads were changed, the
+road is gone) builds nothing and is shown in the overlay with a ring where the road was, with a button to forget it.
+
+<!-- example: edits -->
+
+```toml
+format = 1
+stage = 42
+
+[[junction]]
+road = 2
+way_mm = 100000
+runs_through = 3
+```
+
 ## Examples
 
 A wall line and a row of poles, each with its points, a wall tied to a road, and a stream. The numbers are invented; a

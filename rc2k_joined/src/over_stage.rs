@@ -14,6 +14,9 @@ const MOST_ON_STAGE: usize = 3;
 /// How far from a wall's foot height, in metres, land still holds the wall.
 const HOLDS: f64 = 2.0;
 
+/// How far apart in the plan, in metres, a wall's foot and a foot that stays are the same.
+const SAME_FOOT: f64 = 0.25;
+
 fn metres(p: [i32; 3]) -> [f64; 3] {
     p.map(|v| f64::from(v) / f64::from(UNIT))
 }
@@ -22,8 +25,19 @@ fn metres(p: [i32; 3]) -> [f64; 3] {
 /// at least `MOST_ON_STAGE` of the `ALONG` places along the foot have a stage's level face within
 /// `HOLDS` metres of the foot's height (the builder's own land running under the stage's there
 /// does not hold a wall: the stage's land is the stage's, with its own walls). Returns how many
-/// were taken.
-pub fn drop_on_stage_land(image: &mut CourseImage, made: &[bool]) -> usize {
+/// were taken. The walls whose feet are `staying` (two places in the plan, metres) stay: the
+/// road's faces that carry on a stage's own wall, along the land that stage has beside it.
+pub fn drop_on_stage_land(
+    image: &mut CourseImage,
+    made: &[bool],
+    staying: &[[[f64; 2]; 2]],
+) -> usize {
+    let stays = |a: [f64; 3], b: [f64; 3]| {
+        let near = |p: [f64; 3], q: [f64; 2]| maths::hypot(p[0] - q[0], p[2] - q[1]) <= SAME_FOOT;
+        staying
+            .iter()
+            .any(|s| (near(a, s[0]) && near(b, s[1])) || (near(a, s[1]) && near(b, s[0])))
+    };
     let mut stage = Land::default();
     for (_, face) in image
         .faces
@@ -48,7 +62,7 @@ pub fn drop_on_stage_land(image: &mut CourseImage, made: &[bool]) -> usize {
         order.sort_by(|&a, &b| p[a][1].total_cmp(&p[b][1]));
         let (a, b) = (p[order[0]], p[order[1]]);
         let (ex, ez) = (b[0] - a[0], b[2] - a[2]);
-        if maths::hypot(ex, ez) < 1e-3 {
+        if maths::hypot(ex, ez) < 1e-3 || stays(a, b) {
             continue;
         }
         let mut on_stage = 0;
@@ -228,8 +242,26 @@ mod tests {
         add(&mut image, wall(12.0));
         add(&mut image, wall(5.0));
         let made = [false, true, true, true, false];
-        assert_eq!(drop_on_stage_land(&mut image, &made), 1);
+        assert_eq!(drop_on_stage_land(&mut image, &made, &[]), 1);
         assert_eq!(image.faces.len(), 4);
+    }
+
+    #[test]
+    fn a_wall_that_carries_on_the_stages_own_stays_on_its_land_with_its_crown() {
+        let mut image = course::tests::straight(300, 0, 0);
+        image.faces.clear();
+        image.points.clear();
+        // The stage's land (x 0..8) with two walls of the builder's on it, each with a crown: the
+        // foot of the first is one that stays.
+        add(&mut image, ground(0.0, 0.0, 8.0));
+        add(&mut image, wall(4.0));
+        add(&mut image, crown(4.0));
+        add(&mut image, wall(6.0));
+        add(&mut image, crown(6.0));
+        let made = [false, true, true, true, true];
+        let staying = [[[4.0, 12.0], [4.0, 2.0]]];
+        assert_eq!(drop_on_stage_land(&mut image, &made, &staying), 2);
+        assert_eq!(image.faces.len(), 3);
     }
 
     #[test]
@@ -246,7 +278,7 @@ mod tests {
         add(&mut image, wall(12.0));
         add(&mut image, crown(12.0));
         let made = [false, true, true, true, true, true];
-        assert_eq!(drop_on_stage_land(&mut image, &made), 2);
+        assert_eq!(drop_on_stage_land(&mut image, &made, &[]), 2);
         assert_eq!(image.faces.len(), 4);
     }
 
@@ -260,7 +292,7 @@ mod tests {
         add(&mut image, ground(0.0, 0.0, 8.0));
         add(&mut image, wall(4.0));
         let made = [false, true, true];
-        assert_eq!(drop_on_stage_land(&mut image, &made), 1);
+        assert_eq!(drop_on_stage_land(&mut image, &made, &[]), 1);
         assert_eq!(image.faces.len(), 2);
     }
 

@@ -220,6 +220,11 @@ pub(crate) fn rally_section() -> Option<u32> {
     Some(state().rally.as_ref()?.setup.rally?.section)
 }
 
+/// The rally of the mods in force (counted from 0 among them) that runs whole, if it is a mod's.
+pub(crate) fn rally_of_mod() -> Option<usize> {
+    Some(state().rally.as_ref()?.setup.rally?.mod_rally? as usize)
+}
+
 /// The field of the rally that runs.
 pub(crate) fn rally_field() -> Option<Field> {
     state().rally.as_ref()?.setup.field.clone()
@@ -613,6 +618,7 @@ mod tests {
         let plan = RallyPlan {
             section: 0,
             stages: 3,
+            mod_rally: None,
         };
         let mut rally = State {
             rally: Some(Rally {

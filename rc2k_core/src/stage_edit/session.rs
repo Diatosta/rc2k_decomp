@@ -12,6 +12,7 @@ use super::image::{CourseImage, FaceBytes, Point, dword, is_drawn};
 use super::lines::{Line, Made, Owned, face_hash};
 use super::look::{AddedFace, Look, is_object, lights_of, object_yaw, put_lights, turned_object};
 use super::over::{OPAQUE, WAY_BITS, opacity_of, put_opacity};
+use super::road_network::PlaceOverride;
 use crate::race::extended_course::{ExtraTexture, Extras};
 use std::collections::{HashMap, HashSet};
 
@@ -128,6 +129,11 @@ enum Step {
         before: Vec<Line>,
         after: Vec<Line>,
     },
+    /// The places' overrides changed: what they were and what they are.
+    Junctions {
+        before: Vec<PlaceOverride>,
+        after: Vec<PlaceOverride>,
+    },
 }
 
 impl Step {
@@ -196,6 +202,10 @@ impl Step {
             Step::RemoveMany(faces) => Step::InsertMany(faces.clone()),
             Step::InsertMany(faces) => Step::RemoveMany(faces.clone()),
             Step::Lines { before, after } => Step::Lines {
+                before: after.clone(),
+                after: before.clone(),
+            },
+            Step::Junctions { before, after } => Step::Junctions {
                 before: after.clone(),
                 after: before.clone(),
             },
@@ -1038,6 +1048,30 @@ impl Session {
         &self.list.lines
     }
 
+    /// The roads the places where roads meet were told run through them.
+    pub fn junctions(&self) -> &[PlaceOverride] {
+        &self.list.junctions
+    }
+
+    /// Changes which road runs through each place (one step). `None` where nothing changes.
+    pub fn set_junctions(
+        &mut self,
+        image: &mut CourseImage,
+        after: Vec<PlaceOverride>,
+    ) -> Option<Changed> {
+        if after == self.list.junctions {
+            return None;
+        }
+        let before = self.list.junctions.clone();
+        Some(self.push(image, Step::Junctions { before, after }))
+    }
+
+    /// The overrides a course built from a document had when it was saved, put back with no step of
+    /// undo.
+    pub fn restore_junctions(&mut self, told: Vec<PlaceOverride>) {
+        self.list.junctions = told;
+    }
+
     /// The line of this number.
     pub fn line(&self, id: u32) -> Option<&Line> {
         self.list.lines.iter().find(|l| l.id == id)
@@ -1443,6 +1477,10 @@ impl Session {
             }
             Step::Lines { after, .. } => {
                 self.list.lines.clone_from(after);
+                Changed::Lines
+            }
+            Step::Junctions { after, .. } => {
+                self.list.junctions.clone_from(after);
                 Changed::Lines
             }
             Step::Tables(tables) => {

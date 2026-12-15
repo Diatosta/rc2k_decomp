@@ -56,6 +56,71 @@ pub fn note_steam_started() {
     *STEAM_STARTED
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(std::time::Instant::now());
+    #[cfg(windows)]
+    std::thread::spawn(watch_xinput_after_steam);
+}
+
+/// Seconds the XInput slots are written to the log after Steam started.
+#[cfg(windows)]
+const XINPUT_LOG_SECONDS: u32 = 10;
+
+/// Once a second for the time Steam takes to switch the controllers over: every XInput slot
+/// (connected, packet number, USB ids) and every joystick SDL lists, written to the log for the
+/// first `XINPUT_LOG_SECONDS`; and a slot whose USB ids are Steam's virtual gamepad means Steam
+/// has taken the controller (said to the player once).
+#[cfg(windows)]
+fn watch_xinput_after_steam() {
+    use rc2k_core::input::steam_pad;
+    let Some(xinput) = crate::ffi::xinput::XInput::load() else {
+        log("platform: XInput is not available to read the pad slots");
+        return;
+    };
+    let seconds = (steam_pad::WINDOW_MS / 1000) as u32;
+    let mut told = false;
+    for second in 0..=seconds {
+        let slots: Vec<_> = (0..crate::ffi::xinput::SLOTS)
+            .map(|i| xinput.slot(i))
+            .collect();
+        if second <= XINPUT_LOG_SECONDS {
+            let text: Vec<String> = slots
+                .iter()
+                .enumerate()
+                .map(|(i, s)| match (s.connected, s.ids) {
+                    (false, _) => format!("slot {i}: none"),
+                    (true, Some((v, p))) => {
+                        format!(
+                            "slot {i}: connected, packet {}, ids {v:04X}:{p:04X}",
+                            s.packet
+                        )
+                    }
+                    (true, None) => format!("slot {i}: connected, packet {}", s.packet),
+                })
+                .collect();
+            let sticks: Vec<String> = sdl_input::joystick_ids()
+                .unwrap_or_default()
+                .iter()
+                .map(|&id| format!("\"{}\"", sdl_input::joystick_name_for_id(id, "a joystick")))
+                .collect();
+            log(&format!(
+                "platform: Steam started +{second} s: XInput {}; SDL joysticks: {}",
+                text.join("; "),
+                sticks.join(", ")
+            ));
+        }
+        let virtual_pad = slots.iter().any(|s| {
+            s.connected
+                && s.ids
+                    .is_some_and(|(v, p)| steam_pad::is_steam_virtual_pad(v, p))
+        });
+        if virtual_pad && !told {
+            told = true;
+            log(
+                "platform: an XInput slot is Steam's virtual gamepad: Steam has taken the controller (Steam Input)",
+            );
+            STEAM_TOOK_PAD.store(true, std::sync::atomic::Ordering::Release);
+        }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
 }
 
 /// Notes a device change when it is Steam taking the controller (`rc2k_core::input::steam_pad`).

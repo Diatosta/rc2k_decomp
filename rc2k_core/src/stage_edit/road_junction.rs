@@ -34,6 +34,7 @@ use super::road_line::{
 };
 use super::road_looks::{self, PictureTurn};
 use super::road_mouth::{self, MouthFace};
+use super::road_network::{KEY_MATCH, PlaceOverride};
 use super::road_over::{self, Fades};
 use super::road_retri;
 use super::road_work::RoadWork;
@@ -798,11 +799,31 @@ const TO_POINT: f64 = 1.0;
 /// A road meets a square corner of the host when its centre is this near the corner, in metres.
 const CORNER_AT: f64 = 2.0;
 
+/// Which of the roads `pair` the place at `at` was told runs through it, if it was told one of them.
+/// A place is told by a road and a way along it (`PlaceKey`): it is this one when the way's place is
+/// within `KEY_MATCH` of `at`.
+fn told_to_run_through(
+    preps: &[Prep],
+    told: &[PlaceOverride],
+    pair: (usize, usize),
+    at: V2,
+) -> Option<usize> {
+    told.iter().find_map(|o| {
+        let road = [pair.0, pair.1]
+            .into_iter()
+            .find(|&k| preps[k].id == o.runs_through)?;
+        let keyed = preps.iter().find(|p| p.id == o.at.road)?;
+        let way = (f64::from(o.at.way_mm) / 1000.0).clamp(0.0, keyed.length);
+        (dist(keyed.centre.at(way), at) <= KEY_MATCH).then_some(road)
+    })
+}
+
 /// The meetings of the roads' centre lines, with which road is the host of which.
 fn meetings(
     preps: &[Prep],
     main: usize,
     ranges: &[(f64, f64, f64)],
+    told: &[PlaceOverride],
     work: &RoadWork,
 ) -> Result<Vec<Meeting>, EditError> {
     let n = preps.len();
@@ -872,7 +893,13 @@ fn meetings(
                             ));
                         }
                         (true, false) => (j, i),
-                        _ => (i, j),
+                        (false, true) => (i, j),
+                        // Two roads that both go on: the one the place was told runs through it,
+                        // else the older.
+                        (false, false) => match told_to_run_through(preps, told, (i, j), at) {
+                            Some(road) if road == j => (j, i),
+                            _ => (i, j),
+                        },
                     }
                 };
                 let (way_host, way_arm) = if host == i { (wi, wj) } else { (wj, wi) };
@@ -1015,10 +1042,11 @@ pub(super) fn plan(
     preps: &mut [Prep],
     main: usize,
     ranges: &mut [(f64, f64, f64)],
+    told: &[PlaceOverride],
     work: &RoadWork,
 ) -> Result<Junctions, EditError> {
     let n = preps.len();
-    let mut found = meetings(preps, main, ranges, work)?;
+    let mut found = meetings(preps, main, ranges, told, work)?;
     let mut out = Junctions::none(n);
     hubs_of(preps, &mut found, ranges, &mut out, work)?;
     out.claimed = found.iter().any(|m| !m.hub);

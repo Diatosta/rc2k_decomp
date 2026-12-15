@@ -269,8 +269,16 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
         );
         ph::limit_motion::limit_motion(&mut race.shared.car_mut(), &race.shared.physics_tables());
     }
+    // A network race's computer driver's car counts its stuck steps as a player's does and more
+    // (`rc2k_core::physics::start::bot_stuck_tick`): the count it had, before the ground holds
+    // it at 0.
+    let network_bot = o
+        .net
+        .race_slot
+        .is_bot(race.shared.work().current_car)
+        .then(|| race.shared.car().stuck_count);
     ph::feel_ground::feel_ground(&inputs.ground(), &mut race.shared.car_mut())?;
-    ph::reset_when_stuck::reset_when_stuck(&inputs.reset())?;
+    ph::reset_when_stuck::reset_when_stuck(&inputs.reset(), network_bot)?;
     let view_turn = race.frame.view_kept.borrow().view_turn_matrix;
     ph::engine_sound::engine_sound(&race.course.numbers, &view_turn, &race.shared, sound)?;
     ph::spin_wheels::spin_wheels(&mut race.shared.car_mut(), &race.course.numbers);

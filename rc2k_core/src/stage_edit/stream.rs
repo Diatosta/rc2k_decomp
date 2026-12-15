@@ -1577,7 +1577,7 @@ mod tests {
         let line = stream_line(&[(5.0, 60.0), (115.0, 60.0)]);
         // No ford: the stretch near the road is left out, and told with the road and the place.
         let (road_line, road) = north_road(false);
-        let worked = tie_roads(&[(&road_line, road)]).unwrap();
+        let worked = tie_roads(&[(&road_line, road)], &[]).unwrap();
         let refs = [RoadRef {
             label: "Road line 2".to_owned(),
             road: &worked[0],
@@ -1597,7 +1597,7 @@ mod tests {
         );
         // A ford at the crossing: the stream is laid in two stretches that stay off the road.
         let (road_line, road) = north_road(true);
-        let worked = tie_roads(&[(&road_line, road)]).unwrap();
+        let worked = tie_roads(&[(&road_line, road)], &[]).unwrap();
         let edge = worked[0].built_edge(super::super::road_line::RoadSide::Right, 60.0);
         let refs = [RoadRef {
             label: "Road line 2".to_owned(),
@@ -1699,7 +1699,7 @@ mod tests {
         let image = grid(12);
         let line = bridged_line(points);
         let (road_line, road) = north_road(false);
-        let worked = tie_roads(&[(&road_line, road)]).unwrap();
+        let worked = tie_roads(&[(&road_line, road)], &[]).unwrap();
         let refs = [RoadRef {
             label: "Road line 2".to_owned(),
             road: &worked[0],
@@ -1713,7 +1713,7 @@ mod tests {
     fn a_stream_passes_under_a_road_as_a_bridge_with_a_wall_and_an_arch_at_each_mouth() {
         let (after, made) = lay_over_the_road(&[(5.0, 40.0), (115.0, 40.0)]).unwrap();
         let (road_line, road) = north_road(false);
-        let worked = tie_roads(&[(&road_line, road)]).unwrap();
+        let worked = tie_roads(&[(&road_line, road)], &[]).unwrap();
         let arch: Vec<&AddedFace> = made.faces.iter().filter(|f| f.look.texture == 11).collect();
         assert_eq!(arch.len(), 2, "one arch at each mouth");
         let top = GROUND;
@@ -1868,7 +1868,7 @@ mod tests {
             main: false,
             ..main
         };
-        let worked = tie_roads(&[(&main_line, main), (&side, side_road)]).unwrap();
+        let worked = tie_roads(&[(&main_line, main), (&side, side_road)], &[]).unwrap();
         let zones = worked[0].cut_zones();
         let (from, to, junction) = zones[0];
         assert!(junction && from < 60.0 && to > 60.0, "{zones:?}");
@@ -2107,7 +2107,7 @@ mod tests {
             assert_eq!(stream.problem(&line.label()), None);
             let image = grid(12);
             let (road_line, road) = north_road(false);
-            let worked = tie_roads(&[(&road_line, road)]).unwrap();
+            let worked = tie_roads(&[(&road_line, road)], &[]).unwrap();
             let refs = [RoadRef {
                 label: "Road line 2".to_owned(),
                 road: &worked[0],

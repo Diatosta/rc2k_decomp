@@ -17,8 +17,7 @@ use crate::programs::{
     pages,
 };
 use rc2k_core::programs::interface::page_rows::{
-    Event, Look, Row, TooDeep, Trail, range_caption, screen_after, screen_range, screen_rows,
-    screens,
+    Event, Look, Row, TooDeep, Trail, screen_after, screen_caption, screen_rows, screens,
 };
 use rc2k_program::page::PageValue;
 use std::sync::{Mutex, MutexGuard};
@@ -66,6 +65,68 @@ fn open_page() -> MutexGuard<'static, Option<Open>> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// A page left (its mod and its number) with its screen and the caret's row.
+type LeftAt = ((String, u32), (usize, usize));
+
+/// Where the player left a page: the screen of its rows and the row the caret was on. Kept for
+/// each page of each mod, so a page the player backs out of (to the page under it, or to the menu
+/// the pages were opened from) is as it was left when he comes back to it.
+static LEFT_AT: Mutex<Vec<LeftAt>> = Mutex::new(Vec::new());
+
+fn left_at() -> MutexGuard<'static, Vec<LeftAt>> {
+    LEFT_AT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The page shown, left: its screen and its caret row are kept for when it is shown again.
+fn remember_current(o: Owners<'static>) {
+    let item = o.menus.screens.loop_flags.read().item;
+    let guard = open_page();
+    let Some(open) = guard.as_ref() else {
+        return;
+    };
+    let key = (open.mod_id.clone(), open.trail.shown());
+    // The caret on a button of the screen (back, the page selector) is not on a row.
+    let slot = item
+        .checked_sub(super::advanced_items::FIRST_ROW_ITEM)
+        .map_or(0, |n| n as usize);
+    let place = (open.screen, slot);
+    drop(guard);
+    let mut kept = left_at();
+    match kept.iter_mut().find(|(k, _)| *k == key) {
+        Some((_, at)) => *at = place,
+        None => kept.push((key, place)),
+    }
+}
+
+/// The page shown has the screen it was left on, if it was left before.
+fn restore_screen(open: &mut Open) {
+    let key = (open.mod_id.clone(), open.trail.shown());
+    if let Some((_, (screen, _))) = left_at().iter().find(|(k, _)| *k == key) {
+        open.screen = (*screen).min(screens(open.rows.len(), open.header) - 1);
+    }
+}
+
+/// The caret goes to the row of the page shown that it was left on (the first the player can work
+/// when that row is gone, is a line told or the page was not left before).
+fn restore_caret(o: Owners<'static>) {
+    let guard = open_page();
+    let Some(open) = guard.as_ref() else {
+        return;
+    };
+    let key = (open.mod_id.clone(), open.trail.shown());
+    let rows = screen_of(open);
+    drop(guard);
+    let slot = left_at()
+        .iter()
+        .find(|(k, _)| *k == key)
+        .map(|(_, (_, slot))| *slot)
+        .filter(|&slot| rows.get(slot).is_some_and(|row| !row.is_static()))
+        .unwrap_or_else(|| first_choosable(&rows));
+    super::advanced_items::highlight_row(o, slot);
+}
+
 fn log(text: &str) {
     crate::program_log::log(&format!("menu: program page: {text}"));
 }
@@ -91,10 +152,8 @@ pub struct View {
     pub title: String,
     /// The rows of the screen shown.
     pub rows: Vec<Row>,
-    pub screen: usize,
-    pub screens: usize,
-    /// The rows the screen shows, as the page arrows' caption says them ("11-20"); none when the
-    /// page has one screen.
+    /// The page selector's caption (the screen's name, or "Page 2 of 3"); none when the page has
+    /// one screen.
     pub range: Option<String>,
     /// The question being asked and whether yes is the answer chosen.
     pub asking: Option<(String, bool)>,
@@ -136,12 +195,7 @@ pub fn view() -> Option<View> {
                 row
             })
             .collect(),
-        screen: open.screen,
-        screens: screens(open.rows.len(), open.header),
-        range: (screens(open.rows.len(), open.header) > 1)
-            .then(|| screen_range(open.screen, open.rows.len(), open.header))
-            .flatten()
-            .map(|(first, last)| range_caption(first, last)),
+        range: screen_caption(open.screen, &open.rows, open.header),
         asking: open.asking.as_ref().map(|a| (a.question.clone(), a.yes)),
         layout: open.layout,
     })
@@ -179,8 +233,9 @@ pub(super) fn open(
         log(&format!("{mod_id}: its page {page} did not open"));
         return false;
     }
+    restore_screen(&mut next);
     *open_page() = Some(next);
-    highlight_first(o);
+    restore_caret(o);
     true
 }
 
@@ -825,6 +880,7 @@ fn done(o: Owners<'static>, mod_id: &str, picked: Option<Picked>) -> Result<(), 
 
 /// `OpenPage(page)`: the page is put on the trail and built, and shown from its first row.
 fn open_on_top(o: Owners<'static>, page: u32) -> Result<(), Refused> {
+    remember_current(o);
     let mut guard = open_page();
     let Some(open) = guard.as_mut() else {
         return Ok(());
@@ -844,16 +900,20 @@ fn open_on_top(o: Owners<'static>, page: u32) -> Result<(), Refused> {
     // A page opened afresh reads its pictures again.
     super::page_pictures::forget();
     let built = rebuild(o, open);
+    if built {
+        restore_screen(open);
+    }
     drop(guard);
     if !built {
         return leave(o);
     }
-    highlight_first(o);
+    restore_caret(o);
     Ok(())
 }
 
 /// The page shown is closed and the one under it built again. False when it was the first.
 fn close_top(o: Owners<'static>) -> bool {
+    remember_current(o);
     let mut guard = open_page();
     let Some(open) = guard.as_mut() else {
         return false;
@@ -863,13 +923,16 @@ fn close_top(o: Owners<'static>) -> bool {
     }
     open.screen = 0;
     let built = rebuild(o, open);
+    if built {
+        restore_screen(open);
+    }
     drop(guard);
     if !built {
         // The page under it is not there any more: the pages end.
         let _ = leave(o);
         return true;
     }
-    highlight_first(o);
+    restore_caret(o);
     true
 }
 
@@ -892,6 +955,8 @@ fn leave(o: Owners<'static>) -> Result<(), Refused> {
 /// Escape: the page shown is closed. True: the key was used; false: the first page of the rally
 /// modes' entry is shown, and the screen's own Escape leaves.
 pub(super) fn escape(o: Owners<'static>) -> bool {
+    // The first page too is left as it was: it is shown so when the entry is picked again.
+    remember_current(o);
     let origin = match open_page().as_ref() {
         Some(open) => open.origin,
         None => return false,
@@ -911,12 +976,23 @@ pub(super) fn escape(o: Owners<'static>) -> bool {
 /// The button of a page that has more rows than a screen shows: the next screen of rows, the first
 /// after the last.
 pub(super) fn turn_screen(o: Owners<'static>) {
-    {
-        let mut guard = open_page();
-        let Some(open) = guard.as_mut() else {
-            return;
-        };
-        open.screen = (open.screen + 1) % screens(open.rows.len(), open.header);
+    if turn_to(true) {
+        highlight_first(o);
     }
-    highlight_first(o);
+}
+
+/// The page selector's left or right key (`up`: the right one): the screen back or on, round the
+/// ends, with the selector still the highlighted item.
+pub(super) fn step_screen(up: bool) {
+    turn_to(up);
+}
+
+/// Turns the open page's screen on (`up`) or back; false when no page is open.
+fn turn_to(up: bool) -> bool {
+    let mut guard = open_page();
+    let Some(open) = guard.as_mut() else {
+        return false;
+    };
+    open.screen = screen_after(open.screen, screens(open.rows.len(), open.header), up);
+    true
 }

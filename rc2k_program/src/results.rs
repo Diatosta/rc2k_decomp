@@ -173,6 +173,34 @@ impl StartedIn {
     }
 }
 
+/// The input of `race.refused`: the token of the `StartRace` the game could not carry out, and
+/// the reason, as text to show the player.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RaceRefusedIn {
+    pub token: u64,
+    pub reason: alloc::string::String,
+}
+
+impl RaceRefusedIn {
+    pub fn block(&self) -> Result<Vec<u8>, BlockError> {
+        let mut out = Out::new(1);
+        out.u64(self.token).text(&self.reason);
+        let mut block = BlockWriter::new();
+        block.record(tag::IN_RACE_REFUSED, &out.finish()?)?;
+        Ok(block.finish())
+    }
+
+    /// The input a `race.refused` call got, read back (a program's side).
+    pub fn parse(bytes: &[u8]) -> Option<RaceRefusedIn> {
+        let block = Block::parse(bytes).ok()?;
+        let mut rec = Rec::open(block.required(tag::IN_RACE_REFUSED).ok()?)?;
+        Some(RaceRefusedIn {
+            token: rec.fields.u64()?,
+            reason: alloc::string::String::from(rec.fields.text()?),
+        })
+    }
+}
+
 /// A part of the car at the service: how worn it is (0 to 100) and the time the game's service
 /// area would take to repair it, in seconds (0 for a part that needs nothing).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -282,6 +310,16 @@ impl ResultsIn {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refusal_reads_back_as_given_and_nothing_else_does() {
+        let given = RaceRefusedIn {
+            token: 9,
+            reason: "the rally is not there".into(),
+        };
+        assert_eq!(RaceRefusedIn::parse(&given.block().unwrap()), Some(given));
+        assert_eq!(RaceRefusedIn::parse(&[]), None);
+    }
 
     fn sample() -> RaceResults {
         RaceResults {

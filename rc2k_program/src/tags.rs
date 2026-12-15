@@ -158,6 +158,8 @@ pub mod interface {
     pub const IN_SERVICE: u16 = 0x0218;
     /// Input of `car.picked`, once: the picker's token and the car chosen (`picker::CarPickedIn`).
     pub const IN_CAR_PICKED: u16 = 0x0219;
+    /// Input of `race.refused`, once: the start's token and why it was refused (`results::RaceRefusedIn`).
+    pub const IN_RACE_REFUSED: u16 = 0x021A;
 
     /// Output of `rc2k_init`, once per handler the program registers.
     pub const OUT_REGISTER: u16 = 0x0281;

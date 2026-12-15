@@ -4,6 +4,7 @@
 
 use crate::screens::page_spots::Spot;
 use crate::screens::screen::{BAR_HAS_NO_LENGTH, Bar, Buffer, Drawn, Screen};
+use crate::screens::service::DAMAGE_BAR;
 use crate::strings::format::{Pad, decimal};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -204,30 +205,7 @@ pub enum PageCell {
     Text(Vec<u8>, i32, Tint),
     /// A flag or a car's picture: the number of the sprite (see `best_scores`).
     Sprite(u32, i32),
-    /// Figures drawn one character at a time in fixed columns, from `x` (see `figures_x`).
-    Figures(Vec<u8>, i32),
 }
-
-/// The fewest characters the game draws spaced out (a shorter run of figures is put right of blanks).
-const MIN_FIGURES: usize = 3;
-
-/// How far from the `x` it is given the game's spaced figures put their last character's place.
-const FIGURES_LAST: i32 = 0x32;
-
-/// `figures` as the game draws them spaced out: at least three characters, blanks before.
-pub fn figures_padded(figures: &str) -> String {
-    format!("{figures:>MIN_FIGURES$}")
-}
-
-/// The x to give the spaced figures so that their last character ends at `right` less the unit's
-/// width after them (`unit_width` 0: none), the last character `last_width` wide.
-pub fn figures_x(right: i32, last_width: i32, unit_width: i32) -> i32 {
-    let gap = if unit_width > 0 { FIGURES_GAP } else { 0 };
-    right - unit_width - gap - last_width - FIGURES_LAST
-}
-
-/// The space between spaced figures and the unit after them.
-const FIGURES_GAP: i32 = 6;
 
 /// A nationality's flag sprite and a car's, as the game's tables draw them.
 pub fn flag_sprite(nation: u32) -> u32 {
@@ -244,9 +222,8 @@ const CROSS_SPRITE: u32 = 0x9E;
 /// How far below its row the tables' pictures lie.
 const PICTURE_DROP: i32 = 4;
 
-/// Where a gauge's bar starts and how long it is (the volume page's bar, in the values' column).
-pub const GAUGE_X: i32 = 0x1D1;
-pub const GAUGE_WIDTH: i32 = 0x76;
+/// How far below its row a gauge's bar lies.
+const GAUGE_DROP: i32 = 3;
 /// Where a table's columns end at the right and the space kept between them.
 pub const TABLE_RIGHT: i32 = 0x2F0;
 pub const TABLE_GAP: i32 = 12;
@@ -317,13 +294,14 @@ pub fn program_page_lines<S: Screen<Font = Font, Work = Work>>(
             }
             PageLine::Gauge { label, percent } => {
                 s.line(Font::Value, label, spot.left, y)?;
-                s.sprite(0x19, spot.value + 1, y + 0x0C)?;
+                // The service area's own condition bar.
+                let (width, fill_glyph, end_glyph) = DAMAGE_BAR;
                 s.bar(Bar {
                     x: spot.value,
-                    y: y + 0x0C,
-                    width: GAUGE_WIDTH,
-                    fill_glyph: 0x18,
-                    end_glyph: 0x87,
+                    y: y + GAUGE_DROP,
+                    width,
+                    fill_glyph,
+                    end_glyph,
                     percent: i32::from(*percent),
                 })?;
                 last = Drawn { y, too_wide: false };
@@ -349,7 +327,6 @@ pub fn program_page_lines<S: Screen<Font = Font, Work = Work>>(
                             last = s.line(font, text, *x, y)?;
                         }
                         PageCell::Sprite(glyph, x) => s.sprite(*glyph, *x, y + PICTURE_DROP)?,
-                        PageCell::Figures(figures, x) => s.spaced(Font::Small, figures, *x, y)?,
                     }
                 }
             }
@@ -747,38 +724,6 @@ mod tests {
         fn fatal(&mut self, _: u32, m: &'static str) -> Invalid {
             Invalid(m)
         }
-    }
-
-    #[test]
-    fn figures_end_at_the_right_edge_before_their_unit() {
-        // The last character's place is 0x32 on from the x the game is given.
-        assert_eq!(figures_x(0x2EB, 12, 0), 0x2EB - 12 - 0x32);
-        assert_eq!(
-            figures_x(0x2EB, 12, 40),
-            0x2EB - 40 - FIGURES_GAP - 12 - 0x32
-        );
-        assert_eq!(figures_padded("7"), "  7");
-        assert_eq!(figures_padded("1:02.31"), "1:02.31");
-    }
-
-    #[test]
-    fn a_figures_cell_is_drawn_spaced_in_the_small_font() {
-        let mut s = Record::default();
-        let line = PageLine::Cells {
-            cells: vec![PageCell::Figures(b"1:02.31".to_vec(), 0x100)],
-            head: false,
-            marked: false,
-        };
-        program_page_lines(
-            &mut s,
-            &[line],
-            &[crate::screens::page_spots::spot(
-                rc2k_program::page::PageLayout::Results,
-                1,
-            )],
-        )
-        .unwrap();
-        assert_eq!(s.0, ["spaced Small \"1:02.31\" 0x100 0xfe"]);
     }
 
     #[test]

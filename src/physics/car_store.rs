@@ -564,11 +564,10 @@ pub struct Car {
     pub eased_target: u32,
     /// The value eased towards eased_target << 8.
     pub eased_value: u32,
-    /// Where a position received from the network is to be glided to
-    /// (x, y, z; `net::apply_message`, stepped towards by `net::follow_remote`).
+    /// Where a position received from the network was to be glided to (no longer used: the
+    /// network smoothing keeps its own state; the block keeps its place in the saved layout).
     pub glide_target: [f32; 3],
-    /// The steps of the glide left (set to 32 by `net::apply_message`,
-    /// one less each step in `net::follow_remote`).
+    /// The steps of the glide that was (no longer used; see `glide_target`).
     pub glide_steps_left: u32,
     /// The throttle input word kept for the network and replays (first of the
     /// four `drive::car_input_words` copies; the car's `input_throttle`).

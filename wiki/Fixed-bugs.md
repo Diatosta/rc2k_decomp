@@ -1292,3 +1292,40 @@ has the same fixed addresses, but its network mode could not be run here to see 
 - **In game**: a tree put in a stage showed as another, tiny object after Save, and the same in the saved stage.
 - **Seen or read**: seen in the stage editor.
 - **Fix**: the editor goes on with the tables the course it has just made carries (`editor::run::rebase`).
+
+## A network race's debug log told a finished player silent
+
+*Fixed*: 2026-12-14.
+
+- **What**: the log's "no message from player N for ... s" warning went on, every second, for a player whose own race was done and who therefore sends no more race messages (the race totals' longest silence, which counts gaps between messages, said otherwise).
+- **In game**: nothing; the log and the debug window's Network tab only.
+- **Seen or read**: seen in a joiner's log after the host finished (73 s of warnings).
+- **Fix**: a player whose record says its race is done is no longer watched for silence (`rc2k_core::net::health::Health::set_finished`).
+
+## Other players were hidden under the own marker on a network race's progress bar
+
+*Fixed*: 2026-12-14.
+
+- **What**: the markers of the other players on the stage bar took the car each view shows, which in a network race is the own car, so they were drawn under the own marker.
+- **In game**: only the own arrow showed on the progress bar.
+- **Seen or read**: seen by the owner in a race with a friend; read in `race::frame_draw::panel`.
+- **Fix**: marker `n` is car `n`'s distance in a network race.
+
+
+## A far lamp flashed the whole scene bright for a few frames
+
+*Fixed*: 2026-12-15.
+
+- **What**: a lamp's light on the view is ((0x200000 - its distance) x its strength) >> 17, held to 0 .. 255. The product was kept in 32 bits, so for a lamp far off (about 2.5 km, in the draw distance) with a strength of 13 or more it wrapped to a large positive number and the lamp lit the whole view white. A lamp's strength falls over a few steps, so the flash lasted one to three frames each time such a lamp came into the view.
+- **In game**: on Tholt-Y-Will the stage flashed between its normal dark shade and a lighter one for a frame or two, at irregular times; a paused frame always showed the lighter one.
+- **Seen or read**: seen by the owner in a network race and in the replay's video export; measured in the frames (the lamp's light of 0xFFFFFF with a distance of 0xA047301 and a strength of 13), and read in the lamp light of the lit places.
+- **Fix**: the product is no longer cut to 32 bits, so a far lamp gives no light (`rc2k_core::race::lights::lamp_grey`).
+
+## One computer driver's stuck check sent every other bot reversing in a network race
+
+*Fixed*: 2026-12-15.
+
+- **What**: every computer driver shares the first entry of the driver's per-car arrays (the game's own slip): the steps since its last stuck check, the place that check saw, and the count of reversing steps. The check falls on whichever car the shared step count lands on. While six cars are driven the check lands on a different car each time and finds none stuck; once some bots have finished (standing at the line) or rolled over (not driven), a driven count that divides 200 (four, five, two, one) lands it on the same car each time, a car standing at the finish, which is "stuck": the shared reverse count was set, and every bot still racing went into reverse gear and brake for a quarter of the time, into walls and off the road.
+- **In game**: in a network race with bots, once the host or some bots had finished or rolled, the bots still racing drove backwards into walls or stood still (seen by the owner on two stages).
+- **Seen or read**: seen by the owner in a race with a friend; read in `drive::drive_computer_car` and measured in the client's replay (the bots' last checkpoints and tilts), the cause worked out from the code.
+- **Fix**: in a network race each bot's stuck check and reversing are kept in its own slot (`rc2k_core::drive::computer_driver::recovery_turn`, tested: with a slot each a car that drives on is never sent reversing). Single-player and replays are unchanged: a network replay records the bots' states and does not drive them.

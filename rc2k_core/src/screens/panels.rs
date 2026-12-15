@@ -21,7 +21,7 @@ pub const FULL_SEE: u32 = 0xEE;
 
 /// The see-through of the service area's boxes.
 pub const BOX_SEE: u32 = 0xBA;
-const GREY: u32 = 0x1F1F1F;
+pub(crate) const GREY: u32 = 0x1F1F1F;
 const BOX: u32 = 0x4FCF;
 const YELLOW: u32 = 0xFF_FF00;
 

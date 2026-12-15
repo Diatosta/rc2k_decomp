@@ -396,6 +396,10 @@ Each of these is **one slider** over the range the road allows (a height from -2
 
 **Junctions on a bent road.** A side road that ends on a road that curves is laid as a hub whose kerb arcs are tangent to the host's **curved** edge, as long as the corner's lines meet within 25 m of the junction and no bend with a radius under 30 m lies within 25 m of it (a gentle bend, a road drawn as a curve through its points: the roads are not made straight there; the ground beside the junction is narrowed and widens as the roads part). Otherwise it is laid by claims, with its corners' arcs fitted tangent to the host's curved edge or to a bend's arc; a kerb radius too big for the bend is refused with the **largest radius that fits** ("make it that or smaller"), and the Lines panel lists the junctions laid by claims and why.
 
+### Which road runs through a junction
+
+Where two side roads cross, the older line (the lower number) runs through and the other is laid as its arm, unless the place is told otherwise: switch on the View section's *Road network* box, click the place and choose the road that runs through in the box that opens ([Stage editor windows](Stage-editor-windows#road-network)). The choice is kept with the lines, is one undo step and takes effect at the next Apply. The main road always runs through its places, and a road that ends at a place cannot run through it.
+
 ### The Junctions palette
 
 The **Junctions** row (a fold-out row of the Item panel's Point tab, shown while a point of a road line is chosen; open or folded as you left it) has five things to place on the chosen point of the road line, which must be **between the road's ends**:

@@ -190,10 +190,17 @@ second. Instead:
 - **Its inputs are applied to its own physics.** Between position messages, the remote car is
   driven on this machine by the last inputs received, through the same physics as every other
   car. With the same inputs and the same physics it goes nearly where the real one goes.
-- **Position messages correct the drift.** When a position arrives, the difference between
-  where the car is here and where its owner says it is gets spread over the next 32 steps: each
-  step, `net::follow_remote` moves the car a 32nd of the way (`src/net/follow_remote.rs`). The
-  car glides to the right place instead of jumping.
+- **Position messages correct the drift, aged.** A position message says where the car was
+  when it was sent. Its age is worked out (`rc2k_core/src/net/smooth.rs`): half the round trip
+  the lobby measured, plus how late it came against the steady rhythm the messages are sent in
+  (32 steps apart; a queue that fills when one is late and empties when the next comes close
+  behind). The place is carried forward by that age along the car's velocity, which turns with
+  its spin, and the axes are turned by the spin, at most 0.4 s and 40 m. What is still between
+  that and the shown car is taken out by a critically damped spring (about 0.4 s to settle),
+  one step at a time in `net::follow_remote`, for the place, and an exponential turn for the
+  axes. The spring keeps its own speed from one message to the next, so the correction has no
+  corner where a message gives way to the next one. (The original moved a 32nd of the difference
+  a step for 32 steps, on the message as it came.)
 - **A large error is a jump.** If the car is ten metres or more from where it should be (after
   a crash that went differently on the two machines, say), it is put there at once.
 

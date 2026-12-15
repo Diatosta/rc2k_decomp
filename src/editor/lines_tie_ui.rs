@@ -85,10 +85,20 @@ fn road_set(editor: &Editor) -> Vec<(Line, Road)> {
 /// The stage's roads worked out for tied lines, as `(road line's number, road)`.
 pub(super) fn roads(editor: &mut Editor) -> Result<Worked, String> {
     let set = road_set(editor);
-    let key = set.iter().fold(0u64, |h, (l, _)| {
-        h.wrapping_mul(1_000_003)
-            .wrapping_add(u64::from(l.fingerprint()) ^ (u64::from(l.id) << 32))
-    });
+    let told = editor.session.junctions();
+    let key = told.iter().fold(
+        set.iter().fold(0u64, |h, (l, _)| {
+            h.wrapping_mul(1_000_003)
+                .wrapping_add(u64::from(l.fingerprint()) ^ (u64::from(l.id) << 32))
+        }),
+        |h, o| {
+            h.wrapping_mul(1_000_003).wrapping_add(
+                (u64::from(o.at.road) << 40)
+                    ^ (u64::from(o.at.way_mm as u32) << 8)
+                    ^ u64::from(o.runs_through),
+            )
+        },
+    );
     if let Some((was, found)) = &editor.lines.tie.roads
         && *was == key
     {
@@ -98,7 +108,7 @@ pub(super) fn roads(editor: &mut Editor) -> Result<Worked, String> {
         Err("the stage has no road line with a road to tie to".to_owned())
     } else {
         let list: Vec<(&Line, Road)> = set.iter().map(|(l, r)| (l, *r)).collect();
-        tie_roads(&list)
+        tie_roads(&list, editor.session.junctions())
             .map(|worked| {
                 Arc::new(
                     set.iter()
@@ -121,7 +131,7 @@ pub(super) fn roads_for_stream(editor: &Editor) -> Result<Vec<(String, TieRoad)>
         return Ok(Vec::new());
     }
     let list: Vec<(&Line, Road)> = set.iter().map(|(l, r)| (l, *r)).collect();
-    let worked = tie_roads(&list).map_err(|e| {
+    let worked = tie_roads(&list, editor.session.junctions()).map_err(|e| {
         format!(
             "the stage's roads cannot be worked out for the stream: {}",
             e.0

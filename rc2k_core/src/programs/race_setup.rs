@@ -234,12 +234,95 @@ pub struct RallyPlan {
     pub section: u32,
     /// How many stages the rally has.
     pub stages: u32,
+    /// The rally of the mods in force (counted from 0 among them) whose stages the section is made
+    /// of for the run: the first section's records are put aside and a section of that rally's
+    /// stages stands in their place until the rally is over. None for the game's own rallies.
+    pub mod_rally: Option<u32>,
+}
+
+/// The plan for the rally at place `place` of the game's rally list (counted from 0) with
+/// `stages` stages: the championship's own section for one of the game's six rallies, a section
+/// made of its stages for a rally of a mod (which has one to six). None for a rally with no stage
+/// or more than a section holds.
+pub fn rally_plan(place: usize, stages: usize) -> Option<RallyPlan> {
+    if place < CHAMPIONSHIP_RALLIES {
+        return Some(RallyPlan {
+            section: championship_section(place)?,
+            stages: stages as u32,
+            mod_rally: None,
+        });
+    }
+    (1..=MOD_RALLY_STAGES).contains(&stages).then(|| RallyPlan {
+        section: MOD_SECTION,
+        stages: stages as u32,
+        mod_rally: Some((place - CHAMPIONSHIP_RALLIES) as u32),
+    })
 }
 
 /// The rally the championship's table has for the game's rally number `place` (counted from 0),
 /// if it has one: the first championship runs the game's six rallies, one section each.
 pub fn championship_section(place: usize) -> Option<u32> {
     (place < CHAMPIONSHIP_RALLIES).then_some(place as u32)
+}
+
+/// The section of the championship's records a mod's rally takes the place of for its run.
+pub const MOD_SECTION: u32 = 0;
+
+/// The most stages a mod's rally has (a section holds six).
+pub const MOST_MOD_STAGES: usize = 6;
+const MOD_RALLY_STAGES: usize = MOST_MOD_STAGES;
+
+/// One record of a section made for a mod's rally.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SectionSlot {
+    /// The welcome's record.
+    Welcome,
+    /// A service area's record.
+    Service,
+    /// The stage `n` of the rally (from 0).
+    Stage(usize),
+    /// The section's end, which ends the rally's walk.
+    End,
+}
+
+/// How many records of the championship's table the first section has, which a mod's rally takes
+/// the place of.
+pub const MOD_SECTION_SLOTS: usize = 10;
+
+/// The records of a section for a mod's rally of `stages` stages: the welcome, a service area,
+/// and the stages in the first section's order with a service area after each pair of stages, then
+/// the section's end in the slots the rally does not need.
+pub fn mod_section(stages: usize) -> [SectionSlot; MOD_SECTION_SLOTS] {
+    use SectionSlot::{End, Service, Stage, Welcome};
+    let full = [
+        Welcome,
+        Service,
+        Stage(0),
+        Stage(1),
+        Service,
+        Stage(2),
+        Stage(3),
+        Service,
+        Stage(4),
+        Stage(5),
+    ];
+    // Whatever follows the last stage, a service area included, is the section's end.
+    let last = full
+        .iter()
+        .rposition(|slot| matches!(slot, Stage(n) if *n < stages));
+    std::array::from_fn(|at| match (full[at], last) {
+        (slot, Some(last)) if at <= last => slot,
+        _ => End,
+    })
+}
+
+/// Which stage (from 0) of a rally of `stages` stages the record `index` of its section is, if it
+/// is a stage's.
+pub fn mod_stage_at(stages: usize, index: usize) -> Option<usize> {
+    match mod_section(stages).get(index)? {
+        SectionSlot::Stage(n) => Some(*n),
+        _ => None,
+    }
 }
 
 /// The rallies the first championship is made of.
@@ -336,6 +419,29 @@ impl PlayRecord {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mods_rally_has_a_section_of_its_stages_with_a_service_between_pairs() {
+        use SectionSlot::{End, Service, Stage, Welcome};
+        assert_eq!(rally_plan(2, 6).unwrap().mod_rally, None);
+        let plan = rally_plan(7, 3).unwrap();
+        assert_eq!(
+            (plan.section, plan.stages, plan.mod_rally),
+            (MOD_SECTION, 3, Some(1))
+        );
+        assert!(rally_plan(7, 0).is_none() && rally_plan(7, 7).is_none());
+        assert_eq!(
+            &mod_section(3)[..5],
+            &[Welcome, Service, Stage(0), Stage(1), Service]
+        );
+        assert_eq!(mod_section(3)[5], Stage(2));
+        assert_eq!(&mod_section(3)[6..], &[End; 4]);
+        // A rally of two stages ends before the service that would follow them.
+        assert_eq!(mod_section(2)[4], End);
+        assert_eq!(mod_stage_at(3, 5), Some(2));
+        assert_eq!(mod_stage_at(3, 4), None);
+        assert_eq!(mod_stage_at(3, 20), None);
+    }
 
     fn modifiers() -> Modifiers {
         Modifiers::NEUTRAL

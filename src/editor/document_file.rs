@@ -103,6 +103,7 @@ fn lines_text(editor: &Editor) -> Result<String, String> {
         editor.stage,
         editor.session.lines(),
         &built,
+        editor.session.junctions(),
         &crate::mods::assets(),
     )
     .map_err(|e| e.0)
@@ -118,10 +119,12 @@ pub fn load_lines(editor: &mut Editor) -> Result<usize, String> {
     let Some(text) = read(&mod_id, LINES_TEMPLATE, &target)? else {
         return Ok(0);
     };
-    let (lines, built) = lines_file::read(&text, &crate::mods::assets())
+    let stored = lines_file::read(&text, &crate::mods::assets())
         .map_err(|e| format!("{}: {}", LINES_TEMPLATE.replace("{target}", &target), e.0))?;
+    let (lines, built) = (stored.lines, stored.built);
     let count = lines.len();
     editor.session.restore_lines(lines);
+    editor.session.restore_junctions(stored.junctions);
     editor.line_entries.clear();
     let marks: Vec<(u32, String)> = open_entries(editor)
         .into_iter()

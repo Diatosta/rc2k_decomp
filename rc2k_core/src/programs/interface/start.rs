@@ -8,7 +8,7 @@ use crate::menu::launch::{
     Choice, LAUNCH_LEVELS, Launch, MOST_PLAYERS, Mode as LaunchMode, Stage, Then, Tune,
 };
 use crate::programs::race_setup::{
-    CarSetup, RaceSetup, RallyPlan, boosts_of, championship_section, field_of, start_gauges,
+    CarSetup, RaceSetup, boosts_of, field_of, rally_plan, start_gauges,
 };
 use rc2k_program::action::{CourseRef, Environment, Mode, Rules, StartSpec};
 
@@ -59,16 +59,15 @@ pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceS
             if spec.mode != Mode::SingleRally {
                 return Err("a whole rally is run in the rally mode only".into());
             }
-            let section = championship_section(index).ok_or_else(|| {
-                format!("the rally {id:?} is not one of the game's own rallies: only those can be run whole so far")
-            })?;
             if spec.opponents.is_none() {
                 return Err("a whole rally needs its field of opponents".into());
             }
-            Some(RallyPlan {
-                section,
-                stages: rally.stages.len() as u32,
-            })
+            Some(rally_plan(index, rally.stages.len()).ok_or_else(|| {
+                format!(
+                    "the rally {id:?} has {} stages: a whole rally has one to six",
+                    rally.stages.len()
+                )
+            })?)
         }
         Some(stage) => {
             if stage as usize > rally.stages.len() {
@@ -283,6 +282,7 @@ fn plain_letters(name: &str) -> String {
 mod tests {
     use super::*;
     use crate::content::registry::{GameCar, GameContent, GameStage, ModRows};
+    use crate::programs::race_setup::{MOD_SECTION, RallyPlan};
     use rc2k_program::action::{Modifiers, Opponents, PlayerSpec, StartState};
 
     fn registry() -> Registry {
@@ -382,7 +382,8 @@ mod tests {
             setup.rally,
             Some(RallyPlan {
                 section: 4,
-                stages: 6
+                stages: 6,
+                mod_rally: None
             })
         );
         assert!(!setup.is_plain());
@@ -426,6 +427,64 @@ mod tests {
                 .unwrap_err()
                 .contains("6 stages")
         );
+    }
+
+    #[test]
+    fn a_mods_rally_is_run_whole_in_a_section_made_of_its_stages() {
+        use crate::mods::id::ModId;
+        use crate::mods::rally::Rally;
+        let pack = ModId::new("pack").unwrap();
+        let text = (41..=43).fold(String::from("name = \"Tour\"\n"), |text, course| {
+            format!("{text}[[stage]]\ncourse = {course}\n")
+        });
+        let tour = Rally::parse(&pack, "tour", &text).unwrap();
+        let registry = registry_with(&ModRows {
+            rallies: vec![(pack, tour)],
+            ..ModRows::default()
+        });
+        let mut whole = spec();
+        whole.course = CourseRef::Rally("pack:tour".into());
+        whole.opponents = Some(Opponents {
+            cars: vec![id_of_car(&registry, 2)],
+            skill: 40,
+        });
+        let (launch, setup) = launch_of(&whole, &registry).unwrap();
+        assert_eq!(launch.mode, LaunchMode::Championship);
+        assert_eq!(launch.stage, None);
+        assert_eq!(
+            setup.rally,
+            Some(RallyPlan {
+                section: MOD_SECTION,
+                stages: 3,
+                mod_rally: Some(0)
+            })
+        );
+        // It needs its field as the game's rallies do; only an id that is not there is refused.
+        whole.opponents = None;
+        assert!(
+            launch_of(&whole, &registry)
+                .unwrap_err()
+                .contains("opponents")
+        );
+        whole.course = CourseRef::Rally("pack:other".into());
+        whole.opponents = Some(Opponents {
+            cars: vec![id_of_car(&registry, 2)],
+            skill: 40,
+        });
+        assert!(
+            launch_of(&whole, &registry)
+                .unwrap_err()
+                .contains("not there")
+        );
+        // One of its stages is a race of its own, in the place the rally has in the stage choice.
+        whole.course = CourseRef::RallyStage {
+            rally: "pack:tour".into(),
+            stage: 1,
+        };
+        whole.opponents = None;
+        let (launch, setup) = launch_of(&whole, &registry).unwrap();
+        assert_eq!(launch.stage, Some(Stage::Place { rally: 7, stage: 1 }));
+        assert_eq!(setup.rally, None);
     }
 
     #[test]

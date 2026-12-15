@@ -21,6 +21,7 @@ use super::road_carry::{self, Carried};
 use super::road_gates::{self, GateKit};
 use super::road_line::{self, Built, Road};
 use super::road_looks::{Textures, strip_look};
+use super::road_network::PlaceOverride;
 use super::road_work::RoadWork;
 use super::session::Session;
 use super::{check, sculpt};
@@ -241,6 +242,8 @@ pub struct Laid {
     /// What the builder laid, before sculpting and hand work were put on it: kept with the stage as
     /// what the next Apply tells the player's hand work from.
     pub generated: CourseImage,
+    /// The roads the places where roads meet were told run through them, as they were laid.
+    pub told: Vec<PlaceOverride>,
 }
 
 /// What an Apply of a road line builds from: the roads as they are laid now and (when the main
@@ -253,19 +256,33 @@ pub struct Inputs {
     pub gates: Option<GateKit>,
     /// The pictures of the stage's textures, which junctions laid as patches show parts of.
     pub pictures: PictureRecords,
+    /// The roads the places where roads meet were told run through them.
+    pub told: Vec<PlaceOverride>,
 }
 
 impl Inputs {
     /// The stage the roads `now` build, with the gates the main road asks for.
     pub fn build_now(&self, work: &RoadWork) -> Result<Built, EditError> {
-        build_gated(&self.now, self.gates.as_ref(), &self.pictures, work)
+        build_gated(
+            &self.now,
+            self.gates.as_ref(),
+            &self.told,
+            &self.pictures,
+            work,
+        )
     }
 
     /// The stage the roads as they were made last time build (`None` when the main road was not
     /// made by a road line).
     pub fn build_was(&self, work: &RoadWork) -> Option<Result<Built, EditError>> {
         let was = self.was.as_ref()?;
-        Some(build_gated(was, self.gates.as_ref(), &self.pictures, work))
+        Some(build_gated(
+            was,
+            self.gates.as_ref(),
+            &self.told,
+            &self.pictures,
+            work,
+        ))
     }
 }
 
@@ -274,11 +291,12 @@ impl Inputs {
 fn build_gated(
     roads: &[(Line, Road)],
     kit: Option<&GateKit>,
+    told: &[PlaceOverride],
     pictures: &PictureRecords,
     work: &RoadWork,
 ) -> Result<Built, EditError> {
     let refs: Vec<(&Line, Road)> = roads.iter().map(|(l, r)| (l, *r)).collect();
-    let mut built = road_line::build_stage_pictured(&refs, work, pictures)?;
+    let mut built = road_line::build_stage_pictured(&refs, told, work, pictures)?;
     if let (Some(kit), Some((_, main))) = (kit, roads.iter().find(|(_, r)| r.main))
         && main.gates
     {
@@ -309,6 +327,8 @@ pub struct Plan {
     pictures: PictureRecords,
     /// What the last Apply laid is kept with the stage: it need not be built again.
     has_laid: bool,
+    /// The roads the places where roads meet were told run through them.
+    told: Vec<PlaceOverride>,
 }
 
 impl Plan {
@@ -319,6 +339,7 @@ impl Plan {
             was: (self.was_main.is_some() && !self.has_laid).then(|| self.was.clone()),
             gates: self.gates.clone(),
             pictures: self.pictures.clone(),
+            told: self.told.clone(),
         }
     }
 }
@@ -369,6 +390,7 @@ pub fn plan(
         has_laid,
         gates,
         pictures: textures.picture_records(),
+        told: session.junctions().to_vec(),
     })
 }
 
@@ -405,6 +427,7 @@ pub fn lay_from(
         sculpted,
         carried,
         generated,
+        told: plan.told,
     }
 }
 
@@ -448,6 +471,7 @@ pub fn course_file(built: &Built, extras: &Extras, label: &str) -> Result<Vec<u8
 pub fn retied(
     mut lines: Vec<Line>,
     now: &[(Line, Road)],
+    overrides: &[PlaceOverride],
 ) -> Result<(Vec<Line>, Vec<String>), String> {
     // The roads are worked out again only for the lines tied to them: it takes about as long as the
     // build itself, and with no tied line there is nothing to place.
@@ -455,7 +479,7 @@ pub fn retied(
         return Ok((lines, Vec::new()));
     }
     let for_build: Vec<(&Line, Road)> = now.iter().map(|(l, r)| (l, *r)).collect();
-    let worked = road_line::tie_roads(&for_build).map_err(|e| e.0)?;
+    let worked = road_line::tie_roads(&for_build, overrides).map_err(|e| e.0)?;
     let mut told: Vec<String> = Vec::new();
     for l in &mut lines {
         let Some(tie) = l.tie else { continue };
@@ -520,10 +544,11 @@ pub fn finish(
         .filter(|l| !matches!(l.spec, Spec::Road(_)))
         .map(|l| l.id)
         .collect();
-    let (mut lines, told) = retied(lines.to_vec(), &laid.now)?;
+    let (mut lines, told) = retied(lines.to_vec(), &laid.now, &laid.told)?;
     marked_built(&mut lines, &laid.roads);
     let mut list = EditList::new(stage);
     list.lines = lines;
+    list.junctions.clone_from(&laid.told);
     let kept = laid.generated.to_file(extras).map_err(|e| e.0)?;
     let side = line_sidecar::make(&laid.built.image, &list, extras, &file)
         .map_err(|e| e.0)?
@@ -825,7 +850,7 @@ mod tests {
     fn lines_with_no_tie_are_kept_as_they_are_without_the_roads_worked_out_again() {
         let lines = vec![curved(), tee(2), fence(3)];
         // `now` names no road: working the roads out for a tie would find none, and nothing is told.
-        let (kept, told) = retied(lines.clone(), &[]).unwrap();
+        let (kept, told) = retied(lines.clone(), &[], &[]).unwrap();
         assert_eq!(kept.len(), lines.len());
         assert!(kept.iter().zip(&lines).all(|(a, b)| a.points == b.points));
         assert!(told.is_empty());
@@ -1350,8 +1375,12 @@ mod tests {
     fn a_tied_line_whose_road_is_gone_stays_and_says_so() {
         let mut tied = fence(2);
         tied.tie = Some(tie(9));
-        let (lines, told) =
-            retied(vec![curved(), tied.clone()], &[(curved(), settings(true))]).unwrap();
+        let (lines, told) = retied(
+            vec![curved(), tied.clone()],
+            &[(curved(), settings(true))],
+            &[],
+        )
+        .unwrap();
         assert_eq!(lines[1].points, tied.points);
         assert_eq!(
             told,

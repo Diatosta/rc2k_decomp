@@ -137,6 +137,12 @@ pub fn name_text(bytes: &[u8]) -> String {
 mod tests {
     use super::*;
 
+    /// The ranking's rows carry the game's own "no time" for a driver with no result.
+    #[test]
+    fn the_programs_no_time_is_the_games() {
+        assert_eq!(rc2k_program::query::NO_TIME, crate::menu::event::NO_TIME);
+    }
+
     #[test]
     fn a_name_is_its_latin_1_letters() {
         assert_eq!(name_text(&[0x4D, 0xE4, 0x6B]), "M\u{e4}k");

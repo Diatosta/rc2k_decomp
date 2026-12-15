@@ -19,6 +19,8 @@ network screens are the 1999 game's; what carries the messages underneath is new
   at a join is read as an older host; both end up in `rc2k.log`).
 - **Mods**: the session is played with the host's mods that change play, which a machine that lacks them may take from the
   host if the player agrees ([Mods](Mods-in-play#network-games)); the lobby shows them.
+- Other players' cars are shown where they are now, not where their last message left them
+  (dead reckoning on the message's age, then a smooth correction): [Differences](Differences-from-the-original#network-play).
 - Several of the original's network bugs are fixed, among them remote cars that jerked and
   jumped back along the road ([Fixed bugs](Fixed-bugs)).
 

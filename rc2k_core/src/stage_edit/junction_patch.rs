@@ -2175,7 +2175,7 @@ mod tests {
 
     fn build(roads: &[(Line, Road)]) -> Result<Built, EditError> {
         let refs: Vec<(&Line, Road)> = roads.iter().map(|(l, r)| (l, *r)).collect();
-        build_stage_pictured(&refs, &RoadWork::new(), &records())
+        build_stage_pictured(&refs, &[], &RoadWork::new(), &records())
     }
 
     /// A road's line drawn through `metres`.
