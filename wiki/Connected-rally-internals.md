@@ -339,7 +339,8 @@ editor's entries and the corrections file, which name faces by their place, appl
 
 A wall that has no rows of other pictures above its own is at most one and a half times as tall as its own faces:
 where a fence stands before a wood, the faces of the wood at the same place no longer make the fence's one picture
-13 m tall.
+13 m tall. The same holds for the barrier a stage has at a join: a fence's own faces (3.5 m at the most) set how
+tall its picture is laid, whatever stands stacked on them.
 
 ## The stages the builder reads
 

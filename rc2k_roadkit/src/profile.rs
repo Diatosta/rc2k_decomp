@@ -2363,11 +2363,27 @@ fn barrier(pieces: &[Piece]) -> Option<Barrier> {
         template: template.4,
         pattern: ACROSS_FIRST,
     };
+    let style = style_of(&samples, fallback);
+    // The barrier's one picture is laid over all of it: faces of other pictures stacked on a
+    // fence's own (a wood's above it) do not make the fence taller than its picture can be laid.
+    // (A tall wall under a crown of another picture stays one wall, as tall as the stack.)
+    let own = median(
+        at_foot
+            .iter()
+            .filter(|p| p.sample.1 == style.texture)
+            .map(|p| p.highest - p.lowest)
+            .collect(),
+    );
+    let stacked = top - foot;
+    let height = match own {
+        Some(own) if own <= FENCE_HEIGHT => stacked.min(own * ONE_PICTURE_MOST),
+        _ => stacked,
+    };
     Some(Barrier {
         distance,
-        height: (top - foot).clamp(0.5, WALL_MOST),
+        height: height.clamp(0.5, WALL_MOST),
         foot,
-        style: style_of(&samples, fallback),
+        style,
         kept,
     })
 }
@@ -3016,6 +3032,18 @@ pub(crate) mod tests {
         let wall = [piece(9.0, 2.0, 8.0, 21), piece(9.1, 7.5, 12.0, 5)];
         let b = barrier(&wall).unwrap();
         assert!((b.height - 10.0).abs() < 1e-9 && b.style.texture == 21);
+        // A wood's faces stacked on a fence's do not stretch the fence's picture over them.
+        let fence = [
+            piece(9.0, 0.0, 1.6, 66),
+            piece(9.1, 0.0, 1.6, 66),
+            piece(9.2, 1.5, 13.0, 21),
+        ];
+        let b = barrier(&fence).unwrap();
+        assert!(
+            (b.height - 2.4).abs() < 1e-9 && b.style.texture == 66,
+            "{}",
+            b.height
+        );
     }
 
     #[test]
