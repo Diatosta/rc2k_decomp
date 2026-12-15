@@ -21,6 +21,7 @@ pub(crate) mod apply_message;
 pub(crate) mod apply_received;
 pub(crate) mod bad_peer;
 pub(crate) mod bonjour;
+pub(crate) mod bot_authority;
 pub(crate) mod bots;
 pub(crate) mod build_address;
 pub(crate) mod car_list;

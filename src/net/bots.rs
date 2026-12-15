@@ -136,8 +136,14 @@ fn place_like_arcade(race: &Race, players: u32, count: u32) -> Result<(), Refuse
     Ok(())
 }
 
-/// The sequence byte the host's last bot message had.
+/// The sequence byte of the last bot message sent or heard.
 static SEQUENCE: AtomicU8 = AtomicU8::new(0);
+
+/// Notes the sequence byte of a bot message heard, so that this machine's own, should it become
+/// the bots' authority, go on from it and are not taken for old ones.
+pub fn note_sequence(sequence: u8) {
+    SEQUENCE.store(sequence, Relaxed);
+}
 
 /// The next sequence byte for the bots' messages.
 pub fn next_sequence() -> u8 {

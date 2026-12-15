@@ -58,7 +58,13 @@ fn notices() -> std::sync::MutexGuard<'static, Vec<Notice>> {
 /// A network race begins: nobody has left it.
 pub(super) fn begin_race() {
     forget();
+    crate::net::bot_authority::reset();
     RACING.store(true, Ordering::SeqCst);
+}
+
+/// Whether a live network race (not a replay of one) is being played.
+pub fn racing() -> bool {
+    RACING.load(Ordering::SeqCst)
 }
 
 /// The network race is over.
