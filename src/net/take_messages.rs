@@ -188,6 +188,9 @@ pub(super) fn take_messages(
                     continue;
                 }
                 crate::net::bots::note_sequence(sequence);
+                if !from_host {
+                    crate::net::bot_authority::note_sender(player);
+                }
                 let time = crate::clock::tick_count::tick_count(clock).get();
                 let mut inboxes = net.lock_received();
                 store_received(
