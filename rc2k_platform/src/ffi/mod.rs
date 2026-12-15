@@ -42,3 +42,5 @@ mod vibrate;
 pub mod web;
 #[cfg(windows)]
 pub mod win32;
+#[cfg(windows)]
+pub mod xinput;
