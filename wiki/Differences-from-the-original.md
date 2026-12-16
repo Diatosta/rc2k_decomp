@@ -700,4 +700,3 @@ or IPX connection), and Steam when Valve's library is beside the program (it is 
   sounds are copies of their kinds' own, with a voice each. A race of three or four players keeps a replay (an extra tape for
   the third and fourth car, see [Replay files](Replay-files)); its viewer's car item also shows the
   third and the fourth car alone.
-- Steam play has not yet been tried against a running Steam client.
