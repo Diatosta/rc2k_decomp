@@ -1642,7 +1642,10 @@ impl<'a> Terrain<'a> {
         // at the wall's foot; each is as high as the stage's land is there.
         let faces = ((shoulder_to / (LAND_FACE * SHOULDER_FACES_WIDE)).ceil() as usize).max(1);
         // One more station lies between the last of those that are not at the foot and the foot,
-        // so that the wall's shade ends where the stages' does (`FOOT_SHADE_REACH`).
+        // so that the wall's shade ends where the stages' does (`FOOT_SHADE_REACH`): only where
+        // the last face is wider than a face of the stages' (else it lies at the foot: the
+        // stages lay such land in one face, lit from the open land's light to the foot's shade
+        // across it, and two narrow faces showed the picture twice over a bank a face wide).
         let mut offsets: Vec<f64> = (1..=self.shoulder_stations)
             .map(|k| shoulder_to * (k.min(faces) as f64 / faces as f64))
             .collect();
@@ -1652,7 +1655,11 @@ impl<'a> Terrain<'a> {
         } else {
             0.0
         };
-        let shade_at = shoulder_to - FOOT_SHADE_REACH.min((shoulder_to - apart) / 2.0);
+        let shade_at = if shoulder_to - apart > LAND_FACE {
+            shoulder_to - FOOT_SHADE_REACH
+        } else {
+            shoulder_to
+        };
         offsets.insert(before_foot, shade_at);
         for (k, &offset) in offsets.iter().enumerate() {
             let up = if offset >= shoulder_to - LAND_LEAST / 2.0 {
@@ -5129,13 +5136,17 @@ mod tests {
         let narrow = lefts(1900.0);
         assert_eq!(narrow.len(), wide.len());
         assert!(narrow.last() < wide.last(), "{narrow:?} {wide:?}");
-        // A narrow shoulder is one face across, or two where the shade's station splits it.
+        // A shoulder no wider than a face of the stages' is one face across: the shade's
+        // station lies at the foot.
         let single: Vec<f64> = narrow.windows(2).map(|w| w[1] - w[0]).collect();
         assert_eq!(
             single.iter().filter(|&&w| w > LAND_LEAST).count(),
-            2,
+            1,
             "{narrow:?}"
         );
+        // The last face of a wide shoulder ends in the stretch the wall's shade reaches.
+        let last = faces.iter().rev().find(|&&w| w > LAND_LEAST).unwrap();
+        assert!((last - FOOT_SHADE_REACH).abs() < 1e-9, "{wide:?}");
     }
 
     #[test]
@@ -6841,7 +6852,9 @@ mod tests {
                 .iter()
                 .map(|f| from_join(along(f)))
                 .collect();
-            assert!(alone.iter().filter(|&&d| d < hold).count() > 5, "{stage}");
+            let held = alone.iter().filter(|&&d| d < hold).count();
+            // (The land of each side, one face across, in the rows of the hold.)
+            assert!(held >= 4, "{stage}: {held} {alone:?}");
             assert!(
                 alone.iter().all(|&d| d < hold + ROW + 2.0),
                 "{stage} {alone:?}"

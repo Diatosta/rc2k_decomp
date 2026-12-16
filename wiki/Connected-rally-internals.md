@@ -220,7 +220,11 @@ measured at the feet of the stage's walls (`sides::FootShade`, a fixed place in 
 a draw; blended from
 the two stages' by how far along the road the row is, eased from the stage's own light beside a join), and one more
 station four metres
-before the wall's foot lets the shade end where the stage's does.
+before the wall's foot lets the shade end where the stage's does. That station is laid only where the land's last
+face before the wall is wider than a face of the stages' (8 m): narrower land (a bank between the road and a
+fence) is one face across, as the stages lay it, lit from the open land's light to the foot's shade across the
+face; the station then lies at the foot. Two faces there showed the land's picture twice over a bank the stage
+covers with one, and were slivers where the land is a hand wide.
 
 Last of all, whatever walls the finished course has (the stages' kept ones, the road's, a second row's, those at the
 joins), the
