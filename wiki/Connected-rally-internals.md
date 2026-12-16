@@ -88,7 +88,7 @@ of the road and absent after it. The backdrop is the second tree wall: each stag
 
 The layer's pictures are those lit as its commonest is (the brighter faces' light of each picture within 48 of 255 of the layer's): a stage has more than one kind of opaque tree wall along 1.5 km (stage 42's start has the dark depth of the wood between the trunks, lit 40, and a bright line of pines elsewhere, lit about 170, of the same kind and switches), and a picture of the other kind laid as a variant with the layer's light and flags was a dark pine silhouette with an opaque strip of sky colour over it. A wall's style (its rows, the layer and its crown) is taken from the faces with no second picture over them where there are any: a face with one is where the stage turns one wall into another along the face, and a wall of copies of it showed the other picture all along. A layer with a crown over it is no taller than the first row (the trunks) of the wall before it at that place, the crown standing on it there: the wall's height wanders by the stage's measure and the dark layer showed as a band over a low stretch; the rule holds at both ends of every row laid in such a layer. A layer with no crown (a line of trees of its own) keeps its height.
 
-At a join the backdrop begins 0.5 m behind the wall and opens to its 6 m over 24 m, so that the stage's wall and the two that go on from it meet at one place. Where the stage ends in a fence with its tree wall behind, that wall is carried on behind the road's fence whatever the count: with a second wall it eases to the backdrop's place, without one it comes in to where the fence closes on the road's wall (a metre behind it) and ends there. Those faces stand where the stage's own land may run on under them, and `over_stage::drop_on_stage_land` leaves them (the feet the road names, `RoadMade::stage_walls`): taken away with the builder's other walls on a stage's land, they left the stage's tree wall ending in the open some 20 m before the road's began (stage 41's finish, the fence's side). Where the backdrop is at least 7 m tall at both ends of a
+At a join the backdrop begins 0.5 m behind the wall and opens to its 6 m over 24 m, so that the stage's wall and the two that go on from it meet at one place. Where the stage ends in a fence with its tree wall behind, that wall is carried on behind the road's fence whatever the count: with a second wall it eases to the backdrop's place, without one it comes in to where the fence closes on the road's wall (a metre behind it) and ends there. Where the stage's usual wall is no wall of trees (a hedge, a low wall), that tall wall is another kind of wall than the road's: it goes on behind the road's fence in its own picture, one face as tall as its own faces stand (`Barrier::face`), and ends upright where the fence closes; and such an end has no backdrop at the join (a hedge's picture laid as tall as a wood, or as a backdrop behind the hedge, is a sheet of streaks). Those faces stand where the stage's own land may run on under them, and `over_stage::drop_on_stage_land` leaves them (the feet the road names, `RoadMade::stage_walls`): taken away with the builder's other walls on a stage's land, they left the stage's tree wall ending in the open some 20 m before the road's began (stage 41's finish, the fence's side). Where the backdrop is at least 7 m tall at both ends of a
 row no floor, hill or land is made beyond it: it is opaque. A stage end with a tree wall and no dense layer found keeps the
 wall's rows for the backdrop and the land beyond it, and the build's log says so on that end's look line.
 Behind the one backdrop the land rises in two
@@ -410,6 +410,13 @@ road's side grey), and the land begins in the light of the strip's far side. The
 own land usually is at that place across (`Strip::usual_light`: the middle one of the rows' land faces' lights
 there), by the measure only where the stages gave no rows.
 
+The land's light is worked out at each row line from that line's own stations (`land_lights`): where the wall
+stands, how wide the land before it is and how far a station lies from the road differ from line to line (a wall
+stands further out at a join). The land before a wall takes the stages' shade at the walls' feet only near the
+foot: the foot's light at the foot itself, fading into the open land's over 4 m from it (`foot_shade`,
+`FOOT_SHADE_REACH`), so a strip of land a hand wide at a wall's foot is as dark as the foot at all its corners
+and the land further from the trees is lit as the stage's open land.
+
 The road's **edge strip** takes the stage's face that lies at its place, driven on or not (a stage may keep the car
 off its verge), and where none lies there the nearest one driven on that is not the road's alone: an edge strip in
 the road's own picture was a second lane beside the road. The join's road is as wide as the stage's road under its
@@ -621,7 +628,10 @@ are baked for the place it stands at in its stage (and are the back's light on a
 where a look with lamps is drawn (a night stage's) shone at full light.
 
 Where a stage gives no walls for a side (no strip, or the side open in most rows) the wall is made as before from
-what the profile measured: a wall that has no rows of other pictures above its own is at most one and a half times as
+what the profile measured. Its distance and height wander along the road as the stage's wall does, measured on
+the faces in the wall's own pictures alone (its foot's picture, its rows' and their variants): another wall the
+stage has elsewhere along its route (a wood where its hedge stops) is not the hedge grown as tall as a wood.
+Further: a wall that has no rows of other pictures above its own is at most one and a half times as
 tall as its own faces, and the barrier a stage has at a join is as tall as its own faces (a fence's 3.5 m at the
 most), whatever stands stacked on them.
 
