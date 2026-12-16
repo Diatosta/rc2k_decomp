@@ -432,6 +432,9 @@ const OPAQUE_BACK_LEAST: f64 = TREE_WALL_LEAST;
 /// The rows about a place where a wall rises, sinks or begins in which the land behind an
 /// opaque wall is laid all the same (`Terrain::seen_over`): the eye sees over the wall there.
 const SEEN_OVER_MARGIN: usize = 3;
+/// The rows on either side of a row whose walls must hide the land behind them as well for
+/// that land to be left out (`Terrain::hides_about`).
+const HIDDEN_ABOUT: usize = 2;
 /// A copied wall goes on from a stage's own wall at the join that stands within this many
 /// metres of it, from the road: it begins as tall as that one, not out of the ground.
 const WALL_GOES_ON: f64 = 8.0;
@@ -1329,6 +1332,16 @@ impl<'a> Terrain<'a> {
         (0..walls.min(here.len())).any(|k| opaque(&here[k]) && after.get(k).is_some_and(opaque))
     }
 
+    /// Whether the copied walls hide what lies behind them (`hides`) in built row `row` and in
+    /// the `HIDDEN_ABOUT` rows on either side of it: the land behind is left out only within a
+    /// stretch of such rows. Left out row by row, where a stage's wood changes between kinds of
+    /// faces, it lay in strips with the sky between them, seen from above and over the wall.
+    fn hides_about(&self, row: usize, left: bool, beyond_all: bool) -> bool {
+        let rows = rows_of(self.total);
+        (row.saturating_sub(HIDDEN_ABOUT)..=(row + HIDDEN_ABOUT).min(rows.saturating_sub(1)))
+            .all(|r| self.hides(r, left, beyond_all))
+    }
+
     /// Whether what lies behind the copied walls of built row `row` on a side may be seen over
     /// them though they are opaque: where a wall comes up out of the ground (`risen`), at the
     /// road's two ends (the stage's own wall there may be lower, or brought down to its foot)
@@ -1815,6 +1828,18 @@ impl<'a> Terrain<'a> {
                 copied_rises(copied.get(1)),
             )
         };
+        // The land behind the wall begins at a join as the stage's own lies there, where the
+        // stage has land that far out (a bank a wood stands on), and eases into the road's over
+        // the meeting as the land before the wall does: level with the wall's foot from the
+        // line, it lay metres under the stage's, with the sky showing between the two.
+        let behind = |metres: f64, own_up: f64| {
+            (side_land.up_across(metres)).map_or(own_up, |up| lerp(up, own_up, ease))
+        };
+        let back_foot = if stage_far.is_none() {
+            behind(back_left, back_foot)
+        } else {
+            back_foot
+        };
         // The land between the wall and the backdrop, in faces as wide as the stages': where the
         // stage's land goes on behind its fence the stages' faces have corners at this spacing, and
         // the builder's land is laid on them from the outside (`stitch`).
@@ -1864,7 +1889,7 @@ impl<'a> Terrain<'a> {
         let far_left = back_left + BACK_GAP;
         out.push(Station {
             left: sign * far_left,
-            up: back_foot,
+            up: behind(far_left, back_foot),
             inward: Band::Gap,
             row: 0,
             fence: None,
@@ -2001,7 +2026,7 @@ fn quad_normal(p: [[f64; 3]; 4]) -> (f64, f64) {
 
 /// A wall face of `style` over `quad` that faces `toward` (a place in the plan, in the scene's
 /// units): the corners are in the stage's order, or its along axis reversed where that would turn
-/// the face's back to the road.
+/// the face's back to the road. It is drawn from its back too.
 fn face_toward(
     image: &CourseImage,
     style: &Style,
@@ -2013,11 +2038,20 @@ fn face_toward(
         std::array::from_fn(|k| image.points[dword(&made, 4 + 4 * k) as usize].map(f64::from));
     let normal = quad_normal(p);
     let facing = normal.0 * (toward.0 - p[0][0]) + normal.1 * (toward.1 - p[0][2]);
-    if facing >= 0.0 {
+    let mut made = if facing >= 0.0 {
         made
     } else {
         face(style, false, [quad[1], quad[0]], Lit::Kept)
+    };
+    // A copied wall wanders as its stage's does, beside a road that does not bend as the
+    // stage's did: a stretch of it may turn its back to the eye some way up the road, and a
+    // face drawn from one side only would leave a hole in the wall there, with the sky in it.
+    // Every face is drawn from both sides, the back lit as the front.
+    made[0] |= TWO_SIDED;
+    if made[0x28..0x2C].iter().all(|&light| light == 0) {
+        made.copy_within(0x14..0x18, 0x28);
     }
+    made
 }
 
 /// A wall whose lowest faces are flatly lit darker than this is the dark depth of a wood (a
@@ -2527,7 +2561,7 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                         let beyond =
                             is_beyond_backdrop(&grid_sections[r], (lo, hi), b, centre_band);
                         let middle = (r as f64 + 0.5) * row_length;
-                        if terrain.hides(r, left, beyond)
+                        if terrain.hides_about(r, left, beyond)
                             && !terrain.seen_over(r, left, &low_walls)
                             && ![false, true]
                                 .into_iter()
@@ -3454,6 +3488,10 @@ const HAND_OVER_BEHIND: f64 = 0.3;
 /// How far across, in metres, a copied wall that would rise out of the ground at a join may
 /// stand from what the stage has standing there to begin on its end instead (`Terrain::risen`).
 const JOINED_MOST: f64 = 24.0;
+/// How many metres along the road a wall that begins on the end of a stage's own takes to come
+/// in (or go out) one metre across to its own place: the stage's wall is seen to carry on and
+/// draw near, not to turn a corner at the line.
+const JOINED_RUN: f64 = 3.0;
 /// A copied wall rises out of the ground at a join where it is this many metres taller than
 /// the stage's own wall of its kind there: a lower step is not seen as one.
 const RISE_STEP: f64 = 1.0;
@@ -3487,9 +3525,20 @@ struct Sunk {
     /// walls sink on both sides of `from`.
     carried_from: Option<f64>,
     /// Where the side's wall begins at the join on the end of what the stage has standing
-    /// there (`risen`): that thing's metres from the road and its foot's height over the
-    /// road's end. The wall's first row runs from there out to the wall's own place.
-    joined: Option<(f64, f64)>,
+    /// there (`risen`).
+    joined: Option<Joined>,
+}
+
+/// The place a wall begins at on the end of what a stage has standing at a join.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Joined {
+    /// That thing's metres from the road.
+    distance: f64,
+    /// Its foot's height over the road's end (none: it stands further into the stage, and the
+    /// wall begins on the land at the line).
+    foot: Option<f64>,
+    /// The metres along the road in which the wall comes from there to its own place.
+    ease: f64,
 }
 
 impl Sunk {
@@ -3635,6 +3684,7 @@ impl Terrain<'_> {
             }
             let run = SINK_RUN.min(SINK_MOST / deepest);
             let long = (deepest * run / row_length).ceil() as usize + 1;
+            let within = risen.clone();
             let risen = if first {
                 risen.start..(risen.start + long).min(risen.end)
             } else {
@@ -3649,15 +3699,22 @@ impl Terrain<'_> {
             let joined = (self.walls(nearest, left).first())
                 .filter(|_| deep[0] > 0.0 && kept <= 0.0)
                 .and_then(|stack| {
-                    // Each with its metres from the road, its height and its foot's.
-                    let standing: Vec<(f64, f64, f64)> = (end.strip.end_walls(left).iter())
+                    // Each with its metres from the road, its height and its foot's. (A tall
+                    // wall of the stage's that begins a little way into the stage is gone on
+                    // from as well, at its distance: a wood behind the fence at the line.)
+                    let side = &end.meeting.sides[usize::from(!left)];
+                    let further_in = [side.wall, side.far].into_iter().flatten().filter(|b| {
+                        b.height > FENCE_HEIGHT && b.short > WALL_MEETS && b.short <= JOINED_MOST
+                    });
+                    let standing: Vec<(f64, f64, Option<f64>)> = (end.strip.end_walls(left).iter())
                         .zip(end.strip.end_wall_feet(left))
-                        .map(|(s, foot)| (s.distance, s.height(), *foot))
+                        .map(|(s, foot)| (s.distance, s.height(), Some(*foot)))
                         .chain(
                             stage_barrier(end, left)
                                 .filter(|b| b.short <= WALL_MEETS)
-                                .map(|b| (b.distance, b.height, b.foot)),
+                                .map(|b| (b.distance, b.height, Some(b.foot))),
                         )
+                        .chain(further_in.map(|b| (b.distance, b.height, None)))
                         .filter(|(d, _, _)| (d - stack.distance).abs() <= JOINED_MOST)
                         .collect();
                     let nearest_of = |tall: bool| {
@@ -3670,11 +3727,26 @@ impl Terrain<'_> {
                                     .total_cmp(&(b.0 - stack.distance).abs())
                             })
                     };
-                    nearest_of(true).or_else(|| nearest_of(false))
+                    let (distance, foot) = nearest_of(true).or_else(|| nearest_of(false))?;
+                    Some(Joined {
+                        distance,
+                        foot,
+                        ease: ((distance - stack.distance).abs() * JOINED_RUN).max(row_length),
+                    })
                 });
-            if joined.is_some() {
-                deep[0] = 0.0;
-            }
+            // (Its rows reach as far as it takes to come to its own place.)
+            let risen = match joined {
+                Some(joined) => {
+                    deep[0] = 0.0;
+                    let long = long.max((joined.ease / row_length).ceil() as usize);
+                    if first {
+                        risen.start..(risen.start + long).min(within.end)
+                    } else {
+                        risen.end.saturating_sub(long).max(within.start)..risen.end
+                    }
+                }
+                None => risen,
+            };
             out.push(Sunk {
                 left,
                 first,
@@ -3871,15 +3943,11 @@ fn lay_sunk_walls(
     // side has no wall of its own at the line (the other stage has none), the foot keeps the
     // place across the road of the nearest line towards the walls' own that has one, on the land
     // as it lies there.
-    let stands = |line: usize, k: usize| -> Option<(f64, f64)> {
+    let own_place = |line: usize, k: usize| -> Option<(f64, f64)> {
         // A stage's own wall stands on the road's land as far out as it stood at the join.
         if let Some(own) = &sunk.own {
             let across = sign * own.get(k)?.distance;
             return Some((across, land_up(&sections[line], across)));
-        }
-        // A wall that begins on the end of what the stage has standing at the join.
-        if let (0, Some((distance, foot))) = (k, sunk.joined.filter(|_| line == sunk.line)) {
-            return Some((sign * distance, foot));
         }
         if let Some(at) = feet(line)[k] {
             return Some((sections[line][at].left, sections[line][at].up));
@@ -3900,6 +3968,23 @@ fn lay_sunk_walls(
         };
         let kept = sections[near][at].left;
         Some((kept, land_up(&sections[line], kept)))
+    };
+    // A wall that begins on the end of what the stage has standing at the join comes from
+    // there to its own place along `Joined::ease`, on the land as it lies under it (at the
+    // line: at that thing's foot, on the stage's land).
+    let stands = |line: usize, k: usize| -> Option<(f64, f64)> {
+        let own = own_place(line, k)?;
+        let Some(joined) = sunk.joined.filter(|_| k == 0 && sunk.own.is_none()) else {
+            return Some(own);
+        };
+        let share = 1.0 - line.abs_diff(sunk.line) as f64 * row_length / joined.ease;
+        if share <= 0.0 {
+            return Some(own);
+        }
+        let across = lerp(own.0, sign * joined.distance, share);
+        let up = (joined.foot.filter(|_| line == sunk.line))
+            .unwrap_or_else(|| land_up(&sections[line], across));
+        Some((across, up))
     };
     let stacks_at = |r: usize| match &sunk.own {
         Some(own) => own.as_slice(),
@@ -6745,6 +6830,22 @@ mod tests {
             .filter(|f| f[0][0] < middle - half - ROW)
             .count();
         assert_eq!(early, 0);
+    }
+
+    #[test]
+    fn every_face_of_a_wall_is_drawn_from_both_sides_and_lit_behind() {
+        let p = walled(31);
+        let (image, first) = built(&p, &p, false);
+        let walls: Vec<&[u8; FACE]> = image.faces[first..]
+            .iter()
+            .filter(|f| crate::course::is_geometry(f) && f[1] == 31)
+            .collect();
+        assert!(!walls.is_empty());
+        for f in walls {
+            assert_ne!(f[0] & TWO_SIDED, 0);
+            // A back with no light of its own is lit as the front is.
+            assert!(f[0x28..0x2C].iter().any(|&light| light != 0) || f[0x14..0x18] == [0; 4]);
+        }
     }
 
     #[test]

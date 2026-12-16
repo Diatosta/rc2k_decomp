@@ -505,7 +505,14 @@ A **see-through wall of trees always has a dense layer behind it** (`Strip::back
 (its picture, height and crown, as the profile measured them) is stood 6 m behind it as the second wall, on both
 sides alike. A wall of trees that is not seen through (7 m or taller, drawn from one side) **has no land behind
 it**: the floor and the land beyond it are not laid in the rows where it stands whole (`Terrain::hides`; they are
-laid where the wall rises out of the ground at a join, and where the joins file drops the wall).
+laid where the wall rises out of the ground at a join, and where the joins file drops the wall). They are left
+out only within a stretch of such rows (`Terrain::hides_about`: the row and two on either side): where a stage's
+wood changes between kinds of faces from row to row the land lay in strips with the sky between them.
+
+**Every wall the builder lays is drawn from both sides** (`face_toward`), the back lit as the front. A copied wall
+wanders as its stage's does, beside a road that does not bend as the stage's did, so a stretch of it may turn its
+back to the eye some way up the road: drawn from one side it left holes in the wall, single faces and tops
+hanging in the sky.
 
 The land behind an opaque wall is laid all the same wherever the wall **may be seen over**
 (`Terrain::seen_over`): in the rows where a wall comes up out of the ground, at the road's two ends (the stage's
@@ -539,10 +546,17 @@ how far the nearest wall of the builder's stands from each).
 
 A wall that would **come up out of the ground beside something the stage has standing** at the join (a fence, a
 barrier that meets the join, a wall beside its last row; within 24 m across of the wall's own place,
-`JOINED_MOST`) begins on that thing's end instead, at its full height, and runs out to its own place over its
-first row: the stage's tall wall where there is one (the nearest), else the low thing. It begins at that thing's
-foot (`Strip::end_wall_feet`, a barrier's `foot`: a wall on a bank stands above the road), and the face stays
-though its end stands on the stage's land. A gap left between a stage's fence that ends at the line and the wall
+`JOINED_MOST`) begins on that thing's end instead, at its full height, and comes to its own place gently along
+the road, 3 m along for each metre across (`JOINED_RUN`, `Joined::ease`): the stage's wall is seen to carry on and
+draw near (run out over one row it turned a corner at the line and stood as a dark block beside the road). It
+goes on from the stage's tall wall where there is one (the nearest; also a tall wall measured at the join that
+begins up to 24 m into the stage, a wood behind the fence at the line), else from the low thing. It begins at
+that thing's foot (`Strip::end_wall_feet`, a barrier's `foot`: a wall on a bank stands above the road; on the land
+at the line for a wall that begins further in), stands on the road's land from there on, and its first face stays
+though its end stands on the stage's land. The **land behind a wall begins at a join as the stage's lies there**
+(`SideLand::up_across`: the stage's land that far out, taken to run on between two stretches of measured land,
+a fence's foot and the bank behind it) and eases into the road's over the meeting, as the land before the wall
+does: level with the wall's foot it lay metres under the stage's bank, with the sky between. A gap left between a stage's fence that ends at the line and the wall
 is closed by `barrier_line` with the lower of the two ends' walls, the stage's included: the fence goes on to the
 wood as the fence it is, not as a slab of the wood across the land. Two walls that end at one place are one end
 (`wall_ends`, `ONE_END`) also where one runs in to it from further out, up to about 75 degrees off the other's
@@ -573,6 +587,17 @@ level faces has, facing out of the stage) the builder's land's height is read ev
 line, and where the two differ by more than 5 cm (4 m at the most) an upright face in the stage's face's picture
 is laid between them, drawn from both sides and not driven on (`seam::close`). An edge of a layer the stage has
 lying on its own land (a line painted on the road) gets none. The report counts both.
+A face of the builder's sunk behind a line may still lie over the stage's land between its corners, where that
+land is hollow (a bank's foot): its corners that may move go further down, 3 m at the most, until the middles of
+its triangles and of their sides are under the stage's land too (it was a slab over the stage's road just behind
+the line).
+
+**What stands** (`strip::judge`, `profile`): a face is a wall's, a fence's or a hedge's where its normal's
+height share is under 0.25 (`STANDING`, `WALL_STEEPNESS`: the stages' walls stand upright or lean a little). A
+steeper slope than land lies at that leans more is a hillside or a cliff, the land itself: stood up as a wall
+it was a sheet of grass against the sky, tens of metres tall. (An upright bank, the side of a step in the land,
+is still taken for a wall; telling it by the land lying on from its top took the woods' walls away as well, whose
+crowns lie the same way.)
 
 **Things that stood beyond a line** (`set_down`): a stage's objects (trees, people) beyond a joined end stay, but
 its land there is cut and the road's lies at another height. Before the cut each object standing within 3 m of the

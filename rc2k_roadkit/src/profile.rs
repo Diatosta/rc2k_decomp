@@ -33,8 +33,9 @@ const REACH: f64 = 150.0;
 const LIGHT_PERCENTILE: usize = 75;
 /// The metres from the route beyond which an object is not taken as beside it.
 const OBJECT_REACH: f64 = 80.0;
-/// A wall is a face this steep or steeper (its normal's vertical share).
-const WALL_STEEPNESS: f64 = 0.4;
+/// A wall is a face this steep or steeper (its normal's vertical share): the stages' walls
+/// stand upright or lean a little; a slope that leans more is a hillside, the land itself.
+const WALL_STEEPNESS: f64 = 0.25;
 /// The least a wall's face runs along the route, in metres.
 const WALL_FACE_LEAST: f64 = 6.0;
 /// A ground face that comes this near the road's edge (metres) borders the road: it is its edge
@@ -2075,6 +2076,23 @@ impl SideLand {
         let f = metres.max(0.0) - k as f64;
         Some(a + (b - a) * f)
     }
+
+    /// The land's height `metres` from the route where the stage has land that far out or
+    /// farther: between the nearest metres that have land on either side of the place (what
+    /// lies between two stretches of measured land, a fence's foot and a bank behind it, is
+    /// taken to run from the one to the other). None beyond the farthest land.
+    pub fn up_across(&self, metres: f64) -> Option<f64> {
+        let at = metres.max(0.0);
+        let k = at.floor() as usize;
+        let after = (self.up.iter().enumerate().skip(k + 1)).find_map(|(m, u)| Some((m, (*u)?)))?;
+        let before =
+            (self.up.iter().enumerate().take(k + 1).rev()).find_map(|(m, u)| Some((m, (*u)?)));
+        let Some(before) = before else {
+            return Some(after.1);
+        };
+        let share = (at - before.0 as f64) / (after.0 - before.0) as f64;
+        Some(before.1 + (after.1 - before.1) * share)
+    }
 }
 
 /// The land beside the end of the route `all` (its last point for a finish, its first for a
@@ -2742,6 +2760,19 @@ fn roadside_of(
 
 #[cfg(test)]
 pub(crate) mod tests {
+    #[test]
+    fn the_land_across_a_stretch_with_none_runs_between_the_land_on_either_side() {
+        let side = SideLand {
+            up: vec![Some(0.0), Some(1.0), None, None, Some(4.0), Some(4.0), None],
+            ..SideLand::default()
+        };
+        assert_eq!(side.up_across(0.5), Some(0.5));
+        assert_eq!(side.up_across(2.5), Some(2.5));
+        assert_eq!(side.up_across(4.5), Some(4.0));
+        assert_eq!(side.up_across(5.0), None);
+        assert_eq!(side.up_across(9.0), None);
+    }
+
     #[test]
     fn the_land_light_is_read_between_metres_that_have_one() {
         let side = SideLand {

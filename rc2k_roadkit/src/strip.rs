@@ -74,8 +74,11 @@ const NO_GROUND: &str = "no ground beside the road";
 const SECOND_PICTURE: usize = 0x21;
 /// How far from a face's edge a place across may lie to still take the face, in metres.
 const NEAR_CELL: f64 = 2.0;
-/// A face stands (a wall's, a fence's) up to this share of its normal's length that is height.
-const STANDING: f64 = 0.4;
+/// A face stands (a wall's, a fence's) up to this share of its normal's length that is height:
+/// the stages' walls, fences and hedges stand upright or lean a little (a hedge on a bank). A
+/// steeper slope than the land lies at (`LYING`) that leans more is a hillside or a cliff, the
+/// land itself: stood up as a wall it was a sheet of grass against the sky.
+const STANDING: f64 = 0.25;
 /// The least a standing face rises and the least it runs along the route (a tree's picture stood
 /// before a wall is narrower), in metres.
 const STANDING_LEAST: (f64, f64) = (0.8, 6.0);

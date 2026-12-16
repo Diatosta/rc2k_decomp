@@ -331,7 +331,7 @@ fn main() {
                 lines.push((
                     rx * dx + rz * dz,
                     format!(
-                        "NEAR {target} {} {} kind {:02x} pic {} over {} sw {:04x} light {:?}/{:?} {}",
+                        "NEAR {target} #{index} {} {} kind {:02x} pic {} over {} sw {:04x} light {:?}/{:?} {}",
                         corners.join(" "),
                         info.origin.map_or("made".to_owned(), |o| format!("stage{}", o.stage)),
                         f[0],
