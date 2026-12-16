@@ -3,8 +3,8 @@
 *Category: [Data formats](Data-formats)*
 
 A replay is a recording of one race: which stage and cars, and what every car did. The game
-writes one while you drive and plays it back in the replay viewer. This page describes the file
-byte by byte, so that a tool can read one, cut one, or list what a folder of replays holds.
+writes one while you drive and plays it back in the replay viewer. The file is described
+here byte by byte, closely enough for a tool to read one, cut one, or list what a folder of replays holds.
 
 All numbers in the file are little-endian. Offsets and sizes are written in hexadecimal
 (`0x430`) with the decimal value where it helps. "u32" is an unsigned 32-bit number, "i32" a
@@ -538,7 +538,7 @@ Two things in the file serve that:
   factors, read from `var/ral.cfg`). A replay carries the values it was recorded with, and the
   viewer puts them in force while the replay plays and restores the player's own afterwards.
 - The stored state at every second. If the physics drifts, the error lasts at most one second
-  before the next block corrects it. The project uses this as a test: during playback it
+  before the next block corrects it. This doubles as a test: during playback the program
   compares the state its physics reached with the state stored in the next block
   (`src/drive/replay_check.rs`), so every old replay is a check that the physics still matches.
 

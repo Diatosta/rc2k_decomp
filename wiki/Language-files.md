@@ -3,8 +3,7 @@
 *Category: [Data formats](Data-formats)*
 
 Everything that depends on the language is in three small files in `files/locale/`: the
-texts, a short set-up record, and the keyboard layout used when typing names. This page
-describes all three.
+texts, a short set-up record, and the keyboard layout used when typing names.
 
 Numbers are little-endian. Text is one byte a character, in the code page of the language
 (Windows-1252 for the western European versions).
@@ -106,7 +105,7 @@ A missing `.loc` file also stops the game with an error.
 
 ## The keyboard layout: `.kim`
 
-It maps keys to characters, but names and chat no longer use it: they take the characters SDL's
+It maps keys to characters, but names and chat do not use it: they take the characters SDL's
 text input reports ([Input](Input#text-entry)). The layout is still read for the yes/no
 questions' letters and the names of keys on the key pages. Without a `.kim` file a built-in
 layout is used.

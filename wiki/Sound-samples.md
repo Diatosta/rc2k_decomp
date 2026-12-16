@@ -2,8 +2,7 @@
 
 *Category: [Data formats](Data-formats)*
 
-Every sound effect and every piece of speech is an ordinary WAV file. This page says which
-WAV files the game takes, where they live, and how a file is tied to a sound in the game. The
+Every sound effect and every piece of speech is an ordinary WAV file. The
 music is also WAV but is played differently: see [Music](Music).
 
 Numbers are little-endian.

@@ -7,7 +7,7 @@ replaces DirectPlay with a small protocol of its own, so a game here is played b
 of this program and not with the 1999 one. The game's own messages, the bytes the cars send
 each other, are the original's and travel inside it unchanged.
 
-This page describes both layers: the **session** layer (finding a game, joining, players and
+There are two layers: the **session** layer (finding a game, joining, players and
 groups, delivering messages) and the **game** layer (what the lobby and the race say).
 
 Numbers are little-endian. "Step" is one step of the simulation, a hundredth of a second (see

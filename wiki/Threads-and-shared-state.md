@@ -4,7 +4,7 @@
 
 The program runs several threads. Some are the 1999 game's own design (input, audio, network);
 others were added by this project to use today's multi-core processors (drawing helpers, the
-renderers' threads). This page says what each thread does, what it shares with the others, and
+renderers' threads). Below: what each thread does, what it shares with the others, and
 what stops two of them from tripping over each other.
 
 It is the page to read before changing anything that more than one thread touches.

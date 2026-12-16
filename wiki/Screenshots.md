@@ -4,9 +4,8 @@
 
 The game can save what is on the screen as a picture. All of its screenshots are PNG files with
 24-bit colour, written by one routine. (The original wrote PCX files with the same names; this
-version writes PNG, which any picture program opens. Old `.png` screenshots stay where they are
-and are not counted.) This page says where they go and what the files hold. Reading PCX files
-in general (textures, fonts) is on [Textures (PCX)](Textures-PCX).
+program writes PNG, which any picture program opens. The original's `.pcx` screenshots stay where they are and are not
+counted.) Reading PCX files in general (textures, fonts): [Textures (PCX)](Textures-PCX).
 
 ## Where the files are
 

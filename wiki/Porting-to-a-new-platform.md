@@ -12,9 +12,8 @@ Everything between the game and the machine is in two folders:
 `src/shell/` joins the two to the game: the screen and the window's frame, the films, the events as
 the game wants them.
 
-A port is mostly work in these two, plus a few places that choose per system. This page says
-what each part must provide and uses the two existing ports beyond the desktop, the Anbernic
-handheld and macOS, as examples.
+A port is mostly work in these two, plus a few places that choose per system. The two existing
+ports beyond the desktop, the Anbernic handheld and macOS, are the examples below.
 
 ## How much SDL already covers
 
@@ -86,7 +85,7 @@ renderer has to combine that with its 3D; `gpu.rs` and `gles/layer2d.rs` show ho
 | `build.rs`, `rc2k_platform/system_cfgs.rs` | Where SDL's library is on Windows, and the Windows program's icon; the per-system settings the code tests (`handheld`, `phone`, `web` ...) and whether the debug window is built in. |
 | `src/install/folders/` | The installer's rules for naming and checking folders and its default folder. One implementation per system. |
 | `src/install/shortcuts.rs` | The menu entries the installer makes. |
-| `src/files/` | Reading the game's paths (written the Windows way, without regard to case) on a system whose file names are case-sensitive. Already done for Unix. |
+| `src/files/` | Reading the game's paths (written the Windows way, without regard to case) on a system whose file names are case-sensitive. Unix is handled. |
 | `build.sh`, `build.cmd`, `tools/` | Building and copying for the target. |
 
 ## Example: the Anbernic RG34XXSP
@@ -113,7 +112,7 @@ What the port needed:
 
 ## Example: macOS
 
-SDL has video, audio and a GPU API (Metal) there, so the desktop path was reused.
+SDL has video, audio and a GPU API (Metal) there, so the desktop path is used.
 
 What the port needed:
 

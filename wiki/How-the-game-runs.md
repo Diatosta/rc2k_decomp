@@ -2,9 +2,8 @@
 
 *Category: [Game flow](Game-flow)*
 
-This page follows the program from the moment it starts, through the menus, into a race and
-back out, and says where in the source each step lives. It is a map for finding your way
-around, not a description of every function. The pages linked from it go into each part.
+The program starts, goes through the menus, into a race and back out; each step below says
+where in the source it lives. The pages linked from it go into each part.
 
 Module paths are written as in the code: `race::replay` is the file `src/race/replay.rs`, and
 `drive::race_loop` is `src/drive/race_loop.rs`. Most files hold one function, named after the

@@ -22,7 +22,7 @@ memory use.
 | `Float`, `Int`, `Word`, `Byte`, `Flag` | `rc2k_base/src/memory/session.rs` | Cells any thread may read and write (atomics underneath). A shared number of its own is a plain `AtomicU32`. |
 | `SharedRecord<T>` | `rc2k_base/src/memory/shared_record.rs` | A small record two threads share, copied out and in whole under a lock (the stream players, the advanced audio options, the joystick settings). |
 | `GameThread<T>` and the plain cells | `rc2k_base/src/memory/session.rs` | Cells and wrappers for data only the game thread reaches. |
-| `Cells`, `ByteView` | `rc2k_base/src/memory/cells.rs` | Traits (derived) that let a record of cells be copied, merged and visited field by field, or found by byte offset. Only the tests use them now; the game's stores are plain records (`PlainRecord`, `plain_record.rs`). |
+| `Cells`, `ByteView` | `rc2k_base/src/memory/cells.rs` | Traits (derived) that let a record of cells be copied, merged and visited field by field, or found by byte offset. Only the tests use them; the game's stores are plain records (`PlainRecord`, `plain_record.rs`). |
 | `Owned<T>` | `rc2k_base/src/memory/owned.rs` | A typed table that is taken when needed and given back, like a block of heap. |
 | `PoolBytes` | `rc2k_platform/src/pool.rs` | A block of bytes made at run time (the screen's and the textures' pixels). |
 | `PartCell<T>` | `rc2k_base/src/memory/part_cell.rs` | State owned by one drawing thread at a time. |

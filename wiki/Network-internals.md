@@ -2,7 +2,7 @@
 
 *Category: [Game flow](Game-flow)*
 
-This page explains how a network game works inside: how machines find and join each other,
+How a network game works inside: how machines find and join each other,
 what the lobby does, what a car sends while racing, and how the other players' cars are moved
 on your screen. For setting a game up as a player, see [Network play](Network-play). For the
 bytes on the wire, see [Network messages](Network-messages).
@@ -25,7 +25,7 @@ This project keeps the game code and replaces what is underneath:
 | The transport | `src/net/transport.rs` | The operations the original asked DirectPlay for (list sessions, host, join, create a player, send, receive) as methods of one `Transport`, with typed player and group ids (`rc2k_core/src/net/ids.rs`) and a typed `NetError` (`rc2k_core/src/net/error.rs`) in place of numbers and result codes. |
 | Sessions | `src/net/dp_session/` | This project's own implementation of those operations over ordinary sockets. It knows nothing about the game and is tested on its own over the loopback address. |
 
-Because the bottom layer is new, a network game is only possible between copies of this
+Because the bottom layer is this program's own, a network game is only possible between copies of this
 program, not with the 1999 game.
 
 ## Sessions
@@ -40,7 +40,7 @@ program, not with the 1999 game.
   answers `PONG` with the same stamp, and the host folds the round trip into a moving average
   (three parts old, one new) and sends every machine the figures (`PINGS`); the lobby shows
   them after the names (`Session::ping_of`). A frame of a kind a machine does not know is
-  passed over, not an error; the protocol's mark is `RC2KNET5` since these frames came (`RC2KNET6` since the bots' messages, below, `RC2KNET7` since the mods' frames and `RC2KNET8` since the stage of a mod, below).
+  passed over, not an error; the protocol's mark is `RC2KNET8` (`MAGIC` in `rc2k_core/src/net/protocol.rs`), and its last digit goes up with every change to the frames that an older program could not follow.
 - **Mods** (`dp_session/mods.rs`, `net::mods_online`): right after the welcome the host sends `MODS`, its play set of mods (`rc2k_core::net::mod_sync::Offer`: id, version, fingerprint, areas, the values of the play settings, the size and file count of its bundle). A machine that lacks a mod and whose player agrees sends `MOD_WANT` (the ids); the host answers on a thread of its own, two machines at a time, with `MOD_DATA` frames of 32 KB (id, the bundle's size, the piece's offset, the piece), or `MOD_UNAVAILABLE`. The host queues the next piece only as the last are written, so a transfer holds a few frames in memory. The receiver (`mod_sync::Receiving`) takes only the mods it asked for, in order, within the sizes announced and the limits, and the bundle (the mod's files, `mod.toml` included) is checked file by file before anything is written (`mods::online`).
 - **A stage of a mod** (`dp_session/stage.rs`, `net::mods_online`): the player's record names a stage by its number, which for a stage of a mod is its base stage's. The host therefore sends `STAGE` (the stage's content id, empty for a stage of the game's) after the mods when a machine joins and each time its stage choice in the lobby changes (`choose_stage`; leaving the stage screen with Escape keeps the previous one). Every machine, the host's too, puts the course of the stage in force just before it loads the race (`select_session_stage`: the mod's course, edit lists and sections apply as in a single race) and lets it go after the race, so a later race of a game stage is the game's. A machine whose mods do not hold the stage ends with the reason; a machine of an older version is refused at the join (`RC2KNET8`).
 - **Finding a session** is a small UDP question sent to a given address, or broadcast on the
@@ -241,8 +241,8 @@ view, the cockpit, the sound listener and the HUD follow that car
   losing the host, all over loopback.
 - `src/net/frozen_formats.rs` builds each game message from fixed inputs and compares the
   exact bytes, so the message formats cannot change by accident.
-- The project's check rounds run a real two-copy network race on one machine and compare the
-  cars' paths; see [Testing](Testing).
+- Two copies on one machine can race each other over loopback, to try a change by hand
+  ([Network play](Network-play#two-copies-on-one-machine)).
 - `tools/fuzz.sh` fuzzes the readers of incoming messages.
 
 ## Where to look

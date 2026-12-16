@@ -193,7 +193,7 @@ stayed, flat-topped with the sky over them), are taken away. The report counts t
 
 The road's height runs from the first end's to the second's in an eased curve, and the route a stage ends on may be
 climbing: a
-road that began level from the end of a 10 % climb made a crest the car jumped from at speed. The road now leaves the
+road that began level from the end of a 10 % climb made a crest the car jumped from at speed. The road leaves the
 first stage
 with the grade the route has over its last four checkpoints and arrives at the second with the grade its first four
 have (at most
@@ -709,7 +709,7 @@ A document is a rally driven one way, of the sixteen kinds of entries a rally's 
 | Barrier run, Road's land, Wall of trees, Light of the land | before the build | shape the road and what stands beside it (the first phase; a change takes effect when the editor is opened again) |
 
 **An object put on the course** (`[[join.object]]`: `kind`, `at` x, y, z in metres of the finished course, `turn` in
-degrees, optional `record`, `skins` and `pictures`; an after-the-build entry now, so the editor puts and takes back an
+degrees, optional `record`, `skins` and `pictures`; an after-the-build entry, so the editor puts and takes back an
 object in a fraction of a second: the second phase puts the objects first, before the document's other entries, taking
 the slots and pictures it needs from the first phase's tables and handing the changed tables on with the course). The
 entry's `kind` is any object kind of the game (the model's file number), `at` its place and `turn` the way it is
@@ -794,7 +794,7 @@ texture from the list makes *Texture of faces* entries (`[[join.faces_texture]]`
 entry of the course's table, and a `[[join.faces_texture.face]]` for each face; the builder finds the table's first
 entry of that kind, since the numbers of the entries change when the course is built again, and, as entries always
 did, gives the face's second picture the same texture when it has one of its own, unless the entry says `first_only =
-true`, which the editor's texture list always writes now: a click puts the texture on the face's own picture only, as
+true`, which the editor's texture list always writes: a click puts the texture on the face's own picture only, as
 the stage editor does), and a switch makes *Switches of faces* entries (`[[join.faces_switches]]` with `set` and
 `clear`, the switch bits put on and taken off, and the faces). The same *Texture of faces* entry may also carry
 `order` and `second_order` (0 to 7: the corner orders of the face's own picture and of the picture over it, the type

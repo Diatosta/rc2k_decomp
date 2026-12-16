@@ -3,8 +3,7 @@
 *Category: [Data formats](Data-formats)*
 
 The music is a set of WAV files that the game plays straight from disk, a piece at a time,
-instead of loading them whole. This page says what the files must be and how the game picks
-one.
+instead of loading them whole.
 
 Numbers are little-endian.
 

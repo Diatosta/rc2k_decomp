@@ -5,7 +5,7 @@
 The folder `files/m/` holds what Rally Championship 2000 needs for its weather and dirt
 effects: rain, snow, dust and spray behind the cars, drops and flakes on the windscreen, the
 dirt that builds up at the edges of the glass. Most of it is pictures
-([Textures (PCX)](Textures-PCX)). This page covers the files that are not pictures.
+([Textures (PCX)](Textures-PCX)).
 
 | File | Size | Read by the game |
 | --- | --- | --- |

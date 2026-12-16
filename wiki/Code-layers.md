@@ -3,10 +3,10 @@
 *Category: [Module reference](Modules)*
 
 The modules of `src/` sit in layers. The rule is one line: **a module may use its own layer and
-the layers below it, never one above.** The code does not hold the map everywhere yet: the
-script `tools/check_boundaries.py` counts every use the wrong way, and each round of checks fails
-when the count rises above the recorded figure, which each boundary batch lowers. The script holds
-the same table as this page (`LAYERS`), so the two cannot drift apart: change both together.
+the layers below it, never one above.** The code does not hold the map everywhere: the
+script `tools/check_boundaries.py` counts every use the wrong way and fails when the count rises
+above a figure given with `--max`. The script holds the same table as this page (`LAYERS`):
+change both together.
 
 ## Crates
 
@@ -26,7 +26,7 @@ the other), then `rc2k_base`, `rc2k_platform`, and the program. So a helper both
 `rc2k_base` is its own crate so that the compiler, not the script, keeps the foundation from looking
 up: it cannot name an owner, a screen or the platform. `src/lib.rs` brings its modules
 (`errors`, `math`, `memory`, `program_log`, `strings`) in under the same names, so `crate::memory::...`
-reads as if they were folders of `src/`; `rc2k_platform` is `crate::platform` the same way. What the foundation could not hold stayed above it: the methods that read the
+reads as if they were folders of `src/`; `rc2k_platform` is `crate::platform` the same way. What the foundation cannot hold stays above it: the methods that read the
 game's own tables through a generic table (`race::work_store::RaceWorkReads`,
 `race::car_parts_store::CarPartsReads`: extension traits, since a crate cannot add methods to another's
 type), `owners::Owners::string_owners` (the strings take the owners they read, not the whole set), and
@@ -74,7 +74,7 @@ makes a test depend on the machine.
 3. **`rc2k_core` does no I/O**: no files, sockets, threads, clock reads, environment or process.
    Value types under those paths (`std::time::Duration`, `std::net::Ipv4Addr`) are allowed.
 4. An upward use that only **names an owner type** (`crate::menu::owner::Menus` as a parameter) is
-   counted apart (`up-owner`, 322) from one that calls code (`up`, 225): the first is cured by passing
+   counted apart (`up-owner`) from one that calls code (`up`): the first is cured by passing
    a narrower value, the second by moving code.
 
 5. **Game code does not name a target.** What a system can do is a constant in `platform::caps`

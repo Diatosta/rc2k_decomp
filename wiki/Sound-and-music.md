@@ -4,8 +4,8 @@
 
 The game's sound is split in two. The game thread decides *what* should be heard and sends
 short commands. A separate audio thread carries them out: it loads samples, starts and stops
-voices, and keeps the music fed. This page follows a sound from the game's decision to the
-loudspeaker, then covers placing sounds, music, the co-driver's speech and the sound modes.
+voices, and keeps the music fed. Below: a sound's way from the game's decision to the
+loudspeaker, then placing sounds, music, the co-driver's speech and the sound modes.
 
 | Folder | Side | Owner |
 | --- | --- | --- |

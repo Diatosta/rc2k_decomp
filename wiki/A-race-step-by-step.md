@@ -2,8 +2,8 @@
 
 *Category: [Game flow](Game-flow)*
 
-This page follows one race from the moment a menu asks for it to the moment its results go
-back to the menu. It covers loading a stage, the race loop, one simulation step in detail, how
+One race, from the moment a menu asks for it to the moment its results go
+back to the menu: loading a stage, the race loop, one simulation step in detail, how
 a race ends, and the replay viewer, which reuses nearly all of it.
 
 The code is in `src/race/` (the race as a whole: loading, settings, replay files, the frame),

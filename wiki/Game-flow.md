@@ -2,7 +2,7 @@
 
 *Category index. Back to [Home](Home).*
 
-This is a guided tour of the source for someone new to it. The pages follow the program in the
+The pages follow the program in the
 order things happen: it starts, shows its menus, loads a stage, runs a race, draws and sounds
 it, and comes back. Each page says what happens and where in `src/` the code for it lives, so
 that you can open the right file and read on from there.
