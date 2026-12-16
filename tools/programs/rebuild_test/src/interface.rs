@@ -9,14 +9,12 @@ use rc2k_program::action::Action;
 use rc2k_program::editor::calls::EditorCallIn;
 use rc2k_program::editor::entry::{Value, encode_payload};
 use rc2k_program::editor::keys::Key;
-use rc2k_program::editor::mode::{
-    CommandSpec, DocumentFormat, DocumentSpec, HostEdits, ModeSpec, SelectionRule,
-};
+use rc2k_program::editor::mode::{CommandSpec, DocumentSpec, ModeSpec, SelectionRule};
 use rc2k_program::editor::ops::{Op, ops_reply};
 use rc2k_program::editor::query::{EditorQuery, EditorTopic, SelectionRecord, read_answer};
 use rc2k_program::event::Event;
 use rc2k_program::guest::{Failure, editor_query};
-use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, Order, PickIn, Place, Visibility};
+use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, PickIn, Place};
 use rc2k_program::registration::{InitIn, InitOut, Param};
 
 /// The handlers of the mode's editor events and of its course builder's two phases.
@@ -35,41 +33,48 @@ const TEXTURE: i32 = 7;
 const LIFT: i32 = 1500;
 
 fn command(id: &str, label: &str, key: u8, rule: SelectionRule) -> CommandSpec {
-    CommandSpec {
-        id: id.into(),
-        label: label.into(),
-        key: Some(Key::plain(key)),
-        enabled_when: rule,
-    }
+    let mut command = CommandSpec::new(id, label);
+    command.key = Some(Key::plain(key));
+    command.enabled_when = rule;
+    command
 }
 
 fn mode() -> ModeSpec {
-    ModeSpec {
-        id: MODE.into(),
-        label: "Rebuild test".into(),
-        help: "6 hides the picked faces, 7 gives them a texture, 8 lifts them, 9 adds a quad at the picked corner."
-            .into(),
-        course_handler: COURSE,
-        edit_handler: Some(EDIT),
-        handler: EDITOR,
-        documents: vec![DocumentSpec {
-            name: DOCUMENT.into(),
-            template: "edits/{target}.toml".into(),
-            format: DocumentFormat::Text,
-            max_bytes: 64 << 10,
-        }],
-        kinds: kinds(),
-        tools: Vec::new(),
-        commands: vec![
-            command("hide", "Hide the picked faces", b'6', SelectionRule::Faces(1)),
-            command("texture", "Change their texture", b'7', SelectionRule::Faces(1)),
-            command("lift", "Lift the picked faces", b'8', SelectionRule::Faces(1)),
-            command("quad", "Add a quad at the corner", b'9', SelectionRule::Places(1)),
-        ],
-        panels: Vec::new(),
-        overlays: Vec::new(),
-        host_edits: HostEdits(0),
-    }
+    // The mode's editor events go to EDITOR; its course is built by COURSE, and by EDIT again
+    // after each edit.
+    let mut mode = ModeSpec::new(MODE, "Rebuild test", COURSE, EDITOR);
+    mode.help = "6 hides the picked faces, 7 gives them a texture, 8 lifts them, 9 adds a quad at the picked corner."
+        .into();
+    mode.edit_handler = Some(EDIT);
+    mode.documents = vec![DocumentSpec::new(DOCUMENT, "edits/{target}.toml", 64 << 10)];
+    mode.kinds = kinds();
+    mode.commands = vec![
+        command(
+            "hide",
+            "Hide the picked faces",
+            b'6',
+            SelectionRule::Faces(1),
+        ),
+        command(
+            "texture",
+            "Change their texture",
+            b'7',
+            SelectionRule::Faces(1),
+        ),
+        command(
+            "lift",
+            "Lift the picked faces",
+            b'8',
+            SelectionRule::Faces(1),
+        ),
+        command(
+            "quad",
+            "Add a quad at the corner",
+            b'9',
+            SelectionRule::Places(1),
+        ),
+    ];
+    mode
 }
 
 pub fn init(_game: InitIn) -> Result<InitOut, Failure> {
@@ -83,17 +88,11 @@ pub fn init(_game: InitIn) -> Result<InitOut, Failure> {
 
 fn entries(input: &[u8]) -> Result<Vec<u8>, Failure> {
     EntriesIn::parse(input).ok_or_else(|| Failure("the entries' input does not read".into()))?;
-    EntriesOut {
-        add: vec![Entry {
-            key: "open".into(),
-            label: "Edit the test course".into(),
-            order: Order::Last,
-            enabled: true,
-            visibility: Visibility::Shown,
-        }],
-    }
-    .block()
-    .map_err(|e| Failure(format!("the entries do not fit a block: {e:?}")))
+    let mut entries = EntriesOut::new();
+    entries.add.push(Entry::new("open", "Edit the test course"));
+    entries
+        .block()
+        .map_err(|e| Failure(format!("the entries do not fit a block: {e:?}")))
 }
 
 fn pick(input: &[u8]) -> Result<Vec<u8>, Failure> {

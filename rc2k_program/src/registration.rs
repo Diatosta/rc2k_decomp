@@ -1,24 +1,95 @@
-//! What a program says at start-up: which handlers it registers (for which events, with which
-//! parameter) and which editor modes; and what it is told when it starts.
+//! What a program says when the game starts it: which events it wants to be called for.
 //!
-//! An interface program's `init` is given an [`InitIn`] and answers with an [`InitOut`]:
+//! The game starts an interface program by calling its `init` function once. `init` is given an
+//! [`InitIn`] (what the game says of itself) and answers with an [`InitOut`]: the program's
+//! registrations. A [`Registration`] is one line of that answer: "for this event, call my
+//! handler number N". From then on the game calls the program's `call` function with N each
+//! time the event happens.
+//!
+//! [`Event`] lists the events and says, for each, what its handler is given and must answer.
+//!
+//! # A program with two registrations
+//!
+//! The registrations are in `init`, and the handlers they name are in `call`. The numbers tie
+//! the two together.
 //!
 //! ```
+//! # #[cfg(feature = "guest")] {
+//! use rc2k_program::action::{Action, MessageKind};
 //! use rc2k_program::event::Event;
-//! use rc2k_program::menu::Place;
-//! use rc2k_program::registration::{InitOut, Param};
+//! use rc2k_program::guest::Failure;
+//! use rc2k_program::menu::{EntriesOut, Entry, Place};
+//! use rc2k_program::registration::{InitIn, InitOut, Param};
 //!
-//! // The numbers are the program's own: the game passes one back with every call.
+//! // The program's own numbers for its two handlers.
 //! const RALLY_MODES_ENTRIES: u32 = 1;
 //! const ENTRY_PICKED: u32 = 2;
 //!
-//! let answer = InitOut::new()
-//!     // The game asks handler 1 for the entries this mod adds to the rally modes menu...
-//!     .on(Event::MenuEntries, RALLY_MODES_ENTRIES, Param::Place(Place::RallyModes))
-//!     // ...and tells handler 2 when the player picks one of them.
-//!     .on(Event::MenuPick, ENTRY_PICKED, Param::None);
-//! assert_eq!(answer.registrations.len(), 2);
+//! /// Called once, when the game starts the program.
+//! fn init(_game: InitIn) -> Result<InitOut, Failure> {
+//!     Ok(InitOut::new()
+//!         // "Call handler 1 each time the rally modes menu opens: I add entries to it."
+//!         .on(Event::MenuEntries, RALLY_MODES_ENTRIES, Param::Place(Place::RallyModes))
+//!         // "Call handler 2 when the player picks one of my entries."
+//!         .on(Event::MenuPick, ENTRY_PICKED, Param::None))
+//! }
+//!
+//! /// Called for each event, with the number its registration gave.
+//! fn call(handler: u32, _input: &[u8]) -> Result<Vec<u8>, Failure> {
+//!     match handler {
+//!         // The answer to `Event::MenuEntries`: one entry, "Hello".
+//!         RALLY_MODES_ENTRIES => {
+//!             let mut answer = EntriesOut::new();
+//!             answer.add.push(Entry::new("hello", "Hello"));
+//!             Ok(answer.block()?)
+//!         }
+//!         // The answer to `Event::MenuPick`: a message for the player.
+//!         ENTRY_PICKED => {
+//!             let answer = Action::ShowMessage {
+//!                 text: "Hello from a mod.".into(),
+//!                 kind: MessageKind::Info,
+//!             };
+//!             Ok(answer.block()?)
+//!         }
+//!         other => Err(Failure(format!("handler {other} was not registered"))),
+//!     }
+//! }
+//!
+//! rc2k_program::interface_program!(init, call);
+//! # }
 //! ```
+//!
+//! # When `init` is called
+//!
+//! Not when the game starts, but the first time the game needs the program after the mods are
+//! read: its menu is opened, a race with its HUD piece is drawn. It is called again whenever the
+//! game starts the program anew (see *session* in the [glossary](crate::docs::glossary)); a
+//! program must not count on `init` running only once in a run of the game.
+//!
+//! # What `init` may do
+//!
+//! Ask the game what it has ([`guest::query`](crate::guest::query), at most
+//! [`MAX_QUERIES_PER_INIT`](crate::limits::MAX_QUERIES_PER_INIT) times) and read and write the
+//! mod's store. It may run [`INIT_FUEL`](crate::limits::INIT_FUEL) instructions and
+//! [`INIT_MILLIS`](crate::limits::INIT_MILLIS) milliseconds.
+//!
+//! # What the game refuses
+//!
+//! The game checks the registrations before it calls any handler. It refuses:
+//!
+//! - more than [`MAX_REGISTRATIONS`](crate::limits::MAX_REGISTRATIONS) registrations;
+//! - an event of the other kind of program ([`Event::CourseBuild`] in an interface program);
+//! - a parameter that does not fit its event ([`Event::takes`]);
+//! - a handler number used in two registrations;
+//! - the same event registered twice for the same purpose (twice for one place, twice for one
+//!   HUD piece; for a race event, once with [`Param::None`] and once with [`Param::AllRaces`]);
+//! - a HUD piece whose id is not 1 to [`MAX_NAME_BYTES`](crate::limits::MAX_NAME_BYTES) letters,
+//!   digits, `_` and `-`, a piece the mod's manifest does not list, and a piece of the manifest
+//!   with no registration.
+//!
+//! A program whose registrations are refused, or whose `init` fails, is stopped as a handler
+//! that fails is ([When a handler fails](Event#when-a-handler-fails)): the player reads why,
+//! and the program stays off until the mods are read again.
 
 use crate::block::{BlockError, BlockWriter, Fields};
 use crate::editor::mode::ModeSpec;
@@ -29,13 +100,19 @@ use crate::wire::Out;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-/// What the game tells an interface program when it starts it (the argument of its `init`).
+/// What the game tells an interface program when it starts it: the argument of the program's
+/// `init` function.
+///
+/// A program that only works with what this version of the crate describes can ignore it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct InitIn {
-    /// The newest API version the game has.
+    /// The newest version of the program API this game has
+    /// ([`API_VERSION`](crate::api::API_VERSION) is the one this crate is written for).
     pub api_version: u32,
-    /// The version of the game's content (what the topics answer from).
+    /// The version of what the game answers queries with: the shape of its ids and of its lists
+    /// of cars, rallies and stages. It changes only when a release of the game changes that
+    /// shape.
     pub content_version: u32,
 }
 
@@ -65,22 +142,31 @@ impl InitIn {
     }
 }
 
-/// What a registration carries besides its handler.
+/// The parameter of a registration: what narrows the event to the thing the handler is for.
+///
+/// Most events need none. Each event's documentation says which parameter its registration
+/// carries, and [`Event::takes`] says whether a kind of parameter fits an event. The game
+/// refuses a registration whose parameter does not fit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Param {
+    /// No parameter. For every event but [`Event::MenuEntries`] and [`Event::HudFrame`].
     None,
+    /// The menu the handler gives entries for. For [`Event::MenuEntries`] only.
     Place(Place),
-    /// The HUD piece's id (a manifest's `[[hud_pieces]]`).
+    /// The id of the HUD piece the handler draws, as the mod's manifest names it in
+    /// `[[hud_pieces]]`. For [`Event::HudFrame`] only.
     Piece(String),
-    /// For a race event: the program is told of every race, not only the ones it started (the
-    /// menus', other mods' and championships' too). Without it a race event is for the races
-    /// the program's own `StartRace` made.
+    /// Every race. For the race events ([`Event::is_race_event`]), in place of
+    /// [`Param::None`]: the handler is then called for every race, the ones the player starts
+    /// from the game's own menus and the ones other mods start too. With [`Param::None`] a
+    /// race event is only for the races the program itself started with
+    /// [`Action::StartRace`](crate::action::Action::StartRace).
     AllRaces,
 }
 
 impl Param {
-    /// Which kind of parameter this is (what `Event::takes` is asked).
+    /// Which kind of parameter this is, without its value: what [`Event::takes`] is asked.
     pub fn kind(&self) -> ParamKind {
         match self {
             Param::None => ParamKind::None,
@@ -91,20 +177,26 @@ impl Param {
     }
 }
 
-/// A handler the program registers: the game calls `handler` for `event`.
+/// One registration: "for `event`, call my handler number `handler`".
+///
+/// A program seldom makes one itself: [`InitOut::on`] adds a registration to the answer of
+/// `init`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Registration {
+    /// The event the handler is for.
     pub event: Event,
-    /// The number the program chose; the game passes it back in every call.
+    /// The handler: a number of the program's own choice. The game gives it no meaning and
+    /// passes it to the program's `call` function each time the event happens. Any number, used
+    /// in one registration only.
     pub handler: u32,
-    /// What the event wants besides (`Event::param`): the game refuses a program that registers
-    /// an event with a parameter it does not take.
+    /// What narrows the event to the thing the handler is for: the menu, the HUD piece. It must
+    /// be of the kind the event takes ([`Event::takes`]).
     pub param: Param,
 }
 
 impl Registration {
-    /// The registration of `handler` for `event` with `param`.
+    /// The registration of the handler number `handler` for `event`, with `param`.
     pub fn new(event: Event, handler: u32, param: Param) -> Registration {
         Registration {
             event,
@@ -143,25 +235,44 @@ impl Registration {
     }
 }
 
-/// The answer to `rc2k_init`: the handlers and the editor modes.
+/// The answer of an interface program's `init` function: everything the program registers.
+///
+/// Start with [`InitOut::new`] and add one registration for each event with [`InitOut::on`].
+/// The example is at the top of [this module](self).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct InitOut {
+    /// The handlers the program registers, at most
+    /// [`MAX_REGISTRATIONS`](crate::limits::MAX_REGISTRATIONS).
     pub registrations: Vec<Registration>,
-    /// The editor modes the program registers (`editor::mode`), written as the registration's
-    /// last records.
+    /// The modes the program adds to the stage editor ([`editor::mode`](crate::editor::mode)).
     pub modes: Vec<ModeSpec>,
 }
 
 impl InitOut {
-    /// An answer that registers nothing yet.
+    /// An answer that registers nothing yet. A program with nothing to register returns it as
+    /// it is; the game then never calls the program.
     pub fn new() -> InitOut {
         InitOut::default()
     }
 
-    /// Adds a handler: the game calls `handler` for `event`. `param` is what the event wants
-    /// besides (`Event::param`): the place for `MenuEntries`, the piece for `HudFrame`,
-    /// `Param::None` for the others (or `Param::AllRaces` for a race event).
+    /// Adds a registration: from now on the game calls the program's `call` function with the
+    /// number `handler` each time `event` happens.
+    ///
+    /// `param` is the parameter the event takes: [`Param::Place`] for [`Event::MenuEntries`],
+    /// [`Param::Piece`] for [`Event::HudFrame`], [`Param::None`] for the others (or
+    /// [`Param::AllRaces`] for a race event).
+    ///
+    /// ```
+    /// use rc2k_program::event::Event;
+    /// use rc2k_program::registration::{InitOut, Param};
+    ///
+    /// /// This program's number for the handler that builds its pages.
+    /// const BUILD_PAGE: u32 = 3;
+    ///
+    /// let answer = InitOut::new().on(Event::PageBuild, BUILD_PAGE, Param::None);
+    /// assert_eq!(answer.registrations.len(), 1);
+    /// ```
     #[must_use]
     pub fn on(mut self, event: Event, handler: u32, param: Param) -> InitOut {
         self.registrations
@@ -169,7 +280,7 @@ impl InitOut {
         self
     }
 
-    /// Adds an editor mode.
+    /// Adds a mode to the stage editor; see [`ModeSpec`].
     #[must_use]
     pub fn mode(mut self, mode: ModeSpec) -> InitOut {
         self.modes.push(mode);

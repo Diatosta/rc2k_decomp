@@ -1527,7 +1527,11 @@ mod tests {
 
     #[test]
     fn the_places_are_a_start_splits_and_a_finish() {
-        let at = |checkpoint| crate::TimedPlace::new(41, Role::Split, checkpoint);
+        let at = |checkpoint| crate::TimedPlace {
+            stage: 41,
+            role: Role::Split,
+            checkpoint,
+        };
         let bytes = places_of(&[at(0), at(5), at(9), at(12)]).unwrap();
         assert_eq!(&bytes[..4], 4u32.to_le_bytes());
         let roles: Vec<u8> = bytes[4..].chunks(5).map(|c| c[0]).collect();

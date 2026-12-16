@@ -149,9 +149,13 @@ mod raw {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Level {
+    /// Something went wrong.
     Error,
+    /// Something is not as it should be, and the program goes on.
     Warn,
+    /// What the program is doing.
     Info,
+    /// A detail for the program's author.
     Debug,
 }
 
@@ -632,7 +636,11 @@ macro_rules! __program_exports {
         }
 
         #[cfg(target_arch = "wasm32")]
-        #[allow(unsafe_code, reason = "an export the game calls")]
+        #[allow(
+            unsafe_code,
+            clippy::not_unsafe_ptr_arg_deref,
+            reason = "an export the game calls, with a pointer the program gave it"
+        )]
         #[unsafe(no_mangle)]
         pub extern "C" fn rc2k_free(ptr: *mut u8, len: usize) {
             // SAFETY: the game gives back only what `rc2k_alloc` and the answers gave it.
@@ -669,8 +677,9 @@ macro_rules! __program_exports {
 /// - `$call` is `fn(Kind, &[u8]) -> Result<Vec<u8>, Failure>`: one job, its input block in, its
 ///   output block out.
 ///
-/// The instance lives for the session: statics keep what the program wants between calls. The
-/// example is in [`guest`](crate::guest).
+/// The game starts a new copy of the program for each course it builds: nothing stays in the
+/// program's memory from one build to the next. The example is in [`guest`](crate::guest), and
+/// [`Event::CourseBuild`](crate::event::Event::CourseBuild) says what the job is.
 #[macro_export]
 macro_rules! program {
     ($init:path, $call:path) => {
@@ -694,8 +703,10 @@ macro_rules! program {
 ///   registered and the call's input block in, the output block out. A handler with nothing to
 ///   answer returns `Ok(Vec::new())`.
 ///
-/// The instance lives for the session, as for `program!`. The example is in
-/// [`guest`](crate::guest).
+/// The program's memory stays from one call to the next for as long as its session lasts (see
+/// *session* in the [glossary](crate::docs::glossary)): a `static` keeps what the program wants
+/// to remember. The example is in [`guest`](crate::guest), and
+/// [`Event`](crate::event::Event) lists what a handler is called for.
 #[macro_export]
 macro_rules! interface_program {
     ($init:path, $call:path) => {

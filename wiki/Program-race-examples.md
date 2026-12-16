@@ -12,20 +12,14 @@ A race is started by the id of a rally the game lists, so a program asks first. 
 come in one list, with the modes each can be raced in:
 
 ```rust
-/// The records the game answers to a query (the same call for every `Topic`).
-fn records<T>(
-    topic: Topic,
-    args: &QueryArgs,
-    read: impl Fn(&mut Fields<'_>) -> Option<T>,
-) -> Result<Vec<T>, Failure> {
-    let bytes = query(topic.code(), u32::from(topic.latest_version()), args, 1 << 18)
-        .map_err(|e| Failure(format!("the query {topic:?} was refused: {e:?}")))?;
-    read_answer(&bytes, topic, read).ok_or_else(|| Failure("the answer does not read".into()))
-}
+/// The most bytes this program takes as the answer to one query.
+const ROOM: usize = 1 << 18;
 
 /// The rallies a race of `mode` can use.
 fn rallies(mode: Mode) -> Result<Vec<RallyRecord>, Failure> {
-    let mut all = records(Topic::Rallies, &QueryArgs::default(), RallyRecord::read)?;
+    // `RallyRecord` is the record of `Topic::Rallies`; no argument asks for every rally.
+    let mut all = query::<RallyRecord>(&QueryArgs::none(), ROOM)
+        .map_err(|e| Failure(format!("the query for the rallies was refused: {e}")))?;
     all.retain(|rally| rally.playable_in & mode.bit() != 0);
     Ok(all)
 }
@@ -46,23 +40,18 @@ fn start(
     rally: &RallyRecord,
     car: String,
 ) -> Result<Vec<u8>, Failure> {
-    Action::StartRace(Box::new(StartSpec {
-        mode,
-        course,
-        players: vec![PlayerSpec {
-            car, // a car id of the `Cars` query; `Action::PickCar` lets the player choose one
-            setup: Vec::new(),
-            modifiers: Modifiers::NEUTRAL,
-            start_state: None,
-        }],
-        environment: Environment::default(),
-        opponents,
-        rules: Rules::default(),
-        records_key: rally.records_key.clone(), // the rally's own key: the times are kept under it
-        token: RACE,
-    }))
-    .block()
-    .map_err(|e| Failure(format!("the action does not fit a block: {e:?}")))
+    // The player's car as the game has it: a car id of the `Cars` query (`Action::PickCar` lets
+    // the player choose one).
+    let player = PlayerSpec::new(car);
+    let mut race = StartSpec::new(mode, course, player);
+    race.opponents = opponents;
+    // The rally's own key: the times are kept under it.
+    race.records_key = rally.records_key.clone();
+    // Told back in the race's events.
+    race.token = RACE;
+    Action::StartRace(Box::new(race))
+        .block()
+        .map_err(|e| Failure(format!("the action does not fit a block: {e:?}")))
 }
 ```
 
@@ -98,10 +87,11 @@ service area between the stages where the championship has one, and after each s
 player and the field and the standings over the rally so far. It needs the opponents, and one player:
 
 ```rust
-let field = Opponents {
-    cars: cars.iter().filter(|c| c.id.starts_with("game:")).take(5).map(|c| c.id.clone()).collect(),
-    skill: 50, // 0 to 100: where the first rival's time lies between the slowest and the fastest class's
-};
+// Five of the game's own cars as rivals.
+let rivals: Vec<String> =
+    cars.iter().filter(|c| c.id.starts_with("game:")).take(5).map(|c| c.id.clone()).collect();
+// The skill is 0 to 100: where the first rival's time lies between the slowest and the fastest class's.
+let field = Opponents::new(rivals, 50);
 start(
     Mode::SingleRally, // the one mode that runs a whole rally
     CourseRef::Rally(rally.id.clone()),
@@ -115,12 +105,10 @@ start(
 whether each is open). The arcade's own flow runs from there; the mode takes no other course.
 
 ```rust
-Action::StartRace(Box::new(StartSpec {
-    mode: Mode::Arcade,
-    course: CourseRef::ArcadeLevel(level.level),
-    records_key: level.records_key.clone(),
-    // ... the other parts as above, with no opponents
-}))
+// The player as above, and no opponents: the arcade's levels have their own field.
+let mut race = StartSpec::new(Mode::Arcade, CourseRef::ArcadeLevel(level.level), player);
+race.records_key = level.records_key.clone();
+Action::StartRace(Box::new(race))
 ```
 
 A start the game cannot run exactly as described is refused with its reason, and the program is told in
@@ -133,7 +121,7 @@ The handler answers with `Nothing`, a `ShowMessage` or an `OpenPage` to show whe
 
 ```rust
 fn finished(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    let ResultsIn { results } = ResultsIn::parse(input).ok_or("the results do not read")?;
+    let results = ResultsIn::parse(input).ok_or("the results do not read")?.results;
     if results.token != RACE {
         return Action::Nothing.block().map_err(|e| Failure(format!("{e:?}")));
     }
@@ -164,15 +152,20 @@ fn time_text(hundredths: u32) -> String {
     if hundredths >= NO_TIME { "retired".to_owned() } else { clock(hundredths) }
 }
 
-let ranked = records(Topic::Ranking, &QueryArgs::default(), RankingRow::read)?;
-let rows: Vec<TableRow> = ranked
-    .iter()
-    .map(|r| TableRow {
-        cells: vec![r.position.to_string(), r.name.clone(), time_text(r.time), time_text(r.rally_time)],
-        highlight: r.own, // the player's own row
-        token: 0,
-    })
-    .collect();
+// `RankingRow` is the record of `Topic::Ranking`; no argument asks for every class.
+let ranked = query::<RankingRow>(&QueryArgs::none(), ROOM)?;
+let mut rows: Vec<TableRow> = Vec::new();
+for r in &ranked {
+    let mut row = TableRow::new(vec![
+        r.position.to_string(),
+        r.name.clone(),
+        time_text(r.time),
+        time_text(r.rally_time),
+    ]);
+    // The player's own row.
+    row.highlight = r.own;
+    rows.push(row);
+}
 ```
 
 The table is held while the game shows the results, so ask for it in the handler of the page that shows it (a table the
