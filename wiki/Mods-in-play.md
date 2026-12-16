@@ -273,7 +273,3 @@ So a mod that changes play and is meant for network games should stay under 32 M
 
 A mod saved into by the [stage editor](Stage-editor) is read again when the editor is closed: the saved
 stage is in the stage choice and can be raced from its rally at once.
-
-Code: `rc2k_core/src/mods/` (`record.rs` what replays and saves keep and the check, `play_set.rs` and
-`rally_records.rs` the records, `switch.rs` the mods in force), `rc2k_core/src/net/mod_sync.rs` and
-`src/mods/online.rs` (the network), `src/mods/` (the rest).

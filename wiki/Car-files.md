@@ -225,6 +225,3 @@ checksums). `src/race/active_cars.rs` keeps the cars in force as the tables the 
 (`model_of`): the tables are read by a car's number, what is the model's (pictures, sounds, lights, the Clio's special
 cases, the parts that fall off) by its model. A replay in the program's own format keeps a new car by its model in the
 car's entry and its content id in the `CARX` section.
-
-Code: `rc2k_core/src/race/car_def.rs`, `rc2k_core/src/mods/assess.rs`, `rc2k_core/src/mods/switch.rs`,
-`src/race/active_cars.rs`

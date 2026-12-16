@@ -448,7 +448,3 @@ What the code shows: the input is read with `Block::parse` and its `records()` (
 | `tools/programs/flat_report` | The skeleton: reads a file, reports, builds nothing. |
 | `tools/programs/rebuild_test` | A small builder with an editor mode and a second phase. |
 | `tools/programs/connected_builder` | The connected rally's builder ([internals](Connected-rally-internals)). |
-
-Code: `rc2k_program/src/tags.rs` and `built.rs` (the records), `rc2k_core/src/programs/output.rs` (the
-input and the result's checks), `prepared.rs` (the result made ready for the race), `key.rs` and `cache.rs`
-(the kept build), `record.rs` (the replay's section), `src/programs/course_build.rs` (the build).

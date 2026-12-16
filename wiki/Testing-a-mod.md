@@ -3,8 +3,10 @@
 *Category: [Modding](Modding)*
 
 A checklist for a mod's author: how to see that the game took the mod, why it did not, and how to try it in a race, a
-replay, a saved game and a network game. The refusal texts are on [Why a mod is refused](Mod-refusals). The last parts
-are for people who work on the game's own code.
+replay, a saved game and a network game. The refusal texts are on [Why a mod is refused](Mod-refusals).
+
+Runs without a window driven by a script, and the tests of mods in the game's source, are for people who build
+the game: [Testing](Testing#testing-mods).
 
 ## 1. Is the mod taken?
 
@@ -156,46 +158,7 @@ was accepted`.
 For a tight loop: build the `.wasm`, start the game with `--mod-dev`, open the page or the race that calls the program,
 change the code, build again and look at the log: `<id>: its program <file> changed (<hash>), made again at its next call`.
 
-## 7. Headless runs
-
-A build made with the cargo feature `remote` can be driven by `tools/remote.py` ([Testing](Testing)): it starts the game
-on a copy of `var` and `savedata`, with no window (SDL's `offscreen` video driver unless `SDL_VIDEODRIVER` names
-another) and no sound, takes key presses and screenshots, and prints the log with `tools/remote.py log 50`.
-
-```sh
-tools/remote.py build                       # a build with the feature `remote`
-tools/remote.py start                       # runs the game in the copy's folder `game`, beside its `var`
-tools/remote.py log 50                      # the last lines of rc2k.log: the `mods:` lines
-```
-
-Put the mod in the copy's `mods` folder before `start`, or add it through the page with `RC2K_PICK_MOD`:
-
-- `RC2K_PICK_MOD` is only read by builds with the feature `remote`. It names a text file; the file holds the path of
-  the zip (for "add a mod") or the folder (for "add a mod folder") that the page's row then adds, with no dialog. An
-  empty file means "nothing picked". It is read each time the row is chosen, so a script can change the file between two
-  adds. The checks and the question of a replaced id are the page's own.
-- Drive the page with the keys: `remote.py press` / `key` to go to the row and choose it.
-
-A build with the feature `remote` does not show the game's message boxes (a script waits for no key): a
-notice, a program's `ShowMessage` among them, is only the log line `notice: <text>`. Start it with
-`RC2K_ERROR_DIALOG=1` to have the boxes drawn (a key then closes each).
-
-`RC2K_REMOTE_HOME` moves the copy's folder. A held race (`RC2K_HELD_RACE`, [Testing](Testing#held-races)) makes a race
-repeatable, so two runs with a mod on and off can be compared.
-
-## 8. The repository's tests
-
-For people who change the game.
-
-- `cargo test -p rc2k_core mods` runs the rules of mods: manifests, settings, the checks of files, zips, stages,
-  rallies, cars, edit lists, dependencies, replays and fingerprints (`rc2k_core/src/mods/`).
-- `cargo test -p rc2k_core --test wiki_examples` reads every example file of the wiki with the game's own readers. An
-  example marked on the line before its fence (`<!-- example: manifest -->`, `rally`, `stage`, `sections`, `edits`,
-  `assets`, `car`, `values`, `records`, `toml`, `part`) must be accepted. Run it after changing a page with a file in it.
-- `src/mods/` has tests of the folder scan, zip reading, installing and the set of mods in force; `src/programs/` of
-  the programs' hosts.
-
-## 9. Common mistakes
+## 7. Common mistakes
 
 | Mistake | What the game says | Fix |
 | --- | --- | --- |
@@ -217,7 +180,3 @@ For people who change the game.
 | A mod that needs another which is not there | `needs the mod <id> (>= <v>), which is not installed` | Add it. |
 | A change not seen | (nothing) | "look in the mods folder again". |
 | A replay of a mod that changes play refused | `the replay was made with the mod ..., but its files here ... play differently` | The behaviour files changed: put back the old files, or make the replay again. |
-
-Code: `src/mods/` (`scan.rs`, `mod.rs`, `pick.rs`), `src/menu/mods_install.rs`, `src/debug/console.rs`,
-`src/programs/interface.rs`, `src/race/snapshot.rs`, `rc2k_core/src/mods/` (`record.rs`, `fingerprint.rs`),
-`rc2k_core/tests/wiki_examples.rs`, `tools/remote.py`

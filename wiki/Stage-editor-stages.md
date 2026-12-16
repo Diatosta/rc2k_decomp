@@ -145,10 +145,3 @@ the mod, applied as the stage's course is read. Its tables, keys, limits, refusa
 stage are in [Several mods](Mod-stages#several-mods). The list is applied before the game takes the course apart (the
 points added, the faces added, the looks changed, the points moved, the faces taken out, the cells' records rebuilt), so
 the route's markers keep to their faces. A stage with no list is not touched.
-
-Code: `rc2k_core/src/stage_edit/` (the rules: the course file in lists, the edit list, undo and redo,
-several mods' lists put together (`merge`), the move handle's geometry (`handle`), the gamepad's
-mapping (`pad`), the words, picking and the view's projection), `src/mods/` (reads the mods' lists at
-start), `src/editor/` (`load`: applying the list as a stage loads;
-`run`: opening it, the loop and loading the stage again; `panel`: what the mouse and keys do and the overlay; `layout`, `item_panel`, `tool_ui`, `textures_ui`, `stage_ui` and `help`: the windows; `state`: what the scene was made from;
-`save`: writing into the mod). `rc2k_core::stage_edit::build` makes the new faces and walls, `look` is a face's look and an added face.

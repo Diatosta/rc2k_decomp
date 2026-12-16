@@ -694,9 +694,3 @@ The reference pictures file has `format = 1` and `[[reference]]` entries with th
 `"right"`, `"left"`, `"top"` or `"bottom"`), `path` (to the picture, relative to the mod's folder when inside it, at
 most 1024 characters), `centre` (two numbers, metres), `width` (0.01 to 1000000 metres), `rotation` (degrees),
 `opacity` (0 to 1), `visible`, `behind`, `perspective` and `depth`. The file is at most 65536 bytes.
-
-Code: `rc2k_core/src/mods/stage.rs` (the stage folder and `stage.toml`), `rc2k_core/src/mods/id.rs` (ids),
-`rc2k_core/src/mods/sections.rs` (the sections file), `rc2k_core/src/mods/assess.rs` (the checks when a mod is read),
-`rc2k_core/src/stage_edit/` (`edits.rs` the edit list, `merge.rs` several mods' lists, `check.rs` the course check,
-`lines.rs` the lines, `mod_folder.rs` the manifest the editor writes, `references.rs` the pictures),
-`src/editor/save.rs` (what the editor writes).

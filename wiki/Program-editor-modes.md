@@ -542,8 +542,3 @@ entries) and `--features interface` is the mode that offers the entries. Its mod
 Its builder reads the input with `EditorBuildIn::parse`: with `base` set it is the second phase and applies the entries
 to that output, else it is the first phase. The game's test `src/programs/rebuild_test.rs` runs it against an install of
 the game (it is ignored by default; it needs `RC2K_GOLDEN_INSTALL` and `RC2K_REBUILD_WASM`).
-
-Code: `rc2k_program/src/editor/` (`mode.rs`, `entry.rs`, `calls.rs`, `ops.rs`, `query.rs`, `overlay3.rs`, `build_in.rs`,
-`keys.rs`), `rc2k_program/src/limits.rs`, `rc2k_core/src/programs/editor/`, `rc2k_core/src/stage_edit/document/`,
-`src/editor/` (`document_file.rs`, `mod_ui.rs`, `program.rs`, `run.rs`), `src/mods/store.rs`,
-`tools/programs/markers/`, `tools/programs/rebuild_test/`

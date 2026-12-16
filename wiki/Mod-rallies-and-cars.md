@@ -690,6 +690,3 @@ description = ["A clone of car 3", "with a bigger engine."]
 [spec]
 engine_top = 9500
 ```
-
-Code: `rc2k_core/src/mods/rally.rs`, `rc2k_core/src/mods/id.rs`, `rc2k_core/src/mods/assess.rs`,
-`rc2k_core/src/mods/switch.rs`, `rc2k_core/src/race/car_def.rs`

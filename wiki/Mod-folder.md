@@ -223,7 +223,3 @@ document of a zipped mod is kept in the player's own store, `var/mods/<id>/`
 
 A mod copied into `mods` by hand may be bigger than 32 MB (a set of large textures is), within the bounds
 of the table; it then cannot be added from the page or sent by a host.
-
-Code: `rc2k_core/src/mods/` (`overlay.rs` names, `assess.rs` the checks of a whole mod, `looks.rs`
-pictures, sounds and models, `fingerprint.rs` kinds and the hash, `play_set.rs` what puts the game's
-records aside, `zip.rs` the archive), `src/mods/scan.rs` (reading the folders and archives).

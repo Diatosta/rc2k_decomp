@@ -1225,11 +1225,6 @@ What the code does:
 - The entry's `key` comes back in `PickIn.pick.key`; the answer is one verb. A key the program does not know answers
   `Nothing`.
 
-Code: `rc2k_program/src/` (`event.rs`, `registration.rs`, `menu.rs`, `action.rs`, `page.rs`, `query.rs`, `draw.rs`,
-`hud.rs`, `debug.rs`, `limits.rs`), `rc2k_core/src/programs/interface/`, `rc2k_core/src/programs/hud/`,
-`rc2k_core/src/mods/manifest.rs`, `src/programs/` (`menus.rs`, `hud.rs`, `debug_section.rs`, `interface.rs`),
-`tools/programs/damage_hud/`
-
 ## The player's own options, keys and saves
 
 Five verbs let a page change what the player owns. A program never sees a key pressed, a file's path or a file's
