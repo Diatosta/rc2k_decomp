@@ -244,6 +244,12 @@ impl RawProgram {
         if !file.ends_with(".wasm") {
             return Err(bad("a program's file ends with .wasm"));
         }
+        if self.api > API_VERSION {
+            return Err(bad(&format!(
+                "api {} is newer than this game runs (it runs {API_VERSION}): the mod needs a newer game",
+                self.api
+            )));
+        }
         if self.api != API_VERSION {
             return Err(bad(&format!(
                 "api {} is not the one this game runs (it runs {API_VERSION})",
@@ -571,7 +577,11 @@ mod tests {
     fn a_program_that_is_not_one_this_game_runs_is_refused_with_its_file() {
         let program = |lines: &str| format!("{GOOD}[[programs]]\n{lines}\n");
         for (lines, word) in [
-            ("file = \"p.wasm\"\napi = 2", "api 2"),
+            (
+                "file = \"p.wasm\"\napi = 2",
+                "api 2 is newer than this game runs",
+            ),
+            ("file = \"p.wasm\"\napi = 2", "the mod needs a newer game"),
             ("file = \"p.wasm\"\napi = 0", "api 0"),
             ("file = \"p.wasm\"", "api"),
             ("api = 1", "file"),
