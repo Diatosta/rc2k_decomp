@@ -32,6 +32,7 @@ const SLACK: f32 = 1e-3;
 /// What the view shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum ViewMode {
     Race = 0,
     Replay = 1,
@@ -49,6 +50,7 @@ impl ViewMode {
 
 /// A view of a player: its size in HUD units, its part of the screen, how the frame stands.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct HudView {
     /// The player's number (0 to 3).
     pub player: u8,
@@ -117,6 +119,7 @@ impl HudView {
 /// Measured from the view's left and top edges (unit 0, 0), whatever the `Anchor`: the left and
 /// top are zero or less, and the screen reaches at least over the view.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct HudScreen {
     /// The screen's left edge, at or left of the view's.
     pub left: f32,
@@ -163,6 +166,7 @@ impl HudScreen {
 /// game's bar takes the width the view has between its caps (a wide view stretches its middle),
 /// so a piece that replaces the bar draws its parts between the same two places.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct HudBar {
     pub left: f32,
     pub right: f32,
@@ -201,6 +205,7 @@ impl HudBar {
 
 /// A car of the race.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct CarState {
     pub slot: u8,
     pub position: u8,
@@ -286,6 +291,7 @@ impl CarState {
 /// Everything a `hud.frame` call is told: the view (one `IN_HUD_VIEW` record: the view's fields,
 /// then the slot of the car it follows, then the screen's place `HudScreen` and the progress bar's `HudBar`) and each car it may show (one `IN_HUD_CAR` record each).
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct HudFrameIn {
     pub view: HudView,
     /// The slot of the car the view follows.

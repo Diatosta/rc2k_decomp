@@ -12,6 +12,7 @@ use alloc::vec::Vec;
 
 /// One car of the picker.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct CarOffer {
     /// The car's id, as the interface names cars everywhere (`game:4`, `mymod:racer`).
     pub car: String,
@@ -22,6 +23,19 @@ pub struct CarOffer {
     pub choosable: bool,
     /// Why the car may not be taken ("not allowed"): empty for the game's own words.
     pub reason: String,
+}
+
+impl CarOffer {
+    /// The car `car` (the car's id), which the player may take, with nothing written beside it.
+    /// Set the fields to change it.
+    pub fn new(car: impl Into<String>) -> CarOffer {
+        CarOffer {
+            car: car.into(),
+            note: String::new(),
+            choosable: true,
+            reason: String::new(),
+        }
+    }
 }
 
 impl CarOffer {
@@ -44,6 +58,7 @@ impl CarOffer {
 
 /// What a program asks the car choice screen to show.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct CarPicker {
     /// Echoed back in `car.picked`.
     pub token: u64,
@@ -53,6 +68,20 @@ pub struct CarPicker {
     pub start: String,
     /// The cars, in the order the screen shows them.
     pub offers: Vec<CarOffer>,
+}
+
+impl CarPicker {
+    /// A car choice of these cars, in the order the screen shows them, with no line over them,
+    /// starting on the first. `token` is echoed back in `car.picked`. Set the fields to change
+    /// it.
+    pub fn new(token: u64, offers: Vec<CarOffer>) -> CarPicker {
+        CarPicker {
+            token,
+            title: String::new(),
+            start: String::new(),
+            offers,
+        }
+    }
 }
 
 impl CarPicker {
@@ -89,6 +118,7 @@ impl CarPicker {
 /// What `car.picked` is told: the picker's token and the car chosen (`None`: the player left the
 /// screen).
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct CarPickedIn {
     pub token: u64,
     pub car: Option<String>,

@@ -11,15 +11,14 @@
 use crate::career::{self, Career};
 use crate::rules::{self, Dealing, EVENTS, NotRepaired, PARTS, Part, Terms};
 use rc2k_program::action::{
-    Action, CourseRef, Environment, MessageKind, Mode, Modifiers, Opponents, PlayerSpec, Rules,
-    StartSpec, StartState,
+    Action, CourseRef, MessageKind, Mode, Opponents, PlayerSpec, StartSpec, StartState,
 };
 use rc2k_program::event::Event;
 use rc2k_program::guest::{Failure, Level, log, query};
-use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, Order, PickIn, Place, Visibility};
+use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, PickIn, Place};
 use rc2k_program::page::{ListItem, Page, PageBuildIn, PageEventIn, PageValue, Widget};
 use rc2k_program::picker::{CarOffer, CarPickedIn, CarPicker};
-use rc2k_program::query::{CarRecord, QueryArgs, RallyRecord, Topic, read_answer};
+use rc2k_program::query::{CarRecord, QueryArgs, RallyRecord};
 use rc2k_program::registration::{InitIn, InitOut, Param};
 use rc2k_program::results::{Outcome, ResultsIn, ServiceIn, StartedIn};
 use rc2k_program::service::{Account, SETUP_MOST, SETUPS, ServiceTable, clear_parts, part_damages};
@@ -184,24 +183,10 @@ fn blocked(what: &str, e: impl std::fmt::Display) -> Failure {
     Failure(format!("{what}: {e}"))
 }
 
-/// The records of `topic`, read with `read`.
-fn records<T>(
-    topic: Topic,
-    read: impl Fn(&mut rc2k_program::block::Fields<'_>) -> Option<T>,
-) -> Result<Vec<T>, Failure> {
-    let bytes = query(
-        topic.code(),
-        u32::from(topic.latest_version()),
-        &QueryArgs::default(),
-        ROOM,
-    )
-    .map_err(|e| blocked("the game's answer to a query was refused", e))?;
-    read_answer(&bytes, topic, read)
-        .ok_or_else(|| Failure("the game's answer to a query does not read".into()))
-}
-
 fn catalog() -> Result<Catalog, Failure> {
-    let mut cars = records(Topic::Cars, CarRecord::read)?;
+    // Every car the game has now (`Topic::Cars`), the mods' cars with them.
+    let mut cars = query::<CarRecord>(&QueryArgs::none(), ROOM)
+        .map_err(|e| blocked("the game's answer to a query was refused", e))?;
     cars.retain(|c| c.id.starts_with("game:"));
     cars.sort_by_key(|c| c.power_hp);
     let for_sale = rules::for_sale(cars.len())
@@ -213,7 +198,9 @@ fn catalog() -> Result<Catalog, Failure> {
         })
         .collect();
     let rivals = cars.iter().map(|c| c.id.clone()).collect();
-    let rallies = records(Topic::Rallies, RallyRecord::read)?;
+    // Every rally the game has now (`Topic::Rallies`).
+    let rallies = query::<RallyRecord>(&QueryArgs::none(), ROOM)
+        .map_err(|e| blocked("the game's answer to a query was refused", e))?;
     let events = rallies
         .into_iter()
         .filter(|r| r.id.starts_with("game:") && r.playable_in & Mode::SingleRally.bit() != 0)
@@ -267,17 +254,12 @@ pub fn init(_game: InitIn) -> Result<InitOut, Failure> {
 /// The career's one entry in the rally modes menu.
 fn entries(input: &[u8]) -> Result<Vec<u8>, Failure> {
     EntriesIn::parse(input).ok_or_else(|| Failure("the entries' input does not read".into()))?;
-    EntriesOut {
-        add: vec![Entry {
-            key: ENTRY_KEY.to_owned(),
-            label: "text:entry".to_owned(),
-            order: Order::Last,
-            enabled: true,
-            visibility: Visibility::Shown,
-        }],
-    }
-    .block()
-    .map_err(|e| blocked("the entries do not fit a block", format!("{e:?}")))
+    // One entry, last in its place, shown and pickable.
+    let mut entries = EntriesOut::new();
+    entries.add.push(Entry::new(ENTRY_KEY, "text:entry"));
+    entries
+        .block()
+        .map_err(|e| blocked("the entries do not fit a block", format!("{e:?}")))
 }
 
 /// The entry is picked: the career's home page opens.
@@ -320,12 +302,10 @@ fn fact(label: &str, value: &str) -> Widget {
 
 /// A row of a list that can be picked while `enabled`; when it cannot, `value` says why.
 fn row(token: u32, label: &str, value: &str, enabled: bool) -> ListItem {
-    ListItem {
-        label: rules::fit(label, LABEL),
-        value: rules::fit(value, LABEL),
-        enabled,
-        token,
-    }
+    let mut row = ListItem::new(rules::fit(label, LABEL), token);
+    row.value = rules::fit(value, LABEL);
+    row.enabled = enabled;
+    row
 }
 
 fn owned_name(catalog: &Catalog, career: &Career) -> String {
@@ -362,9 +342,9 @@ fn condition(career: &Career) -> String {
 }
 
 fn home(career: &Career, catalog: &Catalog) -> Page {
-    Page {
-        title: "text:career".to_owned(),
-        widgets: vec![
+    Page::new(
+        "text:career".to_owned(),
+        vec![
             fact("text:money", &career.money.to_string()),
             fact(
                 "text:car",
@@ -389,7 +369,7 @@ fn home(career: &Career, catalog: &Catalog) -> Page {
             }]),
             button(GO_ASK, "text:start_again"),
         ],
-    }
+    )
 }
 
 /// The dealer's cars as the game's car choice shows them: the price beside each, the car the
@@ -405,20 +385,18 @@ fn dealer_picker(career: &Career, catalog: &Catalog) -> CarPicker {
                 Dealing::TooDear => (car.price.to_string(), false, "text:dealer_no_money"),
                 Dealing::Buy => (car.price.to_string(), true, ""),
             };
-            CarOffer {
-                car: car.id.clone(),
-                note,
-                choosable,
-                reason: reason.to_owned(),
-            }
+            let mut offer = CarOffer::new(car.id.clone());
+            offer.note = note;
+            offer.choosable = choosable;
+            offer.reason = reason.to_owned();
+            offer
         })
         .collect();
-    CarPicker {
-        token: DEALER_TOKEN,
-        title: "text:dealer_title".to_owned(),
-        start: career.car.clone().unwrap_or_default(),
-        offers,
-    }
+    let mut picker = CarPicker::new(DEALER_TOKEN, offers);
+    picker.title = "text:dealer_title".to_owned();
+    // The screen starts on the car the player has.
+    picker.start = career.car.clone().unwrap_or_default();
+    picker
 }
 
 /// The player chose a car at the dealer's (or left it): the car is bought when the money allows.
@@ -471,16 +449,16 @@ fn garage(career: &Career, catalog: &Catalog) -> Page {
             (true, Some(price)) => row(token, &upgrade("_to", level + 1), &price.to_string(), true),
         });
     }
-    Page {
-        title: "text:garage".to_owned(),
-        widgets: vec![
+    Page::new(
+        "text:garage".to_owned(),
+        vec![
             fact("text:money", &career.money.to_string()),
             fact("text:car", &owned_name(catalog, career)),
             button(DEALER, "text:dealer"),
             Widget::List(upgrades),
             button(BACK, "text:back"),
         ],
-    }
+    )
 }
 
 fn events(career: &Career, catalog: &Catalog) -> Page {
@@ -503,25 +481,25 @@ fn events(career: &Career, catalog: &Catalog) -> Page {
             row(token, &label, &terms, true)
         });
     }
-    Page {
-        title: "text:events".to_owned(),
-        widgets: vec![
+    Page::new(
+        "text:events".to_owned(),
+        vec![
             fact("text:money", &career.money.to_string()),
             Widget::List(list),
             button(BACK, "text:back"),
         ],
-    }
+    )
 }
 
 fn ask() -> Page {
-    Page {
-        title: "text:ask_title".to_owned(),
-        widgets: vec![
+    Page::new(
+        "text:ask_title".to_owned(),
+        vec![
             Widget::Text("text:ask_text".to_owned()),
             button(AGAIN, "text:ask_yes"),
             button(BACK, "text:ask_no"),
         ],
-    }
+    )
 }
 
 /// Why a repair is not offered, for a row's value.
@@ -546,13 +524,13 @@ fn service_page(career: &Career) -> Page {
     SERVICING.with(|servicing| {
         let servicing = servicing.borrow();
         let Some(service) = servicing.as_ref() else {
-            return Page {
-                title: "text:service".to_owned(),
-                widgets: vec![
+            return Page::new(
+                "text:service".to_owned(),
+                vec![
                     Widget::Text("text:no_service".to_owned()),
                     button(BACK, "text:back_rally"),
                 ],
-            };
+            );
         };
         // The money, the time and the penalty stay on every screen of the page.
         let mut widgets = vec![fact("text:money", &career.money.to_string())];
@@ -686,10 +664,7 @@ fn service_page(career: &Career) -> Page {
             }
         }
         widgets.push(button(BACK, "text:back_rally"));
-        Page {
-            title: "text:service".to_owned(),
-            widgets,
-        }
+        Page::new("text:service".to_owned(), widgets)
     })
 }
 
@@ -709,24 +684,22 @@ fn results(career: &Career) -> Page {
             button(GO_HOME, "text:back_career"),
         ],
     });
-    Page {
-        title: "text:results".to_owned(),
-        widgets,
-    }
+    Page::new("text:results".to_owned(), widgets)
 }
 
 /// The page `page` of the career: the start of a career for a player who has none.
 fn build(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    let PageBuildIn { page } = PageBuildIn::parse(input)
-        .ok_or_else(|| Failure("the page.build input does not read".into()))?;
+    let page = PageBuildIn::parse(input)
+        .ok_or_else(|| Failure("the page.build input does not read".into()))?
+        .page;
     let page = match career::load()? {
-        None => Page {
-            title: "text:career".to_owned(),
-            widgets: vec![
+        None => Page::new(
+            "text:career".to_owned(),
+            vec![
                 Widget::Text("text:no_career".to_owned()),
                 button(NEW, &told("new_career", &[rules::START_MONEY.to_string()])),
             ],
-        },
+        ),
         Some(career) => with_catalog(|catalog| match page {
             GARAGE => garage(&career, catalog),
             EVENTS_PAGE => events(&career, catalog),
@@ -799,32 +772,24 @@ fn race(career: &Career, catalog: &Catalog, n: usize) -> Result<StartSpec, Strin
                 .ok_or("text:no_rivals")
         })
         .collect::<Result<_, _>>()?;
-    Ok(StartSpec {
-        mode: Mode::SingleRally,
-        course: CourseRef::Rally(event.rally.clone()),
-        players: vec![PlayerSpec {
-            car,
-            setup: Vec::new(),
-            modifiers: Modifiers {
-                power: rules::modifier(career.ups[0]),
-                grip: rules::modifier(career.ups[1]),
-                brakes: rules::modifier(career.ups[2]),
-                ..Modifiers::NEUTRAL
-            },
-            start_state: (!career.damage.is_empty()).then(|| StartState {
-                damage: career.damage.clone(),
-                tyre_wear: None,
-            }),
-        }],
-        environment: Environment::default(),
-        opponents: Some(Opponents {
-            cars: rivals,
-            skill: event.terms.skill,
-        }),
-        rules: Rules::default(),
-        records_key: event.records_key.clone(),
-        token: TOKEN_BASE + n as u64 + 1,
-    })
+    // The player's car, with the upgrades bought and the damage the career carries.
+    let mut player = PlayerSpec::new(car);
+    player.modifiers.power = rules::modifier(career.ups[0]);
+    player.modifiers.grip = rules::modifier(career.ups[1]);
+    player.modifiers.brakes = rules::modifier(career.ups[2]);
+    if !career.damage.is_empty() {
+        let mut start_state = StartState::new();
+        start_state.damage = career.damage.clone();
+        player.start_state = Some(start_state);
+    }
+
+    // The event's rally, against its rivals, its times kept under the event's own key.
+    let course = CourseRef::Rally(event.rally.clone());
+    let mut race = StartSpec::new(Mode::SingleRally, course, player);
+    race.opponents = Some(Opponents::new(rivals, event.terms.skill));
+    race.records_key = event.records_key.clone();
+    race.token = TOKEN_BASE + n as u64 + 1;
+    Ok(race)
 }
 
 /// A purchase, a repair or a race: the career changed and saved, or the race to start.
@@ -944,15 +909,9 @@ fn set_setup(career: &mut Career, setup: usize, value: u32) -> Result<Action, Fa
 
 /// The service table of the car `id`, as the game's service area has it.
 fn service_table(id: &str) -> Result<ServiceTable, Failure> {
-    let topic = Topic::ServiceTable;
-    let args = QueryArgs {
-        ids: vec![id.to_owned()],
-        ints: Vec::new(),
-    };
-    let bytes = query(topic.code(), u32::from(topic.latest_version()), &args, ROOM)
+    // `Topic::ServiceTable` takes the one car's id and answers with its one table.
+    let tables = query::<ServiceTable>(&QueryArgs::ids(&[id]), ROOM)
         .map_err(|e| blocked("the game's answer to a query was refused", e))?;
-    let tables = read_answer(&bytes, topic, ServiceTable::read)
-        .ok_or_else(|| Failure("a service table does not read".into()))?;
     tables
         .into_iter()
         .next()
@@ -1057,8 +1016,9 @@ fn started(input: &[u8]) -> Result<Vec<u8>, Failure> {
 /// (a rally left or retired from pays nothing), and the results page is asked for: the game shows
 /// it when the player is back on the career's pages.
 fn finished(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    let ResultsIn { results } = ResultsIn::parse(input)
-        .ok_or_else(|| Failure("rally.finished's input does not read".into()))?;
+    let results = ResultsIn::parse(input)
+        .ok_or_else(|| Failure("rally.finished's input does not read".into()))?
+        .results;
     let (Some(n), Some(mut career)) = (event_of(results.token), career::load()?) else {
         return nothing();
     };

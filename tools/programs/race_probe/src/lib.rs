@@ -5,12 +5,11 @@
 #![deny(unsafe_code)]
 
 use rc2k_program::action::{
-    Action, CourseRef, Environment, MessageKind, Mode, Modifiers, Opponents, PlayerSpec, Rules,
-    StartSpec, StartState,
+    Action, CourseRef, MessageKind, Mode, Opponents, PlayerSpec, StartSpec, StartState,
 };
 use rc2k_program::event::Event;
 use rc2k_program::guest::{Failure, Level, log};
-use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, Order, PickIn, Place, Visibility};
+use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, PickIn, Place};
 use rc2k_program::registration::{InitIn, InitOut, Param};
 use rc2k_program::results::{ResultsIn, StartedIn};
 use std::cell::Cell;
@@ -45,50 +44,33 @@ fn init(_game: InitIn) -> Result<InitOut, Failure> {
 
 fn entries(input: &[u8]) -> Result<Vec<u8>, Failure> {
     EntriesIn::parse(input).ok_or_else(|| Failure("the entries' input does not read".into()))?;
-    let entries = EntriesOut {
-        add: vec![Entry {
-            key: "probe_race".into(),
-            label: "Probe race".into(),
-            order: Order::Last,
-            enabled: true,
-            visibility: Visibility::Shown,
-        }],
-    };
+    // One entry, last in its place, shown and pickable.
+    let mut entries = EntriesOut::new();
+    entries.add.push(Entry::new("probe_race", "Probe race"));
     Ok(entries.block()?)
 }
 
 /// The race the entry starts: the first stage of the first rally, a car with worn tyres and better power, grip and
 /// brakes, and two rivals.
 fn race() -> StartSpec {
-    StartSpec {
-        mode: Mode::SingleRally,
-        course: CourseRef::RallyStage {
-            rally: "game:1".into(),
-            stage: 1,
-        },
-        players: vec![PlayerSpec {
-            car: "game:4".into(),
-            setup: Vec::new(),
-            modifiers: Modifiers {
-                power: 1100,
-                grip: 1050,
-                brakes: 1200,
-                ..Modifiers::NEUTRAL
-            },
-            start_state: Some(StartState {
-                damage: Vec::new(),
-                tyre_wear: Some([10, 20, 30, 40]),
-            }),
-        }],
-        environment: Environment::default(),
-        opponents: Some(Opponents {
-            cars: vec!["game:3".into(), "game:7".into()],
-            skill: 60,
-        }),
-        rules: Rules::default(),
-        records_key: "game:1".into(),
-        token: TOKEN,
-    }
+    // The player's car: more power, grip and brakes than the car has, and worn tyres.
+    let mut player = PlayerSpec::new("game:4");
+    player.modifiers.power = 1100;
+    player.modifiers.grip = 1050;
+    player.modifiers.brakes = 1200;
+    let mut start_state = StartState::new();
+    start_state.tyre_wear = Some([10, 20, 30, 40]);
+    player.start_state = Some(start_state);
+
+    let course = CourseRef::RallyStage {
+        rally: "game:1".into(),
+        stage: 1,
+    };
+    let mut race = StartSpec::new(Mode::SingleRally, course, player);
+    race.opponents = Some(Opponents::new(vec!["game:3".into(), "game:7".into()], 60));
+    race.records_key = "game:1".into();
+    race.token = TOKEN;
+    race
 }
 
 fn pick(input: &[u8]) -> Result<Vec<u8>, Failure> {
@@ -116,8 +98,9 @@ fn started(input: &[u8]) -> Result<Vec<u8>, Failure> {
 /// What a finished race says, as one line: the event, the outcome, the token, and the first car's
 /// time, place and tyres.
 fn finished(event: &str, input: &[u8]) -> Result<Vec<u8>, Failure> {
-    let ResultsIn { results } =
-        ResultsIn::parse(input).ok_or_else(|| Failure(format!("{event}'s input does not read")))?;
+    let results = ResultsIn::parse(input)
+        .ok_or_else(|| Failure(format!("{event}'s input does not read")))?
+        .results;
     let car = results
         .cars
         .first()

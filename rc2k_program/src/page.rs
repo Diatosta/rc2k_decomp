@@ -11,12 +11,26 @@ use alloc::vec::Vec;
 
 /// A row of a list.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct ListItem {
     pub label: String,
     pub value: String,
     pub enabled: bool,
     /// What the game echoes back when the player picks the row.
     pub token: u32,
+}
+
+impl ListItem {
+    /// A row with the words `label` that the player can pick, with no value beside it. `token`
+    /// is what the game echoes back when the player picks the row. Set the fields to change it.
+    pub fn new(label: impl Into<String>, token: u32) -> ListItem {
+        ListItem {
+            label: label.into(),
+            value: String::new(),
+            enabled: true,
+            token,
+        }
+    }
 }
 
 /// A widget of a page.
@@ -143,13 +157,25 @@ pub enum Widget {
 
 /// An item of a carousel: the words on the caption button and the picture shown.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct CarouselItem {
     pub caption: String,
     pub source: PictureSource,
 }
 
+impl CarouselItem {
+    /// An item with the words `caption` on the caption button and the picture `source`.
+    pub fn new(caption: impl Into<String>, source: PictureSource) -> CarouselItem {
+        CarouselItem {
+            caption: caption.into(),
+            source,
+        }
+    }
+}
+
 /// How a page's rows are laid out on the screen.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum PageLayout {
     /// One list down the screen, as the mods' own list screen has it.
     #[default]
@@ -185,6 +211,7 @@ impl PageLayout {
 
 /// The see-through backdrops of the game's own pages that a program's page may have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Backdrop {
     /// The whole page in see-through blue but for the bottom bar's middle, as the service
     /// area's and the results' pages have it.
@@ -212,6 +239,7 @@ impl Backdrop {
 
 /// Where a page's picture comes from.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum PictureSource {
     /// A PNG file of the mod's own `programs/` folder, by its path there (`programs/car.png`).
     Own(String),
@@ -292,6 +320,7 @@ pub const MAX_SLIDE_NUMBER: u8 = 99;
 
 /// What a table column's cells hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum ColumnKind {
     /// Text.
     Text,
@@ -333,6 +362,7 @@ impl ColumnKind {
 /// The colour a table column's texts are drawn in (a highlighted row is drawn in the own-row
 /// colour whatever its columns say).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum ColumnColour {
     /// The tables' usual text.
     #[default]
@@ -370,6 +400,7 @@ pub const MAX_CAR_NUMBER: u32 = 255;
 
 /// A table's column: its head, its share of the width and whether its cells end at the right.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Column {
     pub kind: ColumnKind,
     pub head: String,
@@ -379,13 +410,40 @@ pub struct Column {
     pub colour: ColumnColour,
 }
 
+impl Column {
+    /// A column of `kind` with the head `head`: one share of the width, its cells starting at the
+    /// left, in the plain colour. Set the fields to change it.
+    pub fn new(kind: ColumnKind, head: impl Into<String>) -> Column {
+        Column {
+            kind,
+            head: head.into(),
+            weight: 1,
+            right: false,
+            colour: ColumnColour::Plain,
+        }
+    }
+}
+
 /// A table's row.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct TableRow {
     pub cells: Vec<String>,
     pub highlight: bool,
     /// What the game echoes back when the row is picked; 0 for a row that cannot be.
     pub token: u32,
+}
+
+impl TableRow {
+    /// A row of these cells, one for each column: not highlighted, and it cannot be picked
+    /// (token 0). Set the fields to change it.
+    pub fn new(cells: Vec<String>) -> TableRow {
+        TableRow {
+            cells,
+            highlight: false,
+            token: 0,
+        }
+    }
 }
 
 /// The most columns a table has, and the most a column's weight.
@@ -413,9 +471,20 @@ pub const MAX_NUMBER_DECIMALS: u8 = 6;
 
 /// A page.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Page {
     pub title: String,
     pub widgets: Vec<Widget>,
+}
+
+impl Page {
+    /// A page with the title `title` and these widgets, from the top of the screen down.
+    pub fn new(title: impl Into<String>, widgets: Vec<Widget>) -> Page {
+        Page {
+            title: title.into(),
+            widgets,
+        }
+    }
 }
 
 impl Page {
@@ -763,6 +832,7 @@ impl Widget {
 
 /// The value a widget changed to, for `page.event`.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum PageValue {
     /// A button, nothing else.
     None,
@@ -776,6 +846,7 @@ pub enum PageValue {
 
 /// A change the player made on a page.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct PageEventIn {
     pub page: u32,
     pub token: u32,
@@ -829,6 +900,7 @@ impl PageEventIn {
 
 /// What `page.build` is told: the number of the page to build (the one `OpenPage` named).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct PageBuildIn {
     pub page: u32,
 }

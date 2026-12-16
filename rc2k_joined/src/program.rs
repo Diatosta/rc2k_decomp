@@ -458,7 +458,7 @@ fn origins_of(
             }
         });
     }
-    Ok(built::Origins { sources, faces })
+    Ok(built::Origins::new(sources, faces))
 }
 
 /// The records beyond the course file, banks, sections and places.
@@ -466,35 +466,25 @@ fn parts_of(built: &Built) -> Result<built::Parts, String> {
     let textures = built
         .textures
         .iter()
-        .map(|t| TextureEntry {
-            kind: t.number,
-            tint: t.tint,
-            speed: t.speed,
-            frames: t.frames,
-        })
+        .map(|t| TextureEntry::new(t.number, t.tint, t.speed, t.frames))
         .collect();
     let map = built
         .map
         .as_ref()
         .map(|map| {
             let table = &map.table;
-            Ok::<_, String>(Map {
-                width: word(table.width)?,
-                height: word(table.height)?,
-                words: table.words.clone(),
-                pixels: table.pixels.iter().flatten().copied().collect(),
-                places: map
-                    .places
-                    .iter()
-                    .map(|&(checkpoint, at)| {
-                        Ok(MapPlace {
-                            checkpoint: word(checkpoint)?,
-                            x: at[0],
-                            y: at[1],
-                        })
-                    })
-                    .collect::<Result<_, String>>()?,
-            })
+            let places = map
+                .places
+                .iter()
+                .map(|&(checkpoint, at)| Ok(MapPlace::new(word(checkpoint)?, at[0], at[1])))
+                .collect::<Result<_, String>>()?;
+            Ok::<_, String>(Map::new(
+                word(table.width)?,
+                word(table.height)?,
+                table.words.clone(),
+                table.pixels.iter().flatten().copied().collect(),
+                places,
+            ))
         })
         .transpose()?;
     let timed = built
@@ -502,59 +492,55 @@ fn parts_of(built: &Built) -> Result<built::Parts, String> {
         .timed
         .iter()
         .map(|t| {
-            Ok(TimedPlace {
-                stage: t.stage,
-                role: match t.role {
+            Ok(TimedPlace::new(
+                t.stage,
+                match t.role {
                     Role::Mark => built::TIMED_MARK,
                     Role::Start => built::TIMED_START,
                     Role::Split => built::TIMED_SPLIT,
                     Role::Finish => built::TIMED_FINISH,
                 },
-                checkpoint: word(t.checkpoint)?,
-            })
+                word(t.checkpoint)?,
+            ))
         })
         .collect::<Result<_, String>>()?;
-    Ok(built::Parts {
-        prefs: Some(built.prefs.clone()),
-        textures: Some(textures),
-        slots: built.extra_slots.clone(),
-        pictures: built
-            .extra_pictures
-            .iter()
-            .map(|p| ExtraPicture {
-                picture: p.picture,
-                list: match p.list {
+    let mut parts = built::Parts::new();
+    parts.prefs = Some(built.prefs.clone());
+    parts.textures = Some(textures);
+    parts.slots = built.extra_slots.clone();
+    parts.pictures = built
+        .extra_pictures
+        .iter()
+        .map(|p| {
+            ExtraPicture::new(
+                p.picture,
+                match p.list {
                     crate::prefs::PictureList::Objects => 0,
                     crate::prefs::PictureList::Faces => 1,
                     crate::prefs::PictureList::Sky => 2,
                 },
-            })
-            .collect(),
-        // The builder fades textures with second pictures, not with sheets of its own.
-        sheets: Vec::new(),
-        origins: Some(origins_of(
-            &built.course.origins,
-            &built
-                .report
-                .stages
-                .iter()
-                .map(|s| s.number)
-                .collect::<Vec<_>>(),
-            &built.report.ways,
-        )?),
-        info_records: Vec::new(),
-        texture_records: built
-            .texture_records
+            )
+        })
+        .collect();
+    // The builder fades textures with second pictures, not with sheets of its own: no sheets.
+    parts.origins = Some(origins_of(
+        &built.course.origins,
+        &built
+            .report
+            .stages
             .iter()
-            .map(|(entry, record)| built::TextureRecord {
-                entry: *entry,
-                record: **record,
-            })
-            .collect(),
-        map,
-        timed,
-        skipped: Vec::new(),
-    })
+            .map(|s| s.number)
+            .collect::<Vec<_>>(),
+        &built.report.ways,
+    )?);
+    parts.texture_records = built
+        .texture_records
+        .iter()
+        .map(|(entry, record)| built::TextureRecord::new(*entry, **record))
+        .collect();
+    parts.map = map;
+    parts.timed = timed;
+    Ok(parts)
 }
 
 /// The report as text the game takes: its lines, only printable characters, no more than the
@@ -733,12 +719,9 @@ fn run_in_force(source: &mut dyn Source, input: &[u8]) -> Result<Vec<u8>, String
 /// editor's two phases). A build with no document answers with an empty plan.
 fn plan_of(target: Option<&str>, entries: &[DocEntry]) -> Result<Vec<u8>, String> {
     let Some(target) = target else {
-        return RacePlan {
-            target: "",
-            entries: Vec::new(),
-        }
-        .write()
-        .map_err(|e| format!("the plan: {e}"));
+        return RacePlan::new("", Vec::new())
+            .write()
+            .map_err(|e| format!("the plan: {e}"));
     };
     let mut encoded = Vec::with_capacity(entries.len());
     for entry in entries {
@@ -747,19 +730,18 @@ fn plan_of(target: Option<&str>, entries: &[DocEntry]) -> Result<Vec<u8>, String
     let list = encoded
         .iter()
         .enumerate()
-        .map(|(n, (kind, payload))| EntryIn {
-            phase: u8::from(doc_entries::is_after_build(*kind)),
-            kind: *kind,
-            id: n as u32,
-            payload,
+        .map(|(n, (kind, payload))| {
+            EntryIn::new(
+                u8::from(doc_entries::is_after_build(*kind)),
+                *kind,
+                n as u32,
+                payload,
+            )
         })
         .collect();
-    RacePlan {
-        target,
-        entries: list,
-    }
-    .write()
-    .map_err(|e| format!("the plan: {e}"))
+    RacePlan::new(target, list)
+        .write()
+        .map_err(|e| format!("the plan: {e}"))
 }
 
 /// The picture byte each face of a stage's own course file has.
@@ -1087,7 +1069,7 @@ fn skipped_of<'a>(
         while reason.len() > built::MOST_SKIPPED_REASON_BYTES {
             reason.pop();
         }
-        out.push(built::Skipped { entry, reason });
+        out.push(built::Skipped::new(entry, reason));
     }
     out
 }
@@ -1181,13 +1163,15 @@ pub fn second_numbered(
             pictures: objects
                 .extra_pictures
                 .iter()
-                .map(|p| ExtraPicture {
-                    picture: p.picture,
-                    list: match p.list {
-                        crate::prefs::PictureList::Objects => 0,
-                        crate::prefs::PictureList::Faces => 1,
-                        crate::prefs::PictureList::Sky => 2,
-                    },
+                .map(|p| {
+                    ExtraPicture::new(
+                        p.picture,
+                        match p.list {
+                            crate::prefs::PictureList::Objects => 0,
+                            crate::prefs::PictureList::Faces => 1,
+                            crate::prefs::PictureList::Sky => 2,
+                        },
+                    )
                 })
                 .collect(),
         });
@@ -1246,13 +1230,10 @@ pub fn second_numbered(
         }
     };
     let mut origin_block = BlockWriter::new();
-    Parts {
-        origins: Some(origins),
-        skipped: skipped.clone(),
-        ..Parts::default()
-    }
-    .write(&mut origin_block)
-    .map_err(too_long)?;
+    let mut origin_parts = Parts::new();
+    origin_parts.origins = Some(origins);
+    origin_parts.skipped = skipped.clone();
+    origin_parts.write(&mut origin_block).map_err(too_long)?;
     let origin_block = origin_block.finish();
     let origin_block = Block::parse(&origin_block).map_err(|e| format!("the origins: {e}"))?;
     let origin_record = origin_block
@@ -1274,32 +1255,24 @@ pub fn second_numbered(
             let mut entries: Vec<TextureEntry> = parts.textures.clone().unwrap_or_default();
             for (n, &kind) in table.kinds.iter().enumerate().skip(entries.len()) {
                 debug_assert_eq!(entries.len(), n);
-                entries.push(TextureEntry {
-                    kind,
-                    ..TextureEntry::default()
-                });
+                // A new entry: its kind, no tint, no animation.
+                entries.push(TextureEntry::new(kind, 0, 0, [0; built::FRAMES]));
             }
             let records = table
                 .owned
                 .iter()
-                .map(|(at, record)| built::TextureRecord {
-                    entry: *at as u32,
-                    record: **record,
-                })
+                .map(|(at, record)| built::TextureRecord::new(*at as u32, **record))
                 .collect();
             (Some(entries), records)
         } else {
             (None, Vec::new())
         };
-        Parts {
-            slots,
-            pictures,
-            textures,
-            texture_records,
-            ..Parts::default()
-        }
-        .write(&mut written)
-        .map_err(too_long)?;
+        let mut table_parts = Parts::new();
+        table_parts.slots = slots;
+        table_parts.pictures = pictures;
+        table_parts.textures = textures;
+        table_parts.texture_records = texture_records;
+        table_parts.write(&mut written).map_err(too_long)?;
         let written = written.finish();
         let written = Block::parse(&written).map_err(|e| format!("the object tables: {e}"))?;
         changed = written
@@ -1554,11 +1527,7 @@ mod tests {
 
     #[test]
     fn the_places_are_a_start_splits_and_a_finish() {
-        let at = |checkpoint| crate::TimedPlace {
-            stage: 41,
-            role: Role::Split,
-            checkpoint,
-        };
+        let at = |checkpoint| crate::TimedPlace::new(41, Role::Split, checkpoint);
         let bytes = places_of(&[at(0), at(5), at(9), at(12)]).unwrap();
         assert_eq!(&bytes[..4], 4u32.to_le_bytes());
         let roles: Vec<u8> = bytes[4..].chunks(5).map(|c| c[0]).collect();

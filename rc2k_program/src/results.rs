@@ -16,6 +16,7 @@ pub const RETIRED_BROKEN: u8 = 2;
 /// How a race ended for the player.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Outcome {
     Finished = 0,
     Retired = 1,
@@ -38,6 +39,7 @@ impl Outcome {
 
 /// One car's results.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct CarResult {
     pub position: u8,
     pub total_ms: u32,
@@ -51,6 +53,7 @@ pub struct CarResult {
 
 /// The results of a race.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct RaceResults {
     pub outcome: Outcome,
     /// The token the program gave the race (0 for a race it did not start).
@@ -148,6 +151,7 @@ impl RaceResults {
 /// how many the rally has (both 0 otherwise). A whole rally calls it before each of its stages:
 /// the program that charges an entry fee does so at stage 1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct StartedIn {
     pub token: u64,
     pub stage: u8,
@@ -179,6 +183,7 @@ impl StartedIn {
 /// The input of `race.refused`: the token of the `StartRace` the game could not carry out, and
 /// the reason, as text to show the player.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct RaceRefusedIn {
     pub token: u64,
     pub reason: alloc::string::String,
@@ -208,6 +213,7 @@ impl RaceRefusedIn {
 /// A part of the car at the service: how worn it is (0 to 100) and the time the game's service
 /// area would take to repair it, in seconds (0 for a part that needs nothing).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct ServicePart {
     pub damage: u32,
     pub seconds: u32,
@@ -219,6 +225,7 @@ pub struct ServicePart {
 /// `service::SETUPS`) and the four flat times of the changes of the gear ratio, the tyre, the ride
 /// height and the stiffness.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct ServiceIn {
     pub token: u64,
     pub stage: u8,
@@ -289,6 +296,7 @@ impl ServiceIn {
 
 /// The input of `stage.finished`, `race.finished` and `rally.finished`: the results.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct ResultsIn {
     pub results: RaceResults,
 }

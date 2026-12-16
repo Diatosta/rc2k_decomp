@@ -44,14 +44,23 @@ pub const MOST_TIMED: usize = 256;
 /// The info record of one entry of the texture table (past the first 256): the kind's own record
 /// changed to lay its picture another way. `entry` is the entry's place in the table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct TextureRecord {
     pub entry: u32,
     pub record: [u8; INFO_RECORD_BYTES],
 }
 
+impl TextureRecord {
+    /// The own record `record` of the table entry `entry`.
+    pub fn new(entry: u32, record: [u8; INFO_RECORD_BYTES]) -> TextureRecord {
+        TextureRecord { entry, record }
+    }
+}
+
 /// An entry of the texture table: the texture's kind (a number of the game's texture table), its
 /// tint and how it animates.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct TextureEntry {
     pub kind: u32,
     pub tint: u32,
@@ -59,8 +68,21 @@ pub struct TextureEntry {
     pub frames: [u16; FRAMES],
 }
 
+impl TextureEntry {
+    /// A table entry of these four values.
+    pub fn new(kind: u32, tint: u32, speed: u16, frames: [u16; FRAMES]) -> TextureEntry {
+        TextureEntry {
+            kind,
+            tint,
+            speed,
+            frames,
+        }
+    }
+}
+
 /// A texture of a picture and the place it takes in the picture's texture space.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct SheetTexture {
     pub picture: u32,
     pub u0: i32,
@@ -70,8 +92,23 @@ pub struct SheetTexture {
     pub swap: bool,
 }
 
+impl SheetTexture {
+    /// A sheet's texture of these six values.
+    pub fn new(picture: u32, u0: i32, v0: i32, du: i32, dv: i32, swap: bool) -> SheetTexture {
+        SheetTexture {
+            picture,
+            u0,
+            v0,
+            du,
+            dv,
+            swap,
+        }
+    }
+}
+
 /// One row of a fade sheet: the first texture mixed with the second, at `at` in the sheet.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct SheetPart {
     pub first: SheetTexture,
     pub second: SheetTexture,
@@ -80,48 +117,121 @@ pub struct SheetPart {
     pub at: [u32; 2],
 }
 
+impl SheetPart {
+    /// A sheet's part of these four values.
+    pub fn new(
+        first: SheetTexture,
+        second: SheetTexture,
+        turn: [u8; 4],
+        at: [u32; 2],
+    ) -> SheetPart {
+        SheetPart {
+            first,
+            second,
+            turn,
+            at,
+        }
+    }
+}
+
 /// A picture the game makes when the race loads: the rows' pictures mixed, the second's share
 /// `weight` in 256ths.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Sheet {
     pub picture: u32,
     pub weight: u32,
     pub parts: Vec<SheetPart>,
 }
 
+impl Sheet {
+    /// A sheet of these three values.
+    pub fn new(picture: u32, weight: u32, parts: Vec<SheetPart>) -> Sheet {
+        Sheet {
+            picture,
+            weight,
+            parts,
+        }
+    }
+}
+
 /// A picture the course loads beyond the stage's lists, and the list it is for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct ExtraPicture {
     pub picture: u32,
     /// 0 an object's, 1 a face's, 2 a sky's.
     pub list: u8,
 }
 
+impl ExtraPicture {
+    /// The picture `picture` for the list `list`.
+    pub fn new(picture: u32, list: u8) -> ExtraPicture {
+        ExtraPicture { picture, list }
+    }
+}
+
 /// The info record of a texture kind (a fade sheet's rows) that the game's texture info has none for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct InfoRecord {
     pub texture: u32,
     pub record: [u8; INFO_RECORD_BYTES],
 }
 
+impl InfoRecord {
+    /// The record `record` of the texture `texture`.
+    pub fn new(texture: u32, record: [u8; INFO_RECORD_BYTES]) -> InfoRecord {
+        InfoRecord { texture, record }
+    }
+}
+
 /// A checkpoint that has a place on the map: its word (x, y).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct MapPlace {
     pub checkpoint: u32,
     pub x: u16,
     pub y: u16,
 }
 
+impl MapPlace {
+    /// The checkpoint `checkpoint` at the map's pixel (`x`, `y`).
+    pub fn new(checkpoint: u32, x: u16, y: u16) -> MapPlace {
+        MapPlace { checkpoint, x, y }
+    }
+}
+
 /// The route's map: a table of tiles `width` by `height`, a word each (0 for none, else 1 and the
 /// tile's place among the kept tiles) and the kept tiles' pixels, `TILE_PIXELS` of
 /// `PIXEL_BYTES` a tile.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Map {
     pub width: u32,
     pub height: u32,
     pub words: Vec<u32>,
     pub pixels: Vec<u8>,
     pub places: Vec<MapPlace>,
+}
+
+impl Map {
+    /// A map of these five values.
+    pub fn new(
+        width: u32,
+        height: u32,
+        words: Vec<u32>,
+        pixels: Vec<u8>,
+        places: Vec<MapPlace>,
+    ) -> Map {
+        Map {
+            width,
+            height,
+            words,
+            pixels,
+            places,
+        }
+    }
 }
 
 /// What a timed place is.
@@ -132,11 +242,24 @@ pub const TIMED_FINISH: u8 = 3;
 
 /// A place the course times, with the stage it belongs to.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct TimedPlace {
     pub stage: u32,
     /// `TIMED_MARK` to `TIMED_FINISH`.
     pub role: u8,
     pub checkpoint: u32,
+}
+
+impl TimedPlace {
+    /// The place of `role` (`TIMED_MARK`, `TIMED_START`, `TIMED_SPLIT`, `TIMED_FINISH`) of the
+    /// stage `stage` at `checkpoint`.
+    pub fn new(stage: u32, role: u8, checkpoint: u32) -> TimedPlace {
+        TimedPlace {
+            stage,
+            role,
+            checkpoint,
+        }
+    }
 }
 
 /// The most labels of where a course's faces come from, and the most bytes of a label.
@@ -147,10 +270,19 @@ pub const MOST_ORIGIN_LABEL_BYTES: usize = 64;
 /// names) and, for each face in the course's order, which source and which number in it. The editor
 /// shows it and finds a face again by it after a rebuild; nothing else reads it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Origins {
     pub sources: Vec<alloc::string::String>,
     /// For each face: the index of its source and the face's number there.
     pub faces: Vec<(u16, u32)>,
+}
+
+impl Origins {
+    /// The origins of the course's faces: the sources' names and, for each face, its source and
+    /// its number there.
+    pub fn new(sources: Vec<alloc::string::String>, faces: Vec<(u16, u32)>) -> Origins {
+        Origins { sources, faces }
+    }
 }
 
 /// The most entries a result lists as skipped, and the most bytes of the reason of one.
@@ -160,13 +292,25 @@ pub const MOST_SKIPPED_REASON_BYTES: usize = 240;
 /// An entry of the document the build could not apply and left out: its number (`IN_ENTRY`'s) and
 /// why, in a line of printable text. The editor shows it beside the entry.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Skipped {
     pub entry: u32,
     pub reason: alloc::string::String,
 }
 
+impl Skipped {
+    /// The entry `entry` did not apply, for `reason`.
+    pub fn new(entry: u32, reason: impl Into<alloc::string::String>) -> Skipped {
+        Skipped {
+            entry,
+            reason: reason.into(),
+        }
+    }
+}
+
 /// The parts a result may carry. `None` and empty lists are parts the program did not write.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Parts {
     /// The preferences the race loads (`rc2k_core::race::stage_files::PREFS_SIZE` bytes), when
     /// they are not a bank's.
@@ -185,6 +329,13 @@ pub struct Parts {
     pub origins: Option<Origins>,
     /// The entries that did not apply, at most `MOST_SKIPPED`.
     pub skipped: Vec<Skipped>,
+}
+
+impl Parts {
+    /// No part yet: set the fields the course has.
+    pub fn new() -> Parts {
+        Parts::default()
+    }
 }
 
 fn put(block: &mut BlockWriter, tag: u16, bytes: &[u8]) -> Result<(), BlockError> {

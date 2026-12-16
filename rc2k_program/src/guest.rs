@@ -147,6 +147,7 @@ mod raw {
 
 /// How serious a log line is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Level {
     Error,
     Warn,
@@ -220,15 +221,15 @@ pub fn read_file(path: &str) -> Result<Vec<u8>, Error> {
     Ok(bytes)
 }
 
-/// Asks the game a read-only question: the answer's block, at most `room` bytes.
-/// `version` is the newest version of the topic's records this program understands.
+/// Asks the game one of its topics and gives the answer's bytes, at most `room` of them.
+/// `version` is the newest version of the topic's records this crate reads.
 #[allow(
     unsafe_code,
     reason = "a call across the module's boundary, with slices' own ranges"
 )]
-pub fn query(
+fn query_bytes(
     topic: u32,
-    version: u32,
+    version: u16,
     args: &crate::query::QueryArgs,
     room: usize,
 ) -> Result<Vec<u8>, Error> {
@@ -240,7 +241,7 @@ pub fn query(
     let got = unsafe {
         raw::query(
             topic,
-            version,
+            u32::from(version),
             told.as_ptr(),
             told.len(),
             answer.as_mut_ptr(),
@@ -251,22 +252,77 @@ pub fn query(
     Ok(answer)
 }
 
+/// Asks the game for the records `T` of one of its topics: a read-only copy of what the game has
+/// now (its cars, its rallies, the player's settings, ...), in the game's order.
+///
+/// The record type names the topic ([`Answer`](crate::query::Answer) has the table), and `args`
+/// says which of the topic's items are wanted; what each topic takes is said at
+/// [`Topic`](crate::query::Topic). `room` is the most bytes the answer may be: the program
+/// chooses it, and the answers of one call together may be at most
+/// [`MAX_QUERY_BYTES_PER_CALL`](crate::limits::MAX_QUERY_BYTES_PER_CALL).
+///
+/// # Errors
+///
+/// - [`Error::NotAllowed`]: the topic is not for this handler (a play handler may ask only the
+///   topics that are [`Availability::Static`](crate::query::Availability::Static)), or the
+///   program is one that has no queries.
+/// - [`Error::BadArgument`]: arguments the topic does not take.
+/// - [`Error::NotFound`]: an id the game has none of.
+/// - [`Error::NotKept`]: the game does not keep the topic now (the menus' state during a race).
+/// - [`Error::TooBig`]: the answer is more than `room` bytes.
+/// - [`Error::QuotaUsed`]: the call has made its
+///   [`MAX_QUERIES_PER_CALL`](crate::limits::MAX_QUERIES_PER_CALL) queries, or its answers are
+///   more bytes than a call may take.
+/// - [`Error::Unexpected`]: the answer does not read as records of `T`.
+/// - [`Error::NoGame`]: on the developer's machine, where no game runs.
+///
+/// The game's log says why a query was refused.
+///
+/// # Example
+///
+/// The names of all the cars the game has now, the mods' cars with them:
+///
+/// ```
+/// use rc2k_program::error::Error;
+/// use rc2k_program::guest;
+/// use rc2k_program::query::{CarRecord, QueryArgs};
+///
+/// /// The most bytes this program takes as the list of cars.
+/// const CARS_ROOM: usize = 64 * 1024;
+///
+/// fn car_names() -> Result<Vec<String>, Error> {
+///     // `CarRecord` is the record of `Topic::Cars`; no argument asks for every car.
+///     let cars = guest::query::<CarRecord>(&QueryArgs::none(), CARS_ROOM)?;
+///     let mut names = Vec::new();
+///     for car in cars {
+///         names.push(car.name);
+///     }
+///     Ok(names)
+/// }
+///
+/// // No game runs the documentation's examples.
+/// assert_eq!(car_names(), Err(Error::NoGame));
+/// ```
+pub fn query<T: crate::query::Answer>(
+    args: &crate::query::QueryArgs,
+    room: usize,
+) -> Result<Vec<T>, Error> {
+    let topic = T::TOPIC;
+    let bytes = query_bytes(topic.code(), topic.latest_version(), args, room)?;
+    crate::query::read_answer_of(&bytes).ok_or(Error::Unexpected)
+}
+
 /// How wide each of `texts` is when drawn in game font `font` (as a draw list names it), as the
 /// shares of the line's height the game measures (`TextWidthRecord::units` turns one into a width
 /// for a size): in the same order. Handlers of presentation events only. Asks for
 /// a few texts at once: a call may make few queries.
 pub fn text_widths(font: u8, texts: &[&str]) -> Result<Vec<crate::query::TextWidthRecord>, Error> {
-    use crate::query::{QueryArgs, TextWidthRecord, Topic};
-    let args = QueryArgs {
-        ids: texts.iter().map(|t| String::from(*t)).collect(),
-        ints: std::vec![i64::from(font)],
-    };
-    let topic = Topic::TextWidth;
+    use crate::query::{QueryArgs, TextWidthRecord};
+    let mut args = QueryArgs::ids(texts);
+    args.ints.push(i64::from(font));
     // A record is a tag, a length, a version and four bytes: 16 is room enough for each.
     let room = 16 * texts.len().max(1) + 16;
-    let bytes = query(topic.code(), u32::from(topic.latest_version()), &args, room)?;
-    let widths =
-        crate::query::read_answer(&bytes, topic, TextWidthRecord::read).ok_or(Error::Unexpected)?;
+    let widths = query::<TextWidthRecord>(&args, room)?;
     if widths.len() == texts.len() {
         Ok(widths)
     } else {
@@ -325,12 +381,7 @@ pub fn editor_query(
     room: usize,
 ) -> Result<Vec<u8>, Error> {
     let topic = query.topic();
-    self::query(
-        topic.code(),
-        u32::from(topic.latest_version()),
-        &query.args(),
-        room,
-    )
+    query_bytes(topic.code(), topic.latest_version(), &query.args(), room)
 }
 
 /// A line for the game's log.

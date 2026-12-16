@@ -20,6 +20,7 @@ use alloc::vec::Vec;
 /// An editor topic. The codes are part of the API and never change or come back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u32)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum EditorTopic {
     /// How many faces and points, the box they lie in, where faces come from.
     Info = 32,
@@ -90,6 +91,7 @@ impl EditorTopic {
 
 /// An editor query with its arguments, as the program asks it and the game reads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum EditorQuery {
     Info,
     Faces {
@@ -296,6 +298,7 @@ impl EditorQuery {
 
 /// The first record of every answer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Header {
     /// How many times the course, the document and the selection changed since the editor opened:
     /// an answer is of these.
@@ -369,6 +372,7 @@ fn count(f: &mut Fields<'_>, least: usize) -> Option<usize> {
 
 /// `Info`'s item.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Info {
     pub faces: u32,
     pub points: u32,
@@ -422,6 +426,7 @@ pub const NO_CORNER: u32 = u32::MAX;
 
 /// A face: its record's fields as the course file has them, and where it came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct FaceRecord {
     pub number: u32,
     /// The record's first byte: below 16 a drawn face, 0xFF a marker.
@@ -477,6 +482,7 @@ impl FaceRecord {
 
 /// A point: its number and place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct PointRecord {
     pub number: u32,
     pub place: [i32; 3],
@@ -499,6 +505,7 @@ impl PointRecord {
 
 /// `Selection`'s item.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct SelectionRecord {
     pub faces: Vec<u32>,
     pub places: Vec<[i32; 3]>,
@@ -553,6 +560,7 @@ impl SelectionRecord {
 
 /// `Camera`'s item: where the editor looks from and how the course is turned into the screen.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct CameraRecord {
     pub place: [i32; 3],
     /// Radians.
@@ -602,6 +610,7 @@ impl CameraRecord {
 
 /// A face a line of sight meets.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct HitRecord {
     pub face: u32,
     /// From the eye, in metres.
@@ -634,6 +643,7 @@ impl HitRecord {
 
 /// A stretch of a face's edge that no other face covers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct GapRecord {
     pub face: u32,
     pub from: [i32; 3],
@@ -659,6 +669,7 @@ impl GapRecord {
 
 /// An entry of a document, as the game keeps it.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct EntryRecord {
     pub id: u32,
     pub kind: u16,

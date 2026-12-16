@@ -10,6 +10,7 @@ use alloc::vec::Vec;
 
 /// An entry of the document as a build is given it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct EntryIn<'a> {
     /// 0 an entry of the first phase's input, 1 one the second phase applies.
     pub phase: u8,
@@ -20,8 +21,22 @@ pub struct EntryIn<'a> {
     pub payload: &'a [u8],
 }
 
+impl<'a> EntryIn<'a> {
+    /// The entry number `id` of the document, of `kind`, with its payload; `phase` is 0 for an
+    /// entry of the first phase's input and 1 for one the second phase applies.
+    pub fn new(phase: u8, kind: u16, id: u32, payload: &'a [u8]) -> EntryIn<'a> {
+        EntryIn {
+            phase,
+            kind,
+            id,
+            payload,
+        }
+    }
+}
+
 /// The editor's records of a course builder's input.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct EditorBuildIn<'a> {
     pub target: &'a str,
     pub handler: u32,
@@ -95,9 +110,17 @@ pub fn plan_asked(input: &[u8]) -> Result<bool, String> {
 /// What a program answers to the plan of a race's build: the document it reads, as the editor's
 /// entries, so that the game builds the course in the editor's two phases.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct RacePlan<'a> {
     pub target: &'a str,
     pub entries: Vec<EntryIn<'a>>,
+}
+
+impl<'a> RacePlan<'a> {
+    /// The plan of a race on `target` with these entries.
+    pub fn new(target: &'a str, entries: Vec<EntryIn<'a>>) -> RacePlan<'a> {
+        RacePlan { target, entries }
+    }
 }
 
 impl<'a> RacePlan<'a> {

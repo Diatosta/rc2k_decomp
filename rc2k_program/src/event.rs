@@ -10,6 +10,7 @@ use crate::kind::Kind;
 
 /// Whether an event is part of play.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Class {
     /// Menus, pages, the HUD, notices about progress.
     Presentation,
@@ -19,6 +20,7 @@ pub enum Class {
 
 /// What an event's output may hold of verbs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum ActionRights {
     /// No verb.
     None,
@@ -32,6 +34,7 @@ pub enum ActionRights {
 
 /// What an event's output holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Reply {
     /// Entries to add.
     Entries,
@@ -51,6 +54,7 @@ pub enum Reply {
 
 /// What a registration of an event carries besides the handler (`Event::param`, `Event::takes`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum ParamKind {
     /// Nothing.
     None,

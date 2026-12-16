@@ -16,6 +16,7 @@ use alloc::vec::Vec;
 /// A message box's look.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum MessageKind {
     Info = 0,
     Warning = 1,
@@ -34,6 +35,7 @@ impl MessageKind {
 /// The modes a race may be started in. The codes are part of the API.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u32)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Mode {
     SingleRally = 1,
     TimeTrial = 2,
@@ -59,10 +61,19 @@ impl Mode {
 
 /// A stage of a stage list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct StageRef {
     /// The game's course number or a mod stage's number.
     pub place: u32,
     pub backwards: bool,
+}
+
+impl StageRef {
+    /// The stage at `place` (the stage's number, as [`StageRecord::place`](crate::query::StageRecord)
+    /// gives it), driven backwards or not.
+    pub fn new(place: u32, backwards: bool) -> StageRef {
+        StageRef { place, backwards }
+    }
 }
 
 impl StageRef {
@@ -82,6 +93,7 @@ impl StageRef {
 
 /// Where a race's course comes from.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum CourseRef {
     /// A whole rally the game has (by id): its stages in order with the service between them, the
     /// field (`opponents`) ranked over the rally after each stage, as the championship runs a
@@ -106,6 +118,7 @@ pub enum CourseRef {
 
 /// Bounded multipliers on a car's figures, in thousandths (1000 leaves it as it is).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Modifiers {
     pub power: u16,
     pub grip: u16,
@@ -153,6 +166,7 @@ impl Modifiers {
 
 /// What a car starts the race with.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct StartState {
     /// The damage gauges, in the game's own terms: none, or all of them.
     pub damage: Vec<u32>,
@@ -160,8 +174,25 @@ pub struct StartState {
     pub tyre_wear: Option<[u8; WHEELS]>,
 }
 
+impl StartState {
+    /// A car that starts as new: no damage and tyres not worn. Set the fields to change it.
+    pub fn new() -> StartState {
+        StartState {
+            damage: Vec::new(),
+            tyre_wear: None,
+        }
+    }
+}
+
+impl Default for StartState {
+    fn default() -> Self {
+        StartState::new()
+    }
+}
+
 /// A player's car and what is done to it.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct PlayerSpec {
     /// The car's id.
     pub car: String,
@@ -171,8 +202,22 @@ pub struct PlayerSpec {
     pub start_state: Option<StartState>,
 }
 
+impl PlayerSpec {
+    /// A player in the car `car` (the car's id) as the game has it: no setup item changed,
+    /// [`Modifiers::NEUTRAL`], and the car as new. Set the fields to change it.
+    pub fn new(car: impl Into<String>) -> PlayerSpec {
+        PlayerSpec {
+            car: car.into(),
+            setup: Vec::new(),
+            modifiers: Modifiers::NEUTRAL,
+            start_state: None,
+        }
+    }
+}
+
 /// The conditions of the race, the ones the game has; `None` leaves the mode's own.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Environment {
     pub weather: Option<u8>,
     pub time_of_day: Option<u8>,
@@ -182,6 +227,7 @@ pub struct Environment {
 
 /// The other cars.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Opponents {
     /// The cars' ids, one per opponent.
     pub cars: Vec<String>,
@@ -189,8 +235,16 @@ pub struct Opponents {
     pub skill: u8,
 }
 
+impl Opponents {
+    /// One opponent for each id of `cars`, all of skill `skill` (0 to `MAX_SKILL`).
+    pub fn new(cars: Vec<String>, skill: u8) -> Opponents {
+        Opponents { cars, skill }
+    }
+}
+
 /// The rules; `None` leaves the mode's own.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Rules {
     pub damage_level: Option<u8>,
     pub assists: Option<u8>,
@@ -200,6 +254,7 @@ pub struct Rules {
 
 /// The whole description of a race a program asks for.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct StartSpec {
     pub mode: Mode,
     pub course: CourseRef,
@@ -211,6 +266,24 @@ pub struct StartSpec {
     pub records_key: String,
     /// Echoed back in the race's events.
     pub token: u64,
+}
+
+impl StartSpec {
+    /// A race of `mode` on `course` for the one player `player`, with the mode's own conditions,
+    /// opponents and rules, the course's own records key (an empty one) and the token 0. Set the
+    /// fields to change it.
+    pub fn new(mode: Mode, course: CourseRef, player: PlayerSpec) -> StartSpec {
+        StartSpec {
+            mode,
+            course,
+            players: alloc::vec![player],
+            environment: Environment::default(),
+            opponents: None,
+            rules: Rules::default(),
+            records_key: String::new(),
+            token: 0,
+        }
+    }
 }
 
 const COURSE_RALLY: u8 = 0;
@@ -476,6 +549,7 @@ pub enum Action {
 /// What a slot of the game's lists holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum SlotKind {
     SavedGame = 0,
     Replay = 1,
@@ -494,6 +568,7 @@ impl SlotKind {
 /// An action's verb.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Verb {
     Nothing = 0,
     ShowMessage = 1,

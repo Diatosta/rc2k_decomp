@@ -25,25 +25,14 @@ pub const F_HEIGHT: u16 = 3;
 pub const F_AT: u16 = 4;
 
 fn field(tag: u16, key: &str, label: &str, ty: FieldType) -> Field {
-    Field {
-        tag,
-        key: key.into(),
-        label: label.into(),
-        ty,
-        required: true,
-    }
+    Field::new(tag, key, label, ty, true)
 }
 
 fn kind(id: u16, name: &str, face_refs: u8, fields: Vec<Field>) -> EntryKind {
-    EntryKind {
-        id,
-        name: name.into(),
-        phase: Phase::AfterBuild,
-        document: DOCUMENT.into(),
-        fields,
-        face_refs,
-        max_entries: 256,
-    }
+    let mut kind = EntryKind::new(id, name, Phase::AfterBuild, DOCUMENT, 256);
+    kind.fields = fields;
+    kind.face_refs = face_refs;
+    kind
 }
 
 /// The four kinds: hide a face, change a face's texture, lift a face, add a quad at a place.
@@ -97,7 +86,9 @@ pub fn kinds() -> Vec<EntryKind> {
 }
 
 #[cfg(all(feature = "builder", feature = "interface"))]
-compile_error!("a program is a course builder or an interface, not both: build one feature at a time");
+compile_error!(
+    "a program is a course builder or an interface, not both: build one feature at a time"
+);
 
 #[cfg(feature = "builder")]
 rc2k_program::program!(builder::init, builder::call);

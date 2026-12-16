@@ -172,13 +172,7 @@ const MOST_MOVE_MM: i32 = 200_000;
 const MOST_ALONG_MM: i32 = 2_000_000;
 
 fn field(tag: u16, key: &str, label: &str, ty: FieldType, required: bool) -> Field {
-    Field {
-        tag,
-        key: key.into(),
-        label: label.into(),
-        ty,
-        required,
-    }
+    Field::new(tag, key, label, ty, required)
 }
 
 fn metres(min: i32, max: i32) -> FieldType {
@@ -285,15 +279,10 @@ fn kind(id: u16, name: &str, phase: Phase, face_refs: u8, mut fields: Vec<Field>
             ),
         ],
     );
-    EntryKind {
-        id,
-        name: name.into(),
-        phase,
-        document: DOCUMENT.into(),
-        fields,
-        face_refs,
-        max_entries: MOST_ENTRIES,
-    }
+    let mut kind = EntryKind::new(id, name, phase, DOCUMENT, MOST_ENTRIES);
+    kind.fields = fields;
+    kind.face_refs = face_refs;
+    kind
 }
 
 /// The stretch of road beside a stage's end that four kinds act on.
@@ -1865,7 +1854,8 @@ fn value_of(field: &Field, v: &toml::Value) -> Result<Value, String> {
                     .ok_or_else(|| format!("{what} is `{name}`, which is not an option"))?,
             )
         }
-        FieldType::FaceRef | FieldType::CornerRef | FieldType::Place => {
+        // A face, a corner, a place, and any type a later game adds.
+        _ => {
             return Err(format!("{what} is of a type this mode does not use"));
         }
     })

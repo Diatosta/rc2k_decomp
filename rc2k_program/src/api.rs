@@ -15,6 +15,7 @@ pub const IMPORT_MODULE: &str = "rc2k";
 
 /// An import's or export's value type (the core types a signature uses).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Value {
     I32,
     I64,

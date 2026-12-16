@@ -18,6 +18,7 @@ pub const ROLE_FINISH: u8 = 3;
 
 /// A place the engine times.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct CoursePlace {
     /// The stage of the course the place belongs to (as the builder numbered it).
     pub stage: u32,
@@ -31,6 +32,7 @@ pub struct CoursePlace {
 
 /// A car's way along the course.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct CarCourse {
     pub slot: u8,
     /// Metres along the course from its first place (0 before it).
@@ -42,6 +44,7 @@ pub struct CarCourse {
 
 /// The course as a call is told of it.
 #[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct CourseIn {
     pub places: Vec<CoursePlace>,
     pub cars: Vec<CarCourse>,

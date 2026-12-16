@@ -3,10 +3,10 @@
 use rc2k_program::action::Action;
 use rc2k_program::event::Event;
 use rc2k_program::guest::Failure;
-use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, Order, Place, Visibility};
+use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, Place};
 use rc2k_program::page::{
-    CarouselItem, Column, ColumnColour, ColumnKind, ListItem, Page, PageBuildIn, PageEventIn,
-    PageLayout, PageValue, PictureSource, TableRow, Widget,
+    CarouselItem, Column, ColumnKind, ListItem, Page, PageBuildIn, PageEventIn, PageLayout,
+    PageValue, PictureSource, TableRow, Widget,
 };
 use rc2k_program::registration::{InitIn, InitOut, Param};
 use std::cell::{Cell, RefCell};
@@ -58,15 +58,9 @@ pub fn init(_game: InitIn) -> Result<InitOut, Failure> {
 
 fn entries(input: &[u8]) -> Result<Vec<u8>, Failure> {
     EntriesIn::parse(input).ok_or_else(|| Failure("the entries' input does not read".into()))?;
-    let entries = EntriesOut {
-        add: vec![Entry {
-            key: ENTRY_KEY.to_owned(),
-            label: "text:entry".to_owned(),
-            order: Order::Last,
-            enabled: true,
-            visibility: Visibility::Shown,
-        }],
-    };
+    // One entry, last in its place, shown and pickable.
+    let mut entries = EntriesOut::new();
+    entries.add.push(Entry::new(ENTRY_KEY, "text:entry"));
     Ok(entries.block()?)
 }
 
@@ -75,34 +69,30 @@ fn pick(_input: &[u8]) -> Result<Vec<u8>, Failure> {
 }
 
 fn column(head: &str, weight: u8, right: bool, kind: ColumnKind) -> Column {
-    Column {
-        kind,
-        head: head.to_owned(),
-        weight,
-        right,
-        colour: ColumnColour::Plain,
-    }
+    let mut column = Column::new(kind, head);
+    column.weight = weight;
+    column.right = right;
+    column
 }
 
 fn row(cells: [&str; 5], highlight: bool, token: u32) -> TableRow {
-    TableRow {
-        cells: cells.map(str::to_owned).to_vec(),
-        highlight,
-        token,
-    }
+    let mut row = TableRow::new(cells.map(str::to_owned).to_vec());
+    row.highlight = highlight;
+    row.token = token;
+    row
 }
 
 fn page() -> Page {
     let options: Vec<String> = ["Dry", "Wet", "Snow"].map(str::to_owned).to_vec();
-    let item = |n: u32, label: &str, value: &str, enabled: bool| ListItem {
-        label: label.to_owned(),
-        value: value.to_owned(),
-        enabled,
-        token: LIST + n,
+    let item = |n: u32, label: &str, value: &str, enabled: bool| {
+        let mut item = ListItem::new(label, LIST + n);
+        item.value = value.to_owned();
+        item.enabled = enabled;
+        item
     };
-    Page {
-        title: "text:title".to_owned(),
-        widgets: vec![
+    Page::new(
+        "text:title".to_owned(),
+        vec![
             Widget::Heading("text:h_widgets".to_owned()),
             Widget::Toggle {
                 token: TOGGLE,
@@ -212,14 +202,14 @@ fn page() -> Page {
                 help: "text:help_button".to_owned(),
             },
         ],
-    }
+    )
 }
 
 /// The fourth page: a table laid out as the game's results pages set theirs.
 fn results_page() -> Page {
-    Page {
-        title: "text:results".to_owned(),
-        widgets: vec![
+    Page::new(
+        "text:results".to_owned(),
+        vec![
             Widget::Layout(PageLayout::Results),
             Widget::Table {
                 columns: vec![
@@ -243,22 +233,23 @@ fn results_page() -> Page {
                 ]
                 .iter()
                 .enumerate()
-                .map(|(n, (name, car, time, speed))| TableRow {
-                    cells: vec![
+                .map(|(n, (name, car, time, speed))| {
+                    let mut row = TableRow::new(vec![
                         (n + 1).to_string(),
                         (n as u32 % 5).to_string(),
                         (*name).to_owned(),
                         car.to_string(),
                         (*time).to_owned(),
                         (*speed).to_owned(),
-                    ],
-                    highlight: n == 1,
-                    token: 0,
+                    ]);
+                    // The player's own row.
+                    row.highlight = n == 1;
+                    row
                 })
                 .collect(),
             },
         ],
-    }
+    )
 }
 
 /// The fifth page: the rows in two columns, as the game's two-column pages have them.
@@ -267,9 +258,9 @@ fn columns_page() -> Page {
         label: label.to_owned(),
         value: value.to_owned(),
     };
-    Page {
-        title: "text:columns".to_owned(),
-        widgets: vec![
+    Page::new(
+        "text:columns".to_owned(),
+        vec![
             Widget::Layout(PageLayout::Columns),
             fact("text:k_stage", "Wales 3"),
             Widget::Choice {
@@ -313,19 +304,16 @@ fn columns_page() -> Page {
                 label: "text:k_button".to_owned(),
             },
         ],
-    }
+    )
 }
 
 /// The pictures page: a carousel of the kinds of picture a page can show, the one in front named on
 /// the caption button.
 fn carousel_page() -> Page {
-    let item = |caption: &str, source| CarouselItem {
-        caption: caption.to_owned(),
-        source,
-    };
-    Page {
-        title: "text:pictures".to_owned(),
-        widgets: vec![Widget::Carousel {
+    let item = |caption: &str, source| CarouselItem::new(caption.to_owned(), source);
+    Page::new(
+        "text:pictures".to_owned(),
+        vec![Widget::Carousel {
             token: CAROUSEL,
             items: vec![
                 item(
@@ -352,7 +340,7 @@ fn carousel_page() -> Page {
             selected: SHOWN.get(),
             rows: 8,
         }],
-    }
+    )
 }
 
 fn build(input: &[u8]) -> Result<Vec<u8>, Failure> {

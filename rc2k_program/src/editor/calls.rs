@@ -16,6 +16,7 @@ pub const MODIFIERS: u8 = SHIFT | CTRL | ALT;
 
 /// `editor.open`: the mode opens on a target.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct OpenIn {
     pub mode: String,
     /// The target's key (`a-z 0-9 _ -`): what the document's file name is made with.
@@ -26,6 +27,7 @@ pub struct OpenIn {
 
 /// What a click in the scene met, as far as the tool's pick says (`PickMode`).
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct ClickIn {
     /// The face under the cursor (hidden faces are not picked).
     pub face: Option<u32>,
@@ -40,6 +42,7 @@ pub struct ClickIn {
 
 /// What happens to the active tool.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum ToolEvent {
     /// The tool was chosen.
     Activate,
@@ -54,6 +57,7 @@ pub enum ToolEvent {
 
 /// `editor.tool`.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct ToolIn {
     pub tool: String,
     pub event: ToolEvent,
@@ -61,6 +65,7 @@ pub struct ToolIn {
 
 /// `editor.command`: a command runs (from its key, its button or the menu).
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct CommandIn {
     pub command: String,
     pub modifiers: u8,
@@ -70,6 +75,7 @@ pub struct CommandIn {
 
 /// `editor.menu_pick`: an item of the popup a command asked for was picked.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct MenuPickIn {
     /// The command whose popup it was.
     pub command: String,
@@ -80,6 +86,7 @@ pub struct MenuPickIn {
 
 /// `editor.panel`: the widgets of a section are asked for.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct PanelIn {
     pub section: String,
     pub document_revision: u32,
@@ -90,6 +97,7 @@ pub struct PanelIn {
 
 /// `editor.panel_event`: a widget of a section changed.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct PanelEventIn {
     pub section: String,
     pub token: u32,
@@ -99,6 +107,7 @@ pub struct PanelEventIn {
 /// One of the editor's own edits of faces a mode takes over (`HostEdits`): what the player did with
 /// the editor's own panel, to be made entries of the mode's document instead.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum HostEditIn {
     /// A texture of the course's table put on faces: the table's entry and its kind (the entry's
     /// number changes when the course is built again; the kind does not).
@@ -191,6 +200,7 @@ pub const NO_ORDER: u8 = 255;
 
 /// A face a `Placed` edit acts on and the corner orders it is laid with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct PlacedFace {
     pub face: u32,
     pub order: u8,
@@ -199,6 +209,7 @@ pub struct PlacedFace {
 
 /// A place a Sculpt stroke moved ground at (course units) and how far up it moved it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct SculptedPlace {
     pub at: [i32; 3],
     pub dy: i32,
@@ -218,6 +229,7 @@ const RECORD_BYTES: usize = 64;
 /// course units, its record (the pictures' numbers put as kinds in the two fields below) and the
 /// kinds of its two pictures (0 none).
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct LaidFace {
     pub corners: Vec<[i32; 3]>,
     pub record: Vec<u8>,
@@ -227,6 +239,7 @@ pub struct LaidFace {
 
 /// Switch bits put on (`set`) and taken off (`clear`) faces of the course.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct SwitchChange {
     pub set: u16,
     pub clear: u16,
@@ -237,6 +250,7 @@ pub struct SwitchChange {
 /// turned (degrees), the record of an object of its kind (64 bytes), the pictures it is drawn with as
 /// (texture kind, picture) and the pictures its model names.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct PutObject {
     pub kind: u32,
     pub at: [i32; 3],
@@ -248,6 +262,7 @@ pub struct PutObject {
 
 /// `editor.translate`: an edit of the editor's own is to be turned into ops.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct TranslateIn {
     pub edit: HostEditIn,
 }
@@ -540,6 +555,7 @@ impl TranslateIn {
 
 /// Any of the editor events a handler is told about.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum EditorCallIn {
     Open(OpenIn),
     Tool(ToolIn),

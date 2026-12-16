@@ -61,6 +61,7 @@ pub enum Topic {
 
 /// Which handlers may ask a topic.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Availability {
     /// Presentation and play handlers: a function of the mod set and the settings, which a replay
     /// already holds.
@@ -144,10 +145,11 @@ impl Topic {
     }
 }
 
-/// Reads the answer to a query of `topic` (the bytes `guest::query` gives): the topic's records
-/// in the order the game gave them, each read with `read`, the record type's own reader
-/// (`RallyRecord::read` for `Topic::Rallies`, and so on). `None`: not a block, or a record of the
-/// topic that is cut short.
+/// Reads the answer to a query of `topic` from its bytes: the topic's records in the order the
+/// game gave them, each read with `read`. `None`: not a block, or a record of the topic that is
+/// cut short. A program has no need of it: [`guest::query`](crate::guest::query) reads the answer
+/// itself.
+#[doc(hidden)]
 pub fn read_answer<T>(
     bytes: &[u8],
     topic: Topic,
@@ -160,11 +162,120 @@ pub fn read_answer<T>(
         .collect()
 }
 
-/// A query's arguments: ids and small numbers.
+mod sealed {
+    /// Only this crate's records are answers.
+    pub trait Sealed {}
+}
+
+/// A record the game answers a query with. Each topic has one record type, and the type names
+/// the topic: [`guest::query`](crate::guest::query) asks the topic of the type it is called for,
+/// so `guest::query::<CarRecord>(..)` asks [`Topic::Cars`].
+///
+/// | Record | Topic |
+/// | --- | --- |
+/// | [`RallyRecord`] | [`Topic::Rallies`] |
+/// | [`StageRecord`] | [`Topic::Stages`] |
+/// | [`CarRecord`] | [`Topic::Cars`] |
+/// | [`ModeRecord`] | [`Topic::Modes`] |
+/// | [`SettingRecord`] | [`Topic::Settings`] |
+/// | [`MenuState`] | [`Topic::MenuState`] |
+/// | [`TextWidthRecord`] | [`Topic::TextWidth`] |
+/// | [`ServiceTable`](crate::service::ServiceTable) | [`Topic::ServiceTable`] |
+/// | [`ModRecord`] | [`Topic::Mods`] |
+/// | [`RecordRow`] | [`Topic::Records`] |
+/// | [`StandingRow`] | [`Topic::Standings`] |
+/// | [`RankingRow`] | [`Topic::Ranking`] |
+/// | [`ArcadeLevelRecord`] | [`Topic::ArcadeLevels`] |
+/// | [`GameOptionRecord`] | [`Topic::GameOptions`] |
+/// | [`BindingRecord`] | [`Topic::Bindings`] |
+/// | [`SlotRecord`] | [`Topic::Slots`] |
+///
+/// The list is the crate's: a program cannot add a record type of its own.
+pub trait Answer: Sized + sealed::Sealed {
+    /// The topic whose answer is made of these records.
+    const TOPIC: Topic;
+
+    /// One record of the answer, from its fields.
+    #[doc(hidden)]
+    fn read_record(fields: &mut Fields<'_>) -> Option<Self>;
+}
+
+/// Makes a record type the answer of its topic.
+macro_rules! answer_of {
+    ($topic:expr, $record:ty) => {
+        impl sealed::Sealed for $record {}
+
+        impl Answer for $record {
+            const TOPIC: Topic = $topic;
+
+            fn read_record(fields: &mut Fields<'_>) -> Option<Self> {
+                <$record>::read(fields)
+            }
+        }
+    };
+}
+
+answer_of!(Topic::Rallies, RallyRecord);
+answer_of!(Topic::Stages, StageRecord);
+answer_of!(Topic::Cars, CarRecord);
+answer_of!(Topic::Modes, ModeRecord);
+answer_of!(Topic::Settings, SettingRecord);
+answer_of!(Topic::MenuState, MenuState);
+answer_of!(Topic::TextWidth, TextWidthRecord);
+answer_of!(Topic::ServiceTable, crate::service::ServiceTable);
+answer_of!(Topic::Mods, ModRecord);
+answer_of!(Topic::Records, RecordRow);
+answer_of!(Topic::Standings, StandingRow);
+answer_of!(Topic::Ranking, RankingRow);
+answer_of!(Topic::ArcadeLevels, ArcadeLevelRecord);
+answer_of!(Topic::GameOptions, GameOptionRecord);
+answer_of!(Topic::Bindings, BindingRecord);
+answer_of!(Topic::Slots, SlotRecord);
+
+/// Reads the answer to a query for the records `T` from its bytes, as
+/// [`guest::query`](crate::guest::query) does: the records in the order the game gave them.
+/// `None`: not a block, or a record that is cut short.
+#[doc(hidden)]
+pub fn read_answer_of<T: Answer>(bytes: &[u8]) -> Option<Vec<T>> {
+    read_answer(bytes, T::TOPIC, T::read_record)
+}
+
+/// A query's arguments: which items of the topic are asked for, by their ids or by small numbers.
+/// What a topic takes is said at the topic ([`Topic`]); most take none
+/// ([`QueryArgs::none`]) and answer with all they have.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct QueryArgs {
+    /// The ids asked for (a car's, a rally's, a setting's name), at most
+    /// [`MAX_QUERY_ARGS`](crate::limits::MAX_QUERY_ARGS).
     pub ids: Vec<String>,
+    /// The numbers asked for (a mode, a table and its group, a class), at most
+    /// [`MAX_QUERY_ARGS`](crate::limits::MAX_QUERY_ARGS).
     pub ints: Vec<i64>,
+}
+
+impl QueryArgs {
+    /// No argument: for the topics that take none, and for all the items of a topic that takes
+    /// ids.
+    pub fn none() -> QueryArgs {
+        QueryArgs::default()
+    }
+
+    /// These ids and no number.
+    pub fn ids(ids: &[&str]) -> QueryArgs {
+        QueryArgs {
+            ids: ids.iter().map(|id| String::from(*id)).collect(),
+            ints: Vec::new(),
+        }
+    }
+
+    /// These numbers and no id.
+    pub fn numbers(numbers: &[i64]) -> QueryArgs {
+        QueryArgs {
+            ids: Vec::new(),
+            ints: numbers.to_vec(),
+        }
+    }
 }
 
 impl QueryArgs {
@@ -198,6 +309,7 @@ impl QueryArgs {
 
 /// A rally.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct RallyRecord {
     /// `game:3` or `modid:name`.
     pub id: String,
@@ -214,6 +326,7 @@ pub struct RallyRecord {
 
 /// A stage.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct StageRecord {
     pub place: u32,
     pub name: String,
@@ -227,6 +340,7 @@ pub struct StageRecord {
 
 /// A car's public figures.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct CarRecord {
     pub id: String,
     pub name: String,
@@ -241,6 +355,7 @@ pub struct CarRecord {
 
 /// A mode and what a start in it may set.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct ModeRecord {
     pub mode: Mode,
     pub name: String,
@@ -254,6 +369,7 @@ pub struct ModeRecord {
 
 /// A setting's value as the player set it now.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct SettingRecord {
     /// Whether it is the mod's own (else one of the game's gameplay options).
     pub own: bool,
@@ -265,6 +381,7 @@ pub struct SettingRecord {
 
 /// Where the menus are.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct MenuState {
     /// The page open now (0 for a game page).
     pub page: u32,
@@ -277,6 +394,7 @@ pub struct MenuState {
 
 /// A mod installed.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct ModRecord {
     pub id: String,
     pub name: String,
@@ -290,6 +408,7 @@ pub struct ModRecord {
 
 /// A row of a table of the game's best scores: the driver and what ranks it.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct RecordRow {
     /// The name as the game's pages show it (the Latin-1 letters of its font).
     pub name: String,
@@ -305,6 +424,7 @@ pub struct RecordRow {
 
 /// A driver of the championship's standings.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct StandingRow {
     /// The place in the standings of the driver's class, from 1.
     pub position: u32,
@@ -328,6 +448,7 @@ pub const NO_TIME: u32 = 3_600_000;
 
 /// A driver of the ranked times of the race or rally shown now.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct RankingRow {
     /// The place in the driver's class, from 1; 0 when the game gives none.
     pub position: u32,
@@ -344,6 +465,7 @@ pub struct RankingRow {
 
 /// A level of the arcade.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct ArcadeLevelRecord {
     /// The level as `CourseRef::ArcadeLevel` names it.
     pub level: u32,
@@ -360,6 +482,7 @@ pub struct ArcadeLevelRecord {
 /// What kind of value a game option holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum OptionKind {
     /// 0 off, 1 on.
     Switch = 0,
@@ -380,6 +503,7 @@ impl OptionKind {
 /// Which options page of the game an option is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum OptionGroup {
     Gameplay = 0,
     Sound = 1,
@@ -399,6 +523,7 @@ impl OptionGroup {
 
 /// One of the game's options and its value now.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct GameOptionRecord {
     /// The name `SetGameOption` takes (lower-case letters, digits and `_`).
     pub name: String,
@@ -411,6 +536,7 @@ pub struct GameOptionRecord {
 
 /// An action of the player's driving controls and the key it is bound to.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct BindingRecord {
     /// The action's id, as `CaptureKey` names it.
     pub action: String,
@@ -420,6 +546,7 @@ pub struct BindingRecord {
 
 /// A saved game or a replay in the game's list.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct SlotRecord {
     /// The slot as `LoadSlot`, `SaveSlot` and `PlayReplay` name it.
     pub slot: u32,
@@ -438,6 +565,7 @@ pub struct SlotRecord {
 /// The fonts' letters are not all as wide (and the game moves some pairs together), so only the
 /// game can tell; the width follows the language the texts are in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct TextWidthRecord {
     pub thousandths: u32,
 }

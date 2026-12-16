@@ -111,10 +111,10 @@ fn first(input: &[u8]) -> Result<Vec<u8>, String> {
         let n = over.len().min(PREFS_SIZE);
         prefs[..n].copy_from_slice(&over[..n]);
     }
-    let origins = Origins {
-        sources: vec![format!("stage {stage}")],
-        faces: (0..faces as u32).map(|n| (0, n)).collect(),
-    };
+    let origins = Origins::new(
+        vec![format!("stage {stage}")],
+        (0..faces as u32).map(|n| (0, n)).collect(),
+    );
     let too_long = |e| format!("the result does not fit: {e:?}");
     let mut out = BlockWriter::new();
     out.record(tag::OUT_COURSE, &course).map_err(too_long)?;
@@ -144,7 +144,10 @@ fn first(input: &[u8]) -> Result<Vec<u8>, String> {
     }
     .write(&mut out)
     .map_err(too_long)?;
-    log(Level::Info, &format!("first phase: stage {stage}, {faces} faces"));
+    log(
+        Level::Info,
+        &format!("first phase: stage {stage}, {faces} faces"),
+    );
     Ok(out.finish())
 }
 
@@ -235,7 +238,8 @@ fn second(base: &[u8], entries: &[EntryIn<'_>]) -> Result<Vec<u8>, String> {
                 }
                 let delta = i32::try_from(i64::from(milli) * i64::from(UNIT) / 1000)
                     .map_err(|_| "a lift too high")?;
-                let mut corners: Vec<u32> = (0..4).map(|k| dword(&course, at + 4 + 4 * k)).collect();
+                let mut corners: Vec<u32> =
+                    (0..4).map(|k| dword(&course, at + 4 + 4 * k)).collect();
                 corners.sort_unstable();
                 corners.dedup();
                 for p in corners {

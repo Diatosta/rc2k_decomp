@@ -31,11 +31,23 @@ use alloc::vec::Vec;
 
 /// What the game tells an interface program when it starts it (the argument of its `init`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct InitIn {
     /// The newest API version the game has.
     pub api_version: u32,
     /// The version of the game's content (what the topics answer from).
     pub content_version: u32,
+}
+
+impl InitIn {
+    /// What a game with these two versions says. The game makes the one a program is started
+    /// with; this is for a program's own tests of its `init`.
+    pub fn new(api_version: u32, content_version: u32) -> InitIn {
+        InitIn {
+            api_version,
+            content_version,
+        }
+    }
 }
 
 impl InitIn {
@@ -55,6 +67,7 @@ impl InitIn {
 
 /// What a registration carries besides its handler.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Param {
     None,
     Place(Place),
@@ -80,6 +93,7 @@ impl Param {
 
 /// A handler the program registers: the game calls `handler` for `event`.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Registration {
     pub event: Event,
     /// The number the program chose; the game passes it back in every call.
@@ -131,6 +145,7 @@ impl Registration {
 
 /// The answer to `rc2k_init`: the handlers and the editor modes.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct InitOut {
     pub registrations: Vec<Registration>,
     /// The editor modes the program registers (`editor::mode`), written as the registration's

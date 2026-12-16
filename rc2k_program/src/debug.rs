@@ -14,25 +14,61 @@ use alloc::vec::Vec;
 
 /// A button that asks for the car to be put on a checkpoint.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct DebugButton {
     pub label: String,
     pub checkpoint: u32,
 }
 
+impl DebugButton {
+    /// A button with the words `label` that puts the car on `checkpoint`.
+    pub fn new(label: impl Into<String>, checkpoint: u32) -> DebugButton {
+        DebugButton {
+            label: label.into(),
+            checkpoint,
+        }
+    }
+}
+
 /// A mark on the plan at a checkpoint, in a colour (red, green, blue, alpha).
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct DebugMark {
     pub label: String,
     pub checkpoint: u32,
     pub color: [u8; 4],
 }
 
+impl DebugMark {
+    /// A mark with the words `label` at `checkpoint`, in `color` (red, green, blue, alpha).
+    pub fn new(label: impl Into<String>, checkpoint: u32, color: [u8; 4]) -> DebugMark {
+        DebugMark {
+            label: label.into(),
+            checkpoint,
+            color,
+        }
+    }
+}
+
 /// The section.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct DebugSection {
     pub title: String,
     pub buttons: Vec<DebugButton>,
     pub marks: Vec<DebugMark>,
+}
+
+impl DebugSection {
+    /// A section with the title `title` and no button or mark yet: push them to `buttons` and
+    /// `marks`.
+    pub fn new(title: impl Into<String>) -> DebugSection {
+        DebugSection {
+            title: title.into(),
+            buttons: Vec::new(),
+            marks: Vec::new(),
+        }
+    }
 }
 
 impl DebugSection {

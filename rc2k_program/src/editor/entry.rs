@@ -14,6 +14,7 @@ use core::fmt;
 
 /// When an entry takes part in building the course.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Phase {
     /// An input of the heavy build: a change builds it again.
     BeforeBuild,
@@ -40,6 +41,7 @@ impl Phase {
 
 /// What a field holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum FieldType {
     /// A length in thousandths of a metre, within `min ..= max`, shown with `decimals` decimals.
     Metres {
@@ -159,6 +161,7 @@ impl FieldType {
 
 /// One field of an entry kind.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Field {
     /// The record tag of the field's value in a payload (not 0, not twice in a kind).
     pub tag: u16,
@@ -167,6 +170,26 @@ pub struct Field {
     pub ty: FieldType,
     /// Whether a payload must have the field.
     pub required: bool,
+}
+
+impl Field {
+    /// A field with its record tag, its key, the words `label` and its type; `required` says
+    /// whether a payload must have it.
+    pub fn new(
+        tag: u16,
+        key: impl Into<String>,
+        label: impl Into<String>,
+        ty: FieldType,
+        required: bool,
+    ) -> Field {
+        Field {
+            tag,
+            key: key.into(),
+            label: label.into(),
+            ty,
+            required,
+        }
+    }
 }
 
 impl Field {
@@ -189,6 +212,7 @@ impl Field {
 
 /// A kind of entry a mode's documents hold.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct EntryKind {
     /// The kind's number: the mod's choice, never reused for another meaning.
     pub id: u16,
@@ -201,6 +225,29 @@ pub struct EntryKind {
     pub face_refs: u8,
     /// The most entries of the kind a document has.
     pub max_entries: u32,
+}
+
+impl EntryKind {
+    /// A kind with the number `id` and the name `name`, applied in `phase`, whose entries the
+    /// document `document` keeps, at most `max_entries` of them: no field yet, and its entries
+    /// name no face. Set the fields to change it.
+    pub fn new(
+        id: u16,
+        name: impl Into<String>,
+        phase: Phase,
+        document: impl Into<String>,
+        max_entries: u32,
+    ) -> EntryKind {
+        EntryKind {
+            id,
+            name: name.into(),
+            phase,
+            document: document.into(),
+            fields: Vec::new(),
+            face_refs: 0,
+            max_entries,
+        }
+    }
 }
 
 impl EntryKind {
@@ -254,6 +301,7 @@ impl EntryKind {
 
 /// A field's value.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Value {
     /// Thousandths of a metre.
     Milli(i32),
@@ -272,6 +320,7 @@ pub enum Value {
 
 /// Why a value is not what its field holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum ValueError {
     /// Fewer bytes than the type needs, or bytes left over.
     Malformed,
@@ -402,6 +451,7 @@ fn in_range(v: i32, min: i32, max: i32) -> Result<(), ValueError> {
 
 /// Why a payload is not an entry of its kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum PayloadError {
     /// Not a block, or a value that did not fit a record.
     Block(BlockError),
