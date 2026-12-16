@@ -434,7 +434,8 @@ others), so the two pictures do not meet in a straight seam along a wall that is
 
 A strip also holds the stage's **walls** beside each of its rows, per side (`Strip::walls`). A face stands when it is
 not driven on, leans less than about 24 degrees, rises more than 0.8 m, runs at least 6 m along the route within
-30 m of it on one side, and runs along the road (its foot moves across the route by at most half of what it runs
+30 m of it on one side (a face of 2 m or more counts too where an end of its foot lies within half a metre of
+such a face's: a wall's last face, cut short at the stage's line, is still the wall), and runs along the road (its foot moves across the route by at most half of what it runs
 along it: a hedge between two fields does not count). The faces of a row within 1.5 m of the nearest one's distance are
 one wall, stacked from the lowest up (a face standing in another's height is the same wall drawn twice and is left
 out; six faces at the most); the next behind them are the second wall (a wood behind a fence, a hedge's far side); no
@@ -535,6 +536,48 @@ out to what stands behind. A stretch wider than 24 m is left (a wall that far ac
 its own), and so is a gap between two walls of a stage's own. The build's report counts the gaps closed, and
 `transition_probe` with `GAPS=1` lists those left (`SLITS=1`: the ends of the stages' tall walls at the lines with
 how far the nearest wall of the builder's stands from each).
+
+A wall that would **come up out of the ground beside something the stage has standing** at the join (a fence, a
+barrier that meets the join, a wall beside its last row; within 24 m across of the wall's own place,
+`JOINED_MOST`) begins on that thing's end instead, at its full height, and runs out to its own place over its
+first row: the stage's tall wall where there is one (the nearest), else the low thing. It begins at that thing's
+foot (`Strip::end_wall_feet`, a barrier's `foot`: a wall on a bank stands above the road), and the face stays
+though its end stands on the stage's land. A gap left between a stage's fence that ends at the line and the wall
+is closed by `barrier_line` with the lower of the two ends' walls, the stage's included: the fence goes on to the
+wood as the fence it is, not as a slab of the wood across the land. Two walls that end at one place are one end
+(`wall_ends`, `ONE_END`) also where one runs in to it from further out, up to about 75 degrees off the other's
+line (a wood's corner at a join): the end is then free to be laid on the stage's wall's end beside it, where a
+slit of sky was left between the two. Where a stage's wall has two faces back to back (a wood's wall with a
+plain face behind it, drawn from one side and seen only from the land behind), the face seen from the road is
+the wall the builder measures (`strip`, `BACK_TO_BACK`); the other stands for a wall only where it stands alone.
+
+The **land behind an opaque wall** is laid wherever a wall stands part of its height in the ground, with three
+rows about it: where one comes up at a join and all along the stretch where the one stage's walls are handed
+over to the other's at the road's middle (`Terrain::comes_up`), behind a dense layer's backdrop too. Without it
+the land ended at the middle as an edge against the sky, seen over the sinking wall, and a stage's objects
+beyond a line hung over nothing.
+
+A **dark wall is lit as one** (`stack_lights`): where the lowest faces of a wall's stack are flatly lit and dark
+(under 96: a dense layer, the depth of a wood), every row of the stack is lit from that light at the foot and 3
+lighter with each metre up, each row beginning as light as the one under it ends. The stages light such a layer
+flatly dark and its crown flatly bright, which they hide behind the trunks before it; laid as a backdrop or
+sinking at a handover they showed as a dark band under a bright one.
+
+**The seam at a line** (`seam`). The stage's land is cut at its line and the road's land begins there, but the two
+are not the same shape: the stage's has kinks (a bank's top) between the places where the road's rows have their
+points. Left alone, the sky shows through upright slits under the stage's bank, and the road's land runs a row
+past the line over or under the stage's. Two passes at each line, after the land is laid: the builder's points
+more than half a metre behind the line that lie over the stage's land (by 3 m at the most) are laid 0.1 m under
+it (`seam::sink_behind`); and along every open edge of the stage's land near the line (an edge only one of its
+level faces has, facing out of the stage) the builder's land's height is read every half metre, just before the
+line, and where the two differ by more than 5 cm (4 m at the most) an upright face in the stage's face's picture
+is laid between them, drawn from both sides and not driven on (`seam::close`). An edge of a layer the stage has
+lying on its own land (a line painted on the road) gets none. The report counts both.
+
+**Things that stood beyond a line** (`set_down`): a stage's objects (trees, people) beyond a joined end stay, but
+its land there is cut and the road's lies at another height. Before the cut each object standing within 3 m of the
+stage's land is noted with its height over it; after the build it is moved to the land that now lies nearest that
+height (0.05 .. 12 m away), so nothing floats over the road's land or stands sunk in it.
 
 A stage's **own ground right behind its line stays** whatever of the builder's lies under it: the builder's land
 runs a row past each line, under the stage's, and the pass that takes away a stage's face lying as a slab over

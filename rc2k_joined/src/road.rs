@@ -1343,7 +1343,18 @@ impl<'a> Terrain<'a> {
         near(&(0..0))
             || near(&(rows..rows))
             || near(&(change..change))
-            || risen.iter().any(|s| s.left == left && near(&s.rows))
+            || self.comes_up(row, left, risen)
+    }
+
+    /// Whether a wall of built row `row` on a side stands part of its height in the ground
+    /// there or within `SEEN_OVER_MARGIN` rows of there (`risen`: the stretches where one comes
+    /// up or goes down): the eye sees over it whatever stands in it.
+    fn comes_up(&self, row: usize, left: bool, risen: &[Sunk]) -> bool {
+        (risen.iter()).any(|s| {
+            s.left == left
+                && row + SEEN_OVER_MARGIN >= s.rows.start
+                && row < s.rows.end + SEEN_OVER_MARGIN
+        })
     }
 
     /// Whether the walls of built row `row` on a side go on in the row after it: the same stage's,
@@ -2009,6 +2020,66 @@ fn face_toward(
     }
 }
 
+/// A wall whose lowest faces are flatly lit darker than this is the dark depth of a wood (a
+/// dense layer): its stack is lit as one (`stack_lights`).
+const DARK_WALL_BELOW: u8 = 96;
+/// How much lighter such a wall grows with each metre of its height.
+const DARK_WALL_RISE: f64 = 3.0;
+
+/// The light of a wall's rows from the foot up where the wall is the dark depth of a wood:
+/// its lowest row flatly lit and dark (`flat`: each row's light where its four corners have
+/// one, with the row's height in metres). Such a wall's rows were each lit flatly by their own
+/// stage's faces, a dark band under a bright one; they are lit as one instead, from the lowest
+/// row's light at the foot and a little lighter with each metre up, each row beginning as
+/// light as the one under it ends. The light at each row's foot and top; none for a wall
+/// that is lit otherwise, and from the first row up that is not flatly lit.
+fn stack_lights(flat: &[(Option<u8>, f64)]) -> Vec<Option<[u8; 2]>> {
+    let mut out = vec![None; flat.len()];
+    let Some(&(Some(foot), _)) = flat.first() else {
+        return out;
+    };
+    if foot >= DARK_WALL_BELOW {
+        return out;
+    }
+    let mut light = f64::from(foot);
+    for (row, &(own, height)) in flat.iter().enumerate() {
+        if own.is_none() {
+            break;
+        }
+        let top = (light + DARK_WALL_RISE * height).min(255.0);
+        out[row] = Some([light.round() as u8, top.round() as u8]);
+        light = top;
+    }
+    out
+}
+
+/// The light a style's faces have where all four corners have the same.
+fn flat_light(style: &Style) -> Option<u8> {
+    let lights = &style.template[0x14..0x18];
+    lights.iter().all(|&l| l == lights[0]).then_some(lights[0])
+}
+
+/// Lights the wall face `made` over `quad` (`quad[along]`: the two points at one end of it)
+/// with `lights` at its lower corners and at its upper ones, both sides of it where it is drawn
+/// from both.
+fn light_wall(image: &CourseImage, made: &mut [u8; FACE], quad: [[usize; 2]; 2], lights: [u8; 2]) {
+    let two_sided = made[0x28..0x2C].iter().any(|&b| b != 0);
+    for end in quad {
+        let upper = usize::from(image.points[end[1]][1] > image.points[end[0]][1]);
+        for k in 0..4 {
+            let point = dword(made, 4 + 4 * k) as usize;
+            let Some(at) = end.iter().position(|&p| p == point) else {
+                continue;
+            };
+            let light = lights[usize::from(at == upper)];
+            made[0x14 + k] = light;
+            if two_sided {
+                made[0x28 + k] = light;
+            }
+        }
+    }
+}
+
 /// What a generated road added to a course, where the chain's links need joining.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RoadMade {
@@ -2394,6 +2465,12 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
         }
     };
     let risen = terrain.risen(row_length);
+    // Every stretch where a wall stands part of its height in the ground: where it comes up at
+    // a join, and where the one stage's walls are handed over to the other's at the middle.
+    // The eye sees over the wall there, to the land behind it.
+    let low_walls: Vec<Sunk> = (risen.iter().cloned())
+        .chain(terrain.handed_over(row_length))
+        .collect();
     let mut centre_faces = Vec::with_capacity(rows + 1);
     let mut swaps = Vec::new();
     let mut fade_misses = Vec::new();
@@ -2430,8 +2507,11 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
             // The floor between a backdrop's foot and the foot before it.
             if matches!(band, Band::Gap | Band::Floor) {
                 if let Some((lo, hi)) = floor_between(&grid_sections[r], b, centre_band) {
-                    // Nothing is laid beyond a backdrop of the stage's dense layer: it is opaque.
+                    // Nothing is laid beyond a backdrop of the stage's dense layer: it is opaque
+                    // (but where the side's walls come up out of the ground, the backdrop with
+                    // them: the land behind shows over them there).
                     if dense_row.is_some()
+                        && !terrain.comes_up(r, grid_sections[r][outer].left > 0.0, &low_walls)
                         && is_beyond_backdrop(&grid_sections[r], (lo, hi), b, centre_band)
                         && [r, r + 1].into_iter().all(|row| {
                             back_height(&grid_sections[row], grid_sections[r][outer].left > 0.0)
@@ -2448,7 +2528,7 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                             is_beyond_backdrop(&grid_sections[r], (lo, hi), b, centre_band);
                         let middle = (r as f64 + 0.5) * row_length;
                         if terrain.hides(r, left, beyond)
-                            && !terrain.seen_over(r, left, &risen)
+                            && !terrain.seen_over(r, left, &low_walls)
                             && ![false, true]
                                 .into_iter()
                                 .any(|back| spec.fixes.dropped(total, middle, left, back))
@@ -3053,7 +3133,27 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                     f64::from(a[k] + b[k]) / 2.0
                 };
                 let wall_toward = (centre(0), centre(2));
-                face_toward(image, &style, quad, wall_toward)
+                let mut made = face_toward(image, &style, quad, wall_toward);
+                // The backdrop of a dense layer is lit as one wall from its foot up.
+                if band == Band::Back
+                    && grid_sections[r][outer].fence.is_none()
+                    && let Some(layer) = dense_row
+                {
+                    let rows: Vec<(Option<u8>, f64)> =
+                        std::iter::once((Some(layer.style.light), layer.height))
+                            .chain(
+                                layer
+                                    .crown
+                                    .iter()
+                                    .map(|(crown, tall)| (Some(crown.light), *tall)),
+                            )
+                            .collect();
+                    if let Some(Some(lights)) = stack_lights(&rows).get(grid_sections[r][outer].row)
+                    {
+                        light_wall(image, &mut made, quad, *lights);
+                    }
+                }
+                made
             } else {
                 let mut made = face(&style, ground, quad, lit);
                 if let Some((over, opacity, order)) = mix.as_ref().and_then(|m| m.over) {
@@ -3136,7 +3236,7 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
         .chain(&risen)
         .chain(&ended)
     {
-        lay_sunk_walls(
+        let staying = lay_sunk_walls(
             image,
             &terrain,
             spec,
@@ -3145,6 +3245,7 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
             &height_at,
             sunk,
         );
+        stage_walls.extend(staying);
     }
     // The joins file's runs of wall or fence, laid over what the rules made.
     for run in &spec.runs {
@@ -3350,6 +3451,9 @@ const SINK_MOST: f64 = 48.0;
 /// How far behind the other stage's wall a handed-over wall stands, in metres (closer than a
 /// second wall stands behind its first, `BACK_MEET`).
 const HAND_OVER_BEHIND: f64 = 0.3;
+/// How far across, in metres, a copied wall that would rise out of the ground at a join may
+/// stand from what the stage has standing there to begin on its end instead (`Terrain::risen`).
+const JOINED_MOST: f64 = 24.0;
 /// A copied wall rises out of the ground at a join where it is this many metres taller than
 /// the stage's own wall of its kind there: a lower step is not seen as one.
 const RISE_STEP: f64 = 1.0;
@@ -3382,6 +3486,10 @@ struct Sunk {
     /// stage's line has nothing to go on from there), and sink only beyond `from`. None: the
     /// walls sink on both sides of `from`.
     carried_from: Option<f64>,
+    /// Where the side's wall begins at the join on the end of what the stage has standing
+    /// there (`risen`): that thing's metres from the road and its foot's height over the
+    /// road's end. The wall's first row runs from there out to the wall's own place.
+    joined: Option<(f64, f64)>,
 }
 
 impl Sunk {
@@ -3430,6 +3538,7 @@ impl Terrain<'_> {
                     behind: HAND_OVER_BEHIND,
                     own: None,
                     carried_from: None,
+                    joined: None,
                 });
             }
         }
@@ -3531,6 +3640,41 @@ impl Terrain<'_> {
             } else {
                 risen.end.saturating_sub(long).max(risen.start)..risen.end
             };
+            // A wall that comes up out of the ground beside the end of a fence or a wall of
+            // the stage's lets a car through between the two. Where the stage has something
+            // standing beside its last row within `JOINED_MOST` of the side's wall, the wall
+            // begins on its end at its full height instead, and runs out to its own place
+            // over its first row: the stage's tall wall going on (the nearest of them), else
+            // a wood's corner at the end of the stage's fence.
+            let joined = (self.walls(nearest, left).first())
+                .filter(|_| deep[0] > 0.0 && kept <= 0.0)
+                .and_then(|stack| {
+                    // Each with its metres from the road, its height and its foot's.
+                    let standing: Vec<(f64, f64, f64)> = (end.strip.end_walls(left).iter())
+                        .zip(end.strip.end_wall_feet(left))
+                        .map(|(s, foot)| (s.distance, s.height(), *foot))
+                        .chain(
+                            stage_barrier(end, left)
+                                .filter(|b| b.short <= WALL_MEETS)
+                                .map(|b| (b.distance, b.height, b.foot)),
+                        )
+                        .filter(|(d, _, _)| (d - stack.distance).abs() <= JOINED_MOST)
+                        .collect();
+                    let nearest_of = |tall: bool| {
+                        (standing.iter())
+                            .filter(|(_, height, _)| (*height > FENCE_HEIGHT) == tall)
+                            .map(|(d, _, foot)| (*d, *foot))
+                            .min_by(|a, b| {
+                                (a.0 - stack.distance)
+                                    .abs()
+                                    .total_cmp(&(b.0 - stack.distance).abs())
+                            })
+                    };
+                    nearest_of(true).or_else(|| nearest_of(false))
+                });
+            if joined.is_some() {
+                deep[0] = 0.0;
+            }
             out.push(Sunk {
                 left,
                 first,
@@ -3542,6 +3686,7 @@ impl Terrain<'_> {
                 behind: 0.0,
                 own: None,
                 carried_from: None,
+                joined,
             });
         }
         out
@@ -3643,6 +3788,7 @@ impl Terrain<'_> {
                 behind: 0.0,
                 own: Some(own),
                 carried_from: Some(if first { 0.0 } else { self.total }),
+                joined: None,
             });
         }
         out
@@ -3693,7 +3839,9 @@ fn land_up(section: &[Station], left: f64) -> f64 {
 
 /// Lays the copied walls of `sunk`'s rows sunk into the ground: a wall's faces stay whole and
 /// upright, their tops and feet sloping down together (a picture is neither cut nor squeezed, a
-/// line of trees seems to stand on falling ground) until the top is under the land.
+/// line of trees seems to stand on falling ground) until the top is under the land. The feet
+/// of the faces that begin on the end of a stage's own (`Sunk::joined`) are returned: the two
+/// ends of each on the plan.
 fn lay_sunk_walls(
     image: &mut CourseImage,
     terrain: &Terrain,
@@ -3702,7 +3850,8 @@ fn lay_sunk_walls(
     row_length: f64,
     height_at: &dyn Fn(f64) -> f64,
     sunk: &Sunk,
-) {
+) -> Vec<[[f64; 2]; 2]> {
+    let mut staying = Vec::new();
     let left = sunk.left;
     let sign = if left { 1.0 } else { -1.0 };
     // The stations at the feet of the wall and of the one behind it, on this side.
@@ -3727,6 +3876,10 @@ fn lay_sunk_walls(
         if let Some(own) = &sunk.own {
             let across = sign * own.get(k)?.distance;
             return Some((across, land_up(&sections[line], across)));
+        }
+        // A wall that begins on the end of what the stage has standing at the join.
+        if let (0, Some((distance, foot))) = (k, sunk.joined.filter(|_| line == sunk.line)) {
+            return Some((sign * distance, foot));
         }
         if let Some(at) = feet(line)[k] {
             return Some((sections[line][at].left, sections[line][at].up));
@@ -3806,6 +3959,10 @@ fn lay_sunk_walls(
                 p[1] -= deep;
                 (p, lerp(over[0], over[1], share) - deep)
             };
+            let rows: Vec<(Option<u8>, f64)> = (stack.tiers.iter())
+                .map(|tier| (flat_light(&tier.style), tier.height))
+                .collect();
+            let lights = stack_lights(&rows);
             let mut lows = [0.0; 2];
             for (t, tier) in stack.tiers.iter().enumerate() {
                 let tops: [f64; 2] = std::array::from_fn(|e| lows[e] + ends[e].1.tiers[t].height);
@@ -3819,13 +3976,25 @@ fn lay_sunk_walls(
                             image.points.len() - 1
                         })
                     });
-                    let made = face_toward(image, &tier.style, quad, toward);
+                    let mut made = face_toward(image, &tier.style, quad, toward);
+                    if let Some(lights) = lights[t] {
+                        light_wall(image, &mut made, quad, lights);
+                    }
                     image.faces.push(made);
+                    // The row that begins on the end of the stage's own stands with a foot
+                    // on that stage's land: it stays there.
+                    if k == 0 && sunk.joined.is_some() && (r == sunk.line || r + 1 == sunk.line) {
+                        staying.push([quad[0][0], quad[1][0]].map(|point| {
+                            let p = image.points[point];
+                            [0, 2].map(|k| f64::from(p[k]) / f64::from(UNIT))
+                        }));
+                    }
                 }
                 lows = tops;
             }
         }
     }
+    staying
 }
 
 /// Lays one run of the joins file as faces one row long at most: a wall or fence standing on the
@@ -5766,6 +5935,26 @@ mod tests {
         assert_eq!((left.distance, left.short), (49.0, 0.0));
         // On the right it stands too far behind the barrier to be the same wall.
         assert_eq!(profile.meeting.sides[1].wall, Some(measured));
+    }
+
+    #[test]
+    fn a_dark_walls_rows_are_lit_as_one_from_the_foot_up() {
+        // A dense layer 10 m tall, flatly dark, with a bright crown of 4 m over it: the layer
+        // grows a little lighter upwards and the crown goes on from where it ends.
+        let lit = stack_lights(&[(Some(40), 10.0), (Some(255), 4.0)]);
+        assert_eq!(lit, [Some([40, 70]), Some([70, 82])]);
+        // A wall that is not dark at its foot, or lit corner by corner, keeps its light; a
+        // row lit corner by corner ends the rule.
+        assert_eq!(
+            stack_lights(&[(Some(155), 10.0), (Some(255), 4.0)]),
+            [None, None]
+        );
+        assert_eq!(
+            stack_lights(&[(None, 10.0), (Some(255), 4.0)]),
+            [None, None]
+        );
+        let lit = stack_lights(&[(Some(40), 10.0), (None, 4.0), (Some(255), 4.0)]);
+        assert_eq!(lit, [Some([40, 70]), None, None]);
     }
 
     #[test]

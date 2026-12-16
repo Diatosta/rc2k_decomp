@@ -161,8 +161,10 @@ fn feet(image: &CourseImage, mine: &impl Fn(usize) -> bool) -> Vec<Foot> {
 
 /// The least the cosine of the angle is between the ways two walls go on from a place they both
 /// end at, for the two to be one end: a wall and the one stood right behind it (a line of trees
-/// behind a fence, brought to the same place where they begin), not a wall and its next face.
-const ONE_END: f64 = 0.9;
+/// behind a fence, brought to the same place where they begin) or one that runs in to it from
+/// further out (a wood's corner at a join), not a wall and its next face, nor a wall that turns
+/// a square corner.
+const ONE_END: f64 = 0.25;
 
 /// The ways the walls go on from each place a wall's foot ends at.
 struct FreeEnds {

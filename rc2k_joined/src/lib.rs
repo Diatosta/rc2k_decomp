@@ -35,6 +35,7 @@ pub mod rally_map;
 pub mod road;
 pub mod road_map;
 pub mod sculpt_edit;
+pub mod set_down;
 pub mod stage_move;
 pub mod stage_names;
 
@@ -42,7 +43,7 @@ pub(crate) use rc2k_roadkit::RoadPoint;
 pub(crate) use rc2k_roadkit::maths;
 pub use rc2k_roadkit::{
     BuildError, barrier_line, bow_tie, camera, course, cut, foot, inspect, land, map_raster,
-    portable, profile, resample, roadside, shade, sides, stage_map, stitch, strip, twins,
+    portable, profile, resample, roadside, seam, shade, sides, stage_map, stitch, strip, twins,
     wall_ends,
 };
 
@@ -228,6 +229,14 @@ pub struct Report {
     /// The gaps between one wall's end and the next that a car could drive through, closed with
     /// the builder's wall laid across (`barrier_line::close`).
     pub wall_gaps: usize,
+    /// The upright faces laid between a stage's land at a joined line and the builder's land
+    /// there (`seam::close`), and the builder's points behind a line laid into the stage's land
+    /// (`seam::sink_behind`).
+    pub seam_skirts: usize,
+    pub seam_sunk: usize,
+    /// The stages' objects beyond the joined ends moved up or down onto the land that lies
+    /// under them now (`set_down::set_down`).
+    pub objects_set_down: usize,
     /// The land corners at the feet of tree walls darkened as the stages' are, and those left for
     /// want of any dark foot in the course to read the dark from (`shade::shade_feet`).
     pub foot_shade: shade::Shaded,
@@ -282,6 +291,18 @@ impl Report {
             out.push(format!(
                 "  {} gaps between a wall's end and the next closed with the wall laid across",
                 self.wall_gaps
+            ));
+        }
+        if self.seam_skirts > 0 || self.seam_sunk > 0 {
+            out.push(format!(
+                "  {} upright faces between the stages' land at their lines and the roads' land, {} points of the roads' land behind a line laid into the stage's",
+                self.seam_skirts, self.seam_sunk
+            ));
+        }
+        if self.objects_set_down > 0 {
+            out.push(format!(
+                "  {} objects of the stages' beyond their joined ends set down on the land there",
+                self.objects_set_down
             ));
         }
         if self.foot_shade.corners > 0 || self.foot_shade.unmeasured > 0 {
@@ -541,6 +562,9 @@ struct Cleared {
     standing_beyond: std::collections::HashSet<(u32, u32)>,
     /// The joined ends' lines: each route's end and its point a few checkpoints in.
     lines: Vec<(profile::RoutePoint, profile::RoutePoint)>,
+    /// The stages' objects beyond the joined ends that stood on their stage's land there
+    /// (`set_down::standing`).
+    stood: Vec<set_down::Stood>,
 }
 
 fn clear_for_roads(
@@ -558,6 +582,8 @@ fn clear_for_roads(
     let mut in_road: Vec<(usize, Vec<RoadPoint>)> = Vec::new();
     // The joined ends of the stages: the route's end and a point a few checkpoints in.
     let mut clips: Vec<(usize, profile::RoutePoint, profile::RoutePoint)> = Vec::new();
+    // The stages' objects beyond those ends, with their heights over the land they stand on.
+    let mut stood: Vec<set_down::Stood> = Vec::new();
     for i in 0..images.len() {
         let flagged: Vec<usize> = (0..chains[i].len())
             .filter(|&k| images[i].faces[chains[i][k]][0x26] == 2)
@@ -602,9 +628,11 @@ fn clear_for_roads(
             let (end, behind) = (&before[before.len() - 1], &before[before.len() - 9]);
             let to = cut::reach(&images[i - 1], &before, end, behind);
             cut::beyond(&images[i - 1], end, behind, to, &mut gone[i - 1]);
+            stood.extend(set_down::standing(&images[i - 1], end, behind, to));
             clips.push((i - 1, *end, *behind));
             let to = cut::reach(&images[i], &route, &route[0], &route[8]);
             cut::beyond(&images[i], &route[0], &route[8], to, &mut gone[i]);
+            stood.extend(set_down::standing(&images[i], &route[0], &route[8], to));
             clips.push((i, route[0], route[8]));
         }
         // What closes the route where a road joins: the fences and gates across it.
@@ -677,6 +705,7 @@ fn clear_for_roads(
             .iter()
             .map(|(_, end, inward)| (*end, *inward))
             .collect(),
+        stood,
     })
 }
 
@@ -1354,6 +1383,19 @@ pub fn build_course(
         })
     };
     over_stage::drop_slabs(&mut combined, &made, behind_line);
+    // The builder's land that runs on behind a line over the stage's own ends in it, and the
+    // upright slits between the stage's land at its line and the builder's are closed.
+    let made: Vec<bool> = (0..combined.faces.len())
+        .map(|n| combined.origin.get(n).copied().flatten().is_none())
+        .collect();
+    for (end, inward) in &cleared.lines {
+        // (The skirts laid at the lines before this one are the builder's too.)
+        let mine = |face: usize| made.get(face).copied().unwrap_or(true);
+        report.seam_sunk += seam::sink_behind(&mut combined, end, inward, mine);
+        report.seam_skirts += seam::close(&mut combined, end, inward, mine);
+    }
+    // The stages' objects beyond their lines stand on the land that lies there now.
+    report.objects_set_down = set_down::set_down(&mut combined, &cleared.stood);
     // The line of walls once more, now that the walls that had to go are gone and the cut
     // ones are brought down: what those left open is closed too.
     let made: Vec<bool> = (0..combined.faces.len())

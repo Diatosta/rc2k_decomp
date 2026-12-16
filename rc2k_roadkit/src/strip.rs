@@ -79,6 +79,10 @@ const STANDING: f64 = 0.4;
 /// The least a standing face rises and the least it runs along the route (a tree's picture stood
 /// before a wall is narrower), in metres.
 const STANDING_LEAST: (f64, f64) = (0.8, 6.0);
+/// The least a standing face runs along the route to be a wall's where it goes on from a wall's
+/// face (`WALL_TOUCH`), in metres, and how near an end of its foot lies to an end of that face's.
+const SHORT_WALL: f64 = 2.0;
+const WALL_TOUCH: f64 = 0.5;
 /// How far beside the route a row's walls are looked for, in metres.
 const WALL_REACH: f64 = 30.0;
 /// How far beside the route the walls beside the end's last row are looked for (`end_walls`):
@@ -193,7 +197,17 @@ struct Standing {
     distance: f64,
     lowest: f64,
     highest: f64,
+    /// Whether it is drawn from one side only and shows its back to the route.
+    back: bool,
     style: Style,
+}
+
+/// A standing face shorter than a wall's faces are: its row and whether it stands within
+/// `WALL_REACH`, what it is, and the places of its foot's two ends.
+struct Short {
+    key: (i64, bool),
+    stood: Standing,
+    ends: [(f64, f64); 2],
 }
 
 /// A face that lies beside a row, not driven on and not the land's (a hedge's top).
@@ -205,6 +219,26 @@ struct Lying {
     height: f64,
     style: Style,
 }
+
+/// Whether an upright face shows its back to the route: the face's corners, two above and two
+/// below them, as metres along the route, left of it and up. A face drawn from one side only
+/// that does (the back of a wood's wall, seen from the land behind) is not seen from the road.
+fn turned_away(along: [f64; 4], lefts: [f64; 4], heights: [f64; 4]) -> bool {
+    // The corners in order round the face, and the share of its normal that points left.
+    const ROUND: [usize; 4] = [0, 1, 3, 2];
+    let leftward: f64 = (0..4)
+        .map(|k| {
+            let (a, b) = (ROUND[k], ROUND[(k + 1) % 4]);
+            (heights[a] - heights[b]) * (along[a] + along[b])
+        })
+        .sum();
+    // As the game winds its faces, one is seen from the side this normal points away from.
+    leftward * lefts.iter().sum::<f64>() < 0.0
+}
+
+/// How nearly a face's foot and top are as high as another's for the two to be one wall's
+/// front and back, in metres.
+const BACK_TO_BACK: f64 = 0.5;
 
 /// The walls of one side among `standing`, the nearest the route first: the faces about as far
 /// from the route as the nearest are one wall, stacked from the lowest up (a face that stands in
@@ -220,6 +254,18 @@ fn stacks(standing: &[Standing], lying: &[Lying], left: bool) -> Vec<Stack> {
             .into_iter()
             .partition(|s| s.distance <= nearest + STACK_BAND);
         faces = rest;
+        // Of a wall's two faces back to back, the one seen from the road is the wall.
+        let fronts: Vec<(f64, f64)> = (here.iter())
+            .filter(|s| !s.back)
+            .map(|s| (s.lowest, s.highest))
+            .collect();
+        here.retain(|s| {
+            !s.back
+                || !fronts.iter().any(|&(lowest, highest)| {
+                    (lowest - s.lowest).abs() <= BACK_TO_BACK
+                        && (highest - s.highest).abs() <= BACK_TO_BACK
+                })
+        });
         here.sort_by(|a, b| a.lowest.total_cmp(&b.lowest));
         let mut tiers: Vec<Tier> = Vec::new();
         let mut top = f64::MIN;
@@ -460,6 +506,8 @@ pub struct Strip {
     /// The walls beside the row nearest the route's end, as that row has them, on the left and
     /// on the right (`end_walls`).
     at_end: [Vec<Stack>; 2],
+    /// How high over the route each of `at_end`'s walls has its foot, in metres.
+    end_feet: [Vec<f64>; 2],
     /// The ground of the row nearest the route's end, as that row has it (`end_style`).
     end_row: Vec<Cell>,
     /// Whether the pictures' surfaces tell the land from the road.
@@ -507,7 +555,7 @@ impl Strip {
                 .collect();
             return format!("no strip of its own ground ({})", faults.join("; "));
         }
-        let walls = |side: usize| match self.walls[side].first() {
+        let stacks = |stacks: Option<&Vec<Stack>>| match stacks {
             Some(first) if !first.is_empty() => {
                 let heights: Vec<String> = first
                     .iter()
@@ -520,8 +568,10 @@ impl Strip {
             }
             _ => "none".to_string(),
         };
+        let walls = |side: usize| stacks(self.walls[side].first());
+        let at_end = |side: usize| stacks(Some(&self.at_end[side]));
         format!(
-            "its own ground in {} rows from {:.0} m in{}; its walls there, left {}, right {}",
+            "its own ground in {} rows from {:.0} m in{}; its walls there, left {}, right {}; beside its last row, left {}, right {}",
             self.rows.len(),
             self.from_end,
             if self.seamless {
@@ -530,7 +580,9 @@ impl Strip {
                 ""
             },
             walls(0),
-            walls(1)
+            walls(1),
+            at_end(0),
+            at_end(1)
         )
     }
 
@@ -565,6 +617,12 @@ impl Strip {
     /// strip's own rows (taken from where the road is usual) may not have.
     pub fn end_walls(&self, left: bool) -> &[Stack] {
         &self.at_end[usize::from(!left)]
+    }
+
+    /// How high over the route's own height there each of `end_walls` has its foot, in metres:
+    /// a wall on a bank stands above the road.
+    pub fn end_wall_feet(&self, left: bool) -> &[f64] {
+        &self.end_feet[usize::from(!left)]
     }
 
     /// The style of the stage's ground between `across.0` and `across.1` metres left of the
@@ -646,6 +704,7 @@ impl Strip {
 
     /// The strip with `walls` as what stands beside the end's last row (`end_walls`).
     pub fn with_end_walls(mut self, walls: [Vec<Stack>; 2]) -> Self {
+        self.end_feet = [0, 1].map(|side| vec![0.0; walls[side].len()]);
         self.at_end = walls;
         self
     }
@@ -1104,6 +1163,8 @@ struct Judged {
     road: Option<(f64, f64)>,
     bend: f64,
     from_end: f64,
+    /// The route's height at the row's middle.
+    height: f64,
 }
 
 impl Judged {
@@ -1229,6 +1290,12 @@ impl Rows {
         // (Those beyond `WALL_REACH`, which only the end's last row keeps.)
         let mut standing_far: BTreeMap<i64, Vec<Standing>> = BTreeMap::new();
         let mut lying: BTreeMap<i64, Vec<Lying>> = BTreeMap::new();
+        // The standing faces as they are met: those as long as a wall's faces (with their row
+        // and whether they stand within `WALL_REACH`) and the places of their feet's ends, and
+        // the shorter ones with the ends of their own.
+        let mut stood_long: Vec<((i64, bool), Standing)> = Vec::new();
+        let mut wall_ends: Vec<(f64, f64)> = Vec::new();
+        let mut stood_short: Vec<Short> = Vec::new();
         for face in image.faces.iter().filter(|f| is_geometry(f)) {
             let corners: [[i32; 3]; 4] = std::array::from_fn(|k| image.corner(face, k));
             let places = corners.map(plan);
@@ -1263,7 +1330,7 @@ impl Rows {
                 && one_side
                 && steepness(&corners) < STANDING
                 && highest - lowest > STANDING_LEAST.0
-                && span >= STANDING_LEAST.1
+                && span >= SHORT_WALL
                 && let Some(pattern) = corner_pattern(along, heights)
             {
                 // The foot: the two lowest corners.
@@ -1273,29 +1340,30 @@ impl Rows {
                 let distance = (foot[0] + foot[1]) / 2.0;
                 if distance <= END_WALL_REACH && (foot[0] - foot[1]).abs() <= span * ALONG_ROAD {
                     let at = cum[i] + along_of(centre);
-                    let beside = if distance <= WALL_REACH {
-                        &mut standing
-                    } else {
-                        &mut standing_far
+                    let stood = Standing {
+                        left: lefts[0] > 0.0,
+                        distance,
+                        lowest,
+                        highest,
+                        back: face[0] & TWO_SIDED == 0 && turned_away(along, lefts, heights),
+                        style: Style {
+                            kind: face[0],
+                            texture: face[1],
+                            switches: switches(face),
+                            light: (face[0x14..0x18].iter().map(|&b| u32::from(b)).sum::<u32>() / 4)
+                                as u8,
+                            template: *face,
+                            pattern,
+                        },
                     };
-                    beside
-                        .entry((at / ROW).floor() as i64)
-                        .or_default()
-                        .push(Standing {
-                            left: lefts[0] > 0.0,
-                            distance,
-                            lowest,
-                            highest,
-                            style: Style {
-                                kind: face[0],
-                                texture: face[1],
-                                switches: switches(face),
-                                light: (face[0x14..0x18].iter().map(|&b| u32::from(b)).sum::<u32>()
-                                    / 4) as u8,
-                                template: *face,
-                                pattern,
-                            },
-                        });
+                    let key = ((at / ROW).floor() as i64, distance <= WALL_REACH);
+                    let ends = [places[by_height[0]], places[by_height[1]]];
+                    if span >= STANDING_LEAST.1 {
+                        wall_ends.extend(ends);
+                        stood_long.push((key, stood));
+                    } else {
+                        stood_short.push(Short { key, stood, ends });
+                    }
                 }
                 continue;
             }
@@ -1362,11 +1430,30 @@ impl Rows {
                     },
                 });
         }
-        // Each row judged, in the order driven.
-        let tangent = |along: f64| {
-            let i = cum.partition_point(|&c| c < along).min(all.len() - 1);
-            all[i].tangent
+        // A face shorter than a wall's is a wall's where it goes on from one: an end of its
+        // foot is an end of a wall face's foot (a wall's last face before a gap, one a join's
+        // line cut short); a tree's picture stood before a wall touches none.
+        let goes_on = |ends: &[(f64, f64); 2]| {
+            ends.iter().any(|e| {
+                wall_ends
+                    .iter()
+                    .any(|w| crate::maths::hypot(e.0 - w.0, e.1 - w.1) <= WALL_TOUCH)
+            })
         };
+        let joined = (stood_short.iter())
+            .filter(|short| goes_on(&short.ends))
+            .map(|short| (short.key, short.stood));
+        for ((row, near), stood) in stood_long.iter().copied().chain(joined) {
+            let beside = if near {
+                &mut standing
+            } else {
+                &mut standing_far
+            };
+            beside.entry(row).or_default().push(stood);
+        }
+        // Each row judged, in the order driven.
+        let point = |along: f64| &all[cum.partition_point(|&c| c < along).min(all.len() - 1)];
+        let tangent = |along: f64| point(along).tangent;
         let judged: Vec<(i64, Judged)> = rows
             .into_iter()
             .map(|(n, cells)| {
@@ -1380,6 +1467,7 @@ impl Rows {
                     road: road_reach(&cells),
                     bend: if cosine > 0.0 { sine.abs() } else { SHARP },
                     from_end: from_end(from).min(from_end(to)),
+                    height: point((from + to) / 2.0).height,
                     cells,
                 };
                 (n, judged)
@@ -1572,12 +1660,29 @@ impl Rows {
                     }
                 }
             }
-            let at_end = (judged.iter())
+            let (at_end, end_feet) = (judged.iter())
                 .min_by(|a, b| a.1.from_end.total_cmp(&b.1.from_end))
                 .map(|(_, j)| {
                     let all: Vec<Standing> =
                         (j.standing.iter().chain(&j.standing_far).copied()).collect();
-                    [true, false].map(|left| stacks(&all, &j.lying, left))
+                    let walls = [true, false].map(|left| stacks(&all, &j.lying, left));
+                    // Each wall's foot: the lowest of the side's faces that stand where it does.
+                    let feet = [true, false].map(|left| {
+                        (walls[usize::from(!left)].iter())
+                            .map(|stack| {
+                                (all.iter())
+                                    .filter(|s| {
+                                        s.left == left
+                                            && s.distance >= stack.distance
+                                            && s.distance <= stack.distance + STACK_BAND
+                                    })
+                                    .map(|s| s.lowest - j.height)
+                                    .fold(f64::MAX, f64::min)
+                            })
+                            .map(|foot| if foot == f64::MAX { 0.0 } else { foot })
+                            .collect::<Vec<f64>>()
+                    });
+                    (walls, feet)
                 })
                 .unwrap_or_default();
             let end_row = (judged.iter())
@@ -1588,6 +1693,7 @@ impl Rows {
                 rows,
                 walls,
                 at_end,
+                end_feet,
                 end_row,
                 land_tells,
                 held,
@@ -2100,6 +2206,7 @@ mod tests {
             distance,
             lowest,
             highest,
+            back: false,
             style: Style { texture, ..style },
         }
     }
@@ -2132,6 +2239,79 @@ mod tests {
             assert!(strip.walls(row, !walled).is_empty());
         }
         assert_eq!(strip.most_tiers(), 1);
+    }
+
+    /// The lined road with the wall's face beside the route's last row begun `begin` metres
+    /// into its 8 m and ended `end` metres into them (the faces before and after it run on).
+    fn measure_with_end_wall_face(begin: f64, end: f64) -> Strip {
+        let rows = 150;
+        let mut image = lined(rows);
+        // (The route's last checkpoint stands in the middle of the last faces: its last row
+        // lies beside the second half of the faces before them.)
+        let from = 8.0 * (rows - 2) as f64;
+        for n in 0..image.faces.len() {
+            let face = image.faces[n];
+            if !is_geometry(&face) || face[1] != 7 {
+                continue;
+            }
+            let ids: Vec<usize> = (0..4).map(|k| dword(&face, 4 + 4 * k) as usize).collect();
+            let xs: Vec<f64> = (ids.iter())
+                .map(|&id| f64::from(image.points[id][0]) / f64::from(UNIT))
+                .collect();
+            let low = xs.iter().copied().fold(f64::MAX, f64::min);
+            if (low - from).abs() > 1e-6 {
+                continue;
+            }
+            for (id, x) in ids.into_iter().zip(xs) {
+                let to = if x < from + 4.0 { begin } else { end };
+                image.points[id][0] = ((from + to) * f64::from(UNIT)) as i32;
+            }
+        }
+        measure(&image, &image.chain().unwrap(), End::Finish, &surfaces())
+    }
+
+    #[test]
+    fn a_face_wound_to_be_seen_from_the_land_behind_is_turned_away_on_either_side() {
+        // Two corners above, two below them, the picture running the way driven on the left.
+        let (along, heights) = ([0.0, 8.0, 0.0, 8.0], [10.0, 10.0, 0.0, 0.0]);
+        assert!(!turned_away(along, [14.0; 4], heights));
+        assert!(turned_away(along, [-14.0; 4], heights));
+        // The same face wound the other way.
+        let back = [8.0, 0.0, 8.0, 0.0];
+        assert!(turned_away(back, [14.0; 4], heights));
+        assert!(!turned_away(back, [-14.0; 4], heights));
+    }
+
+    #[test]
+    fn a_short_face_that_goes_on_from_a_wall_is_the_walls_and_one_that_stands_alone_is_not() {
+        let walled = !measure_lined().walls(0, true).is_empty();
+        // The wall's face beside the last row 4 m long, the wall's next face on from it: the
+        // wall stands beside the last row.
+        let joined = measure_with_end_wall_face(4.0, 8.0);
+        assert_eq!(joined.end_walls(walled).len(), 1);
+        assert!((joined.end_walls(walled)[0].distance - 8.0).abs() < 1e-6);
+        // The same face a metre and a half off the wall's next: a thing of its own, too
+        // short to be a wall.
+        let alone = measure_with_end_wall_face(2.5, 6.5);
+        assert!(alone.end_walls(walled).is_empty());
+        // As long as a wall's faces are, it is one wherever it stands.
+        let long = measure_with_end_wall_face(1.0, 7.0);
+        assert_eq!(long.end_walls(walled).len(), 1);
+    }
+
+    #[test]
+    fn of_a_walls_two_faces_back_to_back_the_one_seen_from_the_road_is_the_wall() {
+        let back = Standing {
+            back: true,
+            ..standing(6.0, 0.0, 10.0, 20)
+        };
+        let walls = stacks(&[back, standing(6.1, 0.1, 10.0, 21)], &[], true);
+        assert_eq!(walls.len(), 1);
+        assert_eq!(walls[0].tiers.len(), 1);
+        assert_eq!(walls[0].tiers[0].style.texture, 21);
+        // With no front to it the back is what stands there (the far side of a cutting).
+        let walls = stacks(&[back, standing(6.1, 10.0, 14.0, 21)], &[], true);
+        assert_eq!(walls[0].tiers[0].style.texture, 20);
     }
 
     #[test]

@@ -95,6 +95,20 @@ impl Land {
         }
         best
     }
+
+    /// The land's height at the place that is nearest the height `near`, or none where there is
+    /// no land.
+    pub fn nearest(&self, x: f64, z: f64, near: f64) -> Option<f64> {
+        let mut best: Option<f64> = None;
+        for tri in self.squares.get(&(square_of(x), square_of(z)))? {
+            if let Some(y) = height_in(tri, x, z)
+                && best.is_none_or(|b| (y - near).abs() < (b - near).abs())
+            {
+                best = Some(y);
+            }
+        }
+        best
+    }
 }
 
 fn min(v: [f64; 3]) -> f64 {
