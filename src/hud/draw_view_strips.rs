@@ -1,4 +1,4 @@
-//! Unless `hold_car_revs`, for each player's view block (the second's when `split` is not 0)
+//! For each player's view block (the second's when `split` is not 0)
 //! whose `view_covered` is 0 and `notice_shown` is set: while its flash is on (`notice_time_b` at
 //! most 0, or `notice_time` modulo `notice_time_b` below half of `notice_time_b`),
 //! `hud::draw_view_strip` for view `split` (the second's
@@ -29,22 +29,17 @@ pub fn draw_view_strips(overlay: &Overlay) -> Result<(), Refused> {
     if shown_layout(&race.shared) > 2 {
         return Ok(());
     }
-    {
-        if !race.shared.replay_file().hold_car_revs {
-            if flashing(&race.shared, race.shared.view().view_blocks[0])? {
-                scratch.polygon.scalars.borrow_mut().polygon_textures[0] = TEXTURES[0];
-                draw_view_strip(overlay, shown_layout(&race.shared))?;
-            }
-            if shown_layout(&race.shared) != 0
-                && flashing(&race.shared, race.shared.view().view_blocks[1])?
-            {
-                scratch.polygon.scalars.borrow_mut().polygon_textures[0] = TEXTURES[1];
-                draw_view_strip(
-                    overlay,
-                    shown_layout(&race.shared).wrapping_add(SECOND_VIEW),
-                )?;
-            }
-        }
-        overlay_tail(overlay)
+    if flashing(&race.shared, race.shared.view().view_blocks[0])? {
+        scratch.polygon.scalars.borrow_mut().polygon_textures[0] = TEXTURES[0];
+        draw_view_strip(overlay, shown_layout(&race.shared))?;
     }
+    if shown_layout(&race.shared) != 0 && flashing(&race.shared, race.shared.view().view_blocks[1])?
+    {
+        scratch.polygon.scalars.borrow_mut().polygon_textures[0] = TEXTURES[1];
+        draw_view_strip(
+            overlay,
+            shown_layout(&race.shared).wrapping_add(SECOND_VIEW),
+        )?;
+    }
+    overlay_tail(overlay)
 }
