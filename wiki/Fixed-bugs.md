@@ -15,6 +15,16 @@ Each entry says:
 
 ---
 
+## A replay watched later showed the wrong rev counter dial
+
+**What it is:** which dial picture the HUD's rev counter wears (the one reading to 8 or the one reading to 9) goes by the car's kind, and the race sets it when it starts, from the race's first two cars. The replay viewer read the replay's cars from its header but never set the dial from them, so it kept whatever the last race (or nothing, after a restart) had left.
+
+**In game:** a replay watched straight after its stage showed its own car's dial (the race had just set it); watched after a restart of the game, or after another race, or from the replay menu, it showed the wrong one, for example a dial reading to 9 with other markings for a car whose own dial reads to 8.
+
+**Seen:** in play (a Peugeot 206 replay), and the cause found by reading the code.
+
+**Fix:** the viewer sets the rev counter's dial from the replay's own cars when it opens one, as a race of the same cars would. Nothing of the simulation or of the replay files is touched. Code: `race::race_shell::set_replay_needle_signs`, called by the replay viewer's stage loading.
+
 ## Network race: the computer drivers' cars drifted apart once the host had finished
 
 **What it is:** in a network race with computer drivers ("bots"), every machine drives its own copies of the bots, and the host's messages (their place and motion, every 32 steps) keep the copies together. The host's messages stopped when its own car finished, while the others still raced. This is a bug of the Rust version's own bot feature, not of the original.

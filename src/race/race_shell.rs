@@ -137,6 +137,24 @@ fn settle_state(view: &mut u32) {
     }
 }
 
+/// Sets the two players' needle signs (`Panel::start_values`: the rev counter's dial, which
+/// goes by the car's kind) for cars of kinds `first` and `second`.
+fn set_needle_signs(race: &Race, first: u32, second: u32) {
+    let values = [
+        start_value(&race.physics, first),
+        start_value(&race.physics, second),
+    ];
+    race.frame.panel.borrow_mut().start_values = values;
+}
+
+/// A replay's needle signs: the rev counter's dial of the replay's own cars (its header's kinds,
+/// read first), as a race of the same cars has it. A replay watched later has no race before it
+/// to leave them.
+pub fn set_replay_needle_signs(race: &Race) {
+    let kinds = race.shared.vars().race_car_kinds;
+    set_needle_signs(race, kinds[0], kinds[1]);
+}
+
 /// Sets `start_values` to the start values of the first car's kind (the chosen car's, `player`,
 /// with `session` 1) and of `RaceVars.race_car_kinds[1]`; then with `session` 1: `split` 0 and,
 /// unless the chosen car's kind is flagged, its block's camera view 2 or 3 made 4; else `split` 0
@@ -148,8 +166,6 @@ pub fn set_start_states(
     net_race: &rc2k_core::net::net_race::NetRaceSlot,
 ) -> Result<(), Refused> {
     let shared = &race.shared;
-    let frame = &race.frame;
-    let physics = &race.physics;
     // Logic in `rc2k_core::race::cars::{start_record, start_state_value, held_split,
     // settled_state}`.
     {
@@ -189,10 +205,7 @@ pub fn set_start_states(
         } else {
             shared.vars().race_car_kinds[0]
         };
-        let v = start_value(physics, first_kind);
-        frame.panel.borrow_mut().start_values[0] = v;
-        let v = start_value(physics, shared.vars().race_car_kinds[1]);
-        frame.panel.borrow_mut().start_values[1] = v;
+        set_needle_signs(race, first_kind, shared.vars().race_car_kinds[1]);
         if one {
             shared.vars_mut().split = 0u32;
             let kind = shared.race_car(chosen as usize)?.car_kind;

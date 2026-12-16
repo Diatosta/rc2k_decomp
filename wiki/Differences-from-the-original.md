@@ -13,6 +13,7 @@ the switches of the command line are on [Running and options](Running-and-option
 
 ## Highlights
 
+- **A replay shows the car's messages, such as the wear warnings**: the notices the car raises while it is driven (a worn tyre, a hot or damaged part and the rest) show on their banner at the same moments in a replay as they did in the race, when the message bar is on in the viewer's HUD pieces (the player's own settings, or the last race's). Nothing in the replay files changes ([Replays](#replays)).
 - **The stage editor can lay a stage's junctions as patches**: tick *Patch junctions* on the main road and every place where roads meet is laid as one piece with one height for every corner and the roads' pictures running on through it, forks of 5 degrees included (a stage made so is saved in the extended course format; the stages of the game and the old builder are unchanged; see [Editor changes](Editor-changes)).
 - **A mod's pages are easier to read and keep their place**: a mod's page sits on a clean backdrop with its rows set in from the edge, the page selector says the screen's name or "Page 2 of 3", a page you back out of is found again with the same screen and the highlight on the same row, a gauge is drawn as the service area's condition bar, and the "more" button is gone (the page selector turns the screens) ([Interface programs](Program-interface#the-page-screen)).
 - **Other players' cars move smoothly in network races**: a remote car is carried forward by how old its last message is (the link's delay from the round trip, and any lateness beyond the steady rhythm of the messages) along its velocity and turn, and the rest of the difference is taken out by a critically damped spring instead of the old fixed glide; in a synthetic test with a 130 ms round trip the car's mean distance from where it really is falls from 2.4 m to 0.2 m on a straight, and the surges after a late message (a 60 ms jitter made the old car lurch 60 times in 18 s) are gone ([Network play](#network-play)).
@@ -428,6 +429,7 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
 
 ## Replays
 
+- **The car's messages are shown in a replay.** The original drew none while a replay played. The replay's physics runs as the race's did, so the damage and wear warnings (and the other notices a car raises) come at the same moments, and the banner shows them when the viewer's HUD pieces include the message bar (the player's own settings, or those the last race took in). Damage a car already carried into the stage raises its warnings at the stage's start, in the replay as in the race. Replays are unchanged and still compatible both ways.
 - **A replay has no length limit.** The own format held 90 minutes (5400 blocks); the index of a longer
   replay is made as long as the race, with a trailer that says so (a replay of 90 minutes or less is
   written as it always was). The tables the viewer edits with (places, cameras, undo, clipboard) grow
