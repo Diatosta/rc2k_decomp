@@ -544,7 +544,10 @@ first row: the stage's tall wall where there is one (the nearest), else the low 
 foot (`Strip::end_wall_feet`, a barrier's `foot`: a wall on a bank stands above the road), and the face stays
 though its end stands on the stage's land. A gap left between a stage's fence that ends at the line and the wall
 is closed by `barrier_line` with the lower of the two ends' walls, the stage's included: the fence goes on to the
-wood as the fence it is, not as a slab of the wood across the land.
+wood as the fence it is, not as a slab of the wood across the land. Two walls that end at one place are one end
+(`wall_ends`, `ONE_END`) also where one runs in to it from further out, up to about 75 degrees off the other's
+line (a wood's corner at a join): the end is then free to be laid on the stage's wall's end beside it, where a
+slit of sky was left between the two.
 
 The **land behind an opaque wall** is laid wherever a wall stands part of its height in the ground, with three
 rows about it: where one comes up at a join and all along the stretch where the one stage's walls are handed
