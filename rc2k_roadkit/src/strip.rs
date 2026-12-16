@@ -197,6 +197,8 @@ struct Standing {
     distance: f64,
     lowest: f64,
     highest: f64,
+    /// Whether it is drawn from one side only and shows its back to the route.
+    back: bool,
     style: Style,
 }
 
@@ -218,6 +220,26 @@ struct Lying {
     style: Style,
 }
 
+/// Whether an upright face shows its back to the route: the face's corners, two above and two
+/// below them, as metres along the route, left of it and up. A face drawn from one side only
+/// that does (the back of a wood's wall, seen from the land behind) is not seen from the road.
+fn turned_away(along: [f64; 4], lefts: [f64; 4], heights: [f64; 4]) -> bool {
+    // The corners in order round the face, and the share of its normal that points left.
+    const ROUND: [usize; 4] = [0, 1, 3, 2];
+    let leftward: f64 = (0..4)
+        .map(|k| {
+            let (a, b) = (ROUND[k], ROUND[(k + 1) % 4]);
+            (heights[a] - heights[b]) * (along[a] + along[b])
+        })
+        .sum();
+    // As the game winds its faces, one is seen from the side this normal points away from.
+    leftward * lefts.iter().sum::<f64>() < 0.0
+}
+
+/// How nearly a face's foot and top are as high as another's for the two to be one wall's
+/// front and back, in metres.
+const BACK_TO_BACK: f64 = 0.5;
+
 /// The walls of one side among `standing`, the nearest the route first: the faces about as far
 /// from the route as the nearest are one wall, stacked from the lowest up (a face that stands in
 /// another's height is not of the stack: one wall drawn twice), then the next behind it. A face
@@ -232,6 +254,18 @@ fn stacks(standing: &[Standing], lying: &[Lying], left: bool) -> Vec<Stack> {
             .into_iter()
             .partition(|s| s.distance <= nearest + STACK_BAND);
         faces = rest;
+        // Of a wall's two faces back to back, the one seen from the road is the wall.
+        let fronts: Vec<(f64, f64)> = (here.iter())
+            .filter(|s| !s.back)
+            .map(|s| (s.lowest, s.highest))
+            .collect();
+        here.retain(|s| {
+            !s.back
+                || !fronts.iter().any(|&(lowest, highest)| {
+                    (lowest - s.lowest).abs() <= BACK_TO_BACK
+                        && (highest - s.highest).abs() <= BACK_TO_BACK
+                })
+        });
         here.sort_by(|a, b| a.lowest.total_cmp(&b.lowest));
         let mut tiers: Vec<Tier> = Vec::new();
         let mut top = f64::MIN;
@@ -1311,6 +1345,7 @@ impl Rows {
                         distance,
                         lowest,
                         highest,
+                        back: face[0] & TWO_SIDED == 0 && turned_away(along, lefts, heights),
                         style: Style {
                             kind: face[0],
                             texture: face[1],
@@ -2171,6 +2206,7 @@ mod tests {
             distance,
             lowest,
             highest,
+            back: false,
             style: Style { texture, ..style },
         }
     }
@@ -2235,6 +2271,18 @@ mod tests {
     }
 
     #[test]
+    fn a_face_wound_to_be_seen_from_the_land_behind_is_turned_away_on_either_side() {
+        // Two corners above, two below them, the picture running the way driven on the left.
+        let (along, heights) = ([0.0, 8.0, 0.0, 8.0], [10.0, 10.0, 0.0, 0.0]);
+        assert!(!turned_away(along, [14.0; 4], heights));
+        assert!(turned_away(along, [-14.0; 4], heights));
+        // The same face wound the other way.
+        let back = [8.0, 0.0, 8.0, 0.0];
+        assert!(turned_away(back, [14.0; 4], heights));
+        assert!(!turned_away(back, [-14.0; 4], heights));
+    }
+
+    #[test]
     fn a_short_face_that_goes_on_from_a_wall_is_the_walls_and_one_that_stands_alone_is_not() {
         let walled = !measure_lined().walls(0, true).is_empty();
         // The wall's face beside the last row 4 m long, the wall's next face on from it: the
@@ -2249,6 +2297,21 @@ mod tests {
         // As long as a wall's faces are, it is one wherever it stands.
         let long = measure_with_end_wall_face(1.0, 7.0);
         assert_eq!(long.end_walls(walled).len(), 1);
+    }
+
+    #[test]
+    fn of_a_walls_two_faces_back_to_back_the_one_seen_from_the_road_is_the_wall() {
+        let back = Standing {
+            back: true,
+            ..standing(6.0, 0.0, 10.0, 20)
+        };
+        let walls = stacks(&[back, standing(6.1, 0.1, 10.0, 21)], &[], true);
+        assert_eq!(walls.len(), 1);
+        assert_eq!(walls[0].tiers.len(), 1);
+        assert_eq!(walls[0].tiers[0].style.texture, 21);
+        // With no front to it the back is what stands there (the far side of a cutting).
+        let walls = stacks(&[back, standing(6.1, 10.0, 14.0, 21)], &[], true);
+        assert_eq!(walls[0].tiers[0].style.texture, 20);
     }
 
     #[test]

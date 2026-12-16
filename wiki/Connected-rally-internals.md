@@ -547,7 +547,9 @@ is closed by `barrier_line` with the lower of the two ends' walls, the stage's i
 wood as the fence it is, not as a slab of the wood across the land. Two walls that end at one place are one end
 (`wall_ends`, `ONE_END`) also where one runs in to it from further out, up to about 75 degrees off the other's
 line (a wood's corner at a join): the end is then free to be laid on the stage's wall's end beside it, where a
-slit of sky was left between the two.
+slit of sky was left between the two. Where a stage's wall has two faces back to back (a wood's wall with a
+plain face behind it, drawn from one side and seen only from the land behind), the face seen from the road is
+the wall the builder measures (`strip`, `BACK_TO_BACK`); the other stands for a wall only where it stands alone.
 
 The **land behind an opaque wall** is laid wherever a wall stands part of its height in the ground, with three
 rows about it: where one comes up at a join and all along the stretch where the one stage's walls are handed
