@@ -63,6 +63,7 @@
   [render](Module-render), [saves](Module-saves), [scene](Module-scene),
   [screens](Module-screens), [service](Module-service), [sound](Module-sound),
   [strings](Module-strings), [system](Module-system), [text](Module-text)
+- [Mods, programs and the stage editor](Module-mods)
 - [The small modules](Module-small-modules)
 - [rc2k_core and rc2k_derive](Module-rc2k-core)
 

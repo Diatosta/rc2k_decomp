@@ -3,7 +3,7 @@
 *Category: [Getting started](Getting-started)*
 
 The program, `rc2k`, is only the game's engine. The pictures, stages, cars, sounds and films
-come from your own copy of *Rally Championship 2000*. This page says how the two are put
+come from your own copy of *Rally Championship 2000*. The steps below put the two
 together.
 
 ## What you need
@@ -145,8 +145,7 @@ works. The menu entries are not moved with it: they keep pointing at the old pla
 The Deck's build (`rc2k-deck.zip`, or `./build.sh deck`) is a Linux program made to run on
 SteamOS 3: built against an older C library than the `linux` build and for the Deck's
 processor. It holds `rc2k` and `rally.sh`, a small script that starts `rc2k` from the folder
-the script is in. It has been run on a Steam Deck in gaming mode; the steps below are the
-Linux ones, which is what the build is.
+the script is in. The steps are the Linux ones.
 
 1. Switch to desktop mode (the Steam button, Power, Switch to Desktop).
 2. Get the CD's files and the zip onto the Deck, and unzip `rc2k` and `rally.sh` into the
@@ -162,8 +161,8 @@ Linux ones, which is what the build is.
 An installed folder copied from a PC works as well: put `rc2k` and `rally.sh` into it and
 add `rally.sh` to Steam the same way.
 
-Not covered: the Deck's controls have not been set up or checked by the project (the game
-reads the Deck's pad through SDL like any other, see [Controllers](Controllers)), and network
+The Deck's controls are untested (the game reads the Deck's pad through SDL like any other, see
+[Controllers](Controllers)). Network
 play through Steam needs Valve's library beside the program, which the released zip does not
 carry: take `libsteam_api.so` from the link on [Network play](Network-play) (no sign-in needed).
 
@@ -249,6 +248,4 @@ The saved games live in the browser's storage, which a browser may clear. The li
 import the saves and settings" on the start page (`saves.html`) saves them as a zip and takes
 one back ([Platforms](Platforms)).
 
-There is no network play in the web build. Once the repository's GitHub Pages are switched on
-the same page will be served from there, with no download and no `serve.py`; that is not done
-yet.
+There is no network play in the web build.

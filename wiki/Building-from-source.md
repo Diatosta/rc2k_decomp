@@ -271,7 +271,7 @@ on `localhost` / `127.0.0.1` (the page `serve.py` serves) or in a browser where 
   virtual joystick: a pad with the browser's standard layout becomes a virtual gamepad (menus,
   button pictures and the game's controller code treat it as any gamepad), another a joystick of
   its raw axes and buttons. As the browsers' rule is, a pad shows at its first button press.
-  Rumble is not carried over yet.
+  Rumble is not carried over.
 - **Sound.** SDL's Web Audio output (a `ScriptProcessorNode` at the audio context's rate) takes
   the game's mix; the context starts suspended where autoplay is blocked, the game goes on
   with silence, and the first key or click resumes it.
@@ -287,8 +287,8 @@ on `localhost` / `127.0.0.1` (the page `serve.py` serves) or in a browser where 
   shape; a resolution picked in full screen resizes the canvases at once (the canvases are the window).
 - **File names.** The browser's storage keeps the names as the zip had them (the CD's upper
   case) while the game asks in lower case, so a file is found by listing its folder; the listing
-  of each folder is kept (`files::folder_names`) instead of being read for every file, which
-  took a menu's start from about 10 seconds to under 3.
+  of each folder is kept (`files::folder_names`) instead of being read for every file (a menu's
+  start takes under 3 seconds that way, about 10 otherwise).
 - **Trials.** On `localhost`, `127.0.0.1` or with that console switch (`localStorage.rc2kDev = "1"`), `?env=NAME=VALUE` in the page's address sets an environment variable of the program
   (`?env=RC2K_LOAD_TIMES=1` with a `--features remote` build logs the load steps).
 
@@ -352,7 +352,7 @@ the interface versions of that SDK (see `rc2k_platform/src/ffi/steam.rs`), so sh
 
 ### The older script: `deploy_standalone.sh`
 
-`deploy_standalone.sh` is kept as a short wrapper, so that older commands still work:
+`deploy_standalone.sh` is a short wrapper that takes the older commands:
 
 | Older command | Runs |
 | --- | --- |
@@ -365,7 +365,7 @@ the interface versions of that SDK (see `rc2k_platform/src/ffi/steam.rs`), so sh
 It also keeps the older `deploy.local` lines working. Where the file has no `DEPLOY_` line for
 the target, the wrapper takes the game's folder from `STANDALONE_DIR` (or, without it, the
 folder above `GAME_DIR`) and copies the 32-bit Windows program into it, the 64-bit one into
-its `x64` folder and the Linux one into its `linux` folder, as it always did.
+its `x64` folder and the Linux one into its `linux` folder.
 
 ### Profile-guided builds
 

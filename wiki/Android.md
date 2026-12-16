@@ -5,7 +5,7 @@
 A build for Android phones and tablets (64-bit ARM, and x86-64 for the emulator). It runs on a
 phone: the menus and races by touch or a pad, vibration, screenshots into an album, replays,
 being sent to the background and back (on a 120 Hz phone the menus run at 120 frames a second).
-Not yet run: Android 9 and older. The [iOS](iOS) build shares its touch controls.
+Untested on Android 9 and older. The [iOS](iOS) build shares its touch controls.
 
 ## What it is
 
@@ -13,7 +13,7 @@ An app (`org.rc2k.rally`) made of SDL's activity and the program as a shared lib
 (`libmain.so`). The game, the rasteriser and the GPU renderer are the same as on the other
 systems; the GPU one runs on Vulkan, with the software rasteriser as the fallback. The window
 covers the whole screen (no system bars) in landscape, and the game's picture keeps its shape in
-it. The package has no pictures of the game: its icon is our own placeholder.
+it. The package has no pictures of the game: its icon is a placeholder.
 
 ## Installing
 
@@ -84,7 +84,7 @@ game.zip                      game.zip
 copies it into the app's `mods` folder and lists it (off) at once; "remove a mod" deletes one ([Mods](Mods#adding-and-removing-a-mod-from-the-page)).
 Folders cannot be picked, so a mod is a zip.
 
-**From a computer, with `adb`.** This is the way the project's automated tests use. It needs a package
+**From a computer, with `adb`.** It needs a package
 made debuggable, which the released one is not (so that no other app with `adb` rights can read
 its storage): build one with `tools/android/build.sh arm64 --debuggable` ([Building](#building)),
 install it, and with the device on `adb`:
@@ -146,7 +146,7 @@ tools/android/build.sh x86_64 arm64      # dist/android/rc2k-x86_64.apk, rc2k-ar
 ```
 
 It builds SDL3 (the same source the Rust build uses) with the NDK's CMake toolchain, the program
-with cargo for each ABI, SDL's Java glue and our activity with `javac` and `d8`, and packages and
+with cargo for each ABI, SDL's Java glue and the app's activity with `javac` and `d8`, and packages and
 signs the `.apk` with the SDK's `aapt2`, `zipalign` and `apksigner` (a debug key; no Gradle). A
 build is not debuggable unless asked for with `--debuggable` (for `push_game.sh`).
 
@@ -189,7 +189,7 @@ race: frames a second, the screen's size, the 3D's share, the renderer, the disp
 and where a frame's time goes ([Log files](Log-files)). The advanced page's last row, "share
 log", sends the log through Android's share sheet. The renderer row offers the GPU (Vulkan) and
 the software rasteriser; the OpenGL backend of the desktop needs a window of its own and a phone
-has one, so it is not offered. A GL ES backend on the game's own window is not built yet.
+has one, so it is not offered.
 
 ### When the phone's GPU is refused
 

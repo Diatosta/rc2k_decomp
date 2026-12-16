@@ -3,7 +3,7 @@
 *Category: [Data formats](Data-formats)*
 
 The game has three films: two company logos shown at start-up and the intro. They are in
-standard formats. This page says which, and what a replacement must be.
+standard formats.
 
 ## The files
 

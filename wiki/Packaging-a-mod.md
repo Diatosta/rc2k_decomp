@@ -116,6 +116,3 @@ beside the zip, or in a `README.md` at the mod's root (the game does not look at
 - the version of the game it needs, and the mods it depends on;
 - its settings and what each does;
 - how to install it: "options, mods, add a mod".
-
-Code: `rc2k_core/src/mods/install.rs` and `src/mods/install.rs` (adding and replacing a mod),
-`rc2k_core/src/mods/zip.rs` (the archive), `rc2k_core/src/mods/manifest.rs` (versions).

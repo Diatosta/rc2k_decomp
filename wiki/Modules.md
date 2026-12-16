@@ -65,6 +65,7 @@ For how the modules work together, start at [How the game runs](How-the-game-run
 | [`clock`](Module-clock) | The game's millisecond clock, sleeping, the packed local time. |
 | [`system`](Module-system) | The main loop, the command line, clocks, facts about the machine. |
 | [`memory`](Module-memory) | The typed cells and containers the game's data lives in (the crate `rc2k_base`). |
+| [`mods`, `programs`, `editor`](Module-mods) | Mods, their sandboxed programs and the stage editor: the folders, and the code behind each modding page. |
 | [Small modules](Module-small-modules) | `errors` and `math` (in `rc2k_base`), `fatal`, `logfile`, `records`, `settings`, `threading`, `language`, `save_code`, `game_data`, `owners.rs`, `standalone.rs`, `platform_link.rs`, `remote/`, `first_run.rs`, `single_copy.rs`, `error_dialog`, `video`, `lib.rs`, `bin/`, `test_support`. |
 
 ## The other crates

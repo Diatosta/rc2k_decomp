@@ -2,10 +2,10 @@
 
 *Category: [Game flow](Game-flow)*
 
-This page describes the car model as the code has it: what one physics step does, where the
+The car model as the code has it: what one physics step does, where the
 forces come from, how the surface changes the grip, how the engine and gearbox work, what
-damage and wear do, and how the set-up values and the tuning switches reach the model. It names
-the files to read; it does not reproduce the game's tables of figures.
+damage and wear do, and how the set-up values and the tuning switches reach the model. The
+files to read are named; the game's tables of figures are not reproduced.
 
 The code is `src/physics/`, with the pure arithmetic in `rc2k_core/src/physics/`. One file
 holds one part of the model, and its top comment lists what it reads and writes.

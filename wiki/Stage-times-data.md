@@ -18,8 +18,7 @@ The times that the game does use come from elsewhere:
   built into the program (a time for each of four car classes per stage), not from a file.
 - The best times a player sets are kept in `var/hst.dat`: see [Best times](Best-times).
 
-So changing these files changes nothing in the game. The rest of this page describes their
-shape, for the curious. File names are matched without regard to case.
+So changing these files changes nothing in the game. File names are matched without regard to case.
 
 ## TIMES.TXT
 

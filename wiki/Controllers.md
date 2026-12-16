@@ -131,7 +131,7 @@ In the game's options, each player has a controller page, an axes list with a pa
   switch, shifter switch and button pictures of [Profiles](#profiles)); "Undo changes" then brings
   back what the page was entered with.
 
-The texts of the axes pages and of the new rows are not in the language file: the game reads
+The texts of the axes pages and of the rows this program adds are not in the language file: the game reads
 them from a file of its own for each language, `assets/locale/<language>.rc2k.toml`, built into
 the program, with English for a language that has none ([Language files](Language-files#the-games-own-texts-rc2ktoml)).
 
@@ -182,18 +182,6 @@ old texts; the keyboard always has its own).
   button actions of the race ends the gauge, so the first one the profile binds, gear up first,
   is shown); with the keyboard, numbers or the switch off the prompt is the original's text.
 
-The pictures are blended over the screen as white shapes with soft edges (in the menus and
-over a race's frame), scaled down from the atlas's 128 px cells to the size drawn
-with an area filter (each pixel the mean of the cell pixels it covers, weighted by how much of
-each it covers) so the circles stay smooth. Where the GPU's own picture shows through a pixel the
-canvas has not written, the pixel is written white with the picture's alpha in its top byte
-(0 and 255 mean opaque, as for every other pixel) and the renderers' overlay blends it with what
-is under it, so the menus' pictures have the same soft edges without a plate. The pictures that
-go over a race's frame are still drawn on a dark plate (the hints, the question), as a race's
-frame is not the canvas's to blend with. In the menus a picture's outline is centred on the
-capitals of the text beside it (`button_hints::draw_beside_text`). `tools/glyphs/pack.py` makes the atlases in `assets/glyphs/` from the pack's Double
-size; each is a grey PNG of 128 x 128 cells (the alpha) with an index of names and rects.
-
 ### The H shifter
 
 The controller page's "H shifter" switch (on or off, as the original's "ACT LABS RS Shifter"
@@ -204,15 +192,14 @@ button or a hat direction; the page asks for it for five seconds). In a race the
 those, in that order, whose input is held is the gear asked for; taking the lever out of a gate
 asks for neutral. With no gate held the gear up and gear down bindings work as without the
 shifter, so a wheel's paddles or sequential lever can be used beside it. A
-profile with no gear bound at all reads the shifter the way the switch did before the gears
-could be bound, so an old set-up still works: buttons 6, 7, 1 and 2 are gears 1 .. 4, the hat
+profile with no gear bound at all reads the shifter by a fixed layout: buttons 6, 7, 1 and 2 are gears 1 .. 4, the hat
 up, left and down gears 5 .. 7, and the hat right reverse. With the switch off the rows are
 hidden and the hat and buttons mean what they are bound to.
 
 The switch belongs to the controller, not to the player: it is kept in the player's profile for
 that controller (`shifter`, see [Options files](Options-files)), so a pad used on its own does not
-inherit the wheel's switch. With no controller chosen the row is not shown. The player's old
-"controller mode" value is kept in the saved file as it was but no longer read.
+inherit the wheel's switch. With no controller chosen the row is not shown. The original's
+"controller mode" value is kept in the saved file but not read.
 
 Learning a button, a hat direction or an axis (the page asks for the control for five seconds)
 takes what moves from where the controller rests when the learning starts, so a pedal that rests
@@ -235,8 +222,7 @@ made the first time a player uses a controller:
 - a wheel (SDL's type says so): the first axis steers; the pedals are learnt;
 - any other joystick: the first axis steers, the second accelerates up and brakes down, the
   buttons as above.
-- a controller known by name (`rc2k_core/src/input/known_devices.rs`, the one table of
-  per-controller defaults) starts with its own bindings instead. Known now: the **FANATEC Wheel**
+- a controller known by name starts with its own bindings instead. Known: the **FANATEC Wheel**
   (a Fanatec base with a PlayStation rim): the wheel over 270 degrees of its 900, the throttle and
   brake pedals (both resting high), the paddles for gear up and down, circle the handbrake,
   triangle the camera, options the pause, share the lights, the H shifter on, and in the menus
@@ -245,8 +231,8 @@ made the first time a player uses a controller:
 Steering, accelerating and braking can be bound to an **axis**: the whole of a centred axis
 (steering), a pedal (from the end it rests at), or one side of a centred axis. Every control can
 be bound to a **button** or a hat direction instead; a button gives all of the control at once.
-The controller's old axis modes, the two dead zones of the controller page and the DirectInput
-properties no longer have an effect on a controller; each axis has its own settings in the
+The original's axis modes, the two dead zones of its controller page and the DirectInput
+properties have no effect on a controller; each axis has its own settings in the
 profile instead:
 
 | Setting | Meaning |

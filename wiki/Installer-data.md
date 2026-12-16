@@ -3,7 +3,7 @@
 *Category: [Data formats](Data-formats)*
 
 The installer is part of the game's program and draws its own screens. It needs three small
-files for that, and it has a built-in list of what to copy. This page describes both. The
+files for that, and it has a built-in list of what to copy. The
 files the installer **writes** (the install record) are on
 [Install records](Install-records); how to use the installer is on
 [Installing the game](Installing-the-game).

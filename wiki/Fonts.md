@@ -4,9 +4,7 @@
 
 The game's text is drawn with bitmap fonts. Most fonts are not stored ready-made: at start-up
 the game loads a picture with all the letters on it (a **sheet**), cuts the letters out, and
-builds a **glyph table** in memory. Two small files hold glyph tables ready-made. This page
-covers the sheets, how they are cut, the glyph table's layout, and how text bytes pick
-glyphs.
+builds a **glyph table** in memory. Two small files hold glyph tables ready-made.
 
 Numbers are little-endian.
 

@@ -176,7 +176,3 @@ A mod the [stage editor](Stage-editor) makes gets a manifest with the id typed i
 text as its name, the version `0.1.0`, the editor as its author and a line of description. Before giving
 the mod away, change `name`, `author` and `description`, set the `version`, and add `game`. The `id` stays:
 it is the folder's name and what the mod's content is called by.
-
-Code: `rc2k_core/src/mods/manifest.rs` (the keys and their checks), `rc2k_core/src/mods/setting_def.rs`
-(settings and variants), `rc2k_core/src/mods/id.rs` (ids), `rc2k_core/src/mods/depends.rs` (the needs and
-the order), `rc2k_core/src/stage_edit/mod_folder.rs` (the editor's manifest).

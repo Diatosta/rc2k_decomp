@@ -2,9 +2,9 @@
 
 *Category: [Building and running](Building-and-running)*
 
-How the code is laid out and the rules it follows. The code began as a function-by-function
-port of a 1999 program, and its shape still shows that in places; the conventions below are
-what new and reworked code is held to.
+How the code is laid out and the rules it follows. The code is a function-by-function port of
+a 1999 program, and its shape shows that in places; the conventions below are what new and
+reworked code is held to.
 
 ## Layout
 

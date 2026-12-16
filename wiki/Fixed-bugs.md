@@ -92,7 +92,7 @@ Each entry says:
   stage's long straights) can lie right under the car with all its corners farther off than that.
 - **In game**: part of the car's shadow was missing: a lighter patch with straight edges (a triangle of the face)
   cut out of the dark shadow, changing as the car moved so that the shadow seemed to flicker.
-- **Seen**: yes, on a road of the Isle of Man stage (the owner's screenshot), in the original too.
+- **Seen**: yes, on a road of the Isle of Man stage, in the original too.
 - **Fix**: a face takes the shadow when its corners' box meets the square of 16 m about the car
   (`rc2k_core::race::shadow::face_reaches`); only drawing changes, replays are the same.
 
@@ -283,7 +283,7 @@ writing of `var\ral.cfg`. *Fixed*: 2026-11-26.
   held: a jump into nowhere.
 - **In game**: with heavy particle use (driving through mud), the game ends with a
   "Guru Meditation" access violation at a small address (seen: IP 0x0000D852).
-- **Seen**: yes, with the original game (the reason the owner's copy had the particles
+- **Seen**: yes, with the original game (the reason a player's copy had the particles
   cut out) and with the converted game on 2026-10-23.
 - **Fix**: the Rust version ends the bursts when the ring is full, keeping the caller's
   registers, as the intended exit does (`src/effects/emit_wheel_grit_bursts.rs`; the module was
@@ -304,7 +304,7 @@ writing of `var\ral.cfg`. *Fixed*: 2026-11-26.
   one view.
 - **In game**: after a split-screen race, the replay shows the black divider across the
   middle (with the two players' HUD) until the HUD is hidden.
-- **Seen**: yes, by the owner in the converted game (2026-10-23); the Rust code was the
+- **Seen**: yes, in this program (2026-10-23); the Rust code was the
   original's, read from the disassembly.
 - **Fix**: the HUD takes its layout as 0 while one view is drawn
   (`hud::overlay_pass::shown_layout`), for the HUD, the view strips and their tail.
@@ -324,7 +324,7 @@ writing of `var\ral.cfg`. *Fixed*: 2026-11-26.
   stage, press Escape on the review menu, and Escape again on the "leave?" question to
   say no. The review menu takes the leftover flag as a new Escape, and the championship
   ends back at the main menu.
-- **Seen**: yes, by the owner in the converted game (2026-10-24). The behaviour is
+- **Seen**: yes, in this program (2026-10-24). The behaviour is
   read from the original's code: the converted screens do what it does.
 - **Fix**: the Escape flags are cleared whenever a screen leaves, as the original does
   once any of the four screens has been seen (`menu::screen_loop::clear_escape`).
@@ -346,7 +346,7 @@ block's +0xB0.
 - **In game**: quit a race (Escape, then yes), then choose View Intro on the main menu,
   or leave the main menu idle until the films start: the intro plays again and again,
   never the credits' race, until a key.
-- **Seen**: yes, by the owner in the converted game (2026-10-24, twice); the cause read
+- **Seen**: yes, in this program (2026-10-24, twice); the cause read
   from the original's code (the converted functions do what it does).
 - **Fix**: the film loop clears the players' "out" fields before the demonstration, as
   the original's other way into it does.
@@ -368,14 +368,14 @@ block's +0xB0.
   the 22050 Hz effects played at 44100 Hz, often pitch-shifted, gain false high tones.
 - **In game**: with Dolby chosen in the advanced audio options, races have no music, and
   the effects are clearly quieter than in the other modes, with a harsh edge.
-- **Seen**: yes, by the owner without the DLL (2026-10-13: no music); the level difference
+- **Seen**: yes, without the DLL (2026-10-13: no music); the level difference
   heard in the converted game (2026-10-26) and read from the code.
 - **Fix**: the standalone's sound output (`platform::sound`) plays the primary buffer and
   the secondary buffers together, so the music is heard in the Dolby mode; the secondary
   buffers play at a quarter (`SECONDARY_GAIN`, -12 dB), the level of the game's own mixer,
   so every mode sounds alike and the music keeps the same balance with the effects. The
   game's mixer blends each frame with the next by the position's fraction, as DirectSound
-  resamples (`rc2k_core::audio::mixer`). The harsh edge heard by the owner in the
+  resamples (`rc2k_core::audio::mixer`). The harsh edge heard in the
   original game too (2026-10-26), and gone with the blending.
 
 ---
@@ -518,27 +518,27 @@ straight into that player's car, with no checks, so a gear of 8 read past the ge
 game stopped instead), and values that are not numbers kept the car searching for a clear place on
 every step, dropping the frame rate to almost nothing. A race message holding values no car could
 have is now ignored, with one line in the log. That includes a car's checkpoint past the last a
-course can have (found later in a code review): the map of the other cars read it past the
+course can have: the map of the other cars read it past the
 checkpoint tables, which stopped the game of every other player. (A check of the car's place as a decimal number, added after, refused every place west or
 south of the stage's origin: see "Network race messages with a car's place below zero were refused".)
 
 ## A modified player can send the lobby a car that does not exist
 
-Found in a code review. A player's data names its car and nationality as one byte each, and the
+A player's data names its car and nationality as one byte each, and the
 lobby drew the car's and the flag's picture straight from them: a car or flag past the tables ended
 the game of every other player. Such a byte now becomes the first car or flag, with one line in the
 log.
 
 ## Any player could pass for the host
 
-Found in a code review. The host's own messages (its calls to wait for everyone, its order for a
+The host's own messages (its calls to wait for everyone, its order for a
 chat line, its race messages for the computer drivers) were taken from any player whose data said it
 was the host, which a modified game can say as it likes. They are now taken only from the
 session's real host.
 
 ## A chat line or a loading figure could show under the wrong player
 
-Found in a code review. A chat line waited for the lobby kept its author's place in the list, and a
+A chat line waited for the lobby kept its author's place in the list, and a
 loading figure was kept by place, so when a player left in between they showed against the next
 player. Both are now kept by the player's identity, and a line whose author has left is dropped.
 The list of players is also made aside and put in place at once, so a message that arrives while
@@ -909,7 +909,7 @@ has the same fixed addresses, but its network mode could not be run here to see 
 
 - **What**: choosing a key to redefine marks its place; a new key clears the mark, but Escape ended the redefining without clearing it.
 - **In game**: after pressing Escape instead of a key, the chosen key's slot kept blinking, on every player's page, until some key was stored somewhere.
-- **Seen or read**: seen by the owner, with and without the hook, 2026-10-14.
+- **Seen or read**: seen, 2026-10-14.
 - **Fix**: Escape clears the mark too (`src/menu/redefine_keys.rs`).
 
 ---
@@ -957,7 +957,7 @@ has the same fixed addresses, but its network mode could not be run here to see 
 
 - **What**: the name typed is put into the slot list before the file is written, and nothing took it out again when the write failed (for example because the `savedata` folders did not exist, which the original never made).
 - **In game**: the list showed a saved game or set-up that was not there.
-- **Seen or read**: seen by the owner, 2026-10-10.
+- **Seen or read**: seen, 2026-10-10.
 - **Fix**: the standalone makes the `savedata` folders at start (it already did), and a slot whose file was not written gets the name from before and a line in `rc2k.log`.
 
 ---
@@ -1316,7 +1316,7 @@ has the same fixed addresses, but its network mode could not be run here to see 
 
 - **What**: the markers of the other players on the stage bar took the car each view shows, which in a network race is the own car, so they were drawn under the own marker.
 - **In game**: only the own arrow showed on the progress bar.
-- **Seen or read**: seen by the owner in a race with a friend; read in `race::frame_draw::panel`.
+- **Seen or read**: seen in a race with a friend; read in `race::frame_draw::panel`.
 - **Fix**: marker `n` is car `n`'s distance in a network race.
 
 
@@ -1326,7 +1326,7 @@ has the same fixed addresses, but its network mode could not be run here to see 
 
 - **What**: a lamp's light on the view is ((0x200000 - its distance) x its strength) >> 17, held to 0 .. 255. The product was kept in 32 bits, so for a lamp far off (about 2.5 km, in the draw distance) with a strength of 13 or more it wrapped to a large positive number and the lamp lit the whole view white. A lamp's strength falls over a few steps, so the flash lasted one to three frames each time such a lamp came into the view.
 - **In game**: on Tholt-Y-Will the stage flashed between its normal dark shade and a lighter one for a frame or two, at irregular times; a paused frame always showed the lighter one.
-- **Seen or read**: seen by the owner in a network race and in the replay's video export; measured in the frames (the lamp's light of 0xFFFFFF with a distance of 0xA047301 and a strength of 13), and read in the lamp light of the lit places.
+- **Seen or read**: seen in a network race and in the replay's video export; measured in the frames (the lamp's light of 0xFFFFFF with a distance of 0xA047301 and a strength of 13), and read in the lamp light of the lit places.
 - **Fix**: the product is no longer cut to 32 bits, so a far lamp gives no light (`rc2k_core::race::lights::lamp_grey`).
 
 ## One computer driver's stuck check sent every other bot reversing in a network race
@@ -1334,6 +1334,6 @@ has the same fixed addresses, but its network mode could not be run here to see 
 *Fixed*: 2026-12-15.
 
 - **What**: every computer driver shares the first entry of the driver's per-car arrays (the game's own slip): the steps since its last stuck check, the place that check saw, and the count of reversing steps. The check falls on whichever car the shared step count lands on. While six cars are driven the check lands on a different car each time and finds none stuck; once some bots have finished (standing at the line) or rolled over (not driven), a driven count that divides 200 (four, five, two, one) lands it on the same car each time, a car standing at the finish, which is "stuck": the shared reverse count was set, and every bot still racing went into reverse gear and brake for a quarter of the time, into walls and off the road.
-- **In game**: in a network race with bots, once the host or some bots had finished or rolled, the bots still racing drove backwards into walls or stood still (seen by the owner on two stages).
-- **Seen or read**: seen by the owner in a race with a friend; read in `drive::drive_computer_car` and measured in the client's replay (the bots' last checkpoints and tilts), the cause worked out from the code.
+- **In game**: in a network race with bots, once the host or some bots had finished or rolled, the bots still racing drove backwards into walls or stood still (seen on two stages).
+- **Seen or read**: seen in a race with a friend; read in `drive::drive_computer_car` and measured in the client's replay (the bots' last checkpoints and tilts), the cause worked out from the code.
 - **Fix**: in a network race each bot's stuck check and reversing are kept in its own slot (`rc2k_core::drive::computer_driver::recovery_turn`, tested: with a slot each a car that drives on is never sent reversing). Single-player and replays are unchanged: a network replay records the bots' states and does not drive them.

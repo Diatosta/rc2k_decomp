@@ -3,7 +3,7 @@
 *Category: [Game flow](Game-flow)*
 
 "The front end" is everything the player sees outside a race: the main menu, the options, the
-car and stage choices, the results and standings, the service area. This page explains how a
+car and stage choices, the results and standings, the service area. Below: how a
 menu screen works, how the screens are strung together into events, and how the launch
 switches reach a race without showing a menu.
 

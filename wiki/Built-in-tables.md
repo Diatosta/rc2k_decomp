@@ -4,10 +4,10 @@
 
 Not all of the game's data is in files. A good deal of it was compiled into the original
 program: the menus, the list of stages, the cars' figures, the names of the sound files. A
-reimplementation needs that data too, so it is now part of the Rust source.
+reimplementation needs that data too, so it is part of the Rust source.
 
-This page is a map of where each table lives. It does not reproduce any of them. If you want
-to change something that no file on disk controls, this is where to look.
+Where each table lives is listed below; the tables themselves are not reproduced. To change
+something that no file on disk controls, look here.
 
 The licence note in the repository's README applies to these tables: they are the original
 game's data, kept in the source because the program cannot run without them, and are not

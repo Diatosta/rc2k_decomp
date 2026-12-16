@@ -3,8 +3,8 @@
 *Category: [Data formats](Data-formats)*
 
 The menus' backgrounds and information pages are PNG files. The game reads them with a small
-PNG decoder of its own, which handles only the kind of PNG its files are. This page says
-exactly what that is, so that a replacement picture is accepted.
+PNG decoder of its own, which handles only the kind of PNG its files are, so a
+replacement picture must be of that kind.
 
 PNG's own numbers are big-endian (most significant byte first), unlike the game's other
 files.

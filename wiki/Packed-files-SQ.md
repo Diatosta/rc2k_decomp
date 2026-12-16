@@ -7,10 +7,10 @@ extension and the first two letters of their marker, and nothing else:
 
 | Marker | Files | What it is |
 | --- | --- | --- |
-| `SQSL` | `files/levels/LEVELnn/CDAT00C.SQ` | A packed file: a general container for data made of 32-bit numbers. This page. |
+| `SQSL` | `files/levels/LEVELnn/CDAT00C.SQ` | A packed file: a general container for data made of 32-bit numbers. Described below. |
 | `SQSM` | `files/maps/MAPnn.SQ` | The in-race map. Not packed at all: see [Map files](Map-files). |
 
-This page describes the `SQSL` packing. What is inside a packed course file is on
+What is inside a packed course file is on
 [Course files](Course-files).
 
 All numbers are little-endian. A "dword" is a 32-bit number. File names are matched without

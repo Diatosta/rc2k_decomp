@@ -32,7 +32,7 @@ A small flat folder, one function per file. Several files keep services the 1999
 asked Windows for (`read_windows_version`, the processor's test); here they
 answer from the standard library or with fixed values. What only served 1999's machines (the
 error mode, the process's priority, the drive's serial, the search for a running copy, for 3D
-cards and for a PC-98 keyboard) is gone.
+cards and for a PC-98 keyboard) is not in the program.
 
 ## Calls and callers
 

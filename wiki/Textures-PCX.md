@@ -3,9 +3,7 @@
 *Category: [Data formats](Data-formats)*
 
 Most of the game's pictures are PCX files: every texture, the sprites and font sheets, the
-masks, some full-screen pictures, and the installer's and lobby's backgrounds. This page says which
-kinds of PCX the game reads, how it turns them into pixels, and what a file must look like to
-be accepted.
+masks, some full-screen pictures, and the installer's and lobby's backgrounds.
 
 A texture can be replaced by a picture of any size with the original's name (a PNG beside it, or a bigger PCX in a mod): [Replacement textures](Replacement-textures).
 

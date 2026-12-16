@@ -222,7 +222,3 @@ a rally that names one it does not have refuses the mod with the reason. Neither
 
 An interface program can ask for its mod's settings (the `Settings` topic of `query`) and can set one
 when the player picks a menu entry (`SetOwnSetting`): [Interface programs](Program-interface).
-
-Code: `rc2k_core/src/mods/setting_def.rs` (the declarations and the variants),
-`rc2k_core/src/mods/setting_values.rs` (the file of values), `rc2k_core/src/mods/settings.rs` (the values in
-force), `rc2k_core/src/mods/assess.rs` (which settings change play).

@@ -37,8 +37,7 @@ The first word that is not a switch names the program's log file. Without one th
 it prints into the terminal the program was started from; started without one, it shows the
 list in a message box. A switch starting with `--` that the program does not know ends it at
 once with a message naming the switch, before anything loads: a mistyped switch is not passed
-over silently. The list comes from one table, `rc2k_core/src/cli.rs`; a switch added to the
-program goes there too.
+over silently.
 
 ### Starting straight into a race
 
@@ -104,8 +103,7 @@ game itself runs in. Names are compared without regard to capitals, spaces or pu
 stage choices; the rest is the player's, as in the menus.
 
 - Single rally and time trial: `--stage` is needed. Two players (`--players 2`) share a split
-  screen; the single rally takes `--players 3` and `4` too (for now the screen shows players 1
-  and 2 only).
+  screen; the single rally takes `--players 3` and `4` too (all the players on one screen).
 - Time trial: the service area is not shown. The car is left as the player's record has it,
   plus the tune the switches below give (the same for both players). No repairs are made.
   The set-up values are put in as the service area's choices end up: brake balance and steering
@@ -208,7 +206,7 @@ name.
 
 ### Rendering a replay to a video
 
-Video rendering is a desktop feature for now: the replay viewer offers it (and `--render-replay`
+Video rendering is a desktop feature: the replay viewer offers it (and `--render-replay`
 works) on Windows, Linux and macOS only, not on phones or the web build.
 The render dialog, its progress panel and the notices are laid out for a 600-line screen and
 enlarged on a taller one, so they take the same share of a 1080-line, 1440-line or phone screen.
@@ -264,11 +262,11 @@ from the card, copy, waiting for the encoder, sound, simulation and drawing). Wi
 after the video (`run_frames/frame_000001.png`, ...) and the log says so (the viewer's render dialog asks first:
 see [Differences from the original](Differences-from-the-original)); they are filtered (Sub) and deflated
 at level 2 on the processors less one threads, each frame keeping its number, which is about 200 frames a second at 1920 x 1080
-on 16 threads (a single thread at the former level took 170 ms a frame) and 1.3 MB a frame instead of 1.7; `ffmpeg -framerate 60
+on 16 threads and 1.3 MB a frame; `ffmpeg -framerate 60
 -i run_frames/frame_%06d.png run.mp4` makes the video from them; the sound is
 `run_frames/audio.wav` (16-bit stereo, 44100 Hz).
 `--renderer` chooses the renderer as always: the software renderer needs no graphics card, and
-the GPU renderers (`gpu`, `gl`) render at any size too (1920x1080 tried).
+the GPU renderers (`gpu`, `gl`) render at any size too.
 The program uses SDL's offscreen video driver unless `SDL_VIDEODRIVER` is set.
 
 **The sound.** It is what the game's mixer makes, taken in step with the frames, so it matches the
@@ -298,7 +296,7 @@ The choices but the part are kept in `var/rc2k.toml` (`[display.video]`: `size`,
 | Switch | Effect |
 | --- | --- |
 | `--renderer <gpu \| gl \| software>` | What draws the 3D. `gpu` (the default): the GPU API first, then OpenGL 3.3, then the software rasteriser, each if the one before does not start. `gl`: OpenGL (desktop only), the rasteriser if it does not start. `software`: the rasteriser only, which needs no GPU and uses several processor cores. On the handheld `gles` is another name for `gpu`. Any other value stops the program before anything loads, with the names that are valid. The switch wins over the environment variable `RC2K_RENDERER`, and that over the renderer the advanced page keeps in `var/rc2k.toml`. The graphics card the GPU renderer uses is chosen on the graphics page (video card row; where the system lists several cards, its software devices such as llvmpipe left out). A renderer chosen on the advanced page while the game runs is swapped in at once (desktop) and then outranks all of these until the program ends. The log's `render:` lines say which renderer started. |
-| `--mod-hud` | With `--render-replay`: the video shows the HUD pieces of the mods in force (without it the video has none, as it always had). |
+| `--mod-hud` | With `--render-replay`: the video shows the HUD pieces of the mods in force (without it the video has none). |
 | `--mod-dev` | For mod authors: watch the program files (`.wasm`) of the interface programs of the mods in folders (looked at about once a second); one that changes is loaded again at its next call, in the menus or in a race, and the mod's store is kept. A mod in a zip is not watched, and neither is any other file. A build that fails shows its own notice. See [Testing a mod](Testing-a-mod#6-for-program-authors). |
 | `--pointer <mouse \| touch>` | How the pages are laid out for this run: for a mouse and the keys, or for a finger (taller buttons with more room between them, hints that name the slides instead of the keys). Without it the options file's `pointer` is used, and without that the build's own: `touch` on the phones and tablets, `mouse` elsewhere. On a desktop build `touch` only shows the touch layout (the taps themselves are taken by touch builds only); the mouse and the keys still work. Any other value stops the program before anything loads. |
 | `--allow-another` | Start although another copy of the program already runs in this folder. Without it the second copy stops at once with a message that names this switch. |

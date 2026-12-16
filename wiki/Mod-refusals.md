@@ -469,8 +469,3 @@ count first.
 
 A replay or a saved game made with mods, and a network game, can refuse for mod reasons too: a mod that changes play is
 not installed, or has other files. Those messages are in [Mods in play](Mods-in-play).
-
-Code: `rc2k_core/src/mods/` (`manifest.rs`, `setting_def.rs`, `assess.rs`, `overlay.rs`, `looks.rs`, `zip.rs`,
-`stage.rs`, `sections.rs`, `rally.rs`, `added.rs`, `depends.rs`, `switch.rs`, `install.rs`, `id.rs`, `record.rs`),
-`rc2k_core/src/race/car_def.rs`, `rc2k_core/src/stage_edit/` (`edits.rs`, `merge.rs`, `check.rs`), `src/mods/`
-(`scan.rs`, `install.rs`, `mod.rs`), `src/programs/` (`interpreter.rs`, `interface.rs`, `runtime.rs`)

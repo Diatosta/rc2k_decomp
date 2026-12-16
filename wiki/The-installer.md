@@ -5,8 +5,8 @@
 The 1999 game was installed by its own program: `RAL.EXE` on the CD showed the installer's
 pages instead of the game. This project keeps that. `rc2k`, started among the CD's files with
 no installation present, becomes the installer; started in an installed folder, it is the
-game. This page follows an installation and a removal through the code, and lists what was
-deliberately changed.
+game. Below: an installation and a removal, step by step through the code, and what differs
+on purpose from the original.
 
 For the player's instructions, see [Installing the game](Installing-the-game). For the files
 involved, see [Install records](Install-records) and [Installer data](Installer-data).

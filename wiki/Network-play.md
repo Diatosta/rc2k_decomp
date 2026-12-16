@@ -3,7 +3,7 @@
 *Category: [Getting started](Getting-started)*
 
 Several machines can race each other over a local network or the internet. The game's
-network screens are the 1999 game's; what carries the messages underneath is new.
+network screens are the 1999 game's; what carries the messages underneath is this program's own.
 
 ## What differs from the 1999 game
 
@@ -142,7 +142,7 @@ in its chat. The player is told and leaves the lobby as if the host had gone, an
 show it. The stage bar along the top shows every car as a marker, each in its own colour, the
 own car's in white. Afterwards the results come up and the lobby returns for the next stage. A player who finishes goes back to the lobby while the others are still racing; there the table shows, in place of the stage time of each player still racing, how far through the stage that player is, as a percentage that rises while the lobby is shown (nothing is shown until the first figure arrives). A finished player's own time replaces it.
 
-**The replay.** A network race is recorded as a single race is, every car included, in this project's own
+**The replay.** A network race is recorded as a single race is, every car included, in this program's own
 replay format ([Replay files](Replay-files), "The own format"): the car of the machine that recorded by its inputs and
 its state at the start of each second, and every other car (the other players' and the computer's, up to eight cars
 in all) by its motion at each step, **as this machine showed it**, so a remote car's position corrections are in
@@ -180,9 +180,9 @@ in a file of its own.
   to **Disable Steam Input**, then start the game again. The program's log (`rc2k.log`) lists the
   controllers after "net: steam: started" and says which device the menus read.
 - The menu flickers between the network menu and Join or Configure: a confirm (Enter, the pad's
-  A or START) held down repeats like a held key and opened the screen again each time it ended.
-  The network screens now wait, for up to a second, until the confirm that opened them is let
-  go, and a message needs a new press. If it still happens, send `rc2k.log`: it says when a
+  A or START) held down repeats like a held key. The network screens wait, for up to a second,
+  until the confirm that opened them is let go, and a message needs a new press, so this should
+  not happen; if it does, send `rc2k.log`: it says when a
   network screen opens and ends and when a pad button is held and repeating.
 - No session listed: check the firewall and the port on the host; over the internet, give the
   host's address rather than leaving it empty (a broadcast does not leave the local network).

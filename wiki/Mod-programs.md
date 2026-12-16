@@ -322,7 +322,3 @@ rc2k_program::program!(init, call);
 This is `tools/programs/flat_report`, which the game's tests build and run. It answers a report and no
 course, so a race on it is refused; a real builder answers the course's records
 ([Course builders](Program-course-builders)).
-
-Code: `rc2k_program/` (the crate a program uses: types, limits, the `guest` side),
-`rc2k_core/src/programs/` (the limits and every check of what a program returns), `src/programs/` (the
-interpreter, the worker thread, the calls).

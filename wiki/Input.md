@@ -2,8 +2,8 @@
 
 *Category: [Game flow](Game-flow)*
 
-This page follows a key press or a turn of a wheel from the operating system to the car, and
-force feedback back the other way. It covers the keyboard, controllers through SDL, the
+How a key press or a turn of a wheel gets from the operating system to the car, and
+force feedback back the other way: the keyboard, controllers through SDL, the
 menus' keys, the players' bindings, and the handheld's controls. For the player's view of the
 same things (what is supported, how to bind), see [Controllers](Controllers).
 
@@ -99,6 +99,18 @@ number-to-picture orders; `src/gfx/button_pictures.rs` draws them, `button_hints
 lines of the on-screen keyboard and the race's leave question) are described in
 [Controllers](Controllers#button-pictures). A gamepad's family comes from SDL's type and USB ids
 (`platform::ffi::sdl_input::pad_family`, kept in `DeviceInfo.icon_family`).
+
+The pictures are blended over the screen as white shapes with soft edges (in the menus and
+over a race's frame), scaled down from the atlas's 128 px cells to the size drawn
+with an area filter (each pixel the mean of the cell pixels it covers, weighted by how much of
+each it covers) so the circles stay smooth. Where the GPU's own picture shows through a pixel the
+canvas has not written, the pixel is written white with the picture's alpha in its top byte
+(0 and 255 mean opaque, as for every other pixel) and the renderers' overlay blends it with what
+is under it, so the menus' pictures have the same soft edges without a plate. The pictures that
+go over a race's frame are still drawn on a dark plate (the hints, the question), as a race's
+frame is not the canvas's to blend with. In the menus a picture's outline is centred on the
+capitals of the text beside it (`button_hints::draw_beside_text`). `tools/glyphs/pack.py` makes the atlases in `assets/glyphs/` from the pack's Double
+size; each is a grey PNG of 128 x 128 cells (the alpha) with an index of names and rects.
 
 Each controller's profile can bind the menu controls (enter, back, up, down, left, right, third
 answer, Tab) to buttons or hat directions of its own, on the last page of the buttons page
@@ -213,6 +225,9 @@ player). A profile binds steering, throttle and brake to an axis (centred, a ped
 of an axis) and every control to a button or a hat direction, and shapes each axis (dead zone,
 range, sensitivity curve, invert; see [Controllers](Controllers)). The record's old binding
 words stay in the record, as saved games carry them, but nothing reads them.
+
+A controller known by name starts with its own bindings: `rc2k_core/src/input/known_devices.rs`
+is the one table of per-controller defaults.
 
 In a race the input thread reads the controller as SDL gives it (`Pad::
 profile_reading`: axes -32768 .. 32767, buttons, hats; a gamepad's triggers as pedals) and

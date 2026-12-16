@@ -203,8 +203,3 @@ The limits of what an interface program answers (entries, pages, drawing command
 | A HUD frame runs over or draws wrongly | That frame is skipped. The third in 120 stops the program. |
 
 A stopped program is off for its mod until the mods are read again.
-
-Code: `rc2k_program/src/` (`api.rs` the names, signatures and codes; `block.rs`; `tags.rs`; `limits.rs`;
-`guest.rs` the Rust side), `rc2k_core/src/programs/` (`limits.rs`, `reads.rs` what may be read, `host.rs`
-the calls' checks, `output.rs` a course result's checks, `interface/calls.rs` the interface's budgets),
-`src/programs/interpreter.rs` (loading a module and running it).

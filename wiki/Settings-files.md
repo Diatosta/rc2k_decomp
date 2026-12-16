@@ -2,7 +2,7 @@
 
 *Category: [Data formats](Data-formats)*
 
-This page is about the game's own switches. The settings a **mod** offers its players are on
+These are the game's own switches. The settings a **mod** offers its players are on
 [Settings and variants](Mod-settings).
 
 `var/ral.cfg` is a small text file of switches that the game reads once at start-up. It is the
@@ -80,8 +80,8 @@ times are marked as driven with changed physics.
 
 The other keys, grouped by what their names and the variables they set say they are for. All of
 them are read and stored. Those in the second half of the table dealt with hardware or with
-parts of Windows that this program does not use, and have nothing left to act on. The effect of
-each key in this table was not tried one by one for this page.
+parts of Windows that this program does not use, and have nothing left to act on. The effects are
+inferred from the names and variables, not checked key by key.
 
 | Keys | What they are for |
 | --- | --- |

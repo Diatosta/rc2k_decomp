@@ -3,11 +3,7 @@
 *Category: [Building and running](Building-and-running)*
 
 The game has no specification except the 1999 program, so the tests are built around one
-question: does it still behave exactly as it did? This page lists the kinds of test, the tools
-in the repository that drive the game automatically, and what to run before sending a change.
-
-How to test a mod (the mods page, the log, replays, `--mod-dev`, the tests of mods) is on
-[Testing a mod](Testing-a-mod).
+question: does it still behave exactly as it did?
 
 ## Unit tests
 
@@ -145,6 +141,48 @@ With a `remote` build:
 A change that should not alter behaviour is checked by running the same held race before and
 after and comparing the logs. It is also how builds for different systems are shown to
 simulate alike.
+
+## Testing mods
+
+What a mod's author checks (the mods page, the log, replays, a network game) is on
+[Testing a mod](Testing-a-mod). The parts below need a build from source.
+
+### Headless runs with a mod
+
+`tools/remote.py` (above) starts the game
+on a copy of `var` and `savedata`, with no window (SDL's `offscreen` video driver unless `SDL_VIDEODRIVER` names
+another) and no sound, takes key presses and screenshots, and prints the log with `tools/remote.py log 50`.
+
+```sh
+tools/remote.py build                       # a build with the feature `remote`
+tools/remote.py start                       # runs the game in the copy's folder `game`, beside its `var`
+tools/remote.py log 50                      # the last lines of rc2k.log: the `mods:` lines
+```
+
+Put the mod in the copy's `mods` folder before `start`, or add it through the page with `RC2K_PICK_MOD`:
+
+- `RC2K_PICK_MOD` is only read by builds with the feature `remote`. It names a text file; the file holds the path of
+  the zip (for "add a mod") or the folder (for "add a mod folder") that the page's row then adds, with no dialog. An
+  empty file means "nothing picked". It is read each time the row is chosen, so a script can change the file between two
+  adds. The checks and the question of a replaced id are the page's own.
+- Drive the page with the keys: `remote.py press` / `key` to go to the row and choose it.
+
+A build with the feature `remote` does not show the game's message boxes (a script waits for no key): a
+notice, a program's `ShowMessage` among them, is only the log line `notice: <text>`. Start it with
+`RC2K_ERROR_DIALOG=1` to have the boxes drawn (a key then closes each).
+
+`RC2K_REMOTE_HOME` moves the copy's folder. A held race (`RC2K_HELD_RACE`, [Held races](#held-races)) makes a race
+repeatable, so two runs with a mod on and off can be compared.
+
+### The tests of mods
+
+- `cargo test -p rc2k_core mods` runs the rules of mods: manifests, settings, the checks of files, zips, stages,
+  rallies, cars, edit lists, dependencies, replays and fingerprints (`rc2k_core/src/mods/`).
+- `cargo test -p rc2k_core --test wiki_examples` reads every example file of the wiki with the game's own readers. An
+  example marked on the line before its fence (`<!-- example: manifest -->`, `rally`, `stage`, `sections`, `edits`,
+  `assets`, `car`, `values`, `records`, `toml`, `part`) must be accepted. Run it after changing a page with a file in it.
+- `src/mods/` has tests of the folder scan, zip reading, installing and the set of mods in force; `src/programs/` of
+  the programs' hosts.
 
 ## The installer tests
 

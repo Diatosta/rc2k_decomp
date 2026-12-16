@@ -4,9 +4,9 @@
 
 A 1999 game written in C and assembly keeps its state in hundreds of global variables and
 fixed-size buffers, and passes addresses around freely. This program keeps the same state, but
-as typed Rust values with an owner each. This page explains the vocabulary you meet all over
-the source: **owners**, **stores**, **cells**, **handles** and **places**. It also says where
-unsafe code is allowed and why.
+as typed Rust values with an owner each. The words for it are used all over
+the source: **owners**, **stores**, **cells**, **handles** and **places**. "Where unsafe
+code is allowed" below gives that rule and its reason.
 
 If you only want to find a variable, skip to "Finding a variable" near the end.
 

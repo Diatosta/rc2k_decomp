@@ -185,7 +185,3 @@ The whole of it is on [Mods in play](Mods-in-play).
 In a build with the [debug window](The-debug-window), the tab lists each mod with its state, what it
 holds, its programs, its fingerprint and, for a refused one, the reason. Under it are the last 400 lines
 of the program's log (`rc2k.log`), where the mods found at the start are written too.
-
-Code: `rc2k_core/src/mods/` (the rules), `src/mods/` (reading the folders and archives),
-`rc2k_core/src/options/advanced.rs`, `src/menu/advanced_items.rs`, `src/menu/mods_install.rs`,
-`src/screens/advanced_page.rs` (the page), `src/debug/console.rs`.

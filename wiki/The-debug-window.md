@@ -3,7 +3,7 @@
 *Category: [Getting started](Getting-started)*
 
 The 1999 game's developers had debug pages inside the game: screens of figures drawn over a
-race. The code for them was still in the shipped program, switched off. This project brings
+race. The code for them was still in the shipped program, switched off. This program brings
 them back as one resizable, semi-transparent window with tabs, drawn over the game with Dear
 ImGui, and adds a few pages of its own.
 
@@ -38,7 +38,7 @@ The window's size, place and open tabs are remembered in `var/imgui.ini`.
 | Display | The developers' main page: the figures about the car and the race (speeds, forces, wheel and surface values, wear), named and grouped, bars shown as bars. A box filters by name. |
 | Watch list | The developers' list of watched variables, grouped by car and area. |
 | Dumps | Tables the developers' pages dumped in hexadecimal (league tables and the like). |
-| Profiler | Where a frame's time goes: the developers' own timed items, and this project's timings of the frame's stages. Costs nothing while the window is closed. |
+| Profiler | Where a frame's time goes: the developers' own timed items, and this program's timings of the frame's stages. Costs nothing while the window is closed. |
 | GPU | Tick boxes that each remove one kind of GPU work from the next frames (fog, alpha test, texture lookups, blending ...), to see what it costs in frame rate. The picture is wrong while a box is ticked; that is the point. |
 | Kstar modes | The developers' special display modes, one section each: the car's faces by group, the camera's record, a car's light places, the road's height around the car, the sun's place on the screen, the course seen from above. |
 | Switches | The variables the developers cycled with the numeric keypad, as controls, each with a note on what reads it; also the light switch the developers held the O key for (objects of light kind 2 lit without their strength), which the key no longer does in a race. |

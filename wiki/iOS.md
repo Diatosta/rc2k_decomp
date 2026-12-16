@@ -4,7 +4,7 @@
 
 A build for the iPhone and iPad (iOS 13 or later). It runs on an iPhone: the menus and races by
 touch or a game controller (MFi, Xbox or PlayStation pads, through SDL), vibration, screenshots
-into a "Rally Championship" album, replays. The project's tests were on an iPhone.
+into a "Rally Championship" album, replays. It is untested on an iPad.
 
 The app is not in the App Store and the released `.ipa` is not signed: the player signs it with
 their own Apple ID while installing it. [Installing](#installing) says how.

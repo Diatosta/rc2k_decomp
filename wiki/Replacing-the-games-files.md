@@ -173,6 +173,3 @@ The whole rule is on [What goes in a mod folder](Mod-folder#looks-and-behaviour)
 
 A setting of the mod can choose between files: the mod's own, and those of a folder that stand in while the
 setting has a value. See [Settings and variants](Mod-settings).
-
-Code: `rc2k_core/src/files/paths.rs` and `src/files/resolve_path.rs` (a mod's file before the game's),
-`rc2k_core/src/mods/looks.rs` (the checks), `rc2k_core/src/mods/fingerprint.rs` (looks and behaviour).
