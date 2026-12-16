@@ -54,6 +54,9 @@ const UNDER: f64 = 0.1;
 const MOST_OVER: f64 = 3.0;
 /// How far behind the line (metres) a point of the builder's lies to be behind it.
 const BEHIND: f64 = 0.5;
+/// How many times the faces sunk behind a line are looked at again for parts still over the
+/// stage's land between their corners (`sink_behind`).
+const HOLLOW_PASSES: usize = 4;
 
 fn metres(p: [i32; 3]) -> Metres {
     p.map(|v| f64::from(v) / f64::from(UNIT))
@@ -401,6 +404,60 @@ pub fn sink_behind(
             moved += 1;
         }
     }
+    // A face may still lie over the stage's land between its corners, where that land is
+    // hollow under it (the foot of a bank, a ditch): its corners that may move go further down
+    // until the middles of its triangles and of their sides are under the stage's land too.
+    let free = |id: usize| movable[id] && !fixed[id];
+    let mut lowered = vec![0.0f64; image.points.len()];
+    for _ in 0..HOLLOW_PASSES {
+        let mut lower = vec![0.0f64; image.points.len()];
+        for face in &image.faces {
+            let ids: Vec<usize> = (0..4)
+                .map(|k| dword(face, 4 + 4 * k) as usize)
+                .filter(|&id| id < image.points.len())
+                .collect();
+            if !is_geometry(face) || ids.len() < 3 || !ids.iter().any(|&id| free(id)) {
+                continue;
+            }
+            let id_of = |k: usize| ids[k.min(ids.len() - 1)];
+            let at = |k: usize| metres(image.points[id_of(k)]);
+            let mut over = 0.0f64;
+            for tri in [[0, 1, 2], [3, 2, 1]] {
+                let p = tri.map(at);
+                let centre = [0, 1, 2].map(|i| (p[0][i] + p[1][i] + p[2][i]) / 3.0);
+                // (The middle of a side between two corners that stay is where it is.)
+                let sides = [(0, 1), (1, 2), (2, 0)]
+                    .into_iter()
+                    .filter(|&(a, b)| free(id_of(tri[a])) || free(id_of(tri[b])))
+                    .map(|(a, b)| [0, 1, 2].map(|i| (p[a][i] + p[b][i]) / 2.0));
+                for place in std::iter::once(centre).chain(sides) {
+                    if let Some(top) = both.stage.nearest(place[0], place[2], place[1])
+                        && place[1] - top <= MOST_OVER
+                    {
+                        over = over.max(place[1] - (top - UNDER));
+                    }
+                }
+            }
+            if over > MET {
+                for &id in &ids {
+                    if free(id) {
+                        // (A middle moves by half of what one of its corners does, or a third.)
+                        lower[id] = lower[id].max(2.0 * over);
+                    }
+                }
+            }
+        }
+        if lower.iter().all(|&by| by <= 0.0) {
+            break;
+        }
+        for (id, by) in lower.into_iter().enumerate() {
+            let by = by.min(MOST_OVER - lowered[id]);
+            if by > 0.0 {
+                lowered[id] += by;
+                image.points[id][1] -= (by * f64::from(UNIT)).round() as i32;
+            }
+        }
+    }
     moved
 }
 
@@ -597,10 +654,16 @@ mod tests {
         let moved = sink_behind(&mut image, &from, &inward, |n| n >= stage);
         assert_eq!(moved, 2);
         let far = heights(&image, stage + 1);
-        // Its corners on the line stay; those behind lie just under the stage's land.
+        // Its corners on the line stay; those behind lie under the stage's land, far enough
+        // for the middle of the face (held up by the corner on the line that stands a metre
+        // over the stage's land) to lie under it too, and no further than `MOST_OVER`.
         assert!((far[2][1] - 2.0).abs() < 1e-3);
-        assert!((far[1][1] - (1.0 - UNDER)).abs() < 1e-3, "{far:?}");
-        assert!((far[3][1] - (1.0 - UNDER)).abs() < 1e-3, "{far:?}");
+        for corner in [far[1], far[3]] {
+            assert!(corner[1] <= 1.0 - UNDER + 1e-3, "{far:?}");
+            assert!(corner[1] >= 1.0 - UNDER - MOST_OVER - 1e-3, "{far:?}");
+        }
+        let middle = (far[1][1] + far[2][1] + far[3][1]) / 3.0;
+        assert!(middle <= 1.0 - UNDER + MET, "{far:?}");
         // The road's own last row is not moved.
         assert!((heights(&image, stage)[3][1] - 2.0).abs() < 1e-3);
     }
