@@ -9,11 +9,18 @@ edition = "2024"
 #
 # With the `guest` feature the crate is the program's side: typed wrappers over the game's
 # functions and the `program!` macro that exports what the game calls (`guest`). That side
-# takes std (the target `wasm32-unknown-unknown` has it) and, for the raw imports and exports,
-# the one `unsafe` the crate has.
+# takes std and, for the raw imports and exports, the one `unsafe` the crate has. It builds for
+# the game's target (`wasm32-unknown-unknown`) and for the developer's machine, where the game's
+# functions answer that no game runs, so a program's own tests and the docs' examples compile and
+# run there.
+#
+# `host` is the game's own switch, not for programs. The lists that grow with the game (events,
+# verbs, widgets, ...) are `non_exhaustive` for a program, so a new one does not break its build;
+# the game, which must handle every one, switches that off and keeps its matches complete.
 
 [features]
 guest = []
+host = []
 
 [dependencies]
 

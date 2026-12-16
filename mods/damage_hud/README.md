@@ -51,11 +51,7 @@ the piece is drawn once for each view, so a split screen gets one for each playe
 **The program** registers one handler for the piece, for the event that comes every frame:
 
 ```rust
-Registration {
-    event: Event::HudFrame,
-    handler: HANDLER,
-    param: Param::Piece(PIECE.into()),
-}
+InitOut::new().on(Event::HudFrame, HANDLER, Param::Piece(PIECE.into()))
 ```
 
 `PIECE` is `"damage"`, the same word as `id` in `mod.toml`. A piece with no handler, or a handler for a piece the

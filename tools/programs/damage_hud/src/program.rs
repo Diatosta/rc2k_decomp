@@ -12,7 +12,7 @@ use rc2k_program::event::Event;
 use rc2k_program::guest::Failure;
 use rc2k_program::guest::text_widths;
 use rc2k_program::hud::{HudFrameIn, INPUT_DAMAGE, gauge};
-use rc2k_program::registration::{InitOut, Param, Registration};
+use rc2k_program::registration::{InitIn, InitOut, Param};
 
 const HANDLER: u32 = 1;
 const PIECE: &str = "damage";
@@ -23,15 +23,9 @@ const LABEL: f32 = 14.0;
 const WHITE: Rgba = [235, 235, 235, 255];
 const OUTLINE: Rgba = [20, 20, 20, 235];
 
-fn init() -> Result<InitOut, Failure> {
-    Ok(InitOut {
-        registrations: vec![Registration {
-            event: Event::HudFrame,
-            handler: HANDLER,
-            param: Param::Piece(PIECE.into()),
-        }],
-        modes: Vec::new(),
-    })
+fn init(_game: InitIn) -> Result<InitOut, Failure> {
+    // The game calls HANDLER to draw the HUD piece the manifest names PIECE.
+    Ok(InitOut::new().on(Event::HudFrame, HANDLER, Param::Piece(PIECE.into())))
 }
 
 /// Green at 0, yellow at 50, red at 100.
@@ -146,7 +140,7 @@ fn frame(input: &[u8]) -> Result<Vec<u8>, Failure> {
         draw_car(&mut list, &damage, &measure()?);
     }
     let mut block = BlockWriter::new();
-    write_draw_list(&list.0, &mut block).map_err(|e| Failure(format!("{e}")))?;
+    write_draw_list(&list.0, &mut block)?;
     Ok(block.finish())
 }
 

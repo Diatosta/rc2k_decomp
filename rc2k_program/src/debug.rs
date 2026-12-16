@@ -64,6 +64,7 @@ impl DebugSection {
     /// The section a reply block holds, with the limits and the text checked (the game's side).
     /// Refused: a record that does not read, a count or a length past its limit, a text that is
     /// empty, long or has a control character, two titles.
+    #[doc(hidden)]
     pub fn read(block: &Block<'_>) -> Result<DebugSection, &'static str> {
         let text = |f: &mut crate::block::Fields<'_>, most: usize| -> Option<String> {
             let t = f.text()?;

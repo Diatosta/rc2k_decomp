@@ -49,6 +49,7 @@ pub struct CourseIn {
 
 impl CourseIn {
     /// Adds the records. Refused: more places or crossings than the limits.
+    #[doc(hidden)]
     pub fn write(&self, block: &mut BlockWriter, most_cars: usize) -> Result<(), BlockError> {
         if self.places.len() > MAX_COURSE_PLACES || self.cars.len() > most_cars {
             return Err(BlockError::TooLong);

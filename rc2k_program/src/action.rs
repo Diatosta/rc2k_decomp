@@ -66,10 +66,12 @@ pub struct StageRef {
 }
 
 impl StageRef {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.u32(self.place).bool(self.backwards);
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<StageRef> {
         Some(StageRef {
             place: f.u32()?,
@@ -335,6 +337,7 @@ impl PlayerSpec {
 }
 
 impl StartSpec {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.u32(self.mode.code());
         self.course.write(out);
@@ -366,6 +369,7 @@ impl StartSpec {
         out.text(&self.records_key).u64(self.token);
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<StartSpec> {
         let mode = Mode::from_code(f.u32()?)?;
         let course = CourseRef::read(f)?;
@@ -417,6 +421,7 @@ impl StartSpec {
 
 /// The closed list of verbs.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Action {
     /// Nothing happens.
     Nothing,
@@ -589,6 +594,7 @@ impl Action {
         Ok(block.finish())
     }
 
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.u8(self.verb() as u8);
         match self {
@@ -628,6 +634,7 @@ impl Action {
         }
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<Action> {
         Some(match Verb::from_code(f.u8()?)? {
             Verb::Nothing => Action::Nothing,

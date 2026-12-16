@@ -3,13 +3,12 @@
 //! this one, never skipped.
 
 use super::action::decode_action;
-use super::block_problem;
 use super::draw::{DrawContext, DrawList, decode_draw_list};
 use super::entries::decode_entries;
 use super::page::decode_page;
+use super::reply_block;
 use crate::programs::Refusal;
 use rc2k_program::action::Action;
-use rc2k_program::block::Block;
 use rc2k_program::event::{Event, Reply};
 use rc2k_program::menu::EntriesOut;
 use rc2k_program::page::{Page, Widget};
@@ -145,7 +144,7 @@ pub fn decode_reply(
         Reply::Draw => decode_draw_list(bytes, &context.draw).map(Decoded::Draw),
         Reply::Debug => super::debug::decode_debug_section(bytes).map(Decoded::Debug),
         Reply::Nothing => {
-            let block = Block::parse(bytes).map_err(block_problem)?;
+            let block = reply_block(bytes)?;
             if block.is_empty() {
                 Ok(Decoded::Nothing)
             } else {
@@ -244,10 +243,29 @@ mod tests {
     }
 
     #[test]
+    fn no_bytes_at_all_are_an_empty_block() {
+        let place = Param::Place(Place::RallyModes);
+        assert_eq!(
+            decode_reply(Event::MenuEntries, &place, &[], &context()),
+            Ok(Decoded::Entries(EntriesOut::default()))
+        );
+        assert_eq!(
+            decode_reply(Event::RallyFinished, &Param::None, &[], &context()),
+            Ok(Decoded::Action(Action::Nothing))
+        );
+        // A pick must still say what it does.
+        assert!(decode_reply(Event::MenuPick, &Param::None, &[], &context()).is_err());
+    }
+
+    #[test]
     fn an_event_that_takes_no_reply_takes_an_empty_block_only_and_a_play_event_none() {
         let empty = BlockWriter::new().finish();
         assert_eq!(
             decode_reply(Event::RaceStarted, &Param::None, &empty, &context()),
+            Ok(Decoded::Nothing)
+        );
+        assert_eq!(
+            decode_reply(Event::RaceStarted, &Param::None, &[], &context()),
             Ok(Decoded::Nothing)
         );
         assert!(decode_reply(Event::RaceStarted, &Param::None, &[1], &context()).is_err());

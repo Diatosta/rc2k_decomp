@@ -11,7 +11,7 @@ use rc2k_program::action::{
 use rc2k_program::event::Event;
 use rc2k_program::guest::{Failure, Level, log};
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, Order, PickIn, Place, Visibility};
-use rc2k_program::registration::{InitOut, Param, Registration};
+use rc2k_program::registration::{InitIn, InitOut, Param};
 use rc2k_program::results::{ResultsIn, StartedIn};
 use std::cell::Cell;
 
@@ -30,33 +30,22 @@ thread_local! {
     static STARTED_TOKEN: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
-fn init() -> Result<InitOut, Failure> {
-    let events = [
-        (Event::MenuPick, PICK, Param::None),
-        (Event::RaceStarted, STARTED, Param::None),
-        (Event::StageFinished, STAGE_FINISHED, Param::None),
-        (Event::RaceFinished, RACE_FINISHED, Param::None),
-        (Event::RallyFinished, RALLY_FINISHED, Param::None),
-    ];
-    let mut registrations = vec![Registration {
-        event: Event::MenuEntries,
-        handler: ENTRIES,
-        param: Param::Place(Place::ModsPages),
-    }];
-    registrations.extend(events.into_iter().map(|(event, handler, param)| Registration {
-        event,
-        handler,
-        param,
-    }));
-    Ok(InitOut {
-        registrations,
-        ..Default::default()
-    })
+fn init(_game: InitIn) -> Result<InitOut, Failure> {
+    Ok(InitOut::new()
+        // The mods page asks handler ENTRIES for this mod's entries...
+        .on(Event::MenuEntries, ENTRIES, Param::Place(Place::ModsPages))
+        // ...and the player's pick of one goes to PICK, which starts the race.
+        .on(Event::MenuPick, PICK, Param::None)
+        // The race's news, for the races this program started.
+        .on(Event::RaceStarted, STARTED, Param::None)
+        .on(Event::StageFinished, STAGE_FINISHED, Param::None)
+        .on(Event::RaceFinished, RACE_FINISHED, Param::None)
+        .on(Event::RallyFinished, RALLY_FINISHED, Param::None))
 }
 
 fn entries(input: &[u8]) -> Result<Vec<u8>, Failure> {
     EntriesIn::parse(input).ok_or_else(|| Failure("the entries' input does not read".into()))?;
-    EntriesOut {
+    let entries = EntriesOut {
         add: vec![Entry {
             key: "probe_race".into(),
             label: "Probe race".into(),
@@ -64,9 +53,8 @@ fn entries(input: &[u8]) -> Result<Vec<u8>, Failure> {
             enabled: true,
             visibility: Visibility::Shown,
         }],
-    }
-    .block()
-    .map_err(|e| Failure(format!("the entries do not fit a block: {e:?}")))
+    };
+    Ok(entries.block()?)
 }
 
 /// The race the entry starts: the first stage of the first rally, a car with worn tyres and better power, grip and
@@ -110,17 +98,19 @@ fn pick(input: &[u8]) -> Result<Vec<u8>, Failure> {
         "probe_race" => Action::StartRace(Box::new(race())),
         _ => Action::Nothing,
     };
-    action
-        .block()
-        .map_err(|e| Failure(format!("the action does not fit a block: {e:?}")))
+    Ok(action.block()?)
 }
 
 fn started(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    let started =
-        StartedIn::parse(input).ok_or_else(|| Failure("race.started's input does not read".into()))?;
-    log(Level::Info, &format!("race.started token={}", started.token));
+    let started = StartedIn::parse(input)
+        .ok_or_else(|| Failure("race.started's input does not read".into()))?;
+    log(
+        Level::Info,
+        &format!("race.started token={}", started.token),
+    );
     STARTED_TOKEN.with(|t| t.set(Some(started.token)));
-    Ok(rc2k_program::block::BlockWriter::new().finish())
+    // `race.started` takes no reply.
+    Ok(Vec::new())
 }
 
 /// What a finished race says, as one line: the event, the outcome, the token, and the first car's
@@ -143,12 +133,11 @@ fn finished(event: &str, input: &[u8]) -> Result<Vec<u8>, Failure> {
         car.damage.len()
     );
     log(Level::Info, &text);
-    Action::ShowMessage {
+    let message = Action::ShowMessage {
         text,
         kind: MessageKind::Info,
-    }
-    .block()
-    .map_err(|e| Failure(format!("the action does not fit a block: {e:?}")))
+    };
+    Ok(message.block()?)
 }
 
 fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {

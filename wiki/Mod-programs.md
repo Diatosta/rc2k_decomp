@@ -115,22 +115,16 @@ use rc2k_program::draw::{
 };
 use rc2k_program::event::Event;
 use rc2k_program::guest::{self, Failure, Level};
-use rc2k_program::registration::{InitOut, Param, Registration};
+use rc2k_program::registration::{InitIn, InitOut, Param};
 
 /// The number this program gives its one handler: the game hands it back in every call.
 const HELLO: u32 = 1;
 
 /// Called once, when the game starts the program: what the program wants to be called for.
-fn init() -> Result<InitOut, Failure> {
+fn init(_game: InitIn) -> Result<InitOut, Failure> {
     guest::log(Level::Info, "hello from the program");
-    Ok(InitOut {
-        registrations: vec![Registration {
-            event: Event::HudFrame,
-            handler: HELLO,
-            param: Param::Piece("hello".into()), // the id of the piece in mod.toml
-        }],
-        modes: Vec::new(),
-    })
+    // The game calls HELLO to draw the HUD piece that mod.toml names "hello".
+    Ok(InitOut::new().on(Event::HudFrame, HELLO, Param::Piece("hello".into())))
 }
 
 /// Called for the piece: the answer is a list of drawing commands.
@@ -165,7 +159,7 @@ fn frame() -> Result<Vec<u8>, Failure> {
         },
     ];
     let mut block = BlockWriter::new();
-    write_draw_list(&list, &mut block).map_err(|e| Failure(format!("{e}")))?;
+    write_draw_list(&list, &mut block)?;
     Ok(block.finish())
 }
 
@@ -196,6 +190,10 @@ cargo +1.100.0 build --release --target wasm32-unknown-unknown
 ```
 
 The module is `target/wasm32-unknown-unknown/release/hello_hud.wasm`, some 30 KB.
+
+The crate also builds for the machine it is written on, so the program can have tests of its own, run with plain
+`cargo test`. No game runs there: `guest::log` writes to the standard error stream and every other function of the game
+answers `Error::NoGame`, so a test is for the program's own rules, not for what the game answers.
 
 ### The mod
 
@@ -310,9 +308,7 @@ fn call(_handler: Kind, _input: &[u8]) -> Result<Vec<u8>, Failure> {
     let settings = guest::read_file("files/levels/level41/localdat")?;
     guest::progress(1, 2)?;
     let mut block = BlockWriter::new();
-    block
-        .record(OUT_REPORT, format!("{} bytes\n", settings.len()).as_bytes())
-        .map_err(|e| Failure(format!("{e:?}")))?;
+    block.record(OUT_REPORT, format!("{} bytes\n", settings.len()).as_bytes())?;
     Ok(block.finish())
 }
 

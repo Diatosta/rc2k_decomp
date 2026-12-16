@@ -41,10 +41,11 @@ kind = "interface"
 `init` registers four handlers:
 
 ```rust
-registration(Event::MenuEntries, ENTRIES, Param::Place(Place::RallyModes)),
-registration(Event::MenuPick, PICK, Param::None),
-registration(Event::PageBuild, BUILD, Param::None),
-registration(Event::PageEvent, EVENT, Param::None),
+InitOut::new()
+    .on(Event::MenuEntries, ENTRIES, Param::Place(Place::RallyModes))
+    .on(Event::MenuPick, PICK, Param::None)
+    .on(Event::PageBuild, BUILD, Param::None)
+    .on(Event::PageEvent, EVENT, Param::None)
 ```
 
 1. `menu.entries` adds the entry "Widgets" to the rally modes menu (the label is `text:entry`).

@@ -90,6 +90,7 @@ impl Op {
         )
     }
 
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         match self {
             Op::Add { kind, payload } => {
@@ -150,6 +151,7 @@ impl Op {
     }
 
     /// Reads an op; a group's ops are read the same way but may not be groups.
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<Op> {
         Self::read_at(f, true)
     }

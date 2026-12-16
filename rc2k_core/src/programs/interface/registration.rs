@@ -3,6 +3,7 @@
 use super::text::check_name;
 use super::{open_block, read_record, too_many};
 use crate::programs::Refusal;
+use rc2k_program::event::{Event, ParamKind};
 use rc2k_program::kind::Kind;
 use rc2k_program::limits::{MAX_INTERFACE_OUTPUT_BYTES, MAX_REGISTRATIONS};
 use rc2k_program::registration::{Param, Registration};
@@ -16,8 +17,9 @@ pub struct Registered {
 }
 
 /// Checks a program's answer to `rc2k_init` for a program of `kind`. Refused: an event of another
-/// kind of program (a class mismatch), the same handler number twice, the same event and parameter
-/// twice, more than the limits, odd ids.
+/// kind of program (a class mismatch), a parameter the event does not take (the handler would
+/// never be called), the same handler number twice, the same event and parameter twice, more than
+/// the limits, odd ids.
 pub fn decode_registrations(bytes: &[u8], kind: Kind) -> Result<Registered, Refusal> {
     let block = open_block(bytes, MAX_INTERFACE_OUTPUT_BYTES, tag::REGISTRATION_TAGS)?;
     let mut registrations: Vec<Registration> = Vec::new();
@@ -39,11 +41,12 @@ pub fn decode_registrations(bytes: &[u8], kind: Kind) -> Result<Registered, Refu
         if let Param::Piece(piece) = &registration.param {
             check_name("a HUD piece", piece)?;
         }
-        if registration.param == Param::AllRaces && !event.is_race_event() {
+        if !event.takes(registration.param.kind()) {
             return Err(Refusal::new(format!(
-                "registers {} for all races, which only the race events (race.started, \
-                 stage.finished, race.finished, rally.finished) can be",
-                event.name()
+                "registers {} {}, but it {}",
+                event.name(),
+                carried(registration.param.kind()),
+                wanted(event)
             )));
         }
         if !handlers.insert(registration.handler) {
@@ -69,6 +72,28 @@ pub fn decode_registrations(bytes: &[u8], kind: Kind) -> Result<Registered, Refu
     Ok(Registered { registrations })
 }
 
+/// How a registration that carries a parameter of `kind` is said.
+fn carried(kind: ParamKind) -> &'static str {
+    match kind {
+        ParamKind::None => "with no parameter",
+        ParamKind::Place => "with a place",
+        ParamKind::Piece => "with a HUD piece",
+        ParamKind::AllRaces => "for all races",
+    }
+}
+
+/// What a registration of `event` has to carry, as the program's author writes it.
+fn wanted(event: Event) -> &'static str {
+    match event.param() {
+        ParamKind::Place => "wants the place its entries go to (Param::Place)",
+        ParamKind::Piece => "wants the id of the HUD piece it draws (Param::Piece)",
+        ParamKind::None if event.is_race_event() => {
+            "takes no parameter (Param::None), or all races (Param::AllRaces)"
+        }
+        ParamKind::None | ParamKind::AllRaces => "takes no parameter (Param::None)",
+    }
+}
+
 /// A registration's parameter as a key to compare.
 fn param_key(param: &Param) -> (u8, String) {
     match param {
@@ -84,7 +109,6 @@ fn param_key(param: &Param) -> (u8, String) {
 mod tests {
     use super::*;
     use rc2k_program::block::BlockWriter;
-    use rc2k_program::event::Event;
     use rc2k_program::menu::Place;
     use rc2k_program::registration::InitOut;
 
@@ -172,12 +196,50 @@ mod tests {
 
         let mut init = good();
         init.registrations
+            .push(reg(Event::RallyService, 8, Param::AllRaces));
+        assert!(decode_registrations(&bytes(&init), Kind::Interface).is_ok());
+
+        let mut init = good();
+        init.registrations
             .push(reg(Event::StageFinished, 8, Param::AllRaces));
         assert!(decode_registrations(&bytes(&init), Kind::Interface).is_ok());
 
         let mut init = good();
         init.registrations[3].param = Param::Piece("bad name".into());
         assert!(decode_registrations(&bytes(&init), Kind::Interface).is_err());
+    }
+
+    #[test]
+    fn a_parameter_the_event_does_not_take_is_refused_by_name() {
+        let refusal = |event, param| {
+            let init = InitOut::new().on(event, 1, param);
+            decode_registrations(&bytes(&init), Kind::Interface)
+                .unwrap_err()
+                .0
+        };
+        assert_eq!(
+            refusal(Event::MenuEntries, Param::None),
+            "registers menu.entries with no parameter, but it wants the place its entries go to \
+             (Param::Place)"
+        );
+        assert_eq!(
+            refusal(Event::HudFrame, Param::Place(Place::RallyModes)),
+            "registers hud.frame with a place, but it wants the id of the HUD piece it draws \
+             (Param::Piece)"
+        );
+        assert_eq!(
+            refusal(Event::MenuPick, Param::Piece("damage".into())),
+            "registers menu.pick with a HUD piece, but it takes no parameter (Param::None)"
+        );
+        assert_eq!(
+            refusal(Event::PageBuild, Param::AllRaces),
+            "registers page.build for all races, but it takes no parameter (Param::None)"
+        );
+        assert_eq!(
+            refusal(Event::RaceFinished, Param::Place(Place::RallyModes)),
+            "registers race.finished with a place, but it takes no parameter (Param::None), or \
+             all races (Param::AllRaces)"
+        );
     }
 
     #[test]

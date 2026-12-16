@@ -118,6 +118,7 @@ impl<'a> RacePlan<'a> {
     /// The plan an answer holds: `None` when it has no target (a program that does not know the
     /// plan answers with its whole course, and a build with no document with an empty plan).
     /// Refused: records that are not what the format says.
+    #[doc(hidden)]
     pub fn read(output: &'a [u8]) -> Result<Option<Self>, String> {
         let block = Block::parse(output).map_err(|e| alloc::format!("the plan: {e}"))?;
         let Some(target) = block

@@ -5,6 +5,7 @@ use crate::{
     DOCUMENT, F_AT, F_FACE, F_HEIGHT, F_TEXTURE, KIND_HIDE, KIND_LIFT, KIND_QUAD, KIND_TEXTURE,
     kinds,
 };
+use rc2k_program::action::Action;
 use rc2k_program::editor::calls::EditorCallIn;
 use rc2k_program::editor::entry::{Value, encode_payload};
 use rc2k_program::editor::keys::Key;
@@ -13,11 +14,10 @@ use rc2k_program::editor::mode::{
 };
 use rc2k_program::editor::ops::{Op, ops_reply};
 use rc2k_program::editor::query::{EditorQuery, EditorTopic, SelectionRecord, read_answer};
-use rc2k_program::guest::{Failure, editor_query};
-use rc2k_program::registration::{InitOut, Param, Registration};
-use rc2k_program::action::Action;
 use rc2k_program::event::Event;
+use rc2k_program::guest::{Failure, editor_query};
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, Order, PickIn, Place, Visibility};
+use rc2k_program::registration::{InitIn, InitOut, Param};
 
 /// The handlers of the mode's editor events and of its course builder's two phases.
 const EDITOR: u32 = 1;
@@ -72,23 +72,13 @@ fn mode() -> ModeSpec {
     }
 }
 
-pub fn init() -> Result<InitOut, Failure> {
-    Ok(InitOut {
-        registrations: vec![
-            Registration {
-                event: Event::MenuEntries,
-                handler: ENTRIES,
-                param: Param::Place(Place::ModsPages),
-            },
-            Registration {
-                event: Event::MenuPick,
-                handler: PICK,
-                param: Param::None,
-            },
-        ],
-        modes: vec![mode()],
-        ..Default::default()
-    })
+pub fn init(_game: InitIn) -> Result<InitOut, Failure> {
+    Ok(InitOut::new()
+        // The mods page asks ENTRIES for this mod's entries, and a pick of one goes to PICK.
+        .on(Event::MenuEntries, ENTRIES, Param::Place(Place::ModsPages))
+        .on(Event::MenuPick, PICK, Param::None)
+        // The mode this mod adds to the stage editor.
+        .mode(mode()))
 }
 
 fn entries(input: &[u8]) -> Result<Vec<u8>, Failure> {

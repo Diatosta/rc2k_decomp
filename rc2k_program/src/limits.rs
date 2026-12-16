@@ -58,6 +58,26 @@ pub const MAX_COURSE_REPORT_BYTES: usize = 64 << 10;
 /// The most bytes of a handler's output block (every interface event but the HUD's).
 pub const MAX_INTERFACE_OUTPUT_BYTES: usize = 256 << 10;
 
+/// The memory an interface program's instance may grow to.
+pub const INTERFACE_MEMORY_BYTES: u64 = 64 << 20;
+/// The start-up call's allowance (`rc2k_init`, once per instance): instructions and milliseconds.
+pub const INIT_FUEL: u64 = 200_000_000;
+pub const INIT_MILLIS: u32 = 5000;
+/// A call's allowance for every interface event but the HUD's (a menu, a page, a race's news):
+/// instructions and milliseconds. The call comes at the player's moment, so it may take a little
+/// longer than a frame.
+pub const INTERFACE_FUEL_PER_CALL: u64 = 20_000_000;
+pub const INTERFACE_MILLIS_PER_CALL: u32 = 500;
+
+/// The most keys the mod's own store holds, and the most bytes of a key.
+pub const MAX_STORE_KEYS: usize = 256;
+pub const MAX_STORE_KEY_BYTES: usize = 64;
+/// The most bytes of one value of the store, and of all its keys and values together.
+pub const MAX_STORE_VALUE_BYTES: usize = 16 << 10;
+pub const MAX_STORE_TOTAL_BYTES: usize = 64 << 10;
+/// The most writes (puts and deletes) one call makes to the store.
+pub const MAX_STORE_WRITES_PER_CALL: u32 = 64;
+
 /// The most bytes of a HUD call's output.
 pub const MAX_HUD_OUTPUT_BYTES: usize = 16 << 10;
 /// The most commands a draw list has.
@@ -81,8 +101,11 @@ pub const ARC_STEPS_PER_TURN: u32 = 48;
 /// The most frames a `Frames` validity may name, and the slowest rate a program may ask for.
 pub const MAX_VALID_FRAMES: u32 = 3600;
 pub const MAX_RATE_DIVISOR: u8 = 8;
-/// A HUD call's instruction allowance.
+/// A HUD call's allowance: instructions and milliseconds. The instructions are what a frame can
+/// afford; the clock is far past what they take, so a slow machine is not stopped for being slow
+/// but a stalled call is.
 pub const HUD_FUEL_PER_CALL: u64 = 400_000;
+pub const HUD_MILLIS_PER_CALL: u32 = 100;
 
 /// The most cars a HUD call is told about.
 pub const MAX_HUD_CARS: usize = 8;
@@ -231,4 +254,7 @@ const _: () = {
     assert!(MAX_ENTRY_PAYLOAD_BYTES * MAX_DOCUMENT_ENTRIES >= MAX_DOCUMENT_BYTES);
     assert!(MAX_EDITOR_GROUP_BYTES <= MAX_DOCUMENT_HISTORY_BYTES);
     assert!(MAX_EDITOR_OPS <= MAX_DOCUMENT_ENTRIES);
+    assert!(HUD_FUEL_PER_CALL < INTERFACE_FUEL_PER_CALL);
+    assert!(INTERFACE_FUEL_PER_CALL < INIT_FUEL);
+    assert!(MAX_STORE_VALUE_BYTES <= MAX_STORE_TOTAL_BYTES);
 };

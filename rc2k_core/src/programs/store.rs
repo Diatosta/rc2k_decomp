@@ -13,17 +13,18 @@
 
 use super::key::Digest;
 use rc2k_program::api::HostError;
+use rc2k_program::limits;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// The most keys a store holds.
-pub const MAX_KEYS: usize = 256;
+pub const MAX_KEYS: usize = limits::MAX_STORE_KEYS;
 /// The longest key, in bytes.
-pub const MAX_KEY_BYTES: usize = 64;
+pub const MAX_KEY_BYTES: usize = limits::MAX_STORE_KEY_BYTES;
 /// The longest value, in bytes.
-pub const MAX_VALUE_BYTES: usize = 16 << 10;
+pub const MAX_VALUE_BYTES: usize = limits::MAX_STORE_VALUE_BYTES;
 /// The most bytes of keys and values in all (the file is a little more).
-pub const MAX_TOTAL_BYTES: usize = 64 << 10;
+pub const MAX_TOTAL_BYTES: usize = limits::MAX_STORE_TOTAL_BYTES;
 /// The most characters of the writer's name a store keeps (a mod's name is no longer).
 pub const MAX_WRITER_CHARS: usize = 200;
 /// The most bytes of the writer's name in the file (UTF-8: four bytes a character at most).
@@ -33,7 +34,7 @@ const MAX_WRITER_BYTES: usize = MAX_WRITER_CHARS * 4;
 pub const MAX_FILE_BYTES: u64 =
     (14 + MAX_WRITER_BYTES + MAX_KEYS * 5 + MAX_TOTAL_BYTES + HASH_BYTES) as u64;
 /// The most writes (`put` and `delete`) one call makes.
-pub const MAX_WRITES_PER_CALL: u32 = 64;
+pub const MAX_WRITES_PER_CALL: u32 = limits::MAX_STORE_WRITES_PER_CALL;
 
 /// The first bytes of a store file.
 const MAGIC: &[u8; 4] = b"RC2M";

@@ -10,16 +10,10 @@
 //! - the race events charge the entry fee when the race starts and pay the prize when it ends.
 //!
 //! `rules` holds the career's arithmetic (prices, prizes, places, repair costs) and is tested on
-//! the host; `program` is the part that talks to the game and builds only as WebAssembly.
+//! the host; `career` keeps the state in the program's store and `program` talks to the game.
 #![deny(unsafe_code)]
 
 pub mod rules;
 
-// The program's glue is the only user of the API crate, and it builds only as WebAssembly.
-#[cfg(not(target_arch = "wasm32"))]
-use rc2k_program as _;
-
-#[cfg(target_arch = "wasm32")]
 mod career;
-#[cfg(target_arch = "wasm32")]
 mod program;

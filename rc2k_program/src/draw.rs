@@ -85,6 +85,7 @@ pub enum Valid {
 
 /// A command.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum DrawCmd {
     /// What the coordinates that follow are measured from.
     Anchor(Anchor),
@@ -190,6 +191,7 @@ impl DrawCmd {
         }
     }
 
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         match self {
             DrawCmd::Anchor(a) => {
@@ -264,6 +266,7 @@ impl DrawCmd {
 
     /// Reads the command a record of `record_tag` holds. Floats are as they came: whether they
     /// are finite and in range is for the checks of the game's side.
+    #[doc(hidden)]
     pub fn read(record_tag: u16, f: &mut Fields<'_>) -> Option<DrawCmd> {
         Some(match record_tag {
             tag::OUT_DRAW_ANCHOR => DrawCmd::Anchor(Anchor {

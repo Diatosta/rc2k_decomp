@@ -31,14 +31,15 @@ tools/programs/career_test/
 **Registrations.** The program asks for eight events:
 
 ```rust
-registration(Event::MenuEntries, ENTRIES, Param::Place(Place::RallyModes)),
-registration(Event::MenuPick, PICK, Param::None),
-registration(Event::PageBuild, BUILD, Param::None),
-registration(Event::PageEvent, EVENT, Param::None),
-registration(Event::RaceStarted, STARTED, Param::None),
-registration(Event::RallyFinished, FINISHED, Param::None),
-registration(Event::RallyService, SERVICE, Param::None),
-registration(Event::CarPicked, CAR_PICKED, Param::None),
+InitOut::new()
+    .on(Event::MenuEntries, ENTRIES, Param::Place(Place::RallyModes))
+    .on(Event::MenuPick, PICK, Param::None)
+    .on(Event::PageBuild, BUILD, Param::None)
+    .on(Event::PageEvent, EVENT, Param::None)
+    .on(Event::RaceStarted, STARTED, Param::None)
+    .on(Event::RallyFinished, FINISHED, Param::None)
+    .on(Event::RallyService, SERVICE, Param::None)
+    .on(Event::CarPicked, CAR_PICKED, Param::None)
 ```
 
 **The store.** `career.rs` keeps the player's money, car, upgrade levels, damage and last result with

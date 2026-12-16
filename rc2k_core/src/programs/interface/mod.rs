@@ -26,6 +26,15 @@ use super::Refusal;
 use rc2k_program::block::{Block, BlockError};
 use rc2k_program::wire::Rec;
 
+/// A handler's answer as a block. No bytes at all are a block with no records: a handler with
+/// nothing to say may answer with an empty `Vec`.
+pub(crate) fn reply_block(bytes: &[u8]) -> Result<Block<'_>, Refusal> {
+    if bytes.is_empty() {
+        return Ok(Block::empty());
+    }
+    Block::parse(bytes).map_err(block_problem)
+}
+
 /// Checks `bytes` as a block of at most `most_bytes` whose every record has one of `tags`.
 pub(crate) fn open_block<'a>(
     bytes: &'a [u8],
@@ -38,7 +47,7 @@ pub(crate) fn open_block<'a>(
             bytes.len()
         )));
     }
-    let block = Block::parse(bytes).map_err(block_problem)?;
+    let block = reply_block(bytes)?;
     for record in block.records() {
         if !tags.contains(&record.tag) {
             return Err(Refusal::new(format!(

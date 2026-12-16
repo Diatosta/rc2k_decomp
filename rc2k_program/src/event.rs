@@ -49,21 +49,23 @@ pub enum Reply {
     Nothing,
 }
 
-/// What a registration of an event carries besides the handler.
+/// What a registration of an event carries besides the handler (`Event::param`, `Event::takes`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ParamKind {
+    /// Nothing.
     None,
     /// The place whose entries the handler gives.
     Place,
     /// The HUD piece the handler draws.
     Piece,
-    /// The race event is for every race.
+    /// A race event told of every race, not only of the races the program started.
     AllRaces,
 }
 
 /// An event. The codes are part of the API and never change or come back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[repr(u32)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Event {
     /// A menu is built: the program adds entries to a place.
     MenuEntries = 1,
@@ -75,7 +77,8 @@ pub enum Event {
     PageEvent = 4,
     /// A frame of a view: a draw list.
     HudFrame = 5,
-    /// The debug window's section of the mod is shown (debug builds): its buttons and marks.
+    /// The debug window's section of the mod is shown (in the builds that have the debug
+    /// window): its buttons and marks.
     DebugSection = 6,
     /// A race the program started has started.
     RaceStarted = 18,
@@ -190,7 +193,9 @@ impl Event {
         }
     }
 
-    /// What a registration of the event carries.
+    /// What a registration of the event carries: a place for `MenuEntries`, a HUD piece for
+    /// `HudFrame`, nothing for the others. A race event (`is_race_event`) may carry
+    /// `Param::AllRaces` in place of nothing (`takes`).
     pub const fn param(self) -> ParamKind {
         match self {
             Event::MenuEntries => ParamKind::Place,
@@ -199,8 +204,21 @@ impl Event {
         }
     }
 
+    /// Whether a registration of the event may carry a parameter of `kind`: the event's own kind
+    /// (`param`), or `AllRaces` for a race event. The game refuses a program that registers an
+    /// event with any other.
+    pub const fn takes(self, kind: ParamKind) -> bool {
+        match kind {
+            ParamKind::AllRaces => self.is_race_event(),
+            ParamKind::None => matches!(self.param(), ParamKind::None),
+            ParamKind::Place => matches!(self.param(), ParamKind::Place),
+            ParamKind::Piece => matches!(self.param(), ParamKind::Piece),
+        }
+    }
+
     /// Whether the event is told of a race (`race.started`, `stage.finished`, `race.finished`,
-    /// `rally.finished`): by default only of the races the program started.
+    /// `rally.finished`, `rally.service`): by default only of the races the program started;
+    /// registered with `Param::AllRaces`, of every race.
     pub const fn is_race_event(self) -> bool {
         matches!(
             self,
@@ -212,7 +230,8 @@ impl Event {
         )
     }
 
-    /// Whether events of this kind of program are of the class (no program has events of both).
+    /// Whether a program of `kind` handles the event. The game refuses a program that registers
+    /// an event of another kind.
     pub const fn belongs_to(self, kind: Kind) -> bool {
         self.kind() as u32 == kind as u32
     }
@@ -245,6 +264,28 @@ mod tests {
             assert_eq!(e.kind() == Kind::CourseBuilder, e == Event::CourseBuild);
             assert!(e.belongs_to(e.kind()));
         }
+    }
+
+    #[test]
+    fn an_event_takes_its_own_parameter_and_a_race_event_all_races_too() {
+        const KINDS: [ParamKind; 4] = [
+            ParamKind::None,
+            ParamKind::Place,
+            ParamKind::Piece,
+            ParamKind::AllRaces,
+        ];
+        for e in Event::ALL {
+            for kind in KINDS {
+                let fits = kind == e.param() || (kind == ParamKind::AllRaces && e.is_race_event());
+                assert_eq!(e.takes(kind), fits, "{} {kind:?}", e.name());
+            }
+            if e.is_race_event() {
+                assert_eq!(e.param(), ParamKind::None, "{}", e.name());
+            }
+        }
+        assert!(!Event::MenuEntries.takes(ParamKind::None));
+        assert!(!Event::HudFrame.takes(ParamKind::Place));
+        assert!(Event::RallyService.takes(ParamKind::AllRaces));
     }
 
     #[test]

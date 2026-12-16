@@ -268,6 +268,7 @@ fn count(f: &mut Fields<'_>, least: usize) -> Option<usize> {
 }
 
 impl ModeSpec {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.text(&self.id)
             .text(&self.label)
@@ -313,6 +314,7 @@ impl ModeSpec {
         }
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<ModeSpec> {
         let id = String::from(f.text()?);
         let label = String::from(f.text()?);

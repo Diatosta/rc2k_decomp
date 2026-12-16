@@ -56,6 +56,7 @@ pub struct CarPicker {
 }
 
 impl CarPicker {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.u64(self.token)
             .text(&self.title)
@@ -66,6 +67,7 @@ impl CarPicker {
         }
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<CarPicker> {
         let token = f.u64()?;
         let title = String::from(f.text()?);
@@ -94,6 +96,7 @@ pub struct CarPickedIn {
 
 impl CarPickedIn {
     /// The input block of a `car.picked` call (the game's side).
+    #[doc(hidden)]
     pub fn block(&self) -> Result<Vec<u8>, BlockError> {
         let mut block = BlockWriter::new();
         let mut out = Out::new(1);

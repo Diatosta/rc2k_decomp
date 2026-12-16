@@ -6,6 +6,7 @@
 //! version of the kind adds records, it does not change these.
 
 /// The records every program has, whatever its handlers.
+#[doc(hidden)]
 pub mod general {
     /// Output of `rc2k_init`, once per handler the program registers: `u32` the handler's number
     /// (a `Kind`'s code: the handler of that job).
@@ -110,6 +111,7 @@ pub mod course_builder {
 
 /// The interface's records (`Kind::Interface`): menus, pages and the HUD. Inputs below 0x80,
 /// outputs 0x80 and up, as every kind's.
+#[doc(hidden)]
 pub mod interface {
     /// Input of `rc2k_init`, once: the API version and the content version the game has.
     pub const IN_INIT: u16 = 0x0201;
@@ -286,6 +288,7 @@ pub mod interface {
 }
 
 /// The records a query answers with: one record per item, whose tag names the topic.
+#[doc(hidden)]
 pub mod query {
     pub const ANSWER_RALLY: u16 = 0x0301;
     pub const ANSWER_STAGE: u16 = 0x0302;
