@@ -1,0 +1,4 @@
+# The program is built for the game's sandbox (WebAssembly), not for this machine. Editors read
+# this file too, so they check the code as the game will run it.
+[build]
+target = "wasm32-unknown-unknown"

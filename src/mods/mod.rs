@@ -11,12 +11,14 @@
 //!
 //! The rules are `rc2k_core::mods`; this reads the folders and keeps the result.
 
+pub mod check;
 pub mod install;
+pub mod new_mod;
 pub mod online;
 pub mod pick;
 mod reload;
 pub mod road_surfaces;
-mod scan;
+pub(crate) mod scan;
 pub mod stage_redirect;
 pub mod store;
 
@@ -674,10 +676,14 @@ pub fn start() {
         log(&note);
     }
     // A run made for one mod (`--only-mod`) has that one in force; the saved list stays as it was.
+    // A run that checks a mod (`--check-mod`) has it in force with the mods it needs.
     let in_play = match crate::platform::os::program_switches().only_mod.as_deref() {
         _ if safe => ModList::default(),
         Some(id) => list.only(id),
-        None => list.clone(),
+        None => match check::active() {
+            Some(id) => list.with_only(&needed_with(&folders, id)),
+            None => list.clone(),
+        },
     };
     let chosen = chosen_by(&folders, &in_play, &values);
     for row in rows_of(&folders, &in_play, &chosen.ids, &chosen.left_out) {
@@ -716,6 +722,23 @@ pub fn start() {
         session: None,
     });
     crate::programs::session::reload(specs);
+}
+
+/// The mod `id` and every mod it needs, and those they need: what a check of `id` puts in force.
+fn needed_with(folders: &[Folder], id: &str) -> Vec<String> {
+    let mut ids = vec![id.to_owned()];
+    let mut next = 0;
+    while let Some(at) = ids.get(next).cloned() {
+        next += 1;
+        if let Some(accepted) = accepted_of(folders, &at) {
+            for (needed, _) in &accepted.manifest.depends {
+                if !ids.iter().any(|have| have == needed.as_str()) {
+                    ids.push(needed.to_string());
+                }
+            }
+        }
+    }
+    ids
 }
 
 /// A run that measures a stage (`--measure-stage`, `--only-mod <mod> --stage-id <stage>`): the
@@ -941,6 +964,34 @@ pub fn rows() -> Vec<Row> {
         }
     }
     rows
+}
+
+/// How the mod `id` stands in this run, whatever the player's list says of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Standing {
+    /// No folder and no archive of that name was found.
+    Missing,
+    /// Found and refused (the log has the reason).
+    Refused,
+    /// Accepted, but not among the mods in force.
+    NotInForce,
+    InForce,
+}
+
+/// How the mod `id` stands in this run: a run that checks a mod asks this, as the rows of the
+/// mods page speak of the player's list and not of the mods the run put in force.
+pub fn standing(id: &str) -> Standing {
+    let guard = state();
+    let Some(s) = guard.as_ref() else {
+        return Standing::Missing;
+    };
+    match s.folders.iter().find(|f| f.id == id) {
+        None => Standing::Missing,
+        Some(Folder { result: Err(_), .. }) => Standing::Refused,
+        Some(_) if s.left_out.iter().any(|(left, _)| left == id) => Standing::Refused,
+        Some(_) if s.in_force.iter().any(|on| on == id) => Standing::InForce,
+        Some(_) => Standing::NotInForce,
+    }
 }
 
 /// Whether the course of mod `builder` is one the mod `owner` has a say on: its own, or that of a
@@ -1210,6 +1261,17 @@ pub fn own_file(mod_id: &str, key: &str, most: u64) -> Result<Option<Vec<u8>>, S
 /// The course builder of mod `mod_id`, which must be in force. Refused, in words: the mod is not in
 /// force, has no course builder, or its module is not the file that was accepted.
 pub fn course_builder(mod_id: &str) -> Result<BuilderProgram, String> {
+    course_builders(mod_id)?
+        .into_iter()
+        .next()
+        .map(|(_, program)| program)
+        .ok_or_else(|| format!("the mod {mod_id} has no course builder"))
+}
+
+/// Every course builder of mod `mod_id`, which must be in force, each with its file in the mod, in
+/// the manifest's order. Refused, in words: the mod is not in force, or a module is not the file
+/// that was accepted.
+pub fn course_builders(mod_id: &str) -> Result<Vec<(String, BuilderProgram)>, String> {
     let guard = state();
     let s = guard.as_ref().ok_or("the mods are not read yet")?;
     if !s.in_force.iter().any(|id| id == mod_id) {
@@ -1221,25 +1283,29 @@ pub fn course_builder(mod_id: &str) -> Result<BuilderProgram, String> {
         .find(|f| f.id == mod_id)
         .ok_or_else(|| format!("no mod {mod_id}"))?;
     let accepted = folder.result.as_ref().map_err(Clone::clone)?;
-    let program = accepted
+    accepted
         .programs
         .iter()
-        .find(|p| p.kind == rc2k_program::kind::Kind::CourseBuilder)
-        .ok_or_else(|| format!("the mod {mod_id} has no course builder"))?;
-    let (load, _) = module_loader(folder, &program.file);
-    let module = load()?;
-    if rc2k_core::programs::key::Digest::of(&module) != program.hash {
-        return Err(format!(
-            "the file {} of the mod {mod_id} changed since the mod was accepted",
-            program.file
-        ));
-    }
-    let own = own_place(folder).reader();
-    Ok(BuilderProgram {
-        module,
-        api: program.api,
-        own,
-    })
+        .filter(|p| p.kind == rc2k_program::kind::Kind::CourseBuilder)
+        .map(|program| {
+            let (load, _) = module_loader(folder, &program.file);
+            let module = load()?;
+            if rc2k_core::programs::key::Digest::of(&module) != program.hash {
+                return Err(format!(
+                    "the file {} of the mod {mod_id} changed since the mod was accepted",
+                    program.file
+                ));
+            }
+            Ok((
+                program.file.clone(),
+                BuilderProgram {
+                    module,
+                    api: program.api,
+                    own: own_place(folder).reader(),
+                },
+            ))
+        })
+        .collect()
 }
 
 /// The interface programs of the mods `in_force`, as the host takes them. `world` tells the host
@@ -1278,6 +1344,8 @@ fn interface_specs(
             let (load, watch) = module_loader(folder, &program.file);
             let place = place.clone();
             let store = match crate::programs::store_file::StoreFile::of(id) {
+                // A run that checks a mod leaves the mod's saved data as it is.
+                Ok(store) if check::active().is_some() => store.never_written(),
                 Ok(store) => store,
                 Err(why) => {
                     // The id passed the manifest's check, so this does not happen; a program with

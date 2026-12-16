@@ -89,6 +89,13 @@ Enter on a mod that offers something opens its page:
 The actions are the rows of the last part of the page (its button reads "add or remove" from the last part
 of the list).
 
+- **new mod** (every system) opens a form: the mod's **id** (lower-case letters, digits, `_` and `-`; it names
+  the mod's folder), its **name**, and on the desktop systems **with a program**. "make the mod" makes the
+  folder `mods/<id>/` with its `mod.toml` and a `README.md`, and the list shows the new mod, switched off.
+  With a program, a Rust project that builds it is made in `mod_sources/<id>/` in the game's folder as well;
+  the mod reads `refused` until the project's build script has run once. Nothing that is there is written
+  over: an id that is taken is refused, and the form says why. See
+  [Making a mod](Making-a-mod#starting-a-new-mod).
 - **add a mod** opens the system's file dialog for a `.zip` (Windows, Linux, macOS, the Steam Deck,
   Android's picker; on the web, the browser's file dialog, or a zip dropped on the page before the row is
   chosen).

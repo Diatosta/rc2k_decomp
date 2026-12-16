@@ -164,7 +164,7 @@ most:
 | `mod.toml: id ...: ids and names hold only lower-case letters, digits, _ and -` | A capital, a space or a dot in the id. |
 | `mod.toml: the version ... is not major.minor.patch (three numbers)` | `"1.0"`, `"v1.0.0"`. |
 | `the folder is named X but the manifest's id is Y: the folder is named by the id` | Rename one of the two. |
-| `mod.toml: programs: ...: api 2 is not the one this game runs (it runs 1)` | The module is for a later game. |
+| `mod.toml: programs: ...: api 2 is newer than this game runs (it runs 1): the mod needs a newer game` | The module is for a later game. |
 | `mod.toml: programs: a mod has one interface program` | Two `kind = "interface"` tables. |
 | `mod.toml: hud_pieces: the pieces are drawn by an interface program, which the mod has none of` | Pieces without the program. |
 

@@ -20,6 +20,8 @@ pub mod id;
 pub mod install;
 pub mod looks;
 pub mod manifest;
+pub mod new_mod;
+pub mod new_mod_form;
 pub mod overlay;
 pub mod picture_surface;
 pub mod play_set;

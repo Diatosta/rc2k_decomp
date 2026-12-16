@@ -32,6 +32,17 @@ pub struct Claim {
     _lock: Option<File>,
 }
 
+impl Claim {
+    /// No claim at all: for a run that writes nothing a copy of the game could lose (a check of
+    /// a mod), which may run beside one.
+    pub(super) fn none() -> Claim {
+        Claim {
+            number: 1,
+            _lock: None,
+        }
+    }
+}
+
 /// The lock file of copy `number`.
 fn lock_path(number: u32) -> PathBuf {
     match number {

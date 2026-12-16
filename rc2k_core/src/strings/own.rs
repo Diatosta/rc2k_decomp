@@ -386,6 +386,20 @@ pub mod id {
     /// The mods' page's rows that add a mod from a zip or a folder and remove one (the next mod chosen), the row's name
     /// while removing, and the line that says what Enter does then; the notices and questions of adding and removing ("{}" is
     /// the reason, the folder, the versions, the mod or the mods).
+    /// The mods' page's row that makes a new mod and its form's words: the title, the line over the
+    /// rows, the rows' labels, the line under the program's row, and the notices after ("{}" is the
+    /// mod's folder, its project's folder, the reason).
+    pub const MODS_NEW: u32 = FIRST + 0x04;
+    pub const MODS_NEW_TITLE: u32 = FIRST + 0x05;
+    pub const MODS_NEW_HELP: u32 = FIRST + 0x06;
+    pub const MODS_NEW_ID: u32 = FIRST + 0x07;
+    pub const MODS_NEW_NAME: u32 = FIRST + 0x08;
+    pub const MODS_NEW_PROGRAM: u32 = FIRST + 0x09;
+    pub const MODS_NEW_PROGRAM_HELP: u32 = FIRST + 0x0A;
+    pub const MODS_NEW_MAKE: u32 = FIRST + 0x0B;
+    pub const MODS_NEW_MADE: u32 = FIRST + 0x0C;
+    pub const MODS_NEW_PROJECT: u32 = FIRST + 0x0D;
+    pub const MODS_NEW_FAILED: u32 = FIRST + 0x0E;
     pub const MODS_ADD: u32 = FIRST + 0x1E4;
     pub const MODS_ADD_FOLDER: u32 = FIRST + 0x1E5;
     pub const MODS_REMOVE: u32 = FIRST + 0x1E6;
@@ -624,6 +638,17 @@ pub const KEYS: &[(&str, u32)] = &[
     ("advanced.safe_mode_refused", id::SAFE_MODE_REFUSED),
     ("advanced.mods_help", id::MODS_HELP),
     ("advanced.mods_settings_help", id::MODS_SETTINGS_HELP),
+    ("advanced.mods_new", id::MODS_NEW),
+    ("advanced.mods_new_title", id::MODS_NEW_TITLE),
+    ("advanced.mods_new_help", id::MODS_NEW_HELP),
+    ("advanced.mods_new_id", id::MODS_NEW_ID),
+    ("advanced.mods_new_name", id::MODS_NEW_NAME),
+    ("advanced.mods_new_program", id::MODS_NEW_PROGRAM),
+    ("advanced.mods_new_program_help", id::MODS_NEW_PROGRAM_HELP),
+    ("advanced.mods_new_make", id::MODS_NEW_MAKE),
+    ("advanced.mods_new_made", id::MODS_NEW_MADE),
+    ("advanced.mods_new_project", id::MODS_NEW_PROJECT),
+    ("advanced.mods_new_failed", id::MODS_NEW_FAILED),
     ("advanced.mods_add", id::MODS_ADD),
     ("advanced.mods_add_folder", id::MODS_ADD_FOLDER),
     ("advanced.mods_remove", id::MODS_REMOVE),

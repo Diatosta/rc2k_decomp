@@ -49,6 +49,10 @@ The numbers are on [The API](Program-API#limits).
 
 ## A first program
 
+The quickest start is to let the game make the mod and its project: `rc2k --new-mod <id> --program`, or the mods
+page's "new mod" row ([Making a mod](Making-a-mod#a-mod-with-a-program)). The project has a build script and a
+first program that draws the car's speed. The rest of this section builds the same kind of program by hand.
+
 A piece of HUD that writes a line of text at the top of the screen. It is the smallest program whose
 result can be seen.
 

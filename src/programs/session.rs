@@ -62,6 +62,13 @@ pub(crate) fn call(
     })
 }
 
+/// Starts the mod's interface program now, as its first call would (a check of the mod): how it
+/// stands after, or none for a mod with no interface program in force.
+pub(crate) fn start_now(o: crate::owners::Owners<'static>, mod_id: &str) -> Option<Status> {
+    crate::programs::game_tables::refresh(o);
+    with(|host| host.start_now(mod_id, &mut |id| crate::programs::answers::take(o, id)))
+}
+
 /// The editor modes of every mod that registered some, with the mod's id.
 pub(crate) fn editor_modes(
     o: crate::owners::Owners<'static>,

@@ -88,6 +88,8 @@ mod mode;
 #[cfg(debug_ui)]
 mod network_overlay;
 #[cfg(debug_ui)]
+mod new_mod_ui;
+#[cfg(debug_ui)]
 mod objects;
 #[cfg(debug_ui)]
 mod objects_ui;

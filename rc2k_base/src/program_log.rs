@@ -53,9 +53,21 @@ fn remember(msg: &str) {
     lines.push_back(msg.to_owned());
 }
 
+/// What is given every line as it is logged, when something watches the log.
+static WATCHER: OnceLock<fn(&str)> = OnceLock::new();
+
+/// Every line logged from now on is given to `watcher` too (the first call counts): for a run
+/// that prints what the log says of one thing.
+pub fn watch(watcher: fn(&str)) {
+    let _ = WATCHER.set(watcher);
+}
+
 pub fn log(msg: &str) {
     #[cfg(debug_ui)]
     remember(msg);
+    if let Some(watcher) = WATCHER.get() {
+        watcher(msg);
+    }
     if let Some(mut file) = LOG_FILE.get() {
         // One write per line, and the file opened to append: a line another thread (or the
         // fault report's own handle) logs at the same moment cannot land inside this one, and
