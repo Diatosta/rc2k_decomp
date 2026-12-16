@@ -51,9 +51,17 @@ impl fmt::Display for BlockError {
             BlockError::Version(v) => write!(f, "a block of version {v}, which is not understood"),
             BlockError::Truncated(at) => write!(f, "a record runs past the end (at byte {at})"),
             BlockError::TooManyRecords => write!(f, "more than {MOST_RECORDS} records"),
-            BlockError::Duplicate(tag) => write!(f, "record {tag:#06x} occurs twice"),
-            BlockError::Missing(tag) => write!(f, "record {tag:#06x} is missing"),
-            BlockError::BadRecord(tag) => write!(f, "record {tag:#06x} is not what it should be"),
+            BlockError::Duplicate(tag) => {
+                write!(f, "record {} occurs twice", crate::tags::described(*tag))
+            }
+            BlockError::Missing(tag) => {
+                write!(f, "record {} is missing", crate::tags::described(*tag))
+            }
+            BlockError::BadRecord(tag) => write!(
+                f,
+                "record {} is not what it should be",
+                crate::tags::described(*tag)
+            ),
             BlockError::TooLong => f.write_str("a record too long for its length"),
         }
     }

@@ -331,6 +331,7 @@ fn draw_mods(
             ModsView::List(_) => shown.start + slot >= shown.end,
         };
         let name = match action {
+            Some(ModsAction::New) => id::MODS_NEW,
             Some(ModsAction::Add) => id::MODS_ADD,
             Some(ModsAction::AddFolder) => id::MODS_ADD_FOLDER,
             Some(ModsAction::Rescan) => id::MODS_RESCAN,
@@ -639,7 +640,12 @@ fn draw_program_page(
         PAGE_HEAD_RIGHT,
     );
     // The page selector names the screen shown: the mod's line does not repeat it.
-    let by_text = latin1(&own(id::PAGE_MOD)).replace("{}", &view.mod_name);
+    // A page of the game's own (the new mod's form) is no mod's: it has no such line.
+    let by_text = if view.mod_name.is_empty() {
+        String::new()
+    } else {
+        latin1(&own(id::PAGE_MOD)).replace("{}", &view.mod_name)
+    };
     let by = head(
         crate::gfx::typefaces::fonts::SMALL,
         &by_text,

@@ -437,6 +437,8 @@ pub struct Editor {
     pub confirm_revert: bool,
     /// The question about saving into a mod the editor did not make is on screen.
     pub foreign_ask: Option<super::foreign_mod::Ask>,
+    /// The shelf's "New mod..." window, while it is open: what was typed into it.
+    pub new_mod: Option<rc2k_core::mods::new_mod_form::Form>,
     /// The mods the player said yes to saving into, in this session.
     pub foreign_allowed: Vec<String>,
     /// The question took this frame's Escape itself (the popup's own), so the keys must not take it

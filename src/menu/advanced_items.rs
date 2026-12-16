@@ -277,6 +277,35 @@ pub(super) fn back_to_mod_menu(o: Owners<'static>) {
     highlight(o, FIRST_ROW_ITEM);
 }
 
+/// The "new mod" form is over without a mod: the Mods page shows its actions again, with the
+/// highlight on the row that opened the form.
+pub(super) fn back_to_mods_actions(o: Owners<'static>) {
+    set_title(o, rc2k_core::strings::own::id::MODS_BUTTON);
+    highlight(o, FIRST_ROW_ITEM);
+}
+
+/// The "new mod" form made its mod: the Mods page shows its list again (the page and the highlight
+/// were put on the new mod).
+pub(super) fn back_to_mods_list(o: Owners<'static>) {
+    set_title(o, rc2k_core::strings::own::id::MODS_BUTTON);
+}
+
+/// The Mods page's "new mod" row: the game's own form opens on the screen, as a program's page
+/// does.
+fn open_new_mod_form(o: Owners<'static>) -> Result<(), Refused> {
+    if crate::mods::changes_wait() {
+        crate::notices::notice_with(rc2k_core::strings::own::id::MODS_BUSY, "");
+        return Ok(());
+    }
+    crate::menu::new_mod_page::begin();
+    set_title(o, rc2k_core::strings::own::id::BLANK);
+    if !crate::menu::program_page::open(o, "", "", 0, crate::menu::program_page::Origin::NewMod) {
+        crate::menu::new_mod_page::end();
+        set_title(o, rc2k_core::strings::own::id::MODS_BUTTON);
+    }
+    reload_background(o)
+}
+
 /// The screen opened on the pages of the mod's program, from page `page` (the rally modes' entry
 /// of the mod was picked). False: the program gave no page.
 pub(super) fn open_page(o: Owners<'static>, mod_id: &str, mod_name: &str, page: u32) -> bool {
@@ -484,6 +513,7 @@ fn mods_action_row(o: Owners<'static>, row: u8) -> Result<(), Refused> {
         REMOVING.store(false, Ordering::Relaxed);
     }
     match action {
+        Some(ModsAction::New) => open_new_mod_form(o),
         Some(ModsAction::Add) => crate::menu::mods_install::add(o, false),
         Some(ModsAction::AddFolder) => crate::menu::mods_install::add(o, true),
         Some(ModsAction::Rescan) => crate::menu::mods_install::look_again(o),

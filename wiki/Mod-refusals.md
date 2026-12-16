@@ -47,7 +47,8 @@ a part that varies, the part is written between `<` and `>`.
 | `` mod.toml: programs: `<file>` is listed twice as <kind> `` | The same file is listed twice with one kind. |
 | `mod.toml: programs: a mod has one interface program` | Two `[[programs]]` have `kind = "interface"`. |
 | `` mod.toml: programs: `<file>`: a program's file ends with .wasm `` | The `file` of a program does not end with `.wasm`. |
-| `` mod.toml: programs: `<file>`: api <n> is not the one this game runs (it runs 1) `` | The `api` is not 1. See [Program API](Program-API). |
+| `` mod.toml: programs: `<file>`: api <n> is newer than this game runs (it runs 1): the mod needs a newer game `` | The `api` is more than 1: the mod was made for a later game. Update the game. See [Program API](Program-API). |
+| `` mod.toml: programs: `<file>`: api <n> is not the one this game runs (it runs 1) `` | The `api` is 0. |
 | `` mod.toml: programs: `<file>`: `kind` is `<kind>`, which is none of course_builder or interface `` | The `kind` is not one of the two. Left out, it is `course_builder`. |
 | `` mod.toml: programs: `<file>`: `hud_inputs` has `<name>`, which is none of damage, speed, times, position or course `` | A name in `hud_inputs` is not one of these five. |
 | `` mod.toml: programs: `<file>`: only an interface program has `hud_inputs` `` | `hud_inputs` on a course builder. |
@@ -109,7 +110,6 @@ A mod has at most 5 settings ([Mod settings](Mod-settings)). The messages begin 
 | Message | Cause and fix |
 | --- | --- |
 | `the folder is named <folder> but the manifest's id is <id>: the folder is named by the id` | The folder (or the zip, without `.zip`) must be named exactly the `id`. Rename it. On Linux the case counts too. |
-| `the mod holds no files besides its manifest` | Only `mod.toml` is there (or only skipped files). |
 | `` the file <path> has a character a game file name cannot have (letters, digits, space and ._-+=,()[]!#$&'@~ only) `` | A name has a letter with an accent, a `:`, a `*` and so on, an empty part, `.` or `..`, a part that begins with a space or ends with a space or a dot. Rename the file. |
 | `the file <path> is in a folder of the player's own saves and settings, which a mod cannot replace` | The file is under `var/` or `savedata/`. A mod never writes there. |
 | `the file <path> has a name too long for the game's path buffer (<n> characters, <room> at most)` | The game's paths hold 256 characters in all, and the mod's own folder name and the game's folder come first, so a deep install folder and a long mod id lower `<room>`. Shorten the file's path or the id. |
@@ -356,7 +356,7 @@ At the scan, with the mod:
 
 | Message | Cause and fix |
 | --- | --- |
-| `the program <file> is not a file of the mod` | `[[programs]]` names a file that is not there. |
+| `the program <file> is not there (not built yet?)` | `[[programs]]` names a file the mod does not hold. A new mod with a program is like this until its project's build script has run once. |
 | `the program <file> is <n> bytes, more than the 67108864 the game loads` | A module over 64 MB. |
 
 When the program is started (the mod is refused, or its interface program is stopped). A stopped interface program
@@ -366,10 +366,11 @@ reasons:
 
 | Reason | Cause and fix |
 | --- | --- |
-| `it is not a module this game runs: <why>` | The bytes are not a valid WebAssembly module, or use a feature the interpreter does not run, or the module is over the limits (`<n> bytes, more than the 67108864 the game loads`, `declares memory of more than 1024 MB`). Build for the plain core WebAssembly the SDK targets. |
+| `it is not a module this game runs: <why>` | The bytes are not a valid WebAssembly module, or use a feature the interpreter does not run, or the module is over the limits (`<n> bytes, more than the 67108864 the game loads`, `declares memory of more than 1024 MB`). Build for the plain core WebAssembly the SDK targets. When `<why>` names a feature that is not enabled, the message ends `(built with a newer Rust than the game takes? Use the version in the project's rust-toolchain.toml)`: a newer Rust switches on WebAssembly features the game does not run, so build with the version the project of a new mod names. |
 | `it imports <module>::<name>, which the game does not give` | The module imports a function the game's API does not have, or has it with another signature (`... (not with the signature the API gives it)`). Only the `rc2k` module's functions of the api the manifest names may be imported. |
 | `it does not export <name> as the API says` | A required export is missing or has the wrong type: `memory`, `rc2k_api`, `rc2k_alloc`, `rc2k_free`, `rc2k_init`, `rc2k_call`. |
-| `it was built for api <n> but the mod's manifest says api <m>` | The module's `rc2k_api` and the manifest's `api` differ. Make them agree. |
+| `it was built for api <n> but the mod's manifest says api <m> (write `api = <n>` for it in mod.toml)` | The module's `rc2k_api` and the manifest's `api` differ. Make them agree. When `<n>` is more than the game runs, the message ends `(this game runs api 1: the program needs a newer game)` instead. |
+| `it asks for api <n>, which is newer than this game runs (it runs 1): the mod needs a newer game` | The program was built with a newer `rc2k_program` than this game has. Update the game, or build with the crate version the game's `--new-mod` project names. |
 | `it needed more memory than the <n> MB allowed` | The module's memory is over the limit. |
 | `its module is not the one the mod was accepted with (read the mods again)` | The file changed after the scan. Choose "look in the mods folder again". |
 | `its module cannot be read: <reason>` | The file is gone or unreadable. |

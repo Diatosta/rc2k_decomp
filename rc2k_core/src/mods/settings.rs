@@ -128,6 +128,21 @@ impl ModList {
         }
     }
 
+    /// The list with only the mods `ids` switched on (a run that checks one mod: it and the mods
+    /// it needs).
+    pub fn with_only(&self, ids: &[String]) -> ModList {
+        ModList {
+            list: self
+                .list
+                .iter()
+                .map(|e| Entry {
+                    id: e.id.clone(),
+                    enabled: ids.contains(&e.id),
+                })
+                .collect(),
+        }
+    }
+
     /// The ids switched on, in order.
     pub fn enabled(&self) -> impl Iterator<Item = &str> {
         self.list

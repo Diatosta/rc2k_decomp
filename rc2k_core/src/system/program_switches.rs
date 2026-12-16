@@ -3,7 +3,12 @@
 //! (`--allow-another`), or runs as a numbered instance with its own saved state (`--instance`). The words after the program's own name, as `menu::launch` takes them.
 
 /// The switches that take a value (the next word, or after `=`).
-pub(crate) const VALUED: [&str; 16] = [
+pub(crate) const VALUED: [&str; 21] = [
+    "new-mod",
+    "mod-name",
+    "mod-author",
+    "project-dir",
+    "check-mod",
     "renderer",
     "measure-stage",
     "stage-id",
@@ -23,7 +28,8 @@ pub(crate) const VALUED: [&str; 16] = [
 ];
 
 /// The switches that take none.
-pub const PLAIN: [&str; 5] = [
+pub const PLAIN: [&str; 6] = [
+    "--program",
     "--allow-another",
     "--no-sound",
     "--mod-dev",
@@ -82,6 +88,20 @@ pub struct Switches {
     /// start (the end of the replay when `--to` is not given).
     pub from_cs: Option<u32>,
     pub to_cs: Option<u32>,
+    /// `--new-mod`: the id of a mod to make in the mods folder; the program ends when it is made.
+    pub new_mod: Option<String>,
+    /// `--mod-name` and `--mod-author`: what the new mod's manifest says (the id and a default
+    /// when not given).
+    pub mod_name: Option<String>,
+    pub mod_author: Option<String>,
+    /// `--program`: the new mod has a program, and a project to build it from.
+    pub program: bool,
+    /// `--project-dir`: the folder the new mod's project is made in, instead of the one beside
+    /// the mods folder.
+    pub project_dir: Option<String>,
+    /// `--check-mod`: the id of a mod to read and start as a run would; the program says what
+    /// it found and ends.
+    pub check_mod: Option<String>,
     /// `--hud`: the first two cars' HUD pieces in the render (the viewer's own, which the
     /// render's replay has no other way to know: the players' settings are taken in by a race
     /// started from the menus).
@@ -128,6 +148,7 @@ impl Switches {
                     "--mod-dev" => found.mod_dev = true,
                     "--mod-hud" => found.mod_hud = true,
                     "--no-mods" => found.no_mods = true,
+                    "--program" => found.program = true,
                     _ => found.allow_another = true,
                 }
                 continue;
@@ -175,6 +196,16 @@ impl Switches {
                 found.stage_id = Some(value);
             } else if key == "only-mod" {
                 found.only_mod = Some(value);
+            } else if key == "new-mod" {
+                found.new_mod = Some(value);
+            } else if key == "mod-name" {
+                found.mod_name = Some(value);
+            } else if key == "mod-author" {
+                found.mod_author = Some(value);
+            } else if key == "project-dir" {
+                found.project_dir = Some(value);
+            } else if key == "check-mod" {
+                found.check_mod = Some(value);
             } else if key == "out" {
                 found.out = Some(value);
             } else if key == "size" {
@@ -233,6 +264,26 @@ impl Switches {
         if found.no_mods && found.only_mod.is_some() {
             return Err("--no-mods does not go with --only-mod".to_owned());
         }
+        if found.new_mod.is_none()
+            && (found.mod_name.is_some()
+                || found.mod_author.is_some()
+                || found.program
+                || found.project_dir.is_some())
+        {
+            return Err(
+                "--mod-name, --mod-author, --program and --project-dir go with --new-mod <id>"
+                    .to_owned(),
+            );
+        }
+        if found.project_dir.is_some() && !found.program {
+            return Err(
+                "--project-dir goes with --program (only a mod with a program has a project)"
+                    .to_owned(),
+            );
+        }
+        if found.check_mod.is_some() && (found.no_mods || found.new_mod.is_some()) {
+            return Err("--check-mod does not go with --no-mods or --new-mod".to_owned());
+        }
         Ok(found)
     }
 }
@@ -256,6 +307,46 @@ mod tests {
         let s = Switches::from_args(&["--renderer=gpu", "--renderer", "software"]).unwrap();
         assert_eq!(s.renderer.as_deref(), Some("software"));
         assert!(!s.allow_another);
+    }
+
+    #[test]
+    fn a_new_mod_is_read_with_what_goes_with_it() {
+        let s = Switches::from_args(&[
+            "--new-mod",
+            "night",
+            "--mod-name=Night stages",
+            "--mod-author",
+            "A. Driver",
+            "--program",
+            "--project-dir",
+            "/home/a/night",
+        ])
+        .unwrap();
+        assert_eq!(s.new_mod.as_deref(), Some("night"));
+        assert_eq!(s.mod_name.as_deref(), Some("Night stages"));
+        assert_eq!(s.mod_author.as_deref(), Some("A. Driver"));
+        assert!(s.program);
+        assert_eq!(s.project_dir.as_deref(), Some("/home/a/night"));
+        // What describes a new mod goes with one only.
+        for alone in [
+            &["--mod-name", "x"][..],
+            &["--mod-author", "x"],
+            &["--program"],
+        ] {
+            let why = Switches::from_args(alone).unwrap_err();
+            assert!(why.contains("go with --new-mod"), "{why}");
+        }
+        let why = Switches::from_args(&["--new-mod", "x", "--project-dir", "p"]).unwrap_err();
+        assert!(why.contains("--program"), "{why}");
+        assert!(Switches::from_args(&["--new-mod"]).is_err());
+    }
+
+    #[test]
+    fn a_mod_to_check_is_read() {
+        let s = Switches::from_args(&["--check-mod", "night"]).unwrap();
+        assert_eq!(s.check_mod.as_deref(), Some("night"));
+        assert!(Switches::from_args(&["--check-mod", "a", "--no-mods"]).is_err());
+        assert!(Switches::from_args(&["--check-mod", "a", "--new-mod", "b"]).is_err());
     }
 
     #[test]

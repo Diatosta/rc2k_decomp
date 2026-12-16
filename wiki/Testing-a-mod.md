@@ -11,7 +11,8 @@ the game: [Testing](Testing#testing-mods).
 ## 1. Is the mod taken?
 
 Put the mod in the `mods` folder (a folder named by its id, or `<id>.zip`), or use the page's "add a mod" row
-([Packaging a mod](Packaging-a-mod)). A mod found in the folder is on the list, switched off.
+([Packaging a mod](Packaging-a-mod)). A mod found in the folder is on the list, switched off. A mod that holds
+only its `mod.toml` is taken too: its row reads `on: no files`.
 
 | Where | What it shows |
 | --- | --- |
@@ -39,6 +40,31 @@ mods folder again" is chosen (and after a mod is added or removed from the page)
 
 The row is not available while a game, or a replay with its own mods, is being played: the page says so. Finish or leave
 it first. A program that was stopped is tried again when the mods are read again.
+
+### Check a mod from the command line
+
+`rc2k --check-mod <id>`, run in the game's folder, reads the mod as a start of the game does and ends, with no
+window. It prints the lines the log would hold about the mod and a last line that says whether the game takes it:
+
+```text
+mods: speed_line 0.1.0 on: 1 interface programs; fingerprint cbf29ce484222325
+mods: speed_line program programs/speed_line.wasm fc246fbc (50 KB, api 1, interface)
+program of speed_line [info]: the speed line is ready
+mods: speed_line: interface program programs/speed_line.wasm fc246fbc registered 1 handlers (22488 instructions, 1152 KB)
+The game takes the mod speed_line.
+```
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | The game takes the mod: it is accepted and its programs start. |
+| 1 | The mod is refused, or a program of it stops at its start. The lines say why ([Why a mod is refused](Mod-refusals)). |
+| 2 | Nothing was checked: the folder is not the game's, or the switches do not go together. |
+
+The mod is checked switched on, together with the mods it needs, whatever the mods page says; the page's list and the
+mods' stores are not changed. The check can run while the game is open. Its whole log is `rc2k_check.log`. An
+interface program is started and set up; a course builder is loaded and checked against the game's API, and it
+builds when a stage of it is raced. The build script of a program's project runs this check after each build
+([Making a mod](Making-a-mod#starting-a-new-mod)).
 
 ### What the log says
 

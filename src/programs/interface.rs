@@ -644,6 +644,14 @@ impl InterfaceHost {
         })
     }
 
+    /// The mod's program made now if it was waiting for its first call (a check of the mod), and
+    /// how it stands; none for a mod with no interface program.
+    pub(crate) fn start_now(&mut self, mod_id: &str, sources: SourcesMaker<'_>) -> Option<Status> {
+        let n = self.programs.iter().position(|p| p.spec.mod_id == mod_id)?;
+        self.ensure(n, sources);
+        self.status(mod_id)
+    }
+
     /// The editor modes the mod's program registered, made first if the program was waiting; none
     /// while it is off.
     pub(crate) fn editor_modes(

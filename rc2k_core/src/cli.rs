@@ -14,12 +14,13 @@ pub enum Group {
     Network,
     Options,
     Machine,
+    Mods,
     Original,
     Help,
 }
 
 impl Group {
-    const ORDER: [Group; 10] = [
+    const ORDER: [Group; 11] = [
         Group::Race,
         Group::Event,
         Group::Tune,
@@ -28,6 +29,7 @@ impl Group {
         Group::Network,
         Group::Options,
         Group::Machine,
+        Group::Mods,
         Group::Original,
         Group::Help,
     ];
@@ -44,6 +46,9 @@ impl Group {
             Group::Network => "Straight into the network lobby (no race switch goes with these):",
             Group::Options => "The options files:",
             Group::Machine => "How the program runs here:",
+            Group::Mods => {
+                "For mod authors: making and checking a mod (the program does it and ends; no window opens):"
+            }
             Group::Original => "The original program's switches:",
             Group::Help => "This list:",
         }
@@ -358,6 +363,42 @@ pub const SWITCHES: &[Switch] = &[
         "where to take the game's data from when this folder has none (an installed game's folder, the download / CD layout, or a zip of either); without it the first-run page asks",
         Group::Machine,
     ),
+    switch(
+        "--new-mod",
+        Some("<id>"),
+        "make a new mod in this folder's mods folder: mods/<id>/ with its mod.toml and a README.md (an id is lower-case letters, digits, _ and -); nothing that is there is written over",
+        Group::Mods,
+    ),
+    switch(
+        "--mod-name",
+        Some("<name>"),
+        "with --new-mod: the mod's name on the mods page (the id when not given)",
+        Group::Mods,
+    ),
+    switch(
+        "--mod-author",
+        Some("<name>"),
+        "with --new-mod: the author the mod's manifest names",
+        Group::Mods,
+    ),
+    switch(
+        "--program",
+        None,
+        "with --new-mod: the mod has a program; a Rust project that builds it is made in mod_sources/<id>/ (it needs Rust from rustup to build, nothing else)",
+        Group::Mods,
+    ),
+    switch(
+        "--project-dir",
+        Some("<folder>"),
+        "with --new-mod --program: make the project in that folder instead of mod_sources/<id>/",
+        Group::Mods,
+    ),
+    switch(
+        "--check-mod",
+        Some("<id>"),
+        "read the mod mods/<id> as a start of the game does, start its programs, print what the log would say of it and end: with code 0 when the game takes the mod, 1 when it refuses it or a program of it stops",
+        Group::Mods,
+    ),
     switch("-v", None, "show the version and end", Group::Original),
     switch("-a", None, "no sound", Group::Original),
     switch(
@@ -460,7 +501,8 @@ pub fn help_text(version: &str) -> String {
     out.push_str(
         "\nExamples:\n  rc2k --stage langton\n  \
          rc2k --stage \"hamiltons folly\" --car felicia --gearbox manual --players 2 --seed 42\n  \
-         rc2k --replay 0 --then quit\n\n\
+         rc2k --replay 0 --then quit\n  \
+         rc2k --new-mod my_mod --mod-name \"My mod\" --program\n\n\
          Environment variables (RC2K_RENDERER=software and others) and the switches' details:\n\
          the project wiki's \"Running and options\" page.\n",
     );

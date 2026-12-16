@@ -51,8 +51,8 @@ pub(crate) fn open_block<'a>(
     for record in block.records() {
         if !tags.contains(&record.tag) {
             return Err(Refusal::new(format!(
-                "has record {:#06x}, which this event does not take",
-                record.tag
+                "has the record {}, which this event does not take",
+                rc2k_program::tags::described(record.tag)
             )));
         }
     }
@@ -70,7 +70,8 @@ pub(crate) fn open_record(tag: u16, data: &[u8]) -> Result<Rec<'_>, Refusal> {
 
 pub(crate) fn malformed(tag: u16) -> Refusal {
     Refusal::new(format!(
-        "has record {tag:#06x}, which is not what it should be"
+        "has the record {}, which is not what it should be",
+        rc2k_program::tags::described(tag)
     ))
 }
 

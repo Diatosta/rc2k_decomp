@@ -7,6 +7,7 @@ use rc2k_core::programs::key::ReadFile;
 use rc2k_core::programs::limits::{
     MAX_CALL_SECONDS, MAX_FUEL_PER_CALL, MAX_MEMORY, MAX_OUTPUT_BYTES,
 };
+use rc2k_program::api::API_VERSION;
 use rc2k_program::kind::Kind;
 use std::fmt;
 use std::time::Duration;
@@ -100,15 +101,45 @@ pub enum ProgramError {
     Internal(String),
 }
 
+/// What is said after the reason of a module refused for a WebAssembly feature the game does not
+/// allow: a newer Rust switches features on that an older one left off.
+const NEWER_RUST_HINT: &str = " (built with a newer Rust than the game takes? Use the version in the project's rust-toolchain.toml)";
+
+/// Whether the reason a module was refused with names a WebAssembly feature that is switched off
+/// (the reader's own words for every such feature).
+fn names_a_feature_off(why: &str) -> bool {
+    why.contains("not enabled")
+}
+
 impl fmt::Display for ProgramError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::InvalidModule(why) => write!(f, "is not a module this game runs: {why}"),
+            Self::InvalidModule(why) => {
+                write!(f, "is not a module this game runs: {why}")?;
+                if names_a_feature_off(why) {
+                    f.write_str(NEWER_RUST_HINT)?;
+                }
+                Ok(())
+            }
             Self::UnknownImport(name) => write!(f, "imports {name}, which the game does not give"),
             Self::BadExport(name) => write!(f, "does not export {name} as the API says"),
-            Self::WrongApi { module, manifest } => write!(
+            Self::WrongApi { module, manifest } => {
+                write!(
+                    f,
+                    "was built for api {module} but the mod's manifest says api {manifest}"
+                )?;
+                if *module > API_VERSION {
+                    write!(
+                        f,
+                        " (this game runs api {API_VERSION}: the program needs a newer game)"
+                    )
+                } else {
+                    write!(f, " (write `api = {module}` for it in mod.toml)")
+                }
+            }
+            Self::UnknownApi(api) if *api > API_VERSION => write!(
                 f,
-                "was built for api {module} but the mod's manifest says api {manifest}"
+                "asks for api {api}, which is newer than this game runs (it runs {API_VERSION}): the mod needs a newer game"
             ),
             Self::UnknownApi(api) => {
                 write!(
@@ -179,4 +210,44 @@ pub trait ProgramRuntime {
         host: Host,
         limits: Limits,
     ) -> Result<Box<dyn ProgramInstance>, ProgramError>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_module_refused_for_a_feature_that_is_off_hints_at_the_rust_version() {
+        let off = ProgramError::InvalidModule(
+            "bulk memory support is not enabled (at offset 0x52)".to_owned(),
+        )
+        .to_string();
+        assert!(off.contains("bulk memory support is not enabled"), "{off}");
+        assert!(off.ends_with(NEWER_RUST_HINT), "{off}");
+        let other = ProgramError::InvalidModule("magic header not detected".to_owned()).to_string();
+        assert!(!other.contains("Rust"), "{other}");
+    }
+
+    #[test]
+    fn an_api_larger_than_the_games_asks_for_a_newer_game() {
+        let newer = API_VERSION + 1;
+        let unknown = ProgramError::UnknownApi(newer).to_string();
+        assert!(unknown.contains("the mod needs a newer game"), "{unknown}");
+        assert!(!ProgramError::UnknownApi(0).to_string().contains("newer"));
+        let built = ProgramError::WrongApi {
+            module: newer,
+            manifest: API_VERSION,
+        }
+        .to_string();
+        assert!(built.contains("the program needs a newer game"), "{built}");
+        let older = ProgramError::WrongApi {
+            module: API_VERSION,
+            manifest: newer,
+        }
+        .to_string();
+        assert!(
+            older.contains(&format!("write `api = {API_VERSION}`")),
+            "{older}"
+        );
+    }
 }

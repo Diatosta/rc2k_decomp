@@ -81,6 +81,31 @@ pub fn from_output(mod_id: &str, output: Vec<u8>) -> Result<Built, ProgramError>
     })
 }
 
+/// Loads the course builder `module` and runs its set-up, building nothing (a check of the mod):
+/// the module is one the game runs, it was built for `api`, and it registers the course builder's
+/// handler.
+pub fn load(module: &[u8], api: u32, files: Box<dyn Files>) -> Result<(), ProgramError> {
+    use crate::programs::runtime::ProgramRuntime;
+    let host = rc2k_core::programs::host::Host::new(
+        files,
+        Arc::new(rc2k_core::programs::control::Control::new()),
+    );
+    let mut instance = Interpreter::new().instantiate(module, api, host, limits_of_a_load())?;
+    let handlers = instance.init()?;
+    if !handlers.contains(&Kind::CourseBuilder) {
+        return Err(ProgramError::Misbehaved(format!(
+            "did not register the handler {} a course builder has",
+            Kind::CourseBuilder.name()
+        )));
+    }
+    Ok(())
+}
+
+/// What a load may use: what any call of a course builder may.
+fn limits_of_a_load() -> Limits {
+    Limits::standard()
+}
+
 /// Starts the course builder `module` of mod `mod_id` on `input` (`course_builder_input`), reading
 /// files through `files`.
 pub fn start(

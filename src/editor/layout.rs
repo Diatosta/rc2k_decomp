@@ -272,6 +272,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
     super::mod_ui::popup(ui, editor);
     super::mod_panel::revert_question(ui, editor);
     super::foreign_mod::question(ui, editor);
+    super::new_mod_ui::window(ui, editor);
     super::menu_picture::question(ui, editor);
     super::road_job::question(ui, editor);
     close_question(ui, editor);
@@ -762,6 +763,7 @@ fn stage_group(ui: &Ui, editor: &mut Editor) {
     ui.text("Mod");
     ui.set_next_item_width(ui.content_region_avail()[0]);
     ui.input_text("##mod", &mut editor.mod_id).build();
+    super::new_mod_ui::button(ui, editor);
     if super::stage_ui::form_applies(editor)
         && ui.button_with_size("New stage...", [ui.content_region_avail()[0], 0.0])
     {

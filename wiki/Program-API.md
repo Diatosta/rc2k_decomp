@@ -11,8 +11,8 @@ does for it, and what a program in another language must do itself. A first prog
 ## Version
 
 The game runs one version of the API, `api = 1`. The `api` of the mod's `[[programs]]` table must be what the
-module's `rc2k_api` export answers. Another number refuses the mod: `api 2 is not the one this game runs (it
-runs 1)`. A mod built for a later game says so with `game = ">= x.y"` as well.
+module's `rc2k_api` export answers. A larger number refuses the mod: `api 2 is newer than this game runs (it
+runs 1): the mod needs a newer game`. A mod built for a later game says so with `game = ">= x.y"` as well.
 
 ## What the game gives: the imports
 

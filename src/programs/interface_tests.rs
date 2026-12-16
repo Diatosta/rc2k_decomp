@@ -21,7 +21,7 @@ use rc2k_program::wire::Out;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-struct NoFiles;
+pub(super) struct NoFiles;
 
 impl Files for NoFiles {
     fn load(&mut self, _: &str, _: u64) -> Result<Vec<u8>, FileError> {
@@ -29,7 +29,7 @@ impl Files for NoFiles {
     }
 }
 
-fn registry() -> Registry {
+pub(super) fn registry() -> Registry {
     let game = GameContent {
         rally_names: (0..6).map(|n| format!("Rally {n}")).collect(),
         stages: (0..36)

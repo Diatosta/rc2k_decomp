@@ -31,6 +31,75 @@ mods/
     rallies/mixed.toml
 ```
 
+## Starting a new mod
+
+The game makes the folder and the manifest of a new mod, so that no file has to be written from nothing. There
+are three ways, which make the same thing:
+
+| Where | How |
+| --- | --- |
+| The mods page | The row **new mod**: type the id and the name, choose "make the mod" ([Mods](Mods#adding-and-removing-a-mod-from-the-page)). |
+| The command line | `rc2k --new-mod <id>` in the game's folder ([Running and options](Running-and-options#how-the-program-runs-here)). |
+| The stage editor | The shelf's **New mod...** button, under the Mod field. A save into a mod that is not there makes it too. |
+
+```text
+rc2k --new-mod night_hud --mod-name "Night HUD" --mod-author "Your name"
+```
+
+makes
+
+```
+mods/night_hud/
+  mod.toml        id, name, version 0.1.0, author, description
+  README.md       your notes on the mod; the game does not look at it
+  .rc2k-own       marks the mod as made on this machine
+```
+
+The mod is taken as it is (`on: no files` on the mods page): put its files in, then choose "look in the mods folder
+again". The id is lower-case letters, digits, `_` and `-`, and nothing that is there is written over.
+
+### A mod with a program
+
+With `--program` (or the form's "with a program", or the editor window's box) the mod has a
+[program](Mod-programs), and the game also makes the Rust project that builds it:
+
+```text
+rc2k --new-mod night_hud --mod-name "Night HUD" --program
+```
+
+```
+mods/night_hud/
+  mod.toml                  names programs/night_hud.wasm, an interface program, and its first HUD piece
+  README.md
+mod_sources/night_hud/      the project (--project-dir <folder> puts it elsewhere)
+  src/lib.rs                the program: a line with the car's speed at the top of the screen
+  Cargo.toml                one dependency, the game's API crate rc2k_program
+  rust-toolchain.toml       the Rust version and the WebAssembly target; rustup installs them
+  .cargo/config.toml        builds for WebAssembly by default
+  build.cmd, build.sh       the build script
+  rc2k_mods_folder.txt      where this machine's game keeps its mods
+  README.md, .gitignore
+```
+
+1. Install Rust with [rustup](https://rustup.rs). Nothing else is needed: no C compiler, no Visual Studio Build
+   Tools.
+2. In the project's folder run `build.cmd` (Windows) or `./build.sh`. It builds the program, copies it to
+   `mods/night_hud/programs/night_hud.wasm` and runs `rc2k --check-mod night_hud`, which says whether the game
+   takes the mod ([Testing a mod](Testing-a-mod#check-a-mod-from-the-command-line)). Until the first build the mod
+   reads `refused`: its program is not there yet.
+3. Start the game, switch the mod on at options, mods, and start a race.
+
+The project can be moved anywhere and kept under git: the script finds the game through the one line of
+`rc2k_mods_folder.txt`, the path of the game's `mods` folder, which git does not keep. If the game is moved, or
+the project is copied to another machine, write the new path there, or set the variable `RC2K_MOD_DIR` to it
+for one run. Words after the script's name go on to cargo (`./build.sh --offline`). The project's `README.md`
+explains each file; what a program can do is on [Mod programs](Mod-programs) and
+[Interface programs](Program-interface).
+
+If the game is in a folder the account may not write to (such as `C:\Program Files`), the mod cannot be made
+there and the message says so: install or move the game to a folder of your own. When only the project cannot
+be written, `--project-dir` names another folder for it.
+
 ## 1. A track mod
 
 A mod's stage is a folder `stages/<name>/` with the stage's course, a `stage.toml` that names it and says which of

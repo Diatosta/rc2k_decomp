@@ -9,7 +9,6 @@ use rc2k_core::mods::stage::{self, StageDef, StageDetails};
 use rc2k_core::stage_edit::check::course_problem;
 use rc2k_core::stage_edit::edits::{EditList, file_name};
 use rc2k_core::stage_edit::line_sidecar::Sidecar;
-use rc2k_core::stage_edit::mod_folder::manifest_text;
 use std::path::PathBuf;
 
 /// A file written whole or not at all, so an interrupted save leaves the old file and not a cut one.
@@ -93,9 +92,7 @@ pub(super) fn read_text_limited(path: &std::path::Path, most: u64) -> std::io::R
 
 /// The folder the mods are in.
 pub(super) fn mods_root() -> Result<PathBuf, String> {
-    let unmodded = crate::files::resolve_path::resolve_unmodded(FOLDER.as_bytes())
-        .map_err(|e| format!("the mods folder is not known: {}", e.0))?;
-    Ok(crate::files::host_path(&unmodded))
+    crate::mods::new_mod::mods_root()
 }
 
 /// The path of the edit list of `stage` in the mod `id`, with the mods folder it is under.
@@ -135,6 +132,28 @@ pub(super) struct Opened {
     pub(super) made: bool,
 }
 
+/// What a mod the editor makes for a save is described as, until its author says more.
+const EDITS_DESCRIPTION: &str = "Stage edits made with the stage editor.";
+
+/// The new mod the editor makes for a save into a mod `id` that is not there: a data mod.
+fn new_mod_request(id: &str) -> rc2k_core::mods::new_mod::Request<'_> {
+    rc2k_core::mods::new_mod::Request {
+        id,
+        description: Some(EDITS_DESCRIPTION),
+        ..Default::default()
+    }
+}
+
+/// A mod made on the player's asking (the shelf's "New mod..." window): switched on when the game
+/// reads the mods again, as a mod made for a save is.
+pub(super) fn make_mod(
+    request: &rc2k_core::mods::new_mod::Request<'_>,
+) -> Result<crate::mods::new_mod::Made, String> {
+    let made = crate::mods::new_mod::make(request, &mods_root()?, None)?;
+    switch_on_when_read(made.new.id.as_str());
+    Ok(made)
+}
+
 /// The mod `mod_id`'s folder, made with a manifest when it is not there. Refused, with the
 /// reason: a name that is not a mod's, an archive, a folder that is not a mod's, a folder that
 /// cannot be made.
@@ -156,9 +175,7 @@ pub(super) fn open_mod(mod_id: &str) -> Result<Opened, String> {
             ));
         }
     } else {
-        std::fs::create_dir_all(&folder)
-            .and_then(|()| write_atomic(&manifest, manifest_text(&id)))
-            .map_err(|e| format!("mods/{id} cannot be made: {e}"))?;
+        crate::mods::new_mod::make(&new_mod_request(id.as_str()), &root, None)?;
         made = true;
         switch_on_when_read(id.as_str());
     }

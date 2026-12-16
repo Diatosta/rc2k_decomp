@@ -4,7 +4,7 @@
 use super::state::Editor;
 use crate::platform::ffi::imgui::ui::{Key, Ui};
 use rc2k_core::mods::id::ModId;
-use rc2k_core::stage_edit::mod_folder::{Standing, made_by_editor, saved_line};
+use rc2k_core::stage_edit::mod_folder::{Standing, saved_line};
 
 /// What the player was doing when the question was asked, to go on with it when it is answered yes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -25,15 +25,17 @@ pub(super) struct Ask {
     pub(super) resume: Resume,
 }
 
-/// The display name of the mod `mod_id` when its folder is there and the editor did not make it.
+/// The display name of the mod `mod_id` when its folder is there and it was not made on this
+/// machine (by the editor, the Mods page or `--new-mod`).
 fn foreign_name(mod_id: &str) -> Option<String> {
     let root = super::save::mods_root().ok()?;
+    let folder = root.join(mod_id);
     let text = super::save::read_text_limited(
-        &root.join(mod_id).join("mod.toml"),
+        &folder.join("mod.toml"),
         rc2k_core::mods::MOST_MANIFEST_BYTES as u64,
     )
     .ok()?;
-    if made_by_editor(&text) {
+    if crate::mods::new_mod::is_own(&folder, &text) {
         return None;
     }
     let name = rc2k_core::mods::manifest::Manifest::parse(&text)

@@ -59,6 +59,12 @@ whose name begins with a dot, which is not looked at. The one exception is `READ
 (any case): the mod's own notes, which are not looked at either. A `README.md` in a deeper folder is a
 file like any other.
 
+A mod made on this machine (with the mods page's "new mod", `--new-mod` or the stage editor) has a small file
+`.rc2k-own` at its root. It marks the mod as your own, so the stage editor saves into it without asking. As a
+file whose name begins with a dot it is not looked at: it is no part of the fingerprint, is not sent to
+the players of a network game and is not copied when the mod is added from a folder. Leave it out of a zip you
+give away.
+
 ## Names
 
 - **The mod's id**, which is the folder's name: lower-case letters, digits, `_` and `-`, 1 to 32

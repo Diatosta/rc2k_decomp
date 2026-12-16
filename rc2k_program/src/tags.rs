@@ -319,6 +319,159 @@ pub mod query {
     pub const ANSWER_EDITOR_ENTRY: u16 = 0x0328;
 }
 
+/// A record's tag with the name it has in this file.
+macro_rules! named {
+    ($module:ident :: $name:ident) => {
+        ($module::$name, stringify!($name))
+    };
+}
+
+/// Every record's tag and its name here, in the order of the file.
+const NAMES: &[(u16, &str)] = &[
+    named!(general::OUT_HANDLER),
+    named!(course_builder::IN_REVISION),
+    named!(course_builder::IN_STAGE),
+    named!(course_builder::IN_SETTING),
+    named!(course_builder::IN_TARGET),
+    named!(course_builder::IN_HANDLER),
+    named!(course_builder::IN_EDIT_BASE),
+    named!(course_builder::IN_ENTRY),
+    named!(course_builder::IN_EDIT_PACK),
+    named!(course_builder::IN_RACE_PLAN),
+    named!(course_builder::IN_DOCUMENT),
+    named!(course_builder::OUT_COURSE),
+    named!(course_builder::OUT_BANK),
+    named!(course_builder::OUT_SECTIONS),
+    named!(course_builder::OUT_PLACES),
+    named!(course_builder::OUT_REPORT),
+    named!(course_builder::OUT_PREFS),
+    named!(course_builder::OUT_TEXTURES),
+    named!(course_builder::OUT_SLOTS),
+    named!(course_builder::OUT_PICTURES),
+    named!(course_builder::OUT_SHEET),
+    named!(course_builder::OUT_INFO),
+    named!(course_builder::OUT_MAP),
+    named!(course_builder::OUT_TIMED),
+    named!(course_builder::OUT_ORIGINS),
+    named!(course_builder::OUT_SKIPPED),
+    named!(course_builder::OUT_PLAN_TARGET),
+    named!(course_builder::OUT_PLAN_ENTRY),
+    named!(course_builder::OUT_TEXTURE_RECORDS),
+    named!(interface::IN_INIT),
+    named!(interface::IN_PLACE),
+    named!(interface::IN_BASE_ENTRY),
+    named!(interface::IN_MENU_STATE),
+    named!(interface::IN_PICK),
+    named!(interface::IN_PAGE_BUILD),
+    named!(interface::IN_PAGE_EVENT),
+    named!(interface::IN_HUD_VIEW),
+    named!(interface::IN_HUD_CAR),
+    named!(interface::IN_EDITOR_OVERLAY),
+    named!(interface::IN_EDITOR_OPEN),
+    named!(interface::IN_EDITOR_TOOL),
+    named!(interface::IN_EDITOR_COMMAND),
+    named!(interface::IN_EDITOR_MENU_PICK),
+    named!(interface::IN_EDITOR_PANEL),
+    named!(interface::IN_EDITOR_PANEL_EVENT),
+    named!(interface::IN_COURSE_PLACE),
+    named!(interface::IN_COURSE_CAR),
+    named!(interface::IN_EDITOR_TRANSLATE),
+    named!(interface::IN_DRIVE_DOCUMENT),
+    named!(interface::IN_RESULTS),
+    named!(interface::IN_TOKEN),
+    named!(interface::IN_SERVICE),
+    named!(interface::IN_CAR_PICKED),
+    named!(interface::IN_RACE_REFUSED),
+    named!(interface::OUT_REGISTER),
+    named!(interface::OUT_ENTRY_ADD),
+    named!(interface::OUT_ACTION),
+    named!(interface::OUT_PAGE_TITLE),
+    named!(interface::OUT_WIDGET_TEXT),
+    named!(interface::OUT_WIDGET_LIST),
+    named!(interface::OUT_WIDGET_CHOICE),
+    named!(interface::OUT_WIDGET_TOGGLE),
+    named!(interface::OUT_WIDGET_NUMBER),
+    named!(interface::OUT_WIDGET_BUTTON),
+    named!(interface::OUT_WIDGET_FACT),
+    named!(interface::OUT_WIDGET_HEADING),
+    named!(interface::OUT_WIDGET_GAUGE),
+    named!(interface::OUT_WIDGET_TABLE),
+    named!(interface::OUT_WIDGET_STATE),
+    named!(interface::OUT_WIDGET_ENTRY),
+    named!(interface::OUT_WIDGET_ASK),
+    named!(interface::OUT_WIDGET_PICTURE),
+    named!(interface::OUT_WIDGET_SLIDER),
+    named!(interface::OUT_WIDGET_DIVIDER),
+    named!(interface::OUT_WIDGET_BACKDROP),
+    named!(interface::OUT_WIDGET_LAYOUT),
+    named!(interface::OUT_WIDGET_CAROUSEL),
+    named!(interface::OUT_DRAW_ANCHOR),
+    named!(interface::OUT_DRAW_BLEND),
+    named!(interface::OUT_DRAW_RECT),
+    named!(interface::OUT_DRAW_LINE),
+    named!(interface::OUT_DRAW_POLY),
+    named!(interface::OUT_DRAW_ARC),
+    named!(interface::OUT_DRAW_TEXT),
+    named!(interface::OUT_DRAW_CLIP),
+    named!(interface::OUT_DRAW_END_CLIP),
+    named!(interface::OUT_DRAW_META),
+    named!(interface::OUT_EDITOR_MODE),
+    named!(interface::OUT_EDITOR_OP),
+    named!(interface::OUT_DEBUG_TITLE),
+    named!(interface::OUT_DEBUG_BUTTON),
+    named!(interface::OUT_DEBUG_MARK),
+    named!(interface::OUT_OVERLAY_ORIGIN),
+    named!(interface::OUT_OVERLAY_LINE),
+    named!(interface::OUT_OVERLAY_POLY),
+    named!(interface::OUT_OVERLAY_MARKER),
+    named!(interface::OUT_OVERLAY_LABEL),
+    named!(query::ANSWER_RALLY),
+    named!(query::ANSWER_STAGE),
+    named!(query::ANSWER_CAR),
+    named!(query::ANSWER_MODE),
+    named!(query::ANSWER_SETTING),
+    named!(query::ANSWER_MENU_STATE),
+    named!(query::ANSWER_TEXT_WIDTH),
+    named!(query::ANSWER_SERVICE_TABLE),
+    named!(query::ANSWER_MOD),
+    named!(query::ANSWER_RECORD),
+    named!(query::ANSWER_STANDING),
+    named!(query::ANSWER_RANKING),
+    named!(query::ANSWER_ARCADE_LEVEL),
+    named!(query::ANSWER_GAME_OPTION),
+    named!(query::ANSWER_BINDING),
+    named!(query::ANSWER_SLOT),
+    named!(query::ANSWER_EDITOR_HEADER),
+    named!(query::ANSWER_EDITOR_INFO),
+    named!(query::ANSWER_EDITOR_FACE),
+    named!(query::ANSWER_EDITOR_POINT),
+    named!(query::ANSWER_EDITOR_SELECTION),
+    named!(query::ANSWER_EDITOR_CAMERA),
+    named!(query::ANSWER_EDITOR_HIT),
+    named!(query::ANSWER_EDITOR_GAP),
+    named!(query::ANSWER_EDITOR_ENTRY),
+];
+
+/// The name `tag` has in this file (`OUT_ENTRY_ADD`), for a message about a record: none for a
+/// number that is no record's.
+#[doc(hidden)]
+pub fn name(tag: u16) -> Option<&'static str> {
+    NAMES
+        .iter()
+        .find(|(known, _)| *known == tag)
+        .map(|(_, name)| *name)
+}
+
+/// How a message names the record `tag`: its name with its number (`OUT_ENTRY_ADD (0x0281)`), or
+/// the number alone for one that is no record's.
+#[doc(hidden)]
+pub fn described(tag: u16) -> alloc::string::String {
+    match name(tag) {
+        Some(name) => alloc::format!("{name} ({tag:#06x})"),
+        None => alloc::format!("{tag:#06x}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::course_builder::*;
@@ -455,5 +608,31 @@ mod tests {
             assert_eq!(tag >> 8, 3);
             assert!(!all[..n].contains(&tag));
         }
+    }
+
+    /// The table of names is this file's constants: every `u16` tag declared here is in it under
+    /// its own name, and nothing else is.
+    #[test]
+    fn every_tag_of_the_file_has_its_name() {
+        let source = include_str!("tags.rs");
+        let mut declared = 0;
+        for line in source.lines() {
+            let Some(rest) = line.trim_start().strip_prefix("pub const ") else {
+                continue;
+            };
+            let Some((name, value)) = rest.split_once(": u16 = 0x") else {
+                continue;
+            };
+            let tag = u16::from_str_radix(value.trim_end_matches(';'), 16).unwrap();
+            assert_eq!(super::name(tag), Some(name), "{name}");
+            declared += 1;
+        }
+        assert_eq!(declared, super::NAMES.len());
+        assert_eq!(super::name(0xFFFF), None);
+        assert_eq!(
+            super::described(super::interface::OUT_ENTRY_ADD),
+            alloc::format!("OUT_ENTRY_ADD ({:#06x})", super::interface::OUT_ENTRY_ADD)
+        );
+        assert_eq!(super::described(0xFFFF), "0xffff");
     }
 }

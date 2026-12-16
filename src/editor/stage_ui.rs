@@ -7,7 +7,6 @@ use crate::platform::ffi::imgui::ui::{Condition, Ui, WindowFlags};
 use rc2k_core::mods::id::ModId;
 use rc2k_core::mods::manifest::Manifest;
 use rc2k_core::stage_edit::mod_choice::{self, ModEntry};
-use rc2k_core::stage_edit::mod_folder::made_by_editor;
 use rc2k_core::stage_edit::new_stage::{LEAST_SPAN, MOST_SPAN, folder_name_of};
 
 /// The list's entry for a mod that is not there yet.
@@ -191,7 +190,7 @@ fn installed_mods() -> Vec<ModEntry> {
             Some(ModEntry {
                 id,
                 name: manifest.name,
-                by_editor: made_by_editor(&text),
+                by_editor: crate::mods::new_mod::is_own(&f.path(), &text),
             })
         })
         .collect();
