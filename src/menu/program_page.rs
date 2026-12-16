@@ -31,6 +31,9 @@ pub enum Origin {
     ModsPage,
     /// The service of a program's rally: the screen ends and the rally goes on.
     Service,
+    /// The Mods page's "new mod" row: the page is the game's own form (`new_mod_page`), not a
+    /// program's, and leaving it shows the Mods page again.
+    NewMod,
 }
 
 struct Open {
@@ -267,6 +270,7 @@ pub(super) fn resume(aside: SetAside) {
 
 /// The screen is left: no page stays open for the next screen's keys.
 pub(super) fn close() {
+    super::new_mod_page::end();
     super::page_ring::forget();
     *open_page() = None;
     pages::forget_asked();
@@ -337,7 +341,11 @@ pub(super) fn sync_pictures(o: Owners<'static>) -> Result<(), Refused> {
 
 /// Builds the page the trail shows, and lays out its rows. False when the program gave none.
 fn rebuild(o: Owners<'static>, open: &mut Open) -> bool {
-    let Some(page) = pages::build(o, &open.mod_id, open.trail.shown()) else {
+    let built = match open.origin {
+        Origin::NewMod => super::new_mod_page::page(),
+        _ => pages::build(o, &open.mod_id, open.trail.shown()),
+    };
+    let Some(page) = built else {
         return false;
     };
     // A picture the page names is read now: one that cannot be stops the program with the reason.
@@ -577,12 +585,44 @@ fn tell(o: Owners<'static>, (token, value): Event) -> Result<(), Refused> {
     if let Some(open) = open_page().as_mut() {
         open.event_token = token;
     }
+    if is_the_games_form() {
+        return tell_form(o, token, &value);
+    }
     let picked = pages::event(o, &mod_id, &mod_name, page, token, value)?;
     // The program may have run a race or shown a message: the screen goes on with its page, the
     // page's background is loaded again.
     stay_on_the_page(o);
     super::advanced_items::reload_background(o)?;
     done(o, &mod_id, picked)
+}
+
+/// Whether the page open is the game's own form, which no program answers.
+fn is_the_games_form() -> bool {
+    open_page()
+        .as_ref()
+        .is_some_and(|open| open.origin == Origin::NewMod)
+}
+
+/// A change on the game's own form: the form takes it and is shown again, or the mod it asked
+/// for was made and the form is over (the list shows the new mod).
+fn tell_form(o: Owners<'static>, token: u32, value: &PageValue) -> Result<(), Refused> {
+    match super::new_mod_page::event(o, token, value)? {
+        super::new_mod_page::Done::Made => {
+            *open_page() = None;
+            super::advanced_items::back_to_mods_list(o);
+            Ok(())
+        }
+        super::new_mod_page::Done::Shown => {
+            let mut guard = open_page();
+            let rebuilt = guard.as_mut().is_some_and(|open| rebuild(o, open));
+            drop(guard);
+            if !rebuilt {
+                return leave(o);
+            }
+            keep_highlight(o);
+            Ok(())
+        }
+    }
 }
 
 /// What the row shows while the game waits for the player's key.
@@ -945,6 +985,11 @@ fn leave(o: Owners<'static>) -> Result<(), Refused> {
             *open_page() = None;
             super::advanced_items::back_to_mod_menu(o);
         }
+        Some(Origin::NewMod) => {
+            *open_page() = None;
+            super::new_mod_page::end();
+            super::advanced_items::back_to_mods_actions(o);
+        }
         // The screen ends; its page stays on it until then, and `close` clears it.
         Some(Origin::RallyModes | Origin::Service) => crate::menu::go_back::go_back(o.menus),
         None => {}
@@ -966,7 +1011,7 @@ pub(super) fn escape(o: Owners<'static>) -> bool {
     }
     match origin {
         Origin::RallyModes | Origin::Service => false,
-        Origin::ModsPage => {
+        Origin::ModsPage | Origin::NewMod => {
             let _ = leave(o);
             true
         }

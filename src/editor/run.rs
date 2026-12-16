@@ -942,6 +942,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         confirm_close: false,
         confirm_revert: false,
         foreign_ask: None,
+        new_mod: None,
         foreign_allowed: Vec::new(),
         escape_eaten: false,
         show_ghosts: true,

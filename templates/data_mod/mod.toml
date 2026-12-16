@@ -1,0 +1,7 @@
+# The manifest of the mod: what the game's Mods page shows of it.
+# Every key is described on the wiki's "mod.toml" page.
+id = "{{id}}"
+name = "{{name}}"
+version = "0.1.0"
+author = "{{author}}"
+description = "{{description}}"

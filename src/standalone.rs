@@ -368,6 +368,10 @@ fn start(o: Owners<'static>) {
     make_save_folders();
     read_command_line_and_install_state(o);
     load_language_and_game_data(o);
+    // A run that checks a mod ends here: the game's data and the mods are read, nothing is shown.
+    if let Some(id) = crate::mods::check::active() {
+        crate::mods::check::finish(o, id);
+    }
     probe_display(o.gfx, &o.gfx.draw_calls, o.system);
     start_workers(o);
     choose_screen_modes(o.gfx, &o.gfx.draw_calls, o.system);
@@ -594,7 +598,7 @@ fn shut_down(o: Owners<'static>) {
 /// take, is refused the same way, before anything loads. The code the program ends with, or
 /// None to go on.
 pub fn answer_command_line(args: &[String]) -> Option<i32> {
-    use crate::platform::os::{Icon, message_box, print_to_terminal};
+    use crate::platform::os::Icon;
     let (text, code, icon) = if rc2k_core::cli::wants_help(args) {
         (
             rc2k_core::cli::help_text(env!("CARGO_PKG_VERSION")),
@@ -605,10 +609,17 @@ pub fn answer_command_line(args: &[String]) -> Option<i32> {
         let refusal = rc2k_core::cli::unknown(args).or_else(|| program_switches_refused(args));
         (refusal? + "\n", 2, Icon::Warning)
     };
-    if !print_to_terminal(&text) {
-        message_box(icon, b"Rally Championship", text.as_bytes());
-    }
+    tell_at_start(icon, &text);
     Some(code)
+}
+
+/// What the program says when it ends at its start without opening its window (the list of
+/// switches, a refused switch, a mod made or checked): to the terminal it was started from, else
+/// in a message box.
+pub(crate) fn tell_at_start(icon: crate::platform::os::Icon, text: &str) {
+    if !crate::platform::os::print_to_terminal(text) {
+        crate::platform::os::message_box(icon, b"Rally Championship", text.as_bytes());
+    }
 }
 
 /// Why the switches that say how the program runs (`--renderer`) cannot be taken, if they
@@ -692,6 +703,17 @@ pub fn run(log_file: &Path, frames: u32) -> ! {
     }
     // Absolute: the installer changes the current folder (`install::folders::set_cd`).
     let switches = crate::platform::os::program_switches();
+    // A mod to make: made in this folder's mods folder, and the program ends.
+    if let Some(code) = crate::mods::new_mod::command(switches) {
+        std::process::exit(code);
+    }
+    if let Err(why) = crate::mods::check::begin(switches) {
+        tell_at_start(
+            crate::platform::os::Icon::Warning,
+            &format!("The mod was not checked: {why}\n"),
+        );
+        std::process::exit(2);
+    }
     if let Err(why) = crate::video::begin(switches) {
         refuse_second_copy(&why);
     }
@@ -706,7 +728,10 @@ pub fn run(log_file: &Path, frames: u32) -> ! {
     crate::first_run::find_game_data(switches.game_data.as_deref());
     // Held until the program ends. A refusal comes before the log is begun: the log of the
     // copy that runs is not emptied.
+    let checking = crate::mods::check::active().is_some();
     let claimed = match switches.instance {
+        // A run that checks a mod saves nothing, so it holds no lock and runs beside a game.
+        _ if checking => Ok(crate::single_copy::Claim::none()),
         Some(number) => crate::single_copy::claim_instance(number),
         None => crate::single_copy::claim(switches.allow_another),
     };
@@ -717,7 +742,11 @@ pub fn run(log_file: &Path, frames: u32) -> ! {
     if switches.instance.is_none() {
         crate::single_copy::note_shared_copy(copy.number);
     }
-    let log_file = crate::single_copy::log_for(log_file, copy.number);
+    let log_file = if checking {
+        std::path::PathBuf::from(crate::mods::check::LOG_FILE)
+    } else {
+        crate::single_copy::log_for(log_file, copy.number)
+    };
     let log_file = &std::path::absolute(&log_file).unwrap_or(log_file);
     crate::program_log::start(log_file);
     crate::memory::host_hooks::set(crate::memory::host_hooks::Hooks {

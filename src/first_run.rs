@@ -104,6 +104,19 @@ fn kind_of(folder: &Path) -> Kind {
     kind
 }
 
+/// Whether the folder the program runs in is an installed game's (or the program is a bundle that
+/// holds its own files): where a mod can be made and checked.
+pub(crate) fn game_is_here() -> bool {
+    #[cfg(unix)]
+    if crate::files::redirect::active() {
+        return true;
+    }
+    kind_of(Path::new(".")) == Kind::Installed
+}
+
+/// What is said when a mod is to be made or checked in a folder that is not a game's.
+pub(crate) const NOT_THE_GAMES_FOLDER: &str = "this folder is not an installed game's (no `files` and `var` here): run the program in the game's folder";
+
 /// Where a zip is unpacked: the user's data folder, in a folder of its own.
 fn staging_folder() -> PathBuf {
     // On Android the game's own folder (the program runs in it): the zip is unpacked there.

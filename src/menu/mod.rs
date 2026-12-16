@@ -171,6 +171,7 @@ pub(crate) mod name_lists;
 mod navigation;
 pub(crate) mod net_screens;
 mod network_rally_loop;
+mod new_mod_page;
 mod new_simulation_loop;
 pub(crate) mod next_record_kind;
 mod next_stage_loop;

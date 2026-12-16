@@ -215,6 +215,8 @@ pub fn mods_on_page(n: usize, mods: usize) -> std::ops::Range<usize> {
 /// The actions of the mods' page, in the row slots of its last part.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ModsAction {
+    /// Make a new mod: a form asks for its id and name.
+    New,
     /// Add a mod from a zip file.
     Add,
     /// Add a mod from a folder (where the system has a dialog for one).
@@ -235,7 +237,7 @@ pub struct Pickers {
 /// The actions the page has, in the order of their rows: those that add by a dialog only where the
 /// system has one.
 pub fn mods_actions(pick: Pickers) -> Vec<ModsAction> {
-    let mut actions = Vec::new();
+    let mut actions = vec![ModsAction::New];
     if pick.file {
         actions.push(ModsAction::Add);
     }
@@ -566,25 +568,30 @@ mod mods_part_tests {
             file: true,
             folder: true,
         };
-        assert_eq!(mods_action(0, all), Some(ModsAction::Add));
-        assert_eq!(mods_action(1, all), Some(ModsAction::AddFolder));
-        assert_eq!(mods_action(2, all), Some(ModsAction::Rescan));
-        assert_eq!(mods_action(3, all), Some(ModsAction::Remove));
-        assert_eq!(mods_action(4, all), None);
+        assert_eq!(mods_action(0, all), Some(ModsAction::New));
+        assert_eq!(mods_action(1, all), Some(ModsAction::Add));
+        assert_eq!(mods_action(2, all), Some(ModsAction::AddFolder));
+        assert_eq!(mods_action(3, all), Some(ModsAction::Rescan));
+        assert_eq!(mods_action(4, all), Some(ModsAction::Remove));
+        assert_eq!(mods_action(5, all), None);
         let file = Pickers {
             file: true,
             folder: false,
         };
-        assert_eq!(mods_action(1, file), Some(ModsAction::Rescan));
-        // No dialog at all (iOS, the handheld): the folder is looked in again, or a mod is removed.
+        assert_eq!(mods_action(2, file), Some(ModsAction::Rescan));
+        // No dialog at all (iOS, the handheld): a mod is made, the folder is looked in again, or a
+        // mod is removed.
         let none = Pickers {
             file: false,
             folder: false,
         };
-        assert_eq!(mods_actions(none), [ModsAction::Rescan, ModsAction::Remove]);
-        assert_eq!(mods_action(0, none), Some(ModsAction::Rescan));
+        assert_eq!(
+            mods_actions(none),
+            [ModsAction::New, ModsAction::Rescan, ModsAction::Remove]
+        );
+        assert_eq!(mods_action(1, none), Some(ModsAction::Rescan));
         const { assert!(MODS_PER_PAGE <= ROW_SLOTS) };
-        const { assert!(4 <= ROW_SLOTS) };
+        const { assert!(5 <= ROW_SLOTS) };
     }
 
     #[test]

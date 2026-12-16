@@ -15,6 +15,9 @@ const FILE: &str = "program.rc2m";
 /// Where the store of one mod is kept.
 pub(crate) struct StoreFile {
     path: PathBuf,
+    /// Whether the store is written back. A run that only checks a mod reads the store, so the
+    /// program starts on what it kept, and leaves the file as it is.
+    written: bool,
 }
 
 impl StoreFile {
@@ -24,13 +27,25 @@ impl StoreFile {
         let mut path = crate::files::host_path(FOLDER.as_bytes());
         path.push(id.to_string());
         path.push(FILE);
-        Ok(Self { path })
+        Ok(Self {
+            path,
+            written: true,
+        })
+    }
+
+    /// The same store, read and never written back.
+    pub(crate) fn never_written(mut self) -> Self {
+        self.written = false;
+        self
     }
 
     /// The store at `path` (tests).
     #[cfg(test)]
     pub(crate) fn at(path: PathBuf) -> Self {
-        Self { path }
+        Self {
+            path,
+            written: true,
+        }
     }
 
     /// The store the file holds for the mod called `mod_name`: empty when there is no file, and
@@ -54,6 +69,9 @@ impl StoreFile {
 
     /// The store written, when the file is behind it.
     pub(crate) fn save(&self, store: &SharedStore) -> Result<(), String> {
+        if !self.written {
+            return Ok(());
+        }
         let bytes = {
             let mut store = store.lock();
             if !store.is_unsaved() {

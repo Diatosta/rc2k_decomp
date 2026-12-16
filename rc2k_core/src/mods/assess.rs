@@ -99,7 +99,7 @@ fn programs_of(
             let (_, bytes) = behaviour
                 .iter()
                 .find(|(key, _)| *key == def.file)
-                .ok_or_else(|| format!("the program {} is not a file of the mod", def.file))?;
+                .ok_or_else(|| format!("the program {} is not there (not built yet?)", def.file))?;
             if bytes.len() > MAX_MODULE_BYTES {
                 return Err(format!(
                     "the program {} is {} bytes, more than the {MAX_MODULE_BYTES} the game loads",
@@ -280,9 +280,6 @@ pub fn assess_in(
             "the folder is named {} but the manifest's id is {}: the folder is named by the id",
             found.folder, manifest.id
         ));
-    }
-    if found.files.is_empty() {
-        return Err("the mod holds no files besides its manifest".into());
     }
     // Room for the path of a file in the mod's folder: `<base>mods\<id>\<path>` and the NUL.
     let ending = if found.archive {
@@ -881,8 +878,15 @@ fn car_models_problem(
     Ok(())
 }
 
-/// "3 pictures, 1 course files": the kinds a mod holds, for a line.
+/// What `holds_text` says of a mod with only its manifest.
+pub const HOLDS_NOTHING: &str = "no files";
+
+/// "3 pictures, 1 course files": the kinds a mod holds, for a line; "no files" for a mod that is
+/// only its manifest (it is accepted, and changes nothing).
 pub fn holds_text(holds: &[(Area, usize)]) -> String {
+    if holds.is_empty() {
+        return HOLDS_NOTHING.to_owned();
+    }
     holds
         .iter()
         .map(|(area, n)| format!("{n} {}", area.plural()))
@@ -1059,7 +1063,7 @@ mod tests {
     fn a_program_the_mod_does_not_hold_refuses_it_naming_the_file() {
         let e = run("night", WITH_PROGRAM, &["files/a/tx1.pcx"]).unwrap_err();
         assert!(
-            e.contains("programs/build.wasm") && e.contains("not a file"),
+            e.contains("programs/build.wasm") && e.contains("is not there"),
             "{e}"
         );
     }
@@ -1346,11 +1350,6 @@ mod tests {
         assert!(assess(&found, 45, &mut |_, _| Ok(vec![])).is_err());
         found.archive = false;
         assert!(assess(&found, 45, &mut |path, _| Ok(body(path))).is_ok());
-    }
-
-    #[test]
-    fn a_mod_with_no_files_is_refused() {
-        assert!(run("night", MANIFEST, &[]).is_err());
     }
 
     #[test]
@@ -1746,7 +1745,25 @@ mod tests {
         assert!(e.contains("nope"), "{e}");
         // No lang folder at all: a key has nothing to be read in.
         let e = run("night", manifest, &[]).unwrap_err();
-        assert!(e.contains("nope") || e.contains("no files"), "{e}");
+        assert!(e.contains("nope"), "{e}");
+    }
+
+    #[test]
+    fn a_mod_of_only_its_manifest_is_accepted_and_holds_no_files() {
+        let empty = run("night", MANIFEST, &[]).unwrap();
+        assert!(empty.keys.is_empty());
+        assert!(empty.holds.is_empty());
+        assert_eq!(holds_text(&empty.holds), HOLDS_NOTHING);
+        assert_eq!(holds_text(&empty.holds), "no files");
+        // It changes nothing: its fingerprint is that of no files at all.
+        assert_eq!(empty.fingerprint, fingerprint(std::iter::empty()));
+        // A manifest that lists a program is still held to its file.
+        let manifest = format!("{MANIFEST}[[programs]]\nfile = \"programs/ui.wasm\"\napi = 1\n");
+        let e = run("night", &manifest, &[]).unwrap_err();
+        assert!(
+            e.contains("the program programs/ui.wasm is not there (not built yet?)"),
+            "{e}"
+        );
     }
 
     #[test]

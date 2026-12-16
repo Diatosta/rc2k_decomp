@@ -43,5 +43,7 @@ pub(crate) mod session;
 pub(crate) mod slots;
 pub(crate) mod store_file;
 #[cfg(test)]
+mod template_tests;
+#[cfg(test)]
 mod tests;
 pub(crate) mod worker;
