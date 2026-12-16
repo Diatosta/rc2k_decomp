@@ -594,10 +594,10 @@ the line).
 
 **What stands** (`strip::judge`, `profile`): a face is a wall's, a fence's or a hedge's where its normal's
 height share is under 0.25 (`STANDING`, `WALL_STEEPNESS`: the stages' walls stand upright or lean a little). A
-steeper slope than land lies at that leans more is a hillside or a cliff, the land itself, and so is a standing
-face with land lying on from both ends of its top, 4 m or more away across its top edge (`BANK_TOP`: a bank, the
-side of a step in the land; a hedge has only its own narrow top there). Stood up as walls they were sheets of
-grass against the sky, tens of metres tall.
+steeper slope than land lies at that leans more is a hillside or a cliff, the land itself: stood up as a wall
+it was a sheet of grass against the sky, tens of metres tall. (An upright bank, the side of a step in the land,
+is still taken for a wall; telling it by the land lying on from its top took the woods' walls away as well, whose
+crowns lie the same way.)
 
 **Things that stood beyond a line** (`set_down`): a stage's objects (trees, people) beyond a joined end stay, but
 its land there is cut and the road's lies at another height. Before the cut each object standing within 3 m of the

@@ -6833,6 +6833,22 @@ mod tests {
     }
 
     #[test]
+    fn every_face_of_a_wall_is_drawn_from_both_sides_and_lit_behind() {
+        let p = walled(31);
+        let (image, first) = built(&p, &p, false);
+        let walls: Vec<&[u8; FACE]> = image.faces[first..]
+            .iter()
+            .filter(|f| crate::course::is_geometry(f) && f[1] == 31)
+            .collect();
+        assert!(!walls.is_empty());
+        for f in walls {
+            assert_ne!(f[0] & TWO_SIDED, 0);
+            // A back with no light of its own is lit as the front is.
+            assert!(f[0x28..0x2C].iter().any(|&light| light != 0) || f[0x14..0x18] == [0; 4]);
+        }
+    }
+
+    #[test]
     fn a_wall_row_that_ends_in_a_point_has_no_face() {
         // The first stage's wall has a crown, the second's has none: the crown stands for the first
         // half of the road, and a face of it that would have no height at one end is a triangle.

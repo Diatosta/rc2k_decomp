@@ -79,9 +79,6 @@ const NEAR_CELL: f64 = 2.0;
 /// steeper slope than the land lies at (`LYING`) that leans more is a hillside or a cliff, the
 /// land itself: stood up as a wall it was a sheet of grass against the sky.
 const STANDING: f64 = 0.25;
-/// The least the land lying at the top of a standing face reaches away from it, across its top
-/// edge, for the face to be a bank's (`judge`), in metres: wider than a hedge's top.
-const BANK_TOP: f64 = 4.0;
 /// The least a standing face rises and the least it runs along the route (a tree's picture stood
 /// before a wall is narrower), in metres.
 const STANDING_LEAST: (f64, f64) = (0.8, 6.0);
@@ -1302,39 +1299,6 @@ impl Rows {
         let mut stood_long: Vec<((i64, bool), Standing)> = Vec::new();
         let mut wall_ends: Vec<(f64, f64)> = Vec::new();
         let mut stood_short: Vec<Short> = Vec::new();
-        // The lying faces that have each point for a corner: their corners on the plan.
-        let mut land_at: crate::cheap::Map<u32, Vec<[(f64, f64); 4]>> =
-            crate::cheap::Map::default();
-        for face in image.faces.iter().filter(|f| is_geometry(f)) {
-            let corners: [[i32; 3]; 4] = std::array::from_fn(|k| image.corner(face, k));
-            if steepness(&corners) > LYING {
-                let places = corners.map(plan);
-                for k in 0..4 {
-                    land_at
-                        .entry(dword(face, 4 + 4 * k))
-                        .or_default()
-                        .push(places);
-                }
-            }
-        }
-        // A standing face with land lying on from both ends of its top, away across its top
-        // edge, is a bank, the side of a step in the land: a wall, a fence or a wood has none
-        // there, and a hedge only its own narrow top.
-        let is_bank = |face: &[u8; FACE], places: [(f64, f64); 4], heights: [f64; 4]| {
-            let mut by_height: [usize; 4] = [0, 1, 2, 3];
-            by_height.sort_by(|&a, &b| heights[b].total_cmp(&heights[a]));
-            let (a, b) = (places[by_height[0]], places[by_height[1]]);
-            let length = crate::maths::hypot(b.0 - a.0, b.1 - a.1).max(1e-9);
-            let edge = ((b.0 - a.0) / length, (b.1 - a.1) / length);
-            by_height[..2].iter().all(|&k| {
-                (land_at.get(&dword(face, 4 + 4 * k))).is_some_and(|faces| {
-                    faces.iter().flatten().any(|c| {
-                        let (rx, rz) = (c.0 - places[k].0, c.1 - places[k].1);
-                        (rx * edge.1 - rz * edge.0).abs() >= BANK_TOP
-                    })
-                })
-            })
-        };
         for face in image.faces.iter().filter(|f| is_geometry(f)) {
             let corners: [[i32; 3]; 4] = std::array::from_fn(|k| image.corner(face, k));
             let places = corners.map(plan);
@@ -1370,7 +1334,6 @@ impl Rows {
                 && steepness(&corners) < STANDING
                 && highest - lowest > STANDING_LEAST.0
                 && span >= SHORT_WALL
-                && !is_bank(face, places, heights)
                 && let Some(pattern) = corner_pattern(along, heights)
             {
                 // The foot: the two lowest corners.
