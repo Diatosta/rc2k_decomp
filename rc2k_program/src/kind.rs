@@ -4,6 +4,7 @@
 /// The job a program does. The codes are part of the API and never change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[repr(u32)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Kind {
     /// Builds a course (a joined or sectioned rally's stage) from the stages' files.
     CourseBuilder = 1,

@@ -41,7 +41,7 @@ In Rust (`rc2k_program::guest`):
 | `guest::size(path) -> Result<u64, Error>` | its size |
 | `guest::log(Level::Info, "text")` | a log line |
 | `guest::progress(done, total) -> Result<(), Error>` | the loading bar; `Err(Error::Cancelled)` when the player cancelled |
-| `guest::query(...)`, `guest::editor_query(...)` | a query |
+| `guest::query(...)`, `guest::editor_query(...)` | a query; `query::read_answer` and `editor::query::read_answer` read the answer |
 | `guest::store_get(key, room) -> Result<Option<Vec<u8>>, Error>`, `guest::store_put(key, &value)`, `guest::store_delete(key)` | the store; `None` for a key that is not there |
 | returning `Err(Failure("why".into()))` from `init` or `call` | `fail`, and a failure status |
 
@@ -59,7 +59,11 @@ In Rust (`rc2k_program::guest`):
 | -8 | `NotKept` | `Error::NotKept` | Something the game does not keep now. |
 | 1 from `progress` | | `Error::Cancelled` | The player cancelled. |
 
-A code a later game might add is `Error::Unexpected` to a program built today.
+A code a later game might add is `Error::Unexpected` to a program built today. `Error::NoGame` is what every
+function answers when the program runs outside the game, in its own tests on the machine it is written on.
+
+The lists that grow with the game (`Event`, `Action`, `Widget`, `DrawCmd`, `Topic`, `Place`, `Kind`, `Error`) may get
+new members in a later version of the crate: a `match` on one of them in a program needs a `_ =>` arm.
 
 `NotFound` is only for a path no file answers to. A file that is there and cannot be read (a link or
 an oversized file in the mod's `programs/` folder, the player's saved copy that fails to read, a

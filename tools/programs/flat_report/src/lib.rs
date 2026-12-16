@@ -29,9 +29,7 @@ fn call(_handler: Kind, _input: &[u8]) -> Result<Vec<u8>, Failure> {
     guest::progress(1, 2)?;
     let report = format!("{SETTINGS}: {} bytes\ncall {call}\n", settings.len());
     let mut block = BlockWriter::new();
-    block
-        .record(OUT_REPORT, report.as_bytes())
-        .map_err(|e| Failure(format!("{e:?}")))?;
+    block.record(OUT_REPORT, report.as_bytes())?;
     Ok(block.finish())
 }
 

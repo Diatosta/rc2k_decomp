@@ -14,17 +14,15 @@ use rc2k_program::action::{
     Action, CourseRef, Environment, MessageKind, Mode, Modifiers, Opponents, PlayerSpec, Rules,
     StartSpec, StartState,
 };
-use rc2k_program::block::{Block, BlockWriter};
 use rc2k_program::event::Event;
 use rc2k_program::guest::{Failure, Level, log, query};
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, Order, PickIn, Place, Visibility};
 use rc2k_program::page::{ListItem, Page, PageBuildIn, PageEventIn, PageValue, Widget};
 use rc2k_program::picker::{CarOffer, CarPickedIn, CarPicker};
-use rc2k_program::query::{CarRecord, QueryArgs, RallyRecord, Topic};
-use rc2k_program::registration::{InitOut, Param, Registration};
+use rc2k_program::query::{CarRecord, QueryArgs, RallyRecord, Topic, read_answer};
+use rc2k_program::registration::{InitIn, InitOut, Param};
 use rc2k_program::results::{Outcome, ResultsIn, ServiceIn, StartedIn};
 use rc2k_program::service::{Account, SETUP_MOST, SETUPS, ServiceTable, clear_parts, part_damages};
-use rc2k_program::wire::Rec;
 use std::cell::RefCell;
 
 const ENTRIES: u32 = 1;
@@ -198,15 +196,8 @@ fn records<T>(
         ROOM,
     )
     .map_err(|e| blocked("the game's answer to a query was refused", e))?;
-    let block = Block::parse(&bytes).map_err(|e| blocked("the game's answer does not read", e))?;
-    block
-        .all(topic.answer_tag())
-        .map(|data| {
-            let mut rec =
-                Rec::open(data).ok_or_else(|| Failure("a record has no version".into()))?;
-            read(&mut rec.fields).ok_or_else(|| Failure("a record does not read".into()))
-        })
-        .collect()
+    read_answer(&bytes, topic, read)
+        .ok_or_else(|| Failure("the game's answer to a query does not read".into()))
 }
 
 fn catalog() -> Result<Catalog, Failure> {
@@ -253,25 +244,24 @@ fn with_catalog<T>(f: impl FnOnce(&Catalog) -> T) -> Result<T, Failure> {
     })
 }
 
-pub fn init() -> Result<InitOut, Failure> {
-    let registration = |event, handler, param| Registration {
-        event,
-        handler,
-        param,
-    };
-    Ok(InitOut {
-        registrations: vec![
-            registration(Event::MenuEntries, ENTRIES, Param::Place(Place::RallyModes)),
-            registration(Event::MenuPick, PICK, Param::None),
-            registration(Event::PageBuild, BUILD, Param::None),
-            registration(Event::PageEvent, EVENT, Param::None),
-            registration(Event::RaceStarted, STARTED, Param::None),
-            registration(Event::RallyFinished, FINISHED, Param::None),
-            registration(Event::RallyService, SERVICE, Param::None),
-            registration(Event::CarPicked, CAR_PICKED, Param::None),
-        ],
-        ..Default::default()
-    })
+pub fn init(_game: InitIn) -> Result<InitOut, Failure> {
+    Ok(InitOut::new()
+        // The rally modes menu asks ENTRIES for the career's entry...
+        .on(Event::MenuEntries, ENTRIES, Param::Place(Place::RallyModes))
+        // ...and the player's pick of it goes to PICK, which opens the career's home page.
+        .on(Event::MenuPick, PICK, Param::None)
+        // BUILD gives a page's widgets each time the game shows it...
+        .on(Event::PageBuild, BUILD, Param::None)
+        // ...and EVENT is told when the player presses or changes one.
+        .on(Event::PageEvent, EVENT, Param::None)
+        // A race the career started has begun: STARTED charges the entry fee.
+        .on(Event::RaceStarted, STARTED, Param::None)
+        // The career's rally has ended: FINISHED pays the prize.
+        .on(Event::RallyFinished, FINISHED, Param::None)
+        // Between the stages of the career's rally SERVICE shows the career's own repair page.
+        .on(Event::RallyService, SERVICE, Param::None)
+        // The car choice screen the career opened was left: CAR_PICKED is told which car.
+        .on(Event::CarPicked, CAR_PICKED, Param::None))
 }
 
 /// The career's one entry in the rally modes menu.
@@ -746,10 +736,7 @@ fn build(input: &[u8]) -> Result<Vec<u8>, Failure> {
             _ => home(&career, catalog),
         })?,
     };
-    let mut block = BlockWriter::new();
-    page.write(&mut block)
-        .map_err(|e| blocked("the page does not fit a block", format!("{e:?}")))?;
-    Ok(block.finish())
+    Ok(page.block()?)
 }
 
 /// What the player changed on a page: a purchase, a repair, a race to start, or the way to another
@@ -964,14 +951,12 @@ fn service_table(id: &str) -> Result<ServiceTable, Failure> {
     };
     let bytes = query(topic.code(), u32::from(topic.latest_version()), &args, ROOM)
         .map_err(|e| blocked("the game's answer to a query was refused", e))?;
-    let block = Block::parse(&bytes).map_err(|e| blocked("the game's answer does not read", e))?;
-    let data = block
-        .all(topic.answer_tag())
+    let tables = read_answer(&bytes, topic, ServiceTable::read)
+        .ok_or_else(|| Failure("a service table does not read".into()))?;
+    tables
+        .into_iter()
         .next()
-        .ok_or_else(|| Failure("the game has no service table for the car".into()))?;
-    let mut rec = Rec::open(data).ok_or_else(|| Failure("a record has no version".into()))?;
-    ServiceTable::read(&mut rec.fields)
-        .ok_or_else(|| Failure("a service table does not read".into()))
+        .ok_or_else(|| Failure("the game has no service table for the car".into()))
 }
 
 /// The repair page between rallies: the service of the first stage of a rally, with the time it
@@ -1048,7 +1033,7 @@ fn event_of(token: u64) -> Option<usize> {
 }
 
 fn nothing() -> Result<Vec<u8>, Failure> {
-    Ok(BlockWriter::new().finish())
+    Ok(Vec::new())
 }
 
 /// A stage of the rally starts: the fee is paid with the first, not again with the others.

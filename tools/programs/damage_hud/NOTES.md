@@ -13,7 +13,7 @@ The size and the place are the player's (Mods page > Damage HUD > HUD: who sees 
 
 ## How the program is built (`src/lib.rs`)
 - `rc2k_program::interface_program!(init, call)` exports the five functions for API 2. `init` returns an
-  `InitOut`: one `Registration { event: Event::HudFrame, handler: 1, param: Param::Piece("damage") }` (a piece
+  `InitOut`: one registration, `.on(Event::HudFrame, 1, Param::Piece("damage"))` (a piece
   without a handler, or a handler for a piece the manifest does not list, stops the program at its start).
 - `call(handler, input)`: `HudFrameIn::parse(input)` gives the view and the cars (with the parts asked for in
   `hud_inputs`); the viewed car is the one whose `slot` is `viewed`. `rc2k_program::hud::gauge::*` are the places

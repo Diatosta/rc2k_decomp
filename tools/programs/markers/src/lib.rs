@@ -28,7 +28,7 @@ use rc2k_program::event::Event;
 use rc2k_program::guest::{Failure, Level, editor_query, log};
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, Order, PickIn, Place, Visibility};
 use rc2k_program::page::{ListItem, Page, PageValue, Widget};
-use rc2k_program::registration::{InitOut, Param, Registration};
+use rc2k_program::registration::{InitIn, InitOut, Param};
 use std::cell::RefCell;
 
 /// The one handler the mode's editor events go to.
@@ -206,23 +206,14 @@ fn course_mode() -> ModeSpec {
     mode
 }
 
-fn init() -> Result<InitOut, Failure> {
-    Ok(InitOut {
-        registrations: vec![
-            Registration {
-                event: Event::MenuEntries,
-                handler: ENTRIES,
-                param: Param::Place(Place::ModsPages),
-            },
-            Registration {
-                event: Event::MenuPick,
-                handler: PICK,
-                param: Param::None,
-            },
-        ],
-        modes: vec![mode(), course_mode()],
-        ..Default::default()
-    })
+fn init(_game: InitIn) -> Result<InitOut, Failure> {
+    Ok(InitOut::new()
+        // The mods page asks ENTRIES for this mod's entries, and a pick of one goes to PICK.
+        .on(Event::MenuEntries, ENTRIES, Param::Place(Place::ModsPages))
+        .on(Event::MenuPick, PICK, Param::None)
+        // The two modes this mod adds to the stage editor.
+        .mode(mode())
+        .mode(course_mode()))
 }
 
 /// The mod's page lists one entry: the editor on the built course.

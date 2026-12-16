@@ -3,9 +3,4 @@
 //! that has the same element.
 #![deny(unsafe_code)]
 
-// The program is the only user of the API crate, and it builds only as WebAssembly.
-#[cfg(not(target_arch = "wasm32"))]
-use rc2k_program as _;
-
-#[cfg(target_arch = "wasm32")]
 mod program;

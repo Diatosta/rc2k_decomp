@@ -1,11 +1,4 @@
 //! Where the plate behind the labels goes: pure rules, tested on the host.
-#![cfg_attr(
-    not(target_arch = "wasm32"),
-    allow(
-        dead_code,
-        reason = "the host build has tests only: the wasm program uses these"
-    )
-)]
 
 /// The font the labels are drawn in (the draw list's number).
 pub const FONT: u8 = 1;

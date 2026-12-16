@@ -55,31 +55,42 @@ The crate depends on `rc2k_program` with the `guest` feature and ends with one m
 rc2k_program::interface_program!(init, call);
 ```
 
-- `init: fn() -> Result<InitOut, Failure>` is called once when the instance is made. It takes no argument. It may
-  ask queries and log. It returns what the program registers.
+- `init: fn(InitIn) -> Result<InitOut, Failure>` is called once when the instance is made. `InitIn` is what the game
+  says of itself: `api_version`, the newest API version it has, and `content_version`, the version of the content the
+  queries answer from. It may ask queries and log. It returns what the program registers.
 - `call: fn(u32, &[u8]) -> Result<Vec<u8>, Failure>` is called for every event. The first argument is the handler
-  number the program registered; the second is the call's input block; the result is the output block. `Err(Failure)`
-  stops the program (the text goes to the log and the notice).
+  number the program registered; the second is the call's input block; the result is the output block. A handler with
+  nothing to answer returns `Ok(Vec::new())`: no bytes are an empty block. `Err(Failure)` stops the program (the text
+  goes to the log and the notice). `?` turns the errors a handler meets (`Error` of a game function, `BlockError`, a
+  text) into a `Failure`.
 - The instance lives for the whole session. A `static` or a `thread_local!` keeps state between calls.
   The state is lost when the instance is made again (see [What stops a program](#what-stops-a-program)).
 
-`InitOut` has two lists:
+`InitOut` has two lists, filled one line at a time:
 
-| Field | Holds |
-| --- | --- |
-| `registrations` | `Registration { event, handler, param }`: the game calls `handler` for `event`. |
-| `modes` | Editor modes ([Program editor modes](Program-editor-modes)). |
+```rust
+Ok(InitOut::new()
+    .on(Event::MenuEntries, ENTRIES, Param::Place(Place::ModsPages))
+    .on(Event::MenuPick, PICK, Param::None))
+```
+
+| Field | Filled by | Holds |
+| --- | --- | --- |
+| `registrations` | `.on(event, handler, param)` | `Registration { event, handler, param }`: the game calls `handler` for `event`. |
+| `modes` | `.mode(spec)` | Editor modes ([Program editor modes](Program-editor-modes)). |
 
 `param` is `Param::None`, `Param::Place(place)` for `menu.entries`, `Param::Piece("id")` for `hud.frame`, or
 `Param::AllRaces` for a race event (below). A race event registered with `Param::None` is told only of the races the
 program started; with `Param::AllRaces` it is told of every race. A race event registered both ways is refused (the
 same event with the same purpose twice), and so is `Param::AllRaces` for any other event.
-A registration is refused (the program does not start) for: an event of the other kind of program, a handler number
-twice, the same event with the same place or piece twice, or more than 256 registrations.
+A registration is refused (the program does not start) for: an event of the other kind of program, a parameter the
+event does not take, a handler number twice, the same event with the same place or piece twice, or more than 256
+registrations. The refusal of a parameter names the event and what it wants, for example
+`registers menu.entries with no parameter, but it wants the place its entries go to (Param::Place)`.
 
 The output of a handler is a block built by the helpers of `rc2k_program`: `EntriesOut::block()` and
-`Action::block()` give the bytes, `write_draw_list` fills a `BlockWriter`, `Page::write` and `DebugSection::block()`
-do the same for pages and the debug section. Texts are plain: control characters, direction overrides, invisible
+`Action::block()` give the bytes, `write_draw_list` fills a `BlockWriter`, `Page::block()` and `DebugSection::block()`
+give the bytes of a page and of the debug section. Texts are plain: control characters, direction overrides, invisible
 separators and private-use characters are refused, not cleaned.
 
 ## Events
@@ -822,10 +833,11 @@ makes the race a teleported one: it does not count and its replay is not saved b
 | Call | Instructions | Wall time | Output |
 | --- | --- | --- | --- |
 | Start-up (`rc2k_init`) | 200 million | 5 s | 256 KB |
-| A menu, page or debug call | 20 million | 0.5 s | 256 KB |
+| A menu, page or debug call, a race's news | 20 million | 0.5 s | 256 KB |
 | A HUD frame | 400 000 | 0.1 s | 16 KB |
 
-The instance may grow to 64 MB. Queries: 8 and 256 KB a call; 64 and 4 MB at start-up.
+The instance may grow to 64 MB. A program reads these numbers, and the store's, from `rc2k_program::limits`
+(`INIT_FUEL`, `INTERFACE_FUEL_PER_CALL`, `HUD_FUEL_PER_CALL`, `INTERFACE_MEMORY_BYTES`, `MAX_STORE_VALUE_BYTES`, ...). Queries: 8 and 256 KB a call; 64 and 4 MB at start-up.
 
 ### What stops a program
 
@@ -963,7 +975,7 @@ use rc2k_program::draw::{
 use rc2k_program::event::Event;
 use rc2k_program::guest::Failure;
 use rc2k_program::hud::{HudFrameIn, INPUT_SPEED};
-use rc2k_program::registration::{InitOut, Param, Registration};
+use rc2k_program::registration::{InitIn, InitOut, Param};
 
 /// The handler number the program chose; the game passes it back in every call.
 const HANDLER: u32 = 1;
@@ -974,15 +986,9 @@ const FONT: u8 = 1;
 const PLATE: Rgba = [0, 0, 0, 120];
 const WHITE: Rgba = [235, 235, 235, 255];
 
-fn init() -> Result<InitOut, Failure> {
-    Ok(InitOut {
-        registrations: vec![Registration {
-            event: Event::HudFrame,
-            handler: HANDLER,
-            param: Param::Piece(PIECE.into()),
-        }],
-        ..Default::default()
-    })
+fn init(_game: InitIn) -> Result<InitOut, Failure> {
+    // The game calls HANDLER to draw the HUD piece the manifest names PIECE.
+    Ok(InitOut::new().on(Event::HudFrame, HANDLER, Param::Piece(PIECE.into())))
 }
 
 /// One list for the car the view follows. Coordinates are in HUD units from the view's bottom
@@ -1028,7 +1034,7 @@ fn frame(input: &[u8]) -> Result<Vec<u8>, Failure> {
         });
     }
     let mut block = BlockWriter::new();
-    write_draw_list(&list, &mut block).map_err(|e| Failure(format!("{e}")))?;
+    write_draw_list(&list, &mut block)?;
     Ok(block.finish())
 }
 
@@ -1128,7 +1134,7 @@ use rc2k_program::action::{Action, MessageKind};
 use rc2k_program::event::Event;
 use rc2k_program::guest::Failure;
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, Order, PickIn, Place, Visibility};
-use rc2k_program::registration::{InitOut, Param, Registration};
+use rc2k_program::registration::{InitIn, InitOut, Param};
 
 /// The handler numbers the program chose; the game passes them back in every call.
 const ENTRIES: u32 = 1;
@@ -1136,28 +1142,18 @@ const PICK: u32 = 2;
 /// The entry's key: lower-case letters, digits and `_ . : / -`, at most 48 bytes.
 const HELLO: &str = "hello";
 
-fn init() -> Result<InitOut, Failure> {
-    Ok(InitOut {
-        registrations: vec![
-            Registration {
-                event: Event::MenuEntries,
-                handler: ENTRIES,
-                param: Param::Place(Place::ModsPages),
-            },
-            Registration {
-                event: Event::MenuPick,
-                handler: PICK,
-                param: Param::None,
-            },
-        ],
-        ..Default::default()
-    })
+fn init(_game: InitIn) -> Result<InitOut, Failure> {
+    Ok(InitOut::new()
+        // The mod's page asks ENTRIES for the entries this mod adds to it...
+        .on(Event::MenuEntries, ENTRIES, Param::Place(Place::ModsPages))
+        // ...and the player's pick of one goes to PICK.
+        .on(Event::MenuPick, PICK, Param::None))
 }
 
 /// The game asks for the entries when the mod's page opens.
 fn entries(input: &[u8]) -> Result<Vec<u8>, Failure> {
     EntriesIn::parse(input).ok_or("the entries' input is not a menu call")?;
-    EntriesOut {
+    let entries = EntriesOut {
         add: vec![Entry {
             key: HELLO.into(),
             label: "Say hello".into(),
@@ -1165,10 +1161,8 @@ fn entries(input: &[u8]) -> Result<Vec<u8>, Failure> {
             enabled: true,
             visibility: Visibility::Shown,
         }],
-        ..Default::default()
-    }
-    .block()
-    .map_err(|e| Failure(format!("the entries do not fit a block: {e:?}")))
+    };
+    Ok(entries.block()?)
 }
 
 /// The player picked an entry the program added: it answers with one verb.
@@ -1181,9 +1175,7 @@ fn pick(input: &[u8]) -> Result<Vec<u8>, Failure> {
         },
         _ => Action::Nothing,
     };
-    action
-        .block()
-        .map_err(|e| Failure(format!("the action does not fit a block: {e:?}")))
+    Ok(action.block()?)
 }
 
 fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {

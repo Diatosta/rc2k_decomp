@@ -72,6 +72,7 @@ pub struct HudView {
 }
 
 impl HudView {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.u8(self.player)
             .f32(self.width)
@@ -89,6 +90,7 @@ impl HudView {
             .u8(self.weather);
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<HudView> {
         Some(HudView {
             player: f.u8()?,
@@ -219,6 +221,7 @@ pub struct CarState {
 }
 
 impl CarState {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.u8(self.slot)
             .u8(self.position)
@@ -244,6 +247,7 @@ impl CarState {
 
     /// Reads a car. The lists have their limits (`MAX_SPLITS`, the gauges): a longer one is
     /// refused.
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<CarState> {
         let mut car = CarState {
             slot: f.u8()?,
@@ -297,6 +301,7 @@ pub struct HudFrameIn {
 
 impl HudFrameIn {
     /// The input block. Refused: more cars than a view may show.
+    #[doc(hidden)]
     pub fn block(&self) -> Result<Vec<u8>, BlockError> {
         if self.cars.len() > MAX_HUD_CARS {
             return Err(BlockError::TooLong);

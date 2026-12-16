@@ -204,6 +204,7 @@ pub struct EntryKind {
 }
 
 impl EntryKind {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.u16(self.id)
             .text(&self.name)
@@ -217,6 +218,7 @@ impl EntryKind {
         }
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<EntryKind> {
         let id = f.u16()?;
         let name = String::from(f.text()?);
@@ -294,6 +296,7 @@ impl fmt::Display for ValueError {
 
 impl Value {
     /// The value as a record's contents.
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         match self {
             Value::Milli(v) | Value::Int(v) => {
@@ -323,6 +326,7 @@ impl Value {
     /// Reads the value of a field of type `ty`, checked against the type's range and the
     /// coordinates' bounds. Not checked here: that a text has no forbidden characters, that a
     /// face exists.
+    #[doc(hidden)]
     pub fn read(ty: &FieldType, f: &mut Fields<'_>) -> Result<Value, ValueError> {
         let short = ValueError::Malformed;
         Ok(match ty {

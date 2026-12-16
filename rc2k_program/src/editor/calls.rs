@@ -634,6 +634,7 @@ fn read_option_place(f: &mut Fields<'_>) -> Option<Option<[i32; 3]>> {
 }
 
 impl ToolIn {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.text(&self.tool);
         match &self.event {
@@ -653,6 +654,7 @@ impl ToolIn {
         };
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<ToolIn> {
         let tool = String::from(f.text()?);
         let event = match f.u8()? {
@@ -697,6 +699,7 @@ impl EditorCallIn {
         }
     }
 
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         match self {
             EditorCallIn::Open(o) => {
@@ -727,6 +730,7 @@ impl EditorCallIn {
     }
 
     /// The block the handler is called with.
+    #[doc(hidden)]
     pub fn block(&self) -> Result<Vec<u8>, BlockError> {
         let mut out = Out::new(1);
         self.write(&mut out);

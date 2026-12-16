@@ -1,15 +1,14 @@
 //! The gallery's entry in the rally modes menu and its page: every widget kind once.
 
 use rc2k_program::action::Action;
-use rc2k_program::block::BlockWriter;
 use rc2k_program::event::Event;
 use rc2k_program::guest::Failure;
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, Order, Place, Visibility};
 use rc2k_program::page::{
-    CarouselItem, Column, ColumnColour, ColumnKind, ListItem, Page, PageBuildIn, PageEventIn, PageLayout, PageValue, PictureSource,
-    TableRow, Widget,
+    CarouselItem, Column, ColumnColour, ColumnKind, ListItem, Page, PageBuildIn, PageEventIn,
+    PageLayout, PageValue, PictureSource, TableRow, Widget,
 };
-use rc2k_program::registration::{InitOut, Param, Registration};
+use rc2k_program::registration::{InitIn, InitOut, Param};
 use std::cell::{Cell, RefCell};
 
 const ENTRIES: u32 = 1;
@@ -45,30 +44,21 @@ thread_local! {
     static PRESSES: Cell<u32> = const { Cell::new(0) };
 }
 
-fn blocked(what: &str, e: impl std::fmt::Debug) -> Failure {
-    Failure(format!("{what}: {e:?}"))
-}
-
-pub fn init() -> Result<InitOut, Failure> {
-    let registration = |event, handler, param| Registration {
-        event,
-        handler,
-        param,
-    };
-    Ok(InitOut {
-        registrations: vec![
-            registration(Event::MenuEntries, ENTRIES, Param::Place(Place::RallyModes)),
-            registration(Event::MenuPick, PICK, Param::None),
-            registration(Event::PageBuild, BUILD, Param::None),
-            registration(Event::PageEvent, EVENT, Param::None),
-        ],
-        ..Default::default()
-    })
+pub fn init(_game: InitIn) -> Result<InitOut, Failure> {
+    Ok(InitOut::new()
+        // The rally modes menu asks ENTRIES for this mod's entry...
+        .on(Event::MenuEntries, ENTRIES, Param::Place(Place::RallyModes))
+        // ...and the player's pick of it goes to PICK, which opens the gallery's page.
+        .on(Event::MenuPick, PICK, Param::None)
+        // BUILD gives a page's widgets each time the game shows it...
+        .on(Event::PageBuild, BUILD, Param::None)
+        // ...and EVENT is told when the player changes one.
+        .on(Event::PageEvent, EVENT, Param::None))
 }
 
 fn entries(input: &[u8]) -> Result<Vec<u8>, Failure> {
     EntriesIn::parse(input).ok_or_else(|| Failure("the entries' input does not read".into()))?;
-    EntriesOut {
+    let entries = EntriesOut {
         add: vec![Entry {
             key: ENTRY_KEY.to_owned(),
             label: "text:entry".to_owned(),
@@ -76,15 +66,12 @@ fn entries(input: &[u8]) -> Result<Vec<u8>, Failure> {
             enabled: true,
             visibility: Visibility::Shown,
         }],
-    }
-    .block()
-    .map_err(|e| blocked("the entries do not fit a block", e))
+    };
+    Ok(entries.block()?)
 }
 
 fn pick(_input: &[u8]) -> Result<Vec<u8>, Failure> {
-    Action::OpenPage(1)
-        .block()
-        .map_err(|e| blocked("the action does not fit a block", e))
+    Ok(Action::OpenPage(1).block()?)
 }
 
 fn column(head: &str, weight: u8, right: bool, kind: ColumnKind) -> Column {
@@ -166,8 +153,16 @@ fn page() -> Page {
                     column("text:c_time", 2, true, ColumnKind::Text),
                 ],
                 rows: vec![
-                    row(["1", "Makinen", "2", "Mitsubishi", "1:02.31"], false, TABLE + 1),
-                    row(["0", "Player", "5", "Ford Focus", "1:03.58"], true, TABLE + 2),
+                    row(
+                        ["1", "Makinen", "2", "Mitsubishi", "1:02.31"],
+                        false,
+                        TABLE + 1,
+                    ),
+                    row(
+                        ["0", "Player", "5", "Ford Focus", "1:03.58"],
+                        true,
+                        TABLE + 2,
+                    ),
                     row(["3", "Sainz", "7", "Toyota", "1:04.07"], false, TABLE + 3),
                 ],
             },
@@ -330,49 +325,46 @@ fn carousel_page() -> Page {
     };
     Page {
         title: "text:pictures".to_owned(),
-        widgets: vec![
-            Widget::Carousel {
-                token: CAROUSEL,
-                items: vec![
-                    item("text:p_own", PictureSource::Own("programs/gallery.png".to_owned())),
-                    item("text:p_slide", PictureSource::Slide { car: 11, number: 1 }),
-                    item("text:p_car", PictureSource::Car(7)),
-                    item(
-                        "text:p_stage_country",
-                        PictureSource::Stage {
-                            place: 41,
-                            country: true,
-                        },
-                    ),
-                    item(
-                        "text:p_stage",
-                        PictureSource::Stage {
-                            place: 41,
-                            country: false,
-                        },
-                    ),
-                ],
-                selected: SHOWN.get(),
-                rows: 8,
-            },
-        ],
+        widgets: vec![Widget::Carousel {
+            token: CAROUSEL,
+            items: vec![
+                item(
+                    "text:p_own",
+                    PictureSource::Own("programs/gallery.png".to_owned()),
+                ),
+                item("text:p_slide", PictureSource::Slide { car: 11, number: 1 }),
+                item("text:p_car", PictureSource::Car(7)),
+                item(
+                    "text:p_stage_country",
+                    PictureSource::Stage {
+                        place: 41,
+                        country: true,
+                    },
+                ),
+                item(
+                    "text:p_stage",
+                    PictureSource::Stage {
+                        place: 41,
+                        country: false,
+                    },
+                ),
+            ],
+            selected: SHOWN.get(),
+            rows: 8,
+        }],
     }
 }
 
 fn build(input: &[u8]) -> Result<Vec<u8>, Failure> {
     let asked = PageBuildIn::parse(input)
         .ok_or_else(|| Failure("the page.build input does not read".into()))?;
-    let mut block = BlockWriter::new();
     let shown = match asked.page {
         RESULTS_PAGE => results_page(),
         COLUMNS_PAGE => columns_page(),
         PICTURES_PAGE => carousel_page(),
         _ => page(),
     };
-    shown
-        .write(&mut block)
-        .map_err(|e| blocked("the page does not fit a block", e))?;
-    Ok(block.finish())
+    Ok(shown.block()?)
 }
 
 fn event(input: &[u8]) -> Result<Vec<u8>, Failure> {
@@ -387,26 +379,18 @@ fn event(input: &[u8]) -> Result<Vec<u8>, Failure> {
         (RESET, PageValue::Bool(true)) => LAPS.set(3),
         (NAME, PageValue::Text(text)) => DRIVER.with_borrow_mut(|name| *name = text),
         (RESULTS, PageValue::None) => {
-            return Action::OpenPage(RESULTS_PAGE)
-                .block()
-                .map_err(|e| blocked("the action does not fit a block", e));
+            return Ok(Action::OpenPage(RESULTS_PAGE).block()?);
         }
         (COLUMNS, PageValue::None) => {
-            return Action::OpenPage(COLUMNS_PAGE)
-                .block()
-                .map_err(|e| blocked("the action does not fit a block", e));
+            return Ok(Action::OpenPage(COLUMNS_PAGE).block()?);
         }
         (PICTURES_BUTTON, PageValue::None) => {
-            return Action::OpenPage(PICTURES_PAGE)
-                .block()
-                .map_err(|e| blocked("the action does not fit a block", e));
+            return Ok(Action::OpenPage(PICTURES_PAGE).block()?);
         }
         (CAROUSEL, PageValue::Index(n)) => SHOWN.set(n),
         _ => {}
     }
-    Action::Nothing
-        .block()
-        .map_err(|e| blocked("the action does not fit a block", e))
+    Ok(Action::Nothing.block()?)
 }
 
 pub fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {

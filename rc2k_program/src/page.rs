@@ -21,6 +21,7 @@ pub struct ListItem {
 
 /// A widget of a page.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Widget {
     /// A paragraph.
     Text(String),
@@ -418,6 +419,13 @@ pub struct Page {
 }
 
 impl Page {
+    /// The page as a handler's output block.
+    pub fn block(&self) -> Result<Vec<u8>, BlockError> {
+        let mut block = BlockWriter::new();
+        self.write(&mut block)?;
+        Ok(block.finish())
+    }
+
     /// Adds the page's records to a block: the title, then the widgets in order.
     pub fn write(&self, block: &mut BlockWriter) -> Result<(), BlockError> {
         let mut title = Out::new(1);
@@ -461,6 +469,7 @@ impl Widget {
     /// The version every widget's record is written in.
     pub const RECORD_VERSION: u16 = 1;
 
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         match self {
             Widget::Text(text) => {
@@ -609,6 +618,7 @@ impl Widget {
     }
 
     /// Reads the widget a record of `record_tag` holds.
+    #[doc(hidden)]
     pub fn read(record_tag: u16, f: &mut Fields<'_>) -> Option<Widget> {
         Some(match record_tag {
             tag::OUT_WIDGET_TEXT => Widget::Text(String::from(f.text()?)),
@@ -774,6 +784,7 @@ pub struct PageEventIn {
 
 impl PageValue {
     /// Adds the value to a record: its kind, a number and, for a text, the text.
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         match self {
             PageValue::None => out.u8(0).u32(0),
@@ -784,6 +795,7 @@ impl PageValue {
         };
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<PageValue> {
         let kind = f.u8()?;
         let raw = f.u32()?;
@@ -800,11 +812,13 @@ impl PageValue {
 }
 
 impl PageEventIn {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.u32(self.page).u32(self.token);
         self.value.write(out);
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<PageEventIn> {
         let page = f.u32()?;
         let token = f.u32()?;
@@ -821,6 +835,7 @@ pub struct PageBuildIn {
 
 impl PageBuildIn {
     /// The input block of a `page.build` call (the game's side).
+    #[doc(hidden)]
     pub fn block(&self) -> Result<Vec<u8>, BlockError> {
         let mut block = BlockWriter::new();
         let mut out = Out::new(1);
@@ -841,6 +856,7 @@ impl PageBuildIn {
 
 impl PageEventIn {
     /// The input block of a `page.event` call (the game's side).
+    #[doc(hidden)]
     pub fn block(&self) -> Result<Vec<u8>, BlockError> {
         let mut block = BlockWriter::new();
         let mut out = Out::new(1);

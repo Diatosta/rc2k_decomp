@@ -140,8 +140,11 @@ pub const EXPORT_ALLOC: &str = "rc2k_alloc";
 /// `rc2k_free(ptr, len)`: gives back room the game was handed (the input, the output).
 pub const EXPORT_FREE: &str = "rc2k_free";
 /// `rc2k_init(in_ptr, in_len, out_ptr_ptr) -> status`: called once, when the instance is made; the
-/// module sets itself up and answers with the handlers it registers (an output block of
-/// `tags::general::OUT_HANDLER` records). The game reads the output block's pointer and length (two
+/// module sets itself up and answers with what it registers, as an output block. A course builder
+/// is given no input and answers one `tags::general::OUT_HANDLER` record for each job it does. An
+/// interface program is given what the game says of itself (`registration::InitIn`) and answers
+/// its handlers and editor modes (`registration::InitOut`: `tags::interface::OUT_REGISTER` and
+/// `OUT_EDITOR_MODE` records). The game reads the output block's pointer and length (two
 /// little-endian u32) at `out_ptr_ptr`, copies it at once, and frees it.
 pub const EXPORT_INIT: &str = "rc2k_init";
 /// `rc2k_call(handler, in_ptr, in_len, out_ptr_ptr) -> status`: runs one of the registered
@@ -166,6 +169,7 @@ pub mod log_level {
 /// functions return in place of a count.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(i32)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum HostError {
     /// A pointer and length that are not inside the module's memory (or whose sum wraps).
     BadRange = -1,

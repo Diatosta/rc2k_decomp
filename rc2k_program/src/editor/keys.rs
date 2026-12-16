@@ -47,6 +47,7 @@ impl Key {
         code && self.modifiers & !ALL_MODIFIERS == 0
     }
 
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         match self.code {
             KeyCode::Char(c) => out.u8(0).u8(c),
@@ -56,6 +57,7 @@ impl Key {
     }
 
     /// Reads a key; refused (`None`) when it is not a valid one.
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<Key> {
         let kind = f.u8()?;
         let value = f.u8()?;

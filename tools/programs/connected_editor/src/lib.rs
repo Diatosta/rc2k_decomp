@@ -9,15 +9,8 @@
 //! (queries) and answers with ops, which the game checks and applies.
 #![deny(unsafe_code)]
 
-// The program itself calls the game through the guest imports, which exist only in the
-// WebAssembly build; the plain helpers below build natively so `cargo test` runs their tests.
-#[cfg(any(test, target_arch = "wasm32"))]
 mod cheap_hash;
-#[cfg(any(test, target_arch = "wasm32"))]
 mod merge;
-#[cfg(target_arch = "wasm32")]
 mod program;
-#[cfg(any(test, target_arch = "wasm32"))]
 mod ranges;
-#[cfg(target_arch = "wasm32")]
 mod route;

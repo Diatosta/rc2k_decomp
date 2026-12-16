@@ -5,5 +5,4 @@
 #![deny(unsafe_code)]
 
 mod layout;
-#[cfg(target_arch = "wasm32")]
 mod program;

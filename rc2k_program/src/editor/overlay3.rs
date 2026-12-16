@@ -103,6 +103,7 @@ impl Overlay3Cmd {
         }
     }
 
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         match self {
             Overlay3Cmd::Origin(o) => {
@@ -148,6 +149,7 @@ impl Overlay3Cmd {
 
     /// Reads the command of the record with `tag`; `None` for a tag that is none or a record that
     /// is cut short or has a code that is none.
+    #[doc(hidden)]
     pub fn read(record_tag: u16, f: &mut Fields<'_>) -> Option<Overlay3Cmd> {
         Some(match record_tag {
             tag::OUT_OVERLAY_ORIGIN => Overlay3Cmd::Origin([f.f64()?, f.f64()?, f.f64()?]),
@@ -213,6 +215,7 @@ pub struct OverlayIn {
 }
 
 impl OverlayIn {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.text(&self.id)
             .u32(self.course_revision)
@@ -220,6 +223,7 @@ impl OverlayIn {
             .u32(self.selection_revision);
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<OverlayIn> {
         Some(OverlayIn {
             id: String::from(f.text()?),

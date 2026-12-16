@@ -20,14 +20,7 @@ fn records<T>(
 ) -> Result<Vec<T>, Failure> {
     let bytes = query(topic.code(), u32::from(topic.latest_version()), args, 1 << 18)
         .map_err(|e| Failure(format!("the query {topic:?} was refused: {e:?}")))?;
-    let block = Block::parse(&bytes).map_err(|e| Failure(format!("the answer does not read: {e:?}")))?;
-    block
-        .all(topic.answer_tag())
-        .map(|data| {
-            let mut rec = Rec::open(data).ok_or_else(|| Failure("a record has no version".into()))?;
-            read(&mut rec.fields).ok_or_else(|| Failure("a record does not read".into()))
-        })
-        .collect()
+    read_answer(&bytes, topic, read).ok_or_else(|| Failure("the answer does not read".into()))
 }
 
 /// The rallies a race of `mode` can use.

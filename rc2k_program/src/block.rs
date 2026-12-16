@@ -127,6 +127,16 @@ pub struct Block<'a> {
     count: usize,
 }
 
+impl Block<'static> {
+    /// A block with no records.
+    pub const fn empty() -> Self {
+        Self {
+            records: &[],
+            count: 0,
+        }
+    }
+}
+
 impl<'a> Block<'a> {
     /// Checks `bytes` as a block: the header, and every record's length against what is left. The
     /// bytes after the last record are refused too (they would be a record cut short).

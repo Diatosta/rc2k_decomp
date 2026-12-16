@@ -34,7 +34,7 @@ use rc2k_program::menu::{
 };
 use rc2k_program::page::{Page, Widget};
 use rc2k_program::pairing;
-use rc2k_program::registration::{InitOut, Param, Registration};
+use rc2k_program::registration::{InitIn, InitOut, Param};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -140,33 +140,21 @@ fn status(text: impl Into<String>, refused: bool) -> Op {
     }
 }
 
-fn init() -> Result<InitOut, Failure> {
-    Ok(InitOut {
-        registrations: vec![
-            Registration {
-                event: Event::MenuEntries,
-                handler: ENTRIES,
-                param: Param::Place(Place::ModsPages),
-            },
-            Registration {
-                event: Event::MenuPick,
-                handler: PICK,
-                param: Param::None,
-            },
-            Registration {
-                event: Event::HudFrame,
-                handler: ROUTE_BAR,
-                param: Param::Piece(ROUTE_BAR_PIECE.into()),
-            },
-            Registration {
-                event: Event::DebugSection,
-                handler: DEBUG,
-                param: Param::None,
-            },
-        ],
-        modes: vec![editor_mode::mode()],
-        ..Default::default()
-    })
+fn init(_game: InitIn) -> Result<InitOut, Failure> {
+    Ok(InitOut::new()
+        // The mods page asks ENTRIES for this mod's entries, and a pick of one goes to PICK.
+        .on(Event::MenuEntries, ENTRIES, Param::Place(Place::ModsPages))
+        .on(Event::MenuPick, PICK, Param::None)
+        // ROUTE_BAR draws the HUD piece the manifest names ROUTE_BAR_PIECE.
+        .on(
+            Event::HudFrame,
+            ROUTE_BAR,
+            Param::Piece(ROUTE_BAR_PIECE.into()),
+        )
+        // DEBUG gives the mod's section of the debug window.
+        .on(Event::DebugSection, DEBUG, Param::None)
+        // The join editor, as a mode of the stage editor.
+        .mode(editor_mode::mode()))
 }
 
 /// The mod's page lists the documents of the drives whose course the mod builds (the game gives

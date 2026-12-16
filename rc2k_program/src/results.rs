@@ -64,6 +64,7 @@ pub struct RaceResults {
 }
 
 impl RaceResults {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.u8(self.outcome as u8)
             .u64(self.token)
@@ -88,6 +89,7 @@ impl RaceResults {
     }
 
     /// Reads results; a list longer than its limit is refused.
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<RaceResults> {
         let outcome = Outcome::from_code(f.u8()?)?;
         let token = f.u64()?;
@@ -153,6 +155,7 @@ pub struct StartedIn {
 }
 
 impl StartedIn {
+    #[doc(hidden)]
     pub fn block(&self) -> Result<Vec<u8>, BlockError> {
         let mut out = Out::new(1);
         out.u64(self.token).u8(self.stage).u8(self.stages);
@@ -182,6 +185,7 @@ pub struct RaceRefusedIn {
 }
 
 impl RaceRefusedIn {
+    #[doc(hidden)]
     pub fn block(&self) -> Result<Vec<u8>, BlockError> {
         let mut out = Out::new(1);
         out.u64(self.token).text(&self.reason);
@@ -226,6 +230,7 @@ pub struct ServiceIn {
 }
 
 impl ServiceIn {
+    #[doc(hidden)]
     pub fn block(&self) -> Result<Vec<u8>, BlockError> {
         let mut out = Out::new(1);
         out.u64(self.token)
@@ -289,6 +294,7 @@ pub struct ResultsIn {
 }
 
 impl ResultsIn {
+    #[doc(hidden)]
     pub fn block(&self) -> Result<Vec<u8>, BlockError> {
         let mut out = Out::new(1);
         self.results.write(&mut out);

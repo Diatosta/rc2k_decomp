@@ -61,17 +61,10 @@ fn empty_block() -> Vec<u8> {
 }
 
 fn registrations(regs: &[(Event, u32, Param)]) -> Vec<u8> {
-    let init = InitOut {
-        registrations: regs
-            .iter()
-            .map(|(event, handler, param)| Registration {
-                event: *event,
-                handler: *handler,
-                param: param.clone(),
-            })
-            .collect(),
-        modes: Vec::new(),
-    };
+    let mut init = InitOut::new();
+    for (event, handler, param) in regs {
+        init = init.on(*event, *handler, param.clone());
+    }
     let mut block = BlockWriter::new();
     init.write(&mut block).unwrap();
     block.finish()
@@ -984,6 +977,55 @@ fn a_menu_program_is_told_the_place_and_answers_entries_and_a_pick_with_a_verb()
         CallResult::Reply(Decoded::Action(action))
     );
     assert!(host.take_notices().is_empty());
+}
+
+#[test]
+fn a_handler_that_answers_no_bytes_has_answered_an_empty_block() {
+    let init = registrations(&[(Event::MenuEntries, 1, Param::Place(Place::ModsPages))]);
+    // The answer a Rust handler's `Ok(Vec::new())` is: no pointer, no length.
+    let mut host = host(
+        "quiet",
+        module(&init, &empty_block(), "(nop)", &gives_at(0, &[])),
+    );
+    let input = EntriesIn {
+        place: Place::ModsPages,
+        base: Vec::new(),
+        drive_documents: Vec::new(),
+        state: MenuState {
+            page: 0,
+            entry: String::new(),
+            players: 1,
+            cars: Vec::new(),
+        },
+    }
+    .block()
+    .unwrap();
+    let call = menu_call(Event::MenuEntries, Param::Place(Place::ModsPages), &input);
+    assert_eq!(
+        host.call("quiet", &call, &mut sources),
+        CallResult::Reply(Decoded::Entries(EntriesOut::default()))
+    );
+    assert!(host.take_notices().is_empty());
+}
+
+#[test]
+fn a_registration_whose_parameter_does_not_fit_its_event_stops_the_program_at_its_start() {
+    // `menu.entries` with no place: the handler could never be called.
+    let init = registrations(&[(Event::MenuEntries, 1, Param::None)]);
+    let mut host = host(
+        "noplace",
+        module(&init, &empty_block(), "(nop)", &gives(&empty_block())),
+    );
+    let call = menu_call(Event::MenuEntries, Param::Place(Place::ModsPages), &[]);
+    assert_eq!(host.call("noplace", &call, &mut sources), CallResult::Off);
+    let why = stopped(&host, "noplace");
+    assert!(
+        why.contains(
+            "registers menu.entries with no parameter, but it wants the place its entries go to \
+             (Param::Place)"
+        ),
+        "{why}"
+    );
 }
 
 /// A program that answers `page.build` (handler 1) with `page` and `page.event` (handler 2) with

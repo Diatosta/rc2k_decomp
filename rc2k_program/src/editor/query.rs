@@ -71,6 +71,7 @@ impl EditorTopic {
     }
 
     /// The tag of the topic's item records.
+    #[doc(hidden)]
     pub const fn item_tag(self) -> u16 {
         match self {
             EditorTopic::Info => tag::ANSWER_EDITOR_INFO,
@@ -191,6 +192,7 @@ impl EditorQuery {
 
     /// The query a topic's arguments make; why not, if they are not what the topic takes (the
     /// reason fits "asks ... with arguments that ...").
+    #[doc(hidden)]
     pub fn from_args(topic: EditorTopic, args: &QueryArgs) -> Result<EditorQuery, &'static str> {
         let number = |n: i64| u32::try_from(n).map_err(|_| "are a number that is not 0 or more");
         let none_of_ids = || {
@@ -305,8 +307,10 @@ pub struct Header {
 }
 
 impl Header {
+    #[doc(hidden)]
     pub const TAG: u16 = tag::ANSWER_EDITOR_HEADER;
 
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.u32(self.course_revision)
             .u32(self.document_revision)
@@ -314,6 +318,7 @@ impl Header {
             .u32(self.total);
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<Header> {
         Some(Header {
             course_revision: f.u32()?,
@@ -377,6 +382,7 @@ pub struct Info {
 }
 
 impl Info {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.u32(self.faces)
             .u32(self.points)
@@ -435,6 +441,7 @@ pub struct FaceRecord {
 }
 
 impl FaceRecord {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.u32(self.number)
             .u8(self.kind)
@@ -476,6 +483,7 @@ pub struct PointRecord {
 }
 
 impl PointRecord {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.u32(self.number);
         write_place(out, &self.place);
@@ -501,6 +509,7 @@ pub struct SelectionRecord {
 }
 
 impl SelectionRecord {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.u32(self.faces.len() as u32);
         for face in &self.faces {
@@ -560,6 +569,7 @@ pub struct CameraRecord {
 }
 
 impl CameraRecord {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         write_place(out, &self.place);
         out.f32(self.yaw).f32(self.pitch).f32(self.speed);
@@ -603,6 +613,7 @@ pub struct HitRecord {
 }
 
 impl HitRecord {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.u32(self.face).f32(self.distance);
         write_place(out, &self.place);
@@ -630,6 +641,7 @@ pub struct GapRecord {
 }
 
 impl GapRecord {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.u32(self.face);
         write_place(out, &self.from);
@@ -654,6 +666,7 @@ pub struct EntryRecord {
 }
 
 impl EntryRecord {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.u32(self.id).u16(self.kind).blob(&self.payload);
     }

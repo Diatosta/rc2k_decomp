@@ -9,13 +9,14 @@ use crate::action::{Mode, StageRef};
 use crate::block::Fields;
 use crate::event::Class;
 use crate::tags::query as tag;
-use crate::wire::Out;
+use crate::wire::{Out, Rec};
 use alloc::string::String;
 use alloc::vec::Vec;
 
 /// A topic. The codes are part of the API.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u32)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Topic {
     /// The rallies of the game and of the mods, one list, in the order the menus show them.
     Rallies = 1,
@@ -115,6 +116,7 @@ impl Topic {
     }
 
     /// The tag of the topic's answer records.
+    #[doc(hidden)]
     pub const fn answer_tag(self) -> u16 {
         match self {
             Topic::Rallies => tag::ANSWER_RALLY,
@@ -142,6 +144,22 @@ impl Topic {
     }
 }
 
+/// Reads the answer to a query of `topic` (the bytes `guest::query` gives): the topic's records
+/// in the order the game gave them, each read with `read`, the record type's own reader
+/// (`RallyRecord::read` for `Topic::Rallies`, and so on). `None`: not a block, or a record of the
+/// topic that is cut short.
+pub fn read_answer<T>(
+    bytes: &[u8],
+    topic: Topic,
+    read: impl Fn(&mut Fields<'_>) -> Option<T>,
+) -> Option<Vec<T>> {
+    let block = crate::block::Block::parse(bytes).ok()?;
+    block
+        .all(topic.answer_tag())
+        .map(|data| read(&mut Rec::open(data)?.fields))
+        .collect()
+}
+
 /// A query's arguments: ids and small numbers.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct QueryArgs {
@@ -150,6 +168,7 @@ pub struct QueryArgs {
 }
 
 impl QueryArgs {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.count(self.ids.len());
         for id in &self.ids {
@@ -161,6 +180,7 @@ impl QueryArgs {
         }
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<QueryArgs> {
         let n = usize::from(f.u16()?);
         let mut ids = Vec::new();
@@ -428,6 +448,7 @@ impl TextWidthRecord {
         self.thousandths as f32 / 1000.0 * size
     }
 
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.u32(self.thousandths);
     }
@@ -456,6 +477,7 @@ fn read_texts(f: &mut Fields<'_>) -> Option<Vec<String>> {
 }
 
 impl RallyRecord {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.text(&self.id).text(&self.name).count(self.stages.len());
         for stage in &self.stages {
@@ -488,6 +510,7 @@ impl RallyRecord {
 }
 
 impl StageRecord {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.u32(self.place)
             .text(&self.name)
@@ -512,6 +535,7 @@ impl StageRecord {
 }
 
 impl CarRecord {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.text(&self.id)
             .text(&self.name)
@@ -536,6 +560,7 @@ impl CarRecord {
 }
 
 impl ModRecord {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.text(&self.id)
             .text(&self.name)
@@ -558,6 +583,7 @@ impl ModRecord {
 }
 
 impl RecordRow {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.text(&self.name)
             .u32(self.figure)
@@ -578,6 +604,7 @@ impl RecordRow {
 }
 
 impl StandingRow {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.u32(self.position)
             .text(&self.name)
@@ -619,6 +646,7 @@ impl StandingRow {
 }
 
 impl ArcadeLevelRecord {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.u32(self.level)
             .text(&self.name)
@@ -639,6 +667,7 @@ impl ArcadeLevelRecord {
 }
 
 impl GameOptionRecord {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.text(&self.name)
             .u8(self.group as u8)
@@ -661,6 +690,7 @@ impl GameOptionRecord {
 }
 
 impl BindingRecord {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.text(&self.action).text(&self.key);
     }
@@ -674,6 +704,7 @@ impl BindingRecord {
 }
 
 impl SlotRecord {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.u32(self.slot)
             .text(&self.name)
@@ -694,6 +725,7 @@ impl SlotRecord {
 }
 
 impl RankingRow {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.u32(self.position)
             .text(&self.name)
@@ -720,6 +752,7 @@ impl RankingRow {
 }
 
 impl ModeRecord {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.u32(self.mode.code())
             .text(&self.name)
@@ -746,6 +779,7 @@ impl ModeRecord {
 }
 
 impl SettingRecord {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.bool(self.own)
             .text(&self.name)
@@ -764,6 +798,7 @@ impl SettingRecord {
 }
 
 impl MenuState {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.u32(self.page).text(&self.entry).u8(self.players);
         write_texts(out, &self.cars);
@@ -782,7 +817,6 @@ impl MenuState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wire::Rec;
     use alloc::vec;
 
     /// Writes with `write`, reads with `read`, and checks the round trip, that every cut is refused

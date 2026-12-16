@@ -14,6 +14,7 @@ use alloc::vec::Vec;
 /// A named list the game fills. The codes are part of the API.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u32)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Place {
     /// The Mods page's own list.
     ModsPages = 6,
@@ -86,6 +87,7 @@ const VISIBLE_HIDDEN: u8 = 1;
 const VISIBLE_LOCKED: u8 = 2;
 
 impl Entry {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.text(&self.key).text(&self.label);
         match &self.order {
@@ -101,6 +103,7 @@ impl Entry {
         };
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<Entry> {
         let key = String::from(f.text()?);
         let label = String::from(f.text()?);
@@ -155,10 +158,12 @@ pub struct BaseEntry {
 }
 
 impl BaseEntry {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.text(&self.key).text(&self.label);
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<BaseEntry> {
         Some(BaseEntry {
             key: String::from(f.text()?),
@@ -180,6 +185,7 @@ pub struct Pick {
 }
 
 impl Pick {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.u32(self.place.code())
             .text(&self.key)
@@ -187,6 +193,7 @@ impl Pick {
             .u32(self.page);
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<Pick> {
         Some(Pick {
             place: Place::from_code(f.u32()?)?,
@@ -208,10 +215,12 @@ pub struct DriveDocument {
 }
 
 impl DriveDocument {
+    #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.text(&self.target).text(&self.title);
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<DriveDocument> {
         Some(DriveDocument {
             target: String::from(f.text()?),
@@ -233,6 +242,7 @@ pub struct EntriesIn {
 
 impl EntriesIn {
     /// The input block. Refused: more rows than a place may hold.
+    #[doc(hidden)]
     pub fn block(&self) -> Result<Vec<u8>, BlockError> {
         if self.base.len() > MAX_ENTRIES_PER_PLACE {
             return Err(BlockError::TooLong);
@@ -299,6 +309,7 @@ pub struct PickIn {
 }
 
 impl PickIn {
+    #[doc(hidden)]
     pub fn block(&self) -> Result<Vec<u8>, BlockError> {
         let mut block = BlockWriter::new();
         let mut pick = Out::new(1);

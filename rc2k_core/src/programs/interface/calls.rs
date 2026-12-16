@@ -10,12 +10,16 @@
 //! programs are off until the mods are read again, with a notice that names the mod.
 
 use rc2k_program::event::Event;
-use rc2k_program::limits::{HUD_FUEL_PER_CALL, MAX_HUD_OUTPUT_BYTES, MAX_INTERFACE_OUTPUT_BYTES};
+use rc2k_program::limits::{
+    HUD_FUEL_PER_CALL, HUD_MILLIS_PER_CALL, INIT_FUEL, INIT_MILLIS, INTERFACE_FUEL_PER_CALL,
+    INTERFACE_MEMORY_BYTES, INTERFACE_MILLIS_PER_CALL, MAX_HUD_OUTPUT_BYTES,
+    MAX_INTERFACE_OUTPUT_BYTES,
+};
 use std::collections::VecDeque;
 use std::time::Duration;
 
 /// The memory an interface program's instance may grow to.
-pub const MEMORY_BYTES: u64 = 64 << 20;
+pub const MEMORY_BYTES: u64 = INTERFACE_MEMORY_BYTES;
 
 /// What one call may use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,23 +34,22 @@ pub struct CallLimits {
 
 /// The set-up (`rc2k_init`): queries and registrations, once per instance.
 pub const INIT_LIMITS: CallLimits = CallLimits {
-    fuel: 200_000_000,
-    time: Duration::from_secs(5),
+    fuel: INIT_FUEL,
+    time: Duration::from_millis(INIT_MILLIS as u64),
     output: MAX_INTERFACE_OUTPUT_BYTES,
 };
 
-/// A menu or page call: one at the player's moment, so it may take a little longer than a frame.
+/// A menu or page call, or a race's news: every interface event but a HUD frame.
 const MENU_LIMITS: CallLimits = CallLimits {
-    fuel: 20_000_000,
-    time: Duration::from_millis(500),
+    fuel: INTERFACE_FUEL_PER_CALL,
+    time: Duration::from_millis(INTERFACE_MILLIS_PER_CALL as u64),
     output: MAX_INTERFACE_OUTPUT_BYTES,
 };
 
-/// A HUD frame: the design's allowance of instructions, and a clock far past what they take, so a
-/// slow machine is not stopped for being slow but a stalled call is.
+/// A HUD frame.
 const HUD_LIMITS: CallLimits = CallLimits {
     fuel: HUD_FUEL_PER_CALL,
-    time: Duration::from_millis(100),
+    time: Duration::from_millis(HUD_MILLIS_PER_CALL as u64),
     output: MAX_HUD_OUTPUT_BYTES,
 };
 
