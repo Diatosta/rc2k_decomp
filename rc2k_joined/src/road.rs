@@ -6113,6 +6113,75 @@ mod tests {
     }
 
     #[test]
+    fn a_copied_wall_begins_on_the_end_of_the_stages_tall_wall_and_comes_to_its_own_place() {
+        // The stage's rows have a wood 12 m tall 10 m from the road; beside the last of its
+        // road its own wall stands 6 m tall, 14 m out: the copy would come up out of the
+        // ground beside that wall's end.
+        let wood = vec![Stack {
+            distance: 10.0,
+            tiers: vec![tier(90, 12.0)],
+            cap: None,
+        }];
+        let own = vec![Stack {
+            distance: 14.0,
+            tiers: vec![tier(91, 6.0)],
+            cap: None,
+        }];
+        let mut from = stripped(wood.clone(), 75, 75);
+        from.strip = from.strip.clone().with_end_walls([own, Vec::new()]);
+        let to = stripped(wood, 75, 75);
+        let terrain = Terrain::new(&from, &to, 1000.0, 7, [None; 2], &NO_FIXES);
+        let row_length = 1000.0 / rows_of(1000.0) as f64;
+        let risen = terrain.risen(row_length);
+        let sunk = (risen.iter())
+            .find(|s| s.left && s.first)
+            .expect("the left wall at the first stage's join");
+        // It begins on that wall's end at its full height, and takes three metres along the
+        // road for each metre across to its own place.
+        let joined = sunk.joined.expect("the wall begins on the stage's own");
+        assert!((joined.distance - 14.0).abs() < 1e-9);
+        assert!(
+            (joined.ease - 4.0 * JOINED_RUN).abs() < 1e-9,
+            "{}",
+            joined.ease
+        );
+        assert_eq!(sunk.deep[0], 0.0);
+        assert!(sunk.rows.len() as f64 * row_length >= joined.ease);
+        // The other side has no wall of the stage's at the join: its copy comes up out of
+        // the ground there.
+        let right = (risen.iter()).find(|s| !s.left && s.first).unwrap();
+        assert!(right.joined.is_none() && right.deep[0] > 0.0);
+        // Built, the wood's faces on the left stand whole from the line on, 14 m out there.
+        let (image, first) = built(&from, &to, false);
+        let trees: Vec<Vec<[f64; 3]>> = image.faces[first..]
+            .iter()
+            .filter(|f| f[1] == 90)
+            .map(|f| corners_of(&image, f))
+            .filter(|c| c.iter().all(|p| p[2] > 0.0))
+            .collect();
+        let begins = (trees.iter().flatten())
+            .map(|p| p[0])
+            .fold(f64::MAX, f64::min);
+        let across_at = |along: f64| {
+            (trees.iter().flatten())
+                .filter(|p| (p[0] - begins - along).abs() < 0.01)
+                .map(|p| p[2])
+                .fold(f64::MIN, f64::max)
+        };
+        // (Within the half metre the road's ground eases across at a join.)
+        assert!((across_at(0.0) - 14.0).abs() < 0.5, "{}", across_at(0.0));
+        let tall_at_line = (trees.iter().flatten())
+            .filter(|p| (p[0] - begins).abs() < 0.01)
+            .fold((f64::MAX, f64::MIN), |(l, h), p| (l.min(p[1]), h.max(p[1])));
+        assert!(tall_at_line.1 - tall_at_line.0 > 11.9, "{tall_at_line:?}");
+        // From there it draws nearer the road row by row.
+        let seen: Vec<f64> = (0..6)
+            .map(|k| across_at(f64::from(k) * row_length))
+            .collect();
+        assert!(seen.windows(2).all(|w| w[1] < w[0]), "{seen:?}");
+    }
+
+    #[test]
     fn the_land_behind_a_wood_is_left_out_only_within_a_stretch_of_rows_that_hide_it() {
         // A wood 12 m tall, drawn from one side; in every third row of the stage's it is a
         // line of trees seen through instead.
