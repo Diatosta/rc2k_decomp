@@ -42,7 +42,7 @@ only says which application's name and pictures Discord shows.
 The status is kept by a thread of its own: the game never waits for Discord. It sends a change
 at most every two seconds, looks for Discord again every fifteen seconds while the app is not
 running, and writes one line to `rc2k.log` when it connects and when it loses Discord.
-A run with no window (`SDL_VIDEODRIVER=offscreen`, as the checks' copies run) and the program
+A run with no window (`SDL_VIDEODRIVER=offscreen`) and the program
 that renders a replay to a video leave the status alone.
 
 ## Making the application (for someone building their own)

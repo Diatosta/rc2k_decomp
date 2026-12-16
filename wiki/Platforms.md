@@ -10,7 +10,7 @@ What the program runs on, what each system needs, and what is different or missi
 | --- | --- |
 | Windows, 64 and 32 bits | Built and run (under Wine and Proton during development). |
 | Linux, x86-64 | Built and run. One program with SDL linked in. The `linux` build needs the glibc of the system it was built on; for older systems use the Steam Deck build. |
-| Steam Deck (SteamOS 3, and any x86-64 Linux with glibc 2.35 or later) | `./build.sh deck`: built in a container of Ubuntu 22.04, tuned for the Deck's Zen 2 processor, with Steam network play; released as `rc2k-deck.zip`. Run on a Steam Deck in gaming mode. |
+| Steam Deck (SteamOS 3, and any x86-64 Linux with glibc 2.35 or later) | `./build.sh deck`: built in a container of Ubuntu 22.04, tuned for the Deck's Zen 2 processor, with Steam network play; released as `rc2k-deck.zip`. Runs on a Steam Deck in gaming mode. |
 | macOS, Intel and Apple silicon | Builds as `Rally Championship.app`, one bundle for both processors. Tested less than the others. |
 | Anbernic RG34XXSP (handheld, 64-bit ARM Linux) | Built and run on Knulli and on the device's stock system. |
 | Android (phones and tablets, 64-bit ARM; x86-64 for the emulator) | Built and run on phones: menus, races with touch controls or a pad, network play. See [Android](Android). |
@@ -29,7 +29,7 @@ files. A replay or a saved game made on one system works on the others.
 | macOS | macOS 11.0 (Big Sur) or later. |
 | Steam Deck | SteamOS 3 (glibc 2.35 or later; the Deck's has more). Run it from desktop mode, or add `rally.sh` as a non-Steam game. A processor with Zen 2's instructions (AVX2) is needed; older ones are not supported by this build, use the `linux` build. |
 | Anbernic RG34XXSP | Knulli or the stock system; glibc 2.35 or later. |
-| Android | Android 8.0 or later, 64 bits. Not yet run on Android 9 and older. |
+| Android | Android 8.0 or later, 64 bits. Untested on Android 9 and older. |
 | iPhone / iPad | iOS 13 or later, and a way to sideload the unsigned app ([iOS](iOS#installing)). |
 | Web | A desktop browser with WebAssembly threads (the page must be served with cross-origin isolation, which `serve.py` does); WebGL 2 for the GPU renderer. |
 
@@ -54,8 +54,8 @@ otherwise by the program's own software rasteriser, which needs no GPU at all.
 **Windows, 32 bits.** No [debug window](The-debug-window). Everything else is the same as the
 64-bit build.
 
-**Windows in general.** The builds have been run under Wine and Proton, and built and run on
-Windows itself ([Building from source](Building-from-source)). The program's first thread reserves 8 MiB of stack (what Linux gives; Windows gives
+**Windows in general.** The builds run under Wine and Proton as well as on
+Windows itself. The program's first thread reserves 8 MiB of stack (what Linux gives; Windows gives
 1 MiB unless the executable asks), so the deep menu and drawing frames of the busier pages fit.
 
 **Linux.** The installer puts the game in `~/.local/share/rally-championship` and its menu
@@ -67,8 +67,8 @@ needs renaming.
 allowed in the system's security settings. The program works in the folder that holds the
 bundle. The Metal renderer has been tested less than the Vulkan one.
 
-**Phones and the web build.** Rendering a replay to a video is a desktop feature for
-now: it starts a second copy of the program and `ffmpeg`, which these cannot do, so the replay
+**Phones and the web build.** Rendering a replay to a video is a desktop feature:
+it starts a second copy of the program and `ffmpeg`, which these cannot do, so the replay
 viewer shows no "render to video" button there ([Running and options](Running-and-options)).
 
 **Handheld.** There is no installer: the program and the game's data are copied over SSH
@@ -83,7 +83,7 @@ The [debug window](The-debug-window) and Steam are left out. Touch controls in t
 folder with the Files app. Touch controls as on Android; network games are found through Bonjour.
 The debug window, Steam and the installer are left out. [iOS](iOS) has the steps.
 
-**Web.** Unfinished (WebGL 2 picture, gamepads and sound work in headless Chrome; not yet checked on a phone). The build and its page are in `tools/web/`. Once the repository is public the page is published on its GitHub Pages (the `pages` job of the workflow; see [Building from source](Building-from-source)); it holds no game data, so every player picks their own game folder or zip, and it has no network play. The start page takes the game folder or its zip: the CD's files run the installer (into the browser's storage), an already installed game folder is played as it is. Full screen takes the whole page; the resolution list offers the browser window's size and the screen's, and the frame rate follows the display's refresh as on the desktop. The saves live in the
+**Web.** Unfinished (WebGL 2 picture, gamepads and sound work in headless Chrome; not yet checked on a phone). The build and its page are in `tools/web/`. The page holds no game data, so every player picks their own game folder or zip, and it has no network play. The start page takes the game folder or its zip: the CD's files run the installer (into the browser's storage), an already installed game folder is played as it is. Full screen takes the whole page; the resolution list offers the browser window's size and the screen's, and the frame rate follows the display's refresh as on the desktop. The saves live in the
 browser's private storage, which a browser may clear, so the page `saves.html` (linked from the
 start page) exports the `savedata/` folder, `var/hst.dat` and the settings (`var/ral.dat`,
 `var/ral.cfg`, `var/rc2k.toml`) as a zip to download or as text (the zip in base64) to copy, and
@@ -94,5 +94,5 @@ game's own camera reads, and takes one in with the browser's camera (https or lo
 
 ## Network play across platforms
 
-Network play uses the project's own protocol on every system
+Network play uses the program's own protocol on every system
 ([Network play](Network-play)). It does not play against the original 1999 program.

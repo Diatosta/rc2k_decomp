@@ -2,8 +2,7 @@
 
 *Category: [About](About)*
 
-Measured speed, and how it was measured. The figures are from the project's own runs and are
-rounded; they say what to expect, not what every machine will do.
+Measured speed, and how it was measured. The figures are rounded; they say what to expect, not what every machine will do.
 
 ## How the game spends its time
 
@@ -35,10 +34,9 @@ Every build held the frame rate. On the GPU renderer this program used between a
 (Linux) and a third (Windows under Proton) of the original's processor time. The software
 rasteriser used three to four cores at this size.
 
-The figures were taken at one point of the project and are not repeated for every change; the
-program has since been made faster, mostly for the handheld. The 62 frames a second were the
-program's own limit then (a wait of 16 ms a frame); the frame rate now follows the display's
-refresh. The script is `tools/vanilla_bench.py`.
+The figures are one build's and are not measured again for every change. The 62 frames a
+second were that build's own limit (a wait of 16 ms a frame); the frame rate follows the
+display's refresh. The script is `tools/vanilla_bench.py`.
 
 ## The handheld
 
