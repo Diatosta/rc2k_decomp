@@ -127,6 +127,7 @@ pub fn repair_seconds(low: u32, high: u32, damage: u32) -> u32 {
 /// at the most, and the four flat times (the gear ratio's, the tyre's, the ride height's and the
 /// stiffness's).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct ServiceTable {
     pub pairs: [(u32, u32); SERVICE_PARTS],
     pub flat: [u32; 4],

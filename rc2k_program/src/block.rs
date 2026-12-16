@@ -21,6 +21,7 @@ pub const MOST_RECORDS: usize = 1 << 20;
 
 /// Why bytes are not a block (or a block has not what was asked of it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum BlockError {
     /// Fewer bytes than the header.
     TooShort,

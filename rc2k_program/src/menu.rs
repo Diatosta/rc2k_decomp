@@ -49,6 +49,7 @@ impl Place {
 
 /// Where an entry goes among the place's.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Order {
     /// After everything that was already there.
     Last,
@@ -60,6 +61,7 @@ pub enum Order {
 
 /// Whether the player sees an entry and can pick it.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Visibility {
     Shown,
     /// Not in the list.
@@ -70,6 +72,7 @@ pub enum Visibility {
 
 /// An entry a program gives a place.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Entry {
     /// The program's name for it; the game's id is `modid:key`.
     pub key: String,
@@ -77,6 +80,20 @@ pub struct Entry {
     pub order: Order,
     pub enabled: bool,
     pub visibility: Visibility,
+}
+
+impl Entry {
+    /// An entry with the program's own name `key` for it and the words `label`, put last in its
+    /// place, shown and pickable. Set the fields to change it.
+    pub fn new(key: impl Into<String>, label: impl Into<String>) -> Entry {
+        Entry {
+            key: key.into(),
+            label: label.into(),
+            order: Order::Last,
+            enabled: true,
+            visibility: Visibility::Shown,
+        }
+    }
 }
 
 const ORDER_LAST: u8 = 0;
@@ -132,8 +149,16 @@ impl Entry {
 
 /// What a `menu.entries` call returns.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct EntriesOut {
     pub add: Vec<Entry>,
+}
+
+impl EntriesOut {
+    /// A reply that adds no entry yet: push the entries to `add`.
+    pub fn new() -> EntriesOut {
+        EntriesOut::default()
+    }
 }
 
 impl EntriesOut {
@@ -152,6 +177,7 @@ impl EntriesOut {
 
 /// A row the place already has, as `menu.entries` is told of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct BaseEntry {
     pub key: String,
     pub label: String,
@@ -174,6 +200,7 @@ impl BaseEntry {
 
 /// Which entry the player picked, for `menu.pick`.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Pick {
     pub place: Place,
     /// The key of the entry (the program's own key).
@@ -207,6 +234,7 @@ impl Pick {
 /// A document of a drive of a rally in force whose course the program's mod builds: what an editor
 /// mode of the mod can be opened on.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct DriveDocument {
     /// The document's key, which is the editor target (`a-z 0-9 _ -`).
     pub target: String,
@@ -233,6 +261,7 @@ impl DriveDocument {
 /// the labels the player sees), where the menus are and the documents of the drives the mod's
 /// course builder builds.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct EntriesIn {
     pub place: Place,
     pub base: Vec<BaseEntry>,
@@ -303,6 +332,7 @@ impl EntriesIn {
 
 /// What `menu.pick` is called with: the entry picked and where the menus are.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct PickIn {
     pub pick: Pick,
     pub state: MenuState,

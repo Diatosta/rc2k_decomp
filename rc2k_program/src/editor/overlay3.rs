@@ -14,6 +14,7 @@ use alloc::vec::Vec;
 
 /// What a marker looks like.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum MarkerShape {
     Cross,
     Square,
@@ -44,6 +45,7 @@ impl MarkerShape {
 
 /// A command of a drawing.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Overlay3Cmd {
     /// The place, in metres, the coordinates of the commands after it are offsets from.
     Origin([f64; 3]),
@@ -205,6 +207,7 @@ pub fn overlay_reply(commands: &[Overlay3Cmd]) -> Result<Vec<u8>, BlockError> {
 /// What `editor.overlay` is told: which overlay, and what its drawing may depend on. The program
 /// asks for the rest (faces, selection, camera) with queries.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct OverlayIn {
     pub id: String,
     /// How many times the course changed, the document changed and the selection changed since the

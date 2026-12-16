@@ -29,9 +29,7 @@ use rc2k_program::editor::query::{
 use rc2k_program::event::Event;
 use rc2k_program::guest::{Failure, Level, editor_query, log};
 use rc2k_program::limits::MAX_EDITOR_QUERIES_PER_CALL;
-use rc2k_program::menu::{
-    EntriesIn, EntriesOut, Entry as MenuEntry, Order, PickIn, Place, Visibility,
-};
+use rc2k_program::menu::{EntriesIn, EntriesOut, Entry as MenuEntry, PickIn, Place};
 use rc2k_program::page::{Page, Widget};
 use rc2k_program::pairing;
 use rc2k_program::registration::{InitIn, InitOut, Param};
@@ -162,21 +160,15 @@ fn init(_game: InitIn) -> Result<InitOut, Failure> {
 fn entries(input: &[u8]) -> Result<Vec<u8>, Failure> {
     let input = EntriesIn::parse(input)
         .ok_or_else(|| Failure("the entries' input does not read".into()))?;
-    EntriesOut {
-        add: input
-            .drive_documents
-            .into_iter()
-            .map(|document| MenuEntry {
-                label: format!("Joins: {}", document.title),
-                key: document.target,
-                order: Order::Last,
-                enabled: true,
-                visibility: Visibility::Shown,
-            })
-            .collect(),
+    // One entry for each document, named by the document's target, in the game's order.
+    let mut entries = EntriesOut::new();
+    for document in input.drive_documents {
+        let label = format!("Joins: {}", document.title);
+        entries.add.push(MenuEntry::new(document.target, label));
     }
-    .block()
-    .map_err(|e| Failure(format!("the entries do not fit a block: {e:?}")))
+    entries
+        .block()
+        .map_err(|e| Failure(format!("the entries do not fit a block: {e:?}")))
 }
 
 /// A pick of the mod's page: only the documents the page lists are in it, and the game says which
@@ -618,6 +610,8 @@ fn translate(call: &TranslateIn) -> Vec<Op> {
         HostEditIn::LightTo(value) => light_places(LightBy::To(*value)),
         HostEditIn::LightStep(by) => light_places(LightBy::Step(*by)),
         HostEditIn::LightCorners { lights, faces } => light_corners(*lights, faces),
+        // An edit a later game adds: this mode makes no entry of it, and says so.
+        _ => Err("the mode has no entry for this edit".to_owned()),
     };
     made.unwrap_or_else(|why| vec![status(why, true)])
 }
@@ -1550,9 +1544,7 @@ fn panel() -> Result<Page, String> {
             .total
     };
     let target = TARGET.with(|t| t.borrow().clone());
-    Ok(Page {
-        title: "Joins".into(),
-        widgets: vec![
+    Ok(Page::new("Joins", vec![
             Widget::Fact {
                 label: "Document".into(),
                 value: target,
@@ -1565,8 +1557,7 @@ fn panel() -> Result<Page, String> {
                 "Pick faces and places (Tab for corners) and use the editor's own keys and panels: Del deletes faces of the build, Ctrl+J merges places, Ctrl+T gives faces the picked face's picture, the coordinates, arrows, G and the handle move places or faces whole, the Light section lights them."
                     .into(),
             ),
-        ],
-    })
+        ]))
 }
 
 // ---- the overlay ----------------------------------------------------------------------------------
@@ -1952,6 +1943,8 @@ fn answer(input: &[u8]) -> Result<Vec<u8>, String> {
             return Ok(block.finish());
         }
         EditorCallIn::Overlay(_) => return drawing(),
+        // A call a later game adds: the mode does nothing for it.
+        _ => Vec::new(),
     };
     ops_reply(&ops).map_err(|e| format!("the ops do not fit: {e:?}"))
 }

@@ -324,18 +324,21 @@ network game is as it was: a screen with no picker open draws no note and Enter 
 
 ```rust
 // In page.event: the picker button was pressed.
-Action::PickCar(Box::new(CarPicker {
-    token: PICKER_TOKEN,
-    title: "text:dealer_title".into(),
-    start: String::new(),
-    offers: vec![
-        CarOffer { car: "game:3".into(), note: "9000".into(), choosable: true, reason: String::new() },
-        CarOffer { car: "game:7".into(), note: "23000".into(), choosable: false, reason: "text:dealer_no_money".into() },
-    ],
-}))
+// A car the player may take, with its price beside it.
+let mut cheap = CarOffer::new("game:3");
+cheap.note = "9000".into();
+// A car the player may not take, with the reason shown in place of the note.
+let mut dear = CarOffer::new("game:7");
+dear.note = "23000".into();
+dear.choosable = false;
+dear.reason = "text:dealer_no_money".into();
+
+let mut picker = CarPicker::new(PICKER_TOKEN, vec![cheap, dear]);
+picker.title = "text:dealer_title".into();
+Action::PickCar(Box::new(picker))
 // In car.picked (registered as Event::CarPicked):
 let given = CarPickedIn::parse(input).ok_or(...)?;
-if given.token == DEALER_TOKEN && let Some(id) = given.car { /* use the car */ }
+if given.token == PICKER_TOKEN && let Some(id) = given.car { /* use the car */ }
 ```
 
 [Sample: career test](Sample-career-test) uses it: its "Car dealer" button opens the screen with a note beside each car and
@@ -626,9 +629,12 @@ for the results layout, the two-column layout and a picture carousel, to be look
 
 ## Queries
 
-A program may ask the game for read-only snapshots with `rc2k_program::guest::query(topic, version, args, room)`
-during `init` and during any call. The answer is a block of records; each record starts with its own version, and a
-newer version only appends fields. The topics:
+A program may ask the game for read-only snapshots with `rc2k_program::guest::query::<Record>(&args, room)` during
+`init` and during any call. The record type names the topic (`guest::query::<CarRecord>(..)` asks `Topic::Cars`; the
+table is at `rc2k_program::query::Answer`), `args` is `QueryArgs::none()`, `QueryArgs::ids(&[..])` or
+`QueryArgs::numbers(&[..])`, and `room` is the most bytes the answer may be. The answer is the topic's records, in the
+game's order. On the wire it is a block of records; each record starts with its own version, and a newer version only
+appends fields. The topics:
 
 | Code | Topic | Answers | Arguments |
 | --- | --- | --- | --- |
@@ -1153,15 +1159,9 @@ fn init(_game: InitIn) -> Result<InitOut, Failure> {
 /// The game asks for the entries when the mod's page opens.
 fn entries(input: &[u8]) -> Result<Vec<u8>, Failure> {
     EntriesIn::parse(input).ok_or("the entries' input is not a menu call")?;
-    let entries = EntriesOut {
-        add: vec![Entry {
-            key: HELLO.into(),
-            label: "Say hello".into(),
-            order: Order::Last,
-            enabled: true,
-            visibility: Visibility::Shown,
-        }],
-    };
+    // One entry, last in its place, shown and pickable.
+    let mut entries = EntriesOut::new();
+    entries.add.push(Entry::new(HELLO, "Say hello"));
     Ok(entries.block()?)
 }
 

@@ -448,23 +448,20 @@ pub fn debug_section(input: &[u8]) -> Result<Vec<u8>, Failure> {
         .map_err(|e| Failure(format!("the input does not read: {e:?}")))?;
     let course =
         CourseIn::read(&block, 0).ok_or_else(|| Failure("the course does not read".into()))?;
-    let mut section = DebugSection {
-        title: "Stages and joins".into(),
-        ..Default::default()
-    };
+    let mut section = DebugSection::new("Stages and joins");
     for (i, place) in course.places.iter().enumerate() {
         if place.role != ROLE_START {
             continue;
         }
-        section.buttons.push(DebugButton {
-            label: format!("Start {}", place.stage),
-            checkpoint: place.checkpoint,
-        });
-        section.marks.push(DebugMark {
-            label: format!("Start {}", place.stage),
-            checkpoint: place.checkpoint,
-            color: [60, 220, 90, 255],
-        });
+        section.buttons.push(DebugButton::new(
+            format!("Start {}", place.stage),
+            place.checkpoint,
+        ));
+        section.marks.push(DebugMark::new(
+            format!("Start {}", place.stage),
+            place.checkpoint,
+            [60, 220, 90, 255],
+        ));
         if let Some(before) = i.checked_sub(1).and_then(|k| course.places.get(k))
             && before.role == ROLE_FINISH
         {
@@ -474,15 +471,12 @@ pub fn debug_section(input: &[u8]) -> Result<Vec<u8>, Failure> {
             );
             let middle = a + (b - a) / 2;
             let label = format!("Join {}-{}", before.stage, place.stage);
-            section.buttons.push(DebugButton {
-                label: label.clone(),
-                checkpoint: middle,
-            });
-            section.marks.push(DebugMark {
-                label,
-                checkpoint: middle,
-                color: [255, 200, 40, 255],
-            });
+            section
+                .buttons
+                .push(DebugButton::new(label.clone(), middle));
+            section
+                .marks
+                .push(DebugMark::new(label, middle, [255, 200, 40, 255]));
         }
     }
     section

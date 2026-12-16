@@ -5,6 +5,7 @@ use crate::wire::Out;
 
 /// A key: a letter or digit, or a function key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum KeyCode {
     /// An upper-case ASCII letter or a digit.
     Char(u8),

@@ -8,6 +8,7 @@ use alloc::vec::Vec;
 /// An editor event. The codes are part of the API and never change or come back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[repr(u32)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum EditorEvent {
     /// The mode opens on a target.
     Open = 32,
@@ -29,6 +30,7 @@ pub enum EditorEvent {
 
 /// What an event is allowed: instructions, milliseconds and bytes of output.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct EditorLimits {
     pub fuel: u64,
     pub millis: u32,

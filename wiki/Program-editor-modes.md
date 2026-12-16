@@ -445,53 +445,44 @@ The entry kind (`src/lib.rs`):
 
 ```rust
 fn marker_kind() -> EntryKind {
-    EntryKind {
-        id: KIND_MARKER,
-        name: "Marker".into(),
-        phase: Phase::AfterBuild,
-        document: DOCUMENT.into(),
-        fields: vec![
-            field(F_NAME, "name", "Name", FieldType::Text { max_chars: 24 }, true),
-            field(F_AT, "at", "Place", FieldType::Place, true),
-            field(F_HEIGHT, "height", "Height",
-                  FieldType::Metres { min: 500, max: 20_000, decimals: 2 }, false),
-            field(F_COLOUR, "colour", "Colour", FieldType::Enum { options: /* red, yellow, blue */ }, false),
-        ],
-        face_refs: 0,
-        max_entries: MOST_MARKERS,
-    }
+    let mut kind = EntryKind::new(KIND_MARKER, "Marker", Phase::AfterBuild, DOCUMENT, MOST_MARKERS);
+    // Each field: its tag, its key, its label, its type, and whether an entry must have it.
+    kind.fields = vec![
+        Field::new(F_NAME, "name", "Name", FieldType::Text { max_chars: 24 }, true),
+        Field::new(F_AT, "at", "Place", FieldType::Place, true),
+        Field::new(F_HEIGHT, "height", "Height",
+                   FieldType::Metres { min: 500, max: 20_000, decimals: 2 }, false),
+        Field::new(F_COLOUR, "colour", "Colour", FieldType::Enum { options: /* red, yellow, blue */ }, false),
+    ];
+    kind
 }
 ```
 
 The mode (`src/lib.rs`, shortened): one document, one tool, three commands, one panel section, one overlay.
 
 ```rust
-ModeSpec {
-    id: "markers:place".into(),
-    label: "Markers".into(),
-    help: "Put named markers on the stage. J is the Put tool: ...".into(),
-    course_handler: 0,
-    edit_handler: None,
-    handler: EDITOR,
-    documents: vec![DocumentSpec {
-        name: DOCUMENT.into(),
-        template: "markers/{target}.toml".into(),
-        format: DocumentFormat::Text,
-        max_bytes: 64 << 10,
-    }],
-    kinds: vec![marker_kind()],
-    tools: vec![ToolSpec {
-        id: "put".into(), label: "Put a marker".into(), key: Some(Key::plain(b'J')),
-        pick: PickMode::Face, hint: "Click a face to put a marker there".into(), multi: true,
-    }],
-    commands: vec![/* at_corner (P), rename (Ctrl+K), clear */],
-    panels: vec![PanelSpec { id: "list".into(), title: "Markers".into(), when: PanelWhen::Always, order: 1 }],
-    overlays: vec![OverlaySpec {
-        id: "pins".into(), label: "Marker poles".into(), default_on: true,
-        valid_for: OverlayValidity::UntilChange(CHANGE_DOCUMENT),
-    }],
-    host_edits: HostEdits(0),
-}
+// The editor events of the mode go to EDITOR. No course builder makes its course (0).
+let mut mode = ModeSpec::new("markers:place", "Markers", 0, EDITOR);
+mode.help = "Put named markers on the stage. J is the Put tool: ...".into();
+mode.documents = vec![DocumentSpec::new(DOCUMENT, "markers/{target}.toml", 64 << 10)];
+mode.kinds = vec![marker_kind()];
+
+// The Put tool: key J, picks faces, stays on after a click.
+let mut put = ToolSpec::new("put", "Put a marker", PickMode::Face);
+put.key = Some(Key::plain(b'J'));
+put.hint = "Click a face to put a marker there".into();
+put.multi = true;
+mode.tools = vec![put];
+
+mode.commands = vec![/* at_corner (P), rename (Ctrl+K), clear */];
+
+let mut list = PanelSpec::new("list", "Markers", PanelWhen::Always);
+list.order = 1;
+mode.panels = vec![list];
+
+let mut pins = OverlaySpec::new("pins", "Marker poles", OverlayValidity::UntilChange(CHANGE_DOCUMENT));
+pins.default_on = true;
+mode.overlays = vec![pins];
 ```
 
 The registration puts both modes in `InitOut::modes`, and the program also registers a `menu.entries` handler for

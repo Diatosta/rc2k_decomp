@@ -11,6 +11,7 @@ use alloc::vec::Vec;
 
 /// How a document's file is kept.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum DocumentFormat {
     /// UTF-8 text (no NUL): `.toml`, `.txt`, `.json`.
     Text,
@@ -19,6 +20,7 @@ pub enum DocumentFormat {
 /// A document of a mode: a file the mode's entries are kept in. The file's format is the mod's:
 /// its parse and write handlers turn the text into entries and back.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct DocumentSpec {
     /// The name entry kinds refer to.
     pub name: String,
@@ -30,8 +32,26 @@ pub struct DocumentSpec {
     pub max_bytes: u32,
 }
 
+impl DocumentSpec {
+    /// A text document named `name`, kept in a file made from `template`, of at most `max_bytes`
+    /// bytes.
+    pub fn new(
+        name: impl Into<String>,
+        template: impl Into<String>,
+        max_bytes: u32,
+    ) -> DocumentSpec {
+        DocumentSpec {
+            name: name.into(),
+            template: template.into(),
+            format: DocumentFormat::Text,
+            max_bytes,
+        }
+    }
+}
+
 /// What a tool picks with a click.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum PickMode {
     None,
     Face,
@@ -65,6 +85,7 @@ impl PickMode {
 
 /// A tool the shelf shows; one is active at a time.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct ToolSpec {
     pub id: String,
     pub label: String,
@@ -76,8 +97,24 @@ pub struct ToolSpec {
     pub multi: bool,
 }
 
+impl ToolSpec {
+    /// A tool with the id `id` and the words `label` that picks what `pick` says: no key, no
+    /// hint, one pick at a time. Set the fields to change it.
+    pub fn new(id: impl Into<String>, label: impl Into<String>, pick: PickMode) -> ToolSpec {
+        ToolSpec {
+            id: id.into(),
+            label: label.into(),
+            key: None,
+            pick,
+            hint: String::new(),
+            multi: false,
+        }
+    }
+}
+
 /// What a command needs selected to be enabled.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum SelectionRule {
     Anything,
     /// At least this many faces.
@@ -113,6 +150,7 @@ impl SelectionRule {
 
 /// A one-shot action with a label and, perhaps, a key.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct CommandSpec {
     pub id: String,
     pub label: String,
@@ -120,8 +158,22 @@ pub struct CommandSpec {
     pub enabled_when: SelectionRule,
 }
 
+impl CommandSpec {
+    /// A command with the id `id` and the words `label`: no key, and enabled whatever is
+    /// selected. Set the fields to change it.
+    pub fn new(id: impl Into<String>, label: impl Into<String>) -> CommandSpec {
+        CommandSpec {
+            id: id.into(),
+            label: label.into(),
+            key: None,
+            enabled_when: SelectionRule::Anything,
+        }
+    }
+}
+
 /// When a panel section shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum PanelWhen {
     Always,
     Faces,
@@ -152,6 +204,7 @@ impl PanelWhen {
 
 /// A section of the item panel the mod fills.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct PanelSpec {
     pub id: String,
     pub title: String,
@@ -160,8 +213,22 @@ pub struct PanelSpec {
     pub order: u8,
 }
 
+impl PanelSpec {
+    /// A panel section with the id `id` and the title `title`, shown when `when` says, first in
+    /// the order (0). Set the fields to change it.
+    pub fn new(id: impl Into<String>, title: impl Into<String>, when: PanelWhen) -> PanelSpec {
+        PanelSpec {
+            id: id.into(),
+            title: title.into(),
+            when,
+            order: 0,
+        }
+    }
+}
+
 /// How long an overlay's drawing stays good.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum OverlayValidity {
     /// Until the course or the document changes.
     Static,
@@ -180,11 +247,29 @@ pub const CHANGE_COURSE: u8 = 4;
 
 /// A world-space drawing the player may switch on and off.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct OverlaySpec {
     pub id: String,
     pub label: String,
     pub default_on: bool,
     pub valid_for: OverlayValidity,
+}
+
+impl OverlaySpec {
+    /// An overlay with the id `id` and the words `label`, good for as long as `valid_for` says,
+    /// switched off until the player switches it on. Set the fields to change it.
+    pub fn new(
+        id: impl Into<String>,
+        label: impl Into<String>,
+        valid_for: OverlayValidity,
+    ) -> OverlaySpec {
+        OverlaySpec {
+            id: id.into(),
+            label: label.into(),
+            default_on: false,
+            valid_for,
+        }
+    }
 }
 
 /// The edits of the editor's own tools a mode takes over (the mode's `translate` handler gives
@@ -220,6 +305,7 @@ impl HostEdits {
 
 /// A mode: a course source, its documents and what the editor shows for it.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct ModeSpec {
     /// `modid:name`.
     pub id: String,
@@ -238,6 +324,35 @@ pub struct ModeSpec {
     pub panels: Vec<PanelSpec>,
     pub overlays: Vec<OverlaySpec>,
     pub host_edits: HostEdits,
+}
+
+impl ModeSpec {
+    /// A mode with the id `id` and the words `label`, whose course the course builder's handler
+    /// `course_handler` makes and whose editor events the interface program's handler `handler`
+    /// gets: no help text, no second phase, no documents, kinds, tools, commands, panels or
+    /// overlays, and none of the editor's own edits taken over. Set the fields to change it.
+    pub fn new(
+        id: impl Into<String>,
+        label: impl Into<String>,
+        course_handler: u32,
+        handler: u32,
+    ) -> ModeSpec {
+        ModeSpec {
+            id: id.into(),
+            label: label.into(),
+            help: String::new(),
+            course_handler,
+            edit_handler: None,
+            handler,
+            documents: Vec::new(),
+            kinds: Vec::new(),
+            tools: Vec::new(),
+            commands: Vec::new(),
+            panels: Vec::new(),
+            overlays: Vec::new(),
+            host_edits: HostEdits::default(),
+        }
+    }
 }
 
 fn write_key(out: &mut Out, key: &Option<Key>) {

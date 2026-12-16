@@ -240,7 +240,10 @@ mod tests {
     #[test]
     fn the_dealer_sells_cars_from_the_cheapest_to_the_dearest() {
         assert_eq!(for_sale(3), vec![0, 1, 2]);
-        assert_eq!(for_sale(CARS_FOR_SALE), (0..CARS_FOR_SALE).collect::<Vec<_>>());
+        assert_eq!(
+            for_sale(CARS_FOR_SALE),
+            (0..CARS_FOR_SALE).collect::<Vec<_>>()
+        );
         let spread = for_sale(34);
         assert_eq!(spread.len(), CARS_FOR_SALE);
         assert_eq!((spread[0], spread[CARS_FOR_SALE - 1]), (0, 33));

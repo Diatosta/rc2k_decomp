@@ -38,6 +38,7 @@ pub struct Anchor {
 /// How what follows is blended: a closed list, so nothing can hide the game's own warnings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Blend {
     Alpha = 0,
     Add = 1,
@@ -72,6 +73,7 @@ pub type Rgba = [u8; 4];
 
 /// How long a draw list is good for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Valid {
     /// Called again at every frame.
     Every,

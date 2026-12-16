@@ -10,6 +10,7 @@ use alloc::vec::Vec;
 
 /// What a `Select` op selects.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Selection {
     Faces(Vec<u32>),
     /// Corner places: a place each (course units).
@@ -20,13 +21,25 @@ pub enum Selection {
 
 /// An item of a popup menu: what it says and the token the game returns when it is picked.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct PopupItem {
     pub label: String,
     pub token: u32,
 }
 
+impl PopupItem {
+    /// An item with the words `label`; `token` is what the game echoes back when it is picked.
+    pub fn new(label: impl Into<String>, token: u32) -> PopupItem {
+        PopupItem {
+            label: label.into(),
+            token,
+        }
+    }
+}
+
 /// An op.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Op {
     /// Adds an entry of a kind; the game numbers it.
     Add {
@@ -254,9 +267,17 @@ pub fn ops_reply(ops: &[Op]) -> Result<Vec<u8>, BlockError> {
 
 /// An entry a document's `parse` gives, and its `write` is given: the kind and the payload.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct ParsedEntry {
     pub kind: u16,
     pub payload: Vec<u8>,
+}
+
+impl ParsedEntry {
+    /// An entry of `kind` with its payload.
+    pub fn new(kind: u16, payload: Vec<u8>) -> ParsedEntry {
+        ParsedEntry { kind, payload }
+    }
 }
 
 #[cfg(test)]

@@ -111,10 +111,10 @@ fn first(input: &[u8]) -> Result<Vec<u8>, String> {
         let n = over.len().min(PREFS_SIZE);
         prefs[..n].copy_from_slice(&over[..n]);
     }
-    let origins = Origins {
-        sources: vec![format!("stage {stage}")],
-        faces: (0..faces as u32).map(|n| (0, n)).collect(),
-    };
+    let origins = Origins::new(
+        vec![format!("stage {stage}")],
+        (0..faces as u32).map(|n| (0, n)).collect(),
+    );
     let too_long = |e| format!("the result does not fit: {e:?}");
     let mut out = BlockWriter::new();
     out.record(tag::OUT_COURSE, &course).map_err(too_long)?;
@@ -138,13 +138,13 @@ fn first(input: &[u8]) -> Result<Vec<u8>, String> {
         format!("the course of stage {stage}, {faces} faces\n").as_bytes(),
     )
     .map_err(too_long)?;
-    Parts {
-        origins: Some(origins),
-        ..Parts::default()
-    }
-    .write(&mut out)
-    .map_err(too_long)?;
-    log(Level::Info, &format!("first phase: stage {stage}, {faces} faces"));
+    let mut parts = Parts::new();
+    parts.origins = Some(origins);
+    parts.write(&mut out).map_err(too_long)?;
+    log(
+        Level::Info,
+        &format!("first phase: stage {stage}, {faces} faces"),
+    );
     Ok(out.finish())
 }
 
@@ -235,7 +235,8 @@ fn second(base: &[u8], entries: &[EntryIn<'_>]) -> Result<Vec<u8>, String> {
                 }
                 let delta = i32::try_from(i64::from(milli) * i64::from(UNIT) / 1000)
                     .map_err(|_| "a lift too high")?;
-                let mut corners: Vec<u32> = (0..4).map(|k| dword(&course, at + 4 + 4 * k)).collect();
+                let mut corners: Vec<u32> =
+                    (0..4).map(|k| dword(&course, at + 4 + 4 * k)).collect();
                 corners.sort_unstable();
                 corners.dedup();
                 for p in corners {
@@ -305,12 +306,9 @@ fn second(base: &[u8], entries: &[EntryIn<'_>]) -> Result<Vec<u8>, String> {
     }
     let too_long = |e| format!("the result does not fit: {e:?}");
     let mut made_origins = BlockWriter::new();
-    Parts {
-        origins,
-        ..Parts::default()
-    }
-    .write(&mut made_origins)
-    .map_err(too_long)?;
+    let mut parts = Parts::new();
+    parts.origins = origins;
+    parts.write(&mut made_origins).map_err(too_long)?;
     let made_origins = made_origins.finish();
     let made_origins = Block::parse(&made_origins).map_err(|e| format!("origins: {e}"))?;
     let mut out = BlockWriter::new();
