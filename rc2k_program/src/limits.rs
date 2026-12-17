@@ -236,8 +236,10 @@ pub const MAX_DOCUMENT_BYTES: usize = 4 << 20;
 pub const MAX_DOCUMENT_HISTORY: usize = 200;
 pub const MAX_DOCUMENT_HISTORY_BYTES: usize = 8 << 20;
 
-/// The most ops of one call (a group counts its ops), and the most bytes of one group's.
-pub const MAX_EDITOR_OPS: usize = 256;
+/// The most ops of one call (a group counts its ops), and the most bytes of one group's. A
+/// command over a whole selection may make an entry for each place it works at (a merge of
+/// corners is one place's), so a call may add thousands.
+pub const MAX_EDITOR_OPS: usize = 2048;
 pub const MAX_EDITOR_GROUP_BYTES: usize = 1 << 20;
 /// The most characters of a status line, the most faces / places / entries one select op names.
 pub const MAX_EDITOR_STATUS_CHARS: usize = 128;
@@ -247,7 +249,7 @@ pub const MAX_EDITOR_SELECTION: usize = 8192;
 pub const MAX_EDITOR_COORDINATE: i32 = 1 << 30;
 
 /// The most bytes of the output of one editor call.
-pub const MAX_EDITOR_OUTPUT_BYTES: usize = 256 << 10;
+pub const MAX_EDITOR_OUTPUT_BYTES: usize = 1 << 20;
 /// A call's allowance: instructions and milliseconds, by what the call is.
 pub const EDITOR_FUEL_UI: u64 = 100_000_000;
 pub const EDITOR_MILLIS_UI: u32 = 1000;
