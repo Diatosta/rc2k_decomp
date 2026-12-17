@@ -119,8 +119,6 @@ pub mod interface {
     pub const IN_PLACE: u16 = 0x0202;
     /// Input of `menu.entries`, once per entry the place has already, in its order.
     pub const IN_BASE_ENTRY: u16 = 0x0203;
-    /// Input, once: where the menus are (the `menu_state` topic's record).
-    pub const IN_MENU_STATE: u16 = 0x0204;
     /// Input of `menu.pick`, once: the entry picked.
     pub const IN_PICK: u16 = 0x0205;
     /// Input of `page.build`, once: the page's number.
@@ -156,6 +154,10 @@ pub mod interface {
     pub const IN_DRIVE_DOCUMENT: u16 = 0x0217;
     /// Input of the race events, once: the race's results.
     pub const IN_RESULTS: u16 = 0x020A;
+    /// Input of `rally.finished`, once, for a rally a program started (`results::RallyResults`).
+    pub const IN_RALLY_RESULTS: u16 = 0x021C;
+    /// Input of `rally.finished`, once, for the game's championship: the players' standings.
+    pub const IN_CHAMPIONSHIP_RESULTS: u16 = 0x021D;
     /// Input of `race.started`, once: the token the program gave the race.
     pub const IN_TOKEN: u16 = 0x020B;
     /// Input of `rally.service`, once: the service's time and the car's parts (`results::ServiceIn`).
@@ -299,7 +301,6 @@ pub mod query {
     pub const ANSWER_CAR: u16 = 0x0303;
     pub const ANSWER_MODE: u16 = 0x0304;
     pub const ANSWER_SETTING: u16 = 0x0305;
-    pub const ANSWER_MENU_STATE: u16 = 0x0306;
     pub const ANSWER_TEXT_WIDTH: u16 = 0x0307;
     pub const ANSWER_SERVICE_TABLE: u16 = 0x0308;
     pub const ANSWER_MOD: u16 = 0x0309;
@@ -364,7 +365,6 @@ const NAMES: &[(u16, &str)] = &[
     named!(interface::IN_INIT),
     named!(interface::IN_PLACE),
     named!(interface::IN_BASE_ENTRY),
-    named!(interface::IN_MENU_STATE),
     named!(interface::IN_PICK),
     named!(interface::IN_PAGE_BUILD),
     named!(interface::IN_PAGE_EVENT),
@@ -383,6 +383,8 @@ const NAMES: &[(u16, &str)] = &[
     named!(interface::IN_EDITOR_TRANSLATE),
     named!(interface::IN_DRIVE_DOCUMENT),
     named!(interface::IN_RESULTS),
+    named!(interface::IN_RALLY_RESULTS),
+    named!(interface::IN_CHAMPIONSHIP_RESULTS),
     named!(interface::IN_TOKEN),
     named!(interface::IN_SERVICE),
     named!(interface::IN_CAR_PICKED),
@@ -436,7 +438,6 @@ const NAMES: &[(u16, &str)] = &[
     named!(query::ANSWER_CAR),
     named!(query::ANSWER_MODE),
     named!(query::ANSWER_SETTING),
-    named!(query::ANSWER_MENU_STATE),
     named!(query::ANSWER_TEXT_WIDTH),
     named!(query::ANSWER_SERVICE_TABLE),
     named!(query::ANSWER_MOD),
@@ -533,7 +534,6 @@ mod tests {
             IN_INIT,
             IN_PLACE,
             IN_BASE_ENTRY,
-            IN_MENU_STATE,
             IN_DRIVE_DOCUMENT,
             IN_PICK,
             IN_PAGE_BUILD,
@@ -544,6 +544,8 @@ mod tests {
             IN_COURSE_PLACE,
             IN_COURSE_CAR,
             IN_RESULTS,
+            IN_RALLY_RESULTS,
+            IN_CHAMPIONSHIP_RESULTS,
             IN_TOKEN,
             IN_SERVICE,
             IN_CAR_PICKED,
@@ -590,7 +592,6 @@ mod tests {
             ANSWER_CAR,
             ANSWER_MODE,
             ANSWER_SETTING,
-            ANSWER_MENU_STATE,
             ANSWER_TEXT_WIDTH,
             ANSWER_SERVICE_TABLE,
             ANSWER_MOD,

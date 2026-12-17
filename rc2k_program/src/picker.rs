@@ -1,8 +1,106 @@
-//! The game's own car choice screen, opened by a program as a picker (`PickCar`, `car.picked`).
+//! The game's own car choice screen, opened by a program.
 //!
-//! The program names the cars the screen shows, in its order, with a short note beside each (a
-//! label, "taken", any words) and whether the player may take it; the screen gives back the car
-//! the player chose, or none when the player left it, as the event `car.picked`.
+//! This is the screen where the player chooses a car with the arrows, a picture of the car
+//! turning on a ring, and the car's name on a button. A program can open it with the verb
+//! [`Action::PickCar`], giving a [`CarPicker`]: the cars the screen shows, in the program's
+//! order, with a short note beside each (a price, "taken", any words) and whether the player
+//! may take it. The screen is the game's: the program cannot change how it looks.
+//!
+//! # How it works
+//!
+//! 1. The program answers a pick of its menu entry ([`Event::MenuPick`]), the work of a widget
+//!    of its page ([`Event::PageEvent`]) or the end of another car choice ([`Event::CarPicked`])
+//!    with [`Action::PickCar`]. Other events may not (the game refuses the verb and stops the
+//!    program: [When a handler fails](crate::event::Event#when-a-handler-fails)).
+//! 2. The game checks the [`CarPicker`] and looks every car up. A picker that breaks a rule of
+//!    [`CarPicker`] or [`CarOffer`], or names a car the game does not have, stops the program,
+//!    and the screen is not shown.
+//! 3. The player moves through the cars. The note of the car shown is under the cars. Enter takes
+//!    the car shown and closes the screen. Esc closes it without a car.
+//! 4. The game calls the handler of [`Event::CarPicked`] with a [`CarPickedIn`]: the picker's
+//!    token and the id of the car chosen, or `None` for Esc. The handler answers with an
+//!    [`Action`], as the handler of a pick does.
+//!
+//! A program that opens a car choice and gave [`Handlers::car_picked`] no function is stopped.
+//!
+//! # A whole example
+//!
+//! This program adds the entry "Garage" to the rally modes menu. Picking it opens the car choice
+//! with three cars: two the player can take, with a price beside them, and one that is locked.
+//! The handler of the answer shows the car chosen.
+//!
+//! ```
+//! # #[cfg(feature = "guest")] {
+//! use rc2k_program::action::{Action, MessageKind};
+//! use rc2k_program::guest::Failure;
+//! use rc2k_program::handlers::Handlers;
+//! use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, PickIn, Place};
+//! use rc2k_program::picker::{CarOffer, CarPickedIn, CarPicker};
+//! use rc2k_program::registration::InitIn;
+//!
+//! /// This program's number for its car choice, told back in `car.picked`.
+//! const GARAGE_CHOICE: u64 = 1;
+//!
+//! fn init(_game: InitIn) -> Result<Handlers, Failure> {
+//!     let mut handlers = Handlers::new();
+//!     // "Call `rally_modes_entries` each time the rally modes menu opens."
+//!     handlers.menu_entries(Place::RallyModes, rally_modes_entries);
+//!     // "Call `entry_picked` when the player picks one of my entries."
+//!     handlers.menu_pick(entry_picked);
+//!     // "Call `car_picked` when a car choice I opened is left."
+//!     handlers.car_picked(car_picked);
+//!     Ok(handlers)
+//! }
+//!
+//! /// The handler of `Event::MenuEntries`: the entry "Garage".
+//! fn rally_modes_entries(_menu: EntriesIn) -> Result<EntriesOut, Failure> {
+//!     let mut answer = EntriesOut::new();
+//!     answer.add.push(Entry::new("garage", "Garage"));
+//!     Ok(answer)
+//! }
+//!
+//! /// The handler of `Event::MenuPick`: the entry opens the car choice.
+//! fn entry_picked(_picked: PickIn) -> Result<Action, Failure> {
+//!     // Three cars of the game, by their ids. The notes are at most 18 characters.
+//!     let mut cheap = CarOffer::new("game:4");
+//!     cheap.note = "2000".into();
+//!     let mut fast = CarOffer::new("game:7");
+//!     fast.note = "9000".into();
+//!     // This one cannot be taken: the player is told the reason when pressing Enter on it.
+//!     let mut locked = CarOffer::new("game:9");
+//!     locked.choosable = false;
+//!     locked.reason = "Win a rally first".into();
+//!
+//!     let mut picker = CarPicker::new(GARAGE_CHOICE, vec![cheap, fast, locked]);
+//!     picker.title = "Choose your car".into();
+//!     // The screen starts on the second car.
+//!     picker.start = "game:7".into();
+//!     Ok(Action::PickCar(Box::new(picker)))
+//! }
+//!
+//! /// The handler of `Event::CarPicked`: what the choice came to.
+//! fn car_picked(picked: CarPickedIn) -> Result<Action, Failure> {
+//!     match picked.car {
+//!         // The id is one of the cars the program offered, and one that could be taken.
+//!         Some(car) => Ok(Action::ShowMessage {
+//!             text: format!("You chose the car {car}."),
+//!             kind: MessageKind::Info,
+//!         }),
+//!         // The player left the screen with Esc.
+//!         None => Ok(Action::Nothing),
+//!     }
+//! }
+//!
+//! rc2k_program::interface_program!(init);
+//! # }
+//! ```
+//!
+//! [`Action`]: crate::action::Action
+//! [`Action::PickCar`]: crate::action::Action::PickCar
+//! [`Event::MenuPick`]: crate::event::Event::MenuPick
+//! [`Event::PageEvent`]: crate::event::Event::PageEvent
+//! [`Event::CarPicked`]: crate::event::Event::CarPicked
+//! [`Handlers::car_picked`]: crate::handlers::Handlers::car_picked
 
 use crate::block::{Block, BlockError, BlockWriter, Fields};
 use crate::tags::interface as tag;
@@ -10,24 +108,37 @@ use crate::wire::{Out, Rec};
 use alloc::string::String;
 use alloc::vec::Vec;
 
-/// One car of the picker.
+/// One car of a [`CarPicker`]: which car, what is written beside it, and whether the player may
+/// take it. Build one with [`CarOffer::new`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct CarOffer {
-    /// The car's id, as the interface names cars everywhere (`game:4`, `mymod:racer`).
+    /// The car's id, as the game names cars ([glossary](crate::docs::glossary#id)): `game:4` is
+    /// the game's car number 4, `mymod:racer` a car of the mod `mymod`. At most
+    /// [`MAX_ID_BYTES`](crate::limits::MAX_ID_BYTES) bytes, of lowercase letters, digits and
+    /// `_ . : / -`. A car the game does not have stops the program when the screen opens.
+    /// A picker offers each car once: the same id twice refuses it.
     pub car: String,
-    /// What is written beside the car (a label, "taken"): empty for nothing.
+    /// The words written under the cars while this car is the one shown, when the player may
+    /// take it: 0 to [`MAX_PICKER_NOTE_CHARS`](crate::limits::MAX_PICKER_NOTE_CHARS) characters
+    /// (or `text:<key>`, see [`CarPicker::title`]). Empty: nothing is written. Words that are
+    /// too wide for the place are cut.
     pub note: String,
-    /// Whether the player may take the car. A car that may not be taken is shown with `reason`
-    /// instead of the note, and the screen does not let it be chosen.
+    /// Whether the player may take the car. `true`: Enter takes it and closes the screen.
+    /// `false`: the car is shown, its `reason` is written in grey instead of the note, and
+    /// Enter on it tells the player the reason and stays on the screen. The program is never
+    /// told of a car that cannot be taken.
     pub choosable: bool,
-    /// Why the car may not be taken ("not allowed"): empty for the game's own words.
+    /// Why the car may not be taken: 0 to
+    /// [`MAX_PICKER_REASON_CHARS`](crate::limits::MAX_PICKER_REASON_CHARS) characters (or
+    /// `text:<key>`, see [`CarPicker::title`]). Empty: the game's own words for it. Only used
+    /// when `choosable` is `false`.
     pub reason: String,
 }
 
 impl CarOffer {
     /// The car `car` (the car's id), which the player may take, with nothing written beside it.
-    /// Set the fields to change it.
+    /// Set the fields to change the rest.
     pub fn new(car: impl Into<String>) -> CarOffer {
         CarOffer {
             car: car.into(),
@@ -56,24 +167,35 @@ impl CarOffer {
     }
 }
 
-/// What a program asks the car choice screen to show.
+/// What a program asks the game's car choice screen to show ([`Action::PickCar`](crate::action::Action::PickCar)). Build one with
+/// [`CarPicker::new`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct CarPicker {
-    /// Echoed back in `car.picked`.
+    /// A number of the program's own choice, that the game gives
+    /// back unchanged in [`CarPickedIn::token`]: a program that opens car choices for several
+    /// reasons tells them apart by it.
     pub token: u64,
-    /// A line over the cars (empty: none).
+    /// A line written on the right, under the screen's own title: 0 to
+    /// [`MAX_PICKER_TITLE_CHARS`](crate::limits::MAX_PICKER_TITLE_CHARS) characters. Empty: none.
+    /// It may be written `text:<key>` for the words that the mod's language files give for
+    /// `<key>` in the player's language (a key they lack stops the program); a key may be up to
+    /// 64 characters long, and the words it becomes are cut to fit the place.
+    /// The same goes for the notes and the reasons of the cars.
     pub title: String,
-    /// The car the screen starts on (empty: the first).
+    /// The id of the car the screen starts on. Empty: the first of `offers`. Otherwise it must
+    /// be the id of one of `offers`, or the picker is refused.
     pub start: String,
-    /// The cars, in the order the screen shows them.
+    /// The cars, in the order the screen shows them: 1 to
+    /// [`MAX_PICKER_CARS`](crate::limits::MAX_PICKER_CARS) of them. None, or more, refuses the
+    /// picker.
     pub offers: Vec<CarOffer>,
 }
 
 impl CarPicker {
     /// A car choice of these cars, in the order the screen shows them, with no line over them,
-    /// starting on the first. `token` is echoed back in `car.picked`. Set the fields to change
-    /// it.
+    /// starting on the first. `token` is given back in [`CarPickedIn::token`]. Set the fields to
+    /// change the rest.
     pub fn new(token: u64, offers: Vec<CarOffer>) -> CarPicker {
         CarPicker {
             token,
@@ -115,17 +237,20 @@ impl CarPicker {
     }
 }
 
-/// What `car.picked` is told: the picker's token and the car chosen (`None`: the player left the
-/// screen).
+/// What the handler of [`Event::CarPicked`](crate::event::Event::CarPicked) is told: how a car
+/// choice the program opened ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct CarPickedIn {
+    /// The token the program wrote in its [`CarPicker`].
     pub token: u64,
+    /// The id of the car the player chose, as the program wrote it in its [`CarOffer`]. `None`:
+    /// the player left the screen with Esc and chose none. Never a car that was offered as not
+    /// choosable.
     pub car: Option<String>,
 }
 
 impl CarPickedIn {
-    /// The input block of a `car.picked` call (the game's side).
     #[doc(hidden)]
     pub fn block(&self) -> Result<Vec<u8>, BlockError> {
         let mut block = BlockWriter::new();
@@ -139,7 +264,7 @@ impl CarPickedIn {
         Ok(block.finish())
     }
 
-    /// The input a `car.picked` call got, read back (a program's side).
+    #[doc(hidden)]
     pub fn parse(bytes: &[u8]) -> Option<CarPickedIn> {
         let block = Block::parse(bytes).ok()?;
         let mut rec = Rec::open(block.required(tag::IN_CAR_PICKED).ok()?)?;

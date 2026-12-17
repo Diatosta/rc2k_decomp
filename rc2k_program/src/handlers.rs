@@ -111,7 +111,7 @@ use crate::menu::{EntriesIn, EntriesOut, PickIn, Place};
 use crate::page::{Page, PageBuildIn, PageEventIn};
 use crate::picker::CarPickedIn;
 use crate::registration::{InitOut, Param, Registration};
-use crate::results::{RaceRefusedIn, ResultsIn, ServiceIn, StartedIn};
+use crate::results::{RaceRefusedIn, RallyFinishedIn, ResultsIn, ServiceIn, StartedIn};
 use std::format;
 use std::string::String;
 use std::vec::Vec;
@@ -158,6 +158,7 @@ pub(crate) enum Function {
     DebugSection(fn(CourseIn) -> Result<DebugSection, Failure>),
     RaceStarted(fn(StartedIn) -> Result<(), Failure>),
     Results(fn(ResultsIn) -> Result<Action, Failure>),
+    RallyFinished(fn(RallyFinishedIn) -> Result<Action, Failure>),
     RallyService(fn(ServiceIn) -> Result<Action, Failure>),
     CarPicked(fn(CarPickedIn) -> Result<Action, Failure>),
     RaceRefused(fn(RaceRefusedIn) -> Result<Action, Failure>),
@@ -236,6 +237,11 @@ impl Function {
                 let results =
                     ResultsIn::parse(input).ok_or_else(|| cannot_be_read("a race's results"))?;
                 action(function(results)?)
+            }
+            Function::RallyFinished(function) => {
+                let finished = RallyFinishedIn::parse(input)
+                    .ok_or_else(|| cannot_be_read("rally.finished"))?;
+                action(function(finished)?)
             }
             Function::RallyService(function) => {
                 let service =
@@ -635,17 +641,18 @@ impl Handlers {
         );
     }
 
-    /// The function called when a rally is over: it may return a notice for the player, or
-    /// [`Action::Nothing`] ([`Event::RallyFinished`]).
+    /// The function called when a whole rally a program started is over, and, with
+    /// [`Races::All`], when the game's own championship is: it may return a notice for the
+    /// player, or [`Action::Nothing`] ([`Event::RallyFinished`]).
     pub fn rally_finished(
         &mut self,
         races: Races,
-        function: fn(ResultsIn) -> Result<Action, Failure>,
+        function: fn(RallyFinishedIn) -> Result<Action, Failure>,
     ) {
         self.set(
             Event::RallyFinished,
             races.param(),
-            Function::Results(function),
+            Function::RallyFinished(function),
         );
     }
 

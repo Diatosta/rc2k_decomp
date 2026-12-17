@@ -22,11 +22,11 @@ use rc2k_program::limits::{
     MAX_NAME_BYTES, MAX_QUERIES_PER_CALL, MAX_QUERIES_PER_INIT, MAX_QUERY_BYTES_PER_CALL,
     MAX_QUERY_BYTES_PER_INIT,
 };
-use rc2k_program::query::{MenuState, QueryArgs, SettingRecord, TextWidthRecord, Topic};
+use rc2k_program::query::{QueryArgs, SettingRecord, TextWidthRecord, Topic};
 use rc2k_program::tags::course_builder::{SETTING_BOOL, SETTING_CHOICE, SETTING_INT};
 use rc2k_program::wire::Out;
 use std::fmt;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 /// A mod's own settings as the `settings` topic holds them: each declared setting with the value
 /// the player has chosen (`values`, in the order of `defs`). Refused: a name longer than the
@@ -71,8 +71,6 @@ pub struct Content<'a> {
     pub registry: &'a Registry,
     /// The mod's own settings and the game's gameplay options a start may name.
     pub settings: &'a [SettingRecord],
-    /// Where the menus are; none outside the menus.
-    pub menu_state: Option<&'a MenuState>,
     /// The game's fonts, to measure texts in; none while the game has not set them.
     pub text_fonts: Option<&'a TextFonts>,
 }
@@ -295,11 +293,6 @@ pub fn answer(
             let items = picked(topic, args, content.settings, |s| &s.name)?;
             block(topic, version, items.len(), |n, out| items[n].write(out))?
         }
-        Topic::MenuState => {
-            no_arguments(topic, args)?;
-            let state = content.menu_state.ok_or(AnswerError::NotKept(topic))?;
-            block(topic, version, 1, |_, out| state.write(out))?
-        }
         Topic::ServiceTable => {
             let [id] = &args.ids[..] else {
                 return Err(AnswerError::BadArguments(
@@ -407,47 +400,27 @@ pub fn answer(
 }
 
 /// Everything the queries of one mod's program are answered from, taken once and shared by the
-/// calls (`QueryService`): so every query of a call sees the same game. The menus' place is the one
-/// part that moves, set by whoever calls the program.
+/// calls (`QueryService`): so every query of a call sees the same game.
 pub struct Sources {
     registry: Registry,
     settings: Vec<SettingRecord>,
-    menu_state: Mutex<Option<MenuState>>,
 }
 
 impl Sources {
     pub fn new(registry: Registry, settings: Vec<SettingRecord>) -> Self {
-        Self {
-            registry,
-            settings,
-            menu_state: Mutex::new(None),
-        }
+        Self { registry, settings }
     }
 
     pub fn registry(&self) -> &Registry {
         &self.registry
     }
 
-    /// Where the menus are now (none outside the menus), for the `menu_state` topic.
-    pub fn set_menu_state(&self, state: Option<MenuState>) {
-        *self
-            .menu_state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = state;
-    }
-
     /// The answer to `query`, charged to `budget`.
     pub fn answer(&self, query: &Query, budget: &mut Budget) -> Result<Vec<u8>, AnswerError> {
-        let menu_state = self
-            .menu_state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
         let text_fonts = super::hud::measure::fonts();
         let content = Content {
             registry: &self.registry,
             settings: &self.settings,
-            menu_state: menu_state.as_ref(),
             text_fonts: text_fonts.as_deref(),
         };
         answer(query, &content, budget)
@@ -600,7 +573,6 @@ mod tests {
         Content {
             registry,
             settings: &[],
-            menu_state: None,
             text_fonts: None,
         }
     }
@@ -660,11 +632,11 @@ mod tests {
             AnswerError::UnknownMode(9)
         );
         assert_eq!(
-            asked(query(Topic::MenuState, &[], &[]), &mut budget),
-            AnswerError::NotKept(Topic::MenuState)
+            asked(query(Topic::TextWidth, &["x"], &[0]), &mut budget),
+            AnswerError::NotKept(Topic::TextWidth)
         );
         assert!(matches!(
-            asked(query(Topic::MenuState, &["x"], &[]), &mut budget),
+            asked(query(Topic::Mods, &["x"], &[]), &mut budget),
             AnswerError::BadArguments(..)
         ));
         assert!(matches!(
@@ -674,14 +646,8 @@ mod tests {
     }
 
     #[test]
-    fn the_menu_and_settings_topics_answer_from_what_is_given() {
+    fn the_settings_topic_answers_from_what_is_given() {
         let registry = registry();
-        let state = MenuState {
-            page: 0,
-            entry: "main.modes".into(),
-            players: 1,
-            cars: vec![],
-        };
         let settings = [SettingRecord {
             own: false,
             name: "damage".into(),
@@ -691,14 +657,12 @@ mod tests {
         let content = Content {
             registry: &registry,
             settings: &settings,
-            menu_state: Some(&state),
             text_fonts: None,
         };
         let mut budget = Budget::per_init();
         let n = |topic, ids: &[&str], ints: &[i64], budget: &mut Budget| {
             records(&answer(&query(topic, ids, ints), &content, budget).unwrap()).len()
         };
-        assert_eq!(n(Topic::MenuState, &[], &[], &mut budget), 1);
         assert_eq!(n(Topic::Settings, &["damage"], &[], &mut budget), 1);
     }
 
@@ -1032,27 +996,13 @@ mod tests {
             refused(service.query(Topic::Rallies.code(), 1, &args(&["game:99"]))).error,
             HostError::NotFound
         );
-        assert_eq!(
-            refused(service.query(Topic::MenuState.code(), 1, &args(&[]))).error,
-            HostError::NotKept
-        );
-        // A play handler may not ask for the menus' place; a presentation one may.
+        // A play handler may not ask for the mods installed; a presentation one may.
         service.begin_call(false);
-        assert!(
-            service
-                .query(Topic::MenuState.code(), 1, &args(&[]))
-                .is_err()
-        );
-        sources.set_menu_state(Some(MenuState {
-            page: 3,
-            entry: "x".into(),
-            players: 1,
-            cars: Vec::new(),
-        }));
+        assert!(service.query(Topic::Mods.code(), 1, &args(&[])).is_ok());
         let mut play = QueryService::new(sources.clone(), Class::Play);
         play.begin_call(false);
         assert_eq!(
-            refused(play.query(Topic::MenuState.code(), 1, &args(&[]))).error,
+            refused(play.query(Topic::Mods.code(), 1, &args(&[]))).error,
             HostError::NotAllowed
         );
         // The call's queries are counted; the set-up has more; a new call starts again.

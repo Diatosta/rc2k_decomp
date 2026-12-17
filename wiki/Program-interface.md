@@ -121,7 +121,8 @@ game never sees a number. The methods:
 | `hud_frame("piece", &[inputs], f)` | `hud.frame` | `fn(HudFrameIn) -> Result<Vec<DrawCmd>, Failure>` |
 | `debug_section(f)` | `debug.section` | `fn(CourseIn) -> Result<DebugSection, Failure>` |
 | `race_started(races, f)` | `race.started` | `fn(StartedIn) -> Result<(), Failure>` |
-| `stage_finished(races, f)`, `race_finished(races, f)`, `rally_finished(races, f)` | the same names | `fn(ResultsIn) -> Result<Action, Failure>` |
+| `stage_finished(races, f)`, `race_finished(races, f)` | the same names | `fn(ResultsIn) -> Result<Action, Failure>` |
+| `rally_finished(races, f)` | `rally.finished` | `fn(RallyFinishedIn) -> Result<Action, Failure>` |
 | `rally_service(races, f)` | `rally.service` | `fn(ServiceIn) -> Result<Action, Failure>` |
 | `car_picked(f)` | `car.picked` | `fn(CarPickedIn) -> Result<Action, Failure>` |
 | `race_refused(f)` | `race.refused` | `fn(RaceRefusedIn) -> Result<Action, Failure>` |
@@ -217,7 +218,7 @@ in an output is refused.
 | `race.started` | 18 | presentation | `race_started(races, f)` | before each race loads (any mode) |
 | `stage.finished` | 19 | presentation | `stage_finished(races, f)` | after every race, each stage of a championship or of a program's whole rally included |
 | `race.finished` | 20 | presentation | `race_finished(races, f)` | after a race that is the whole event (single stage, time trial, arcade level) |
-| `rally.finished` | 21 | presentation | `rally_finished(races, f)` | when a championship's finish is run, and when a whole rally a program started is over (finished, left or retired from) |
+| `rally.finished` | 21 | presentation | `rally_finished(races, f)` | when a whole rally a program started is over (finished, left or retired from), and, for a program told of all races, when the game's own championship's finish is run |
 | `rally.service` | 23 | presentation | `rally_service(races, f)` | at the service between two stages of a whole rally, after the game has worked out the repair times; the program of that rally is asked, and so are programs given the event with `Races::All` (their answer is a notice at most) ([A whole rally](#a-whole-rally)) |
 | `car.picked` | 24 | presentation | `car_picked(f)` | when the car choice screen a program opened with `PickCar` is left ([The car choice](#the-car-choice)) |
 | `race.refused` | 25 | presentation | `race_refused(f)` | when a `StartRace` the program gave cannot be started: it is told why and answers with one verb ([A refused start](#a-refused-start)) |
@@ -227,13 +228,14 @@ What each is given and what it answers:
 
 | Event | Given | Answers |
 | --- | --- | --- |
-| `menu.entries` | `EntriesIn`: the place, its own rows, `MenuState` | `EntriesOut` |
-| `menu.pick` | `PickIn`: `Pick { place, key, player, page }`, `MenuState` | one verb, required |
+| `menu.entries` | `EntriesIn`: the place, its own rows, the documents of the mod's drives | `EntriesOut` |
+| `menu.pick` | `PickIn`: `Pick { place, key, page }` | one verb, required |
 | `page.build` | `PageBuildIn { page }`: the page's number | a `Page` |
 | `page.event` | `PageEventIn`: page, widget token, new `PageValue` | one verb, required |
 | `hud.frame` | `HudFrameIn` | a draw list |
 | `debug.section` | `CourseIn` (the timed places, no cars) | a `DebugSection` |
-| `stage.finished`, `race.finished`, `rally.finished` | `ResultsIn`: the race's `RaceResults` (below) | an optional verb (notices) |
+| `stage.finished`, `race.finished` | `ResultsIn`: the race's `RaceResults` (below) | an optional verb (notices) |
+| `rally.finished` | `RallyFinishedIn`: `Rally(RallyResults)` or `Championship(ChampionshipResults)` (below) | an optional verb (notices) |
 | `race.started` | `StartedIn { token, stage, stages }` | nothing |
 | `rally.service` | `ServiceIn { token, stage, stages, seconds_available, parts, setups, flat_seconds }`: the 14 parts' `ServicePart { damage, seconds }`, the car's six setups and the four flat times | `OpenPage(n)` for the service page, or `Nothing` for no service (a program given the event with `Races::All` answers a notice at most) |
 | `car.picked` | `CarPickedIn { token, car }`: the picker's token and the id of the car chosen, `None` when the player left with Escape | one verb, required (`Nothing` is a verb) |
@@ -381,7 +383,7 @@ is the race the program described; anything else is refused with its reason, nev
 | Start state | the gauges and the tyres' wear the car starts with (below) | "the gauge G at N: a gauge runs 0 to 100", "tyre 1 is 5 in the damage list and 6 in the tyre wear: say it once" |
 | Opponents | 1 to 7 of the game's own cars and a skill 0 to 100 (below) | "N opponents, not 1 to 7", "an opponents' skill of N", "the opponent's car ... is a mod's: ..." |
 | Conditions, rules | left at their defaults | "the weather, time of day, surface and laps are not applied yet", "the rules are not applied yet" |
-| Records key | the rally's own key (`RallyRecord::records_key`; a key is never empty) | "the records key ... is not the rally's own (...)" |
+| Records key | empty (the course's own records), or the rally's own key written out (`RallyRecord::records_key`) | "the records key ... is not the rally's own (...)" |
 
 ### A refused start
 
@@ -406,10 +408,10 @@ player against the field as the championship's do: against the very times the st
 
 The program hears of it with the race events: `race.started` before each stage (`StartedIn.stage` from 1 and
 `stages`: an entry fee is paid when `stage` is 1), `stage.finished` after each stage with the player's `position`
-among the field on that stage, and `rally.finished` when the rally is over: `outcome` `Finished` with the player's
-**final place among the field by the rally's total** (`position`) and the **total** (`total_ms`), or, for a rally
-not finished, `Quit`, `Retired` or `CrashedOut` with no place and no total (the stage figure is how many stages
-were finished). `race.finished` is not sent for a whole rally. The `damage` the last event tells is the car's state
+among the field on that stage, and `rally.finished` when the rally is over, with `RallyFinishedIn::Rally(RallyResults)`:
+`outcome` `Finished` with the player's **final place among the field by the rally's total** (`position`) and the
+**total** (`total_ms`), or, for a rally not finished, `Quit`, `Retired` or `CrashedOut` with no place and no total
+(`stages_finished` is how many stages were finished, `stages` how many the rally has). `race.finished` is not sent for a whole rally. The `damage` the last event tells is the car's state
 after the last stage run, to be handed on as the next start state.
 
 **The service by the program.** A program that gave a function for `rally.service` has the service between the stages in its own
@@ -566,18 +568,20 @@ program that wants every race gives its race events `Races::All` (the other valu
 it then checks the `token` (0 for the menus' races) to tell the races apart. A program is given the events of all races
 or of its own races, not both.
 `stage.finished` follows every race (told to the programs above) when it is over, `race.finished` too for a race that is the whole event (a
-single stage, a time trial, an arcade level), `rally.finished` when a championship's finish is run or a whole rally of the program's is over. The three take
+single stage, a time trial, an arcade level), `rally.finished` when a whole rally of a program's is over or the game's own championship's finish is run. `stage.finished` and `race.finished` take
 `ResultsIn { results }`:
 
 | Field | Meaning |
 | --- | --- |
 | `outcome` | the first car's: `Finished` (crossed the line), `Quit` (the player left), `Retired` (no result: the car stood still too long, or any other end that gave it no time, such as a car still racing when the race was over), `CrashedOut` (no result, a drive train gauge at its top) |
 | `token` | the race's token |
-| `stage`, `stages` | for a stage of a whole rally (`stage.finished`) the stage's number from 1 and the rally's stages; for `rally.finished` the stages the player finished and the rally's stages; 0 and 0 for any other race |
-| per car: `position` | the place among the cars that finished by time, 1 first, **and among the rivals of the program's field** (a rival with a time below the car's is ahead; a level time is not); 0 for a car that did not finish (and for every car of a championship's rally) |
-| `total_ms`, `splits` | the time and the times at the splits passed, in milliseconds; 0 for a car that did not finish; the rally's total in `rally.finished` of a whole rally |
+| `stage`, `stages` | for a stage of a whole rally the stage's number from 1 and the rally's stages; 0 and 0 for any other race |
+| per car: `position` | the place among the cars that finished by time, 1 first, **and among the rivals of the program's field** (a rival with a time below the car's is ahead; a level time is not); 0 for a car that did not finish |
+| `total_ms`, `splits` | the time and the times at the splits passed, in milliseconds; 0 for a car that did not finish |
 | `retirement` | 0, 1 (stood still) or 2 (broken) |
-| `damage`, `tyre_wear` | the 51 gauges (whole numbers) and the four tyres, as the race left them; a rally's are 0 |
+| `damage`, `tyre_wear` | the 51 gauges (whole numbers) and the four tyres, as the race left them |
+
+`rally.finished` takes a `RallyFinishedIn`, one of two things. `Rally(RallyResults)`, for a whole rally a program started: `token`, `outcome`, `stages_finished`, `stages`, `position` and `total_ms` (both 0 unless every stage was finished), and the `retirement`, `damage` and `tyre_wear` the last stage driven left. `Championship(ChampionshipResults)`, for the game's own championship (told only to a program that asked for all races): `players`, the row of each player in the final standings (`StandingRow`: the place in its class and the points), as topic `Standings` answers them.
 
 The cars told are the local players' (the first car is the one `outcome` is for, never the computer's rivals), at most 16 times at splits for each, and cars with equal times share a place. `race.finished` goes by the race's kind: every race that is not a championship's stage is the whole event. A replay and a network race send no event.
 
@@ -799,8 +803,7 @@ appends fields. The topics:
 | 2 | `Stages` | yes | ids |
 | 3 | `Cars` | yes | ids |
 | 4 | `Modes` | yes | mode numbers (1 single rally, 2 time trial, 3 arcade) |
-| 5 | `Settings` | yes: the mod's own settings and the gameplay options a start may name | names |
-| 6 | `MenuState` | in `menu.entries` and `menu.pick` calls only | none |
+| 5 | `Settings` | yes: the mod's own settings | names |
 | 7 | `TextWidth` | in presentation calls (not the course builder's); refused (-8) until the game has its fonts | the texts as ids, and the font as the one number |
 | 8 | `ServiceTable` | in presentation calls; a car of the game only | the car's id (`game:N`): its service table (`rc2k_program::service::ServiceTable`): for each of the 14 parts the seconds of repair at the least damage and at the most, and the four flat times (gear ratio, tyre, ride height, stiffness) |
 | 9 | `Mods` | in presentation calls | none: every mod installed, in the Mods page's order (`ModRecord`: id, name, version, author, the switch, whether its files are in use) |
@@ -814,9 +817,8 @@ appends fields. The topics:
 
 Rallies, stages, cars and modes are the game's own with the mods' after them, in the order the menus show them. A
 game row is `game:N` (its place in the game's table, from 0); a mod's is `modid:name`. Lengths are metres, power
-bhp, mass kilograms; a car's class is `class0` to `class3`. `MenuState` holds the page open, the key of the entry the
-player is on, the number of players and the cars chosen so far. A topic the game has no data for is refused with -8,
-never answered empty. Play handlers (the course builder) may ask only topics 1 to 5. Topics 17 and up do not exist. The tables of topics 9 to 16 are copied by the game before it calls a program (never for a HUD frame), so every query of a call sees the same tables; names are the Latin-1 letters of the game's fonts, a car is `game:N` (a mod's car by its own id), and a driver's nationality is the number a `Flag` cell takes.
+bhp, mass kilograms; a car's class is `class0` to `class3`. A topic the game has no data for is refused with -8,
+never answered empty. Play handlers (the course builder) may ask only topics 1 to 5. Topic 6 and topics 17 and up do not exist. The tables of topics 9 to 16 are copied by the game before it calls a program (never for a HUD frame), so every query of a call sees the same tables; names are the Latin-1 letters of the game's fonts, a car is `game:N` (a mod's car by its own id), and a driver's nationality is the number a `Flag` cell takes.
 
 `TextWidth` tells how wide texts are when the game draws them, so a program can size what lies behind a text (a
 panel, a button) to the text: the fonts are not monospaced (an "I" is narrower than a "W"), and a label in another

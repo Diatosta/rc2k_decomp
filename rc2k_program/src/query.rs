@@ -1,9 +1,71 @@
-//! The `query` import: read-only snapshots of what the game has (content, the player's progress).
+//! Queries: what a program may ask the game while it handles an event, and the records the game
+//! answers with.
 //!
-//! A query names a topic, the newest version of its records the caller understands, and a few
-//! arguments (ids, small numbers). The answer is a block of records, one per item, each starting
-//! with its own version: the game answers the highest version it has that is not above the one
-//! asked for, and a newer version of a record only appends fields.
+//! A handler asks with [`guest::query`](crate::guest::query). It names the record type it wants,
+//! which names the [`Topic`], and gives the topic's arguments ([`QueryArgs`]). The answer is a
+//! copy: a list of records as the game has them at that moment. A query changes nothing in the
+//! game.
+//!
+//! | Topic | Record | Arguments |
+//! | --- | --- | --- |
+//! | [`Topic::Rallies`] | [`RallyRecord`] | none (every rally), or the ids of the rallies wanted |
+//! | [`Topic::Stages`] | [`StageRecord`] | none (every stage), or the ids of the stages wanted |
+//! | [`Topic::Cars`] | [`CarRecord`] | none (every car), or the ids of the cars wanted |
+//! | [`Topic::Modes`] | [`ModeRecord`] | none (every mode), or the codes of the modes wanted |
+//! | [`Topic::Settings`] | [`SettingRecord`] | none (every setting of the mod), or the names of the settings wanted |
+//! | [`Topic::TextWidth`] | [`TextWidthRecord`] | the texts to measure as ids, and one number: the font |
+//! | [`Topic::ServiceTable`] | [`ServiceTable`](crate::service::ServiceTable) | one id: the car |
+//! | [`Topic::Mods`] | [`ModRecord`] | none |
+//! | [`Topic::Records`] | [`RecordRow`] | two numbers: the table and its group |
+//! | [`Topic::Standings`] | [`StandingRow`] | none (every class), or one number: the class |
+//! | [`Topic::Ranking`] | [`RankingRow`] | none (every class), or one number: the class |
+//! | [`Topic::ArcadeLevels`] | [`ArcadeLevelRecord`] | none |
+//! | [`Topic::GameOptions`] | [`GameOptionRecord`] | none |
+//! | [`Topic::Bindings`] | [`BindingRecord`] | none |
+//! | [`Topic::Slots`] | [`SlotRecord`] | one number: 0 the saved games, 1 the replays |
+//!
+//! A query with arguments its topic does not take fails with
+//! [`Error::BadArgument`](crate::error::Error::BadArgument), and one for an id the game has
+//! none of with [`Error::NotFound`](crate::error::Error::NotFound). Neither stops the program.
+//!
+//! # Ids
+//!
+//! The rallies, stages and cars are named by ids. An id of the game's own is `game:` and a
+//! number from 0 (`game:4` is the game's fifth car); an id of a mod's is the mod's id, a
+//! colon and the name the mod gave (`mymod:cup`). A program gets ids from queries and gives
+//! them back in verbs ([`StartSpec`](crate::action::StartSpec),
+//! [`CarPicker`](crate::picker::CarPicker)).
+//!
+//! # Example
+//!
+//! The names of the rallies a time trial can be driven on:
+//!
+//! ```
+//! # #[cfg(feature = "guest")] {
+//! use rc2k_program::action::Mode;
+//! use rc2k_program::error::Error;
+//! use rc2k_program::guest;
+//! use rc2k_program::query::{QueryArgs, RallyRecord};
+//!
+//! /// The most bytes this program takes as the list of rallies.
+//! const RALLIES_ROOM: usize = 64 * 1024;
+//!
+//! fn time_trial_rallies() -> Result<Vec<String>, Error> {
+//!     // `RallyRecord` is the record of `Topic::Rallies`; no argument asks for every rally.
+//!     let rallies = guest::query::<RallyRecord>(&QueryArgs::none(), RALLIES_ROOM)?;
+//!     let mut names = Vec::new();
+//!     for rally in rallies {
+//!         if rally.playable_in & Mode::TimeTrial.bit() != 0 {
+//!             names.push(rally.name);
+//!         }
+//!     }
+//!     Ok(names)
+//! }
+//!
+//! // No game runs the documentation's examples.
+//! assert_eq!(time_trial_rallies(), Err(Error::NoGame));
+//! # }
+//! ```
 
 use crate::action::{Mode, StageRef};
 use crate::block::Fields;
@@ -13,71 +75,96 @@ use crate::wire::{Out, Rec};
 use alloc::string::String;
 use alloc::vec::Vec;
 
-/// A topic. The codes are part of the API.
+/// What a query asks about. Each topic answers with one type of record ([`Answer`]); the
+/// [module's table](self) lists them with their arguments. The numbers are the topics' codes in
+/// what passes between the game and a program; a code is never given to another topic, which is
+/// why they have a gap.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u32)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Topic {
-    /// The rallies of the game and of the mods, one list, in the order the menus show them.
+    /// The rallies ([`RallyRecord`]): the game's six, then those of the mods in force.
+    /// Arguments: none for all of them, or the ids of the rallies wanted
+    /// ([`QueryArgs::ids`]); the answer is then in the order of the ids.
     Rallies = 1,
+    /// The stages ([`StageRecord`]): the game's 36, then those of the mods in force.
+    /// Arguments: none for all of them, or the ids of the stages wanted (`game:0` to `game:35`
+    /// for the game's own, in the order of its rallies).
     Stages = 2,
+    /// The cars ([`CarRecord`]): the game's own, then those of the mods in force. Arguments:
+    /// none for all of them, or the ids of the cars wanted.
     Cars = 3,
-    /// The modes and what a start may set in each.
+    /// The modes a race may be started in ([`ModeRecord`]). Arguments: none for all of them,
+    /// or the codes of the modes wanted ([`Mode::code`], with [`QueryArgs::numbers`]).
     Modes = 4,
-    /// The mod's own settings and the game's gameplay options a start may name.
+    /// The mod's own settings, as the player has set them ([`SettingRecord`]). Arguments: none
+    /// for all of them, or the names of the settings wanted.
     Settings = 5,
-    /// Where the menus are now.
-    MenuState = 6,
-    /// How wide texts are drawn in one of the game's fonts (`TextWidthRecord`): the ids are the
-    /// texts, the one number is the font (as a draw list names it).
+    /// How wide texts are when drawn in one of the game's fonts ([`TextWidthRecord`]), one
+    /// record for each text, in the texts' order. Arguments: the texts as the ids, at least
+    /// one, and one number: the font, as a drawing names a font of the game
+    /// ([`Font::Game`](crate::draw::Font::Game)). A text with a character the font cannot draw
+    /// fails with [`Error::BadArgument`](crate::error::Error::BadArgument).
     TextWidth = 7,
-    /// A car's service table (`service::ServiceTable`): the ids are the car, one id.
+    /// The repair times of a car ([`ServiceTable`](crate::service::ServiceTable)), one record.
+    /// Arguments: one id, the car's. Only the game's own cars have one: for another car the
+    /// query fails with [`Error::BadArgument`](crate::error::Error::BadArgument).
     ServiceTable = 8,
-    /// The mods installed, switched on or off (`ModRecord`), in the Mods page's order.
+    /// The mods the player has installed, switched on or off ([`ModRecord`]), in the order of
+    /// the game's Mods page. No argument.
     Mods = 9,
-    /// A table of the game's best scores (`RecordRow`): the ints are the table (0 the best scores,
-    /// 1 the arcade levels' scores) and its group (0 to 4, or the level 0 to 6), the first ten
-    /// rows of it.
+    /// A table of the game's best scores ([`RecordRow`]), its first ten rows at most.
+    /// Arguments: two numbers, the table and its group: table 0 is the best scores, in groups
+    /// 0 to 4; table 1 is the arcade's scores, one group for each level, 0 to 6.
+    /// A table or a group the game has not fails with
+    /// [`Error::NotKept`](crate::error::Error::NotKept).
     Records = 10,
-    /// The championship's standings, the history of its six rounds (`StandingRow`), one row for
-    /// each driver; an int names the class to keep (none: every class).
+    /// The standings of the game's championship ([`StandingRow`]), one row for each driver, in
+    /// the standings' order. Arguments: none for every class, or one number, the class wanted
+    /// (0 to 3). Fails with [`Error::NotKept`](crate::error::Error::NotKept) when the game
+    /// has no standings to read.
     Standings = 11,
-    /// The ranked times of the race or rally shown now (`RankingRow`), one row for each driver of
-    /// the field; an int names the class to keep (none: every class).
+    /// The times of the race or rally whose results the game last ranked ([`RankingRow`]), one
+    /// row for each driver, in the ranking's order. Arguments: none for every class, or one
+    /// number, the class wanted (0 to 3). Fails with
+    /// [`Error::NotKept`](crate::error::Error::NotKept) when the game has no ranking to read.
     Ranking = 12,
-    /// The arcade's levels in the order of its level choice (`ArcadeLevelRecord`): the levels a
-    /// race of `Mode::Arcade` may be started at.
+    /// The arcade's levels, in the order of its level choice ([`ArcadeLevelRecord`]): the
+    /// levels a race of [`Mode::Arcade`] may be started at. No argument.
     ArcadeLevels = 13,
-    /// The game's options a program may set (`GameOptionRecord`), with their values now: the
-    /// gameplay options, the sound volumes and the visual preferences of the game's options pages.
+    /// The game's options a program may set with
+    /// [`Action::SetGameOption`](crate::action::Action::SetGameOption), each with its value now
+    /// ([`GameOptionRecord`]). No argument.
     GameOptions = 14,
-    /// The keys the player drives with now (`BindingRecord`): what each action is bound to, by the
-    /// key's name.
+    /// The keys the first player drives with ([`BindingRecord`]): one record for each driving
+    /// action, with the name of the key it is bound to. No argument.
     Bindings = 15,
-    /// The saved games or replays the game lists (`SlotRecord`); the one number is the kind (0 saved
-    /// games, 1 replays).
+    /// The saved games or the replays in the game's lists ([`SlotRecord`]), one record for
+    /// each slot. Arguments: one number, 0 for the saved games and 1 for the replays (the
+    /// codes of [`SlotKind`](crate::action::SlotKind)).
     Slots = 16,
 }
 
-/// Which handlers may ask a topic.
+/// Which programs may ask a topic ([`Topic::availability`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Availability {
-    /// Presentation and play handlers: a function of the mod set and the settings, which a replay
-    /// already holds.
+    /// Every program, a course builder too: the answer depends only on the mods in force and
+    /// on the mod's settings, so a replay of the race the course is for gets the same answer.
     Static,
-    /// Presentation handlers only.
+    /// Interface programs only. A course builder that asks fails with
+    /// [`Error::NotAllowed`](crate::error::Error::NotAllowed).
     PresentationOnly,
 }
 
 impl Topic {
-    pub const ALL: [Topic; 16] = [
+    /// Every topic, in the order of the codes.
+    pub const ALL: [Topic; 15] = [
         Topic::Rallies,
         Topic::Stages,
         Topic::Cars,
         Topic::Modes,
         Topic::Settings,
-        Topic::MenuState,
         Topic::TextWidth,
         Topic::ServiceTable,
         Topic::Mods,
@@ -90,14 +177,20 @@ impl Topic {
         Topic::Slots,
     ];
 
+    /// The topic's code: its number in what passes between the game and a program.
     pub const fn code(self) -> u32 {
         self as u32
     }
 
+    /// The topic of a code. `None` for a code no topic has.
+    #[doc(hidden)]
     pub fn from_code(code: u32) -> Option<Topic> {
         Self::ALL.into_iter().find(|t| t.code() == code)
     }
 
+    /// Which programs may ask the topic: [`Topic::Rallies`], [`Topic::Stages`],
+    /// [`Topic::Cars`], [`Topic::Modes`] and [`Topic::Settings`] are for every program
+    /// ([`Availability::Static`]), the others for interface programs only.
     pub const fn availability(self) -> Availability {
         match self {
             Topic::Rallies | Topic::Stages | Topic::Cars | Topic::Modes | Topic::Settings => {
@@ -107,7 +200,8 @@ impl Topic {
         }
     }
 
-    /// Whether a handler of `class` may ask the topic.
+    /// Whether a handler of `class` ([`Event::class`](crate::event::Event::class)) may ask the
+    /// topic.
     pub const fn allowed_in(self, class: Class) -> bool {
         match (self.availability(), class) {
             (Availability::Static, _) => true,
@@ -125,7 +219,6 @@ impl Topic {
             Topic::Cars => tag::ANSWER_CAR,
             Topic::Modes => tag::ANSWER_MODE,
             Topic::Settings => tag::ANSWER_SETTING,
-            Topic::MenuState => tag::ANSWER_MENU_STATE,
             Topic::TextWidth => tag::ANSWER_TEXT_WIDTH,
             Topic::ServiceTable => tag::ANSWER_SERVICE_TABLE,
             Topic::Mods => tag::ANSWER_MOD,
@@ -140,6 +233,7 @@ impl Topic {
     }
 
     /// The newest version of the topic's records.
+    #[doc(hidden)]
     pub const fn latest_version(self) -> u16 {
         1
     }
@@ -178,7 +272,6 @@ mod sealed {
 /// | [`CarRecord`] | [`Topic::Cars`] |
 /// | [`ModeRecord`] | [`Topic::Modes`] |
 /// | [`SettingRecord`] | [`Topic::Settings`] |
-/// | [`MenuState`] | [`Topic::MenuState`] |
 /// | [`TextWidthRecord`] | [`Topic::TextWidth`] |
 /// | [`ServiceTable`](crate::service::ServiceTable) | [`Topic::ServiceTable`] |
 /// | [`ModRecord`] | [`Topic::Mods`] |
@@ -220,7 +313,6 @@ answer_of!(Topic::Stages, StageRecord);
 answer_of!(Topic::Cars, CarRecord);
 answer_of!(Topic::Modes, ModeRecord);
 answer_of!(Topic::Settings, SettingRecord);
-answer_of!(Topic::MenuState, MenuState);
 answer_of!(Topic::TextWidth, TextWidthRecord);
 answer_of!(Topic::ServiceTable, crate::service::ServiceTable);
 answer_of!(Topic::Mods, ModRecord);
@@ -307,133 +399,173 @@ impl QueryArgs {
     }
 }
 
-/// A rally.
+/// A rally: one record of the answer to a query of [`Topic::Rallies`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct RallyRecord {
-    /// `game:3` or `modid:name`.
+    /// The rally's id: `game:0` to `game:5` for the game's own, `modid:name` for a mod's.
+    /// What [`CourseRef::Rally`](crate::action::CourseRef::Rally) takes.
     pub id: String,
+    /// The rally's name, as the game's menus show it.
     pub name: String,
+    /// The rally's stages in the order they are driven, each by its number
+    /// ([`StageRecord::place`]) and its direction.
     pub stages: Vec<StageRef>,
-    /// Surface and class tags.
+    /// Always empty today.
     pub tags: Vec<String>,
+    /// The key of the rally's records: what
+    /// [`StartSpec::records_key`](crate::action::StartSpec::records_key) may name. The same
+    /// text as `id`.
     pub records_key: String,
-    /// `game`, or the mod's id.
+    /// Where the rally comes from: `game`, or the id of the mod that adds it.
     pub source: String,
-    /// The modes it may be played in, as a mask of `Mode::bit`.
+    /// The modes the rally can be raced in, a bit for each ([`Mode::bit`]):
+    /// `playable_in & Mode::TimeTrial.bit() != 0` for the time trial.
     pub playable_in: u32,
 }
 
-/// A stage.
+/// A stage: one record of the answer to a query of [`Topic::Stages`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct StageRecord {
+    /// The stage's number: what a [`StageRef`] names. The game's own stages are below 1000, a
+    /// mod's stages 1000 and above.
     pub place: u32,
+    /// The stage's name, as the game's menus show it.
     pub name: String,
+    /// The stage's length, in metres.
     pub length_m: u32,
+    /// The name of the game's rally whose country the stage is in. For a mod's stage: of the
+    /// stage of the game's that it is made from.
     pub country: String,
-    /// The map's picture, by its game path.
+    /// The file of the stage's map picture, by its path in the game's files
+    /// (`files/maps/map12.sq`).
     pub map_picture: String,
+    /// Whether the stage can be driven from its start to its finish. Always `true` today.
     pub forwards: bool,
+    /// Whether the stage can be driven from its finish to its start. Always `true` today.
     pub backwards: bool,
 }
 
-/// A car's public figures.
+/// A car: one record of the answer to a query of [`Topic::Cars`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct CarRecord {
+    /// The car's id: `game:0` on for the game's own, `modid:name` for a mod's. What
+    /// [`PlayerSpec::car`](crate::action::PlayerSpec::car) and a
+    /// [`CarPicker`](crate::picker::CarPicker) take.
     pub id: String,
+    /// The car's name, as the game's car choice shows it.
     pub name: String,
+    /// The car's class: `class0`, `class1`, `class2` or `class3`.
     pub class: String,
-    /// 0 two driven wheels (the front, in every such car of the game), 1 any other drive, 2 all
-    /// four wheels.
+    /// Which wheels drive: 0 the front two, 2 all four, 1 anything else a mod's car may have.
     pub drive: u8,
+    /// Always empty today.
     pub image: String,
+    /// The engine's power, in brake horsepower.
     pub power_hp: u32,
+    /// The car's mass, in kilograms.
     pub mass_kg: u32,
 }
 
-/// A mode and what a start in it may set.
+/// A mode a race may be started in, and the bounds of a [`StartSpec`](crate::action::StartSpec)
+/// for it: one record of the answer to a query of [`Topic::Modes`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct ModeRecord {
+    /// The mode.
     pub mode: Mode,
+    /// The mode's name in English: `Single rally`, `Time trial` or `Arcade`.
     pub name: String,
-    /// The bounds of a modifier, in thousandths.
+    /// The least a modifier of a car may be ([`Modifiers`](crate::action::Modifiers)), in
+    /// thousandths.
     pub modifier_min: u16,
+    /// The most a modifier of a car may be, in thousandths.
     pub modifier_max: u16,
+    /// The most players a race of the mode has: 4 for the single rally, 2 for the time trial,
+    /// 1 for the arcade.
     pub max_players: u8,
+    /// The most opponents a race of the mode may be given
+    /// ([`Opponents`](crate::action::Opponents)); 0 for the arcade, which has its own.
     pub max_opponents: u8,
+    /// Whether a race of the mode can be started on a list of stages
+    /// ([`CourseRef::Stages`](crate::action::CourseRef::Stages)). `false` for every mode
+    /// today.
     pub allows_stage_lists: bool,
 }
 
-/// A setting's value as the player set it now.
+/// One of the mod's own settings (those its manifest lists) with the value the player has
+/// given it: one record of the answer to a query of [`Topic::Settings`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct SettingRecord {
-    /// Whether it is the mod's own (else one of the game's gameplay options).
+    /// Always `true` today: the setting is the mod's own.
     pub own: bool,
+    /// The setting's name in the mod's manifest.
     pub name: String,
-    /// `course_builder::SETTING_*`.
+    /// What the setting is: 0 a switch, 1 a slider, 2 a list of choices.
     pub kind: u8,
+    /// The value: 0 or 1 for a switch, the number for a slider, the place of the choice from
+    /// 0 for a list of choices.
     pub value: i64,
 }
 
-/// Where the menus are.
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(not(feature = "host"), non_exhaustive)]
-pub struct MenuState {
-    /// The page open now (0 for a game page).
-    pub page: u32,
-    /// The key of the entry the player is on, empty for none.
-    pub entry: String,
-    pub players: u8,
-    /// The cars chosen so far.
-    pub cars: Vec<String>,
-}
-
-/// A mod installed.
+/// A mod the player has installed: one record of the answer to a query of [`Topic::Mods`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct ModRecord {
+    /// The mod's id, from its manifest.
     pub id: String,
+    /// The mod's name, as the Mods page shows it.
     pub name: String,
+    /// The mod's version, as its manifest writes it (`1.2.0`); empty when it gives none.
     pub version: String,
+    /// The mod's author, from its manifest.
     pub author: String,
-    /// The mod's switch on the Mods page.
+    /// The mod's switch on the Mods page: `true` when the player has switched it on.
     pub enabled: bool,
-    /// Whether its files are in use now (a switched on mod that passed its checks).
+    /// Whether the mod's files are in use now: it is switched on and it passed the game's
+    /// checks.
     pub in_force: bool,
 }
 
-/// A row of a table of the game's best scores: the driver and what ranks it.
+/// A row of a table of the game's best scores: one record of the answer to a query of
+/// [`Topic::Records`], the best row first.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct RecordRow {
-    /// The name as the game's pages show it (the Latin-1 letters of its font).
+    /// The driver's name, as the game's pages show it.
     pub name: String,
-    /// A score, or a time in hundredths of a second.
+    /// What ranks the row: a score in the table of best scores (table 0), a time in hundredths
+    /// of a second in the arcade's tables (table 1).
     pub figure: u32,
-    /// The nationality, 0 to 39 (a `Flag` cell of a page).
+    /// The driver's nationality, 0 to 39: the number of a flag, as a flag cell of a page's table
+    /// takes it ([`ColumnKind::Flag`](crate::page::ColumnKind::Flag)).
     pub nation: u32,
-    /// The car's id (`game:N`); empty for a car the game's tables do not name.
+    /// The car's id ([`CarRecord::id`]); empty when the car is not one in force.
     pub car: String,
-    /// The row is the player's own, made in this event.
+    /// `true` for a row the player has just entered: the game's pages mark it.
     pub own: bool,
 }
 
-/// A driver of the championship's standings.
+/// A driver's row of the standings of the game's championship: one record of the answer to a
+/// query of [`Topic::Standings`], and what [`ChampionshipResults::players`](crate::results::ChampionshipResults::players)
+/// holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct StandingRow {
-    /// The place in the standings of the driver's class, from 1.
+    /// The driver's place in the standings of its class, from 1.
     pub position: u32,
+    /// The driver's name, as the game's pages show it.
     pub name: String,
+    /// The driver's nationality, 0 to 39: the number of a flag ([`RecordRow::nation`]).
     pub nation: u32,
+    /// The car's id ([`CarRecord::id`]); empty when the car is not one in force.
     pub car: String,
-    /// The class (0 to 3).
+    /// The driver's class, 0 to 3.
     pub class: u32,
-    /// A player's, not a computer driver's.
+    /// `true` for a player's row, `false` for a driver the game drives.
     pub own: bool,
     /// The points of the six rounds' overall results, then their total.
     pub overall: [u32; 7],
@@ -442,32 +574,41 @@ pub struct StandingRow {
 }
 
 /// The time (in hundredths of a second) the game ranks a driver with when the driver has no
-/// result: retired, crashed out or left. It is the `time` and `rally_time` of such a driver's
-/// `RankingRow`; a page shows it as a word, not as a clock.
+/// result: retired, crashed out or left. It is the [`RankingRow::time`] and
+/// [`RankingRow::rally_time`] of such a driver; the game's pages show it as a word, not as a
+/// clock.
 pub const NO_TIME: u32 = 3_600_000;
 
-/// A driver of the ranked times of the race or rally shown now.
+/// A driver's row of the ranked times of a race or rally: one record of the answer to a query
+/// of [`Topic::Ranking`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct RankingRow {
-    /// The place in the driver's class, from 1; 0 when the game gives none.
+    /// The driver's place in its class, from 1; 0 when the game gives none.
     pub position: u32,
+    /// The driver's name, as the game's pages show it.
     pub name: String,
+    /// The driver's nationality, 0 to 39: the number of a flag ([`RecordRow::nation`]).
     pub nation: u32,
+    /// The car's id ([`CarRecord::id`]); empty when the car is not one in force.
     pub car: String,
+    /// The driver's class, 0 to 3.
     pub class: u32,
+    /// `true` for a player's row, `false` for a driver the game drives.
     pub own: bool,
-    /// The driver's time in hundredths of a second on the stage (`NO_TIME` with no result).
+    /// The driver's time on the stage, in hundredths of a second; [`NO_TIME`] with no result.
     pub time: u32,
-    /// The driver's time over the rally so far, in hundredths of a second (`NO_TIME` with none).
+    /// The driver's time over the rally so far, in hundredths of a second; [`NO_TIME`] with
+    /// none.
     pub rally_time: u32,
 }
 
-/// A level of the arcade.
+/// A level of the arcade: one record of the answer to a query of [`Topic::ArcadeLevels`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct ArcadeLevelRecord {
-    /// The level as `CourseRef::ArcadeLevel` names it.
+    /// The level's number, from 1: what
+    /// [`CourseRef::ArcadeLevel`](crate::action::CourseRef::ArcadeLevel) takes.
     pub level: u32,
     /// The level's name as the level choice shows it (a rally's name).
     pub name: String,
@@ -475,11 +616,12 @@ pub struct ArcadeLevelRecord {
     pub stages: u32,
     /// Whether the level can be started now (the game's levels open by winning the one before).
     pub open: bool,
-    /// The key the level's scores are kept under, which a race of the level names.
+    /// The key of the level's records (`arcade:` and the level's number): what
+    /// [`StartSpec::records_key`](crate::action::StartSpec::records_key) may name.
     pub records_key: String,
 }
 
-/// What kind of value a game option holds.
+/// What kind of value one of the game's options holds ([`GameOptionRecord::kind`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
@@ -491,6 +633,8 @@ pub enum OptionKind {
 }
 
 impl OptionKind {
+    /// The kind of a code. `None` for a code no kind has.
+    #[doc(hidden)]
     pub fn from_code(code: u8) -> Option<OptionKind> {
         match code {
             0 => Some(OptionKind::Switch),
@@ -500,17 +644,22 @@ impl OptionKind {
     }
 }
 
-/// Which options page of the game an option is on.
+/// Which of the game's options pages an option is on ([`GameOptionRecord::group`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum OptionGroup {
+    /// The gameplay options: the steering, the gearbox's neutral, the saving.
     Gameplay = 0,
+    /// The sound options: the volumes and the sound's switches.
     Sound = 1,
+    /// The visual options: shadows, reflections, weather, and the like.
     Visual = 2,
 }
 
 impl OptionGroup {
+    /// The group of a code. `None` for a code no group has.
+    #[doc(hidden)]
     pub fn from_code(code: u8) -> Option<OptionGroup> {
         match code {
             0 => Some(OptionGroup::Gameplay),
@@ -521,34 +670,48 @@ impl OptionGroup {
     }
 }
 
-/// One of the game's options and its value now.
+/// One of the game's own options and its value now: one record of the answer to a query of
+/// [`Topic::GameOptions`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct GameOptionRecord {
-    /// The name `SetGameOption` takes (lower-case letters, digits and `_`).
+    /// The option's name, in lower-case letters, digits and `_` (`race_music_volume`,
+    /// `car_shadows`): what [`Action::SetGameOption`](crate::action::Action::SetGameOption)
+    /// takes.
     pub name: String,
+    /// The options page the option is on.
     pub group: OptionGroup,
+    /// Whether the option is a switch or a level.
     pub kind: OptionKind,
+    /// The least the value may be: 0.
     pub min: i64,
+    /// The most the value may be: 1 for a switch, 64 for a volume, 3 for the audio quality.
     pub max: i64,
+    /// The value now, `min` to `max`.
     pub value: i64,
 }
 
-/// An action of the player's driving controls and the key it is bound to.
+/// One of the first player's driving actions and the key it is bound to: one record of the
+/// answer to a query of [`Topic::Bindings`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct BindingRecord {
-    /// The action's id, as `CaptureKey` names it.
+    /// The action's name: `left`, `right`, `accelerate`, `brake`, `gear_up`, `gear_down`,
+    /// `handbrake`, `lights`, `camera`, `pause` or `reset`. What
+    /// [`Action::CaptureKey`](crate::action::Action::CaptureKey) takes.
     pub action: String,
-    /// The key's name as the game's keys page shows it.
+    /// The key's name, as the game's keys page shows it.
     pub key: String,
 }
 
-/// A saved game or a replay in the game's list.
+/// A slot of the game's list of saved games or of replays: one record of the answer to a query
+/// of [`Topic::Slots`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct SlotRecord {
-    /// The slot as `LoadSlot`, `SaveSlot` and `PlayReplay` name it.
+    /// The slot's number, from 0: what [`Action::LoadSlot`](crate::action::Action::LoadSlot),
+    /// [`Action::SaveSlot`](crate::action::Action::SaveSlot) and
+    /// [`Action::PlayReplay`](crate::action::Action::PlayReplay) take.
     pub slot: u32,
     /// The name the player gave it; empty for a slot that holds nothing.
     pub name: String,
@@ -556,22 +719,26 @@ pub struct SlotRecord {
     pub date: String,
     /// Whether the slot holds a file.
     pub taken: bool,
-    /// Whether the player saves into the slot (the Auto slots only hold what the game saved).
+    /// Whether the player, and so a program, may save into the slot: `true` for the first
+    /// hundred, `false` for the slots of the game's automatic saves after them.
     pub writable: bool,
 }
 
-/// The width of a text drawn in a game font, as a share of the height of its line: what the
-/// text's width in HUD units is when it is drawn `size` units high is `thousandths / 1000 * size`.
-/// The fonts' letters are not all as wide (and the game moves some pairs together), so only the
-/// game can tell; the width follows the language the texts are in.
+/// The width of a text drawn in one of the game's fonts: one record of the answer to a query
+/// of [`Topic::TextWidth`].
+///
+/// The letters of the game's fonts are not all as wide, and the game moves some pairs of
+/// letters together, so only the game can tell how wide a text is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct TextWidthRecord {
+    /// The width as thousandths of the height the text is drawn at: a text drawn `size` units
+    /// high is `thousandths / 1000 * size` units wide ([`TextWidthRecord::units`]).
     pub thousandths: u32,
 }
 
 impl TextWidthRecord {
-    /// The width in HUD units of the text when drawn `size` units high.
+    /// The width of the text, in the units of a drawing, when it is drawn `size` units high.
     pub fn units(self, size: f32) -> f32 {
         self.thousandths as f32 / 1000.0 * size
     }
@@ -581,6 +748,7 @@ impl TextWidthRecord {
         out.u32(self.thousandths);
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<TextWidthRecord> {
         Some(TextWidthRecord {
             thousandths: f.u32()?,
@@ -617,6 +785,7 @@ impl RallyRecord {
             .u32(self.playable_in);
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<RallyRecord> {
         let id = String::from(f.text()?);
         let name = String::from(f.text()?);
@@ -649,6 +818,7 @@ impl StageRecord {
             .bool(self.backwards);
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<StageRecord> {
         Some(StageRecord {
             place: f.u32()?,
@@ -674,6 +844,7 @@ impl CarRecord {
             .u32(self.mass_kg);
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<CarRecord> {
         Some(CarRecord {
             id: String::from(f.text()?),
@@ -698,6 +869,7 @@ impl ModRecord {
             .bool(self.in_force);
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<ModRecord> {
         Some(ModRecord {
             id: String::from(f.text()?),
@@ -720,6 +892,7 @@ impl RecordRow {
             .bool(self.own);
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<RecordRow> {
         Some(RecordRow {
             name: String::from(f.text()?),
@@ -745,6 +918,7 @@ impl StandingRow {
         }
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<StandingRow> {
         let position = f.u32()?;
         let name = String::from(f.text()?);
@@ -783,6 +957,7 @@ impl ArcadeLevelRecord {
             .text(&self.records_key);
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<ArcadeLevelRecord> {
         Some(ArcadeLevelRecord {
             level: f.u32()?,
@@ -805,6 +980,7 @@ impl GameOptionRecord {
             .i64(self.value);
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<GameOptionRecord> {
         Some(GameOptionRecord {
             name: String::from(f.text()?),
@@ -823,6 +999,7 @@ impl BindingRecord {
         out.text(&self.action).text(&self.key);
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<BindingRecord> {
         Some(BindingRecord {
             action: String::from(f.text()?),
@@ -841,6 +1018,7 @@ impl SlotRecord {
             .bool(self.writable);
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<SlotRecord> {
         Some(SlotRecord {
             slot: f.u32()?,
@@ -865,6 +1043,7 @@ impl RankingRow {
             .u32(self.rally_time);
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<RankingRow> {
         Some(RankingRow {
             position: f.u32()?,
@@ -891,6 +1070,7 @@ impl ModeRecord {
             .bool(self.allows_stage_lists);
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<ModeRecord> {
         let mode = Mode::from_code(f.u32()?)?;
         let name = String::from(f.text()?);
@@ -915,29 +1095,13 @@ impl SettingRecord {
             .i64(self.value);
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<SettingRecord> {
         Some(SettingRecord {
             own: f.bool()?,
             name: String::from(f.text()?),
             kind: f.u8()?,
             value: f.i64()?,
-        })
-    }
-}
-
-impl MenuState {
-    #[doc(hidden)]
-    pub fn write(&self, out: &mut Out) {
-        out.u32(self.page).text(&self.entry).u8(self.players);
-        write_texts(out, &self.cars);
-    }
-
-    pub fn read(f: &mut Fields<'_>) -> Option<MenuState> {
-        Some(MenuState {
-            page: f.u32()?,
-            entry: String::from(f.text()?),
-            players: f.u8()?,
-            cars: read_texts(f)?,
         })
     }
 }
@@ -991,7 +1155,7 @@ mod tests {
             assert_eq!(t.latest_version(), 1);
         }
         assert_eq!(Topic::from_code(0), None);
-        assert!(!Topic::MenuState.allowed_in(Class::Play));
+        assert!(!Topic::Mods.allowed_in(Class::Play));
         assert!(Topic::Rallies.allowed_in(Class::Play));
     }
 
@@ -1086,16 +1250,6 @@ mod tests {
             },
             SettingRecord::write,
             SettingRecord::read,
-        );
-        check(
-            MenuState {
-                page: 3,
-                entry: "joined:a".into(),
-                players: 2,
-                cars: vec!["game:1".into()],
-            },
-            MenuState::write,
-            MenuState::read,
         );
         check(
             ModRecord {

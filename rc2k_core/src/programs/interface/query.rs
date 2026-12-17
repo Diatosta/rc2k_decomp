@@ -199,10 +199,10 @@ mod tests {
             Err(QueryRefusal::NoVersion)
         );
         assert_eq!(
-            check_query(Topic::MenuState.code(), 1, &a, Class::Play),
-            Err(QueryRefusal::WrongClass(Topic::MenuState))
+            check_query(Topic::Mods.code(), 1, &a, Class::Play),
+            Err(QueryRefusal::WrongClass(Topic::Mods))
         );
-        assert!(check_query(Topic::MenuState.code(), 1, &a, Class::Presentation).is_ok());
+        assert!(check_query(Topic::Mods.code(), 1, &a, Class::Presentation).is_ok());
         assert!(matches!(
             check_query(1, 1, &[1, 0, 9], Class::Play),
             Err(QueryRefusal::BadArguments(_))

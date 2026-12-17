@@ -15,7 +15,7 @@ use rc2k_core::programs::race_events::{CarEnd, results_of};
 use rc2k_program::action::Action;
 use rc2k_program::event::Event;
 use rc2k_program::registration::Param;
-use rc2k_program::results::{ResultsIn, StartedIn};
+use rc2k_program::results::{ChampionshipResults, RallyFinishedIn, ResultsIn, StartedIn};
 
 fn log(text: &str) {
     crate::program_log::log(&format!("mods: race events: {text}"));
@@ -43,7 +43,6 @@ fn deliver(o: Owners<'static>, event: Event, owner: Option<&str>, input: &[u8]) 
                     param,
                     input,
                     context: super::menus::context(),
-                    menu_state: None,
                 },
             )
         });
@@ -69,7 +68,6 @@ pub(crate) fn tell_the_others(o: Owners<'static>, event: Event, but: &str, input
                     param,
                     input,
                     context: super::menus::context(),
-                    menu_state: None,
                 },
             )
         });
@@ -101,7 +99,6 @@ pub(crate) fn ask_owner(
                 param,
                 input,
                 context: super::menus::context(),
-                menu_state: None,
             },
         )
     })
@@ -196,53 +193,20 @@ pub(crate) fn race_ended(o: Owners<'static>, ended: Ended, cars: &[CarEnd]) {
     }
 }
 
-/// A championship's last race is run: `rally.finished`, with the players that took part, each
-/// with the time it has over the rally (in the rally's total). The championship's standings
-/// are not told: a position is 0 there, and so are the gauges (the car is repaired between the
-/// rally's stages).
+/// The game's own championship is over: `rally.finished` with the players' rows of its final
+/// standings (their places and points), to the programs told of every race. A championship
+/// whose standings cannot be read, or that has no player's row, is logged and not told.
 pub(crate) fn rally_ended(o: Owners<'static>) {
-    use rc2k_core::menu::player::Participation;
-    let cars: Vec<CarEnd> = (0..4)
-        .map(|n| crate::menu::standings::player(&o.data.slots, n).get())
-        .filter(|p| p.participation() == Participation::TakesPart)
-        .map(|p| CarEnd {
-            outcome: rc2k_core::race::outcome::RaceOutcome::CROSSED_THE_LINE,
-            broken: false,
-            time: p.total,
-            splits: Vec::new(),
-            gauges: [0; rc2k_program::limits::DAMAGE_GAUGES],
-        })
-        .collect();
-    if cars.is_empty() {
-        return;
-    }
-    let results = match results_of(
-        super::race_setup::token(),
-        &cars,
-        &[],
-        rc2k_core::programs::race_events::InRally::default(),
-    ) {
-        Ok(mut results) => {
-            // Several players' times are one rally's: the places are the championship's, not
-            // these cars'.
-            for car in &mut results.cars {
-                car.position = 0;
-            }
-            results
-        }
-        Err(why) => {
-            log(&format!("the rally's results cannot be told: {why}"));
+    let players = match super::game_tables::player_standings(o) {
+        Some(players) if !players.is_empty() => players,
+        _ => {
+            log("the championship's end cannot be told: its standings have no player's row");
             return;
         }
     };
-    match (ResultsIn { results }).block() {
-        Ok(input) => deliver(
-            o,
-            Event::RallyFinished,
-            super::race_setup::owner().as_deref(),
-            &input,
-        ),
-        Err(e) => log(&format!("rally results input: {e}")),
+    match RallyFinishedIn::Championship(ChampionshipResults { players }).block() {
+        Ok(input) => deliver(o, Event::RallyFinished, None, &input),
+        Err(e) => log(&format!("championship results input: {e}")),
     }
 }
 
@@ -270,7 +234,7 @@ pub(crate) fn program_rally_ended(o: Owners<'static>, total: u32, rival_totals: 
         gauges,
     };
     let results = rally_results_of(super::race_setup::rally_token(), end, rival_totals);
-    match (ResultsIn { results }).block() {
+    match RallyFinishedIn::Rally(results).block() {
         Ok(input) => deliver(
             o,
             Event::RallyFinished,
