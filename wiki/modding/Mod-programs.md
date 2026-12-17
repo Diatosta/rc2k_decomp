@@ -264,7 +264,8 @@ The game takes the mod speed_line.
 Words after the script's name go on to cargo (`./build.sh --offline`). In an editor, make the script the project's build
 action: the editor's own "Build" runs `cargo build`, which leaves the mod as it was.
 
-Until the first build the mod is `refused` on the mods page: its program is not there.
+Until the first build the mods page says the mod is `refused`: `its program is not built: run build.sh or build.cmd in its
+project`.
 
 ### Running it
 
