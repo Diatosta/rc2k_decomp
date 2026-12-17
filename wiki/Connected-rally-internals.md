@@ -427,7 +427,8 @@ The road's **edge strip** takes the stage's face that lies at its place, driven 
 off its verge), and where none lies there the nearest one driven on that is not the road's alone: an edge strip in
 the road's own picture was a second lane beside the road. At a join the strip **begins as the face the stage has
 beside its road** in its last row (`Strip::end_edge`: the face half a metre beyond the road's edge, whatever its
-picture's surface): as wide as that face, up to the stage's wall where the face runs to its foot, and rising as the
+picture's surface; only where the strip's rows usually have such a face within 1.5 m as wide, since the strip is
+laid in the rows' pictures and a last row unlike them, a bank the stage ends at, is no place for those): as wide as that face, up to the stage's wall where the face runs to its foot, and rising as the
 stage's land rises there (a bank from the road's edge up to a fence is one face in one picture, as the stage's is;
 laid as a level strip with a bank beyond it, the picture lay twice at another scale). It eases to the road's own
 level strip as the wall eases to the road's own, and no land is left between the strip and the wall while the

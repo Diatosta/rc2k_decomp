@@ -4879,11 +4879,12 @@ mod tests {
             driven: true,
             style: a.terrain,
         };
-        a.strip = Strip::default().with_end_row(vec![
+        let row = vec![
             cell((-5.0, -4.0), Ground::Edge),
             cell((-4.0, 4.0), Ground::Road),
             cell((4.0, 9.0), Ground::Land),
-        ]);
+        ];
+        a.strip = Strip::of_rows(vec![row.clone(); 3]).with_end_row(row.clone());
         a.join_road_half = 4.0;
         a.meeting.sides[0].up = (0..=160)
             .map(|m| Some((0.3 * (f64::from(m) - 4.0)).clamp(0.0, 1.5)))
@@ -4928,6 +4929,17 @@ mod tests {
         // Past the meeting it is the road's own strip, level with the road.
         let own = edge(&at(400.0, true));
         assert!((own.left - 6.0).abs() < 1e-9 && own.up == 0.0, "{own:?}");
+        // A last row unlike the stage's usual rows (a bank where they have a kerb) is not
+        // gone on from: the strip is laid in the rows' pictures.
+        let mut odd = a.clone();
+        let kerb = vec![
+            cell((-5.0, -4.0), Ground::Edge),
+            cell((-4.0, 4.0), Ground::Road),
+            cell((4.0, 5.0), Ground::Edge),
+        ];
+        odd.strip = Strip::of_rows(vec![kerb; 3]).with_end_row(row);
+        let terrain = Terrain::new(&odd, &b, 2000.0, 7, [None; 2], &NO_FIXES);
+        assert_eq!(edge(&terrain.side(&widths, 0.0, 0, true)).up, 0.0);
         // A stage that gives no such face has the strip as before: level, as wide as the
         // stage's level ground.
         let plain = Terrain::new(&b, &b, 2000.0, 7, [None; 2], &NO_FIXES);

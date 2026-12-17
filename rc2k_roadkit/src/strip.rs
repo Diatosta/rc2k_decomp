@@ -20,6 +20,9 @@ const VERGE_FACE_OFF: f64 = 1.0;
 /// How far beyond the road's edge, in metres, the face beside the road is looked for in the
 /// end's last row (`Strip::end_edge`).
 const END_EDGE_IN: f64 = 0.5;
+/// How much wider or narrower than the rows' usual one, in metres, the face beside the road in
+/// the end's last row may be for the road's edge strip to begin as it (`Strip::end_edge`).
+const END_EDGE_OFF: f64 = 1.5;
 /// The metres of route one row of a strip covers (a built road's rows are as long).
 pub const ROW: f64 = 8.0;
 /// How far beside the route the strip's faces lie, in metres.
@@ -669,16 +672,26 @@ impl Strip {
     /// the stage's route (the face that lies `END_EDGE_IN` metres beyond `road` metres from the
     /// route and not under the route itself, whatever its picture's surface): a stage may have
     /// one face from its road's edge up a bank to its fence, and a road that goes on from it
-    /// begins with that face. None where that row has no such face.
+    /// begins with that face. Only where the strip's rows usually have such a face about as
+    /// wide (the middle one of the rows' within `END_EDGE_OFF`): the road's edge strip is laid
+    /// in the rows' pictures, and a last row unlike them (a bank the stage ends at) is not a
+    /// place for those. None where that row has no such face, or the rows have another.
     pub fn end_edge(&self, left: bool, road: f64) -> Option<f64> {
         let at = if left { 1.0 } else { -1.0 } * (road + END_EDGE_IN);
         let holds = |c: &Cell, place: f64| {
             c.across.0.min(c.across.1) <= place && place <= c.across.0.max(c.across.1)
         };
-        (self.end_row.iter())
-            .filter(|c| holds(c, at) && !holds(c, 0.0))
-            .map(|c| c.across.0.abs().max(c.across.1.abs()))
-            .reduce(f64::max)
+        let reach = |cells: &[Cell]| {
+            (cells.iter())
+                .filter(|c| holds(c, at) && !holds(c, 0.0))
+                .map(|c| c.across.0.abs().max(c.across.1.abs()))
+                .reduce(f64::max)
+        };
+        let at_end = reach(&self.end_row)?;
+        let mut usual: Vec<f64> = self.rows.iter().filter_map(|row| reach(row)).collect();
+        usual.sort_by(f64::total_cmp);
+        let usual = *usual.get(usual.len() / 2)?;
+        ((at_end - usual).abs() <= END_EDGE_OFF).then_some(at_end)
     }
 
     /// Whether the stage's rows have a face of their own over the level ground beyond the
