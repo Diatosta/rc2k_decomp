@@ -107,8 +107,10 @@ fn add_picked(path: &Path, folder: bool, moved: bool) -> Result<Option<String>, 
 }
 
 /// The mod at `place` of the list removed after the player says yes: the mods that need it are
-/// switched off, its files deleted, and it leaves the list (and the list of the mods made on this
-/// machine).
+/// switched off, its files deleted and with them what the game kept for it (its settings' values,
+/// its HUD choices, what its program kept, the documents the editor saved for it), and it leaves
+/// the list (and the list of the mods made on this machine). The records of its rallies and
+/// stages stay.
 pub fn remove(o: Owners<'static>, place: usize) -> Result<(), Refused> {
     if crate::mods::changes_wait() {
         notice(id::MODS_BUSY, "");
@@ -137,6 +139,15 @@ pub fn remove(o: Owners<'static>, place: usize) -> Result<(), Refused> {
     if let Err(why) = install::remove(&row.id) {
         notice(id::MODS_REMOVE_FAILED, &why);
         return crate::menu::advanced_items::background_again(o);
+    }
+    // What the game kept for the mod goes with it. The mod's files are gone by now, so the mod
+    // leaves the list whether or not this could be done, and the player is told what is left.
+    if let Err(why) = crate::mods::clear_kept(&row.id) {
+        let left = format!(
+            "its files are gone from the mods folder, but what the game kept for it is still there ({why})"
+        );
+        crate::program_log::log(&format!("mods: {}: {left}", row.id));
+        notice(id::MODS_REMOVE_FAILED, &left);
     }
     // A mod made here is no longer one of this machine's: another of its id, put there later, is
     // not the player's own. The mod is gone whether or not the list could be changed.

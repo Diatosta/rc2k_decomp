@@ -40,7 +40,7 @@ pub const MAX_WRITES_PER_CALL: u32 = limits::MAX_STORE_WRITES_PER_CALL;
 const MAGIC: &[u8; 4] = b"RC2M";
 /// The format the files are written in: the keys, with the name of the mod that wrote them after
 /// the count.
-const FORMAT: u32 = 2;
+const FORMAT: u32 = 1;
 /// The length of the hash that ends the file.
 const HASH_BYTES: usize = 32;
 

@@ -1,4 +1,4 @@
-//! The records the mods keep apart from the game's own: `var/rc2k_mods.toml`.
+//! The records the mods keep apart from the game's own: `var/mods/records.toml`.
 //!
 //! The game's own record files hold the 36 stages and nothing more, so the best times of a
 //! rally a mod adds are kept here, by the rally's content id (`mod:rally`) and the fingerprint
@@ -19,7 +19,7 @@
 //! course times.
 //!
 //! ```toml
-//! version = 3
+//! version = 1
 //!
 //! [[rally]]
 //! id = "tours:grand"
@@ -81,7 +81,7 @@ use crate::saves::entries::{ENTRY_LEN, PER_LIST, STAGE_LEN, TIME_LEN};
 use serde::{Deserialize, Serialize};
 
 /// The file's version; a file of another is not read.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 1;
 /// The most places a drive's times are kept for (the most a course times).
 pub const MOST_PLACES: usize = crate::programs::limits::MOST_PLACES;
 /// The tables of times each stage keeps: the stage page's two (the first group's, the second
@@ -604,11 +604,11 @@ mod tests {
             let mut file = RecordsFile::default();
             file.put(short("a:short", count));
             let text = file.to_text();
-            assert!(text.starts_with("version = 3"), "{count}");
+            assert!(text.starts_with("version = 1"), "{count}");
             assert_eq!(RecordsFile::parse(&text).unwrap(), file, "{count}");
         }
         let none = RecordsFile::parse(
-            "version = 3\n[[rally]]\nid = \"a:none\"\nfingerprint = \"0000000000000001\"\n",
+            "version = 1\n[[rally]]\nid = \"a:none\"\nfingerprint = \"0000000000000001\"\n",
         );
         assert!(none.unwrap_err().contains("1 to 6 stages"));
     }
@@ -617,10 +617,10 @@ mod tests {
     fn a_file_of_another_version_is_refused() {
         let mut file = RecordsFile::default();
         file.put(records("a:one", 1, 1));
-        for other in [1, 2, 4] {
+        for other in [0, 2, 3] {
             let text = file
                 .to_text()
-                .replacen("version = 3", &format!("version = {other}"), 1);
+                .replacen("version = 1", &format!("version = {other}"), 1);
             assert!(RecordsFile::parse(&text).is_err(), "{other}");
         }
     }
@@ -823,7 +823,7 @@ mod tests {
                 .unwrap_err()
                 .contains("arcade scores")
         );
-        let twice = format!("{good}\n{}", good.replacen("version = 3\n", "", 1));
+        let twice = format!("{good}\n{}", good.replacen("version = 1\n", "", 1));
         assert!(RecordsFile::parse(&twice).unwrap_err().contains("twice"));
     }
 

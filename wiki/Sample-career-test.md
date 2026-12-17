@@ -83,7 +83,7 @@ sessions; the results page is only for the session's last rally.
 
 It comes with the game's builds, in `mods/career_test` (`./build.sh` builds its program). To try it from the source:
 `tools/programs/career_test/build.sh`, copy `mods/career_test` (with its `programs/`) to the game's `mods` folder, and
-switch it on at options, mods, then pick Career in the rally modes menu. The career is saved in `var/mods/career_test/program.rc2m`; take that file away to
+switch it on at options, mods, then pick Career in the rally modes menu. The career is saved in `var/mods/career_test/store.rc2m`; take that file away to
 start from nothing.
 
 ## What it leaves out

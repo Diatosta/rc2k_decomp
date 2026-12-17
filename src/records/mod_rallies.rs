@@ -6,7 +6,7 @@
 //! stage is driven.
 //!
 //! They are in none of the game's files: the best times and holders are kept in
-//! `var\rc2k_mods.toml` (`crate::saves::mod_records`).
+//! `var\mods\records.toml` (`crate::saves::mod_records`).
 
 use crate::mods::{ModRally, ModStage};
 use crate::records::stages_store::{EventRecords, Record, RecordRef, RecordTable, StageTables};

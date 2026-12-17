@@ -1,48 +1,100 @@
-//! The values the player has chosen for the settings of mods, kept in their own file
-//! (`var\rc2k_mod_settings.toml`), a table for each mod:
+//! The values the player has chosen for the settings of mods, each mod's in its own file
+//! (`var\mods\<mod id>\settings.toml`):
 //!
 //! ```toml
-//! [wales-night]
+//! format = 1
+//!
+//! [values]
 //! night = true
 //! grip = 6
 //! sky = "wet"
 //! ```
 //!
 //! A value that the mod's declaration no longer allows (the mod was changed, or the file was)
-//! is not used: the setting has its default, which the caller is told of. What the file holds
-//! for a mod or a setting that is not there stays, so a mod put back brings its values back.
+//! is not used: the setting has its default, which the caller is told of. What a file holds for
+//! a setting that is not there stays, and so does the file of a mod that is not there, so a mod
+//! put back brings its values back.
 
 use super::fingerprint::{Fingerprint, combined};
 use super::setting_def::{Def, Value, Variant};
+use super::var_files::FORMAT;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-
-/// The file, as a path from the game's folder.
-pub const FILE: &str = "var\\rc2k_mod_settings.toml";
 
 /// The settings of one mod with the value each has, in the order the mod declares them.
 pub type Resolved = Vec<(String, Value)>;
 
-/// The file's content: for each mod, its settings' values as written.
+/// One mod's file: its settings' values as written.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Saved {
-    mods: BTreeMap<String, BTreeMap<String, toml::Value>>,
+pub struct ModValues {
+    values: BTreeMap<String, toml::Value>,
 }
 
-impl Saved {
-    /// The values `text` holds, or why it is not a file of values.
-    pub fn parse(text: &str) -> Result<Saved, String> {
-        let mods: BTreeMap<String, BTreeMap<String, toml::Value>> =
+/// The file's text as it is written.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileText {
+    format: u32,
+    #[serde(default)]
+    values: BTreeMap<String, toml::Value>,
+}
+
+impl ModValues {
+    /// The values `text` holds, or why it is not a file of values (a format this program does
+    /// not read among the reasons).
+    pub fn parse(text: &str) -> Result<ModValues, String> {
+        let file: FileText =
             toml::from_str(text).map_err(|e| crate::mods::toml_error::first_line(&e))?;
-        Ok(Saved { mods })
+        if file.format != FORMAT {
+            return Err(format!(
+                "format {} is not one this program reads (it reads {FORMAT})",
+                file.format
+            ));
+        }
+        Ok(ModValues {
+            values: file.values,
+        })
     }
 
     /// The file's text.
     pub fn to_text(&self) -> String {
-        // A table of tables of plain values always serializes.
-        toml::to_string(&self.mods).expect("tables of plain values are written")
+        let file = FileText {
+            format: FORMAT,
+            values: self.values.clone(),
+        };
+        // A table of plain values always serializes.
+        toml::to_string(&file).expect("a table of plain values is written")
     }
 
     /// Whether nothing is kept (no file is needed).
+    pub fn is_empty(&self) -> bool {
+        self.values.is_empty()
+    }
+}
+
+/// What the files hold: for each mod, its settings' values as written.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Saved {
+    mods: BTreeMap<String, ModValues>,
+}
+
+impl Saved {
+    /// The values the file of the mod `mod_id` holds, in the place of any kept for it.
+    pub fn put(&mut self, mod_id: &str, values: ModValues) {
+        if values.is_empty() {
+            self.mods.remove(mod_id);
+        } else {
+            self.mods.insert(mod_id.to_owned(), values);
+        }
+    }
+
+    /// What is kept for the mod `mod_id`, as its file holds it: none when nothing is (no file
+    /// is needed).
+    pub fn of(&self, mod_id: &str) -> Option<&ModValues> {
+        self.mods.get(mod_id)
+    }
+
+    /// Whether nothing is kept for any mod.
     pub fn is_empty(&self) -> bool {
         self.mods.is_empty()
     }
@@ -57,6 +109,7 @@ impl Saved {
         self.mods
             .entry(mod_id.to_owned())
             .or_default()
+            .values
             .insert(setting.to_owned(), written);
     }
 
@@ -68,7 +121,7 @@ impl Saved {
     /// The settings `defs` of the mod `mod_id` with the values the file gives them; the notes
     /// say which values the file holds that the declaration does not allow.
     pub fn resolve(&self, mod_id: &str, defs: &[Def]) -> (Resolved, Vec<String>) {
-        let kept = self.mods.get(mod_id);
+        let kept = self.mods.get(mod_id).map(|m| &m.values);
         let mut notes = Vec::new();
         let resolved = defs
             .iter()
@@ -217,12 +270,21 @@ mod tests {
         saved.set("m", "grip", &Value::Number(7));
         saved.set("m", "sky", &Value::Choice("wet".into()));
         saved.set("other", "x", &Value::Number(1));
-        let text = saved.to_text();
-        assert!(
-            text.contains("[m]") && text.contains("grip = 7") && text.contains("sky = \"wet\"")
+        let text = saved.of("m").unwrap().to_text();
+        assert_eq!(
+            text,
+            "format = 1\n\n[values]\ngrip = 7\nnight = true\nsky = \"wet\"\n"
         );
-        let back = Saved::parse(&text).unwrap();
+        // Each mod's file holds its own values and no other's.
+        assert!(!text.contains("x = 1"));
+        let mut back = Saved::default();
+        back.put("m", ModValues::parse(&text).unwrap());
+        back.put(
+            "other",
+            ModValues::parse(&saved.of("other").unwrap().to_text()).unwrap(),
+        );
         assert_eq!(back, saved);
+        assert!(saved.of("absent").is_none());
         let (values, notes) = back.resolve("m", &defs());
         assert!(notes.is_empty());
         assert_eq!(values[0].1, Value::Switch(true));
@@ -233,19 +295,56 @@ mod tests {
 
     #[test]
     fn a_value_the_declaration_does_not_allow_is_not_used() {
-        let saved = Saved::parse("[m]\nnight = 3\ngrip = 11\nsky = \"fog\"\nold = 1\n").unwrap();
+        let mut saved = Saved::default();
+        saved.put(
+            "m",
+            ModValues::parse(
+                "format = 1\n[values]\nnight = 3\ngrip = 11\nsky = \"fog\"\nold = 1\n",
+            )
+            .unwrap(),
+        );
         let (values, notes) = saved.resolve("m", &defs());
         assert_eq!(notes.len(), 3, "{notes:?}");
         assert_eq!(values, Saved::default().resolve("m", &defs()).0);
         // The entry of a setting no longer declared stays in the file.
-        assert!(saved.to_text().contains("old = 1"));
+        assert!(saved.of("m").unwrap().to_text().contains("old = 1"));
     }
 
     #[test]
     fn a_file_that_is_not_values_is_refused() {
-        assert!(Saved::parse("m = 3").is_err());
-        assert!(Saved::parse("not toml =").is_err());
-        assert_eq!(Saved::parse("").unwrap(), Saved::default());
+        for bad in [
+            "",
+            "m = 3",
+            "not toml =",
+            "[values]\nnight = true\n",
+            "format = 1\nnight = true\n",
+            "format = 1\n[values]\n[other]\n",
+        ] {
+            assert!(ModValues::parse(bad).is_err(), "{bad}");
+        }
+        assert_eq!(
+            ModValues::parse("format = 1\n").unwrap(),
+            ModValues::default()
+        );
+    }
+
+    #[test]
+    fn a_file_of_another_format_is_not_read() {
+        for other in [0, 2, 3] {
+            let why = ModValues::parse(&format!("format = {other}\n[values]\nnight = true\n"))
+                .unwrap_err();
+            assert!(why.contains(&format!("format {other}")), "{why}");
+        }
+    }
+
+    #[test]
+    fn a_mod_with_no_values_left_needs_no_file() {
+        let mut saved = Saved::default();
+        saved.put("m", ModValues::default());
+        assert!(saved.is_empty() && saved.of("m").is_none());
+        saved.set("m", "night", &Value::Switch(true));
+        saved.put("m", ModValues::default());
+        assert!(saved.of("m").is_none());
     }
 
     #[test]

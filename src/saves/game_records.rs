@@ -2,7 +2,7 @@
 //!
 //! A time, a score or a record holder set with a mod that changes play (`play_set::PlaySet`) is not
 //! one of the game's: it is not written into the game's own files (`var\hst.dat` and the record
-//! tables of the options file) but kept in `var\rc2k_mods.toml`, under the set of such mods in force
+//! tables of the options file) but kept in `var\mods\records.toml`, under the set of such mods in force
 //! and their fingerprints. While such a set is in force the stores hold the set's records (read
 //! from that file, or made up as the game makes up its own when the set is new), and the game's
 //! own are held aside here: whatever writes the game's own files does it through `as_the_game`,
@@ -96,7 +96,7 @@ fn capture(o: Owners<'static>) -> Result<Snapshot, BadInput> {
 /// the stores as they were.
 fn restore(o: Owners<'static>, records: &Snapshot) -> Result<(), BadInput> {
     const WRONG: BadInput =
-        BadInput("records kept in var/rc2k_mods.toml do not fit the game's tables");
+        BadInput("records kept in var/mods/records.toml do not fit the game's tables");
     for (bytes, n) in records.tables.iter().zip(FILE_TABLES) {
         if o.saves.best_tables.typed(n).bytes()?.len() != bytes.len() {
             return Err(WRONG);

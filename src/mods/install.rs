@@ -135,7 +135,7 @@ fn holders(root: &Path, id: &str) -> Result<Vec<PathBuf>, String> {
 }
 
 /// A file, a link or a folder with what is in it deleted; nothing there is no trouble.
-fn remove_path(path: &Path) -> Result<(), String> {
+pub(super) fn remove_path(path: &Path) -> Result<(), String> {
     let result = match std::fs::symlink_metadata(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => Err(e),

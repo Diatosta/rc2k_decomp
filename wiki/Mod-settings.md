@@ -111,24 +111,27 @@ off by Enter).
 
 ## Where the values are kept
 
-`var/rc2k_mod_settings.toml` in the game's folder: a table for each mod, a key for each setting that was
-changed.
+Each mod's values are in a file of its own in the game's folder, `var/mods/<mod id>/settings.toml`
+([what the game keeps for a mod](Mods#what-the-game-keeps-for-a-mod)): the file's `format`, then a key
+for each setting that was changed. This is `var/mods/wales-night/settings.toml`:
 
 <!-- example: values -->
 ```toml
-[wales-night]
+format = 1
+
+[values]
 moon = true
 grip = 6
 sky = "cloud"
-
-[sample_track]
-blue = true
 ```
 
+- A mod whose settings all have their defaults has no file.
+- The file stays when the mod's files are taken out of `mods` by hand, so the mod put back has its
+  values again. "Remove a mod" on the mods page deletes it with the mod.
 - A value the mod no longer allows is not used: the setting has its default, the log says so, and the
   value stays in the file.
-- A file that is not values is kept as `rc2k_mod_settings.toml.bad`, and every setting has its default
-  until one is changed.
+- A file that is not values, or of another `format`, is kept beside it as `settings.toml.bad`, and
+  every setting of that mod has its default until one is changed. The log says why.
 - The log names the values in force at the start: `mods: settings in force: sample_track.blue=false`.
 
 ## Settings that change play

@@ -312,7 +312,7 @@ game reads the text back and compares it with the entries.
 
 - The file is the document's `template` with `{target}` replaced by the target's key (1 to 48 of `a-z 0-9 _ -`).
 - A mod in a folder is saved into its folder (`mods/<id>/<file>`). A mod in an archive is saved into the player's store,
-  `var/mods/<mod id>/<the same file name>`; the game puts a document there only under the mod's id and only a plain name
+  `var/mods/<mod id>/documents/<the same file name>`; the game puts a document there only under the mod's id and only a plain name
   of a `.toml`, `.txt` or `.json` file up to 1 MB.
 - What a build of that mod reads of its own data (`programs/...`) is the store's copy when there is one, else the mod's
   file.

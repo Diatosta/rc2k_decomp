@@ -111,7 +111,7 @@ The files, each with a whole example:
 | `mod.toml` | [mod.toml](Mod-manifest) |
 | every path a mod may hold, names, checks, the zip | [What goes in a mod folder](Mod-folder) |
 | `files/...`: pictures, sounds, models, texts, tables | [Replacing the game's files](Replacing-the-games-files), [Replacement textures](Replacement-textures), [Data formats](Data-formats) |
-| `[[settings]]`, `[[files_if]]`, `var/rc2k_mod_settings.toml` | [Settings and variants](Mod-settings) |
+| `[[settings]]`, `[[files_if]]`, `var/mods/<id>/settings.toml` | [Settings and variants](Mod-settings) |
 | `stages/<id>/stage.toml`, `cdat00c`, `localdat`, `map.sq`, the stage's pictures | [Stages of a mod](Mod-stages), [Course files](Course-files) |
 | `sections.toml`, `<name>.look` | [Course sections](Course-sections) |
 | `srclvls/levelNN/cdat00c.edit.toml` (the edit list) | [Stages of a mod](Mod-stages#the-edit-list) |

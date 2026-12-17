@@ -4,7 +4,7 @@
 //! The game's own record files (`hst.dat`, the options' record tables) are the times, scores and
 //! holders of the game as it is. While a mod that changes play is in force (a car patched, a car
 //! added, a course or a data file replaced) a time set is not comparable with those, so it is not
-//! written there: it is kept in `var/rc2k_mods.toml` under the set of such mods in force (their ids
+//! written there: it is kept in `var/mods/records.toml` under the set of such mods in force (their ids
 //! and fingerprints, in order), and the game's own records come back when the set is empty.
 //!
 //! A mod that only adds rallies does not change the game's stages: its rallies keep their own

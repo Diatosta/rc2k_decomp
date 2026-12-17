@@ -22,6 +22,7 @@ pub mod road_surfaces;
 pub(crate) mod scan;
 pub mod stage_redirect;
 pub mod store;
+pub mod var_files;
 
 use crate::errors::Refused;
 use crate::owners::Owners;
@@ -36,10 +37,11 @@ use rc2k_core::mods::play_set::PlaySet;
 use rc2k_core::mods::rally::{Direction, Place, STAGES};
 use rc2k_core::mods::record::ModRecord;
 use rc2k_core::mods::setting_def::{Kind as SettingKind, Value};
-use rc2k_core::mods::setting_values::{self, Resolved, Saved};
+use rc2k_core::mods::setting_values::{self, ModValues, Resolved, Saved};
 use rc2k_core::mods::settings::ModList;
 use rc2k_core::mods::stage::StageDef;
 use rc2k_core::mods::switch::{Reloads, changed_areas, room_for_cars, room_for_rallies};
+use rc2k_core::mods::var_files::ModFile;
 use rc2k_core::programs::edits::StageEdits;
 use rc2k_core::programs::key::Digest;
 use rc2k_core::stage_edit::edits::EditList;
@@ -199,48 +201,35 @@ fn saved_list() -> ModList {
     }
 }
 
-/// The player's values of the mods' settings, from their file: none when there is no file. A file
-/// that is not values is put aside as `.bad` (the next change writes a new one) and said in the log.
+/// The player's values of the mods' settings, from each mod's own file: none for a mod that has
+/// no file. A file that is not values is put aside as `.bad` (the next change writes a new one) and
+/// said in the log; that mod's settings have their defaults.
 fn read_saved() -> Saved {
-    let path = crate::files::host_path(setting_values::FILE.as_bytes());
-    let text = match crate::files::capped_read::read_text_capped(
-        &path,
-        crate::files::capped_read::MOST_SETTINGS_BYTES,
-    ) {
-        Ok(text) => text,
-        Err(e) => {
-            if e.kind() != std::io::ErrorKind::NotFound {
-                log(&format!(
-                    "{} is not read ({e}); every setting has its default",
-                    setting_values::FILE
-                ));
-            }
-            return Saved::default();
-        }
-    };
-    Saved::parse(&text).unwrap_or_else(|why| {
-        let bad = path.with_extension("toml.bad");
-        let kept = match std::fs::copy(&path, &bad) {
-            Ok(_) => format!("kept as {}", bad.display()),
-            Err(e) => format!("and could not be kept: {e}"),
-        };
-        log(&format!(
-            "{} is not a file of values ({why}); every setting has its default ({kept})",
-            setting_values::FILE
-        ));
-        Saved::default()
-    })
+    let mut saved = Saved::default();
+    for (id, values) in var_files::read_all(ModFile::Settings, ModValues::parse) {
+        saved.put(&id, values);
+    }
+    saved
 }
 
-/// Writes the player's values of the mods' settings.
-fn write_saved(saved: &Saved) {
-    let path = crate::files::host_path(setting_values::FILE.as_bytes());
-    if let Err(e) = std::fs::write(&path, saved.to_text()) {
-        log(&format!(
-            "{} could not be written: {e}",
-            setting_values::FILE
-        ));
+/// Writes the player's values of the settings of the mod `id`: its file whole, or no file when
+/// every setting has its default.
+fn write_saved(saved: &Saved, id: &str) {
+    let text = saved.of(id).map(ModValues::to_text);
+    var_files::keep(id, ModFile::Settings, text.as_deref());
+}
+
+/// What the game keeps for the mod `id` taken away, when the mod is removed: the folder with its
+/// settings' values, its HUD choices, what its program kept and the documents the editor saved
+/// for it, and the values and choices this run holds. The records of its rallies and stages are
+/// not in the folder and stay. The reason when the folder could not be taken away (what this run
+/// holds is dropped all the same).
+pub fn clear_kept(id: &str) -> Result<(), String> {
+    if let Some(s) = state().as_mut() {
+        s.saved.clear_mod(id);
     }
+    crate::programs::hud::forget_choices(id);
+    var_files::clear(id)
 }
 
 /// The accepted mod of a folder `choose` kept.
@@ -2368,7 +2357,7 @@ pub fn step_setting(place: usize, index: usize, up: bool) {
     log(&format!("{}: setting {} is {new}", entry.id, def.id));
     let (id, setting) = (entry.id.clone(), def.id.clone());
     s.saved.set(&id, &setting, &new);
-    write_saved(&s.saved);
+    write_saved(&s.saved, &id);
 }
 
 /// Every setting of the mod at `place` back to its default, kept at once in the player's values;
@@ -2387,7 +2376,7 @@ pub fn reset_settings(place: usize) {
     ));
     let id = entry.id.clone();
     s.saved.clear_mod(&id);
-    write_saved(&s.saved);
+    write_saved(&s.saved, &id);
 }
 
 /// A program's request to give the mod `mod_id`'s own setting `name` the value its number names (a
@@ -2412,7 +2401,7 @@ pub fn set_own_setting(mod_id: &str, name: &str, number: i64) -> Result<(), Stri
     }
     log(&format!("{mod_id}: its program sets {name} to {value}"));
     s.saved.set(mod_id, name, &value);
-    write_saved(&s.saved);
+    write_saved(&s.saved, mod_id);
     Ok(())
 }
 

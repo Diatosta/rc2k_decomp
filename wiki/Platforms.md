@@ -85,8 +85,8 @@ The debug window, Steam and the installer are left out. [iOS](iOS) has the steps
 
 **Web.** Unfinished (WebGL 2 picture, gamepads and sound work in headless Chrome; not yet checked on a phone). The build and its page are in `tools/web/`. The page holds no game data, so every player picks their own game folder or zip, and it has no network play. The start page takes the game folder or its zip: the CD's files run the installer (into the browser's storage), an already installed game folder is played as it is. Full screen takes the whole page; the resolution list offers the browser window's size and the screen's, and the frame rate follows the display's refresh as on the desktop. The saves live in the
 browser's private storage, which a browser may clear, so the page `saves.html` (linked from the
-start page) exports the `savedata/` folder, `var/hst.dat` and the settings (`var/ral.dat`,
-`var/ral.cfg`, `var/rc2k.toml`) as a zip to download or as text (the zip in base64) to copy, and
+start page) exports the `savedata/` folder, `var/hst.dat`, the settings (`var/ral.dat`,
+`var/ral.cfg`, `var/rc2k.toml`) and what the game keeps about mods (`var/mods/`) as a zip to download or as text (the zip in base64) to copy, and
 imports either back, replacing what is there after a confirmation. Only those files are read
 from an imported zip. The same page also shows the game's [save code](Save-code) as QR codes (the
 saved games, car set-ups and best times, not the settings; large or small codes, part by part), which the
