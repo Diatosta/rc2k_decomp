@@ -533,7 +533,8 @@ wood may stand 50 m behind the stage's fence), and where the other half of the r
 that wall's line, 3 m along the road for each metre across (`JOINED_RUN`; over the whole half of the road where
 that is shorter), reaches it at the road's middle and sinks right behind it (`lay_sunk_walls`, `carried_to`).
 Ended where it stood, the two walls of trees stood one behind the other with the sky between them. Where the
-other half has only a fence or a hedge, the carried wall stays at its distance and sinks there.
+other half has only a fence or a hedge, or its wall stands further out than the carried one, the carried wall stays
+at its distance and sinks there.
 
 A **see-through wall of trees always has a dense layer behind it** (`Strip::back_see_through`): where a side's rows
 (or the end's last row) have one wall alone, taller than a fence and drawn from both sides, the stage's dense layer

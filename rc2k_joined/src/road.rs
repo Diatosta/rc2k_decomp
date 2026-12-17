@@ -4044,9 +4044,12 @@ fn lay_sunk_walls(
         // comes to the other half's wall of trees by the road's middle (`carried_to`).
         if let Some(own) = &sunk.own {
             let at_join = own.get(k)?.distance;
+            // (Only inwards: a wall that stands nearer the road than the other half's keeps
+            // its place; taken out to that line it left the road's side open before it.)
+            let behind = HAND_OVER_BEHIND * (k + 2) as f64;
             let metres = match (carried_to, sunk.carried_from) {
-                (Some(to), Some(join)) => {
-                    let to = to + HAND_OVER_BEHIND * (k + 2) as f64;
+                (Some(to), Some(join)) if to + behind < at_join => {
+                    let to = to + behind;
                     let run = ((at_join - to).abs() * JOINED_RUN)
                         .min((sunk.from - join).abs())
                         .max(row_length);
