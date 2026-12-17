@@ -359,6 +359,7 @@ mod tests {
             id: "m/a".into(),
             mod_id: rc2k_core::mods::id::ModId::new("m").unwrap(),
             title: String::new(),
+            group: None,
             kind: 800,
             file: String::new(),
             pictures: Vec::new(),
