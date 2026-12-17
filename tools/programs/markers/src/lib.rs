@@ -31,9 +31,7 @@ use rc2k_program::editor::mode::{
 };
 use rc2k_program::editor::ops::{Op, PopupItem, Selection};
 use rc2k_program::editor::overlay3::{MarkerShape, Overlay3Cmd, OverlayIn};
-use rc2k_program::editor::query::{
-    EditorQuery, EditorTopic, EntryRecord, SelectionRecord, read_answer,
-};
+use rc2k_program::editor::query::{EditorAnswer, EditorQuery, EntryRecord, SelectionRecord};
 use rc2k_program::guest::{self, Failure, Level};
 use rc2k_program::handlers::{EditorMode, Handlers};
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, PickIn, Place};
@@ -286,11 +284,13 @@ fn command_run(run: CommandIn) -> Result<Vec<Op>, Failure> {
         // P: a marker at the first picked corner.
         "at_corner" => {
             // Ask the editor what is picked: the faces, and the places of the picked corners.
-            let answer = guest::editor_query(&EditorQuery::Selection, ANSWER_BYTES)?;
-            let (_, mut selections) =
-                read_answer(&answer, EditorTopic::Selection, SelectionRecord::read)
-                    .ok_or("the selection does not read")?;
-            let picked = selections.pop().ok_or("the editor told no selection")?;
+            let answer: EditorAnswer<SelectionRecord> =
+                guest::editor_query(&EditorQuery::Selection, ANSWER_BYTES)?;
+            let picked = answer
+                .items
+                .into_iter()
+                .next()
+                .ok_or("the editor told no selection")?;
             match picked.places.first() {
                 Some(place) => add_marker(*place),
                 None => Ok(vec![Op::Status {
@@ -517,11 +517,10 @@ fn read_markers() -> Result<(Vec<Marker>, u32), Failure> {
         start: 0,
         count: 512,
     };
-    let answer = guest::editor_query(&query, ANSWER_BYTES)?;
     // The answer is a header (with the count of all entries) and a record for each entry: its
     // id, its kind and its payload.
-    let (header, entries) = read_answer(&answer, EditorTopic::Document, EntryRecord::read)
-        .ok_or("the document's entries do not read")?;
+    let answer: EditorAnswer<EntryRecord> = guest::editor_query(&query, ANSWER_BYTES)?;
+    let (header, entries) = (answer.header, answer.items);
     let kind = marker_kind();
     let mut markers = Vec::new();
     for entry in entries {

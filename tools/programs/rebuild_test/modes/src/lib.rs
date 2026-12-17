@@ -22,7 +22,7 @@ use rc2k_program::editor::entry::{Value, encode_payload};
 use rc2k_program::editor::keys::Key;
 use rc2k_program::editor::mode::{CommandSpec, DocumentSpec, ModeCourse, ModeSpec, SelectionRule};
 use rc2k_program::editor::ops::Op;
-use rc2k_program::editor::query::{EditorQuery, EditorTopic, SelectionRecord, read_answer};
+use rc2k_program::editor::query::{EditorAnswer, EditorQuery, SelectionRecord};
 use rc2k_program::guest::{self, Failure};
 use rc2k_program::handlers::{EditorMode, Handlers};
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, PickIn, Place};
@@ -127,11 +127,14 @@ fn mode_opened(_opened: OpenIn) -> Result<Vec<Op>, Failure> {
 /// line in the status bar.
 fn command_run(run: CommandIn) -> Result<Vec<Op>, Failure> {
     // Ask the editor what is picked: the faces, and the places of the picked corners.
-    let answer = guest::editor_query(&EditorQuery::Selection, SELECTION_BYTES)
-        .map_err(|e| Failure(format!("the selection: {e}")))?;
-    let (_, mut selections) = read_answer(&answer, EditorTopic::Selection, SelectionRecord::read)
-        .ok_or("the selection does not read")?;
-    let picked = selections.pop().ok_or("the editor told no selection")?;
+    let answer: EditorAnswer<SelectionRecord> =
+        guest::editor_query(&EditorQuery::Selection, SELECTION_BYTES)
+            .map_err(|e| Failure(format!("the selection: {e}")))?;
+    let picked = answer
+        .items
+        .into_iter()
+        .next()
+        .ok_or("the editor told no selection")?;
 
     // One `Op::Add` for each entry: the kind's number and the entry's values, each under the
     // tag of its field (`rebuild_kinds`).

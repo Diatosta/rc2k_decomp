@@ -236,8 +236,15 @@ place within 16 384 m either way (`1 << 30` course units).
 ## Queries
 
 During an editor call the program asks the game about the open course with `rc2k_program::guest::editor_query(&query,
-room)` and reads the answer with `read_answer`. Outside a call of an editor event of the mode a query is refused with
--4. The topics are 32 to 41; lengths in arguments are whole millimetres, and places in answers are course units.
+room)`, which gives an `EditorAnswer<T>`: the `header` (the revisions the answer is of, and the count of all items)
+and the `items`, read as records of the type `T` (`FaceRecord`, `SelectionRecord`, `EntryRecord`, ...: the table
+below). A `T` that is not the query's record is `Error::BadArgument`, and the game is not asked:
+
+```rust
+let answer: EditorAnswer<SelectionRecord> = guest::editor_query(&EditorQuery::Selection, 64 * 1024)?;
+```
+
+Outside a call of an editor event of the mode a query is refused with `Error::NotAllowed`. The topics are 32 to 41; lengths in arguments are whole millimetres, and places in answers are course units.
 
 | Topic | Query | Answers | Limit |
 | --- | --- | --- | --- |
@@ -570,8 +577,8 @@ Each function is given its event's record and returns its answer: `mode_opened(O
 `panel_section(PanelIn) -> Result<Page, Failure>`, `draw_pins(OverlayIn) -> Result<Vec<Overlay3Cmd>, Failure>`, and so
 on. The markers are not edits of the course's faces, so the mode has no `translate` function.
 
-To read the document the program asks a query (`EditorQuery::Document { name, start, count }`), reads the records with
-`read_answer(&bytes, EditorTopic::Document, EntryRecord::read)` and decodes each payload with `decode_payload`. To put a
+To read the document the program asks a query (`EditorQuery::Document { name, start, count }`), reads the records as an
+`EditorAnswer<EntryRecord>` and decodes each payload with `decode_payload`. To put a
 marker it answers `Op::Add { kind, payload }` with the payload from `encode_payload`, and a `Status` line. The overlay
 turns each marker's place from course units into metres (divide by 65 536) and answers a `Line` (the pole), a `Marker`
 (the top) and a `Label` (the name).

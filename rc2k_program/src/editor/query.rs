@@ -332,8 +332,85 @@ impl Header {
     }
 }
 
+/// The answer of an editor query: the state the answer is of, and the items asked for.
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub struct EditorAnswer<T> {
+    /// The revisions the answer is of, and how many items there are in all.
+    pub header: Header,
+    /// The items, in the order the query names them.
+    pub items: Vec<T>,
+}
+
+mod sealed {
+    /// Only this crate's records answer editor queries.
+    pub trait Sealed {}
+}
+
+/// A record an editor query answers with; [`guest::editor_query`](crate::guest::editor_query)
+/// reads the answer as records of this type.
+///
+/// | Record | Answers |
+/// | --- | --- |
+/// | [`Info`] | [`EditorQuery::Info`] |
+/// | [`FaceRecord`] | [`EditorQuery::Faces`], [`EditorQuery::FacesNear`], [`EditorQuery::FacesOfOrigin`] |
+/// | [`PointRecord`] | [`EditorQuery::Points`] |
+/// | [`SelectionRecord`] | [`EditorQuery::Selection`] |
+/// | [`CameraRecord`] | [`EditorQuery::Camera`] |
+/// | [`HitRecord`] | [`EditorQuery::Pick`] |
+/// | [`GapRecord`] | [`EditorQuery::Gaps`] |
+/// | [`EntryRecord`] | [`EditorQuery::Document`] |
+///
+/// The list is the crate's: a program cannot add a record type of its own.
+pub trait EditorItem: Sized + sealed::Sealed {
+    /// The topics whose answers are made of these records.
+    #[doc(hidden)]
+    const TOPICS: &'static [EditorTopic];
+
+    /// One record of an answer, from its fields.
+    #[doc(hidden)]
+    fn read_item(fields: &mut Fields<'_>) -> Option<Self>;
+}
+
+/// Makes a record type the answer of its topics.
+macro_rules! item_of {
+    ($record:ty, $($topic:expr),+) => {
+        impl sealed::Sealed for $record {}
+
+        impl EditorItem for $record {
+            const TOPICS: &'static [EditorTopic] = &[$($topic),+];
+
+            fn read_item(fields: &mut Fields<'_>) -> Option<Self> {
+                <$record>::read(fields)
+            }
+        }
+    };
+}
+
+item_of!(Info, EditorTopic::Info);
+item_of!(
+    FaceRecord,
+    EditorTopic::Faces,
+    EditorTopic::FacesNear,
+    EditorTopic::FacesOfOrigin
+);
+item_of!(PointRecord, EditorTopic::Points);
+item_of!(SelectionRecord, EditorTopic::Selection);
+item_of!(CameraRecord, EditorTopic::Camera);
+item_of!(HitRecord, EditorTopic::Pick);
+item_of!(GapRecord, EditorTopic::Gaps);
+item_of!(EntryRecord, EditorTopic::Document);
+
+/// The answer of `topic` in `bytes`, its items read as `T`. `None`: not an answer of the topic.
+#[doc(hidden)]
+pub fn read_answer_of<T: EditorItem>(bytes: &[u8], topic: EditorTopic) -> Option<EditorAnswer<T>> {
+    let (header, items) = read_answer(bytes, topic, T::read_item)?;
+    Some(EditorAnswer { header, items })
+}
+
 /// Reads the answer of an editor topic: its header and its items, each read with `read`. `None`:
 /// not an answer of the topic (a record that is cut, or not the topic's).
+#[doc(hidden)]
 pub fn read_answer<T>(
     bytes: &[u8],
     topic: EditorTopic,
@@ -892,6 +969,38 @@ mod tests {
             EntryRecord::write,
             EntryRecord::read,
         );
+    }
+
+    #[test]
+    fn an_answer_is_read_as_the_records_of_its_topic_and_no_other() {
+        let header = Header {
+            course_revision: 1,
+            document_revision: 2,
+            selection_revision: 3,
+            total: 1,
+        };
+        let point = PointRecord {
+            number: 7,
+            place: [1, 2, 3],
+        };
+        let mut block = crate::block::BlockWriter::new();
+        let mut out = Out::new(1);
+        header.write(&mut out);
+        block.record_out(Header::TAG, out).unwrap();
+        let mut out = Out::new(1);
+        point.write(&mut out);
+        block
+            .record_out(EditorTopic::Points.item_tag(), out)
+            .unwrap();
+        let bytes = block.finish();
+        let answer = read_answer_of::<PointRecord>(&bytes, EditorTopic::Points).unwrap();
+        assert_eq!((answer.header, answer.items), (header, vec![point]));
+        assert_eq!(
+            read_answer_of::<FaceRecord>(&bytes, EditorTopic::Faces),
+            None
+        );
+        assert!(PointRecord::TOPICS.contains(&EditorQuery::Points { start: 0, count: 1 }.topic()));
+        assert!(!FaceRecord::TOPICS.contains(&EditorTopic::Points));
     }
 
     #[test]

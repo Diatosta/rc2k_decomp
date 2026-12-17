@@ -630,14 +630,43 @@ pub fn drop_picture(id: PictureId) -> Result<(), Error> {
     Error::count(answer).map(|_| ())
 }
 
-/// Asks one of the editor's questions (an editor handler's call only): the answer's block, which
-/// `editor::query::read_answer` reads, at most `room` bytes.
-pub fn editor_query(
+/// Asks the stage editor a question about the open course, its selection, its camera or the
+/// mode's document, and reads the answer as records of the type `T`.
+///
+/// Only a handler of an editor mode ([`EditorMode`](crate::handlers::EditorMode)) may ask, while
+/// the game calls it; anywhere else the game answers [`Error::NotAllowed`]. `T` is the record
+/// type of the query's answer ([`EditorItem`](crate::editor::query::EditorItem) lists them); a
+/// type that is not the query's is [`Error::BadArgument`], and the game is not asked. `room` is
+/// the most bytes of the answer the program takes: a larger answer is [`Error::TooBig`]. The
+/// queries a call may ask, and the most items an answer holds, are in [`limits`](crate::limits)
+/// (`MAX_EDITOR_QUERIES_PER_CALL` and the `MAX_EDITOR_*` items).
+///
+/// ```
+/// use rc2k_program::editor::query::{EditorAnswer, EditorQuery, SelectionRecord};
+/// use rc2k_program::error::Error;
+/// use rc2k_program::guest;
+///
+/// /// The faces the player has picked in the editor.
+/// fn picked_faces() -> Result<Vec<u32>, Error> {
+///     let answer: EditorAnswer<SelectionRecord> =
+///         guest::editor_query(&EditorQuery::Selection, 64 * 1024)?;
+///     // The selection is one record.
+///     Ok(answer.items.into_iter().flat_map(|selection| selection.faces).collect())
+/// }
+///
+/// // No game runs the documentation's examples.
+/// assert_eq!(picked_faces(), Err(Error::NoGame));
+/// ```
+pub fn editor_query<T: crate::editor::query::EditorItem>(
     query: &crate::editor::query::EditorQuery,
     room: usize,
-) -> Result<Vec<u8>, Error> {
+) -> Result<crate::editor::query::EditorAnswer<T>, Error> {
     let topic = query.topic();
-    query_bytes(topic.code(), topic.latest_version(), &query.args(), room)
+    if !T::TOPICS.contains(&topic) {
+        return Err(Error::BadArgument);
+    }
+    let bytes = query_bytes(topic.code(), topic.latest_version(), &query.args(), room)?;
+    crate::editor::query::read_answer_of(&bytes, topic).ok_or(Error::Unexpected)
 }
 
 /// A line for the game's log.
