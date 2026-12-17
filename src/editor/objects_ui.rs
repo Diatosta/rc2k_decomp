@@ -1,12 +1,12 @@
 //! The Objects window, built like the Textures window: a filter, the groups (This stage's, All,
-//! Trees, Buildings, Signs, People, Others) and a grid of the objects' pictures with their names. A
+//! Trees, Buildings, Vehicles, Signs, People, Animals, Others and the groups mods name) and a grid of the objects' pictures with their names. A
 //! click chooses the object the New object tool puts down (or a line of poles stands). The objects
 //! the game's files could not give are named once in the Messages window.
 
 use super::objects::Entry;
 use super::state::{Editor, Tool};
 use crate::platform::ffi::imgui::ui::{Condition, MouseButton, Ui, WindowFlags};
-use rc2k_core::stage_edit::object_groups::{self, Group, Shape};
+use rc2k_core::stage_edit::object_groups;
 
 /// The colours of the chosen object's frame, a hovered one's and a picture not yet made.
 const CHOSEN: [f32; 4] = [1.0, 0.8, 0.2, 1.0];
@@ -17,27 +17,22 @@ const CELL_EMS: f32 = 5.2;
 const FILTER_EMS: f32 = 11.0;
 
 /// What the window offers: the objects of the stage being edited, all of them, or a group.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
 enum Tab {
     #[default]
     ThisStage,
     All,
-    Group(Group),
+    /// A group's tab, by the name it is shown with.
+    Group(String),
 }
 
 impl Tab {
-    fn label(self) -> &'static str {
+    fn label(&self) -> &str {
         match self {
             Tab::ThisStage => "This stage's",
             Tab::All => "All",
-            Tab::Group(group) => group.label(),
+            Tab::Group(name) => name,
         }
-    }
-
-    fn all() -> impl Iterator<Item = Tab> {
-        [Tab::ThisStage, Tab::All]
-            .into_iter()
-            .chain(Group::ALL.into_iter().map(Tab::Group))
     }
 }
 
@@ -148,23 +143,27 @@ fn body(ui: &Ui, editor: &mut Editor) {
         ui.text_disabled(progress);
     }
     let here = super::objects::kinds_here(editor);
-    let tab = editor.objects_window.tab;
+    let tabs = group_tabs(editor);
+    let tab = editor.objects_window.tab.clone();
     let text = editor.objects_window.text.trim().to_lowercase();
     let shown: Vec<&Entry> = editor
         .objects
         .catalogue
         .entries
         .iter()
-        .filter(|e| match tab {
+        .filter(|e| match &tab {
             Tab::ThisStage => here.contains_key(&e.choice.kind),
             Tab::All => true,
-            Tab::Group(group) => group_of(e) == group,
+            Tab::Group(name) => group_of(e).eq_ignore_ascii_case(name),
         })
         .filter(|e| matches(e, &text))
         .collect();
     let mut chosen_tab = tab;
     if let Some(_bar) = ui.tab_bar("##object_groups") {
-        for each in Tab::all() {
+        let all = [Tab::ThisStage, Tab::All]
+            .into_iter()
+            .chain(tabs.into_iter().map(Tab::Group));
+        for each in all {
             if ui.tab_item(each.label()).is_some() {
                 chosen_tab = each;
             }
@@ -182,26 +181,40 @@ fn body(ui: &Ui, editor: &mut Editor) {
     }
 }
 
-/// The group an object is listed in.
-fn group_of(entry: &Entry) -> Group {
-    object_groups::classify(Shape {
-        across: entry.size.0,
-        high: entry.size.1,
-        faces: entry.thumb.model.faces.len(),
-    })
+/// The group tabs: the game's, then the names the mods in force gave their objects.
+fn group_tabs(editor: &Editor) -> Vec<String> {
+    object_groups::tab_names(
+        editor
+            .objects
+            .catalogue
+            .entries
+            .iter()
+            .filter_map(|e| e.group.as_deref()),
+    )
+}
+
+/// The group an object is listed in, by its name (a mod's own spelling for a name it made).
+fn group_of(entry: &Entry) -> String {
+    if let Some(name) = &entry.group {
+        return object_groups::Group::named(name)
+            .map_or_else(|| name.clone(), |g| g.label().to_owned());
+    }
+    if entry.from_mod.is_some() {
+        // A mod's model that names no group: the table is of the game's objects only.
+        return object_groups::Group::Others.label().to_owned();
+    }
+    object_groups::group_of_game_object(entry.choice.kind)
+        .label()
+        .to_owned()
 }
 
 /// Whether the filter text `text` (lower case; empty matches all) is in the object's name, its group,
 /// or where it stands.
 fn matches(entry: &Entry, text: &str) -> bool {
     text.is_empty()
-        || [
-            entry.name(),
-            group_of(entry).label().to_owned(),
-            entry.where_it_is(),
-        ]
-        .iter()
-        .any(|part| part.to_lowercase().contains(text))
+        || [entry.name(), group_of(entry), entry.where_it_is()]
+            .iter()
+            .any(|part| part.to_lowercase().contains(text))
 }
 
 /// The grid of the objects' pictures, each with its name under it; only the rows in view are drawn.
@@ -309,7 +322,7 @@ fn object_cell(
             ui.text(entry.name());
             ui.text_disabled(format!(
                 "{}; {:.1} m across, {:.1} m high; {}",
-                group_of(entry).label(),
+                group_of(entry),
                 entry.size.0,
                 entry.size.1,
                 entry.where_it_is()
