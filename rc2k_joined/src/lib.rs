@@ -43,8 +43,8 @@ pub(crate) use rc2k_roadkit::RoadPoint;
 pub(crate) use rc2k_roadkit::maths;
 pub use rc2k_roadkit::{
     BuildError, barrier_line, bow_tie, camera, course, cut, foot, inspect, land, map_raster,
-    portable, profile, resample, roadside, seam, shade, sides, stage_map, stitch, strip, twins,
-    wall_ends,
+    outland, portable, profile, resample, roadside, seam, shade, sides, stage_map, stitch, strip,
+    twins, wall_ends,
 };
 
 use course::{CHAIN, CourseImage, Packed, UNIT, dword, set_dword};
@@ -234,6 +234,9 @@ pub struct Report {
     /// (`seam::sink_behind`).
     pub seam_skirts: usize,
     pub seam_sunk: usize,
+    /// The faces of land laid on beyond the open edges of the stages' land near the joined
+    /// lines (`outland::extend`).
+    pub land_laid_on: usize,
     /// The stages' objects beyond the joined ends moved up or down onto the land that lies
     /// under them now (`set_down::set_down`).
     pub objects_set_down: usize,
@@ -297,6 +300,12 @@ impl Report {
             out.push(format!(
                 "  {} upright faces between the stages' land at their lines and the roads' land, {} points of the roads' land behind a line laid into the stage's",
                 self.seam_skirts, self.seam_sunk
+            ));
+        }
+        if self.land_laid_on > 0 {
+            out.push(format!(
+                "  {} faces of land laid on beyond the edges of the stages' land near their lines",
+                self.land_laid_on
             ));
         }
         if self.objects_set_down > 0 {
@@ -1383,10 +1392,24 @@ pub fn build_course(
         })
     };
     over_stage::drop_slabs(&mut combined, &made, behind_line);
+    // The stages' land goes on beyond its own edges near the lines: what a stage has no land
+    // behind is seen from a road that comes at it from outside.
+    let before_laid = combined.faces.len();
+    for (end, inward) in &cleared.lines {
+        let stages = combined.origin.clone();
+        let mine = |face: usize| stages.get(face).copied().flatten().is_none();
+        report.land_laid_on += outland::extend(&mut combined, end, inward, mine, &far_land);
+    }
     // The builder's land that runs on behind a line over the stage's own ends in it, and the
-    // upright slits between the stage's land at its line and the builder's are closed.
+    // upright slits between the stage's land at its line and the builder's are closed. (The
+    // land laid on from the stages' edges is the stages' here: it meets the roads' land at
+    // the lines as the stages' own does.)
+    let laid_end = combined.faces.len();
     let made: Vec<bool> = (0..combined.faces.len())
-        .map(|n| combined.origin.get(n).copied().flatten().is_none())
+        .map(|n| {
+            combined.origin.get(n).copied().flatten().is_none()
+                && !(before_laid..laid_end).contains(&n)
+        })
         .collect();
     for (end, inward) in &cleared.lines {
         // (The skirts laid at the lines before this one are the builder's too.)
