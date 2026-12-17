@@ -818,7 +818,7 @@ appends fields. The topics:
 Rallies, stages, cars and modes are the game's own with the mods' after them, in the order the menus show them. A
 game row is `game:N` (its place in the game's table, from 0); a mod's is `modid:name`. Lengths are metres, power
 bhp, mass kilograms; a car's class is `class0` to `class3`. A topic the game has no data for is refused with -8,
-never answered empty. Play handlers (the course builder) may ask only topics 1 to 5. Topic 6 and topics 17 and up do not exist. The tables of topics 9 to 16 are copied by the game before it calls a program (never for a HUD frame), so every query of a call sees the same tables; names are the Latin-1 letters of the game's fonts, a car is `game:N` (a mod's car by its own id), and a driver's nationality is the number a `Flag` cell takes.
+never answered empty. A course builder has no queries: each answers `NotAllowed` (-4). Topic 6 and topics 17 and up do not exist. The tables of topics 9 to 16 are copied by the game before it calls a program (never for a HUD frame), so every query of a call sees the same tables; names are the Latin-1 letters of the game's fonts, a car is `game:N` (a mod's car by its own id), and a driver's nationality is the number a `Flag` cell takes.
 
 `TextWidth` tells how wide texts are when the game draws them, so a program can size what lies behind a text (a
 panel, a button) to the text: the fonts are not monospaced (an "I" is narrower than a "W"), and a label in another

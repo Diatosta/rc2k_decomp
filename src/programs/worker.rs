@@ -8,6 +8,7 @@ use rc2k_core::programs::host::{Files, Host, LogLine};
 use rc2k_core::programs::key::Digest;
 #[cfg(test)]
 use rc2k_core::programs::key::ModuleHash;
+use rc2k_core::programs::output::builder_jobs_problem;
 use rc2k_program::api::log_level;
 use rc2k_program::kind::Kind;
 use std::panic::AssertUnwindSafe;
@@ -125,13 +126,18 @@ fn write_log(id: &str, lines: &[LogLine]) {
     }
 }
 
-/// The program's set-up and then its handler.
+/// The program's set-up, held to a course builder's one job, and then its handler.
 fn steps(
     instance: &mut dyn ProgramInstance,
     handler: Kind,
     input: &[u8],
 ) -> Result<(CallOutput, Vec<Kind>), ProgramError> {
     let handlers = instance.init()?;
+    if let Some(why) = builder_jobs_problem(&handlers) {
+        return Err(ProgramError::Misbehaved(format!(
+            "registered handlers {why}"
+        )));
+    }
     if !handlers.contains(&handler) {
         return Err(ProgramError::Misbehaved(format!(
             "did not register the handler {} that was asked for",

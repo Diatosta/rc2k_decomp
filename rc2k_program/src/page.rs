@@ -5,8 +5,9 @@
 //! pictures. The program says what is on the page. It does not say where: no pixels, no
 //! positions. The game lays the widgets out as rows in its own menu style, one under the other
 //! from the top, and shows the mod's name in the page's frame, so that a page of a mod cannot
-//! pass for a page of the game. A page of more than 10 rows has several screens, turned by a
-//! button of the page.
+//! pass for a page of the game. A page of more than
+//! [`PAGE_ROWS_PER_SCREEN`](crate::limits::PAGE_ROWS_PER_SCREEN) rows has several screens,
+//! turned by a button of the page.
 //!
 //! # How a page lives
 //!
@@ -478,8 +479,9 @@ pub enum Widget {
     /// too long for one screen, and the rest are shared among the screens. It shows nothing
     /// itself and takes no row.
     ///
-    /// A page has at most one. When the header is so tall that it leaves a screen fewer than 3
-    /// rows for the rest, the game shows no header.
+    /// A page has at most one. When the header is so tall that it leaves a screen fewer than
+    /// [`MIN_PAGE_BODY_ROWS`](crate::limits::MIN_PAGE_BODY_ROWS) rows for the rest, the game
+    /// shows no header: every widget is shared among the screens.
     Divider,
     /// One of the game's see-through backdrops behind the page's text. A page has at most one;
     /// it shows nothing else and takes no row.
@@ -604,8 +606,9 @@ impl Backdrop {
 /// Where the picture of a [`Widget::Picture`] or of a [`CarouselItem`] comes from.
 ///
 /// The game reads and decodes the picture when the page is opened. A picture it cannot read
-/// (the file is not there, is not a PNG, or is wider or taller than 2048 pixels, or larger than
-/// 8 MiB) stops the program with the reason ([When a handler fails](crate::event::Event#when-a-handler-fails)).
+/// (the file is not there, is not a PNG, or is wider or taller than
+/// [`MAX_MENU_PICTURE_SIDE`](crate::limits::MAX_MENU_PICTURE_SIDE) pixels, or larger than
+/// [`MAX_MENU_PICTURE_FILE_BYTES`](crate::limits::MAX_MENU_PICTURE_FILE_BYTES) bytes) stops the program with the reason ([When a handler fails](crate::event::Event#when-a-handler-fails)).
 /// A picture is shown in its own proportions: scaled down or up to the rows it covers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
@@ -626,7 +629,9 @@ pub enum PictureSource {
     /// The picture the game's stage page lays for a stage: its route on the map.
     Stage {
         /// The stage's place as the stage records give it: a stage of the game by its course
-        /// number, a stage of a mod from 1000 (1000 to 10999). A place that is neither refuses
+        /// number, a stage of a mod from
+        /// [`FIRST_MOD_STAGE_PLACE`](crate::limits::FIRST_MOD_STAGE_PLACE) (one of the next
+        /// [`MOD_STAGE_PLACES`](crate::limits::MOD_STAGE_PLACES)). A place that is neither refuses
         /// the page; a mod's stage that is not in force stops the program when the page opens.
         place: u32,
         /// `true`: the game's map of the country is under the route, which is the whole
@@ -1300,6 +1305,15 @@ pub struct PageEventIn {
     pub value: PageValue,
 }
 
+impl PageEventIn {
+    /// The input of a change to the widget `token` of the page `page`: its new `value`. For a
+    /// program's own tests, which call its handlers with inputs of their making: the game makes the
+    /// ones a handler is given.
+    pub fn new(page: u32, token: u32, value: PageValue) -> PageEventIn {
+        PageEventIn { page, token, value }
+    }
+}
+
 impl PageValue {
     #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
@@ -1354,6 +1368,14 @@ pub struct PageBuildIn {
     /// its pages chooses by this. A number the program has no page for should be answered with
     /// a [`Failure`](crate::guest::Failure): the program is then stopped.
     pub page: u32,
+}
+
+impl PageBuildIn {
+    /// The input of the build of the page `page`. For a program's own tests, which call its
+    /// handlers with inputs of their making: the game makes the ones a handler is given.
+    pub fn new(page: u32) -> PageBuildIn {
+        PageBuildIn { page }
+    }
 }
 
 impl PageBuildIn {

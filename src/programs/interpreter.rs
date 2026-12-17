@@ -20,13 +20,12 @@ use rc2k_core::programs::limits::{
     FUEL_SLICE, MAX_CALL_DEPTH, MAX_DECLARED_MEMORY, MAX_EDITOR_INPUT_BYTES, MAX_MEMORIES,
     MAX_MODULE_BYTES, MAX_TABLE_ELEMENTS, MAX_TABLES, MAX_VALUE_STACK_BYTES,
 };
+use rc2k_core::programs::output::decode_jobs;
 use rc2k_program::api::{
     self, EXPORT_ALLOC, EXPORT_API, EXPORT_CALL, EXPORT_FREE, EXPORT_INIT, EXPORT_MEMORY,
     HostError, IMPORT_MODULE, Import, STATUS_OK, Value,
 };
-use rc2k_program::block::{Block, Fields};
 use rc2k_program::kind::Kind;
-use rc2k_program::tags::general::OUT_HANDLER;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 use wasmi::{
@@ -835,23 +834,8 @@ impl ProgramInstance for Running {
 
     fn init(&mut self) -> Result<Vec<Kind>, ProgramError> {
         let output = self.init_raw(&[])?;
-        let bad = |why: &str| ProgramError::Misbehaved(format!("registered handlers {why}"));
-        let block =
-            Block::parse(&output.bytes).map_err(|_| bad("in something that is not a block"))?;
-        let mut handlers = Vec::new();
-        for record in block.all(OUT_HANDLER) {
-            let mut fields = Fields::new(record);
-            let code = fields
-                .u32()
-                .filter(|_| fields.is_done())
-                .ok_or_else(|| bad("with a record that is not one number"))?;
-            let kind = Kind::from_code(code)
-                .ok_or_else(|| bad(&format!("including {code}, which the game has not")))?;
-            if handlers.contains(&kind) {
-                return Err(bad(&format!("twice for {}", kind.name())));
-            }
-            handlers.push(kind);
-        }
+        let handlers = decode_jobs(&output.bytes)
+            .map_err(|why| ProgramError::Misbehaved(format!("registered handlers {why}")))?;
         self.handlers.clone_from(&handlers);
         Ok(handlers)
     }

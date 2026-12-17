@@ -15,7 +15,9 @@ use crate::race::faces::BYTE_TEXTURES;
 use crate::race::stage_files::PREFS_SIZE;
 use rc2k_program::block::{Block, BlockError, BlockWriter, Fields};
 use rc2k_program::built;
+use rc2k_program::kind::Kind;
 use rc2k_program::tags::course_builder as tag;
+use rc2k_program::tags::general::OUT_HANDLER;
 
 /// The object slots a bank's sky may name: any slot of a stage's table of objects but 0 (no object:
 /// the menu's backdrop). A builder may put another stage's sky in a slot of its own, past the
@@ -120,6 +122,51 @@ pub struct EntryInput {
 
 /// The longest target key.
 pub const MAX_TARGET_BYTES: usize = rc2k_program::limits::MAX_EDITOR_TARGET_BYTES;
+
+/// The jobs a program's `rc2k_init` registers, one `u32` record of `OUT_HANDLER` for each, by
+/// its kind's code. No bytes at all are a block with no records. Refused, with words that
+/// follow "registered handlers": an answer that is not a block, a record that is not one
+/// number, a code no kind has, or a kind twice.
+pub fn decode_jobs(bytes: &[u8]) -> Result<Vec<Kind>, String> {
+    let block = if bytes.is_empty() {
+        Block::empty()
+    } else {
+        Block::parse(bytes).map_err(|_| "in something that is not a block".to_owned())?
+    };
+    let mut jobs = Vec::new();
+    for record in block.all(OUT_HANDLER) {
+        let mut fields = Fields::new(record);
+        let code = fields
+            .u32()
+            .filter(|_| fields.is_done())
+            .ok_or_else(|| "with a record that is not one number".to_owned())?;
+        let kind = Kind::from_code(code)
+            .ok_or_else(|| format!("including {code}, which the game has not"))?;
+        if jobs.contains(&kind) {
+            return Err(format!("twice for {}", kind.name()));
+        }
+        jobs.push(kind);
+    }
+    Ok(jobs)
+}
+
+/// Why the jobs a course builder registered are not its one job, the course builder's: words
+/// that follow "registered handlers". A course builder is called for that job only, so any other
+/// is refused rather than kept and never called.
+pub fn builder_jobs_problem(jobs: &[Kind]) -> Option<String> {
+    if let Some(other) = jobs.iter().find(|&&kind| kind != Kind::CourseBuilder) {
+        return Some(format!(
+            "including {}, which is not the job of a course builder",
+            other.name()
+        ));
+    }
+    (!jobs.contains(&Kind::CourseBuilder)).then(|| {
+        format!(
+            "without the job {} a course builder has",
+            Kind::CourseBuilder.name()
+        )
+    })
+}
 
 /// The input block of a build: the revision asked for, the stages in order, the settings.
 pub fn course_builder_input(
@@ -728,6 +775,42 @@ fn check_sheets(parts: &built::Parts) -> Result<(), Refusal> {
 mod tests {
     use super::*;
     use crate::programs::course::tests::good_course;
+
+    /// A program's `rc2k_init` answer of the jobs given.
+    fn jobs_block(codes: &[u32]) -> Vec<u8> {
+        let mut block = BlockWriter::new();
+        for code in codes {
+            block.record_u32(OUT_HANDLER, *code);
+        }
+        block.finish()
+    }
+
+    #[test]
+    fn a_course_builder_registers_its_one_job_and_nothing_else() {
+        let builder = Kind::CourseBuilder.code();
+        let interface = Kind::Interface.code();
+        let jobs = decode_jobs(&jobs_block(&[builder])).unwrap();
+        assert_eq!(jobs, [Kind::CourseBuilder]);
+        assert_eq!(builder_jobs_problem(&jobs), None);
+        // An interface program's job in a course builder is refused, before or after its own.
+        for codes in [[builder, interface], [interface, builder]] {
+            let jobs = decode_jobs(&jobs_block(&codes)).unwrap();
+            let why = builder_jobs_problem(&jobs).unwrap();
+            assert!(why.contains("interface"), "{why}");
+        }
+        // No bytes at all are an empty block: the answer then lacks the job, by name.
+        assert_eq!(decode_jobs(&[]), Ok(Vec::new()));
+        assert_eq!(decode_jobs(&jobs_block(&[])), Ok(Vec::new()));
+        let why = builder_jobs_problem(&[]).unwrap();
+        assert!(why.contains("without the job course_builder"), "{why}");
+        // What is not a list of jobs is refused as it is read.
+        assert!(decode_jobs(b"not a block").is_err());
+        assert!(decode_jobs(&jobs_block(&[builder, builder])).is_err());
+        assert!(decode_jobs(&jobs_block(&[99])).is_err());
+        let mut odd = BlockWriter::new();
+        odd.record(OUT_HANDLER, &[1, 0]).unwrap();
+        assert!(decode_jobs(&odd.finish()).is_err());
+    }
 
     const CONTEXT: ResultContext<'static> = ResultContext {
         course: CourseContext::GAME,
