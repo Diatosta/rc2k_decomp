@@ -81,6 +81,12 @@ fn main() {
     for line in report.lines().take(40) {
         println!("{line}");
     }
+    // The course's bytes in one number: two builds that print the same made the same course.
+    let course = block.required(tag::OUT_COURSE).unwrap();
+    let hash = course.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    });
+    println!("course: {} bytes, hash {hash:016x}", course.len());
     println!("{} entries skipped:", parts.skipped.len());
     for s in &parts.skipped {
         println!("  entry {}: {}", s.entry, s.reason);

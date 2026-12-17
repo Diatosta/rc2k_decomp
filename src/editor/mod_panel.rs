@@ -630,7 +630,6 @@ fn entry_act(editor: &mut Editor, act: Act) {
             if ids.is_empty() {
                 return;
             }
-            let count = ids.len();
             carry_out(
                 editor,
                 vec![Op::Group {
@@ -638,20 +637,10 @@ fn entry_act(editor: &mut Editor, act: Act) {
                     ops: ids.iter().map(|&id| Op::Remove { id }).collect(),
                 }],
             );
-            // The document without them says the step was taken.
-            let gone = editor
-                .modes
-                .open
-                .as_ref()
-                .is_some_and(|open| ids.iter().all(|&id| open.document.entry(id).is_none()));
-            if gone {
-                if let Some(open) = editor.modes.open.as_mut() {
-                    open.chosen.retain(|c| !ids.contains(c));
-                }
-                editor.message = format!(
-                    "{count} entr{} that did not apply removed (Ctrl+Z takes it back)",
-                    if count == 1 { "y" } else { "ies" }
-                );
+            // A refused step leaves them in the document, and chosen.
+            if let Some(open) = editor.modes.open.as_mut() {
+                let document = &open.document;
+                open.chosen.retain(|&c| document.entry(c).is_some());
             }
         }
         Act::Set { id, tag, value } => {
