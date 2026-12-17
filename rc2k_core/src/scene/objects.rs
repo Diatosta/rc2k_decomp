@@ -58,6 +58,13 @@ pub fn measure(points: &mut [[u32; 3]]) -> Option<Measures> {
     })
 }
 
+/// The objects' slots in all.
+pub const SLOTS: u32 = 0x100;
+
+/// The first object slot of the models mods' programs show on the rally modes menu's ring: after the
+/// slots of the cars with a model of their own (0xF4 to 0xF9).
+pub const FIRST_MODEL_SLOT: u32 = 0xFA;
+
 /// The textures a list holds at most.
 pub const MOST_TEXTURES: usize = 0x100;
 /// The slots with a record of textures (0x40 bytes each).

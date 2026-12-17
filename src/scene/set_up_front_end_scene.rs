@@ -57,6 +57,9 @@ const NEEDS: [(usize, usize, Levels, u32); 6] = [
     (1, 0x87, video_levels, 0x63),
 ];
 
+/// The tag of the cars' pictures' textures (`NEEDS`), which the models' pictures have too.
+const CAR_PICTURES_TAG: u32 = 0x51;
+
 /// The pictures of kinds 0x258 on.
 pub(crate) const MENU_PICTURES: [u32; 26] = [
     0x7D1, 0x7D2, 0x7D3, 0x7D5, 0x7D7, 0x7D8, 0x7D9, 0x7DA, 0x7DB, 0x7DC, 0x7DE, 0x7DF, 0x7E1,
@@ -103,6 +106,15 @@ pub fn set_up_front_end_scene_in(o: crate::owners::Owners<'static>) -> Result<()
             tables.texture_tags[texture] = tag;
         }
     }
+    // The pictures of the models mods' programs show on the rally modes menu's ring have their
+    // textures too: the programs are asked for their entries after this, so they are kept for.
+    {
+        let mut tables = scene.texture_levels_mut();
+        for kind in rc2k_core::scene::ring_models::RESERVED_KINDS {
+            tables.system_levels[kind as usize] = 0;
+            tables.texture_tags[kind as usize] = CAR_PICTURES_TAG;
+        }
+    }
     crate::scene::set_up_textures::set_up_textures(shared, scene, o.gfx, &o.gfx.draw_calls)?;
     crate::logfile::load_times::phase("front end scene: object memory, lights");
     set_up_object_memory(race, scene)?;
@@ -144,6 +156,7 @@ pub fn set_up_front_end_scene_in(o: crate::owners::Owners<'static>) -> Result<()
     }
     crate::logfile::load_times::phase("front end scene: objects");
     crate::scene::load_front_end_objects_logged::load_front_end_objects_logged(race, scene)?;
+    crate::menu::ring_models::set_up_done(scene, race);
     crate::logfile::load_times::phase("front end scene: texture places");
     reset_texture_places(scene);
 

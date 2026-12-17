@@ -11,11 +11,10 @@ description = "{{description}}"
 file = "programs/{{program}}.wasm"
 api = {{api}}
 kind = "interface"
-# What the program is told of each car while it draws: here its speed, revs and gear.
-hud_inputs = ["speed"]
 
 # A piece of HUD the program draws. The player can switch it off on the mod's page.
-# The program registers a handler for the piece by this id.
+# The program registers a handler for the piece by this id, and says there what the piece
+# is told of the race (its speed, here).
 [[hud_pieces]]
 id = "speed_line"
 name = "Speed line"

@@ -238,7 +238,7 @@ fn hud_call() -> EventCall<'static> {
         context: ReplyContext {
             draw: DrawContext {
                 fonts: 1,
-                inputs: rc2k_program::hud::INPUT_ALL,
+                inputs: rc2k_program::hud::HudInputs::ALL,
             },
         },
         menu_state: None,
@@ -1053,7 +1053,7 @@ fn write_stub_hud_mod() {
     std::fs::write(
         folder.join("mod.toml"),
         "id = \"stubhud\"\nname = \"Stub HUD\"\nversion = \"1.0.0\"\nauthor = \"test\"\n\
-         [[programs]]\nfile = \"programs/ui.wasm\"\napi = 1\nkind = \"interface\"\nhud_inputs = [\"speed\"]\n\
+         [[programs]]\nfile = \"programs/ui.wasm\"\napi = 1\nkind = \"interface\"\n\
          [[hud_pieces]]\nid = \"corners\"\nname = \"Corners\"\nper_player = true\n\
          [[hud_pieces]]\nid = \"bar\"\nname = \"Bar\"\n",
     )
@@ -1068,7 +1068,7 @@ fn menu_call(event: Event, param: Param, input: &[u8]) -> EventCall<'_> {
         context: ReplyContext {
             draw: DrawContext {
                 fonts: 1,
-                inputs: rc2k_program::hud::INPUT_ALL,
+                inputs: rc2k_program::hud::HudInputs::ALL,
             },
         },
         menu_state: None,
@@ -1746,11 +1746,7 @@ mod editor_overlay {
         let init = {
             let mut block = BlockWriter::new();
             InitOut {
-                registrations: vec![Registration {
-                    event: Event::RaceStarted,
-                    handler: 3,
-                    param: Param::None,
-                }],
+                registrations: vec![Registration::new(Event::RaceStarted, 3, Param::None)],
                 modes: Vec::new(),
             }
             .write(&mut block)

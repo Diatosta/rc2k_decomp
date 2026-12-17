@@ -126,7 +126,7 @@
 //! | [`page`] | pages and their widgets |
 //! | [`action`] | the verbs: what a program asks the game to do, a race's description |
 //! | [`picker`] | the car choice screen |
-//! | [`hud`], [`draw`] | a HUD frame's input and the drawing commands |
+//! | [`hud`], [`draw`], [`picture`] | a HUD piece's input, the drawing commands, and the pictures a drawing uses or a program makes |
 //! | [`results`], [`service`] | how a race ended, and the service between a rally's stages |
 //! | [`query`] | the topics a program may ask the game about, and their records |
 //! | [`debug`] | a mod's section of the debug window |
@@ -168,7 +168,6 @@ pub mod course;
 #[allow(missing_docs, reason = "its items are not documented one by one yet")]
 pub mod debug;
 pub mod docs;
-#[allow(missing_docs, reason = "its items are not documented one by one yet")]
 pub mod draw;
 #[allow(missing_docs, reason = "its items are not documented one by one yet")]
 pub mod editor;
@@ -180,7 +179,6 @@ pub mod guest;
 pub mod handlers;
 #[doc(hidden)]
 pub mod hex;
-#[allow(missing_docs, reason = "its items are not documented one by one yet")]
 pub mod hud;
 pub mod kind;
 #[allow(missing_docs, reason = "its items are not documented one by one yet")]
@@ -193,6 +191,7 @@ pub mod page;
 pub mod pairing;
 #[allow(missing_docs, reason = "its items are not documented one by one yet")]
 pub mod picker;
+pub mod picture;
 #[allow(missing_docs, reason = "its items are not documented one by one yet")]
 pub mod query;
 pub mod registration;

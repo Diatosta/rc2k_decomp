@@ -1,138 +1,351 @@
-//! The draw list a HUD handler returns: commands in HUD units, placed against an anchor of the
-//! view, so the game does the wide-screen and split-screen arithmetic and the program never learns
-//! the real resolution. One command is one record; the order of the records is the order of
-//! drawing.
+//! The drawing a HUD piece's handler answers with: a list of [`DrawCmd`]s.
+//!
+//! A HUD piece ([`Event::HudFrame`](crate::event::Event::HudFrame)) does not draw on the
+//! screen. Its handler returns a `Vec<DrawCmd>`, and the game checks the list and draws it:
+//! shapes, texts and pictures, in the order of the list (a later command is drawn over an
+//! earlier one). A text in one of the game's own fonts ([`Font::Game`]) is the exception: those
+//! are drawn last, over everything else of the piece.
+//!
+//! # Units and anchors
+//!
+//! Every coordinate and size is in the view's **units**: the view is 600 units high and as
+//! wide as its shape makes it (800 at 4:3; see [`HudView`](crate::hud::HudView)). x grows to
+//! the right and y grows downwards.
+//!
+//! Coordinates are measured from an **anchor**: a corner, the middle of an edge or the centre
+//! of the view. A list starts at the top left corner; [`DrawCmd::Anchor`] changes the anchor
+//! for the commands after it. With the anchor at the right edge x is still positive to the
+//! right, so a piece kept to the right edge draws at negative x: `x: -150.0` is 150 units left
+//! of the right edge at every screen shape. The game also applies the player's own scale and
+//! shift for the piece (the mod's HUD page) round the anchor.
+//!
+//! Angles are in radians, 0 along +x (to the right) and growing clockwise on the screen (a
+//! quarter turn, about 1.571, points down).
+//!
+//! # A small drawing
+//!
+//! ```
+//! use rc2k_program::draw::{Anchor, DrawCmd, Font, HAnchor, Point, RectF, TextAlign, VAnchor};
+//!
+//! let drawing = vec![
+//!     // Measure what follows from the bottom right corner of the view.
+//!     DrawCmd::Anchor(Anchor {
+//!         h: HAnchor::Right,
+//!         v: VAnchor::Bottom,
+//!     }),
+//!     // A dark box 120 by 40 units, 10 units in from the corner.
+//!     DrawCmd::Rect {
+//!         rect: RectF { x: -130.0, y: -50.0, w: 120.0, h: 40.0 },
+//!         color: [0, 0, 0, 160],
+//!     },
+//!     // White words in it, in the game's font 1, the line 20 units high.
+//!     DrawCmd::Text {
+//!         font: Font::Game(1),
+//!         text: "Hello".into(),
+//!         at: Point { x: -70.0, y: -40.0 },
+//!         size: 20.0,
+//!         align: TextAlign::Centre,
+//!         color: [255, 255, 255, 255],
+//!     },
+//! ];
+//! assert_eq!(drawing.len(), 3);
+//! ```
+//!
+//! # What the game refuses
+//!
+//! The game checks the whole list before it draws anything, and one wrong command refuses the
+//! list (the piece is not drawn in that frame; see
+//! [`Event::HudFrame`](crate::event::Event::HudFrame) for what a refused frame costs). Refused:
+//! more than [`MAX_DRAW_COMMANDS`](crate::limits::MAX_DRAW_COMMANDS) commands or
+//! [`MAX_HUD_OUTPUT_BYTES`](crate::limits::MAX_HUD_OUTPUT_BYTES) bytes; a drawing that costs
+//! more than [`MAX_VERTICES_PER_VIEW`](crate::limits::MAX_VERTICES_PER_VIEW) vertices (each
+//! command says what it costs); a number that is not finite or is past
+//! [`MAX_COORDINATE`] either way; a negative size; and what
+//! each command says of itself.
 
 use crate::block::{BlockError, BlockWriter, Fields};
+use crate::hud::HudInputs;
 use crate::limits::{ARC_STEPS_PER_TURN, MAX_COORDINATE};
+use crate::picture::PictureRef;
 use crate::tags::interface as tag;
 use crate::wire::Out;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-/// Where the origin of the coordinates is, across.
+/// Where the origin of the coordinates is, across the view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum HAnchor {
+    /// The view's left edge.
     Left = 0,
+    /// The middle of the view's width.
     Centre = 1,
+    /// The view's right edge.
     Right = 2,
 }
 
-/// Where the origin is, down.
+/// Where the origin of the coordinates is, down the view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum VAnchor {
+    /// The view's top edge.
     Top = 0,
+    /// The middle of the view's height.
     Middle = 1,
+    /// The view's bottom edge.
     Bottom = 2,
 }
 
-/// The origin: a point of the view (or of the player's part of it).
+/// The point of the view the coordinates are measured from ([`DrawCmd::Anchor`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Anchor {
+    /// Where the origin is across the view.
     pub h: HAnchor,
+    /// Where the origin is down the view.
     pub v: VAnchor,
 }
 
-/// How what follows is blended: a closed list, so nothing can hide the game's own warnings.
+/// How a shape or picture is mixed with what is under it ([`DrawCmd::Blend`]).
+///
+/// The list is closed, so that no drawing can hide the game's own warnings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Blend {
+    /// By the colour's alpha: 255 covers, 0 leaves what is under. What a list starts with.
     Alpha = 0,
+    /// Added to what is under, by the colour's alpha: light on the picture (a glow).
     Add = 1,
 }
 
-/// Where a text's x is.
+/// Which point of a line of text its `at` is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum TextAlign {
+    /// `at` is the top left corner of the line: the text runs to the right of it.
     Left = 0,
+    /// `at` is the middle of the line's top edge.
     Centre = 1,
+    /// `at` is the top right corner: the text ends there.
     Right = 2,
 }
 
+/// A point, in units from the anchor: `x` to the right, `y` downwards.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Point {
+    /// Units to the right of the anchor (negative: to the left).
     pub x: f32,
+    /// Units below the anchor (negative: above).
     pub y: f32,
 }
 
-/// A rectangle: its corner and size.
+/// A rectangle: its top left corner and its size, in units (or, for a picture's `part`, in the
+/// picture's pixels).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RectF {
+    /// The left edge.
     pub x: f32,
+    /// The top edge.
     pub y: f32,
+    /// The width, 0 or more.
     pub w: f32,
+    /// The height, 0 or more.
     pub h: f32,
 }
 
-/// Red, green, blue, alpha.
+/// A colour: red, green, blue and alpha, each 0 to 255. Alpha 255 is solid and 0 is clear.
 pub type Rgba = [u8; 4];
 
-/// How long a draw list is good for.
+/// The font of a [`DrawCmd::Text`].
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub enum Font {
+    /// One of the game's own fonts, by number: 0 is the font of the race's messages in its own
+    /// colours, 1 the same letters in a brighter palette. The game has
+    /// [`GAME_FONTS`](crate::limits::GAME_FONTS) of them; another number refuses the drawing.
+    /// They hold ASCII and the Latin-1 letters and draw every letter as its capital; a text
+    /// with another character is refused. The command's `color` tints the letters.
+    /// Texts in these fonts are drawn after the rest of the piece, over it.
+    Game(u8),
+    /// A font file of the mod's own: a TrueType or OpenType file (`.ttf`, `.otf`) in the
+    /// mod's `programs/` folder, by its path in the mod (`programs/digits.ttf`). The game reads
+    /// and checks the file the first time a drawing names it (at most
+    /// [`MAX_FONT_FILE_BYTES`](crate::limits::MAX_FONT_FILE_BYTES) bytes, and
+    /// [`MAX_FONT_FILES`](crate::limits::MAX_FONT_FILES) font files to a mod) and draws the
+    /// text with it, in the list's order like a shape. A character the font has no shape for
+    /// is drawn as the font's own "missing" box. A file that is not there or is not a font the
+    /// game can read refuses the drawing, with the reason in the game's log.
+    File(String),
+}
+
+/// How long a drawing stays good: when the game asks the handler again
+/// ([`DrawCmd::Meta`]).
+///
+/// Until then the game draws the same list each frame without calling the program, which is
+/// what keeps a HUD piece cheap. A change of the view (its size, the player's options for the
+/// piece) always asks again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Valid {
-    /// Called again at every frame.
+    /// For this frame only: the handler is called again for the next. What a list without a
+    /// [`DrawCmd::Meta`] has.
     Every,
-    /// Until the options, the view's size or the mod set change.
+    /// Until the view, the player's options or the mods in force change.
     Static,
-    /// Until a snapshot field in the mask (`hud::INPUT_*`) changes.
-    UntilChange(u32),
-    /// For this many frames.
+    /// Until one of these inputs changes for any car (the [`hud`](crate::hud) module's table
+    /// says when each does). Only inputs the piece asked for may be named: another never
+    /// changes for the piece, so the drawing is refused. An empty set is refused too.
+    UntilChange(HudInputs),
+    /// For this many frames, 1 to [`MAX_VALID_FRAMES`](crate::limits::MAX_VALID_FRAMES).
     Frames(u32),
 }
 
-/// A command.
+/// One command of a drawing. The [module](self) says how a list of them is drawn.
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum DrawCmd {
-    /// What the coordinates that follow are measured from.
+    /// The coordinates of the commands after this one are measured from this point of the
+    /// view. Costs no vertices.
     Anchor(Anchor),
+    /// The shapes and pictures after this one are mixed with what is under them this way.
+    /// Costs no vertices.
     Blend(Blend),
+    /// A filled rectangle. Costs 4 vertices.
     Rect {
+        /// The rectangle, in units.
         rect: RectF,
+        /// Its colour.
         color: Rgba,
     },
+    /// A straight line. Costs 4 vertices.
     Line {
+        /// One end, in units.
         from: Point,
+        /// The other end.
         to: Point,
+        /// How thick the line is, in units.
         width: f32,
+        /// Its colour.
         color: Rgba,
     },
-    /// A convex polygon.
+    /// A filled convex polygon. Costs a vertex for each point. Refused: fewer than
+    /// [`MIN_POLY_POINTS`](crate::limits::MIN_POLY_POINTS) or more than
+    /// [`MAX_POLY_POINTS`](crate::limits::MAX_POLY_POINTS) points, a polygon that is not convex
+    /// (a dent, a crossing, a point twice).
     Poly {
+        /// The corners in order, either way round, in units.
         points: Vec<Point>,
+        /// Its colour.
         color: Rgba,
     },
-    /// A ring segment (a gauge): the centre, the inner and outer radius, the angles in radians.
+    /// A part of a ring (a gauge's arc): everything between the two radii from angle `a0` to
+    /// `a1`. Costs 2 vertices for each step of the arc and 2 more
+    /// ([`ARC_STEPS_PER_TURN`] steps to a full turn).
+    /// Refused: `r0` larger than `r1`.
     Arc {
+        /// The ring's centre, in units.
         centre: Point,
+        /// The inner radius, in units (0 for a pie slice).
         r0: f32,
+        /// The outer radius.
         r1: f32,
+        /// The angle the arc begins at, in radians (0 to the right, growing clockwise).
         a0: f32,
+        /// The angle it ends at.
         a1: f32,
+        /// Its colour.
         color: Rgba,
     },
-    /// A line of text in one of the game's fonts: `at` is the point of the line's top the text
-    /// is aligned to, `size` the height of the line in units.
+    /// A line of text. Costs 4 vertices for each character. Refused: more than
+    /// [`MAX_DRAW_TEXT_CHARS`](crate::limits::MAX_DRAW_TEXT_CHARS) characters, a size outside
+    /// [`MIN_TEXT_SIZE`](crate::limits::MIN_TEXT_SIZE) to
+    /// [`MAX_TEXT_SIZE`](crate::limits::MAX_TEXT_SIZE), control characters, and what [`Font`]
+    /// says of each kind of font.
     Text {
-        font: u8,
+        /// The font: one of the game's, or a font file of the mod.
+        font: Font,
+        /// The words: one line. A text that starts with `text:` is a key of the mod's
+        /// language files and is shown in the player's language.
         text: String,
+        /// The point of the line's top edge the text is aligned to (`align`), in units.
         at: Point,
+        /// The height of the line, in units.
         size: f32,
+        /// Whether `at` is the left end, the middle or the right end of the line.
         align: TextAlign,
+        /// The colour of the letters.
         color: Rgba,
     },
-    /// Everything up to the matching `EndClip` is cut to the rectangle.
+    /// A picture: a PNG of the mod, one of the game's own HUD pictures or a picture the
+    /// program made ([`PictureRef`]), or a part of it, stretched over a rectangle and turned.
+    /// Costs 4 vertices.
+    ///
+    /// A needle on a dial is a picture of a needle pointing one way, turned about the dial's
+    /// centre:
+    ///
+    /// ```
+    /// use rc2k_program::draw::{DrawCmd, Point, RectF};
+    /// use rc2k_program::picture::PictureRef;
+    ///
+    /// // The dial's centre, in units from the anchor.
+    /// let centre = Point { x: 100.0, y: 500.0 };
+    /// let needle = DrawCmd::Picture {
+    ///     picture: PictureRef::File("programs/needle.png".into()),
+    ///     // The needle as it lies before it is turned: 60 units long and 8 thick, from the
+    ///     // centre to the right.
+    ///     rect: RectF { x: 100.0, y: 496.0, w: 60.0, h: 8.0 },
+    ///     // The whole picture.
+    ///     part: None,
+    ///     // Turned half a turn about the centre: it now points left.
+    ///     turn: core::f32::consts::PI,
+    ///     pivot: centre,
+    ///     // Its own colours.
+    ///     color: [255, 255, 255, 255],
+    /// };
+    /// # let _ = needle;
+    /// ```
+    ///
+    /// Refused: a file that is not a `.png` path of the mod's `programs/` folder, is not
+    /// there or does not read as a picture; a [`GamePicture`](crate::picture::GamePicture)
+    /// whose number the game has no picture for; a made picture the program does not hold; a
+    /// `part` that is not inside the picture; more picture files than
+    /// [`MAX_PICTURE_FILES`](crate::limits::MAX_PICTURE_FILES).
+    Picture {
+        /// Which picture.
+        picture: PictureRef,
+        /// Where the picture goes before it is turned, in units: it is stretched to fill the
+        /// rectangle.
+        rect: RectF,
+        /// The part of the picture to show, in the picture's own pixels from its top left
+        /// corner; `None` for the whole picture. For a sheet of several small pictures in one
+        /// file.
+        part: Option<RectF>,
+        /// How far the picture is turned about `pivot`, in radians, clockwise on the screen;
+        /// 0 for a picture that is not turned.
+        turn: f32,
+        /// The point the picture is turned about, in units from the anchor (not from the
+        /// picture's corner). It may lie outside `rect`. Not used when `turn` is 0.
+        pivot: Point,
+        /// The colour the picture's pixels are multiplied by: `[255, 255, 255, 255]` draws it
+        /// as it is, a lower alpha makes it see-through, a colour tints it (a white picture
+        /// takes the colour whole).
+        color: Rgba,
+    },
+    /// The commands up to the matching [`DrawCmd::EndClip`] are cut to this rectangle (in
+    /// units): what falls outside is not drawn. Clips nest, at most
+    /// [`MAX_CLIP_DEPTH`](crate::limits::MAX_CLIP_DEPTH) deep. Costs no vertices.
     Clip(RectF),
+    /// Ends the last [`DrawCmd::Clip`] still open. Refused without one; a list that ends inside
+    /// a clip is refused too.
     EndClip,
-    /// What the engine needs to know about the list; at most one.
+    /// How long the drawing stays good and how often the piece wants to be asked; at most one
+    /// in a list, anywhere in it. Costs no vertices.
     Meta {
+        /// When the game asks the handler again.
         valid: Valid,
-        /// The program asks to be called every this many frames.
+        /// Ask at most every this many frames, 1 to
+        /// [`MAX_RATE_DIVISOR`](crate::limits::MAX_RATE_DIVISOR): 2 draws the piece anew every
+        /// second frame at most. 1 for no such limit.
         rate_divisor: u8,
     },
 }
@@ -176,8 +389,12 @@ const VALID_STATIC: u8 = 1;
 const VALID_UNTIL_CHANGE: u8 = 2;
 const VALID_FRAMES: u8 = 3;
 
+const FONT_GAME: u8 = 0;
+const FONT_FILE: u8 = 1;
+
 impl DrawCmd {
     /// The record tag the command is output under.
+    #[doc(hidden)]
     pub fn tag(&self) -> u16 {
         match self {
             DrawCmd::Anchor(_) => tag::OUT_DRAW_ANCHOR,
@@ -187,6 +404,7 @@ impl DrawCmd {
             DrawCmd::Poly { .. } => tag::OUT_DRAW_POLY,
             DrawCmd::Arc { .. } => tag::OUT_DRAW_ARC,
             DrawCmd::Text { .. } => tag::OUT_DRAW_TEXT,
+            DrawCmd::Picture { .. } => tag::OUT_DRAW_PICTURE,
             DrawCmd::Clip(_) => tag::OUT_DRAW_CLIP,
             DrawCmd::EndClip => tag::OUT_DRAW_END_CLIP,
             DrawCmd::Meta { .. } => tag::OUT_DRAW_META,
@@ -244,9 +462,36 @@ impl DrawCmd {
                 align,
                 color,
             } => {
-                out.u8(*font).text(text);
+                match font {
+                    Font::Game(number) => out.u8(FONT_GAME).u8(*number),
+                    Font::File(file) => out.u8(FONT_FILE).text(file),
+                };
+                out.text(text);
                 write_point(out, at);
                 out.f32(*size).u8(*align as u8);
+                write_color(out, color);
+            }
+            DrawCmd::Picture {
+                picture,
+                rect,
+                part,
+                turn,
+                pivot,
+                color,
+            } => {
+                picture.write(out);
+                write_rect(out, rect);
+                match part {
+                    None => {
+                        out.bool(false);
+                    }
+                    Some(part) => {
+                        out.bool(true);
+                        write_rect(out, part);
+                    }
+                }
+                out.f32(*turn);
+                write_point(out, pivot);
                 write_color(out, color);
             }
             DrawCmd::Clip(rect) => write_rect(out, rect),
@@ -258,7 +503,7 @@ impl DrawCmd {
                 match valid {
                     Valid::Every => out.u8(VALID_EVERY).u32(0),
                     Valid::Static => out.u8(VALID_STATIC).u32(0),
-                    Valid::UntilChange(mask) => out.u8(VALID_UNTIL_CHANGE).u32(*mask),
+                    Valid::UntilChange(inputs) => out.u8(VALID_UNTIL_CHANGE).u32(inputs.bits()),
                     Valid::Frames(n) => out.u8(VALID_FRAMES).u32(*n),
                 };
                 out.u8(*rate_divisor);
@@ -320,7 +565,11 @@ impl DrawCmd {
                 color: read_color(f)?,
             },
             tag::OUT_DRAW_TEXT => DrawCmd::Text {
-                font: f.u8()?,
+                font: match f.u8()? {
+                    FONT_GAME => Font::Game(f.u8()?),
+                    FONT_FILE => Font::File(String::from(f.text()?)),
+                    _ => return None,
+                },
                 text: String::from(f.text()?),
                 at: read_point(f)?,
                 size: f.f32()?,
@@ -332,6 +581,14 @@ impl DrawCmd {
                 },
                 color: read_color(f)?,
             },
+            tag::OUT_DRAW_PICTURE => DrawCmd::Picture {
+                picture: PictureRef::read(f)?,
+                rect: read_rect(f)?,
+                part: if f.bool()? { Some(read_rect(f)?) } else { None },
+                turn: f.f32()?,
+                pivot: read_point(f)?,
+                color: read_color(f)?,
+            },
             tag::OUT_DRAW_CLIP => DrawCmd::Clip(read_rect(f)?),
             tag::OUT_DRAW_END_CLIP => DrawCmd::EndClip,
             tag::OUT_DRAW_META => {
@@ -340,7 +597,7 @@ impl DrawCmd {
                 let valid = match (kind, n) {
                     (VALID_EVERY, 0) => Valid::Every,
                     (VALID_STATIC, 0) => Valid::Static,
-                    (VALID_UNTIL_CHANGE, mask) => Valid::UntilChange(mask),
+                    (VALID_UNTIL_CHANGE, bits) => Valid::UntilChange(HudInputs::from_bits(bits)?),
                     (VALID_FRAMES, n) => Valid::Frames(n),
                     _ => return None,
                 };
@@ -355,6 +612,7 @@ impl DrawCmd {
 }
 
 /// Writes a draw list's records into a block.
+#[doc(hidden)]
 pub fn write_draw_list(commands: &[DrawCmd], block: &mut BlockWriter) -> Result<(), BlockError> {
     let mut out = Out::new(1);
     for command in commands {
@@ -365,7 +623,7 @@ pub fn write_draw_list(commands: &[DrawCmd], block: &mut BlockWriter) -> Result<
     Ok(())
 }
 
-/// The vertices a ring segment costs: two a step, one step more than the steps it is cut into. The
+/// The vertices a [`DrawCmd::Arc`] costs: two a step, one step more than the steps it is cut into. The
 /// steps follow from the angle: `ARC_STEPS_PER_TURN` to a turn, at least one. `None` for an angle
 /// that is not a finite number.
 pub fn arc_vertices(a0: f32, a1: f32) -> Option<u32> {
@@ -385,6 +643,7 @@ pub fn arc_vertices(a0: f32, a1: f32) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hud::HudInput;
     use crate::wire::Rec;
     use alloc::vec;
 
@@ -428,17 +687,41 @@ mod tests {
                 color: [0, 255, 0, 255],
             },
             DrawCmd::Text {
-                font: 1,
+                font: Font::Game(1),
                 text: "Damage".into(),
                 at: p(4.0, 5.0),
                 size: 14.0,
                 align: TextAlign::Centre,
                 color: [7; 4],
             },
+            DrawCmd::Text {
+                font: Font::File("programs/digits.ttf".into()),
+                text: "8000".into(),
+                at: p(4.0, 5.0),
+                size: 14.0,
+                align: TextAlign::Right,
+                color: [7; 4],
+            },
+            DrawCmd::Picture {
+                picture: PictureRef::File("programs/dial.png".into()),
+                rect: rect(),
+                part: Some(rect()),
+                turn: 1.5,
+                pivot: p(2.0, 3.0),
+                color: [255, 255, 255, 128],
+            },
+            DrawCmd::Picture {
+                picture: PictureRef::Game(crate::picture::GamePicture::Gear(-1)),
+                rect: rect(),
+                part: None,
+                turn: 0.0,
+                pivot: p(0.0, 0.0),
+                color: [255; 4],
+            },
             DrawCmd::Clip(rect()),
             DrawCmd::EndClip,
             DrawCmd::Meta {
-                valid: Valid::UntilChange(0b101),
+                valid: Valid::UntilChange(HudInputs::of(&[HudInput::Damage, HudInput::Times])),
                 rate_divisor: 2,
             },
         ]
@@ -459,6 +742,7 @@ mod tests {
             assert!(rec.ends(1));
             tags.push(command.tag());
         }
+        tags.dedup();
         let mut listed = tag::DRAW_TAGS.to_vec();
         tags.sort();
         listed.sort();
@@ -470,7 +754,7 @@ mod tests {
         for valid in [
             Valid::Every,
             Valid::Static,
-            Valid::UntilChange(7),
+            Valid::UntilChange(HudInputs::of(&[HudInput::Speed])),
             Valid::Frames(30),
         ] {
             let command = DrawCmd::Meta {

@@ -84,6 +84,9 @@ pub enum Visibility {
 /// - the car of [`MenuObject::Car`] is not one of the cars in force;
 /// - the file of [`MenuObject::Picture`] is not a `.png` file of the mod's `programs/` folder,
 ///   is not there, cannot be read as a picture, or is more than 2048 pixels a side;
+/// - the id of [`MenuObject::Model`] is not the id of a model a mod in force adds, the model lists
+///   more than [`MODEL_PICTURES`] pictures, a face of it names a picture of the game's, or it has
+///   no extent to show; or the models of the entries need more object memory than the menu has left;
 /// - the entry is for a menu that has no ring ([`Place::ModsPages`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
@@ -99,7 +102,34 @@ pub enum MenuObject {
     /// (`programs/cup.png`). It stands on the ring as a flat picture facing the player and does
     /// not turn.
     Picture(String),
+    /// A 3D model a mod adds, standing and turning on the ring as the game's own objects do, by
+    /// its id: `modid/name` (the mod's id, a slash, and the `name` of its `[[model]]` in the
+    /// mod's `assets.toml`), or just `name` for a model of the program's own mod. The mod
+    /// holds the model's object file (`.ro3`, by default `models/<name>.ro3`) and the pictures
+    /// its faces use (`[[picture]]` in the same `assets.toml`); the game reads them as it reads a
+    /// model that is placed in a stage, so a file that is not a model is found when the mod is
+    /// installed.
+    ///
+    /// The model turns about its own origin (0, 0, 0), so it should be centred there; the game
+    /// scales it, whatever its own size, so that its farthest point from the origin is 95 pixels
+    /// (of the game's 800 by 600 screen) from the middle when the entry is in front: it fills a
+    /// circle as wide as the square a [`MenuObject::Picture`] is fitted into.
+    ///
+    /// The game keeps room for [`MODEL_ROOM`] different models on the menu, as many as the menu has
+    /// entries of the programs. Two entries that name the same model share it. A model lists at
+    /// most [`MODEL_PICTURES`] pictures (`pictures` of its `[[model]]`), and a face of it may be a
+    /// plain colour or name one of those pictures by its place in the list (the way a car's model
+    /// does); a face that names a picture of the game's is refused, as the menu has no room to
+    /// hold one.
+    Model(String),
 }
+
+/// How many different [`MenuObject::Model`] models the rally modes menu holds at once: one for each
+/// entry the programs may have there.
+pub const MODEL_ROOM: usize = 3;
+
+/// The most pictures a [`MenuObject::Model`] may list: as many as a car's model has.
+pub const MODEL_PICTURES: usize = 8;
 
 /// How many objects the game's own menus have for [`MenuObject::Game`].
 pub const MENU_OBJECTS: u8 = 40;
@@ -108,6 +138,7 @@ const OBJECT_NONE: u8 = 0;
 const OBJECT_GAME: u8 = 1;
 const OBJECT_CAR: u8 = 2;
 const OBJECT_PICTURE: u8 = 3;
+const OBJECT_MODEL: u8 = 4;
 
 impl MenuObject {
     fn write(object: &Option<MenuObject>, out: &mut Out) {
@@ -116,6 +147,7 @@ impl MenuObject {
             Some(MenuObject::Game(number)) => out.u8(OBJECT_GAME).u8(*number),
             Some(MenuObject::Car(car)) => out.u8(OBJECT_CAR).u8(*car),
             Some(MenuObject::Picture(file)) => out.u8(OBJECT_PICTURE).text(file),
+            Some(MenuObject::Model(id)) => out.u8(OBJECT_MODEL).text(id),
         };
     }
 
@@ -125,6 +157,7 @@ impl MenuObject {
             OBJECT_GAME => Some(MenuObject::Game(f.u8()?)),
             OBJECT_CAR => Some(MenuObject::Car(f.u8()?)),
             OBJECT_PICTURE => Some(MenuObject::Picture(String::from(f.text()?))),
+            OBJECT_MODEL => Some(MenuObject::Model(String::from(f.text()?))),
             _ => return None,
         })
     }
@@ -453,6 +486,8 @@ mod tests {
             Some(MenuObject::Game(18)),
             Some(MenuObject::Car(3)),
             Some(MenuObject::Picture("programs/cup.png".into())),
+            Some(MenuObject::Model("post".into())),
+            Some(MenuObject::Model("assets/post".into())),
         ] {
             let mut entry = Entry::new("cup", "The cup");
             entry.object = object;

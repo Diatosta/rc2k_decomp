@@ -12,10 +12,12 @@
 //! The API is the crate `rc2k_program`; `cargo doc --open` in this folder shows its pages.
 #![deny(unsafe_code)]
 
-use rc2k_program::draw::{Anchor, DrawCmd, HAnchor, Point, Rgba, TextAlign, VAnchor, Valid};
+use rc2k_program::draw::{
+    Anchor, DrawCmd, Font, HAnchor, Point, Rgba, TextAlign, VAnchor, Valid,
+};
 use rc2k_program::guest::{self, Failure, Level};
 use rc2k_program::handlers::Handlers;
-use rc2k_program::hud::{HudFrameIn, INPUT_SPEED};
+use rc2k_program::hud::{HudFrameIn, HudInput, HudInputs};
 use rc2k_program::registration::InitIn;
 
 /// The piece of HUD this program draws: the `id` under `[[hud_pieces]]` in `mod.toml`.
@@ -28,8 +30,9 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
     guest::log(Level::Info, "the speed line is ready");
 
     let mut handlers = Handlers::new();
-    // "While a race is on the screen, call `draw_speed_line` to draw the piece speed_line."
-    handlers.hud_frame(SPEED_LINE_PIECE, draw_speed_line);
+    // "While a race is on the screen, call `draw_speed_line` to draw the piece speed_line, and
+    // tell it the speed of each car." A piece is told only the inputs it lists here.
+    handlers.hud_frame(SPEED_LINE_PIECE, &[HudInput::Speed], draw_speed_line);
     Ok(handlers)
 }
 
@@ -43,7 +46,7 @@ fn draw_speed_line(frame: HudFrameIn) -> Result<Vec<DrawCmd>, Failure> {
     let mut drawing = vec![
         // The drawing stays good until a car's speed changes: the game asks again only then.
         DrawCmd::Meta {
-            valid: Valid::UntilChange(INPUT_SPEED),
+            valid: Valid::UntilChange(HudInputs::of(&[HudInput::Speed])),
             rate_divisor: 1,
         },
         // What follows is measured from the middle of the view's top edge. A view is 600 units
@@ -55,12 +58,11 @@ fn draw_speed_line(frame: HudFrameIn) -> Result<Vec<DrawCmd>, Failure> {
     ];
 
     // The car the view follows (in a replay or a split screen it is not always car 0).
-    let viewed_car = frame.cars.iter().find(|car| car.slot == frame.viewed);
-    if let Some(car) = viewed_car {
+    if let Some(car) = frame.viewed_car() {
         // The game's HUD fonts have capital letters, digits and punctuation.
         let speed = car.speed.max(0.0) as u32;
         drawing.push(DrawCmd::Text {
-            font: 1,
+            font: Font::Game(1),
             text: format!("SPEED {speed}"),
             at: Point { x: 0.0, y: 90.0 },
             size: 24.0,

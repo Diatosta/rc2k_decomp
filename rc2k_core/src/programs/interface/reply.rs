@@ -175,7 +175,7 @@ mod tests {
         ReplyContext {
             draw: DrawContext {
                 fonts: 1,
-                inputs: rc2k_program::hud::INPUT_ALL,
+                inputs: rc2k_program::hud::HudInputs::ALL,
             },
         }
     }

@@ -31,8 +31,14 @@ pub struct HudWords {
 
 impl HudWords {
     /// The words `text` stands for, or `None` when it is no key (it is used as it is). Refused:
-    /// a key no language of the mod has, or words the fonts cannot draw.
-    pub fn words(&mut self, text: &str, resolve: Resolve<'_>) -> Result<Option<&str>, Refusal> {
+    /// a key no language of the mod has, or words the fonts cannot draw (`game_font`: the game's
+    /// own fonts, which have the Latin-1 letters alone; a font file of the mod takes any).
+    pub fn words(
+        &mut self,
+        text: &str,
+        game_font: bool,
+        resolve: Resolve<'_>,
+    ) -> Result<Option<&str>, Refusal> {
         if !text.starts_with(KEY_PREFIX) {
             return Ok(None);
         }
@@ -41,15 +47,16 @@ impl HudWords {
                 .map_err(|why| Refusal::new(format!("has a text that cannot be shown: {why}")))?;
             check_text("drawn text", &words, MAX_DRAW_TEXT_CHARS, false, false)
                 .map_err(|why| Refusal::new(format!("has the text `{text}`, whose words {why}")))?;
-            if let Some(c) = first_unsupported(&words) {
-                return Err(Refusal::new(format!(
-                    "has the text `{text}`, whose words have the character U+{:04X}, which the game's fonts have not",
-                    u32::from(c)
-                )));
-            }
             self.kept.insert(text.to_owned(), words);
         }
-        Ok(self.kept.get(text).map(String::as_str))
+        let words = self.kept.get(text).map(String::as_str);
+        if game_font && let Some(c) = words.and_then(first_unsupported) {
+            return Err(Refusal::new(format!(
+                "has the text `{text}`, whose words have the character U+{:04X}, which the game's fonts have not",
+                u32::from(c)
+            )));
+        }
+        Ok(words)
     }
 
     /// Puts the words in the texts of `list`; the list's cost in vertices follows the words.
@@ -59,10 +66,11 @@ impl HudWords {
         resolve: Resolve<'_>,
     ) -> Result<(), Refusal> {
         for command in &mut list.commands {
-            let DrawCmd::Text { text, .. } = command else {
+            let DrawCmd::Text { text, font, .. } = command else {
                 continue;
             };
-            if let Some(words) = self.words(text, resolve)? {
+            let game_font = matches!(font, rc2k_program::draw::Font::Game(_));
+            if let Some(words) = self.words(text, game_font, resolve)? {
                 let cost = |t: &str| 4 * u32::try_from(t.chars().count()).unwrap_or(0);
                 list.vertices = list
                     .vertices
@@ -85,7 +93,7 @@ mod tests {
 
     fn text(t: &str) -> DrawCmd {
         DrawCmd::Text {
-            font: 1,
+            font: rc2k_program::draw::Font::Game(1),
             text: t.into(),
             at: Point { x: 0.0, y: 0.0 },
             size: 20.0,
@@ -111,7 +119,7 @@ mod tests {
             &block.finish(),
             &DrawContext {
                 fonts: 2,
-                inputs: rc2k_program::hud::INPUT_ALL,
+                inputs: rc2k_program::hud::HudInputs::ALL,
             },
         )
         .unwrap()
@@ -142,9 +150,18 @@ mod tests {
         let mut l = list(&[text("text:l")]);
         assert!(words.resolve_list(&mut l, &polish).is_err());
         let accents = |_: &str| Ok("C\u{e2}mbio".to_owned());
-        let mut l = list(&[text("text:l")]);
+        let mut l = list(&[text("text:c")]);
         words.resolve_list(&mut l, &accents).unwrap();
         assert_eq!(texts_of(&l), ["C\u{e2}mbio"]);
+        // A font file of the mod's takes the letter the game's fonts lack.
+        let mut l = list(&[text("text:l")]);
+        for command in &mut l.commands {
+            if let DrawCmd::Text { font, .. } = command {
+                *font = rc2k_program::draw::Font::File("programs/a.ttf".into());
+            }
+        }
+        words.resolve_list(&mut l, &polish).unwrap();
+        assert_eq!(texts_of(&l), ["\u{142}"]);
     }
 
     #[test]

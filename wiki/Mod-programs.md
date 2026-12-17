@@ -8,7 +8,7 @@ run a first one **outside the game's repository**. The other pages of the sectio
 
 | Page | Holds |
 | --- | --- |
-| [The API](Program-API) | the ten functions, the exports, the blocks, every limit |
+| [The API](Program-API) | the fourteen functions, the exports, the blocks, every limit |
 | [Course builders](Program-course-builders) | a rally whose course a program builds from stages' files; the kept build; replays |
 | [Interface programs](Program-interface) | HUD pieces, menu entries, the debug window's section |
 | [Editor modes](Program-editor-modes) | a mode of the stage editor with its own document |
@@ -38,7 +38,7 @@ A program is code from a stranger as far as the game is concerned. Nothing it re
 
 | Rule | What it means |
 | --- | --- |
-| No operating system | The game gives a module ten functions (`read`, `size`, `log`, `progress`, `fail`, `query`, `store_get`, `store_put`, `store_delete` and `set_handlers`) and nothing else: no WASI, no files of the system, no sockets, no clock, no random numbers, no threads. A module that imports anything else is refused when it is loaded, naming the import. |
+| No operating system | The game gives a module fourteen functions (`read`, `size`, `log`, `progress`, `fail`, `query`, `store_get`, `store_put`, `store_delete`, `set_handlers`, and for pictures `picture_read`, `text_pixels`, `picture_put` and `picture_drop`) and nothing else: no WASI, no files of the system, no sockets, no clock, no random numbers, no threads. A module that imports anything else is refused when it is loaded, naming the import. |
 | A fixed feature set | Core WebAssembly with sign extension, saturating float-to-integer, multi-value, bulk memory and reference types. SIMD, threads, memory64, tail calls, a second memory and a start function are refused. |
 | Memory | One memory. A module may declare up to 1 GB and use up to 768 MB as a course builder, 64 MB as an interface program; `memory.grow` past that answers -1. |
 | Time | Every call has a count of instructions (the same on every machine) and a time by the clock; whichever ends first stops the call. |
@@ -117,7 +117,7 @@ Every line is needed:
 #![deny(unsafe_code)]
 
 use rc2k_program::draw::{
-    Anchor, DrawCmd, HAnchor, Point, RectF, TextAlign, VAnchor, Valid,
+    Anchor, DrawCmd, Font, HAnchor, Point, RectF, TextAlign, VAnchor, Valid,
 };
 use rc2k_program::guest::{self, Failure, Level};
 use rc2k_program::handlers::Handlers;
@@ -132,7 +132,8 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
     guest::log(Level::Info, "hello from the program");
     let mut handlers = Handlers::new();
     // "While a race is on the screen, call `draw_hello` to draw the piece named `hello`."
-    handlers.hud_frame(HELLO_PIECE, draw_hello);
+    // The piece draws from the view alone, so it asks for no part of the race.
+    handlers.hud_frame(HELLO_PIECE, &[], draw_hello);
     Ok(handlers)
 }
 
@@ -160,7 +161,7 @@ fn draw_hello(_frame: HudFrameIn) -> Result<Vec<DrawCmd>, Failure> {
             color: [0, 0, 0, 140],
         },
         DrawCmd::Text {
-            font: 1,
+            font: Font::Game(1),
             text: "HELLO, RALLY".into(),
             at: Point { x: 0.0, y: 45.0 },
             size: 20.0,
@@ -177,7 +178,7 @@ rc2k_program::interface_program!(init);
 The shape is every interface program's: `init` says which function handles which event, each handler is one function
 that is given the event's record and answers the event's answer, and the macro makes the exports. The crate numbers the
 handlers and reads and writes the game's blocks, so the program never sees them. The registration and the function are
-connected by name: the piece `hello` of `mod.toml` and `hud_frame(HELLO_PIECE, ...)`. A handler may also change the list
+connected by name: the piece `hello` of `mod.toml` and `hud_frame(HELLO_PIECE, ...)`. The empty list `&[]` says the piece is told nothing of the race; a piece that draws the speed or the engine names those parts instead ([Interface programs](Program-interface#what-a-frame-is-told)). A handler may also change the list
 while the program runs ([Interface programs](Program-interface#changing-the-handlers-while-the-program-runs)). The
 instance lives for the session, so a `static` keeps what the program wants to remember between calls.
 
@@ -284,6 +285,7 @@ game.
 | `tools/programs/race_probe` | a program that starts a race and shows how it ended |
 | `tools/programs/widgets_gallery` | pages: every widget once |
 | `tools/programs/damage_hud` | a HUD piece that reads the cars' damage and is called only when it changes |
+| `tools/programs/dash_hud` | pieces that replace the game's rev counter, gear and map: pictures, a picture the program paints, a font of the mod |
 | `tools/programs/markers` | an editor mode with a document |
 | `tools/programs/rebuild_test` | an editor mode on a course a program builds |
 | `tools/programs/connected_builder`, `connected_editor` | the connected rally |

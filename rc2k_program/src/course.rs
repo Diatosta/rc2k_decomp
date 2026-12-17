@@ -1,4 +1,4 @@
-//! What a call is told of the race's course when the piece asked for it (`hud::INPUT_COURSE`; the
+//! What a call is told of the race's course when the piece asked for it (`hud::HudInput::Course`; the
 //! debug section always): the course's timed places in order with how far along the course each
 //! lies, and for each car how far along it is and what it made of each place it crossed.
 //!

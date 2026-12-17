@@ -7,15 +7,65 @@ use crate::physics::car_store::Car;
 use crate::physics::reset_car_grades::gauge_bits;
 use crate::race::owner::Race;
 use rc2k_core::race::snapshot::{
-    BLOCK_SPLITS, CarSnapshot, RaceSnapshot, RawCar, ViewSnapshot, Weather,
+    BLOCK_SPLITS, CarSnapshot, RaceSnapshot, RawCar, RawEngine, ViewSnapshot, Weather,
 };
-use rc2k_program::limits::{DAMAGE_GAUGES, MAX_HUD_CARS};
+use rc2k_core::words::optional_from_word;
+use rc2k_program::limits::{DAMAGE_GAUGES, MAX_HUD_CARS, MAX_PACE_NOTES};
+
+/// The game's strings, for the words of a car's message.
+type Strings = crate::strings::append_string_by_id::StringOwners<'static>;
 
 /// The run kind of the arcade mode, whose place is the car's own count of cars passed.
 const ARCADE_RUN_KIND: u32 = 2;
 
+/// The engine of `car` as its block and its kind's record have it; `shown` is the engine speed the
+/// HUD shows.
+fn raw_engine(race: &Race, car: &Car, shown: f32) -> RawEngine {
+    let record = rc2k_core::physics::car_specs::record_of(car.car_kind) as usize;
+    let spec = &race.physics.car_specs().cars[record];
+    RawEngine {
+        shown,
+        idle: race.shared.physics_tables().idle_engine_speed,
+        top: car.engine_speed_limit,
+        shift_up_share: spec.shift_points[0],
+        gears: rc2k_core::physics::car_specs::gear_count(spec.gear_count),
+        kind: car.car_kind,
+    }
+}
+
+/// The start lights `car` shows: the count lit while the countdown runs, none before it, after
+/// the start and after a false start (`race::frame_draw::panel::countdown_lights`).
+fn start_lights(car: &Car) -> Option<u32> {
+    if car.false_start_count != 0 {
+        return None;
+    }
+    let since = car
+        .run_ticks
+        .wrapping_sub(crate::race::overlay_store::COUNTDOWN_START);
+    rc2k_core::race::start::lights(since).and_then(|lights| lights.lit)
+}
+
+/// The words of the message the game shows `car`'s driver now (the view's notice strip), in the
+/// game's language; none while it shows none.
+fn message(car: &Car, strings: Option<Strings>) -> Option<String> {
+    let strings = strings?;
+    if car.view_covered || !car.notice_shown || car.notice_last == 0 {
+        return None;
+    }
+    let mut text = Vec::new();
+    crate::strings::append_string_by_id::push_string(strings, &mut text, car.notice_last).ok()?;
+    // The game's strings are Latin-1 bytes.
+    let words: String = text
+        .iter()
+        .take_while(|&&b| b != 0)
+        .map(|&b| char::from(b))
+        .filter(|c| !c.is_control())
+        .collect();
+    (!words.trim().is_empty()).then(|| words.trim().to_owned())
+}
+
 /// The figures of block `block`'s car, as the HUD reads them.
-fn raw_car(race: &Race, block: usize) -> Result<RawCar, BadInput> {
+fn raw_car(race: &Race, block: usize, strings: Option<Strings>) -> Result<RawCar, BadInput> {
     let blocks = race.car_blocks();
     let car: &Car = blocks
         .cars
@@ -33,12 +83,21 @@ fn raw_car(race: &Race, block: usize) -> Result<RawCar, BadInput> {
     };
     let words = gauge_bits(car);
     let gauge_bits: [u32; DAMAGE_GAUGES] = std::array::from_fn(|k| words[k]);
+    let shown = part.shown_engine_speed;
+    // The rivals of the progress bar's caps: the one ahead with minus the car's second gap, the
+    // one behind with its third (`race::frame_draw::panel::panel_half`), in thousandths.
+    let rival = |number: u32, gap: u32| optional_from_word(number).map(|n| (n, gap as i32));
+    let marks =
+        rc2k_core::race::frame::view_marks(car.car_event_position, car.car_event_count, |k| {
+            car.car_event_codes.get(k as usize).copied().unwrap_or(0)
+        })
+        .marks;
     Ok(RawCar {
         slot: block as u8,
         place,
         checkpoint: car.checkpoint,
         speed_digits: car.engine_sound_speed_int,
-        dial: rc2k_core::race::panel::shown_whole(part.shown_engine_speed) as u32,
+        dial: rc2k_core::race::panel::shown_whole(shown) as u32,
         gear: car.gear,
         steering: car.steering as i32,
         throttle: car.throttle,
@@ -47,6 +106,12 @@ fn raw_car(race: &Race, block: usize) -> Result<RawCar, BadInput> {
         splits_passed: car.splits_passed,
         split_times: std::array::from_fn::<u32, BLOCK_SPLITS, _>(|k| car.split_times[k]),
         gauges: gauge_bits,
+        engine: raw_engine(race, car, shown),
+        ahead: rival(car.split_gaps[3], car.split_gaps[1].wrapping_neg()),
+        behind: rival(car.split_gaps[4], car.split_gaps[2]),
+        marks: std::array::from_fn::<u32, MAX_PACE_NOTES, _>(|k| marks[k]),
+        start_lights: start_lights(car),
+        message: message(car, strings),
     })
 }
 
@@ -69,33 +134,38 @@ fn blocks_in_race(race: &Race) -> Result<Vec<usize>, BadInput> {
     Ok(blocks)
 }
 
-/// The race as player `player`'s view has it. Refused: a view that shows no car of the race, or
+/// The race as player `player`'s view has it; `strings` are the game's texts, for the words of
+/// the cars' messages (without them a car has no message). Refused: a view that shows no car of the race, or
 /// figures a block never holds.
 pub(crate) fn take(
     race: &Race,
     effects: &crate::effects::owner::Effects,
     player: usize,
+    strings: Option<Strings>,
 ) -> Result<RaceSnapshot, BadInput> {
     let viewed = race.shared.view().view_number(player)?;
     let cars = blocks_in_race(race)?
         .into_iter()
         .map(|block| {
-            let raw = raw_car(race, block)?;
+            let raw = raw_car(race, block, strings)?;
             CarSnapshot::from_raw(&raw)
                 .map_err(|_| BadInput("a car's figures the snapshot cannot hold"))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let camera = race
-        .car_blocks()
-        .cars
-        .get(viewed)
-        .ok_or(BadInput("a view's car block past the blocks"))?
-        .camera_view;
+    let (camera, options) = {
+        let blocks = race.car_blocks();
+        let car = blocks
+            .cars
+            .get(viewed)
+            .ok_or(BadInput("a view's car block past the blocks"))?;
+        (car.camera_view, car.option_bits)
+    };
     let view = ViewSnapshot {
         player: player as u8,
         car: viewed as u8,
         camera: u8::try_from(camera).unwrap_or(u8::MAX),
         weather: weather(effects)?,
+        metric: rc2k_core::hud::pieces::has(options, rc2k_core::hud::pieces::METRIC_UNITS),
     };
     RaceSnapshot::new(view, cars).map_err(|_| BadInput("a view that shows no car of the race"))
 }
@@ -135,7 +205,7 @@ pub(crate) fn check_against_panel(race: &Race) {
         let Ok(block) = race.shared.view().view_number(view) else {
             continue;
         };
-        let car = raw_car(race, block).map(|raw| CarSnapshot::from_raw(&raw));
+        let car = raw_car(race, block, None).map(|raw| CarSnapshot::from_raw(&raw));
         let car = match car {
             Ok(Ok(car)) => car,
             Ok(Err(e)) => {

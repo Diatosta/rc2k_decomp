@@ -121,9 +121,61 @@ pub fn pixel_width(bytes: u32) -> u32 {
     if bytes == 2 { 2 } else { 4 }
 }
 
+/// A place on the map as map pixels: the whole part and the fraction of its 16.16 number (signed).
+pub fn pixels(place: u32) -> f32 {
+    (f64::from(place as i32) / 65536.0) as f32
+}
+
+/// How many map pixels a metre of ground is: a ground distance of 65536 to the metre is 0x60 /
+/// 1000 of it on the map (`on_map`).
+pub const PIXELS_PER_METRE: f32 = 0x60 as f32 / 1000.0;
+
+/// Which of `count` things in a row are kept when at most `most` may be: all of them, or `most`
+/// spread evenly from the first to the last, both kept. In rising order.
+pub fn thinned(count: usize, most: usize) -> Vec<usize> {
+    if count <= most {
+        return (0..count).collect();
+    }
+    match most {
+        0 => Vec::new(),
+        1 => vec![0],
+        _ => (0..most)
+            .map(|k| (k as u64 * (count as u64 - 1) / (most as u64 - 1)) as usize)
+            .collect(),
+    }
+}
+
+/// A heading word of a car (a whole turn is 2^32) as radians, 0 to a whole turn.
+pub fn heading_radians(word: u32) -> f32 {
+    (f64::from(word) / 4_294_967_296.0 * std::f64::consts::TAU) as f32
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_row_is_thinned_evenly_and_keeps_its_ends() {
+        assert_eq!(thinned(3, 8), [0, 1, 2]);
+        assert_eq!(thinned(0, 8), Vec::<usize>::new());
+        assert_eq!(thinned(9, 5), [0, 2, 4, 6, 8]);
+        assert_eq!(thinned(10, 4), [0, 3, 6, 9]);
+        assert_eq!(thinned(10, 1), [0]);
+        assert!(thinned(10, 0).is_empty());
+        let many = thinned(100_000, 512);
+        assert_eq!((many.len(), many[0], many[511]), (512, 0, 99_999));
+        assert!(many.windows(2).all(|pair| pair[0] < pair[1]));
+    }
+
+    #[test]
+    fn map_places_and_headings_are_plain_numbers() {
+        assert_eq!(pixels(0x0003_8000), 3.5);
+        assert_eq!(pixels(0xFFFF_0000), -1.0);
+        assert_eq!(PIXELS_PER_METRE, 0.096);
+        assert_eq!(heading_radians(0), 0.0);
+        assert!((heading_radians(0x4000_0000) - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
+        assert!(heading_radians(u32::MAX) < std::f32::consts::TAU + 1e-6);
+    }
 
     #[test]
     fn a_picture_is_drawn_again_when_it_holds_another_corner() {

@@ -7,13 +7,14 @@ use super::{open_block, read_record};
 use crate::math::portable;
 use crate::programs::Refusal;
 use crate::programs::hud::text::first_unsupported;
-use rc2k_program::draw::{DrawCmd, Point, RectF, Valid, arc_vertices};
-use rc2k_program::hud::INPUT_ALL;
+use rc2k_program::draw::{DrawCmd, Font, Point, RectF, Valid, arc_vertices};
+use rc2k_program::hud::HudInputs;
 use rc2k_program::limits::{
     MAX_CLIP_DEPTH, MAX_COORDINATE, MAX_DRAW_COMMANDS, MAX_DRAW_TEXT_CHARS, MAX_HUD_OUTPUT_BYTES,
     MAX_POLY_POINTS, MAX_RATE_DIVISOR, MAX_TEXT_SIZE, MAX_VALID_FRAMES, MAX_VERTICES_PER_VIEW,
     MIN_POLY_POINTS, MIN_TEXT_SIZE,
 };
+use rc2k_program::picture::PictureRef;
 use rc2k_program::tags::interface as tag;
 
 /// What the game knows when it checks a draw list.
@@ -21,10 +22,10 @@ use rc2k_program::tags::interface as tag;
 pub struct DrawContext {
     /// How many fonts the game has for it (a font number is below this).
     pub fonts: u8,
-    /// The inputs the drawing is told of (`rc2k_program::hud::INPUT_*`): the ones the piece's
-    /// manifest asked for. A drawing may wait for a change of these and of no other, since an
-    /// input it is not told of never changes for it.
-    pub inputs: u32,
+    /// The inputs the drawing is told of: the ones the piece's handler asked for. A drawing may
+    /// wait for a change of these and of no other, since an input it is not told of never changes
+    /// for it.
+    pub inputs: HudInputs,
 }
 
 /// A checked draw list.
@@ -104,7 +105,10 @@ fn is_convex(points: &[Point]) -> bool {
 
 /// Checks a program's draw list. Refused: more bytes, commands or vertices than the limits, a
 /// number that is not finite or is out of range, a negative size, a polygon that is not convex, a
-/// picture or font that is not there, odd text, clips that do not nest, two `Meta`.
+/// font that is not there, a picture or font file that is not a file of the mod's own folder, a
+/// game picture there is not, odd text, clips that do not nest, two `Meta`. Whether a file is
+/// there and reads, and whether a made picture is held, is for the game to say when it takes the
+/// list (`programs::pictures`).
 pub fn decode_draw_list(bytes: &[u8], context: &DrawContext) -> Result<DrawList, Refusal> {
     let block = open_block(bytes, MAX_HUD_OUTPUT_BYTES, tag::DRAW_TAGS)?;
     if block.len() > MAX_DRAW_COMMANDS {
@@ -150,17 +154,22 @@ pub fn decode_draw_list(bytes: &[u8], context: &DrawContext) -> Result<DrawList,
     Ok(list)
 }
 
-fn check_meta(valid: &Valid, rate_divisor: u8, inputs: u32) -> Result<(), Refusal> {
+fn check_meta(valid: &Valid, rate_divisor: u8, inputs: HudInputs) -> Result<(), Refusal> {
     match valid {
-        Valid::UntilChange(mask) if *mask != 0 && mask & !INPUT_ALL == 0 && mask & !inputs != 0 => {
-            return Err(Refusal::new(format!(
-                "is valid until a change of {:#x}, an input its piece did not ask for (it would never be drawn again)",
-                mask & !inputs
-            )));
+        Valid::UntilChange(waited) if waited.is_empty() => {
+            return Err(Refusal::new(
+                "is valid until a change of no input (it would never be drawn again)",
+            ));
         }
-        Valid::UntilChange(mask) if *mask == 0 || mask & !INPUT_ALL != 0 => {
+        Valid::UntilChange(waited) if !waited.without(inputs).is_empty() => {
+            let missing: Vec<&str> = waited
+                .without(inputs)
+                .iter()
+                .map(rc2k_program::hud::HudInput::name)
+                .collect();
             return Err(Refusal::new(format!(
-                "is valid until a change of {mask:#x}, which is no part of the snapshot"
+                "is valid until a change of {}, which its piece did not ask for (it would never be drawn again)",
+                missing.join(", ")
             )));
         }
         Valid::Frames(n) if *n == 0 || *n > MAX_VALID_FRAMES => {
@@ -176,6 +185,30 @@ fn check_meta(valid: &Valid, rate_divisor: u8, inputs: u32) -> Result<(), Refusa
         )));
     }
     Ok(())
+}
+
+/// The endings of a picture file and of a font file a drawing may name.
+pub const PICTURE_ENDINGS: &[&str] = &[".png"];
+pub const FONT_ENDINGS: &[&str] = &[".ttf", ".otf"];
+
+/// Whether `file` is a file of the mod's own folder (`programs/`) under a path the overlay
+/// takes, with one of `endings`.
+pub fn is_own_file(file: &str, endings: &[&str]) -> bool {
+    file.starts_with(crate::programs::reads::OWN_FOLDER)
+        && endings.iter().any(|ending| file.ends_with(ending))
+        && crate::mods::overlay::checked_key(file).is_ok_and(|key| key == file)
+}
+
+/// Checks the path of a file of the mod's own a drawing names. `what` says what it is.
+fn check_own_file(what: &str, file: &str, endings: &[&str]) -> Result<(), Refusal> {
+    if is_own_file(file, endings) {
+        return Ok(());
+    }
+    Err(Refusal::new(format!(
+        "draws {what} \"{}\", which is not a {} file of its programs/ folder (a path of lower-case letters, digits and _ - . with / between folders)",
+        crate::mods::clip(file),
+        endings.join(" or ")
+    )))
 }
 
 /// Checks one command and returns what it costs in vertices.
@@ -240,18 +273,23 @@ fn check_command(
             size: height,
             ..
         } => {
-            if *font >= context.fonts {
-                return Err(Refusal::new(format!(
-                    "draws in font {font}, of the {} there are",
-                    context.fonts
-                )));
-            }
             check_text("drawn text", text, MAX_DRAW_TEXT_CHARS, false, false)?;
-            if let Some(c) = first_unsupported(text) {
-                return Err(Refusal::new(format!(
-                    "draws the character U+{:04X}, which the game's fonts have not (ASCII and Latin-1 letters, digits, punctuation and spaces, each accented letter as one character)",
-                    u32::from(c)
-                )));
+            match font {
+                Font::Game(number) => {
+                    if *number >= context.fonts {
+                        return Err(Refusal::new(format!(
+                            "draws in font {number}, of the {} there are",
+                            context.fonts
+                        )));
+                    }
+                    if let Some(c) = first_unsupported(text) {
+                        return Err(Refusal::new(format!(
+                            "draws the character U+{:04X}, which the game's fonts have not (ASCII and Latin-1 letters, digits, punctuation and spaces, each accented letter as one character)",
+                            u32::from(c)
+                        )));
+                    }
+                }
+                Font::File(file) => check_own_file("a font", file, FONT_ENDINGS)?,
             }
             point(at)?;
             if !(MIN_TEXT_SIZE..=MAX_TEXT_SIZE).contains(height) {
@@ -260,6 +298,31 @@ fn check_command(
                 )));
             }
             4 * text.chars().count() as u32
+        }
+        DrawCmd::Picture {
+            picture,
+            rect: r,
+            part,
+            turn,
+            pivot,
+            ..
+        } => {
+            match picture {
+                PictureRef::File(file) => check_own_file("a picture", file, PICTURE_ENDINGS)?,
+                PictureRef::Game(game) if !game.is_valid() => {
+                    return Err(Refusal::new(format!(
+                        "draws the game's picture {game:?}, which the game has none of"
+                    )));
+                }
+                PictureRef::Game(_) | PictureRef::Made(_) => {}
+            }
+            rect(r)?;
+            if let Some(part) = part {
+                rect(part)?;
+            }
+            coordinate("turn", *turn)?;
+            point(pivot)?;
+            4
         }
         DrawCmd::Clip(r) => {
             rect(r)?;
@@ -285,10 +348,12 @@ mod tests {
     use super::*;
     use rc2k_program::block::BlockWriter;
     use rc2k_program::draw::{Anchor, Blend, HAnchor, TextAlign, VAnchor, write_draw_list};
+    use rc2k_program::hud::HudInput;
+    use rc2k_program::picture::{GamePicture, PictureId};
 
     const CONTEXT: DrawContext = DrawContext {
         fonts: 3,
-        inputs: rc2k_program::hud::INPUT_ALL,
+        inputs: HudInputs::ALL,
     };
 
     fn bytes(commands: &[DrawCmd]) -> Vec<u8> {
@@ -342,7 +407,7 @@ mod tests {
             poly(vec![p(0.0, 0.0), p(4.0, 0.0), p(4.0, 4.0), p(0.0, 4.0)]),
             DrawCmd::EndClip,
             DrawCmd::Text {
-                font: 2,
+                font: Font::Game(2),
                 text: "Hi!".into(),
                 at: p(1.0, 1.0),
                 size: 20.0,
@@ -350,14 +415,17 @@ mod tests {
                 color: [9; 4],
             },
             DrawCmd::Meta {
-                valid: Valid::UntilChange(1),
+                valid: Valid::UntilChange(HudInputs::of(&[HudInput::Damage])),
                 rate_divisor: 2,
             },
         ];
         let list = decode_draw_list(&bytes(&commands), &CONTEXT).unwrap();
         assert_eq!(list.commands, commands);
         assert_eq!(list.vertices, 4 + 4 + 12);
-        assert_eq!(list.valid, Valid::UntilChange(1));
+        assert_eq!(
+            list.valid,
+            Valid::UntilChange(HudInputs::of(&[HudInput::Damage]))
+        );
         assert_eq!(list.rate_divisor, 2);
         let empty = decode_draw_list(&bytes(&[]), &CONTEXT).unwrap();
         assert_eq!(
@@ -473,8 +541,8 @@ mod tests {
 
     #[test]
     fn fonts_and_text_must_exist_and_be_plain() {
-        let text = |font, t: &str| DrawCmd::Text {
-            font,
+        let text = |font: u8, t: &str| DrawCmd::Text {
+            font: Font::Game(font),
             text: t.into(),
             at: p(0.0, 0.0),
             size: 20.0,
@@ -493,7 +561,7 @@ mod tests {
         assert!(refused(&[text(0, "e\u{301}")]));
         assert!(!refused(&[text(0, "ENGINE 100% (ok)")]));
         let sized = |size| DrawCmd::Text {
-            font: 0,
+            font: Font::Game(0),
             text: "ok".into(),
             at: p(0.0, 0.0),
             size,
@@ -506,6 +574,101 @@ mod tests {
         assert!(refused(&[sized(f32::NAN)]));
         assert!(refused(&[text(0, "a\nb")]));
         assert!(refused(&[text(0, &"x".repeat(MAX_DRAW_TEXT_CHARS + 1))]));
+    }
+
+    #[test]
+    fn a_font_file_is_a_file_of_the_mods_own_folder_and_takes_any_character() {
+        let text = |file: &str, t: &str| DrawCmd::Text {
+            font: Font::File(file.into()),
+            text: t.into(),
+            at: p(0.0, 0.0),
+            size: 20.0,
+            align: TextAlign::Left,
+            color: [255; 4],
+        };
+        assert!(!refused(&[text("programs/digits.ttf", "8000")]));
+        assert!(!refused(&[text(
+            "programs/fonts/a-b_c.otf",
+            "\u{20ac} \u{4e2d}"
+        )]));
+        for file in [
+            "digits.ttf",
+            "programs/digits.png",
+            "programs/../digits.ttf",
+            "files/g/digits.ttf",
+            "Programs/digits.ttf",
+            "programs/Digits.ttf",
+            "",
+        ] {
+            assert!(refused(&[text(file, "ok")]), "{file}");
+        }
+        // The text's own rules hold in any font.
+        assert!(refused(&[text("programs/digits.ttf", "")]));
+        assert!(refused(&[text("programs/digits.ttf", "a\nb")]));
+    }
+
+    #[test]
+    fn a_picture_is_a_file_of_the_mod_a_game_picture_or_a_made_one() {
+        let picture = |picture: PictureRef| DrawCmd::Picture {
+            picture,
+            rect: RectF {
+                x: 0.0,
+                y: 0.0,
+                w: 64.0,
+                h: 64.0,
+            },
+            part: None,
+            turn: 0.0,
+            pivot: p(0.0, 0.0),
+            color: [255; 4],
+        };
+        let good = [
+            picture(PictureRef::File("programs/dial.png".into())),
+            picture(PictureRef::Game(GamePicture::Gear(-1))),
+            picture(PictureRef::Made(PictureId::from_number(3))),
+        ];
+        let list = decode_draw_list(&bytes(&good), &CONTEXT).unwrap();
+        assert_eq!(list.vertices, 12);
+        for file in ["dial.png", "programs/dial.jpg", "programs/../dial.png", ""] {
+            assert!(refused(&[picture(PictureRef::File(file.into()))]), "{file}");
+        }
+        for game in [
+            GamePicture::Gear(8),
+            GamePicture::Digit(10),
+            GamePicture::PaceNote(16),
+        ] {
+            assert!(refused(&[picture(PictureRef::Game(game))]), "{game:?}");
+        }
+        let odd = |change: fn(&mut DrawCmd)| {
+            let mut command = picture(PictureRef::Game(GamePicture::RevDial));
+            change(&mut command);
+            refused(&[command])
+        };
+        assert!(odd(|c| {
+            if let DrawCmd::Picture { turn, .. } = c {
+                *turn = f32::NAN;
+            }
+        }));
+        assert!(odd(|c| {
+            if let DrawCmd::Picture { rect, .. } = c {
+                rect.w = -1.0;
+            }
+        }));
+        assert!(odd(|c| {
+            if let DrawCmd::Picture { part, .. } = c {
+                *part = Some(RectF {
+                    x: 0.0,
+                    y: 0.0,
+                    w: f32::INFINITY,
+                    h: 1.0,
+                });
+            }
+        }));
+        assert!(odd(|c| {
+            if let DrawCmd::Picture { pivot, .. } = c {
+                pivot.x = 1e9;
+            }
+        }));
     }
 
     #[test]
@@ -535,7 +698,7 @@ mod tests {
         assert!(refused(&rects(MAX_VERTICES_PER_VIEW as usize / 4 + 1)));
         assert!(refused(&vec![DrawCmd::EndClip; MAX_DRAW_COMMANDS + 1]));
         let text = DrawCmd::Text {
-            font: 0,
+            font: Font::Game(0),
             text: "x".repeat(MAX_DRAW_TEXT_CHARS),
             at: p(0.0, 0.0),
             size: 20.0,
@@ -573,8 +736,8 @@ mod tests {
         assert!(refused(&[meta(Valid::Every, MAX_RATE_DIVISOR + 1)]));
         assert!(refused(&[meta(Valid::Frames(0), 1)]));
         assert!(refused(&[meta(Valid::Frames(MAX_VALID_FRAMES + 1), 1)]));
-        assert!(refused(&[meta(Valid::UntilChange(0), 1)]));
-        assert!(refused(&[meta(Valid::UntilChange(1 << 20), 1)]));
+        assert!(refused(&[meta(Valid::UntilChange(HudInputs::NONE), 1)]));
+        assert!(!refused(&[meta(Valid::UntilChange(HudInputs::ALL), 1)]));
     }
 
     #[test]
@@ -589,12 +752,13 @@ mod tests {
 
     #[test]
     fn a_drawing_may_wait_only_for_a_change_of_an_input_its_piece_asked_for() {
-        use rc2k_program::hud::{INPUT_DAMAGE, INPUT_SPEED, INPUT_TIMES};
+        use HudInput::{Damage, Speed, Times};
         let asked = DrawContext {
             fonts: 3,
-            inputs: INPUT_SPEED | INPUT_DAMAGE,
+            inputs: HudInputs::of(&[Speed, Damage]),
         };
-        let waits = |mask| {
+        let waits = |inputs: &[HudInput]| {
+            let mask = HudInputs::of(inputs);
             decode_draw_list(
                 &bytes(&[DrawCmd::Meta {
                     valid: Valid::UntilChange(mask),
@@ -603,10 +767,10 @@ mod tests {
                 &asked,
             )
         };
-        assert!(waits(INPUT_SPEED).is_ok());
-        assert!(waits(INPUT_SPEED | INPUT_DAMAGE).is_ok());
-        let why = waits(INPUT_SPEED | INPUT_TIMES).unwrap_err();
+        assert!(waits(&[Speed]).is_ok());
+        assert!(waits(&[Speed, Damage]).is_ok());
+        let why = waits(&[Speed, Times]).unwrap_err();
         assert!(why.0.contains("did not ask for"), "{why}");
-        assert!(why.0.contains("0x4"), "{why}");
+        assert!(why.0.contains("change of times,"), "{why}");
     }
 }

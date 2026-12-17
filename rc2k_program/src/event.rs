@@ -750,9 +750,9 @@ pub enum Event {
     ///
     /// - no [`DrawCmd::Meta`], or [`Valid::Every`]: asked again for the next frame;
     /// - [`Valid::Frames`]: asked again after that many frames;
-    /// - [`Valid::UntilChange`]: asked again when one of the named parts of the input changes.
-    ///   Only parts the piece asked for in the manifest (`hud_inputs`) may be named: a list
-    ///   that waits for another is refused, since that part never changes for the piece;
+    /// - [`Valid::UntilChange`]: asked again when one of the named inputs changes. Only
+    ///   inputs the piece asked for ([`Handlers::hud_frame`]) may be named: a list that waits
+    ///   for another is refused, since that input never changes for the piece;
     /// - [`Valid::Static`]: not asked again until the view changes (its size, the player's HUD
     ///   options).
     ///
@@ -761,7 +761,8 @@ pub enum Event {
     ///
     /// # Who gets it
     ///
-    /// The program that gave [`Handlers::hud_frame`] a function for the piece's `id`. One function
+    /// The program that gave [`Handlers::hud_frame`] a function for the piece's `id`, with the
+    /// list of the inputs the piece draws from ([`HudInput`]). One function
     /// for each piece. The program and the manifest must agree: a program that gives a function for a
     /// piece its manifest does not list, or leaves a piece of the manifest without a function, is
     /// stopped when it starts. A piece's id is 1 to 32 lower-case letters, digits and `_ . : / -`,
@@ -778,22 +779,28 @@ pub enum Event {
     ///   `view.delta_ms` is the time since the piece was last asked for, in milliseconds.
     /// - `viewed`: the slot of the car the view follows.
     /// - `cars`: the cars of the race, at most [`MAX_HUD_CARS`], each a [`CarState`] with its
-    ///   `slot`. The game fills in only the parts the manifest's `hud_inputs` asks for
-    ///   (`damage`, `speed`, `times`, `position`); the fields of the other parts are 0 or
-    ///   empty.
+    ///   `slot`. The game fills in only the inputs the piece asked for; the fields of the
+    ///   others are 0, empty or `None`. The [`hud`](crate::hud) module has the table of the
+    ///   inputs: which fields each fills in, and when they change.
     /// - `course`: the timed places of the course and where the cars are along it, filled in
-    ///   only when `hud_inputs` has `course`.
+    ///   only with [`HudInput::Course`].
+    /// - `map`: the route and the cars on the map, only with [`HudInput::Map`].
     /// - `screen`, `bar`: where the whole screen and the game's progress bar are, in the view's
     ///   units.
     ///
     /// # What it must return
     ///
-    /// A list of drawing commands: a `Vec<`[`DrawCmd`]`>`. The game draws the commands in order, the
-    /// texts last, over the game's own HUD. An empty list draws nothing.
+    /// A list of drawing commands: a `Vec<`[`DrawCmd`]`>`: shapes, texts and pictures
+    /// ([`draw`](crate::draw) says how a list is drawn, [`picture`](crate::picture) what
+    /// pictures there are). The game draws the commands in order over its own HUD, the texts
+    /// in the game's own fonts last. An empty list draws nothing.
+    ///
+    /// A piece whose manifest entry says `replaces` is drawn in place of one of the game's own
+    /// pieces ([`GamePiece`](crate::hud::GamePiece) lists them, with their places and sizes).
     ///
     /// The list is at most [`MAX_DRAW_COMMANDS`] commands and [`MAX_HUD_OUTPUT_BYTES`] bytes,
     /// and costs at most [`MAX_VERTICES_PER_VIEW`] vertices (a rectangle or a line is 4, a
-    /// polygon one for each point, a text 4 for each character). A text is at most
+    /// polygon one for each point, a text 4 for each character, a picture 4). A text is at most
     /// [`MAX_DRAW_TEXT_CHARS`] characters.
     ///
     /// # What it may do
@@ -806,6 +813,11 @@ pub enum Event {
     /// milliseconds: far less than the other events, because it runs while the race is drawn.
     /// Measure texts ([`guest::text_widths`]) and do other slow work once, and keep the result.
     ///
+    /// For the frame that has more to do (painting a picture for a new car, see
+    /// [`picture`](crate::picture)), the program has a reserve of [`HUD_FUEL_RESERVE`]
+    /// instructions: a call may run past [`HUD_FUEL_PER_CALL`] by what the reserve holds, and
+    /// each shorter call puts back what it left.
+    ///
     /// A call that runs too long, a handler that returns `Err`, or a list the game refuses
     /// costs the frame: the piece is not drawn in it. The third such frame among the program's last 120 HUD calls stops the
     /// program ([When a handler fails](Event#when-a-handler-fails)). A call that ran too long
@@ -816,14 +828,13 @@ pub enum Event {
     ///
     /// # Example
     ///
-    /// The mod's manifest lists the piece and asks for the cars' speed:
+    /// The mod's manifest lists the piece:
     ///
     /// ```toml
     /// [[programs]]
     /// file = "programs/speed_hud.wasm"
     /// api = 1
     /// kind = "interface"
-    /// hud_inputs = ["speed"]
     ///
     /// [[hud_pieces]]
     /// id = "speed"
@@ -831,20 +842,22 @@ pub enum Event {
     /// per_player = true
     /// ```
     ///
-    /// The program gives a function for the piece and draws the speed at the top left:
+    /// The program gives a function for the piece, asks for the cars' speed and draws the
+    /// speed at the top left:
     ///
     /// ```
     /// # #[cfg(feature = "guest")] {
-    /// use rc2k_program::draw::{DrawCmd, Point, TextAlign, Valid};
+    /// use rc2k_program::draw::{DrawCmd, Font, Point, TextAlign, Valid};
     /// use rc2k_program::guest::Failure;
     /// use rc2k_program::handlers::Handlers;
-    /// use rc2k_program::hud::{HudFrameIn, INPUT_SPEED};
+    /// use rc2k_program::hud::{HudFrameIn, HudInput, HudInputs};
     /// use rc2k_program::registration::InitIn;
     ///
     /// fn init(_game: InitIn) -> Result<Handlers, Failure> {
     ///     let mut handlers = Handlers::new();
-    ///     // "Call `draw_speed` to draw the piece `speed` of my manifest."
-    ///     handlers.hud_frame("speed", draw_speed);
+    ///     // "Call `draw_speed` to draw the piece `speed` of my manifest, and tell it the
+    ///     // speed of each car."
+    ///     handlers.hud_frame("speed", &[HudInput::Speed], draw_speed);
     ///     Ok(handlers)
     /// }
     ///
@@ -852,7 +865,7 @@ pub enum Event {
     /// fn draw_speed(frame: HudFrameIn) -> Result<Vec<DrawCmd>, Failure> {
     ///     // The drawing stays good until a speed changes: the game does not call again before.
     ///     let mut commands = vec![DrawCmd::Meta {
-    ///         valid: Valid::UntilChange(INPUT_SPEED),
+    ///         valid: Valid::UntilChange(HudInputs::of(&[HudInput::Speed])),
     ///         rate_divisor: 1,
     ///     }];
     ///
@@ -860,7 +873,7 @@ pub enum Event {
     ///     for car in &frame.cars {
     ///         if car.slot == frame.viewed {
     ///             commands.push(DrawCmd::Text {
-    ///                 font: 1,
+    ///                 font: Font::Game(1),
     ///                 text: format!("{:.0}", car.speed),
     ///                 // 20 units from the left and from the top of the view.
     ///                 at: Point { x: 20.0, y: 20.0 },
@@ -898,6 +911,10 @@ pub enum Event {
     /// [`MAX_DRAW_TEXT_CHARS`]: crate::limits::MAX_DRAW_TEXT_CHARS
     /// [`HUD_FUEL_PER_CALL`]: crate::limits::HUD_FUEL_PER_CALL
     /// [`HUD_MILLIS_PER_CALL`]: crate::limits::HUD_MILLIS_PER_CALL
+    /// [`HUD_FUEL_RESERVE`]: crate::limits::HUD_FUEL_RESERVE
+    /// [`HudInput`]: crate::hud::HudInput
+    /// [`HudInput::Course`]: crate::hud::HudInput::Course
+    /// [`HudInput::Map`]: crate::hud::HudInput::Map
     HudFrame = 5,
     /// The game's debug window is showing a race on a course a program built, and asks the
     /// program for its mod's section of the window.

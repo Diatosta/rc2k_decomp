@@ -19,6 +19,7 @@ fingerprint ([What goes in a mod folder](Mod-folder#the-tree)). Keep one in your
 | `sample_car` | A new car that borrows a game car's model, and more power for one of the game's. | `mods/sample_car/README.md` |
 | `hires_sample` | One 2048 x 2048 picture in place of a texture. | `mods/hires_sample/README.md` |
 | `damage_hud` | A piece of HUD drawn by an interface program (WebAssembly). | `mods/damage_hud/README.md` |
+| `dash_hud` | Pieces that replace the game's rev counter, gear and map: pictures, a picture the program paints, a font of the mod. | `mods/dash_hud/README.md` |
 | `widgets_gallery` | One page with every widget a program's page can draw. | `mods/widgets_gallery/README.md` |
 | `career_test` | A small career on the programs' API: a store, pages, races with upgrades, prizes. | `mods/career_test/README.md` |
 | `connected` | A course builder that joins stages into one course, a join editor mode, a HUD piece. | `mods/connected/README.md` |
@@ -36,11 +37,12 @@ The folder `mods/` has a `README.md` of its own, `mods/README.md`, with the list
 | Add a car with a model of its own | `rc2k_test_car` |
 | Add models and pictures for stage makers | `rc2k_test_pack` |
 | Draw on the HUD | `damage_hud` |
+| Replace a piece of the game's HUD, draw pictures | `dash_hud` |
 | Make a page of your own | `widgets_gallery`, then `career_test` |
 | Build a course by program, or add an editor mode | `connected` |
 
 ## The programs' source
 
-A program mod's source is in `tools/programs/<name>/`: `damage_hud`, `widgets_gallery`, `career_test`,
+A program mod's source is in `tools/programs/<name>/`: `damage_hud`, `dash_hud`, `widgets_gallery`, `career_test`,
 `connected_builder` and `connected_editor`. Its README lists the files. `tools/programs/build_mods.sh` builds every
 mod's programs; each program also has a `build.sh`. See [Mod programs](Mod-programs).

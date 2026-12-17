@@ -36,7 +36,6 @@ tools/programs/damage_hud/
 file = "programs/damage_hud.wasm"
 api = 1
 kind = "interface"
-hud_inputs = ["damage"]
 
 [[hud_pieces]]
 id = "damage"
@@ -45,21 +44,23 @@ per_player = true
 default_on = true
 ```
 
-`hud_inputs = ["damage"]` asks the game to copy only the damage gauges into each call. `per_player = true` means
-the piece is drawn once for each view, so a split screen gets one for each player.
+`per_player = true` means the piece is drawn once for each view, so a split screen gets one for each player. The
+manifest says nothing of what the piece is told of the race: the program says it, as below.
 
 **The program** gives one function for the piece, for the event that comes every frame:
 
 ```rust
 fn init(_game: InitIn) -> Result<Handlers, Failure> {
     let mut handlers = Handlers::new();
-    // "While a race is on the screen, call `draw_damage` to draw the piece damage."
-    handlers.hud_frame(PIECE, draw_damage);
+    // "While a race is on the screen, call `draw_damage` to draw the piece damage, and tell it
+    // the damage gauges of each car."
+    handlers.hud_frame(PIECE, &[HudInput::Damage], draw_damage);
     Ok(handlers)
 }
 ```
 
-`PIECE` is `"damage"`, the same word as `id` in `mod.toml`. A piece with no handler, or a handler for a piece the
+`PIECE` is `"damage"`, the same word as `id` in `mod.toml`. `&[HudInput::Damage]` asks the game to copy only the
+damage gauges into each call. A piece with no handler, or a handler for a piece the
 manifest does not list, stops the program at its start.
 
 When the game calls the handler, the program reads the car's gauges and answers with a **draw list**: rectangles,
@@ -88,8 +89,8 @@ behind the labels as wide as they are.
    a path dependency on `rc2k_program` (`rc2k_program = { path = "../../../rc2k_program" }`; a program outside this
    repository says `rc2k_program = "0.1"`). Copy `build.sh` and change the names.
 3. In `src/lib.rs`, use the `interface_program!` macro with an `init` function, as `src/program.rs`
-   here does. In `init`, call `handlers.hud_frame("my_piece", draw_my_piece)` for your piece's id; the function is
-   given a `HudFrameIn` and returns the draw list.
+   here does. In `init`, call `handlers.hud_frame("my_piece", &[HudInput::Speed], draw_my_piece)` for your piece's id and the parts of
+   the race it draws from; the function is given a `HudFrameIn` and returns the draw list.
 4. Make `mods/my_hud/mod.toml` with a `[[programs]]` table (`kind = "interface"`) and a `[[hud_pieces]]` table.
 5. Build it: `tools/programs/my_hud/build.sh`. For this mod: `tools/programs/damage_hud/build.sh`.
    `tools/programs/build_mods.sh` builds the programs of every mod in `mods/`.
@@ -104,4 +105,5 @@ behind the labels as wide as they are.
 - [Interface programs, HUD pieces](../../wiki/Program-interface.md)
 - [Mod texts](../../wiki/Mod-texts.md)
 - [Packaging and sharing](../../wiki/Packaging-a-mod.md), [Testing a mod](../../wiki/Testing-a-mod.md)
+- [`dash_hud`](../dash_hud/README.md): pieces that replace the game's, with pictures and a font of the mod
 - The author's notes: `tools/programs/damage_hud/NOTES.md`

@@ -4,11 +4,13 @@ use crate::layout::{
     FONT, LABEL_X, LABELS, Measured, PLATE_HEIGHT, PLATE_TOP, WHEEL_FIGURE_END, WIDEST_FIGURE,
     figure_x, plate,
 };
-use rc2k_program::draw::{Anchor, DrawCmd, HAnchor, Point, RectF, Rgba, TextAlign, VAnchor, Valid};
+use rc2k_program::draw::{
+    Anchor, DrawCmd, Font, HAnchor, Point, RectF, Rgba, TextAlign, VAnchor, Valid,
+};
 use rc2k_program::guest::Failure;
 use rc2k_program::guest::text_widths;
 use rc2k_program::handlers::Handlers;
-use rc2k_program::hud::{HudFrameIn, INPUT_DAMAGE, gauge};
+use rc2k_program::hud::{HudFrameIn, HudInput, HudInputs, gauge};
 use rc2k_program::registration::InitIn;
 
 /// The piece of HUD this program draws: the `id` under `[[hud_pieces]]` in `mod.toml`.
@@ -24,7 +26,7 @@ const OUTLINE: Rgba = [20, 20, 20, 235];
 fn init(_game: InitIn) -> Result<Handlers, Failure> {
     let mut handlers = Handlers::new();
     // "While a race is on the screen, call `draw_damage` to draw the piece damage."
-    handlers.hud_frame(PIECE, draw_damage);
+    handlers.hud_frame(PIECE, &[HudInput::Damage], draw_damage);
     Ok(handlers)
 }
 
@@ -70,7 +72,7 @@ impl List {
 
     fn text(&mut self, text: String, x: f32, y: f32, align: TextAlign) {
         self.0.push(DrawCmd::Text {
-            font: 1,
+            font: Font::Game(1),
             text,
             at: Point {
                 x: CX + x,
@@ -124,7 +126,7 @@ fn demo_damage(len: usize) -> Option<Vec<u32>> {
 fn draw_damage(input: HudFrameIn) -> Result<Vec<DrawCmd>, Failure> {
     let mut list = List(vec![
         DrawCmd::Meta {
-            valid: Valid::UntilChange(INPUT_DAMAGE),
+            valid: Valid::UntilChange(HudInputs::of(&[HudInput::Damage])),
             rate_divisor: 1,
         },
         DrawCmd::Anchor(Anchor {

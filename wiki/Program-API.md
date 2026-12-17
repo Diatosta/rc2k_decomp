@@ -16,7 +16,7 @@ runs 1): the mod needs a newer game`. A mod built for a later game says so with 
 
 ## What the game gives: the imports
 
-A module imports from the module name `rc2k`: ten functions in all. Each answers a count, or a negative number from
+A module imports from the module name `rc2k`: fourteen functions in all. Each answers a count, or a negative number from
 the closed list of errors below. A module that imports anything else, or one of these with other
 parameters, is refused when it is loaded, naming the import.
 
@@ -32,6 +32,10 @@ parameters, is refused when it is loaded, naming the import.
 | `store_put(key_ptr: i32, key_len: i32, value_ptr: i32, value_len: i32) -> i32` | 0 | Sets a key of the store; the write stays only if the handler ends well. |
 | `store_delete(key_ptr: i32, key_len: i32) -> i32` | 0 | Takes a key away (one that is not there is fine). |
 | `set_handlers(block_ptr: i32, block_len: i32) -> i32` | 0 | Gives the game an interface program's new list of handlers while the program runs: the block is the registrations block `rc2k_init` answers with. The tenth function. See [changing the handlers](Program-interface#changing-the-handlers-while-the-program-runs). |
+| `picture_read(path_ptr: i32, path_len: i32, dst_ptr: i32, dst_len: i32) -> i32` | the answer's length in bytes | Decodes a PNG of the mod's `programs/` folder into `dst`: its pixels (four bytes each: red, green, blue, alpha; rows from the top) and then its width and height, two little-endian `u32`. The answer is `width * height * 4 + 8` bytes; when `dst_len` is less nothing is written and the length says how much room to give (a call with `dst_len` 0 asks the size). Interface programs only. The eleventh function. |
+| `text_pixels(font_ptr: i32, font_len: i32, text_ptr: i32, text_len: i32, height: i32, dst_ptr: i32, dst_len: i32) -> i32` | the answer's length | One line of text in a font file of the mod (`.ttf`, `.otf` in `programs/`), `height` pixels to the line, as a picture in the form of `picture_read`: white pixels whose alpha is the letters' cover. |
+| `picture_put(id: i32, width: i32, height: i32, ptr: i32, len: i32) -> i32` | the picture's id | Hands the game a picture of the program's making: `width * height * 4` bytes of pixels at `ptr`. `id` -1 makes a new picture; the id of one the program holds replaces its pixels and answers the same id. |
+| `picture_drop(id: i32) -> i32` | 0 | The game lets go of a picture the program made; its room is free at once. |
 
 In Rust (`rc2k_program::guest`):
 
@@ -45,6 +49,8 @@ In Rust (`rc2k_program::guest`):
 | `guest::query::<Record>(&args, room) -> Result<Vec<Record>, Error>` | a query: the records of the topic the record type names (`query::Answer`) |
 | `guest::editor_query(&query, room)` | a query of the stage editor; `editor::query::read_answer` reads the answer |
 | `guest::store_get(key, room) -> Result<Option<Vec<u8>>, Error>`, `guest::store_put(key, &value)`, `guest::store_delete(key)` | the store; `None` for a key that is not there |
+| `guest::read_picture(path)`, `guest::text_pixels(font, text, height)` | a PNG or a line of text as `Pixels` |
+| `guest::make_picture(&pixels)`, `guest::replace_picture(id, &pixels)`, `guest::drop_picture(id)` | pictures the program makes, drawn by `PictureRef::Made(id)` ([Pictures](Program-interface#pictures)) |
 | `guest::change_handlers(\|handlers\| ...)` | changes the program's handlers while it runs; the crate tells the game with `set_handlers` when the handler returns |
 | returning `Err(Failure("why".into()))` from `init` or a handler | `fail`, and a failure status |
 

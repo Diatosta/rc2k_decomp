@@ -84,7 +84,8 @@
 //!   HUD piece; for a race event, once with [`Param::None`] and once with [`Param::AllRaces`]);
 //! - a HUD piece whose id is not 1 to 32 lower-case letters, digits and `_ . : / -` (the
 //!   manifest's own rule for it), a piece the mod's manifest does not list, and a piece of the manifest
-//!   with no registration.
+//!   with no registration;
+//! - inputs ([`Registration::inputs`]) on an event other than [`Event::HudFrame`].
 //!
 //! The same checks are made on the list a program gives after changing its handlers at run
 //! time ([`guest::change_handlers`](crate::guest::change_handlers)). A HUD piece of the
@@ -97,6 +98,7 @@
 use crate::block::{BlockError, BlockWriter, Fields};
 use crate::editor::mode::ModeSpec;
 use crate::event::{Event, ParamKind};
+use crate::hud::HudInputs;
 use crate::menu::Place;
 use crate::tags::interface as tag;
 use crate::wire::Out;
@@ -196,15 +198,23 @@ pub struct Registration {
     /// What narrows the event to the thing the handler is for: the menu, the HUD piece. It must
     /// be of the kind the event takes ([`Event::takes`]).
     pub param: Param,
+    /// The parts of the race the handler of a HUD piece is told of
+    /// ([`HudInput`](crate::hud::HudInput)): what
+    /// [`Handlers::hud_frame`](crate::handlers::Handlers::hud_frame) was given. Empty for
+    /// every event but [`Event::HudFrame`]; a registration of another event that names inputs
+    /// is refused.
+    pub inputs: HudInputs,
 }
 
 impl Registration {
-    /// The registration of the handler number `handler` for `event`, with `param`.
+    /// The registration of the handler number `handler` for `event`, with `param`, told of no
+    /// input (set `inputs` for a HUD piece that draws from the race).
     pub fn new(event: Event, handler: u32, param: Param) -> Registration {
         Registration {
             event,
             handler,
             param,
+            inputs: HudInputs::NONE,
         }
     }
 
@@ -217,6 +227,7 @@ impl Registration {
             Param::Piece(piece) => out.u8(2).text(piece),
             Param::AllRaces => out.u8(3),
         };
+        out.u32(self.inputs.bits());
     }
 
     #[doc(hidden)]
@@ -234,6 +245,7 @@ impl Registration {
             event,
             handler,
             param,
+            inputs: HudInputs::from_bits(f.u32()?)?,
         })
     }
 }
@@ -320,7 +332,10 @@ mod tests {
     fn registrations_round_trip() {
         for registration in [
             Registration::new(Event::MenuEntries, 1, Param::Place(Place::RallyModes)),
-            Registration::new(Event::HudFrame, 2, Param::Piece("damage".into())),
+            Registration {
+                inputs: HudInputs::of(&[crate::hud::HudInput::Damage, crate::hud::HudInput::Map]),
+                ..Registration::new(Event::HudFrame, 2, Param::Piece("damage".into()))
+            },
             Registration::new(Event::MenuPick, 3, Param::None),
         ] {
             let mut out = Out::new(1);
@@ -371,12 +386,14 @@ mod tests {
         );
         // An unknown event, an unknown parameter kind, an unknown place.
         for bytes in [
-            [1u8, 0, 99, 0, 0, 0, 1, 0, 0, 0, 0],
-            [1, 0, 2, 0, 0, 0, 1, 0, 0, 0, 9],
-            [1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1],
+            [1u8, 0, 99, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0].as_slice(),
+            &[1, 0, 2, 0, 0, 0, 1, 0, 0, 0, 9, 0, 0, 0, 0],
+            &[1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1],
+            // Inputs there are not.
+            &[1, 0, 2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0x80],
         ] {
             assert_eq!(
-                Registration::read(&mut Rec::open(&bytes).unwrap().fields),
+                Registration::read(&mut Rec::open(bytes).unwrap().fields),
                 None
             );
         }

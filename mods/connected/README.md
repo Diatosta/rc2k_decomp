@@ -121,7 +121,7 @@ in the wiki. `programs/joins.toml` is the older single file of hand-fixed joins,
 format is in its comments.
 
 **The HUD piece.** `route_bar` has `replaces = "progress_bar"`, so it is drawn instead of the game's bar on the
-courses of this mod, and of mods that depend on it. `hud_inputs = ["course"]` gives it the course's timed places.
+courses of this mod, and of mods that depend on it. Its program asks for `HudInput::Course`, which gives it the course's timed places. `races = "own"` keeps it to those courses.
 
 ## What it teaches
 

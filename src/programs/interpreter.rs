@@ -463,6 +463,77 @@ fn define_imports(linker: &mut Linker<State>) -> Result<(), ProgramError> {
     linker
         .func_wrap(
             IMPORT_MODULE,
+            api::PICTURE_READ,
+            move |mut caller: Caller<'_, State>,
+                  path: u32,
+                  path_len: u32,
+                  dst: u32,
+                  dst_len: u32|
+                  -> Result<i32, Error> {
+                let answer = with_files(&mut caller, no_memory, |host, memory| {
+                    host.picture_read(memory, (path, path_len), (dst, dst_len))
+                })?;
+                unless_unreadable(&caller, answer)
+            },
+        )
+        .map_err(bad)?;
+    linker
+        .func_wrap(
+            IMPORT_MODULE,
+            api::TEXT_PIXELS,
+            move |mut caller: Caller<'_, State>,
+                  font: u32,
+                  font_len: u32,
+                  text: u32,
+                  text_len: u32,
+                  height: u32,
+                  dst: u32,
+                  dst_len: u32|
+                  -> Result<i32, Error> {
+                let answer = with_files(&mut caller, no_memory, |host, memory| {
+                    host.text_pixels(
+                        memory,
+                        (font, font_len),
+                        (text, text_len),
+                        height,
+                        (dst, dst_len),
+                    )
+                })?;
+                unless_unreadable(&caller, answer)
+            },
+        )
+        .map_err(bad)?;
+    linker
+        .func_wrap(
+            IMPORT_MODULE,
+            api::PICTURE_PUT,
+            move |mut caller: Caller<'_, State>,
+                  id: i32,
+                  width: u32,
+                  height: u32,
+                  pixels: u32,
+                  pixels_len: u32|
+                  -> i32 {
+                with_host(&mut caller, no_memory, |host, memory| {
+                    host.picture_put(memory, id, (width, height), (pixels, pixels_len))
+                })
+            },
+        )
+        .map_err(bad)?;
+    linker
+        .func_wrap(
+            IMPORT_MODULE,
+            api::PICTURE_DROP,
+            move |mut caller: Caller<'_, State>, id: i32| -> i32 {
+                with_host(&mut caller, no_memory, |host, _memory| {
+                    host.picture_drop(id)
+                })
+            },
+        )
+        .map_err(bad)?;
+    linker
+        .func_wrap(
+            IMPORT_MODULE,
             api::FAIL,
             move |mut caller: Caller<'_, State>, ptr: u32, len: u32| -> i32 {
                 with_host(&mut caller, no_memory, |host, memory| {
