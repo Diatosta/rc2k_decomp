@@ -1,24 +1,20 @@
 [package]
 name = "damage_hud"
-version = "0.1.0"
-edition = "2024"
-publish = false
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
 
-[features]
-# Test builds only: a made-up damage pattern instead of the car's own, to see every colour.
-demo = []
-demo_zero = []
-demo_full = []
+# The program of the sample mod `mods/damage_hud`: one piece of HUD, a car coloured by its damage.
+# An interface program.
 
 [lib]
 crate-type = ["cdylib"]
 
+# Test builds only: a made-up damage pattern in place of the car's own, to see every colour.
+[features]
+demo = []
+demo_zero = []
+demo_full = []
+
 [dependencies]
-rc2k_program = { path = "../../../rc2k_program" }
-
-[profile.release]
-opt-level = "s"
-lto = true
-panic = "abort"
-
-[workspace]
+rc2k_program.workspace = true

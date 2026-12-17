@@ -23,13 +23,37 @@ wiki's pages [Making a mod](../wiki/Making-a-mod.md), [Mods](../wiki/Mods.md) an
 ## The programs
 
 A program is a WebAssembly file (`programs/<name>.wasm` in the mod's manifest) built from the Rust crate
-`tools/programs/<name>/`. The built files are not kept in git. `./build.sh <target>` (and `build.cmd`) builds them with
-the game's pinned toolchain and puts the mods, programs included, in `dist/<target>/mods/`. By hand:
+`tools/programs/<name>/`. The built files are not kept in git. `./build.sh <target>` (and `build.cmd`) builds
+them and puts the mods, programs included, in `dist/<target>/mods/`. By hand:
 
 ```
-rustup toolchain install 1.100.0 --target wasm32-unknown-unknown   # once
-tools/programs/build_mods.sh                                        # every mod's programs, into mods/<id>/programs/
-tools/programs/<name>/build.sh [OUT.wasm]                           # one program
+tools/programs/build_mods.sh                 # every program, each copied into its mod's programs/
+tools/programs/build_mods.sh -p damage_hud   # one program (the words after the script's name go to cargo)
 ```
 
-Then copy the folder of the mod (`mods/<id>`, with its `programs/`) into the game's `mods` folder.
+Rust comes from [rustup](https://rustup.rs); the first build installs the version and the WebAssembly target the
+repository's `rust-toolchain.toml` names. Then copy the folder of the mod (`mods/<id>`, with its `programs/`)
+into the game's `mods` folder.
+
+`tools/programs/` is one cargo workspace: open that folder in an editor (RustRover, VS Code with rust-analyzer)
+and every sample is one project, with the API crate `rc2k_program` they are written against a click away. Its
+`.cargo/config.toml` builds for WebAssembly, so the editor checks the code as the game runs it. The samples'
+own tests run on your machine: `cargo test --target <your machine's target>` there (`rustc -vV` prints the
+target as `host`).
+
+The samples name `rc2k_program` by its path because they live in the game's repository. A mod of your own
+starts from `rc2k --new-mod <id> --program`, in the game's folder: it makes the mod and a project of its own
+that takes the crate by its version. Build that project with its `build.sh` or `build.cmd`, not with
+`cargo build`: cargo only compiles, and the script also copies the program into the mod and has the game check
+it ([Making a mod](../wiki/Making-a-mod.md)).
+
+## More samples beside the programs' source
+
+Three smaller mods are kept with their source, for the game's tests. `build_mods.sh` builds them too; copy a
+`mod/` folder into the game's `mods` folder under the mod's id to try it.
+
+| Folder | What it is |
+| --- | --- |
+| [`tools/programs/markers`](../tools/programs/markers/README.md) | A mode of the stage editor: named markers on a stage, with a tool, commands, a panel section and an overlay. |
+| [`tools/programs/rebuild_test`](../tools/programs/rebuild_test/README.md) | A course builder in two phases and the editor mode whose entries it applies: two programs that share a crate. |
+| [`tools/programs/race_probe`](../tools/programs/race_probe/README.md) | An entry that starts a race with a start state, modifiers and rivals, and the race events. |

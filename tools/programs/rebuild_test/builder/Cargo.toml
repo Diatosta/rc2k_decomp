@@ -1,0 +1,15 @@
+[package]
+name = "rebuild_builder"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+# The course builder of the test mod `rebuild_test/mod`: the course of one stage of the game
+# (first phase), then the edit document's entries applied to it (second phase).
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rc2k_program.workspace = true
+rebuild_kinds = { path = "../kinds" }

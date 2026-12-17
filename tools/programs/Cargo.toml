@@ -1,0 +1,47 @@
+# The programs of the repository's sample mods, as one cargo workspace: open this folder in an
+# editor and every sample, with the API crate `rc2k_program` they are written against, is one
+# project. `build_mods.sh` builds them all and copies each program into its mod.
+#
+# A sample names `rc2k_program` by its path because it lives in the game's repository. A mod of
+# your own starts from `rc2k --new-mod`, which makes a project of its own that takes the crate
+# by its version.
+[workspace]
+resolver = "3"
+members = [
+    "career_test",
+    "connected_builder",
+    "connected_editor",
+    "damage_hud",
+    "dash_hud",
+    "flat_report",
+    "markers",
+    "race_probe",
+    "rebuild_test/builder",
+    "rebuild_test/kinds",
+    "rebuild_test/modes",
+    "widgets_gallery",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+rc2k_program = { path = "../../rc2k_program" }
+rc2k_joined = { path = "../../rc2k_joined" }
+
+# A program is small and has no use for unwinding: the game stops a program that panics.
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+
+# The connected rally's builder joins whole stages while the player waits at the loading bar: it
+# and the crates it is made of are built for speed.
+[profile.release.package.connected_builder]
+opt-level = 3
+
+[profile.release.package."*"]
+opt-level = 3

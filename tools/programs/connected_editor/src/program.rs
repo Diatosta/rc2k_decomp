@@ -26,7 +26,6 @@ use rc2k_program::editor::query::{
     EditorQuery, EditorTopic, EntryRecord, FaceRecord, Info, NO_CORNER, PointRecord,
     SelectionRecord, read_answer,
 };
-use rc2k_program::event::Event;
 use rc2k_program::guest::{Failure, editor_query};
 use rc2k_program::handlers::Handlers;
 use rc2k_program::hud::HudInput;
@@ -34,7 +33,7 @@ use rc2k_program::limits::MAX_EDITOR_QUERIES_PER_CALL;
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry as MenuEntry, PickIn, Place};
 use rc2k_program::page::{Page, Widget};
 use rc2k_program::pairing;
-use rc2k_program::registration::{InitIn, Param};
+use rc2k_program::registration::InitIn;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -111,6 +110,9 @@ fn ask(query: &EditorQuery) -> Result<Vec<u8>, String> {
     editor_query(query, room).map_err(|e| e.to_string())
 }
 
+/// The marks read from the entries of one kind, by the entries' payload.
+type ReadByPayload = CheapMap<Vec<u8>, Rc<RefCell<Read>>>;
+
 /// A picked place and the corners of the faces that have one there.
 type PlaceCorners = (Vec<(FaceRecord, usize)>, [i32; 3]);
 
@@ -122,7 +124,7 @@ thread_local! {
     /// The sources (the stages) of the course the centres are of.
     static SOURCES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     /// The marks the entries' texts give, by the entries' kind and payload.
-    static READ: RefCell<HashMap<u16, CheapMap<Vec<u8>, Rc<RefCell<Read>>>>> = RefCell::new(HashMap::new());
+    static READ: RefCell<HashMap<u16, ReadByPayload>> = RefCell::new(HashMap::new());
     /// How many times the centres were dropped (the entries' records are made again after).
     static EPOCH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
@@ -134,79 +136,58 @@ fn status(text: impl Into<String>, refused: bool) -> Op {
     }
 }
 
-/// The program's handlers. Each is given the game's own record of its event and answers with the
-/// record the game reads (the raw form of `rc2k_program::handlers`): the drawing of the join
-/// editor is put together from several lists, which the typed form has no place for.
+/// Called once, when the game starts the program. The answer is the list of what the program
+/// handles.
 fn init(_game: InitIn) -> Result<Handlers, Failure> {
     let mut handlers = Handlers::new();
-    // The mods page asks for this mod's entries, and a pick of one comes back.
-    handlers.on(
-        Event::MenuEntries,
-        Param::Place(Place::ModsPages),
-        mods_page_entries,
-    );
-    handlers.on(Event::MenuPick, Param::None, entry_picked);
-    // The HUD piece the manifest names ROUTE_BAR_PIECE.
-    handlers.hud_frame_raw(ROUTE_BAR_PIECE, &[HudInput::Course], route_bar);
-    // The mod's section of the debug window.
-    handlers.on(Event::DebugSection, Param::None, debug_section);
-    // The join editor, as a mode of the stage editor.
+    // "When the mods page shows this mod, call `mods_page_entries`: I add entries to it."
+    handlers.menu_entries(Place::ModsPages, mods_page_entries);
+    // "When the player picks one of my entries, call `entry_picked`."
+    handlers.menu_pick(entry_picked);
+    // "While a race is on the screen, call `route::draw_route_bar` to draw the piece route_bar
+    // (as `mod.toml` lists it), and tell it the course's timed places and each car's way along
+    // it."
+    handlers.hud_frame(ROUTE_BAR_PIECE, &[HudInput::Course], route::draw_route_bar);
+    // "When the debug window opens in a race, call `route::debug_section` for my section of it."
+    handlers.debug_section(route::debug_section);
+    // The join editor, a mode of the stage editor. It is the one part in the raw form: one
+    // function, `join_editor`, is given every editor event of the mode as the game's own block
+    // and answers the block the game reads. The typed form (`EditorMode`, with a function for
+    // each event) writes an overlay's whole drawing anew on every call; this overlay keeps each
+    // entry's marks as written bytes from one call to the next and puts the kept pieces
+    // together (`drawing`), so that a document of hundreds of entries stays within what a call
+    // may run.
     handlers.editor_mode_raw(editor_mode::mode(), join_editor);
     Ok(handlers)
 }
 
-fn mods_page_entries(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    begin_call();
-    entries(input)
-}
-
-fn entry_picked(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    begin_call();
-    pick(input)
-}
-
-fn route_bar(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    begin_call();
-    route::hud_piece(input)
-}
-
-fn debug_section(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    begin_call();
-    route::debug_section(input)
-}
-
-fn join_editor(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    begin_call();
-    answer(input).map_err(Failure)
-}
-
-/// The mod's page lists the documents of the drives whose course the mod builds (the game gives
-/// them: the rally files decide, not this program).
-fn entries(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    let input = EntriesIn::parse(input)
-        .ok_or_else(|| Failure("the entries' input does not read".into()))?;
-    // One entry for each document, named by the document's target, in the game's order.
+/// The handler of `Event::MenuEntries` for the mods page: one entry for each joins document of
+/// the rallies whose course this mod builds. The game lists them in `menu.drive_documents` (the
+/// rally files decide which they are); an entry's key is its document's target.
+fn mods_page_entries(menu: EntriesIn) -> Result<EntriesOut, Failure> {
     let mut entries = EntriesOut::new();
-    for document in input.drive_documents {
+    for document in menu.drive_documents {
         let label = format!("Joins: {}", document.title);
         entries.add.push(MenuEntry::new(document.target, label));
     }
-    entries
-        .block()
-        .map_err(|e| Failure(format!("the entries do not fit a block: {e:?}")))
+    Ok(entries)
 }
 
-/// A pick of the mod's page: only the documents the page lists are in it, and the game says which
-/// of them is a drive it can open.
-fn pick(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    let pick =
-        PickIn::parse(input).ok_or_else(|| Failure("the pick's input does not read".into()))?;
-    Action::OpenEditor {
+/// The handler of `Event::MenuPick`: the player picked the entry of a document. The game opens
+/// the stage editor in the join editor's mode, on that document's target.
+fn entry_picked(picked: PickIn) -> Result<Action, Failure> {
+    Ok(Action::OpenEditor {
         mode: MODE.into(),
-        target: pick.pick.key,
-    }
-    .block()
-    .map_err(|e| Failure(format!("the action does not fit a block: {e:?}")))
+        target: picked.pick.key,
+    })
+}
+
+/// Every editor event of the join editor's mode, in the raw form: the game's block in, the
+/// answer's block out (`answer` reads the one and writes the other).
+fn join_editor(input: &[u8]) -> Result<Vec<u8>, Failure> {
+    // A call may ask the game only so many questions: the count starts again.
+    begin_call();
+    answer(input).map_err(Failure)
 }
 
 // ---- what the game says about the course -----------------------------------------------------
@@ -650,7 +631,9 @@ fn placed(
 ) -> Result<Vec<Op>, String> {
     use rc2k_program::editor::calls::NO_ORDER;
     let given = |o: u8| (o != NO_ORDER).then_some(o);
-    let mut groups: Vec<((Option<u8>, Option<u8>), Vec<u32>)> = Vec::new();
+    // The faces by their two orders (each may be none): the order pair, then the faces' numbers.
+    type Orders = (Option<u8>, Option<u8>);
+    let mut groups: Vec<(Orders, Vec<u32>)> = Vec::new();
     for f in faces {
         let key = (given(f.order), given(f.second_order));
         match groups.iter_mut().find(|(k, _)| *k == key) {
@@ -1381,7 +1364,7 @@ fn light_places(light: LightBy) -> Result<Vec<Op>, String> {
                 .iter()
                 .enumerate()
                 .filter(|&(k, &c)| c != NO_CORNER && !(k == 3 && f.corners[..3].contains(&c)))
-                .map(|(k, _)| (f.clone(), k))
+                .map(|(k, _)| (f, k))
                 .collect();
             groups.push(here);
         }

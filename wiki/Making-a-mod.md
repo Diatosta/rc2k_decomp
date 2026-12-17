@@ -264,8 +264,8 @@ each section, and the log names each section a car finishes.
 
 ## 5. The other samples
 
-- **`damage_hud`**: a HUD piece made by a program (WebAssembly, source `tools/programs/damage_hud`; its notes,
-  `NOTES.md` there, say how the program is built; its labels are keys of the mod's `lang/` files, in six languages, see [Mod texts](Mod-texts)). See [Interface programs](Program-interface).
+- **`damage_hud`**: a HUD piece made by a program (WebAssembly, source `tools/programs/damage_hud`; the mod's
+  `README.md` walks through the program; its labels are keys of the mod's `lang/` files, in six languages, see [Mod texts](Mod-texts)). See [Interface programs](Program-interface).
 - **`dash_hud`**: pieces that replace the game's rev counter, gear and map (source `tools/programs/dash_hud`): a PNG and a
   font of the mod, a dial the program paints for the car in use, the game's own pictures. See [Interface programs](Program-interface#pictures).
 - **`connected`**: the connected rally, a course builder and a stage-editor mode, both programs
@@ -276,9 +276,10 @@ each section, and the log names each section a car finishes.
   of the start banner. It shows that a replacement may be any size ([Replacement textures](Replacement-textures)); the
   picture is made by `tools/hires_sample/make_picture.py` and kept in the mod.
 
-The programs are built by `./build.sh <target>` (or `build.cmd`) with the game's pinned toolchain; the
-`wasm32-unknown-unknown` target must be installed for it (`rustup +1.100.0 target add wasm32-unknown-unknown`), or the
-build stops saying so. By hand: `tools/programs/build_mods.sh`.
+The samples' programs are built by `./build.sh <target>` (or `build.cmd`) with the game's pinned toolchain and its
+`wasm32-unknown-unknown` target, both named in the repository's `rust-toolchain.toml`: rustup installs them the first
+time. By hand: `tools/programs/build_mods.sh`, which builds the one cargo workspace `tools/programs/` and copies each
+program into its mod.
 
 ## Giving a mod away
 

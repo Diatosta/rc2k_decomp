@@ -445,7 +445,7 @@ is not shipped with the game. Its parts:
 ```text
 tools/programs/markers/
   Cargo.toml          the crate (cdylib, depends on rc2k_program)
-  build.sh            builds src/ into mod/programs/markers.wasm
+  README.md           a walk through the program, function by function
   src/lib.rs          the program (about 600 lines)
   mod/mod.toml        the mod's manifest; the mod's folder is mod/
 ```
@@ -471,17 +471,19 @@ api = 1
 kind = "interface"
 
 # The course the editor mode "markers:course" opens on: the course of a stage of the game, made by
-# the same program the rebuild test mod has (tools/programs/rebuild_test), whose second phase
-# leaves a course alone that has no entries of its kinds.
+# the course builder of the rebuild test mod (tools/programs/rebuild_test/builder), whose second
+# phase leaves a course alone that has no entries of its kinds.
 [[programs]]
-file = "programs/stage_course.wasm"
+file = "programs/rebuild_builder.wasm"
 api = 1
 kind = "course_builder"
 ```
 
 The first mode, `markers:place`, has `course_handler` 0. The second, `markers:course`, is the same mode with a course
 number (`COURSE`, 4) and an edit number (`EDIT`, 5) for the builder: it opens on the course of a stage of the game, built
-by `stage_course.wasm`.
+by `rebuild_builder.wasm`. The game opens a mode on a built course on the document of a rally's drive whose course the
+mod's builder makes; the sample has no rally, so its entry for the course mode is answered with the notice "no drive of
+a rally in force has that document", and the game's tests open the mode themselves.
 
 The entry kind (`src/lib.rs`):
 
@@ -500,64 +502,76 @@ fn marker_kind() -> EntryKind {
 }
 ```
 
-The mode (`src/lib.rs`, shortened): one document, one tool, three commands, one panel section, one overlay.
+The mode is described in `init` (`src/lib.rs`, shortened): one document, one tool, three commands, one panel section,
+one overlay.
 
 ```rust
-// The mode's id and its name in the editor. No course builder makes its course.
-let mut mode = ModeSpec::new("markers:place", "Markers");
-mode.help = "Put named markers on the stage. J is the Put tool: ...".into();
-mode.documents = vec![DocumentSpec::new(DOCUMENT, "markers/{target}.toml", 64 << 10)];
-mode.kinds = vec![marker_kind()];
+// The mode on a stage of the game: what the editor shows for it.
+let mut place_mode = ModeSpec::new(PLACE_MODE, "Markers");
+place_mode.help = "Put named markers on the stage. J is the Put tool: ...".into();
+// The document the markers are kept in: a file of the mod's store for each stage
+// (`{target}` is the stage's key), and the one kind of entry it holds.
+place_mode.documents = vec![DocumentSpec::new(DOCUMENT, "markers/{target}.toml", DOCUMENT_BYTES)];
+place_mode.kinds = vec![marker_kind()];
+// The tool on the editor's shelf: key J, a click picks a face, and the tool stays in hand
+// after a click.
+let mut put_tool = ToolSpec::new("put", "Put a marker", PickMode::Face);
+put_tool.key = Some(Key::plain(b'J'));
+put_tool.hint = "Click a face to put a marker there".into();
+put_tool.multi = true;
+place_mode.tools = vec![put_tool];
 
-// The Put tool: key J, picks faces, stays on after a click.
-let mut put = ToolSpec::new("put", "Put a marker", PickMode::Face);
-put.key = Some(Key::plain(b'J'));
-put.hint = "Click a face to put a marker there".into();
-put.multi = true;
-mode.tools = vec![put];
+place_mode.commands = vec![/* at_corner (P), rename (Ctrl+K), clear */];
 
-mode.commands = vec![/* at_corner (P), rename (Ctrl+K), clear */];
-
-let mut list = PanelSpec::new("list", "Markers", PanelWhen::Always);
-list.order = 1;
-mode.panels = vec![list];
-
+// The section of the editor's panel, shown whatever is picked.
+let mut list_section = PanelSpec::new("list", "Markers", PanelWhen::Always);
+list_section.order = 1;
+place_mode.panels = vec![list_section];
+// The overlay: its drawing stays good until the document changes, and it starts switched on.
 let mut pins = OverlaySpec::new("pins", "Marker poles", OverlayValidity::UntilChange(CHANGE_DOCUMENT));
 pins.default_on = true;
-mode.overlays = vec![pins];
+place_mode.overlays = vec![pins];
 ```
 
-The program makes an `EditorMode` of each spec, gives it one function for each editor event it handles, and adds both
-modes in `init`. It also gives a function for `menu.entries` at `mods.pages` and one for `menu.pick` whose answer is
-`Action::OpenEditor` for the course mode:
+`init` then makes an `EditorMode` of each of the two specs, gives it one function for each editor event the mode
+handles, and adds it to the program's handlers. It also gives a function for `menu.entries` at `mods.pages` and one for
+`menu.pick`, whose answer is `Action::OpenEditor` for the course mode:
 
 ```rust
 fn init(_game: InitIn) -> Result<Handlers, Failure> {
     let mut handlers = Handlers::new();
+    // "When the mods page shows this mod, call `mods_page_entries`: I add an entry to it."
     handlers.menu_entries(Place::ModsPages, mods_page_entries);
+    // "When the player picks my entry, call `entry_picked`."
     handlers.menu_pick(entry_picked);
-    // The two modes this mod adds to the stage editor.
-    handlers.editor_mode(editor_mode(mode()));
-    handlers.editor_mode(editor_mode(course_mode()));
-    Ok(handlers)
-}
 
-fn editor_mode(spec: ModeSpec) -> EditorMode {
-    let mut mode = EditorMode::new(spec);
-    mode.open(mode_opened);          // a hint about the keys
-    mode.tool(tool_used);            // the Put tool was chosen or clicked with
-    mode.command(command_run);       // P, Ctrl+K, or the command with no key
-    mode.menu_pick(rename_picked);   // an item of the rename popup was picked
-    mode.panel(panel);               // the panel section's widgets...
-    mode.panel_event(panel_changed); // ...and the player changing one
-    mode.overlay(pins);              // the poles drawn in the world
-    mode
+    // ... `place_mode` as above, and `course_mode`, a copy with a course builder's numbers ...
+
+    for spec in [place_mode, course_mode] {
+        let mut mode = EditorMode::new(spec);
+        // "When the editor opens in the mode, call `mode_opened`."
+        mode.open(mode_opened);
+        // "When the player takes the mode's tool, clicks with it or puts it away, call `tool_used`."
+        mode.tool(tool_used);
+        // "When the player runs one of the mode's commands, call `command_run`."
+        mode.command(command_run);
+        // "When the player picks an item of a popup a command opened, call `rename_picked`."
+        mode.menu_pick(rename_picked);
+        // "When the panel shows the mode's section, call `panel_section` for its widgets, and
+        // `panel_changed` when the player changes one."
+        mode.panel(panel_section);
+        mode.panel_event(panel_changed);
+        // "When the overlay is to be drawn, call `draw_pins`."
+        mode.overlay(draw_pins);
+        handlers.editor_mode(mode);
+    }
+    Ok(handlers)
 }
 ```
 
 Each function is given its event's record and returns its answer: `mode_opened(OpenIn) -> Result<Vec<Op>, Failure>`,
-`panel(PanelIn) -> Result<Page, Failure>`, `pins(OverlayIn) -> Result<Vec<Overlay3Cmd>, Failure>`, and so on. The
-markers are not edits of the course's faces, so the mode has no `translate` function.
+`panel_section(PanelIn) -> Result<Page, Failure>`, `draw_pins(OverlayIn) -> Result<Vec<Overlay3Cmd>, Failure>`, and so
+on. The markers are not edits of the course's faces, so the mode has no `translate` function.
 
 To read the document the program asks a query (`EditorQuery::Document { name, start, count }`), reads the records with
 `read_answer(&bytes, EditorTopic::Document, EntryRecord::read)` and decodes each payload with `decode_payload`. To put a
@@ -565,19 +579,20 @@ marker it answers `Op::Add { kind, payload }` with the payload from `encode_payl
 turns each marker's place from course units into metres (divide by 65 536) and answers a `Line` (the pole), a `Marker`
 (the top) and a `Label` (the name).
 
-To build it, run `tools/programs/markers/build.sh` (the game's pinned toolchain, `cargo +1.100.0 build --release
---target wasm32-unknown-unknown`): it writes `mod/programs/markers.wasm`. The course source `stage_course.wasm` is the
-course builder of the second sample, `tools/programs/rebuild_test/`: its `build.sh` builds it and copies it to
-`tools/programs/markers/mod/programs/stage_course.wasm`. The two `.wasm` files are ignored by git. Copy the `mod/`
-folder into the game's `mods` folder as `markers` to try it. `tools/programs/build_mods.sh` builds only the programs
-of the mods in `mods/`, so these samples are built by their own scripts.
+To build it, run `tools/programs/build_mods.sh`: it builds every sample program (one cargo workspace,
+`tools/programs/`) and copies `markers.wasm` and the course builder `rebuild_builder.wasm` into
+`tools/programs/markers/mod/programs/`. The course builder is the one of the second sample,
+`tools/programs/rebuild_test/`. The `.wasm` files are ignored by git. Copy the `mod/` folder into the game's `mods`
+folder as `markers` to try it. `tools/programs/markers/README.md` walks through the program function by function.
 
 ### The rebuild test
 
-`tools/programs/rebuild_test/` is the sample for the two phases. One crate builds two programs: `--features builder` is
-the course builder (the course of a stage of the game as the first phase; the second phase applies the document's
-entries) and `--features interface` is the mode that offers the entries. Its mode `rebuild_test:course` has the document
-`edits` (`edits/{target}.toml`) and four kinds, all of phase `AfterBuild`:
+`tools/programs/rebuild_test/` is the sample for the two phases. Its mod has two programs, and each is a crate named
+as its `.wasm` file: `builder/` is the course builder `rebuild_builder` (the course of a stage of the game as the first
+phase; the second phase applies the document's entries) and `modes/` is the interface program `rebuild_modes`, the mode
+that offers the entries. What both need, the kinds of entry, is a third crate, the library `kinds/`. Its `README.md`
+walks through the three. The mode `rebuild_test:course` has the document `edits` (`edits/{target}.toml`) and four kinds,
+all of phase `AfterBuild`:
 
 | Kind | Number | Command | Does |
 | --- | --- | --- | --- |
