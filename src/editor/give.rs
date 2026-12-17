@@ -179,22 +179,14 @@ fn look_in_mode(editor: &mut Editor, faces: &[u32], taken: &Taken, parts: Parts)
     wants_edits.0 || wants_edits.1 || parts.light
 }
 
-/// The most faces one request for the mode's entries names (the mode answers for this many).
-const MOST_ASKED: usize = 96;
-
 /// The mode asked to give the faces' corners the lights `lights` (one for each corner of a face,
-/// as taken), in its own entries.
+/// as taken), in its own entries: all the faces in one request, one step of its document.
 fn light_corners(editor: &mut Editor, faces: &[u32], lights: [u8; 4]) {
-    for chunk in faces.chunks(MOST_ASKED) {
-        editor.ask_mode(HostEditIn::LightCorners {
-            lights,
-            faces: chunk.to_vec(),
-        });
-    }
+    editor.ask_mode(HostEditIn::LightCorners {
+        lights,
+        faces: faces.to_vec(),
+    });
 }
-
-/// The most faces the mode's light command takes picked at once.
-const MOST_PICKED: usize = 12;
 
 /// The faces picked and the mode asked to light their corners.
 fn ask_light(editor: &mut Editor, faces: Vec<u32>, edit: LightEdit) {
@@ -207,22 +199,6 @@ fn ask_light(editor: &mut Editor, faces: Vec<u32>, edit: LightEdit) {
     });
 }
 
-/// The next dozen faces of a light gift the mode has not yet been asked for, once the mode has
-/// answered the one before (called every frame).
-pub(super) fn next_light_chunk(editor: &mut Editor) {
-    if editor.paint.pending_light.is_empty()
-        || !editor.modes.requests.is_empty()
-        || editor.settling.is_some()
-        || !super::program::course_is_current(editor)
-    {
-        return;
-    }
-    let Some((faces, edit)) = editor.paint.pending_light.pop_front() else {
-        return;
-    };
-    ask_light(editor, faces, edit);
-}
-
 /// The light of the corners of `faces` set or stepped, in every face that uses them.
 fn light(editor: &mut Editor, faces: &[u32], edit: LightEdit) -> bool {
     if let (LightEdit::Set(value), true) = (edit, editor.mode_takes(HostEdits::LIGHT)) {
@@ -230,12 +206,9 @@ fn light(editor: &mut Editor, faces: &[u32], edit: LightEdit) -> bool {
         return true;
     }
     if editor.mode_takes(HostEdits::LIGHT) {
-        // The mode lights the corners of the faces picked, a dozen at most: a longer list goes in
-        // dozens, one after the other (`next_light_chunk`), each a step of the mode's document.
-        let mut chunks = faces.chunks(MOST_PICKED).map(<[u32]>::to_vec);
-        let first = chunks.next().unwrap_or_default();
-        editor.paint.pending_light = chunks.map(|c| (c, edit)).collect();
-        ask_light(editor, first, edit);
+        // The mode lights the corners of the faces picked, all of them in one step of its
+        // document.
+        ask_light(editor, faces.to_vec(), edit);
         return true;
     }
     if editor.program_looks_refused("the corner lights of this course cannot be changed here") {

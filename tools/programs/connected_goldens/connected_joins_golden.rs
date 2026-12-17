@@ -257,11 +257,13 @@ fn after_entries(
             corners: vec![corner(&pieces[7], 0), corner(&pieces[8], 1)],
             to: Some(77),
             step: None,
+            runs: Vec::new(),
         })),
         e(Entry::CornerLight(CornerLightText {
             corners: vec![corner(&pieces[7], 3), corner(&stage_faces[0], 3)],
             to: None,
             step: Some(-35),
+            runs: Vec::new(),
         })),
         // Stage faces, which a changed picture does not rename: a texture of the course's table
         // (named by its kind) and switch bits on two of them.
@@ -272,21 +274,25 @@ fn after_entries(
             order: None,
             second_order: None,
             record: None,
+            runs: Vec::new(),
         })),
         // The picture over a stage face's own, and its opacity at corners of other faces.
         e(Entry::FacesOver(FacesOverText {
             faces: vec![any_picture(&stage_faces[2])],
             texture: Some(*textures.get(3).expect("the course's table has textures")),
+            runs: Vec::new(),
         })),
         e(Entry::CornerOpacity(CornerLightText {
             corners: vec![corner(&stage_faces[3], 1), corner(&stage_faces[3], 2)],
             to: Some(120),
             step: None,
+            runs: Vec::new(),
         })),
         e(Entry::FacesSwitches(FacesSwitchesText {
             faces: vec![any_picture(&stage_faces[1])],
             set: 0xC00,
             clear: 0x80,
+            runs: Vec::new(),
         })),
     ]
 }

@@ -33,7 +33,7 @@ tools/programs/connected_builder/   the course builder's program
 tools/programs/connected_editor/    the interface program
   src/program.rs                    `init`, the mods page's entries, the join editor's mode
   src/route.rs                      the HUD piece (the route bar) and the debug window's section
-  src/merge.rs, ranges.rs, cheap_hash.rs   helpers of the join editor
+  src/merge.rs, cheap_hash.rs       helpers of the join editor
 rc2k_joined/                        the road builder itself: a library both programs use, also run in its own tests
 ```
 

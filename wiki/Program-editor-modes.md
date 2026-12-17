@@ -229,7 +229,7 @@ path, a file, another mod, the race, a verb or a setting.
 | `Popup { items }` | A menu at the mouse (1 to 16 items); the pick comes back as `editor.menu_pick`. |
 | `Hide { faces }` | Hides faces for the session, as the editor's own H does. |
 
-An op list that fails any check is refused whole and nothing of it is done. Limits: at most 256 ops a call (a group
+An op list that fails any check is refused whole and nothing of it is done. Limits: at most 2048 ops a call (a group
 counts its ops too), a group of at most 1 MB, an entry's payload at most 4096 bytes, a selection at most 8192 items, a
 place within 16 384 m either way (`1 << 30` course units).
 
@@ -237,7 +237,7 @@ place within 16 384 m either way (`1 << 30` course units).
 
 During an editor call the program asks the game about the open course with `rc2k_program::guest::editor_query(&query,
 room)` and reads the answer with `read_answer`. Outside a call of an editor event of the mode a query is refused with
--4. The topics are 32 to 41; lengths in arguments are whole millimetres, and places in answers are course units.
+-4. The topics are 32 to 44; lengths in arguments are whole millimetres, and places in answers are course units.
 
 | Topic | Query | Answers | Limit |
 | --- | --- | --- | --- |
@@ -251,6 +251,9 @@ room)` and reads the answer with `read_answer`. Outside a call of an editor even
 | 39 | `Pick { x, y }` | The faces a line of sight through a screen pixel meets, hidden ones left out | 16 hits |
 | 40 | `Gaps { x_mm, z_mm, radius_mm, rules_mm }` | Edges near a place no face covers | radius to 200 m; 4096 gaps |
 | 41 | `Document { name, start, count }` | A run of a document's entries | 512 a query |
+| 42 | `FacesByNumber { numbers }` | The faces with the numbers listed, one record for each number, in the list's order | 32 768 numbers a query; the call's bytes |
+| 43 | `PointsByNumber { numbers }` | The points with the numbers listed (faces' corners), in the list's order | 32 768 numbers a query; the call's bytes |
+| 44 | `FacesNearPlaces { radius_mm, places_mm }` | The faces with a corner within the radius of any of the places (x and z), each face once, in the order of their numbers | 16 384 places a query; radius to 400 m; the call's bytes |
 
 - Each answer starts with a header record: how many times the course, the document and the selection changed, and how
   many items there are in all.
@@ -258,12 +261,61 @@ room)` and reads the answer with `read_answer`. Outside a call of an editor even
   each between 0.02 and 8 m. (A flat face's edge is closed only by a neighbour touching it, within 5 cm: the flat
   reach no longer changes what is found.)
 - A document that the mode does not have is refused with -3.
+- `FacesByNumber` and `PointsByNumber` refuse the whole list (-7) when it names a number the course has none of;
+  the log names the number.
 - A refused query gives the program a code and a line in the log: -4 outside an editor call, -6 over the quota, -7 for
   arguments that are not valid, -8 for what the editor has none of, -5 for an answer past a limit.
 
 | Quota | Value |
 | --- | --- |
-| Queries and bytes of one call | 64, 1 MB (the allowance starts again with every call; nothing is counted over a whole session) |
+| Queries and bytes of one call | 64, 8 MiB (the allowance starts again with every call; nothing is counted over a whole session) |
+
+### A command over the whole selection
+
+A command works on what the player selected, and that may be thousands of faces (8192 at most). Ask about them with
+the three list queries, which answer a whole list in one question: the count of questions never bounds a command.
+What bounds it is the bytes of the call's answers, 8 MiB together. A face's record takes 46 bytes of an answer and a
+point's 24 (and each answer 64 bytes or less besides: `EditorQuery::answer_room` is the room to give a by-number
+query), so the largest selection (8192 faces, 0.4 MiB), its points (four a face, 0.8 MiB) and the faces round all its
+corners with their points fit in one call several times over. A list longer than one query takes (32 768 numbers,
+16 384 places) is asked in parts.
+
+```rust
+use rc2k_program::editor::query::{
+    EditorQuery, EditorTopic, FaceRecord, NO_CORNER, PointRecord, SelectionRecord, read_answer,
+};
+use rc2k_program::guest::editor_query;
+
+/// Every selected face and the places of its corners, in three questions.
+fn selected() -> Option<(Vec<FaceRecord>, Vec<PointRecord>)> {
+    let bytes = editor_query(&EditorQuery::Selection, 64 << 10).ok()?;
+    let (_, picked) = read_answer(&bytes, EditorTopic::Selection, SelectionRecord::read)?;
+    let numbers = picked.first()?.faces.clone();
+
+    let query = EditorQuery::FacesByNumber { numbers };
+    let bytes = editor_query(&query, query.answer_room()).ok()?;
+    let (_, faces) = read_answer(&bytes, EditorTopic::FacesByNumber, FaceRecord::read)?;
+
+    let corners: Vec<u32> = faces
+        .iter()
+        .flat_map(|face| face.corners)
+        .filter(|&corner| corner != NO_CORNER)
+        .collect();
+    let query = EditorQuery::PointsByNumber { numbers: corners };
+    let bytes = editor_query(&query, query.answer_room()).ok()?;
+    let (_, points) = read_answer(&bytes, EditorTopic::PointsByNumber, PointRecord::read)?;
+    Some((faces, points))
+}
+```
+
+`FacesNearPlaces` finds the faces that meet at the corners a command moves or lights, for all the corners at once
+(a radius of a few millimetres finds the faces with a corner at the place itself). Its answer does not say which
+place a face is near: tell it from the corners' points. How many faces it finds is the course's to say, so give its
+answer room generously (a dozen faces a place is more than a course of quads has).
+
+The other end of a command is its ops: 2048 a call and 1 MB of output. A command over thousands of faces should
+keep them in few entries (a kind whose text fields hold a packed list of faces, as the connected rally's *Delete
+faces* does), not make an entry for each face: a document holds 8192 entries.
 
 Only a call is bounded: there is no limit on the queries a program makes over the whole time a document is open, and
 that is intended. A program that runs away is stopped by the call's time and instruction allowance, and a limit per
@@ -419,12 +471,13 @@ What the game does with the second phase's result:
 | Document file, template, target | 1 MB, 96 bytes, 48 bytes |
 | Entries of a document, payload of an entry, all of a document | 8192, 4096 bytes, 4 MB |
 | History of a document | 200 steps, 8 MB |
-| Ops of a call, bytes of a group | 256, 1 MB |
+| Ops of a call, bytes of a group | 2048, 1 MB |
 | Status line, selection | 128 characters, 8192 |
 | Popup items | 16 |
-| Output of an editor call | 256 KB |
-| Queries and bytes of a call | 64 and 1 MB |
-| Faces, points of a query | 2048, 4096 |
+| Output of an editor call | 1 MB |
+| Queries and bytes of a call | 64 and 8 MiB |
+| Faces, points of a query of a run or a circle | 2048, 4096 |
+| Numbers, places of a list query | 32 768, 16 384 (the faces and points they answer: the call's bytes) |
 | Entries of a `Document` query, pick hits, gaps | 512, 16, 4096 |
 | Radius of `FacesNear`, of `Gaps` | 400 m, 200 m |
 | Sources of an origins table | 64 |

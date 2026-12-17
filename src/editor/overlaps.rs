@@ -19,11 +19,6 @@ const CURRENT: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 /// The pairs within this many metres of the camera on the plan are drawn.
 const DRAW_RADIUS: f64 = 90.0;
 
-/// The most faces picked at once while a mod's mode is open: its program turns a deletion into
-/// entries naming the faces and refuses more than this in one go (a course builder program may), so
-/// the rest are picked by pressing the button again once these are gone.
-const MOST_PICKED_IN_A_MODE: usize = 96;
-
 /// The most pairs drawn.
 const MOST_DRAWN: usize = 1500;
 
@@ -105,28 +100,15 @@ pub(super) fn pick_uppers(editor: &mut Editor) {
     // upper of another stays (the pair it is the lower of loses its upper).
     let mut uppers: Vec<u32> = list.iter().map(|o| o.upper).collect();
     uppers.dedup();
-    let all = uppers.len();
-    let limit = if editor.modes.open.is_some() {
-        MOST_PICKED_IN_A_MODE
-    } else {
-        usize::MAX
-    };
     editor.mode = Mode::Faces;
     editor.hits.clear();
     editor.picked = 0;
-    editor.selected = uppers.into_iter().take(limit).collect();
+    editor.selected = uppers.into_iter().collect();
     editor.drop_picks();
-    editor.message = if all > editor.selected.len() {
-        format!(
-            "{} of {all} overlapping faces picked (Delete takes them away; then pick the rest)",
-            editor.selected.len()
-        )
-    } else {
-        format!(
-            "{} picked (Delete takes them away)",
-            super::words::count(editor.selected.len(), "overlapping face")
-        )
-    };
+    editor.message = format!(
+        "{} picked (Delete takes them away)",
+        super::words::count(editor.selected.len(), "overlapping face")
+    );
 }
 
 /// The pairs near the camera: the upper face filled, both outlined, the jumped-to pair in white.
