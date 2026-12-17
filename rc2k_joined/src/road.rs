@@ -3962,14 +3962,65 @@ fn lay_sunk_walls(
             Some(outward[at.checked_sub(1)?])
         })
     };
+    // A stage's own wall carried on to the road's middle (`Terrain::ended`) may stand tens of
+    // metres from the wall the other half of the road has there (a wood far behind the stage's
+    // fence): ended where it stands, the two walls of trees stood one behind the other with
+    // the sky between them. It comes across to the line of the other half's first wall of
+    // trees, `JOINED_RUN` metres along for each metre across, reaches it at the middle and
+    // sinks behind it. Here: that line's metres from the road, where the other half has such
+    // a wall.
+    let carried_to = sunk.own.as_ref().and_then(|_| {
+        let change = ((sunk.from / row_length).round() as usize).min(sections.len() - 1);
+        // (The row of the other half's that lies at the middle.)
+        let other_row = if sunk.first {
+            change
+        } else {
+            change.checked_sub(1)?
+        };
+        let copied = terrain.walls_of(!sunk.first, other_row, left);
+        let other_line = if sunk.first { change } else { other_row };
+        let tall = |band: Band, k: usize| match copied.get(k) {
+            Some(stack) => stack.height() > FENCE_HEIGHT,
+            None if copied.is_empty() => {
+                stack_span(&sections[other_line], left, band).is_some_and(|(foot, top)| {
+                    sections[other_line][top].up - sections[other_line][foot].up > FENCE_HEIGHT
+                })
+            }
+            None => false,
+        };
+        let band = [Band::Wall, Band::Back]
+            .into_iter()
+            .enumerate()
+            .find_map(|(k, band)| tall(band, k).then_some(band))?;
+        let (foot, _) = stack_span(&sections[change], left, band)?;
+        Some(sections[change][foot].left.abs())
+    });
     // Where a foot stands at a row line: metres left of the route and above the road. Where the
     // side has no wall of its own at the line (the other stage has none), the foot keeps the
     // place across the road of the nearest line towards the walls' own that has one, on the land
     // as it lies there.
     let own_place = |line: usize, k: usize| -> Option<(f64, f64)> {
-        // A stage's own wall stands on the road's land as far out as it stood at the join.
+        // A stage's own wall stands on the road's land as far out as it stood at the join, and
+        // comes to the other half's wall of trees by the road's middle (`carried_to`).
         if let Some(own) = &sunk.own {
-            let across = sign * own.get(k)?.distance;
+            let at_join = own.get(k)?.distance;
+            let metres = match (carried_to, sunk.carried_from) {
+                (Some(to), Some(join)) => {
+                    let to = to + HAND_OVER_BEHIND * (k + 2) as f64;
+                    let run = ((at_join - to).abs() * JOINED_RUN)
+                        .min((sunk.from - join).abs())
+                        .max(row_length);
+                    let along = line as f64 * row_length;
+                    let before = if sunk.first {
+                        sunk.from - along
+                    } else {
+                        along - sunk.from
+                    };
+                    lerp(to, at_join, (before / run).clamp(0.0, 1.0))
+                }
+                _ => at_join,
+            };
+            let across = sign * metres;
             return Some((across, land_up(&sections[line], across)));
         }
         if let Some(at) = feet(line)[k] {
@@ -6273,6 +6324,60 @@ mod tests {
             .map(|p| p[1])
             .fold(f64::MIN, f64::max);
         assert!((top - 62.0).abs() < 2.0, "{top}");
+    }
+
+    #[test]
+    fn a_stages_far_wall_carried_on_comes_in_to_the_other_halfs_wall_of_trees_by_the_middle() {
+        // The first stage's usual rows have a fence 8 m out; beside its last row a wood 12 m
+        // tall stands 44 m out. The second stage's rows have a wall of trees or a low wall,
+        // 8 m out.
+        let wall = |texture, height| {
+            vec![Stack {
+                distance: 8.0,
+                tiers: vec![tier(texture, height)],
+                cap: None,
+            }]
+        };
+        let wood = vec![Stack {
+            distance: 44.0,
+            tiers: vec![tier(90, 12.0)],
+            cap: None,
+        }];
+        // How far from the road the wood's faces stand at its two ends along the road, and
+        // the most it moves across over one row.
+        let carried = |other: Vec<Stack>| {
+            let mut from = stripped(wall(95, 1.2), 75, 75);
+            from.strip = from
+                .strip
+                .clone()
+                .with_end_walls([wood.clone(), Vec::new()]);
+            let to = stripped(other, 75, 75);
+            let (image, first) = built(&from, &to, false);
+            let mut feet: Vec<(f64, f64)> = image.faces[first..]
+                .iter()
+                .filter(|f| f[1] == 90)
+                .flat_map(|f| corners_of(&image, f))
+                .map(|p| (p[0], p[2].abs()))
+                .collect();
+            feet.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let steepest = feet
+                .windows(2)
+                .filter(|w| w[1].0 - w[0].0 > 1.0)
+                .map(|w| (w[1].1 - w[0].1).abs() / (w[1].0 - w[0].0))
+                .fold(0.0, f64::max);
+            (feet[0], feet[feet.len() - 1], steepest)
+        };
+        // Beside a wall of trees: it begins where the stage's wood stands, comes across a
+        // metre in three along the road and ends (sunk) right behind the other's wall.
+        let (begins, ends, steepest) = carried(wall(91, 11.0));
+        assert!((begins.1 - 44.0).abs() < 0.01, "{begins:?}");
+        assert!((ends.1 - 8.6).abs() < 0.2, "{ends:?}");
+        assert!(steepest < 1.0 / JOINED_RUN + 0.01, "{steepest}");
+        // Beside a low wall it stays where it stands and sinks there.
+        let (begins, ends, steepest) = carried(wall(91, 1.2));
+        assert!((begins.1 - 44.0).abs() < 0.01, "{begins:?}");
+        assert!((ends.1 - 44.0).abs() < 0.01, "{ends:?}");
+        assert!(steepest < 0.01, "{steepest}");
     }
 
     #[test]
