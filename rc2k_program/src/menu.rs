@@ -70,6 +70,66 @@ pub enum Visibility {
     Locked(String),
 }
 
+/// The object that turns for a menu entry on the menu's ring: what [`Entry::object`] chooses.
+///
+/// The rally modes menu ([`Place::RallyModes`]) shows its entries as objects on a ring, one for
+/// each entry; the entry in front is the one the player is on.
+///
+/// The game checks the object when it takes the answer of
+/// [`Event::MenuEntries`](crate::event::Event::MenuEntries), as it checks the items of a page's
+/// carousel. The answer is refused, and the program stopped with the reason, when:
+///
+/// - the number of [`MenuObject::Game`] is not below [`MENU_OBJECTS`], or the objects of the
+///   entries on the menu need more pictures than the menu has room for;
+/// - the car of [`MenuObject::Car`] is not one of the cars in force;
+/// - the file of [`MenuObject::Picture`] is not a `.png` file of the mod's `programs/` folder,
+///   is not there, cannot be read as a picture, or is more than 2048 pixels a side;
+/// - the entry is for a menu that has no ring ([`Place::ModsPages`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub enum MenuObject {
+    /// One of the objects the game's own menus turn, by its number from 0 to
+    /// [`MENU_OBJECTS`] - 1 (the game's menus show which is which: 0 to 5 are the numbers 1 to
+    /// 6 of the arcade's levels, 18 is the time trial's stopwatch).
+    Game(u8),
+    /// A car of the game's (0 to 255; the cars the mods in force add count), as its 3D model,
+    /// standing and turning as the cars do on the car choice.
+    Car(u8),
+    /// A picture of the mod's own: a PNG file of its `programs/` folder, by its path there
+    /// (`programs/cup.png`). It stands on the ring as a flat picture facing the player and does
+    /// not turn.
+    Picture(String),
+}
+
+/// How many objects the game's own menus have for [`MenuObject::Game`].
+pub const MENU_OBJECTS: u8 = 40;
+
+const OBJECT_NONE: u8 = 0;
+const OBJECT_GAME: u8 = 1;
+const OBJECT_CAR: u8 = 2;
+const OBJECT_PICTURE: u8 = 3;
+
+impl MenuObject {
+    fn write(object: &Option<MenuObject>, out: &mut Out) {
+        match object {
+            None => out.u8(OBJECT_NONE),
+            Some(MenuObject::Game(number)) => out.u8(OBJECT_GAME).u8(*number),
+            Some(MenuObject::Car(car)) => out.u8(OBJECT_CAR).u8(*car),
+            Some(MenuObject::Picture(file)) => out.u8(OBJECT_PICTURE).text(file),
+        };
+    }
+
+    fn read(f: &mut Fields<'_>) -> Option<Option<MenuObject>> {
+        Some(match f.u8()? {
+            OBJECT_NONE => None,
+            OBJECT_GAME => Some(MenuObject::Game(f.u8()?)),
+            OBJECT_CAR => Some(MenuObject::Car(f.u8()?)),
+            OBJECT_PICTURE => Some(MenuObject::Picture(String::from(f.text()?))),
+            _ => return None,
+        })
+    }
+}
+
 /// An entry a program gives a place.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
@@ -80,6 +140,11 @@ pub struct Entry {
     pub order: Order,
     pub enabled: bool,
     pub visibility: Visibility,
+    /// The object that turns for the entry on the menu's ring ([`MenuObject`]). `None`, which
+    /// [`Entry::new`] sets, is the object the game gives every program's entry: the stopwatch
+    /// of the game's time trial entry ([`MenuObject::Game`] 18). Only for an entry of a menu
+    /// with a ring ([`Place::RallyModes`]).
+    pub object: Option<MenuObject>,
 }
 
 impl Entry {
@@ -92,6 +157,7 @@ impl Entry {
             order: Order::Last,
             enabled: true,
             visibility: Visibility::Shown,
+            object: None,
         }
     }
 }
@@ -118,6 +184,7 @@ impl Entry {
             Visibility::Hidden => out.u8(VISIBLE_HIDDEN),
             Visibility::Locked(reason) => out.u8(VISIBLE_LOCKED).text(reason),
         };
+        MenuObject::write(&self.object, out);
     }
 
     #[doc(hidden)]
@@ -137,12 +204,14 @@ impl Entry {
             VISIBLE_LOCKED => Visibility::Locked(String::from(f.text()?)),
             _ => return None,
         };
+        let object = MenuObject::read(f)?;
         Some(Entry {
             key,
             label,
             order,
             enabled,
             visibility,
+            object,
         })
     }
 }
@@ -373,7 +442,35 @@ mod tests {
             order: Order::After("game:2".into()),
             enabled: true,
             visibility: Visibility::Locked("Win Wales".into()),
+            object: None,
         }
+    }
+
+    #[test]
+    fn an_entry_round_trips_with_each_object_and_an_unknown_object_is_refused() {
+        for object in [
+            None,
+            Some(MenuObject::Game(18)),
+            Some(MenuObject::Car(3)),
+            Some(MenuObject::Picture("programs/cup.png".into())),
+        ] {
+            let mut entry = Entry::new("cup", "The cup");
+            entry.object = object;
+            let mut out = Out::new(1);
+            entry.write(&mut out);
+            let bytes = out.finish().unwrap();
+            let mut rec = Rec::open(&bytes).unwrap();
+            assert_eq!(Entry::read(&mut rec.fields), Some(entry.clone()));
+            assert!(rec.ends(1));
+            // An entry cut before its object does not read.
+            let cut = &bytes[..bytes.len() - 1];
+            assert_eq!(Entry::read(&mut Rec::open(cut).unwrap().fields), None);
+        }
+        let mut out = Out::new(1);
+        Entry::new("cup", "The cup").write(&mut out);
+        let mut bytes = out.finish().unwrap();
+        *bytes.last_mut().unwrap() = 9;
+        assert_eq!(Entry::read(&mut Rec::open(&bytes).unwrap().fields), None);
     }
 
     #[test]

@@ -290,7 +290,8 @@ a rally. A rally has one to six stages (a rally with a course program, or a driv
 | `` stage <n>: it has `direction` or `reversed`, not both (they say the same) `` | Give a stage one of the two. |
 | `` `program` "<text>" is not `<mod>:<kind>` `` | `program = "my_mod:course_builder"`. |
 | `` `program` "<text>": only a course builder builds a rally's course `` | The kind is `course_builder`. |
-| `` `course.args` has <n> arguments, at most 16 `` | Also `` `course.args` name "<name>" is not a short name of lower-case letters, digits and `_` `` (at most 64) and `` `course.args` "<name>" is neither a number nor a switch (true / false) ``. |
+| `` `course.args` has <n> arguments, at most 16 `` | Also `` `course.args` name "<name>" is not a short name of lower-case letters, digits and `_` `` (at most 64) and `` `course.args` "<name>" is neither a number nor a switch (true / false) nor `@setting` ``. |
+| `` `course.args.<name>` is bound to `@<id>`, which the mod does not declare `` | An argument given as `"@<id>"` must name one of the rally's own mod's settings ([Mod settings](Mod-settings#a-rally-rule-bound-to-a-setting)). |
 | `` `course.rules.damage` "<text>" is none of "stage", "third", "half", "full" or `@setting` `` | Also `` `course.rules.tyres` ... is neither true nor false nor `@setting` ``. |
 | `` `course.rules.<rule>` is bound to `@<id>`, which the mod does not declare `` | The `@setting` must be one of the mod's settings, and of the right kind: a switch for `tyres`, a choice among `stage`, `third`, `half` and `full` for `damage`. |
 
@@ -376,7 +377,8 @@ reasons:
 | `its module is not the one the mod was accepted with (read the mods again)` | The file changed after the scan. Choose "look in the mods folder again". |
 | `its module cannot be read: <reason>` | The file is gone or unreadable. |
 | `it did not start: it <reason>` | `rc2k_init` trapped or failed. |
-| `it registered what the game does not take: it <reason>` | The program registered a handler the game does not have, or twice. |
+| `it registered what the game does not take: it <reason>` | The program's list of handlers is one the game does not take: a handler the game does not have, one twice, or more than 256. The same message stops a program whose handler changed the list while it ran (`guest::change_handlers`) into one the game refuses ([Interface programs](Program-interface#changing-the-handlers-while-the-program-runs)). |
+| `added a menu entry but registered no menu.pick handler` | The program added entries to a menu and gave no function for `menu.pick`; it is stopped when the player picks one of its entries. Give `handlers.menu_pick(f)`. |
 | `` it registered a HUD handler for the piece `<id>`, which the mod's manifest does not list `` | The program and `[[hud_pieces]]` disagree. |
 | `` the mod's manifest lists the HUD piece `<id>`, which the program has no handler for `` | Same, the other way. |
 
@@ -392,8 +394,10 @@ call's name, for example `hud.frame`):
 | `gave up (<status>): <reason>` | The program returned an error status of its own. |
 | `gave up (<status>) without a reason` | The same, with no text. |
 
-A HUD frame that runs over or draws wrongly is only skipped (nothing is drawn for it); the third such frame among the
-last 120 stops the program. A stopped program stays off until the mods are read again.
+A HUD frame that runs over, draws wrongly (a drawing the checks refuse, including a `Valid::UntilChange` of an input the
+manifest's `hud_inputs` did not ask for: "an input its piece did not ask for") or whose handler returns `Err` is only
+skipped (nothing is drawn for it); the third such frame among the last 120 HUD calls stops the program. A trap or a memory
+fault in a HUD handler still stops it at once. A stopped program stays off until the mods are read again.
 
 A course builder is read again from its file each time it builds, and the file must be the one the mod was accepted
 with: if it changed, the build fails with `the file <file> of the mod <id> changed since the mod was accepted`. Choose

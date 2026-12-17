@@ -6,23 +6,21 @@ use crate::{
     kinds,
 };
 use rc2k_program::action::Action;
-use rc2k_program::editor::calls::EditorCallIn;
+use rc2k_program::editor::calls::{CommandIn, OpenIn};
 use rc2k_program::editor::entry::{Value, encode_payload};
 use rc2k_program::editor::keys::Key;
 use rc2k_program::editor::mode::{CommandSpec, DocumentSpec, ModeSpec, SelectionRule};
-use rc2k_program::editor::ops::{Op, ops_reply};
+use rc2k_program::editor::ops::Op;
 use rc2k_program::editor::query::{EditorQuery, EditorTopic, SelectionRecord, read_answer};
-use rc2k_program::event::Event;
 use rc2k_program::guest::{Failure, editor_query};
+use rc2k_program::handlers::{EditorMode, Handlers};
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, PickIn, Place};
-use rc2k_program::registration::{InitIn, InitOut, Param};
+use rc2k_program::registration::InitIn;
 
-/// The handlers of the mode's editor events and of its course builder's two phases.
-const EDITOR: u32 = 1;
+/// The numbers the course builder is told for the mode's two phases: the course, and the edits
+/// applied to it after each change.
 const COURSE: u32 = 2;
 const EDIT: u32 = 3;
-const ENTRIES: u32 = 4;
-const PICK: u32 = 5;
 /// The mode's id and the target the menu entry opens it on.
 const MODE: &str = "rebuild_test:course";
 const TARGET: &str = "plain";
@@ -40,9 +38,10 @@ fn command(id: &str, label: &str, key: u8, rule: SelectionRule) -> CommandSpec {
 }
 
 fn mode() -> ModeSpec {
-    // The mode's editor events go to EDITOR; its course is built by COURSE, and by EDIT again
-    // after each edit.
-    let mut mode = ModeSpec::new(MODE, "Rebuild test", COURSE, EDITOR);
+    // The mode's course is built by the course builder: first as COURSE, and as EDIT again after
+    // each edit.
+    let mut mode = ModeSpec::new(MODE, "Rebuild test");
+    mode.course_handler = COURSE;
     mode.help = "6 hides the picked faces, 7 gives them a texture, 8 lifts them, 9 adds a quad at the picked corner."
         .into();
     mode.edit_handler = Some(EDIT);
@@ -77,37 +76,38 @@ fn mode() -> ModeSpec {
     mode
 }
 
-pub fn init(_game: InitIn) -> Result<InitOut, Failure> {
-    Ok(InitOut::new()
-        // The mods page asks ENTRIES for this mod's entries, and a pick of one goes to PICK.
-        .on(Event::MenuEntries, ENTRIES, Param::Place(Place::ModsPages))
-        .on(Event::MenuPick, PICK, Param::None)
-        // The mode this mod adds to the stage editor.
-        .mode(mode()))
+/// Called once, when the game starts the program.
+pub fn init(_game: InitIn) -> Result<Handlers, Failure> {
+    let mut handlers = Handlers::new();
+    // The mods page asks `mods_page_entries` for this mod's entries, and a pick of one goes to
+    // `entry_picked`.
+    handlers.menu_entries(Place::ModsPages, mods_page_entries);
+    handlers.menu_pick(entry_picked);
+    // The mode this mod adds to the stage editor: a hint when it opens, and the four commands.
+    let mut mode = EditorMode::new(mode());
+    mode.open(mode_opened);
+    mode.command(command_run);
+    handlers.editor_mode(mode);
+    Ok(handlers)
 }
 
-fn entries(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    EntriesIn::parse(input).ok_or_else(|| Failure("the entries' input does not read".into()))?;
+/// The mod's page lists one entry: the editor on the test course.
+fn mods_page_entries(_menu: EntriesIn) -> Result<EntriesOut, Failure> {
     let mut entries = EntriesOut::new();
     entries.add.push(Entry::new("open", "Edit the test course"));
-    entries
-        .block()
-        .map_err(|e| Failure(format!("the entries do not fit a block: {e:?}")))
+    Ok(entries)
 }
 
-fn pick(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    let pick =
-        PickIn::parse(input).ok_or_else(|| Failure("the pick's input does not read".into()))?;
-    let action = match pick.pick.key.as_str() {
+/// The player picked the entry: the editor opens on the test course.
+fn entry_picked(picked: PickIn) -> Result<Action, Failure> {
+    let action = match picked.pick.key.as_str() {
         "open" => Action::OpenEditor {
             mode: MODE.into(),
             target: TARGET.into(),
         },
         _ => Action::Nothing,
     };
-    action
-        .block()
-        .map_err(|e| Failure(format!("the action does not fit a block: {e:?}")))
+    Ok(action)
 }
 
 fn selection() -> Result<SelectionRecord, String> {
@@ -172,24 +172,19 @@ fn put(command: &str) -> Result<Vec<Op>, String> {
     ])
 }
 
-fn answer(input: &[u8]) -> Result<Vec<u8>, String> {
-    let call = EditorCallIn::parse(input).ok_or("an input that is not an editor event")?;
-    let ops = match call {
-        EditorCallIn::Open(_) => vec![status("6 hides, 7 textures, 8 lifts, 9 adds a quad", false)],
-        EditorCallIn::Command(c) => match put(&c.command) {
-            Ok(ops) => ops,
-            Err(why) => vec![status(why, true)],
-        },
-        _ => Vec::new(),
-    };
-    ops_reply(&ops).map_err(|e| format!("the ops do not fit: {e:?}"))
+/// The mode opened: a status line tells the keys.
+fn mode_opened(_opened: OpenIn) -> Result<Vec<Op>, Failure> {
+    Ok(vec![status(
+        "6 hides, 7 textures, 8 lifts, 9 adds a quad",
+        false,
+    )])
 }
 
-pub fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {
-    match handler {
-        EDITOR => answer(input).map_err(Failure),
-        ENTRIES => entries(input),
-        PICK => pick(input),
-        other => Err(Failure(format!("no handler {other}"))),
+/// One of the four commands ran: it puts entries on the picked faces or the picked corner, or says
+/// why it cannot.
+fn command_run(run: CommandIn) -> Result<Vec<Op>, Failure> {
+    match put(&run.command) {
+        Ok(ops) => Ok(ops),
+        Err(why) => Ok(vec![status(why, true)]),
     }
 }

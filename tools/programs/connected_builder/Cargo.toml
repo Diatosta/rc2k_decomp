@@ -12,7 +12,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-rc2k_program = { path = "../../../rc2k_program", features = ["guest"] }
+rc2k_program = { path = "../../../rc2k_program" }
 rc2k_joined = { path = "../../../rc2k_joined" }
 
 [profile.release]

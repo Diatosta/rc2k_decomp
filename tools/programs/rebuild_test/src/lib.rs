@@ -91,6 +91,6 @@ compile_error!(
 );
 
 #[cfg(feature = "builder")]
-rc2k_program::program!(builder::init, builder::call);
+rc2k_program::course_builder!(builder::build_course);
 #[cfg(feature = "interface")]
-rc2k_program::interface_program!(interface::init, interface::call);
+rc2k_program::interface_program!(interface::init);

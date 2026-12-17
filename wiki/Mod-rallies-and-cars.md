@@ -136,8 +136,11 @@ A rally with `[course]` is one drive: the program builds one course from its 2 t
 | `args` | optional; what the program is given: at most 16 values (below) |
 | `rules` | optional table `[course.rules]`, below |
 
-`args` names are 1 to 64 characters of `a-z 0-9 _`; a value is a whole number or `true` / `false` (given as 1 or 0).
-Any other kind of program is refused: `only a course builder builds a rally's course`.
+`args` names are 1 to 64 characters of `a-z 0-9 _`; a value is a whole number, a switch (`true` / `false`, given to the
+builder as 1 or 0) or `"@id"`: a setting of the rally's own mod. A setting's value is read when the rally is picked, and
+that is what the builder is given: a switch 1 or 0, a slider its number, a choice the number of the chosen choice, from 0.
+Such a value is kept with replays and with the kept build, as the rules bound to settings are
+([Mod settings](Mod-settings#a-rally-rule-bound-to-a-setting)). Any other kind of program is refused: `only a course builder builds a rally's course`.
 
 The stages of such a rally are stages of the game (`course`) or of mods (`stage`), in any order and mix. Each goes its
 own way (`reversed = true` or `direction = "reverse"`, forwards when left out), so a course may go through Wales 41
@@ -171,7 +174,8 @@ Refusals of `program` and `args`, quoted:
 - `` `program` "x": "k" is no kind of program ``
 - `` `course.args` has N arguments, at most 16 ``
 - `` `course.args` name "X" is not a short name of lower-case letters, digits and `_` ``
-- `` `course.args` "x" is neither a number nor a switch (true / false) ``
+- `` `course.args` "x" is neither a number nor a switch (true / false) nor `@setting` ``
+- `` `course.args.stage` is bound to `@which`, which the mod does not declare ``
 
 The mod named must be in force when the race starts, or the race is not started (`the mod x is not switched on`).
 List it in `depends` unless it is the rally's own mod. How a program builds a course:
@@ -239,7 +243,7 @@ A file with other than six drives is refused:
 | `description` | 1 to 400 characters |
 | stages of a rally | 1 to 6 (2 to 64 for a rally with a `[course]`) |
 | drives of a rally | exactly 6, each with 2 to 64 stages |
-| `course.args` | at most 16; names 1 to 64 characters of `a-z 0-9 _`; numbers and switches |
+| `course.args` | at most 16; names 1 to 64 characters of `a-z 0-9 _`; numbers, switches and `"@setting"`s |
 | rallies of all mods in force | 256 |
 
 The 256 is the room for the rallies' names: a mod whose rallies do not fit after the mods before it is left out with

@@ -452,6 +452,17 @@ fn define_imports(linker: &mut Linker<State>) -> Result<(), ProgramError> {
     linker
         .func_wrap(
             IMPORT_MODULE,
+            api::SET_HANDLERS,
+            move |mut caller: Caller<'_, State>, block: u32, block_len: u32| -> i32 {
+                with_host(&mut caller, no_memory, |host, memory| {
+                    host.set_handlers(memory, (block, block_len))
+                })
+            },
+        )
+        .map_err(bad)?;
+    linker
+        .func_wrap(
+            IMPORT_MODULE,
             api::FAIL,
             move |mut caller: Caller<'_, State>, ptr: u32, len: u32| -> i32 {
                 with_host(&mut caller, no_memory, |host, memory| {

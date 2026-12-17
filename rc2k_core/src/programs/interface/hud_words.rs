@@ -107,7 +107,14 @@ mod tests {
     fn list(commands: &[DrawCmd]) -> DrawList {
         let mut block = BlockWriter::new();
         write_draw_list(commands, &mut block).unwrap();
-        decode_draw_list(&block.finish(), &DrawContext { fonts: 2 }).unwrap()
+        decode_draw_list(
+            &block.finish(),
+            &DrawContext {
+                fonts: 2,
+                inputs: rc2k_program::hud::INPUT_ALL,
+            },
+        )
+        .unwrap()
     }
 
     #[test]

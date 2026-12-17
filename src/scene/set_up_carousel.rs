@@ -88,7 +88,7 @@ const CARS_TAIL: [Op; 9] = [
     Op::Set(Field::Forward, CARS_RING.forward),
     Op::Run(
         |scratch, value| scratch.front_end().object.borrow_mut().angles[0] = value,
-        0x10FF,
+        CAR_TILT,
     ),
     Op::Run(
         |scratch, value| scratch.front_end().object.borrow_mut().place[1] = value,
@@ -102,9 +102,14 @@ const LEVEL_KINDS: [u32; 6] = [0x259, 0x25A, 0x25B, 0x25C, 0x25D, 0x25E];
 /// The object of the options menu's mods item, the same as the save code item's before it.
 const MODS_KIND: u32 = 0x268;
 
-/// The object of an entry a mod's program has in the rally modes menu: the time trial's, whose
-/// textures the menu already holds.
+/// The object of an entry a mod's program has in the rally modes menu when the entry chose
+/// none: the time trial's, whose textures the menu already holds.
 const RALLY_MODE_KIND: u32 = 0x26B;
+
+/// How a car stands on a ring: its size and its tilt towards the player, as the car choice's
+/// tail sets them for every car.
+pub(crate) const CAR_SIZE: u32 = 0xC;
+pub(crate) const CAR_TILT: u32 = 0x10FF;
 
 /// The six kinds of the fixed-cars menu.
 const FIXED_KINDS: [u32; 6] = [0x195, 0x199, 0x19F, 0x1A5, 0x1AD, 0x1BD];
@@ -185,18 +190,7 @@ fn cars(
             }
             // A car a mod adds is shown as its model, or as its own model.
             let number = crate::game_data::cars_store::description(&parts.cars.table, car)?.car;
-            let first = crate::race::active_cars::model_of(number);
-            // `car_kinds` has 35 entries; a number past them is refused (fixed: "Four tables
-            // read past their end" in `wiki/Fixed-bugs.md`).
-            let kind = match crate::race::active_cars::own_record_of(number) {
-                Some(_) => crate::race::active_cars::kinds().known_object_kinds[number as usize],
-                None => *parts
-                    .lists
-                    .read()
-                    .car_kinds
-                    .get(first as usize)
-                    .ok_or(BadInput("a car past the 35 car kinds"))?,
-            };
+            let kind = car_kind(parts, number)?;
             parts.carousel.write().kinds[n] = kind;
             n += 1;
         }
@@ -211,6 +205,36 @@ fn cars(
     Ok(())
 }
 
+/// The pictures the menu `menu` holds for its own objects (`Carousel::textures`), for a menu
+/// with a plain list.
+pub(crate) fn menu_pictures(menu: CarouselMenu) -> Vec<u32> {
+    PLAIN[menu as usize]
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|op| match op {
+            Op::Set(Field::Texture(_), picture) => Some(*picture),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The kind of the object car `number` is shown as on a ring. A car a mod adds is shown as its
+/// model, or as its own model.
+pub(crate) fn car_kind(parts: CarListParts, number: u32) -> Result<u32, BadInput> {
+    let first = crate::race::active_cars::model_of(number);
+    // `car_kinds` has 35 entries; a number past them is refused (fixed: "Four tables read past
+    // their end" in `wiki/Fixed-bugs.md`).
+    Ok(match crate::race::active_cars::own_record_of(number) {
+        Some(_) => crate::race::active_cars::kinds().known_object_kinds[number as usize],
+        None => *parts
+            .lists
+            .read()
+            .car_kinds
+            .get(first as usize)
+            .ok_or(BadInput("a car past the 35 car kinds"))?,
+    })
+}
+
 /// `list` is the list of cars for the given-cars menus (the other menus use their own).
 // Logic: `rc2k_core::scene::carousel::{check_cars, list_end}`
 pub fn set_up_carousel(
@@ -218,6 +242,7 @@ pub fn set_up_carousel(
     scratch: &crate::scene::scratch_store::DrawingScratch,
     list: Option<CarList>,
 ) -> Result<(), Refused> {
+    parts.carousel.write().looks.clear();
     let given = || list.ok_or(BadInput("no list of cars"));
     {
         let menu = parts.carousel.read().menu;
@@ -280,15 +305,36 @@ pub fn set_up_carousel(
                 // The rally modes menu has an object for each entry of the mods' programs before
                 // the way back's.
                 if menu == CarouselMenu::StartRally {
+                    let objects = crate::programs::menus::rally_mode_objects();
+                    let shown = objects
+                        .iter()
+                        .map(|object| {
+                            crate::menu::rally_mode_ring::shown_as(parts, object.as_ref())
+                        })
+                        .collect::<Result<Vec<_>, BadInput>>()?;
                     let mut carousel = parts.carousel.write();
                     let back = carousel.count as usize - 1;
-                    let entries = crate::programs::menus::rally_mode_count();
                     let way_back = carousel.kinds[back];
-                    for k in 0..entries {
-                        carousel.kinds[back + k] = RALLY_MODE_KIND;
+                    for (k, shown) in shown.iter().enumerate() {
+                        carousel.kinds[back + k] = shown.kind.unwrap_or(RALLY_MODE_KIND);
+                        if let Some(look) = shown.look {
+                            carousel.looks.push(((back + k) as u32, look));
+                        }
+                        // The pictures the object needs go to the menu's free places.
+                        for &picture in &shown.pictures {
+                            if carousel.textures.contains(&picture) {
+                                continue;
+                            }
+                            let free = carousel
+                                .textures
+                                .iter()
+                                .position(|&held| held == carousel::NONE)
+                                .ok_or(BadInput("a menu object past the menu's pictures"))?;
+                            carousel.textures[free] = picture;
+                        }
                     }
-                    carousel.kinds[back + entries] = way_back;
-                    carousel.count += entries as u32;
+                    carousel.kinds[back + shown.len()] = way_back;
+                    carousel.count += shown.len() as u32;
                 }
                 // The arcade's level choice has an object for each of the mods' levels on its page, a
                 // number like the game's levels', before the way back's.

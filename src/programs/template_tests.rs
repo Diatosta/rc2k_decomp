@@ -218,7 +218,10 @@ fn the_new_mods_project_builds_and_the_game_starts_its_program() {
         param: Param::Piece(FIRST_PIECE.into()),
         input: &input,
         context: ReplyContext {
-            draw: DrawContext { fonts: 2 },
+            draw: DrawContext {
+                fonts: 2,
+                inputs: rc2k_program::hud::INPUT_ALL,
+            },
         },
         menu_state: None,
     };

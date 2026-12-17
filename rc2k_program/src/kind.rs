@@ -6,9 +6,13 @@
 #[repr(u32)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Kind {
-    /// Builds a course (a joined or sectioned rally's stage) from the stages' files.
+    /// Builds the course a race is driven on, from stages' files: one stage chosen by an
+    /// argument, several in a row, parts of each, a route decided by a seed. The program is one
+    /// function ([`course_builder!`](crate::course_builder)).
     CourseBuilder = 1,
-    /// Menus, pages and the HUD: one instance that lives as long as the mod set does.
+    /// Menus, pages and the HUD: one instance that lives as long as the mod set does. The
+    /// program's [`Handlers`](crate::handlers::Handlers) say which of its functions the game
+    /// calls.
     Interface = 2,
 }
 

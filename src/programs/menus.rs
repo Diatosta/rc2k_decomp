@@ -24,6 +24,30 @@ fn log(text: &str) {
     crate::program_log::log(&format!("mods: menus: {text}"));
 }
 
+/// Why a program is stopped when one of its entries is picked and it has no handler for picks.
+pub(crate) const NO_PICK_HANDLER: &str = "added a menu entry but registered no menu.pick handler";
+
+/// What the game does with a program's answer to the pick of one of its entries.
+#[derive(Debug, PartialEq)]
+enum AfterPick {
+    /// The program's action is run.
+    Run(Action),
+    /// The program is stopped, for this reason.
+    Stop(&'static str),
+    /// The program is off or its answer was refused (it was told off already): nothing happens.
+    Nothing,
+}
+
+/// An entry the player can pick needs the handler that says what the pick does, as a page needs
+/// its handlers and a car choice its own: a program with none is stopped.
+fn after_pick(answer: CallResult) -> AfterPick {
+    match answer {
+        CallResult::Reply(Decoded::Action(action)) => AfterPick::Run(action),
+        CallResult::NoHandler => AfterPick::Stop(NO_PICK_HANDLER),
+        _ => AfterPick::Nothing,
+    }
+}
+
 /// What a menu call is told of where the menus are.
 fn state_of(entry: &str) -> MenuState {
     MenuState {
@@ -36,7 +60,10 @@ fn state_of(entry: &str) -> MenuState {
 
 pub(super) fn context() -> ReplyContext {
     ReplyContext {
-        draw: DrawContext { fonts: 1 },
+        draw: DrawContext {
+            fonts: 1,
+            inputs: rc2k_program::hud::INPUT_ALL,
+        },
     }
 }
 
@@ -137,10 +164,92 @@ pub(crate) fn rally_mode_rows(o: Owners<'static>, labels: &[String]) -> Vec<Row>
         .collect();
     let resolved = resolve(Place::RallyModes, &base, &contributions);
     report(Place::RallyModes, &resolved);
-    resolved
+    let rows = resolved
         .rows
         .into_iter()
         .filter(|row| row.origin != Origin::Base)
+        .collect();
+    with_objects_that_can_be_shown(o, rows)
+}
+
+/// The mod of a program's row.
+fn mod_of(row: &Row) -> Option<&str> {
+    match &row.origin {
+        Origin::Mod { mod_id, .. } => Some(mod_id),
+        Origin::Base => None,
+    }
+}
+
+/// Why the object the entry of `row` chose cannot be shown on the ring, if it cannot: a car that
+/// is not in force, a picture that is not in the mod or does not read, objects that together
+/// need more pictures than the menu holds. `taken` is the menu pictures the rows before need.
+fn object_problem(o: Owners<'static>, row: &Row, taken: &mut Vec<u32>) -> Option<String> {
+    use rc2k_program::menu::MenuObject;
+    let key = row.id.as_str();
+    match row.object.as_ref()? {
+        MenuObject::Car(car) => {
+            let cars = crate::race::active_cars::count();
+            (usize::from(*car) >= cars).then(|| {
+                format!(
+                    "its entry {key} shows car {car}, and the cars in force are 0 to {}",
+                    cars.saturating_sub(1)
+                )
+            })
+        }
+        MenuObject::Picture(file) => {
+            let source = rc2k_program::page::PictureSource::Own(file.clone());
+            crate::menu::page_pictures::read(mod_of(row)?, &source)
+                .err()
+                .map(|why| format!("its entry {key}: {why}"))
+        }
+        MenuObject::Game(number) => {
+            let wanted = match crate::menu::rally_mode_ring::pictures_of_object(o, *number) {
+                Ok(wanted) => wanted,
+                Err(why) => return Some(format!("its entry {key}: {why}")),
+            };
+            let mut all = taken.clone();
+            for picture in wanted {
+                if !all.contains(&picture) {
+                    all.push(picture);
+                }
+            }
+            if all.len() > crate::menu::rally_mode_ring::PICTURE_ROOM {
+                return Some(format!(
+                    "its entry {key} shows the game's menu object {number}, and the objects of the menu's entries need more pictures than the menu has room for"
+                ));
+            }
+            *taken = all;
+            None
+        }
+        // An object of a later version of the API than this game's.
+        #[allow(unreachable_patterns, reason = "the list is closed for the game")]
+        _ => Some(format!(
+            "its entry {key} shows an object this game does not know"
+        )),
+    }
+}
+
+/// The rows whose objects the ring can show: a program whose entry names an object that cannot be
+/// shown is stopped with the reason, as one whose page names a missing picture or car is, and
+/// its rows are left out.
+fn with_objects_that_can_be_shown(o: Owners<'static>, rows: Vec<Row>) -> Vec<Row> {
+    let mut taken = crate::menu::rally_mode_ring::own_pictures();
+    let mut refused: Vec<String> = Vec::new();
+    for row in &rows {
+        let Some(mod_id) = mod_of(row) else {
+            continue;
+        };
+        if refused.iter().any(|id| id == mod_id) {
+            continue;
+        }
+        if let Some(why) = object_problem(o, row, &mut taken) {
+            log(&format!("{mod_id}: {why}"));
+            super::session::refuse(mod_id, &why);
+            refused.push(mod_id.to_owned());
+        }
+    }
+    rows.into_iter()
+        .filter(|row| !mod_of(row).is_some_and(|id| refused.iter().any(|r| r == id)))
         .collect()
 }
 
@@ -168,6 +277,15 @@ pub(crate) fn rally_mode_count() -> usize {
 /// The entry `at` (from 0) of the rally modes menu, if there is one.
 pub(crate) fn rally_mode_row(at: usize) -> Option<Row> {
     kept_rally_mode_rows().get(at).cloned()
+}
+
+/// The object each entry the programs have in the rally modes menu chose for the ring, in the
+/// entries' order (none: the game's own object for a program's entry).
+pub(crate) fn rally_mode_objects() -> Vec<Option<rc2k_program::menu::MenuObject>> {
+    kept_rally_mode_rows()
+        .iter()
+        .map(|row| row.object.clone())
+        .collect()
 }
 
 /// What picking a row came to.
@@ -230,8 +348,14 @@ pub(crate) fn pick(
             menu_state: Some(state_of(&row.id)),
         },
     );
-    let CallResult::Reply(Decoded::Action(action)) = result else {
-        return Ok(Picked::NotAnEntry);
+    let action = match after_pick(result) {
+        AfterPick::Run(action) => action,
+        AfterPick::Stop(why) => {
+            log(&format!("{mod_id}: {why}"));
+            super::session::refuse(mod_id, why);
+            return Ok(Picked::Done);
+        }
+        AfterPick::Nothing => return Ok(Picked::NotAnEntry),
     };
     let picked = run(o, mod_id, mod_name, action)?;
     // The mod's settings are shown by the Mods page, which only its own list opens.
@@ -453,6 +577,26 @@ fn after_refusal(result: CallResult) -> AfterRefusal {
         CallResult::Reply(Decoded::Action(action)) => AfterRefusal::Run(action),
         CallResult::NoHandler => AfterRefusal::Notice,
         _ => AfterRefusal::Nothing,
+    }
+}
+
+#[cfg(test)]
+mod pick_tests {
+    use super::*;
+
+    #[test]
+    fn a_pick_runs_the_programs_action_and_a_program_with_no_pick_handler_is_stopped() {
+        assert_eq!(
+            after_pick(CallResult::Reply(Decoded::Action(Action::ClosePage))),
+            AfterPick::Run(Action::ClosePage)
+        );
+        let AfterPick::Stop(why) = after_pick(CallResult::NoHandler) else {
+            panic!("an entry with no pick handler does nothing");
+        };
+        assert!(why.contains("no menu.pick handler"), "{why}");
+        for answer in [CallResult::Off, CallResult::Skipped] {
+            assert_eq!(after_pick(answer), AfterPick::Nothing);
+        }
     }
 }
 

@@ -2,7 +2,7 @@
 
 Small pieces of an [interface program](Program-interface), each for one thing: how a program starts a race in each
 mode, and what it does with the pages after one (the results, a retired car, the records). They are excerpts, not
-whole crates: the crate, its manifest and its handlers are as in [Example 1](Program-interface#example-1-a-speed-readout)
+whole crates: the crate, its manifest and its `init` are as in [Example 1](Program-interface#example-1-a-speed-readout)
 and [Example 2](Program-interface#example-2-a-menu-entry), and the names below (`Action`, `StartSpec`, `Mode`,
 `CourseRef`) are those of `rc2k_program`.
 
@@ -27,8 +27,9 @@ fn rallies(mode: Mode) -> Result<Vec<RallyRecord>, Failure> {
 
 ## The description every start shares
 
-A start is one verb, `Action::StartRace`, carrying a `StartSpec`. What differs between the modes is the `mode`, the
-`course` and whether there are `opponents`:
+A start is one verb, `Action::StartRace`, carrying a `StartSpec`. A handler of `menu.pick` or `page.event` returns it,
+and the crate writes it for the game. What differs between the modes is the `mode`, the `course` and whether there are
+`opponents`:
 
 ```rust
 const RACE: u64 = 77; // echoed back in every event of this race
@@ -39,7 +40,7 @@ fn start(
     opponents: Option<Opponents>,
     rally: &RallyRecord,
     car: String,
-) -> Result<Vec<u8>, Failure> {
+) -> Action {
     // The player's car as the game has it: a car id of the `Cars` query (`Action::PickCar` lets
     // the player choose one).
     let player = PlayerSpec::new(car);
@@ -50,8 +51,6 @@ fn start(
     // Told back in the race's events.
     race.token = RACE;
     Action::StartRace(Box::new(race))
-        .block()
-        .map_err(|e| Failure(format!("the action does not fit a block: {e:?}")))
 }
 ```
 
@@ -116,17 +115,19 @@ A start the game cannot run exactly as described is refused with its reason, and
 
 ## After the race: the results
 
-A program that registers `stage.finished` (and `race.finished`, `rally.finished`) is told how a race it started ended.
-The handler answers with `Nothing`, a `ShowMessage` or an `OpenPage` to show when the player is back on its pages:
+A program that gives a function for `stage_finished` (and `race_finished`, `rally_finished`) is told how a race it
+started ended. The function is given the `ResultsIn` and answers with `Nothing`, a `ShowMessage` or an `OpenPage` to
+show when the player is back on its pages:
 
 ```rust
-fn finished(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    let results = ResultsIn::parse(input).ok_or("the results do not read")?.results;
+// In init: handlers.stage_finished(Races::Own, finished);
+fn finished(input: ResultsIn) -> Result<Action, Failure> {
+    let results = input.results;
     if results.token != RACE {
-        return Action::Nothing.block().map_err(|e| Failure(format!("{e:?}")));
+        return Ok(Action::Nothing);
     }
     let Some(car) = results.cars.first() else {
-        return Action::Nothing.block().map_err(|e| Failure(format!("{e:?}")));
+        return Ok(Action::Nothing);
     };
     // A retired car has no time and no place: `outcome` says why, `position` and `total_ms` are 0.
     let text = match results.outcome {
@@ -135,7 +136,7 @@ fn finished(input: &[u8]) -> Result<Vec<u8>, Failure> {
         Outcome::Quit => "You left the stage".to_owned(),
     };
     RESULT.with_borrow_mut(|last| *last = Some(text)); // the program's own page shows it
-    Action::OpenPage(RESULTS_PAGE).block().map_err(|e| Failure(format!("{e:?}")))
+    Ok(Action::OpenPage(RESULTS_PAGE))
 }
 ```
 

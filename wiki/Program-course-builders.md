@@ -2,11 +2,13 @@
 
 *Category: [Modding](Modding)*
 
-A course builder is a program that makes a course: the game hands it a rally's stages, and it answers the
-faces, textures, objects, sections and timed places of one drive. The connected rally is one: six stages
-joined by road the program makes. This page says how a rally names a builder, what the builder is given and
-must answer, how the build is kept, and what a replay holds. Writing and building a program is on
-[Mod programs](Mod-programs); the raw API on [The API](Program-API).
+A course builder is a program that builds the course a race is driven on, from stages' files. The game hands it a
+rally's stages, and it answers the faces, textures, objects, sections and timed places of one drive. What a builder makes
+of its stages is its own business: one of them chosen by an argument, several in a row, parts of each, a route decided by
+a seed. This page says how a rally names a builder, what the builder is given and must answer, how the build is kept, and
+what a replay holds, and it ends with a whole builder, from its files to a race. Writing and building a program is on
+[Mod programs](Mod-programs); the raw API on [The API](Program-API). The largest builder, which joins six stages by road
+it makes, is [the connected rally's](Connected-rally-internals).
 
 ## The rally side
 
@@ -21,7 +23,7 @@ description = "The six Welsh stages as one drive, with no service between them."
 [course]
 program = "connected:course_builder"   # <mod>:<kind>
 
-[course.args]                          # numbers or switches the program is given
+[course.args]                          # numbers, switches or "@setting"s the program is given
 steps = 4
 
 [course.rules]                         # how the race plays on the course
@@ -52,6 +54,12 @@ course = 46
 - The 2 to 64 stages are stages of the game (each once) or of mods, all driven the same way.
 - The menus show the rally as **one drive**: one stage in the stage choice, one race in the arcade.
 - A rally may instead have six `[[drive]]`s, each a course a builder makes from 2 to 64 stages.
+- `[course.args]` gives the builder up to 16 named values. A value may be a whole number, a switch (`true` or `false`,
+  given as 1 or 0) or `"@setting"`: a setting of the rally's own mod. A bound value is the setting's value when the rally
+  is picked: a switch 1 or 0, a slider its number, a choice the number of the chosen choice, counted from 0. The numbers
+  the builder is given are recorded with replays and with the kept build, as the rules bound to settings are
+  ([a rally rule bound to a setting](Mod-settings#a-rally-rule-bound-to-a-setting)). A setting the mod does not declare
+  refuses the rally file: `` `course.args.<name>` is bound to `@<id>`, which the mod does not declare ``.
 
 The mod of the builder declares the module:
 
@@ -83,22 +91,27 @@ the log. Nothing is put in its place.
 
 ## What the builder is given
 
-The input block (tags of `rc2k_program::tags::course_builder`):
+A builder is one function, `fn(BuildIn) -> Result<Course, Failure>`, made into a program by one macro,
+`rc2k_program::course_builder!(build_course);`. The crate reads what the game sends into a `BuildIn` and writes the
+`Course` the function returns as the game reads it. The whole of a builder is at the end of this page. A `BuildIn` has:
 
-| Record | Tag | Times | Holds |
-| --- | --- | --- | --- |
-| `IN_REVISION` | `0x0101` | once | `u32`: the build revision the game asks for. |
-| `IN_STAGE` | `0x0102` | once for each stage, in order (2 to 64) | `u32` the stage's number (the game's course number; for a stage of a mod, the game's stage it is driven as), `u8` the way (0 forwards, 1 backwards), and for a stage of a mod `u8` the length of its folder's name and the name: the builder reads its files as `stages/<name>/cdat00c`, `localdat` and `map.sq`. |
-| `IN_SETTING` | `0x0103` | once for each argument | `u8` the name's length, the name, `u8` the kind (0 switch, 1 number, 2 choice), `i64` the value. |
-| `IN_TARGET`, `IN_HANDLER`, `IN_ENTRY`, `IN_EDIT_BASE`, `IN_EDIT_PACK`, `IN_RACE_PLAN` | `0x0104` .. `0x0109` | | The editor's records: [Editor modes](Program-editor-modes). A builder with no editor mode never sees them. |
-| `IN_DOCUMENT` | `0x010A` | once, in a race's input, when the drive has one | The key (`a-z 0-9 _ -`, up to 48) of the document the rally keeps the drive's hand work in, the way included (`wales_fwd`): the rally file names it (`document`) or the game makes it from the mod, rally and drive ([Rallies and cars](Mod-rallies-and-cars#course-a-course-a-program-builds)). The editor's records of a build opened on a target carry the target as before; the stages are in `IN_STAGE` there too. |
+| Field | Holds |
+| --- | --- |
+| `stages` | The rally's stages, in the order of its file (2 to 64), each a `StageIn`: `number`, the stage's number in the game (the course number the rally file names; for a stage of a mod, the game's stage it is driven as); `backwards`, whether it is driven from its finish to its start; `mod_stage`, for a stage of a mod the name of its folder in the mod. |
+| `args` | The rally's `[course.args]`, at most 16, each a name and a whole number. `job.arg("name")` is the value of one, if the rally gives it. |
+| `document` | In a race: the key of the document the rally keeps this drive's hand work in, when it has one (below). |
+| `plan_asked`, `editor` | The editor's: [Editor modes](Program-editor-modes). A builder with no editor mode has `None` and `false`. |
+| `revision` | The build revision the game asks for (1 today). A builder written for another returns `Err`. |
 
-The rally's `[course.args]` arrive as `IN_SETTING` records: at most 16, each a name of `a-z`, `0-9` and
-`_` up to 64 characters, with a whole number or a switch.
+A stage names its files: `stage.course_file()` is the path of its course file (`srclvls/level41/cdat00c` for the game's
+stage 41, `stages/<name>/cdat00c` for a stage of a mod) and `stage.preferences_file()` the path of its preferences
+(`files/levels/level41/localdat`, `stages/<name>/localdat`). The builder reads what it needs with `guest::read_file`: the
+stages' courses and preferences, the maps, the texture info, the object models, and the files of its own mod under
+`programs/` ([what a program may read](Program-API#what-a-program-may-read)). `guest::progress(done, total)` moves the
+loading bar, and answers an error when the player cancelled.
 
-The builder reads what it needs with `read`: the stages' courses and settings, the maps, the texture info,
-the object models, and the files of its own mod under `programs/`
-([what a program may read](Program-API#what-a-program-may-read)).
+**The drive's document** is the file of hand work a drive keeps: the rally file names it (`document`) or the game makes it
+from the mod, rally and drive ([Rallies and cars](Mod-rallies-and-cars#course-a-course-a-program-builds)).
 
 ### The stages as they will be raced
 
@@ -126,11 +139,39 @@ the host's mods that change play are the players' set, edit lists included, so e
 ([Mods in play](Mods-in-play#network-games)). A program of the interface kind (HUD pieces, menus) reads the stages
 as they are.
 
+### What the crate reads and writes for you
+
+The input and the output are blocks of records, which a program in Rust never handles. This is the wire reference, for a
+program in another language and for reading the crate's own source. The input block (tags of
+`rc2k_program::tags::course_builder`):
+
+| Record | Tag | Times | Holds |
+| --- | --- | --- | --- |
+| `IN_REVISION` | `0x0101` | once | `u32`: the build revision the game asks for. |
+| `IN_STAGE` | `0x0102` | once for each stage, in order (2 to 64) | `u32` the stage's number (the game's course number; for a stage of a mod, the game's stage it is driven as), `u8` the way (0 forwards, 1 backwards), and for a stage of a mod `u8` the length of its folder's name and the name: the builder reads its files as `stages/<name>/cdat00c`, `localdat` and `map.sq`. |
+| `IN_SETTING` | `0x0103` | once for each argument | `u8` the name's length, the name, `u8` the kind (0 switch, 1 number, 2 choice), `i64` the value. |
+| `IN_TARGET`, `IN_HANDLER`, `IN_ENTRY`, `IN_EDIT_BASE`, `IN_EDIT_PACK`, `IN_RACE_PLAN` | `0x0104` .. `0x0109` | | The editor's records: [Editor modes](Program-editor-modes). A builder with no editor mode never sees them. |
+| `IN_DOCUMENT` | `0x010A` | once, in a race's input, when the drive has one | The key (`a-z 0-9 _ -`, up to 48) of the document the rally keeps the drive's hand work in, the way included (`wales_fwd`): the rally file names it (`document`) or the game makes it from the mod, rally and drive ([Rallies and cars](Mod-rallies-and-cars#course-a-course-a-program-builds)). The editor's records of a build opened on a target carry the target as before; the stages are in `IN_STAGE` there too. |
+
+The rally's `[course.args]` arrive as `IN_SETTING` records: at most 16, each a name of `a-z`, `0-9` and
+`_` up to 64 characters, with a whole number (a switch is 0 or 1, and a bound setting is its number, above).
+
 ## What the builder answers
 
-The output block. The course, the sections and the places are needed, and a bank for each bank a section
-names; the rest are for a course that goes beyond one stage's
-tables.
+A builder returns a `Course`: make one with `Course::new(course_file)`, with the course file as read, then add to it:
+
+| Part | How | Holds |
+| --- | --- | --- |
+| `banks` | `course.banks.push(Bank::new(sky_slot, &preferences))` | A look: the object slot the sky is drawn from (1 to 255) and the preferences of a stage's `localdat`. At least one. |
+| `sections` | `course.sections.push(Section::new(first, last, bank))` | A stretch of the road, from its first checkpoint to its last, driven with the bank of that number from 0. At least one. |
+| `lines` | `course.lines.push(Line::new(LineRole::Start \| Split \| Finish, checkpoint))` | The timed lines: a start, any number of splits, a finish, at rising checkpoints. |
+| `report` | `course.report = text` | A text for the game's log about what was built. May be empty. |
+| `parts` | `course.parts` | What a course of more than one stage may need beyond these: the records below that are not needed. |
+
+### What the crate writes for you
+
+The same, as the records of the output block. The course, the sections and the places are needed, and a bank for each
+bank a section names; the rest are for a course that goes beyond one stage's tables.
 
 | Record | Tag | Holds |
 | --- | --- | --- |
@@ -148,7 +189,7 @@ tables.
 | `OUT_TIMED` | `0x018D` | The timed places with the stage each belongs to. |
 | `OUT_ORIGINS`, `OUT_SKIPPED`, `OUT_PLAN_TARGET`, `OUT_PLAN_ENTRY` | `0x018E` .. `0x0191` | For an editor mode: [Editor modes](Program-editor-modes). |
 
-The typed forms of the optional records are in `rc2k_program::built`.
+The typed forms of the optional records are in `rc2k_program::built` (`course.parts`).
 
 What the needed records hold, to the byte:
 
@@ -174,7 +215,8 @@ limit and against the bytes, every checkpoint and texture a record names against
 is not exactly what the format says is refused, and the message says what was wrong after the word
 "returned": `returned a result that has no sections`.
 
-What the game makes of a good result:
+### What the game makes of a good result
+
 
 - The race is a **single stage** on the built course. Its best times are the rally's own.
 - The sections go to [Course sections](Course-sections): each stretch has its bank's look, which holds for
@@ -251,200 +293,181 @@ the build, and entries applied to the finished course in a second, quick call. S
 
 A race on a course the builder makes first asks the builder for its plan (`IN_RACE_PLAN`). A builder that answers with no target, or an empty one, is built in one call as usual. A builder that fails while giving its plan, or answers with something that is not a plan, is **refused**: the race does not start, and the player is told "The course of <rally> could not be built" with the reason (the reason is in the program log too). The game does not fall back to building the course in one call.
 
-## A smallest builder that can be raced
+## A whole course builder, from start to finish
 
-A builder that answers the first of the rally's six stages as the whole course, with the five needed
-records and a report: the least a race starts on. It is built as the first program is
-([Mod programs](Mod-programs#a-first-program)): the same `Cargo.toml` with the name `one_stage`, the same
-`cargo +1.100.0 build --release --target wasm32-unknown-unknown`, and the module copied to
-`mods/one_stage/programs/one_stage.wasm`.
+A mod `pick_stage` whose builder answers one of the rally's stages as the whole course; the
+rally says which with an argument. The program is built as the first program is
+([Mod programs](Mod-programs#a-first-program)): the same `Cargo.toml` with the name `pick_stage`, the same build
+command, and the module copied to `mods/pick_stage/programs/pick_stage.wasm`.
 
-`src/lib.rs`:
-
-```rust
-//! A course builder that answers the first of the rally's stages as the whole course: the
-//! smallest builder a race can start on.
-#![deny(unsafe_code)]
-
-use rc2k_program::block::{Block, BlockWriter};
-use rc2k_program::guest::{self, Failure, Level};
-use rc2k_program::kind::Kind;
-use rc2k_program::tags::course_builder::{
-    IN_STAGE, OUT_BANK, OUT_COURSE, OUT_PLACES, OUT_REPORT, OUT_SECTIONS,
-};
-
-/// A face's size in a course file, and the offsets the builder reads.
-const FACE_SIZE: usize = 0x40;
-const HEADER_SIZE: usize = 0x100;
-const CELL_SIZE: usize = 0x20;
-const MARKER: u8 = 0xFF;
-const CHECKPOINT_FORWARDS: u8 = 0x3E;
-const CHECKPOINT_BACKWARDS: u8 = 0x3D;
-const NEXT_AT: usize = 0x0C;
-const ROLE_AT: usize = 0x26;
-const ROLE_FIRST: u8 = 1;
-const ROLE_TIMED: u8 = 2;
-/// The object slot a stage draws its own sky from.
-const STAGE_SKY: u32 = 1;
-
-fn init() -> Result<Vec<Kind>, Failure> {
-    Ok(vec![Kind::CourseBuilder])
-}
-
-fn u32_at(bytes: &[u8], at: usize) -> Result<u32, Failure> {
-    bytes
-        .get(at..at + 4)
-        .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-        .ok_or_else(|| Failure(format!("the course ends before byte {at}")))
-}
-
-/// The places along the route (counted in checkpoints from the chain's first) that are timed.
-fn timed_places(course: &[u8], backwards: bool) -> Result<(Vec<u32>, u32), Failure> {
-    let cells = u32_at(course, 4)? as usize;
-    let faces = u32_at(course, 8)? as usize;
-    let faces_at = HEADER_SIZE + cells * CELL_SIZE;
-    let kind = if backwards { CHECKPOINT_BACKWARDS } else { CHECKPOINT_FORWARDS };
-    let face = |n: usize| course.get(faces_at + n * FACE_SIZE..faces_at + (n + 1) * FACE_SIZE);
-    let is_checkpoint = |n: usize| face(n).is_some_and(|f| f[0] == MARKER && f[1] == kind);
-    let first = (0..faces)
-        .find(|&n| is_checkpoint(n) && face(n).is_some_and(|f| f[ROLE_AT] == ROLE_FIRST))
-        .ok_or_else(|| Failure("the course has no first checkpoint".into()))?;
-    let mut seen = vec![false; faces];
-    let mut timed = Vec::new();
-    let mut at = first;
-    let mut count = 0u32;
-    while at < faces && is_checkpoint(at) && !seen[at] {
-        seen[at] = true;
-        let record = face(at).ok_or_else(|| Failure("a face past the course's end".into()))?;
-        if record[ROLE_AT] == ROLE_TIMED {
-            timed.push(count);
-        }
-        count += 1;
-        at = u32_at(record, NEXT_AT)? as usize;
-    }
-    Ok((timed, count))
-}
-
-fn call(_handler: Kind, input: &[u8]) -> Result<Vec<u8>, Failure> {
-    let block = Block::parse(input).map_err(|e| Failure(format!("the input: {e:?}")))?;
-    let stage = block
-        .records()
-        .find(|r| r.tag == IN_STAGE)
-        .ok_or_else(|| Failure("the input names no stage".into()))?;
-    let number = u32_at(stage.data, 0)?;
-    let backwards = stage.data.get(4) == Some(&1);
-    guest::log(Level::Info, &format!("building from stage {number}"));
-    guest::progress(0, 2)?;
-    let course = guest::read_file(&format!("srclvls/level{number:02}/cdat00c"))?;
-    guest::progress(1, 2)?;
-    let settings = guest::read_file(&format!("files/levels/level{number:02}/localdat"))?;
-    let (timed, checkpoints) = timed_places(&course, backwards)?;
-    if timed.len() < 2 {
-        return Err(Failure(format!("stage {number} has {} timed places", timed.len())));
-    }
-
-    let mut bank = STAGE_SKY.to_le_bytes().to_vec();
-    bank.extend_from_slice(&settings);
-
-    let mut sections = 1u32.to_le_bytes().to_vec();
-    for value in [0, checkpoints - 1, 0] {
-        sections.extend_from_slice(&value.to_le_bytes());
-    }
-
-    let mut places = (timed.len() as u32).to_le_bytes().to_vec();
-    for (index, checkpoint) in timed.iter().enumerate() {
-        let role: u8 = if index == 0 {
-            0
-        } else if index + 1 == timed.len() {
-            2
-        } else {
-            1
-        };
-        places.push(role);
-        places.extend_from_slice(&checkpoint.to_le_bytes());
-    }
-
-    let report = format!(
-        "stage {number}: {} bytes, {checkpoints} checkpoints, {} timed places\n",
-        course.len(),
-        timed.len()
-    );
-    let mut out = BlockWriter::new();
-    let fits = |e| Failure(format!("{e:?}"));
-    out.record(OUT_COURSE, &course).map_err(fits)?;
-    out.record(OUT_BANK, &bank).map_err(fits)?;
-    out.record(OUT_SECTIONS, &sections).map_err(fits)?;
-    out.record(OUT_PLACES, &places).map_err(fits)?;
-    out.record(OUT_REPORT, report.as_bytes()).map_err(fits)?;
-    guest::progress(2, 2)?;
-    Ok(out.finish())
-}
-
-rc2k_program::program!(init, call);
-```
-
-`mods/one_stage/mod.toml`:
+`mod.toml`, in the mod's folder, declares the program:
 
 <!-- example: manifest -->
 ```toml
-id = "one_stage"
-name = "One stage builder"
+id = "pick_stage"
+name = "Pick a stage"
 version = "1.0.0"
-author = "A newcomer"
-description = "A course builder that answers the first stage of the rally as the whole drive."
-game = ">= 0.1"
+author = "Your name"
 
 [[programs]]
-file = "programs/one_stage.wasm"
+file = "programs/pick_stage.wasm"
 api = 1
 kind = "course_builder"
 ```
 
-`mods/one_stage/rallies/first.toml`:
+`rallies/either.toml` is a rally that names the builder, two stages and one argument:
 
-<!-- example: rally mod=one_stage id=first -->
+<!-- example: rally mod=pick_stage id=either -->
 ```toml
-name = "First Stage Drive"
-description = "The first of six stages, answered by a program as the whole course."
+name = "Either stage"
+description = "One of two Welsh stages: the mod's program says which."
 
 [course]
-program = "one_stage:course_builder"
+program = "pick_stage:course_builder"
+
+[course.args]
+stage = 2          # the builder's argument: which of the stages below is driven
 
 [[stage]]
-course = 41
+course = 41        # the game's stage 41
 
 [[stage]]
 course = 42
-
-[[stage]]
-course = 43
-
-[[stage]]
-course = 44
-
-[[stage]]
-course = 45
-
-[[stage]]
-course = 46
 ```
 
-With the mod on, the rally is in the stage choice of the single rally after the game's six, in the mods'
-order (`rc2k --stage N-1`, `N` its place in the list), and `rc2k.log` tells what was built:
+`src/lib.rs` is the builder. It reads its argument and its stages from the `BuildIn`, reads
+the chosen stage's two files from the game, and returns them as a `Course`:
 
-```text
-program of one_stage 6d149234 ran course_builder: 2597742 instructions, 14144 KB of memory, 4 reads (3216 KB), 26 ms
-race::program_course: one_stage:first stage 1 built in 26 ms (course 9fbf4272, forwards): 41502 faces, 2396 checkpoints, 0 sheets, 0 textures
-race::program_course: sections start at checkpoints [0]
+```rust
+use rc2k_program::builder::{Bank, BuildIn, Course, Line, LineRole, Section};
+use rc2k_program::guest::{self, Failure};
+
+/// The object slot a stage draws its own sky from.
+const STAGE_SKY: u32 = 1;
+
+/// Called by the game when it needs the course of a rally that names this builder.
+fn build_course(job: BuildIn) -> Result<Course, Failure> {
+    // `[course.args] stage = 2` of the rally file: which stage to drive, counted from 1.
+    let wanted = job.arg("stage").ok_or("the rally gives no `stage` argument")?;
+    // The rally's `[[stage]]`s, in the file's order.
+    let stage = usize::try_from(wanted - 1)
+        .ok()
+        .and_then(|index| job.stages.get(index))
+        .ok_or_else(|| format!("the rally has no stage {wanted}"))?;
+
+    // The loading bar: none of two steps done.
+    guest::progress(0, 2)?;
+    // The stage's course file (its faces, objects and checkpoints)...
+    let course_file = guest::read_file(&stage.course_file())?;
+    guest::progress(1, 2)?;
+    // ...and its preferences (its light, its fog, its sounds).
+    let preferences = guest::read_file(&stage.preferences_file())?;
+
+    // The checkpoints along the road, and which of them are timed (the start line, the
+    // splits, the finish line).
+    let route = route_of(&course_file, stage.backwards)?;
+
+    let mut course = Course::new(course_file);
+    // One look for the whole course: the stage's own sky and preferences...
+    course.banks.push(Bank::new(STAGE_SKY, &preferences));
+    // ...from the first checkpoint to the last.
+    course.sections.push(Section::new(0, route.checkpoints - 1, 0));
+    // The first timed checkpoint is the start line, the last the finish, the others splits.
+    for (index, checkpoint) in route.timed.iter().enumerate() {
+        let role = if index == 0 {
+            LineRole::Start
+        } else if index + 1 == route.timed.len() {
+            LineRole::Finish
+        } else {
+            LineRole::Split
+        };
+        course.lines.push(Line::new(role, *checkpoint));
+    }
+    // A line for the game's log.
+    course.report = format!("stage {} of the rally, {} checkpoints\n", wanted, route.checkpoints);
+    guest::progress(2, 2)?;
+    Ok(course)
+}
+
+/// What `build_course` needs to know of a course file's road.
+struct Route {
+    /// How many checkpoints the road has.
+    checkpoints: u32,
+    /// The timed ones, counted along the road from 0.
+    timed: Vec<u32>,
+}
+
+/// Walks the chain of checkpoints of a course file (the wiki's page "Course files" has the
+/// format): each checkpoint is a face that names the next one.
+fn route_of(course_file: &[u8], backwards: bool) -> Result<Route, Failure> {
+    const HEADER_BYTES: usize = 0x100;
+    const CELL_BYTES: usize = 0x20;
+    const FACE_BYTES: usize = 0x40;
+    /// A face that is a marker, and the two kinds of marker that are checkpoints.
+    const MARKER: u8 = 0xFF;
+    const CHECKPOINT_FORWARDS: u8 = 0x3E;
+    const CHECKPOINT_BACKWARDS: u8 = 0x3D;
+    /// Where a checkpoint's face keeps the number of the next one, and what it is.
+    const NEXT_AT: usize = 0x0C;
+    const ROLE_AT: usize = 0x26;
+    const ROLE_FIRST: u8 = 1;
+    const ROLE_TIMED: u8 = 2;
+
+    let number_at = |at: usize| -> Result<usize, Failure> {
+        let bytes = course_file.get(at..at + 4).ok_or("the course file is cut short")?;
+        Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize)
+    };
+    let cells = number_at(4)?;
+    let faces = number_at(8)?;
+    let faces_at = HEADER_BYTES + cells * CELL_BYTES;
+    let kind = if backwards { CHECKPOINT_BACKWARDS } else { CHECKPOINT_FORWARDS };
+    let face = |n: usize| course_file.get(faces_at + n * FACE_BYTES..faces_at + (n + 1) * FACE_BYTES);
+    let is_checkpoint = |n: usize| face(n).is_some_and(|f| f[0] == MARKER && f[1] == kind);
+
+    let mut at = (0..faces)
+        .find(|&n| is_checkpoint(n) && face(n).is_some_and(|f| f[ROLE_AT] == ROLE_FIRST))
+        .ok_or("the course has no first checkpoint")?;
+    let mut route = Route { checkpoints: 0, timed: Vec::new() };
+    let mut seen = vec![false; faces];
+    while at < faces && is_checkpoint(at) && !seen[at] {
+        seen[at] = true;
+        if face(at).is_some_and(|f| f[ROLE_AT] == ROLE_TIMED) {
+            route.timed.push(route.checkpoints);
+        }
+        route.checkpoints += 1;
+        at = number_at(faces_at + at * FACE_BYTES + NEXT_AT)?;
+    }
+    if route.timed.len() < 2 {
+        return Err("the stage has no start and finish".into());
+    }
+    Ok(route)
+}
+
+// Connects `build_course` to the game.
+rc2k_program::course_builder!(build_course);
 ```
 
-What the code shows: the input is read with `Block::parse` and its `records()` (a record has a `tag` and its
-`data`); the answer is written with `BlockWriter::record`; nothing is kept between builds.
+### What the game does with it
+
+1. **The player picks the rally.** On the stage page the game looks for a kept build of this
+   course (the same program, the same stages and arguments, the same files read). With none
+   it starts a fresh copy of the program on a worker thread and calls `build_course`; a panel
+   says the course is being built and shows `guest::progress`.
+2. **The builder returns.** The game checks every part of the `Course` (`Course` says
+   what is refused) and keeps the answer on disk with the list of the files the builder read.
+3. **The race starts.** The game reads the kept build and loads it as it loads a stage: no
+   program runs. If a file the builder read has changed since, the course is built again.
+4. **A replay of the race** holds the rally's stages and arguments and a hash of the course,
+   never the course: playing it reads the kept build or builds the course again, and refuses
+   to play when the course is not the one that was raced.
+
+So a builder must be a function of its `BuildIn` and of the files it reads: it has no
+clock and no random numbers, and nothing stays in its memory from one build to the next.
 
 ## The samples
 
 | Source | What it is |
 | --- | --- |
-| `tools/programs/flat_report` | The skeleton: reads a file, reports, builds nothing. |
+| `tools/programs/flat_report` | The raw form: reads a file, reports, builds nothing, with the blocks written by hand. |
 | `tools/programs/rebuild_test` | A small builder with an editor mode and a second phase. |
-| `tools/programs/connected_builder` | The connected rally's builder ([internals](Connected-rally-internals)). |
+| `tools/programs/connected_builder` | The connected rally's builder, which joins six stages by road it makes ([internals](Connected-rally-internals)). |

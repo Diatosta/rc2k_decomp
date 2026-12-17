@@ -65,7 +65,16 @@ pub fn check_id(what: &str, id: &str, most_bytes: usize) -> Result<(), Refusal> 
     Ok(())
 }
 
-/// Checks a short name (a setting's, a HUD piece's): letters, digits, `_` and `-`, at most
+/// The longest id of a HUD piece.
+pub const MOST_PIECE_ID_BYTES: usize = 32;
+
+/// Checks the id of a HUD piece, the one rule for the manifest that lists the piece and the
+/// program that registers its handler: an id (`check_id`) of at most `MOST_PIECE_ID_BYTES`.
+pub fn check_piece_id(what: &str, id: &str) -> Result<(), Refusal> {
+    check_id(what, id, MOST_PIECE_ID_BYTES)
+}
+
+/// Checks a short name (a setting's): letters, digits, `_` and `-`, at most
 /// `MAX_NAME_BYTES`.
 pub fn check_name(what: &str, name: &str) -> Result<(), Refusal> {
     let most = rc2k_program::limits::MAX_NAME_BYTES;

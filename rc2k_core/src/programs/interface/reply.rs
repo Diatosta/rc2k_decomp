@@ -50,6 +50,9 @@ pub fn resolve_texts(
         Decoded::Entries(entries) => {
             for entry in &mut entries.add {
                 each(&mut entry.label)?;
+                if let rc2k_program::menu::Visibility::Locked(reason) = &mut entry.visibility {
+                    each(reason)?;
+                }
             }
         }
         Decoded::Action(Action::ShowMessage { text, .. }) => each(text)?,
@@ -134,10 +137,10 @@ pub fn decode_reply(
 ) -> Result<Decoded, Refusal> {
     match event.reply() {
         Reply::Entries => {
-            let Param::Place(_) = param else {
+            let Param::Place(place) = param else {
                 return Err(Refusal::new("is for a menu with no place".to_owned()));
             };
-            decode_entries(bytes).map(Decoded::Entries)
+            decode_entries(bytes, *place).map(Decoded::Entries)
         }
         Reply::Action { .. } => decode_action(bytes, event).map(Decoded::Action),
         Reply::Page => decode_page(bytes).map(Decoded::Page),
@@ -170,7 +173,10 @@ mod tests {
 
     fn context() -> ReplyContext {
         ReplyContext {
-            draw: DrawContext { fonts: 1 },
+            draw: DrawContext {
+                fonts: 1,
+                inputs: rc2k_program::hud::INPUT_ALL,
+            },
         }
     }
 
@@ -214,6 +220,39 @@ mod tests {
             kind: rc2k_program::action::MessageKind::Info,
         });
         assert!(resolve_texts(&mut message, &resolve).is_err());
+    }
+
+    #[test]
+    fn the_reason_an_entry_is_locked_is_a_text_of_the_mod_as_its_label_is() {
+        use rc2k_program::menu::{EntriesOut, Entry, Visibility};
+        let resolve = |t: &str| match t.strip_prefix("text:") {
+            Some("missing") => Err("no key".to_owned()),
+            Some(key) => Ok(format!("<{key}>")),
+            None => Ok(t.to_owned()),
+        };
+        let locked = |reason: &str| {
+            let mut entry = Entry::new("cup", "text:cup");
+            entry.visibility = Visibility::Locked(reason.into());
+            let mut out = EntriesOut::new();
+            out.add.push(entry);
+            Decoded::Entries(out)
+        };
+        let mut entries = locked("text:win_wales");
+        resolve_texts(&mut entries, &resolve).unwrap();
+        let Decoded::Entries(entries) = entries else {
+            panic!()
+        };
+        assert_eq!(entries.add[0].label, "<cup>");
+        assert_eq!(
+            entries.add[0].visibility,
+            Visibility::Locked("<win_wales>".into())
+        );
+        // A reason in plain words stays; a key no language has refuses the answer.
+        let mut plain = locked("Win Wales first");
+        resolve_texts(&mut plain, &resolve).unwrap();
+        assert!(matches!(&plain, Decoded::Entries(e)
+            if e.add[0].visibility == Visibility::Locked("Win Wales first".into())));
+        assert!(resolve_texts(&mut locked("text:missing"), &resolve).is_err());
     }
 
     #[test]

@@ -154,8 +154,6 @@ pub(crate) fn service(
     o: Owners<'static>,
     player: crate::menu::standings::PlayerCell,
 ) -> Result<Service, Refused> {
-    use rc2k_core::programs::interface::reply::Decoded;
-    use rc2k_program::action::Action;
     use rc2k_program::event::Event;
     let (Some(owner), Some(progress)) = (
         super::race_setup::rally_owner(),
@@ -184,13 +182,18 @@ pub(crate) fn service(
     .block()
     .map_err(|_| BadInput("the service's input does not fit a block"))?;
     let answer = super::race_events::ask_owner(o, Event::RallyService, &owner, &input);
-    match answer {
-        super::interface::CallResult::NoHandler => Ok(Service::Game),
-        super::interface::CallResult::Reply(Decoded::Action(Action::OpenPage(page))) => {
-            let name = super::menus::programs_in_force()
-                .into_iter()
-                .find_map(|(id, name)| (id == owner).then_some(name))
-                .unwrap_or_else(|| owner.clone());
+    // The programs that asked to be told of every race hear of the service too.
+    super::race_events::tell_the_others(o, Event::RallyService, &owner, &input);
+    let name_of_owner = || {
+        super::menus::programs_in_force()
+            .into_iter()
+            .find_map(|(id, name)| (id == owner).then_some(name))
+            .unwrap_or_else(|| owner.clone())
+    };
+    match after_service(answer) {
+        AfterService::Game => Ok(Service::Game),
+        AfterService::Page(page) => {
+            let name = name_of_owner();
             *servicing() = Some(Servicing {
                 owner: owner.clone(),
                 account: Account::new(times, available, setups),
@@ -206,9 +209,63 @@ pub(crate) fn service(
             ran?;
             Ok(Service::Program)
         }
-        // No page: no service; a program that was stopped or whose answer was refused has been
-        // told off already, and its rally goes on without one.
-        _ => Ok(Service::Program),
+        AfterService::Notice(said) => {
+            super::race_events::show_notice(&owner, &name_of_owner(), Event::RallyService, said);
+            Ok(Service::Program)
+        }
+        AfterService::Nothing => Ok(Service::Program),
+    }
+}
+
+/// What the game does with the answer of a rally's program to `rally.service`.
+#[derive(Debug, PartialEq)]
+enum AfterService {
+    /// The program has no handler: the game's own service area is shown.
+    Game,
+    /// The program's page is the service.
+    Page(u32),
+    /// No service; what the program says in its place (a message) is shown as after any race
+    /// event.
+    Notice(rc2k_program::action::Action),
+    /// No service: the program was stopped or its answer refused (it was told off already).
+    Nothing,
+}
+
+fn after_service(answer: super::interface::CallResult) -> AfterService {
+    use super::interface::CallResult;
+    use rc2k_core::programs::interface::reply::Decoded;
+    use rc2k_program::action::Action;
+    match answer {
+        CallResult::NoHandler => AfterService::Game,
+        CallResult::Reply(Decoded::Action(Action::OpenPage(page))) => AfterService::Page(page),
+        CallResult::Reply(Decoded::Action(said)) => AfterService::Notice(said),
+        _ => AfterService::Nothing,
+    }
+}
+
+#[cfg(test)]
+mod service_tests {
+    use super::super::interface::CallResult;
+    use super::*;
+    use rc2k_core::programs::interface::reply::Decoded;
+    use rc2k_program::action::{Action, MessageKind};
+
+    #[test]
+    fn a_service_is_the_programs_page_and_a_message_in_its_place_is_shown() {
+        assert_eq!(after_service(CallResult::NoHandler), AfterService::Game);
+        assert_eq!(
+            after_service(CallResult::Reply(Decoded::Action(Action::OpenPage(4)))),
+            AfterService::Page(4)
+        );
+        let said = Action::ShowMessage {
+            text: "No service on this rally".into(),
+            kind: MessageKind::Info,
+        };
+        assert_eq!(
+            after_service(CallResult::Reply(Decoded::Action(said.clone()))),
+            AfterService::Notice(said)
+        );
+        assert_eq!(after_service(CallResult::Off), AfterService::Nothing);
     }
 }
 

@@ -311,11 +311,16 @@ pub struct ModeSpec {
     pub id: String,
     pub label: String,
     pub help: String,
-    /// The handler of the course builder that makes the course (phase one).
+    /// 0 for a mode on a stage of the game. For a mode on a course the mod's course builder
+    /// makes: a number of the mod's own choice, not 0, which the builder is told when the
+    /// editor asks it for the course (`EditorBuildIn::handler`).
     pub course_handler: u32,
-    /// The handler of the course builder that applies the after-build entries (phase two).
+    /// For a mode on a built course whose document has entries applied after the build: the
+    /// number the builder is told for that second, quick call. Not `course_handler`'s.
     pub edit_handler: Option<u32>,
-    /// The handler of the interface program that gets the mode's editor events.
+    /// The number the game calls the interface program by for the mode's editor events. A
+    /// program that gives its mode to `Handlers::editor_mode` leaves it alone: the number is
+    /// set there.
     pub handler: u32,
     pub documents: Vec<DocumentSpec>,
     pub kinds: Vec<EntryKind>,
@@ -327,23 +332,17 @@ pub struct ModeSpec {
 }
 
 impl ModeSpec {
-    /// A mode with the id `id` and the words `label`, whose course the course builder's handler
-    /// `course_handler` makes and whose editor events the interface program's handler `handler`
-    /// gets: no help text, no second phase, no documents, kinds, tools, commands, panels or
-    /// overlays, and none of the editor's own edits taken over. Set the fields to change it.
-    pub fn new(
-        id: impl Into<String>,
-        label: impl Into<String>,
-        course_handler: u32,
-        handler: u32,
-    ) -> ModeSpec {
+    /// A mode with the id `id` (`modid:name`) and the words `label`, on a stage of the game: no
+    /// help text, no built course, no documents, kinds, tools, commands, panels or overlays,
+    /// and none of the editor's own edits taken over. Set the fields to change it.
+    pub fn new(id: impl Into<String>, label: impl Into<String>) -> ModeSpec {
         ModeSpec {
             id: id.into(),
             label: label.into(),
             help: String::new(),
-            course_handler,
+            course_handler: 0,
             edit_handler: None,
-            handler,
+            handler: 0,
             documents: Vec::new(),
             kinds: Vec::new(),
             tools: Vec::new(),

@@ -116,11 +116,11 @@ the game; both are listed.
 | section | A stretch of a stage with its own look and its own time. |
 | look file | The settings of a section: sky, light, fog, weather (`<name>.look`). |
 | asset pack | A mod of added models and pictures for stages to use. |
-| drive | A course a program builds from six stages, raced as one stage. |
+| drive | A course a program builds from stages' files, raced as one stage. |
 | program | A WebAssembly module of a mod, run in a sandbox. |
-| course builder | A program that builds a course. It is play: its module is in the fingerprint. |
+| course builder | A program that builds the course a race is driven on, from stages' files: one function, given the rally's stages and arguments, that returns the course ([Course builders](Program-course-builders)). It is play: its module is in the fingerprint. |
 | interface program | A program that draws HUD, adds menu entries or an editor mode. It is presentation: not in the fingerprint. |
-| handler | A number a program gives one of the things it can be called for. |
+| handler | One function of an interface program for one event: it is given the event's record and returns the event's answer. The program lists its handlers in `init` and may change the list while it runs ([Interface programs](Program-interface)). The crate gives each a number the game calls it by; the program never sees it. |
 | piece | A part of the HUD an interface program draws, listed in the manifest. |
 | place | A named list of the menus a program may add entries to. |
 | editor mode | A mode of the stage editor that a program brings, with a document of its own. |

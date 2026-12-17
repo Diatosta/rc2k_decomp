@@ -18,7 +18,9 @@ use crate::scene::map_texture_places::map_texture_places;
 /// row place of a lone entry.
 pub fn run(o: crate::owners::Owners<'static>) -> Result<(), crate::errors::Refused> {
     let count = prepare(o)?;
-    draw(o, |menus, ctx| draw_main_menu_carousel(menus, ctx, count))
+    draw(o, |menus, ctx| draw_main_menu_carousel(menus, ctx, count))?;
+    // The entries of the mods' programs that are flat pictures stand over the objects.
+    crate::menu::rally_mode_ring::draw_pictures(o)
 }
 
 /// The first six calls: the depth buffer cleared and the textures of the entries seen made ready.
@@ -35,6 +37,7 @@ pub fn prepare(o: crate::owners::Owners<'static>) -> Result<u32, crate::errors::
     );
     assign_kind_textures(scene)?;
     choose_carousel_pictures(menus, scene, data)?;
+    crate::menu::rally_mode_ring::choose_car_pictures(menus, scene)?;
     assign_menu_textures(&menus.screens.carousel, scene)?;
     map_texture_places(scene);
     Ok(load_slot_textures(&race.frame, scene)?)

@@ -7,19 +7,12 @@
 use rc2k_program::action::{
     Action, CourseRef, MessageKind, Mode, Opponents, PlayerSpec, StartSpec, StartState,
 };
-use rc2k_program::event::Event;
 use rc2k_program::guest::{Failure, Level, log};
+use rc2k_program::handlers::{Handlers, Races};
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, PickIn, Place};
-use rc2k_program::registration::{InitIn, InitOut, Param};
+use rc2k_program::registration::InitIn;
 use rc2k_program::results::{ResultsIn, StartedIn};
 use std::cell::Cell;
-
-const ENTRIES: u32 = 1;
-const PICK: u32 = 2;
-const STARTED: u32 = 3;
-const STAGE_FINISHED: u32 = 4;
-const RACE_FINISHED: u32 = 5;
-const RALLY_FINISHED: u32 = 6;
 
 /// The token the probe's race carries, echoed back in its events.
 const TOKEN: u64 = 4242;
@@ -29,25 +22,26 @@ thread_local! {
     static STARTED_TOKEN: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
-fn init(_game: InitIn) -> Result<InitOut, Failure> {
-    Ok(InitOut::new()
-        // The mods page asks handler ENTRIES for this mod's entries...
-        .on(Event::MenuEntries, ENTRIES, Param::Place(Place::ModsPages))
-        // ...and the player's pick of one goes to PICK, which starts the race.
-        .on(Event::MenuPick, PICK, Param::None)
-        // The race's news, for the races this program started.
-        .on(Event::RaceStarted, STARTED, Param::None)
-        .on(Event::StageFinished, STAGE_FINISHED, Param::None)
-        .on(Event::RaceFinished, RACE_FINISHED, Param::None)
-        .on(Event::RallyFinished, RALLY_FINISHED, Param::None))
+/// Called once, when the game starts the program: says which function answers which event.
+fn init(_game: InitIn) -> Result<Handlers, Failure> {
+    let mut handlers = Handlers::new();
+    // The mods page asks `mods_page_entries` for this mod's entries...
+    handlers.menu_entries(Place::ModsPages, mods_page_entries);
+    // ...and the player's pick of one goes to `entry_picked`, which starts the race.
+    handlers.menu_pick(entry_picked);
+    // The race's news, for the races this program started.
+    handlers.race_started(Races::Own, race_started);
+    handlers.stage_finished(Races::Own, stage_finished);
+    handlers.race_finished(Races::Own, race_finished);
+    handlers.rally_finished(Races::Own, rally_finished);
+    Ok(handlers)
 }
 
-fn entries(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    EntriesIn::parse(input).ok_or_else(|| Failure("the entries' input does not read".into()))?;
-    // One entry, last in its place, shown and pickable.
+/// The mods page's entries: one, "Probe race", last in its place, shown and pickable.
+fn mods_page_entries(_menu: EntriesIn) -> Result<EntriesOut, Failure> {
     let mut entries = EntriesOut::new();
     entries.add.push(Entry::new("probe_race", "Probe race"));
-    Ok(entries.block()?)
+    Ok(entries)
 }
 
 /// The race the entry starts: the first stage of the first rally, a car with worn tyres and better power, grip and
@@ -73,34 +67,29 @@ fn race() -> StartSpec {
     race
 }
 
-fn pick(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    let pick =
-        PickIn::parse(input).ok_or_else(|| Failure("the pick's input does not read".into()))?;
-    let action = match pick.pick.key.as_str() {
+/// The player picked an entry: the probe's entry starts the race, any other does nothing.
+fn entry_picked(picked: PickIn) -> Result<Action, Failure> {
+    let action = match picked.pick.key.as_str() {
         "probe_race" => Action::StartRace(Box::new(race())),
         _ => Action::Nothing,
     };
-    Ok(action.block()?)
+    Ok(action)
 }
 
-fn started(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    let started = StartedIn::parse(input)
-        .ok_or_else(|| Failure("race.started's input does not read".into()))?;
+/// The probe's race has started: the log says with which token, and the program remembers it.
+fn race_started(started: StartedIn) -> Result<(), Failure> {
     log(
         Level::Info,
         &format!("race.started token={}", started.token),
     );
     STARTED_TOKEN.with(|t| t.set(Some(started.token)));
-    // `race.started` takes no reply.
-    Ok(Vec::new())
+    Ok(())
 }
 
 /// What a finished race says, as one line: the event, the outcome, the token, and the first car's
-/// time, place and tyres.
-fn finished(event: &str, input: &[u8]) -> Result<Vec<u8>, Failure> {
-    let results = ResultsIn::parse(input)
-        .ok_or_else(|| Failure(format!("{event}'s input does not read")))?
-        .results;
+/// time, place and tyres. The player sees it as a message.
+fn finished(event: &str, results: ResultsIn) -> Result<Action, Failure> {
+    let results = results.results;
     let car = results
         .cars
         .first()
@@ -116,23 +105,25 @@ fn finished(event: &str, input: &[u8]) -> Result<Vec<u8>, Failure> {
         car.damage.len()
     );
     log(Level::Info, &text);
-    let message = Action::ShowMessage {
+    Ok(Action::ShowMessage {
         text,
         kind: MessageKind::Info,
-    };
-    Ok(message.block()?)
+    })
 }
 
-fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {
-    match handler {
-        ENTRIES => entries(input),
-        PICK => pick(input),
-        STARTED => started(input),
-        STAGE_FINISHED => finished("stage.finished", input),
-        RACE_FINISHED => finished("race.finished", input),
-        RALLY_FINISHED => finished("rally.finished", input),
-        other => Err(Failure(format!("no handler {other}"))),
-    }
+/// A stage of the probe's race is finished.
+fn stage_finished(results: ResultsIn) -> Result<Action, Failure> {
+    finished("stage.finished", results)
 }
 
-rc2k_program::interface_program!(init, call);
+/// The probe's race is finished.
+fn race_finished(results: ResultsIn) -> Result<Action, Failure> {
+    finished("race.finished", results)
+}
+
+/// The probe's rally is finished.
+fn rally_finished(results: ResultsIn) -> Result<Action, Failure> {
+    finished("rally.finished", results)
+}
+
+rc2k_program::interface_program!(init);

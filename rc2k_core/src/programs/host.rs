@@ -1,5 +1,5 @@
 //! The game's answers to a program's calls (`rc2k_program::api`): `read`, `size`, `log`, `progress`,
-//! `fail` and (API 2) `query` and the store's `store_get`, `store_put` and `store_delete`. The program's memory is a byte slice the runtime lends; every pointer and length the
+//! `fail`, `query`, the store's `store_get`, `store_put` and `store_delete`, and `set_handlers`. The program's memory is a byte slice the runtime lends; every pointer and length the
 //! program gives is checked against it (no sum wraps), every path against the overlay's rules and the
 //! kind of job's folders, every count against the limits. A call never panics and never
 //! touches anything but the slice it is lent, the files by the allow-list, and these counters; what
@@ -19,6 +19,7 @@ use super::store::SharedStore;
 use crate::mods::overlay::checked_key;
 use rc2k_program::api::{HostError, log_level};
 use rc2k_program::kind::Kind;
+use rc2k_program::limits::MAX_INTERFACE_OUTPUT_BYTES;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
@@ -92,6 +93,9 @@ pub struct Host {
     /// The file of this call that is there and could not be read, with the reason.
     unreadable: Option<String>,
     reads: Vec<ReadFile>,
+    /// The list of registrations the program gave in this call with `set_handlers` (the last
+    /// one, if it gave several), for the game to check when the call has returned.
+    handlers: Option<Vec<u8>>,
 }
 
 /// The place `range` names in a memory of `memory_len` bytes: the start and the length are checked
@@ -135,6 +139,7 @@ impl Host {
             failure: None,
             unreadable: None,
             reads: Vec::new(),
+            handlers: None,
         }
     }
 
@@ -168,6 +173,12 @@ impl Host {
         self.failure = None;
         self.unreadable = None;
         self.reads.clear();
+        self.handlers = None;
+    }
+
+    /// The list of registrations the program gave in this call (`set_handlers`), if it gave one.
+    pub fn take_handlers(&mut self) -> Option<Vec<u8>> {
+        self.handlers.take()
     }
 
     /// The reason the program gave with `fail` in this call, if it did.
@@ -453,6 +464,25 @@ impl Host {
             let key = guest_range(memory.len(), key.0, key.1)?;
             let mut store = self.store.as_ref().ok_or(HostError::NotAllowed)?.lock();
             store.delete(&memory[key])
+        })();
+        answer.map_or_else(HostError::code, |()| 0)
+    }
+
+    /// `set_handlers(block_ptr, block_len)`: 0 or an error's code. Only a handler of an interface
+    /// program may give a new list (not its set-up, whose answer is the list, nor a course
+    /// builder, whose one job is fixed); the block is kept as it is and checked when the call
+    /// has returned.
+    pub fn set_handlers(&mut self, memory: &[u8], block: (u32, u32)) -> i32 {
+        let answer = (|| {
+            let block = guest_range(memory.len(), block.0, block.1)?;
+            if self.kind != Some(Kind::Interface) {
+                return Err(HostError::NotAllowed);
+            }
+            if block.len() > MAX_INTERFACE_OUTPUT_BYTES {
+                return Err(HostError::TooBig);
+            }
+            self.handlers = Some(memory[block].to_vec());
+            Ok(())
         })();
         answer.map_or_else(HostError::code, |()| 0)
     }
@@ -878,6 +908,43 @@ mod tests {
         assert_eq!(h.query(&mut m, 1, 1, (255, 2), (0, 1)), bad);
         assert_eq!(h.query(&mut m, 1, 1, (0, 0), (u32::MAX, 2)), bad);
         assert_eq!(h.query(&mut m, 1, 1, (u32::MAX, u32::MAX), (0, 1)), bad);
+    }
+
+    #[test]
+    fn a_new_list_of_handlers_is_kept_for_the_calls_end_and_only_a_handler_may_give_one() {
+        let memory: Vec<u8> = (0..=255).collect();
+        let bad = HostError::BadRange.code();
+        // A program's set-up and a course builder's job may not.
+        for kind in [None, Some(Kind::CourseBuilder)] {
+            let mut h = host(kind);
+            h.begin_call(kind);
+            assert_eq!(
+                h.set_handlers(&memory, (0, 4)),
+                HostError::NotAllowed.code()
+            );
+            assert_eq!(h.take_handlers(), None);
+        }
+        let mut h = host(Some(Kind::Interface));
+        h.begin_call(Some(Kind::Interface));
+        assert_eq!(h.take_handlers(), None);
+        assert_eq!(h.set_handlers(&memory, (250, 7)), bad);
+        assert_eq!(h.set_handlers(&memory, (u32::MAX, 2)), bad);
+        assert_eq!(h.take_handlers(), None);
+        // The last list of a call is the one kept, and it is taken once.
+        assert_eq!(h.set_handlers(&memory, (0, 4)), 0);
+        assert_eq!(h.set_handlers(&memory, (8, 2)), 0);
+        assert_eq!(h.take_handlers(), Some(vec![8, 9]));
+        assert_eq!(h.take_handlers(), None);
+        // A list left untaken does not reach the next call.
+        assert_eq!(h.set_handlers(&memory, (0, 4)), 0);
+        h.begin_call(Some(Kind::Interface));
+        assert_eq!(h.take_handlers(), None);
+        // More than an answer may be is refused.
+        let big = vec![0u8; MAX_INTERFACE_OUTPUT_BYTES + 1];
+        assert_eq!(
+            h.set_handlers(&big, (0, big.len() as u32)),
+            HostError::TooBig.code()
+        );
     }
 
     #[test]

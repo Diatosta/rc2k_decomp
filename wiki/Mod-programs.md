@@ -8,8 +8,8 @@ run a first one **outside the game's repository**. The other pages of the sectio
 
 | Page | Holds |
 | --- | --- |
-| [The API](Program-API) | the nine functions, the exports, the blocks, every limit |
-| [Course builders](Program-course-builders) | a rally whose course a program builds; the kept build; replays |
+| [The API](Program-API) | the ten functions, the exports, the blocks, every limit |
+| [Course builders](Program-course-builders) | a rally whose course a program builds from stages' files; the kept build; replays |
 | [Interface programs](Program-interface) | HUD pieces, menu entries, the debug window's section |
 | [Editor modes](Program-editor-modes) | a mode of the stage editor with its own document |
 | [The connected rally, internals](Connected-rally-internals) | how the largest program is made |
@@ -18,10 +18,11 @@ run a first one **outside the game's repository**. The other pages of the sectio
 
 | Kind | `kind` in `mod.toml` | `api` | The game calls it | It answers |
 | --- | --- | --- | --- | --- |
-| Course builder | `"course_builder"` (when left out) | 1 or 2 | when a race starts on a rally that names it, and when an editor mode opens on its course | a whole course: faces, textures, objects, sections, timed places |
-| Interface program | `"interface"` | 2 | for each HUD frame, when the mod's page of the mods list opens, when the player picks one of its entries, in the stage editor | drawing commands, menu entries, one action after a pick, an editor mode's work |
+| Course builder | `"course_builder"` (when left out) | 1 | when a race starts on a rally that names it, and when an editor mode opens on its course | a whole course: faces, textures, objects, sections, timed places |
+| Interface program | `"interface"` | 1 | for each HUD frame, when the mod's page of the mods list opens, when the player picks one of its entries, in the stage editor | drawing commands, menu entries, one action after a pick, an editor mode's work |
 
-A mod has any number of course builders and at most one interface program. One module may be both.
+A course builder is a program that builds the course a race is driven on, from stages' files. A mod has any number of
+course builders and at most one interface program. One module may be both.
 
 A course builder is **play**: what it builds is raced, so its module is in the mod's fingerprint, and a
 replay names the module it was made with. An interface program is **presentation**: it only shows and
@@ -37,7 +38,7 @@ A program is code from a stranger as far as the game is concerned. Nothing it re
 
 | Rule | What it means |
 | --- | --- |
-| No operating system | The game gives a module nine functions (`read`, `size`, `log`, `progress`, `fail`, `query`, `store_get`, `store_put` and `store_delete`) and nothing else: no WASI, no files of the system, no sockets, no clock, no random numbers, no threads. A module that imports anything else is refused when it is loaded, naming the import. |
+| No operating system | The game gives a module ten functions (`read`, `size`, `log`, `progress`, `fail`, `query`, `store_get`, `store_put`, `store_delete` and `set_handlers`) and nothing else: no WASI, no files of the system, no sockets, no clock, no random numbers, no threads. A module that imports anything else is refused when it is loaded, naming the import. |
 | A fixed feature set | Core WebAssembly with sign extension, saturating float-to-integer, multi-value, bulk memory and reference types. SIMD, threads, memory64, tail calls, a second memory and a start function are refused. |
 | Memory | One memory. A module may declare up to 1 GB and use up to 768 MB as a course builder, 64 MB as an interface program; `memory.grow` past that answers -1. |
 | Time | Every call has a count of instructions (the same on every machine) and a time by the clock; whichever ends first stops the call. |
@@ -90,7 +91,7 @@ crate-type = ["cdylib"]             # a WebAssembly module, not a Rust library
 
 [dependencies]
 # The game's crate for programs, from a clone of the game's repository beside this folder.
-rc2k_program = { path = "../rc2k_decomp/rc2k_program", features = ["guest"] }
+rc2k_program = { path = "../rc2k_decomp/rc2k_program" }
 
 [profile.release]
 opt-level = "s"
@@ -103,7 +104,9 @@ panic = "abort"                     # a panic ends the call; there is nothing to
 Every line is needed:
 
 - `cdylib` makes the `.wasm` file.
-- The `guest` feature is the program's side of the crate: `guest::log`, `guest::read_file`, the macros.
+- The crate's program side (`guest::log`, `guest::read_file`, the macros) is on by default: the dependency line needs
+  nothing else. The game itself uses the same crate with `default-features = false, features = ["host"]`, which is its
+  own side of the boundary and not for programs.
 - `panic = "abort"` keeps the module small and free of imports the game would refuse.
 - The empty `[workspace]` keeps cargo from looking for a workspace above your folder.
 
@@ -113,27 +116,30 @@ Every line is needed:
 //! A piece of HUD that writes a line of text at the top of each player's view.
 #![deny(unsafe_code)]
 
-use rc2k_program::block::BlockWriter;
 use rc2k_program::draw::{
-    Anchor, DrawCmd, HAnchor, Point, RectF, TextAlign, VAnchor, Valid, write_draw_list,
+    Anchor, DrawCmd, HAnchor, Point, RectF, TextAlign, VAnchor, Valid,
 };
-use rc2k_program::event::Event;
 use rc2k_program::guest::{self, Failure, Level};
-use rc2k_program::registration::{InitIn, InitOut, Param};
+use rc2k_program::handlers::Handlers;
+use rc2k_program::hud::HudFrameIn;
+use rc2k_program::registration::InitIn;
 
-/// The number this program gives its one handler: the game hands it back in every call.
-const HELLO: u32 = 1;
+/// The piece this program draws: the `id` under `[[hud_pieces]]` in `mod.toml`.
+const HELLO_PIECE: &str = "hello";
 
-/// Called once, when the game starts the program: what the program wants to be called for.
-fn init(_game: InitIn) -> Result<InitOut, Failure> {
+/// Called once, when the game starts the program: says which function the game calls for what.
+fn init(_game: InitIn) -> Result<Handlers, Failure> {
     guest::log(Level::Info, "hello from the program");
-    // The game calls HELLO to draw the HUD piece that mod.toml names "hello".
-    Ok(InitOut::new().on(Event::HudFrame, HELLO, Param::Piece("hello".into())))
+    let mut handlers = Handlers::new();
+    // "While a race is on the screen, call `draw_hello` to draw the piece named `hello`."
+    handlers.hud_frame(HELLO_PIECE, draw_hello);
+    Ok(handlers)
 }
 
-/// Called for the piece: the answer is a list of drawing commands.
-fn frame() -> Result<Vec<u8>, Failure> {
-    let list = [
+/// The handler of the piece: it is given what the game tells of the frame (the view and the
+/// cars), and answers the list of drawing commands.
+fn draw_hello(_frame: HudFrameIn) -> Result<Vec<DrawCmd>, Failure> {
+    Ok(vec![
         // The list is good until the view's size, the player's choices or the mods change.
         DrawCmd::Meta {
             valid: Valid::Static,
@@ -161,27 +167,19 @@ fn frame() -> Result<Vec<u8>, Failure> {
             align: TextAlign::Centre,
             color: [255, 220, 60, 255],
         },
-    ];
-    let mut block = BlockWriter::new();
-    write_draw_list(&list, &mut block)?;
-    Ok(block.finish())
+    ])
 }
 
-/// Every call of the game comes here, with the handler's number and the call's input.
-fn call(handler: u32, _input: &[u8]) -> Result<Vec<u8>, Failure> {
-    match handler {
-        HELLO => frame(),
-        other => Err(Failure(format!("no handler {other}"))),
-    }
-}
-
-// Exports what the game calls: rc2k_api, rc2k_alloc, rc2k_free, rc2k_init, rc2k_call.
-rc2k_program::interface_program!(init, call);
+// Connects `init` to the game: exports what the game calls.
+rc2k_program::interface_program!(init);
 ```
 
-The shape is every program's: `init` says what the program has, `call` is one handler (an input block in,
-an output block out), and the macro makes the exports. The instance lives for the session, so a `static`
-keeps what the program wants to remember between calls.
+The shape is every interface program's: `init` says which function handles which event, each handler is one function
+that is given the event's record and answers the event's answer, and the macro makes the exports. The crate numbers the
+handlers and reads and writes the game's blocks, so the program never sees them. The registration and the function are
+connected by name: the piece `hello` of `mod.toml` and `hud_frame(HELLO_PIECE, ...)`. A handler may also change the list
+while the program runs ([Interface programs](Program-interface#changing-the-handlers-while-the-program-runs)). The
+instance lives for the session, so a `static` keeps what the program wants to remember between calls.
 
 The macro's exports are `unsafe` code, so a program says `#![deny(unsafe_code)]` and not `forbid`.
 
@@ -227,8 +225,9 @@ name = "Hello"                      # what the mod's HUD page calls the piece
 per_player = true                   # drawn in each player's view
 ```
 
-The piece's `id` and the program's `Param::Piece` must be the same word. A piece with no handler, or a
-handler for a piece the manifest does not list, stops the program at its start.
+The piece's `id` and the name the program gives `hud_frame` must be the same word: 1 to 32 lower-case letters, digits and
+`_ . : / -`, one rule for the manifest and the program. A piece with no handler, or a handler for a piece the manifest
+does not list, stops the program at its start.
 
 ### Running it
 
@@ -281,7 +280,9 @@ game.
 
 | Source | What it shows |
 | --- | --- |
-| `tools/programs/flat_report` | the smallest course builder: `program!`, `read_file`, `progress`, `log`, a report |
+| `tools/programs/flat_report` | a course builder in the raw form: `read_file`, `progress`, `log`, a report, with the blocks written by hand |
+| `tools/programs/race_probe` | a program that starts a race and shows how it ended |
+| `tools/programs/widgets_gallery` | pages: every widget once |
 | `tools/programs/damage_hud` | a HUD piece that reads the cars' damage and is called only when it changes |
 | `tools/programs/markers` | an editor mode with a document |
 | `tools/programs/rebuild_test` | an editor mode on a course a program builds |
@@ -292,33 +293,24 @@ Each has a `build.sh`; `tools/programs/build_mods.sh` builds the programs of the
 
 ## A course builder's skeleton
 
-A course builder uses the other macro, `program!`, and answers which kinds it has:
+A course builder is a program that builds the course a race is driven on, from stages' files. It is one function and one
+macro:
 
 ```rust
-#![deny(unsafe_code)]
+use rc2k_program::builder::{BuildIn, Course};
+use rc2k_program::guest::{self, Failure};
 
-use rc2k_program::block::BlockWriter;
-use rc2k_program::guest::{self, Failure, Level};
-use rc2k_program::kind::Kind;
-use rc2k_program::tags::course_builder::OUT_REPORT;
-
-fn init() -> Result<Vec<Kind>, Failure> {
-    Ok(vec![Kind::CourseBuilder])
+fn build_course(job: BuildIn) -> Result<Course, Failure> {
+    let first_stage = job.stages.first().ok_or("the rally has no stage")?;
+    let course_file = guest::read_file(&first_stage.course_file())?;
+    guest::progress(1, 2)?; // an error when the player cancelled
+    Ok(Course::new(course_file))
 }
 
-fn call(_handler: Kind, _input: &[u8]) -> Result<Vec<u8>, Failure> {
-    guest::log(Level::Info, "reading the stage's settings");
-    guest::progress(0, 2)?; // an error when the player cancelled
-    let settings = guest::read_file("files/levels/level41/localdat")?;
-    guest::progress(1, 2)?;
-    let mut block = BlockWriter::new();
-    block.record(OUT_REPORT, format!("{} bytes\n", settings.len()).as_bytes())?;
-    Ok(block.finish())
-}
-
-rc2k_program::program!(init, call);
+rc2k_program::course_builder!(build_course);
 ```
 
-This is `tools/programs/flat_report`, which the game's tests build and run. It answers a report and no
-course, so a race on it is refused; a real builder answers the course's records
-([Course builders](Program-course-builders)).
+This one is not a complete builder: a course also needs its banks, sections and timed lines, which the game refuses it
+without. [Course builders](Program-course-builders) ends with a whole one, from its `mod.toml` and rally file to the race.
+`tools/programs/flat_report`, which the game's tests build and run, is the raw form of the same thing (`program!`, with
+the blocks written by hand): it answers a report and no course, so a race on it is refused.

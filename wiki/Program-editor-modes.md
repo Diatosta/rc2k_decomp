@@ -29,16 +29,56 @@ A mode is a course source plus a set of documents and what the editor shows for 
 
 ## Declaring a mode
 
-A program returns its modes in `InitOut::modes` (at most 4). `ModeSpec` has:
+A mode is made of two things: a `ModeSpec` that says what the mode is, and the functions the game calls for the mode's
+events. A program makes an `EditorMode` of the spec, gives it a function for each event it handles, and adds it to its
+handlers in `init`:
+
+```rust
+use rc2k_program::editor::calls::OpenIn;
+use rc2k_program::editor::mode::ModeSpec;
+use rc2k_program::editor::ops::Op;
+use rc2k_program::guest::Failure;
+use rc2k_program::handlers::{EditorMode, Handlers};
+use rc2k_program::registration::InitIn;
+
+fn init(_game: InitIn) -> Result<Handlers, Failure> {
+    // The mode `notes` of the mod `my_mod`, on a stage of the game.
+    let mut mode = EditorMode::new(ModeSpec::new("my_mod:notes", "Notes"));
+    // "Call `mode_opened` when the player opens the editor in this mode."
+    mode.open(mode_opened);
+
+    let mut handlers = Handlers::new();
+    handlers.editor_mode(mode);
+    Ok(handlers)
+}
+
+/// The handler of the editor's `open` event: a line on the editor's status bar.
+fn mode_opened(_opened: OpenIn) -> Result<Vec<Op>, Failure> {
+    Ok(vec![Op::Status {
+        text: "The notes mode is open".into(),
+        refused: false,
+    }])
+}
+
+rc2k_program::interface_program!(init);
+```
+
+The functions of an `EditorMode`, one for each of the editor's events ([Events](#events)): `open`, `tool`, `command`,
+`menu_pick`, `translate`, `panel`, `panel_event` and `overlay`. Each is given the event's record and returns the event's
+answer. An event that changes the document answers a list of ops (`Result<Vec<Op>, Failure>`); with no function for it
+nothing changes. A mode that has panel sections needs a `panel` function, and one that has overlays needs an `overlay`
+function: without it the call fails. A program has at most 4 modes, and adds them in `init` only
+([Program interface](Program-interface#changing-the-handlers-while-the-program-runs)).
+
+`ModeSpec` has:
 
 | Field | Meaning |
 | --- | --- |
 | `id` | `modid:name`: the registering mod's id, a colon, a name. Up to 80 bytes of `a-z 0-9 _ . : / -`. |
 | `label` | The name in the editor, at most 64 characters. |
 | `help` | A help text of at most 1024 bytes (new lines allowed), listed in the editor's help. |
-| `course_handler` | The handler number of the mod's course builder that makes the course (phase one). 0: none. |
-| `edit_handler` | The builder's handler for phase two, or `None`. It differs from `course_handler`. |
-| `handler` | The handler number of the interface program that gets the mode's editor events. |
+| `course_handler` | A number of the mod's own choice, not 0, that the mod's course builder is told when the editor asks it for the mode's course (phase one). 0: the mode has no builder. |
+| `edit_handler` | The number the builder is told for phase two, or `None`. It differs from `course_handler`. |
 | `documents` | At most 4 `DocumentSpec`. |
 | `kinds` | At most 64 `EntryKind`. |
 | `tools` | At most 16 `ToolSpec`. |
@@ -47,9 +87,10 @@ A program returns its modes in `InitOut::modes` (at most 4). `ModeSpec` has:
 | `overlays` | At most 8 `OverlaySpec`. |
 | `host_edits` | `HostEdits`: the editor's own edits the mode takes over. |
 
-The handler numbers are the program's choice; the game passes the number back in every call. Keep them apart from the
-numbers of the other registrations. A mode id twice, a document, tool, command, panel or overlay name twice, a kind
-number twice, or a kind naming a document the mode does not have refuses the program at its start.
+The two numbers are the mod's choice; the builder reads them from its input (`EditorBuildIn::handler`) to tell the
+phases apart. The interface program's own handlers have no number to give: the crate numbers them. A mode id twice, a
+document, tool, command, panel or overlay name twice, a kind number twice, or a kind naming a document the mode does
+not have refuses the program at its start.
 
 ### Documents
 
@@ -142,37 +183,37 @@ does not take is refused with "not changed: this course is built by a mod's prog
 
 ## Events
 
-The editor's events are numbered 32 to 41 and are of the presentation class. The handler is the mode's `handler`.
+The editor's events are numbered 32 to 41 and are of the presentation class. The function the game calls is the one the
+mode's `EditorMode` was given for the event (the method of the same name, in the third column).
 
-| Event | Code | Given | Answers |
-| --- | --- | --- | --- |
-| `editor.open` | 32 | `OpenIn`: the mode, the target, how many faces the course has | ops |
-| `editor.tool` | 35 | `ToolIn`: the tool and `ToolEvent` (Activate, Deactivate, Click, Confirm, Cancel) | ops |
-| `editor.command` | 36 | `CommandIn`: the command, the modifier bits, the entries chosen | ops |
-| `editor.menu_pick` | 37 | `MenuPickIn`: the command, the token of the popup item picked, the entries chosen | ops |
-| `editor.translate` | 38 | `TranslateIn`: a `HostEditIn` | ops |
-| `editor.panel` | 39 | `PanelIn`: the section, the two revisions, the entries chosen | a `Page` |
-| `editor.panel_event` | 40 | `PanelEventIn`: the section, the widget's token, the `PageValue` | ops |
-| `editor.overlay` | 41 | `OverlayIn`: the overlay's id and the three revisions | a drawing |
+| Event | Code | Method | Given | Answers |
+| --- | --- | --- | --- | --- |
+| `editor.open` | 32 | `open` | `OpenIn`: the mode, the target, how many faces the course has | ops |
+| `editor.tool` | 35 | `tool` | `ToolIn`: the tool and `ToolEvent` (Activate, Deactivate, Click, Confirm, Cancel) | ops |
+| `editor.command` | 36 | `command` | `CommandIn`: the command, the modifier bits, the entries chosen | ops |
+| `editor.menu_pick` | 37 | `menu_pick` | `MenuPickIn`: the command, the token of the popup item picked, the entries chosen | ops |
+| `editor.translate` | 38 | `translate` | `TranslateIn`: a `HostEditIn` | ops |
+| `editor.panel` | 39 | `panel` | `PanelIn`: the section, the two revisions, the entries chosen | a `Page` |
+| `editor.panel_event` | 40 | `panel_event` | `PanelEventIn`: the section, the widget's token, the `PageValue` | ops |
+| `editor.overlay` | 41 | `overlay` | `OverlayIn`: the overlay's id and the three revisions | a drawing |
 
 - The revisions in `PanelIn` and `OverlayIn` count how many times the course, the document and the selection changed.
 - `editor.open` comes once, when the mode opens on a target, after its documents are read.
 - A `ClickIn` holds the face under the cursor (hidden faces are not picked), a place in course units (the point of the
   face the click met, the ground point, or the corner place, by the tool's `PickMode`), the screen place in pixels and
   the modifier bits (`SHIFT`, `CTRL`, `ALT`).
-- Only `open`, `tool`, `command`, `menu_pick`, `translate` and `panel_event` may return ops. Panel pages are the
+- Only `open`, `tool`, `command`, `menu_pick`, `translate` and `panel_event` may return ops (`Vec<Op>`). Panel pages are the
   widgets of [Program interface](Program-interface#pages), under the same limits.
 - `editor.translate` is called only for the bits of `host_edits` the mode takes (the edits: `Texture`, `Switches`,
   `OverTexture`, `OverRemove`, `OverOpacity`, `OverFade`, `LightTo`, `LightStep`, `Hide`, `Merge`, `MergePairs`,
   `Collapse`, `Move`, `Laid`, `PutObject`, `ObjectsAway`, `ObjectsMoved`, `Placed`, `TextureAdd`, `Sculpted`).
 - A handler that fails 3 of its last 20 calls is switched off until the mods are read again, with a notice that names
-  the mod. Any failure counts: a trap, an answer the checks refuse, running out of instructions or time, and a call the program ends with an error (as a program does that gives up on an editor event newer than it: the sample
-  program's own text is "an input that is not an editor event", not the game's): the call is
+  the mod. Any failure counts: a trap, an answer the checks refuse, running out of instructions or time, and a call the program ends with an error (`Err(Failure)`): the call is
   refused and the program stays on; only a trap, memory that runs out or a host fault stops it.
 
 ### Ops
 
-A reply is a list of ops (`ops_reply(&ops)`), applied in order. An op changes nothing outside the mode: it cannot name a
+A reply is a list of ops (a `Vec<Op>`), applied in order. An op changes nothing outside the mode: it cannot name a
 path, a file, another mod, the race, a verb or a setting.
 
 | Op | Does |
@@ -234,7 +275,7 @@ Time the game spends answering counts toward the call's time.
 
 An overlay is a drawing in the course's own space, in metres, projected with the editor's view, drawn under the editor's
 windows and asked for again only when its validity (`valid_for`) is over. `editor.overlay` answers with
-`overlay_reply(&commands)`:
+a list of `Overlay3Cmd`:
 
 | Command | Does |
 | --- | --- |
@@ -322,10 +363,11 @@ colour = "blue"
 
 ## Two phases on a built course
 
-The course builder (`program!`, see [Program course builders](Program-course-builders)) is called twice over the same
-program. The editor's records are added to its input and read with `EditorBuildIn::parse`: `IN_TARGET` and `IN_HANDLER`,
-the entries (`IN_ENTRY`: phase, kind, id, payload) and, for the second phase, `IN_EDIT_BASE` (the first phase's whole
-output).
+The course builder (`course_builder!`, see [Program course builders](Program-course-builders)) is called twice over the
+same program. The editor's records are added to its input, and the crate reads them into `job.editor` of the
+`BuildIn` it gives the builder (`EditorBuildIn`): the `target` and the `handler` number (`IN_TARGET` and `IN_HANDLER`
+on the wire), the `entries` (`IN_ENTRY`: phase, kind, id, payload) and, for the second phase, the `base` (`IN_EDIT_BASE`:
+the first phase's whole output, which `Course::parse` reads back as a `Course`).
 
 The first phase:
 
@@ -369,7 +411,7 @@ What the game does with the second phase's result:
 
 | Limit | Value |
 | --- | --- |
-| Modes a program registers | 4 |
+| Modes a program adds | 4 |
 | Documents, kinds, tools, commands, panels, overlays of a mode | 4, 64, 16, 32, 8, 8 |
 | Fields of a kind, options of an enum | 32, 64 |
 | Text field, metres decimals | 256 characters, 3 |
@@ -402,7 +444,7 @@ is not shipped with the game. Its parts:
 
 ```text
 tools/programs/markers/
-  Cargo.toml          the crate (cdylib, depends on rc2k_program with the guest feature)
+  Cargo.toml          the crate (cdylib, depends on rc2k_program)
   build.sh            builds src/ into mod/programs/markers.wasm
   src/lib.rs          the program (about 600 lines)
   mod/mod.toml        the mod's manifest; the mod's folder is mod/
@@ -437,9 +479,9 @@ api = 1
 kind = "course_builder"
 ```
 
-The first mode, `markers:place`, has `course_handler: 0`. The second, `markers:course`, is the same mode with a course
-handler (`COURSE`, 4) and an edit handler (`EDIT`, 5): it opens on the course of a stage of the game, built by
-`stage_course.wasm`.
+The first mode, `markers:place`, has `course_handler` 0. The second, `markers:course`, is the same mode with a course
+number (`COURSE`, 4) and an edit number (`EDIT`, 5) for the builder: it opens on the course of a stage of the game, built
+by `stage_course.wasm`.
 
 The entry kind (`src/lib.rs`):
 
@@ -461,8 +503,8 @@ fn marker_kind() -> EntryKind {
 The mode (`src/lib.rs`, shortened): one document, one tool, three commands, one panel section, one overlay.
 
 ```rust
-// The editor events of the mode go to EDITOR. No course builder makes its course (0).
-let mut mode = ModeSpec::new("markers:place", "Markers", 0, EDITOR);
+// The mode's id and its name in the editor. No course builder makes its course.
+let mut mode = ModeSpec::new("markers:place", "Markers");
 mode.help = "Put named markers on the stage. J is the Put tool: ...".into();
 mode.documents = vec![DocumentSpec::new(DOCUMENT, "markers/{target}.toml", 64 << 10)];
 mode.kinds = vec![marker_kind()];
@@ -485,23 +527,37 @@ pins.default_on = true;
 mode.overlays = vec![pins];
 ```
 
-The registration puts both modes in `InitOut::modes`, and the program also registers a `menu.entries` handler for
-`mods.pages` and a `menu.pick` handler whose answer is `Action::OpenEditor` for the course mode.
-
-The program dispatches every editor event in one function (`answer`):
+The program makes an `EditorMode` of each spec, gives it one function for each editor event it handles, and adds both
+modes in `init`. It also gives a function for `menu.entries` at `mods.pages` and one for `menu.pick` whose answer is
+`Action::OpenEditor` for the course mode:
 
 ```rust
-match EditorCallIn::parse(input)? {
-    EditorCallIn::Open(_) => vec![status("J is the Put tool, ...", false)],
-    EditorCallIn::Tool(t) => tool(&t.tool, &t.event),
-    EditorCallIn::Translate(_) => Vec::new(),
-    EditorCallIn::Command(c) => /* at_corner, rename (a Popup), clear */,
-    EditorCallIn::MenuPick(m) => rename_to(m.token, &m.entries),
-    EditorCallIn::PanelEvent(e) => panel_event(e.token, e.value),
-    EditorCallIn::Panel(_) => /* a Page, written into a BlockWriter */,
-    EditorCallIn::Overlay(_) => return overlay_reply(&pins()?),
+fn init(_game: InitIn) -> Result<Handlers, Failure> {
+    let mut handlers = Handlers::new();
+    handlers.menu_entries(Place::ModsPages, mods_page_entries);
+    handlers.menu_pick(entry_picked);
+    // The two modes this mod adds to the stage editor.
+    handlers.editor_mode(editor_mode(mode()));
+    handlers.editor_mode(editor_mode(course_mode()));
+    Ok(handlers)
+}
+
+fn editor_mode(spec: ModeSpec) -> EditorMode {
+    let mut mode = EditorMode::new(spec);
+    mode.open(mode_opened);          // a hint about the keys
+    mode.tool(tool_used);            // the Put tool was chosen or clicked with
+    mode.command(command_run);       // P, Ctrl+K, or the command with no key
+    mode.menu_pick(rename_picked);   // an item of the rename popup was picked
+    mode.panel(panel);               // the panel section's widgets...
+    mode.panel_event(panel_changed); // ...and the player changing one
+    mode.overlay(pins);              // the poles drawn in the world
+    mode
 }
 ```
+
+Each function is given its event's record and returns its answer: `mode_opened(OpenIn) -> Result<Vec<Op>, Failure>`,
+`panel(PanelIn) -> Result<Page, Failure>`, `pins(OverlayIn) -> Result<Vec<Overlay3Cmd>, Failure>`, and so on. The
+markers are not edits of the course's faces, so the mode has no `translate` function.
 
 To read the document the program asks a query (`EditorQuery::Document { name, start, count }`), reads the records with
 `read_answer(&bytes, EditorTopic::Document, EntryRecord::read)` and decodes each payload with `decode_payload`. To put a
@@ -530,6 +586,6 @@ entries) and `--features interface` is the mode that offers the entries. Its mod
 | Lift | 12 | key 8 | Lifts them by 1.5 m |
 | Quad | 13 | key 9 | Adds a quad at the picked corner |
 
-Its builder reads the input with `EditorBuildIn::parse`: with `base` set it is the second phase and applies the entries
+Its builder reads `job.editor` (the `EditorBuildIn`): with `base` set it is the second phase and applies the entries
 to that output, else it is the first phase. The game's test `src/programs/rebuild_test.rs` runs it against an install of
 the game (it is ignored by default; it needs `RC2K_GOLDEN_INSTALL` and `RC2K_REBUILD_WASM`).

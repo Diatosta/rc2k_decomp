@@ -57,6 +57,14 @@ pub const STORE_PUT: &str = "store_put";
 /// there is fine).
 pub const STORE_DELETE: &str = "store_delete";
 
+/// `set_handlers(block_ptr, block_len) -> 0 or a [`HostError`]`: an interface program's new list
+/// of registrations, as the block `rc2k_init` answers with (its registration records; editor
+/// modes are given at `rc2k_init` only). The game takes the last list given during a call when
+/// the call returns, checks it as it checked `rc2k_init`'s and calls only what it holds from then
+/// on; a list it refuses stops the program. [`HostError::NotAllowed`] outside a call of an
+/// interface program's handler, [`HostError::TooBig`] for a block larger than an answer may be.
+pub const SET_HANDLERS: &str = "set_handlers";
+
 const READ_PARAMS: &[Value] = &[Value::I32, Value::I32, Value::I64, Value::I32, Value::I32];
 const PATH_PARAMS: &[Value] = &[Value::I32, Value::I32];
 const LOG_PARAMS: &[Value] = &[Value::I32, Value::I32, Value::I32];
@@ -116,6 +124,11 @@ pub const IMPORTS: &[Import] = &[
     },
     Import {
         name: STORE_DELETE,
+        params: PATH_PARAMS,
+        result: Value::I32,
+    },
+    Import {
+        name: SET_HANDLERS,
         params: PATH_PARAMS,
         result: Value::I32,
     },
@@ -244,7 +257,7 @@ mod tests {
     }
 
     #[test]
-    fn the_imports_are_the_nine_functions() {
+    fn the_imports_are_the_ten_functions() {
         let names: alloc::vec::Vec<_> = IMPORTS.iter().map(|i| i.name).collect();
         assert_eq!(
             names,
@@ -257,7 +270,8 @@ mod tests {
                 "query",
                 "store_get",
                 "store_put",
-                "store_delete"
+                "store_delete",
+                "set_handlers"
             ]
         );
         assert_eq!(import_named("read").unwrap().params.len(), 5);

@@ -12,14 +12,14 @@ The size and the place are the player's (Mods page > Damage HUD > HUD: who sees 
   pinned toolchain). `build.sh OUT demo` builds a test variant with a made-up damage pattern (`demo_zero`, `demo_full`: no damage, all of it).
 
 ## How the program is built (`src/lib.rs`)
-- `rc2k_program::interface_program!(init, call)` exports the five functions for API 2. `init` returns an
-  `InitOut`: one registration, `.on(Event::HudFrame, 1, Param::Piece("damage"))` (a piece
+- `rc2k_program::interface_program!(init)` exports the five functions for the game. `init` returns the
+  program's `Handlers`: one handler, `handlers.hud_frame("damage", draw_damage)` (a piece
   without a handler, or a handler for a piece the manifest does not list, stops the program at its start).
-- `call(handler, input)`: `HudFrameIn::parse(input)` gives the view and the cars (with the parts asked for in
+- `draw_damage(frame: HudFrameIn)` is given the view and the cars (with the parts asked for in
   `hud_inputs`); the viewed car is the one whose `slot` is `viewed`. `rc2k_program::hud::gauge::*` are the places
   of the gauges in `car.damage` (a wheel's four gauges follow each other: front left, front right, rear left,
   rear right).
-- The answer is a draw list written with `write_draw_list` into a `BlockWriter`:
+- The answer is the draw list, a `Vec<DrawCmd>`:
   - `Meta { valid: UntilChange(INPUT_DAMAGE) }`: the game keeps the checked list and calls the program again only
     when a damage gauge changes (a few times a race), so the program costs nothing between. The list is one
     unit: the outline and the colours are made together (a list cannot be split in a cached part and a live one).

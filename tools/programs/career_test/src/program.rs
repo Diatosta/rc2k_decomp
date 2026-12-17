@@ -13,25 +13,16 @@ use crate::rules::{self, Dealing, EVENTS, NotRepaired, PARTS, Part, Terms};
 use rc2k_program::action::{
     Action, CourseRef, MessageKind, Mode, Opponents, PlayerSpec, StartSpec, StartState,
 };
-use rc2k_program::event::Event;
 use rc2k_program::guest::{Failure, Level, log, query};
+use rc2k_program::handlers::{Handlers, Races};
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, PickIn, Place};
 use rc2k_program::page::{ListItem, Page, PageBuildIn, PageEventIn, PageValue, Widget};
 use rc2k_program::picker::{CarOffer, CarPickedIn, CarPicker};
 use rc2k_program::query::{CarRecord, QueryArgs, RallyRecord};
-use rc2k_program::registration::{InitIn, InitOut, Param};
+use rc2k_program::registration::InitIn;
 use rc2k_program::results::{Outcome, ResultsIn, ServiceIn, StartedIn};
 use rc2k_program::service::{Account, SETUP_MOST, SETUPS, ServiceTable, clear_parts, part_damages};
 use std::cell::RefCell;
-
-const ENTRIES: u32 = 1;
-const PICK: u32 = 2;
-const STARTED: u32 = 3;
-const FINISHED: u32 = 4;
-const BUILD: u32 = 5;
-const EVENT: u32 = 6;
-const SERVICE: u32 = 7;
-const CAR_PICKED: u32 = 8;
 
 /// What a query's answer may take.
 const ROOM: usize = 64 << 10;
@@ -179,14 +170,10 @@ struct Catalog {
     events: Vec<EventInfo>,
 }
 
-fn blocked(what: &str, e: impl std::fmt::Display) -> Failure {
-    Failure(format!("{what}: {e}"))
-}
-
 fn catalog() -> Result<Catalog, Failure> {
     // Every car the game has now (`Topic::Cars`), the mods' cars with them.
     let mut cars = query::<CarRecord>(&QueryArgs::none(), ROOM)
-        .map_err(|e| blocked("the game's answer to a query was refused", e))?;
+        .map_err(|e| Failure(format!("the game's answer to a query was refused: {e}")))?;
     cars.retain(|c| c.id.starts_with("game:"));
     cars.sort_by_key(|c| c.power_hp);
     let for_sale = rules::for_sale(cars.len())
@@ -200,7 +187,7 @@ fn catalog() -> Result<Catalog, Failure> {
     let rivals = cars.iter().map(|c| c.id.clone()).collect();
     // Every rally the game has now (`Topic::Rallies`).
     let rallies = query::<RallyRecord>(&QueryArgs::none(), ROOM)
-        .map_err(|e| blocked("the game's answer to a query was refused", e))?;
+        .map_err(|e| Failure(format!("the game's answer to a query was refused: {e}")))?;
     let events = rallies
         .into_iter()
         .filter(|r| r.id.starts_with("game:") && r.playable_in & Mode::SingleRally.bit() != 0)
@@ -231,49 +218,44 @@ fn with_catalog<T>(f: impl FnOnce(&Catalog) -> T) -> Result<T, Failure> {
     })
 }
 
-pub fn init(_game: InitIn) -> Result<InitOut, Failure> {
-    Ok(InitOut::new()
-        // The rally modes menu asks ENTRIES for the career's entry...
-        .on(Event::MenuEntries, ENTRIES, Param::Place(Place::RallyModes))
-        // ...and the player's pick of it goes to PICK, which opens the career's home page.
-        .on(Event::MenuPick, PICK, Param::None)
-        // BUILD gives a page's widgets each time the game shows it...
-        .on(Event::PageBuild, BUILD, Param::None)
-        // ...and EVENT is told when the player presses or changes one.
-        .on(Event::PageEvent, EVENT, Param::None)
-        // A race the career started has begun: STARTED charges the entry fee.
-        .on(Event::RaceStarted, STARTED, Param::None)
-        // The career's rally has ended: FINISHED pays the prize.
-        .on(Event::RallyFinished, FINISHED, Param::None)
-        // Between the stages of the career's rally SERVICE shows the career's own repair page.
-        .on(Event::RallyService, SERVICE, Param::None)
-        // The car choice screen the career opened was left: CAR_PICKED is told which car.
-        .on(Event::CarPicked, CAR_PICKED, Param::None))
+/// Called once, when the game starts the program.
+fn init(_game: InitIn) -> Result<Handlers, Failure> {
+    let mut handlers = Handlers::new();
+    // The rally modes menu asks `rally_modes_entries` for the career's entry...
+    handlers.menu_entries(Place::RallyModes, rally_modes_entries);
+    // ...and the player's pick of it goes to `entry_picked`, which opens the career's home page.
+    handlers.menu_pick(entry_picked);
+    // `build_page` gives a page's widgets each time the game shows it...
+    handlers.page_build(build_page);
+    // ...and `page_changed` is told when the player presses or changes one.
+    handlers.page_event(page_changed);
+    // A race the career started has begun: `race_started` charges the entry fee.
+    handlers.race_started(Races::Own, race_started);
+    // The career's rally has ended: `rally_finished` pays the prize.
+    handlers.rally_finished(Races::Own, rally_finished);
+    // Between the stages of the career's rally `rally_service` shows the career's own repair page.
+    handlers.rally_service(Races::Own, rally_service);
+    // The car choice screen the career opened was left: `car_picked` is told which car.
+    handlers.car_picked(car_picked);
+    Ok(handlers)
 }
 
 /// The career's one entry in the rally modes menu.
-fn entries(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    EntriesIn::parse(input).ok_or_else(|| Failure("the entries' input does not read".into()))?;
+fn rally_modes_entries(_menu: EntriesIn) -> Result<EntriesOut, Failure> {
     // One entry, last in its place, shown and pickable.
     let mut entries = EntriesOut::new();
     entries.add.push(Entry::new(ENTRY_KEY, "text:entry"));
-    entries
-        .block()
-        .map_err(|e| blocked("the entries do not fit a block", format!("{e:?}")))
+    Ok(entries)
 }
 
 /// The entry is picked: the career's home page opens.
-fn pick(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    let pick =
-        PickIn::parse(input).ok_or_else(|| Failure("the pick's input does not read".into()))?;
-    let reply = if pick.pick.key == ENTRY_KEY {
+fn entry_picked(picked: PickIn) -> Result<Action, Failure> {
+    let reply = if picked.pick.key == ENTRY_KEY {
         Action::OpenPage(HOME)
     } else {
         Action::Nothing
     };
-    reply
-        .block()
-        .map_err(|e| blocked("the action does not fit a block", format!("{e:?}")))
+    Ok(reply)
 }
 
 fn button(token: u32, label: &str) -> Widget {
@@ -400,9 +382,7 @@ fn dealer_picker(career: &Career, catalog: &Catalog) -> CarPicker {
 }
 
 /// The player chose a car at the dealer's (or left it): the car is bought when the money allows.
-fn car_picked(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    let given = CarPickedIn::parse(input)
-        .ok_or_else(|| Failure("the car.picked input does not read".into()))?;
+fn car_picked(given: CarPickedIn) -> Result<Action, Failure> {
     if given.token == DEALER_TOKEN
         && let Some(id) = given.car
         && let Some(mut career) = career::load()?
@@ -424,9 +404,7 @@ fn car_picked(input: &[u8]) -> Result<Vec<u8>, Failure> {
             }
         })??;
     }
-    Action::Nothing
-        .block()
-        .map_err(|e| blocked("the action does not fit a block", format!("{e:?}")))
+    Ok(Action::Nothing)
 }
 
 fn garage(career: &Career, catalog: &Catalog) -> Page {
@@ -688,10 +666,8 @@ fn results(career: &Career) -> Page {
 }
 
 /// The page `page` of the career: the start of a career for a player who has none.
-fn build(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    let page = PageBuildIn::parse(input)
-        .ok_or_else(|| Failure("the page.build input does not read".into()))?
-        .page;
+fn build_page(asked: PageBuildIn) -> Result<Page, Failure> {
+    let page = asked.page;
     let page = match career::load()? {
         None => Page::new(
             "text:career".to_owned(),
@@ -709,14 +685,12 @@ fn build(input: &[u8]) -> Result<Vec<u8>, Failure> {
             _ => home(&career, catalog),
         })?,
     };
-    Ok(page.block()?)
+    Ok(page)
 }
 
 /// What the player changed on a page: a purchase, a repair, a race to start, or the way to another
 /// page.
-fn event(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    let change = PageEventIn::parse(input)
-        .ok_or_else(|| Failure("the page.event input does not read".into()))?;
+fn page_changed(change: PageEventIn) -> Result<Action, Failure> {
     let token = change.token;
     let mut career = career::load()?;
     let reply = match (token, career.as_mut()) {
@@ -745,9 +719,7 @@ fn event(input: &[u8]) -> Result<Vec<u8>, Failure> {
         (token, Some(career)) => with_catalog(|catalog| act(token, career, catalog))??,
         _ => Action::Nothing,
     };
-    reply
-        .block()
-        .map_err(|e| blocked("the action does not fit a block", format!("{e:?}")))
+    Ok(reply)
 }
 
 fn message(text: String) -> Action {
@@ -911,7 +883,7 @@ fn set_setup(career: &mut Career, setup: usize, value: u32) -> Result<Action, Fa
 fn service_table(id: &str) -> Result<ServiceTable, Failure> {
     // `Topic::ServiceTable` takes the one car's id and answers with its one table.
     let tables = query::<ServiceTable>(&QueryArgs::ids(&[id]), ROOM)
-        .map_err(|e| blocked("the game's answer to a query was refused", e))?;
+        .map_err(|e| Failure(format!("the game's answer to a query was refused: {e}")))?;
     tables
         .into_iter()
         .next()
@@ -952,9 +924,7 @@ fn begin_garage_service(career: &Career) -> Result<Action, Failure> {
 /// The service between two stages begins: what the game tells of it is kept, and the repair page
 /// asked for. The program that has no career, or a rally that is not its own, has no service of
 /// its own.
-fn service(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    let given = ServiceIn::parse(input)
-        .ok_or_else(|| Failure("rally.service's input does not read".into()))?;
+fn rally_service(given: ServiceIn) -> Result<Action, Failure> {
     let reply = if event_of(given.token).is_some() && career::load()?.is_some() {
         let mut times = [0; rc2k_program::service::TIMES];
         for (k, part) in given.parts.iter().enumerate() {
@@ -980,9 +950,7 @@ fn service(input: &[u8]) -> Result<Vec<u8>, Failure> {
     } else {
         Action::Nothing
     };
-    reply
-        .block()
-        .map_err(|e| blocked("the action does not fit a block", format!("{e:?}")))
+    Ok(reply)
 }
 
 /// The event a token of this program's races stands for.
@@ -991,36 +959,28 @@ fn event_of(token: u64) -> Option<usize> {
     (1..=EVENTS as u64).contains(&n).then(|| n as usize - 1)
 }
 
-fn nothing() -> Result<Vec<u8>, Failure> {
-    Ok(Vec::new())
-}
-
 /// A stage of the rally starts: the fee is paid with the first, not again with the others.
-fn started(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    let started = StartedIn::parse(input)
-        .ok_or_else(|| Failure("race.started's input does not read".into()))?;
+fn race_started(started: StartedIn) -> Result<(), Failure> {
     if started.stage != 1 {
-        return nothing();
+        return Ok(());
     }
     let (Some(n), Some(mut career)) = (event_of(started.token), career::load()?) else {
-        return nothing();
+        return Ok(());
     };
     let fee = with_catalog(|c| c.events.get(n).map(|e| e.terms.fee))?.unwrap_or(0);
     career.money = career.money.saturating_sub(fee).max(0);
     career::save(&career)?;
     log(Level::Info, &format!("event {n}: fee {fee} paid"));
-    nothing()
+    Ok(())
 }
 
 /// The rally ends: the damage is kept, the prize paid by the place the game ranked the player at
 /// (a rally left or retired from pays nothing), and the results page is asked for: the game shows
 /// it when the player is back on the career's pages.
-fn finished(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    let results = ResultsIn::parse(input)
-        .ok_or_else(|| Failure("rally.finished's input does not read".into()))?
-        .results;
+fn rally_finished(finished: ResultsIn) -> Result<Action, Failure> {
+    let results = finished.results;
     let (Some(n), Some(mut career)) = (event_of(results.token), career::load()?) else {
-        return nothing();
+        return Ok(Action::Nothing);
     };
     let car = results
         .cars
@@ -1074,23 +1034,7 @@ fn finished(input: &[u8]) -> Result<Vec<u8>, Failure> {
             repairs,
         });
     });
-    Action::OpenPage(RESULTS)
-        .block()
-        .map_err(|e| blocked("the action does not fit a block", format!("{e:?}")))
+    Ok(Action::OpenPage(RESULTS))
 }
 
-pub fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {
-    match handler {
-        ENTRIES => entries(input),
-        PICK => pick(input),
-        BUILD => build(input),
-        EVENT => event(input),
-        STARTED => started(input),
-        FINISHED => finished(input),
-        SERVICE => service(input),
-        CAR_PICKED => car_picked(input),
-        other => Err(Failure(format!("no handler {other}"))),
-    }
-}
-
-rc2k_program::interface_program!(init, call);
+rc2k_program::interface_program!(init);

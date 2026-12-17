@@ -8,6 +8,19 @@ use rc2k_core::menu::navigation::{Turn, Way};
 use rc2k_core::scene::carousel::CarouselMenu;
 use std::cell::{Ref, RefCell, RefMut};
 
+/// How one entry of the carousel is shown when it is not one of its menu's own objects: an entry
+/// a mod's program gave the rally modes menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntryLook {
+    /// A car on a menu of objects: it stands as the cars do on the car choice.
+    Car {
+        /// The car's number, for its pictures.
+        number: u32,
+    },
+    /// No object is drawn: a flat picture stands at the entry's place (`menu::rally_mode_ring`).
+    Picture,
+}
+
 /// The menu carousel the front end keeps and the scene draws: the entry shown, the list, the
 /// turn, the place of its entries, their kinds, and the menu's own numbers.
 pub struct CarouselData {
@@ -43,9 +56,20 @@ pub struct CarouselData {
     pub pictures: CarouselPictures,
     /// The eight texture numbers of the carousel's menu (-1 none).
     pub textures: [u32; 8],
+    /// The entries that are not shown as their menu's own objects are, by entry: none on every
+    /// menu but the rally modes'. `scene::set_up_carousel` makes the list afresh.
+    pub looks: Vec<(u32, EntryLook)>,
 }
 
 impl CarouselData {
+    /// How the entry `entry` is shown, when not as its menu's own objects are.
+    pub fn look_of(&self, entry: u32) -> Option<EntryLook> {
+        self.looks
+            .iter()
+            .find(|(of, _)| *of == entry)
+            .map(|(_, look)| *look)
+    }
+
     /// The turn the carousel is in.
     pub fn turn(&self) -> Turn {
         Turn {
@@ -100,6 +124,7 @@ impl Carousel {
                 held: [0; 4],
             },
             textures: [0; 8],
+            looks: Vec::new(),
         })))
     }
 

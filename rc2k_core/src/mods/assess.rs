@@ -705,16 +705,19 @@ fn rallies_of(
         .map(|(id, bytes)| {
             let text = std::str::from_utf8(bytes)
                 .map_err(|_| format!("rallies/{id}.toml is not UTF-8 text"))?;
-            let rally = Rally::parse_with(mod_id, id, text, resolve)?;
-            // The settings a rally's rules are bound to are the rally's own mod's.
+            let mut rally = Rally::parse_with(mod_id, id, text, resolve)?;
+            // The settings a rally's rules and arguments are bound to are the rally's own mod's.
             let programs = rally
                 .course
-                .iter()
-                .chain(rally.drives.iter().map(|drive| &drive.course));
+                .iter_mut()
+                .chain(rally.drives.iter_mut().map(|drive| &mut drive.course));
             for program in programs {
                 program
                     .rules
                     .check_settings(settings)
+                    .map_err(|e| format!("rallies/{id}.toml: {e}"))?;
+                program
+                    .bind_args(settings)
                     .map_err(|e| format!("rallies/{id}.toml: {e}"))?;
             }
             // A stage of this mod must be one it has; another mod's is looked for when the mods

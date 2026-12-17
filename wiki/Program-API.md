@@ -16,7 +16,7 @@ runs 1): the mod needs a newer game`. A mod built for a later game says so with 
 
 ## What the game gives: the imports
 
-A module imports from the module name `rc2k`. Each function answers a count, or a negative number from
+A module imports from the module name `rc2k`: ten functions in all. Each answers a count, or a negative number from
 the closed list of errors below. A module that imports anything else, or one of these with other
 parameters, is refused when it is loaded, naming the import.
 
@@ -31,6 +31,7 @@ parameters, is refused when it is loaded, naming the import.
 | `store_get(key_ptr: i32, key_len: i32, dst_ptr: i32, dst_len: i32) -> i32` | the value's length | A key of the mod's own store, copied to `dst`; `NotFound` for a key that is not there. See [the store](Program-interface#the-programs-own-store). |
 | `store_put(key_ptr: i32, key_len: i32, value_ptr: i32, value_len: i32) -> i32` | 0 | Sets a key of the store; the write stays only if the handler ends well. |
 | `store_delete(key_ptr: i32, key_len: i32) -> i32` | 0 | Takes a key away (one that is not there is fine). |
+| `set_handlers(block_ptr: i32, block_len: i32) -> i32` | 0 | Gives the game an interface program's new list of handlers while the program runs: the block is the registrations block `rc2k_init` answers with. The tenth function. See [changing the handlers](Program-interface#changing-the-handlers-while-the-program-runs). |
 
 In Rust (`rc2k_program::guest`):
 
@@ -44,7 +45,8 @@ In Rust (`rc2k_program::guest`):
 | `guest::query::<Record>(&args, room) -> Result<Vec<Record>, Error>` | a query: the records of the topic the record type names (`query::Answer`) |
 | `guest::editor_query(&query, room)` | a query of the stage editor; `editor::query::read_answer` reads the answer |
 | `guest::store_get(key, room) -> Result<Option<Vec<u8>>, Error>`, `guest::store_put(key, &value)`, `guest::store_delete(key)` | the store; `None` for a key that is not there |
-| returning `Err(Failure("why".into()))` from `init` or `call` | `fail`, and a failure status |
+| `guest::change_handlers(\|handlers\| ...)` | changes the program's handlers while it runs; the crate tells the game with `set_handlers` when the handler returns |
+| returning `Err(Failure("why".into()))` from `init` or a handler | `fail`, and a failure status |
 
 ### The errors
 
@@ -115,10 +117,18 @@ cache, so reading one file again is cheap.
 - Both write the output's pointer and length, two little-endian `u32`, where `out_ptr_ptr` says. The game
   copies the output at once and frees it with `rc2k_free`.
 - A course builder's `rc2k_init` answers one `OUT_HANDLER` record (tag `0x0081`, a `u32`) for each kind it
-  has; the handler number of the course builder is 1. An interface program answers its registrations
-  ([Interface programs](Program-interface)).
-- The macros `rc2k_program::program!(init, call)` and `rc2k_program::interface_program!(init, call)` make
-  all six exports.
+  has; the handler number of the course builder is 1. An interface program answers its registrations: each is an
+  event, a handler number and a parameter ([Interface programs](Program-interface)). In Rust the numbers are the
+  crate's: it gives each handler the next number and finds the function when the game calls `rc2k_call` with it.
+- The macros `rc2k_program::course_builder!(build_course)` and `rc2k_program::interface_program!(init)` make all six
+  exports, and read the input and write the output as typed records. `rc2k_program::program!(init, call)` is the hidden raw
+  form of the course builder's, for a program that handles its blocks itself (`tools/programs/flat_report`); a program
+  in another language does what it does.
+- An interface program's `set_handlers` takes the block `rc2k_init` answers with, its registrations. The game takes the
+  last list given during a call when the call returns, checks it exactly as it checked `rc2k_init`'s and calls only what
+  it holds from then on. A list it refuses stops the program, as a refused `rc2k_init` does. Editor modes are given at
+  `rc2k_init` only. It answers `NotAllowed` outside a call of an interface program's handler and `TooBig` for a block
+  larger than an answer may be.
 
 **The instance lives for the session.** It is made once, `rc2k_init` runs once, and the handlers are called
 as often as the game has a moment for them. What the module keeps in its memory stays between calls. The
@@ -216,6 +226,6 @@ The limits of what an interface program answers (entries, pages, drawing command
 | The module cannot be loaded: an import the game does not give, a feature it does not run, too much declared | The program is not started; the reason is in the log and on the mod's row of the debug window's Console tab. |
 | A course build fails, runs over or answers what the checks refuse | The race does not start: a message gives the reason. Nothing is put in its place. |
 | An interface program traps, runs out of memory, fails its start or answers what the checks refuse | The program is stopped at once, with a notice naming the mod. |
-| A HUD frame runs over or draws wrongly | That frame is skipped. The third in 120 stops the program. |
+| A HUD frame runs over, draws wrongly or its handler returns `Err` | That frame is skipped. The third among the last 120 HUD calls stops the program. A trap or a memory fault in the handler still stops it at once. |
 
 A stopped program is off for its mod until the mods are read again.
