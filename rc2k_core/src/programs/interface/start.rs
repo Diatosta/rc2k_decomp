@@ -3,7 +3,7 @@
 //! content now. What the engine cannot apply yet is refused with its reason, never left out: a
 //! race that starts is the race the program described.
 
-use crate::content::registry::Registry;
+use crate::content::registry::{Registry, most_players};
 use crate::menu::launch::{
     Choice, LAUNCH_LEVELS, Launch, MOST_PLAYERS, Mode as LaunchMode, Stage, Then, Tune,
 };
@@ -11,15 +11,6 @@ use crate::programs::race_setup::{
     CarSetup, RaceSetup, boosts_of, field_of, rally_plan, start_gauges,
 };
 use rc2k_program::action::{CourseRef, Environment, Mode, Rules, StartSpec};
-
-/// The most players a race started by a spec has (the single rally's split screen).
-fn most_players(mode: Mode) -> u32 {
-    match mode {
-        Mode::SingleRally => MOST_PLAYERS,
-        Mode::TimeTrial => 2,
-        Mode::Arcade => 1,
-    }
-}
 
 /// The launch that starts `spec`, and what the race asks of its cars and its field. Refused, in
 /// words: an id the game has not, a mode the course may not be raced in, more players than the

@@ -10,7 +10,6 @@ use crate::owners::Owners;
 use rc2k_core::programs::interface::reply::Decoded;
 use rc2k_program::event::Event;
 use rc2k_program::picker::{CarPickedIn, CarPicker};
-use rc2k_program::query::MenuState;
 use rc2k_program::registration::Param;
 
 fn log(text: &str) {
@@ -90,12 +89,6 @@ pub(super) fn run(
     .block() else {
         return Ok(Picked::Done);
     };
-    let state = MenuState {
-        page: 0,
-        entry: String::new(),
-        players: 1,
-        cars: Vec::new(),
-    };
     let result = super::session::call(
         o,
         mod_id,
@@ -104,7 +97,6 @@ pub(super) fn run(
             param: Param::None,
             input: &input,
             context: context(),
-            menu_state: Some(state),
         },
     );
     match result {

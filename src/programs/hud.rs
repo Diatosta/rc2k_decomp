@@ -603,7 +603,6 @@ pub(crate) fn draw(
                                 inputs,
                             },
                         },
-                        menu_state: None,
                     },
                 );
                 // A call that ran on the program's reserve is a larger job done once in a while:

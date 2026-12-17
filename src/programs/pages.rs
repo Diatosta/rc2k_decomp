@@ -13,22 +13,11 @@ use crate::owners::Owners;
 use rc2k_core::programs::interface::reply::Decoded;
 use rc2k_program::event::Event;
 use rc2k_program::page::{Page, PageBuildIn, PageEventIn, PageValue};
-use rc2k_program::query::MenuState;
 use rc2k_program::registration::Param;
 use std::sync::Mutex;
 
 fn log(text: &str) {
     crate::program_log::log(&format!("mods: pages: {text}"));
-}
-
-/// Where the menus are while page `page` is open.
-fn state_of(page: u32) -> MenuState {
-    MenuState {
-        page,
-        entry: String::new(),
-        players: 1,
-        cars: Vec::new(),
-    }
 }
 
 /// The program of `mod_id` has no answer to give for `event`: it is off, or it never registered
@@ -52,7 +41,6 @@ pub(crate) fn build(o: Owners<'static>, mod_id: &str, page: u32) -> Option<Page>
             param: Param::None,
             input: &input,
             context: super::menus::context(),
-            menu_state: Some(state_of(page)),
         },
     );
     match result {
@@ -85,7 +73,6 @@ pub(crate) fn event(
             param: Param::None,
             input: &input,
             context: super::menus::context(),
-            menu_state: Some(state_of(page)),
         },
     );
     match result {

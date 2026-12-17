@@ -16,7 +16,6 @@ use rc2k_core::programs::interface::reply::{Decoded, ReplyContext};
 use rc2k_program::action::Action;
 use rc2k_program::event::Event;
 use rc2k_program::menu::{BaseEntry, EntriesIn, Pick, PickIn, Place};
-use rc2k_program::query::MenuState;
 use rc2k_program::registration::Param;
 use rc2k_program::results::RaceRefusedIn;
 
@@ -45,16 +44,6 @@ fn after_pick(answer: CallResult) -> AfterPick {
         CallResult::Reply(Decoded::Action(action)) => AfterPick::Run(action),
         CallResult::NoHandler => AfterPick::Stop(NO_PICK_HANDLER),
         _ => AfterPick::Nothing,
-    }
-}
-
-/// What a menu call is told of where the menus are.
-fn state_of(entry: &str) -> MenuState {
-    MenuState {
-        page: 0,
-        entry: entry.to_owned(),
-        players: 1,
-        cars: Vec::new(),
     }
 }
 
@@ -89,7 +78,6 @@ fn ask_entries(
     let input = EntriesIn {
         place,
         base: base.to_vec(),
-        state: state_of(""),
         drive_documents: crate::mods::drive_documents(mod_id)
             .into_iter()
             .map(|d| rc2k_program::menu::DriveDocument {
@@ -108,7 +96,6 @@ fn ask_entries(
             param: Param::Place(place),
             input: &input,
             context: context(),
-            menu_state: Some(state_of("")),
         },
     );
     match result {
@@ -315,14 +302,13 @@ pub(crate) enum Picked {
     ClosePage,
 }
 
-/// The player picked `row` of `place` on page `page`: the mod's program is asked what to do and
+/// The player picked `row` of `place` on screen `page` of its rows: the mod's program is asked what to do and
 /// its action is run. The action is checked once more here: a message gets the mod's name, a
 /// setting must be the mod's own and the number one of its values; anything else stops the program.
 pub(crate) fn pick(
     o: Owners<'static>,
     place: Place,
     row: &Row,
-    player: u8,
     page: u32,
 ) -> Result<Picked, Refused> {
     let Origin::Mod {
@@ -341,10 +327,8 @@ pub(crate) fn pick(
         pick: Pick {
             place,
             key: key.clone(),
-            player,
             page,
         },
-        state: state_of(&row.id),
     }
     .block()
     .map_err(|_| BadInput("a menu pick whose input does not fit its block"))?;
@@ -356,7 +340,6 @@ pub(crate) fn pick(
             param: Param::None,
             input: &input,
             context: context(),
-            menu_state: Some(state_of(&row.id)),
         },
     );
     let action = match after_pick(result) {
@@ -546,7 +529,6 @@ fn race_refused(
             param: Param::None,
             input: &input,
             context: context(),
-            menu_state: Some(state_of("")),
         },
     );
     match after_refusal(result) {

@@ -279,7 +279,6 @@ pub enum Event {
     ///   player's language. For [`Place::RallyModes`] the keys are `rally.simple`,
     ///   `rally.simulation`, `rally.simulation_next`, `rally.arcade` and `rally.time_trial`, in
     ///   that order. For [`Place::ModsPages`] the list is empty.
-    /// - `state`: not filled in at this call (page 0, no entry, one player, no cars).
     /// - `drive_documents`: the documents of the drives whose course this mod builds; see
     ///   [`DriveDocument`].
     ///
@@ -398,10 +397,8 @@ pub enum Event {
     ///
     /// - `pick.place`: the menu the entry is in.
     /// - `pick.key`: the entry's key, as the program wrote it in its [`Entry`].
-    /// - `pick.player`: 0 at this call.
     /// - `pick.page`: 0 for the rally modes menu. On the Mods page, which screen of the mod's
     ///   list of entries was showing, counted from 0.
-    /// - `state`: only `state.entry` is filled in, with the entry's whole id, `modid:key`.
     ///
     /// # What it must return
     ///
@@ -1308,35 +1305,38 @@ pub enum Event {
     /// - A whole rally a program started ([`Action::StartRace`] with a course of several
     ///   stages): when the rally is over, after its last results screens. Also when the player
     ///   retires or leaves before the last stage.
-    /// - The game's own championship: when the whole championship is finished.
+    /// - The game's own championship: when the championship is over, as the game begins the
+    ///   championship's finish, after the standings of its last rally.
     ///
     /// # Who gets it
     ///
     /// The program that gave [`Handlers::rally_finished`] a function: with [`Races::Own`], for the
-    /// rally the program started; with [`Races::All`], for that rally and the game's own championship
-    /// too.
+    /// rallies the program started; with [`Races::All`], for every whole rally a program started
+    /// and for the game's own championship.
     ///
     /// # What the handler receives
     ///
-    /// A [`ResultsIn`]. What its `results` holds depends on
-    /// which of the two ended.
+    /// A [`RallyFinishedIn`], which is one of two things.
     ///
-    /// For a whole rally a program started:
+    /// [`RallyFinishedIn::Rally`], for a whole rally a program started, holds a
+    /// [`RallyResults`]:
     ///
     /// - `token`: the token the program gave the rally in its [`StartSpec`].
-    /// - `stage`: how many stages the player finished. `stages`: how many the rally has.
     /// - `outcome`: [`Outcome::Finished`] when the player finished every stage. Else how the
     ///   last stage driven ended, or [`Outcome::Quit`] when the player left between stages.
-    /// - `cars`: one [`CarResult`], the player's. When every stage was finished, its `total_ms`
-    ///   is the time of the whole rally in milliseconds and its `position` the player's place
-    ///   among the rally's field, from 1; else both are 0. Its `damage` and `tyre_wear` are
-    ///   those the last stage driven ended with. Its `splits` are empty.
+    /// - `stages_finished`: how many stages the player finished. `stages`: how many the rally
+    ///   has.
+    /// - `position`, `total_ms`: when every stage was finished, the player's place among the
+    ///   rally's field, from 1, and the time of the whole rally in milliseconds. Else both
+    ///   are 0.
+    /// - `retirement`, `damage`, `tyre_wear`: as the last stage driven left them, as in a
+    ///   [`CarResult`].
     ///
-    /// For the game's own championship:
+    /// [`RallyFinishedIn::Championship`], for the game's own championship, holds a
+    /// [`ChampionshipResults`]:
     ///
-    /// - `token`, `stage` and `stages` are 0, and `outcome` is [`Outcome::Finished`].
-    /// - `cars`: one [`CarResult`] for each player, with the player's total time in `total_ms`.
-    ///   Its `position` is 0, and its `damage` gauges are all 0.
+    /// - `players`: the row of each player in the championship's final standings
+    ///   ([`StandingRow`]): its place in its class and its points.
     ///
     /// # What it must return
     ///
@@ -1367,7 +1367,7 @@ pub enum Event {
     /// use rc2k_program::guest::Failure;
     /// use rc2k_program::handlers::{Handlers, Races};
     /// use rc2k_program::registration::InitIn;
-    /// use rc2k_program::results::{Outcome, ResultsIn};
+    /// use rc2k_program::results::{Outcome, RallyFinishedIn};
     ///
     /// fn init(_game: InitIn) -> Result<Handlers, Failure> {
     ///     let mut handlers = Handlers::new();
@@ -1377,24 +1377,27 @@ pub enum Event {
     /// }
     ///
     /// /// The handler of `Event::RallyFinished`.
-    /// fn rally_finished(input: ResultsIn) -> Result<Action, Failure> {
-    ///     let results = input.results;
+    /// fn rally_finished(finished: RallyFinishedIn) -> Result<Action, Failure> {
+    ///     // With `Races::Own` the program is told only of its own rallies. The game's
+    ///     // championship, which has other results, is told with `Races::All`.
+    ///     let RallyFinishedIn::Rally(rally) = finished else {
+    ///         return Ok(Action::Nothing);
+    ///     };
     ///
     ///     // A rally the player did not finish pays nothing.
-    ///     if results.outcome != Outcome::Finished {
+    ///     if rally.outcome != Outcome::Finished {
     ///         return Ok(Action::Nothing);
     ///     }
     ///
     ///     // The player's place among the rally's field: 1 is the winner.
-    ///     let car = results.cars.first().ok_or("the results have no car")?;
-    ///     let prize = match car.position {
+    ///     let prize = match rally.position {
     ///         1 => 5000,
     ///         2 => 3000,
     ///         3 => 1500,
     ///         _ => 0,
     ///     };
     ///     Ok(Action::ShowMessage {
-    ///         text: format!("You finished in place {} and won {prize}.", car.position),
+    ///         text: format!("You finished in place {} and won {prize}.", rally.position),
     ///         kind: MessageKind::Info,
     ///     })
     /// }
@@ -1406,7 +1409,12 @@ pub enum Event {
     /// [`Handlers::rally_finished`]: crate::handlers::Handlers::rally_finished
     /// [`Races::Own`]: crate::handlers::Races::Own
     /// [`Races::All`]: crate::handlers::Races::All
-    /// [`ResultsIn`]: crate::results::ResultsIn
+    /// [`RallyFinishedIn`]: crate::results::RallyFinishedIn
+    /// [`RallyFinishedIn::Rally`]: crate::results::RallyFinishedIn::Rally
+    /// [`RallyFinishedIn::Championship`]: crate::results::RallyFinishedIn::Championship
+    /// [`RallyResults`]: crate::results::RallyResults
+    /// [`ChampionshipResults`]: crate::results::ChampionshipResults
+    /// [`StandingRow`]: crate::query::StandingRow
     /// [`CarResult`]: crate::results::CarResult
     /// [`Outcome::Finished`]: crate::results::Outcome::Finished
     /// [`Outcome::Quit`]: crate::results::Outcome::Quit

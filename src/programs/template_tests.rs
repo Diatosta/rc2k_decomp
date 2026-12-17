@@ -217,7 +217,6 @@ fn the_new_mods_project_builds_and_the_game_starts_its_program() {
                 inputs: rc2k_program::hud::HudInputs::ALL,
             },
         },
-        menu_state: None,
     };
     let reply = host.call(ID, &call, &mut sources);
     assert_eq!(

@@ -200,11 +200,18 @@ pub fn check_spec(spec: &StartSpec) -> Result<(), Refusal> {
             )));
         }
     }
+    // No key is the course's own records.
+    if spec.records_key.is_empty() {
+        return Ok(());
+    }
     check_id("a records key", &spec.records_key, MAX_RECORDS_KEY_BYTES)
 }
 
 fn check_player(player: &PlayerSpec) -> Result<(), Refusal> {
-    check_id("a car id", &player.car, MAX_ID_BYTES)?;
+    // No car is the player's own car.
+    if !player.car.is_empty() {
+        check_id("a car id", &player.car, MAX_ID_BYTES)?;
+    }
     if player.setup.len() > MAX_SETUP_ITEMS {
         return Err(Refusal::new(format!(
             "sets up {} items of a car, more than the {MAX_SETUP_ITEMS} allowed",
@@ -472,6 +479,26 @@ mod tests {
         assert!(decode_action(&bytes(&action), Event::MenuPick).is_err());
     }
 
+    /// What `StartSpec::new` and `PlayerSpec::new("")` leave unsaid is allowed: the game's start
+    /// reads no key as the course's own and no car as the player's own.
+    #[test]
+    fn no_records_key_is_the_courses_own_and_no_car_is_the_players_own() {
+        let mut spec = spec();
+        spec.records_key = String::new();
+        spec.players[0].car = String::new();
+        let action = Action::StartRace(Box::new(spec));
+        assert_eq!(decode_action(&bytes(&action), Event::MenuPick), Ok(action));
+        // A key or a car that is said must still be a plain name.
+        let mut odd = self::spec();
+        odd.records_key = "Bad Key".into();
+        let odd = Action::StartRace(Box::new(odd));
+        assert!(decode_action(&bytes(&odd), Event::MenuPick).is_err());
+        let mut odd = self::spec();
+        odd.players[0].car = "Bad Car".into();
+        let odd = Action::StartRace(Box::new(odd));
+        assert!(decode_action(&bytes(&odd), Event::MenuPick).is_err());
+    }
+
     #[test]
     fn a_race_description_is_held_to_its_limits() {
         refuses(|s| s.players.clear());
@@ -500,7 +527,6 @@ mod tests {
         refuses(|s| s.opponents.as_mut().unwrap().skill = MAX_SKILL + 1);
         refuses(|s| s.opponents.as_mut().unwrap().cars.clear());
         refuses(|s| s.opponents.as_mut().unwrap().cars = vec!["game:1".into(); MAX_OPPONENTS + 1]);
-        refuses(|s| s.records_key = String::new());
         refuses(|s| s.records_key = "x".repeat(MAX_RECORDS_KEY_BYTES + 1));
         // The arcade is a mode and a level together, and the level is one the level choice has.
         refuses(|s| s.mode = Mode::Arcade);

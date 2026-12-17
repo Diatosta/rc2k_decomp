@@ -114,7 +114,7 @@ pub(super) fn pick_entry(o: Owners<'static>, n: u32) -> Result<(), Refused> {
         );
         return Ok(());
     }
-    let picked = pick(o, Place::RallyModes, &row, 0, 0)?;
+    let picked = pick(o, Place::RallyModes, &row, 0)?;
     if let (
         Picked::OpenPage(page),
         rc2k_core::menu::places::Origin::Mod {
