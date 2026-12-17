@@ -1,7 +1,7 @@
 # The game's logic, platform-free (Linux and Windows tests): `rc2k_core/`.
 [workspace]
 members = ["rc2k_base", "rc2k_core", "rc2k_roadkit", "rc2k_joined", "rc2k_derive", "rc2k_platform", "rc2k_program", "android", "tools/web/codes"]
-exclude = ["fuzz", "tools/programs/flat_report", "tools/programs/connected_builder", "tools/programs/markers", "tools/programs/damage_hud", "tools/programs/dash_hud", "tools/programs/connected_editor", "tools/programs/rebuild_test"]
+exclude = ["fuzz", "tools/programs"]
 
 [workspace.lints.clippy]
 borrow_as_ptr = "warn"

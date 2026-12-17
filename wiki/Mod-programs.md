@@ -281,17 +281,26 @@ game.
 
 | Source | What it shows |
 | --- | --- |
-| `tools/programs/flat_report` | a course builder in the raw form: `read_file`, `progress`, `log`, a report, with the blocks written by hand |
-| `tools/programs/race_probe` | a program that starts a race and shows how it ended |
 | `tools/programs/widgets_gallery` | pages: every widget once |
 | `tools/programs/damage_hud` | a HUD piece that reads the cars' damage and is called only when it changes |
 | `tools/programs/dash_hud` | pieces that replace the game's rev counter, gear and map: pictures, a picture the program paints, a font of the mod |
-| `tools/programs/markers` | an editor mode with a document |
-| `tools/programs/rebuild_test` | an editor mode on a course a program builds |
+| `tools/programs/race_probe` | a program that starts a race and shows how it ended |
+| `tools/programs/career_test` | a store, pages, races with upgrades and damage, the service between stages |
+| `tools/programs/markers` | an editor mode with a document: a tool, commands, a panel section, an overlay |
+| `tools/programs/rebuild_test` | a course builder in two phases and the editor mode whose entries it applies: two programs that share a crate |
 | `tools/programs/connected_builder`, `connected_editor` | the connected rally |
+| `tools/programs/flat_report` | the game's test program, in the raw form: `read_file`, `progress`, `log`, a report, with the blocks written by hand |
 
-Each has a `build.sh`; `tools/programs/build_mods.sh` builds the programs of the sample mods into
-`mods/<id>/programs/`, and `./build.sh <target>` runs it before it copies `mods/` into the build.
+Each sample's `README.md` walks through its files and its code, function by function: in `mods/<id>/` for the mods the
+game ships, beside the source for `markers`, `rebuild_test` and `race_probe`.
+
+`tools/programs/` is one cargo workspace. `tools/programs/build_mods.sh` builds every program in it and copies each into
+its mod (`mods/<id>/programs/`, and `tools/programs/<name>/mod/programs/` for the three kept with their source);
+`./build.sh <target>` runs it before it copies `mods/` into the build. Open `tools/programs` in an editor to read the
+samples with the API crate beside them: its `.cargo/config.toml` builds for WebAssembly, so the editor checks the code as
+the game runs it. The samples name `rc2k_program` by its path because they live in the repository; a mod of your own
+starts from `rc2k --new-mod` and is built with its project's `build.sh` or `build.cmd`, not with `cargo build` (cargo
+only compiles; the script also copies the program into the mod and has the game check it).
 
 ## A course builder's skeleton
 

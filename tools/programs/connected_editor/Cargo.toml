@@ -1,27 +1,15 @@
 [package]
 name = "connected_editor"
-version = "0.1.0"
-edition = "2024"
-publish = false
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
 
-# The connected rally's join editor as a mode of the stage editor (`connected:joins`): the nine
-# kinds of entries a rally's joins have, commands that make them from what is picked (merge corners,
-# hide faces, take a picture, move corners), a panel section and an overlay. It is an interface
-# program; the course builder it edits (`../connected_builder`) applies the entries. Build it with
-# `build.sh`.
+# The interface program of the mod `mods/connected`: the join editor, a mode of the stage editor
+# (`connected:joins`) for the course `connected_builder` makes, and the mod's pages and HUD piece.
 
 [lib]
 crate-type = ["cdylib"]
 
 [dependencies]
-rc2k_program = { path = "../../../rc2k_program" }
-rc2k_joined = { path = "../../../rc2k_joined" }
-
-[profile.release]
-opt-level = "s"
-lto = true
-codegen-units = 1
-panic = "abort"
-
-# Not a member of the game's workspace.
-[workspace]
+rc2k_program.workspace = true
+rc2k_joined.workspace = true

@@ -1,6 +1,483 @@
-//! Widgets gallery: a sample mod whose one page shows every widget a program's page can draw
-//! (see the wiki's Program interface page), so each can be looked at beside the game's own page
-//! that has the same element.
+//! The program of the mod `widgets_gallery`: an entry "Widgets" in the rally modes menu that
+//! opens a page with every widget a program's page can show, and three more pages for the
+//! results layout, the two-column layout and a carousel of pictures.
+//!
+//! How the game and this program work together:
+//!
+//! 1. The game calls [`init`] once. `init` answers with the program's handlers.
+//! 2. When the rally modes menu opens, the game calls [`rally_modes_entries`] for the entry.
+//! 3. When the player picks the entry, the game calls [`entry_picked`], which opens page 1.
+//! 4. Each time a page is to be shown, the game calls [`build_page`] with the page's number.
+//! 5. When the player changes a widget or presses a button, the game calls [`page_changed`]
+//!    with the widget's token, then [`build_page`] again, so the page shows the new state.
+//!
+//! A text that begins with `text:` is a key of the mod's `lang/en.toml`; the game shows the
+//! words the key has in the player's language.
 #![deny(unsafe_code)]
 
-mod program;
+use rc2k_program::action::Action;
+use rc2k_program::guest::Failure;
+use rc2k_program::handlers::Handlers;
+use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, PickIn, Place};
+use rc2k_program::page::{
+    CarouselItem, Column, ColumnKind, ListItem, Page, PageBuildIn, PageEventIn, PageLayout,
+    PageValue, PictureSource, TableRow, Widget,
+};
+use rc2k_program::registration::InitIn;
+use std::cell::{Cell, RefCell};
+
+/// The pages' numbers: the program chooses them. `Action::OpenPage` names one, and `build_page`
+/// is asked for it by the same number.
+const WIDGETS_PAGE: u32 = 1;
+const RESULTS_PAGE: u32 = 2;
+const COLUMNS_PAGE: u32 = 3;
+const PICTURES_PAGE: u32 = 4;
+
+/// The widgets' tokens: the program chooses them too. `page_changed` is told the token of the
+/// widget the player changed.
+const TOGGLE: u32 = 1;
+const CHOICE: u32 = 2;
+const NUMBER: u32 = 3;
+const BUTTON: u32 = 4;
+const NAME: u32 = 5;
+const RESET: u32 = 6;
+const SLIDER: u32 = 7;
+const OPEN_RESULTS: u32 = 8;
+const OPEN_COLUMNS: u32 = 9;
+const OPEN_PICTURES: u32 = 10;
+const CAROUSEL: u32 = 11;
+const LIST_ROW_ON: u32 = 21;
+const LIST_ROW_OFF: u32 = 22;
+const TABLE_ROW_1: u32 = 101;
+const TABLE_ROW_2: u32 = 102;
+const TABLE_ROW_3: u32 = 103;
+
+// What the widgets show. The program runs for as long as the mod is on, so its statics keep
+// their values from one call to the next (they start again when the game starts).
+thread_local! {
+    /// The switch.
+    static ON: Cell<bool> = const { Cell::new(true) };
+    /// The option of the choice, counted from 0.
+    static CHOSEN: Cell<u32> = const { Cell::new(1) };
+    /// The number.
+    static LAPS: Cell<i32> = const { Cell::new(3) };
+    /// The slider.
+    static DAMAGE: Cell<i32> = const { Cell::new(40) };
+    /// The text the player typed.
+    static DRIVER: RefCell<String> = const { RefCell::new(String::new()) };
+    /// How many times the button was pressed.
+    static PRESSES: Cell<u32> = const { Cell::new(0) };
+    /// The carousel's picture in front, counted from 0.
+    static SHOWN: Cell<u32> = const { Cell::new(0) };
+}
+
+/// Called once, when the game starts the program. The answer is the list of what the program
+/// handles.
+fn init(_game: InitIn) -> Result<Handlers, Failure> {
+    let mut handlers = Handlers::new();
+    // "When the rally modes menu opens, call `rally_modes_entries`: I add an entry to it."
+    handlers.menu_entries(Place::RallyModes, rally_modes_entries);
+    // "When the player picks my entry, call `entry_picked`."
+    handlers.menu_pick(entry_picked);
+    // "When one of my pages is to be shown, call `build_page` for its widgets."
+    handlers.page_build(build_page);
+    // "When the player changes a widget of one of my pages, call `page_changed`."
+    handlers.page_event(page_changed);
+    Ok(handlers)
+}
+
+/// The handler of `Event::MenuEntries` for the rally modes menu: one entry, after the game's
+/// own, with the key `gallery` and the words of `text:entry`.
+fn rally_modes_entries(_menu: EntriesIn) -> Result<EntriesOut, Failure> {
+    let mut entries = EntriesOut::new();
+    entries.add.push(Entry::new("gallery", "text:entry"));
+    Ok(entries)
+}
+
+/// The handler of `Event::MenuPick`: the player picked the entry (the program has only one).
+/// The game opens the widgets page.
+fn entry_picked(_picked: PickIn) -> Result<Action, Failure> {
+    Ok(Action::OpenPage(WIDGETS_PAGE))
+}
+
+/// The handler of `Event::PageBuild`: the game is about to show the page `asked.page`. The
+/// answer is the page's title and its widgets, from the top of the screen down.
+fn build_page(asked: PageBuildIn) -> Result<Page, Failure> {
+    match asked.page {
+        WIDGETS_PAGE => Ok(widgets_page()),
+        RESULTS_PAGE => Ok(results_page()),
+        COLUMNS_PAGE => Ok(columns_page()),
+        PICTURES_PAGE => Ok(pictures_page()),
+        other => Err(Failure(format!("the gallery has no page {other}"))),
+    }
+}
+
+/// The handler of `Event::PageEvent`: the player changed the widget `change.token` to
+/// `change.value`, or pressed it. The program keeps the new value; the answer says what the game
+/// does next. After `Action::Nothing` the game asks for the same page again.
+fn page_changed(change: PageEventIn) -> Result<Action, Failure> {
+    match (change.token, change.value) {
+        // A switch tells its new state, a choice the place of its option, a number and a
+        // slider their value, a text entry the text.
+        (TOGGLE, PageValue::Bool(on)) => ON.set(on),
+        (CHOICE, PageValue::Index(option)) => CHOSEN.set(option),
+        (NUMBER, PageValue::Int(laps)) => LAPS.set(laps),
+        (SLIDER, PageValue::Int(damage)) => DAMAGE.set(damage),
+        (NAME, PageValue::Text(text)) => DRIVER.set(text),
+        // A button tells nothing but that it was pressed.
+        (BUTTON, PageValue::None) => PRESSES.set(PRESSES.get() + 1),
+        // A question tells the answer: `true` is yes.
+        (RESET, PageValue::Bool(true)) => LAPS.set(3),
+        // A carousel tells the place of the picture now in front.
+        (CAROUSEL, PageValue::Index(picture)) => SHOWN.set(picture),
+        // The three buttons that open the other pages.
+        (OPEN_RESULTS, PageValue::None) => return Ok(Action::OpenPage(RESULTS_PAGE)),
+        (OPEN_COLUMNS, PageValue::None) => return Ok(Action::OpenPage(COLUMNS_PAGE)),
+        (OPEN_PICTURES, PageValue::None) => return Ok(Action::OpenPage(PICTURES_PAGE)),
+        // Anything else (a list or table row picked, a question answered no) changes nothing.
+        _ => {}
+    }
+    Ok(Action::Nothing)
+}
+
+/// Page 1: the widgets, one of each.
+fn widgets_page() -> Page {
+    // The table's columns: what the cells hold, the head, and the share of the width.
+    let mut flag_column = Column::new(ColumnKind::Flag, "");
+    flag_column.weight = 1;
+    let mut name_column = Column::new(ColumnKind::Text, "text:c_name");
+    name_column.weight = 4;
+    let mut car_picture_column = Column::new(ColumnKind::Car, "");
+    car_picture_column.weight = 2;
+    let mut car_column = Column::new(ColumnKind::Text, "text:c_car");
+    car_column.weight = 3;
+    let mut time_column = Column::new(ColumnKind::Text, "text:c_time");
+    time_column.weight = 2;
+    // The times end at the column's right edge.
+    time_column.right = true;
+
+    // The table's rows, a cell for each column: a flag's number, a name, a car's number (the
+    // game draws its picture), the car's name, a time. A row with a token can be picked.
+    let mut first_row = TableRow::new(vec![
+        "1".into(),
+        "Makinen".into(),
+        "2".into(),
+        "Mitsubishi".into(),
+        "1:02.31".into(),
+    ]);
+    first_row.token = TABLE_ROW_1;
+    let mut player_row = TableRow::new(vec![
+        "0".into(),
+        "Player".into(),
+        "5".into(),
+        "Ford Focus".into(),
+        "1:03.58".into(),
+    ]);
+    player_row.token = TABLE_ROW_2;
+    // Drawn in the colour the game gives the player's own row.
+    player_row.highlight = true;
+    let mut third_row = TableRow::new(vec![
+        "3".into(),
+        "Sainz".into(),
+        "7".into(),
+        "Toyota".into(),
+        "1:04.07".into(),
+    ]);
+    third_row.token = TABLE_ROW_3;
+
+    // The list's rows: a label, a value beside it, and whether the player can pick the row.
+    let mut list_row_on = ListItem::new("text:list_row", LIST_ROW_ON);
+    list_row_on.value = "text:list_on".into();
+    let mut list_row_off = ListItem::new("text:list_row", LIST_ROW_OFF);
+    list_row_off.value = "text:list_off".into();
+    list_row_off.enabled = false;
+
+    Page::new(
+        "text:title",
+        vec![
+            Widget::Heading("text:h_widgets".into()),
+            // A switch: Enter turns it on and off.
+            Widget::Toggle {
+                token: TOGGLE,
+                label: "text:toggle".into(),
+                on: ON.get(),
+            },
+            // One of a few options: Enter goes to the next.
+            Widget::Choice {
+                token: CHOICE,
+                label: "text:choice".into(),
+                options: vec!["Dry".into(), "Wet".into(), "Snow".into()],
+                selected: CHOSEN.get(),
+            },
+            // A whole number from 1 to 9: left and right change it by 1.
+            Widget::Number {
+                token: NUMBER,
+                label: "text:laps".into(),
+                min: 1,
+                max: 9,
+                step: 1,
+                value: LAPS.get(),
+                decimals: 0,
+            },
+            // A text of at most 12 characters the player types.
+            Widget::Entry {
+                token: NAME,
+                label: "text:driver".into(),
+                text: DRIVER.with_borrow(|name| name.clone()),
+                max: 12,
+            },
+            // A row that asks a yes or no question when it is picked.
+            Widget::Ask {
+                token: RESET,
+                label: "text:reset".into(),
+                question: "text:reset_question".into(),
+            },
+            // A number from 0 to 100 shown as a bar: left and right change it by 10.
+            Widget::Slider {
+                token: SLIDER,
+                label: "text:damage".into(),
+                min: 0,
+                max: 100,
+                step: 10,
+                value: DAMAGE.get(),
+            },
+            Widget::Heading("text:h_table".into()),
+            Widget::Table {
+                columns: vec![
+                    flag_column,
+                    name_column,
+                    car_picture_column,
+                    car_column,
+                    time_column,
+                ],
+                rows: vec![first_row, player_row, third_row],
+            },
+            Widget::List(vec![list_row_on, list_row_off]),
+            Widget::Button {
+                token: BUTTON,
+                label: "text:button".into(),
+            },
+            // A label and a value the player cannot change.
+            Widget::Fact {
+                label: "text:presses".into(),
+                value: PRESSES.get().to_string(),
+            },
+            Widget::Button {
+                token: OPEN_RESULTS,
+                label: "text:results".into(),
+            },
+            Widget::Button {
+                token: OPEN_COLUMNS,
+                label: "text:columns".into(),
+            },
+            Widget::Button {
+                token: OPEN_PICTURES,
+                label: "text:pictures".into(),
+            },
+            // A `State` is not a row: it changes how the row with its token is shown. The
+            // switch is drawn as the game's tick or cross, with a line of help under the rows
+            // while it is the row chosen.
+            Widget::State {
+                token: TOGGLE,
+                enabled: true,
+                highlight: false,
+                tick: true,
+                help: "text:help_toggle".into(),
+            },
+            // The first row of the list in the colour of the player's own row.
+            Widget::State {
+                token: LIST_ROW_ON,
+                enabled: true,
+                highlight: true,
+                tick: false,
+                help: String::new(),
+            },
+            // A line of help for the button.
+            Widget::State {
+                token: BUTTON,
+                enabled: true,
+                highlight: false,
+                tick: false,
+                help: "text:help_button".into(),
+            },
+        ],
+    )
+}
+
+/// Page 2: a table laid out as the game's results pages lay theirs.
+fn results_page() -> Page {
+    let mut place_column = Column::new(ColumnKind::Text, "text:c_pos");
+    place_column.weight = 2;
+    let mut flag_column = Column::new(ColumnKind::Flag, "");
+    flag_column.weight = 1;
+    let mut name_column = Column::new(ColumnKind::Text, "text:c_name");
+    name_column.weight = 4;
+    let mut car_column = Column::new(ColumnKind::Car, "");
+    car_column.weight = 2;
+    // Figures (a time, a speed with its unit) end at the column's right edge.
+    let mut time_column = Column::new(ColumnKind::Figures, "text:c_time");
+    time_column.weight = 3;
+    time_column.right = true;
+    let mut speed_column = Column::new(ColumnKind::Figures, "text:c_speed");
+    speed_column.weight = 3;
+    speed_column.right = true;
+
+    // A driver's name, car, time and speed for each row.
+    let drivers = [
+        ("Makinen", 2, "1:02.31", "143 km/h"),
+        ("Player", 5, "1:03.58", "138 km/h"),
+        ("Sainz", 7, "1:04.07", "137 km/h"),
+        ("Auriol", 3, "1:04.52", "136 km/h"),
+        ("Kankkunen", 9, "1:05.10", "132 km/h"),
+        ("Burns", 1, "1:05.99", "131 km/h"),
+        ("Delecour", 4, "1:06.40", "129 km/h"),
+        ("Gronholm", 6, "1:07.02", "127 km/h"),
+        ("Rovanpera", 8, "10:07.77", "98 km/h"),
+    ];
+    let mut rows = Vec::new();
+    for (index, (name, car, time, speed)) in drivers.into_iter().enumerate() {
+        let place = index + 1;
+        let flag = index % 5;
+        let mut row = TableRow::new(vec![
+            place.to_string(),
+            flag.to_string(),
+            name.to_owned(),
+            car.to_string(),
+            time.to_owned(),
+            speed.to_owned(),
+        ]);
+        // The player's own row, in the game's colour for it.
+        row.highlight = name == "Player";
+        rows.push(row);
+    }
+
+    Page::new(
+        "text:results",
+        vec![
+            // Not a row: it says how the page's rows are laid on the screen.
+            Widget::Layout(PageLayout::Results),
+            Widget::Table {
+                columns: vec![
+                    place_column,
+                    flag_column,
+                    name_column,
+                    car_column,
+                    time_column,
+                    speed_column,
+                ],
+                rows,
+            },
+        ],
+    )
+}
+
+/// Page 3: the rows in two columns, as the game's two-column pages have them. The first half of
+/// the rows goes down the left column, the rest down the right.
+fn columns_page() -> Page {
+    Page::new(
+        "text:columns",
+        vec![
+            Widget::Layout(PageLayout::Columns),
+            Widget::Fact {
+                label: "text:k_stage".into(),
+                value: "Wales 3".into(),
+            },
+            // The same choice, switch, number and slider as on page 1: they have the same
+            // tokens and show the same statics, so a change here is seen there.
+            Widget::Choice {
+                token: CHOICE,
+                label: "text:k_choice".into(),
+                options: vec!["Dry".into(), "Wet".into(), "Snow".into()],
+                selected: CHOSEN.get(),
+            },
+            Widget::Fact {
+                label: "text:k_surface".into(),
+                value: "Gravel".into(),
+            },
+            Widget::Fact {
+                label: "text:k_laps".into(),
+                value: LAPS.get().to_string(),
+            },
+            Widget::Fact {
+                label: "text:k_presses".into(),
+                value: PRESSES.get().to_string(),
+            },
+            Widget::Toggle {
+                token: TOGGLE,
+                label: "text:k_switch".into(),
+                on: ON.get(),
+            },
+            Widget::Number {
+                token: NUMBER,
+                label: "text:k_number".into(),
+                min: 1,
+                max: 9,
+                step: 1,
+                value: LAPS.get(),
+                decimals: 0,
+            },
+            Widget::Slider {
+                token: SLIDER,
+                label: "text:k_slider".into(),
+                min: 0,
+                max: 100,
+                step: 10,
+                value: DAMAGE.get(),
+            },
+            // A bar the player cannot change: what the slider leaves of 100.
+            Widget::Gauge {
+                label: "text:k_gauge".into(),
+                value: 100 - DAMAGE.get(),
+                max: 100,
+            },
+            Widget::Button {
+                token: BUTTON,
+                label: "text:k_button".into(),
+            },
+        ],
+    )
+}
+
+/// Page 4: a carousel with one picture of each kind a page can show. Left and right go from one
+/// to the next; the caption of the one in front is on the button at the foot of the screen.
+fn pictures_page() -> Page {
+    Page::new(
+        "text:pictures",
+        vec![Widget::Carousel {
+            token: CAROUSEL,
+            items: vec![
+                // A PNG file of the mod's own `programs/` folder.
+                CarouselItem::new(
+                    "text:p_own",
+                    PictureSource::Own("programs/gallery.png".into()),
+                ),
+                // Picture 1 of the game's slideshow of car 11.
+                CarouselItem::new("text:p_slide", PictureSource::Slide { car: 11, number: 1 }),
+                // The 3D model of the game's car 7, turning.
+                CarouselItem::new("text:p_car", PictureSource::Car(7)),
+                // The route of the game's stage 41 over the map of its country...
+                CarouselItem::new(
+                    "text:p_stage_country",
+                    PictureSource::Stage {
+                        place: 41,
+                        country: true,
+                    },
+                ),
+                // ...and the route alone.
+                CarouselItem::new(
+                    "text:p_stage",
+                    PictureSource::Stage {
+                        place: 41,
+                        country: false,
+                    },
+                ),
+            ],
+            selected: SHOWN.get(),
+            // The picture is laid over 8 rows of the page.
+            rows: 8,
+        }],
+    )
+}
+
+// Connects `init` to the game.
+rc2k_program::interface_program!(init);

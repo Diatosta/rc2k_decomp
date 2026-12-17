@@ -1,35 +1,35 @@
 # damage_hud
 
-An interface program that draws a piece of HUD. A small top-down car sits above the rev dial. Its parts go
-from green to yellow to red as the car's damage grows.
+A mod with one program that draws a piece of HUD: a small car seen from above, above the rev dial, whose parts
+go from green through yellow to red as the car is damaged.
 
 ## What the player sees
 
-- A car seen from above at the bottom left of the race view, above the rev dial.
-- Engine, gearbox, steering axle, electrics, body, the four wheels, the four suspensions and the four lights
-  are coloured by their damage gauge: green is whole, red is gone.
-- The main parts have a short label (ENG, GBX, BODY) and a figure. The labels are in the player's language.
-- On the mods page, under "Damage HUD", the player chooses who sees it, its size and its place.
+- A car seen from above at the bottom left of the race screen, above the rev dial.
+- The engine, the gearbox, the steering axle, the electrics, the body, the four wheels, their suspensions and
+  the four lights, each coloured by its damage: green is whole, red is gone.
+- A short label and a figure for the engine, the gearbox and the body (ENG, GBX, BODY in English; the labels
+  follow the player's language), and a figure beside each wheel.
+- On the mods page, under "Damage HUD", the player chooses who sees the piece, its size and its place.
 
-## Structure
+## The files
 
 ```
-damage_hud/
-  mod.toml                  the manifest: the program and the HUD piece
-  lang/en.toml              the labels (also de, es, fr, it, pt)
-  programs/damage_hud.wasm  the program (built, not kept in git)
-tools/programs/damage_hud/
-  Cargo.toml                a crate that builds a WebAssembly module (cdylib)
-  build.sh                  builds it into mods/damage_hud/programs/damage_hud.wasm
-  NOTES.md                  the author's longer notes on how the program is made
-  src/lib.rs                the crate's root
-  src/program.rs            the program: `init` and the draw list (WebAssembly only)
-  src/layout.rs             the plate's width rule, with tests that run on the host
+mods/damage_hud/                    the mod: what the game loads
+  mod.toml                          the manifest: the program and the piece of HUD
+  lang/en.toml                      the labels (also de, es, fr, it, pt)
+  programs/damage_hud.wasm          the program (built; not kept in git)
+tools/programs/damage_hud/          the program's source
+  Cargo.toml                        the crate: its name and its one dependency, the API crate rc2k_program
+  src/lib.rs                        the program: `init` and the function that draws the piece
+  src/layout.rs                     where the labels' backing plate goes: arithmetic, with tests
 ```
 
 ## How it works
 
-**The manifest** names the program and the piece it draws:
+### The manifest
+
+`mod.toml` names the program and the piece it draws:
 
 ```toml
 [[programs]]
@@ -44,66 +44,88 @@ per_player = true
 default_on = true
 ```
 
-`per_player = true` means the piece is drawn once for each view, so a split screen gets one for each player. The
-manifest says nothing of what the piece is told of the race: the program says it, as below.
+A `[[hud_pieces]]` table gives the piece its row on the mods page (the name, the size and place the player
+chooses) before any program runs. `per_player = true`: the piece is drawn once for each view, so each player
+of a split screen has one. `default_on = true`: it shows until the player switches it off.
 
-**The program** gives one function for the piece, for the event that comes every frame:
+### The program, top to bottom
+
+**1. `init`: which function draws the piece.** The game calls `init` once, when it starts the program:
 
 ```rust
 fn init(_game: InitIn) -> Result<Handlers, Failure> {
     let mut handlers = Handlers::new();
     // "While a race is on the screen, call `draw_damage` to draw the piece damage, and tell it
-    // the damage gauges of each car."
-    handlers.hud_frame(PIECE, &[HudInput::Damage], draw_damage);
+    // the damage of each car." A piece is told only the inputs it lists here.
+    handlers.hud_frame(DAMAGE_PIECE, &[HudInput::Damage], draw_damage);
     Ok(handlers)
 }
 ```
 
-`PIECE` is `"damage"`, the same word as `id` in `mod.toml`. `&[HudInput::Damage]` asks the game to copy only the
-damage gauges into each call. A piece with no handler, or a handler for a piece the
-manifest does not list, stops the program at its start.
+`DAMAGE_PIECE` is `"damage"`, the `id` of the piece in `mod.toml`. `&[HudInput::Damage]` is what the piece asks
+to be told of the race: the damage gauges, and nothing else, are copied into each call. Every piece of the
+manifest needs a handler, and a handler names a piece of the manifest: the game stops a program that has one
+without the other, with the reason on the mods page.
 
-When the game calls the handler, the program reads the car's gauges and answers with a **draw list**: rectangles,
-polygons and text, in units from the bottom left of the view. The view is 600 units high at any screen size, so
-the same list is right at 4:3, wide and in split screens. The list says it is valid until a damage gauge changes,
-so the game calls the program a few times in a race, not every frame.
+**2. `draw_damage`: the drawing.** The game calls it for each view that shows the piece, with the view and the
+cars. The answer is a list of `DrawCmd`s, drawn in the list's order. The function goes through these steps,
+each under its comment:
 
-**The texts** are keys. `lang/en.toml` holds `engine = "ENG"` and so on, and the program asks for `text:engine`.
-The game puts the player's language in. The program asks the game how wide each text is and makes the plate
-behind the labels as wide as they are.
+- `DrawCmd::Meta { valid: Valid::UntilChange(..Damage..) }`: the game keeps the drawing and calls again only
+  when a damage gauge changes, a few times a race. Between those calls the piece costs nothing.
+- `DrawCmd::Anchor { Left, Bottom }`: what follows is measured from the bottom left corner of the view. A view
+  is 600 units high whatever the screen's size, so the same numbers are right at 4:3, on a wide screen and in a
+  split screen. The program never learns the pixels.
+- `frame.viewed_car()`: the car the view follows. Its `damage` holds one figure for each of the game's gauges,
+  0 (whole) to 100 (gone); `rc2k_program::hud::gauge` names their places (`gauge::ENGINE`, `gauge::TYRE` and the
+  three after it for the four wheels, ...).
+- `guest::text_widths`: a question to the game, how wide the three labels and the figure `100` are in its font.
+  The labels are keys (`text:engine`), so the answer is for the words of the player's language. The game's
+  letters are not all as wide, so only the game can tell.
+- The plate behind the labels (`DrawCmd::Rect`), as wide as `layout::plate` says for those widths.
+- The body (`DrawCmd::Poly`, a convex polygon), then a `DrawCmd::Rect` for each part, coloured by
+  `damage_colour` from the part's gauge. The parts are a table at the top of the file (`PARTS`, `WHEELS`): a
+  place, a size and a gauge.
+- A `DrawCmd::Text` for each label and figure. `Font::Game(1)` is one of the game's own HUD fonts, which has
+  capital letters, digits and punctuation.
 
-## What it teaches
+The whole drawing is about 100 vertices of shapes and 60 letters; a view may cost 512 vertices and 256 commands
+([Interface programs](../../wiki/Program-interface.md) has the limits).
 
-- An interface program is a WebAssembly module plus entries in `mod.toml`. It never touches the screen: it returns
-  a list of shapes and the game draws them.
-- A HUD piece is declared in the manifest and given its function in the program, under one id.
-- Resolution does not matter: you draw in the view's own units.
-- A draw list can be kept (`Valid`) so it costs nothing between changes.
-- Texts are keys of the mod's `lang/` files, so a mod can speak the player's language.
-- Pure rules (`layout.rs`) are kept apart from the glue, so `cargo test` can run them on the host.
+**3. `damage_colour`** turns a gauge into a colour: green at 0, yellow at 50, red at 100.
+
+**4. `demo_damage`** is for looking at the piece without crashing a car: a test build
+(`tools/programs/build_mods.sh -p damage_hud --features demo`) draws a made-up damage in every colour. The mod
+as shipped has none.
+
+### The texts
+
+`lang/en.toml` holds `engine = "ENG"` and so on, one file for each language. The program writes `text:engine`
+and the game puts the words in.
+
+## Building this sample
+
+The sample is part of the game's repository: its `Cargo.toml` names the API crate by its path, and
+`tools/programs/build_mods.sh` builds it with the other samples and copies it to
+`mods/damage_hud/programs/damage_hud.wasm`. Then copy `mods/damage_hud` into the game's `mods` folder (a built
+game has it already) and switch it on at options, mods.
 
 ## Make your own
 
-1. One-time setup: `rustup toolchain install 1.100.0 --target wasm32-unknown-unknown`.
-2. Make `tools/programs/my_hud/` (or any folder) with a `Cargo.toml` like this mod's: `crate-type = ["cdylib"]` and
-   a path dependency on `rc2k_program` (`rc2k_program = { path = "../../../rc2k_program" }`; a program outside this
-   repository says `rc2k_program = "0.1"`). Copy `build.sh` and change the names.
-3. In `src/lib.rs`, use the `interface_program!` macro with an `init` function, as `src/program.rs`
-   here does. In `init`, call `handlers.hud_frame("my_piece", &[HudInput::Speed], draw_my_piece)` for your piece's id and the parts of
-   the race it draws from; the function is given a `HudFrameIn` and returns the draw list.
-4. Make `mods/my_hud/mod.toml` with a `[[programs]]` table (`kind = "interface"`) and a `[[hud_pieces]]` table.
-5. Build it: `tools/programs/my_hud/build.sh`. For this mod: `tools/programs/damage_hud/build.sh`.
-   `tools/programs/build_mods.sh` builds the programs of every mod in `mods/`.
-6. Switch the mod on at options, mods, and start a race. Watch `rc2k.log` for the program's start line and
-   any refusal. With the debug window the Console tab shows the program's log.
-7. `build.sh OUT demo` builds this program with a made-up damage pattern, to see every colour without wrecking a car.
+1. In the game's folder run `rc2k --new-mod my_hud --mod-name "My HUD" --program`. It makes the mod
+   (`mods/my_hud/`, with a piece of HUD in its `mod.toml`) and a Rust project for its program
+   (`mod_sources/my_hud/`), which draws one line of text: the car's speed.
+2. Build with the project's script: `./build.sh` (Linux, macOS, Steam Deck) or `build.cmd` (Windows). Do not use
+   `cargo build`: cargo only compiles. The script also copies the program into the mod and has the game check it.
+3. Start the game with `--mod-dev --only-mod my_hud`, switch the mod on and start a race. Leave the game
+   running: after each change run the build script again, and the game loads the new program in about a second.
+4. Change the drawing in the project's `src/lib.rs`: add `HudInput::Damage` to the piece's inputs and take
+   shapes from `draw_damage` here.
 
 ## Wiki
 
+- [Interface programs](../../wiki/Program-interface.md): HUD pieces, the draw commands, the limits
 - [Mod programs](../../wiki/Mod-programs.md)
 - [The API](../../wiki/Program-API.md)
-- [Interface programs, HUD pieces](../../wiki/Program-interface.md)
 - [Mod texts](../../wiki/Mod-texts.md)
-- [Packaging and sharing](../../wiki/Packaging-a-mod.md), [Testing a mod](../../wiki/Testing-a-mod.md)
-- [`dash_hud`](../dash_hud/README.md): pieces that replace the game's, with pictures and a font of the mod
-- The author's notes: `tools/programs/damage_hud/NOTES.md`
+- [Testing a mod](../../wiki/Testing-a-mod.md)

@@ -83,12 +83,14 @@ The source of the programs, and of smaller ones made to be read, is in `tools/pr
 
 | Folder | What it is |
 | --- | --- |
-| `flat_report` | a course builder in the raw form: reads a file, logs, answers a report |
 | `damage_hud` | a HUD piece |
 | `dash_hud` | HUD pieces that replace the game's, with pictures |
 | `markers` | a small editor mode with a document of marks (its mod folder is `tools/programs/markers/mod`) |
-| `rebuild_test` | an editor mode on a course a program builds, with a second phase |
+| `rebuild_test` | a course builder in two phases and the editor mode whose entries it applies (its mod folder is `tools/programs/rebuild_test/mod`) |
+| `race_probe` | an entry that starts a race and shows how it ended (its mod folder is `tools/programs/race_probe/mod`) |
+| `widgets_gallery`, `career_test` | pages; a store, races and the service between stages |
 | `connected_builder`, `connected_editor` | the connected rally |
+| `flat_report` | the game's test program: a course builder in the raw form that reads a file, logs and answers a report |
 
 [Making a mod](Making-a-mod) walks through the first three samples.
 

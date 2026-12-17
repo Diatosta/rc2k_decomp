@@ -1,4 +1,4 @@
-//! The editor's two-phase build, against the test mod's course builder (`tools/programs/rebuild_test`):
+//! The editor's two-phase build, against the test mod's course builder (`tools/programs/rebuild_test/builder`):
 //! the first phase makes the course of a stage of the game, the second applies entries to it and keeps
 //! its numbers. Needs a game install and the built program, so the tests are ignored:
 //!
@@ -17,7 +17,7 @@ use rc2k_core::stage_edit::rebuild::edits_between;
 use rc2k_program::editor::entry::{Value, encode_payload};
 use std::time::Instant;
 
-/// The kinds and fields of the test mod's entries (`tools/programs/rebuild_test/src/lib.rs`).
+/// The kinds and fields of the test mod's entries (`tools/programs/rebuild_test/kinds/src/lib.rs`).
 const HIDE: u16 = 10;
 const TEXTURE: u16 = 11;
 const LIFT: u16 = 12;

@@ -1,17 +1,25 @@
-//! Markers: a sample editor mod. In the stage editor it puts named markers on a stage: a tool
-//! (key J) puts one where a face is clicked, a command (P) puts one at the picked corner, another
-//! (Ctrl+K) renames the chosen marker from a popup menu, a panel section lists them and sets what
-//! new ones look like, and an overlay draws each as a pole with its name. It knows nothing of any
-//! rally: it is made of the editor extension API alone.
+//! The program of the sample mod `markers`: a mode of the stage editor that puts named markers
+//! on a stage. A marker is an entry of the mode's document: a name, a place, a height and a
+//! colour. The course is not changed.
 //!
-//! The program never holds the document. It is called with an event, asks the game what it needs
-//! (queries) and answers with ops; the game checks and applies them, keeps undo and redo, and tells
-//! the player about unsaved entries.
+//! What the player has in the mode, and the function the editor calls for each:
+//!
+//! - the tool "Put a marker" (key J): a click on a face puts a marker there ([`tool_used`]);
+//! - three commands ([`command_run`]): P puts a marker at the picked corner, Ctrl+K opens a
+//!   popup of names for the chosen marker ([`rename_picked`] is told the name picked), and
+//!   "Take every marker away";
+//! - a section of the editor's panel ([`panel_section`]) that lists the markers and sets the
+//!   height and colour of new ones ([`panel_changed`]);
+//! - an overlay ([`draw_pins`]): each marker drawn in the world as a pole with its name.
+//!
+//! [`init`] tells the game all of it. The program never holds the document: the game does, with
+//! its undo, redo and saving. A handler asks the game what it needs to know (a query) and
+//! answers with ops, which the game checks and applies.
 #![deny(unsafe_code)]
 
 use rc2k_program::action::Action;
 use rc2k_program::editor::calls::{
-    ClickIn, CommandIn, MenuPickIn, OpenIn, PanelEventIn, PanelIn, ToolEvent, ToolIn,
+    CommandIn, MenuPickIn, OpenIn, PanelEventIn, PanelIn, ToolEvent, ToolIn,
 };
 use rc2k_program::editor::entry::{
     EntryKind, Field, FieldType, Phase, Value, decode_payload, encode_payload,
@@ -26,35 +34,44 @@ use rc2k_program::editor::overlay3::{MarkerShape, Overlay3Cmd, OverlayIn};
 use rc2k_program::editor::query::{
     EditorQuery, EditorTopic, EntryRecord, SelectionRecord, read_answer,
 };
-use rc2k_program::guest::{Failure, Level, editor_query, log};
+use rc2k_program::guest::{self, Failure, Level};
 use rc2k_program::handlers::{EditorMode, Handlers};
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, PickIn, Place};
 use rc2k_program::page::{ListItem, Page, PageValue, Widget};
 use rc2k_program::registration::InitIn;
-use std::cell::RefCell;
+use std::cell::Cell;
 
-/// The numbers the course mode's two phases are asked for by: the course builder the mod ships
-/// reads them from its input (first phase: the course; second phase: the edits of the document
-/// applied to it).
+/// The ids of the two modes: the mod's id, a colon, a name. `markers:place` is offered in the
+/// stage editor on any stage; `markers:course` is opened from the mod's entry on the mods page,
+/// on a course the mod's course builder makes.
+const PLACE_MODE: &str = "markers:place";
+const COURSE_MODE: &str = "markers:course";
+/// The target the entry opens the course mode on: a key of the mod's choice, which the document's
+/// file is named after.
+const COURSE_TARGET: &str = "course";
+/// The numbers the game tells the mod's course builder when the editor asks it for the course
+/// (`COURSE`) and for the quick second phase after an edit (`EDIT`). The mod chooses them; they
+/// are not 0 and not the same.
 const COURSE: u32 = 4;
 const EDIT: u32 = 5;
-/// The course mode's id and the target its menu entry opens it on.
-const COURSE_MODE: &str = "markers:course";
-const COURSE_TARGET: &str = "course";
-/// The entry kind of a marker, and its fields' tags.
+
+/// The document the markers are kept in, and the most bytes of its file.
+const DOCUMENT: &str = "markers";
+const DOCUMENT_BYTES: u32 = 64 << 10;
+/// The number of the entry kind "marker", and the tags of its fields. A saved document names
+/// them, so a number is never given another meaning.
 const KIND_MARKER: u16 = 1;
 const F_NAME: u16 = 1;
 const F_AT: u16 = 2;
 const F_HEIGHT: u16 = 3;
 const F_COLOUR: u16 = 4;
-/// The document the markers are kept in.
-const DOCUMENT: &str = "markers";
-/// Room for an answer to a query.
-const ROOM: usize = 128 << 10;
-/// The most markers the document may hold, and the most a panel list shows.
+/// The most markers the document may hold, and the most the panel lists.
 const MOST_MARKERS: u32 = 200;
 const MOST_LISTED: usize = 12;
-/// What the colours are called and drawn as.
+/// The most bytes of an answer to a query.
+const ANSWER_BYTES: usize = 128 << 10;
+
+/// The colours a marker may have: the name and the colour drawn (red, green, blue, how solid).
 const COLOURS: [(&str, [u8; 4]); 3] = [
     ("red", [255, 70, 60, 255]),
     ("yellow", [255, 220, 40, 255]),
@@ -62,29 +79,115 @@ const COLOURS: [(&str, [u8; 4]); 3] = [
 ];
 /// The names the rename popup offers.
 const NAMES: [&str; 4] = ["Start", "Finish", "Water", "Danger"];
-/// The panel's tokens, and the first of the list rows (a row's token is this plus the entry's id).
+
+/// The tokens of the panel section's widgets: `panel_changed` is told the token of the widget
+/// the player changed. A row of the list of markers has `T_ROW` plus its marker's entry id.
 const T_HEIGHT: u32 = 2;
 const T_COLOUR: u32 = 3;
 const T_CLEAR: u32 = 5;
 const T_ROW: u32 = 1000;
-/// The course's units in a metre.
-const UNITS: f32 = 65536.0;
 
-/// What new markers are made like: a taste of the player's, kept while the program lives.
-struct Taste {
-    /// Hundredths of a metre.
-    height: i32,
-    colour: u8,
-}
+/// A metre in the course's units.
+const METRE: f32 = 65536.0;
 
+// What new markers are made like: the player sets it in the panel. The program runs for as long
+// as the mod is on, so its statics keep their values from one call to the next.
 thread_local! {
-    static TASTE: RefCell<Taste> = const { RefCell::new(Taste { height: 300, colour: 0 }) };
+    /// The height of a new marker, in hundredths of a metre.
+    static NEW_HEIGHT: Cell<i32> = const { Cell::new(300) };
+    /// The colour of a new marker: its place in `COLOURS`.
+    static NEW_COLOUR: Cell<u8> = const { Cell::new(0) };
 }
 
-fn field(tag: u16, key: &str, label: &str, ty: FieldType, required: bool) -> Field {
-    Field::new(tag, key, label, ty, required)
+/// Called once, when the game starts the program. The answer is the list of what the program
+/// handles, and the two modes it adds to the stage editor.
+fn init(_game: InitIn) -> Result<Handlers, Failure> {
+    let mut handlers = Handlers::new();
+    // "When the mods page shows this mod, call `mods_page_entries`: I add an entry to it."
+    handlers.menu_entries(Place::ModsPages, mods_page_entries);
+    // "When the player picks my entry, call `entry_picked`."
+    handlers.menu_pick(entry_picked);
+
+    // The mode on a stage of the game: what the editor shows for it.
+    let mut place_mode = ModeSpec::new(PLACE_MODE, "Markers");
+    place_mode.help = "Put named markers on the stage. J is the Put tool: click a face. P puts one at the picked corner, \
+               Ctrl+K renames the chosen marker, the panel lists them and sets the height and colour of new ones."
+        .into();
+    // The document the markers are kept in: a file of the mod's store for each stage
+    // (`{target}` is the stage's key), and the one kind of entry it holds.
+    place_mode.documents = vec![DocumentSpec::new(
+        DOCUMENT,
+        "markers/{target}.toml",
+        DOCUMENT_BYTES,
+    )];
+    place_mode.kinds = vec![marker_kind()];
+    // The tool on the editor's shelf: key J, a click picks a face, and the tool stays in hand
+    // after a click.
+    let mut put_tool = ToolSpec::new("put", "Put a marker", PickMode::Face);
+    put_tool.key = Some(Key::plain(b'J'));
+    put_tool.hint = "Click a face to put a marker there".into();
+    put_tool.multi = true;
+    place_mode.tools = vec![put_tool];
+    // The commands: an id (what `command_run` is told), the words in the editor's menu, a key,
+    // and what must be picked for the command to be offered.
+    let mut at_corner = CommandSpec::new("at_corner", "Marker at the picked corner");
+    at_corner.key = Some(Key::plain(b'P'));
+    at_corner.enabled_when = SelectionRule::Places(1);
+    let mut rename = CommandSpec::new("rename", "Rename the chosen marker");
+    rename.key = Some(Key::with(KeyCode::Char(b'K'), CTRL));
+    rename.enabled_when = SelectionRule::Entry;
+    let clear = CommandSpec::new("clear", "Take every marker away");
+    place_mode.commands = vec![at_corner, rename, clear];
+    // The section of the editor's panel, shown whatever is picked.
+    let mut list_section = PanelSpec::new("list", "Markers", PanelWhen::Always);
+    list_section.order = 1;
+    place_mode.panels = vec![list_section];
+    // The overlay: its drawing stays good until the document changes, and it starts switched on.
+    let mut pins = OverlaySpec::new(
+        "pins",
+        "Marker poles",
+        OverlayValidity::UntilChange(CHANGE_DOCUMENT),
+    );
+    pins.default_on = true;
+    place_mode.overlays = vec![pins];
+
+    // The same mode on a course the mod's course builder makes (`rebuild_builder.wasm`, the
+    // second program of `mod.toml`: the course of a stage of the game). The builder's second
+    // phase changes nothing for a marker; the markers are only drawn over the course.
+    let mut course_mode = place_mode.clone();
+    course_mode.id = COURSE_MODE.into();
+    course_mode.label = "Markers (built course)".into();
+    course_mode.course_handler = COURSE;
+    course_mode.edit_handler = Some(EDIT);
+    course_mode.documents[0].template = "markers/course-{target}.toml".into();
+
+    // Both modes have the same handlers: the function the editor calls for each thing the
+    // player does in the mode.
+    for spec in [place_mode, course_mode] {
+        let mut mode = EditorMode::new(spec);
+        // "When the editor opens in the mode, call `mode_opened`."
+        mode.open(mode_opened);
+        // "When the player takes the mode's tool, clicks with it or puts it away, call
+        // `tool_used`."
+        mode.tool(tool_used);
+        // "When the player runs one of the mode's commands, call `command_run`."
+        mode.command(command_run);
+        // "When the player picks an item of a popup a command opened, call `rename_picked`."
+        mode.menu_pick(rename_picked);
+        // "When the panel shows the mode's section, call `panel_section` for its widgets, and
+        // `panel_changed` when the player changes one."
+        mode.panel(panel_section);
+        mode.panel_event(panel_changed);
+        // "When the overlay is to be drawn, call `draw_pins`."
+        mode.overlay(draw_pins);
+        handlers.editor_mode(mode);
+    }
+    Ok(handlers)
 }
 
+/// The kind of entry "marker": a name, a place, and perhaps a height and a colour. Each field
+/// has its tag, its key in the saved file, its words in the editor, what it holds, and whether
+/// an entry must have it.
 fn marker_kind() -> EntryKind {
     let mut kind = EntryKind::new(
         KIND_MARKER,
@@ -94,15 +197,17 @@ fn marker_kind() -> EntryKind {
         MOST_MARKERS,
     );
     kind.fields = vec![
-        field(
+        Field::new(
             F_NAME,
             "name",
             "Name",
             FieldType::Text { max_chars: 24 },
             true,
         ),
-        field(F_AT, "at", "Place", FieldType::Place, true),
-        field(
+        Field::new(F_AT, "at", "Place", FieldType::Place, true),
+        // A length is a whole number of thousandths of a metre: 0.5 m to 20 m, shown with 2
+        // decimals.
+        Field::new(
             F_HEIGHT,
             "height",
             "Height",
@@ -113,12 +218,17 @@ fn marker_kind() -> EntryKind {
             },
             false,
         ),
-        field(
+        // One of the colours' names; an entry holds the option's number.
+        Field::new(
             F_COLOUR,
             "colour",
             "Colour",
             FieldType::Enum {
-                options: COLOURS.iter().map(|(n, _)| (*n).into()).collect(),
+                options: vec![
+                    COLOURS[0].0.into(),
+                    COLOURS[1].0.into(),
+                    COLOURS[2].0.into(),
+                ],
             },
             false,
         ),
@@ -126,104 +236,9 @@ fn marker_kind() -> EntryKind {
     kind
 }
 
-/// The mode on a stage of the game as it is (no course builder makes its course).
-fn mode() -> ModeSpec {
-    let mut mode = ModeSpec::new("markers:place", "Markers");
-    mode.help = "Put named markers on the stage. J is the Put tool: click a face. P puts one at the picked corner, \
-               Ctrl+K renames the chosen marker, the panel lists them and sets the height and colour of new ones."
-            .into();
-
-    // The document the markers are kept in, one file for each stage.
-    mode.documents = vec![DocumentSpec::new(
-        DOCUMENT,
-        "markers/{target}.toml",
-        64 << 10,
-    )];
-    mode.kinds = vec![marker_kind()];
-
-    // The Put tool: key J, picks faces, stays on after a click.
-    let mut put = ToolSpec::new("put", "Put a marker", PickMode::Face);
-    put.key = Some(Key::plain(b'J'));
-    put.hint = "Click a face to put a marker there".into();
-    put.multi = true;
-    mode.tools = vec![put];
-
-    // The commands: P with one place picked, Ctrl+K with an entry chosen, and one with no key.
-    let mut at_corner = CommandSpec::new("at_corner", "Marker at the picked corner");
-    at_corner.key = Some(Key::plain(b'P'));
-    at_corner.enabled_when = SelectionRule::Places(1);
-    let mut rename = CommandSpec::new("rename", "Rename the chosen marker");
-    rename.key = Some(Key::with(KeyCode::Char(b'K'), CTRL));
-    rename.enabled_when = SelectionRule::Entry;
-    let clear = CommandSpec::new("clear", "Take every marker away");
-    mode.commands = vec![at_corner, rename, clear];
-
-    // The panel section that lists the markers.
-    let mut list = PanelSpec::new("list", "Markers", PanelWhen::Always);
-    list.order = 1;
-    mode.panels = vec![list];
-
-    // The poles drawn in the world, drawn again when the document changes.
-    let mut pins = OverlaySpec::new(
-        "pins",
-        "Marker poles",
-        OverlayValidity::UntilChange(CHANGE_DOCUMENT),
-    );
-    pins.default_on = true;
-    mode.overlays = vec![pins];
-    mode
-}
-
-/// The same mode on a course the mod's builder makes (the course of a stage of the game): the
-/// markers are the document's, the second phase has nothing to change in the course.
-fn course_mode() -> ModeSpec {
-    let mut mode = mode();
-    mode.id = COURSE_MODE.into();
-    mode.label = "Markers (built course)".into();
-    mode.course_handler = COURSE;
-    mode.edit_handler = Some(EDIT);
-    mode.documents[0].template = "markers/course-{target}.toml".into();
-    mode
-}
-
-/// A mode of this mod: the spec says what the editor shows for it (tools, commands, panel,
-/// overlay), the functions say what happens when the player uses each.
-fn editor_mode(spec: ModeSpec) -> EditorMode {
-    let mut mode = EditorMode::new(spec);
-    // The mode opened: a hint about the keys.
-    mode.open(mode_opened);
-    // The Put tool was chosen or clicked with.
-    mode.tool(tool_used);
-    // A command ran (from its key, its button or the menu): P, Ctrl+K, or the one with no key.
-    mode.command(command_run);
-    // An item of the rename popup was picked.
-    mode.menu_pick(rename_picked);
-    // The panel section's widgets, and the player changing one.
-    mode.panel(panel);
-    mode.panel_event(panel_changed);
-    // The poles drawn in the world.
-    mode.overlay(pins);
-    // The markers are not edits of the course's faces: the editor's own edits make no ops here,
-    // so the mode has no `translate` function.
-    mode
-}
-
-/// Called once, when the game starts the program.
-fn init(_game: InitIn) -> Result<Handlers, Failure> {
-    let mut handlers = Handlers::new();
-    // The mods page asks `mods_page_entries` for this mod's entries, and a pick of one goes to
-    // `entry_picked`.
-    handlers.menu_entries(Place::ModsPages, mods_page_entries);
-    handlers.menu_pick(entry_picked);
-    // The two modes this mod adds to the stage editor.
-    handlers.editor_mode(editor_mode(mode()));
-    handlers.editor_mode(editor_mode(course_mode()));
-    Ok(handlers)
-}
-
-/// The mod's page lists one entry: the editor on the built course.
+/// The handler of `Event::MenuEntries` for the mods page: one entry, "Edit markers on a built
+/// course".
 fn mods_page_entries(_menu: EntriesIn) -> Result<EntriesOut, Failure> {
-    // One entry, last in its place, shown and pickable.
     let mut entries = EntriesOut::new();
     entries
         .add
@@ -231,47 +246,304 @@ fn mods_page_entries(_menu: EntriesIn) -> Result<EntriesOut, Failure> {
     Ok(entries)
 }
 
-/// The player picked the entry: the editor opens on the built course.
-fn entry_picked(picked: PickIn) -> Result<Action, Failure> {
-    let action = match picked.pick.key.as_str() {
-        "edit_course" => Action::OpenEditor {
-            mode: COURSE_MODE.into(),
-            target: COURSE_TARGET.into(),
-        },
-        _ => Action::Nothing,
-    };
-    Ok(action)
+/// The handler of `Event::MenuPick`: the player picked the entry (the program has only one).
+/// The game opens the stage editor in the course mode.
+fn entry_picked(_picked: PickIn) -> Result<Action, Failure> {
+    Ok(Action::OpenEditor {
+        mode: COURSE_MODE.into(),
+        target: COURSE_TARGET.into(),
+    })
 }
 
-/// A marker of the document: its entry's id and what its fields say.
+/// The modes' `open` handler: the editor has opened in the mode. The answer is one op, a line
+/// in the editor's status bar that tells the keys.
+fn mode_opened(_opened: OpenIn) -> Result<Vec<Op>, Failure> {
+    Ok(vec![Op::Status {
+        text: "J is the Put tool, P puts one at the picked corner, Ctrl+K renames the chosen one"
+            .into(),
+        refused: false,
+    }])
+}
+
+/// The modes' `tool` handler: something happened to the tool `call.tool` (the mode has one,
+/// "put"). A click on a face puts a marker at the place clicked.
+fn tool_used(call: ToolIn) -> Result<Vec<Op>, Failure> {
+    match call.event {
+        // The player took the tool.
+        ToolEvent::Activate => Ok(vec![Op::Status {
+            text: "Put: click a face to put a marker there".into(),
+            refused: false,
+        }]),
+        // A click: `place` is where on the face it met the course, if it met a face.
+        ToolEvent::Click(click) => match click.place {
+            Some(place) => add_marker(place),
+            None => Ok(vec![Op::Status {
+                text: "nothing there to put a marker on".into(),
+                refused: true,
+            }]),
+        },
+        // The tool put away, Enter, Escape: nothing to do.
+        _ => Ok(Vec::new()),
+    }
+}
+
+/// The modes' `command` handler: the player ran the command `run.command`, by its key or from
+/// the editor's menu.
+fn command_run(run: CommandIn) -> Result<Vec<Op>, Failure> {
+    match run.command.as_str() {
+        // P: a marker at the first picked corner.
+        "at_corner" => {
+            // Ask the editor what is picked: the faces, and the places of the picked corners.
+            let answer = guest::editor_query(&EditorQuery::Selection, ANSWER_BYTES)?;
+            let (_, mut selections) =
+                read_answer(&answer, EditorTopic::Selection, SelectionRecord::read)
+                    .ok_or("the selection does not read")?;
+            let picked = selections.pop().ok_or("the editor told no selection")?;
+            match picked.places.first() {
+                Some(place) => add_marker(*place),
+                None => Ok(vec![Op::Status {
+                    text: "pick a corner first".into(),
+                    refused: true,
+                }]),
+            }
+        }
+        // Ctrl+K: a popup menu at the mouse with the names. Each item has a token, here the
+        // name's place in `NAMES`; the pick comes to `rename_picked`.
+        "rename" => {
+            let mut items = Vec::new();
+            for (place, name) in NAMES.into_iter().enumerate() {
+                items.push(PopupItem::new(name, place as u32));
+            }
+            Ok(vec![Op::Popup { items }])
+        }
+        "clear" => remove_all_markers(),
+        other => Err(Failure(format!("the mode has no command {other}"))),
+    }
+}
+
+/// The modes' `menu_pick` handler: the player picked the item `picked.token` of the rename
+/// popup. The markers chosen in the editor's list of entries (`picked.entries`, by entry id)
+/// get that name.
+fn rename_picked(picked: MenuPickIn) -> Result<Vec<Op>, Failure> {
+    let Some(name) = NAMES.get(picked.token as usize) else {
+        return Err("the popup has no such name".into());
+    };
+    // One `Op::Replace` for each chosen marker: the entry's id and all its values again, with
+    // the new name.
+    let (markers, _) = read_markers()?;
+    let mut replaces = Vec::new();
+    for marker in markers {
+        if !picked.entries.contains(&marker.id) {
+            continue;
+        }
+        let values = [
+            (F_NAME, Value::Text((*name).into())),
+            (F_AT, Value::Place(marker.at)),
+            (F_HEIGHT, Value::Milli(marker.height)),
+            (F_COLOUR, Value::Choice(marker.colour as u8)),
+        ];
+        replaces.push(Op::Replace {
+            id: marker.id,
+            payload: encode_payload(&values)?,
+        });
+    }
+    if replaces.is_empty() {
+        return Ok(vec![Op::Status {
+            text: "choose a marker first".into(),
+            refused: true,
+        }]);
+    }
+    Ok(vec![
+        // A group is one step of undo, under this label in the editor's history.
+        Op::Group {
+            label: format!("rename to {name}"),
+            ops: replaces,
+        },
+        Op::Status {
+            text: format!("renamed to {name}"),
+            refused: false,
+        },
+    ])
+}
+
+/// The modes' `panel` handler: the editor shows the mode's section of its panel. The answer is
+/// the section's widgets, as a page's: how many markers there are, the height and colour of new
+/// ones, a button that takes all away, and the first markers as rows.
+fn panel_section(_asked: PanelIn) -> Result<Page, Failure> {
+    let (markers, total) = read_markers()?;
+    let mut widgets = vec![
+        Widget::Fact {
+            label: "Markers".into(),
+            value: total.to_string(),
+        },
+        // 0.50 m to 20.00 m in steps of 0.25 m: a number with 2 decimals counts hundredths.
+        Widget::Number {
+            token: T_HEIGHT,
+            label: "Height of new markers (m)".into(),
+            min: 50,
+            max: 2000,
+            step: 25,
+            value: NEW_HEIGHT.get(),
+            decimals: 2,
+        },
+        Widget::Choice {
+            token: T_COLOUR,
+            label: String::new(),
+            options: vec![
+                COLOURS[0].0.into(),
+                COLOURS[1].0.into(),
+                COLOURS[2].0.into(),
+            ],
+            selected: u32::from(NEW_COLOUR.get()),
+        },
+        Widget::Button {
+            token: T_CLEAR,
+            label: "Take every marker away".into(),
+        },
+    ];
+    // A row for each marker: its name, its colour's name beside it, and a token that says
+    // which marker it is.
+    let mut rows = Vec::new();
+    for marker in markers.iter().take(MOST_LISTED) {
+        let mut row = ListItem::new(marker.name.clone(), T_ROW + marker.id);
+        row.value = COLOURS[marker.colour].0.into();
+        rows.push(row);
+    }
+    if !rows.is_empty() {
+        widgets.push(Widget::List(rows));
+    }
+    Ok(Page::new("Markers", widgets))
+}
+
+/// The modes' `panel_event` handler: the player changed the widget `change.token` of the
+/// section, or pressed it.
+fn panel_changed(change: PanelEventIn) -> Result<Vec<Op>, Failure> {
+    match (change.token, change.value) {
+        // The height of new markers: kept for the next marker put.
+        (T_HEIGHT, PageValue::Int(hundredths)) => {
+            NEW_HEIGHT.set(hundredths);
+            Ok(vec![Op::Status {
+                text: format!(
+                    "new markers are {:.2} m tall",
+                    f64::from(hundredths) / 100.0
+                ),
+                refused: false,
+            }])
+        }
+        // The colour of new markers: the place of the option chosen.
+        (T_COLOUR, PageValue::Index(colour)) => {
+            let colour = (colour as usize).min(COLOURS.len() - 1);
+            NEW_COLOUR.set(colour as u8);
+            Ok(vec![Op::Status {
+                text: format!("new markers are {}", COLOURS[colour].0),
+                refused: false,
+            }])
+        }
+        (T_CLEAR, _) => remove_all_markers(),
+        // A row of the list: its marker becomes the entry chosen in the editor, and the
+        // camera looks at it.
+        (row, _) if row >= T_ROW => {
+            let id = row - T_ROW;
+            let (markers, _) = read_markers()?;
+            match markers.iter().find(|marker| marker.id == id) {
+                Some(marker) => Ok(vec![
+                    Op::Select(Selection::Entries(vec![id])),
+                    Op::FocusCamera(marker.at),
+                    Op::Status {
+                        text: format!("{} chosen", marker.name),
+                        refused: false,
+                    },
+                ]),
+                None => Ok(vec![Op::Status {
+                    text: "that marker is gone".into(),
+                    refused: true,
+                }]),
+            }
+        }
+        _ => Ok(Vec::new()),
+    }
+}
+
+/// The modes' `overlay` handler: the editor draws the overlay "Marker poles". The answer is
+/// what to draw in the world, in metres: for each marker a line from its place up to its
+/// height, a diamond at the top and the name beside it.
+fn draw_pins(_asked: OverlayIn) -> Result<Vec<Overlay3Cmd>, Failure> {
+    // The editor may ask while the mode is not the open one: then the game has no document to
+    // answer from, and there is nothing to draw.
+    let Ok((markers, _)) = read_markers() else {
+        return Ok(Vec::new());
+    };
+    let mut drawing = Vec::new();
+    for marker in markers {
+        // The marker's place, from the course's units into metres, and the pole's top.
+        let foot = [
+            marker.at[0] as f32 / METRE,
+            marker.at[1] as f32 / METRE,
+            marker.at[2] as f32 / METRE,
+        ];
+        let top = [foot[0], foot[1] + marker.height as f32 / 1000.0, foot[2]];
+        let colour = COLOURS[marker.colour].1;
+        drawing.push(Overlay3Cmd::Line {
+            a: foot,
+            b: top,
+            width: 3,
+            rgba: colour,
+        });
+        drawing.push(Overlay3Cmd::Marker {
+            at: top,
+            shape: MarkerShape::Diamond,
+            size: 12,
+            rgba: colour,
+        });
+        drawing.push(Overlay3Cmd::Label {
+            at: top,
+            text: marker.name,
+            rgba: [255, 255, 255, 255],
+        });
+    }
+    Ok(drawing)
+}
+
+/// A marker of the document: its entry's id and what its fields hold.
 struct Marker {
     id: u32,
     name: String,
+    /// The place, in the course's units.
     at: [i32; 3],
     /// Thousandths of a metre.
     height: i32,
+    /// The colour's place in `COLOURS`.
     colour: usize,
 }
 
-/// The markers of the document, and how many there are in all.
-fn markers() -> Result<(Vec<Marker>, u32), String> {
+/// Asks the game for the document's entries and reads the markers out of them. Also answers
+/// how many entries the document has in all.
+fn read_markers() -> Result<(Vec<Marker>, u32), Failure> {
+    // The query: up to 512 entries of the document, from its first.
     let query = EditorQuery::Document {
         name: DOCUMENT.into(),
         start: 0,
         count: 512,
     };
-    let bytes = editor_query(&query, ROOM).map_err(|e| format!("the document's entries: {e}"))?;
-    let (header, records) = read_answer(&bytes, EditorTopic::Document, EntryRecord::read)
+    let answer = guest::editor_query(&query, ANSWER_BYTES)?;
+    // The answer is a header (with the count of all entries) and a record for each entry: its
+    // id, its kind and its payload.
+    let (header, entries) = read_answer(&answer, EditorTopic::Document, EntryRecord::read)
         .ok_or("the document's entries do not read")?;
     let kind = marker_kind();
-    let mut found = Vec::new();
-    for record in records.into_iter().filter(|r| r.kind == KIND_MARKER) {
-        let Ok(values) = decode_payload(&kind, &record.payload) else {
-            log(Level::Warn, "an entry of the document is not a marker");
+    let mut markers = Vec::new();
+    for entry in entries {
+        if entry.kind != KIND_MARKER {
+            continue;
+        }
+        // The payload as the values of the kind's fields, each with its field's tag.
+        let Ok(values) = decode_payload(&kind, &entry.payload) else {
+            guest::log(Level::Warn, "an entry of the document is not a marker");
             continue;
         };
+        // A marker saved without a height or a colour is 3 m tall and of the first colour.
         let mut marker = Marker {
-            id: record.id,
+            id: entry.id,
             name: String::new(),
             at: [0; 3],
             height: 3000,
@@ -279,288 +551,72 @@ fn markers() -> Result<(Vec<Marker>, u32), String> {
         };
         for (tag, value) in values {
             match (tag, value) {
-                (F_NAME, Value::Text(t)) => marker.name = t,
-                (F_AT, Value::Place(p)) => marker.at = p,
-                (F_HEIGHT, Value::Milli(v)) => marker.height = v,
-                (F_COLOUR, Value::Choice(c)) => marker.colour = usize::from(c),
+                (F_NAME, Value::Text(name)) => marker.name = name,
+                (F_AT, Value::Place(at)) => marker.at = at,
+                (F_HEIGHT, Value::Milli(height)) => marker.height = height,
+                (F_COLOUR, Value::Choice(colour)) => {
+                    marker.colour = usize::from(colour).min(COLOURS.len() - 1);
+                }
                 _ => {}
             }
         }
-        found.push(marker);
+        markers.push(marker);
     }
-    Ok((found, header.total))
+    Ok((markers, header.total))
 }
 
-fn payload(name: &str, at: [i32; 3], height: i32, colour: usize) -> Result<Vec<u8>, String> {
-    encode_payload(&[
-        (F_NAME, Value::Text(name.into())),
+/// The ops that put a new marker at `at` (the tool's click and the command P): an entry of the
+/// kind "marker" named after how many there are, with the height and colour set in the panel,
+/// and a line in the status bar.
+fn add_marker(at: [i32; 3]) -> Result<Vec<Op>, Failure> {
+    let (_, total) = read_markers()?;
+    let name = format!("Marker {}", total + 1);
+    // The entry's values, each under the tag of its field. The panel's height is hundredths of
+    // a metre, the field's thousandths.
+    let values = [
+        (F_NAME, Value::Text(name.clone())),
         (F_AT, Value::Place(at)),
-        (F_HEIGHT, Value::Milli(height)),
-        (F_COLOUR, Value::Choice(colour as u8)),
-    ])
-    .map_err(|e| format!("a marker does not fit its payload: {e:?}"))
-}
-
-fn status(text: impl Into<String>, refused: bool) -> Op {
-    Op::Status {
-        text: text.into(),
-        refused,
-    }
-}
-
-/// A marker put at `at`, named after how many there are.
-fn put(at: [i32; 3]) -> Vec<Op> {
-    let made = markers().and_then(|(_, total)| {
-        let (height, colour) =
-            TASTE.with(|t| (t.borrow().height * 10, usize::from(t.borrow().colour)));
-        let name = format!("Marker {}", total + 1);
-        payload(&name, at, height, colour).map(|p| (name, p))
-    });
-    match made {
-        Ok((name, payload)) => vec![
-            Op::Add {
-                kind: KIND_MARKER,
-                payload,
-            },
-            status(format!("{name} put"), false),
-        ],
-        Err(why) => vec![status(why, true)],
-    }
-}
-
-fn click(click: &ClickIn) -> Vec<Op> {
-    match click.place {
-        Some(at) => put(at),
-        None => vec![status("nothing there to put a marker on", true)],
-    }
-}
-
-fn selection() -> Result<SelectionRecord, String> {
-    let bytes =
-        editor_query(&EditorQuery::Selection, ROOM).map_err(|e| format!("the selection: {e}"))?;
-    let (_, mut items) = read_answer(&bytes, EditorTopic::Selection, SelectionRecord::read)
-        .ok_or("the selection does not read")?;
-    items.pop().ok_or_else(|| "no selection".to_owned())
-}
-
-fn at_corner() -> Vec<Op> {
-    match selection() {
-        Ok(s) => match s.places.first() {
-            Some(at) => put(*at),
-            None => vec![status("pick a corner first", true)],
-        },
-        Err(why) => vec![status(why, true)],
-    }
-}
-
-fn clear() -> Vec<Op> {
-    match markers() {
-        Ok((found, _)) if found.is_empty() => vec![status("there are no markers", false)],
-        Ok((found, _)) => vec![
-            Op::Group {
-                label: "take the markers away".into(),
-                ops: found.iter().map(|m| Op::Remove { id: m.id }).collect(),
-            },
-            status(format!("{} marker(s) taken away", found.len()), false),
-        ],
-        Err(why) => vec![status(why, true)],
-    }
-}
-
-fn rename_menu() -> Vec<Op> {
-    vec![Op::Popup {
-        items: NAMES
-            .iter()
-            .enumerate()
-            .map(|(n, name)| PopupItem::new(*name, n as u32))
-            .collect(),
-    }]
-}
-
-fn rename_to(token: u32, chosen: &[u32]) -> Vec<Op> {
-    let Some(name) = NAMES.get(token as usize) else {
-        return vec![status("no such name", true)];
-    };
-    let renamed = markers().and_then(|(found, _)| {
-        let mut ops = Vec::new();
-        for m in found.iter().filter(|m| chosen.contains(&m.id)) {
-            let p = payload(name, m.at, m.height, m.colour)?;
-            ops.push(Op::Replace {
-                id: m.id,
-                payload: p,
-            });
-        }
-        Ok(ops)
-    });
-    match renamed {
-        Ok(ops) if ops.is_empty() => vec![status("choose a marker first", true)],
-        Ok(ops) => vec![
-            Op::Group {
-                label: format!("rename to {name}"),
-                ops,
-            },
-            status(format!("renamed to {name}"), false),
-        ],
-        Err(why) => vec![status(why, true)],
-    }
-}
-
-/// The Put tool was chosen, clicked with, put away or confirmed.
-fn tool_used(call: ToolIn) -> Result<Vec<Op>, Failure> {
-    if call.tool != "put" {
-        return Ok(vec![status(format!("no tool {}", call.tool), true)]);
-    }
-    let ops = match &call.event {
-        ToolEvent::Activate => vec![status("Put: click a face to put a marker there", false)],
-        ToolEvent::Click(c) => click(c),
-        // The tool put away, Enter, Esc, and any event a later game adds: nothing to do.
-        _ => Vec::new(),
-    };
-    Ok(ops)
-}
-
-/// The mode opened: a status line tells the keys.
-fn mode_opened(_opened: OpenIn) -> Result<Vec<Op>, Failure> {
-    Ok(vec![status(
-        "J is the Put tool, P puts one at the picked corner, Ctrl+K renames the chosen one",
-        false,
-    )])
-}
-
-/// A command of the mode ran.
-fn command_run(run: CommandIn) -> Result<Vec<Op>, Failure> {
-    let ops = match run.command.as_str() {
-        "at_corner" => at_corner(),
-        "rename" => rename_menu(),
-        "clear" => clear(),
-        other => vec![status(format!("no command {other}"), true)],
-    };
-    Ok(ops)
-}
-
-/// An item of the rename popup was picked: the chosen markers get that name.
-fn rename_picked(picked: MenuPickIn) -> Result<Vec<Op>, Failure> {
-    Ok(rename_to(picked.token, &picked.entries))
-}
-
-/// The panel section's page: counts, the taste of new markers, a way to take them all away, and
-/// the first markers as rows that choose and show them.
-fn panel(_asked: PanelIn) -> Result<Page, Failure> {
-    let (found, total) = markers()?;
-    let (height, colour) = TASTE.with(|t| (t.borrow().height, t.borrow().colour));
-    let mut widgets = vec![
-        Widget::Fact {
-            label: "Markers".into(),
-            value: total.to_string(),
-        },
-        Widget::Number {
-            token: T_HEIGHT,
-            label: "Height of new markers (m)".into(),
-            min: 50,
-            max: 2000,
-            step: 25,
-            value: height,
-            decimals: 2,
-        },
-        Widget::Choice {
-            token: T_COLOUR,
-            label: String::new(),
-            options: COLOURS.iter().map(|(n, _)| (*n).into()).collect(),
-            selected: u32::from(colour),
-        },
-        Widget::Button {
-            token: T_CLEAR,
-            label: "Take every marker away".into(),
-        },
+        (F_HEIGHT, Value::Milli(NEW_HEIGHT.get() * 10)),
+        (F_COLOUR, Value::Choice(NEW_COLOUR.get())),
     ];
-    if !found.is_empty() {
-        widgets.push(Widget::List(
-            found
-                .iter()
-                .take(MOST_LISTED)
-                .map(|m| {
-                    let mut row = ListItem::new(m.name.clone(), T_ROW + m.id);
-                    row.value = COLOURS[m.colour.min(COLOURS.len() - 1)].0.into();
-                    row
-                })
-                .collect(),
-        ));
+    Ok(vec![
+        // The game adds the entry to the document and numbers it.
+        Op::Add {
+            kind: KIND_MARKER,
+            payload: encode_payload(&values)?,
+        },
+        Op::Status {
+            text: format!("{name} put"),
+            refused: false,
+        },
+    ])
+}
+
+/// The ops that take every marker out of the document (the command "clear" and the panel's
+/// button), as one step of undo.
+fn remove_all_markers() -> Result<Vec<Op>, Failure> {
+    let (markers, _) = read_markers()?;
+    if markers.is_empty() {
+        return Ok(vec![Op::Status {
+            text: "there are no markers".into(),
+            refused: false,
+        }]);
     }
-    Ok(Page::new("Markers", widgets))
-}
-
-fn panel_changed(event: PanelEventIn) -> Result<Vec<Op>, Failure> {
-    Ok(panel_change(event.token, event.value))
-}
-
-/// What the player changed in the panel section: the look of new markers, the button that takes
-/// them all away, or a row that chooses a marker.
-fn panel_change(token: u32, value: PageValue) -> Vec<Op> {
-    match (token, value) {
-        (T_HEIGHT, PageValue::Int(v)) => {
-            TASTE.with(|t| t.borrow_mut().height = v);
-            vec![status(
-                format!("new markers are {:.2} m tall", f64::from(v) / 100.0),
-                false,
-            )]
-        }
-        (T_COLOUR, PageValue::Index(n)) => {
-            TASTE.with(|t| t.borrow_mut().colour = n as u8);
-            vec![status(
-                format!("new markers are {}", COLOURS[(n as usize).min(2)].0),
-                false,
-            )]
-        }
-        (T_CLEAR, _) => clear(),
-        (row, _) if row >= T_ROW => {
-            let id = row - T_ROW;
-            match markers() {
-                Ok((found, _)) => match found.iter().find(|m| m.id == id) {
-                    Some(m) => vec![
-                        Op::Select(Selection::Entries(vec![id])),
-                        Op::FocusCamera(m.at),
-                        status(format!("{} chosen", m.name), false),
-                    ],
-                    None => vec![status("that marker is gone", true)],
-                },
-                Err(why) => vec![status(why, true)],
-            }
-        }
-        _ => Vec::new(),
+    let mut removes = Vec::new();
+    for marker in &markers {
+        removes.push(Op::Remove { id: marker.id });
     }
+    Ok(vec![
+        Op::Group {
+            label: "take the markers away".into(),
+            ops: removes,
+        },
+        Op::Status {
+            text: format!("{} marker(s) taken away", markers.len()),
+            refused: false,
+        },
+    ])
 }
 
-/// The pole of each marker, its top marked and named.
-fn pins(_asked: OverlayIn) -> Result<Vec<Overlay3Cmd>, Failure> {
-    // The document is the open mode's: with the mode not open the game has none to answer from,
-    // and there is nothing to draw.
-    let Ok((found, _)) = markers() else {
-        return Ok(Vec::new());
-    };
-    let mut drawing = Vec::new();
-    for m in found {
-        let at = m.at.map(|c| c as f32 / UNITS);
-        let top = [at[0], at[1] + m.height as f32 / 1000.0, at[2]];
-        let rgba = COLOURS[m.colour.min(COLOURS.len() - 1)].1;
-        drawing.push(Overlay3Cmd::Line {
-            a: at,
-            b: top,
-            width: 3,
-            rgba,
-        });
-        drawing.push(Overlay3Cmd::Marker {
-            at: top,
-            shape: MarkerShape::Diamond,
-            size: 12,
-            rgba,
-        });
-        drawing.push(Overlay3Cmd::Label {
-            at: top,
-            text: m.name,
-            rgba: [255, 255, 255, 255],
-        });
-    }
-    Ok(drawing)
-}
-
+// Connects `init` to the game.
 rc2k_program::interface_program!(init);

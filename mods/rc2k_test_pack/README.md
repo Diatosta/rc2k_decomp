@@ -49,16 +49,12 @@ name = "stripes"
 surface = "gravel"
 ```
 
-## What it teaches
-
-- An asset pack is two folders and one list. The list is checked: a file it does not name refuses the mod.
-- A model says what a car does when it touches it: stop, shake or fall.
-- A picture can carry a surface, so a face painted with it drives as that surface.
-
 ## Make your own
 
-1. Install Blender and the asset exporter add-on ([Asset packs](../../wiki/Adding-models-and-pictures.md)).
-2. Model the objects, export each into `mods/my_pack/models/`, and the pictures into `mods/my_pack/pictures/`.
+1. In the game's folder run `rc2k --new-mod my_pack --mod-name "My pack"`. It makes `mods/my_pack/` with its `mod.toml`
+   and a `README.md` that lists what a mod can hold.
+2. Install Blender and the asset exporter add-on ([Asset packs](../../wiki/Adding-models-and-pictures.md)).
+   Model the objects, export each into `mods/my_pack/models/`, and the pictures into `mods/my_pack/pictures/`.
 3. List them in `mods/my_pack/assets.toml`, with `hit`, `reach` and `sound` where a car should meet them.
 4. To see the whole route in one script: `blender -b --python tools/test_assets/make_pack.py -- <folder>/rc2k_test_pack`.
 5. Switch the mod on and open the stage editor: the models are in New object, the pictures in the texture browser.
