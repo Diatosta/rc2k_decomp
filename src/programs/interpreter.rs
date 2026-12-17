@@ -505,6 +505,25 @@ fn define_imports(linker: &mut Linker<State>) -> Result<(), ProgramError> {
     linker
         .func_wrap(
             IMPORT_MODULE,
+            api::TEXT_BOX,
+            move |mut caller: Caller<'_, State>,
+                  font: u32,
+                  font_len: u32,
+                  text: u32,
+                  text_len: u32,
+                  dst: u32,
+                  dst_len: u32|
+                  -> Result<i32, Error> {
+                let answer = with_files(&mut caller, no_memory, |host, memory| {
+                    host.text_box(memory, (font, font_len), (text, text_len), (dst, dst_len))
+                })?;
+                unless_unreadable(&caller, answer)
+            },
+        )
+        .map_err(bad)?;
+    linker
+        .func_wrap(
+            IMPORT_MODULE,
             api::PICTURE_PUT,
             move |mut caller: Caller<'_, State>,
                   id: i32,

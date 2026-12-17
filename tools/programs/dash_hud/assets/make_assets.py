@@ -23,6 +23,35 @@ from PIL import Image, ImageDraw
 # The pictures are drawn four times as large and scaled down, which smooths their edges.
 SMOOTH = 4
 
+
+def scaled_down(picture: Image.Image, size) -> Image.Image:
+    """The picture drawn SMOOTH times as large, at its real size.
+
+    Each pixel is the plain average of the SMOOTH by SMOOTH pixels it stands for (a sharper
+    filter leaves a faint line beside every hard edge). The colours are averaged by how solid
+    they are, so a clear pixel beside the shape does not darken the shape's edge. A clear pixel
+    that touches the shape then takes the colour of the shape beside it: the game smooths a
+    picture it draws larger or turned by mixing neighbouring pixels, and would mix the edge with
+    whatever colour the clear pixel held.
+    """
+    small = picture.convert("RGBa").resize(size, Image.BOX).convert("RGBA")
+    pixels = small.load()
+    width, height = small.size
+    clear = [(x, y) for y in range(height) for x in range(width) if pixels[x, y][3] == 0]
+    colours = {}
+    for x, y in clear:
+        near = [
+            pixels[x + dx, y + dy]
+            for dx in (-1, 0, 1)
+            for dy in (-1, 0, 1)
+            if 0 <= x + dx < width and 0 <= y + dy < height and pixels[x + dx, y + dy][3] > 0
+        ]
+        if near:
+            colours[x, y] = tuple(sum(pixel[n] for pixel in near) // len(near) for n in range(3))
+    for (x, y), colour in colours.items():
+        pixels[x, y] = (*colour, 0)
+    return small
+
 # ---------------------------------------------------------------- the dial
 
 DIAL_SIDE = 256
@@ -38,8 +67,7 @@ def make_dial(path: Path) -> None:
     draw.ellipse([rim, rim, side - 1 - rim, side - 1 - rim], fill=(40, 44, 52, 255))
     face = 12 * SMOOTH
     draw.ellipse([face, face, side - 1 - face, side - 1 - face], fill=(16, 18, 24, 235))
-    picture = picture.resize((DIAL_SIDE, DIAL_SIDE), Image.LANCZOS)
-    picture.save(path)
+    scaled_down(picture, (DIAL_SIDE, DIAL_SIDE)).save(path)
 
 
 # ---------------------------------------------------------------- the needle
@@ -68,8 +96,7 @@ def make_needle(path: Path) -> None:
     draw.ellipse(
         [pivot - inner, middle - inner, pivot + inner, middle + inner], fill=(200, 204, 212, 255)
     )
-    picture = picture.resize(NEEDLE_SIZE, Image.LANCZOS)
-    picture.save(path)
+    scaled_down(picture, NEEDLE_SIZE).save(path)
 
 
 # ---------------------------------------------------------------- the font
@@ -80,6 +107,10 @@ def make_needle(path: Path) -> None:
 UNIT = 100
 STROKE = 1.4
 ADVANCE = 8  # grid steps from one glyph to the next
+# The grid starts this many steps in from the glyph's left edge, which leaves the same room on
+# its right: the strokes (which reach half a stroke past the grid) lie inside the glyph's own
+# width, in its middle. The game draws nothing of a letter outside its line.
+LEFT = (ADVANCE - 6) / 2
 
 # The corners of the grid's "display": bottom left, bottom right, middle left, ...
 BL, BR, ML, MR, TL, TR = (0, 0), (6, 0), (0, 5), (6, 5), (0, 10), (6, 10)
@@ -121,7 +152,7 @@ def stroke_outline(start, end):
         for side in (1, -1) if way == -1 else (-1, 1):
             corners.append(
                 (
-                    (end_x + along[0] * half * way + across[0] * half * side) * UNIT,
+                    (LEFT + end_x + along[0] * half * way + across[0] * half * side) * UNIT,
                     (end_y + along[1] * half * way + across[1] * half * side) * UNIT,
                 )
             )

@@ -3,8 +3,9 @@
 *Category: [Modding](Modding)*
 
 The repository's `mods/` folder holds mods to read and to copy from. Each has a `README.md` at the root of its
-folder. It says what the mod does, walks through its files and, for a mod with a program, through the program's code,
-and says how to make a mod like it.
+folder. It says what the mod does and how to try it; a mod with no program also walks through its files and says how
+to make a mod like it. A mod with a program has a second `README.md` beside the program's source
+([The programs' source](#the-programs-source)), which walks through the code, function by function.
 This wiki may be read apart from the repository, so each README's path in the repository is given here. A built game
 carries the same folders in its own `mods` folder, all switched off. None holds anything of the original game.
 
@@ -45,7 +46,8 @@ The folder `mods/` has a `README.md` of its own, `mods/README.md`, with the list
 ## The programs' source
 
 A program mod's source is in `tools/programs/<name>/`: `damage_hud`, `dash_hud`, `widgets_gallery`, `career_test`,
-`connected_builder` and `connected_editor`. The mod's README walks through it. Three smaller mods are kept whole beside
+`connected_builder` and `connected_editor`. The mod's README says what the mod does and how to try it; the walk
+through the code, function by function, is `tools/programs/<name>/README.md`. Three smaller mods are kept whole beside
 their source, each with a README there: `tools/programs/markers` (an editor mode), `tools/programs/rebuild_test` (a
 course builder in two phases, with its editor mode) and `tools/programs/race_probe` (a race started by a program).
 

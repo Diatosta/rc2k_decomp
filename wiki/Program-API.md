@@ -16,7 +16,7 @@ runs 1): the mod needs a newer game`. A mod built for a later game says so with 
 
 ## What the game gives: the imports
 
-A module imports from the module name `rc2k`: fourteen functions in all. Each answers a count, or a negative number from
+A module imports from the module name `rc2k`: fifteen functions in all. Each answers a count, or a negative number from
 the closed list of errors below. A module that imports anything else, or one of these with other
 parameters, is refused when it is loaded, naming the import.
 
@@ -36,6 +36,7 @@ parameters, is refused when it is loaded, naming the import.
 | `text_pixels(font_ptr: i32, font_len: i32, text_ptr: i32, text_len: i32, height: i32, dst_ptr: i32, dst_len: i32) -> i32` | the answer's length | One line of text in a font file of the mod (`.ttf`, `.otf` in `programs/`), `height` pixels to the line, as a picture in the form of `picture_read`: white pixels whose alpha is the letters' cover. |
 | `picture_put(id: i32, width: i32, height: i32, ptr: i32, len: i32) -> i32` | the picture's id | Hands the game a picture of the program's making: `width * height * 4` bytes of pixels at `ptr`. `id` -1 makes a new picture; the id of one the program holds replaces its pixels and answers the same id. |
 | `picture_drop(id: i32) -> i32` | 0 | The game lets go of a picture the program made; its room is free at once. |
+| `text_box(font_ptr: i32, font_len: i32, text_ptr: i32, text_len: i32, dst_ptr: i32, dst_len: i32) -> i32` | the answer's length, 20 | Measures one line of text in a font file of the mod (`.ttf`, `.otf` in `programs/`): five little-endian `f32` written to `dst`, the line's width and then the left, top, right and bottom of the box round the letters' ink, in line heights from the line's left end and top edge. With `dst_len` under 20 nothing is written. Refused as `text_pixels` refuses a font and a text. An interface program only. |
 
 In Rust (`rc2k_program::guest`):
 
@@ -50,6 +51,7 @@ In Rust (`rc2k_program::guest`):
 | `guest::editor_query(&query, room)` | a query of the stage editor, its answer read as the query's records (`EditorAnswer<T>`) |
 | `guest::store_get(key, room) -> Result<Option<Vec<u8>>, Error>`, `guest::store_put(key, &value)`, `guest::store_delete(key)` | the store; `None` for a key that is not there |
 | `guest::read_picture(path)`, `guest::text_pixels(font, text, height)` | a PNG or a line of text as `Pixels` |
+| `guest::text_box(font, text) -> Result<TextBox, Error>` | a line of text measured: its width and the box round its letters ([Measuring a text](Program-interface#measuring-a-text)) |
 | `guest::make_picture(&pixels)`, `guest::replace_picture(id, &pixels)`, `guest::drop_picture(id)` | pictures the program makes, drawn by `PictureRef::Made(id)` ([Pictures](Program-interface#pictures)) |
 | `guest::change_handlers(\|handlers\| ...)` | changes the program's handlers while it runs; the crate tells the game with `set_handlers` when the handler returns |
 | returning `Err(Failure("why".into()))` from `init` or a handler | `fail`, and a failure status |

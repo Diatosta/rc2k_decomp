@@ -5,6 +5,9 @@
 //! kept whole, with the area it is cut to (`text::TextRun` in a font of the game, `Words` in a
 //! font file of the mod).
 //!
+//! A round clip cuts by a polygon drawn inside its circle (`Disc`), of as many sides as keep it
+//! within an eighth of a pixel of the circle: a convex shape cut by it stays one convex shape.
+//!
 //! The fills and the pictures are drawn in the list's order: a picture says how many of the
 //! fills come before it (`Picture::after_fills`, `Words::after_fills`).
 //!
@@ -18,21 +21,17 @@ use rc2k_program::draw::{
 };
 use rc2k_program::draw::{Font, TextAlign};
 use rc2k_program::picture::PictureRef;
-
-/// The most points a shape has: a polygon's 16, plus one for each side a clip can add.
-pub const MOST_POINTS: usize = 16 + 4;
+use std::sync::Arc;
 
 /// One convex shape of one colour.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Fill {
     pub blend: Blend,
     pub colour: Rgba,
-    /// The corners in screen pixels, in order (3 to `MOST_POINTS`).
+    /// The corners in screen pixels, in order, three or more (a clip adds a corner for each of
+    /// its sides the shape crosses).
     pub points: Vec<[f32; 2]>,
 }
-
-/// The most corners a picture has once it is cut to a clip: its four, and one for each side.
-pub const MOST_PICTURE_CORNERS: usize = 4 + 4;
 
 /// A picture on the screen: a convex polygon (the picture's rectangle, turned and cut to the
 /// clips), each corner with the place in the picture it shows.
@@ -68,7 +67,7 @@ pub struct Words {
     pub blend: Blend,
     pub colour: Rgba,
     /// The area the words are cut to.
-    pub clip: PxRect,
+    pub clip: Arc<ClipArea>,
 }
 
 /// A picture or words of a list, in the list's order.
@@ -138,7 +137,7 @@ fn area(points: &[[f32; 2]]) -> f32 {
 
 /// `points` cut to `clip` (Sutherland-Hodgman: a convex shape stays one). Fewer than three points
 /// is nothing.
-pub fn clip_to(points: &[[f32; 2]], clip: &PxRect) -> Vec<[f32; 2]> {
+fn clip_to(points: &[[f32; 2]], clip: &PxRect) -> Vec<[f32; 2]> {
     // Each edge: which side is in, as the axis, the limit and whether the limit is a minimum.
     let edges: [(usize, f32, bool); 4] = [
         (0, clip.x, true),
@@ -182,7 +181,7 @@ pub fn clip_to(points: &[[f32; 2]], clip: &PxRect) -> Vec<[f32; 2]> {
 
 /// A picture's corners cut to `clip`, as `clip_to` cuts a shape: a cut corner shows the place of
 /// the picture that lies there.
-pub fn clip_picture(corners: &[[f32; 4]], clip: &PxRect) -> Vec<[f32; 4]> {
+fn clip_picture(corners: &[[f32; 4]], clip: &PxRect) -> Vec<[f32; 4]> {
     let edges: [(usize, f32, bool); 4] = [
         (0, clip.x, true),
         (0, clip.right(), false),
@@ -220,13 +219,131 @@ pub fn clip_picture(corners: &[[f32; 4]], clip: &PxRect) -> Vec<[f32; 4]> {
     shape
 }
 
+/// A round clip stays within this many pixels of its circle.
+const DISC_SLACK: f32 = 0.125;
+/// The fewest and the most sides of the polygon a round clip cuts by.
+const DISC_SIDES: std::ops::RangeInclusive<u32> = 12..=256;
+
+/// A round clip: the regular polygon drawn inside the circle, as its sides. A point is inside
+/// when it is no further than `apothem` from the centre along every side's `normal`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Disc {
+    pub centre: [f32; 2],
+    /// How far the middle of each side is from the centre, in pixels.
+    pub apothem: f32,
+    /// The direction from the centre to the middle of each side, a unit long, in order round
+    /// the circle.
+    pub normals: Vec<[f32; 2]>,
+}
+
+impl Disc {
+    /// The disc of the circle of `radius` pixels round `centre`; none for a circle of no size.
+    pub fn new(centre: [f32; 2], radius: f32) -> Option<Disc> {
+        if radius.is_nan() || radius <= 0.0 {
+            return None;
+        }
+        // A side of a polygon of n sides lies r * (1 - cos(pi / n)) inside the circle at its
+        // middle, which for a small angle is r * (pi / n)^2 / 2: the fewest sides that keep
+        // that within the slack.
+        let sides = if radius > DISC_SLACK {
+            let half_side_angle = f64::from(2.0 * DISC_SLACK / radius).sqrt();
+            (std::f64::consts::PI / half_side_angle).ceil() as u32
+        } else {
+            *DISC_SIDES.start()
+        }
+        .clamp(*DISC_SIDES.start(), *DISC_SIDES.end());
+        let step = std::f64::consts::TAU / f64::from(sides);
+        let normals = (0..sides)
+            .map(|side| {
+                let (sin, cos) = portable::sin_cos((f64::from(side) + 0.5) * step);
+                [cos as f32, sin as f32]
+            })
+            .collect();
+        let (_, cos) = portable::sin_cos(step / 2.0);
+        Some(Disc {
+            centre,
+            apothem: radius * cos as f32,
+            normals,
+        })
+    }
+
+    /// `corners` cut to the disc (Sutherland-Hodgman, a side at a time). The first two numbers
+    /// of a corner are its pixel; any others (a picture's place) are carried along a cut edge
+    /// in proportion. Fewer than three corners is nothing.
+    pub fn cut<const N: usize>(&self, corners: &[[f32; N]]) -> Vec<[f32; N]> {
+        let from_centre = |p: &[f32; N]| [p[0] - self.centre[0], p[1] - self.centre[1]];
+        // A shape wholly inside the circle that lies inside the polygon is not cut by any side.
+        let inside_all = corners.iter().all(|p| {
+            let [dx, dy] = from_centre(p);
+            dx * dx + dy * dy <= self.apothem * self.apothem
+        });
+        if inside_all {
+            return corners.to_vec();
+        }
+        let mut shape = corners.to_vec();
+        for normal in &self.normals {
+            // How far inside the side a corner is: negative outside.
+            let depth = |p: &[f32; N]| {
+                let [dx, dy] = from_centre(p);
+                self.apothem - (dx * normal[0] + dy * normal[1])
+            };
+            let mut next = Vec::with_capacity(shape.len() + 1);
+            for (i, from) in shape.iter().enumerate() {
+                let to = &shape[(i + 1) % shape.len()];
+                let (a, b) = (depth(from), depth(to));
+                if a >= 0.0 {
+                    next.push(*from);
+                }
+                if (a >= 0.0) != (b >= 0.0) {
+                    let t = a / (a - b);
+                    next.push(std::array::from_fn(|k| from[k] + (to[k] - from[k]) * t));
+                }
+            }
+            shape = next;
+            if shape.len() < 3 {
+                return Vec::new();
+            }
+        }
+        shape
+    }
+}
+
+/// The area drawing is held to: a rectangle (the view's part and every rectangular clip open),
+/// and every round clip open.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClipArea {
+    pub rect: PxRect,
+    pub discs: Vec<Disc>,
+}
+
+impl ClipArea {
+    /// A shape's corners cut to the area.
+    pub fn cut(&self, points: &[[f32; 2]]) -> Vec<[f32; 2]> {
+        let mut shape = clip_to(points, &self.rect);
+        for disc in &self.discs {
+            shape = disc.cut(&shape);
+        }
+        shape
+    }
+
+    /// A picture's corners cut to the area: a cut corner shows the place of the picture that
+    /// lies there.
+    pub fn cut_picture(&self, corners: &[[f32; 4]]) -> Vec<[f32; 4]> {
+        let mut shape = clip_picture(corners, &self.rect);
+        for disc in &self.discs {
+            shape = disc.cut(&shape);
+        }
+        shape
+    }
+}
+
 struct Builder<'a> {
     view: &'a ViewBox,
     style: &'a Style,
     anchor: Anchor,
     blend: Blend,
     /// The areas drawing is held to, the part first; `None` is an empty one.
-    clips: Vec<Option<PxRect>>,
+    clips: Vec<Option<Arc<ClipArea>>>,
     out: Shapes,
 }
 
@@ -236,8 +353,8 @@ impl Builder<'_> {
     }
 
     /// The area drawing is held to now: the part, and every clip.
-    fn clip(&self) -> Option<PxRect> {
-        self.clips.last().copied().flatten()
+    fn clip(&self) -> Option<Arc<ClipArea>> {
+        self.clips.last().cloned().flatten()
     }
 
     fn fill(&mut self, colour: Rgba, points: Vec<[f32; 2]>) {
@@ -247,7 +364,7 @@ impl Builder<'_> {
         let Some(clip) = self.clip() else {
             return;
         };
-        let points = clip_to(&points, &clip);
+        let points = clip.cut(&points);
         if points.len() >= 3 && area(&points) > MIN_AREA {
             self.out.fills.push(Fill {
                 blend: self.blend,
@@ -333,7 +450,26 @@ impl Builder<'_> {
                     h: high[1] - low[1],
                 };
                 // An empty clip is kept as an empty one: nothing is drawn inside it.
-                let now = self.clip().and_then(|c| c.meet(&asked));
+                let now = self.clip().and_then(|open| {
+                    Some(Arc::new(ClipArea {
+                        rect: open.rect.meet(&asked)?,
+                        discs: open.discs.clone(),
+                    }))
+                });
+                self.clips.push(now);
+            }
+            DrawCmd::ClipCircle { centre, radius } => {
+                // The units are as long both ways on the screen: a circle stays a circle.
+                let disc = Disc::new(self.px(*centre), self.view.length(self.style, *radius));
+                // A circle of no size is an empty clip, as a rectangle of none is.
+                let now = self.clip().zip(disc).map(|(open, disc)| {
+                    let mut discs = open.discs.clone();
+                    discs.push(disc);
+                    Arc::new(ClipArea {
+                        rect: open.rect,
+                        discs,
+                    })
+                });
                 self.clips.push(now);
             }
             DrawCmd::EndClip => {
@@ -354,11 +490,15 @@ impl Builder<'_> {
         if colour[3] == 0 || text.is_empty() || height <= 0.0 {
             return;
         }
-        // The draw list's checks refuse a character the fonts lack; one that gets here anyway
-        // is not drawn.
+        // The draw list's checks refuse a character the fonts lack, and a text in these fonts
+        // inside a round clip (the game's text is cut to rectangles only); one that gets here
+        // anyway is not drawn.
         let Ok(text) = font_bytes(text) else {
             return;
         };
+        if !clip.discs.is_empty() {
+            return;
+        }
         self.out.texts.push(TextRun {
             font,
             text,
@@ -366,7 +506,7 @@ impl Builder<'_> {
             height,
             align,
             colour,
-            clip,
+            clip: clip.rect,
         });
     }
 
@@ -434,7 +574,7 @@ impl Builder<'_> {
                 [at[0], at[1], share[0], share[1]]
             })
             .collect();
-        let corners = clip_picture(&corners, &clip);
+        let corners = clip.cut_picture(&corners);
         let outline: Vec<[f32; 2]> = corners.iter().map(|c| [c[0], c[1]]).collect();
         if corners.len() >= 3 && area(&outline) > MIN_AREA {
             self.out.laid.push(Laid::Picture(Picture {
@@ -493,7 +633,10 @@ pub fn shapes_of(commands: &[DrawCmd], view: &ViewBox, style: &Style) -> Shapes 
             v: VAnchor::Top,
         },
         blend: Blend::Alpha,
-        clips: vec![Some(view.part)],
+        clips: vec![Some(Arc::new(ClipArea {
+            rect: view.part,
+            discs: Vec::new(),
+        }))],
         out: Shapes::default(),
     };
     for command in commands {
@@ -601,6 +744,181 @@ mod tests {
         assert_eq!(shapes.fills.len(), 1);
         assert_eq!(shapes.fills[0].colour[0], 9);
         assert_eq!(shapes.fills[0].points[2], [100.0, 100.0]);
+    }
+
+    /// How far `p` is from (`x`, `y`).
+    fn distance(p: &[f32], x: f32, y: f32) -> f32 {
+        ((p[0] - x) * (p[0] - x) + (p[1] - y) * (p[1] - y)).sqrt()
+    }
+
+    #[test]
+    fn a_round_clip_cuts_shapes_pictures_and_the_mods_words_to_its_circle() {
+        let round = DrawCmd::ClipCircle {
+            centre: Point { x: 200.0, y: 200.0 },
+            radius: 50.0,
+        };
+        let white = [255, 255, 255, 255];
+        let list = [
+            round.clone(),
+            // A line from the centre far past the circle, a small square wholly inside, one
+            // wholly outside, a rectangle over the whole circle.
+            DrawCmd::Line {
+                from: Point { x: 200.0, y: 200.0 },
+                to: Point { x: 200.0, y: 600.0 },
+                width: 4.0,
+                color: white,
+            },
+            DrawCmd::Rect {
+                rect: rect(190.0, 190.0, 20.0, 20.0),
+                color: white,
+            },
+            DrawCmd::Rect {
+                rect: rect(300.0, 300.0, 20.0, 20.0),
+                color: white,
+            },
+            DrawCmd::Rect {
+                rect: rect(0.0, 0.0, 400.0, 400.0),
+                color: white,
+            },
+            DrawCmd::Picture {
+                picture: PictureRef::File("programs/a.png".into()),
+                rect: rect(200.0, 100.0, 200.0, 200.0),
+                part: None,
+                turn: 0.0,
+                pivot: Point { x: 0.0, y: 0.0 },
+                color: white,
+            },
+            DrawCmd::Text {
+                font: Font::File("programs/digits.ttf".into()),
+                text: "8".into(),
+                at: Point { x: 200.0, y: 190.0 },
+                size: 20.0,
+                align: TextAlign::Left,
+                color: white,
+            },
+            DrawCmd::EndClip,
+            // After the clip a shape is whole again.
+            DrawCmd::Rect {
+                rect: rect(300.0, 300.0, 20.0, 20.0),
+                color: white,
+            },
+        ];
+        let shapes = shapes_of(&list, &view(), &Style::PLAIN);
+        assert_eq!(shapes.fills.len(), 4);
+        // Nothing inside the clip reaches past the circle, and what is cut ends on it.
+        for fill in &shapes.fills[..3] {
+            for p in &fill.points {
+                assert!(distance(p, 200.0, 200.0) <= 50.0 + 1e-3, "{p:?}");
+            }
+        }
+        let line_end = shapes.fills[0]
+            .points
+            .iter()
+            .map(|p| p[1])
+            .fold(0.0, f32::max);
+        assert!((249.5..=250.0 + 1e-3).contains(&line_end), "{line_end}");
+        // The square inside is as it was: its four corners.
+        assert_eq!(shapes.fills[1].points.len(), 4);
+        // The rectangle over the whole circle is the clip's own polygon, within an eighth of a
+        // pixel of the circle all round.
+        let disc = &shapes.fills[2].points;
+        assert!(disc.len() >= 12, "{}", disc.len());
+        assert!((area(disc) - std::f32::consts::PI * 2500.0).abs() < 50.0 * 0.8);
+        assert_eq!(shapes.fills[3].points.len(), 4);
+        // The picture is cut too, and a cut corner shows the place of the picture there: the
+        // picture starts at the centre and is 200 wide, so the circle's right end is a quarter
+        // of the way across it and half way down.
+        let Laid::Picture(picture) = &shapes.laid[0] else {
+            panic!("{:?}", shapes.laid[0]);
+        };
+        let rightmost = picture
+            .corners
+            .iter()
+            .max_by(|a, b| a[0].total_cmp(&b[0]))
+            .unwrap();
+        assert!(distance(rightmost, 250.0, 200.0) < 1.0, "{rightmost:?}");
+        assert!((rightmost[2] - 0.25).abs() < 0.01 && (rightmost[3] - 0.5).abs() < 0.01);
+        for corner in &picture.corners {
+            assert!(distance(corner, 200.0, 200.0) <= 50.0 + 1e-3);
+        }
+        // Words in the mod's font carry the circle, and the game cuts their picture by it.
+        let Laid::Words(words) = &shapes.laid[1] else {
+            panic!("{:?}", shapes.laid[1]);
+        };
+        assert_eq!(words.clip.discs.len(), 1);
+        let whole = [
+            [0.0, 0.0, 0.0, 0.0],
+            [400.0, 0.0, 1.0, 0.0],
+            [400.0, 400.0, 1.0, 1.0],
+            [0.0, 400.0, 0.0, 1.0],
+        ];
+        for corner in words.clip.cut_picture(&whole) {
+            assert!(distance(&corner, 200.0, 200.0) <= 50.0 + 1e-3);
+            // The place in the picture goes with the pixel: here a 400th of it.
+            assert!((corner[2] - corner[0] / 400.0).abs() < 1e-4);
+        }
+    }
+
+    #[test]
+    fn a_round_clip_meets_the_clips_round_it_and_one_of_no_size_hides_everything() {
+        let over_all = DrawCmd::Rect {
+            rect: rect(0.0, 0.0, 400.0, 400.0),
+            color: [0, 0, 0, 255],
+        };
+        // A circle inside a rectangle that holds its left half only.
+        let list = [
+            DrawCmd::Clip(rect(0.0, 0.0, 200.0, 400.0)),
+            DrawCmd::ClipCircle {
+                centre: Point { x: 200.0, y: 200.0 },
+                radius: 50.0,
+            },
+            over_all.clone(),
+            DrawCmd::EndClip,
+            DrawCmd::EndClip,
+        ];
+        let shapes = shapes_of(&list, &view(), &Style::PLAIN);
+        assert_eq!(shapes.fills.len(), 1);
+        for p in &shapes.fills[0].points {
+            assert!(p[0] <= 200.0 && distance(p, 200.0, 200.0) <= 50.0 + 1e-3);
+        }
+        let half = std::f32::consts::PI * 2500.0 / 2.0;
+        assert!((area(&shapes.fills[0].points) - half).abs() < 30.0);
+        // The player's scale for the piece grows the circle with the rest.
+        let big = Style {
+            scale: 2.0,
+            dx: 0.0,
+            dy: 0.0,
+        };
+        let scaled = shapes_of(&list[1..4], &view(), &big);
+        let reach = scaled.fills[0]
+            .points
+            .iter()
+            .map(|p| distance(p, 400.0, 400.0))
+            .fold(0.0, f32::max);
+        assert!((99.5..=100.0 + 1e-3).contains(&reach), "{reach}");
+        // A circle of no size, and what is inside it.
+        let none = [
+            DrawCmd::ClipCircle {
+                centre: Point { x: 200.0, y: 200.0 },
+                radius: 0.0,
+            },
+            over_all,
+            DrawCmd::EndClip,
+        ];
+        assert!(shapes_of(&none, &view(), &Style::PLAIN).fills.is_empty());
+    }
+
+    #[test]
+    fn a_disc_has_the_sides_its_size_needs() {
+        let small = Disc::new([0.0, 0.0], 2.0).unwrap();
+        let large = Disc::new([0.0, 0.0], 400.0).unwrap();
+        let huge = Disc::new([0.0, 0.0], 1.0e6).unwrap();
+        assert!(small.normals.len() >= 12 && small.normals.len() < large.normals.len());
+        assert_eq!(huge.normals.len(), 256);
+        // Each side's middle is within the slack of the circle.
+        assert!(400.0 - large.apothem <= DISC_SLACK && large.apothem < 400.0);
+        assert!(Disc::new([0.0, 0.0], 0.0).is_none());
+        assert!(Disc::new([0.0, 0.0], f32::NAN).is_none());
     }
 
     #[test]
