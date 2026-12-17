@@ -27,7 +27,9 @@ use rc2k_core::programs::interface::calls::{
     Health, INIT_LIMITS, MEMORY_BYTES, Outcome, Verdict, limits_of,
 };
 use rc2k_core::programs::interface::hud_words::HudWords;
-use rc2k_core::programs::interface::registration::{Registered, decode_registrations};
+use rc2k_core::programs::interface::registration::{
+    Registered, decode_changed_registrations, decode_registrations,
+};
 use rc2k_core::programs::interface::reply::{Decoded, ReplyContext, decode_reply, resolve_texts};
 use rc2k_core::programs::key::{Digest, ModuleHash};
 use rc2k_core::programs::limits::{MAX_LOG_LINE_BYTES, MAX_LOG_LINES};
@@ -54,6 +56,9 @@ const WATCH_EVERY: Duration = Duration::from_secs(1);
 const MOST_NOTICES: usize = 8;
 /// The log lines of one mod's program the game keeps for the whole session (the rest are counted).
 const SESSION_LOG_LINES: u32 = MAX_LOG_LINES;
+
+/// How the reason begins when a program's list of handlers is refused, at its start or later.
+const NOT_TAKEN: &str = "it registered what the game does not take";
 
 /// Reads a program's module.
 pub(crate) type Loader = Box<dyn Fn() -> Result<Vec<u8>, String> + Send>;
@@ -612,7 +617,7 @@ impl InterfaceHost {
                 .map_err(|why| format!("the mod's data cannot be saved: {why}"))?;
         }
         let registered = decode_registrations(&output.bytes, Kind::Interface)
-            .map_err(|why| format!("it registered what the game does not take: it {why}"))?;
+            .map_err(|why| format!("{NOT_TAKEN}: it {why}"))?;
         check_pieces(&spec.pieces, &registered)?;
         let modes = decode_modes(&output.bytes, &spec.mod_id).map_err(|why| {
             format!("it registered an editor mode the game does not take: it {why}")
@@ -808,6 +813,13 @@ impl InterfaceHost {
             return EditorCall::Off;
         };
         write_log(&id, &mut live.log_lines, &lines);
+        // A program whose instance was thrown away starts again with the handlers of its start.
+        if abandoned.is_none() && !self.take_changed_handlers(n) {
+            return EditorCall::Off;
+        }
+        let State::Running(live) = &mut self.programs[n].state else {
+            return EditorCall::Off;
+        };
         let window = match live.editor_health.iter().position(|(h, _)| *h == handler) {
             Some(k) => &mut live.editor_health[k].1,
             None => {
@@ -838,6 +850,42 @@ impl InterfaceHost {
                     self.restart_after_abandoned(n, event.name(), &e);
                 }
                 EditorCall::Refused(why)
+            }
+        }
+    }
+
+    /// Puts in force the list of handlers the program `n` gave during the call that just returned
+    /// (`set_handlers`), if it gave one: the list is checked as the one of its start was, and the
+    /// program is called only for what it holds from then on. A list the game does not take stops
+    /// the program with the words a refused start has. Gives whether the program still runs.
+    fn take_changed_handlers(&mut self, n: usize) -> bool {
+        let State::Running(live) = &mut self.programs[n].state else {
+            return false;
+        };
+        let Some(bytes) = live.instance.host().take_handlers() else {
+            return true;
+        };
+        let checked = decode_changed_registrations(&bytes)
+            .map_err(|why| format!("{NOT_TAKEN}: it {why}"))
+            .and_then(|registered| {
+                check_pieces(&self.programs[n].spec.pieces, &registered)?;
+                Ok(registered)
+            });
+        match checked {
+            Ok(registered) => {
+                log(&format!(
+                    "{}: its program changed its handlers: {} registered now",
+                    self.programs[n].spec.mod_id,
+                    registered.registrations.len()
+                ));
+                if let State::Running(live) = &mut self.programs[n].state {
+                    live.registered = registered;
+                }
+                true
+            }
+            Err(why) => {
+                self.stop(n, &why);
+                false
             }
         }
     }
@@ -903,7 +951,11 @@ impl InterfaceHost {
             }
             Err(e) => {
                 abandoned = abandons_instance(&e).then(|| e.to_string());
-                (outcome_of(&e), None, live.instance.host().take_log())
+                (
+                    outcome_of(call.event, &e),
+                    None,
+                    live.instance.host().take_log(),
+                )
             }
         };
         let id = self.programs[n].spec.mod_id.clone();
@@ -914,6 +966,11 @@ impl InterfaceHost {
         let fine = matches!(outcome, Outcome::Fine) && reply.is_some();
         let verdict = live.health.record(call.event, outcome);
         self.settle_store(n, fine && matches!(verdict, Verdict::Keep));
+        // A program whose instance was thrown away starts again with the handlers of its start.
+        if abandoned.is_none() && matches!(verdict, Verdict::Keep) && !self.take_changed_handlers(n)
+        {
+            return CallResult::Off;
+        }
         match (verdict, reply) {
             (Verdict::Keep, Some(reply)) => CallResult::Reply(reply),
             (Verdict::Stop(why), _) => {
@@ -1013,8 +1070,11 @@ fn stamp_of(path: Option<&std::path::Path>) -> Option<(SystemTime, u64)> {
 
 /// How a failed call counts in the policy: running over the allowance or giving too much is a
 /// bad call (a frame is skipped), the rest is the program's fault for good.
-fn outcome_of(e: &ProgramError) -> Outcome {
-    if is_fatal(e) {
+fn outcome_of(event: Event, e: &ProgramError) -> Outcome {
+    // A piece's handler that gives up on a frame (it returned its failure) is a frame not drawn,
+    // as a frame over its allowance or drawn wrongly is: forgiven a few times, then the stop.
+    let gave_up_on_a_frame = event == Event::HudFrame && matches!(e, ProgramError::Failed { .. });
+    if is_fatal(e) && !gave_up_on_a_frame {
         Outcome::Fatal(e.to_string())
     } else {
         Outcome::Bad(e.to_string())

@@ -38,15 +38,24 @@ api = 1
 kind = "interface"
 ```
 
-`init` registers four handlers:
+`init` gives the game four handlers, one function for each event:
 
 ```rust
-InitOut::new()
-    .on(Event::MenuEntries, ENTRIES, Param::Place(Place::RallyModes))
-    .on(Event::MenuPick, PICK, Param::None)
-    .on(Event::PageBuild, BUILD, Param::None)
-    .on(Event::PageEvent, EVENT, Param::None)
+fn init(_game: InitIn) -> Result<Handlers, Failure> {
+    let mut handlers = Handlers::new();
+    // The rally modes menu asks `rally_modes_entries` for this mod's entry...
+    handlers.menu_entries(Place::RallyModes, rally_modes_entries);
+    // ...and the player's pick of it goes to `entry_picked`, which opens the gallery's page.
+    handlers.menu_pick(entry_picked);
+    // `build_page` gives a page's widgets each time the game shows it...
+    handlers.page_build(build_page);
+    // ...and `page_changed` is told when the player changes one.
+    handlers.page_event(page_changed);
+    Ok(handlers)
+}
 ```
+
+Each function is given its event's record and returns its answer; the crate does the rest.
 
 1. `menu.entries` adds the entry "Widgets" to the rally modes menu (the label is `text:entry`).
 2. `menu.pick` answers the player's pick with `Action::OpenPage(1)`.

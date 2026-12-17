@@ -14,8 +14,14 @@
 //! - an **interface program** ([`Kind::Interface`]) adds to what the player sees: menu entries,
 //!   pages, HUD pieces, modes of the stage editor. It is made with
 //!   [`interface_program!`](crate::interface_program).
-//! - a **course builder** ([`Kind::CourseBuilder`]) makes a course that is raced. It is made
-//!   with [`program!`](crate::program).
+//! - a **course builder** ([`Kind::CourseBuilder`]) builds the course a race is driven on, from
+//!   stages' files. It is made with [`course_builder!`](crate::course_builder).
+//!
+//! # Course builder
+//!
+//! A program that builds the course a race is driven on, from stages' files
+//! ([`Kind::CourseBuilder`]). A rally of a mod names it in its file, with the stages and
+//! arguments. It is one function, given a [`BuildIn`] and returning a [`Course`] ([`builder`](crate::builder)).
 //!
 //! # Event
 //!
@@ -24,20 +30,22 @@
 //!
 //! # Handler
 //!
-//! The part of a program that answers one event. For the game a handler is only a number, which
-//! the program chose: the game passes the number to the program's `call` function, and `call`
-//! runs the right code for it (a `match` on the number).
+//! A function of the program that the game calls for an event. The program gives it to
+//! [`Handlers`], with the method of the event (`handlers.menu_pick(entry_picked)`); the function
+//! is given the event's record and returns the event's answer. The program chooses no handler
+//! numbers: the crate numbers the handlers and finds the function for each call.
 //!
 //! # Registration
 //!
-//! One line of what a program tells the game when it starts: "for this event, call my handler
-//! number N" ([`Registration`]). The program's `init` function answers with all of them
-//! ([`InitOut`]).
+//! One line of what the game is told when it starts a program: "for this event, call handler
+//! number N" ([`Registration`]). A program does not write them: [`Handlers`] makes them, and
+//! the game is told them all ([`InitOut`]).
 //!
 //! # Parameter
 //!
 //! What a registration says besides the event and the handler, for the events that need it
-//! ([`Param`]): which menu, which HUD piece, or "every race".
+//! ([`Param`]): which menu, which HUD piece, or "every race". In a program it is the argument
+//! of the method of [`Handlers`]: a [`Place`], a piece's id, [`Races`].
 //!
 //! # Block
 //!
@@ -164,6 +172,10 @@
 //! The count of instructions a call may run. It is the same on every machine, unlike the time
 //! a call takes. The limits are in [`limits`](crate::limits).
 //!
+//! [`Handlers`]: crate::handlers::Handlers
+//! [`Races`]: crate::handlers::Races
+//! [`BuildIn`]: crate::builder::BuildIn
+//! [`Course`]: crate::builder::Course
 //! [`Kind`]: crate::kind::Kind
 //! [`Kind::Interface`]: crate::kind::Kind::Interface
 //! [`Kind::CourseBuilder`]: crate::kind::Kind::CourseBuilder

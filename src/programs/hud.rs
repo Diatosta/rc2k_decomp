@@ -462,7 +462,10 @@ pub(crate) fn draw(
                         param: Param::Piece(piece.def.id.clone()),
                         input: &input,
                         context: ReplyContext {
-                            draw: DrawContext { fonts: FONTS },
+                            draw: DrawContext {
+                                fonts: FONTS,
+                                inputs: piece.inputs,
+                            },
                         },
                         menu_state: None,
                     },

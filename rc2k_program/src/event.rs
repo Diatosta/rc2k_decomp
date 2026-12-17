@@ -1,10 +1,10 @@
 //! The events: the moments at which the game calls a program.
 //!
 //! A program never runs on its own. It tells the game, once, which events it wants to be called
-//! for (its registrations, see [`registration`](crate::registration)), and the game then calls
-//! it each time one of them happens: a menu is opened, the player picks an entry, a frame of the
-//! race is drawn, a race ends. [`Event`] is the list of these moments and says, for each one,
-//! when it happens, what the program is given and what it must answer.
+//! for (its [`Handlers`](crate::handlers::Handlers), see [`handlers`](crate::handlers)), and the
+//! game then calls it each time one of them happens: a menu is opened, the player picks an entry, a
+//! frame of the race is drawn, a race ends. [`Event`] is the list of these moments and says, for
+//! each one, when it happens, what the program is given and what it must answer.
 //!
 //! The words used here (handler, block, verb, place, page, token, ...) are explained once in the
 //! [glossary](crate::docs::glossary).
@@ -87,8 +87,8 @@ pub enum ActionRights {
 
 /// What a handler of an event must answer: which record its output block holds.
 ///
-/// [`Event::reply`] gives the reply of an event. Each kind of reply has a type in this crate
-/// that writes the block, named at each variant.
+/// [`Event::reply`] gives the reply of an event. Each kind of reply has a type in this crate,
+/// named at each variant: the handler returns that type, and the crate writes the block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Reply {
@@ -98,10 +98,9 @@ pub enum Reply {
     /// One verb: an [`Action`](crate::action::Action), written with
     /// [`Action::block`](crate::action::Action::block).
     Action {
-        /// Whether the answer must hold a verb. `true`: an answer with no verb in it (no bytes
-        /// at all, say) is refused; a handler with nothing to do answers
-        /// [`Action::Nothing`](crate::action::Action::Nothing). `false`: an answer with no verb
-        /// in it (`Ok(Vec::new())`) is taken as `Action::Nothing`.
+        /// Whether the answer must hold a verb. `true`: an answer with no verb in it is refused; a
+        /// handler with nothing to do returns [`Action::Nothing`](crate::action::Action::Nothing).
+        /// `false`: an answer with no verb in it is taken as `Action::Nothing`.
         required: bool,
     },
     /// A page: a [`Page`](crate::page::Page), written with
@@ -116,16 +115,17 @@ pub enum Reply {
     /// A whole course: the records of [`tags::course_builder`](crate::tags::course_builder) and
     /// [`built`](crate::built).
     Course,
-    /// Nothing: the handler returns `Ok(Vec::new())`. An answer that holds a record is refused.
+    /// Nothing: the handler returns `Ok(())`. The game refuses an answer that holds a record.
     Nothing,
 }
 
 /// The kinds of parameter a registration can carry, without their values.
 ///
-/// A registration names an event, a handler and a parameter ([`Param`]). Which kind of parameter
-/// an event wants is [`Event::param`], and [`Event::takes`] says whether a kind fits an event.
-/// The game refuses, when it starts the program, a registration whose parameter does not fit its
-/// event.
+/// A registration names an event, a handler and a parameter ([`Param`]). A program does not
+/// write registrations: [`Handlers`](crate::handlers::Handlers) makes them. Which kind of
+/// parameter an event wants is [`Event::param`], and [`Event::takes`] says whether a kind fits an
+/// event. The game refuses, when it starts the program, a registration whose parameter does not
+/// fit its event.
 ///
 /// [`Param`]: crate::registration::Param
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -150,66 +150,57 @@ pub enum ParamKind {
 /// # How a program gets an event
 ///
 /// When the game starts an interface program it calls the program's `init` function once. `init`
-/// answers with the program's registrations: for each event it wants, a number of its own choice
-/// (the **handler**) and, for some events, a parameter. From then on, each time the event
-/// happens, the game calls the program's `call` function with that number and with the event's
-/// input, and `call` returns the event's answer.
+/// makes a [`Handlers`] and gives it, for each event the program wants, one function of the
+/// program's own (the **handler**) and, for some events, a parameter: a place, a HUD piece, which
+/// races. It returns the [`Handlers`]. From then on, each time the event happens, the game calls
+/// the function with the event's record and takes the function's answer.
 ///
 /// The input and the answer are both a **block**: a run of bytes. A program does not read or
-/// write the bytes itself. Each event's input has a type in this crate with a `parse` function,
-/// and each answer has a type with a `block` function.
+/// write the bytes itself, and it does not number its handlers: the crate numbers them, finds the
+/// function for each call, reads the input into the event's record and writes the answer. A
+/// handler is a plain function from the event's record to the event's answer.
 ///
-/// A whole program that registers one event and answers it:
+/// A whole program that gives one function for one event:
 ///
 /// ```
 /// # #[cfg(feature = "guest")] {
-/// use rc2k_program::event::Event;
-/// use rc2k_program::guest::Failure;
-/// use rc2k_program::registration::{InitIn, InitOut, Param};
+/// use rc2k_program::guest::{self, Failure, Level};
+/// use rc2k_program::handlers::{Handlers, Races};
+/// use rc2k_program::registration::InitIn;
 /// use rc2k_program::results::StartedIn;
 ///
-/// /// This program's number for its one handler. The game passes it back in each call.
-/// const RACE_STARTED: u32 = 1;
-///
 /// /// Called once, when the game starts the program.
-/// fn init(_game: InitIn) -> Result<InitOut, Failure> {
-///     // "Call handler 1 each time a race starts, whoever started it."
-///     Ok(InitOut::new().on(Event::RaceStarted, RACE_STARTED, Param::AllRaces))
+/// fn init(_game: InitIn) -> Result<Handlers, Failure> {
+///     let mut handlers = Handlers::new();
+///     // "Call `race_started` each time a race starts, whoever started it."
+///     handlers.race_started(Races::All, race_started);
+///     Ok(handlers)
 /// }
 ///
-/// /// Called for each event the program registered.
-/// fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {
-///     match handler {
-///         RACE_STARTED => race_started(input),
-///         other => Err(Failure(format!("handler {other} was not registered"))),
-///     }
-/// }
-///
-/// /// The handler of `Event::RaceStarted`.
-/// fn race_started(input: &[u8]) -> Result<Vec<u8>, Failure> {
-///     // The input of this event is a `StartedIn`.
-///     let started = StartedIn::parse(input).ok_or("the input is not a race.started input")?;
-///     rc2k_program::guest::log(
-///         rc2k_program::guest::Level::Info,
+/// /// The handler of `Event::RaceStarted`: it is given what the game says of the race.
+/// fn race_started(started: StartedIn) -> Result<(), Failure> {
+///     guest::log(
+///         Level::Info,
 ///         &format!("a race started, token {}", started.token),
 ///     );
 ///     // This event takes no answer.
-///     Ok(Vec::new())
+///     Ok(())
 /// }
 ///
-/// rc2k_program::interface_program!(init, call);
+/// // Connects `init` to the game.
+/// rc2k_program::interface_program!(init);
 /// # }
 /// ```
 ///
 /// # What each event's documentation says
 ///
 /// - **When**: what the player does that makes the game raise the event.
-/// - **Who gets it**: the registration a program needs.
+/// - **Who gets it**: the method of [`Handlers`] that gives the event a function.
 /// - **What the handler receives**: the type of the input and what the game puts in it.
 /// - **What it must return**: the type of the answer and what the game checks in it.
 /// - **What it may do**: the verbs allowed in the answer ([`ActionRights`]).
 /// - **Limits and failures**: how long the handler may run, and what a mistake costs.
-/// - **Example**: the registration and the handler, in one program.
+/// - **Example**: the call that gives the function, and the function, in one program.
 ///
 /// # What every handler may do
 ///
@@ -239,6 +230,14 @@ pub enum ParamKind {
 ///
 /// A HUD frame is forgiven twice; see [`Event::HudFrame`].
 ///
+/// A program is stopped in the same way when the game needs a handler the program does not
+/// have (it never gave one, or took it away): the player picks one of its menu entries and it
+/// has none for [`Event::MenuPick`]; one of its pages is shown and it has none for
+/// [`Event::PageBuild`], or a widget of the page is used and it has none for
+/// [`Event::PageEvent`]; it opened a car choice and has none for [`Event::CarPicked`]. The
+/// other handlers are the program's choice: without one, the game does what it does for a mod
+/// with no program.
+///
 /// # The codes
 ///
 /// Each event has a number ([`Event::code`]) and a name ([`Event::name`]). The number of an
@@ -246,6 +245,8 @@ pub enum ParamKind {
 /// to another: this is why the numbers have gaps.
 ///
 /// The list grows with the game. A `match` over it in a program needs a `_ =>` arm.
+///
+/// [`Handlers`]: crate::handlers::Handlers
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[repr(u32)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
@@ -265,15 +266,15 @@ pub enum Event {
     ///
     /// # Who gets it
     ///
-    /// The program that registered the event with [`Param::Place`] of the place. One
-    /// registration for each place; a program that wants both places registers the event twice,
-    /// with two handlers. A program that registered none adds nothing to the place.
+    /// The program that gave [`Handlers::menu_entries`] a function for the place. One function for
+    /// each place; a program that wants both places calls the method twice, with two functions. A
+    /// program that gave none adds nothing to the place.
     ///
     /// # What the handler receives
     ///
-    /// An [`EntriesIn`], read with [`EntriesIn::parse`]:
+    /// An [`EntriesIn`]:
     ///
-    /// - `place`: the place being filled, the one the handler was registered for.
+    /// - `place`: the place being filled, the one the function was given for.
     /// - `base`: the game's own rows of the place, each with its key and its label in the
     ///   player's language. For [`Place::RallyModes`] the keys are `rally.simple`,
     ///   `rally.simulation`, `rally.simulation_next`, `rally.arcade` and `rally.time_trial`, in
@@ -284,7 +285,7 @@ pub enum Event {
     ///
     /// # What it must return
     ///
-    /// An [`EntriesOut`], written with [`EntriesOut::block`]. Its `add` holds at most
+    /// An [`EntriesOut`]. Its `add` holds at most
     /// [`MAX_ENTRIES_PER_CALL`] entries. For each [`Entry`]:
     ///
     /// - `key`: the program's own name for the entry, 1 to [`MAX_KEY_BYTES`] bytes of
@@ -298,12 +299,15 @@ pub enum Event {
     /// - `enabled`: `false` lists the entry, but the player cannot pick it.
     /// - `visibility`: [`Visibility::Hidden`] leaves the entry out. [`Visibility::Locked`] lists
     ///   it with a reason of at most [`MAX_REASON_CHARS`] characters beside its label, and the
-    ///   player cannot pick it. The reason is shown as written: `text:<key>` is not looked up
-    ///   for it.
+    ///   player cannot pick it. The reason may be `text:<key>`, as the label may.
+    /// - `object`: the object that turns for the entry on the menu's ring
+    ///   ([`MenuObject`](crate::menu::MenuObject)): one of the game's menu objects, a car or a
+    ///   picture of the mod's. `None` is the object the game gives every program's entry. Only
+    ///   for the rally modes menu; [`MenuObject`](crate::menu::MenuObject) says what is refused.
     ///
     /// The rally modes menu has room for three added entries from all the mods together.
     ///
-    /// To add nothing, return an [`EntriesOut`] with no entry, or `Ok(Vec::new())`.
+    /// To add nothing, return an [`EntriesOut`] with no entry (`EntriesOut::new()`).
     ///
     /// # What it may do
     ///
@@ -326,56 +330,40 @@ pub enum Event {
     ///
     /// ```
     /// # #[cfg(feature = "guest")] {
-    /// use rc2k_program::event::Event;
     /// use rc2k_program::guest::Failure;
+    /// use rc2k_program::handlers::Handlers;
     /// use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, Order, Place};
-    /// use rc2k_program::registration::{InitIn, InitOut, Param};
+    /// use rc2k_program::registration::InitIn;
     ///
-    /// /// This program's number for the handler that lists its entry.
-    /// const RALLY_MODES_ENTRIES: u32 = 1;
-    ///
-    /// fn init(_game: InitIn) -> Result<InitOut, Failure> {
-    ///     // "Call handler 1 each time the rally modes menu opens."
-    ///     Ok(InitOut::new().on(
-    ///         Event::MenuEntries,
-    ///         RALLY_MODES_ENTRIES,
-    ///         Param::Place(Place::RallyModes),
-    ///     ))
-    /// }
-    ///
-    /// fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {
-    ///     match handler {
-    ///         RALLY_MODES_ENTRIES => rally_modes_entries(input),
-    ///         other => Err(Failure(format!("handler {other} was not registered"))),
-    ///     }
+    /// fn init(_game: InitIn) -> Result<Handlers, Failure> {
+    ///     let mut handlers = Handlers::new();
+    ///     // "Call `rally_modes_entries` each time the rally modes menu opens."
+    ///     handlers.menu_entries(Place::RallyModes, rally_modes_entries);
+    ///     Ok(handlers)
     /// }
     ///
     /// /// The handler of `Event::MenuEntries` for `Place::RallyModes`.
-    /// fn rally_modes_entries(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    ///     let _menu = EntriesIn::parse(input).ok_or("the input is not a menu.entries input")?;
-    ///
+    /// fn rally_modes_entries(_menu: EntriesIn) -> Result<EntriesOut, Failure> {
     ///     // The entry "Career", listed after the game's time trial.
     ///     let mut career = Entry::new("career", "Career");
     ///     career.order = Order::After("rally.time_trial".into());
     ///
     ///     let mut answer = EntriesOut::new();
     ///     answer.add.push(career);
-    ///     Ok(answer.block()?)
+    ///     Ok(answer)
     /// }
     ///
-    /// rc2k_program::interface_program!(init, call);
+    /// rc2k_program::interface_program!(init);
     /// # }
     /// ```
     ///
+    /// [`Handlers::menu_entries`]: crate::handlers::Handlers::menu_entries
     /// [`Place`]: crate::menu::Place
     /// [`Place::RallyModes`]: crate::menu::Place::RallyModes
     /// [`Place::ModsPages`]: crate::menu::Place::ModsPages
-    /// [`Param::Place`]: crate::registration::Param::Place
     /// [`EntriesIn`]: crate::menu::EntriesIn
-    /// [`EntriesIn::parse`]: crate::menu::EntriesIn::parse
     /// [`DriveDocument`]: crate::menu::DriveDocument
     /// [`EntriesOut`]: crate::menu::EntriesOut
-    /// [`EntriesOut::block`]: crate::menu::EntriesOut::block
     /// [`Entry`]: crate::menu::Entry
     /// [`Order::Last`]: crate::menu::Order::Last
     /// [`Visibility::Hidden`]: crate::menu::Visibility::Hidden
@@ -399,13 +387,14 @@ pub enum Event {
     ///
     /// # Who gets it
     ///
-    /// The program that added the entry, when it registered the event with [`Param::None`]. One
-    /// registration answers the picks of every place. With no registration the pick does
-    /// nothing.
+    /// The program that added the entry, when it gave [`Handlers::menu_pick`] a function. One
+    /// function answers the picks of every place. A program that adds an entry needs it: when the
+    /// player picks an entry of a program with none, the program is stopped
+    /// ([When a handler fails](Event#when-a-handler-fails)).
     ///
     /// # What the handler receives
     ///
-    /// A [`PickIn`], read with [`PickIn::parse`]:
+    /// A [`PickIn`]:
     ///
     /// - `pick.place`: the menu the entry is in.
     /// - `pick.key`: the entry's key, as the program wrote it in its [`Entry`].
@@ -416,8 +405,8 @@ pub enum Event {
     ///
     /// # What it must return
     ///
-    /// One [`Action`], written with [`Action::block`]. The verb is required: an answer with no
-    /// verb (`Ok(Vec::new())`) is refused. To do nothing, answer [`Action::Nothing`].
+    /// One [`Action`]. The verb is required: to do nothing, return `Ok(Action::Nothing)`
+    /// ([`Action::Nothing`]).
     ///
     /// After the verb is done the game asks [`Event::MenuEntries`] again on the Mods page, so
     /// the list shows what the pick changed.
@@ -430,7 +419,8 @@ pub enum Event {
     ///
     /// - [`Action::OpenModSettings`] only for a pick on the Mods page, by a mod that has
     ///   settings.
-    /// - [`Action::OpenEditor`] only with a mode this program registered.
+    /// - [`Action::OpenEditor`] only with a mode this program added
+    ///   ([`Handlers::editor_mode`]).
     ///
     /// # Limits and failures
     ///
@@ -439,8 +429,8 @@ pub enum Event {
     /// [`MAX_INTERFACE_OUTPUT_BYTES`] bytes.
     ///
     /// The program is stopped ([When a handler fails](Event#when-a-handler-fails)) when the
-    /// handler fails, when the answer has no verb, and when the verb is one the event does not
-    /// allow or breaks one of the two rules above.
+    /// handler fails, and when the verb is one the event does not allow or breaks one of the two
+    /// rules above.
     ///
     /// A [`Action::StartRace`] that is well formed but that the game cannot start (a rally that
     /// is not there, say) does not stop the program: the game raises [`Event::RaceRefused`].
@@ -452,51 +442,40 @@ pub enum Event {
     /// ```
     /// # #[cfg(feature = "guest")] {
     /// use rc2k_program::action::Action;
-    /// use rc2k_program::event::Event;
     /// use rc2k_program::guest::Failure;
+    /// use rc2k_program::handlers::Handlers;
     /// use rc2k_program::menu::PickIn;
-    /// use rc2k_program::registration::{InitIn, InitOut, Param};
+    /// use rc2k_program::registration::InitIn;
     ///
-    /// /// This program's number for the handler that answers a pick.
-    /// const ENTRY_PICKED: u32 = 2;
     /// /// This program's number for its first page.
     /// const CAREER_PAGE: u32 = 1;
     ///
-    /// fn init(_game: InitIn) -> Result<InitOut, Failure> {
-    ///     // "Call handler 2 when the player picks one of my entries."
-    ///     Ok(InitOut::new().on(Event::MenuPick, ENTRY_PICKED, Param::None))
-    /// }
-    ///
-    /// fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {
-    ///     match handler {
-    ///         ENTRY_PICKED => entry_picked(input),
-    ///         other => Err(Failure(format!("handler {other} was not registered"))),
-    ///     }
+    /// fn init(_game: InitIn) -> Result<Handlers, Failure> {
+    ///     let mut handlers = Handlers::new();
+    ///     // "Call `entry_picked` when the player picks one of my entries."
+    ///     handlers.menu_pick(entry_picked);
+    ///     Ok(handlers)
     /// }
     ///
     /// /// The handler of `Event::MenuPick`.
-    /// fn entry_picked(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    ///     let picked = PickIn::parse(input).ok_or("the input is not a menu.pick input")?;
-    ///
+    /// fn entry_picked(picked: PickIn) -> Result<Action, Failure> {
     ///     // `pick.key` is the key the program gave the entry in its `Entry`.
-    ///     let answer = if picked.pick.key == "career" {
-    ///         Action::OpenPage(CAREER_PAGE)
+    ///     if picked.pick.key == "career" {
+    ///         Ok(Action::OpenPage(CAREER_PAGE))
     ///     } else {
-    ///         Action::Nothing
-    ///     };
-    ///     Ok(answer.block()?)
+    ///         Ok(Action::Nothing)
+    ///     }
     /// }
     ///
-    /// rc2k_program::interface_program!(init, call);
+    /// rc2k_program::interface_program!(init);
     /// # }
     /// ```
     ///
-    /// [`Param::None`]: crate::registration::Param::None
+    /// [`Handlers::menu_pick`]: crate::handlers::Handlers::menu_pick
+    /// [`Handlers::editor_mode`]: crate::handlers::Handlers::editor_mode
     /// [`PickIn`]: crate::menu::PickIn
-    /// [`PickIn::parse`]: crate::menu::PickIn::parse
     /// [`Entry`]: crate::menu::Entry
     /// [`Action`]: crate::action::Action
-    /// [`Action::block`]: crate::action::Action::block
     /// [`Action::Nothing`]: crate::action::Action::Nothing
     /// [`Action::OpenPage`]: crate::action::Action::OpenPage
     /// [`Action::StartRace`]: crate::action::Action::StartRace
@@ -526,22 +505,21 @@ pub enum Event {
     ///
     /// # Who gets it
     ///
-    /// The program whose page it is, when it registered the event with [`Param::None`]. One
-    /// registration builds all the program's pages. A program that opens a page and registered
-    /// no handler for this event is stopped.
+    /// The program whose page it is, when it gave [`Handlers::page_build`] a function. One
+    /// function builds all the program's pages. A program that opens a page and gave no function for
+    /// this event is stopped.
     ///
     /// # What the handler receives
     ///
-    /// A [`PageBuildIn`], read with [`PageBuildIn::parse`]:
+    /// A [`PageBuildIn`]:
     ///
     /// - `page`: the number the program gave [`Action::OpenPage`]. The game gives the numbers
     ///   no meaning.
     ///
     /// # What it must return
     ///
-    /// A [`Page`], written with [`Page::block`]: a title and at most [`MAX_PAGE_WIDGETS`]
-    /// widgets, from the top of the screen down. A page is required: `Ok(Vec::new())` is
-    /// refused.
+    /// A [`Page`]: a title and at most [`MAX_PAGE_WIDGETS`] widgets, from the top of the screen
+    /// down. A page is required.
     ///
     /// - Each widget the player can work has a `token`, a number of the program's own choice
     ///   that [`Event::PageEvent`] is told. No two widgets of a page have the same token.
@@ -573,33 +551,25 @@ pub enum Event {
     ///
     /// ```
     /// # #[cfg(feature = "guest")] {
-    /// use rc2k_program::event::Event;
     /// use rc2k_program::guest::Failure;
+    /// use rc2k_program::handlers::Handlers;
     /// use rc2k_program::page::{Page, PageBuildIn, Widget};
-    /// use rc2k_program::registration::{InitIn, InitOut, Param};
+    /// use rc2k_program::registration::InitIn;
     ///
-    /// /// This program's number for the handler that builds its pages.
-    /// const BUILD_PAGE: u32 = 3;
     /// /// This program's number for its first page.
     /// const CAREER_PAGE: u32 = 1;
     /// /// This program's number for the button "Next race" on that page.
     /// const NEXT_RACE_BUTTON: u32 = 10;
     ///
-    /// fn init(_game: InitIn) -> Result<InitOut, Failure> {
-    ///     // "Call handler 3 each time one of my pages is shown."
-    ///     Ok(InitOut::new().on(Event::PageBuild, BUILD_PAGE, Param::None))
-    /// }
-    ///
-    /// fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {
-    ///     match handler {
-    ///         BUILD_PAGE => build_page(input),
-    ///         other => Err(Failure(format!("handler {other} was not registered"))),
-    ///     }
+    /// fn init(_game: InitIn) -> Result<Handlers, Failure> {
+    ///     let mut handlers = Handlers::new();
+    ///     // "Call `build_page` each time one of my pages is shown."
+    ///     handlers.page_build(build_page);
+    ///     Ok(handlers)
     /// }
     ///
     /// /// The handler of `Event::PageBuild`.
-    /// fn build_page(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    ///     let asked = PageBuildIn::parse(input).ok_or("the input is not a page.build input")?;
+    /// fn build_page(asked: PageBuildIn) -> Result<Page, Failure> {
     ///     if asked.page != CAREER_PAGE {
     ///         return Err(Failure(format!("this program has no page {}", asked.page)));
     ///     }
@@ -611,21 +581,18 @@ pub enum Event {
     ///             label: "Next race".into(),
     ///         },
     ///     ];
-    ///     let page = Page::new("Career", widgets);
-    ///     Ok(page.block()?)
+    ///     Ok(Page::new("Career", widgets))
     /// }
     ///
-    /// rc2k_program::interface_program!(init, call);
+    /// rc2k_program::interface_program!(init);
     /// # }
     /// ```
     ///
     /// [`Widget`]: crate::page::Widget
     /// [`Action::OpenPage`]: crate::action::Action::OpenPage
-    /// [`Param::None`]: crate::registration::Param::None
+    /// [`Handlers::page_build`]: crate::handlers::Handlers::page_build
     /// [`PageBuildIn`]: crate::page::PageBuildIn
-    /// [`PageBuildIn::parse`]: crate::page::PageBuildIn::parse
     /// [`Page`]: crate::page::Page
-    /// [`Page::block`]: crate::page::Page::block
     /// [`MAX_PAGE_WIDGETS`]: crate::limits::MAX_PAGE_WIDGETS
     /// [`MAX_PAGE_TEXT_BYTES`]: crate::limits::MAX_PAGE_TEXT_BYTES
     /// [`MAX_LIST_ITEMS`]: crate::limits::MAX_LIST_ITEMS
@@ -646,13 +613,13 @@ pub enum Event {
     ///
     /// # Who gets it
     ///
-    /// The program whose page it is, when it registered the event with [`Param::None`]. One
-    /// registration answers the widgets of all the program's pages. A program that opens a page
-    /// and registered no handler for this event is stopped when the player works a widget.
+    /// The program whose page it is, when it gave [`Handlers::page_event`] a function. One function
+    /// answers the widgets of all the program's pages. A program that opens a page and gave no
+    /// function for this event is stopped when the player works a widget.
     ///
     /// # What the handler receives
     ///
-    /// A [`PageEventIn`], read with [`PageEventIn::parse`]:
+    /// A [`PageEventIn`]:
     ///
     /// - `page`: the number of the page shown.
     /// - `token`: the token of the widget, of the list's item or of the table's row, as the
@@ -674,9 +641,8 @@ pub enum Event {
     ///
     /// # What it must return
     ///
-    /// One [`Action`], written with [`Action::block`]. The verb is required: an answer with no
-    /// verb (`Ok(Vec::new())`) is refused. To stay on the page, answer [`Action::Nothing`]; the
-    /// game then asks [`Event::PageBuild`] for the page again.
+    /// One [`Action`]. The verb is required. To stay on the page, return `Ok(Action::Nothing)`
+    /// ([`Action::Nothing`]); the game then asks [`Event::PageBuild`] for the page again.
     ///
     /// # What it may do
     ///
@@ -697,9 +663,9 @@ pub enum Event {
     /// [`MAX_INTERFACE_OUTPUT_BYTES`] bytes.
     ///
     /// The program is stopped ([When a handler fails](Event#when-a-handler-fails)) when the
-    /// handler fails, when the answer has no verb, and when the verb asks for what the game
-    /// does not have (an option, a setting or an editor mode that is not there). The player is
-    /// then back where the pages were opened from.
+    /// handler fails, and when the verb asks for what the game does not have (an option, a
+    /// setting or an editor mode that is not there). The player is then back where the pages were
+    /// opened from.
     ///
     /// # Example
     ///
@@ -708,48 +674,37 @@ pub enum Event {
     /// ```
     /// # #[cfg(feature = "guest")] {
     /// use rc2k_program::action::Action;
-    /// use rc2k_program::event::Event;
     /// use rc2k_program::guest::Failure;
+    /// use rc2k_program::handlers::Handlers;
     /// use rc2k_program::page::PageEventIn;
-    /// use rc2k_program::registration::{InitIn, InitOut, Param};
+    /// use rc2k_program::registration::InitIn;
     ///
-    /// /// This program's number for the handler that answers its pages' widgets.
-    /// const WIDGET_WORKED: u32 = 4;
     /// /// This program's number for the button "Back" on its page.
     /// const BACK_BUTTON: u32 = 11;
     ///
-    /// fn init(_game: InitIn) -> Result<InitOut, Failure> {
-    ///     // "Call handler 4 when the player works a widget of one of my pages."
-    ///     Ok(InitOut::new().on(Event::PageEvent, WIDGET_WORKED, Param::None))
-    /// }
-    ///
-    /// fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {
-    ///     match handler {
-    ///         WIDGET_WORKED => widget_worked(input),
-    ///         other => Err(Failure(format!("handler {other} was not registered"))),
-    ///     }
+    /// fn init(_game: InitIn) -> Result<Handlers, Failure> {
+    ///     let mut handlers = Handlers::new();
+    ///     // "Call `widget_worked` when the player works a widget of one of my pages."
+    ///     handlers.page_event(widget_worked);
+    ///     Ok(handlers)
     /// }
     ///
     /// /// The handler of `Event::PageEvent`.
-    /// fn widget_worked(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    ///     let worked = PageEventIn::parse(input).ok_or("the input is not a page.event input")?;
-    ///
+    /// fn widget_worked(worked: PageEventIn) -> Result<Action, Failure> {
     ///     // `token` is the token the program gave the widget in its `Page`.
-    ///     let answer = if worked.token == BACK_BUTTON {
-    ///         Action::ClosePage
+    ///     if worked.token == BACK_BUTTON {
+    ///         Ok(Action::ClosePage)
     ///     } else {
-    ///         Action::Nothing
-    ///     };
-    ///     Ok(answer.block()?)
+    ///         Ok(Action::Nothing)
+    ///     }
     /// }
     ///
-    /// rc2k_program::interface_program!(init, call);
+    /// rc2k_program::interface_program!(init);
     /// # }
     /// ```
     ///
-    /// [`Param::None`]: crate::registration::Param::None
+    /// [`Handlers::page_event`]: crate::handlers::Handlers::page_event
     /// [`PageEventIn`]: crate::page::PageEventIn
-    /// [`PageEventIn::parse`]: crate::page::PageEventIn::parse
     /// [`Page`]: crate::page::Page
     /// [`PageValue`]: crate::page::PageValue
     /// [`PageValue::None`]: crate::page::PageValue::None
@@ -768,7 +723,6 @@ pub enum Event {
     /// [`Widget::Entry`]: crate::page::Widget::Entry
     /// [`Widget::Ask`]: crate::page::Widget::Ask
     /// [`Action`]: crate::action::Action
-    /// [`Action::block`]: crate::action::Action::block
     /// [`Action::Nothing`]: crate::action::Action::Nothing
     /// [`Action::OpenPage`]: crate::action::Action::OpenPage
     /// [`Action::ClosePage`]: crate::action::Action::ClosePage
@@ -796,7 +750,9 @@ pub enum Event {
     ///
     /// - no [`DrawCmd::Meta`], or [`Valid::Every`]: asked again for the next frame;
     /// - [`Valid::Frames`]: asked again after that many frames;
-    /// - [`Valid::UntilChange`]: asked again when one of the named parts of the input changes;
+    /// - [`Valid::UntilChange`]: asked again when one of the named parts of the input changes.
+    ///   Only parts the piece asked for in the manifest (`hud_inputs`) may be named: a list
+    ///   that waits for another is refused, since that part never changes for the piece;
     /// - [`Valid::Static`]: not asked again until the view changes (its size, the player's HUD
     ///   options).
     ///
@@ -805,15 +761,15 @@ pub enum Event {
     ///
     /// # Who gets it
     ///
-    /// The program that registered the event with [`Param::Piece`] of the piece's `id`. One
-    /// registration for each piece. The registrations and the manifest must agree: a program
-    /// that registers a piece its manifest does not list, or leaves a piece of the manifest
-    /// without a handler, is stopped when it starts. A piece's id is 1 to [`MAX_NAME_BYTES`]
-    /// letters, digits, `_` and `-`.
+    /// The program that gave [`Handlers::hud_frame`] a function for the piece's `id`. One function
+    /// for each piece. The program and the manifest must agree: a program that gives a function for a
+    /// piece its manifest does not list, or leaves a piece of the manifest without a function, is
+    /// stopped when it starts. A piece's id is 1 to 32 lower-case letters, digits and `_ . : / -`,
+    /// in the manifest and in the program alike.
     ///
     /// # What the handler receives
     ///
-    /// A [`HudFrameIn`], read with [`HudFrameIn::parse`]:
+    /// A [`HudFrameIn`]:
     ///
     /// - `view`: the rectangle the piece is drawn in. Its `height` is always 600 units and its
     ///   `width` follows the shape of the view: 800 units at 4:3, about 1067 at 16:9. Every
@@ -832,9 +788,8 @@ pub enum Event {
     ///
     /// # What it must return
     ///
-    /// A list of drawing commands ([`DrawCmd`]), written into a block with [`write_draw_list`].
-    /// The game draws the commands in order, the texts last, over the game's own HUD. An empty
-    /// list (or `Ok(Vec::new())`) draws nothing.
+    /// A list of drawing commands: a `Vec<`[`DrawCmd`]`>`. The game draws the commands in order, the
+    /// texts last, over the game's own HUD. An empty list draws nothing.
     ///
     /// The list is at most [`MAX_DRAW_COMMANDS`] commands and [`MAX_HUD_OUTPUT_BYTES`] bytes,
     /// and costs at most [`MAX_VERTICES_PER_VIEW`] vertices (a rectangle or a line is 4, a
@@ -851,13 +806,13 @@ pub enum Event {
     /// milliseconds: far less than the other events, because it runs while the race is drawn.
     /// Measure texts ([`guest::text_widths`]) and do other slow work once, and keep the result.
     ///
-    /// A call that runs too long, or whose list the game refuses, costs the frame: the piece is
-    /// not drawn in it. The third such frame among the program's last 120 HUD calls stops the
+    /// A call that runs too long, a handler that returns `Err`, or a list the game refuses
+    /// costs the frame: the piece is not drawn in it. The third such frame among the program's last 120 HUD calls stops the
     /// program ([When a handler fails](Event#when-a-handler-fails)). A call that ran too long
     /// also loses the program its memory: the game starts it again for the next call, and tells
     /// the player once.
     ///
-    /// A handler that returns `Err` or panics stops the program at once.
+    /// A handler that panics stops the program at once.
     ///
     /// # Example
     ///
@@ -876,36 +831,25 @@ pub enum Event {
     /// per_player = true
     /// ```
     ///
-    /// The program registers a handler for the piece and draws the speed at the top left:
+    /// The program gives a function for the piece and draws the speed at the top left:
     ///
     /// ```
     /// # #[cfg(feature = "guest")] {
-    /// use rc2k_program::block::BlockWriter;
-    /// use rc2k_program::draw::{DrawCmd, Point, TextAlign, Valid, write_draw_list};
-    /// use rc2k_program::event::Event;
+    /// use rc2k_program::draw::{DrawCmd, Point, TextAlign, Valid};
     /// use rc2k_program::guest::Failure;
+    /// use rc2k_program::handlers::Handlers;
     /// use rc2k_program::hud::{HudFrameIn, INPUT_SPEED};
-    /// use rc2k_program::registration::{InitIn, InitOut, Param};
+    /// use rc2k_program::registration::InitIn;
     ///
-    /// /// This program's number for the handler that draws the piece.
-    /// const DRAW_SPEED: u32 = 1;
-    ///
-    /// fn init(_game: InitIn) -> Result<InitOut, Failure> {
-    ///     // "Call handler 1 to draw the piece `speed` of my manifest."
-    ///     Ok(InitOut::new().on(Event::HudFrame, DRAW_SPEED, Param::Piece("speed".into())))
-    /// }
-    ///
-    /// fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {
-    ///     match handler {
-    ///         DRAW_SPEED => draw_speed(input),
-    ///         other => Err(Failure(format!("handler {other} was not registered"))),
-    ///     }
+    /// fn init(_game: InitIn) -> Result<Handlers, Failure> {
+    ///     let mut handlers = Handlers::new();
+    ///     // "Call `draw_speed` to draw the piece `speed` of my manifest."
+    ///     handlers.hud_frame("speed", draw_speed);
+    ///     Ok(handlers)
     /// }
     ///
     /// /// The handler of `Event::HudFrame` for the piece `speed`.
-    /// fn draw_speed(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    ///     let frame = HudFrameIn::parse(input).ok_or("the input is not a hud.frame input")?;
-    ///
+    /// fn draw_speed(frame: HudFrameIn) -> Result<Vec<DrawCmd>, Failure> {
     ///     // The drawing stays good until a speed changes: the game does not call again before.
     ///     let mut commands = vec![DrawCmd::Meta {
     ///         valid: Valid::UntilChange(INPUT_SPEED),
@@ -928,13 +872,10 @@ pub enum Event {
     ///             });
     ///         }
     ///     }
-    ///
-    ///     let mut block = BlockWriter::new();
-    ///     write_draw_list(&commands, &mut block)?;
-    ///     Ok(block.finish())
+    ///     Ok(commands)
     /// }
     ///
-    /// rc2k_program::interface_program!(init, call);
+    /// rc2k_program::interface_program!(init);
     /// # }
     /// ```
     ///
@@ -945,10 +886,8 @@ pub enum Event {
     /// [`Valid::Static`]: crate::draw::Valid::Static
     /// [`DrawCmd`]: crate::draw::DrawCmd
     /// [`DrawCmd::Meta`]: crate::draw::DrawCmd::Meta
-    /// [`write_draw_list`]: crate::draw::write_draw_list
-    /// [`Param::Piece`]: crate::registration::Param::Piece
+    /// [`Handlers::hud_frame`]: crate::handlers::Handlers::hud_frame
     /// [`HudFrameIn`]: crate::hud::HudFrameIn
-    /// [`HudFrameIn::parse`]: crate::hud::HudFrameIn::parse
     /// [`CarState`]: crate::hud::CarState
     /// [`guest::text_widths`]: crate::guest::text_widths
     /// [`MAX_NAME_BYTES`]: crate::limits::MAX_NAME_BYTES
@@ -974,19 +913,17 @@ pub enum Event {
     ///
     /// # Who gets it
     ///
-    /// The mod's interface program, when it registered the event with [`Param::None`]. With no
-    /// registration the mod has no section.
+    /// The mod's interface program, when it gave [`Handlers::debug_section`] a function. With none
+    /// the mod has no section.
     ///
     /// # What the handler receives
     ///
-    /// A block with the course's timed places. Read it with [`Block::parse`] and then
-    /// [`CourseIn::read`] (with 0 for its most cars: this input has no car). Each
-    /// [`CoursePlace`] is a start line, a split or a finish line of a stage, with the number of
-    /// its checkpoint.
+    /// A [`CourseIn`]: the course's timed places. Each [`CoursePlace`] is a start line, a split or a
+    /// finish line of a stage, with the number of its checkpoint.
     ///
     /// # What it must return
     ///
-    /// A [`DebugSection`], written with [`DebugSection::block`]:
+    /// A [`DebugSection`]:
     ///
     /// - `title`: at most [`MAX_DEBUG_TITLE_BYTES`] bytes. Empty: the mod's name is shown.
     /// - `buttons`: at most [`MAX_DEBUG_BUTTONS`]. A button puts the first player's car on its
@@ -1016,33 +953,21 @@ pub enum Event {
     ///
     /// ```
     /// # #[cfg(feature = "guest")] {
-    /// use rc2k_program::block::Block;
     /// use rc2k_program::course::{CourseIn, ROLE_START};
     /// use rc2k_program::debug::{DebugButton, DebugMark, DebugSection};
-    /// use rc2k_program::event::Event;
     /// use rc2k_program::guest::Failure;
-    /// use rc2k_program::registration::{InitIn, InitOut, Param};
+    /// use rc2k_program::handlers::Handlers;
+    /// use rc2k_program::registration::InitIn;
     ///
-    /// /// This program's number for the handler that gives the section.
-    /// const DEBUG_SECTION: u32 = 1;
-    ///
-    /// fn init(_game: InitIn) -> Result<InitOut, Failure> {
-    ///     // "Call handler 1 when the debug window shows my mod's section."
-    ///     Ok(InitOut::new().on(Event::DebugSection, DEBUG_SECTION, Param::None))
-    /// }
-    ///
-    /// fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {
-    ///     match handler {
-    ///         DEBUG_SECTION => debug_section(input),
-    ///         other => Err(Failure(format!("handler {other} was not registered"))),
-    ///     }
+    /// fn init(_game: InitIn) -> Result<Handlers, Failure> {
+    ///     let mut handlers = Handlers::new();
+    ///     // "Call `debug_section` when the debug window shows my mod's section."
+    ///     handlers.debug_section(debug_section);
+    ///     Ok(handlers)
     /// }
     ///
     /// /// The handler of `Event::DebugSection`.
-    /// fn debug_section(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    ///     let block = Block::parse(input)?;
-    ///     let course = CourseIn::read(&block, 0).ok_or("the input has no course")?;
-    ///
+    /// fn debug_section(course: CourseIn) -> Result<DebugSection, Failure> {
     ///     let mut section = DebugSection::new("Stage starts");
     ///     for place in &course.places {
     ///         if place.role == ROLE_START {
@@ -1057,19 +982,17 @@ pub enum Event {
     ///                 .push(DebugMark::new(label, place.checkpoint, [60, 220, 90, 255]));
     ///         }
     ///     }
-    ///     Ok(section.block()?)
+    ///     Ok(section)
     /// }
     ///
-    /// rc2k_program::interface_program!(init, call);
+    /// rc2k_program::interface_program!(init);
     /// # }
     /// ```
     ///
-    /// [`Param::None`]: crate::registration::Param::None
-    /// [`Block::parse`]: crate::block::Block::parse
-    /// [`CourseIn::read`]: crate::course::CourseIn::read
+    /// [`Handlers::debug_section`]: crate::handlers::Handlers::debug_section
+    /// [`CourseIn`]: crate::course::CourseIn
     /// [`CoursePlace`]: crate::course::CoursePlace
     /// [`DebugSection`]: crate::debug::DebugSection
-    /// [`DebugSection::block`]: crate::debug::DebugSection::block
     /// [`MAX_DEBUG_TITLE_BYTES`]: crate::limits::MAX_DEBUG_TITLE_BYTES
     /// [`MAX_DEBUG_BUTTONS`]: crate::limits::MAX_DEBUG_BUTTONS
     /// [`MAX_DEBUG_MARKS`]: crate::limits::MAX_DEBUG_MARKS
@@ -1088,18 +1011,18 @@ pub enum Event {
     ///
     /// # Who gets it
     ///
-    /// The program that registered the event:
+    /// The program that gave [`Handlers::race_started`] a function:
     ///
-    /// - with [`Param::None`]: only for the races this program started with
+    /// - with [`Races::Own`]: only for the races this program started with
     ///   [`Action::StartRace`];
-    /// - with [`Param::AllRaces`]: for every race, the ones the player starts from the game's
-    ///   own menus and the ones other mods start too.
+    /// - with [`Races::All`]: for every race, the ones the player starts from the game's own
+    ///   menus and the ones other mods start too.
     ///
-    /// One registration, with one of the two parameters.
+    /// One function, for one of the two.
     ///
     /// # What the handler receives
     ///
-    /// A [`StartedIn`], read with [`StartedIn::parse`]:
+    /// A [`StartedIn`]:
     ///
     /// - `token`: the token the program gave the race in its [`StartSpec`]. 0 for a race this
     ///   program did not start.
@@ -1108,7 +1031,7 @@ pub enum Event {
     ///
     /// # What it must return
     ///
-    /// Nothing: `Ok(Vec::new())`. An answer that holds a record is refused.
+    /// Nothing: `Ok(())`.
     ///
     /// # What it may do
     ///
@@ -1125,13 +1048,13 @@ pub enum Event {
     ///
     /// # Example
     ///
-    /// The example at the top of [`Event`] registers this event and answers it.
+    /// The example at the top of [`Event`] gives this event a function and answers it.
     ///
-    /// [`Param::None`]: crate::registration::Param::None
-    /// [`Param::AllRaces`]: crate::registration::Param::AllRaces
+    /// [`Handlers::race_started`]: crate::handlers::Handlers::race_started
+    /// [`Races::Own`]: crate::handlers::Races::Own
+    /// [`Races::All`]: crate::handlers::Races::All
     /// [`Action::StartRace`]: crate::action::Action::StartRace
     /// [`StartedIn`]: crate::results::StartedIn
-    /// [`StartedIn::parse`]: crate::results::StartedIn::parse
     /// [`StartSpec`]: crate::action::StartSpec
     /// [`INTERFACE_FUEL_PER_CALL`]: crate::limits::INTERFACE_FUEL_PER_CALL
     /// [`INTERFACE_MILLIS_PER_CALL`]: crate::limits::INTERFACE_MILLIS_PER_CALL
@@ -1149,12 +1072,13 @@ pub enum Event {
     ///
     /// # Who gets it
     ///
-    /// As for [`Event::RaceStarted`]: with [`Param::None`] only for the races this program
-    /// started, with [`Param::AllRaces`] for every race.
+    /// The program that gave [`Handlers::stage_finished`] a function. As for
+    /// [`Event::RaceStarted`]: with [`Races::Own`] only for the races this program started, with
+    /// [`Races::All`] for every race.
     ///
     /// # What the handler receives
     ///
-    /// A [`ResultsIn`], read with [`ResultsIn::parse`]. Its `results` is a [`RaceResults`]:
+    /// A [`ResultsIn`]. Its `results` is a [`RaceResults`]:
     ///
     /// - `outcome`: how the race ended for the first player ([`Outcome`]): finished, retired,
     ///   left by the player, or broken down.
@@ -1179,8 +1103,8 @@ pub enum Event {
     ///
     /// # What it must return
     ///
-    /// One [`Action`], written with [`Action::block`], or nothing: `Ok(Vec::new())` is taken as
-    /// [`Action::Nothing`].
+    /// One [`Action`]. With nothing to tell the player, return `Ok(Action::Nothing)`
+    /// ([`Action::Nothing`]).
     ///
     /// # What it may do
     ///
@@ -1209,29 +1133,21 @@ pub enum Event {
     ///
     /// ```
     /// # #[cfg(feature = "guest")] {
-    /// use rc2k_program::event::Event;
+    /// use rc2k_program::action::Action;
     /// use rc2k_program::guest::{self, Failure};
-    /// use rc2k_program::registration::{InitIn, InitOut, Param};
+    /// use rc2k_program::handlers::{Handlers, Races};
+    /// use rc2k_program::registration::InitIn;
     /// use rc2k_program::results::{Outcome, ResultsIn};
     ///
-    /// /// This program's number for the handler that is told of a finished stage.
-    /// const STAGE_FINISHED: u32 = 5;
-    ///
-    /// fn init(_game: InitIn) -> Result<InitOut, Failure> {
-    ///     // "Call handler 5 when a race I started is over."
-    ///     Ok(InitOut::new().on(Event::StageFinished, STAGE_FINISHED, Param::None))
-    /// }
-    ///
-    /// fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {
-    ///     match handler {
-    ///         STAGE_FINISHED => stage_finished(input),
-    ///         other => Err(Failure(format!("handler {other} was not registered"))),
-    ///     }
+    /// fn init(_game: InitIn) -> Result<Handlers, Failure> {
+    ///     let mut handlers = Handlers::new();
+    ///     // "Call `stage_finished` when a race I started is over."
+    ///     handlers.stage_finished(Races::Own, stage_finished);
+    ///     Ok(handlers)
     /// }
     ///
     /// /// The handler of `Event::StageFinished`.
-    /// fn stage_finished(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    ///     let input = ResultsIn::parse(input).ok_or("the input is not a stage.finished input")?;
+    /// fn stage_finished(input: ResultsIn) -> Result<Action, Failure> {
     ///     let results = input.results;
     ///
     ///     // The first car is the first player's.
@@ -1246,17 +1162,17 @@ pub enum Event {
     ///     }
     ///
     ///     // Nothing to tell the player.
-    ///     Ok(Vec::new())
+    ///     Ok(Action::Nothing)
     /// }
     ///
-    /// rc2k_program::interface_program!(init, call);
+    /// rc2k_program::interface_program!(init);
     /// # }
     /// ```
     ///
-    /// [`Param::None`]: crate::registration::Param::None
-    /// [`Param::AllRaces`]: crate::registration::Param::AllRaces
+    /// [`Handlers::stage_finished`]: crate::handlers::Handlers::stage_finished
+    /// [`Races::Own`]: crate::handlers::Races::Own
+    /// [`Races::All`]: crate::handlers::Races::All
     /// [`ResultsIn`]: crate::results::ResultsIn
-    /// [`ResultsIn::parse`]: crate::results::ResultsIn::parse
     /// [`RaceResults`]: crate::results::RaceResults
     /// [`CarResult`]: crate::results::CarResult
     /// [`Outcome`]: crate::results::Outcome
@@ -1267,7 +1183,6 @@ pub enum Event {
     /// [`StartSpec`]: crate::action::StartSpec
     /// [`StartState::damage`]: crate::action::StartState::damage
     /// [`Action`]: crate::action::Action
-    /// [`Action::block`]: crate::action::Action::block
     /// [`Action::Nothing`]: crate::action::Action::Nothing
     /// [`Action::ShowMessage`]: crate::action::Action::ShowMessage
     /// [`Action::OpenPage`]: crate::action::Action::OpenPage
@@ -1287,18 +1202,19 @@ pub enum Event {
     ///
     /// # Who gets it
     ///
-    /// As for [`Event::RaceStarted`]: with [`Param::None`] only for the races this program
-    /// started with [`Action::StartRace`], with [`Param::AllRaces`] for every race.
+    /// The program that gave [`Handlers::race_finished`] a function. As for
+    /// [`Event::RaceStarted`]: with [`Races::Own`] only for the races this program started with
+    /// [`Action::StartRace`], with [`Races::All`] for every race.
     ///
     /// # What the handler receives
     ///
-    /// A [`ResultsIn`], read with [`ResultsIn::parse`], filled in as for
+    /// A [`ResultsIn`], filled in as for
     /// [`Event::StageFinished`]. Its `stage` and `stages` are 0.
     ///
     /// # What it must return
     ///
-    /// One [`Action`], written with [`Action::block`], or nothing: `Ok(Vec::new())` is taken as
-    /// [`Action::Nothing`].
+    /// One [`Action`]. With nothing to tell the player, return `Ok(Action::Nothing)`
+    /// ([`Action::Nothing`]).
     ///
     /// # What it may do
     ///
@@ -1321,55 +1237,44 @@ pub enum Event {
     /// ```
     /// # #[cfg(feature = "guest")] {
     /// use rc2k_program::action::{Action, MessageKind};
-    /// use rc2k_program::event::Event;
     /// use rc2k_program::guest::Failure;
-    /// use rc2k_program::registration::{InitIn, InitOut, Param};
+    /// use rc2k_program::handlers::{Handlers, Races};
+    /// use rc2k_program::registration::InitIn;
     /// use rc2k_program::results::{Outcome, ResultsIn};
     ///
-    /// /// This program's number for the handler that is told of a finished race.
-    /// const RACE_FINISHED: u32 = 6;
     /// /// This program's number for its page of results.
     /// const RESULTS_PAGE: u32 = 2;
     ///
-    /// fn init(_game: InitIn) -> Result<InitOut, Failure> {
-    ///     // "Call handler 6 when a race I started is over."
-    ///     Ok(InitOut::new().on(Event::RaceFinished, RACE_FINISHED, Param::None))
-    /// }
-    ///
-    /// fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {
-    ///     match handler {
-    ///         RACE_FINISHED => race_finished(input),
-    ///         other => Err(Failure(format!("handler {other} was not registered"))),
-    ///     }
+    /// fn init(_game: InitIn) -> Result<Handlers, Failure> {
+    ///     let mut handlers = Handlers::new();
+    ///     // "Call `race_finished` when a race I started is over."
+    ///     handlers.race_finished(Races::Own, race_finished);
+    ///     Ok(handlers)
     /// }
     ///
     /// /// The handler of `Event::RaceFinished`.
-    /// fn race_finished(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    ///     let input = ResultsIn::parse(input).ok_or("the input is not a race.finished input")?;
-    ///
-    ///     let answer = if input.results.outcome == Outcome::Finished {
+    /// fn race_finished(input: ResultsIn) -> Result<Action, Failure> {
+    ///     if input.results.outcome == Outcome::Finished {
     ///         // Shown when the player is back on this program's pages.
-    ///         Action::OpenPage(RESULTS_PAGE)
+    ///         Ok(Action::OpenPage(RESULTS_PAGE))
     ///     } else {
     ///         // Read at once, before the game's own results screens.
-    ///         Action::ShowMessage {
+    ///         Ok(Action::ShowMessage {
     ///             text: "The race does not count: you did not finish it.".into(),
     ///             kind: MessageKind::Info,
-    ///         }
-    ///     };
-    ///     Ok(answer.block()?)
+    ///         })
+    ///     }
     /// }
     ///
-    /// rc2k_program::interface_program!(init, call);
+    /// rc2k_program::interface_program!(init);
     /// # }
     /// ```
     ///
-    /// [`Param::None`]: crate::registration::Param::None
-    /// [`Param::AllRaces`]: crate::registration::Param::AllRaces
+    /// [`Handlers::race_finished`]: crate::handlers::Handlers::race_finished
+    /// [`Races::Own`]: crate::handlers::Races::Own
+    /// [`Races::All`]: crate::handlers::Races::All
     /// [`ResultsIn`]: crate::results::ResultsIn
-    /// [`ResultsIn::parse`]: crate::results::ResultsIn::parse
     /// [`Action`]: crate::action::Action
-    /// [`Action::block`]: crate::action::Action::block
     /// [`Action::Nothing`]: crate::action::Action::Nothing
     /// [`Action::ShowMessage`]: crate::action::Action::ShowMessage
     /// [`Action::OpenPage`]: crate::action::Action::OpenPage
@@ -1390,12 +1295,13 @@ pub enum Event {
     ///
     /// # Who gets it
     ///
-    /// With [`Param::None`], the program that started the rally. With [`Param::AllRaces`], that
-    /// rally and the game's own championship too.
+    /// The program that gave [`Handlers::rally_finished`] a function: with [`Races::Own`], for the
+    /// rally the program started; with [`Races::All`], for that rally and the game's own championship
+    /// too.
     ///
     /// # What the handler receives
     ///
-    /// A [`ResultsIn`], read with [`ResultsIn::parse`]. What its `results` holds depends on
+    /// A [`ResultsIn`]. What its `results` holds depends on
     /// which of the two ended.
     ///
     /// For a whole rally a program started:
@@ -1417,8 +1323,8 @@ pub enum Event {
     ///
     /// # What it must return
     ///
-    /// One [`Action`], written with [`Action::block`], or nothing: `Ok(Vec::new())` is taken as
-    /// [`Action::Nothing`].
+    /// One [`Action`]. With nothing to tell the player, return `Ok(Action::Nothing)`
+    /// ([`Action::Nothing`]).
     ///
     /// # What it may do
     ///
@@ -1441,34 +1347,25 @@ pub enum Event {
     /// ```
     /// # #[cfg(feature = "guest")] {
     /// use rc2k_program::action::{Action, MessageKind};
-    /// use rc2k_program::event::Event;
     /// use rc2k_program::guest::Failure;
-    /// use rc2k_program::registration::{InitIn, InitOut, Param};
+    /// use rc2k_program::handlers::{Handlers, Races};
+    /// use rc2k_program::registration::InitIn;
     /// use rc2k_program::results::{Outcome, ResultsIn};
     ///
-    /// /// This program's number for the handler that is told of a finished rally.
-    /// const RALLY_FINISHED: u32 = 7;
-    ///
-    /// fn init(_game: InitIn) -> Result<InitOut, Failure> {
-    ///     // "Call handler 7 when a rally I started is over."
-    ///     Ok(InitOut::new().on(Event::RallyFinished, RALLY_FINISHED, Param::None))
-    /// }
-    ///
-    /// fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {
-    ///     match handler {
-    ///         RALLY_FINISHED => rally_finished(input),
-    ///         other => Err(Failure(format!("handler {other} was not registered"))),
-    ///     }
+    /// fn init(_game: InitIn) -> Result<Handlers, Failure> {
+    ///     let mut handlers = Handlers::new();
+    ///     // "Call `rally_finished` when a rally I started is over."
+    ///     handlers.rally_finished(Races::Own, rally_finished);
+    ///     Ok(handlers)
     /// }
     ///
     /// /// The handler of `Event::RallyFinished`.
-    /// fn rally_finished(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    ///     let input = ResultsIn::parse(input).ok_or("the input is not a rally.finished input")?;
+    /// fn rally_finished(input: ResultsIn) -> Result<Action, Failure> {
     ///     let results = input.results;
     ///
     ///     // A rally the player did not finish pays nothing.
     ///     if results.outcome != Outcome::Finished {
-    ///         return Ok(Vec::new());
+    ///         return Ok(Action::Nothing);
     ///     }
     ///
     ///     // The player's place among the rally's field: 1 is the winner.
@@ -1479,27 +1376,25 @@ pub enum Event {
     ///         3 => 1500,
     ///         _ => 0,
     ///     };
-    ///     let answer = Action::ShowMessage {
+    ///     Ok(Action::ShowMessage {
     ///         text: format!("You finished in place {} and won {prize}.", car.position),
     ///         kind: MessageKind::Info,
-    ///     };
-    ///     Ok(answer.block()?)
+    ///     })
     /// }
     ///
-    /// rc2k_program::interface_program!(init, call);
+    /// rc2k_program::interface_program!(init);
     /// # }
     /// ```
     ///
-    /// [`Param::None`]: crate::registration::Param::None
-    /// [`Param::AllRaces`]: crate::registration::Param::AllRaces
+    /// [`Handlers::rally_finished`]: crate::handlers::Handlers::rally_finished
+    /// [`Races::Own`]: crate::handlers::Races::Own
+    /// [`Races::All`]: crate::handlers::Races::All
     /// [`ResultsIn`]: crate::results::ResultsIn
-    /// [`ResultsIn::parse`]: crate::results::ResultsIn::parse
     /// [`CarResult`]: crate::results::CarResult
     /// [`Outcome::Finished`]: crate::results::Outcome::Finished
     /// [`Outcome::Quit`]: crate::results::Outcome::Quit
     /// [`StartSpec`]: crate::action::StartSpec
     /// [`Action`]: crate::action::Action
-    /// [`Action::block`]: crate::action::Action::block
     /// [`Action::Nothing`]: crate::action::Action::Nothing
     /// [`Action::ShowMessage`]: crate::action::Action::ShowMessage
     /// [`Action::OpenPage`]: crate::action::Action::OpenPage
@@ -1523,17 +1418,21 @@ pub enum Event {
     ///
     /// # Who gets it
     ///
-    /// Only the program that started the rally, when it registered the event (with
-    /// [`Param::None`], or with [`Param::AllRaces`], which changes nothing for this event). With
-    /// no registration the game shows its own service area.
+    /// The program that started the rally, when it gave [`Handlers::rally_service`] a function
+    /// (for [`Races::Own`] or [`Races::All`]): its answer decides the service. With none the
+    /// game shows its own service area.
+    ///
+    /// The other programs that gave a function for [`Races::All`] are told too, after it. Their
+    /// answer is a notice at most, as after any race event: a message is shown, and a page is
+    /// shown when the player is next on that program's pages.
     ///
     /// # What the handler receives
     ///
-    /// A [`ServiceIn`], read with [`ServiceIn::parse`]:
+    /// A [`ServiceIn`]:
     ///
     /// - `token`: the token the program gave the rally in its [`StartSpec`].
-    /// - `stage`: how many stages of the rally the player has finished. `stages`: how many the
-    ///   rally has.
+    /// - `stage`: the number of the stage just run, from 1 (so also how many stages the player
+    ///   has finished). `stages`: how many the rally has.
     /// - `seconds_available`: the time the service allows, in seconds.
     /// - `parts`: the [`SERVICE_PARTS`] parts of the car, each with its `damage` (0 whole to
     ///   100 gone) and the `seconds` its repair takes.
@@ -1543,7 +1442,7 @@ pub enum Event {
     ///
     /// # What it must return
     ///
-    /// One [`Action`], written with [`Action::block`], or nothing.
+    /// One [`Action`].
     ///
     /// - [`Action::OpenPage`]: the game shows that page of the program's in place of its
     ///   service area ([`Event::PageBuild`] is asked for it). While the page and the pages
@@ -1552,13 +1451,15 @@ pub enum Event {
     ///   last page is closed ([`Action::ClosePage`], or Esc), and the rally goes on to its next
     ///   stage. The time the work took over `seconds_available` is added to the next stage's
     ///   time as a penalty.
-    /// - [`Action::Nothing`], `Ok(Vec::new())` or [`Action::ShowMessage`]: no service at all.
-    ///   The game's own service area is not shown either, and no message is shown.
+    /// - [`Action::Nothing`]: no service at all. The game's own service area is not shown
+    ///   either.
+    /// - [`Action::ShowMessage`]: no service; the player reads the message, with the mod's
+    ///   name before it.
     ///
     /// # What it may do
     ///
-    /// The event allows the verbs of [`ActionRights::Notices`], and only [`Action::OpenPage`]
-    /// does something. Any verb outside those rights is refused.
+    /// The event allows the verbs of [`ActionRights::Notices`]. Any verb outside those rights
+    /// is refused.
     ///
     /// [`Action::RepairParts`] and [`Action::SetSetup`] are for the page's own events, during
     /// the service only: used anywhere else, or for more work than the service allows, they
@@ -1579,56 +1480,46 @@ pub enum Event {
     /// ```
     /// # #[cfg(feature = "guest")] {
     /// use rc2k_program::action::Action;
-    /// use rc2k_program::event::Event;
-    /// use rc2k_program::guest::Failure;
-    /// use rc2k_program::registration::{InitIn, InitOut, Param};
+    /// use rc2k_program::guest::{self, Failure, Level};
+    /// use rc2k_program::handlers::{Handlers, Races};
+    /// use rc2k_program::registration::InitIn;
     /// use rc2k_program::results::ServiceIn;
     ///
-    /// /// This program's number for the handler that is asked for the service.
-    /// const RALLY_SERVICE: u32 = 8;
     /// /// This program's number for its service page.
     /// const SERVICE_PAGE: u32 = 3;
     ///
-    /// fn init(_game: InitIn) -> Result<InitOut, Failure> {
-    ///     // "Call handler 8 when a rally I started comes to a service."
-    ///     Ok(InitOut::new().on(Event::RallyService, RALLY_SERVICE, Param::None))
-    /// }
-    ///
-    /// fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {
-    ///     match handler {
-    ///         RALLY_SERVICE => rally_service(input),
-    ///         other => Err(Failure(format!("handler {other} was not registered"))),
-    ///     }
+    /// fn init(_game: InitIn) -> Result<Handlers, Failure> {
+    ///     let mut handlers = Handlers::new();
+    ///     // "Call `rally_service` when a rally I started comes to a service."
+    ///     handlers.rally_service(Races::Own, rally_service);
+    ///     Ok(handlers)
     /// }
     ///
     /// /// The handler of `Event::RallyService`.
-    /// fn rally_service(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    ///     let service = ServiceIn::parse(input).ok_or("the input is not a rally.service input")?;
-    ///
+    /// fn rally_service(service: ServiceIn) -> Result<Action, Failure> {
     ///     // A program keeps what its page will show: the time allowed and each part's damage
     ///     // and repair time. Here they only go to the log.
-    ///     rc2k_program::guest::log(
-    ///         rc2k_program::guest::Level::Info,
+    ///     guest::log(
+    ///         Level::Info,
     ///         &format!("service: {} seconds allowed", service.seconds_available),
     ///     );
     ///
     ///     // The service page replaces the game's service area.
-    ///     Ok(Action::OpenPage(SERVICE_PAGE).block()?)
+    ///     Ok(Action::OpenPage(SERVICE_PAGE))
     /// }
     ///
-    /// rc2k_program::interface_program!(init, call);
+    /// rc2k_program::interface_program!(init);
     /// # }
     /// ```
     ///
-    /// [`Param::None`]: crate::registration::Param::None
-    /// [`Param::AllRaces`]: crate::registration::Param::AllRaces
+    /// [`Handlers::rally_service`]: crate::handlers::Handlers::rally_service
+    /// [`Races::Own`]: crate::handlers::Races::Own
+    /// [`Races::All`]: crate::handlers::Races::All
     /// [`ServiceIn`]: crate::results::ServiceIn
-    /// [`ServiceIn::parse`]: crate::results::ServiceIn::parse
     /// [`SERVICE_PARTS`]: crate::limits::SERVICE_PARTS
     /// [`SETUPS`]: crate::service::SETUPS
     /// [`StartSpec`]: crate::action::StartSpec
     /// [`Action`]: crate::action::Action
-    /// [`Action::block`]: crate::action::Action::block
     /// [`Action::Nothing`]: crate::action::Action::Nothing
     /// [`Action::ShowMessage`]: crate::action::Action::ShowMessage
     /// [`Action::OpenPage`]: crate::action::Action::OpenPage
@@ -1652,13 +1543,13 @@ pub enum Event {
     ///
     /// # Who gets it
     ///
-    /// The program that opened the screen, when it registered the event with [`Param::None`].
-    /// A program that answers with [`Action::PickCar`] and registered no handler for this event
-    /// is stopped.
+    /// The program that opened the screen, when it gave [`Handlers::car_picked`] a function. A
+    /// program that answers with [`Action::PickCar`] and gave no function for this event is
+    /// stopped.
     ///
     /// # What the handler receives
     ///
-    /// A [`CarPickedIn`], read with [`CarPickedIn::parse`]:
+    /// A [`CarPickedIn`]:
     ///
     /// - `token`: the token the program wrote in its [`CarPicker`], so it knows which of its
     ///   questions is answered.
@@ -1667,8 +1558,8 @@ pub enum Event {
     ///
     /// # What it must return
     ///
-    /// One [`Action`], written with [`Action::block`]. The verb is required: an answer with no
-    /// verb (`Ok(Vec::new())`) is refused. To do nothing, answer [`Action::Nothing`].
+    /// One [`Action`]. The verb is required: to do nothing, return `Ok(Action::Nothing)`
+    /// ([`Action::Nothing`]).
     ///
     /// # What it may do
     ///
@@ -1680,8 +1571,8 @@ pub enum Event {
     /// The call may run [`INTERFACE_FUEL_PER_CALL`] instructions and
     /// [`INTERFACE_MILLIS_PER_CALL`] milliseconds, and its answer is at most
     /// [`MAX_INTERFACE_OUTPUT_BYTES`] bytes. The program is stopped
-    /// ([When a handler fails](Event#when-a-handler-fails)) when the handler fails, when the
-    /// answer has no verb, and when the verb is one the event does not allow.
+    /// handler fails, and when
+    /// the verb is one the event does not allow.
     ///
     /// A [`CarPicker`] the game cannot show (a car the game does not have, a `start` car that
     /// is not among the offers) stops the program too, and this event is not raised for it.
@@ -1693,78 +1584,61 @@ pub enum Event {
     /// ```
     /// # #[cfg(feature = "guest")] {
     /// use rc2k_program::action::{Action, MessageKind};
-    /// use rc2k_program::event::Event;
     /// use rc2k_program::guest::Failure;
+    /// use rc2k_program::handlers::Handlers;
     /// use rc2k_program::page::PageEventIn;
     /// use rc2k_program::picker::{CarOffer, CarPickedIn, CarPicker};
-    /// use rc2k_program::registration::{InitIn, InitOut, Param};
+    /// use rc2k_program::registration::InitIn;
     ///
-    /// /// This program's number for the handler that answers its pages' widgets.
-    /// const WIDGET_WORKED: u32 = 4;
-    /// /// This program's number for the handler that is told the car chosen.
-    /// const CAR_PICKED: u32 = 9;
     /// /// This program's number for the button "Choose a car" on its page.
     /// const CHOOSE_CAR_BUTTON: u32 = 12;
     /// /// This program's number for this car choice, told back in `car.picked`.
     /// const GARAGE_CHOICE: u64 = 1;
     ///
-    /// fn init(_game: InitIn) -> Result<InitOut, Failure> {
-    ///     Ok(InitOut::new()
-    ///         // "Call handler 4 when the player works a widget of one of my pages."
-    ///         .on(Event::PageEvent, WIDGET_WORKED, Param::None)
-    ///         // "Call handler 9 when a car choice I opened is left."
-    ///         .on(Event::CarPicked, CAR_PICKED, Param::None))
-    /// }
-    ///
-    /// fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {
-    ///     match handler {
-    ///         WIDGET_WORKED => widget_worked(input),
-    ///         CAR_PICKED => car_picked(input),
-    ///         other => Err(Failure(format!("handler {other} was not registered"))),
-    ///     }
+    /// fn init(_game: InitIn) -> Result<Handlers, Failure> {
+    ///     let mut handlers = Handlers::new();
+    ///     // "Call `widget_worked` when the player works a widget of one of my pages."
+    ///     handlers.page_event(widget_worked);
+    ///     // "Call `car_picked` when a car choice I opened is left."
+    ///     handlers.car_picked(car_picked);
+    ///     Ok(handlers)
     /// }
     ///
     /// /// The handler of `Event::PageEvent`: the button opens the car choice.
-    /// fn widget_worked(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    ///     let worked = PageEventIn::parse(input).ok_or("the input is not a page.event input")?;
+    /// fn widget_worked(worked: PageEventIn) -> Result<Action, Failure> {
     ///     if worked.token != CHOOSE_CAR_BUTTON {
-    ///         return Ok(Action::Nothing.block()?);
+    ///         return Ok(Action::Nothing);
     ///     }
     ///
     ///     // Two cars of the game, by their ids.
     ///     let offers = vec![CarOffer::new("game:4"), CarOffer::new("game:7")];
     ///     let mut picker = CarPicker::new(GARAGE_CHOICE, offers);
     ///     picker.title = "Choose your car".into();
-    ///     Ok(Action::PickCar(Box::new(picker)).block()?)
+    ///     Ok(Action::PickCar(Box::new(picker)))
     /// }
     ///
     /// /// The handler of `Event::CarPicked`.
-    /// fn car_picked(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    ///     let picked = CarPickedIn::parse(input).ok_or("the input is not a car.picked input")?;
-    ///
-    ///     let answer = match picked.car {
+    /// fn car_picked(picked: CarPickedIn) -> Result<Action, Failure> {
+    ///     match picked.car {
     ///         // The id is one of the two the program offered.
-    ///         Some(car) => Action::ShowMessage {
+    ///         Some(car) => Ok(Action::ShowMessage {
     ///             text: format!("You chose the car {car}."),
     ///             kind: MessageKind::Info,
-    ///         },
+    ///         }),
     ///         // The player left the screen with Esc.
-    ///         None => Action::Nothing,
-    ///     };
-    ///     Ok(answer.block()?)
+    ///         None => Ok(Action::Nothing),
+    ///     }
     /// }
     ///
-    /// rc2k_program::interface_program!(init, call);
+    /// rc2k_program::interface_program!(init);
     /// # }
     /// ```
     ///
-    /// [`Param::None`]: crate::registration::Param::None
+    /// [`Handlers::car_picked`]: crate::handlers::Handlers::car_picked
     /// [`CarPickedIn`]: crate::picker::CarPickedIn
-    /// [`CarPickedIn::parse`]: crate::picker::CarPickedIn::parse
     /// [`CarPicker`]: crate::picker::CarPicker
     /// [`CarOffer`]: crate::picker::CarOffer
     /// [`Action`]: crate::action::Action
-    /// [`Action::block`]: crate::action::Action::block
     /// [`Action::Nothing`]: crate::action::Action::Nothing
     /// [`Action::PickCar`]: crate::action::Action::PickCar
     /// [`INTERFACE_FUEL_PER_CALL`]: crate::limits::INTERFACE_FUEL_PER_CALL
@@ -1786,13 +1660,13 @@ pub enum Event {
     ///
     /// # Who gets it
     ///
-    /// The program that asked for the race, when it registered the event with [`Param::None`].
-    /// With no registration the player reads the reason as a message, with the mod's name
-    /// before it, and the program goes on.
+    /// The program that asked for the race, when it gave [`Handlers::race_refused`] a function.
+    /// With none the player reads the reason as a message, with the mod's name before it, and the
+    /// program goes on.
     ///
     /// # What the handler receives
     ///
-    /// A [`RaceRefusedIn`], read with [`RaceRefusedIn::parse`]:
+    /// A [`RaceRefusedIn`]:
     ///
     /// - `token`: the token the program gave the race in its [`StartSpec`].
     /// - `reason`: why the race cannot start, as a sentence in English for the player or the
@@ -1801,8 +1675,8 @@ pub enum Event {
     ///
     /// # What it must return
     ///
-    /// One [`Action`], written with [`Action::block`]. The verb is required: an answer with no
-    /// verb (`Ok(Vec::new())`) is refused. With [`Action::Nothing`] the player is told nothing.
+    /// One [`Action`]. The verb is required. With `Ok(Action::Nothing)` ([`Action::Nothing`]) the
+    /// player is told nothing.
     ///
     /// # What it may do
     ///
@@ -1815,9 +1689,9 @@ pub enum Event {
     /// The call may run [`INTERFACE_FUEL_PER_CALL`] instructions and
     /// [`INTERFACE_MILLIS_PER_CALL`] milliseconds, and its answer is at most
     /// [`MAX_INTERFACE_OUTPUT_BYTES`] bytes. The program is stopped
-    /// ([When a handler fails](Event#when-a-handler-fails)) when the handler fails, when the
-    /// answer has no verb, when the verb is one the event does not allow, and when the answer
-    /// is another [`Action::StartRace`].
+    /// handler fails, when the
+    /// verb is one the event does not allow, and when the answer is another
+    /// [`Action::StartRace`].
     ///
     /// # Example
     ///
@@ -1826,49 +1700,36 @@ pub enum Event {
     /// ```
     /// # #[cfg(feature = "guest")] {
     /// use rc2k_program::action::{Action, MessageKind};
-    /// use rc2k_program::event::Event;
     /// use rc2k_program::guest::Failure;
-    /// use rc2k_program::registration::{InitIn, InitOut, Param};
+    /// use rc2k_program::handlers::Handlers;
+    /// use rc2k_program::registration::InitIn;
     /// use rc2k_program::results::RaceRefusedIn;
     ///
-    /// /// This program's number for the handler that is told of a race that cannot start.
-    /// const RACE_REFUSED: u32 = 10;
-    ///
-    /// fn init(_game: InitIn) -> Result<InitOut, Failure> {
-    ///     // "Call handler 10 when a race I asked for cannot be started."
-    ///     Ok(InitOut::new().on(Event::RaceRefused, RACE_REFUSED, Param::None))
-    /// }
-    ///
-    /// fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {
-    ///     match handler {
-    ///         RACE_REFUSED => race_refused(input),
-    ///         other => Err(Failure(format!("handler {other} was not registered"))),
-    ///     }
+    /// fn init(_game: InitIn) -> Result<Handlers, Failure> {
+    ///     let mut handlers = Handlers::new();
+    ///     // "Call `race_refused` when a race I asked for cannot be started."
+    ///     handlers.race_refused(race_refused);
+    ///     Ok(handlers)
     /// }
     ///
     /// /// The handler of `Event::RaceRefused`.
-    /// fn race_refused(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    ///     let refused = RaceRefusedIn::parse(input).ok_or("the input is not a race.refused input")?;
-    ///
-    ///     let answer = Action::ShowMessage {
+    /// fn race_refused(refused: RaceRefusedIn) -> Result<Action, Failure> {
+    ///     Ok(Action::ShowMessage {
     ///         text: format!("The next rally cannot start: {}.", refused.reason),
     ///         kind: MessageKind::Warning,
-    ///     };
-    ///     Ok(answer.block()?)
+    ///     })
     /// }
     ///
-    /// rc2k_program::interface_program!(init, call);
+    /// rc2k_program::interface_program!(init);
     /// # }
     /// ```
     ///
-    /// [`Param::None`]: crate::registration::Param::None
+    /// [`Handlers::race_refused`]: crate::handlers::Handlers::race_refused
     /// [`MAX_PLAYERS`]: crate::limits::MAX_PLAYERS
     /// [`MAX_OPPONENTS`]: crate::limits::MAX_OPPONENTS
     /// [`RaceRefusedIn`]: crate::results::RaceRefusedIn
-    /// [`RaceRefusedIn::parse`]: crate::results::RaceRefusedIn::parse
     /// [`StartSpec`]: crate::action::StartSpec
     /// [`Action`]: crate::action::Action
-    /// [`Action::block`]: crate::action::Action::block
     /// [`Action::Nothing`]: crate::action::Action::Nothing
     /// [`Action::ShowMessage`]: crate::action::Action::ShowMessage
     /// [`Action::OpenPage`]: crate::action::Action::OpenPage
@@ -1892,22 +1753,22 @@ pub enum Event {
     /// # Who gets it
     ///
     /// A course builder: a program whose entry in the mod's manifest has
-    /// `kind = "course_builder"`. It is not registered like the other events. The program is
-    /// made with [`program!`](crate::program), its `init` answers [`Kind::CourseBuilder`], and
-    /// its `call` is given that kind in place of a handler's number. An interface program
-    /// cannot register this event: the game refuses a registration of it.
+    /// `kind = "course_builder"`. It is not given to [`Handlers`](crate::handlers::Handlers) like
+    /// the other events. The program is made with [`course_builder!`](crate::course_builder) of one
+    /// function, which the game calls for this event. An interface program cannot take this event:
+    /// [`Handlers`](crate::handlers::Handlers) has no method for it, and the game refuses a
+    /// registration of it.
     ///
     /// # What the handler receives
     ///
-    /// A block with the records of [`tags::course_builder`] whose names begin with `IN_`: the
-    /// stages the course is made of, the mod's settings, and what the stage editor adds.
-    /// [`EditorBuildIn::parse`] reads the editor's records.
+    /// A [`BuildIn`]: the stages the course is made of (`stages`), the arguments the rally gives
+    /// (`args`), and what the stage editor adds (`editor`).
     ///
     /// # What it must return
     ///
-    /// A block with the whole course: the records of [`tags::course_builder`] whose names
-    /// begin with `OUT_` (the course's faces, its banks, its sections, its places), and those
-    /// [`Parts`] writes (textures, pictures, the map, the timed places).
+    /// A [`Course`]: the whole course (its course file, its banks, its sections, its timed
+    /// lines and, in `parts`, what a course of several stages may need besides: textures,
+    /// pictures, the map).
     ///
     /// # What it may do
     ///
@@ -1933,50 +1794,31 @@ pub enum Event {
     ///
     /// # Example
     ///
-    /// The shape of a course builder. It reads one of a stage's files and answers with a
-    /// report only; a real builder writes the course's records too.
+    /// The shape of a course builder. [`builder`](crate::builder) has a whole one, with the rally's
+    /// file that names it; this one reads one of a stage's files and returns it as the course.
     ///
     /// ```
     /// # #[cfg(feature = "guest")] {
-    /// use rc2k_program::block::BlockWriter;
+    /// use rc2k_program::builder::{BuildIn, Course};
     /// use rc2k_program::guest::{self, Failure};
-    /// use rc2k_program::kind::Kind;
-    /// use rc2k_program::tags::course_builder::OUT_REPORT;
-    ///
-    /// /// Called when the game starts the program: the jobs it does.
-    /// fn init() -> Result<Vec<Kind>, Failure> {
-    ///     // "I build courses."
-    ///     Ok(vec![Kind::CourseBuilder])
-    /// }
-    ///
-    /// /// Called for each job: for a course builder, `Event::CourseBuild`.
-    /// fn call(kind: Kind, input: &[u8]) -> Result<Vec<u8>, Failure> {
-    ///     match kind {
-    ///         Kind::CourseBuilder => build_course(input),
-    ///         other => Err(Failure(format!("this program does no job of the kind {other:?}"))),
-    ///     }
-    /// }
     ///
     /// /// The handler of `Event::CourseBuild`.
-    /// fn build_course(_input: &[u8]) -> Result<Vec<u8>, Failure> {
+    /// fn build_course(job: BuildIn) -> Result<Course, Failure> {
+    ///     let stage = job.stages.first().ok_or("the rally has no stage")?;
     ///     // Half of the work is done when the file is read: the loading bar says so.
     ///     guest::progress(0, 2)?;
-    ///     let stage = guest::read_file("files/levels/level41/localdat")?;
+    ///     let course_file = guest::read_file(&stage.course_file())?;
     ///     guest::progress(1, 2)?;
-    ///
-    ///     let mut block = BlockWriter::new();
-    ///     let report = format!("read {} bytes of the stage", stage.len());
-    ///     block.record(OUT_REPORT, report.as_bytes())?;
-    ///     Ok(block.finish())
+    ///     Ok(Course::new(course_file))
     /// }
     ///
-    /// rc2k_program::program!(init, call);
+    /// // Connects `build_course` to the game.
+    /// rc2k_program::course_builder!(build_course);
     /// # }
     /// ```
     ///
-    /// [`tags::course_builder`]: crate::tags::course_builder
-    /// [`EditorBuildIn::parse`]: crate::editor::build_in::EditorBuildIn::parse
-    /// [`Parts`]: crate::built::Parts
+    /// [`BuildIn`]: crate::builder::BuildIn
+    /// [`Course`]: crate::builder::Course
     /// [`guest::read_file`]: crate::guest::read_file
     /// [`guest::progress`]: crate::guest::progress
     /// [`guest::log`]: crate::guest::log

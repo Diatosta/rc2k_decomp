@@ -129,7 +129,7 @@ impl Health {
                 }
                 if self.bad.len() >= BAD_FRAMES_TO_STOP {
                     Verdict::Stop(format!(
-                        "{BAD_FRAMES_TO_STOP} of its last {BAD_FRAME_WINDOW} frames were refused, the last because it {why}"
+                        "{BAD_FRAMES_TO_STOP} of its last {BAD_FRAME_WINDOW} HUD calls were refused, the last because it {why}"
                     ))
                 } else {
                     Verdict::Skip
@@ -159,7 +159,7 @@ mod tests {
         let Verdict::Stop(why) = h.record(Event::HudFrame, bad()) else {
             panic!("the third bad frame stops the program");
         };
-        assert!(why.contains("3 of its last 120"), "{why}");
+        assert!(why.contains("3 of its last 120 HUD calls"), "{why}");
     }
 
     #[test]

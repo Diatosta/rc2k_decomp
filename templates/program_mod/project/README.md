@@ -40,7 +40,7 @@ What the program writes with `guest::log` is in `rc2k.log` in the game's folder,
 
 | File | What it is |
 | --- | --- |
-| `src/lib.rs` | the program: what it registers with the game (`init`) and what it answers (`call`) |
+| `src/lib.rs` | the program: its handlers (`init`) and the function that draws the piece (`draw_speed_line`) |
 | `Cargo.toml` | the project: its name and its one dependency, the game's API crate `rc2k_program` |
 | `rust-toolchain.toml` | the Rust version and the WebAssembly target; rustup installs them by itself |
 | `.cargo/config.toml` | builds for WebAssembly by default, so editors check the code as the game runs it |

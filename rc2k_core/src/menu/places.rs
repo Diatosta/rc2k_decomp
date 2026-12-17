@@ -83,6 +83,9 @@ pub struct Row {
     pub enabled: bool,
     /// Why the row cannot be picked, for a locked entry.
     pub locked: Option<String>,
+    /// The object a program's entry chose for the menu's ring; none for the game's own rows and
+    /// for an entry that leaves it to the game.
+    pub object: Option<rc2k_program::menu::MenuObject>,
 }
 
 impl Row {
@@ -118,6 +121,7 @@ fn base_row(entry: &BaseEntry) -> Row {
         origin: Origin::Base,
         enabled: true,
         locked: None,
+        object: None,
     }
 }
 
@@ -137,6 +141,7 @@ fn mod_row(c: &Contribution, entry: &Entry) -> Option<Row> {
         },
         enabled: entry.enabled,
         locked,
+        object: entry.object.clone(),
     })
 }
 
@@ -266,6 +271,7 @@ mod tests {
             order,
             enabled: true,
             visibility: Visibility::Shown,
+            object: None,
         }
     }
 

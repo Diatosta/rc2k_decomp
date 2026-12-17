@@ -26,7 +26,7 @@ file format is written down.
 | Add models and pictures for stages to use | `assets.toml`, `models/`, `pictures/` | Blender and the add-on | [Asset packs](Adding-models-and-pictures) |
 | Offer the player options, and files that go with a value | `[[settings]]`, `[[files_if]]` in `mod.toml` | a text editor | [Settings and variants](Mod-settings) |
 | Need another mod | `depends` in `mod.toml` | a text editor | [mod.toml](Mod-manifest#depends) |
-| Build a course by program (a rally joined into one long drive) | a course builder, `[[programs]]` | Rust and the WebAssembly target | [Mod programs](Mod-programs), [Course builders](Program-course-builders) |
+| Build a course by program (one stage chosen by an argument, several stages in a row, parts of each, a route decided by a seed) | a course builder, `[[programs]]` | Rust and the WebAssembly target | [Mod programs](Mod-programs), [Course builders](Program-course-builders) |
 | Draw a piece of HUD, add entries to the mod's page of the mods list, add a section to the debug window's Teleport tab | an interface program | Rust and the WebAssembly target | [Interface programs](Program-interface) |
 | Add a mode to the stage editor, with a document of its own | an interface program with an editor mode | Rust and the WebAssembly target; a build with the stage editor | [Editor modes](Program-editor-modes) |
 
@@ -35,7 +35,7 @@ file format is written down.
 - Hold a file under `var/` or `savedata/`. Those are the player's own; a mod that holds one is refused.
 - Add a language. The game finds its language files by a list of its own folder, so a mod replaces a
   language file of the game's name and cannot add one.
-- Run code outside the sandbox. A program is WebAssembly with nine functions of the game's and nothing else:
+- Run code outside the sandbox. A program is WebAssembly with ten functions of the game's and nothing else:
   no files of the system, no network, no clock ([Mod programs](Mod-programs#the-sandbox)).
 - Change the championship's list of rallies. A mod's rallies are in the single rally, the time trial and the
   arcade.
@@ -82,7 +82,7 @@ The source of the programs, and of smaller ones made to be read, is in `tools/pr
 
 | Folder | What it is |
 | --- | --- |
-| `flat_report` | the smallest course builder: reads a file, logs, answers a report |
+| `flat_report` | a course builder in the raw form: reads a file, logs, answers a report |
 | `damage_hud` | a HUD piece |
 | `markers` | a small editor mode with a document of marks (its mod folder is `tools/programs/markers/mod`) |
 | `rebuild_test` | an editor mode on a course a program builds, with a second phase |
@@ -120,8 +120,8 @@ The files, each with a whole example:
 The programs:
 
 - [Mod programs](Mod-programs): what a program is, the sandbox, a first program built outside the repository.
-- [The API](Program-API): the nine functions, the exports, the blocks, every limit.
-- [Course builders](Program-course-builders): a rally whose course a program builds.
+- [The API](Program-API): the ten functions, the exports, the blocks, every limit.
+- [Course builders](Program-course-builders): a rally whose course a program builds from stages' files.
 - [Interface programs](Program-interface): HUD pieces, menu entries, the debug window's section.
 - [Editor modes](Program-editor-modes): a mode of the stage editor with its own document.
 - [The connected rally, internals](Connected-rally-internals): how the largest program is made.

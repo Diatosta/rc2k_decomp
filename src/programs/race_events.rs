@@ -53,8 +53,39 @@ fn deliver(o: Owners<'static>, event: Event, owner: Option<&str>, input: &[u8]) 
     }
 }
 
-/// The answer of the program of mod `mod_id`, the one that started the race, to `event`, which
-/// only it is asked.
+/// Tells `event` to every program in force that asked to be told of all races, but the program
+/// of the mod `but`, which was asked already: each answer, a notice at most, is shown.
+pub(crate) fn tell_the_others(o: Owners<'static>, event: Event, but: &str, input: &[u8]) {
+    for (mod_id, mod_name) in super::menus::programs_in_force() {
+        if mod_id == but {
+            continue;
+        }
+        let result = answer_of(false, |param| {
+            super::session::call(
+                o,
+                &mod_id,
+                &EventCall {
+                    event,
+                    param,
+                    input,
+                    context: super::menus::context(),
+                    menu_state: None,
+                },
+            )
+        });
+        if let CallResult::Reply(Decoded::Action(action)) = result {
+            notice(&mod_id, &mod_name, event, action);
+        }
+    }
+}
+
+/// Shows the notice the program of the mod `mod_id` answered `event` with (`notice`).
+pub(crate) fn show_notice(mod_id: &str, mod_name: &str, event: Event, action: Action) {
+    notice(mod_id, mod_name, event, action);
+}
+
+/// The answer of the program of mod `mod_id`, the one that started the race, to `event`: it is
+/// asked first, and its answer decides what the game does.
 pub(crate) fn ask_owner(
     o: Owners<'static>,
     event: Event,

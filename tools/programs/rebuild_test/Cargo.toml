@@ -19,7 +19,7 @@ builder = []
 interface = []
 
 [dependencies]
-rc2k_program = { path = "../../../rc2k_program", features = ["guest"] }
+rc2k_program = { path = "../../../rc2k_program" }
 
 [profile.release]
 opt-level = "s"

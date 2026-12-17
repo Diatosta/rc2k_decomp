@@ -12,7 +12,7 @@ crate-type = ["cdylib"]
 # The one dependency: the game's API for programs. Anything added here must build for
 # wasm32-unknown-unknown.
 [dependencies]
-rc2k_program = { version = "{{crate_version}}", features = ["guest"] }
+rc2k_program = "{{crate_version}}"
 
 [profile.release]
 opt-level = "s"

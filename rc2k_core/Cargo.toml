@@ -7,7 +7,7 @@ edition = "2024"
 # Windows (`notes/conversion.md`).
 [dependencies]
 # What a mod's program and the game say to each other (`programs`).
-rc2k_program = { path = "../rc2k_program", features = ["host"] }
+rc2k_program = { path = "../rc2k_program", default-features = false, features = ["host"] }
 # SHA-256 for a program module's hash and the cache key (`programs::key`): a real hash, since the module may be hostile
 # (pure Rust, MIT / Apache-2.0).
 sha2 = { version = "0.10", default-features = false }

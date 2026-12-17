@@ -218,6 +218,19 @@ The player's choice is read when the stage is chosen. The mod must declare the s
 a rally that names one it does not have refuses the mod with the reason. Neither setting has a
 `[[files_if]]`, so both change play.
 
+The builder's own arguments may be bound the same way. A value of `[course.args]` may be a whole number, a switch or
+`"@id"`: a setting of the rally's own mod. The value the builder is given is the setting's value when the rally is
+picked: a switch 1 or 0, a slider its number, a choice the number of the chosen choice, counted from 0. The number is
+kept with replays and with the kept build, as a rule bound to a setting is, so a replay is built with the value it was
+raced with. A setting the mod does not declare refuses the rally file:
+`` `course.args.stage` is bound to `@which`, which the mod does not declare ``.
+
+<!-- example: part -->
+```toml
+[course.args]
+stage = "@which"            # a choice setting: the builder is given 0, 1, ... for the choice picked
+```
+
 ## A program and its mod's settings
 
 An interface program can ask for its mod's settings (the `Settings` topic of `query`) and can set one

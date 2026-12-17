@@ -4,17 +4,14 @@ use crate::layout::{
     FONT, LABEL_X, LABELS, Measured, PLATE_HEIGHT, PLATE_TOP, WHEEL_FIGURE_END, WIDEST_FIGURE,
     figure_x, plate,
 };
-use rc2k_program::block::BlockWriter;
-use rc2k_program::draw::{
-    Anchor, DrawCmd, HAnchor, Point, RectF, Rgba, TextAlign, VAnchor, Valid, write_draw_list,
-};
-use rc2k_program::event::Event;
+use rc2k_program::draw::{Anchor, DrawCmd, HAnchor, Point, RectF, Rgba, TextAlign, VAnchor, Valid};
 use rc2k_program::guest::Failure;
 use rc2k_program::guest::text_widths;
+use rc2k_program::handlers::Handlers;
 use rc2k_program::hud::{HudFrameIn, INPUT_DAMAGE, gauge};
-use rc2k_program::registration::{InitIn, InitOut, Param};
+use rc2k_program::registration::InitIn;
 
-const HANDLER: u32 = 1;
+/// The piece of HUD this program draws: the `id` under `[[hud_pieces]]` in `mod.toml`.
 const PIECE: &str = "damage";
 /// The car's centre, in units from the bottom left of the view.
 const CX: f32 = 78.0;
@@ -23,9 +20,12 @@ const LABEL: f32 = 14.0;
 const WHITE: Rgba = [235, 235, 235, 255];
 const OUTLINE: Rgba = [20, 20, 20, 235];
 
-fn init(_game: InitIn) -> Result<InitOut, Failure> {
-    // The game calls HANDLER to draw the HUD piece the manifest names PIECE.
-    Ok(InitOut::new().on(Event::HudFrame, HANDLER, Param::Piece(PIECE.into())))
+/// Called once, when the game starts the program.
+fn init(_game: InitIn) -> Result<Handlers, Failure> {
+    let mut handlers = Handlers::new();
+    // "While a race is on the screen, call `draw_damage` to draw the piece damage."
+    handlers.hud_frame(PIECE, draw_damage);
+    Ok(handlers)
 }
 
 /// Green at 0, yellow at 50, red at 100.
@@ -119,8 +119,9 @@ fn demo_damage(len: usize) -> Option<Vec<u32>> {
     None
 }
 
-fn frame(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    let input = HudFrameIn::parse(input).ok_or("the frame's input is not a frame")?;
+/// The handler of the piece `damage`: the car's parts, coloured by the damage of the car the view
+/// follows.
+fn draw_damage(input: HudFrameIn) -> Result<Vec<DrawCmd>, Failure> {
     let mut list = List(vec![
         DrawCmd::Meta {
             valid: Valid::UntilChange(INPUT_DAMAGE),
@@ -139,9 +140,7 @@ fn frame(input: &[u8]) -> Result<Vec<u8>, Failure> {
         let damage = demo_damage(car.damage.len()).unwrap_or_else(|| car.damage.clone());
         draw_car(&mut list, &damage, &measure()?);
     }
-    let mut block = BlockWriter::new();
-    write_draw_list(&list.0, &mut block)?;
-    Ok(block.finish())
+    Ok(list.0)
 }
 
 fn draw_car(list: &mut List, d: &[u32], measured: &Measured) {
@@ -229,11 +228,4 @@ fn draw_car(list: &mut List, d: &[u32], measured: &Measured) {
     }
 }
 
-fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {
-    match handler {
-        HANDLER => frame(input),
-        other => Err(Failure(format!("no handler {other}"))),
-    }
-}
-
-rc2k_program::interface_program!(init, call);
+rc2k_program::interface_program!(init);

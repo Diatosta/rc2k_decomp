@@ -10,7 +10,9 @@
 #![deny(unsafe_code)]
 
 use rc2k_program::action::Action;
-use rc2k_program::editor::calls::{ClickIn, EditorCallIn, ToolEvent};
+use rc2k_program::editor::calls::{
+    ClickIn, CommandIn, MenuPickIn, OpenIn, PanelEventIn, PanelIn, ToolEvent, ToolIn,
+};
 use rc2k_program::editor::entry::{
     EntryKind, Field, FieldType, Phase, Value, decode_payload, encode_payload,
 };
@@ -19,24 +21,21 @@ use rc2k_program::editor::mode::{
     CHANGE_DOCUMENT, CommandSpec, DocumentSpec, ModeSpec, OverlaySpec, OverlayValidity, PanelSpec,
     PanelWhen, PickMode, SelectionRule, ToolSpec,
 };
-use rc2k_program::editor::ops::{Op, PopupItem, Selection, ops_reply};
-use rc2k_program::editor::overlay3::{MarkerShape, Overlay3Cmd, overlay_reply};
+use rc2k_program::editor::ops::{Op, PopupItem, Selection};
+use rc2k_program::editor::overlay3::{MarkerShape, Overlay3Cmd, OverlayIn};
 use rc2k_program::editor::query::{
     EditorQuery, EditorTopic, EntryRecord, SelectionRecord, read_answer,
 };
-use rc2k_program::event::Event;
 use rc2k_program::guest::{Failure, Level, editor_query, log};
+use rc2k_program::handlers::{EditorMode, Handlers};
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, PickIn, Place};
 use rc2k_program::page::{ListItem, Page, PageValue, Widget};
-use rc2k_program::registration::{InitIn, InitOut, Param};
+use rc2k_program::registration::InitIn;
 use std::cell::RefCell;
 
-/// The one handler the mode's editor events go to.
-const EDITOR: u32 = 1;
-/// The handlers of the menu's entries and picks, and the numbers the course mode's two phases are
-/// asked for by (the course builder the mod ships reads them from its input).
-const ENTRIES: u32 = 2;
-const PICK: u32 = 3;
+/// The numbers the course mode's two phases are asked for by: the course builder the mod ships
+/// reads them from its input (first phase: the course; second phase: the edits of the document
+/// applied to it).
 const COURSE: u32 = 4;
 const EDIT: u32 = 5;
 /// The course mode's id and the target its menu entry opens it on.
@@ -127,10 +126,9 @@ fn marker_kind() -> EntryKind {
     kind
 }
 
+/// The mode on a stage of the game as it is (no course builder makes its course).
 fn mode() -> ModeSpec {
-    // The editor events of the mode go to EDITOR. No course builder makes its course (0): the
-    // mode works on a stage of the game as it is.
-    let mut mode = ModeSpec::new("markers:place", "Markers", 0, EDITOR);
+    let mut mode = ModeSpec::new("markers:place", "Markers");
     mode.help = "Put named markers on the stage. J is the Put tool: click a face. P puts one at the picked corner, \
                Ctrl+K renames the chosen marker, the panel lists them and sets the height and colour of new ones."
             .into();
@@ -188,42 +186,61 @@ fn course_mode() -> ModeSpec {
     mode
 }
 
-fn init(_game: InitIn) -> Result<InitOut, Failure> {
-    Ok(InitOut::new()
-        // The mods page asks ENTRIES for this mod's entries, and a pick of one goes to PICK.
-        .on(Event::MenuEntries, ENTRIES, Param::Place(Place::ModsPages))
-        .on(Event::MenuPick, PICK, Param::None)
-        // The two modes this mod adds to the stage editor.
-        .mode(mode())
-        .mode(course_mode()))
+/// A mode of this mod: the spec says what the editor shows for it (tools, commands, panel,
+/// overlay), the functions say what happens when the player uses each.
+fn editor_mode(spec: ModeSpec) -> EditorMode {
+    let mut mode = EditorMode::new(spec);
+    // The mode opened: a hint about the keys.
+    mode.open(mode_opened);
+    // The Put tool was chosen or clicked with.
+    mode.tool(tool_used);
+    // A command ran (from its key, its button or the menu): P, Ctrl+K, or the one with no key.
+    mode.command(command_run);
+    // An item of the rename popup was picked.
+    mode.menu_pick(rename_picked);
+    // The panel section's widgets, and the player changing one.
+    mode.panel(panel);
+    mode.panel_event(panel_changed);
+    // The poles drawn in the world.
+    mode.overlay(pins);
+    // The markers are not edits of the course's faces: the editor's own edits make no ops here,
+    // so the mode has no `translate` function.
+    mode
+}
+
+/// Called once, when the game starts the program.
+fn init(_game: InitIn) -> Result<Handlers, Failure> {
+    let mut handlers = Handlers::new();
+    // The mods page asks `mods_page_entries` for this mod's entries, and a pick of one goes to
+    // `entry_picked`.
+    handlers.menu_entries(Place::ModsPages, mods_page_entries);
+    handlers.menu_pick(entry_picked);
+    // The two modes this mod adds to the stage editor.
+    handlers.editor_mode(editor_mode(mode()));
+    handlers.editor_mode(editor_mode(course_mode()));
+    Ok(handlers)
 }
 
 /// The mod's page lists one entry: the editor on the built course.
-fn entries(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    EntriesIn::parse(input).ok_or_else(|| Failure("the entries' input does not read".into()))?;
+fn mods_page_entries(_menu: EntriesIn) -> Result<EntriesOut, Failure> {
     // One entry, last in its place, shown and pickable.
     let mut entries = EntriesOut::new();
     entries
         .add
         .push(Entry::new("edit_course", "Edit markers on a built course"));
-    entries
-        .block()
-        .map_err(|e| Failure(format!("the entries do not fit a block: {e:?}")))
+    Ok(entries)
 }
 
-fn pick(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    let pick =
-        PickIn::parse(input).ok_or_else(|| Failure("the pick's input does not read".into()))?;
-    let action = match pick.pick.key.as_str() {
+/// The player picked the entry: the editor opens on the built course.
+fn entry_picked(picked: PickIn) -> Result<Action, Failure> {
+    let action = match picked.pick.key.as_str() {
         "edit_course" => Action::OpenEditor {
             mode: COURSE_MODE.into(),
             target: COURSE_TARGET.into(),
         },
         _ => Action::Nothing,
     };
-    action
-        .block()
-        .map_err(|e| Failure(format!("the action does not fit a block: {e:?}")))
+    Ok(action)
 }
 
 /// A marker of the document: its entry's id and what its fields say.
@@ -388,21 +405,47 @@ fn rename_to(token: u32, chosen: &[u32]) -> Vec<Op> {
     }
 }
 
-fn tool(id: &str, event: &ToolEvent) -> Vec<Op> {
-    if id != "put" {
-        return vec![status(format!("no tool {id}"), true)];
+/// The Put tool was chosen, clicked with, put away or confirmed.
+fn tool_used(call: ToolIn) -> Result<Vec<Op>, Failure> {
+    if call.tool != "put" {
+        return Ok(vec![status(format!("no tool {}", call.tool), true)]);
     }
-    match event {
+    let ops = match &call.event {
         ToolEvent::Activate => vec![status("Put: click a face to put a marker there", false)],
         ToolEvent::Click(c) => click(c),
         // The tool put away, Enter, Esc, and any event a later game adds: nothing to do.
         _ => Vec::new(),
-    }
+    };
+    Ok(ops)
+}
+
+/// The mode opened: a status line tells the keys.
+fn mode_opened(_opened: OpenIn) -> Result<Vec<Op>, Failure> {
+    Ok(vec![status(
+        "J is the Put tool, P puts one at the picked corner, Ctrl+K renames the chosen one",
+        false,
+    )])
+}
+
+/// A command of the mode ran.
+fn command_run(run: CommandIn) -> Result<Vec<Op>, Failure> {
+    let ops = match run.command.as_str() {
+        "at_corner" => at_corner(),
+        "rename" => rename_menu(),
+        "clear" => clear(),
+        other => vec![status(format!("no command {other}"), true)],
+    };
+    Ok(ops)
+}
+
+/// An item of the rename popup was picked: the chosen markers get that name.
+fn rename_picked(picked: MenuPickIn) -> Result<Vec<Op>, Failure> {
+    Ok(rename_to(picked.token, &picked.entries))
 }
 
 /// The panel section's page: counts, the taste of new markers, a way to take them all away, and
 /// the first markers as rows that choose and show them.
-fn panel() -> Result<Page, String> {
+fn panel(_asked: PanelIn) -> Result<Page, Failure> {
     let (found, total) = markers()?;
     let (height, colour) = TASTE.with(|t| (t.borrow().height, t.borrow().colour));
     let mut widgets = vec![
@@ -446,7 +489,13 @@ fn panel() -> Result<Page, String> {
     Ok(Page::new("Markers", widgets))
 }
 
-fn panel_event(token: u32, value: PageValue) -> Vec<Op> {
+fn panel_changed(event: PanelEventIn) -> Result<Vec<Op>, Failure> {
+    Ok(panel_change(event.token, event.value))
+}
+
+/// What the player changed in the panel section: the look of new markers, the button that takes
+/// them all away, or a row that chooses a marker.
+fn panel_change(token: u32, value: PageValue) -> Vec<Op> {
     match (token, value) {
         (T_HEIGHT, PageValue::Int(v)) => {
             TASTE.with(|t| t.borrow_mut().height = v);
@@ -482,7 +531,7 @@ fn panel_event(token: u32, value: PageValue) -> Vec<Op> {
 }
 
 /// The pole of each marker, its top marked and named.
-fn pins() -> Result<Vec<Overlay3Cmd>, String> {
+fn pins(_asked: OverlayIn) -> Result<Vec<Overlay3Cmd>, Failure> {
     // The document is the open mode's: with the mode not open the game has none to answer from,
     // and there is nothing to draw.
     let Ok((found, _)) = markers() else {
@@ -514,47 +563,4 @@ fn pins() -> Result<Vec<Overlay3Cmd>, String> {
     Ok(drawing)
 }
 
-fn answer(input: &[u8]) -> Result<Vec<u8>, String> {
-    let call = EditorCallIn::parse(input).ok_or("an input that is not an editor event")?;
-    let ops = match call {
-        EditorCallIn::Open(_) => vec![status(
-            "J is the Put tool, P puts one at the picked corner, Ctrl+K renames the chosen one",
-            false,
-        )],
-        EditorCallIn::Tool(t) => tool(&t.tool, &t.event),
-        // The markers are not edits of the course's faces: the editor's own edits make no ops here.
-        EditorCallIn::Translate(_) => Vec::new(),
-        EditorCallIn::Command(c) => match c.command.as_str() {
-            "at_corner" => at_corner(),
-            "rename" => rename_menu(),
-            "clear" => clear(),
-            other => vec![status(format!("no command {other}"), true)],
-        },
-        EditorCallIn::MenuPick(m) => rename_to(m.token, &m.entries),
-        EditorCallIn::PanelEvent(e) => panel_event(e.token, e.value),
-        EditorCallIn::Panel(_) => {
-            let page = panel()?;
-            let mut block = rc2k_program::block::BlockWriter::new();
-            page.write(&mut block)
-                .map_err(|e| format!("the panel does not fit: {e:?}"))?;
-            return Ok(block.finish());
-        }
-        EditorCallIn::Overlay(_) => {
-            return overlay_reply(&pins()?).map_err(|e| format!("the drawing does not fit: {e:?}"));
-        }
-        // A call a later game adds: the mode does nothing for it.
-        _ => Vec::new(),
-    };
-    ops_reply(&ops).map_err(|e| format!("the ops do not fit: {e:?}"))
-}
-
-fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {
-    match handler {
-        EDITOR => answer(input).map_err(Failure),
-        ENTRIES => entries(input),
-        PICK => pick(input),
-        other => Err(Failure(format!("no handler {other}"))),
-    }
-}
-
-rc2k_program::interface_program!(init, call);
+rc2k_program::interface_program!(init);

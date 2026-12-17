@@ -7,11 +7,37 @@ use rc2k_program::limits::{
     MAX_ENTRIES_PER_CALL, MAX_ID_BYTES, MAX_INTERFACE_OUTPUT_BYTES, MAX_KEY_BYTES, MAX_LABEL_CHARS,
     MAX_REASON_CHARS,
 };
-use rc2k_program::menu::{EntriesOut, Entry, Order, Visibility};
+use rc2k_program::menu::{EntriesOut, Entry, MENU_OBJECTS, MenuObject, Order, Place, Visibility};
 use rc2k_program::tags::interface as tag;
 use std::collections::HashSet;
 
-fn check_entry(entry: &Entry) -> Result<(), Refusal> {
+/// Checks the object an entry chose for the ring of `place`, as the items of a page's carousel
+/// are checked: what can be told from the answer alone. The game then looks for the car among
+/// the cars in force and reads the picture (`src/programs/menus.rs`).
+fn check_object(entry: &Entry, place: Place) -> Result<(), Refusal> {
+    let Some(object) = &entry.object else {
+        return Ok(());
+    };
+    if place != Place::RallyModes {
+        return Err(Refusal::new(format!(
+            "gives entry {} an object in {}, a menu that has no ring of objects",
+            entry.key,
+            place.name()
+        )));
+    }
+    match object {
+        MenuObject::Game(number) if *number >= MENU_OBJECTS => Err(Refusal::new(format!(
+            "gives entry {} the game's menu object {number}, and the game has 0 to {}",
+            entry.key,
+            MENU_OBJECTS - 1
+        ))),
+        MenuObject::Game(_) | MenuObject::Car(_) => Ok(()),
+        MenuObject::Picture(file) => super::page::check_own_picture(file),
+    }
+}
+
+fn check_entry(entry: &Entry, place: Place) -> Result<(), Refusal> {
+    check_object(entry, place)?;
     check_id("an entry key", &entry.key, MAX_KEY_BYTES)?;
     check_text("entry label", &entry.label, MAX_LABEL_CHARS, false, false)?;
     match &entry.order {
@@ -34,7 +60,7 @@ fn check_entry(entry: &Entry) -> Result<(), Refusal> {
 
 /// Checks a program's answer to `menu.entries`. Refused: more than the limits, odd keys or
 /// labels, an entry key twice, an entry ordered against itself.
-pub fn decode_entries(bytes: &[u8]) -> Result<EntriesOut, Refusal> {
+pub fn decode_entries(bytes: &[u8], place: Place) -> Result<EntriesOut, Refusal> {
     let block = open_block(bytes, MAX_INTERFACE_OUTPUT_BYTES, tag::ENTRIES_TAGS)?;
     let mut out = EntriesOut::default();
     let mut keys = HashSet::new();
@@ -43,7 +69,7 @@ pub fn decode_entries(bytes: &[u8]) -> Result<EntriesOut, Refusal> {
             return Err(too_many("entries to add", MAX_ENTRIES_PER_CALL));
         }
         let entry = read_record(tag::OUT_ENTRY_ADD, data, 1, Entry::read)?;
-        check_entry(&entry)?;
+        check_entry(&entry, place)?;
         if !keys.insert(entry.key.clone()) {
             return Err(Refusal::new(format!(
                 "has the entry key {} twice",
@@ -59,7 +85,6 @@ pub fn decode_entries(bytes: &[u8]) -> Result<EntriesOut, Refusal> {
 mod tests {
     use super::*;
     use rc2k_program::block::BlockWriter;
-    use rc2k_program::menu::Place;
     use rc2k_program::wire::Out;
 
     fn entry(key: &str) -> Entry {
@@ -69,6 +94,7 @@ mod tests {
             order: Order::Last,
             enabled: true,
             visibility: Visibility::Shown,
+            object: None,
         }
     }
 
@@ -77,7 +103,43 @@ mod tests {
     }
 
     fn open(bytes: &[u8]) -> Result<EntriesOut, Refusal> {
-        decode_entries(bytes)
+        decode_entries(bytes, Place::RallyModes)
+    }
+
+    #[test]
+    fn an_entrys_object_is_checked_as_a_carousels_item_is() {
+        let with = |object| EntriesOut {
+            add: vec![Entry {
+                object: Some(object),
+                ..entry("cup")
+            }],
+        };
+        for good in [
+            MenuObject::Game(0),
+            MenuObject::Game(MENU_OBJECTS - 1),
+            MenuObject::Car(255),
+            MenuObject::Picture("programs/cup.png".into()),
+        ] {
+            assert!(open(&build(&with(good.clone()))).is_ok(), "{good:?}");
+        }
+        let why = open(&build(&with(MenuObject::Game(MENU_OBJECTS)))).unwrap_err();
+        assert!(why.0.contains("menu object 40"), "{why}");
+        for file in ["cup.png", "programs/cup.bmp", "programs/../cup.png", ""] {
+            let why = open(&build(&with(MenuObject::Picture(file.into())))).unwrap_err();
+            assert!(why.0.contains("programs/ folder"), "{file}: {why}");
+        }
+        // The mods' pages are a list: no entry there has an object.
+        let why = decode_entries(&build(&with(MenuObject::Car(1))), Place::ModsPages).unwrap_err();
+        assert!(why.0.contains("no ring of objects"), "{why}");
+        assert!(
+            decode_entries(
+                &build(&EntriesOut {
+                    add: vec![entry("a")]
+                }),
+                Place::ModsPages
+            )
+            .is_ok()
+        );
     }
 
     #[test]
@@ -187,7 +249,7 @@ mod tests {
                 }
             }
             let place = Place::ALL[round % Place::ALL.len()];
-            let Ok(out) = decode_entries(&bytes) else {
+            let Ok(out) = decode_entries(&bytes, place) else {
                 continue;
             };
             accepted += 1;

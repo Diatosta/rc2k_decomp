@@ -486,11 +486,21 @@ impl StageTables {
                     "The rally's rules read a setting its mod no longer has (see rc2k.log).",
                 )
             })?;
+        // An argument bound to a setting is the setting's value now, as a bound rule is.
+        let args = drive
+            .course
+            .resolve_args(|id| rc2k_core::mods::setting_values::value_of(&values, id))
+            .map_err(|why| {
+                crate::program_log::log(&format!("records::mod_course_of: {}: {why}", rally.id));
+                crate::errors::Recover(
+                    "The rally's arguments read a setting its mod no longer has (see rc2k.log).",
+                )
+            })?;
         Ok(Some(crate::race::program_course::Chosen {
             rally: mod_rally.rally.id.to_string(),
             drive: n,
             mod_id: drive.course.mod_id.as_str().to_owned(),
-            args: drive.course.args.clone(),
+            args,
             stages,
             document,
             expect: None,

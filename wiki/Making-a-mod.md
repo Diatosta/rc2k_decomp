@@ -73,7 +73,7 @@ mods/night_hud/
   README.md
 mod_sources/night_hud/      the project (--project-dir <folder> puts it elsewhere)
   src/lib.rs                the program: a line with the car's speed at the top of the screen
-  Cargo.toml                one dependency, the game's API crate rc2k_program
+  Cargo.toml                one dependency, the game's API crate (`rc2k_program = "0.1"`, nothing to switch on)
   rust-toolchain.toml       the Rust version and the WebAssembly target; rustup installs them
   .cargo/config.toml        builds for WebAssembly by default
   build.cmd, build.sh       the build script

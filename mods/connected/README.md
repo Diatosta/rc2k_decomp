@@ -35,7 +35,40 @@ rc2k_joined/                        the road builder itself, as a library the bu
 
 The two crates build as WebAssembly. `rc2k_joined` is the code that does the work.
 
-## How it works
+## How it works, step by step
+
+What happens from the player picking the rally to the race, and which file does each part:
+
+1. **The rally is listed.** `rallies/connected.toml` has six `[[drive]]`s. Each names the mod's course builder
+   (`program = "connected:course_builder"`) and the six stages of the game it is made from. The menus show each
+   drive as one stage.
+2. **The player picks a drive.** On the stage page the game looks for a kept build of that drive's course. With
+   none it starts the builder (`programs/connected_builder.wasm`) on a worker thread and shows "building the
+   route" with the builder's progress.
+3. **The builder is told what to build.** The game gives it the six stages in order, each with its way, and the
+   name of the drive's document (`wales_fwd`). The builder has one job, and no memory of earlier builds.
+4. **The builder reads.** It asks the game for each stage's course file and preferences (`guest::read_file`),
+   for the models and pictures the stages use, and for its own files under `programs/`: the drive's document
+   of hand work (`programs/joins/wales_fwd.toml`).
+5. **The builder joins.** `rc2k_joined` lays the six stages end to end, makes the road, the land and the walls
+   between each finish and the next start, applies the document's entries, and puts everything into one course
+   with one texture table. It answers the course, a look (sky, light, fog) for each stage's stretch, the timed
+   lines (each stage's start, splits and finish) and the route's map.
+6. **The game checks and keeps.** Every part of the answer is checked as a stage's own files are. The answer is
+   kept on disk with the list of the files the builder read, so the next pick is quick. If a stage, a mod's edit
+   of a stage, the document or the builder changes, the course is built again.
+7. **The race starts.** The game loads the kept course as it loads a stage. No program runs during the race but
+   the interface program's HUD piece, which draws the route bar from the course's timed lines.
+8. **The wear rule.** `[drive.course.rules] damage = "@damage"` is read when the drive is picked: the value of
+   the mod's "Damage" setting then is the rule the race is driven under, and it is kept with the replay.
+9. **A replay** holds the drive's stages, the builder's hash and a hash of the course, not the course: playing
+   it reads the kept build or builds again, and refuses when the course is not the one that was raced.
+
+The join editor is the other half. An entry of the mods page opens the stage editor on a drive's built course
+(steps 2 to 6, with the editor's records). What the player does there becomes entries of the drive's document;
+the game keeps the document and its undo, and the builder applies the entries the next time it builds.
+
+## The parts
 
 **Stages joined into one.** A rally's stage is normally one course. In this mod a stage is a `[[drive]]` whose
 `[drive.course]` names a program, and a list of the stages it joins:
@@ -70,8 +103,10 @@ kind = "course_builder"
 
 The builder reads each stage's course through the game (`guest::read_file`), builds one course with generated road
 and answers with it. It has no files, no clock and no network of its own. `tools/programs/connected_builder/src/lib.rs`
-is only the glue: a `Game` that reads files and shows progress, `init` that says it is a course builder, and
-`call` that runs `rc2k_joined::program::run`.
+is only the glue: a `Game` that reads files and shows progress, and the function that runs
+`rc2k_joined::program::run` on the game's input. (It is written in the crate's raw form, a block in and a block
+out, because `rc2k_joined` reads the input and writes the course itself; a builder written from scratch takes a
+`BuildIn` and returns a `Course`: [Course builders](../../wiki/Program-course-builders.md).)
 
 **The join editor, a mode of the stage editor.** The second program is an interface program (`kind = "interface"`)
 that registers an editor mode, `connected:joins`, with a document `joins`. The player picks faces and corners with
@@ -103,13 +138,14 @@ courses of this mod, and of mods that depend on it. `hud_inputs = ["course"]` gi
 ## Make your own
 
 1. Set up: `rustup toolchain install 1.100.0 --target wasm32-unknown-unknown`.
-2. Start small. Read `tools/programs/flat_report` (the smallest course builder) and `tools/programs/markers` (a small
-   editor mode with a document), before this mod. They show the same calls in a few lines.
-3. Make a library crate with your rules, with tests. Make a thin program crate with `rc2k_program` (`features =
-   ["guest"]`) and `crate-type = ["cdylib"]`. Copy `connected_builder/build.sh` and change the names.
+2. Start small. Read the smallest course builder on [Course builders](../../wiki/Program-course-builders.md) and
+   `tools/programs/markers` (a small editor mode with a document), before this mod. They show the same calls in a
+   few lines.
+3. Make a library crate with your rules, with tests. Make a thin program crate with `rc2k_program` and
+   `crate-type = ["cdylib"]`. Copy `connected_builder/build.sh` and change the names.
 4. Write `mod.toml` with a `[[programs]]` table of `kind = "course_builder"`, and `rallies/<id>.toml` with
    `[[drive]]`, `program = "<mod id>:course_builder"` and its stages.
-5. For an editor mode, add an interface program that returns a `ModeSpec` in `InitOut::modes`
+5. For an editor mode, add an interface program that gives its `Handlers` an `EditorMode`
    ([Editor modes](../../wiki/Program-editor-modes.md)). Put the document's file under `programs/`.
 6. Build: `tools/programs/connected_builder/build.sh` and `tools/programs/connected_editor/build.sh`, or
    `tools/programs/build_mods.sh` for every mod.

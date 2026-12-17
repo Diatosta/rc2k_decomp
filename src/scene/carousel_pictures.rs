@@ -23,7 +23,6 @@ pub fn update(
     data: &crate::game_data::owner::GameData,
 ) -> Result<(), BadInput> {
     let (carousel, cars) = (&menus.screens.carousel, &data.cars.table);
-    let scene_textures = &scene.textures;
     let Some(table) = carousel.list() else {
         return Err(BadInput("no carousel entries' records"));
     };
@@ -45,6 +44,19 @@ pub fn update(
             crate::game_data::cars_store::description(cars, record)?.car,
         );
     }
+    let _ = record;
+    show(menus, scene, wanted)
+}
+
+/// Makes the pictures of the four cars' places `wanted` (`active_cars::front_place_of`) the ones
+/// the carousel holds: see `update`.
+pub fn show(
+    menus: &Menus,
+    scene: &crate::scene::owner::Scene,
+    wanted: [u32; 4],
+) -> Result<(), BadInput> {
+    let carousel = &menus.screens.carousel;
+    let scene_textures = &scene.textures;
     let first_slot: u32 = scene_textures.kinds.borrow().kind_first_slots[KIND];
     if first_slot.checked_add(32).is_none_or(|end| end > SLOTS) {
         return Err(BadInput("the pictures' slots lie past the table"));
@@ -64,6 +76,5 @@ pub fn update(
     for (n, texture) in textures.into_iter().enumerate() {
         scene.texture_places_mut().slot_wanted[first_slot as usize + n] = texture;
     }
-    let _ = record;
     Ok(())
 }

@@ -489,9 +489,11 @@ mod tests {
         assert!(cargo.get("build-dependencies").is_none());
         let dependencies = cargo["dependencies"].as_table().unwrap();
         assert_eq!(dependencies.len(), 1);
-        let api = dependencies["rc2k_program"].as_table().unwrap();
-        assert_eq!(api["version"].as_str(), Some(rc2k_program::CRATE_VERSION));
-        assert!(api.get("path").is_none());
+        // The crate by its version alone: no path, and no feature to remember.
+        assert_eq!(
+            dependencies["rc2k_program"].as_str(),
+            Some(rc2k_program::CRATE_VERSION)
+        );
         assert_eq!(cargo["lib"]["crate-type"][0].as_str(), Some("cdylib"));
         assert!(!project.iter().any(|f| f.path == "build.rs"));
 

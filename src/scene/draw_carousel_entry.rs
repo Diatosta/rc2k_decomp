@@ -20,9 +20,10 @@
 //! of 0x100 or more and a kind past the records.
 
 use crate::errors::{BadInput, Refused};
+use crate::menu::carousel_store::EntryLook;
 use crate::menu::owner::Menus;
 use crate::race::owner_shared::RaceShared;
-use rc2k_core::scene::carousel::{RingGeometry, own_place_number, ring_place};
+use rc2k_core::scene::carousel::{CARS_RING, RingGeometry, own_place_number, ring_place};
 
 // ---- game data ----
 
@@ -30,6 +31,9 @@ pub(crate) const ENTRIES: u32 = 0x100;
 /// The kinds that have their own places (`own_places` holds 73 records: a kind
 /// below this limit but past them is refused).
 pub(crate) const OWN: u32 = 0x88;
+
+/// How much farther than on the car choice a car stands on a menu of objects, as a fraction.
+const CAR_FARTHER: (i64, i64) = (3, 2);
 
 /// What the function sets before it draws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,8 +94,32 @@ fn settings(
         kind: screens.carousel.read().kinds[entry as usize],
         object: 0,
     };
+    // A car on a menu of objects stands as the cars of the car choice do.
+    let car = matches!(
+        screens.carousel.read().look_of(entry),
+        Some(EntryLook::Car { .. })
+    );
+    if car {
+        // The car is drawn at its size of the car choice. That ring stands farther from the
+        // camera than a menu's: the car is put farther along the line of sight, so it is seen
+        // where the menu's own object would be, and half again as far as the car choice has
+        // it, which leaves the caption under it to be read.
+        let front = |ring: RingGeometry| i64::from(ring.z.wrapping_sub(ring.forward) as i32);
+        let (cars, menu) = (
+            front(CARS_RING) * CAR_FARTHER.0 / CAR_FARTHER.1,
+            front(ring),
+        );
+        if menu <= 0 {
+            return Err(BadInput("a carousel whose front is behind the camera"));
+        }
+        set.place = set
+            .place
+            .map(|along| (i64::from(along as i32) * cars / menu) as i32 as u32);
+        set.size = Some(crate::scene::set_up_carousel::CAR_SIZE);
+        set.angle_x = crate::scene::set_up_carousel::CAR_TILT;
+    }
     // A car with a model of its own is a kind in the range of the own places, but has none.
-    let own_number = (!crate::race::active_cars::active().is_own_kind(set.kind))
+    let own_number = (!car && !crate::race::active_cars::active().is_own_kind(set.kind))
         .then(|| own_place_number(set.kind))
         .flatten();
     if let Some(own) = own_number {
@@ -118,6 +146,10 @@ pub fn draw_carousel_entry(
     row: u32,
     draw: &mut dyn FnMut() -> Result<(), Refused>,
 ) -> Result<(), Refused> {
+    // An entry shown as a flat picture has no object: the picture is laid after the objects.
+    if menus.screens.carousel.read().look_of(entry) == Some(EntryLook::Picture) {
+        return Ok(());
+    }
     let set = settings(shared, scene, menus, entry, row)?;
     view.object.borrow_mut().place = set.place;
     if let Some(size) = set.size {

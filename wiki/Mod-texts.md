@@ -50,7 +50,7 @@ Keys are lower-case letters, digits, `_`, `-` and `.`, at most 64 characters. An
   `car.description` of a new car ([Car files](Car-files)); what comes out must still follow those files' rules (a rally's or
   a car's name is plain ASCII, so a key's text for them must be too);
 - from an interface program ([Interface programs](Program-interface#texts-of-a-program)): a page's title and the labels,
-  values and paragraphs of its widgets, a menu entry's label, the text of a message.
+  values and paragraphs of its widgets, a menu entry's label and the reason of a locked entry, the text of a message.
 - from an interface program's HUD piece: the text of a draw list, and the texts it asks the width of (`TextWidth`), so a
   plate behind a label follows the words of the player's language. The words must be ones the game's fonts have (ASCII and
   Latin-1); the sample `damage_hud` has its labels in `lang/` for English, Portuguese, French, German, Italian and Spanish.

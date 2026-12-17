@@ -182,7 +182,7 @@ pub struct HudPieceDef {
 }
 
 /// The longest piece id.
-pub const MOST_PIECE_ID_BYTES: usize = 32;
+pub const MOST_PIECE_ID_BYTES: usize = crate::programs::interface::text::MOST_PIECE_ID_BYTES;
 
 /// The most rows a piece has on the mod's HUD page: its switch, its scale and its two offsets.
 pub const HUD_ROWS_PER_PIECE: usize = 4;
@@ -193,7 +193,7 @@ pub const MOST_HUD_PIECES: usize = crate::options::advanced::ROW_SLOTS / HUD_ROW
 impl RawHudPiece {
     fn checked(self) -> Result<HudPieceDef, String> {
         let bad = |why: &str| format!("mod.toml: hud_pieces: `{}`: {why}", super::clip(&self.id));
-        crate::programs::interface::text::check_id("piece id", &self.id, MOST_PIECE_ID_BYTES)
+        crate::programs::interface::text::check_piece_id("piece id", &self.id)
             .map_err(|e| bad(&e.to_string()))?;
         plain(&self.name, "hud_pieces name")?;
         let replaces = match &self.replaces {

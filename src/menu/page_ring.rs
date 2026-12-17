@@ -28,10 +28,83 @@ const W_FACTOR: f32 = crate::race::overlay_store::W_FACTOR;
 
 /// A picture made a texture: the level to note fans with, and the picture's size in pixels.
 #[derive(Clone, Copy)]
-struct Made {
+pub(super) struct Made {
     id: crate::render::TextureId,
-    width: u32,
-    height: u32,
+    pub(super) width: u32,
+    pub(super) height: u32,
+}
+
+/// The menus' camera as a projection, with what a picture's depth is scaled by; none for a view
+/// without a scale.
+pub(super) fn menu_projection(
+    ctx: &crate::race::view_scratch::DrawCtx<'_>,
+) -> Option<(Projection, f64, f32)> {
+    let window = ctx.view.polygon.window.borrow();
+    let scale = f64::from(window.view_scale);
+    (scale > 0.0).then(|| {
+        (
+            Projection::new(
+                IDENTITY,
+                scale as f32,
+                window.view_centre.map(f64::from).map(|v| v as f32),
+            ),
+            scale,
+            window.one_over_farthest,
+        )
+    })
+}
+
+/// The render states a picture standing in the menus' scene is laid with.
+pub(super) fn picture_states() -> Vec<(u32, u32)> {
+    scene_picture(PictureDepth::Over)
+        .iter()
+        .map(|s| (s.state, s.value))
+        .collect()
+}
+
+/// Lays the picture `picture` in the menus' scene, upright and facing the camera, its middle at
+/// `at` and `half` its half width and half height in the scene's units.
+pub(super) fn lay_picture(
+    ctx: &crate::race::view_scratch::DrawCtx<'_>,
+    projection: &Projection,
+    one_over_farthest: f32,
+    states: &[(u32, u32)],
+    picture: Made,
+    at: [f64; 3],
+    [half_w, half_h]: [f64; 2],
+) {
+    let corners = [
+        ([at[0] - half_w, at[1] + half_h, at[2]], [0.0, 0.0]),
+        ([at[0] + half_w, at[1] + half_h, at[2]], [1.0, 0.0]),
+        ([at[0] + half_w, at[1] - half_h, at[2]], [1.0, 1.0]),
+        ([at[0] - half_w, at[1] - half_h, at[2]], [0.0, 1.0]),
+    ];
+    let Some(note) = crate::draw_calls::texture_store::levels::picture_note(
+        picture.id,
+        picture.width,
+        picture.height,
+    ) else {
+        return;
+    };
+    let vertices: Vec<crate::render::rasteriser::Vertex> = projection
+        .project_textured(&corners)
+        .iter()
+        .map(|seen| {
+            let depth =
+                (seen.depth as f32 * one_over_farthest).clamp(f32::MIN_POSITIVE, FARTHEST_DEPTH);
+            [
+                (seen.at[0] as f32).to_bits(),
+                (seen.at[1] as f32).to_bits(),
+                depth.to_bits(),
+                (W_FACTOR / depth).to_bits(),
+                0xFFFF_FFFF,
+                0,
+                (seen.uv[0] as f32).to_bits(),
+                (seen.uv[1] as f32).to_bits(),
+            ]
+        })
+        .collect();
+    crate::draw_calls::fans::note_fan::draw_picture_fan(ctx.part, &vertices, note, states);
 }
 
 /// The textures made for the open page's pictures, by mod and source.
@@ -53,7 +126,7 @@ pub fn forget() {
 }
 
 /// The texture of `source`, made from the picture the page read when it is not yet.
-fn texture(mod_id: &str, source: &PictureSource) -> Option<Made> {
+pub(super) fn texture(mod_id: &str, source: &PictureSource) -> Option<Made> {
     if let Some((_, _, made)) = made().iter().find(|(m, s, _)| m == mod_id && s == source) {
         return Some(*made);
     }
@@ -166,21 +239,12 @@ pub fn draw(o: Owners<'static>) -> Result<(), Refused> {
     }
     crate::scene::draw_main_menu_objects::draw(o, |menus, ctx| {
         ctx.scene.light_work_mut().draw_mode = 0;
-        let (scale, centre, one_over_farthest) = {
-            let window = ctx.view.polygon.window.borrow();
-            (
-                f64::from(window.view_scale),
-                window.view_centre.map(f64::from),
-                window.one_over_farthest,
-            )
-        };
-        if scale <= 0.0 {
+        let Some((projection, scale, one_over_farthest)) = menu_projection(ctx) else {
             return Err(BadInput("a menu view without a scale").into());
-        }
+        };
         // The ring stands where the cars' does on the car choice (the view is its own), a
         // picture in front at rest filling its box, and the entries stand at the game's own
         // places and depths.
-        let projection = Projection::new(IDENTITY, scale as f32, centre.map(|v| v as f32));
         let ring = CARS_RING;
         let front_depth = f64::from(CARS_RING.z - CARS_RING.forward);
         let mut standing: Vec<(f64, usize, u32, [f64; 3])> = entries
@@ -192,10 +256,7 @@ pub fn draw(o: Owners<'static>) -> Result<(), Refused> {
             .collect();
         // The farthest first, so that the nearer is laid over it.
         standing.sort_by(|a, b| b.0.total_cmp(&a.0));
-        let states: Vec<(u32, u32)> = scene_picture(PictureDepth::Over)
-            .iter()
-            .map(|s| (s.state, s.value))
-            .collect();
+        let states = picture_states();
         for (_, entry, place, at) in standing {
             let Some(source) = view.items.get(entry) else {
                 continue;
@@ -226,38 +287,15 @@ pub fn draw(o: Owners<'static>) -> Result<(), Refused> {
                 f64::from(w) / 2.0 * front_depth / scale,
                 f64::from(h) / 2.0 * front_depth / scale,
             );
-            let corners = [
-                ([at[0] - half_w, at[1] + half_h, at[2]], [0.0, 0.0]),
-                ([at[0] + half_w, at[1] + half_h, at[2]], [1.0, 0.0]),
-                ([at[0] + half_w, at[1] - half_h, at[2]], [1.0, 1.0]),
-                ([at[0] - half_w, at[1] - half_h, at[2]], [0.0, 1.0]),
-            ];
-            let Some(note) = crate::draw_calls::texture_store::levels::picture_note(
-                picture.id,
-                picture.width,
-                picture.height,
-            ) else {
-                continue;
-            };
-            let vertices: Vec<crate::render::rasteriser::Vertex> = projection
-                .project_textured(&corners)
-                .iter()
-                .map(|seen| {
-                    let depth = (seen.depth as f32 * one_over_farthest)
-                        .clamp(f32::MIN_POSITIVE, FARTHEST_DEPTH);
-                    [
-                        (seen.at[0] as f32).to_bits(),
-                        (seen.at[1] as f32).to_bits(),
-                        depth.to_bits(),
-                        (W_FACTOR / depth).to_bits(),
-                        0xFFFF_FFFF,
-                        0,
-                        (seen.uv[0] as f32).to_bits(),
-                        (seen.uv[1] as f32).to_bits(),
-                    ]
-                })
-                .collect();
-            crate::draw_calls::fans::note_fan::draw_picture_fan(ctx.part, &vertices, note, &states);
+            lay_picture(
+                ctx,
+                &projection,
+                one_over_farthest,
+                &states,
+                picture,
+                at,
+                [half_w, half_h],
+            );
         }
         Ok(())
     })
