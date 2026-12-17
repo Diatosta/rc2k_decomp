@@ -1,5 +1,5 @@
 use crate::cheap_hash::CheapMap;
-use crate::merge::{CornerAt, merge_places};
+use crate::merge::{CornerAt, Meet, merge_steps};
 use crate::ranges::{runs, runs_near};
 use crate::route;
 use rc2k_joined::Direction;
@@ -284,17 +284,6 @@ fn corners_at(
         }
     }
     found
-}
-
-/// `here` (a place's corners) with one corner of each face: what a merge joins.
-fn one_of_each_face(here: &[(FaceRecord, usize)]) -> Vec<(FaceRecord, usize)> {
-    let mut out: Vec<(FaceRecord, usize)> = Vec::new();
-    for (f, k) in here {
-        if !out.iter().any(|(g, _)| g.number == f.number) {
-            out.push((*f, *k));
-        }
-    }
-    out
 }
 
 /// Points of the course the command has asked for.
@@ -997,15 +986,15 @@ fn merge_entries(
 ) -> Result<Merged, String> {
     let numbered: Vec<Vec<CornerAt>> = places
         .iter()
-        .map(|(here, _)| {
-            one_of_each_face(here)
-                .iter()
-                .map(|(f, k)| (f.number as usize, *k))
-                .collect()
-        })
+        .map(|(here, _)| here.iter().map(|(f, k)| (f.number as usize, *k)).collect())
         .collect();
-    let groups = merge_places(&numbered);
-    if groups.is_empty() {
+    let meet = match place {
+        MergeAt::First => Meet::Place(0),
+        MergeAt::Last => Meet::Place(places.len().saturating_sub(1)),
+        MergeAt::Middle => Meet::Middle,
+    };
+    let steps = merge_steps(&numbered, meet, doc_entries::MOST_MERGED);
+    if steps.is_empty() {
         return Ok(Merged::OneFaceOnly);
     }
     let find = |number: usize| {
@@ -1016,18 +1005,25 @@ fn merge_entries(
             .find(|f| f.number as usize == number)
     };
     let mut ops = Vec::new();
-    for group in &groups {
+    for step in &steps {
+        // An entry brings its corners to the first of them (which is where they all meet by then)
+        // or, the one entry that works the meeting point out, to their middle.
+        let place = if step.middle {
+            MergeAt::Middle
+        } else {
+            MergeAt::First
+        };
         let mut corners = Vec::new();
         let mut names = Vec::new();
         let mut at = Vec::new();
-        for &(number, corner) in group {
-            let f = find(number).ok_or("a face of a group is not known")?;
+        for &(number, corner) in &step.corners {
+            let f = find(number).ok_or("a face of a merge is not known")?;
             let current = geometry
                 .get(&number)
-                .ok_or("a face of a group has no corners")?;
+                .ok_or("a face of a merge has no corners")?;
             let place = *current
                 .get(corner)
-                .ok_or("a corner of a group is not there")?;
+                .ok_or("a corner of a merge is not there")?;
             at.push(place);
             let name = name_at(f, sources, current);
             corners.push(CornerRefText {
@@ -1042,7 +1038,7 @@ fn merge_entries(
             // Corners already one place: the entry would change nothing.
             continue;
         }
-        for &(number, corner) in group {
+        for &(number, corner) in &step.corners {
             if let Some(slot) = geometry.get_mut(&number).and_then(|c| c.get_mut(corner)) {
                 *slot = to;
             }
