@@ -1,24 +1,22 @@
-//! The join editor's mode as it is registered: the course builder's two phases, the document, the
+//! The join editor's mode as it is registered: its course built in two phases, the document, the
 //! kinds, the commands, the panel section and the overlay. The program (`connected_editor`) returns it
 //! from its init; the game checks it, and a test of the game checks it too.
 
 use crate::doc_entries::{self, MODE, TEMPLATE};
 use rc2k_program::editor::mode::{
-    CHANGE_COURSE, CHANGE_DOCUMENT, DocumentSpec, HostEdits, ModeSpec, OverlaySpec,
+    CHANGE_COURSE, CHANGE_DOCUMENT, DocumentSpec, HostEdits, ModeCourse, ModeSpec, OverlaySpec,
     OverlayValidity, PanelSpec, PanelWhen,
 };
 
-/// The handlers: the mode's editor events, and the two phases of the course builder the mod ships.
+/// The number of the handler of the mode's editor events.
 pub const EDITOR: u32 = 1;
-pub const COURSE: u32 = 4;
-pub const EDIT: u32 = 5;
 
 /// The panel section's id.
 pub const SECTION: &str = "join";
 
 pub fn mode() -> ModeSpec {
     let mut mode = ModeSpec::new(MODE, "Connected rally joins");
-    mode.course_handler = COURSE;
+    mode.course = ModeCourse::BuiltInTwoPhases;
     mode.handler = EDITOR;
     mode.help = "Pick faces and corner places (Tab switches), then use the editor's own keys and panels; each becomes an entry of the rally's joins:\n\
                Del deletes the picked faces from the built course (no drawing, no collision).\n\
@@ -27,7 +25,6 @@ pub fn mode() -> ModeSpec {
                The coordinates, the arrow keys, G and the handle move the picked places, or the picked faces whole (the faces that meet them at their corners follow); the Light section sets, darkens or lightens their light; the texture list, picture over it (and its opacity at the picked corners) and face switches (solid wall, no driving, wet) act on the picked faces too.\n\
                Ctrl+S saves the joins of this rally."
             .into();
-    mode.edit_handler = Some(EDIT);
     mode.documents = vec![DocumentSpec::new(
         doc_entries::DOCUMENT,
         TEMPLATE,

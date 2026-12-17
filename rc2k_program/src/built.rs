@@ -1,75 +1,102 @@
-//! The parts of a joined or sectioned course beyond the course file, the banks, the sections and
-//! the places: the course's one texture table, the extra object slots and pictures, the fade
-//! sheets, the texture info records, the route's map and the timed places with their stages. A
-//! course builder writes the ones its course needs (`tags::course_builder`); the game reads them
-//! with every count and length checked against the bytes, and a list longer than its limit is
-//! refused.
+//! The parts of a built course beyond its course file, banks, sections and timed lines
+//! ([`Course::parts`](crate::builder::Course::parts)): what a course made of several stages
+//! needs.
 //!
-//! Every record is fields in the order the types are written here, little-endian, a table with its
-//! `u32` count first. The rules of what the numbers mean (which texture a face may use, which
-//! checkpoint a place may be at) are the game's (`rc2k_core::programs::output`); this reads only
-//! the shape.
+//! A course that is one stage's file needs none of this: [`Parts::new`] is empty. A course joined
+//! from several stages may need one texture table for all its faces, object slots and pictures
+//! beyond its first stage's, the pictures the game mixes for the road where two looks meet (fade
+//! sheets), the route's map, the stage each timed place belongs to, and, in the stage editor,
+//! where each face came from and which entries of the document could not be applied.
+//!
+//! The game checks every part against the course before any of it is used, and refuses the course
+//! (the race does not start, and the player reads why) for a number that names nothing (a texture,
+//! a picture, a checkpoint, a face), a list longer than its limit, or a value out of its range.
 
 use crate::block::{Block, BlockError, BlockWriter, Fields};
 use crate::tags::course_builder as tag;
+use alloc::string::String;
 use alloc::vec::Vec;
+use core::ops::Range;
 
-/// The most textures in a course's table (the game's texture slots).
+/// The most entries of a course's texture table ([`Parts::textures`]).
 pub const MOST_TEXTURES: usize = 1024;
-/// The frames of a texture's animation.
+/// The entries of a course's texture table that faces of a stage's own course file can name
+/// (their texture is one byte); the entries past them are named by the extended course file.
+pub const BYTE_TEXTURES: usize = 256;
+/// The frames of a texture's animation ([`TextureEntry::frames`]).
 pub const FRAMES: usize = 8;
-/// The bytes of a texture entry: its kind, tint, speed and frames.
+// The bytes of a texture entry: its kind, tint, speed and frames.
 const TEXTURE_BYTES: usize = 4 + 4 + 2 + 2 * FRAMES;
-/// The most extra object slots.
+/// The fastest animation a texture may have ([`TextureEntry::speed`]).
+pub const MOST_TEXTURE_SPEED: u16 = 255;
+/// The most object slots a course names ([`Parts::slots`]): a slot is 0 to `MOST_SLOTS - 1`.
 pub const MOST_SLOTS: usize = 256;
-/// The most extra pictures.
-pub const MOST_PICTURES: usize = 256;
-/// The most fade sheets, and the most rows of one.
-pub const MOST_SHEETS: usize = 256;
+/// The most extra pictures a course loads ([`Parts::pictures`]).
+pub const MOST_PICTURES: usize = 0xC0;
+/// The highest number of a picture the game can load.
+pub const LAST_PICTURE: u32 = 0xF9F;
+/// The picture numbers the game makes fade sheets in ([`Sheet::picture`]): one sheet each, so at
+/// most 48 sheets.
+pub const SHEET_PICTURES: Range<u32> = 2000..2048;
+/// The most fade sheets ([`Parts::sheets`]): one for each of [`SHEET_PICTURES`].
+pub const MOST_SHEETS: usize = (SHEET_PICTURES.end - SHEET_PICTURES.start) as usize;
+/// The most rows of one fade sheet ([`Sheet::parts`]).
 pub const MOST_PARTS: usize = 4096;
-/// The bytes of a texture info record.
+/// A fade sheet's width and height, in pixels.
+pub const SHEET_SIDE: usize = 256;
+/// The texture kinds of one picture: kind `k` is of picture `k / KINDS_PER_PICTURE`.
+pub const KINDS_PER_PICTURE: u32 = 16;
+/// The bytes of a texture's info record ([`InfoRecord`], [`TextureRecord`]).
 pub const INFO_RECORD_BYTES: usize = 0x80;
-/// The most texture info records.
+/// The most texture info records ([`Parts::info_records`]).
 pub const MOST_INFO_RECORDS: usize = MOST_TEXTURES;
-/// The most tiles along a side of the route's map table, the pixels of a tile and the bytes of a
-/// pixel (red, green, blue).
+/// The most tiles along a side of the route's map ([`Map`]).
 pub const MOST_MAP_SIDE: u32 = 1023;
+/// The pixels of one tile of the route's map: 16 by 16.
 pub const TILE_PIXELS: usize = 16 * 16;
+/// The bytes of one pixel of the route's map: red, green and blue.
 pub const PIXEL_BYTES: usize = 3;
-/// The most checkpoints with a place on the map.
+/// The most checkpoints with a place on the route's map ([`Map::places`]).
 pub const MOST_MAP_PLACES: usize = 1 << 16;
-/// The most timed places.
+/// The most timed places ([`Parts::timed`]).
 pub const MOST_TIMED: usize = 256;
 
-/// The info record of one entry of the texture table (past the first 256): the kind's own record
-/// changed to lay its picture another way. `entry` is the entry's place in the table.
+/// The info record of an entry of the course's texture table past the first [`BYTE_TEXTURES`]: its
+/// kind's own record, changed to lay its picture another way ([`Parts::texture_records`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct TextureRecord {
+    /// The entry's place in [`Parts::textures`], [`BYTE_TEXTURES`] or more; once in the list.
     pub entry: u32,
+    /// The record, as the game's texture info keeps one.
     pub record: [u8; INFO_RECORD_BYTES],
 }
 
 impl TextureRecord {
-    /// The own record `record` of the table entry `entry`.
+    /// The record `record` of the table's entry `entry`.
     pub fn new(entry: u32, record: [u8; INFO_RECORD_BYTES]) -> TextureRecord {
         TextureRecord { entry, record }
     }
 }
 
-/// An entry of the texture table: the texture's kind (a number of the game's texture table), its
-/// tint and how it animates.
+/// An entry of the course's texture table ([`Parts::textures`]): which texture, its tint, and how
+/// it animates.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct TextureEntry {
+    /// The texture's kind: its number in the game's table of textures (0 for the empty entry).
     pub kind: u32,
+    /// The texture's tint, as a stage's texture table keeps it.
     pub tint: u32,
+    /// How fast it animates, 0 (still) to [`MOST_TEXTURE_SPEED`].
     pub speed: u16,
+    /// The entries of the table it shows in turn when it animates; each less than the table's
+    /// length. Not read when `speed` is 0.
     pub frames: [u16; FRAMES],
 }
 
 impl TextureEntry {
-    /// A table entry of these four values.
+    /// The entry of `kind`, tinted `tint`, animating at `speed` through `frames`.
     pub fn new(kind: u32, tint: u32, speed: u16, frames: [u16; FRAMES]) -> TextureEntry {
         TextureEntry {
             kind,
@@ -80,20 +107,30 @@ impl TextureEntry {
     }
 }
 
-/// A texture of a picture and the place it takes in the picture's texture space.
+/// A texture of a picture as a fade sheet's row takes it: the picture, and the part of it the
+/// texture is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct SheetTexture {
+    /// The picture's number, 1 to [`LAST_PICTURE`].
     pub picture: u32,
+    /// Where the texture starts in the picture, across, in 65 536ths of the picture's width.
+    /// `u0`, `v0`, `du` and `dv` are each within 65 535 either way.
     pub u0: i32,
+    /// Where it starts down, in 65 536ths of the picture's height.
     pub v0: i32,
+    /// How wide it is, in 65 536ths of the picture's width (negative: mirrored); not 0. Its
+    /// width on the sheet is this in pixels (256 to a whole picture), rounded up to an even
+    /// number, at least 2.
     pub du: i32,
+    /// How high it is, as `du`; not 0.
     pub dv: i32,
+    /// Whether across and down are swapped (the texture lies on its side).
     pub swap: bool,
 }
 
 impl SheetTexture {
-    /// A sheet's texture of these six values.
+    /// The part of `picture` from (`u0`, `v0`), `du` across and `dv` down, on its side when `swap`.
     pub fn new(picture: u32, u0: i32, v0: i32, du: i32, dv: i32, swap: bool) -> SheetTexture {
         SheetTexture {
             picture,
@@ -106,19 +143,23 @@ impl SheetTexture {
     }
 }
 
-/// One row of a fade sheet: the first texture mixed with the second, at `at` in the sheet.
+/// One row of a fade sheet: a texture mixed with a second, put at a place of the sheet.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct SheetPart {
+    /// The texture faded from.
     pub first: SheetTexture,
+    /// The texture faded to.
     pub second: SheetTexture,
-    /// The second's corner shown at each corner of the first.
+    /// Which corner of `second` lies at each corner of `first`: 0, 1, 2 and 3, each once.
     pub turn: [u8; 4],
+    /// Where the row's top left corner is on the sheet, in pixels; the row lies inside the
+    /// sheet's [`SHEET_SIDE`] by [`SHEET_SIDE`].
     pub at: [u32; 2],
 }
 
 impl SheetPart {
-    /// A sheet's part of these four values.
+    /// The row that mixes `first` with `second` turned by `turn`, at `at` on the sheet.
     pub fn new(
         first: SheetTexture,
         second: SheetTexture,
@@ -134,18 +175,22 @@ impl SheetPart {
     }
 }
 
-/// A picture the game makes when the race loads: the rows' pictures mixed, the second's share
-/// `weight` in 256ths.
+/// A fade sheet: a picture the game makes when the race loads, by mixing the textures of its
+/// rows, for the road where two looks of the course meet ([`Parts::sheets`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Sheet {
+    /// The picture the sheet is: one of [`SHEET_PICTURES`], once among the sheets, and listed
+    /// among [`Parts::pictures`].
     pub picture: u32,
+    /// The second texture's share of each mix, 0 to 256 (256ths).
     pub weight: u32,
+    /// The rows, 1 to [`MOST_PARTS`].
     pub parts: Vec<SheetPart>,
 }
 
 impl Sheet {
-    /// A sheet of these three values.
+    /// The sheet `picture` of these rows, mixed at `weight`.
     pub fn new(picture: u32, weight: u32, parts: Vec<SheetPart>) -> Sheet {
         Sheet {
             picture,
@@ -155,12 +200,13 @@ impl Sheet {
     }
 }
 
-/// A picture the course loads beyond the stage's lists, and the list it is for.
+/// A picture the course loads beyond its first stage's ([`Parts::pictures`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct ExtraPicture {
+    /// The picture's number, 1 to [`LAST_PICTURE`], once in the list.
     pub picture: u32,
-    /// 0 an object's, 1 a face's, 2 a sky's.
+    /// What it is for: 0 an object's picture, 1 a face's, 2 a sky's.
     pub list: u8,
 }
 
@@ -171,27 +217,34 @@ impl ExtraPicture {
     }
 }
 
-/// The info record of a texture kind (a fade sheet's rows) that the game's texture info has none for.
+/// The info record of a texture kind of a fade sheet's picture, which the game's texture info has
+/// none of ([`Parts::info_records`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct InfoRecord {
+    /// The texture kind: one of a picture of [`SHEET_PICTURES`] (kind / [`KINDS_PER_PICTURE`]),
+    /// once in the list.
     pub texture: u32,
+    /// The record, as the game's texture info keeps one.
     pub record: [u8; INFO_RECORD_BYTES],
 }
 
 impl InfoRecord {
-    /// The record `record` of the texture `texture`.
+    /// The record `record` of the texture kind `texture`.
     pub fn new(texture: u32, record: [u8; INFO_RECORD_BYTES]) -> InfoRecord {
         InfoRecord { texture, record }
     }
 }
 
-/// A checkpoint that has a place on the map: its word (x, y).
+/// A checkpoint's place on the route's map ([`Map::places`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct MapPlace {
+    /// The checkpoint, counted along the road from 0.
     pub checkpoint: u32,
+    /// Its place on the map, in the map's pixels across.
     pub x: u16,
+    /// Its place down.
     pub y: u16,
 }
 
@@ -202,21 +255,27 @@ impl MapPlace {
     }
 }
 
-/// The route's map: a table of tiles `width` by `height`, a word each (0 for none, else 1 and the
-/// tile's place among the kept tiles) and the kept tiles' pixels, `TILE_PIXELS` of
-/// `PIXEL_BYTES` a tile.
+/// The route's map, as the race's map shows it ([`Parts::map`]): a table of tiles of 16 by 16
+/// pixels, of which only the tiles the route crosses are kept.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Map {
+    /// The table's width, in tiles, 1 to [`MOST_MAP_SIDE`].
     pub width: u32,
+    /// Its height, in tiles, 1 to [`MOST_MAP_SIDE`].
     pub height: u32,
+    /// One word for each tile, row by row: 0 for a tile that is not kept, else `n + 1` for the
+    /// `n`-th kept tile of `pixels`.
     pub words: Vec<u32>,
+    /// The kept tiles' pixels, one tile after the other: [`TILE_PIXELS`] pixels of
+    /// [`PIXEL_BYTES`] each.
     pub pixels: Vec<u8>,
+    /// The checkpoints' places on the map, in the road's order, at most [`MOST_MAP_PLACES`].
     pub places: Vec<MapPlace>,
 }
 
 impl Map {
-    /// A map of these five values.
+    /// A map `width` by `height` tiles, with these words, pixels and places.
     pub fn new(
         width: u32,
         height: u32,
@@ -234,25 +293,31 @@ impl Map {
     }
 }
 
-/// What a timed place is.
+/// [`TimedPlace::role`] of a place the course marks but does not time (the first checkpoint).
 pub const TIMED_MARK: u8 = 0;
+/// [`TimedPlace::role`] of a stage's start line.
 pub const TIMED_START: u8 = 1;
+/// [`TimedPlace::role`] of a split.
 pub const TIMED_SPLIT: u8 = 2;
+/// [`TimedPlace::role`] of a stage's finish line.
 pub const TIMED_FINISH: u8 = 3;
 
-/// A place the course times, with the stage it belongs to.
+/// A timed place of the course with the stage it belongs to ([`Parts::timed`]): what tells the
+/// places of a course of several stages apart, for the HUD's and the debug window's course
+/// ([`CourseIn`](crate::course::CourseIn)).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct TimedPlace {
+    /// The stage the place belongs to: the builder's own number for it.
     pub stage: u32,
-    /// `TIMED_MARK` to `TIMED_FINISH`.
+    /// What the place is: [`TIMED_MARK`], [`TIMED_START`], [`TIMED_SPLIT`] or [`TIMED_FINISH`].
     pub role: u8,
+    /// The checkpoint the place is at, counted along the road from 0.
     pub checkpoint: u32,
 }
 
 impl TimedPlace {
-    /// The place of `role` (`TIMED_MARK`, `TIMED_START`, `TIMED_SPLIT`, `TIMED_FINISH`) of the
-    /// stage `stage` at `checkpoint`.
+    /// The place of `role` of the stage `stage` at `checkpoint`.
     pub fn new(stage: u32, role: u8, checkpoint: u32) -> TimedPlace {
         TimedPlace {
             stage,
@@ -262,45 +327,58 @@ impl TimedPlace {
     }
 }
 
-/// The most labels of where a course's faces come from, and the most bytes of a label.
+/// The most sources a course's faces come from ([`Origins::sources`]).
 pub const MOST_ORIGIN_SOURCES: usize = crate::limits::MAX_EDITOR_SOURCES;
+/// The most bytes of a source's name.
 pub const MOST_ORIGIN_LABEL_BYTES: usize = 64;
 
-/// Where each face of the course came from: a table of sources (a stage, a road, a place the program
-/// names) and, for each face in the course's order, which source and which number in it. The editor
-/// shows it and finds a face again by it after a rebuild; nothing else reads it.
+/// Where each face of the course came from ([`Parts::origins`]): a list of sources (a stage, a
+/// road, anything the builder names) and, for each face, its source and its number there.
+///
+/// The stage editor shows it in a picked face's facts, answers it in
+/// [`FaceRecord::origin_source`](crate::editor::query::FaceRecord::origin_source), and finds a face
+/// again by it after the course is built again
+/// ([`EditorQuery::FacesOfOrigin`](crate::editor::query::EditorQuery::FacesOfOrigin)). A race
+/// does not read it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Origins {
-    pub sources: Vec<alloc::string::String>,
-    /// For each face: the index of its source and the face's number there.
+    /// The sources' names, at most [`MOST_ORIGIN_SOURCES`], each at most
+    /// [`MOST_ORIGIN_LABEL_BYTES`] bytes (`stage 41`).
+    pub sources: Vec<String>,
+    /// For each face of the course, in the course's order (one for each face): its source, as a
+    /// place in `sources`, and its number in that source.
     pub faces: Vec<(u16, u32)>,
 }
 
 impl Origins {
     /// The origins of the course's faces: the sources' names and, for each face, its source and
     /// its number there.
-    pub fn new(sources: Vec<alloc::string::String>, faces: Vec<(u16, u32)>) -> Origins {
+    pub fn new(sources: Vec<String>, faces: Vec<(u16, u32)>) -> Origins {
         Origins { sources, faces }
     }
 }
 
-/// The most entries a result lists as skipped, and the most bytes of the reason of one.
+/// The most entries a build lists as left out ([`Parts::skipped`]).
 pub const MOST_SKIPPED: usize = 64;
+/// The most bytes of the reason an entry was left out.
 pub const MOST_SKIPPED_REASON_BYTES: usize = 240;
 
-/// An entry of the document the build could not apply and left out: its number (`IN_ENTRY`'s) and
-/// why, in a line of printable text. The editor shows it beside the entry.
+/// An entry of the mode's document the build could not apply and left out ([`Parts::skipped`]).
+/// The stage editor shows the reason beside the entry, and a race's log names it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Skipped {
+    /// The entry, by the number the build was given it by
+    /// ([`EntryIn::id`](crate::editor::build_in::EntryIn::id)).
     pub entry: u32,
-    pub reason: alloc::string::String,
+    /// Why, in one line of plain text of at most [`MOST_SKIPPED_REASON_BYTES`] bytes.
+    pub reason: String,
 }
 
 impl Skipped {
-    /// The entry `entry` did not apply, for `reason`.
-    pub fn new(entry: u32, reason: impl Into<alloc::string::String>) -> Skipped {
+    /// The entry `entry` was left out, for `reason`.
+    pub fn new(entry: u32, reason: impl Into<String>) -> Skipped {
         Skipped {
             entry,
             reason: reason.into(),
@@ -308,31 +386,43 @@ impl Skipped {
     }
 }
 
-/// The parts a result may carry. `None` and empty lists are parts the program did not write.
+/// The parts of a built course beyond its course file, banks, sections and lines. Each is left out
+/// (`None`, or an empty list) when the course does not need it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Parts {
-    /// The preferences the race loads (`rc2k_core::race::stage_files::PREFS_SIZE` bytes), when
-    /// they are not a bank's.
+    /// The preferences the race loads with the course (its light, fog, sounds and picture lists),
+    /// [`PREFERENCES_BYTES`](crate::builder::PREFERENCES_BYTES) bytes. `None`: the first bank's.
     pub prefs: Option<Vec<u8>>,
-    /// The course's one texture table, entry 0 the empty one.
+    /// The course's one texture table, which every face names its texture by, 1 to
+    /// [`MOST_TEXTURES`] entries; entry 0 is the empty one ([`TextureEntry::default`]).
+    /// `None`: the textures of the course file's own stage.
     pub textures: Option<Vec<TextureEntry>>,
-    /// The kinds of the object slots beyond the stage table's: (slot, kind).
+    /// The kinds of objects put in object slots beyond the course file's own: each a slot (0 to
+    /// [`MOST_SLOTS`] - 1, once) and an object kind (1 to
+    /// [`MOST_MODEL_KIND`](crate::editor::entry::MOST_MODEL_KIND)).
     pub slots: Vec<(u32, u32)>,
+    /// The pictures the course loads beyond its first stage's, at most [`MOST_PICTURES`].
     pub pictures: Vec<ExtraPicture>,
+    /// The fade sheets the game makes when the race loads, at most [`MOST_SHEETS`].
     pub sheets: Vec<Sheet>,
+    /// The info records of the sheets' texture kinds, at most [`MOST_INFO_RECORDS`].
     pub info_records: Vec<InfoRecord>,
-    /// The own records of table entries (`TextureRecord`).
+    /// The own info records of texture table entries past the first [`BYTE_TEXTURES`].
     pub texture_records: Vec<TextureRecord>,
+    /// The route's map. `None`: the first stage's.
     pub map: Option<Map>,
+    /// The course's timed places with their stages, at most [`MOST_TIMED`]: when given, one for
+    /// each place of the course's lines, at the same checkpoints and in the same order.
     pub timed: Vec<TimedPlace>,
+    /// Where each face came from, for the stage editor.
     pub origins: Option<Origins>,
-    /// The entries that did not apply, at most `MOST_SKIPPED`.
+    /// The entries of the mode's document the build could not apply, at most [`MOST_SKIPPED`].
     pub skipped: Vec<Skipped>,
 }
 
 impl Parts {
-    /// No part yet: set the fields the course has.
+    /// No part: set the fields the course needs.
     pub fn new() -> Parts {
         Parts::default()
     }
@@ -366,6 +456,7 @@ fn write_sheet_texture(bytes: &mut Vec<u8>, t: &SheetTexture) {
 impl Parts {
     /// Adds the records of the parts that are there to `block`. Refused: a list too long for its
     /// count.
+    #[doc(hidden)]
     pub fn write(&self, block: &mut BlockWriter) -> Result<(), BlockError> {
         if let Some(prefs) = &self.prefs {
             put(block, tag::OUT_PREFS, prefs)?;
@@ -492,6 +583,7 @@ impl Parts {
 
     /// The parts a block carries. Refused: a record that is not what its tag holds (a count that
     /// does not match the bytes, a list past its limit, bytes left over), or a tag twice.
+    #[doc(hidden)]
     pub fn read(block: &Block<'_>) -> Result<Parts, BlockError> {
         let mut parts = Parts::default();
         if let Some(data) = block.optional(tag::OUT_PREFS)? {
@@ -557,7 +649,7 @@ fn read_skipped(data: &[u8]) -> Option<Vec<Skipped>> {
         }
         out.push(Skipped {
             entry,
-            reason: alloc::string::String::from(reason),
+            reason: String::from(reason),
         });
     }
     f.is_done().then_some(out)
@@ -578,7 +670,7 @@ fn read_origins(data: &[u8]) -> Option<Origins> {
         if label.len() > MOST_ORIGIN_LABEL_BYTES || label.chars().any(char::is_control) {
             return None;
         }
-        sources.push(alloc::string::String::from(label));
+        sources.push(String::from(label));
     }
     let n = usize::try_from(f.u32()?).ok()?;
     if n.checked_mul(ORIGIN_BYTES)? != f.left() {
@@ -815,20 +907,17 @@ mod tests {
                 }],
             }),
             origins: Some(Origins {
-                sources: alloc::vec![
-                    alloc::string::String::from("stage 41"),
-                    alloc::string::String::from("road"),
-                ],
+                sources: alloc::vec![String::from("stage 41"), String::from("road"),],
                 faces: alloc::vec![(0, 7), (1, 0), (0, 9)],
             }),
             skipped: alloc::vec![
                 Skipped {
                     entry: 3,
-                    reason: alloc::string::String::from("no face at the place"),
+                    reason: String::from("no face at the place"),
                 },
                 Skipped {
                     entry: 9,
-                    reason: alloc::string::String::from("face has no corner 5"),
+                    reason: String::from("face has no corner 5"),
                 },
             ],
             timed: alloc::vec![
@@ -937,10 +1026,7 @@ mod tests {
     fn origins_that_do_not_fit_are_refused() {
         let origins = |sources: &[&str], faces: &[(u16, u32)]| Parts {
             origins: Some(Origins {
-                sources: sources
-                    .iter()
-                    .map(|s| alloc::string::String::from(*s))
-                    .collect(),
+                sources: sources.iter().map(|s| String::from(*s)).collect(),
                 faces: faces.to_vec(),
             }),
             ..Parts::default()
@@ -972,7 +1058,7 @@ mod tests {
                 .iter()
                 .map(|&(entry, reason)| Skipped {
                     entry,
-                    reason: alloc::string::String::from(reason),
+                    reason: String::from(reason),
                 })
                 .collect(),
             ..Parts::default()

@@ -1,11 +1,33 @@
-//! The circle that holds a set of places, for the one question that finds the faces round them all
-//! (`EditorQuery::FacesNear` asks for the faces with a corner in a circle).
+//! The circle on the plan that holds a set of places: what
+//! [`EditorQuery::FacesNear`](super::query::EditorQuery::FacesNear) asks for, to find the faces
+//! round all of them in one question.
+//!
+//! ```
+//! use rc2k_program::editor::circle::round;
+//! use rc2k_program::editor::query::EditorQuery;
+//!
+//! // Two corners 6 m and 8 m apart across the plan (65 536 course units to a metre).
+//! let metre = 65_536;
+//! let corners = [[0, 0, 0], [6 * metre, 0, 8 * metre]];
+//! // The circle round them, with 0.5 m to spare, of at most 50 m.
+//! let circle = round(&corners, 500, 50_000).expect("the corners are close together");
+//! assert_eq!((circle.x_mm, circle.z_mm, circle.radius_mm), (3000, 4000, 5500));
+//! let question = EditorQuery::FacesNear {
+//!     x_mm: circle.x_mm,
+//!     z_mm: circle.z_mm,
+//!     radius_mm: circle.radius_mm,
+//! };
+//! # let _ = question;
+//! ```
 
-/// A circle on the plan: its middle and its radius, in thousandths of a metre.
+/// A circle on the plan (heights left out), in millimetres.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Circle {
+    /// The middle's x.
     pub x_mm: i64,
+    /// The middle's z.
     pub z_mm: i64,
+    /// The radius.
     pub radius_mm: i64,
 }
 
@@ -14,8 +36,9 @@ fn millimetres(units: i32) -> i64 {
     (i64::from(units) * 1000 + 32768).div_euclid(65536)
 }
 
-/// The circle round `places` (course units, `[x, y, z]`) with `margin_mm` to spare, the middle of
-/// their bounding box its middle. `None`: no place, or the circle would be wider than `widest_mm`.
+/// The circle round `places` (in course units, x, y, z) with `margin_mm` millimetres to spare:
+/// its middle is the middle of the box the places lie in on the plan. `None` for no place, or a
+/// circle whose radius would be more than `widest_mm`.
 pub fn round(places: &[[i32; 3]], margin_mm: i64, widest_mm: i64) -> Option<Circle> {
     if places.is_empty() {
         return None;

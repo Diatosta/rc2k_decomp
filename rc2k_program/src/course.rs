@@ -1,9 +1,11 @@
-//! What a call is told of the race's course when the piece asked for it (`hud::HudInput::Course`; the
-//! debug section always): the course's timed places in order with how far along the course each
-//! lies, and for each car how far along it is and what it made of each place it crossed.
+//! The course of a race as a HUD piece ([`HudInput::Course`](crate::hud::HudInput::Course)) and
+//! the debug section ([`Event::DebugSection`](crate::event::Event::DebugSection)) are told it: the
+//! places the course times, in order, with how far along the course each lies, and for each car
+//! how far along it is and what it made of each place it crossed.
 //!
-//! Nothing here is of any mod: a course a program built, a stage of the game and a course of
-//! sections all give the same.
+//! The places are those of a course a program built that names its timed places
+//! ([`Parts::timed`](crate::built::Parts::timed)). On any other course (a stage of the game, a
+//! built course with no such list) [`CourseIn`] is empty.
 
 use crate::block::{BlockError, BlockWriter, Fields};
 use crate::limits::MAX_COURSE_PLACES;
@@ -11,22 +13,25 @@ use crate::tags::interface as tag;
 use crate::wire::{Out, Rec};
 use alloc::vec::Vec;
 
-/// The roles of a timed place, as `built::TIMED_*`.
+/// [`CoursePlace::role`] of a stage's start line.
 pub const ROLE_START: u8 = 1;
+/// [`CoursePlace::role`] of a split.
 pub const ROLE_SPLIT: u8 = 2;
+/// [`CoursePlace::role`] of a stage's finish line.
 pub const ROLE_FINISH: u8 = 3;
 
-/// A place the engine times.
+/// A place the course times: a stage's start line, a split or a stage's finish line.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct CoursePlace {
-    /// The stage of the course the place belongs to (as the builder numbered it).
+    /// The stage of the course the place belongs to, as the course's builder numbered it
+    /// ([`TimedPlace::stage`](crate::built::TimedPlace::stage)).
     pub stage: u32,
-    /// `ROLE_START` to `ROLE_FINISH`.
+    /// What the place is: [`ROLE_START`], [`ROLE_SPLIT`] or [`ROLE_FINISH`].
     pub role: u8,
-    /// The checkpoint the place is at.
+    /// The checkpoint the place is at, counted along the road from 0.
     pub checkpoint: u32,
-    /// Metres along the course from its first place.
+    /// How far along the course the place lies, in metres from the first place.
     pub metres: f32,
 }
 
@@ -34,19 +39,24 @@ pub struct CoursePlace {
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct CarCourse {
+    /// The car's slot, as [`CarState::slot`](crate::hud::CarState::slot).
     pub slot: u8,
-    /// Metres along the course from its first place (0 before it).
+    /// How far along the course the car is, in metres from the first place (0 before it).
     pub along: f32,
-    /// The figure the car made at each place it crossed after the first, in order: the place in
-    /// the field or among the rivals or the kept times, as the game's split colours are made.
+    /// What the car made at each place it crossed after the first, in order, at most
+    /// [`MAX_COURSE_PLACES`]: its place in the field (in the arcade) or among the rivals or the
+    /// kept times (otherwise), as the game colours its split times.
     pub figures: Vec<u32>,
 }
 
-/// The course as a call is told of it.
+/// The course as a call is told it. Empty on a course that does not name its timed places.
 #[derive(Clone, Debug, Default, PartialEq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct CourseIn {
+    /// The places the course times, in the order they are driven, at most [`MAX_COURSE_PLACES`].
     pub places: Vec<CoursePlace>,
+    /// The cars of the race, as the call's [`HudFrameIn::cars`](crate::hud::HudFrameIn::cars);
+    /// none for the debug section.
     pub cars: Vec<CarCourse>,
 }
 
@@ -81,6 +91,7 @@ impl CourseIn {
 
     /// The course a block has (a program's side). `None`: a record that does not read, or more
     /// places, crossings or cars than the limits.
+    #[doc(hidden)]
     pub fn read(block: &crate::block::Block<'_>, most_cars: usize) -> Option<CourseIn> {
         let mut course = CourseIn::default();
         for record in block.all(tag::IN_COURSE_PLACE) {

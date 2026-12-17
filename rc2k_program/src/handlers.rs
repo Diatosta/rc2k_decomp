@@ -285,14 +285,20 @@ pub(crate) struct EditorFunctions {
 }
 
 impl EditorFunctions {
-    /// Calls the function of the editor event the input is of. An event that changes the
-    /// document and has no function changes nothing; a panel or an overlay with no function
-    /// is the mode's mistake.
+    /// Calls the function of the editor event the input is of. An event with no function (an
+    /// open, a pick or a widget's change the mode does not handle) changes nothing; `init` has
+    /// made sure the mode has the functions of what it made.
     fn call(self, input: &[u8]) -> Result<Vec<u8>, Failure> {
         let call = EditorCallIn::parse(input).ok_or_else(|| cannot_be_read("an editor event"))?;
+        let menu_pick = self.menu_pick.is_some();
         let ops = |ops: Option<Result<Vec<Op>, Failure>>| {
-            ops_reply(&ops.transpose()?.unwrap_or_default())
-                .map_err(|e| does_not_fit("the list of changes", e))
+            let ops = ops.transpose()?.unwrap_or_default();
+            if !menu_pick && ops.iter().any(shows_a_menu) {
+                return Err(Failure(
+                    "the mode shows a popup menu (Op::Popup) and has no function for its pick (EditorMode::menu_pick)".into(),
+                ));
+            }
+            ops_reply(&ops).map_err(|e| does_not_fit("the list of changes", e))
         };
         match call {
             EditorCallIn::Open(opened) => ops(self.open.map(|function| function(opened))),
@@ -321,6 +327,49 @@ impl EditorFunctions {
     }
 }
 
+/// Whether an op, or an op of a group, shows a popup menu.
+fn shows_a_menu(op: &Op) -> bool {
+    match op {
+        Op::Popup { .. } => true,
+        Op::Group { ops, .. } => ops.iter().any(shows_a_menu),
+        _ => false,
+    }
+}
+
+impl EditorFunctions {
+    /// The function the mode `spec` needs and has not: what the mode made (tools, commands, the
+    /// editor's edits taken over, panel sections, overlays) is called for by the game, and a call
+    /// with no function would do nothing.
+    fn missing(&self, spec: &ModeSpec) -> Option<&'static str> {
+        let needs = [
+            (
+                !spec.tools.is_empty() && self.tool.is_none(),
+                "tools and no EditorMode::tool",
+            ),
+            (
+                !spec.commands.is_empty() && self.command.is_none(),
+                "commands and no EditorMode::command",
+            ),
+            (
+                spec.host_edits.0 != 0 && self.translate.is_none(),
+                "host_edits and no EditorMode::translate",
+            ),
+            (
+                !spec.panels.is_empty() && self.panel.is_none(),
+                "panel sections and no EditorMode::panel",
+            ),
+            (
+                !spec.overlays.is_empty() && self.overlay.is_none(),
+                "overlays and no EditorMode::overlay",
+            ),
+        ];
+        needs
+            .into_iter()
+            .find(|(missing, _)| *missing)
+            .map(|(_, what)| what)
+    }
+}
+
 /// A mode a program adds to the stage editor, with the functions the game calls for it: what
 /// [`Handlers::editor_mode`] takes.
 ///
@@ -329,8 +378,11 @@ impl EditorFunctions {
 /// events ([`EditorEvent`](crate::editor::event::EditorEvent)). An event that may change the
 /// document (opening, a tool, a command, a pick of a popup menu, an edit of the editor's own,
 /// a panel's widget) answers the list of changes ([`Op`]); with no function for it nothing
-/// changes. A mode that has panel sections needs [`EditorMode::panel`], and one that has
-/// overlays needs [`EditorMode::overlay`].
+/// changes. What the mode makes needs its function: tools [`EditorMode::tool`], commands
+/// [`EditorMode::command`], edits taken over ([`HostEdits`](crate::editor::mode::HostEdits))
+/// [`EditorMode::translate`], panel sections [`EditorMode::panel`] and overlays
+/// [`EditorMode::overlay`]; `init` fails without it, and the program does not start. A mode whose
+/// answer shows a popup menu needs [`EditorMode::menu_pick`], or the call fails.
 ///
 /// ```
 /// use rc2k_program::editor::calls::OpenIn;
@@ -776,6 +828,18 @@ impl Handlers {
                 Purpose::Event(..) => None,
             })
             .collect()
+    }
+
+    /// The first function a mode needs and has not, in words, when one has.
+    pub(crate) fn mode_missing(&self) -> Option<String> {
+        self.handlers
+            .iter()
+            .find_map(|handler| match (&handler.purpose, &handler.function) {
+                (Purpose::Mode(spec), Function::Editor(functions)) => functions
+                    .missing(spec)
+                    .map(|what| format!("the editor mode {} has {what}", spec.id)),
+                _ => None,
+            })
     }
 
     /// The answer of `rc2k_init`: every registration and every mode.

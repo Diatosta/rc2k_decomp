@@ -10,14 +10,13 @@
 use super::host::{Queries, QueryFailure};
 use super::hud::measure::TextFonts;
 use super::interface::hud_words::{HudWords, OwnedResolve};
-use super::interface::query::{Query, QueryRefusal, check_query};
+use super::interface::query::{Query, check_query};
 use crate::content::registry::Registry;
 use crate::mods::setting_def::{Def, Kind, Value};
 use crate::mods::setting_values::Resolved;
 use rc2k_program::action::Mode;
 use rc2k_program::api::HostError;
 use rc2k_program::block::{BlockError, BlockWriter};
-use rc2k_program::event::Class;
 use rc2k_program::limits::{
     MAX_NAME_BYTES, MAX_QUERIES_PER_CALL, MAX_QUERIES_PER_INIT, MAX_QUERY_BYTES_PER_CALL,
     MAX_QUERY_BYTES_PER_INIT,
@@ -440,12 +439,11 @@ fn code_of(e: &AnswerError) -> HostError {
     }
 }
 
-/// The `query` import's answerer for one instance: checks the query as its class allows, answers
+/// The `query` import's answerer for one instance: checks the query, answers
 /// from the shared sources and counts the call's queries and bytes (the start-up call has the
 /// larger budget).
 pub struct QueryService {
     sources: Arc<Sources>,
-    class: Class,
     budget: Budget,
     /// The words of the mod's texts, for the keys a text-width ask names.
     words: Option<TextWords>,
@@ -458,10 +456,9 @@ struct TextWords {
 }
 
 impl QueryService {
-    pub fn new(sources: Arc<Sources>, class: Class) -> Self {
+    pub fn new(sources: Arc<Sources>) -> Self {
         Self {
             sources,
-            class,
             budget: Budget::per_call(),
             words: None,
         }
@@ -488,14 +485,10 @@ impl Queries for QueryService {
     }
 
     fn query(&mut self, topic: u32, version: u32, args: &[u8]) -> Result<Vec<u8>, QueryFailure> {
-        let mut query =
-            check_query(topic, version, args, self.class).map_err(|e| QueryFailure {
-                error: match e {
-                    QueryRefusal::WrongClass(_) => HostError::NotAllowed,
-                    _ => HostError::BadArgument,
-                },
-                why: format!("a query that {e}"),
-            })?;
+        let mut query = check_query(topic, version, args).map_err(|e| QueryFailure {
+            error: HostError::BadArgument,
+            why: format!("a query that {e}"),
+        })?;
         if query.topic == Topic::TextWidth
             && let Some(texts) = &mut self.words
         {
@@ -901,21 +894,6 @@ mod tests {
     }
 
     #[test]
-    fn a_static_topic_is_the_same_whenever_it_is_asked() {
-        // The topics a play handler may ask are a function of the content alone.
-        for topic in Topic::ALL {
-            if topic.allowed_in(Class::Play) {
-                let registry = registry();
-                let content = content(&registry);
-                let q = query(topic, &[], &[]);
-                let a = answer(&q, &content, &mut Budget::per_call());
-                let b = answer(&q, &content, &mut Budget::per_call());
-                assert_eq!(a, b);
-            }
-        }
-    }
-
-    #[test]
     fn text_widths_are_answered_in_the_order_asked_and_widest_is_found_by_comparing() {
         use crate::programs::hud::measure::FontMetrics;
         use crate::strings::text::Font;
@@ -1002,7 +980,7 @@ mod tests {
             .write(&mut out);
             out.finish().unwrap()
         };
-        let mut service = QueryService::new(sources.clone(), Class::Presentation);
+        let mut service = QueryService::new(sources.clone());
         service.begin_call(false);
         let rallies = service.query(Topic::Rallies.code(), 1, &args(&[])).unwrap();
         assert_eq!(records(&rallies).len(), 6);
@@ -1015,15 +993,8 @@ mod tests {
             refused(service.query(Topic::Rallies.code(), 1, &args(&["game:99"]))).error,
             HostError::NotFound
         );
-        // A play handler may not ask for the mods installed; a presentation one may.
         service.begin_call(false);
         assert!(service.query(Topic::Mods.code(), 1, &args(&[])).is_ok());
-        let mut play = QueryService::new(sources.clone(), Class::Play);
-        play.begin_call(false);
-        assert_eq!(
-            refused(play.query(Topic::Mods.code(), 1, &args(&[]))).error,
-            HostError::NotAllowed
-        );
         // The call's queries are counted; the set-up has more; a new call starts again.
         service.begin_call(false);
         for _ in 0..MAX_QUERIES_PER_CALL {

@@ -42,7 +42,7 @@ use rc2k_program::editor::calls::EditorCallIn;
 use rc2k_program::editor::event::EditorEvent;
 use rc2k_program::editor::mode::ModeSpec;
 use rc2k_program::editor::overlay3::OverlayIn;
-use rc2k_program::event::{Class, Event};
+use rc2k_program::event::Event;
 use rc2k_program::hud::HudInputs;
 use rc2k_program::kind::Kind;
 use rc2k_program::limits::HUD_FUEL_PER_CALL;
@@ -588,12 +588,10 @@ impl InterfaceHost {
         host.set_pictures(pictures.clone());
         let editor = EditorQueryHandle::default();
         host.set_queries(Box::new(EditorQueries::new(
-            Box::new(
-                QueryService::new(sources.clone(), Class::Presentation).with_texts(Box::new({
-                    let (texts, language) = (spec.texts.clone(), spec.language.clone());
-                    move |text: &str| texts.resolve(&language, text)
-                })),
-            ),
+            Box::new(QueryService::new(sources.clone()).with_texts(Box::new({
+                let (texts, language) = (spec.texts.clone(), spec.language.clone());
+                move |text: &str| texts.resolve(&language, text)
+            }))),
             editor.clone(),
         )));
         let limits = Limits {
