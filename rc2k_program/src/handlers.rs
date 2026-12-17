@@ -257,18 +257,25 @@ impl Function {
     }
 }
 
+/// An editor mode's function for an event of input `I` that answers with changes to the
+/// document.
+type OpsFunction<I> = fn(I) -> Result<Vec<Op>, Failure>;
+
+/// An editor mode's function that draws its overlays.
+type OverlayFunction = fn(OverlayIn) -> Result<Vec<Overlay3Cmd>, Failure>;
+
 /// The functions of one editor mode, one for each of the editor's events; `None` where the
 /// mode gave none.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct EditorFunctions {
-    open: Option<fn(OpenIn) -> Result<Vec<Op>, Failure>>,
-    tool: Option<fn(ToolIn) -> Result<Vec<Op>, Failure>>,
-    command: Option<fn(CommandIn) -> Result<Vec<Op>, Failure>>,
-    menu_pick: Option<fn(MenuPickIn) -> Result<Vec<Op>, Failure>>,
-    translate: Option<fn(TranslateIn) -> Result<Vec<Op>, Failure>>,
+    open: Option<OpsFunction<OpenIn>>,
+    tool: Option<OpsFunction<ToolIn>>,
+    command: Option<OpsFunction<CommandIn>>,
+    menu_pick: Option<OpsFunction<MenuPickIn>>,
+    translate: Option<OpsFunction<TranslateIn>>,
     panel: Option<fn(PanelIn) -> Result<Page, Failure>>,
-    panel_event: Option<fn(PanelEventIn) -> Result<Vec<Op>, Failure>>,
-    overlay: Option<fn(OverlayIn) -> Result<Vec<Overlay3Cmd>, Failure>>,
+    panel_event: Option<OpsFunction<PanelEventIn>>,
+    overlay: Option<OverlayFunction>,
 }
 
 impl EditorFunctions {
@@ -419,8 +426,9 @@ impl EditorMode {
 enum Purpose {
     /// An event, narrowed by its parameter.
     Event(Event, Param),
-    /// The editor events of a mode.
-    Mode(ModeSpec),
+    /// The editor events of a mode (boxed: a mode's description is much larger than an
+    /// event's parameter).
+    Mode(Box<ModeSpec>),
 }
 
 /// One handler: the number the game calls it by, what it is for and its function.
@@ -649,7 +657,7 @@ impl Handlers {
         spec.handler = self.last_number;
         self.handlers.push(Handler {
             number: self.last_number,
-            purpose: Purpose::Mode(spec),
+            purpose: Purpose::Mode(Box::new(spec)),
             function: Function::Editor(mode.functions),
         });
         self.modes_changed = true;
@@ -685,7 +693,7 @@ impl Handlers {
         spec.handler = self.last_number;
         self.handlers.push(Handler {
             number: self.last_number,
-            purpose: Purpose::Mode(spec),
+            purpose: Purpose::Mode(Box::new(spec)),
             function: Function::Raw(function),
         });
         self.modes_changed = true;
@@ -711,7 +719,7 @@ impl Handlers {
         self.handlers
             .iter()
             .filter_map(|handler| match &handler.purpose {
-                Purpose::Mode(spec) => Some(spec.clone()),
+                Purpose::Mode(spec) => Some(ModeSpec::clone(spec)),
                 Purpose::Event(..) => None,
             })
             .collect()
