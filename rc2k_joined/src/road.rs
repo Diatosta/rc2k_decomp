@@ -1490,32 +1490,6 @@ impl<'a> Terrain<'a> {
             ),
             None => (ease, ease),
         };
-        // The road's level ground reaches only as far as the stage's does at the join (it may rise
-        // beside the road, or end at a barrier), and widens from there.
-        let level = side_land.level_to(JOIN_LEVEL);
-        let (widen, lower) = self.fixes.land(self.total, along, left);
-        // A copied wall stands where the stage's does, and the level ground ends before it.
-        let own_ground = if copied.is_empty() {
-            widths.ground
-        } else {
-            widths
-                .ground
-                .min(own_wall - EDGE_GAP)
-                .max(widths.road + EDGE_GAP)
-        };
-        let ground = lerp(
-            local
-                .map_or(level, |b| level.min(b.distance - EDGE_GAP))
-                .min(widths.ground)
-                .max(widths.road + EDGE_GAP),
-            own_ground,
-            shift,
-        ) + widen;
-        let least_land = if local.is_some() || !copied.is_empty() {
-            EDGE_GAP
-        } else {
-            LEAST_LAND + 1.0
-        };
         // (A copied wall eases from the place of the stage's wall it goes on from, where there
         // is one: the stage's barrier may be another wall, a low one before a wood.)
         let from_place = match copied.first() {
@@ -1532,6 +1506,46 @@ impl<'a> Terrain<'a> {
                 })
                 .unwrap_or(own_wall),
             None => local.map_or(own_wall, |w| w.distance),
+        };
+        // The road's level ground reaches only as far as the stage's does at the join (it may rise
+        // beside the road, or end at a barrier), and widens from there.
+        let level = side_land.level_to(JOIN_LEVEL);
+        let (widen, lower) = self.fixes.land(self.total, along, left);
+        // A copied wall stands where the stage's does, and the level ground ends before it.
+        let own_ground = if copied.is_empty() {
+            widths.ground
+        } else {
+            widths
+                .ground
+                .min(own_wall - EDGE_GAP)
+                .max(widths.road + EDGE_GAP)
+        };
+        // The road's edge strip begins at a join as the face the stage has beside its road
+        // there: as wide (up to the stage's wall, where the face runs to its foot) and rising
+        // as it rises, one face in one picture as the stage's is (a bank up to a fence laid
+        // as a level strip and a bank beyond it showed the stage's picture twice, at another
+        // scale). It eases to the road's own edge strip, level with the road, as the wall
+        // eases to the road's own.
+        let stage_edge = (end.strip.end_edge(left, end.join_road_half))
+            .map(|reach| reach.min(from_place))
+            .filter(|reach| *reach > widths.road + EDGE_GAP);
+        let edge_to_wall = stage_edge.is_some_and(|reach| reach > from_place - EDGE_GAP);
+        let join_ground = local
+            .map_or(level, |b| level.min(b.distance - EDGE_GAP))
+            .min(widths.ground)
+            .max(widths.road + EDGE_GAP);
+        let join_ground = stage_edge.map_or(join_ground, |reach| join_ground.max(reach));
+        let ground = lerp(join_ground, own_ground, shift) + widen;
+        let edge =
+            lerp(stage_edge.unwrap_or(widths.edge), widths.edge, shift).clamp(widths.road, ground);
+        let least_land = if local.is_some() || !copied.is_empty() {
+            if edge_to_wall {
+                lerp(0.0, EDGE_GAP, shift)
+            } else {
+                EDGE_GAP
+            }
+        } else {
+            LEAST_LAND + 1.0
         };
         let wall_left = lerp(from_place, own_wall, shift).max(ground + least_land);
         // The joins file may stand the wall elsewhere.
@@ -1600,6 +1614,16 @@ impl<'a> Terrain<'a> {
             };
             seen.map_or(own_up, |up| lerp(up, own_up, ease))
         };
+        // The height of the road's own level ground `metres` from the road: the stage's land
+        // there at a join where the edge strip goes on from the stage's face (`stage_edge`),
+        // easing down to the road's level.
+        let level_up = |metres: f64| {
+            if stage_edge.is_some() && metres > widths.road {
+                blended(metres, 0.0)
+            } else {
+                0.0
+            }
+        };
         let mut out = vec![
             Station {
                 left: sign * widths.road,
@@ -1610,8 +1634,8 @@ impl<'a> Terrain<'a> {
                 covered: false,
             },
             Station {
-                left: sign * widths.edge.clamp(widths.road, ground),
-                up: 0.0,
+                left: sign * edge,
+                up: level_up(edge),
                 inward: if left {
                     Band::EdgeLeft
                 } else {
@@ -1623,7 +1647,7 @@ impl<'a> Terrain<'a> {
             },
             Station {
                 left: sign * ground,
-                up: 0.0,
+                up: level_up(ground),
                 inward: Band::Verge,
                 row: 0,
                 fence: None,
@@ -4804,6 +4828,73 @@ mod tests {
             edge: 4.0,
             ground: 6.0,
         }
+    }
+
+    #[test]
+    fn the_edge_strip_begins_as_the_stages_face_beside_its_road_up_a_bank_to_its_fence() {
+        use super::super::strip::{Cell, Ground, Strip};
+        // The stage's last row: its road to 4 m, then on the left one face up a bank to the
+        // foot of a fence 9 m out, 1.5 m over the road; on the right a kerb's face to 5 m.
+        let mut a = shaped(8.0);
+        let cell = |across, ground| Cell {
+            across,
+            ground,
+            driven: true,
+            style: a.terrain,
+        };
+        a.strip = Strip::default().with_end_row(vec![
+            cell((-5.0, -4.0), Ground::Edge),
+            cell((-4.0, 4.0), Ground::Road),
+            cell((4.0, 9.0), Ground::Land),
+        ]);
+        a.join_road_half = 4.0;
+        a.meeting.sides[0].up = (0..=160)
+            .map(|m| Some((0.3 * (f64::from(m) - 4.0)).clamp(0.0, 1.5)))
+            .collect();
+        a.meeting.sides[0].wall = Some(Barrier {
+            distance: 9.0,
+            height: 1.4,
+            face: 1.4,
+            foot: 1.5,
+            style: a.terrain,
+            kept: 0.0,
+            short: 0.0,
+        });
+        let b = shaped(8.0);
+        let terrain = Terrain::new(&a, &b, 2000.0, 7, [None; 2], &NO_FIXES);
+        let widths = Widths {
+            road: 4.0,
+            edge: 6.0,
+            ground: 7.0,
+        };
+        let at = |along: f64, left: bool| terrain.side(&widths, along, 0, left);
+        let edge = |side: &[Station]| {
+            *(side.iter())
+                .find(|s| matches!(s.inward, Band::EdgeLeft | Band::EdgeRight))
+                .unwrap()
+        };
+        // At the join the strip is the stage's one face: from the road up to the fence's foot,
+        // with no land left between it and the fence.
+        let join = at(0.0, true);
+        let strip = edge(&join);
+        assert!((strip.left - 9.0).abs() < 1e-9, "{strip:?}");
+        assert!((strip.up - 1.5).abs() < 0.31, "{strip:?}");
+        let foot = join.iter().find(|s| s.inward == Band::Wall).unwrap().left;
+        assert!((foot - 9.0).abs() < 1e-9, "{foot}");
+        assert!(
+            join.iter()
+                .filter(|s| s.inward == Band::Verge)
+                .all(|s| (s.left - 9.0).abs() < 1e-9)
+        );
+        // On the right it is the kerb's face, a metre wide.
+        assert!((edge(&at(0.0, false)).left + 5.0).abs() < 1e-9);
+        // Past the meeting it is the road's own strip, level with the road.
+        let own = edge(&at(400.0, true));
+        assert!((own.left - 6.0).abs() < 1e-9 && own.up == 0.0, "{own:?}");
+        // A stage that gives no such face has the strip as before: level, as wide as the
+        // stage's level ground.
+        let plain = Terrain::new(&b, &b, 2000.0, 7, [None; 2], &NO_FIXES);
+        assert_eq!(edge(&plain.side(&widths, 0.0, 0, true)).up, 0.0);
     }
 
     #[test]
