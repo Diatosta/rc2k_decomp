@@ -166,7 +166,6 @@ pub(crate) mod tests {
             phase,
             document: document.into(),
             fields,
-            face_refs: 0,
             max_entries,
         };
         let doc = |name: &str| DocumentSpec {
@@ -179,8 +178,7 @@ pub(crate) mod tests {
             id: "t:m".into(),
             label: "T".into(),
             help: String::new(),
-            course_handler: 1,
-            edit_handler: None,
+            course: rc2k_program::editor::mode::ModeCourse::BuiltInTwoPhases,
             handler: 2,
             documents: vec![doc("a"), doc("b")],
             kinds: vec![

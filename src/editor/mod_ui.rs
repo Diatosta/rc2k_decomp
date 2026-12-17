@@ -593,7 +593,7 @@ fn click_in(
     match pick_mode {
         PickMode::None => {}
         PickMode::GroundPoint => click.place = Some(at),
-        PickMode::Face | PickMode::Edge => {
+        PickMode::Face => {
             click.face = Some(hit.face);
             click.place = Some(at);
         }
@@ -1215,8 +1215,7 @@ mod tests {
             id: "m:place".into(),
             label: "Place".into(),
             help: String::new(),
-            course_handler: 0,
-            edit_handler: None,
+            course: rc2k_program::editor::mode::ModeCourse::OwnStage,
             handler: 1,
             documents: vec![DocumentSpec {
                 name: "doc".into(),
@@ -1231,7 +1230,6 @@ mod tests {
                 key: Some(Key::plain(b'J')),
                 pick: PickMode::Face,
                 hint: String::new(),
-                multi: false,
             }],
             commands: vec![
                 CommandSpec {

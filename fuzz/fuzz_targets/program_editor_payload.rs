@@ -38,8 +38,7 @@ fn schema() -> Schema {
         id: "m:x".into(),
         label: "m".into(),
         help: String::new(),
-        course_handler: 1,
-        edit_handler: None,
+        course: rc2k_program::editor::mode::ModeCourse::BuiltInTwoPhases,
         handler: 2,
         documents: vec![DocumentSpec {
             name: "d".into(),
@@ -53,7 +52,6 @@ fn schema() -> Schema {
             phase: Phase::AfterBuild,
             document: "d".into(),
             fields,
-            face_refs: 0,
             max_entries: 10,
         }],
         tools: vec![],

@@ -221,16 +221,14 @@ pub struct EntryKind {
     /// The name of the document (of the mode's) that keeps the kind's entries.
     pub document: String,
     pub fields: Vec<Field>,
-    /// How many faces an entry names (to show them).
-    pub face_refs: u8,
     /// The most entries of the kind a document has.
     pub max_entries: u32,
 }
 
 impl EntryKind {
     /// A kind with the number `id` and the name `name`, applied in `phase`, whose entries the
-    /// document `document` keeps, at most `max_entries` of them: no field yet, and its entries
-    /// name no face. Set the fields to change it.
+    /// document `document` keeps, at most `max_entries` of them, with no field yet. Set the
+    /// fields to change it.
     pub fn new(
         id: u16,
         name: impl Into<String>,
@@ -244,7 +242,6 @@ impl EntryKind {
             phase,
             document: document.into(),
             fields: Vec::new(),
-            face_refs: 0,
             max_entries,
         }
     }
@@ -257,7 +254,6 @@ impl EntryKind {
             .text(&self.name)
             .u8(self.phase.code())
             .text(&self.document)
-            .u8(self.face_refs)
             .u32(self.max_entries)
             .count(self.fields.len());
         for field in &self.fields {
@@ -271,7 +267,6 @@ impl EntryKind {
         let name = String::from(f.text()?);
         let phase = Phase::from_code(f.u8()?)?;
         let document = String::from(f.text()?);
-        let face_refs = f.u8()?;
         let max_entries = f.u32()?;
         let n = usize::from(f.u16()?);
         // A field takes ten bytes at least.
@@ -288,7 +283,6 @@ impl EntryKind {
             phase,
             document,
             fields,
-            face_refs,
             max_entries,
         })
     }
@@ -568,7 +562,6 @@ pub(crate) mod tests {
                 field(7, "corner", FieldType::CornerRef, false),
                 field(8, "at", FieldType::Place, false),
             ],
-            face_refs: 1,
             max_entries: 100,
         }
     }

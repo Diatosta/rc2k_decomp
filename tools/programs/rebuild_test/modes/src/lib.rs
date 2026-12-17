@@ -20,7 +20,7 @@ use rc2k_program::action::Action;
 use rc2k_program::editor::calls::{CommandIn, OpenIn};
 use rc2k_program::editor::entry::{Value, encode_payload};
 use rc2k_program::editor::keys::Key;
-use rc2k_program::editor::mode::{CommandSpec, DocumentSpec, ModeSpec, SelectionRule};
+use rc2k_program::editor::mode::{CommandSpec, DocumentSpec, ModeCourse, ModeSpec, SelectionRule};
 use rc2k_program::editor::ops::Op;
 use rc2k_program::editor::query::{EditorQuery, EditorTopic, SelectionRecord, read_answer};
 use rc2k_program::guest::{self, Failure};
@@ -36,12 +36,6 @@ const MODE: &str = "rebuild_test:course";
 /// The target the entry opens the mode on. A target is a key of the mod's choice for what is
 /// edited; the document's file is named after it (`edits/plain.toml`).
 const TARGET: &str = "plain";
-
-/// The numbers the game tells the mod's course builder when the editor asks it for the course
-/// (`COURSE`: the whole build) and for the quick second phase after an edit (`EDIT`). The mod
-/// chooses them; they are not 0 and not the same.
-const COURSE: u32 = 2;
-const EDIT: u32 = 3;
 
 /// The most bytes of the document's file, and of the answer to the selection query.
 const DOCUMENT_BYTES: u32 = 64 << 10;
@@ -66,9 +60,9 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
     spec.help =
         "6 hides the picked faces, 7 gives them a texture, 8 lifts them, 9 adds a quad at the picked corner."
             .into();
-    // The mode's course is made by the mod's course builder, in two phases.
-    spec.course_handler = COURSE;
-    spec.edit_handler = Some(EDIT);
+    // The mode's course is made by the mod's course builder, in two phases: the whole course
+    // when the mode opens, then a quick second phase after each change of an entry it applies.
+    spec.course = ModeCourse::BuiltInTwoPhases;
     // One document, kept in the file `edits/<target>.toml` of the mod's store, with the four
     // kinds of entry it may hold.
     spec.documents = vec![DocumentSpec::new(

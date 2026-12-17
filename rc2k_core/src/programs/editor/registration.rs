@@ -3,19 +3,22 @@
 use crate::programs::Refusal;
 use crate::programs::interface::text::{check_id, check_name, check_text};
 use crate::programs::interface::{open_block, read_record, too_many};
-use rc2k_program::editor::entry::{EntryKind, FieldType};
+use rc2k_program::editor::entry::{EntryKind, FieldType, Phase};
 use rc2k_program::editor::keys::{Key, reserved_by};
-use rc2k_program::editor::mode::{ModeSpec, ToolSpec};
+use rc2k_program::editor::mode::{
+    CHANGE_COURSE, CHANGE_DOCUMENT, CHANGE_SELECTION, ModeCourse, ModeSpec, OverlayValidity,
+    ToolSpec,
+};
 use rc2k_program::limits::*;
 use rc2k_program::tags::interface as tag;
 use std::collections::HashSet;
 
 /// The extensions a document's file may have.
 const EXTENSIONS: [&str; 3] = [".toml", ".txt", ".json"];
+/// Every change an overlay's drawing may wait for.
+const CHANGE_ALL: u8 = CHANGE_DOCUMENT | CHANGE_SELECTION | CHANGE_COURSE;
 /// The place in a template the target's key goes.
 const TARGET_MARK: &str = "{target}";
-/// The most faces an entry names.
-const MOST_FACE_REFS: u8 = 16;
 
 /// Checks a program's answer to `rc2k_init` for its editor modes (the other records are the
 /// registrations' and are read by `interface::registration`). `mod_id` is the registering mod's id:
@@ -69,11 +72,6 @@ pub fn check_mode(mode: &ModeSpec, mod_id: &str) -> Result<(), Refusal> {
         "help",
         check_text("help text", &mode.help, MAX_EDITOR_HELP_BYTES, true, true),
     )?;
-    if mode.edit_handler == Some(mode.course_handler) {
-        return Err(Refusal::new(format!(
-            "has an editor mode {id} whose two course steps are one handler"
-        )));
-    }
     check_documents(mode, id)?;
     check_kinds(mode, id)?;
     check_tools_and_commands(mode, id)?;
@@ -142,6 +140,14 @@ fn check_kinds(mode: &ModeSpec, id: &str) -> Result<(), Refusal> {
                 kind.name, kind.document
             )));
         }
+        // A course built in one call has no second phase to apply such an entry: every change of
+        // one would be refused in the editor.
+        if mode.course == ModeCourse::Built && kind.phase == Phase::AfterBuild {
+            return Err(Refusal::new(format!(
+                "has the entry kind {} of {id}, applied after the build, but the mode's course is built in one phase (ModeCourse::Built)",
+                kind.name
+            )));
+        }
     }
     Ok(())
 }
@@ -154,12 +160,6 @@ fn check_kind(kind: &EntryKind, id: &str) -> Result<(), Refusal> {
         return Err(bad(format!(
             "allowing {} entries, not 1 to {MAX_DOCUMENT_ENTRIES}",
             kind.max_entries
-        )));
-    }
-    if kind.face_refs > MOST_FACE_REFS {
-        return Err(bad(format!(
-            "naming {} faces, more than the {MOST_FACE_REFS} allowed",
-            kind.face_refs
         )));
     }
     if kind.fields.len() > MAX_EDITOR_FIELDS {
@@ -289,6 +289,14 @@ fn check_panels_and_overlays(mode: &ModeSpec, id: &str) -> Result<(), Refusal> {
     for o in &mode.overlays {
         check_name("an overlay's id", &o.id)?;
         check_text("overlay label", &o.label, MAX_LABEL_CHARS, false, false)?;
+        if let OverlayValidity::UntilChange(mask) = o.valid_for
+            && mask & !CHANGE_ALL != 0
+        {
+            return Err(Refusal::new(format!(
+                "has the overlay {} of {id} good until a change of {mask:#04x}, which names changes the editor has not (CHANGE_DOCUMENT, CHANGE_SELECTION, CHANGE_COURSE)",
+                o.id
+            )));
+        }
     }
     unique(
         id,
@@ -358,8 +366,7 @@ mod tests {
             id: "joins:edit".into(),
             label: "Edit the joins".into(),
             help: "Help.\nMore.".into(),
-            course_handler: 1,
-            edit_handler: Some(2),
+            course: ModeCourse::BuiltInTwoPhases,
             handler: 3,
             documents: vec![DocumentSpec {
                 name: "joins".into(),
@@ -379,7 +386,6 @@ mod tests {
                     ty: FieldType::FaceRef,
                     required: true,
                 }],
-                face_refs: 1,
                 max_entries: 100,
             }],
             tools: vec![ToolSpec {
@@ -388,7 +394,6 @@ mod tests {
                 key: Some(Key::plain(b'J')),
                 pick: PickMode::Face,
                 hint: "Click".into(),
-                multi: false,
             }],
             commands: vec![CommandSpec {
                 id: "merge".into(),
@@ -477,12 +482,48 @@ mod tests {
     }
 
     #[test]
+    fn an_entry_applied_after_the_build_needs_a_course_built_in_two_phases() {
+        // The sample mode's kind is applied after the build.
+        assert_eq!(mode().kinds[0].phase, Phase::AfterBuild);
+        let why = refused(mode(), |m| m.course = ModeCourse::Built);
+        assert!(why.contains("built in one phase"), "{why}");
+        for course in [ModeCourse::BuiltInTwoPhases, ModeCourse::OwnStage] {
+            let mut m = mode();
+            m.course = course;
+            assert!(decode_modes(&bytes(&[m]), "joins").is_ok(), "{course:?}");
+        }
+        let mut before = mode();
+        before.course = ModeCourse::Built;
+        before.kinds[0].phase = Phase::BeforeBuild;
+        assert!(decode_modes(&bytes(&[before]), "joins").is_ok());
+    }
+
+    #[test]
+    fn an_overlay_waits_only_for_changes_the_editor_has() {
+        let waits_for = |mask: u8| {
+            let mut m = mode();
+            m.overlays = vec![OverlaySpec::new(
+                "marks",
+                "Marks",
+                OverlayValidity::UntilChange(mask),
+            )];
+            decode_modes(&bytes(&[m]), "joins")
+        };
+        for mask in [0, CHANGE_DOCUMENT, CHANGE_ALL] {
+            assert!(waits_for(mask).is_ok(), "{mask}");
+        }
+        for mask in [8, CHANGE_COURSE | 0x10, 0x80] {
+            let why = waits_for(mask).unwrap_err().0;
+            assert!(why.contains("changes the editor has not"), "{why}");
+        }
+    }
+
+    #[test]
     fn counts_names_and_files_are_held_to_their_limits() {
         for change in [
             (|m: &mut ModeSpec| m.label = String::new()) as fn(&mut ModeSpec),
             |m| m.label = "a\u{202E}b".into(),
             |m| m.help = "x".repeat(MAX_EDITOR_HELP_BYTES + 1),
-            |m| m.edit_handler = Some(m.course_handler),
             |m| {
                 let d = m.documents[0].clone();
                 m.documents.push(d);
@@ -498,7 +539,6 @@ mod tests {
                 m.kinds.push(k);
             },
             |m| m.kinds[0].max_entries = 0,
-            |m| m.kinds[0].face_refs = 17,
             |m| m.kinds[0].fields[0].tag = 0,
             |m| {
                 let f = m.kinds[0].fields[0].clone();

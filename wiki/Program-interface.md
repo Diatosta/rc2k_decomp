@@ -363,7 +363,7 @@ Rights: an event with `ActionRights::None` may return `Nothing` only; `stage.fin
 of a menu entry. `mode` must be the id of a mode the mod's own program registered (`modid:name`); `target` is 1 to 48
 of `a-z 0-9 _ -`. Anything else stops the program ("asked to open the editor on ..., which is not a mode of its
 own"). A build without the stage editor shows "this build has no stage editor". A mode without a course builder
-(`course_handler` 0) gives the notice "The editor does not open: the mode has no course of its own to open"; the other
+(`ModeCourse::OwnStage`) gives the notice "The editor does not open: the mode has no course of its own to open"; the other
 modes open after their course is built. See [Program editor modes](Program-editor-modes#opening-a-mode).
 
 A `StartRace` description (`StartSpec`) has room for much: the mode, the course (a whole rally by its id, one stage of a rally by its id and number, a stage by its course number, a list of

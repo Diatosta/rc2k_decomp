@@ -73,7 +73,6 @@ fn the_second_phase_keeps_the_first_phases_numbers_and_is_measured() {
             &[],
             Some(&EditorInput {
                 target: "plain",
-                handler: 2,
                 base,
                 pack: false,
                 entries,

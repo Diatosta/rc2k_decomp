@@ -57,7 +57,6 @@ pub enum PickMode {
     Face,
     CornerPlace,
     GroundPoint,
-    Edge,
 }
 
 impl PickMode {
@@ -67,7 +66,6 @@ impl PickMode {
             PickMode::Face => 1,
             PickMode::CornerPlace => 2,
             PickMode::GroundPoint => 3,
-            PickMode::Edge => 4,
         }
     }
 
@@ -77,7 +75,6 @@ impl PickMode {
             1 => Some(PickMode::Face),
             2 => Some(PickMode::CornerPlace),
             3 => Some(PickMode::GroundPoint),
-            4 => Some(PickMode::Edge),
             _ => None,
         }
     }
@@ -93,8 +90,6 @@ pub struct ToolSpec {
     pub pick: PickMode,
     /// The status bar's line while the tool is active.
     pub hint: String,
-    /// Whether a click may add to what is picked.
-    pub multi: bool,
 }
 
 impl ToolSpec {
@@ -107,7 +102,6 @@ impl ToolSpec {
             key: None,
             pick,
             hint: String::new(),
-            multi: false,
         }
     }
 }
@@ -303,6 +297,46 @@ impl HostEdits {
     }
 }
 
+/// The course a mode works on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub enum ModeCourse {
+    /// A stage of the mod's own (a folder `stages/<name>/` of the mod), opened in the stage
+    /// editor. The mode is offered on the mod's own stages only.
+    OwnStage,
+    /// The course the mod's course builder builds for a drive of one of the mod's rallies. The
+    /// editor asks the builder for the whole course once, when the mode opens.
+    Built,
+    /// The course the mod's course builder builds, in two phases: the whole course once, when the
+    /// mode opens, and then a quick second phase after each change of an entry that the second
+    /// phase applies.
+    BuiltInTwoPhases,
+}
+
+impl ModeCourse {
+    const fn code(self) -> u8 {
+        match self {
+            ModeCourse::OwnStage => 0,
+            ModeCourse::Built => 1,
+            ModeCourse::BuiltInTwoPhases => 2,
+        }
+    }
+
+    const fn from_code(code: u8) -> Option<ModeCourse> {
+        match code {
+            0 => Some(ModeCourse::OwnStage),
+            1 => Some(ModeCourse::Built),
+            2 => Some(ModeCourse::BuiltInTwoPhases),
+            _ => None,
+        }
+    }
+
+    /// Whether the course is one the mod's course builder builds.
+    pub const fn is_built(self) -> bool {
+        !matches!(self, ModeCourse::OwnStage)
+    }
+}
+
 /// A mode: a course source, its documents and what the editor shows for it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
@@ -311,13 +345,8 @@ pub struct ModeSpec {
     pub id: String,
     pub label: String,
     pub help: String,
-    /// 0 for a mode on a stage of the game. For a mode on a course the mod's course builder
-    /// makes: a number of the mod's own choice, not 0, which the builder is told when the
-    /// editor asks it for the course (`EditorBuildIn::handler`).
-    pub course_handler: u32,
-    /// For a mode on a built course whose document has entries applied after the build: the
-    /// number the builder is told for that second, quick call. Not `course_handler`'s.
-    pub edit_handler: Option<u32>,
+    /// The course the mode works on.
+    pub course: ModeCourse,
     /// The number the game calls the interface program by for the mode's editor events. A
     /// program that gives its mode to `Handlers::editor_mode` leaves it alone: the number is
     /// set there.
@@ -340,8 +369,7 @@ impl ModeSpec {
             id: id.into(),
             label: label.into(),
             help: String::new(),
-            course_handler: 0,
-            edit_handler: None,
+            course: ModeCourse::OwnStage,
             handler: 0,
             documents: Vec::new(),
             kinds: Vec::new(),
@@ -387,9 +415,7 @@ impl ModeSpec {
         out.text(&self.id)
             .text(&self.label)
             .text(&self.help)
-            .u32(self.course_handler)
-            .bool(self.edit_handler.is_some())
-            .u32(self.edit_handler.unwrap_or(0))
+            .u8(self.course.code())
             .u32(self.handler)
             .u8(self.host_edits.0);
         out.count(self.documents.len());
@@ -404,7 +430,7 @@ impl ModeSpec {
         for t in &self.tools {
             out.text(&t.id).text(&t.label);
             write_key(out, &t.key);
-            out.u8(t.pick.code()).text(&t.hint).bool(t.multi);
+            out.u8(t.pick.code()).text(&t.hint);
         }
         out.count(self.commands.len());
         for c in &self.commands {
@@ -433,12 +459,7 @@ impl ModeSpec {
         let id = String::from(f.text()?);
         let label = String::from(f.text()?);
         let help = String::from(f.text()?);
-        let course_handler = f.u32()?;
-        let has_edit = f.bool()?;
-        let edit = f.u32()?;
-        if !has_edit && edit != 0 {
-            return None;
-        }
+        let course = ModeCourse::from_code(f.u8()?)?;
         let handler = f.u32()?;
         let host_edits = HostEdits(f.u8()?);
         let mut documents = Vec::new();
@@ -456,18 +477,17 @@ impl ModeSpec {
             });
         }
         let mut kinds = Vec::new();
-        for _ in 0..count(f, 14)? {
+        for _ in 0..count(f, 13)? {
             kinds.push(EntryKind::read(f)?);
         }
         let mut tools = Vec::new();
-        for _ in 0..count(f, 9)? {
+        for _ in 0..count(f, 8)? {
             tools.push(ToolSpec {
                 id: String::from(f.text()?),
                 label: String::from(f.text()?),
                 key: read_key(f)?,
                 pick: PickMode::from_code(f.u8()?)?,
                 hint: String::from(f.text()?),
-                multi: f.bool()?,
             });
         }
         let mut commands = Vec::new();
@@ -513,8 +533,7 @@ impl ModeSpec {
             id,
             label,
             help,
-            course_handler,
-            edit_handler: has_edit.then_some(edit),
+            course,
             handler,
             documents,
             kinds,
@@ -539,8 +558,7 @@ pub(crate) mod tests {
             id: "joins:edit".into(),
             label: "Edit the joins".into(),
             help: "Edits the joins of a rally.".into(),
-            course_handler: 1,
-            edit_handler: Some(2),
+            course: ModeCourse::BuiltInTwoPhases,
             handler: 3,
             documents: vec![DocumentSpec {
                 name: "joins".into(),
@@ -555,7 +573,6 @@ pub(crate) mod tests {
                 key: Some(Key::plain(b'J')),
                 pick: PickMode::Face,
                 hint: "Click a face".into(),
-                multi: true,
             }],
             commands: vec![CommandSpec {
                 id: "merge".into(),

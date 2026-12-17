@@ -39,7 +39,6 @@ impl<'a> EntryIn<'a> {
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct EditorBuildIn<'a> {
     pub target: &'a str,
-    pub handler: u32,
     /// The first phase's output block, when the second phase is asked for.
     pub base: Option<&'a [u8]>,
     /// Whether the second phase is a race's: the course is made for the loader, as a build with
@@ -61,12 +60,6 @@ impl<'a> EditorBuildIn<'a> {
         };
         let target =
             core::str::from_utf8(target).map_err(|_| String::from("the target is not text"))?;
-        let handler = block
-            .required(tag::IN_HANDLER)
-            .map_err(|e| alloc::format!("the input's handler: {e}"))?;
-        let handler = Fields::new(handler)
-            .u32()
-            .ok_or_else(|| String::from("the input's handler is cut short"))?;
         let base = block
             .optional(tag::IN_EDIT_BASE)
             .map_err(|e| alloc::format!("the input's base: {e}"))?;
@@ -90,7 +83,6 @@ impl<'a> EditorBuildIn<'a> {
             .is_some();
         Ok(Some(Self {
             target,
-            handler,
             base,
             pack,
             entries,
@@ -181,14 +173,13 @@ mod tests {
         block.record_u32(tag::IN_REVISION, 1);
         assert_eq!(EditorBuildIn::parse(&block.clone().finish()), Ok(None));
         block.record(tag::IN_TARGET, b"plain").unwrap();
-        block.record_u32(tag::IN_HANDLER, 7);
         block.record(tag::IN_EDIT_BASE, &[1, 2, 3]).unwrap();
         block
             .record(tag::IN_ENTRY, &[1, 5, 0, 9, 0, 0, 0, 0xAA, 0xBB])
             .unwrap();
         let bytes = block.finish();
         let read = EditorBuildIn::parse(&bytes).unwrap().unwrap();
-        assert_eq!((read.target, read.handler), ("plain", 7));
+        assert_eq!(read.target, "plain");
         assert_eq!(read.base, Some(&[1u8, 2, 3][..]));
         assert!(!read.pack);
         assert_eq!(
@@ -230,8 +221,6 @@ mod tests {
     fn records_that_do_not_fit_are_refused() {
         let mut block = BlockWriter::new();
         block.record(tag::IN_TARGET, b"plain").unwrap();
-        assert!(EditorBuildIn::parse(&block.clone().finish()).is_err());
-        block.record_u32(tag::IN_HANDLER, 7);
         block.record(tag::IN_ENTRY, &[1, 5]).unwrap();
         assert!(EditorBuildIn::parse(&block.finish()).is_err());
     }

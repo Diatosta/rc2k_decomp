@@ -568,7 +568,6 @@ fn in_two_phases(source: &mut Mod, stages: &[StageInput]) -> Vec<u8> {
     let make = |base: Option<&[u8]>, entries: &[EntryInput]| {
         let editor = EditorInput {
             target: plan.target,
-            handler: 0,
             base,
             pack: base.is_some(),
             entries,
@@ -639,7 +638,6 @@ fn the_second_phase_in_the_interpreter_is_the_native_one_and_is_timed() {
         .collect();
     let editor = EditorInput {
         target: &target,
-        handler: rc2k_joined::editor_mode::EDIT,
         base: Some(&first),
         pack: false,
         entries: &inputs,
@@ -720,7 +718,6 @@ fn the_second_phase_in_the_interpreter_is_timed_by_the_kind_of_entry() {
             .collect();
         let editor = EditorInput {
             target: &target,
-            handler: rc2k_joined::editor_mode::EDIT,
             base: Some(&first),
             pack: false,
             entries: &inputs,

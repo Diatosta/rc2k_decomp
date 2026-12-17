@@ -418,7 +418,6 @@ mod tests {
                 field(7, "corner", FieldType::CornerRef),
                 field(8, "at", FieldType::Place),
             ],
-            face_refs: 2,
             max_entries: 10,
         }];
         Schema::from_mode(&m).unwrap()

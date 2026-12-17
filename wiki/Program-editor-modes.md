@@ -19,10 +19,10 @@ A mode is a course source plus a set of documents and what the editor shows for 
   replace or remove an entry, select, say a line); the game checks and applies them.
 - An entry is one record of a kind the mode declares. Its fields are typed and bounded; there are no floats (a length is
   a count of thousandths of a metre).
-- A mode on a course a program builds (`course_handler` not 0) has its documents read from and saved to files
+- A mode on a course a program builds (`course` is `ModeCourse::Built` or `ModeCourse::BuiltInTwoPhases`) has its documents read from and saved to files
   ([Documents on disk](#documents-on-disk)), and the course is built from them
   ([Two phases](#two-phases-on-a-built-course)).
-- A mode with no course of its own (`course_handler` 0) works on a stage of the mod's own in the stage editor. The mode
+- A mode with no course of its own (`course` is `ModeCourse::OwnStage`) works on a stage of the mod's own in the stage editor. The mode
   works on courses of its own mod only. Its documents live in the session: the game does not write them to a file, and
   Save is refused when only such a document changed ("the mode's document cannot be written to a file yet; its entries
   stay in this session").
@@ -77,8 +77,7 @@ function: without it the call fails. A program has at most 4 modes, and adds the
 | `id` | `modid:name`: the registering mod's id, a colon, a name. Up to 80 bytes of `a-z 0-9 _ . : / -`. |
 | `label` | The name in the editor, at most 64 characters. |
 | `help` | A help text of at most 1024 bytes (new lines allowed), listed in the editor's help. |
-| `course_handler` | A number of the mod's own choice, not 0, that the mod's course builder is told when the editor asks it for the mode's course (phase one). 0: the mode has no builder. |
-| `edit_handler` | The number the builder is told for phase two, or `None`. It differs from `course_handler`. |
+| `course` | The course the mode works on (`ModeCourse`): `OwnStage`, a stage of the mod's own; `Built`, the course the mod's course builder builds, in one call; `BuiltInTwoPhases`, the same in [two phases](#two-phases-on-a-built-course). |
 | `documents` | At most 4 `DocumentSpec`. |
 | `kinds` | At most 64 `EntryKind`. |
 | `tools` | At most 16 `ToolSpec`. |
@@ -87,10 +86,11 @@ function: without it the call fails. A program has at most 4 modes, and adds the
 | `overlays` | At most 8 `OverlaySpec`. |
 | `host_edits` | `HostEdits`: the editor's own edits the mode takes over. |
 
-The two numbers are the mod's choice; the builder reads them from its input (`EditorBuildIn::handler`) to tell the
-phases apart. The interface program's own handlers have no number to give: the crate numbers them. A mode id twice, a
-document, tool, command, panel or overlay name twice, a kind number twice, or a kind naming a document the mode does
-not have refuses the program at its start.
+The builder tells its phases apart by its input: `EditorBuildIn::base` is the first phase's course in the second
+phase and `None` in the first. The interface program's handlers have no number to give: the crate numbers them. A mode id twice, a
+document, tool, command, panel or overlay name twice, a kind number twice, a kind naming a document the mode does
+not have, or a kind applied after the build (`Phase::AfterBuild`) in a mode whose course is built in one call
+(`ModeCourse::Built`, which has no second phase to apply it) refuses the program at its start.
 
 ### Documents
 
@@ -105,7 +105,7 @@ not have refuses the program at its start.
 
 ### Entry kinds and fields
 
-`EntryKind { id, name, phase, document, fields, face_refs, max_entries }`:
+`EntryKind { id, name, phase, document, fields, max_entries }`:
 
 | Field | Meaning |
 | --- | --- |
@@ -114,7 +114,6 @@ not have refuses the program at its start.
 | `phase` | `BeforeBuild`: an input of the heavy build. `AfterBuild`: applied to the finished course. |
 | `document` | The name of the document that keeps the kind's entries. |
 | `fields` | At most 32. |
-| `face_refs` | How many faces an entry names (up to 16), so the editor can show them. |
 | `max_entries` | 1 to 8192: the most entries of the kind a document has. |
 
 `Field { tag, key, label, ty, required }`: `tag` is the record tag of the value in a payload (not 0, not twice in a
@@ -141,21 +140,22 @@ per field; `encode_payload` and `decode_payload` (`rc2k_program::editor::entry`)
 
 | Spec | Fields | Notes |
 | --- | --- | --- |
-| `ToolSpec` | `id`, `label`, `key`, `pick`, `hint`, `multi` | One tool is active at a time. |
+| `ToolSpec` | `id`, `label`, `key`, `pick`, `hint` | One tool is active at a time; it stays active after a click. |
 | `CommandSpec` | `id`, `label`, `key`, `enabled_when` | A one-shot action. |
 | `PanelSpec` | `id`, `title`, `when`, `order` | A section of the item panel; smaller `order` first. |
 | `OverlaySpec` | `id`, `label`, `default_on`, `valid_for` | A drawing in the view; the player switches it on and off. |
 
-`hint` of a tool is its status line. `multi`: a click may add to what is picked.
+`hint` of a tool is its status line.
 Ids are names of letters, digits, `_` and `-`, at most 32 bytes.
 
-- `PickMode` of a tool: `None`, `Face` (a click picks a face), `CornerPlace` (the place of a face's corner nearest the
-  click), `GroundPoint`, `Edge`.
+- `PickMode` of a tool: `None` (the click's screen place only), `Face` (the face under the cursor and the point of it
+  the click met), `CornerPlace` (the face, and the place of its corner nearest the click), `GroundPoint` (the point of
+  the course the click met, with no face).
 - `SelectionRule` of a command: `Anything`, `Faces(n)` (at least n faces), `Places(n)` (at least n corner places) or
   `Entry` (an entry of the document is chosen). A command is greyed until its rule holds.
 - `PanelWhen`: `Always`, `Faces`, `Places` or `Entry`.
 - `OverlayValidity`: `Static`, `UntilChange(mask)` with the bits `CHANGE_DOCUMENT` (1), `CHANGE_SELECTION` (2) and
-  `CHANGE_COURSE` (4), `Camera(metres)` (while the camera is within that distance of where it was), or `Every`.
+  `CHANGE_COURSE` (4) (another bit refuses the program; with 0 the drawing is kept whatever changes), `Camera(metres)` (while the camera is within that distance of where it was), or `Every`.
 - Keys: `Key::plain(b'K')`, `Key::with(KeyCode::Char(b'K'), CTRL)` or a function key. The game keeps these: function
   keys F1, F2, F3 (the editor's second view; Shift+F3 swaps it with the main view), F4 (the editor's outliner) and F9 to F12, and F5 to F8 (the editor's workspaces); the letters W A S D Q E C M R T N G H X Y Z V B O I with no modifier but Shift, and L (lays the picture from above), F (frames the picked faces) and K (the texture browser) the same way; the digits 1 to 5;
   Ctrl+S, Z, Y, W, F and T; Ctrl+0; Alt+H (shows the hidden faces) and Alt+A (lets go of the selection). (Ctrl+Space, the command palette, cannot be named: a key is a letter, a digit or F1 to F12; a mode's tools and commands are listed in the palette and the right-click menu with their keys.) (P and Ctrl+J are the editor's too, but a mode with a command on one of them has
@@ -365,8 +365,7 @@ colour = "blue"
 
 The course builder (`course_builder!`, see [Program course builders](Program-course-builders)) is called twice over the
 same program. The editor's records are added to its input, and the crate reads them into `job.editor` of the
-`BuildIn` it gives the builder (`EditorBuildIn`): the `target` and the `handler` number (`IN_TARGET` and `IN_HANDLER`
-on the wire), the `entries` (`IN_ENTRY`: phase, kind, id, payload) and, for the second phase, the `base` (`IN_EDIT_BASE`:
+`BuildIn` it gives the builder (`EditorBuildIn`): the `target` (`IN_TARGET` on the wire), the `entries` (`IN_ENTRY`: phase, kind, id, payload) and, for the second phase, the `base` (`IN_EDIT_BASE`:
 the first phase's whole output, which `Course::parse` reads back as a `Course`).
 
 The first phase:
@@ -479,8 +478,8 @@ api = 1
 kind = "course_builder"
 ```
 
-The first mode, `markers:place`, has `course_handler` 0. The second, `markers:course`, is the same mode with a course
-number (`COURSE`, 4) and an edit number (`EDIT`, 5) for the builder: it opens on the course of a stage of the game, built
+The first mode, `markers:place`, has the course `ModeCourse::OwnStage`. The second, `markers:course`, is the same mode
+with the course `ModeCourse::BuiltInTwoPhases`: it opens on the course of a stage of the game, built
 by `rebuild_builder.wasm`. The game opens a mode on a built course on the document of a rally's drive whose course the
 mod's builder makes; the sample has no rally, so its entry for the course mode is answered with the notice "no drive of
 a rally in force has that document", and the game's tests open the mode themselves.
@@ -513,12 +512,10 @@ place_mode.help = "Put named markers on the stage. J is the Put tool: ...".into(
 // (`{target}` is the stage's key), and the one kind of entry it holds.
 place_mode.documents = vec![DocumentSpec::new(DOCUMENT, "markers/{target}.toml", DOCUMENT_BYTES)];
 place_mode.kinds = vec![marker_kind()];
-// The tool on the editor's shelf: key J, a click picks a face, and the tool stays in hand
-// after a click.
+// The tool on the editor's shelf: key J, a click picks a face.
 let mut put_tool = ToolSpec::new("put", "Put a marker", PickMode::Face);
 put_tool.key = Some(Key::plain(b'J'));
 put_tool.hint = "Click a face to put a marker there".into();
-put_tool.multi = true;
 place_mode.tools = vec![put_tool];
 
 place_mode.commands = vec![/* at_corner (P), rename (Ctrl+K), clear */];

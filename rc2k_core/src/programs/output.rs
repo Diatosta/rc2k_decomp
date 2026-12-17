@@ -94,8 +94,6 @@ pub const MAX_SETTING_NAME: usize = 255;
 pub struct EditorInput<'a> {
     /// The target's key (`a-z 0-9 _ -`, up to `MAX_TARGET_BYTES`).
     pub target: &'a str,
-    /// The handler number the mode registered for this phase.
-    pub handler: u32,
     /// The first phase's output block: asks for the second phase.
     pub base: Option<&'a [u8]>,
     /// The second phase is a race's: the course is made for the loader (`base` is given).
@@ -234,7 +232,6 @@ fn write_editor_records(block: &mut BlockWriter, editor: &EditorInput<'_>) -> Re
     block
         .record(tag::IN_TARGET, key.as_bytes())
         .map_err(too_long)?;
-    block.record_u32(tag::IN_HANDLER, editor.handler);
     if let Some(base) = editor.base {
         block.record(tag::IN_EDIT_BASE, base).map_err(too_long)?;
         if editor.pack {
@@ -926,7 +923,6 @@ mod tests {
         let base = vec![5u8; 2 << 20];
         let editor = EditorInput {
             target: "plain-1",
-            handler: 4,
             base: Some(&base),
             pack: true,
             entries: &entries,
@@ -935,7 +931,7 @@ mod tests {
         let bytes = course_builder_input_for(1, &stages, &[], Some(&editor)).unwrap();
         assert!(bytes.len() > MAX_INPUT_BYTES);
         let read = EditorBuildIn::parse(&bytes).unwrap().unwrap();
-        assert_eq!((read.target, read.handler), ("plain-1", 4));
+        assert_eq!(read.target, "plain-1");
         assert_eq!(read.base.map(<[u8]>::len), Some(base.len()));
         assert!(read.pack);
         assert_eq!(

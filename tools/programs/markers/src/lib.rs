@@ -26,8 +26,8 @@ use rc2k_program::editor::entry::{
 };
 use rc2k_program::editor::keys::{CTRL, Key, KeyCode};
 use rc2k_program::editor::mode::{
-    CHANGE_DOCUMENT, CommandSpec, DocumentSpec, ModeSpec, OverlaySpec, OverlayValidity, PanelSpec,
-    PanelWhen, PickMode, SelectionRule, ToolSpec,
+    CHANGE_DOCUMENT, CommandSpec, DocumentSpec, ModeCourse, ModeSpec, OverlaySpec, OverlayValidity,
+    PanelSpec, PanelWhen, PickMode, SelectionRule, ToolSpec,
 };
 use rc2k_program::editor::ops::{Op, PopupItem, Selection};
 use rc2k_program::editor::overlay3::{MarkerShape, Overlay3Cmd, OverlayIn};
@@ -49,11 +49,6 @@ const COURSE_MODE: &str = "markers:course";
 /// The target the entry opens the course mode on: a key of the mod's choice, which the document's
 /// file is named after.
 const COURSE_TARGET: &str = "course";
-/// The numbers the game tells the mod's course builder when the editor asks it for the course
-/// (`COURSE`) and for the quick second phase after an edit (`EDIT`). The mod chooses them; they
-/// are not 0 and not the same.
-const COURSE: u32 = 4;
-const EDIT: u32 = 5;
 
 /// The document the markers are kept in, and the most bytes of its file.
 const DOCUMENT: &str = "markers";
@@ -121,12 +116,10 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
         DOCUMENT_BYTES,
     )];
     place_mode.kinds = vec![marker_kind()];
-    // The tool on the editor's shelf: key J, a click picks a face, and the tool stays in hand
-    // after a click.
+    // The tool on the editor's shelf: key J, a click picks a face.
     let mut put_tool = ToolSpec::new("put", "Put a marker", PickMode::Face);
     put_tool.key = Some(Key::plain(b'J'));
     put_tool.hint = "Click a face to put a marker there".into();
-    put_tool.multi = true;
     place_mode.tools = vec![put_tool];
     // The commands: an id (what `command_run` is told), the words in the editor's menu, a key,
     // and what must be picked for the command to be offered.
@@ -157,8 +150,7 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
     let mut course_mode = place_mode.clone();
     course_mode.id = COURSE_MODE.into();
     course_mode.label = "Markers (built course)".into();
-    course_mode.course_handler = COURSE;
-    course_mode.edit_handler = Some(EDIT);
+    course_mode.course = ModeCourse::BuiltInTwoPhases;
     course_mode.documents[0].template = "markers/course-{target}.toml".into();
 
     // Both modes have the same handlers: the function the editor calls for each thing the
