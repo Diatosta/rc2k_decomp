@@ -483,7 +483,7 @@ impl EditorQuery {
                 }
                 Ok(EditorQuery::FacesNearPlaces {
                     radius_mm,
-                    places_mm: rest.chunks_exact(2).map(|p| [p[0], p[1]]).collect(),
+                    places_mm: rest.as_chunks::<2>().0.to_vec(),
                 })
             }
         }
@@ -1023,8 +1023,10 @@ mod tests {
         };
         assert!(EditorQuery::from_args(EditorTopic::FacesNearPlaces, &places).is_err());
         // The longest lists are the most numbers an editor query's arguments hold.
-        assert_eq!(1 + 2 * MAX_EDITOR_QUERY_PLACES, MAX_EDITOR_QUERY_ARGS);
-        assert!(MAX_EDITOR_QUERY_NUMBERS < MAX_EDITOR_QUERY_ARGS);
+        const {
+            assert!(1 + 2 * MAX_EDITOR_QUERY_PLACES == MAX_EDITOR_QUERY_ARGS);
+            assert!(MAX_EDITOR_QUERY_NUMBERS < MAX_EDITOR_QUERY_ARGS);
+        }
     }
 
     #[test]

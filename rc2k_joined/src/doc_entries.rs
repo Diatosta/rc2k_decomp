@@ -2498,7 +2498,7 @@ mod tests {
             .flat_map(|n| (0..4).map(move |k| (stage_face(42, 900 + n, ANY_KIND), k)))
             .collect();
         let runs = face_runs::pack_corners(&corners, usize::from(RUN_CHARS)).unwrap();
-        assert!(runs.len() <= MOST_RUNS - 1, "{}", runs.len());
+        assert!(runs.len() < MOST_RUNS, "{}", runs.len());
         runs
     }
 
@@ -2564,11 +2564,11 @@ mod tests {
         assert_eq!(id, KIND_HIDE_FACES);
         assert!(payload.len() < 4096, "{}", payload.len());
         // The builder reads the table as the editor wrote it: one entry, 400 faces.
-        let text = joins_text(&[hide.clone()], &PLACES, false, is_after_build);
+        let text = joins_text(std::slice::from_ref(&hide), &PLACES, false, is_after_build);
         assert!(text.contains("[[join.hide_faces]]\nruns = [\""), "{text}");
         let read = crate::joins::read_entries(&text).unwrap();
         assert_eq!(read.len(), 1);
-        assert_eq!(read[0].entries, [hide.entry.clone()]);
+        assert_eq!(read[0].entries, std::slice::from_ref(&hide.entry));
         let Entry::HideFaces(h) = &hide.entry else {
             unreachable!()
         };
