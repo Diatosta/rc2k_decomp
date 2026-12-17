@@ -5,7 +5,9 @@
 //!
 //! Nothing that is there is written over: a mod or a project folder that exists refuses the
 //! whole, before anything is written; and when a file cannot be written, what was written before
-//! it is taken away again, so no half of a mod is left.
+//! it is taken away again, so no half of a mod is left. A mod that is made is put in the game's
+//! list of the mods made on this machine (`super::own_list`); a list that cannot be written
+//! refuses the mod too.
 
 use rc2k_core::mods::new_mod::{
     File, NewMod, Place, Request, SOURCES_FOLDER, cannot_write_text, exists_text,
@@ -43,15 +45,20 @@ pub fn mods_root() -> Result<PathBuf, String> {
     Ok(crate::files::host_path(&unmodded))
 }
 
-/// Whether the mod in `folder`, whose manifest is `manifest_text`, was made on this machine: its
-/// folder has the mark, or its manifest is that of a stage editor mod with no mark. The stage
-/// editor asks, so the builds without it have no use for this.
-#[cfg(any(debug_ui, test))]
-pub fn is_own(folder: &Path, manifest_text: &str) -> bool {
-    rc2k_core::mods::new_mod::is_own(
-        folder.join(rc2k_core::mods::new_mod::OWN_MARK).is_file(),
-        manifest_text,
-    )
+/// Where a new mod is made: the mods folder its folder goes into, and the file of the list of
+/// the mods made on this machine it is put in.
+#[derive(Clone, Debug)]
+pub struct Places {
+    pub mods_root: PathBuf,
+    pub own_list: PathBuf,
+}
+
+/// The game's own places.
+pub fn places() -> Result<Places, String> {
+    Ok(Places {
+        mods_root: mods_root()?,
+        own_list: super::own_list::file(),
+    })
 }
 
 /// Whether anything is at `path` (a link that leads nowhere is something too).
@@ -128,17 +135,17 @@ fn whole(path: &Path) -> PathBuf {
     std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// Makes the mod `request` asks for in the mods folder `mods_root`, and its program's project in
-/// `project_dir` (none: `mod_sources/<id>/` beside the mods folder). Refused, in words, with
-/// nothing written: a mod the game would refuse, a mod or a project folder that is there already,
-/// a folder that cannot be written.
+/// Makes the mod `request` asks for in the mods folder of `at`, and its program's project in
+/// `project_dir` (none: `mod_sources/<id>/` beside the mods folder), and puts the mod in the
+/// list of `at`. Refused, in words, with nothing written: a mod the game would refuse, a mod or
+/// a project folder that is there already, a folder or a list that cannot be written.
 pub fn make(
     request: &Request<'_>,
-    mods_root: &Path,
+    at: &Places,
     project_dir: Option<&Path>,
 ) -> Result<Made, String> {
     let new = NewMod::checked(request)?;
-    let mods_root = whole(mods_root);
+    let mods_root = whole(&at.mods_root);
     let folder = mods_root.join(new.id.as_str());
     let archive = mods_root.join(format!("{}.zip", new.id));
     for taken in [&folder, &archive] {
@@ -188,6 +195,11 @@ pub fn make(
             }
         }
     }
+    // The list last: nothing after it can fail, so a mod is listed exactly when it was made.
+    if let Err(why) = super::own_list::add(&at.own_list, &new.id, project.is_some()) {
+        written.undo();
+        return Err(why);
+    }
     Ok(Made {
         new,
         folder,
@@ -208,10 +220,10 @@ pub fn command(switches: &rc2k_core::system::program_switches::Switches) -> Opti
         program: switches.program,
     };
     let made = if crate::first_run::game_is_here() {
-        mods_root().and_then(|root| {
+        places().and_then(|at| {
             make(
                 &request,
-                &root,
+                &at,
                 switches.project_dir.as_deref().map(Path::new),
             )
         })
@@ -233,8 +245,8 @@ pub fn command(switches: &rc2k_core::system::program_switches::Switches) -> Opti
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rc2k_core::mods::assess::{is_clutter, is_notes};
-    use rc2k_core::mods::new_mod::{MODS_FOLDER_FILE, OWN_MARK};
+    use rc2k_core::mods::assess::is_notes;
+    use rc2k_core::mods::new_mod::MODS_FOLDER_FILE;
 
     /// A game folder of the test's own, with an empty mods folder.
     fn game(name: &str) -> PathBuf {
@@ -243,6 +255,19 @@ mod tests {
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(folder.join("mods")).unwrap();
         folder
+    }
+
+    /// The places of the game folder `game`.
+    fn places_of(game: &Path) -> Places {
+        Places {
+            mods_root: game.join("mods"),
+            own_list: game.join("var").join("rc2k_own_mods.toml"),
+        }
+    }
+
+    /// The list of the mods made in the game folder `game`.
+    fn own(game: &Path) -> rc2k_core::mods::own_list::OwnMods {
+        crate::mods::own_list::read(&places_of(game).own_list).unwrap()
     }
 
     fn request(id: &str, program: bool) -> Request<'_> {
@@ -275,18 +300,14 @@ mod tests {
     #[test]
     fn a_data_mod_is_made_in_the_mods_folder_and_is_the_makers_own() {
         let game = game("data");
-        let made = make(&request("my-mod", false), &game.join("mods"), None).unwrap();
+        let made = make(&request("my-mod", false), &places_of(&game), None).unwrap();
         assert_eq!(made.folder, game.join("mods").join("my-mod"));
         assert_eq!(made.project, None);
-        assert_eq!(
-            files_under(&made.folder),
-            [OWN_MARK, "README.md", "mod.toml"]
-        );
-        let manifest = std::fs::read_to_string(made.folder.join("mod.toml")).unwrap();
-        assert!(is_own(&made.folder, &manifest));
-        // Without the mark, a manifest by anyone is not.
-        std::fs::remove_file(made.folder.join(OWN_MARK)).unwrap();
-        assert!(!is_own(&made.folder, &manifest));
+        // Nothing in the mod's folder says where it was made: the game's list does.
+        assert_eq!(files_under(&made.folder), ["README.md", "mod.toml"]);
+        assert!(own(&game).contains("my-mod"));
+        assert!(!own(&game).has_project("my-mod"));
+        assert!(!own(&game).contains("their-mod"));
         assert!(!game.join(SOURCES_FOLDER).exists());
         std::fs::remove_dir_all(&game).unwrap();
     }
@@ -294,7 +315,7 @@ mod tests {
     #[test]
     fn a_program_mod_gets_its_project_beside_the_mods_folder() {
         let game = game("program");
-        let made = make(&request("night", true), &game.join("mods"), None).unwrap();
+        let made = make(&request("night", true), &places_of(&game), None).unwrap();
         let project = made.project.clone().unwrap();
         assert_eq!(project, game.join(SOURCES_FOLDER).join("night"));
         assert!(project.join("src").join("lib.rs").is_file());
@@ -312,6 +333,7 @@ mod tests {
             assert_eq!(mode & 0o111, 0o111);
         }
         assert!(made.text().contains(&project.display().to_string()));
+        assert!(own(&game).has_project("night"));
         std::fs::remove_dir_all(&game).unwrap();
     }
 
@@ -321,12 +343,7 @@ mod tests {
         let elsewhere = game.join("my sources").join("night project");
         // A folder that is there and empty is taken.
         std::fs::create_dir_all(&elsewhere).unwrap();
-        let made = make(
-            &request("night", true),
-            &game.join("mods"),
-            Some(&elsewhere),
-        )
-        .unwrap();
+        let made = make(&request("night", true), &places_of(&game), Some(&elsewhere)).unwrap();
         assert_eq!(made.project.as_deref(), Some(elsewhere.as_path()));
         assert!(elsewhere.join("Cargo.toml").is_file());
         assert!(!game.join(SOURCES_FOLDER).exists());
@@ -337,21 +354,21 @@ mod tests {
     fn nothing_that_is_there_is_written_over() {
         let game = game("taken");
         let mods = game.join("mods");
-        make(&request("night", true), &mods, None).unwrap();
+        make(&request("night", true), &places_of(&game), None).unwrap();
         let before = files_under(&game);
         // The same mod again.
-        let why = make(&request("night", true), &mods, None).unwrap_err();
+        let why = make(&request("night", true), &places_of(&game), None).unwrap_err();
         assert!(why.contains("is there already"), "{why}");
         // An archive of that id.
         std::fs::write(mods.join("packed.zip"), b"x").unwrap();
-        let why = make(&request("packed", false), &mods, None).unwrap_err();
+        let why = make(&request("packed", false), &places_of(&game), None).unwrap_err();
         assert!(why.contains("packed.zip is there already"), "{why}");
         std::fs::remove_file(mods.join("packed.zip")).unwrap();
         // A project folder with something in it: the mod is not made either.
         let project = game.join(SOURCES_FOLDER).join("other");
         std::fs::create_dir_all(&project).unwrap();
         std::fs::write(project.join("notes.txt"), b"mine").unwrap();
-        let why = make(&request("other", true), &mods, None).unwrap_err();
+        let why = make(&request("other", true), &places_of(&game), None).unwrap_err();
         assert!(why.contains("the project folder"), "{why}");
         assert!(!mods.join("other").exists());
         std::fs::remove_dir_all(&project).unwrap();
@@ -359,14 +376,14 @@ mod tests {
         // A project inside the mods folder would be a mod's files.
         let why = make(
             &request("inner", true),
-            &mods,
+            &places_of(&game),
             Some(&mods.join("inner_src")),
         )
         .unwrap_err();
         assert!(why.contains("inside the mods folder"), "{why}");
         assert_eq!(files_under(&game), before);
         // A mod the game would refuse.
-        let why = make(&request("Bad Id", false), &mods, None).unwrap_err();
+        let why = make(&request("Bad Id", false), &places_of(&game), None).unwrap_err();
         assert!(why.contains("cannot be a mod's id"), "{why}");
         std::fs::remove_dir_all(&game).unwrap();
     }
@@ -388,17 +405,18 @@ mod tests {
         }
         let why = make(
             &request("night", true),
-            &mods,
+            &places_of(&game),
             Some(&locked.join("project")),
         )
         .unwrap_err();
         assert!(why.contains("cannot be written"), "{why}");
         assert!(why.contains("--project-dir"), "{why}");
-        // The mod's folder, written first, is gone again.
+        // The mod's folder, written first, is gone again, and the mod is in no list.
         assert!(!mods.join("night").exists());
+        assert!(!own(&game).contains("night"));
         // The mods folder that cannot be written: the advice is about the game's place.
         std::fs::set_permissions(&mods, std::fs::Permissions::from_mode(0o555)).unwrap();
-        let why = make(&request("night", false), &mods, None).unwrap_err();
+        let why = make(&request("night", false), &places_of(&game), None).unwrap_err();
         assert!(why.contains("folder of your own"), "{why}");
         for folder in [&mods, &locked] {
             std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -411,7 +429,7 @@ mod tests {
     fn the_game_accepts_a_new_data_mod_and_says_it_holds_no_files() {
         let game = game("scanned");
         let mods = game.join("mods");
-        make(&request("my-mod", false), &mods, None).unwrap();
+        make(&request("my-mod", false), &places_of(&game), None).unwrap();
         let found = crate::mods::scan::scan(&mods, 0).unwrap();
         assert_eq!(found.len(), 1);
         let accepted = found[0].result.as_ref().unwrap();
@@ -429,12 +447,31 @@ mod tests {
     fn a_new_program_mod_waits_for_its_program() {
         let game = game("unbuilt");
         let mods = game.join("mods");
-        let made = make(&request("night", true), &mods, None).unwrap();
+        let made = make(&request("night", true), &places_of(&game), None).unwrap();
         let found = crate::mods::scan::scan(&mods, 0).unwrap();
         let why = found[0].result.as_ref().unwrap_err();
         assert!(
             why.contains("programs/night.wasm is not there (not built yet?)"),
             "{why}"
+        );
+        // Its maker, who has the project, is told what makes the program; a mod of the same
+        // state that was not made here keeps the plain reason.
+        let mut found = found;
+        crate::mods::tell_build_steps(&mut found, &own(&game));
+        assert_eq!(
+            found[0].result.as_ref().unwrap_err(),
+            rc2k_core::mods::assess::BUILD_IT
+        );
+        let mut theirs = crate::mods::scan::scan(&mods, 0).unwrap();
+        crate::mods::tell_build_steps(&mut theirs, &Default::default());
+        assert!(
+            theirs[0]
+                .result
+                .as_ref()
+                .unwrap_err()
+                .contains("(not built yet?)"),
+            "{:?}",
+            theirs[0].result
         );
         // With a file there the mod is read (what the file holds is the program host's to judge).
         std::fs::create_dir_all(made.folder.join("programs")).unwrap();
@@ -445,35 +482,43 @@ mod tests {
         std::fs::remove_dir_all(&game).unwrap();
     }
 
-    /// The mark never leaves the machine: it is litter to the scan, to "add a mod folder"'s copy
-    /// and to what is sent over the network, and no file of a mod made here is anything else
-    /// than the manifest, the notes or litter.
+    /// A mod made here holds nothing that says so: its folder, as it is packed, copied or sent,
+    /// is the manifest, the notes and what its maker put in it.
     #[test]
-    fn the_mark_stays_on_the_machine() {
-        assert!(is_clutter(OWN_MARK));
-        let game = game("mark");
+    fn nothing_of_this_machine_is_in_a_mod_made_here() {
+        let game = game("plain");
         let mods = game.join("mods");
-        let made = make(&request("my-mod", false), &mods, None).unwrap();
+        let made = make(&request("my-mod", false), &places_of(&game), None).unwrap();
         std::fs::create_dir_all(made.folder.join("files")).unwrap();
         std::fs::write(made.folder.join("files").join("note.txt"), b"hello").unwrap();
-        for file in files_under(&made.folder) {
-            assert!(
-                file == "mod.toml"
-                    || file == "files/note.txt"
-                    || is_notes(&file)
-                    || is_clutter(&file),
-                "{file}"
-            );
-        }
-        // The scan: the mark is not among the mod's files.
-        let found = crate::mods::scan::scan(&mods, 0).unwrap();
-        let accepted = found[0].result.as_ref().unwrap();
-        assert_eq!(accepted.keys, ["files/note.txt"]);
-        // What is sent to a player who joins: every file of the mod but the litter.
+        let files = files_under(&made.folder);
+        assert_eq!(files, ["README.md", "files/note.txt", "mod.toml"]);
+        assert!(files.iter().filter(|file| is_notes(file)).eq(["README.md"]));
+        // What is sent to a player who joins: the mod's files, with nothing left behind but
+        // the notes.
         let sent = crate::mods::scan::read_all(&mods, "my-mod").unwrap();
-        let sent: Vec<&str> = sent.iter().map(|(name, _)| name.as_str()).collect();
-        assert!(!sent.iter().any(|name| name.contains(OWN_MARK)), "{sent:?}");
-        assert!(sent.contains(&"files/note.txt"));
+        let mut sent: Vec<&str> = sent.iter().map(|(name, _)| name.as_str()).collect();
+        sent.sort_unstable();
+        assert_eq!(sent, ["files/note.txt", "mod.toml"]);
+        std::fs::remove_dir_all(&game).unwrap();
+    }
+
+    /// A list that cannot be changed refuses the mod, and no half of it is left.
+    #[test]
+    fn a_list_that_is_not_one_refuses_the_mod_and_nothing_is_left() {
+        let game = game("badlist");
+        let at = places_of(&game);
+        std::fs::create_dir_all(at.own_list.parent().unwrap()).unwrap();
+        std::fs::write(&at.own_list, "not a list\n").unwrap();
+        let before = files_under(&game);
+        let why = make(&request("night", true), &at, None).unwrap_err();
+        assert!(
+            why.contains("var/rc2k_own_mods.toml is not a list of mods"),
+            "{why}"
+        );
+        assert_eq!(files_under(&game), before);
+        assert!(!game.join("mods").join("night").exists());
+        assert!(!game.join(SOURCES_FOLDER).exists());
         std::fs::remove_dir_all(&game).unwrap();
     }
 }

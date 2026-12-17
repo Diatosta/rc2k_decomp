@@ -59,11 +59,24 @@ whose name begins with a dot, which is not looked at. The one exception is `READ
 (any case): the mod's own notes, which are not looked at either. A `README.md` in a deeper folder is a
 file like any other.
 
-A mod made on this machine (with the mods page's "new mod", `--new-mod` or the stage editor) has a small file
-`.rc2k-own` at its root. It marks the mod as your own, so the stage editor saves into it without asking. As a
-file whose name begins with a dot it is not looked at: it is no part of the fingerprint, is not sent to
-the players of a network game and is not copied when the mod is added from a folder. Leave it out of a zip you
-give away.
+Nothing in a mod's folder says who made it. The game keeps the ids of the mods made on this machine (with
+the mods page's "new mod", `--new-mod` or the stage editor) in a file of its own, `var/rc2k_own_mods.toml`:
+
+<!-- example: own_mods -->
+```toml
+format = 1
+
+[[mod]]
+id = "night_hud"
+project = true
+
+[[mod]]
+id = "my-edits"
+```
+
+The stage editor saves into a mod of this list without asking, and asks first for any other; answering "Save
+into it anyway" puts the mod in the list. `project = true` is a mod made with a program's project. Removing
+a mod on the mods page takes it out of the list.
 
 ## Names
 

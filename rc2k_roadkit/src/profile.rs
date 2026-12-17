@@ -1454,6 +1454,13 @@ fn measure_between(
         foot
     });
     let dense = wall.and_then(|_| dense_layer(&dense_seen, &crown_seen, wall_place, &terrain));
+    // The wall wanders as the faces in its own pictures do: another wall the stage has elsewhere
+    // along the route (a wood where its hedge stops) is not this one grown tall or stepped back.
+    let own_pictures: HashSet<u8> = (wall.iter().map(|style| style.texture))
+        .chain(crown.iter().map(|(style, _)| style.texture))
+        .chain(wall_alternates.iter().flatten().map(|a| a.texture))
+        .collect();
+    let own_wall_faces = faces_in(&wall_faces, &own_pictures);
     let ground_half = median(ground_extent)
         .unwrap_or(road_half + 2.0)
         .clamp(road_half + 1.0, GROUND_REACH);
@@ -1577,7 +1584,7 @@ fn measure_between(
                 })
             }
         },
-        wander: Wander::measure(&wall_slices(&wall_faces)).unwrap_or(Wander::NONE),
+        wander: Wander::measure(&wall_slices(&own_wall_faces)).unwrap_or(Wander::NONE),
         meeting: meet(image, &all, end),
         roadside: roadside_of(
             image,
@@ -1740,6 +1747,7 @@ fn dense_layer(
 }
 
 /// A face of a wall seen beside the route.
+#[derive(Clone, Copy)]
 struct WallFace {
     /// The stretch of route (`WALL_STRETCH` metres) it stands beside, from the route's start.
     stretch: i64,
@@ -1751,6 +1759,14 @@ struct WallFace {
     /// Its highest point over the route's height there.
     top: f64,
     texture: u8,
+}
+
+/// Those of a stage's wall faces that are in the pictures `pictures`.
+fn faces_in(faces: &[WallFace], pictures: &HashSet<u8>) -> Vec<WallFace> {
+    (faces.iter())
+        .filter(|f| pictures.contains(&f.texture))
+        .copied()
+        .collect()
 }
 
 /// The bands whose textures fade (`Band`): road, verge (the land from the edge strip to the wall)
@@ -2024,6 +2040,8 @@ pub struct Barrier {
     pub distance: f64,
     /// Its whole height from its foot, the faces stacked.
     pub height: f64,
+    /// How tall its lowest faces are: the height its picture is laid over.
+    pub face: f64,
     /// Its foot's height above the route's end.
     pub foot: f64,
     /// The style of its lowest faces.
@@ -2408,9 +2426,11 @@ fn barrier(pieces: &[Piece]) -> Option<Barrier> {
         Some(own) if own <= FENCE_HEIGHT => stacked.min(own * ONE_PICTURE_MOST),
         _ => stacked,
     };
+    let height = height.clamp(0.5, WALL_MOST);
     Some(Barrier {
         distance,
-        height: height.clamp(0.5, WALL_MOST),
+        height,
+        face: own.map_or(height, |own| own.min(height)),
         foot,
         style,
         // The cut ends every face at the route's end.
@@ -3001,6 +3021,31 @@ pub(crate) mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn a_wall_wanders_as_the_faces_in_its_own_pictures_do() {
+        // A hedge 2 m tall beside most of the route, and a wood 14 m tall where it stops.
+        let face = |stretch: i64, texture: u8, tall: f64| WallFace {
+            stretch,
+            left: true,
+            extent: 8.0,
+            lowest: 0.0,
+            highest: tall,
+            top: tall,
+            texture,
+        };
+        let faces: Vec<WallFace> = (0..60)
+            .map(|k| face(k, 7, 2.0))
+            .chain((60..80).map(|k| face(k, 9, 14.0)))
+            .collect();
+        // Measured over every face, the hedge would grow as tall as the wood in places.
+        let all = Wander::measure(&wall_slices(&faces)).unwrap();
+        assert!(all.height.up > 10.0, "{}", all.height.up);
+        let own = faces_in(&faces, &HashSet::from([7]));
+        assert_eq!(own.len(), 60);
+        let hedge = Wander::measure(&wall_slices(&own)).unwrap();
+        assert!(hedge.height.up < 0.01 && hedge.height.down < 0.01);
     }
 
     #[test]

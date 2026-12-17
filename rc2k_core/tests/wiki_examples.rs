@@ -52,6 +52,7 @@ const KINDS: &[(&str, &str)] = &[
         "a mod's `cars/<name>.toml` (`name=` the file's name without `.toml`)",
     ),
     ("values", "the players' `var/rc2k_mod_settings.toml`"),
+    ("own_mods", "the game's `var/rc2k_own_mods.toml`"),
     ("records", "the mods' records file, `var/rc2k_mods.toml`"),
     (
         "wall_presets",
@@ -194,6 +195,7 @@ fn check(example: &Example, assets_of_page: &BTreeMap<String, Assets>) -> Result
         "assets" => assets_example(example).map(drop),
         "car" => CarFile::parse(example.arg("name")?, text).map(drop),
         "values" => Saved::parse(text).map(drop),
+        "own_mods" => rc2k_core::mods::own_list::OwnMods::parse(text).map(drop),
         "records" => RecordsFile::parse(text).map(drop),
         "wall_presets" => PresetFile::parse(text).map(drop).map_err(|e| e.to_string()),
         "road_presets" => RoadPresetFile::parse(text)
