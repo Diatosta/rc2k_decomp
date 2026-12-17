@@ -966,8 +966,12 @@ impl InterfaceHost {
         let fine = matches!(outcome, Outcome::Fine) && reply.is_some();
         let verdict = live.health.record(call.event, outcome);
         self.settle_store(n, fine && matches!(verdict, Verdict::Keep));
-        // A program whose instance was thrown away starts again with the handlers of its start.
-        if abandoned.is_none() && matches!(verdict, Verdict::Keep) && !self.take_changed_handlers(n)
+        // The list holds whatever the call came to, a skipped frame too (the program has changed
+        // it on its side); a program whose instance was thrown away starts again with the
+        // handlers of its start.
+        if abandoned.is_none()
+            && !matches!(verdict, Verdict::Stop(_))
+            && !self.take_changed_handlers(n)
         {
             return CallResult::Off;
         }
