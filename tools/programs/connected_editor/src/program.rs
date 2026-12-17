@@ -1,4 +1,4 @@
-use crate::cheap_hash::CheapMap;
+use crate::cheap_hash::{CheapMap, CheapSet};
 use crate::merge::{CornerAt, merge_places};
 use crate::route;
 use rc2k_joined::Direction;
@@ -24,19 +24,19 @@ use rc2k_program::editor::query::{
     EditorQuery, EditorTopic, EntryRecord, FaceRecord, Info, NO_CORNER, PointRecord,
     SelectionRecord, read_answer,
 };
+use rc2k_program::error::Error;
 use rc2k_program::guest::{Failure, editor_query};
 use rc2k_program::handlers::Handlers;
 use rc2k_program::hud::HudInput;
 use rc2k_program::limits::{
     MAX_EDITOR_QUERIES_PER_CALL, MAX_EDITOR_QUERY_BYTES_PER_CALL, MAX_EDITOR_QUERY_NUMBERS,
-    MAX_EDITOR_QUERY_PLACES,
+    MAX_EDITOR_QUERY_PLACES, MAX_EDITOR_SELECTION,
 };
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry as MenuEntry, PickIn, Place};
 use rc2k_program::page::{Page, Widget};
 use rc2k_program::pairing;
 use rc2k_program::registration::InitIn;
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 /// The piece's id in the mod's manifest.
@@ -81,8 +81,16 @@ fn questions_left() -> usize {
 /// Asks the game `query`, counted against the call's questions; refused, in words, once they are
 /// used.
 fn ask(query: &EditorQuery) -> Result<Vec<u8>, String> {
+    ask_why(query).map_err(|why| match why {
+        Some(e) => e.to_string(),
+        None => "the command needs more questions than the game allows a call".into(),
+    })
+}
+
+/// `ask`, the game's refusal kept as it is (`None`: the call's questions are used).
+fn ask_why(query: &EditorQuery) -> Result<Vec<u8>, Option<Error>> {
     if questions_left() == 0 {
-        return Err("the command needs more questions than the game allows a call".into());
+        return Err(None);
     }
     ASKED.with(|a| a.set(a.get() + 1));
     let room = match query {
@@ -97,7 +105,7 @@ fn ask(query: &EditorQuery) -> Result<Vec<u8>, String> {
         EditorQuery::Selection => ROOM,
         _ => SMALL_ROOM * 4,
     };
-    editor_query(query, room).map_err(|e| e.to_string())
+    editor_query(query, room).map_err(Some)
 }
 
 /// The marks read from the entries of one kind, by the entries' payload.
@@ -114,7 +122,7 @@ thread_local! {
     /// The sources (the stages) of the course the centres are of.
     static SOURCES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     /// The marks the entries' texts give, by the entries' kind and payload.
-    static READ: RefCell<HashMap<u16, ReadByPayload>> = RefCell::new(HashMap::new());
+    static READ: RefCell<CheapMap<u16, ReadByPayload>> = RefCell::new(CheapMap::default());
     /// How many times the centres were dropped (the entries' records are made again after).
     static EPOCH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
@@ -227,7 +235,14 @@ fn info() -> Result<Info, String> {
 }
 
 fn selection() -> Result<SelectionRecord, String> {
-    let bytes = ask(&EditorQuery::Selection).map_err(|e| format!("the selection: {e}"))?;
+    let bytes = ask_why(&EditorQuery::Selection).map_err(|why| match why {
+        // The game tells a mode no more of a selection than this.
+        Some(Error::TooBig) => format!(
+            "the selection is more than the {MAX_EDITOR_SELECTION} faces a command of the mode takes: select fewer"
+        ),
+        Some(e) => format!("the selection: {e}"),
+        None => "the selection: the command needs more questions than the game allows a call".into(),
+    })?;
     let (_, mut items) = read_answer(&bytes, EditorTopic::Selection, SelectionRecord::read)
         .ok_or("the selection does not read")?;
     items.pop().ok_or_else(|| "no selection".to_owned())
@@ -274,7 +289,7 @@ fn faces_at(places: &[[i32; 3]]) -> Result<Vec<FaceRecord>, String> {
     asked.sort_unstable();
     asked.dedup();
     let mut found: Vec<FaceRecord> = Vec::new();
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = CheapSet::default();
     for part in asked.chunks(MAX_EDITOR_QUERY_PLACES) {
         let bytes = ask(&EditorQuery::FacesNearPlaces {
             radius_mm: NEAR_MM,
@@ -293,12 +308,12 @@ fn faces_at(places: &[[i32; 3]]) -> Result<Vec<FaceRecord>, String> {
 /// place).
 struct CornersByPlace {
     faces: Vec<FaceRecord>,
-    at: HashMap<[i32; 3], Vec<(usize, usize)>>,
+    at: CheapMap<[i32; 3], Vec<(usize, usize)>>,
 }
 
 impl CornersByPlace {
     fn new(faces: Vec<FaceRecord>, points: &Points) -> Self {
-        let mut at: HashMap<[i32; 3], Vec<(usize, usize)>> = HashMap::new();
+        let mut at: CheapMap<[i32; 3], Vec<(usize, usize)>> = CheapMap::default();
         for (n, f) in faces.iter().enumerate() {
             for (k, c) in corners_of(f).iter().enumerate() {
                 if let Some(place) = points.get(*c) {
@@ -348,7 +363,7 @@ fn one_of_each_face(here: &[(FaceRecord, usize)]) -> Vec<(FaceRecord, usize)> {
 /// Points of the course the command has asked for.
 #[derive(Default)]
 struct Points {
-    places: HashMap<u32, [i32; 3]>,
+    places: CheapMap<u32, [i32; 3]>,
 }
 
 impl Points {
@@ -439,6 +454,27 @@ fn name_of(f: &FaceRecord, sources: &[String], points: &Points) -> Result<FaceRe
     Ok(name_at(f, sources, &corners))
 }
 
+/// The names of faces as the course is now, each worked out once however many of its corners a
+/// command is about.
+#[derive(Default)]
+struct Names(CheapMap<u32, FaceRef>);
+
+impl Names {
+    fn of(
+        &mut self,
+        f: &FaceRecord,
+        sources: &[String],
+        points: &Points,
+    ) -> Result<FaceRef, String> {
+        if let Some(known) = self.0.get(&f.number) {
+            return Ok(known.clone());
+        }
+        let name = name_of(f, sources, points)?;
+        self.0.insert(f.number, name.clone());
+        Ok(name)
+    }
+}
+
 /// The stages of the course in the order driven: the builder lists them first among the sources
 /// (`stage 41`), whether a face of theirs is left or not.
 fn course_places(sources: &[String]) -> Vec<(u32, Direction)> {
@@ -510,7 +546,7 @@ fn by_join<T>(
             .collect();
         join_of(&first)?
     };
-    let mut of_stage: HashMap<u32, Filed> = HashMap::new();
+    let mut of_stage: CheapMap<u32, Filed> = CheapMap::default();
     let mut groups: Vec<(Filed, Vec<T>)> = Vec::new();
     for item in items {
         let face = name(&item);
@@ -564,27 +600,17 @@ fn corner_ops(
 
 // ---- the commands ----------------------------------------------------------------------------------
 
-/// The faces picked, with their names.
-fn picked_faces(points: &mut Points) -> Result<Vec<(u32, FaceRecord, FaceRef)>, String> {
+/// The drawn faces picked (the markers among them left out), the points of their corners asked
+/// for.
+fn picked_faces(points: &mut Points) -> Result<Vec<FaceRecord>, String> {
     let picked = selection()?;
     if picked.faces.is_empty() {
         return Err("pick a face first".into());
     }
-    let sources = info()?.sources;
-    let records = faces(&picked.faces)?;
+    let records = drawn_only(faces(&picked.faces)?)?;
     let numbers: Vec<u32> = records.iter().flat_map(corners_of).collect();
     points.fetch(&numbers)?;
-    let mut out = Vec::new();
-    for (n, f) in picked.faces.iter().zip(records) {
-        if f.kind >= 0x10 {
-            return Err(format!(
-                "face {n} is a marker: only drawn faces take entries"
-            ));
-        }
-        let name = name_of(&f, &sources, points)?;
-        out.push((*n, f, name));
-    }
-    Ok(out)
+    Ok(records)
 }
 
 /// The faces numbered `numbers`, drawn ones, with their names (the places of a stage's face's
@@ -593,13 +619,14 @@ fn named_faces(numbers: &[u32]) -> Result<Vec<FaceRef>, String> {
     named_records(numbers).map(|(names, _)| names)
 }
 
-/// The faces numbered `numbers` as `named_faces` has them, with their records.
+/// The faces numbered `numbers` as `named_faces` has them, with their records (the markers among
+/// them left out).
 fn named_records(numbers: &[u32]) -> Result<(Vec<FaceRef>, Vec<FaceRecord>), String> {
     if numbers.is_empty() {
         return Err("pick a face first".into());
     }
     let sources = info()?.sources;
-    let records = faces(numbers)?;
+    let records = drawn_only(faces(numbers)?)?;
     let mut points = Points::default();
     let corners: Vec<u32> = records
         .iter()
@@ -607,19 +634,21 @@ fn named_records(numbers: &[u32]) -> Result<(Vec<FaceRef>, Vec<FaceRecord>), Str
         .flat_map(corners_of)
         .collect();
     points.fetch(&corners)?;
-    let names = numbers
+    let names = records
         .iter()
-        .zip(&records)
-        .map(|(n, f)| {
-            if f.kind >= 0x10 {
-                return Err(format!(
-                    "face {n} is a marker: only drawn faces take entries"
-                ));
-            }
-            name_of_known(f, &sources, &points)
-        })
+        .map(|f| name_of_known(f, &sources, &points))
         .collect::<Result<Vec<_>, _>>()?;
     Ok((names, records))
+}
+
+/// `records` without the markers: a box over a stretch of the course takes the markers in it
+/// too (the route's, the lights'), and entries are of drawn faces. Refused: markers alone.
+fn drawn_only(records: Vec<FaceRecord>) -> Result<Vec<FaceRecord>, String> {
+    let drawn: Vec<FaceRecord> = records.into_iter().filter(|f| f.kind < 0x10).collect();
+    if drawn.is_empty() {
+        return Err("only markers are picked: only drawn faces take entries".into());
+    }
+    Ok(drawn)
 }
 
 /// A face's name, the places of its corners being known when it needs them.
@@ -893,7 +922,7 @@ fn objects_moved(at: &[[i32; 3]], by: [i32; 3], turn: Option<i32>) -> Result<Vec
 /// The ground a Sculpt stroke moved: entries of the places moved and how far, as many as the text
 /// of each holds, told as one step.
 fn sculpted(moves: &[SculptedPlace]) -> Result<Vec<Op>, String> {
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = CheapSet::default();
     let mut list: Vec<SculptMove> = moves
         .iter()
         .map(|m| SculptMove {
@@ -1066,8 +1095,8 @@ enum Merged {
 fn geometry_of(
     places: &[PlaceCorners],
     points: &Points,
-) -> Result<HashMap<usize, Vec<[i32; 3]>>, String> {
-    let mut geometry: HashMap<usize, Vec<[i32; 3]>> = HashMap::new();
+) -> Result<CheapMap<usize, Vec<[i32; 3]>>, String> {
+    let mut geometry: CheapMap<usize, Vec<[i32; 3]>> = CheapMap::default();
     for (here, _) in places {
         for (f, _) in here {
             if let std::collections::hash_map::Entry::Vacant(slot) =
@@ -1090,7 +1119,7 @@ fn merge_entries(
     places: &[PlaceCorners],
     place: MergeAt,
     sources: &[String],
-    geometry: &mut HashMap<usize, Vec<[i32; 3]>>,
+    geometry: &mut CheapMap<usize, Vec<[i32; 3]>>,
 ) -> Result<Merged, String> {
     let numbered: Vec<Vec<CornerAt>> = places
         .iter()
@@ -1256,7 +1285,7 @@ fn merge_rungs(token: u32, rungs: &[[[i32; 3]; 2]], label: &str) -> Result<Vec<O
             [(rung[0], to), (rung[1], to)]
         })
         .collect();
-    let mut flat: HashMap<usize, FaceRef> = HashMap::new();
+    let mut flat: CheapMap<usize, FaceRef> = CheapMap::default();
     for (corners, _) in &found {
         for (f, _) in corners {
             let current: Vec<[i32; 3]> = corners_of(f)
@@ -1331,41 +1360,39 @@ fn move_places(units: [i32; 3]) -> Result<Vec<Op>, String> {
     } else {
         picked_places(&mut points)?
     };
-    // The faces' corners as they are while the entries are applied one after the other: an entry
-    // moves a corner, so the face a later entry names (by its centre) is named as it will then be.
-    let mut geometry: HashMap<usize, Vec<[i32; 3]>> = HashMap::new();
-    for (here, _) in &places {
-        for (f, _) in here {
-            if let std::collections::hash_map::Entry::Vacant(slot) =
-                geometry.entry(f.number as usize)
-            {
-                slot.insert(
-                    corners_of(f)
-                        .iter()
-                        .map(|c| points.get(*c).ok_or("a corner's point is not known"))
-                        .collect::<Result<Vec<_>, _>>()?,
-                );
-            }
-        }
-    }
     let moved: usize = places.iter().map(|(here, _)| here.len()).sum();
     let mut ops = Vec::new();
     if moved > doc_entries::MOST_MERGED {
         // A selection: every corner named as the course is now (the builder finds them all
         // before it moves any), in entries of many corners.
         let mut corners = Vec::with_capacity(moved);
+        let mut names = Names::default();
         for (here, _) in &places {
             for (f, corner) in here {
-                let current = geometry
-                    .get(&(f.number as usize))
-                    .ok_or("a face of a place is not known")?;
-                corners.push((name_at(f, &sources, current), *corner));
+                corners.push((names.of(f, &sources, &points)?, *corner));
             }
         }
         ops = corner_ops(corners, |corners, runs| {
             Entry::MoveCorners(MoveCornersText { corners, runs, by })
         })?;
     } else {
+        // The faces' corners as they are while the entries are applied one after the other: an entry
+        // moves a corner, so the face a later entry names (by its centre) is named as it will then be.
+        let mut geometry: CheapMap<usize, Vec<[i32; 3]>> = CheapMap::default();
+        for (here, _) in &places {
+            for (f, _) in here {
+                if let std::collections::hash_map::Entry::Vacant(slot) =
+                    geometry.entry(f.number as usize)
+                {
+                    slot.insert(
+                        corners_of(f)
+                            .iter()
+                            .map(|c| points.get(*c).ok_or("a corner's point is not known"))
+                            .collect::<Result<Vec<_>, _>>()?,
+                    );
+                }
+            }
+        }
         for (here, _) in &places {
             for (f, corner) in here {
                 let current = geometry
@@ -1410,8 +1437,8 @@ fn places_of_picked_faces(points: &mut Points) -> Result<Vec<PlaceCorners>, Stri
     let picked = picked_faces(points)
         .map_err(|why| format!("pick a corner place (Tab for corners) or faces first ({why})"))?;
     let mut places: Vec<[i32; 3]> = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    for (_, f, _) in &picked {
+    let mut seen = CheapSet::default();
+    for f in &picked {
         for c in corners_of(f) {
             let place = points.get(c).ok_or("a corner's point is not known")?;
             if seen.insert(place) {
@@ -1432,7 +1459,7 @@ fn light_places(light: LightBy) -> Result<Vec<Op>, String> {
     // The corners at the picked places; with no place picked, every corner of the picked faces.
     let places: Vec<Vec<(FaceRecord, usize)>> = if selection()?.places.is_empty() {
         let mut groups = Vec::new();
-        for (_, f, _) in picked_faces(&mut points).map_err(|why| {
+        for f in picked_faces(&mut points).map_err(|why| {
             format!("pick a corner place (Tab for corners) or faces first ({why})")
         })? {
             let here: Vec<(FaceRecord, usize)> = f
@@ -1463,9 +1490,10 @@ fn light_places(light: LightBy) -> Result<Vec<Op>, String> {
             runs,
         })
     };
-    let named = |here: &[(FaceRecord, usize)]| {
+    let mut names = Names::default();
+    let mut named = |here: &[(FaceRecord, usize)]| {
         here.iter()
-            .map(|(f, corner)| Ok((name_of(f, &sources, &points)?, *corner)))
+            .map(|(f, corner)| Ok((names.of(f, &sources, &points)?, *corner)))
             .collect::<Result<Vec<_>, String>>()
     };
     let corners_lit: usize = places.iter().map(Vec::len).sum();
@@ -1568,11 +1596,12 @@ fn opacity_places(opacity: Opacity) -> Result<Vec<Op>, String> {
     }
     let mut ops = Vec::new();
     let mut corners_set = 0;
+    let mut names = Names::default();
     for (value, corners) in by_value {
         corners_set += corners.len();
         let named = corners
             .iter()
-            .map(|(f, corner)| Ok((name_of(f, &sources, &points)?, *corner)))
+            .map(|(f, corner)| Ok((names.of(f, &sources, &points)?, *corner)))
             .collect::<Result<Vec<_>, String>>()?;
         ops.extend(corner_ops(named, |corners, runs| {
             Entry::CornerOpacity(CornerLightText {

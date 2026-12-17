@@ -145,11 +145,8 @@ fn item_bytes(item: &Item, before: &Item, lists: Lists) -> Vec<u8> {
     bytes
 }
 
-/// The runs of `items` (sorted, each face once), none longer than `most_chars`, as few as that
-/// allows.
-fn pack(mut items: Vec<Item>, lists: Lists, most_chars: usize) -> Result<Vec<String>, String> {
-    items.sort_unstable();
-    // One face's corners are one item.
+/// `items` with the neighbours that are one face made one item, of the corners of both.
+fn together(items: Vec<Item>) -> Vec<Item> {
     let mut merged: Vec<Item> = Vec::with_capacity(items.len());
     for item in items {
         match merged.last_mut() {
@@ -162,6 +159,17 @@ fn pack(mut items: Vec<Item>, lists: Lists, most_chars: usize) -> Result<Vec<Str
             _ => merged.push(item),
         }
     }
+    merged
+}
+
+/// The runs of `items` (sorted, each face once), none longer than `most_chars`, as few as that
+/// allows.
+fn pack(items: Vec<Item>, lists: Lists, most_chars: usize) -> Result<Vec<String>, String> {
+    // One face's corners are one item. They mostly come one after the other, so they are
+    // brought together before the sort as well as after it: the sort is of faces, not corners.
+    let mut merged = together(items);
+    merged.sort_unstable();
+    let merged = together(merged);
     let mut runs = Vec::new();
     // The run being filled: whose it is, its head, its bytes, its last item and its count.
     let mut open: Option<(Whose, String, Vec<u8>, Item, usize)> = None;
