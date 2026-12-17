@@ -68,6 +68,7 @@ fn settings(
     shared: &RaceShared,
     scene: &crate::scene::owner::Scene,
     menus: &Menus,
+    view_scale: f64,
     entry: u32,
     row: u32,
 ) -> Result<Settings, BadInput> {
@@ -118,10 +119,30 @@ fn settings(
         set.size = Some(crate::scene::set_up_carousel::CAR_SIZE);
         set.angle_x = crate::scene::set_up_carousel::CAR_TILT;
     }
+    // A model of a mod's is turned about its origin, upright, at the size that takes its farthest
+    // point to the same distance from its middle whatever its own size.
+    let model = match screens.carousel.read().look_of(entry) {
+        Some(EntryLook::Model { reach, .. }) => Some(reach),
+        _ => None,
+    };
+    if let Some(reach) = model {
+        let front = f64::from(ring.z.wrapping_sub(ring.forward) as i32);
+        let wanted = rc2k_core::scene::ring_models::scene_units(
+            rc2k_core::scene::ring_models::FIT_RADIUS_PIXELS,
+            front,
+            view_scale,
+        )
+        .ok_or(BadInput(
+            "a carousel whose front is behind the camera, or a view with no scale",
+        ))?;
+        set.size = Some(rc2k_core::scene::ring_models::size_for(reach, wanted));
+        set.angle_x = 0;
+    }
     // A car with a model of its own is a kind in the range of the own places, but has none.
-    let own_number = (!car && !crate::race::active_cars::active().is_own_kind(set.kind))
-        .then(|| own_place_number(set.kind))
-        .flatten();
+    let own_number =
+        (!car && model.is_none() && !crate::race::active_cars::active().is_own_kind(set.kind))
+            .then(|| own_place_number(set.kind))
+            .flatten();
     if let Some(own) = own_number {
         if own >= OWN {
             return Err(BadInput("a kind past the records of the kinds' own places"));
@@ -150,7 +171,8 @@ pub fn draw_carousel_entry(
     if menus.screens.carousel.read().look_of(entry) == Some(EntryLook::Picture) {
         return Ok(());
     }
-    let set = settings(shared, scene, menus, entry, row)?;
+    let view_scale = f64::from(view.polygon.window.borrow().view_scale);
+    let set = settings(shared, scene, menus, view_scale, entry, row)?;
     view.object.borrow_mut().place = set.place;
     if let Some(size) = set.size {
         view.object.borrow_mut().size = size;

@@ -24,6 +24,7 @@ pub mod polygons;
 pub mod projection;
 pub mod reflection;
 pub mod render_states;
+pub mod ring_models;
 pub mod shown;
 pub mod stage_objects;
 pub mod texture_coordinates;

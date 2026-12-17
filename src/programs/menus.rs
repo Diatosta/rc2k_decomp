@@ -221,6 +221,9 @@ fn object_problem(o: Owners<'static>, row: &Row, taken: &mut Vec<u32>) -> Option
             *taken = all;
             None
         }
+        MenuObject::Model(id) => crate::menu::ring_models::check(mod_of(row)?, id)
+            .err()
+            .map(|why| format!("its entry {key} {why}")),
         // An object of a later version of the API than this game's.
         #[allow(unreachable_patterns, reason = "the list is closed for the game")]
         _ => Some(format!(
@@ -234,6 +237,7 @@ fn object_problem(o: Owners<'static>, row: &Row, taken: &mut Vec<u32>) -> Option
 /// its rows are left out.
 fn with_objects_that_can_be_shown(o: Owners<'static>, rows: Vec<Row>) -> Vec<Row> {
     let mut taken = crate::menu::rally_mode_ring::own_pictures();
+    crate::menu::ring_models::begin_checks();
     let mut refused: Vec<String> = Vec::new();
     for row in &rows {
         let Some(mod_id) = mod_of(row) else {
@@ -282,9 +286,16 @@ pub(crate) fn rally_mode_row(at: usize) -> Option<Row> {
 /// The object each entry the programs have in the rally modes menu chose for the ring, in the
 /// entries' order (none: the game's own object for a program's entry).
 pub(crate) fn rally_mode_objects() -> Vec<Option<rc2k_program::menu::MenuObject>> {
+    use rc2k_program::menu::MenuObject;
     kept_rally_mode_rows()
         .iter()
-        .map(|row| row.object.clone())
+        .map(|row| match (&row.object, mod_of(row)) {
+            // A model is named by the full id from here on: a bare name was the mod's own.
+            (Some(MenuObject::Model(id)), Some(mod_id)) => Some(MenuObject::Model(
+                crate::menu::ring_models::full_id(mod_id, id),
+            )),
+            (object, _) => object.clone(),
+        })
         .collect()
 }
 

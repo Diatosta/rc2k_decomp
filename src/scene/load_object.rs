@@ -7,7 +7,8 @@
 //! from the file (`rc2k_core::scene::object_shape`) and put into the tables one after another
 //! (`scene::add_object_shape`):
 //!
-//! - a slot under 0x50: the whole file;
+//! - a slot under 0x50, or one of the slots a car's own model or a mod's model on the menu's ring
+//!   stands in (`FRONT_END_OWN_SLOTS`, `rc2k_core::scene::ring_models::SLOTS`): the whole file;
 //! - a car's slot (0x50 on, 0x14 slots a car: `loading_car` holds the car, the part and the
 //!   car's first slot). The kind's place among the known kinds picks a light record whose
 //!   eleven group numbers become the parts' masks.
@@ -182,7 +183,10 @@ pub fn load_object(
             || crate::race::active_cars::active().is_own_kind(kind),
         ground_drop: GROUND_DROP,
     };
-    if slot < FIRST_CAR_SLOT || FRONT_END_OWN_SLOTS.contains(&slot) {
+    if slot < FIRST_CAR_SLOT
+        || FRONT_END_OWN_SLOTS.contains(&slot)
+        || rc2k_core::scene::ring_models::SLOTS.contains(&slot)
+    {
         let planned = plan(&file, slot, request(ALL_GROUPS, true), false)?;
         store(race, scene, &planned)?;
         return check(race, scene);
