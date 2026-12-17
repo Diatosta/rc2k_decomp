@@ -45,6 +45,10 @@ const ON_LINE: f64 = 1.0;
 /// A face of the builder's whose corners all lie this many metres or more behind the line is
 /// land laid within the stage, not a road's.
 const WITHIN_STAGE: f64 = 1.0;
+/// A standing face's corner this many metres or more over its lowest is one of its top's.
+const TOP_OVER: f64 = 0.5;
+/// A level face whose middle lies this many metres or more over other land is no land.
+const OVER_LAND: f64 = 1.0;
 /// How far within an edge's ends, in metres, other land in the way is looked for.
 const NUDGE: f64 = 0.5;
 /// Two points within this many metres are one place.
@@ -87,7 +91,8 @@ fn level_outline(image: &CourseImage, n: usize) -> Option<Vec<Metres>> {
 /// Lays the land on beyond the open edges of the stage's land near the joined end `from`
 /// (looking away from `inward`); `mine` tells the builder's faces from the stages'. An edge is
 /// open where one level face alone has it (the stage's, or one the builder laid wholly behind
-/// the line), it looks away from the route and no land of any kind lies just beyond it. From each the land runs straight out across the route
+/// the line), it looks away from the route and no land of any kind lies just beyond it. A
+/// level face along a wall's top (its cap) or over other land is no land and gives no edge. From each the land runs straight out across the route
 /// to `OUT` metres from it, each end of the edge at its own height, and stops `BEFORE` metres
 /// short of any land that lies in its way (the stage's own further out, a road, another
 /// stage). It is made like the nearest of the faces `like` on its side of the route (the
@@ -118,6 +123,9 @@ pub fn extend(
     let mut land = Land::default();
     let mut count: HashMap<(Key, Key), usize> = HashMap::default();
     let mut edges: Vec<(usize, [Metres; 2], Metres)> = Vec::new();
+    // The places of the standing faces' upper corners: a level face that lies along a wall's
+    // top is the wall's cap (a hedge's top, a wood's crown), no land.
+    let mut tops: std::collections::HashSet<Key> = std::collections::HashSet::new();
     for n in 0..image.faces.len() {
         let face = &image.faces[n];
         if !is_geometry(face) {
@@ -132,6 +140,14 @@ pub fn extend(
             continue;
         }
         let Some(at) = level_outline(image, n) else {
+            // A standing face: its upper corners are a wall's top.
+            let at: Vec<Metres> = corners.iter().map(|&c| metres(c)).collect();
+            let lowest = at.iter().map(|p| p[1]).fold(f64::MAX, f64::min);
+            tops.extend(
+                at.iter()
+                    .filter(|p| p[1] > lowest + TOP_OVER)
+                    .map(|&p| key(p)),
+            );
             continue;
         };
         land.add_face(&corners);
@@ -169,6 +185,14 @@ pub fn extend(
     for (own, [a, b], centre) in edges {
         let (ka, kb) = (key(a), key(b));
         if count.get(&(ka.min(kb), ka.max(kb))).copied() != Some(1) {
+            continue;
+        }
+        // (Not a wall's cap, nor a face that lies over other land: a roof, a bridge.)
+        if (tops.contains(&ka) && tops.contains(&kb))
+            || land
+                .nearest(centre[0], centre[2], f64::MIN)
+                .is_some_and(|lowest| centre[1] - lowest > OVER_LAND)
+        {
             continue;
         }
         let places = [frame(a), frame(b)];
@@ -353,6 +377,23 @@ mod tests {
             quad(&mut image, (-20.0, -4.0), z, 12.0, 3);
         }
         quad(&mut image, (-80.0, -60.0), (0.0, 16.0), 30.0, 4);
+        // A hedge at the left verge's far edge, 20 m out: two upright faces 2 m tall and a cap between
+        // their tops, in a picture of its own.
+        for x in [20.0, 21.0] {
+            let mut face = [0u8; FACE_BYTES];
+            face[1] = 9;
+            for (k, (y, z)) in [(10.0, 0.0), (10.0, 16.0), (12.0, 0.0), (12.0, 16.0)]
+                .into_iter()
+                .enumerate()
+            {
+                image
+                    .points
+                    .push([x, y, z].map(|v: f64| (v * f64::from(UNIT)).round() as i32));
+                set_dword(&mut face, 4 + 4 * k, (image.points.len() - 1) as u32);
+            }
+            image.faces.push(face);
+        }
+        quad(&mut image, (20.0, 21.0), (0.0, 16.0), 12.0, 9);
         let stage = image.faces.len();
         let laid = extend(
             &mut image,
@@ -369,6 +410,7 @@ mod tests {
                 .collect()
         };
         let (left, right, far) = (pictured(2), pictured(3), pictured(4));
+        // (Nothing goes on from the hedge's cap.)
         assert_eq!(laid, left.len() + right.len() + far.len());
         // On the left the land goes on in the verge's picture, at its height, from 20 m to
         // 140 m out: 15 faces of 8 m beside each of the two rows.

@@ -74,9 +74,15 @@ const SHOULDER_SLOPE: f64 = 0.8;
 const SAMPLE_EVERY: f64 = 24.0;
 /// The metres beside the route the join's land is sampled to, at every metre.
 pub const MEET_REACH: usize = 160;
-/// The most the land of every kind at a join may climb or fall from one metre across to the
-/// next, in metres, to be the same land going on (`SideLand::beyond`).
-const MEET_CLIMB: f64 = 1.5;
+/// A standing face's corner this many metres or more over its lowest is one of its top's
+/// (`meet`: a level face along a wall's top is its cap).
+const CAP_OVER: f64 = 0.5;
+/// The most the land of every kind at a join may step up or down from one metre across to
+/// the next, in metres, to be the same land going on (`SideLand::beyond`): a hedge's top, a
+/// wood's crown lying over the land is a taller step and is passed by.
+const MEET_STEP: f64 = 1.0;
+/// How much more it may differ for each further metre across that had no such land.
+const MEET_SLOPE: f64 = 0.5;
 /// The metres inwards of a route's end at which the join's land is sampled.
 const MEET_ROWS: [f64; 3] = [0.0, 4.0, 8.0];
 /// The stage's ground lights at a join are taken from this many metres of the stage's last rows.
@@ -2169,6 +2175,22 @@ fn meet(image: &CourseImage, all: &[RoutePoint], end: End) -> Meeting {
     let n = normal_of(r.tangent);
     let mut land = Land::default();
     let mut every_land = Land::default();
+    // The places of the standing faces' upper corners near the end: a level face that lies
+    // along a wall's top is its cap (a hedge's top, a wood's crown), no land.
+    let near_end = |c: [i32; 3]| {
+        let q = plan(c);
+        (q.0 - r.place.0).abs() <= MEET_REACH as f64 + 40.0
+            && (q.1 - r.place.1).abs() <= MEET_REACH as f64 + 40.0
+    };
+    let mut tops: std::collections::HashSet<[i32; 3]> = std::collections::HashSet::new();
+    for face in image.faces.iter().filter(|f| is_geometry(f)) {
+        let corners: Vec<[i32; 3]> = (0..4).map(|k| image.corner(face, k)).collect();
+        if !near_end(corners[0]) || steepness(&corners) >= WALL_STEEPNESS {
+            continue;
+        }
+        let lowest = corners.iter().map(|&p| height(p)).fold(f64::MAX, f64::min);
+        tops.extend((corners.iter()).filter(|&&p| height(p) > lowest + CAP_OVER));
+    }
     // The lights of the ground's corners in the stage's last rows, by side and metre from the route.
     let mut lights: [Vec<Vec<u8>>; 2] = [
         vec![Vec::new(); MEET_REACH + 1],
@@ -2190,7 +2212,10 @@ fn meet(image: &CourseImage, all: &[RoutePoint], end: End) -> Meeting {
         // the height of its wall, and are not what the road's ground can follow.
         // (Every level face drawn from one side is land of some kind: a canopy over the road,
         // which lies level too, is drawn from both.)
-        if face[0] & TWO_SIDED == 0 && steepness(&corners) >= WALL_STEEPNESS {
+        if face[0] & TWO_SIDED == 0
+            && steepness(&corners) >= WALL_STEEPNESS
+            && corners.iter().filter(|c| tops.contains(*c)).count() < 2
+        {
             every_land.add_face(&corners);
         }
         if is_ground(face) {
@@ -2309,7 +2334,7 @@ fn meet(image: &CourseImage, all: &[RoutePoint], end: End) -> Meeting {
         }
         // The land of every kind: followed outwards from the route in each row, each metre
         // taking the land nearest the height of the last (a hedge's top, a roof, a ledge over
-        // the land is a step up and is passed by).
+        // the land is a step up and is passed by: `MEET_STEP`, `MEET_SLOPE`).
         let mut rows: Vec<Vec<Option<f64>>> = Vec::with_capacity(MEET_ROWS.len());
         for row in MEET_ROWS {
             let (mut last, mut last_at) = (0.0, 0);
@@ -2323,7 +2348,10 @@ fn meet(image: &CourseImage, all: &[RoutePoint], end: End) -> Meeting {
                 let found = every_land
                     .nearest(x, z, r.height + last)
                     .map(|y| y - r.height)
-                    .filter(|up| (up - last).abs() <= MEET_CLIMB * (m - last_at).max(1) as f64);
+                    .filter(|up| {
+                        let gap = (m - last_at).max(1) as f64;
+                        (up - last).abs() <= MEET_STEP + MEET_SLOPE * (gap - 1.0)
+                    });
                 if let Some(up) = found {
                     (last, last_at) = (up, m);
                 }

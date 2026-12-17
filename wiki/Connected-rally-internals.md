@@ -645,7 +645,8 @@ makers knew the eye would not reach (behind its walls, a little beyond its fence
 stage from outside, and from above, the eye sees past those ends, and the land stopped against the sky. After the
 roads are laid, every open edge of the stage's land within 200 m behind a joined line (an edge only one level face
 has, the stage's own or ground the builder laid wholly behind the line; looking away from the route; with no land
-of any kind 1.5 m beyond it) has land laid on from it straight out across the route, each end of the edge at its
+of any kind 1.5 m beyond it; not an edge along a wall's top, which is a hedge's cap or a wood's crown, nor of a
+face that lies a metre or more over other land) has land laid on from it straight out across the route, each end of the edge at its
 own height, as far as 140 m from the route or to a metre before any land in its way (the stage's own further out,
 a road, another stage; looked for every 2 m from the edge's middle and from half a metre within its ends). The
 land is made like the builder's land beyond a road's wall on that side (the nearest such face: its picture is
@@ -655,8 +656,9 @@ takes no lamps' light, and the seams at the line are closed against it as agains
 (`seam::close`, to 150 m either side). The report counts the faces.
 
 For the two lands to meet at the line, a join's profile also holds the stage's **land of every kind** beside its
-end (`SideLand::beyond`: every level face drawn from one side, driven on or not, followed outwards from the route
-metre by metre at the height nearest the last, a step of more than 1.5 m in a metre passed by; the middle of the
+end (`SideLand::beyond`: every level face drawn from one side that does not lie along a wall's top, driven on or not, followed outwards from the route
+metre by metre at the height nearest the last, a step of more than a metre from one metre to the next passed by (a
+hedge's top, a wood's crown; half a metre more for each metre across that had no land); the middle of the
 rows 0, 4 and 8 m in). The road's land behind its wall and the land rising beyond begin at a join at those heights
 (`SideLand::land_across`), and beyond the stage's farthest land at the height that land ends at
 (`SideLand::outermost`), which is where the land laid on lies.

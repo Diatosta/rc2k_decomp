@@ -1897,8 +1897,14 @@ impl<'a> Terrain<'a> {
             (side_land.land_across(metres).or(outermost))
                 .map_or(own_up, |up| lerp(up, own_up, ease))
         };
+        // (A wall that stands right behind the first, a hedge's far side, stands on the
+        // first's foot: the stage's land a backdrop's gap behind is reached over that gap.)
         let back_foot = if stage_far.is_none() {
-            behind(back_left, back_foot)
+            lerp(
+                back_foot,
+                behind(back_left, back_foot),
+                smooth((back_left - wall_left) / BACK_GAP),
+            )
         } else {
             back_foot
         };
