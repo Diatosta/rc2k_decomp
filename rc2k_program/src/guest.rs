@@ -54,6 +54,39 @@
 //! these examples compile and run there. No game runs them: [`log`] writes to the standard error
 //! stream and every other function of the game answers [`Error::NoGame`]. The macros export
 //! nothing there; they only check the function's signature.
+//!
+//! A handler is a plain function, so a test calls it with an input of its own making: each
+//! record a handler is given has a `new` constructor for that, whose docs say what it leaves
+//! empty.
+//!
+//! ```
+//! use rc2k_program::action::{Action, MessageKind};
+//! use rc2k_program::guest::Failure;
+//! use rc2k_program::menu::{Pick, PickIn, Place};
+//!
+//! /// The handler of `Event::MenuPick`: the entry "hello" shows a message.
+//! fn entry_picked(picked: PickIn) -> Result<Action, Failure> {
+//!     if picked.pick.key == "hello" {
+//!         Ok(Action::ShowMessage {
+//!             text: "Hello from a mod.".into(),
+//!             kind: MessageKind::Info,
+//!         })
+//!     } else {
+//!         Err(Failure(format!("no entry {}", picked.pick.key)))
+//!     }
+//! }
+//!
+//! // The test: the player picks "hello" on the rally modes menu.
+//! let picked = PickIn::new(Pick::new(Place::RallyModes, "hello"));
+//! let answer = entry_picked(picked);
+//! assert_eq!(
+//!     answer,
+//!     Ok(Action::ShowMessage {
+//!         text: "Hello from a mod.".into(),
+//!         kind: MessageKind::Info,
+//!     })
+//! );
+//! ```
 
 use crate::api::log_level;
 use crate::block::BlockError;

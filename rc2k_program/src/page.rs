@@ -1305,6 +1305,15 @@ pub struct PageEventIn {
     pub value: PageValue,
 }
 
+impl PageEventIn {
+    /// The input of a change to the widget `token` of the page `page`: its new `value`. For a
+    /// program's own tests, which call its handlers with inputs of their making: the game makes the
+    /// ones a handler is given.
+    pub fn new(page: u32, token: u32, value: PageValue) -> PageEventIn {
+        PageEventIn { page, token, value }
+    }
+}
+
 impl PageValue {
     #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
@@ -1359,6 +1368,14 @@ pub struct PageBuildIn {
     /// its pages chooses by this. A number the program has no page for should be answered with
     /// a [`Failure`](crate::guest::Failure): the program is then stopped.
     pub page: u32,
+}
+
+impl PageBuildIn {
+    /// The input of the build of the page `page`. For a program's own tests, which call its
+    /// handlers with inputs of their making: the game makes the ones a handler is given.
+    pub fn new(page: u32) -> PageBuildIn {
+        PageBuildIn { page }
+    }
 }
 
 impl PageBuildIn {

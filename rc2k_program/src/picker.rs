@@ -251,6 +251,15 @@ pub struct CarPickedIn {
 }
 
 impl CarPickedIn {
+    /// The input of the end of the car choice `token`: the car chosen, or `None` when the player
+    /// left. For a program's own tests, which call its handlers with inputs of their making: the
+    /// game makes the ones a handler is given.
+    pub fn new(token: u64, car: Option<String>) -> CarPickedIn {
+        CarPickedIn { token, car }
+    }
+}
+
+impl CarPickedIn {
     #[doc(hidden)]
     pub fn block(&self) -> Result<Vec<u8>, BlockError> {
         let mut block = BlockWriter::new();

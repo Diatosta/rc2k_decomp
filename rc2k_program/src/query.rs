@@ -578,6 +578,24 @@ pub struct StandingRow {
     pub stages: [u32; 7],
 }
 
+impl StandingRow {
+    /// A row of the standings of the driver `name`, with every other field empty. For a program's
+    /// own tests, which call its handlers with inputs of their making: the game makes the ones a
+    /// handler is given.
+    pub fn new(name: impl Into<String>) -> StandingRow {
+        StandingRow {
+            position: 0,
+            name: name.into(),
+            nation: 0,
+            car: String::new(),
+            class: 0,
+            own: false,
+            overall: [0; 7],
+            stages: [0; 7],
+        }
+    }
+}
+
 /// The time (in hundredths of a second) the game ranks a driver with when the driver has no
 /// result: retired, crashed out or left. It is the [`RankingRow::time`] and
 /// [`RankingRow::rally_time`] of such a driver; the game's pages show it as a word, not as a

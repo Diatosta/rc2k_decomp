@@ -433,6 +433,17 @@ pub struct BaseEntry {
 }
 
 impl BaseEntry {
+    /// A row of the game's own with its key and its label. For a program's own tests, which call
+    /// its handlers with inputs of their making: the game makes the ones a handler is given.
+    pub fn new(key: impl Into<String>, label: impl Into<String>) -> BaseEntry {
+        BaseEntry {
+            key: key.into(),
+            label: label.into(),
+        }
+    }
+}
+
+impl BaseEntry {
     #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.text(&self.key).text(&self.label);
@@ -459,6 +470,19 @@ pub struct Pick {
     /// list ([`Place::ModsPages`]) shows ten entries to a screen, so the eleventh entry is
     /// picked on screen 1. Always 0 for [`Place::RallyModes`], which has one screen.
     pub page: u32,
+}
+
+impl Pick {
+    /// The pick of the program's entry `key` on the menu of `place`, on no page of the program's
+    /// (`page` 0). For a program's own tests, which call its handlers with inputs of their making:
+    /// the game makes the ones a handler is given.
+    pub fn new(place: Place, key: impl Into<String>) -> Pick {
+        Pick {
+            place,
+            key: key.into(),
+            page: 0,
+        }
+    }
 }
 
 impl Pick {
@@ -496,6 +520,17 @@ pub struct DriveDocument {
 }
 
 impl DriveDocument {
+    /// A document of a drive, by its target's key and its title. For a program's own tests, which
+    /// call its handlers with inputs of their making: the game makes the ones a handler is given.
+    pub fn new(target: impl Into<String>, title: impl Into<String>) -> DriveDocument {
+        DriveDocument {
+            target: target.into(),
+            title: title.into(),
+        }
+    }
+}
+
+impl DriveDocument {
     #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.text(&self.target).text(&self.title);
@@ -524,6 +559,19 @@ pub struct EntriesIn {
     /// The documents the stage editor can be opened on for the courses this mod builds, at most
     /// [`MAX_DRIVE_DOCUMENTS`]. Empty for a mod that builds no course of a rally in force.
     pub drive_documents: Vec<DriveDocument>,
+}
+
+impl EntriesIn {
+    /// The input of a menu of `place` with no rows of the game's own and no documents of drives.
+    /// For a program's own tests, which call its handlers with inputs of their making: the game
+    /// makes the ones a handler is given.
+    pub fn new(place: Place) -> EntriesIn {
+        EntriesIn {
+            place,
+            base: Vec::new(),
+            drive_documents: Vec::new(),
+        }
+    }
 }
 
 impl EntriesIn {
@@ -590,6 +638,14 @@ impl EntriesIn {
 pub struct PickIn {
     /// The entry picked and the menu it is in.
     pub pick: Pick,
+}
+
+impl PickIn {
+    /// The input of the pick `pick`. For a program's own tests, which call its handlers with inputs
+    /// of their making: the game makes the ones a handler is given.
+    pub fn new(pick: Pick) -> PickIn {
+        PickIn { pick }
+    }
 }
 
 impl PickIn {
