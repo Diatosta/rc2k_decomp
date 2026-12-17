@@ -16,7 +16,7 @@ runs 1): the mod needs a newer game`. A mod built for a later game says so with 
 
 ## What the game gives: the imports
 
-A module imports from the module name `rc2k`: fourteen functions in all. Each answers a count, or a negative number from
+A module imports from the module name `rc2k`: fifteen functions in all. Each answers a count, or a negative number from
 the closed list of errors below. A module that imports anything else, or one of these with other
 parameters, is refused when it is loaded, naming the import.
 
@@ -36,6 +36,7 @@ parameters, is refused when it is loaded, naming the import.
 | `text_pixels(font_ptr: i32, font_len: i32, text_ptr: i32, text_len: i32, height: i32, dst_ptr: i32, dst_len: i32) -> i32` | the answer's length | One line of text in a font file of the mod (`.ttf`, `.otf` in `programs/`), `height` pixels to the line, as a picture in the form of `picture_read`: white pixels whose alpha is the letters' cover. |
 | `picture_put(id: i32, width: i32, height: i32, ptr: i32, len: i32) -> i32` | the picture's id | Hands the game a picture of the program's making: `width * height * 4` bytes of pixels at `ptr`. `id` -1 makes a new picture; the id of one the program holds replaces its pixels and answers the same id. |
 | `picture_drop(id: i32) -> i32` | 0 | The game lets go of a picture the program made; its room is free at once. |
+| `text_box(font_ptr: i32, font_len: i32, text_ptr: i32, text_len: i32, dst_ptr: i32, dst_len: i32) -> i32` | the answer's length, 20 | Measures one line of text in a font file of the mod (`.ttf`, `.otf` in `programs/`): five little-endian `f32` written to `dst`, the line's width and then the left, top, right and bottom of the box round the letters' ink, in line heights from the line's left end and top edge. With `dst_len` under 20 nothing is written. Refused as `text_pixels` refuses a font and a text. An interface program only. |
 
 In Rust (`rc2k_program::guest`):
 
@@ -47,9 +48,10 @@ In Rust (`rc2k_program::guest`):
 | `guest::log(Level::Info, "text")` | a log line |
 | `guest::progress(done, total) -> Result<(), Error>` | the loading bar; `Err(Error::Cancelled)` when the player cancelled |
 | `guest::query::<Record>(&args, room) -> Result<Vec<Record>, Error>` | a query: the records of the topic the record type names (`query::Answer`) |
-| `guest::editor_query(&query, room)` | a query of the stage editor; `editor::query::read_answer` reads the answer |
+| `guest::editor_query(&query, room)` | a query of the stage editor, its answer read as the query's records (`EditorAnswer<T>`) |
 | `guest::store_get(key, room) -> Result<Option<Vec<u8>>, Error>`, `guest::store_put(key, &value)`, `guest::store_delete(key)` | the store; `None` for a key that is not there |
 | `guest::read_picture(path)`, `guest::text_pixels(font, text, height)` | a PNG or a line of text as `Pixels` |
+| `guest::text_box(font, text) -> Result<TextBox, Error>` | a line of text measured: its width and the box round its letters ([Measuring a text](Program-interface#measuring-a-text)) |
 | `guest::make_picture(&pixels)`, `guest::replace_picture(id, &pixels)`, `guest::drop_picture(id)` | pictures the program makes, drawn by `PictureRef::Made(id)` ([Pictures](Program-interface#pictures)) |
 | `guest::change_handlers(\|handlers\| ...)` | changes the program's handlers while it runs; the crate tells the game with `set_handlers` when the handler returns |
 | returning `Err(Failure("why".into()))` from `init` or a handler | `fail`, and a failure status |
@@ -104,6 +106,8 @@ looks up a file: a mod's file first, then the game's own.
 | Course builder | `srclvls/levelNN/cdat00c` and `localdat` (the game's packed course is unpacked for it when no raw one is there); `files/levels/levelNN/localdat`; `files/maps/mapNN.sq`; the texture info files `files/a/textinfo`, `files/b/textinfo`, `files/m/markinfo`; the models `objNNNN.ro3` in `files/a`, `files/b`, `files/g/frnt`, `files/s/extr`; the stages of mods, `stages/<name>/cdat00c` and `localdat`. |
 | Interface program | nothing else. |
 
+Nothing may be read during `rc2k_init`: a read or a size there answers `NotAllowed`.
+
 Not the options, not saves, not sounds, music or films. The game keeps the files a program reads in a small
 cache, so reading one file again is cheap.
 
@@ -118,12 +122,13 @@ cache, so reading one file again is cheap.
 | `rc2k_init(in_ptr: i32, in_len: i32, out_ptr_ptr: i32) -> i32` | Called once, when the instance is made. Answers what the program registers. |
 | `rc2k_call(handler: i32, in_ptr: i32, in_len: i32, out_ptr_ptr: i32) -> i32` | Runs one handler. |
 
-- `rc2k_init` and `rc2k_call` answer a **status**: 0 is success; a negative number is a failure, shown
+- `rc2k_init` and `rc2k_call` answer a **status**: 0 is success; any other number is a failure, shown
   with the reason the module gave by `fail`.
 - Both write the output's pointer and length, two little-endian `u32`, where `out_ptr_ptr` says. The game
   copies the output at once and frees it with `rc2k_free`.
-- A course builder's `rc2k_init` answers one `OUT_HANDLER` record (tag `0x0081`, a `u32`) for each kind it
-  has; the handler number of the course builder is 1. An interface program answers its registrations: each is an
+- A course builder's `rc2k_init` answers one `OUT_HANDLER` record (tag `0x0081`, a `u32`): its one job, the
+  course builder's, whose number is 1. An answer without it, or with any other job in it, refuses the program.
+  No bytes at all are an empty block. An interface program answers its registrations: each is an
   event, a handler number and a parameter ([Interface programs](Program-interface)). In Rust the numbers are the
   crate's: it gives each handler the next number and finds the function when the game calls `rc2k_call` with it.
 - The macros `rc2k_program::course_builder!(build_course)` and `rc2k_program::interface_program!(init)` make all six
@@ -158,12 +163,13 @@ Every input and every output is a block.
 - A block holds at most 1 048 576 records.
 
 In Rust, `rc2k_program::block::BlockWriter` writes one and `Block` reads one; the typed records
-(`rc2k_program::draw`, `menu`, `hud`, `built`, `editor`) are built on them, and the tags are in
-`rc2k_program::tags`.
+(`rc2k_program::draw`, `menu`, `hud`, `built`, `editor`) are built on them. A program written with the
+crate's handlers never handles a block or a tag itself.
 
 ## Limits
 
-The game counts and enforces every limit; a program cannot ask for more.
+The game counts and enforces every limit; a program cannot ask for more. Each number is a constant of
+`rc2k_program::limits`, whose docs say for each what happens when it is passed.
 
 ### The module
 
@@ -203,10 +209,10 @@ has run away. Between a course build's slices the game looks at the clock and at
 | `read` and `size` calls of a call | 4096 |
 | A file read at all | 256 MB |
 | A game path | 260 bytes |
-| Log lines of a call, and bytes of one | 1000, and 512 (control characters become `?`) |
+| Log lines of a call, and bytes of one | 1000, and 512 (control characters become `?`); an interface program writes 1000 lines in its whole session |
 | Queries of a call, and bytes of their answers | 8, and 256 KB |
 | Queries of `rc2k_init` | 64, and 4 MB |
-| A query's arguments | 8, of 1024 bytes each |
+| A query's arguments | 8 ids and 8 numbers, 1024 bytes in all |
 | An input block | 1 MB (an editor's second phase: with the first phase's output) |
 
 ### A course result

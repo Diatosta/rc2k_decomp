@@ -40,6 +40,18 @@ impl Cover {
     }
 }
 
+/// Where a line of text lies and what its letters cover, in line heights (1 is the line's
+/// height, from the font's ascender to its descender), measured from the line's left end and
+/// top edge, x to the right and y downwards.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LineBox {
+    /// The line's width: the sum of its glyphs' advance widths.
+    pub width: f32,
+    /// The box round everything the glyphs' outlines cover: left, top, right, bottom. None for
+    /// a line whose glyphs have no outline (spaces).
+    pub ink: Option<[f32; 4]>,
+}
+
 /// A mod's font, checked: its file's bytes, which parse as a font with glyphs and a line height.
 #[derive(Debug)]
 pub struct ModFont {
@@ -106,6 +118,89 @@ impl Outline {
     }
 }
 
+/// The values of `t` strictly between 0 and 1 where a quadratic curve through the numbers `a`,
+/// `b` (its control) and `c` turns back along this axis, if it does.
+fn quad_turn(a: f32, b: f32, c: f32) -> Option<f32> {
+    let bend = a - 2.0 * b + c;
+    let t = (a - b) / bend;
+    (bend != 0.0 && t > 0.0 && t < 1.0).then_some(t)
+}
+
+/// The values of `t` strictly between 0 and 1 where a cubic curve through the numbers `a`, `b`,
+/// `c` (its controls) and `d` turns back along this axis: the roots of its derivative.
+fn cubic_turns(a: f32, b: f32, c: f32, d: f32) -> [Option<f32>; 2] {
+    // The derivative is 3 * (qa t^2 + qb t + qc).
+    let (qa, qb, qc) = (d - a + 3.0 * (b - c), 2.0 * (a - 2.0 * b + c), b - a);
+    let within = |t: f32| (t > 0.0 && t < 1.0).then_some(t);
+    if qa == 0.0 {
+        return [if qb == 0.0 { None } else { within(-qc / qb) }, None];
+    }
+    let under_root = qb * qb - 4.0 * qa * qc;
+    if under_root < 0.0 {
+        return [None, None];
+    }
+    let root = under_root.sqrt();
+    [
+        within((-qb + root) / (2.0 * qa)),
+        within((-qb - root) / (2.0 * qa)),
+    ]
+}
+
+impl Outline {
+    /// The box round what the outline covers, in the font's units: the least x and y, then the
+    /// most. A curve reaches as far as its ends and the places it turns back at, not as far as
+    /// its control points. None for an outline with no points.
+    fn bounds(&self) -> Option<[f32; 4]> {
+        let mut bounds: Option<[f32; 4]> = None;
+        let mut reach = |p: Point| {
+            let b = bounds.get_or_insert([p.x, p.y, p.x, p.y]);
+            *b = [b[0].min(p.x), b[1].min(p.y), b[2].max(p.x), b[3].max(p.y)];
+        };
+        let mut last = point(0.0, 0.0);
+        for segment in &self.segments {
+            match *segment {
+                Segment::Move(p) | Segment::Line(p) => {
+                    reach(p);
+                    last = p;
+                }
+                Segment::Quad(c, p) => {
+                    reach(p);
+                    let at = |t: f32, a: f32, b: f32, c: f32| {
+                        let u = 1.0 - t;
+                        u * u * a + 2.0 * u * t * b + t * t * c
+                    };
+                    if let Some(t) = quad_turn(last.x, c.x, p.x) {
+                        reach(point(at(t, last.x, c.x, p.x), at(t, last.y, c.y, p.y)));
+                    }
+                    if let Some(t) = quad_turn(last.y, c.y, p.y) {
+                        reach(point(at(t, last.x, c.x, p.x), at(t, last.y, c.y, p.y)));
+                    }
+                    last = p;
+                }
+                Segment::Cubic(c, d, p) => {
+                    reach(p);
+                    let at = |t: f32, a: f32, b: f32, c: f32, d: f32| {
+                        let u = 1.0 - t;
+                        u * u * u * a + 3.0 * u * u * t * b + 3.0 * u * t * t * c + t * t * t * d
+                    };
+                    let turns = cubic_turns(last.x, c.x, d.x, p.x)
+                        .into_iter()
+                        .chain(cubic_turns(last.y, c.y, d.y, p.y));
+                    for t in turns.flatten() {
+                        reach(point(
+                            at(t, last.x, c.x, d.x, p.x),
+                            at(t, last.y, c.y, d.y, p.y),
+                        ));
+                    }
+                    last = p;
+                }
+                Segment::Close => {}
+            }
+        }
+        bounds
+    }
+}
+
 impl ModFont {
     /// The font of a file's bytes. Refused, in words: a file that is too large, does not parse as a
     /// font, or is a font without glyphs or without a line height.
@@ -130,6 +225,62 @@ impl ModFont {
     /// The font's bytes as a face. They parsed when the font was made.
     fn face(&self) -> Option<Face<'_>> {
         Face::parse(&self.bytes, 0).ok()
+    }
+
+    /// Where `text` lies as one line and what its letters cover, in line heights. Refused, in
+    /// words: a glyph whose outline is not a letter's.
+    pub fn measure(&self, text: &str) -> Result<LineBox, String> {
+        let face = self
+            .face()
+            .ok_or_else(|| "is not a font any more".to_owned())?;
+        let (ascender, descender) = (f32::from(face.ascender()), f32::from(face.descender()));
+        // Line heights to a unit of the font.
+        let scale = 1.0 / (ascender - descender);
+        let mut caret = 0.0f32;
+        let mut ink: Option<[f32; 4]> = None;
+        for c in text.chars() {
+            let glyph = face.glyph_index(c).unwrap_or(GlyphId(0));
+            let mut outline = Outline::default();
+            let drawn = face.outline_glyph(glyph, &mut outline).is_some();
+            if outline.too_long {
+                return Err(format!("a glyph of more than {MOST_SEGMENTS} segments"));
+            }
+            if let Some([low_x, low_y, high_x, high_y]) = outline.bounds().filter(|_| drawn) {
+                // The font's y grows upwards from the baseline; the line's grows downwards
+                // from its top, which is the ascender.
+                let glyph_ink = [
+                    caret + low_x * scale,
+                    (ascender - high_y) * scale,
+                    caret + high_x * scale,
+                    (ascender - low_y) * scale,
+                ];
+                if glyph_ink.iter().any(|v| !v.is_finite()) {
+                    return Err("a glyph whose outline is not numbers".to_owned());
+                }
+                let reach = MOST_REACH_LINES;
+                if glyph_ink[0] < caret - reach
+                    || glyph_ink[2] > caret + reach + 1.0
+                    || glyph_ink[1] < -reach
+                    || glyph_ink[3] > 1.0 + reach
+                {
+                    return Err(
+                        "a glyph that reaches more than two lines past its place".to_owned()
+                    );
+                }
+                let all = ink.get_or_insert(glyph_ink);
+                *all = [
+                    all[0].min(glyph_ink[0]),
+                    all[1].min(glyph_ink[1]),
+                    all[2].max(glyph_ink[2]),
+                    all[3].max(glyph_ink[3]),
+                ];
+            }
+            caret += f32::from(face.glyph_hor_advance(glyph).unwrap_or(0)) * scale;
+            if !caret.is_finite() {
+                return Err("a line of text of no width".to_owned());
+            }
+        }
+        Ok(LineBox { width: caret, ink })
     }
 
     /// `text` as one line `height` pixels high. Refused, in words: no size, a line wider than
@@ -308,6 +459,89 @@ mod tests {
         // A glyph that hangs over the line's edges is cut there, with no panic.
         draw_glyph(&square(-30.0, 30.0), 1.0, [2.0, 16.0], 20.0, &mut cover).unwrap();
         assert!(cover.alpha.iter().all(|&a| a == 255));
+    }
+
+    #[test]
+    fn an_outlines_box_is_round_its_curves_not_their_control_points() {
+        assert_eq!(square(2.0, 9.0).bounds(), Some([2.0, 2.0, 9.0, 9.0]));
+        assert_eq!(Outline::default().bounds(), None);
+        // An arch from (0, 0) to (10, 0) whose control point is at (5, 10): the curve's top is
+        // half way up to it.
+        let mut arch = Outline::default();
+        arch.move_to(0.0, 0.0);
+        arch.quad_to(5.0, 10.0, 10.0, 0.0);
+        arch.close();
+        assert_eq!(arch.bounds(), Some([0.0, 0.0, 10.0, 5.0]));
+        // The same arch as a cubic curve with both controls at height 10: its top is at three
+        // quarters of that.
+        let mut cubic = Outline::default();
+        cubic.move_to(0.0, 0.0);
+        cubic.curve_to(0.0, 10.0, 10.0, 10.0, 10.0, 0.0);
+        cubic.close();
+        assert_eq!(cubic.bounds(), Some([0.0, 0.0, 10.0, 7.5]));
+        // A curve that bulges past both of its ends sideways.
+        let mut bulge = Outline::default();
+        bulge.move_to(0.0, 0.0);
+        bulge.curve_to(-4.0, 3.0, 14.0, 6.0, 10.0, 9.0);
+        let [low_x, low_y, high_x, high_y] = bulge.bounds().unwrap();
+        assert!(low_x < 0.0 && low_x > -4.0, "{low_x}");
+        assert!(high_x > 10.0 && high_x < 14.0, "{high_x}");
+        assert_eq!((low_y, high_y), (0.0, 9.0));
+    }
+
+    /// The font of the sample mod Dash HUD, which the repository makes itself
+    /// (`tools/programs/dash_hud/assets/make_assets.py`): a line is 12 grid steps high (one
+    /// below the baseline, eleven above), a glyph is 8 steps wide, and a digit's strokes cover
+    /// the steps 0.3 to 7.7 across and from 0.7 below the baseline to 10.7 above it.
+    fn dash_digits() -> ModFont {
+        let file = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../mods/dash_hud/programs/digits.ttf"
+        ));
+        ModFont::parse(file.to_vec()).unwrap()
+    }
+
+    #[test]
+    fn a_line_is_measured_by_its_advances_and_its_letters_ink() {
+        let font = dash_digits();
+        let close = |a: f32, b: f32| (a - b).abs() < 1e-4;
+        let eight = font.measure("8").unwrap();
+        assert!(close(eight.width, 8.0 / 12.0), "{eight:?}");
+        let ink = eight.ink.unwrap();
+        let expected = [0.3 / 12.0, 0.3 / 12.0, 7.7 / 12.0, 11.7 / 12.0];
+        assert!((0..4).all(|n| close(ink[n], expected[n])), "{ink:?}");
+        // Two glyphs: the line is twice as wide and the ink reaches into the second.
+        let two = font.measure("88").unwrap();
+        assert!(close(two.width, 16.0 / 12.0));
+        assert!(close(two.ink.unwrap()[2], 15.7 / 12.0));
+        // A 1 is narrower than its place; spaces have a width and no ink.
+        let one = font.measure("1").unwrap().ink.unwrap();
+        assert!(one[0] > ink[0] && one[2] < ink[2], "{one:?}");
+        let spaces = font.measure("  ").unwrap();
+        assert!(close(spaces.width, 16.0 / 12.0) && spaces.ink.is_none());
+    }
+
+    #[test]
+    fn the_picture_of_a_line_holds_what_the_measure_says() {
+        let font = dash_digits();
+        let height = 48;
+        let cover = font.line("8", height as f32, 1024).unwrap();
+        let ink = font.measure("8").unwrap().ink.unwrap().map(|v| v * 48.0);
+        let column_has_ink =
+            |x: u32| (0..cover.height).any(|y| cover.alpha[(y * cover.width + x) as usize] > 0);
+        let row_has_ink =
+            |y: u32| (0..cover.width).any(|x| cover.alpha[(y * cover.width + x) as usize] > 0);
+        let first_column = (0..cover.width).find(|&x| column_has_ink(x)).unwrap();
+        let last_column = (0..cover.width).rev().find(|&x| column_has_ink(x)).unwrap();
+        let first_row = (0..cover.height).find(|&y| row_has_ink(y)).unwrap();
+        let last_row = (0..cover.height).rev().find(|&y| row_has_ink(y)).unwrap();
+        // The first and last pixels with ink are the ones the box's edges fall in.
+        assert_eq!(first_column, ink[0].floor() as u32);
+        assert_eq!(last_column, (ink[2].ceil() as u32) - 1);
+        assert_eq!(first_row, ink[1].floor() as u32);
+        assert_eq!(last_row, (ink[3].ceil() as u32) - 1);
+        // Nothing of the digit is cut: the ink lies inside the picture.
+        assert!(ink[0] >= 0.0 && ink[2] <= cover.width as f32);
     }
 
     #[test]

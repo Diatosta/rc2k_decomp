@@ -69,7 +69,6 @@
 
 use crate::action::{Mode, StageRef};
 use crate::block::Fields;
-use crate::event::Class;
 use crate::tags::query as tag;
 use crate::wire::{Out, Rec};
 use alloc::string::String;
@@ -145,18 +144,6 @@ pub enum Topic {
     Slots = 16,
 }
 
-/// Which programs may ask a topic ([`Topic::availability`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(not(feature = "host"), non_exhaustive)]
-pub enum Availability {
-    /// Every program, a course builder too: the answer depends only on the mods in force and
-    /// on the mod's settings, so a replay of the race the course is for gets the same answer.
-    Static,
-    /// Interface programs only. A course builder that asks fails with
-    /// [`Error::NotAllowed`](crate::error::Error::NotAllowed).
-    PresentationOnly,
-}
-
 impl Topic {
     /// Every topic, in the order of the codes.
     pub const ALL: [Topic; 15] = [
@@ -186,28 +173,6 @@ impl Topic {
     #[doc(hidden)]
     pub fn from_code(code: u32) -> Option<Topic> {
         Self::ALL.into_iter().find(|t| t.code() == code)
-    }
-
-    /// Which programs may ask the topic: [`Topic::Rallies`], [`Topic::Stages`],
-    /// [`Topic::Cars`], [`Topic::Modes`] and [`Topic::Settings`] are for every program
-    /// ([`Availability::Static`]), the others for interface programs only.
-    pub const fn availability(self) -> Availability {
-        match self {
-            Topic::Rallies | Topic::Stages | Topic::Cars | Topic::Modes | Topic::Settings => {
-                Availability::Static
-            }
-            _ => Availability::PresentationOnly,
-        }
-    }
-
-    /// Whether a handler of `class` ([`Event::class`](crate::event::Event::class)) may ask the
-    /// topic.
-    pub const fn allowed_in(self, class: Class) -> bool {
-        match (self.availability(), class) {
-            (Availability::Static, _) => true,
-            (Availability::PresentationOnly, Class::Presentation) => true,
-            (Availability::PresentationOnly, Class::Play) => false,
-        }
     }
 
     /// The tag of the topic's answer records.
@@ -428,8 +393,9 @@ pub struct RallyRecord {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct StageRecord {
-    /// The stage's number: what a [`StageRef`] names. The game's own stages are below 1000, a
-    /// mod's stages 1000 and above.
+    /// The stage's number: what a [`StageRef`] names. The game's own stages are below
+    /// [`FIRST_MOD_STAGE_PLACE`](crate::limits::FIRST_MOD_STAGE_PLACE), a mod's stages from it
+    /// up.
     pub place: u32,
     /// The stage's name, as the game's menus show it.
     pub name: String,
@@ -445,6 +411,10 @@ pub struct StageRecord {
     pub forwards: bool,
     /// Whether the stage can be driven from its finish to its start. Always `true` today.
     pub backwards: bool,
+    /// The stage's id: `game:0` to `game:35` for the game's own stages, in the order of its
+    /// rallies, and `modid:name` for a mod's. What a query of [`Topic::Stages`] takes to ask
+    /// for some stages only.
+    pub id: String,
 }
 
 /// A car: one record of the answer to a query of [`Topic::Cars`].
@@ -571,6 +541,24 @@ pub struct StandingRow {
     pub overall: [u32; 7],
     /// The points of the six rounds' stage results, then their total.
     pub stages: [u32; 7],
+}
+
+impl StandingRow {
+    /// A row of the standings of the driver `name`, with every other field empty. For a program's
+    /// own tests, which call its handlers with inputs of their making: the game makes the ones a
+    /// handler is given.
+    pub fn new(name: impl Into<String>) -> StandingRow {
+        StandingRow {
+            position: 0,
+            name: name.into(),
+            nation: 0,
+            car: String::new(),
+            class: 0,
+            own: false,
+            overall: [0; 7],
+            stages: [0; 7],
+        }
+    }
 }
 
 /// The time (in hundredths of a second) the game ranks a driver with when the driver has no
@@ -815,7 +803,8 @@ impl StageRecord {
             .text(&self.country)
             .text(&self.map_picture)
             .bool(self.forwards)
-            .bool(self.backwards);
+            .bool(self.backwards)
+            .text(&self.id);
     }
 
     #[doc(hidden)]
@@ -828,6 +817,7 @@ impl StageRecord {
             map_picture: String::from(f.text()?),
             forwards: f.bool()?,
             backwards: f.bool()?,
+            id: String::from(f.text()?),
         })
     }
 }
@@ -1141,22 +1131,15 @@ mod tests {
     }
 
     #[test]
-    fn topics_have_codes_tags_and_classes() {
+    fn topics_have_codes_and_tags() {
         for (n, t) in Topic::ALL.into_iter().enumerate() {
             assert_eq!(Topic::from_code(t.code()), Some(t));
             for u in &Topic::ALL[..n] {
                 assert_ne!(u.answer_tag(), t.answer_tag());
             }
-            assert!(t.allowed_in(Class::Presentation));
-            assert_eq!(
-                t.allowed_in(Class::Play),
-                t.availability() == Availability::Static
-            );
             assert_eq!(t.latest_version(), 1);
         }
         assert_eq!(Topic::from_code(0), None);
-        assert!(!Topic::Mods.allowed_in(Class::Play));
-        assert!(Topic::Rallies.allowed_in(Class::Play));
     }
 
     #[test]
@@ -1211,6 +1194,7 @@ mod tests {
                 map_picture: "maps\\w1.pcx".into(),
                 forwards: true,
                 backwards: false,
+                id: "game:4".into(),
             },
             StageRecord::write,
             StageRecord::read,

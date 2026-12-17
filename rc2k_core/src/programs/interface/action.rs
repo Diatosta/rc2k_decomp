@@ -673,7 +673,8 @@ mod tests {
             "",
             "General Volume",
             "a\nb",
-            "x".repeat(33).as_str(),
+            "x".repeat(rc2k_program::limits::MAX_NAME_BYTES + 1)
+                .as_str(),
             "\u{202e}rtl",
         ] {
             assert!(

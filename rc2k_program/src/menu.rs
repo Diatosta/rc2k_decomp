@@ -61,7 +61,11 @@
 //! [`Event::MenuPick`]: crate::event::Event::MenuPick
 
 use crate::block::{Block, BlockError, BlockWriter, Fields};
-use crate::limits::{MAX_DRIVE_DOCUMENTS, MAX_ENTRIES_PER_PLACE};
+use crate::limits::MAX_DRIVE_DOCUMENTS;
+
+/// The most rows of the game's own a place's input holds ([`EntriesIn::base`]): a bound on the
+/// reading of the input. The game's menus have far fewer.
+const MOST_BASE_ENTRIES: usize = 512;
 use crate::tags::interface as tag;
 use crate::wire::{Out, Rec};
 use alloc::string::String;
@@ -182,7 +186,9 @@ pub enum Visibility {
 ///   entries on the menu need more pictures than the menu has room for;
 /// - the car of [`MenuObject::Car`] is not one of the cars in force;
 /// - the file of [`MenuObject::Picture`] is not a `.png` file of the mod's `programs/` folder,
-///   is not there, cannot be read as a picture, or is more than 2048 pixels a side;
+///   is not there, cannot be read as a picture, or is more than
+///   [`MAX_MENU_PICTURE_SIDE`](crate::limits::MAX_MENU_PICTURE_SIDE) pixels a side or
+///   [`MAX_MENU_PICTURE_FILE_BYTES`](crate::limits::MAX_MENU_PICTURE_FILE_BYTES) bytes;
 /// - the id of [`MenuObject::Model`] is not the id of a model a mod in force adds, the model lists
 ///   more than [`MODEL_PICTURES`] pictures, a face of it names a picture of the game's, or it has
 ///   no extent to show; or the models of the entries need more object memory than the menu has left;
@@ -427,6 +433,17 @@ pub struct BaseEntry {
 }
 
 impl BaseEntry {
+    /// A row of the game's own with its key and its label. For a program's own tests, which call
+    /// its handlers with inputs of their making: the game makes the ones a handler is given.
+    pub fn new(key: impl Into<String>, label: impl Into<String>) -> BaseEntry {
+        BaseEntry {
+            key: key.into(),
+            label: label.into(),
+        }
+    }
+}
+
+impl BaseEntry {
     #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.text(&self.key).text(&self.label);
@@ -453,6 +470,19 @@ pub struct Pick {
     /// list ([`Place::ModsPages`]) shows ten entries to a screen, so the eleventh entry is
     /// picked on screen 1. Always 0 for [`Place::RallyModes`], which has one screen.
     pub page: u32,
+}
+
+impl Pick {
+    /// The pick of the program's entry `key` on the menu of `place`, on no page of the program's
+    /// (`page` 0). For a program's own tests, which call its handlers with inputs of their making:
+    /// the game makes the ones a handler is given.
+    pub fn new(place: Place, key: impl Into<String>) -> Pick {
+        Pick {
+            place,
+            key: key.into(),
+            page: 0,
+        }
+    }
 }
 
 impl Pick {
@@ -490,6 +520,17 @@ pub struct DriveDocument {
 }
 
 impl DriveDocument {
+    /// A document of a drive, by its target's key and its title. For a program's own tests, which
+    /// call its handlers with inputs of their making: the game makes the ones a handler is given.
+    pub fn new(target: impl Into<String>, title: impl Into<String>) -> DriveDocument {
+        DriveDocument {
+            target: target.into(),
+            title: title.into(),
+        }
+    }
+}
+
+impl DriveDocument {
     #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.text(&self.target).text(&self.title);
@@ -521,10 +562,23 @@ pub struct EntriesIn {
 }
 
 impl EntriesIn {
+    /// The input of a menu of `place` with no rows of the game's own and no documents of drives.
+    /// For a program's own tests, which call its handlers with inputs of their making: the game
+    /// makes the ones a handler is given.
+    pub fn new(place: Place) -> EntriesIn {
+        EntriesIn {
+            place,
+            base: Vec::new(),
+            drive_documents: Vec::new(),
+        }
+    }
+}
+
+impl EntriesIn {
     /// The input block. Refused: more rows than a place may hold.
     #[doc(hidden)]
     pub fn block(&self) -> Result<Vec<u8>, BlockError> {
-        if self.base.len() > MAX_ENTRIES_PER_PLACE {
+        if self.base.len() > MOST_BASE_ENTRIES {
             return Err(BlockError::TooLong);
         }
         let mut block = BlockWriter::new();
@@ -557,7 +611,7 @@ impl EntriesIn {
         let place = Place::from_code(rec.fields.u32()?)?;
         let mut base = Vec::new();
         for record in block.all(tag::IN_BASE_ENTRY) {
-            if base.len() == MAX_ENTRIES_PER_PLACE {
+            if base.len() == MOST_BASE_ENTRIES {
                 return None;
             }
             base.push(BaseEntry::read(&mut Rec::open(record)?.fields)?);
@@ -584,6 +638,14 @@ impl EntriesIn {
 pub struct PickIn {
     /// The entry picked and the menu it is in.
     pub pick: Pick,
+}
+
+impl PickIn {
+    /// The input of the pick `pick`. For a program's own tests, which call its handlers with inputs
+    /// of their making: the game makes the ones a handler is given.
+    pub fn new(pick: Pick) -> PickIn {
+        PickIn { pick }
+    }
 }
 
 impl PickIn {
@@ -720,7 +782,7 @@ mod tests {
         assert_eq!(PickIn::parse(&bytes), Some(pick));
         assert_eq!(PickIn::parse(&EntriesIn::block(&entries).unwrap()), None);
         let many = EntriesIn {
-            base: alloc::vec![entries.base[0].clone(); MAX_ENTRIES_PER_PLACE + 1],
+            base: alloc::vec![entries.base[0].clone(); MOST_BASE_ENTRIES + 1],
             ..entries
         };
         assert!(many.block().is_err());

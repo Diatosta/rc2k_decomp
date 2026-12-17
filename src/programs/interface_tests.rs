@@ -1380,7 +1380,9 @@ mod editor_overlay {
     use rc2k_core::programs::editor::queries::{EditorSnapshot, Revisions};
     use rc2k_core::stage_edit::image::{CourseImage, HEADER};
     use rc2k_program::editor::event::EditorEvent;
-    use rc2k_program::editor::mode::{HostEdits, ModeSpec, OverlaySpec, OverlayValidity};
+    use rc2k_program::editor::mode::{
+        HostEdits, ModeCourse, ModeSpec, OverlaySpec, OverlayValidity,
+    };
     use rc2k_program::editor::overlay3::{Overlay3Cmd, OverlayIn, overlay_reply};
     use rc2k_program::editor::query::{EditorQuery, SelectionRecord};
     use rc2k_program::tags::interface as tag;
@@ -1397,8 +1399,7 @@ mod editor_overlay {
             id: "ovl:edit".into(),
             label: "Poles".into(),
             help: String::new(),
-            course_handler: 1,
-            edit_handler: None,
+            course: ModeCourse::Built,
             handler: HANDLER,
             documents: vec![],
             kinds: vec![],
@@ -2060,6 +2061,7 @@ mod editor_markers {
     };
     use rc2k_program::editor::entry::Value;
     use rc2k_program::editor::event::EditorEvent;
+    use rc2k_program::editor::mode::ModeCourse;
     use rc2k_program::editor::ops::{Op, Selection};
     use rc2k_program::editor::query::SelectionRecord;
     use rc2k_program::page::{Page, PageValue, Widget};
@@ -2246,10 +2248,10 @@ mod editor_markers {
         // The sample has a second mode, on a course its builder makes (with a second phase).
         let course = modes.pop().unwrap();
         assert_eq!(course.id, "markers:course");
-        assert!(course.course_handler != 0 && course.edit_handler.is_some());
+        assert_eq!(course.course, ModeCourse::BuiltInTwoPhases);
         let mode = modes.pop().unwrap();
         assert_eq!(mode.id, "markers:place");
-        assert_eq!(mode.course_handler, 0);
+        assert_eq!(mode.course, ModeCourse::OwnStage);
         assert_eq!(mode.tools.len(), 1);
         assert_eq!(mode.tools[0].key.unwrap().name(), "J");
         let keys: Vec<String> = mode

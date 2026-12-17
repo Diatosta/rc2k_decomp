@@ -1,30 +1,55 @@
-//! What a course builder is told when the editor asks for the course (`tags::course_builder`'s
-//! `IN_TARGET` and the records after it): the target the mode was opened on, the handler the mode
-//! registered, for the second phase the first phase's output, and the document's entries. A program
-//! reads it with `EditorBuildIn::parse`; the game writes it (`rc2k_core::programs::output`).
+//! What a course builder is given when the stage editor asks it for the course of a mode
+//! ([`BuildIn::editor`](crate::builder::BuildIn::editor)).
+//!
+//! A mode on a course a builder makes ([`ModeCourse::Built`](super::mode::ModeCourse::Built),
+//! [`ModeCourse::BuiltInTwoPhases`](super::mode::ModeCourse::BuiltInTwoPhases)) is opened on a
+//! target, the key of a drive's document. The game asks the mod's course builder for the course
+//! with the target and the document's entries:
+//!
+//! - **The first phase** ([`EditorBuildIn::base`] is `None`): the whole course, from the rally's
+//!   stages and the entries of [`Phase::BeforeBuild`]. The game
+//!   keeps the answer on disk, by what shapes it (the stages, the target, the entries' kinds and
+//!   values, the files the builder read), and asks again only when one of them changed. So the
+//!   first phase is told no arguments of the rally and no entry ids.
+//! - **The second phase** ([`EditorBuildIn::base`] is the first phase's answer), for a mode built
+//!   in two phases: the first phase's course with the entries of
+//!   [`Phase::AfterBuild`] applied. It runs after each change of
+//!   such an entry, and once when the editor opens. It must keep the first phase's numbers: a face
+//!   it takes away keeps its place (as a face nothing draws), a face it changes keeps its number,
+//!   new faces and points come after the last. The editor then shows the change in place, with
+//!   its camera and its selection kept.
+//!
+//! A race on a drive whose document has entries is built the same way, in the two phases, when
+//! the builder answers a plan ([`BuildIn::plan_asked`](crate::builder::BuildIn::plan_asked)); its
+//! second phase is told [`EditorBuildIn::pack`].
 
+use super::entry::Phase;
 use crate::block::{Block, Fields};
 use crate::tags::course_builder as tag;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-/// An entry of the document as a build is given it.
+/// An entry of the mode's document, as a build is given it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct EntryIn<'a> {
-    /// 0 an entry of the first phase's input, 1 one the second phase applies.
-    pub phase: u8,
+    /// The phase of the entry's kind: the first phase is given the entries of
+    /// [`Phase::BeforeBuild`], the second those of [`Phase::AfterBuild`].
+    pub phase: Phase,
+    /// The entry's kind ([`EntryKind::id`](super::entry::EntryKind::id)).
     pub kind: u16,
-    /// The entry's number in the document.
+    /// In the second phase, the number that names the entry: in the editor its id
+    /// ([`EntryRecord::id`](super::query::EntryRecord::id)). A builder that leaves the entry out
+    /// names it by this ([`Skipped`](crate::built::Skipped)). 0 in the first phase.
     pub id: u32,
-    /// The payload as the kind's fields give it (`editor::entry::decode_payload`).
+    /// The values of its fields: [`decode_payload`](super::entry::decode_payload) reads them.
     pub payload: &'a [u8],
 }
 
 impl<'a> EntryIn<'a> {
-    /// The entry number `id` of the document, of `kind`, with its payload; `phase` is 0 for an
-    /// entry of the first phase's input and 1 for one the second phase applies.
-    pub fn new(phase: u8, kind: u16, id: u32, payload: &'a [u8]) -> EntryIn<'a> {
+    /// An entry of `kind` in `phase`, numbered `id`, with its payload.
+    #[doc(hidden)]
+    pub fn new(phase: Phase, kind: u16, id: u32, payload: &'a [u8]) -> EntryIn<'a> {
         EntryIn {
             phase,
             kind,
@@ -34,23 +59,28 @@ impl<'a> EntryIn<'a> {
     }
 }
 
-/// The editor's records of a course builder's input.
+/// What a course builder is given beside the rally's stages when the course is a mode's
+/// ([`BuildIn::editor`](crate::builder::BuildIn::editor)).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct EditorBuildIn<'a> {
+    /// The target's key: the drive's document the mode was opened on (`wales_fwd`), 1 to
+    /// [`MAX_EDITOR_TARGET_BYTES`](crate::limits::MAX_EDITOR_TARGET_BYTES) of `a-z 0-9 _ -`.
     pub target: &'a str,
-    pub handler: u32,
-    /// The first phase's output block, when the second phase is asked for.
+    /// In the second phase, the first phase's answer as it was given: read it with
+    /// [`Course::parse`](crate::builder::Course::parse). `None` in the first phase.
     pub base: Option<&'a [u8]>,
-    /// Whether the second phase is a race's: the course is made for the loader, as a build with
-    /// the entries in it is, and not with the first phase's numbers kept.
+    /// In the second phase of a race's build: the course is for the race, so the first phase's
+    /// numbers need not be kept (the faces taken away may go). `false` in the editor.
     pub pack: bool,
+    /// The document's entries of the phase, in the document's order.
     pub entries: Vec<EntryIn<'a>>,
 }
 
 impl<'a> EditorBuildIn<'a> {
     /// The editor's records of `input`: `None` for a build that is not the editor's (a race's).
     /// Refused: records that are not what the format says.
+    #[doc(hidden)]
     pub fn parse(input: &'a [u8]) -> Result<Option<Self>, String> {
         let block = Block::parse(input).map_err(|e| alloc::format!("the input: {e}"))?;
         let Some(target) = block
@@ -61,12 +91,6 @@ impl<'a> EditorBuildIn<'a> {
         };
         let target =
             core::str::from_utf8(target).map_err(|_| String::from("the target is not text"))?;
-        let handler = block
-            .required(tag::IN_HANDLER)
-            .map_err(|e| alloc::format!("the input's handler: {e}"))?;
-        let handler = Fields::new(handler)
-            .u32()
-            .ok_or_else(|| String::from("the input's handler is cut short"))?;
         let base = block
             .optional(tag::IN_EDIT_BASE)
             .map_err(|e| alloc::format!("the input's base: {e}"))?;
@@ -76,6 +100,8 @@ impl<'a> EditorBuildIn<'a> {
             let (Some(phase), Some(kind), Some(id)) = (f.u8(), f.u16(), f.u32()) else {
                 return Err(String::from("an entry of the input is cut short"));
             };
+            let phase =
+                Phase::from_code(phase).ok_or_else(|| String::from("an entry of no phase"))?;
             let payload = f.bytes(f.left()).unwrap_or_default();
             entries.push(EntryIn {
                 phase,
@@ -90,7 +116,6 @@ impl<'a> EditorBuildIn<'a> {
             .is_some();
         Ok(Some(Self {
             target,
-            handler,
             base,
             pack,
             entries,
@@ -99,6 +124,7 @@ impl<'a> EditorBuildIn<'a> {
 }
 
 /// Whether the game asks, of a race's input, for the plan of its build (`tag::IN_RACE_PLAN`).
+#[doc(hidden)]
 pub fn plan_asked(input: &[u8]) -> Result<bool, String> {
     let block = Block::parse(input).map_err(|e| alloc::format!("the input: {e}"))?;
     Ok(block
@@ -107,12 +133,15 @@ pub fn plan_asked(input: &[u8]) -> Result<bool, String> {
         .is_some())
 }
 
-/// What a program answers to the plan of a race's build: the document it reads, as the editor's
+/// What a builder answers to the plan of a race's build: the document it reads, as the editor's
 /// entries, so that the game builds the course in the editor's two phases.
+#[doc(hidden)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct RacePlan<'a> {
+    /// The document's target.
     pub target: &'a str,
+    /// Its entries.
     pub entries: Vec<EntryIn<'a>>,
 }
 
@@ -129,7 +158,7 @@ impl<'a> RacePlan<'a> {
         let mut block = crate::block::BlockWriter::new();
         block.record(tag::OUT_PLAN_TARGET, self.target.as_bytes())?;
         for entry in &self.entries {
-            let mut data = alloc::vec![entry.phase];
+            let mut data = alloc::vec![entry.phase.code()];
             data.extend_from_slice(&entry.kind.to_le_bytes());
             data.extend_from_slice(&entry.id.to_le_bytes());
             data.extend_from_slice(entry.payload);
@@ -158,6 +187,8 @@ impl<'a> RacePlan<'a> {
             let (Some(phase), Some(kind), Some(id)) = (f.u8(), f.u16(), f.u32()) else {
                 return Err(String::from("an entry of the plan is cut short"));
             };
+            let phase = Phase::from_code(phase)
+                .ok_or_else(|| String::from("an entry of the plan of no phase"))?;
             let payload = f.bytes(f.left()).unwrap_or_default();
             entries.push(EntryIn {
                 phase,
@@ -181,20 +212,19 @@ mod tests {
         block.record_u32(tag::IN_REVISION, 1);
         assert_eq!(EditorBuildIn::parse(&block.clone().finish()), Ok(None));
         block.record(tag::IN_TARGET, b"plain").unwrap();
-        block.record_u32(tag::IN_HANDLER, 7);
         block.record(tag::IN_EDIT_BASE, &[1, 2, 3]).unwrap();
         block
             .record(tag::IN_ENTRY, &[1, 5, 0, 9, 0, 0, 0, 0xAA, 0xBB])
             .unwrap();
         let bytes = block.finish();
         let read = EditorBuildIn::parse(&bytes).unwrap().unwrap();
-        assert_eq!((read.target, read.handler), ("plain", 7));
+        assert_eq!(read.target, "plain");
         assert_eq!(read.base, Some(&[1u8, 2, 3][..]));
         assert!(!read.pack);
         assert_eq!(
             read.entries,
             [EntryIn {
-                phase: 1,
+                phase: Phase::AfterBuild,
                 kind: 5,
                 id: 9,
                 payload: &[0xAA, 0xBB]
@@ -212,7 +242,7 @@ mod tests {
         let plan = RacePlan {
             target: "wales_fwd",
             entries: alloc::vec![EntryIn {
-                phase: 0,
+                phase: Phase::BeforeBuild,
                 kind: 8,
                 id: 3,
                 payload: &[1, 2],
@@ -230,8 +260,6 @@ mod tests {
     fn records_that_do_not_fit_are_refused() {
         let mut block = BlockWriter::new();
         block.record(tag::IN_TARGET, b"plain").unwrap();
-        assert!(EditorBuildIn::parse(&block.clone().finish()).is_err());
-        block.record_u32(tag::IN_HANDLER, 7);
         block.record(tag::IN_ENTRY, &[1, 5]).unwrap();
         assert!(EditorBuildIn::parse(&block.finish()).is_err());
     }

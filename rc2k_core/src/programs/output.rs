@@ -15,7 +15,9 @@ use crate::race::faces::BYTE_TEXTURES;
 use crate::race::stage_files::PREFS_SIZE;
 use rc2k_program::block::{Block, BlockError, BlockWriter, Fields};
 use rc2k_program::built;
+use rc2k_program::kind::Kind;
 use rc2k_program::tags::course_builder as tag;
+use rc2k_program::tags::general::OUT_HANDLER;
 
 /// The object slots a bank's sky may name: any slot of a stage's table of objects but 0 (no object:
 /// the menu's backdrop). A builder may put another stage's sky in a slot of its own, past the
@@ -23,12 +25,12 @@ use rc2k_program::tags::course_builder as tag;
 const BANK_SKY_SLOTS: std::ops::RangeInclusive<u32> = 1..=0xFF;
 
 /// The most pictures a course loads beyond the stage's lists (the game's extra picture kinds).
-const MOST_EXTRA_PICTURES: usize = 0xC0;
+const MOST_EXTRA_PICTURES: usize = built::MOST_PICTURES;
 /// The pictures the game makes fade sheets in, the texture kinds a picture holds, and the pixels
 /// along a sheet's side.
-const SHEET_PICTURES: std::ops::Range<u32> = 2000..2048;
-const KINDS_PER_PICTURE: u32 = 16;
-const SHEET_SIDE: usize = 256;
+const SHEET_PICTURES: std::ops::Range<u32> = built::SHEET_PICTURES;
+const KINDS_PER_PICTURE: u32 = built::KINDS_PER_PICTURE;
+const SHEET_SIDE: usize = built::SHEET_SIDE;
 
 /// The pixels a sheet row takes along one side for a texture's step `d` (65536ths of the picture
 /// space): the extent in pixels rounded up to an even number, at least 2 and at most the sheet.
@@ -38,9 +40,16 @@ fn sheet_extent(d: i32) -> usize {
 }
 
 /// The object slots a course may name: the stage table's 256.
-const MOST_OBJECT_SLOTS: u32 = 256;
+const MOST_OBJECT_SLOTS: u32 = built::MOST_SLOTS as u32;
 /// The highest object kind a model file's name can hold (four digits).
-const MOST_OBJECT_KIND: u32 = 9999;
+const MOST_OBJECT_KIND: u32 = rc2k_program::editor::entry::MOST_MODEL_KIND as u32;
+
+// The course container's own numbers are the ones the crate tells programs.
+const _: () = {
+    assert!(extended_course::LAST_PICTURE == built::LAST_PICTURE);
+    assert!(extended_course::MOST_SPEED == built::MOST_TEXTURE_SPEED);
+    assert!(BYTE_TEXTURES == built::BYTE_TEXTURES);
+};
 
 /// A stage of the rally the program is asked to build.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -94,8 +103,6 @@ pub const MAX_SETTING_NAME: usize = 255;
 pub struct EditorInput<'a> {
     /// The target's key (`a-z 0-9 _ -`, up to `MAX_TARGET_BYTES`).
     pub target: &'a str,
-    /// The handler number the mode registered for this phase.
-    pub handler: u32,
     /// The first phase's output block: asks for the second phase.
     pub base: Option<&'a [u8]>,
     /// The second phase is a race's: the course is made for the loader (`base` is given).
@@ -115,6 +122,51 @@ pub struct EntryInput {
 
 /// The longest target key.
 pub const MAX_TARGET_BYTES: usize = rc2k_program::limits::MAX_EDITOR_TARGET_BYTES;
+
+/// The jobs a program's `rc2k_init` registers, one `u32` record of `OUT_HANDLER` for each, by
+/// its kind's code. No bytes at all are a block with no records. Refused, with words that
+/// follow "registered handlers": an answer that is not a block, a record that is not one
+/// number, a code no kind has, or a kind twice.
+pub fn decode_jobs(bytes: &[u8]) -> Result<Vec<Kind>, String> {
+    let block = if bytes.is_empty() {
+        Block::empty()
+    } else {
+        Block::parse(bytes).map_err(|_| "in something that is not a block".to_owned())?
+    };
+    let mut jobs = Vec::new();
+    for record in block.all(OUT_HANDLER) {
+        let mut fields = Fields::new(record);
+        let code = fields
+            .u32()
+            .filter(|_| fields.is_done())
+            .ok_or_else(|| "with a record that is not one number".to_owned())?;
+        let kind = Kind::from_code(code)
+            .ok_or_else(|| format!("including {code}, which the game has not"))?;
+        if jobs.contains(&kind) {
+            return Err(format!("twice for {}", kind.name()));
+        }
+        jobs.push(kind);
+    }
+    Ok(jobs)
+}
+
+/// Why the jobs a course builder registered are not its one job, the course builder's: words
+/// that follow "registered handlers". A course builder is called for that job only, so any other
+/// is refused rather than kept and never called.
+pub fn builder_jobs_problem(jobs: &[Kind]) -> Option<String> {
+    if let Some(other) = jobs.iter().find(|&&kind| kind != Kind::CourseBuilder) {
+        return Some(format!(
+            "including {}, which is not the job of a course builder",
+            other.name()
+        ));
+    }
+    (!jobs.contains(&Kind::CourseBuilder)).then(|| {
+        format!(
+            "without the job {} a course builder has",
+            Kind::CourseBuilder.name()
+        )
+    })
+}
 
 /// The input block of a build: the revision asked for, the stages in order, the settings.
 pub fn course_builder_input(
@@ -234,7 +286,6 @@ fn write_editor_records(block: &mut BlockWriter, editor: &EditorInput<'_>) -> Re
     block
         .record(tag::IN_TARGET, key.as_bytes())
         .map_err(too_long)?;
-    block.record_u32(tag::IN_HANDLER, editor.handler);
     if let Some(base) = editor.base {
         block.record(tag::IN_EDIT_BASE, base).map_err(too_long)?;
         if editor.pack {
@@ -725,6 +776,42 @@ mod tests {
     use super::*;
     use crate::programs::course::tests::good_course;
 
+    /// A program's `rc2k_init` answer of the jobs given.
+    fn jobs_block(codes: &[u32]) -> Vec<u8> {
+        let mut block = BlockWriter::new();
+        for code in codes {
+            block.record_u32(OUT_HANDLER, *code);
+        }
+        block.finish()
+    }
+
+    #[test]
+    fn a_course_builder_registers_its_one_job_and_nothing_else() {
+        let builder = Kind::CourseBuilder.code();
+        let interface = Kind::Interface.code();
+        let jobs = decode_jobs(&jobs_block(&[builder])).unwrap();
+        assert_eq!(jobs, [Kind::CourseBuilder]);
+        assert_eq!(builder_jobs_problem(&jobs), None);
+        // An interface program's job in a course builder is refused, before or after its own.
+        for codes in [[builder, interface], [interface, builder]] {
+            let jobs = decode_jobs(&jobs_block(&codes)).unwrap();
+            let why = builder_jobs_problem(&jobs).unwrap();
+            assert!(why.contains("interface"), "{why}");
+        }
+        // No bytes at all are an empty block: the answer then lacks the job, by name.
+        assert_eq!(decode_jobs(&[]), Ok(Vec::new()));
+        assert_eq!(decode_jobs(&jobs_block(&[])), Ok(Vec::new()));
+        let why = builder_jobs_problem(&[]).unwrap();
+        assert!(why.contains("without the job course_builder"), "{why}");
+        // What is not a list of jobs is refused as it is read.
+        assert!(decode_jobs(b"not a block").is_err());
+        assert!(decode_jobs(&jobs_block(&[builder, builder])).is_err());
+        assert!(decode_jobs(&jobs_block(&[99])).is_err());
+        let mut odd = BlockWriter::new();
+        odd.record(OUT_HANDLER, &[1, 0]).unwrap();
+        assert!(decode_jobs(&odd.finish()).is_err());
+    }
+
     const CONTEXT: ResultContext<'static> = ResultContext {
         course: CourseContext::GAME,
     };
@@ -926,7 +1013,6 @@ mod tests {
         let base = vec![5u8; 2 << 20];
         let editor = EditorInput {
             target: "plain-1",
-            handler: 4,
             base: Some(&base),
             pack: true,
             entries: &entries,
@@ -935,13 +1021,13 @@ mod tests {
         let bytes = course_builder_input_for(1, &stages, &[], Some(&editor)).unwrap();
         assert!(bytes.len() > MAX_INPUT_BYTES);
         let read = EditorBuildIn::parse(&bytes).unwrap().unwrap();
-        assert_eq!((read.target, read.handler), ("plain-1", 4));
+        assert_eq!(read.target, "plain-1");
         assert_eq!(read.base.map(<[u8]>::len), Some(base.len()));
         assert!(read.pack);
         assert_eq!(
             read.entries,
             [EntryIn {
-                phase: 1,
+                phase: rc2k_program::editor::entry::Phase::AfterBuild,
                 kind: 3,
                 id: 12,
                 payload: &[9, 8, 7]

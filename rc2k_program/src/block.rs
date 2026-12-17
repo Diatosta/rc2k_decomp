@@ -1,45 +1,103 @@
-//! The block: the one binary format a program's input and output travel in.
+//! The block: the binary format every input and every answer between the game and a program
+//! travels in.
 //!
-//! `u32 magic, u32 version`, then records, each `u16 tag, u32 length, length bytes`. Integers are
-//! little-endian, floats their IEEE bits, never text. A reader skips the tags it does not know, so
-//! a later version can add records. The reader checks the whole chain of records before it hands
-//! out any, and never allocates more than the bytes it was given.
+//! A program written with [`Handlers`](crate::handlers::Handlers) or
+//! [`course_builder!`](crate::course_builder) never sees a block: the crate reads the game's
+//! input into the event's record and writes the handler's answer. This module is for what is
+//! left: a program that keeps bytes of its own in the block format, a test that looks at what a
+//! handler answers, and a program written in another language.
+//!
+//! # The format
+//!
+//! A block is a header of [`HEADER_BYTES`] bytes and then records, one after the other to the
+//! block's end:
+//!
+//! | Bytes | Holds |
+//! | --- | --- |
+//! | 4 | [`MAGIC`], the letters `RC2P` |
+//! | 4 | the format's version, a little-endian `u32`: [`VERSION`] |
+//! | 2 | a record's tag, a little-endian `u16`: what the record holds |
+//! | 4 | the record's length in bytes, a little-endian `u32` |
+//! | length | the record's contents |
+//!
+//! and so on for every record. What a tag stands for, and so what the record's contents are, is
+//! the input's or the answer's the block is. The contents are fields one after the other, read in order with
+//! [`Fields`]: integers little-endian, floats as their IEEE bits, text as a `u16` length and
+//! that many bytes of UTF-8.
+//!
+//! A reader skips a record whose tag it does not know, so a later version of the game may add
+//! records to a block and an older program still reads it. [`Block::parse`] checks the whole
+//! chain of records before it hands any out.
+//!
+//! # Example
+//!
+//! A block of two records, written and read back:
+//!
+//! ```
+//! use rc2k_program::block::{Block, BlockError, BlockWriter, Fields};
+//!
+//! /// The tags of this example's records (a real block's tags are the game's).
+//! const NAME: u16 = 1;
+//! const LAPS: u16 = 2;
+//!
+//! fn example() -> Result<(), BlockError> {
+//!     let mut writer = BlockWriter::new();
+//!     writer.record(NAME, "Pikes Peak".as_bytes())?;
+//!     writer.record_u32(LAPS, 3);
+//!     let bytes = writer.finish();
+//!
+//!     let block = Block::parse(&bytes)?;
+//!     assert_eq!(block.required(NAME)?, "Pikes Peak".as_bytes());
+//!     let mut laps = Fields::new(block.required(LAPS)?);
+//!     assert_eq!(laps.u32(), Some(3));
+//!     Ok(())
+//! }
+//! # example().unwrap();
+//! ```
 
 use alloc::vec::Vec;
 use core::fmt;
 
-/// The first four bytes of a block.
+/// The first four bytes of every block: the letters `RC2P`.
 pub const MAGIC: [u8; 4] = *b"RC2P";
-/// The block format's version.
+/// The version of the block format, the second four bytes of a block: 1. A block of version 0,
+/// or of a version newer than this, is refused ([`BlockError::Version`]).
 pub const VERSION: u32 = 1;
-/// The header's size.
+/// The bytes of a block's header: [`MAGIC`] and the version.
 pub const HEADER_BYTES: usize = 8;
-/// A record's header: its tag and length.
+/// The bytes of a record's header: its tag (`u16`) and its length (`u32`).
 pub const RECORD_HEADER_BYTES: usize = 6;
-/// The most records a block may hold (a bound on the work of reading one).
+/// The most records a block may hold: 1 048 576. [`Block::parse`] refuses a block of more
+/// ([`BlockError::TooManyRecords`]).
 pub const MOST_RECORDS: usize = 1 << 20;
 
-/// Why bytes are not a block (or a block has not what was asked of it).
+/// Why bytes are not a block, or why a block has not what was asked of it. Its text (by
+/// `Display`) names the record by its tag; a handler that returns one as a
+/// [`Failure`](crate::guest::Failure) gives the player that text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum BlockError {
-    /// Fewer bytes than the header.
+    /// Fewer bytes than a block's header ([`HEADER_BYTES`]).
     TooShort,
-    /// The first four bytes are not `MAGIC`.
+    /// The first four bytes are not [`MAGIC`].
     BadMagic,
-    /// A version the reader does not know (0 or newer than `VERSION`).
+    /// A version of the format this reader does not know: 0, or newer than [`VERSION`].
     Version(u32),
-    /// A record whose header or contents run past the end, at that byte.
+    /// A record whose header or contents run past the end of the bytes: the place of the
+    /// record's first byte, counted from the block's start.
     Truncated(usize),
-    /// More than `MOST_RECORDS` records.
+    /// More than [`MOST_RECORDS`] records.
     TooManyRecords,
-    /// A tag that must occur once occurs twice.
+    /// A record of this tag, which may be in the block once, is there twice
+    /// ([`Block::optional`], [`Block::required`]).
     Duplicate(u16),
-    /// A tag that must occur does not.
+    /// A record of this tag, which must be in the block, is not ([`Block::required`]).
     Missing(u16),
-    /// A record whose contents are not what its tag holds: that tag.
+    /// The contents of a record of this tag are not what the tag holds. The block itself
+    /// never gives it: a reader of the record's fields does.
     BadRecord(u16),
-    /// A record too long for its length field.
+    /// Contents longer than a record's length can say (4 GiB or more), or more than the
+    /// answer they are for may hold.
     TooLong,
 }
 
@@ -67,7 +125,10 @@ impl fmt::Display for BlockError {
     }
 }
 
-/// Builds a block.
+/// Writes a block, record by record.
+///
+/// [`new`](BlockWriter::new) writes the header; each [`record`](BlockWriter::record) adds one
+/// record after the last; [`finish`](BlockWriter::finish) gives the bytes.
 #[derive(Clone, Debug)]
 pub struct BlockWriter {
     bytes: Vec<u8>,
@@ -80,7 +141,7 @@ impl Default for BlockWriter {
 }
 
 impl BlockWriter {
-    /// A block with no records.
+    /// A writer whose block has its header and no records yet.
     pub fn new() -> Self {
         let mut bytes = Vec::with_capacity(HEADER_BYTES);
         bytes.extend_from_slice(&MAGIC);
@@ -88,7 +149,9 @@ impl BlockWriter {
         Self { bytes }
     }
 
-    /// Adds a record. Refused: contents longer than a `u32` holds.
+    /// Adds a record of the tag `tag` holding `data`, after the records already written.
+    /// Refused ([`BlockError::TooLong`]): `data` of 4 GiB or more, which a record's length
+    /// cannot say.
     pub fn record(&mut self, tag: u16, data: &[u8]) -> Result<&mut Self, BlockError> {
         let length = u32::try_from(data.len()).map_err(|_| BlockError::TooLong)?;
         self.bytes.extend_from_slice(&tag.to_le_bytes());
@@ -97,9 +160,10 @@ impl BlockWriter {
         Ok(self)
     }
 
-    /// Adds the records of a finished block (one this writer's kind made, kept from an earlier
-    /// call), in order. Refused: bytes that are not a block's header and records after it (the
-    /// records are not read again, so the block must be one a writer made).
+    /// Adds the records of a finished block, in their order, after the records already written:
+    /// for a block the program made earlier and kept. The block's header is checked
+    /// ([`BlockError::TooShort`], [`BlockError::BadMagic`]) and its records are not read again,
+    /// so the block must be one a `BlockWriter` made.
     pub fn append_block(&mut self, block: &[u8]) -> Result<&mut Self, BlockError> {
         let header = block.get(..HEADER_BYTES).ok_or(BlockError::TooShort)?;
         if header[..MAGIC.len()] != MAGIC {
@@ -109,27 +173,30 @@ impl BlockWriter {
         Ok(self)
     }
 
-    /// Adds a record holding one little-endian `u32`.
+    /// Adds a record of the tag `tag` holding one little-endian `u32`, `value`.
     pub fn record_u32(&mut self, tag: u16, value: u32) -> &mut Self {
         self.record(tag, &value.to_le_bytes())
             .expect("four bytes fit a length");
         self
     }
 
-    /// The block's bytes.
+    /// The block's bytes: the header and every record written.
     pub fn finish(self) -> Vec<u8> {
         self.bytes
     }
 }
 
-/// One record: its tag and contents.
+/// One record of a block, as [`Block::records`] gives it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Record<'a> {
+    /// The record's tag: what it holds.
     pub tag: u16,
+    /// The record's contents, without its header.
     pub data: &'a [u8],
 }
 
-/// A block's bytes, checked.
+/// A block's bytes, checked: every record's header and contents are inside the bytes. Made by
+/// [`Block::parse`]; borrows the bytes it was made of.
 #[derive(Clone, Copy, Debug)]
 pub struct Block<'a> {
     records: &'a [u8],
@@ -137,7 +204,7 @@ pub struct Block<'a> {
 }
 
 impl Block<'static> {
-    /// A block with no records.
+    /// A block with no records, made of no bytes.
     pub const fn empty() -> Self {
         Self {
             records: &[],
@@ -147,8 +214,10 @@ impl Block<'static> {
 }
 
 impl<'a> Block<'a> {
-    /// Checks `bytes` as a block: the header, and every record's length against what is left. The
-    /// bytes after the last record are refused too (they would be a record cut short).
+    /// Checks `bytes` as a block: the header, and every record's length against what is left.
+    /// Bytes after the last whole record are refused too ([`BlockError::Truncated`]): they
+    /// would be a record cut short. The records' contents are not read; that is the reader of
+    /// each record's.
     pub fn parse(bytes: &'a [u8]) -> Result<Self, BlockError> {
         let Some((header, records)) = bytes.split_at_checked(HEADER_BYTES) else {
             return Err(BlockError::TooShort);
@@ -174,27 +243,28 @@ impl<'a> Block<'a> {
         Ok(Self { records, count })
     }
 
-    /// How many records the block holds.
+    /// How many records the block holds, of every tag.
     pub fn len(&self) -> usize {
         self.count
     }
 
-    /// Whether the block holds none.
+    /// Whether the block holds no record.
     pub fn is_empty(&self) -> bool {
         self.count == 0
     }
 
-    /// The records in the order they are in.
+    /// Every record, in the order they are in the block.
     pub fn records(&self) -> Records<'a> {
         Records { rest: self.records }
     }
 
-    /// The contents of every record of `tag`, in order.
+    /// The contents of every record of the tag `tag`, in the order they are in the block.
     pub fn all(&self, tag: u16) -> impl Iterator<Item = &'a [u8]> {
         self.records().filter(move |r| r.tag == tag).map(|r| r.data)
     }
 
-    /// The contents of the record of `tag`, if there is one. Refused: two of them.
+    /// The contents of the one record of the tag `tag`, or `None` when there is no such record.
+    /// Refused ([`BlockError::Duplicate`]): two or more of them.
     pub fn optional(&self, tag: u16) -> Result<Option<&'a [u8]>, BlockError> {
         let mut found = self.all(tag);
         let first = found.next();
@@ -204,7 +274,8 @@ impl<'a> Block<'a> {
         Ok(first)
     }
 
-    /// The contents of the one record of `tag`. Refused: none, or two.
+    /// The contents of the one record of the tag `tag`. Refused: none
+    /// ([`BlockError::Missing`]), or two or more ([`BlockError::Duplicate`]).
     pub fn required(&self, tag: u16) -> Result<&'a [u8], BlockError> {
         self.optional(tag)?.ok_or(BlockError::Missing(tag))
     }
@@ -219,7 +290,7 @@ fn split_record(bytes: &[u8]) -> Option<(Record<'_>, &[u8])> {
     Some((Record { tag, data }, rest))
 }
 
-/// The records of a checked block.
+/// The records of a block, in their order: the iterator of [`Block::records`].
 #[derive(Clone, Debug)]
 pub struct Records<'a> {
     rest: &'a [u8],
@@ -235,47 +306,58 @@ impl<'a> Iterator for Records<'a> {
     }
 }
 
-/// Reads the fields of a record's contents in order, each checked against what is left.
+/// Reads the fields of a record's contents one after the other, from the first byte.
+///
+/// Each method reads the next field and moves past it. It answers `None` when fewer bytes are
+/// left than the field needs (or, for [`text`](Fields::text), when they are not UTF-8): the
+/// record is then not one the reader takes, and it reads no more of it.
+/// [`is_done`](Fields::is_done) says whether a record was read to its end.
 #[derive(Clone, Copy, Debug)]
 pub struct Fields<'a> {
     rest: &'a [u8],
 }
 
 impl<'a> Fields<'a> {
+    /// A reader of `data`, a record's contents, at its first byte.
     pub fn new(data: &'a [u8]) -> Self {
         Self { rest: data }
     }
 
-    /// How many bytes are left.
+    /// How many bytes are left to read.
     pub fn left(&self) -> usize {
         self.rest.len()
     }
 
-    /// The next `n` bytes.
+    /// The next `n` bytes, as they are.
     pub fn bytes(&mut self, n: usize) -> Option<&'a [u8]> {
         let (head, rest) = self.rest.split_at_checked(n)?;
         self.rest = rest;
         Some(head)
     }
 
+    /// The next byte.
     pub fn u8(&mut self) -> Option<u8> {
         Some(self.bytes(1)?[0])
     }
 
+    /// The next two bytes, as a little-endian `u16`.
     pub fn u16(&mut self) -> Option<u16> {
         let b = self.bytes(2)?;
         Some(u16::from_le_bytes([b[0], b[1]]))
     }
 
+    /// The next four bytes, as a little-endian `u32`.
     pub fn u32(&mut self) -> Option<u32> {
         let b = self.bytes(4)?;
         Some(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
     }
 
+    /// The next four bytes, as a little-endian `i32` (two's complement).
     pub fn i32(&mut self) -> Option<i32> {
         self.u32().map(|v| v as i32)
     }
 
+    /// The next eight bytes, as a little-endian `u64`.
     pub fn u64(&mut self) -> Option<u64> {
         let b = self.bytes(8)?;
         Some(u64::from_le_bytes([
@@ -283,27 +365,30 @@ impl<'a> Fields<'a> {
         ]))
     }
 
+    /// The next eight bytes, as a little-endian `i64` (two's complement).
     pub fn i64(&mut self) -> Option<i64> {
         self.u64().map(|v| v as i64)
     }
 
-    /// A float from its IEEE bits.
+    /// The next four bytes, as the IEEE bits of an `f32` (little-endian).
     pub fn f32(&mut self) -> Option<f32> {
         self.u32().map(f32::from_bits)
     }
 
-    /// Text: a `u16` length, then that many bytes of UTF-8.
+    /// Text: a little-endian `u16` length, then that many bytes of UTF-8. `None` also for bytes
+    /// that are not UTF-8.
     pub fn text(&mut self) -> Option<&'a str> {
         let length = usize::from(self.u16()?);
         core::str::from_utf8(self.bytes(length)?).ok()
     }
 
-    /// A double from its IEEE bits.
+    /// The next eight bytes, as the IEEE bits of an `f64` (little-endian).
     pub fn f64(&mut self) -> Option<f64> {
         self.u64().map(f64::from_bits)
     }
 
-    /// Whether every byte was read.
+    /// Whether every byte was read: a reader that is done with a record's fields checks it, so
+    /// that a record with more bytes than it should have is not taken.
     pub fn is_done(&self) -> bool {
         self.rest.is_empty()
     }

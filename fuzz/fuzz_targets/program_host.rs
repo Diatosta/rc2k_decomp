@@ -78,7 +78,7 @@ libfuzzer_sys::fuzz_target!(|data: &[u8]| {
         } else {
             Class::Presentation
         };
-        host.set_queries(Box::new(QueryService::new(sources(), class)));
+        host.set_queries(Box::new(QueryService::new(sources())));
     }
     host.begin_call(kind);
     let words: Vec<u32> = script

@@ -1,18 +1,8 @@
-# race_probe
+# race_probe: the program
 
-A test mod with one program: two entries on the mods page each start a race, and the program shows what the game
-tells it when the race begins and ends. The game's tests run it (`src/programs/interface_tests.rs`).
-
-## What the player sees
-
-On the mods page, under "Race probe", two entries:
-
-- "Probe race" starts the first stage of the game's first rally in car 4, with worn tyres and more power, grip and
-  brakes than the car has, against two rivals.
-- "Probe stage" starts the game's stage 41 by its number alone, driven backwards, as a time trial, in car 4 on wet
-  gravel tyres, with its brakes balanced to the front and an automatic gearbox.
-
-When the stage is over a message shows the outcome, the time, the place and the tyres.
+The source of the test mod [race_probe](mod/README.md): two entries on the mods page each start a race, and the
+program shows what the game tells it when the race begins and ends. That page says what the player sees and how to
+try it; this one walks through the mod's files and the program's code.
 
 ## The files
 
@@ -26,10 +16,25 @@ tools/programs/race_probe/
 
 ## How it works
 
-`src/lib.rs`, top to bottom:
+### The manifest
+
+`mod/mod.toml` names the program and nothing else. The menu entry and the race are the program's:
+
+```toml
+[[programs]]
+file = "programs/race_probe.wasm"
+api = 1
+kind = "interface"
+```
+
+### The program, top to bottom
+
+`src/lib.rs`. A **token** is a number the program chooses for a race it starts; the game gives it back in every
+event of that race. `TOKEN` is 4242 ("Probe race") and `STAGE_TOKEN` 4243 ("Probe stage"). A `thread_local!` cell, `STARTED_TOKEN`, keeps the token the last
+`race_started` brought, until a race's end takes it.
 
 **1. `init`** names the function for each event. The first two are the way in; the four after are the race's
-news, for the races this program started (`Races::Own`):
+news, for the races this program started (`Races::Own`; `Races::All` would be every race of the game):
 
 ```rust
 handlers.menu_entries(Place::ModsPages, mods_page_entries);
@@ -40,20 +45,24 @@ handlers.race_finished(Races::Own, race_finished);
 handlers.rally_finished(Races::Own, rally_finished);
 ```
 
-**2. `mods_page_entries`** adds the two entries to the mod's own page of the mods list, each with its key.
+**2. `mods_page_entries`** is called when the mods page lists the mod. It adds two entries to the mod's own page:
+"Probe race" with the key `probe_race`, and "Probe stage" with the key `probe_stage`.
 
-**3. `entry_picked`** is told which entry the player picked, by its key, and answers with `Action::StartRace` and
-that entry's race.
+**3. `entry_picked`** is called when the player picks an entry, and is told which by its key. It answers with
+`Action::StartRace` and that entry's race.
 
 `rally_stage_race` (the entry "Probe race") builds its race step by step:
 
 - `PlayerSpec::new("game:4")`: the player's car, by its id;
-- `player.modifiers`: power, grip and brakes in thousandths of the car's own (1100 is 10 % more);
-- `player.start_state`: the state the car starts in, here its tyres' wear;
+- `player.modifiers`: power, grip and brakes in thousandths of the car's own (1100, 1050 and 1200: 10 % more
+  power, 5 % more grip, 20 % more brakes);
+- `player.start_state`: the state the car starts in, here its four tyres worn by 10, 20, 30 and 40 %
+  (`tyre_wear`);
 - `CourseRef::RallyStage { rally: "game:1", stage: 1 }`: where the race is driven;
-- `race.opponents`: the rivals' cars and their skill;
-- `race.records_key`: which records the times go to;
-- `race.token`: a number of the program's choice, which the game gives back in every event of this race.
+- `StartSpec::new(Mode::SingleRally, course, player)`: the race, in the mode of the single rally;
+- `race.opponents`: the rivals' cars (`game:3` and `game:7`) and their skill (60);
+- `race.records_key`: which records the times go to (`game:1`);
+- `race.token`: `TOKEN`.
 
 `single_stage_race` (the entry "Probe stage") shows three other parts of a race:
 
@@ -67,13 +76,26 @@ that entry's race.
 It is a time trial with nothing else changed, so its time enters the game's best times; the race of "Probe race"
 has modifiers and rivals, so its times are told to the program alone.
 
-**4. `race_started`** is called when the race is on the start line, with the token. The program writes a line
-to the game's log (`guest::log`) and remembers the token.
+**4. `race_started`** is called when the race is on the start line, with the token. It writes a line to the
+game's log (`guest::log`, level `Info`: `race.started token=4242`, or `4243` for "Probe stage") and keeps the
+token in `STARTED_TOKEN`.
 
-**5. `stage_finished`, `race_finished`, `rally_finished`** are called at the end of a stage, of the race and of
-the rally, each with the results: the outcome (finished, retired, left), the token, and for each car its time,
-place, tyres and damage gauges. All three answer `show_results`, the last function of the file: an
-`Action::ShowMessage` with those figures.
+**5. `stage_finished`** is called at the end of a stage, and **`race_finished`** at the end of the race, each
+with `ResultsIn`. Each answers `show_results` with its event's name.
+
+**6. `rally_finished`** is called at the end of the rally, with a `RallyFinishedIn`. A rally has results of its
+own (`RallyResults`). The game's own championship ends with other results, which the probe started none of, so
+for those it answers `Action::Nothing`. For a rally it takes `STARTED_TOKEN` and makes the line `rally.finished:`
+with the outcome, the token, the token seen at the start, the total time in milliseconds, the place, the tyres'
+wear and how many damage gauges there are. It writes the line to the log and answers `Action::ShowMessage` with
+it.
+
+**7. `show_results`** is the last function of the file. It takes the first car of the results (a failure if there
+is none) and `STARTED_TOKEN`, and makes the same line with the event's name, the results' outcome and token, and
+that car's time, place, tyres and damage gauges. It writes the line to the log and answers `Action::ShowMessage`
+with it.
+
+The last line of the file, `rc2k_program::interface_program!(init);`, connects `init` to the game.
 
 ## Building this sample
 
@@ -84,8 +106,7 @@ place, tyres and damage gauges. All three answer `show_results`, the last functi
 
 Start from `rc2k --new-mod <id> --program` in the game's folder, and build with the new project's `build.sh` or
 `build.cmd`, not with `cargo build`: cargo only compiles; the script also copies the program into the mod and
-has the game check it. [career_test](../../../mods/career_test/README.md) is the larger sample of a mod that
-starts races.
+has the game check it. [career_test](../career_test/README.md) is the larger sample of a mod that starts races.
 
 ## Wiki
 

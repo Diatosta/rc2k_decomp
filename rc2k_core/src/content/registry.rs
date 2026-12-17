@@ -28,7 +28,7 @@ pub const GAME_SOURCE: &str = "game";
 /// registry's ids and rows. It changes only when what the topics answer does.
 pub const CONTENT_VERSION: u32 = 1;
 /// The place of the first stage of a mod; the game's courses are below it.
-pub const MOD_STAGE_FIRST: u32 = 1000;
+pub const MOD_STAGE_FIRST: u32 = rc2k_program::limits::FIRST_MOD_STAGE_PLACE;
 /// How many stages the game has, and how many rallies they make.
 pub const GAME_STAGES: usize = 36;
 pub const GAME_RALLIES: usize = GAME_STAGES / STAGES;
@@ -259,6 +259,7 @@ impl Registry {
             self.stages.push(StageRow {
                 id: game_id(track),
                 record: StageRecord {
+                    id: game_id(track),
                     place: course,
                     name: stage.name.clone(),
                     length_m: metres_of(stage.length_hundredth_miles),
@@ -305,8 +306,9 @@ impl Registry {
             })?;
             let course = crate::mods::rally::COURSES[def.base_track as usize];
             self.stages.push(StageRow {
-                id,
+                id: id.clone(),
                 record: StageRecord {
+                    id,
                     place: MOD_STAGE_FIRST + n as u32,
                     name: def.name.clone(),
                     length_m: metres_of(base.length_hundredth_miles),
@@ -640,6 +642,9 @@ mod tests {
             registry.stage("game:2").unwrap().record.length_m
         );
         assert_eq!(flat.record.country, "Rally 0");
+        // Each stage's record holds the id it is asked by.
+        assert_eq!(flat.record.id, "pack:flat");
+        assert_eq!(registry.stage("game:2").unwrap().record.id, "game:2");
         let racer = registry.car("pack:racer").unwrap();
         assert_eq!(racer.record.name, "Racer");
         assert_eq!(

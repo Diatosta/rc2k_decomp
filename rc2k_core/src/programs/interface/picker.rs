@@ -12,7 +12,7 @@ use std::collections::HashSet;
 
 /// The words a text may have when it is a key of the mod's texts (`text:<key>`): the key's own
 /// length, not the words it becomes.
-const MAX_KEY_CHARS: usize = 64;
+const MAX_KEY_CHARS: usize = rc2k_program::limits::MAX_PICKER_TEXT_KEY_CHARS;
 
 /// A text of the picker: at most `most` characters, or a text key (resolved later into the
 /// player's language, and shortened to fit where it is drawn).

@@ -4,8 +4,8 @@
 //! - the **rev counter** ([`rev_counter`]): a dial whose scale is painted for the car in use,
 //!   and a needle picture turned by the engine's revs;
 //! - the **gear** ([`gear`]): the game's own gear frame with the gear written in the mod's font;
-//! - the **map** ([`minimap`]): the route round the car drawn as lines, inside the game's own
-//!   map ring.
+//! - the **map** ([`minimap`]): the route round the car drawn as lines and cut to a circle,
+//!   inside the game's own map ring.
 //!
 //! How the game and this program work together:
 //!
@@ -17,8 +17,8 @@
 //!    the lists of commands they return.
 //!
 //! The mod's folder also holds the files the drawings use: `programs/dial.png`,
-//! `programs/needle.png` and `programs/digits.ttf`. The README of the mod walks through all of
-//! it.
+//! `programs/needle.png` and `programs/digits.ttf`. The `README.md` beside this crate's
+//! `Cargo.toml` walks through all of it, function by function.
 #![deny(unsafe_code)]
 
 mod dial;

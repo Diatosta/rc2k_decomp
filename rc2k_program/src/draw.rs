@@ -173,9 +173,115 @@ pub enum Font {
     /// [`MAX_FONT_FILE_BYTES`](crate::limits::MAX_FONT_FILE_BYTES) bytes, and
     /// [`MAX_FONT_FILES`](crate::limits::MAX_FONT_FILES) font files to a mod) and draws the
     /// text with it, in the list's order like a shape. A character the font has no shape for
-    /// is drawn as the font's own "missing" box. A file that is not there or is not a font the
+    /// is drawn as the font's own "missing" box. The letters are set one after the other by
+    /// their advance widths (no kerning), and what a letter draws outside the line's box (left
+    /// of the line's start, right of its end, above or below it) is not drawn;
+    /// [`guest::text_box`](crate::guest::text_box) measures a text. A file that is not there or is not a font the
     /// game can read refuses the drawing, with the reason in the game's log.
     File(String),
+}
+
+/// Where a line of text in a font file of the mod lies and what its letters cover: the answer
+/// of [`guest::text_box`](crate::guest::text_box).
+///
+/// A [`DrawCmd::Text`] puts a **line**: a box as high as the command's `size` (from the font's
+/// ascender to its descender) and as wide as the letters' advance widths together. The letters
+/// themselves cover less than the line (a digit leaves room above and below it) and need not
+/// sit in its middle. The **ink box** is the smallest box round what the letters cover; to
+/// centre a letter by eye, centre its ink box.
+///
+/// Every number is measured from the line's left end and top edge, x to the right and y
+/// downwards. As [`guest::text_box`](crate::guest::text_box) answers them they are in **line
+/// heights**: 1.0 is the height of the line, so they hold for every size.
+/// [`TextBox::at_size`] turns them into units (for a [`DrawCmd::Text`] of that `size`) or
+/// pixels (for a [`guest::text_pixels`](crate::guest::text_pixels) picture of that `height`).
+///
+/// ```
+/// use rc2k_program::draw::TextBox;
+///
+/// // A digit of a font whose line is 12 parts high and whose digits are 8 parts wide: the
+/// // digit covers the parts 1 to 7 across and 1 to 11 down.
+/// let digit = TextBox {
+///     width: 8.0 / 12.0,
+///     left: 1.0 / 12.0,
+///     top: 1.0 / 12.0,
+///     right: 7.0 / 12.0,
+///     bottom: 11.0 / 12.0,
+/// };
+/// // Drawn with `size: 36.0`, the line is 24 units wide and the ink starts 3 units in.
+/// let drawn = digit.at_size(36.0);
+/// assert_eq!((drawn.width, drawn.left, drawn.bottom), (24.0, 3.0, 33.0));
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TextBox {
+    /// The line's width: the sum of the letters' advance widths. This is the width
+    /// [`TextAlign::Centre`] and [`TextAlign::Right`] align by, and the width of a
+    /// [`guest::text_pixels`](crate::guest::text_pixels) picture.
+    pub width: f32,
+    /// The ink box's left edge, from the line's left end. Negative when the first letter
+    /// reaches left of the line's start.
+    pub left: f32,
+    /// The ink box's top edge, from the line's top edge. Negative when a letter reaches above
+    /// the line.
+    pub top: f32,
+    /// The ink box's right edge, from the line's left end. More than `width` when the last
+    /// letter reaches past the line's end.
+    pub right: f32,
+    /// The ink box's bottom edge, from the line's top edge.
+    pub bottom: f32,
+}
+
+impl TextBox {
+    /// The same box for a line `size` high: every number multiplied by `size`. Give a
+    /// [`DrawCmd::Text`]'s `size` for units, or a
+    /// [`guest::text_pixels`](crate::guest::text_pixels) `height` for pixels.
+    pub fn at_size(self, size: f32) -> TextBox {
+        TextBox {
+            width: self.width * size,
+            left: self.left * size,
+            top: self.top * size,
+            right: self.right * size,
+            bottom: self.bottom * size,
+        }
+    }
+
+    /// How many bytes the game answers a box as: its five numbers, four bytes each.
+    #[doc(hidden)]
+    pub const BYTES: usize = 20;
+
+    /// The box as the game answers it: `width`, `left`, `top`, `right`, `bottom`, each a
+    /// little-endian f32.
+    #[doc(hidden)]
+    pub fn to_bytes(self) -> [u8; TextBox::BYTES] {
+        let mut bytes = [0; TextBox::BYTES];
+        let numbers = [self.width, self.left, self.top, self.right, self.bottom];
+        for (place, number) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(numbers) {
+            place.copy_from_slice(&number.to_le_bytes());
+        }
+        bytes
+    }
+
+    /// The box of the bytes the game answered; none unless they are [`TextBox::BYTES`] bytes of
+    /// finite numbers.
+    #[doc(hidden)]
+    pub fn from_bytes(bytes: &[u8]) -> Option<TextBox> {
+        if bytes.len() != TextBox::BYTES {
+            return None;
+        }
+        let number = |n: usize| {
+            let at = n * 4;
+            let value =
+                f32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+            value.is_finite().then_some(value)
+        };
+        Some(TextBox {
+            width: number(0)?,
+            left: number(1)?,
+            top: number(2)?,
+            right: number(3)?,
+            bottom: number(4)?,
+        })
+    }
 }
 
 /// How long a drawing stays good: when the game asks the handler again
@@ -333,10 +439,53 @@ pub enum DrawCmd {
     },
     /// The commands up to the matching [`DrawCmd::EndClip`] are cut to this rectangle (in
     /// units): what falls outside is not drawn. Clips nest, at most
-    /// [`MAX_CLIP_DEPTH`](crate::limits::MAX_CLIP_DEPTH) deep. Costs no vertices.
+    /// [`MAX_CLIP_DEPTH`](crate::limits::MAX_CLIP_DEPTH) deep ([`DrawCmd::ClipCircle`] counts
+    /// too), and a clip inside another shows only what is inside both. Costs no vertices.
     Clip(RectF),
-    /// Ends the last [`DrawCmd::Clip`] still open. Refused without one; a list that ends inside
-    /// a clip is refused too.
+    /// The commands up to the matching [`DrawCmd::EndClip`] are cut to this circle: what falls
+    /// outside is not drawn, and a shape, a picture or a line that crosses the circle's edge is
+    /// cut at the edge. For a round map or a round gauge whose contents move under its rim.
+    /// Nests with [`DrawCmd::Clip`] and counts towards the same depth. Costs no vertices.
+    ///
+    /// A route drawn inside a round map 100 units across, in the bottom right corner of the
+    /// view:
+    ///
+    /// ```
+    /// use rc2k_program::draw::{Anchor, DrawCmd, HAnchor, Point, VAnchor};
+    ///
+    /// // The middle of the map, in units from the bottom right corner.
+    /// let centre = Point { x: -70.0, y: -70.0 };
+    /// let drawing = vec![
+    ///     DrawCmd::Anchor(Anchor { h: HAnchor::Right, v: VAnchor::Bottom }),
+    ///     // From here on, only what is within 50 units of the centre is drawn.
+    ///     DrawCmd::ClipCircle { centre, radius: 50.0 },
+    ///     // A road that runs off the map: it is cut where it meets the circle.
+    ///     DrawCmd::Line {
+    ///         from: centre,
+    ///         to: Point { x: -70.0, y: -300.0 },
+    ///         width: 3.0,
+    ///         color: [255, 255, 255, 255],
+    ///     },
+    ///     // The circle ends here: what follows is drawn whole again.
+    ///     DrawCmd::EndClip,
+    /// ];
+    /// # let _ = drawing;
+    /// ```
+    ///
+    /// The cut edge is as sharp as a shape's own edge; draw a ring over it (a
+    /// [`DrawCmd::Arc`] or a picture) for a clean rim.
+    ///
+    /// Refused: a text in one of the game's own fonts ([`Font::Game`]) between this command
+    /// and its [`DrawCmd::EndClip`], since those texts are drawn last and cannot be cut to a
+    /// circle. A text in a font file of the mod ([`Font::File`]) is cut like a picture.
+    ClipCircle {
+        /// The middle of the circle, in units from the anchor.
+        centre: Point,
+        /// The circle's radius, in units, 0 or more. With 0 nothing is drawn inside the clip.
+        radius: f32,
+    },
+    /// Ends the last [`DrawCmd::Clip`] or [`DrawCmd::ClipCircle`] still open. Refused without
+    /// one; a list that ends inside a clip is refused too.
     EndClip,
     /// How long the drawing stays good and how often the piece wants to be asked; at most one
     /// in a list, anywhere in it. Costs no vertices.
@@ -406,6 +555,7 @@ impl DrawCmd {
             DrawCmd::Text { .. } => tag::OUT_DRAW_TEXT,
             DrawCmd::Picture { .. } => tag::OUT_DRAW_PICTURE,
             DrawCmd::Clip(_) => tag::OUT_DRAW_CLIP,
+            DrawCmd::ClipCircle { .. } => tag::OUT_DRAW_CLIP_CIRCLE,
             DrawCmd::EndClip => tag::OUT_DRAW_END_CLIP,
             DrawCmd::Meta { .. } => tag::OUT_DRAW_META,
         }
@@ -495,6 +645,10 @@ impl DrawCmd {
                 write_color(out, color);
             }
             DrawCmd::Clip(rect) => write_rect(out, rect),
+            DrawCmd::ClipCircle { centre, radius } => {
+                write_point(out, centre);
+                out.f32(*radius);
+            }
             DrawCmd::EndClip => {}
             DrawCmd::Meta {
                 valid,
@@ -590,6 +744,10 @@ impl DrawCmd {
                 color: read_color(f)?,
             },
             tag::OUT_DRAW_CLIP => DrawCmd::Clip(read_rect(f)?),
+            tag::OUT_DRAW_CLIP_CIRCLE => DrawCmd::ClipCircle {
+                centre: read_point(f)?,
+                radius: f.f32()?,
+            },
             tag::OUT_DRAW_END_CLIP => DrawCmd::EndClip,
             tag::OUT_DRAW_META => {
                 let kind = f.u8()?;
@@ -719,12 +877,35 @@ mod tests {
                 color: [255; 4],
             },
             DrawCmd::Clip(rect()),
+            DrawCmd::ClipCircle {
+                centre: p(8.0, 9.0),
+                radius: 30.0,
+            },
             DrawCmd::EndClip,
             DrawCmd::Meta {
                 valid: Valid::UntilChange(HudInputs::of(&[HudInput::Damage, HudInput::Times])),
                 rate_divisor: 2,
             },
         ]
+    }
+
+    #[test]
+    fn a_text_box_round_trips_as_bytes_and_scales_whole() {
+        let measured = TextBox {
+            width: 0.75,
+            left: -0.05,
+            top: 0.1,
+            right: 0.8,
+            bottom: 0.9,
+        };
+        assert_eq!(TextBox::from_bytes(&measured.to_bytes()), Some(measured));
+        assert_eq!(TextBox::from_bytes(&measured.to_bytes()[1..]), None);
+        let mut odd = measured.to_bytes();
+        odd[4..8].copy_from_slice(&f32::NAN.to_le_bytes());
+        assert_eq!(TextBox::from_bytes(&odd), None);
+        let drawn = measured.at_size(40.0);
+        assert_eq!((drawn.width, drawn.left, drawn.top), (30.0, -2.0, 4.0));
+        assert_eq!((drawn.right, drawn.bottom), (32.0, 36.0));
     }
 
     #[test]

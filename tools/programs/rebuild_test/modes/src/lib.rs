@@ -1,4 +1,4 @@
-//! The interface program of the test mod `rebuild_test`: an entry on the mods page that opens
+//! The interface program of the sample mod `rebuild_test`: an entry on the mods page that opens
 //! the stage editor in the mod's own mode, and the mode's four commands. Each command puts
 //! entries in the mode's document; the course builder (`../builder`) applies them to the course.
 //!
@@ -6,7 +6,8 @@
 //!
 //! 1. The game calls [`init`] once. `init` answers with the program's handlers and its mode.
 //! 2. The mods page asks [`mods_page_entries`] for the mod's entry, and the player's pick of it
-//!    goes to [`entry_picked`], which opens the editor in the mode.
+//!    goes to [`entry_picked`], which opens the editor in the mode, on the course of the mod's
+//!    rally (`rallies/sample.toml`).
 //! 3. The editor asks the course builder for the course, shows it, and calls [`mode_opened`].
 //! 4. When the player runs one of the mode's commands (its key, or its row in the editor's
 //!    menu), the editor calls [`command_run`]. The answer is a list of ops: what the editor is
@@ -20,9 +21,9 @@ use rc2k_program::action::Action;
 use rc2k_program::editor::calls::{CommandIn, OpenIn};
 use rc2k_program::editor::entry::{Value, encode_payload};
 use rc2k_program::editor::keys::Key;
-use rc2k_program::editor::mode::{CommandSpec, DocumentSpec, ModeSpec, SelectionRule};
+use rc2k_program::editor::mode::{CommandSpec, DocumentSpec, ModeCourse, ModeSpec, SelectionRule};
 use rc2k_program::editor::ops::Op;
-use rc2k_program::editor::query::{EditorQuery, EditorTopic, SelectionRecord, read_answer};
+use rc2k_program::editor::query::{EditorAnswer, EditorQuery, SelectionRecord};
 use rc2k_program::guest::{self, Failure};
 use rc2k_program::handlers::{EditorMode, Handlers};
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, PickIn, Place};
@@ -33,15 +34,6 @@ use rebuild_kinds::{
 
 /// The mode's id: the mod's id, a colon, a name.
 const MODE: &str = "rebuild_test:course";
-/// The target the entry opens the mode on. A target is a key of the mod's choice for what is
-/// edited; the document's file is named after it (`edits/plain.toml`).
-const TARGET: &str = "plain";
-
-/// The numbers the game tells the mod's course builder when the editor asks it for the course
-/// (`COURSE`: the whole build) and for the quick second phase after an edit (`EDIT`). The mod
-/// chooses them; they are not 0 and not the same.
-const COURSE: u32 = 2;
-const EDIT: u32 = 3;
 
 /// The most bytes of the document's file, and of the answer to the selection query.
 const DOCUMENT_BYTES: u32 = 64 << 10;
@@ -66,9 +58,9 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
     spec.help =
         "6 hides the picked faces, 7 gives them a texture, 8 lifts them, 9 adds a quad at the picked corner."
             .into();
-    // The mode's course is made by the mod's course builder, in two phases.
-    spec.course_handler = COURSE;
-    spec.edit_handler = Some(EDIT);
+    // The mode's course is made by the mod's course builder, in two phases: the whole course
+    // when the mode opens, then a quick second phase after each change of an entry it applies.
+    spec.course = ModeCourse::BuiltInTwoPhases;
     // One document, kept in the file `edits/<target>.toml` of the mod's store, with the four
     // kinds of entry it may hold.
     spec.documents = vec![DocumentSpec::new(
@@ -103,19 +95,29 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
     Ok(handlers)
 }
 
-/// The handler of `Event::MenuEntries` for the mods page: one entry, "Edit the test course".
-fn mods_page_entries(_menu: EntriesIn) -> Result<EntriesOut, Failure> {
+/// The handler of `Event::MenuEntries` for the mods page: one entry for each course the mod's
+/// course builder makes for a rally. The game lists them in `menu.drive_documents`: a rally whose
+/// `[course]` names this mod's builder is one drive, and a drive has one document, the file its
+/// edits are kept in. This mod's rally (`rallies/sample.toml`) gives one: "Rebuild test,
+/// forwards".
+fn mods_page_entries(menu: EntriesIn) -> Result<EntriesOut, Failure> {
     let mut entries = EntriesOut::new();
-    entries.add.push(Entry::new("open", "Edit the test course"));
+    for document in menu.drive_documents {
+        // The entry's key is the document's target: `entry_picked` is told it.
+        let label = format!("Edit: {}", document.title);
+        entries.add.push(Entry::new(document.target, label));
+    }
     Ok(entries)
 }
 
-/// The handler of `Event::MenuPick`: the player picked the entry (the program has only one).
-/// The game opens the stage editor in the mod's mode, on the target.
-fn entry_picked(_picked: PickIn) -> Result<Action, Failure> {
+/// The handler of `Event::MenuPick`: the player picked the entry of a document. The game builds
+/// that drive's course and opens the stage editor on it in the mod's mode. A target is the
+/// document's key, and the document's file is named after it (`edits/<target>.toml`); the game
+/// opens a mode with a course builder only on a target that is the document of a rally's drive.
+fn entry_picked(picked: PickIn) -> Result<Action, Failure> {
     Ok(Action::OpenEditor {
         mode: MODE.into(),
-        target: TARGET.into(),
+        target: picked.pick.key,
     })
 }
 
@@ -133,11 +135,14 @@ fn mode_opened(_opened: OpenIn) -> Result<Vec<Op>, Failure> {
 /// line in the status bar.
 fn command_run(run: CommandIn) -> Result<Vec<Op>, Failure> {
     // Ask the editor what is picked: the faces, and the places of the picked corners.
-    let answer = guest::editor_query(&EditorQuery::Selection, SELECTION_BYTES)
-        .map_err(|e| Failure(format!("the selection: {e}")))?;
-    let (_, mut selections) = read_answer(&answer, EditorTopic::Selection, SelectionRecord::read)
-        .ok_or("the selection does not read")?;
-    let picked = selections.pop().ok_or("the editor told no selection")?;
+    let answer: EditorAnswer<SelectionRecord> =
+        guest::editor_query(&EditorQuery::Selection, SELECTION_BYTES)
+            .map_err(|e| Failure(format!("the selection: {e}")))?;
+    let picked = answer
+        .items
+        .into_iter()
+        .next()
+        .ok_or("the editor told no selection")?;
 
     // One `Op::Add` for each entry: the kind's number and the entry's values, each under the
     // tag of its field (`rebuild_kinds`).

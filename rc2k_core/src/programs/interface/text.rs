@@ -66,7 +66,7 @@ pub fn check_id(what: &str, id: &str, most_bytes: usize) -> Result<(), Refusal> 
 }
 
 /// The longest id of a HUD piece.
-pub const MOST_PIECE_ID_BYTES: usize = 32;
+pub const MOST_PIECE_ID_BYTES: usize = rc2k_program::limits::MAX_PIECE_ID_BYTES;
 
 /// Checks the id of a HUD piece, the one rule for the manifest that lists the piece and the
 /// program that registers its handler: an id (`check_id`) of at most `MOST_PIECE_ID_BYTES`.
@@ -130,7 +130,8 @@ mod tests {
             assert!(check_id("a key", bad, 48).is_err(), "{bad:?}");
         }
         assert!(check_name("a name", "damage_panel-2").is_ok());
-        for bad in ["", "a b", "a:b", &"a".repeat(33)] {
+        let long = "a".repeat(rc2k_program::limits::MAX_NAME_BYTES + 1);
+        for bad in ["", "a b", "a:b", &long] {
             assert!(check_name("a name", bad).is_err(), "{bad:?}");
         }
     }

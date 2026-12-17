@@ -1,0 +1,18 @@
+id = "rebuild_test"
+name = "Rebuild test"
+version = "1.0.0"
+author = "Sample"
+description = "A sample of the editor's two-phase course build: its rally, Rebuild test, is a stage of the game as a course the mod builds, and its editor mode hides, retextures and lifts faces of it."
+game = ">= 0.1"
+
+# The interface program: the entry on the mods page and the editor mode.
+[[programs]]
+file = "programs/rebuild_modes.wasm"
+api = 1
+kind = "interface"
+
+# The course builder of the mod's rally (rallies/sample.toml), for a race and for the editor.
+[[programs]]
+file = "programs/rebuild_builder.wasm"
+api = 1
+kind = "course_builder"
