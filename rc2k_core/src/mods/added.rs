@@ -5,6 +5,8 @@
 //! [[model]]
 //! name = "post"                       # its id is `<mod id>/post`
 //! title = "Marker post"               # optional: what the editor lists it as
+//! group = "Vehicles"                  # optional: the Objects window's tab it is listed in (a game's group
+//!                                     # or a new name, which makes a tab); none: told by its shape
 //! file = "models/post.ro3"            # optional: this is the default
 //! pictures = ["stripes", "other/bark"]   # optional: the pictures its faces name, see below
 //! behaves_like = 3                    # optional: the game's object kind whose record (what a car hits)
@@ -116,6 +118,7 @@ struct FileText {
 struct ModelText {
     name: String,
     title: Option<String>,
+    group: Option<String>,
     file: Option<String>,
     #[serde(default)]
     pictures: Vec<String>,
@@ -141,6 +144,8 @@ struct PictureText {
 pub struct AddedModel {
     pub name: String,
     pub title: String,
+    /// The Objects window's group the mod puts it in (none: told by its shape).
+    pub group: Option<String>,
     /// The model's file inside the mod (an overlay key).
     pub file: String,
     /// The ids of the pictures its faces name, by place.
@@ -308,6 +313,14 @@ impl Added {
                 props,
                 behaves_like: m.behaves_like,
                 title: title_or(m.title, &m.name).map_err(fail)?,
+                group: m
+                    .group
+                    .map(|g| {
+                        crate::stage_edit::object_groups::check_group_name(&g)
+                            .map(|()| g)
+                            .map_err(|e| fail(format!("the model {}: group: {e}", m.name)))
+                    })
+                    .transpose()?,
                 name: m.name,
                 file: key,
                 pictures,
@@ -458,6 +471,8 @@ pub struct ModelAsset {
     pub id: String,
     pub mod_id: ModId,
     pub title: String,
+    /// The Objects window's group the mod puts it in (none: told by its shape).
+    pub group: Option<String>,
     /// The object kind the game loads it as.
     pub kind: u32,
     pub file: String,
@@ -572,6 +587,7 @@ impl Assets {
                     id: format!("{id}/{}", m.name),
                     mod_id: (*id).clone(),
                     title: m.title.clone(),
+                    group: m.group.clone(),
                     kind: 0,
                     file: m.file.clone(),
                     pictures: Vec::new(),
@@ -812,6 +828,36 @@ mod tests {
     }
 
     #[test]
+    fn a_model_may_name_its_objects_window_group() {
+        let m = id("zed");
+        let with = |extra: &str| {
+            Added::parse(&m, &format!("[[model]]\nname = \"post\"\n{extra}\n"), &KEYS)
+        };
+        assert_eq!(with("").unwrap().models[0].group, None);
+        assert_eq!(
+            with("group = \"Tractors\"").unwrap().models[0]
+                .group
+                .as_deref(),
+            Some("Tractors")
+        );
+        for bad in [
+            "group = \"\"",
+            "group = \"a/b\"",
+            "group = \" x\"",
+            "group = 3",
+        ] {
+            assert!(with(bad).is_err(), "{bad}");
+        }
+        let (m2, a) = pack(
+            "zed",
+            "[[model]]\nname = \"post\"\ngroup = \"Boats\"\n",
+            &KEYS,
+        );
+        let assets = Assets::build(&[(&m2, &a)]).unwrap();
+        assert_eq!(assets.models[0].group.as_deref(), Some("Boats"));
+    }
+
+    #[test]
     fn named_properties_are_read_checked_and_laid_over_a_record() {
         let m = id("zed");
         let with = |extra: &str| {
@@ -837,6 +883,7 @@ mod tests {
                 id: "zed/post".into(),
                 mod_id: m.clone(),
                 title: String::new(),
+                group: None,
                 kind: 800,
                 file: a.models[0].file.clone(),
                 pictures: Vec::new(),
