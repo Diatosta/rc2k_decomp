@@ -20,7 +20,7 @@ use rc2k_program::page::{ListItem, Page, PageBuildIn, PageEventIn, PageValue, Wi
 use rc2k_program::picker::{CarOffer, CarPickedIn, CarPicker};
 use rc2k_program::query::{CarRecord, QueryArgs, RallyRecord};
 use rc2k_program::registration::InitIn;
-use rc2k_program::results::{Outcome, ResultsIn, ServiceIn, StartedIn};
+use rc2k_program::results::{Outcome, RallyFinishedIn, ServiceIn, StartedIn};
 use rc2k_program::service::{Account, SETUP_MOST, SETUPS, ServiceTable, clear_parts, part_damages};
 use std::cell::RefCell;
 
@@ -977,15 +977,14 @@ fn race_started(started: StartedIn) -> Result<(), Failure> {
 /// The rally ends: the damage is kept, the prize paid by the place the game ranked the player at
 /// (a rally left or retired from pays nothing), and the results page is asked for: the game shows
 /// it when the player is back on the career's pages.
-fn rally_finished(finished: ResultsIn) -> Result<Action, Failure> {
-    let results = finished.results;
-    let (Some(n), Some(mut career)) = (event_of(results.token), career::load()?) else {
+fn rally_finished(finished: RallyFinishedIn) -> Result<Action, Failure> {
+    // Only a rally of the career's: the game's own championship is not its business.
+    let RallyFinishedIn::Rally(car) = finished else {
         return Ok(Action::Nothing);
     };
-    let car = results
-        .cars
-        .first()
-        .ok_or_else(|| Failure("rally.finished has no car".into()))?;
+    let (Some(n), Some(mut career)) = (event_of(car.token), career::load()?) else {
+        return Ok(Action::Nothing);
+    };
     let event = with_catalog(|c| c.events.get(n).cloned())?
         .ok_or_else(|| Failure("the rally's event is not on the calendar".into()))?;
     if car.damage.len() == rules::GAUGES {
@@ -993,7 +992,7 @@ fn rally_finished(finished: ResultsIn) -> Result<Action, Failure> {
     }
     career.races = career.races.saturating_add(1);
     let repairs = rules::repair_total(&worn_parts(&career));
-    let (result, last, prize) = match results.outcome {
+    let (result, last, prize) = match car.outcome {
         Outcome::Finished => {
             let place = usize::from(car.position);
             let prize = rules::prize(place, event.terms.fee);
@@ -1013,11 +1012,11 @@ fn rally_finished(finished: ResultsIn) -> Result<Action, Failure> {
                 Outcome::Quit => "quit",
                 _ => "crashed_out",
             };
-            let stage = results.stage.saturating_add(1).min(results.stages);
+            let stage = car.stages_finished.saturating_add(1).min(car.stages);
             (
                 told(
                     &format!("race_{how}"),
-                    &[stage.to_string(), results.stages.to_string()],
+                    &[stage.to_string(), car.stages.to_string()],
                 ),
                 told(&format!("last_{how}"), &[]),
                 0,

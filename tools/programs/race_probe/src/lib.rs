@@ -11,7 +11,7 @@ use rc2k_program::guest::{Failure, Level, log};
 use rc2k_program::handlers::{Handlers, Races};
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, PickIn, Place};
 use rc2k_program::registration::InitIn;
-use rc2k_program::results::{ResultsIn, StartedIn};
+use rc2k_program::results::{RallyFinishedIn, ResultsIn, StartedIn};
 use std::cell::Cell;
 
 /// The token the probe's race carries, echoed back in its events.
@@ -121,9 +121,27 @@ fn race_finished(results: ResultsIn) -> Result<Action, Failure> {
     finished("race.finished", results)
 }
 
-/// The probe's rally is finished.
-fn rally_finished(results: ResultsIn) -> Result<Action, Failure> {
-    finished("rally.finished", results)
+/// The probe's rally is finished: the same line, of the rally's own results. The game's
+/// championship, which the probe did not start, says nothing.
+fn rally_finished(finished: RallyFinishedIn) -> Result<Action, Failure> {
+    let RallyFinishedIn::Rally(rally) = finished else {
+        return Ok(Action::Nothing);
+    };
+    let seen = STARTED_TOKEN.with(|t| t.take());
+    let text = format!(
+        "rally.finished: outcome={:?} token={} started_token={seen:?} ms={} place={} tyres={:?} gauges={}",
+        rally.outcome,
+        rally.token,
+        rally.total_ms,
+        rally.position,
+        rally.tyre_wear,
+        rally.damage.len()
+    );
+    log(Level::Info, &text);
+    Ok(Action::ShowMessage {
+        text,
+        kind: MessageKind::Info,
+    })
 }
 
 rc2k_program::interface_program!(init);
