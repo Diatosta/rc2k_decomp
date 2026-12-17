@@ -21,7 +21,7 @@ const BEHIND_LINE: f64 = 8.0;
 /// How far beyond the line (metres into the road) an edge of the seam may lie.
 const BEYOND_LINE: f64 = 1.0;
 /// How far to each side of the route's end the seam is closed, in metres.
-const WIDTH: f64 = 80.0;
+const WIDTH: f64 = 150.0;
 /// The least share of an edge's outward direction that looks out of the stage for the edge to be
 /// one the road's land meets (an edge along the route is the side of the cut, not its end).
 const FACING: f64 = 0.3;

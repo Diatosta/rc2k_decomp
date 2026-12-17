@@ -17,6 +17,7 @@ pub mod inspect;
 pub mod land;
 pub mod land_repeat;
 pub mod map_raster;
+pub mod outland;
 pub mod portable;
 pub mod profile;
 pub mod resample;

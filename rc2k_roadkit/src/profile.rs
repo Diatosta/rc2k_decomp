@@ -74,6 +74,9 @@ const SHOULDER_SLOPE: f64 = 0.8;
 const SAMPLE_EVERY: f64 = 24.0;
 /// The metres beside the route the join's land is sampled to, at every metre.
 pub const MEET_REACH: usize = 160;
+/// The most the land of every kind at a join may climb or fall from one metre across to the
+/// next, in metres, to be the same land going on (`SideLand::beyond`).
+const MEET_CLIMB: f64 = 1.5;
 /// The metres inwards of a route's end at which the join's land is sampled.
 const MEET_ROWS: [f64; 3] = [0.0, 4.0, 8.0];
 /// The stage's ground lights at a join are taken from this many metres of the stage's last rows.
@@ -2026,6 +2029,10 @@ pub struct SideLand {
     /// The light of the land's vertices at each metre from the route (none where there is no
     /// land): the stage's own shading at its end, which the road's land carries on from.
     pub light: Vec<Option<u8>>,
+    /// The height above the route's end of the stage's land of every kind at each metre from
+    /// the route, driven on or not (the field behind a fence, a hillside; none where there is
+    /// no land): what the road's land behind its wall begins as (`land_across`).
+    pub beyond: Vec<Option<f64>>,
     /// The barrier that bounds the land there.
     pub wall: Option<Barrier>,
     /// The tall wall that stands behind that barrier where the barrier is a fence (a stage's
@@ -2095,6 +2102,38 @@ impl SideLand {
         Some(a + (b - a) * f)
     }
 
+    /// The height of the stage's land of any kind at metre `k` from the route: the ground the
+    /// car drives on, else what lies there besides (`beyond`).
+    fn any_land(&self, k: usize) -> Option<f64> {
+        (self.up.get(k).copied().flatten()).or_else(|| self.beyond.get(k).copied().flatten())
+    }
+
+    /// `up_across` over the stage's land of every kind (`beyond`), driven on or not: the
+    /// land behind a road's wall and beyond it begins at a join as all the stage's land lies
+    /// there. None beyond the farthest land.
+    pub fn land_across(&self, metres: f64) -> Option<f64> {
+        let at = metres.max(0.0);
+        let k = at.floor() as usize;
+        let reach = self.up.len().max(self.beyond.len());
+        let after = (k + 1..reach).find_map(|m| Some((m, self.any_land(m)?)))?;
+        let before = (0..=k.min(reach))
+            .rev()
+            .find_map(|m| Some((m, self.any_land(m)?)));
+        let Some(before) = before else {
+            return Some(after.1);
+        };
+        let share = (at - before.0 as f64) / (after.0 - before.0) as f64;
+        Some(before.1 + (after.1 - before.1) * share)
+    }
+
+    /// The height of the stage's farthest land of any kind: the land laid on from the stage's
+    /// edge near a joined line lies at that height (`outland`), and the road's land beyond the
+    /// stage's begins at it.
+    pub fn outermost(&self) -> Option<f64> {
+        let reach = self.up.len().max(self.beyond.len());
+        (0..reach).rev().find_map(|m| self.any_land(m))
+    }
+
     /// The land's height `metres` from the route where the stage has land that far out or
     /// farther: between the nearest metres that have land on either side of the place (what
     /// lies between two stretches of measured land, a fence's foot and a bank behind it, is
@@ -2129,6 +2168,7 @@ fn meet(image: &CourseImage, all: &[RoutePoint], end: End) -> Meeting {
     };
     let n = normal_of(r.tangent);
     let mut land = Land::default();
+    let mut every_land = Land::default();
     // The lights of the ground's corners in the stage's last rows, by side and metre from the route.
     let mut lights: [Vec<Vec<u8>>; 2] = [
         vec![Vec::new(); MEET_REACH + 1],
@@ -2148,6 +2188,11 @@ fn meet(image: &CourseImage, all: &[RoutePoint], end: End) -> Meeting {
         let corners: Vec<[i32; 3]> = (0..4).map(|k| image.corner(face, k)).collect();
         // Only ground counts as land: a stage's hedge tops and tree pictures lie level too, at
         // the height of its wall, and are not what the road's ground can follow.
+        // (Every level face drawn from one side is land of some kind: a canopy over the road,
+        // which lies level too, is drawn from both.)
+        if face[0] & TWO_SIDED == 0 && steepness(&corners) >= WALL_STEEPNESS {
+            every_land.add_face(&corners);
+        }
         if is_ground(face) {
             land.add_face(&corners);
             for (k, &corner) in corners.iter().enumerate() {
@@ -2262,6 +2307,33 @@ fn meet(image: &CourseImage, all: &[RoutePoint], end: End) -> Meeting {
             }
             up.push(median(seen));
         }
+        // The land of every kind: followed outwards from the route in each row, each metre
+        // taking the land nearest the height of the last (a hedge's top, a roof, a ledge over
+        // the land is a step up and is passed by).
+        let mut rows: Vec<Vec<Option<f64>>> = Vec::with_capacity(MEET_ROWS.len());
+        for row in MEET_ROWS {
+            let (mut last, mut last_at) = (0.0, 0);
+            let mut heights = Vec::with_capacity(MEET_REACH + 1);
+            for m in 0..=MEET_REACH {
+                let s = side * m as f64;
+                let (x, z) = (
+                    r.place.0 + inward.0 * row + n.0 * s,
+                    r.place.1 + inward.1 * row + n.1 * s,
+                );
+                let found = every_land
+                    .nearest(x, z, r.height + last)
+                    .map(|y| y - r.height)
+                    .filter(|up| (up - last).abs() <= MEET_CLIMB * (m - last_at).max(1) as f64);
+                if let Some(up) = found {
+                    (last, last_at) = (up, m);
+                }
+                heights.push(found);
+            }
+            rows.push(heights);
+        }
+        let beyond = (0..=MEET_REACH)
+            .map(|m| median(rows.iter().filter_map(|row| row[m]).collect()))
+            .collect();
         // A wall wanders along the route: the barrier is where the road meets it, the faces within
         // `NEAR_END` metres of the end, and the wall as it stands further in only where those
         // make none.
@@ -2306,6 +2378,7 @@ fn meet(image: &CourseImage, all: &[RoutePoint], end: End) -> Meeting {
             .collect();
         meeting.sides[k] = SideLand {
             up,
+            beyond,
             light,
             wall,
             far,
@@ -2791,6 +2864,40 @@ pub(crate) mod tests {
         assert_eq!(side.up_across(4.5), Some(4.0));
         assert_eq!(side.up_across(5.0), None);
         assert_eq!(side.up_across(9.0), None);
+    }
+
+    #[test]
+    fn the_land_of_every_kind_goes_on_where_the_driven_ground_ends() {
+        // Ground the car drives on to 2 m, a field behind a fence from 4 m to 6 m.
+        let side = SideLand {
+            up: vec![
+                Some(0.0),
+                Some(0.0),
+                Some(1.0),
+                None,
+                None,
+                None,
+                None,
+                None,
+            ],
+            beyond: vec![
+                Some(0.5),
+                Some(0.5),
+                Some(0.5),
+                None,
+                Some(3.0),
+                Some(4.0),
+                Some(5.0),
+            ],
+            ..SideLand::default()
+        };
+        assert_eq!(side.up_across(3.0), None);
+        // (The driven ground where there is some, the field beyond it.)
+        assert_eq!(side.land_across(1.5), Some(0.5));
+        assert_eq!(side.land_across(3.0), Some(2.0));
+        assert_eq!(side.land_across(5.5), Some(4.5));
+        assert_eq!(side.land_across(6.0), None);
+        assert_eq!(side.outermost(), Some(5.0));
     }
 
     #[test]

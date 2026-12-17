@@ -1890,8 +1890,12 @@ impl<'a> Terrain<'a> {
         // stage has land that far out (a bank a wood stands on), and eases into the road's over
         // the meeting as the land before the wall does: level with the wall's foot from the
         // line, it lay metres under the stage's, with the sky showing between the two.
+        // (Beyond the stage's farthest land it begins as high as that land ends: the land
+        // laid on from the stage's edge near the line, `outland`, lies at that height.)
+        let outermost = side_land.outermost();
         let behind = |metres: f64, own_up: f64| {
-            (side_land.up_across(metres)).map_or(own_up, |up| lerp(up, own_up, ease))
+            (side_land.land_across(metres).or(outermost))
+                .map_or(own_up, |up| lerp(up, own_up, ease))
         };
         let back_foot = if stage_far.is_none() {
             behind(back_left, back_foot)
@@ -1960,7 +1964,8 @@ impl<'a> Terrain<'a> {
         // the stage ends in, with the sky showing under it.
         for k in 1..=HILL_STEPS {
             let beyond = f64::from(k) * HILL_STEP;
-            let at_join = side_land.up_at(far_left + beyond).unwrap_or(back_foot);
+            let at_join =
+                (side_land.land_across(far_left + beyond).or(outermost)).unwrap_or(back_foot);
             out.push(Station {
                 left: sign * (far_left + beyond),
                 up: lerp(at_join, back_foot + HILL_SLOPE * beyond, ease),
@@ -4811,6 +4816,7 @@ mod tests {
         p.meeting.sides = [
             SideLand {
                 up: up.clone(),
+                beyond: Vec::new(),
                 light: Vec::new(),
                 wall: Some(Barrier {
                     distance: 20.0,
@@ -4825,6 +4831,7 @@ mod tests {
             },
             SideLand {
                 up,
+                beyond: Vec::new(),
                 light: Vec::new(),
                 wall: None,
                 far: None,

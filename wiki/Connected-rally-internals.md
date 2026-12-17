@@ -423,7 +423,21 @@ and the land further from the trees is lit as the stage's open land.
 
 The road's **edge strip** takes the stage's face that lies at its place, driven on or not (a stage may keep the car
 off its verge), and where none lies there the nearest one driven on that is not the road's alone: an edge strip in
-the road's own picture was a second lane beside the road. The join's road is as wide as the stage's road under its
+the road's own picture was a second lane beside the road. At a join the strip **begins as the face the stage has
+beside its road** in its last row (`Strip::end_edge`: the face half a metre beyond the road's edge, whatever its
+picture's surface): as wide as that face, up to the stage's wall where the face runs to its foot, and rising as the
+stage's land rises there (a bank from the road's edge up to a fence is one face in one picture, as the stage's is;
+laid as a level strip with a bank beyond it, the picture lay twice at another scale). It eases to the road's own
+level strip as the wall eases to the road's own, and no land is left between the strip and the wall while the
+strip reaches it.
+
+The **level ground beyond the edge strip** (out to the profile's ground width) is a face of its own only where the
+stage has one there: where half its rows or more have a face that begins no more than a metre before the strip's
+far side and ends no more than a metre beyond the level ground's (`Strip::has_verge_face`). Else the stage's face
+beyond its edge runs on (up a bank, to its wall) and the road's land begins at the edge strip, one face in that
+face's picture: cut in two at the level ground's end, a patch picture of the stage's cycle lay twice across, the
+far side of the one meeting the near side of the other in a straight seam. The two stages' answers ease into each
+other over the road's middle. The join's road is as wide as the stage's road under its
 line's checkpoint: only faces the checkpoint stands on are measured (`profile::centre_half`), and a chain marker
 whose named ground face the cut removed takes the named face of the nearest checkpoint left
 (`course::remap_links`). At each join the look of the stage's **last row** (`Strip::end_style`: mud, a puddle, a
@@ -511,6 +525,14 @@ that the cut left ending on the line with no wall of the builder's within 3 m to
 its foot there (`cut::taper_ends`: its corners on the line, the faces stacked on it with them, are laid on the
 lowest one), so no wall stands as a slab cut through.
 
+A wall carried on **comes in to the other half's wall of trees**. It begins at the join where the stage has it (a
+wood may stand 50 m behind the stage's fence), and where the other half of the road has a wall taller than a fence
+(its first wall, else the one behind it; copied or made by the measured rules) the carried wall comes across to
+that wall's line, 3 m along the road for each metre across (`JOINED_RUN`; over the whole half of the road where
+that is shorter), reaches it at the road's middle and sinks right behind it (`lay_sunk_walls`, `carried_to`).
+Ended where it stood, the two walls of trees stood one behind the other with the sky between them. Where the
+other half has only a fence or a hedge, the carried wall stays at its distance and sinks there.
+
 A **see-through wall of trees always has a dense layer behind it** (`Strip::back_see_through`): where a side's rows
 (or the end's last row) have one wall alone, taller than a fence and drawn from both sides, the stage's dense layer
 (its picture, height and crown, as the profile measured them) is stood 6 m behind it as the second wall, on both
@@ -565,7 +587,7 @@ begins up to 24 m into the stage, a wood behind the fence at the line), else fro
 that thing's foot (`Strip::end_wall_feet`, a barrier's `foot`: a wall on a bank stands above the road; on the land
 at the line for a wall that begins further in), stands on the road's land from there on, and its first face stays
 though its end stands on the stage's land. The **land behind a wall begins at a join as the stage's lies there**
-(`SideLand::up_across`: the stage's land that far out, taken to run on between two stretches of measured land,
+(`SideLand::land_across`: the stage's land of every kind that far out, taken to run on between two stretches of measured land,
 a fence's foot and the bank behind it) and eases into the road's over the meeting, as the land before the wall
 does: level with the wall's foot it lay metres under the stage's bank, with the sky between. A gap left between a stage's fence that ends at the line and the wall
 is closed by `barrier_line` with the lower of the two ends' walls, the stage's included: the fence goes on to the
@@ -614,6 +636,27 @@ crowns lie the same way.)
 its land there is cut and the road's lies at another height. Before the cut each object standing within 3 m of the
 stage's land is noted with its height over it; after the build it is moved to the land that now lies nearest that
 height (0.05 .. 12 m away), so nothing floats over the road's land or stands sunk in it.
+
+**The stage's land goes on beyond its own edges near a line** (`outland::extend`). A stage's land ends where its
+makers knew the eye would not reach (behind its walls, a little beyond its fences); from a road that comes at the
+stage from outside, and from above, the eye sees past those ends, and the land stopped against the sky. After the
+roads are laid, every open edge of the stage's land within 200 m behind a joined line (an edge only one level face
+has, the stage's own or ground the builder laid wholly behind the line; looking away from the route; with no land
+of any kind 1.5 m beyond it) has land laid on from it straight out across the route, each end of the edge at its
+own height, as far as 140 m from the route or to a metre before any land in its way (the stage's own further out,
+a road, another stage; looked for every 2 m from the edge's middle and from half a metre within its ends). The
+land is made like the builder's land beyond a road's wall on that side (the nearest such face: its picture is
+laid from the world at the stages' size, so one face runs out from each edge and the road's land goes on round
+the stage's corner); with no such face near, like the face it goes on from, in faces of 8 m. It is not driven on,
+takes no lamps' light, and the seams at the line are closed against it as against the stage's own land
+(`seam::close`, to 150 m either side). The report counts the faces.
+
+For the two lands to meet at the line, a join's profile also holds the stage's **land of every kind** beside its
+end (`SideLand::beyond`: every level face drawn from one side, driven on or not, followed outwards from the route
+metre by metre at the height nearest the last, a step of more than 1.5 m in a metre passed by; the middle of the
+rows 0, 4 and 8 m in). The road's land behind its wall and the land rising beyond begin at a join at those heights
+(`SideLand::land_across`), and beyond the stage's farthest land at the height that land ends at
+(`SideLand::outermost`), which is where the land laid on lies.
 
 A stage's **own ground right behind its line stays** whatever of the builder's lies under it: the builder's land
 runs a row past each line, under the stage's, and the pass that takes away a stage's face lying as a slab over
