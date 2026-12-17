@@ -460,7 +460,7 @@ mod tests {
         crate::mods::tell_build_steps(&mut found, &own(&game));
         assert_eq!(
             found[0].result.as_ref().unwrap_err(),
-            "the program programs/night.wasm is not there: run build.sh or build.cmd in its project"
+            rc2k_core::mods::assess::BUILD_IT
         );
         let mut theirs = crate::mods::scan::scan(&mods, 0).unwrap();
         crate::mods::tell_build_steps(&mut theirs, &Default::default());

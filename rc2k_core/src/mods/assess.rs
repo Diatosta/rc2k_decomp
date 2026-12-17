@@ -89,15 +89,17 @@ impl Program {
 /// How the refusal of a mod whose program's file is missing ends.
 const NOT_BUILT: &str = " is not there (not built yet?)";
 
-/// How it ends for a mod made on this machine with a program's project: what makes the file.
-const BUILD_IT: &str = " is not there: run build.sh or build.cmd in its project";
+/// The refusal of such a mod when it was made on this machine with a program's project: what
+/// makes the file. Short, so that the mods page's one line shows it whole after the mod's id.
+pub const BUILD_IT: &str = "its program is not built: run build.sh or build.cmd in its project";
 
 /// The refusal `why` of a mod made on this machine with a program's project: when it is that the
 /// program's file is missing, it says what makes the file. Any other refusal is as it was.
 pub fn with_build_step(why: String) -> String {
-    match why.strip_suffix(NOT_BUILT) {
-        Some(program) => format!("{program}{BUILD_IT}"),
-        None => why,
+    if why.ends_with(NOT_BUILT) {
+        BUILD_IT.to_owned()
+    } else {
+        why
     }
 }
 
@@ -1780,10 +1782,7 @@ mod tests {
             "{e}"
         );
         // The maker of the mod, who has its project, is told what makes the file.
-        assert_eq!(
-            with_build_step(e),
-            "the program programs/ui.wasm is not there: run build.sh or build.cmd in its project"
-        );
+        assert_eq!(with_build_step(e), BUILD_IT);
         let other = "the folder is named night but mod.toml says day";
         assert_eq!(with_build_step(other.to_owned()), other);
     }
