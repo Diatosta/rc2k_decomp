@@ -58,6 +58,10 @@ pub fn draw(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
         let Some(part) = split.part_of(views, view, size) else {
             continue;
         };
+        // A mod's piece may stand in for a view's notice.
+        if crate::hud::replaced::is(crate::hud::replaced::Replaceable::Messages, view as usize) {
+            continue;
+        }
         let Some(car) = car_of(race, view as usize) else {
             continue;
         };

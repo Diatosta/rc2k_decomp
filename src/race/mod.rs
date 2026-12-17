@@ -60,6 +60,7 @@ mod game_map_store;
 pub(crate) mod groups_store;
 pub(crate) mod heard_cars;
 pub(crate) mod heard_turn;
+pub(crate) mod hud_map;
 mod init_overlay;
 mod init_pace_notes;
 pub(crate) mod kind_records_store;

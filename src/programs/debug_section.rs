@@ -78,7 +78,7 @@ fn make(o: Owners<'static>, checkpoints: u32) -> Vec<Section> {
                 context: ReplyContext {
                     draw: DrawContext {
                         fonts: 0,
-                        inputs: rc2k_program::hud::INPUT_ALL,
+                        inputs: rc2k_program::hud::HudInputs::ALL,
                     },
                 },
                 menu_state: None,

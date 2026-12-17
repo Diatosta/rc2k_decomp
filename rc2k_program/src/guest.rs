@@ -61,6 +61,7 @@ use crate::builder::{BuildIn, Course};
 use crate::error::Error;
 use crate::handlers::Handlers;
 use crate::kind::Kind;
+use crate::picture::{PictureId, Pixels};
 use crate::registration::InitIn;
 use std::string::String;
 use std::vec::Vec;
@@ -105,6 +106,22 @@ mod raw {
         ) -> i32;
         #[link_name = "set_handlers"]
         pub fn set_handlers(block: *const u8, block_len: usize) -> i32;
+        #[link_name = "picture_read"]
+        pub fn picture_read(path: *const u8, path_len: usize, dst: *mut u8, dst_len: usize) -> i32;
+        #[link_name = "text_pixels"]
+        pub fn text_pixels(
+            font: *const u8,
+            font_len: usize,
+            text: *const u8,
+            text_len: usize,
+            height: u32,
+            dst: *mut u8,
+            dst_len: usize,
+        ) -> i32;
+        #[link_name = "picture_put"]
+        pub fn picture_put(id: i32, width: u32, height: u32, pixels: *const u8, len: usize) -> i32;
+        #[link_name = "picture_drop"]
+        pub fn picture_drop(id: i32) -> i32;
     }
 }
 
@@ -143,6 +160,30 @@ mod raw {
         NO_GAME_CODE
     }
     pub unsafe fn query(_: u32, _: u32, _: *const u8, _: usize, _: *mut u8, _: usize) -> i32 {
+        NO_GAME_CODE
+    }
+    pub unsafe fn picture_read(_: *const u8, _: usize, _: *mut u8, _: usize) -> i32 {
+        NO_GAME_CODE
+    }
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the signature of the game's import"
+    )]
+    pub unsafe fn text_pixels(
+        _: *const u8,
+        _: usize,
+        _: *const u8,
+        _: usize,
+        _: u32,
+        _: *mut u8,
+        _: usize,
+    ) -> i32 {
+        NO_GAME_CODE
+    }
+    pub unsafe fn picture_put(_: i32, _: u32, _: u32, _: *const u8, _: usize) -> i32 {
+        NO_GAME_CODE
+    }
+    pub unsafe fn picture_drop(_: i32) -> i32 {
         NO_GAME_CODE
     }
 }
@@ -396,6 +437,195 @@ pub fn store_put(key: &str, value: &[u8]) -> Result<(), Error> {
 pub fn store_delete(key: &str) -> Result<(), Error> {
     // SAFETY: the range is a live string's.
     let answer = unsafe { raw::store_delete(key.as_ptr(), key.len()) };
+    Error::count(answer).map(|_| ())
+}
+
+/// A picture the game answered as its pixels followed by its width and height: read into a
+/// [`Pixels`]. `fill` is the game's function, given the room to write to; it answers how many
+/// bytes the whole answer is.
+fn picture_answer(fill: impl Fn(&mut [u8]) -> i32) -> Result<Pixels, Error> {
+    /// The bytes of the width and the height after the pixels.
+    const SIZE_BYTES: usize = 8;
+    // With no room the game only says how much the answer needs.
+    let needed = Error::count(fill(&mut []))?;
+    let mut bytes = std::vec![0u8; needed];
+    let written = Error::count(fill(&mut bytes))?;
+    if written != needed || needed < SIZE_BYTES {
+        return Err(Error::Unexpected);
+    }
+    let pixels = needed - SIZE_BYTES;
+    let number =
+        |at: usize| u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+    let (width, height) = (number(pixels), number(pixels + 4));
+    // The size is cut off the end: the pixels stay where the game wrote them.
+    bytes.truncate(pixels);
+    let picture = Pixels {
+        width,
+        height,
+        rgba: bytes,
+    };
+    if picture.is_valid() {
+        Ok(picture)
+    } else {
+        Err(Error::Unexpected)
+    }
+}
+
+/// Reads a PNG file of the mod into pixels, for a program that paints on a picture of its own
+/// before it hands it to the game ([`make_picture`]).
+///
+/// `file` is the file's path in the mod and must be a `.png` in the mod's `programs/` folder
+/// (`programs/dial.png`). The game decodes the file, with the checks it makes on every picture
+/// it reads, and gives the pixels as [`Pixels`]: four bytes a pixel, the PNG's own alpha kept.
+///
+/// For a handler of an interface program. The decoding is the game's work and costs the
+/// handler none of its instructions; the pixels are copied into the program's memory (four
+/// bytes a pixel), so read a picture once and keep it, not once a frame.
+///
+/// # Errors
+///
+/// - [`Error::BadPath`]: not a `.png` path of the `programs/` folder.
+/// - [`Error::NotFound`]: no such file in the mod.
+/// - [`Error::TooBig`]: a file of more than
+///   [`MAX_PICTURE_FILE_BYTES`](crate::limits::MAX_PICTURE_FILE_BYTES) bytes, or a picture of
+///   more than [`MAX_PICTURE_SIDE`](crate::limits::MAX_PICTURE_SIDE) pixels a side.
+/// - [`Error::BadArgument`]: a file that is not a PNG the game can decode.
+/// - [`Error::NotAllowed`]: called by a course builder.
+///
+/// The game's log (`rc2k.log`) says in words why a file was refused.
+#[allow(
+    unsafe_code,
+    reason = "a call across the module's boundary, with slices' own ranges"
+)]
+pub fn read_picture(file: &str) -> Result<Pixels, Error> {
+    picture_answer(|room| {
+        // SAFETY: both ranges are of live slices; the game checks them against the memory again.
+        unsafe { raw::picture_read(file.as_ptr(), file.len(), room.as_mut_ptr(), room.len()) }
+    })
+}
+
+/// Draws one line of text in a font file of the mod and gives it as pixels, for a program
+/// that paints words onto a picture of its own.
+///
+/// `font` is the font file's path in the mod: a TrueType or OpenType file (`.ttf`, `.otf`) in
+/// the mod's `programs/` folder. `height` is the height of the line in pixels, from
+/// [`MIN_TEXT_PIXELS_HEIGHT`](crate::limits::MIN_TEXT_PIXELS_HEIGHT) to
+/// [`MAX_TEXT_PIXELS_HEIGHT`](crate::limits::MAX_TEXT_PIXELS_HEIGHT): the answer is that high
+/// and as wide as the words. Its pixels are white, and their alpha is how much of the pixel the
+/// letters cover; [`Pixels::draw`] paints it onto another picture in any colour.
+///
+/// A text that is only drawn, and not painted into a picture, needs none of this: a
+/// [`DrawCmd::Text`](crate::draw::DrawCmd::Text) names the font file itself
+/// ([`Font::File`](crate::draw::Font::File)).
+///
+/// # Errors
+///
+/// - [`Error::BadPath`]: not a `.ttf` or `.otf` path of the `programs/` folder.
+/// - [`Error::NotFound`]: no such file in the mod.
+/// - [`Error::TooBig`]: a font file of more than
+///   [`MAX_FONT_FILE_BYTES`](crate::limits::MAX_FONT_FILE_BYTES) bytes, or words that would
+///   make a picture wider than [`MAX_PICTURE_SIDE`](crate::limits::MAX_PICTURE_SIDE) pixels.
+/// - [`Error::BadArgument`]: a file the game cannot read as a font, a height outside the
+///   limits, a text of more than
+///   [`MAX_DRAW_TEXT_CHARS`](crate::limits::MAX_DRAW_TEXT_CHARS) characters or with a control
+///   character in it.
+/// - [`Error::QuotaUsed`]: the mod already uses
+///   [`MAX_FONT_FILES`](crate::limits::MAX_FONT_FILES) other font files.
+/// - [`Error::NotAllowed`]: called by a course builder.
+#[allow(
+    unsafe_code,
+    reason = "a call across the module's boundary, with slices' own ranges"
+)]
+pub fn text_pixels(font: &str, text: &str, height: u32) -> Result<Pixels, Error> {
+    picture_answer(|room| {
+        // SAFETY: the ranges are of live slices; the game checks them against the memory again.
+        unsafe {
+            raw::text_pixels(
+                font.as_ptr(),
+                font.len(),
+                text.as_ptr(),
+                text.len(),
+                height,
+                room.as_mut_ptr(),
+                room.len(),
+            )
+        }
+    })
+}
+
+/// The number the game takes in place of an id for a picture that is new.
+const NEW_PICTURE: i32 = -1;
+
+/// Hands the game a picture: a new one for `id` [`NEW_PICTURE`], else new pixels for `id`.
+#[allow(
+    unsafe_code,
+    reason = "a call across the module's boundary, with a slice's own range"
+)]
+fn put_picture(id: i32, pixels: &Pixels) -> Result<PictureId, Error> {
+    if !pixels.is_valid() {
+        return Err(Error::BadArgument);
+    }
+    // SAFETY: the range is a live slice's; the game checks it against the memory again.
+    let answer = unsafe {
+        raw::picture_put(
+            id,
+            pixels.width,
+            pixels.height,
+            pixels.rgba.as_ptr(),
+            pixels.rgba.len(),
+        )
+    };
+    let number = Error::count(answer)?;
+    Ok(PictureId::from_number(number as u32))
+}
+
+/// Hands the game a picture the program made, and gives the id to draw it by
+/// ([`PictureRef::Made`](crate::picture::PictureRef::Made)).
+///
+/// The game copies the pixels; the program may change or free its own afterwards. The picture
+/// can be drawn from the next drawing on. It stays until the program drops it
+/// ([`drop_picture`]) or is started anew. For a handler of an interface program, a HUD
+/// piece's too; [`picture`](crate::picture) has an example and the limits.
+///
+/// # Errors
+///
+/// - [`Error::BadArgument`]: a picture that is not valid ([`Pixels::is_valid`]).
+/// - [`Error::QuotaUsed`]: the program already holds
+///   [`MAX_PICTURES_HELD`](crate::limits::MAX_PICTURES_HELD) pictures. Drop one first.
+/// - [`Error::TooBig`]: with this one, the program's pictures would hold more than
+///   [`MAX_PICTURE_BYTES_HELD`](crate::limits::MAX_PICTURE_BYTES_HELD) bytes of pixels.
+/// - [`Error::NotAllowed`]: called by a course builder.
+pub fn make_picture(pixels: &Pixels) -> Result<PictureId, Error> {
+    put_picture(NEW_PICTURE, pixels)
+}
+
+/// Gives a picture the program made new pixels. The id stays, so drawings that name it show
+/// the new picture; the size may change.
+///
+/// The game compares the pixels with those it holds: handing the same again costs only the
+/// copy. New pixels reach the screen in the frame's allowance
+/// ([`MAX_PICTURE_UPLOAD_BYTES_PER_FRAME`](crate::limits::MAX_PICTURE_UPLOAD_BYTES_PER_FRAME));
+/// until they do, the picture shows as it was.
+///
+/// # Errors
+///
+/// As [`make_picture`], and [`Error::NotKept`] for an id the program does not hold.
+pub fn replace_picture(id: PictureId, pixels: &Pixels) -> Result<(), Error> {
+    let number = i32::try_from(id.number()).map_err(|_| Error::NotKept)?;
+    put_picture(number, pixels).map(|_| ())
+}
+
+/// Lets go of a picture the program made. Its room is free at once, and its id means nothing
+/// from now on: a drawing that still names it is refused.
+///
+/// # Errors
+///
+/// [`Error::NotKept`] for an id the program does not hold.
+#[allow(unsafe_code, reason = "a call across the module's boundary")]
+pub fn drop_picture(id: PictureId) -> Result<(), Error> {
+    let number = i32::try_from(id.number()).map_err(|_| Error::NotKept)?;
+    // SAFETY: the function takes a number and no memory.
+    let answer = unsafe { raw::picture_drop(number) };
     Error::count(answer).map(|_| ())
 }
 

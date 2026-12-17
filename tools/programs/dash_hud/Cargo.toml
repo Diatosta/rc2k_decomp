@@ -1,0 +1,18 @@
+[package]
+name = "dash_hud"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rc2k_program = { path = "../../../rc2k_program" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+
+[workspace]

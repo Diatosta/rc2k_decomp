@@ -5,12 +5,13 @@
 //! The snapshot is versioned (`VERSION`) and read-only. The numbers are the ones the game's own
 //! HUD shows: the place (two or more players), the speed digits and the dial's value, the gear, the stage time and the
 //! splits. A part of it is handed to a program only when the program asked for it
-//! (`rc2k_program::hud::INPUT_*`, `CarSnapshot::state`).
+//! (`rc2k_program::hud::HudInput`, `CarSnapshot::state`).
 
-use rc2k_program::hud::{
-    CarState, INPUT_COURSE, INPUT_DAMAGE, INPUT_POSITION, INPUT_SPEED, INPUT_TIMES,
+use rc2k_program::hud::{CarState, Engine, HudInput, HudInputs, Rival};
+use rc2k_program::limits::{
+    DAMAGE_GAUGES, MAX_COURSE_PLACES, MAX_HUD_CARS, MAX_HUD_MESSAGE_CHARS, MAX_PACE_NOTES,
+    MAX_SPLITS, WHEELS,
 };
-use rc2k_program::limits::{DAMAGE_GAUGES, MAX_COURSE_PLACES, MAX_HUD_CARS, MAX_SPLITS, WHEELS};
 use std::fmt;
 
 /// The version of the snapshot's figures.
@@ -208,6 +209,71 @@ pub struct RawCar {
     pub split_times: [u32; BLOCK_SPLITS],
     /// The 51 gauges' bits.
     pub gauges: [u32; DAMAGE_GAUGES],
+    /// The engine as the car's kind has it.
+    pub engine: RawEngine,
+    /// The rival ahead at the last timed place and the gap to it in thousandths of a second, as
+    /// the progress bar's right cap shows them; and the rival behind (the left cap).
+    pub ahead: Option<(u32, i32)>,
+    pub behind: Option<(u32, i32)>,
+    /// The pace notes called for the car, as the panel's marks hold them (each the sign's
+    /// number plus one; 0 is no note).
+    pub marks: [u32; MAX_PACE_NOTES],
+    /// The start lights lit, while the countdown shows them.
+    pub start_lights: Option<u32>,
+    /// The message shown to the car's driver.
+    pub message: Option<String>,
+}
+
+/// The figures of a car's engine, as its block and its kind's record hold them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RawEngine {
+    /// The engine speed the HUD shows (not below idle), in revolutions a minute.
+    pub shown: f32,
+    /// The idle speed.
+    pub idle: f32,
+    /// The top speed, at which the power is cut.
+    pub top: f32,
+    /// The share of the top speed at which the automatic gearbox changes up.
+    pub shift_up_share: f32,
+    /// The count of forward gears, as the kind's record has it.
+    pub gears: u32,
+    /// The car's kind: its number among the cars in force.
+    pub kind: u32,
+}
+
+/// The fewest and the most forward gears a car has.
+const GEARS: std::ops::RangeInclusive<u32> = 3..=7;
+/// The lowest top speed an engine has.
+const LEAST_TOP_RPM: f32 = 1000.0;
+/// The signs a pace note is one of.
+const NOTE_SIGNS: u32 = 16;
+/// The lights the countdown has.
+const MOST_START_LIGHTS: u32 = 5;
+/// The highest number the progress bar's caps label a rival with.
+const MOST_RIVAL_NUMBER: u32 = 22;
+
+impl RawEngine {
+    /// The engine as a program is told of it, in gear `gear`: every figure a finite number, the
+    /// red line between the idle and the top.
+    fn told(&self, gear: i8) -> Engine {
+        let finite = |v: f32, least: f32| if v.is_finite() { v.max(least) } else { least };
+        let max_rpm = finite(self.top, LEAST_TOP_RPM);
+        let idle_rpm = finite(self.idle, 0.0).min(max_rpm);
+        let share = if self.shift_up_share.is_finite() {
+            self.shift_up_share.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        Engine {
+            rpm: finite(self.shown, idle_rpm),
+            gear,
+            idle_rpm,
+            red_line_rpm: (max_rpm * share).clamp(idle_rpm, max_rpm),
+            max_rpm,
+            gears: self.gears.clamp(*GEARS.start(), *GEARS.end()) as u8,
+            car: u8::try_from(self.kind).unwrap_or(u8::MAX),
+        }
+    }
 }
 
 /// Why a block's figures are not a snapshot.
@@ -248,6 +314,14 @@ pub struct CarSnapshot {
     pub splits: Vec<u32>,
     /// The 51 gauges, whole numbers (`GAUGES` names them).
     pub damage: [u32; DAMAGE_GAUGES],
+    pub engine: Engine,
+    /// The rivals at the last timed place, with the gaps in milliseconds.
+    pub ahead: Option<Rival>,
+    pub behind: Option<Rival>,
+    /// The pace notes called, the nearest first: each a sign's number (0 to 15).
+    pub notes: Vec<u8>,
+    pub start_lights: Option<u8>,
+    pub message: Option<String>,
 }
 
 impl CarSnapshot {
@@ -257,7 +331,7 @@ impl CarSnapshot {
         let bad = |what: String| Err(Unreadable(what));
         let passed = raw.splits_passed as usize;
         // A course a program built times more places than a block keeps times for: the car's times
-        // are the first `BLOCK_SPLITS` of them, and the course's own record (`INPUT_COURSE`) has the rest.
+        // are the first `BLOCK_SPLITS` of them, and the course's own record (`HudInput::Course`) has the rest.
         if passed > MAX_COURSE_PLACES {
             return bad(format!(
                 "car {} has passed {passed} splits; a course has at most {MAX_COURSE_PLACES} places",
@@ -291,19 +365,33 @@ impl CarSnapshot {
                 .map(|&t| ms(t))
                 .collect(),
             damage: raw.gauges.map(gauge_value),
+            engine: raw.engine.told(gear),
+            ahead: raw.ahead.map(rival),
+            behind: raw.behind.map(rival),
+            notes: raw
+                .marks
+                .iter()
+                .take_while(|&&mark| mark != 0)
+                .map(|&mark| ((mark - 1) % NOTE_SIGNS) as u8)
+                .collect(),
+            start_lights: raw.start_lights.map(|lit| lit.min(MOST_START_LIGHTS) as u8),
+            message: raw
+                .message
+                .as_ref()
+                .map(|text| text.chars().take(MAX_HUD_MESSAGE_CHARS).collect()),
         })
     }
 
-    /// What a program that asked for `inputs` (`rc2k_program::hud::INPUT_*`) is told of the car.
-    pub fn state(&self, inputs: u32) -> CarState {
-        let speed = inputs & INPUT_SPEED != 0;
-        let times = inputs & INPUT_TIMES != 0;
-        let position = inputs & INPUT_POSITION != 0;
+    /// What a program that asked for `inputs` is told of the car.
+    pub fn state(&self, inputs: HudInputs) -> CarState {
+        let speed = inputs.has(HudInput::Speed);
+        let times = inputs.has(HudInput::Times);
+        let position = inputs.has(HudInput::Position);
         CarState {
             slot: self.slot,
             position: if position { self.position } else { 0 },
             lap: if position { self.lap } else { 0 },
-            checkpoint: if position || inputs & INPUT_COURSE != 0 {
+            checkpoint: if position || inputs.has(HudInput::Course) {
                 self.checkpoint
             } else {
                 0
@@ -321,10 +409,28 @@ impl CarSnapshot {
             } else {
                 Vec::new()
             },
-            damage: if inputs & INPUT_DAMAGE != 0 {
+            ahead: if times { self.ahead } else { None },
+            behind: if times { self.behind } else { None },
+            damage: if inputs.has(HudInput::Damage) {
                 self.damage.to_vec()
             } else {
                 Vec::new()
+            },
+            engine: inputs.has(HudInput::Engine).then_some(self.engine),
+            notes: if inputs.has(HudInput::PaceNotes) {
+                self.notes.clone()
+            } else {
+                Vec::new()
+            },
+            start_lights: if inputs.has(HudInput::StartLights) {
+                self.start_lights
+            } else {
+                None
+            },
+            message: if inputs.has(HudInput::Messages) {
+                self.message.clone()
+            } else {
+                None
             },
         }
     }
@@ -332,6 +438,14 @@ impl CarSnapshot {
     /// The wear of the four tyres, 0 to 100.
     pub fn tyre_wear(&self) -> [u8; WHEELS] {
         std::array::from_fn(|k| self.damage[TYRE_GAUGES.start + k].min(100) as u8)
+    }
+}
+
+/// A rival as a program is told of it: the cap's label number and the gap in milliseconds.
+fn rival((number, gap_ms): (u32, i32)) -> Rival {
+    Rival {
+        number: number.min(MOST_RIVAL_NUMBER) as u8,
+        gap_ms,
     }
 }
 
@@ -344,6 +458,8 @@ pub struct ViewSnapshot {
     pub car: u8,
     pub camera: u8,
     pub weather: Weather,
+    /// Whether the viewed car's speed figures are kilometres an hour (else miles).
+    pub metric: bool,
 }
 
 /// A race as one player's view has it: the view and each car there is, the viewed car among them.
@@ -387,7 +503,7 @@ impl RaceSnapshot {
     }
 
     /// The cars a program that asked for `inputs` is told of.
-    pub fn states(&self, inputs: u32) -> Vec<CarState> {
+    pub fn states(&self, inputs: HudInputs) -> Vec<CarState> {
         self.cars.iter().map(|c| c.state(inputs)).collect()
     }
 }
@@ -395,7 +511,6 @@ impl RaceSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rc2k_program::hud::INPUT_ALL;
 
     fn raw() -> RawCar {
         RawCar {
@@ -412,6 +527,19 @@ mod tests {
             splits_passed: 2,
             split_times: std::array::from_fn(|k| 1000 * (k as u32 + 1)),
             gauges: std::array::from_fn(|k| (k as f32 * 2.0 + 0.4).to_bits()),
+            engine: RawEngine {
+                shown: 6100.0,
+                idle: 900.0,
+                top: 8500.0,
+                shift_up_share: 0.9,
+                gears: 6,
+                kind: 4,
+            },
+            ahead: Some((3, -1250)),
+            behind: None,
+            marks: [4, 13, 0, 0],
+            start_lights: Some(2),
+            message: Some("GO!".to_owned()),
         }
     }
 
@@ -485,6 +613,49 @@ mod tests {
     }
 
     #[test]
+    fn an_engine_is_told_in_figures_that_make_a_dial() {
+        let car = CarSnapshot::from_raw(&raw()).unwrap();
+        let e = car.engine;
+        assert_eq!((e.rpm, e.gear, e.gears, e.car), (6100.0, 4, 6, 4));
+        assert_eq!((e.idle_rpm, e.max_rpm), (900.0, 8500.0));
+        assert!((e.red_line_rpm - 7650.0).abs() < 0.01);
+        // Figures a record never holds still make a dial: a top, a red line under it, gears.
+        let odd = RawEngine {
+            shown: f32::NAN,
+            idle: -5.0,
+            top: 0.0,
+            shift_up_share: f32::INFINITY,
+            gears: 99,
+            kind: 300,
+        }
+        .told(0);
+        assert_eq!((odd.max_rpm, odd.idle_rpm, odd.rpm), (1000.0, 0.0, 0.0));
+        assert_eq!((odd.red_line_rpm, odd.gears, odd.car), (1000.0, 7, 255));
+        let low = RawEngine {
+            shift_up_share: 0.01,
+            ..raw().engine
+        }
+        .told(1);
+        assert_eq!(low.red_line_rpm, low.idle_rpm);
+    }
+
+    #[test]
+    fn notes_lights_and_messages_are_held_to_what_a_program_reads() {
+        let car = CarSnapshot::from_raw(&RawCar {
+            marks: [16, 17, 1, 9],
+            start_lights: Some(40),
+            message: Some("x".repeat(500)),
+            ahead: Some((900, 5)),
+            ..raw()
+        })
+        .unwrap();
+        assert_eq!(car.notes, [15, 0, 0, 8]);
+        assert_eq!(car.start_lights, Some(5));
+        assert_eq!(car.message.unwrap().chars().count(), MAX_HUD_MESSAGE_CHARS);
+        assert_eq!(car.ahead.unwrap().number, 22);
+    }
+
+    #[test]
     fn a_gauge_is_a_whole_non_negative_number() {
         for (value, whole) in [
             (0.4f32, 0),
@@ -532,22 +703,34 @@ mod tests {
     #[test]
     fn a_program_is_told_only_what_it_asked_for() {
         let car = CarSnapshot::from_raw(&raw()).unwrap();
-        let all = car.state(INPUT_ALL);
+        let all = car.state(HudInputs::ALL);
+        assert_eq!(all.engine, Some(car.engine));
+        assert_eq!(all.notes, [3, 12]);
+        assert_eq!(
+            (all.start_lights, all.message.as_deref()),
+            (Some(2), Some("GO!"))
+        );
+        assert_eq!(all.ahead.map(|r| (r.number, r.gap_ms)), Some((3, -1250)));
         assert_eq!(all.damage.len(), 51);
         assert_eq!(all.splits, car.splits);
         assert_eq!((all.speed, all.rpm, all.gear), (98.0, 6100.0, 4));
         assert_eq!((all.position, all.checkpoint), (3, 40));
-        let none = car.state(0);
+        let none = car.state(HudInputs::NONE);
+        assert_eq!(none, CarState::new(2));
         assert_eq!(none.slot, 2);
         assert!(none.damage.is_empty() && none.splits.is_empty());
         assert_eq!(
             (none.speed, none.gear, none.position, none.stage_ms),
             (0.0, 0, 0, 0)
         );
-        let damage = car.state(INPUT_DAMAGE);
+        let damage = car.state(HudInputs::of(&[HudInput::Damage]));
         assert_eq!(damage.damage.len(), 51);
         assert_eq!(damage.speed, 0.0);
-        let times = car.state(INPUT_TIMES);
+        let times = car.state(HudInputs::of(&[HudInput::Times]));
+        assert!(times.ahead.is_some() && times.engine.is_none());
+        let engine = car.state(HudInputs::of(&[HudInput::Engine]));
+        assert_eq!(engine.engine.map(|e| e.max_rpm), Some(8500.0));
+        assert_eq!((engine.rpm, engine.gear), (0.0, 0));
         assert_eq!((times.stage_ms, times.splits.len()), (61_500, 2));
     }
 
@@ -558,6 +741,7 @@ mod tests {
             car: 2,
             camera: 1,
             weather: Weather::of_effects(0, 12),
+            metric: false,
         };
         assert_eq!(view.weather, Weather::Snow);
         assert_eq!(Weather::of_effects(5, 12), Weather::Rain);
@@ -565,7 +749,7 @@ mod tests {
         let car = CarSnapshot::from_raw(&raw()).unwrap();
         let race = RaceSnapshot::new(view, vec![car.clone()]).unwrap();
         assert_eq!(race.viewed(), &car);
-        assert_eq!(race.states(0).len(), 1);
+        assert_eq!(race.states(HudInputs::NONE).len(), 1);
         assert!(RaceSnapshot::new(ViewSnapshot { car: 5, ..view }, vec![car.clone()]).is_err());
         assert!(RaceSnapshot::new(view, vec![car; 9]).is_err());
     }

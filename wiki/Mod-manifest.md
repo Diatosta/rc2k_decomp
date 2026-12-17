@@ -66,7 +66,6 @@ kind = "course_builder"
 file = "programs/night_hud.wasm"
 api = 1
 kind = "interface"
-hud_inputs = ["speed", "times"]
 
 [[hud_pieces]]                      # a piece of HUD the interface program draws
 id = "clock"
@@ -79,6 +78,7 @@ options = ["players", "scale", "x", "y"]
 id = "bar"
 name = "Night progress bar"
 replaces = "progress_bar"
+races = "own"                       # only in races on a course this mod's builder made
 ```
 
 ## The keys of the mod itself
@@ -110,8 +110,9 @@ game says so with `game`, so that an older game names the version instead of the
   off`), and comes back by itself when the need is met.
 - Mods that need each other in a ring are all left out, with the ring named (`a -> b -> a`).
 - A mod cannot need itself: `mod.toml: depends: a mod cannot depend on itself`.
-- A mod whose HUD piece replaces one of the game's, and its section of the debug window, reach the courses
-  of the mods that need it ([Interface programs](Program-interface)).
+- A mod's section of the debug window reaches the courses of the mods that need it. So does a HUD piece that replaces
+  one of the game's and has `races = "own"`: it is drawn in races on a course the mod's own program built, or a
+  program of a mod that needs it ([Interface programs](Program-interface)).
 
 The manifest is not part of a mod's fingerprint: `game` and `depends` decide whether a mod is in force,
 and what it holds decides how it plays.
@@ -130,10 +131,12 @@ A table for each WebAssembly module of the mod ([Mod programs](Mod-programs)).
 | `file` | yes | The module's path in the mod. It ends with `.wasm` and must be a file of the mod, at most 64 MB. |
 | `api` | yes | The version of the API the module was built for: 1. It must be what the module's own `rc2k_api` answers. |
 | `kind` | no | `"course_builder"` (when left out) or `"interface"`. |
-| `hud_inputs` | no | Only for an interface program: the parts of the race its HUD pieces are told of, from `"damage"`, `"speed"`, `"times"`, `"position"`, `"course"`. A part not asked for is empty. |
 
 - A mod has at most **one** interface program, and any number of course builders.
 - One file may be listed once for each kind, so one module can be both.
+- What a HUD piece is told of the race is not in the manifest: the program says it where it gives the piece's function
+  ([Interface programs](Program-interface#what-a-frame-is-told)). A `hud_inputs` key is an unknown key, and the mod is
+  refused.
 
 ## `[[hud_pieces]]`
 
@@ -146,10 +149,40 @@ A mod that lists pieces must have an interface program, and the program must hav
 | `name` | yes | What the HUD page calls it: 1 to 200 characters. |
 | `per_player` | no | `true`: drawn once for each player's view. `false` (when left out): once, over the whole screen. |
 | `default_on` | no | Whether it is shown before the player chooses. `true` when left out. |
-| `replaces` | no | The piece of the game's HUD it is drawn instead of. The one id there is: `"progress_bar"`. Two pieces of a mod cannot replace the same one. |
+| `replaces` | no | The piece of the game's HUD it is drawn instead of: one of the ids below. Two pieces of a mod cannot replace the same one. |
+| `races` | no | The races the piece is drawn in: `"all"` (when left out), every race and replay, or `"own"`, only races on a course the mod's own builder made, or a builder of a mod that needs this one. |
 | `options` | no | The rows the piece has on the HUD page, from `"players"`, `"scale"`, `"x"`, `"y"`. Left out: all four, or `"players"` alone for a piece that `replaces` one, which sits where that one sits. An empty list is refused. |
 
 A mod has at most 3 pieces, and their rows together at most 12.
+
+### The game's pieces a piece may replace
+
+`replaces` takes one of eleven ids. Where each piece sits, how large it is and which input carries what it shows are in [Interface programs](Program-interface#replacing-a-piece-of-the-games-hud).
+
+| `replaces` | The game's piece |
+| --- | --- |
+| `progress_bar` | The bar along the top: the stage in parts, with a marker for each car. |
+| `rev_counter` | The rev counter: the dial's face and its needle. |
+| `gear` | The gear: its frame and the digit or letter in it. |
+| `speed` | The speed in figures, under the rev counter. |
+| `stage_clock` | The stopwatch and the stage time. |
+| `splits` | The two clocks on the progress bar's end caps: the rival behind and the rival ahead, with the time between each and the car. |
+| `minimap` | The round map at the bottom right, its frame and the markers of the other cars. |
+| `driver_panel` | The car's picture and the car's place in the race. |
+| `messages` | The message the game shows the driver: the countdown's words, a split time, a warning of damage, the question to retire. |
+| `pace_notes` | The signs of the co-driver's pace notes. |
+| `start_lights` | The start lights of the countdown. |
+
+**The player's own switch.** A piece that replaces one of the game's is drawn only where the player has the game's own
+piece switched on, in the game's HUD options. A piece switched off there is not drawn by the game, and neither is the
+piece that stands in for it. The start lights have no switch of their own, so a piece that replaces them is drawn
+whenever the player has the mod's piece on.
+
+**Two mods and one piece.** Only one mod can replace a piece of the game's HUD in every race. When two mods in force
+have a piece with `replaces` of the same id and `races = "all"`, the mod later in the order is refused on the Mods page
+(the words are on [Why a mod is refused](Mod-refusals)). Switch one of the two off. A piece with `races = "own"` is not part of this: on a
+course of its own mod it is drawn in place of another mod's piece that replaces the same one, and on every other course
+the other mod's piece is drawn.
 
 ## What the game says
 
@@ -167,6 +200,7 @@ most:
 | `mod.toml: programs: ...: api 2 is newer than this game runs (it runs 1): the mod needs a newer game` | The module is for a later game. |
 | `mod.toml: programs: a mod has one interface program` | Two `kind = "interface"` tables. |
 | `mod.toml: hud_pieces: the pieces are drawn by an interface program, which the mod has none of` | Pieces without the program. |
+| `` mod.toml: hud_pieces: `<id>`: `races` is `<text>`, which is neither all nor own `` | `races` is written some other way. |
 
 The whole list, with the cure for each, is on [Why a mod is refused](Mod-refusals).
 

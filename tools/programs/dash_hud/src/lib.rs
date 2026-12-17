@@ -1,0 +1,51 @@
+//! The program of the sample mod "Dash HUD". It replaces three pieces of the game's own HUD
+//! with its own:
+//!
+//! - the **rev counter** ([`rev_counter`]): a dial whose scale is painted for the car in use,
+//!   and a needle picture turned by the engine's revs;
+//! - the **gear** ([`gear`]): the game's own gear frame with the gear written in the mod's font;
+//! - the **map** ([`minimap`]): the route round the car drawn as lines, inside the game's own
+//!   map ring.
+//!
+//! How the game and this program work together:
+//!
+//! 1. `mod.toml`, in the mod's folder, lists this program and three pieces of HUD. Each piece
+//!    says `replaces = ...`: while it is switched on, the game leaves its own piece out.
+//! 2. When the game first needs the program it calls [`init`] once. `init` answers with the
+//!    program's handlers: which function draws which piece, and what each is told of the race.
+//! 3. From then on, each time the game draws the race it calls the three functions, and draws
+//!    the lists of commands they return.
+//!
+//! The mod's folder also holds the files the drawings use: `programs/dial.png`,
+//! `programs/needle.png` and `programs/digits.ttf`. The README of the mod walks through all of
+//! it.
+#![deny(unsafe_code)]
+
+mod dial;
+mod gear;
+mod minimap;
+mod rev_counter;
+
+use rc2k_program::guest::Failure;
+use rc2k_program::handlers::Handlers;
+use rc2k_program::hud::HudInput;
+use rc2k_program::registration::InitIn;
+
+/// The mod's font file, by its path in the mod. A drawing names it to write in it
+/// (`Font::File`), and the dial's numbers are painted with it.
+pub const FONT_FILE: &str = "programs/digits.ttf";
+
+/// Called once by the game when it starts the program. The answer is the list of what the
+/// program handles.
+fn init(_game: InitIn) -> Result<Handlers, Failure> {
+    let mut handlers = Handlers::new();
+    // Each line says: "to draw the piece with this id (as `mod.toml` lists it), call this
+    // function, and tell it these parts of the race". A piece is told nothing it does not list.
+    handlers.hud_frame("rev_counter", &[HudInput::Engine], rev_counter::draw);
+    handlers.hud_frame("gear", &[HudInput::Engine], gear::draw);
+    handlers.hud_frame("minimap", &[HudInput::Map], minimap::draw);
+    Ok(handlers)
+}
+
+// Connects `init` to the game.
+rc2k_program::interface_program!(init);

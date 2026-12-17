@@ -10,7 +10,6 @@ game = ">= 0.1"
 file = "programs/damage_hud.wasm"
 api = 1
 kind = "interface"
-hud_inputs = ["damage"]
 
 [[hud_pieces]]
 id = "damage"

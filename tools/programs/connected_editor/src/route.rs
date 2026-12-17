@@ -21,7 +21,7 @@ use rc2k_program::draw::{
     Anchor, DrawCmd, HAnchor, Point, RectF, Rgba, VAnchor, Valid, write_draw_list,
 };
 use rc2k_program::guest::Failure;
-use rc2k_program::hud::{HudFrameIn, INPUT_COURSE};
+use rc2k_program::hud::{HudFrameIn, HudInput, HudInputs};
 
 /// Where the bar's parts lie across the strip: its left edge in units from the view's centre (the
 /// anchor) and its width.
@@ -391,7 +391,7 @@ pub fn hud_piece(input: &[u8]) -> Result<Vec<u8>, Failure> {
     let input = HudFrameIn::parse(input)
         .ok_or_else(|| Failure("the frame's input does not read".into()))?;
     let mut commands = vec![DrawCmd::Meta {
-        valid: Valid::UntilChange(INPUT_COURSE),
+        valid: Valid::UntilChange(HudInputs::of(&[HudInput::Course])),
         rate_divisor: 1,
     }];
     // A course with no places, or places that are not in order: nothing to draw.

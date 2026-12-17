@@ -62,6 +62,30 @@ pub(crate) fn call(
     })
 }
 
+/// What the mod's HUD piece `piece` asked to be told of (`InterfaceHost::piece_inputs`), the
+/// program made first if it was waiting.
+pub(crate) fn piece_inputs(
+    o: crate::owners::Owners<'static>,
+    mod_id: &str,
+    piece: &str,
+) -> Option<rc2k_program::hud::HudInputs> {
+    with(|host| {
+        host.piece_inputs(mod_id, piece, &mut |id| {
+            crate::programs::answers::take(o, id)
+        })
+    })
+}
+
+/// The pictures the mod's running program made; none when it is not running.
+pub(crate) fn pictures(mod_id: &str) -> Option<rc2k_core::programs::pictures::SharedPictures> {
+    host().as_ref().and_then(|h| h.pictures(mod_id))
+}
+
+/// Whether the mod's program's last HUD call ran on its reserve of instructions.
+pub(crate) fn hud_call_was_long(mod_id: &str) -> bool {
+    host().as_ref().is_some_and(|h| h.hud_call_was_long(mod_id))
+}
+
 /// Starts the mod's interface program now, as its first call would (a check of the mod): how it
 /// stands after, or none for a mod with no interface program in force.
 pub(crate) fn start_now(o: crate::owners::Owners<'static>, mod_id: &str) -> Option<Status> {

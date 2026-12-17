@@ -525,14 +525,13 @@ impl Queries for QueryService {
             && let Some(texts) = &mut self.words
         {
             for text in &mut query.args.ids {
-                let words =
-                    texts
-                        .kept
-                        .words(text, &*texts.resolve)
-                        .map_err(|why| QueryFailure {
-                            error: HostError::BadArgument,
-                            why: format!("a query that {why}"),
-                        })?;
+                let words = texts
+                    .kept
+                    .words(text, true, &*texts.resolve)
+                    .map_err(|why| QueryFailure {
+                        error: HostError::BadArgument,
+                        why: format!("a query that {why}"),
+                    })?;
                 if let Some(words) = words {
                     *text = words.to_owned();
                 }

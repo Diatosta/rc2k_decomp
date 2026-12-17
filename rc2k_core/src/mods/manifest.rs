@@ -14,18 +14,18 @@
 //! The options a mod offers and the files that depend on them are `[[settings]]` and `[[files_if]]`
 //! (`setting_def`). A mod's programs (WebAssembly modules the game runs in a sandbox) are
 //! `[[programs]]`: `file` (the module's place in the mod), `api` (the version of the program API it
-//! was built for), `kind` (`course_builder`, the default, or `interface`) and, for an
-//! interface program, `hud_inputs` (which parts of the race its HUD pieces are told of: `damage`,
-//! `speed`, `times`, `position`, `course`). Its HUD pieces are `[[hud_pieces]]`: `id`, `name`, `per_player` (drawn
-//! once for each player's view), `default_on` and `replaces` (the game's own piece of HUD it is drawn
-//! instead of, `programs::hud::replace`). A field this program does not know is refused, so a
+//! was built for), `kind` (`course_builder`, the default, or `interface`). An interface program's HUD pieces are
+//! `[[hud_pieces]]`: `id`, `name`, `per_player` (drawn once for each player's view), `default_on`,
+//! `replaces` (the game's own piece of HUD it is drawn instead of, `programs::hud::replace`) and
+//! `races` (`all`, the default, or `own`: only in races on a course the mod's own builder made). What
+//! a piece is told of the race is the program's to say, where it registers the piece's handler. A field this program does not know is refused, so a
 //! manifest written for a later program is not half understood.
 
 use super::id::ModId;
 use super::overlay::checked_key;
 use super::setting_def::{self, Def, RawSetting, RawVariant, Variant};
 use crate::programs::hud::options::Row as HudRow;
-use crate::programs::hud::replace::Replaceable;
+use crate::programs::hud::replace::{self, Replaceable};
 use rc2k_program::api::API_VERSION;
 use rc2k_program::kind::Kind;
 use serde::Deserialize;
@@ -120,8 +120,6 @@ struct RawProgram {
     file: String,
     api: u32,
     kind: Option<String>,
-    #[serde(default)]
-    hud_inputs: Vec<String>,
 }
 
 /// A program of a mod: a WebAssembly module in the mod and the version of the API it was built for.
@@ -132,18 +130,7 @@ pub struct ProgramDef {
     pub api: u32,
     /// What the module is started for.
     pub kind: Kind,
-    /// The parts of the race its HUD pieces are told of (`rc2k_program::hud::INPUT_*`).
-    pub hud_inputs: u32,
 }
-
-/// The names `hud_inputs` takes and the part of the race each is.
-const HUD_INPUTS: [(&str, u32); 5] = [
-    ("damage", rc2k_program::hud::INPUT_DAMAGE),
-    ("speed", rc2k_program::hud::INPUT_SPEED),
-    ("times", rc2k_program::hud::INPUT_TIMES),
-    ("position", rc2k_program::hud::INPUT_POSITION),
-    ("course", rc2k_program::hud::INPUT_COURSE),
-];
 
 /// A `[[hud_pieces]]` entry as the file has it.
 #[derive(Deserialize)]
@@ -157,6 +144,8 @@ struct RawHudPiece {
     default_on: bool,
     /// The piece of the game's HUD this one replaces (`programs::hud::replace`).
     replaces: Option<String>,
+    /// The races the piece is drawn in: `all` (the default) or `own`.
+    races: Option<String>,
     /// The rows the piece has on the HUD page (`players`, `scale`, `x`, `y`); none listed: all four,
     /// or the players' alone for a piece that replaces one of the game's.
     options: Option<Vec<String>>,
@@ -177,8 +166,50 @@ pub struct HudPieceDef {
     pub default_on: bool,
     /// The piece of the game's own HUD this one is drawn instead of, while it is on.
     pub replaces: Option<Replaceable>,
+    /// The races the piece is drawn in.
+    pub races: PieceRaces,
     /// The rows the piece has on the HUD page, in the page's order.
     pub options: Vec<HudRow>,
+}
+
+/// The races a HUD piece is drawn in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PieceRaces {
+    /// Every race and replay.
+    All,
+    /// Only a race on a course a program of the piece's own mod built, or of a mod that needs
+    /// that mod: never on the game's own stages.
+    Own,
+}
+
+/// The first mod, in the order the mods are in force, whose HUD piece replaces a piece of the
+/// game's that an earlier mod's piece replaces already, both in every race: its place among
+/// `mods` (each a mod's id and its pieces) and the reason. Two pieces cannot stand in the same
+/// place, so the later mod is not taken. A piece for the mod's own races alone (`PieceRaces::Own`)
+/// clashes with none: on its own courses it is the one drawn.
+pub fn hud_clash(mods: &[(&str, &[HudPieceDef])]) -> Option<(usize, String)> {
+    /// The game's pieces `pieces` replace in every race, each with the id of the piece that does.
+    fn everywhere(pieces: &[HudPieceDef]) -> Vec<(Replaceable, &str)> {
+        pieces
+            .iter()
+            .filter(|p| p.races == PieceRaces::All)
+            .filter_map(|p| Some((p.replaces?, p.id.as_str())))
+            .collect()
+    }
+    mods.iter().enumerate().find_map(|(place, (_, pieces))| {
+        everywhere(pieces).into_iter().find_map(|(replaced, piece)| {
+            let (earlier, _) = mods[..place]
+                .iter()
+                .find(|(_, before)| everywhere(before).iter().any(|(r, _)| *r == replaced))?;
+            Some((
+                place,
+                format!(
+                    "its HUD piece `{piece}` replaces the game's `{}`, which the mod {earlier} replaces already: only one mod can replace a piece of the game's HUD, so the later mod is refused (switch one of the two off)",
+                    replaced.id()
+                ),
+            ))
+        })
+    })
 }
 
 /// The longest piece id.
@@ -197,8 +228,17 @@ impl RawHudPiece {
             .map_err(|e| bad(&e.to_string()))?;
         plain(&self.name, "hud_pieces name")?;
         let replaces = match &self.replaces {
-            Some(id) => Some(Replaceable::from_id(id).map_err(|why| bad(&why))?),
+            Some(id) => Some(replace::from_id(id).map_err(|why| bad(&why))?),
             None => None,
+        };
+        let races = match self.races.as_deref() {
+            None | Some("all") => PieceRaces::All,
+            Some("own") => PieceRaces::Own,
+            Some(other) => {
+                return Err(bad(&format!(
+                    "`races` is `{other}`, which is neither all nor own"
+                )));
+            }
         };
         let options = match &self.options {
             None if replaces.is_some() => vec![HudRow::Players],
@@ -232,6 +272,7 @@ impl RawHudPiece {
             per_player: self.per_player,
             default_on: self.default_on,
             replaces,
+            races,
             options,
         })
     }
@@ -264,26 +305,10 @@ impl RawProgram {
                 ))
             })?,
         };
-        let mut hud_inputs = 0;
-        for name in &self.hud_inputs {
-            let (_, bit) = HUD_INPUTS
-                .iter()
-                .find(|(known, _)| known == name)
-                .ok_or_else(|| {
-                    bad(&format!(
-                        "`hud_inputs` has `{name}`, which is none of damage, speed, times, position or course"
-                    ))
-                })?;
-            hud_inputs |= bit;
-        }
-        if hud_inputs != 0 && kind != Kind::Interface {
-            return Err(bad("only an interface program has `hud_inputs`"));
-        }
         Ok(ProgramDef {
             file,
             api: self.api,
             kind,
-            hud_inputs,
         })
     }
 }
@@ -731,18 +756,13 @@ mod tests {
     const UI: &str = "[[programs]]\nfile = \"ui.wasm\"\napi = 1\nkind = \"interface\"\n";
 
     #[test]
-    fn hud_pieces_and_inputs_are_read_and_checked() {
+    fn hud_pieces_are_read_and_checked() {
         let m = Manifest::parse(&format!(
             "{GOOD}[[programs]]\nfile = \"ui.wasm\"\napi = 1\nkind = \"interface\"\n\
-             hud_inputs = [\"damage\", \"speed\"]\n\
              [[hud_pieces]]\nid = \"damage\"\nname = \"Damage\"\nper_player = true\n\
              [[hud_pieces]]\nid = \"clock\"\nname = \"Clock\"\ndefault_on = false\n"
         ))
         .unwrap();
-        assert_eq!(
-            m.programs[0].hud_inputs,
-            rc2k_program::hud::INPUT_DAMAGE | rc2k_program::hud::INPUT_SPEED
-        );
         let pieces: Vec<_> = m
             .hud_pieces
             .iter()
@@ -759,6 +779,16 @@ mod tests {
         };
         let m = Manifest::parse(&format!("{GOOD}{UI}{}", piece("bar", "progress_bar"))).unwrap();
         assert_eq!(m.hud_pieces[0].replaces, Some(Replaceable::ProgressBar));
+        assert_eq!(m.hud_pieces[0].races, PieceRaces::All);
+        for piece_id in Replaceable::ALL {
+            let m = Manifest::parse(&format!(
+                "{GOOD}{UI}{}races = \"own\"\n",
+                piece("bar", piece_id.id())
+            ))
+            .unwrap();
+            assert_eq!(m.hud_pieces[0].replaces, Some(piece_id));
+            assert_eq!(m.hud_pieces[0].races, PieceRaces::Own);
+        }
         assert_eq!(
             Manifest::parse(&format!(
                 "{GOOD}{UI}[[hud_pieces]]\nid = \"a\"\nname = \"N\"\n"
@@ -781,6 +811,36 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+
+    #[test]
+    fn two_mods_that_replace_the_same_piece_everywhere_clash_and_the_later_is_named() {
+        let pieces = |text: &str| {
+            Manifest::parse(&format!("{GOOD}{UI}{text}"))
+                .unwrap()
+                .hud_pieces
+        };
+        let piece = |id: &str, replaces: &str, races: &str| {
+            format!(
+                "[[hud_pieces]]\nid = \"{id}\"\nname = \"N\"\nreplaces = \"{replaces}\"\nraces = \"{races}\"\n"
+            )
+        };
+        let dial = pieces(&piece("dial", "rev_counter", "all"));
+        let other_dial = pieces(&piece("tacho", "rev_counter", "all"));
+        let own_dial = pieces(&piece("mine", "rev_counter", "own"));
+        let map = pieces(&piece("map", "minimap", "all"));
+        let plain = pieces("[[hud_pieces]]\nid = \"a\"\nname = \"N\"\n");
+        assert_eq!(
+            hud_clash(&[("a", &dial), ("b", &map), ("c", &plain), ("d", &own_dial)]),
+            None
+        );
+        let (place, why) = hud_clash(&[("a", &dial), ("b", &map), ("c", &other_dial)]).unwrap();
+        assert_eq!(place, 2);
+        assert!(
+            why.contains("`tacho`") && why.contains("`rev_counter`") && why.contains("mod a"),
+            "{why}"
+        );
+        assert_eq!(hud_clash(&[]), None);
     }
 
     #[test]
@@ -819,11 +879,11 @@ mod tests {
             format!("{UI}{}{}", piece("a"), piece("a")),
             // An id the game does not take.
             format!("{UI}{}", piece("A b")),
-            // An input that is none.
-            "[[programs]]\nfile = \"ui.wasm\"\napi = 1\nkind = \"interface\"\nhud_inputs = [\"fuel\"]\n"
+            // The inputs are the program's to say, not the manifest's.
+            "[[programs]]\nfile = \"ui.wasm\"\napi = 1\nkind = \"interface\"\nhud_inputs = [\"speed\"]\n"
                 .to_owned(),
-            // Inputs of a course builder.
-            "[[programs]]\nfile = \"b.wasm\"\napi = 1\nhud_inputs = [\"damage\"]\n".to_owned(),
+            // Races that are neither.
+            format!("{UI}{}races = \"some\"\n", piece("a")),
             // Four pieces of four rows do not fit the HUD page's twelve rows.
             format!(
                 "{UI}{}{}{}{}",

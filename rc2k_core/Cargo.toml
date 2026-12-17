@@ -20,6 +20,10 @@ serde = { version = "1", features = ["derive"] }
 toml = { version = "1.1", features = ["preserve_order"] }
 # The save code (`saves::code`): the QR code that carries a player's state, encoded and read back
 # (both pure Rust, MIT / Apache-2.0).
+# A mod's font file (`gfx::mod_font`): the parser reads the file's tables through checked ranges (no unsafe, made
+# for untrusted fonts; MIT / Apache-2.0), and the rasteriser turns a glyph's outline into cover (Apache-2.0).
+ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
+ab_glyph_rasterizer = "0.1"
 qrcode = { version = "0.14", default-features = false }
 rqrr = { version = "0.11", default-features = false }
 

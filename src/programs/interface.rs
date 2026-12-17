@@ -23,6 +23,7 @@ use rc2k_core::programs::editor::overlay3::{Overlay3, decode_overlay};
 use rc2k_core::programs::editor::queries::{EditorQueries, EditorQueryHandle, EditorSnapshot};
 use rc2k_core::programs::editor::registration::decode_modes;
 use rc2k_core::programs::host::{Files, Host, LogLine};
+use rc2k_core::programs::hud::timing::FuelReserve;
 use rc2k_core::programs::interface::calls::{
     Health, INIT_LIMITS, MEMORY_BYTES, Outcome, Verdict, limits_of,
 };
@@ -33,6 +34,7 @@ use rc2k_core::programs::interface::registration::{
 use rc2k_core::programs::interface::reply::{Decoded, ReplyContext, decode_reply, resolve_texts};
 use rc2k_core::programs::key::{Digest, ModuleHash};
 use rc2k_core::programs::limits::{MAX_LOG_LINE_BYTES, MAX_LOG_LINES};
+use rc2k_core::programs::pictures::SharedPictures;
 use rc2k_core::programs::save_pace::SavePace;
 use rc2k_core::programs::store::{Claim, SharedStore};
 use rc2k_program::api::{API_VERSION, log_level};
@@ -41,7 +43,9 @@ use rc2k_program::editor::event::EditorEvent;
 use rc2k_program::editor::mode::ModeSpec;
 use rc2k_program::editor::overlay3::OverlayIn;
 use rc2k_program::event::{Class, Event};
+use rc2k_program::hud::HudInputs;
 use rc2k_program::kind::Kind;
+use rc2k_program::limits::HUD_FUEL_PER_CALL;
 use rc2k_program::query::MenuState;
 use rc2k_program::registration::{InitIn, Param};
 use rc2k_program::wire::Out;
@@ -50,6 +54,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
+/// The long HUD calls of one run of a program the log is told of (a program whose every call is
+/// long would fill it).
+const MOST_LONG_CALLS_SAID: u8 = 8;
 /// How often the watched files are looked at.
 const WATCH_EVERY: Duration = Duration::from_secs(1);
 /// The most notices waiting to be shown; older ones are dropped (they are in the log).
@@ -139,6 +146,15 @@ struct Live {
     calls: u64,
     /// The words of the keys a HUD draw list has named, kept.
     words: HudWords,
+    /// The pictures the program made (`picture_put`), shared with its host and with the drawing.
+    pictures: SharedPictures,
+    /// What is left of the program's reserve of instructions for its HUD calls.
+    hud_fuel: FuelReserve,
+    /// Whether the program's last HUD call ran on into the reserve: a larger job done once in a
+    /// while, which the average of the mod's HUD time does not count.
+    hud_call_was_long: bool,
+    /// How many of the program's long HUD calls the log has been told of.
+    long_calls_said: u8,
     /// The instructions the last editor call that finished ran (for the tests that bound them).
     #[cfg(test)]
     last_editor_fuel: u64,
@@ -175,6 +191,8 @@ struct Program {
 /// The bookkeeping that outlives an instance thrown away after an abandoned call.
 struct Carry {
     health: Health,
+    /// What the thrown-away instance left of its reserve of HUD instructions.
+    hud_fuel: FuelReserve,
     editor_health: Vec<(u32, FailureWindow)>,
     editor_off: Vec<u32>,
     log_lines: u32,
@@ -500,6 +518,7 @@ impl InterfaceHost {
         let live = *live;
         program.carry = Some(Carry {
             health: live.health,
+            hud_fuel: live.hud_fuel,
             editor_health: live.editor_health,
             editor_off: live.editor_off,
             log_lines: live.log_lines,
@@ -527,6 +546,7 @@ impl InterfaceHost {
             Ok(mut live) => {
                 if let Some(carry) = self.programs[n].carry.take() {
                     live.health = carry.health;
+                    live.hud_fuel = carry.hud_fuel;
                     live.editor_health = carry.editor_health;
                     live.editor_off = carry.editor_off;
                     live.log_lines = carry.log_lines;
@@ -568,6 +588,8 @@ impl InterfaceHost {
         if let Some(store) = &store {
             host.set_store(store.clone());
         }
+        let pictures = SharedPictures::default();
+        host.set_pictures(pictures.clone());
         let editor = EditorQueryHandle::default();
         host.set_queries(Box::new(EditorQueries::new(
             Box::new(
@@ -644,6 +666,10 @@ impl InterfaceHost {
             log_lines: kept,
             calls: 0,
             words: HudWords::default(),
+            pictures,
+            hud_fuel: FuelReserve::full(),
+            hud_call_was_long: false,
+            long_calls_said: 0,
             #[cfg(test)]
             last_editor_fuel: 0,
         })
@@ -905,6 +931,8 @@ impl InterfaceHost {
             self.programs[n].spec.texts.clone(),
             self.programs[n].spec.language.clone(),
         );
+        // Where the mod's own files are read from, for the pictures and fonts a drawing names.
+        let mut files = (self.programs[n].spec.files)();
         let State::Running(live) = &mut self.programs[n].state else {
             return CallResult::Off;
         };
@@ -918,8 +946,14 @@ impl InterfaceHost {
             return CallResult::NoHandler;
         };
         let allowance = limits_of(call.event);
+        let hud = call.event == Event::HudFrame;
         live.instance.set_limits(Limits {
-            fuel: allowance.fuel,
+            // A HUD call may run on into the program's reserve (`FuelReserve`).
+            fuel: if hud {
+                live.hud_fuel.allowance()
+            } else {
+                allowance.fuel
+            },
             time: allowance.time,
             memory: MEMORY_BYTES,
             output: allowance.output,
@@ -931,12 +965,25 @@ impl InterfaceHost {
         let context = call.context;
         let (outcome, reply, lines) = match run {
             Ok(output) => {
+                if hud {
+                    live.hud_call_was_long = live.hud_fuel.spent(output.stats.fuel);
+                    if live.hud_call_was_long && live.long_calls_said < MOST_LONG_CALLS_SAID {
+                        live.long_calls_said += 1;
+                        log(&format!(
+                            "{mod_id}: a hud.frame call ran {} instructions, past a call's own {HUD_FUEL_PER_CALL}: the rest came from the program's reserve, which now lets a call run {}",
+                            output.stats.fuel,
+                            live.hud_fuel.allowance()
+                        ));
+                    }
+                }
                 let reply = decode_reply(call.event, &call.param, &output.bytes, &context)
                     .and_then(|mut reply| {
                         let resolve = |text: &str| texts.resolve(&language, text);
                         resolve_texts(&mut reply, &resolve)?;
                         if let Decoded::Draw(list) = &mut reply {
                             live.words.resolve_list(list, &resolve)?;
+                            super::pictures::check_list(mod_id, &mut *files, &live.pictures, list)
+                                .map_err(rc2k_core::programs::Refusal)?;
                         }
                         Ok(reply)
                     });
@@ -950,6 +997,15 @@ impl InterfaceHost {
                 }
             }
             Err(e) => {
+                if hud {
+                    // A call cut off ran its whole allowance, the reserve with it.
+                    let used = if matches!(e, ProgramError::OutOfFuel) {
+                        u64::MAX
+                    } else {
+                        HUD_FUEL_PER_CALL
+                    };
+                    live.hud_call_was_long = live.hud_fuel.spent(used);
+                }
                 abandoned = abandons_instance(&e).then(|| e.to_string());
                 (
                     outcome_of(call.event, &e),
@@ -987,6 +1043,46 @@ impl InterfaceHost {
                 }
                 CallResult::Skipped
             }
+        }
+    }
+
+    /// What the handler of the mod's HUD piece `piece` asked to be told of, the program made first
+    /// if it was waiting; none when the program is not running or draws no such piece.
+    pub(crate) fn piece_inputs(
+        &mut self,
+        mod_id: &str,
+        piece: &str,
+        sources: SourcesMaker<'_>,
+    ) -> Option<HudInputs> {
+        let n = self.programs.iter().position(|p| p.spec.mod_id == mod_id)?;
+        self.ensure(n, sources);
+        let State::Running(live) = &self.programs[n].state else {
+            return None;
+        };
+        live.registered
+            .registrations
+            .iter()
+            .find(|r| {
+                r.event == Event::HudFrame && matches!(&r.param, Param::Piece(id) if id == piece)
+            })
+            .map(|r| r.inputs)
+    }
+
+    /// Whether the mod's program's last HUD call ran longer than a call's own allowance, on its
+    /// reserve.
+    pub(crate) fn hud_call_was_long(&self, mod_id: &str) -> bool {
+        self.programs
+            .iter()
+            .find(|p| p.spec.mod_id == mod_id)
+            .is_some_and(|p| matches!(&p.state, State::Running(live) if live.hud_call_was_long))
+    }
+
+    /// The pictures the mod's running program made; none when it is not running.
+    pub(crate) fn pictures(&self, mod_id: &str) -> Option<SharedPictures> {
+        let program = self.programs.iter().find(|p| p.spec.mod_id == mod_id)?;
+        match &program.state {
+            State::Running(live) => Some(live.pictures.clone()),
+            _ => None,
         }
     }
 

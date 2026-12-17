@@ -1,0 +1,32 @@
+id = "dash_hud"
+name = "Dash HUD"
+version = "1.0.0"
+author = "Sample"
+description = "A sample: its own rev counter (a dial painted for the car in use, with a turning needle), gear and map in place of the game's."
+game = ">= 0.1"
+
+[[programs]]
+file = "programs/dash_hud.wasm"
+api = 1
+kind = "interface"
+
+# Each piece stands in for one of the game's own: while it is switched on (Mods page > Dash HUD
+# > HUD) the game leaves its own piece out. A piece that replaces one has a single row there,
+# who sees it: it sits where the game's piece sat.
+[[hud_pieces]]
+id = "rev_counter"
+name = "Rev counter"
+per_player = true
+replaces = "rev_counter"
+
+[[hud_pieces]]
+id = "gear"
+name = "Gear"
+per_player = true
+replaces = "gear"
+
+[[hud_pieces]]
+id = "minimap"
+name = "Map"
+per_player = true
+replaces = "minimap"

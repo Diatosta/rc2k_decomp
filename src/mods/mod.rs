@@ -403,11 +403,19 @@ fn choose<'a>(
                 ),
             ))
         });
+        // The first mod whose HUD piece replaces a piece of the game's an earlier mod replaces.
+        let hud_pieces: Vec<(&str, &[rc2k_core::mods::manifest::HudPieceDef])> = kept
+            .iter()
+            .map(|f| (f.id.as_str(), accepted(f).manifest.hud_pieces.as_slice()))
+            .collect();
+        let hud_clash = rc2k_core::mods::manifest::hud_clash(&hud_pieces)
+            .map(|(place, why)| (kept[place].id.clone(), why));
         if let Some(out) = no_room
             .or(no_model)
             .or(clash)
             .or(sections_clash)
             .or(missing)
+            .or(hud_clash)
         {
             left_out.push(out);
             continue;
@@ -1034,17 +1042,9 @@ pub struct HudPiece {
     pub mod_id: String,
     pub mod_name: String,
     pub def: rc2k_core::mods::manifest::HudPieceDef,
-    /// The parts of the race the program asked its pieces to be told of.
-    pub inputs: u32,
 }
 
 fn hud_pieces_of(accepted: &Accepted) -> Vec<HudPiece> {
-    let inputs = accepted
-        .manifest
-        .programs
-        .iter()
-        .find(|p| p.kind == rc2k_program::kind::Kind::Interface)
-        .map_or(0, |p| p.hud_inputs);
     accepted
         .manifest
         .hud_pieces
@@ -1053,7 +1053,6 @@ fn hud_pieces_of(accepted: &Accepted) -> Vec<HudPiece> {
             mod_id: accepted.manifest.id.as_str().to_owned(),
             mod_name: accepted.manifest.name.clone(),
             def: def.clone(),
-            inputs,
         })
         .collect()
 }

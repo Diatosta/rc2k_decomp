@@ -7,7 +7,7 @@ use rc2k_program::draw::{Rgba, TextAlign};
 
 /// The fonts a program may name, by number: the race's notice font in its own colours (0) and in
 /// the brighter palette of the second set of the game's fonts (1).
-pub const FONTS: u8 = 2;
+pub const FONTS: u8 = rc2k_program::limits::GAME_FONTS;
 
 /// The font a font number of a draw list is, among the game's fonts used in the race.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

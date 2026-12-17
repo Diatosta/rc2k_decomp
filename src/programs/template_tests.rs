@@ -85,6 +85,7 @@ fn frame(speed: f32) -> Vec<u8> {
             mode: ViewMode::Race,
             camera: 0,
             weather: 0,
+            metric: false,
         },
         viewed: 0,
         screen: HudScreen {
@@ -98,22 +99,15 @@ fn frame(speed: f32) -> Vec<u8> {
             right: 687.0,
         },
         cars: vec![CarState {
-            slot: 0,
             position: 1,
-            lap: 0,
-            checkpoint: 0,
             speed,
             rpm: 4000.0,
             gear: 3,
-            steering: 0.0,
             throttle: 1.0,
-            brake: 0.0,
-            stage_ms: 0,
-            penalty_ms: 0,
-            splits: Vec::new(),
-            damage: Vec::new(),
+            ..CarState::new(0)
         }],
         course: rc2k_program::course::CourseIn::default(),
+        map: None,
     }
     .block()
     .expect("a frame the game can tell")
@@ -220,7 +214,7 @@ fn the_new_mods_project_builds_and_the_game_starts_its_program() {
         context: ReplyContext {
             draw: DrawContext {
                 fonts: 2,
-                inputs: rc2k_program::hud::INPUT_ALL,
+                inputs: rc2k_program::hud::HudInputs::ALL,
             },
         },
         menu_state: None,

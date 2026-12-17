@@ -49,6 +49,18 @@ pub fn decode_registrations(bytes: &[u8], kind: Kind) -> Result<Registered, Refu
                 wanted(event)
             )));
         }
+        if !registration.inputs.is_empty() && event != Event::HudFrame {
+            return Err(Refusal::new(format!(
+                "registers {} with HUD inputs ({}), which only a HUD piece's handler (hud.frame) is told of",
+                event.name(),
+                registration
+                    .inputs
+                    .iter()
+                    .map(rc2k_program::hud::HudInput::name)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )));
+        }
         if !handlers.insert(registration.handler) {
             return Err(Refusal::new(format!(
                 "registers handler {} twice",
@@ -127,11 +139,23 @@ mod tests {
     use rc2k_program::registration::InitOut;
 
     fn reg(event: Event, handler: u32, param: Param) -> Registration {
-        Registration {
-            event,
-            handler,
-            param,
-        }
+        Registration::new(event, handler, param)
+    }
+
+    #[test]
+    fn only_a_hud_piece_is_told_of_inputs() {
+        use rc2k_program::hud::{HudInput, HudInputs};
+        let inputs = HudInputs::of(&[HudInput::Engine, HudInput::Map]);
+        let mut init = good();
+        init.registrations[3].inputs = inputs;
+        let got = decode_registrations(&bytes(&init), Kind::Interface).unwrap();
+        assert_eq!(got.registrations[3].inputs, inputs);
+        init.registrations[2].inputs = inputs;
+        let why = decode_registrations(&bytes(&init), Kind::Interface).unwrap_err();
+        assert!(
+            why.0.contains("menu.pick") && why.0.contains("engine, map"),
+            "{why}"
+        );
     }
 
     fn bytes(init: &InitOut) -> Vec<u8> {

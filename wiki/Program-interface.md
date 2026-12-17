@@ -38,10 +38,10 @@ the fingerprint are on [Mod manifest](Mod-manifest) and [Mod folder](Mod-folder)
 | `file` | The module, a file of the mod ending in `.wasm`. |
 | `api` | `1`, the one version of the API there is. A higher number is refused. |
 | `kind` | `"interface"` or `"course_builder"` (the default). |
-| `hud_inputs` | What the HUD pieces are told of the race, from `damage`, `speed`, `times`, `position`, `course`. |
 
-`hud_inputs` is allowed on an interface program only. The manifest has no key for unlock conditions: a key it does not
-know is refused.
+What a HUD piece is told of the race is not in the manifest: the program says it where it gives the piece's function
+([HUD pieces](#hud-pieces)). The manifest has no key for that, and none for unlock conditions: a key it does not know
+(a `hud_inputs`, for one) refuses the mod.
 
 A mod whose programs are all `interface` has the fingerprint of the same mod without them. Its records, replays and
 saved games are the game's own, a replay made with it plays without it, and it does not change who can play
@@ -118,7 +118,7 @@ game never sees a number. The methods:
 | `menu_pick(f)` | `menu.pick` | `fn(PickIn) -> Result<Action, Failure>` |
 | `page_build(f)` | `page.build` | `fn(PageBuildIn) -> Result<Page, Failure>` |
 | `page_event(f)` | `page.event` | `fn(PageEventIn) -> Result<Action, Failure>` |
-| `hud_frame("piece", f)` | `hud.frame` | `fn(HudFrameIn) -> Result<Vec<DrawCmd>, Failure>` |
+| `hud_frame("piece", &[inputs], f)` | `hud.frame` | `fn(HudFrameIn) -> Result<Vec<DrawCmd>, Failure>` |
 | `debug_section(f)` | `debug.section` | `fn(CourseIn) -> Result<DebugSection, Failure>` |
 | `race_started(races, f)` | `race.started` | `fn(StartedIn) -> Result<(), Failure>` |
 | `stage_finished(races, f)`, `race_finished(races, f)`, `rally_finished(races, f)` | the same names | `fn(ResultsIn) -> Result<Action, Failure>` |
@@ -212,7 +212,7 @@ in an output is refused.
 | `menu.pick` | 2 | presentation | `menu_pick(f)` | `mods.pages`, `rally.modes` |
 | `page.build` | 3 | presentation | `page_build(f)` | when a page of the program is shown, and again after each change on it |
 | `page.event` | 4 | presentation | `page_event(f)` | when the player works a widget of a page |
-| `hud.frame` | 5 | presentation | `hud_frame("piece", f)` | every frame, for each piece |
+| `hud.frame` | 5 | presentation | `hud_frame("piece", &[inputs], f)` | every frame, for each piece |
 | `debug.section` | 6 | presentation | `debug_section(f)` | the Teleport tab |
 | `race.started` | 18 | presentation | `race_started(races, f)` | before each race loads (any mode) |
 | `stage.finished` | 19 | presentation | `stage_finished(races, f)` | after every race, each stage of a championship or of a program's whole rally included |
@@ -837,8 +837,8 @@ A refused query gives the program a negative code and a line in the log; it neve
 
 ## Drawing
 
-`hud.frame` answers with a draw list: commands in HUD units, one record each, drawn in order. The whole list is checked
-before anything is drawn.
+`hud.frame` answers with a draw list: commands in HUD units, one record each, drawn in order (a later command is
+drawn over an earlier one). The whole list is checked before anything is drawn.
 
 | Command | Does |
 | --- | --- |
@@ -848,36 +848,48 @@ before anything is drawn.
 | `Line` | A line with a width. |
 | `Poly` | A filled convex polygon, 3 to 16 points. A polygon that is not convex is refused. |
 | `Arc` | A ring segment: centre, two radii, two angles (radians, 0 along +x, growing downwards). |
-| `Text` | A line in one of the game's fonts: font, text, point, height, alignment, colour. |
+| `Text` | A line of text: font (`Font::Game(n)` or `Font::File(path)`), text, point, height, alignment, colour. |
+| `Picture` | A picture, or a part of one, stretched over a rectangle and turned ([Pictures](#pictures)). |
 | `Clip`, `EndClip` | Cut what is between them to a rectangle. Clips nest 4 deep. |
 | `Meta` | How long the list is good for and the rate; at most one. |
 
 Limits of a list:
 
 - Coordinates and sizes are finite numbers within 4096 either way.
-- At most 256 commands and 512 vertices a view (a rectangle costs 4, a text 4 a letter, a polygon its points, a ring
-  segment two for each of its steps plus two; a full turn is 48 steps).
+- At most 256 commands and 512 vertices a view (a rectangle, a line or a picture costs 4, a text 4 a letter, a polygon
+  its points, a ring segment two for each of its steps plus two; a full turn is 48 steps).
 - The output is at most 16 KB.
 - A list ends with every clip closed.
 
 ### Texts and shapes
 
-- `Text` takes font 0 (the race's notice letters) or 1 (the same letters in a brighter palette), a height of 6 to 200
-  units and at most 64 characters. The fonts have capitals, digits and punctuation: a letter is drawn as a capital, an accented one as its capital too
-  (`é` as `É`; `ß` and `ÿ` as themselves). The characters that can be drawn are those of ASCII (printable, and the
-  space) and of Latin-1 (`¡` to `ÿ`, with the no-break space drawn as a space), which covers Portuguese, Spanish,
-  French, German, Italian and the other western European languages; text in UTF-8 as usual, each accented letter as
-  one character (`é`, not `e` and a combining accent). A text with any other character (a letter outside Latin-1 such
-  as `ž` or `ő`, a Cyrillic or Greek letter, the euro sign, a combining mark, a control character) is refused with the
-  character's code, never drawn with a stand-in glyph; the same holds for a `TextWidth` text. The letters take the colour and its
-  alpha; the outline stays dark. A text is cut to the view's part and its clips and is drawn over the shapes of every
-  piece, under the game's own notices.
+- `Text` has a height of 6 to 200 units and at most 64 characters, in one of two kinds of font.
+  - **`Font::Game(n)`**: one of the game's own fonts. `n` is 0, the race's notice letters in their own colours, or 1,
+    the same letters in a brighter palette; another number refuses the drawing. The fonts have capitals, digits and
+    punctuation: a letter is drawn as a capital, an accented one as its capital too (`é` as `É`; `ß` and `ÿ` as
+    themselves). The characters that can be drawn are those of ASCII (printable, and the space) and of Latin-1 (`¡`
+    to `ÿ`, with the no-break space drawn as a space), which covers Portuguese, Spanish, French, German, Italian and
+    the other western European languages; text in UTF-8 as usual, each accented letter as one character (`é`, not `e`
+    and a combining accent). A text with any other character (a letter outside Latin-1 such as `ž` or `ő`, a Cyrillic
+    or Greek letter, the euro sign, a combining mark, a control character) is refused with the character's code,
+    never drawn with a stand-in glyph; the same holds for a `TextWidth` text. The letters take the colour and its
+    alpha; the outline stays dark. These texts are cut to the view's part and its clips and are drawn after the rest
+    of the piece, over its shapes and pictures and over the shapes of every piece, under the game's own notices.
+  - **`Font::File(path)`**: a TrueType or OpenType font of the mod (`.ttf`, `.otf`) in the mod's `programs/` folder,
+    for example `programs/digits.ttf`. The game reads and checks the file the first time a drawing names it, and
+    draws the text with it in the order of the list, like a shape, in the colour given. Any character the font has is
+    drawn; one it has none for shows the font's own "missing" box. A font file is at most 2 MB, and a mod's drawings
+    and text pictures name at most 4 font files while the program runs. A file that is not there or is not a font the
+    game can read refuses the drawing, and the reason is in `rc2k.log`.
 - Shapes are drawn as flat colour with alpha, in order, cut to the player's part of the view.
+- A text that starts with `text:` is a key of the mod's `lang/` files and is shown in the player's language
+  ([Texts of a program](#texts-of-a-program)).
 
 ## HUD pieces
 
-A mod lists its pieces in `mod.toml` and gives one `hud_frame` function for each. A piece without a handler, or a
-handler for a piece the manifest does not list, stops the program at its start.
+A mod lists its pieces in `mod.toml` and gives one `hud_frame` function for each, naming the parts of the race the
+function draws from. A piece without a handler, or a handler for a piece the manifest does not list, stops the program
+at its start.
 
 | Key of `[[hud_pieces]]` | Meaning |
 | --- | --- |
@@ -885,11 +897,22 @@ handler for a piece the manifest does not list, stops the program at its start.
 | `name` | The name on the HUD page. |
 | `per_player` | `true`: called for each view the piece is on for; `false` (the default): once, over the whole screen. |
 | `default_on` | Whether the piece is on until the player says otherwise (default `true`). |
-| `replaces` | The piece of the game's HUD this one is drawn instead of (below). |
+| `replaces` | The piece of the game's HUD this one is drawn instead of: one of the eleven below. |
+| `races` | `"all"` (the default): every race and replay. `"own"`: only races on a course the mod's own program built, or a program of a mod that depends on it. |
 | `options` | The rows on the HUD page, from `players`, `scale`, `x`, `y`. All four when left out. |
 
 A piece with `replaces` has the `players` row alone when `options` is left out. A mod has at most 3 pieces (the HUD
-page has 12 rows, 4 for each), and no two pieces of one mod replace the same piece of the game.
+page has 12 rows, 4 for each), and no two pieces of one mod replace the same piece of the game. The manifest's keys are
+on [mod.toml](Mod-manifest#hud_pieces).
+
+The program gives the piece's function and the inputs it draws from in one call:
+
+```rust
+handlers.hud_frame("speed", &[HudInput::Speed], draw_speed);
+```
+
+Read it as: "to draw the piece `speed`, call `draw_speed`, and tell it the speed of each car". `&[]` is a piece that
+draws from the view alone. A manifest has no key for the inputs.
 
 ### What a frame is told
 
@@ -900,29 +923,42 @@ piece, on the game's thread. The function is given a `HudFrameIn`, which holds:
 | --- | --- |
 | `view` (`HudView`) | Player (0 to 3), view size in units, the player's part, safe inset, aspect, frame number. |
 | | Milliseconds since the piece was last called, race or replay (`ViewMode`: race or replay), camera, weather. |
+| | `metric`: whether the speed is in kilometres an hour (`true`) or miles an hour, the player's own choice. |
 | `viewed` | The slot of the car the view follows. |
 | `screen` (`HudScreen`) | Where the whole screen lies, in the view's units: `left`, `top`, `width`, `height`. |
 | `bar` (`HudBar`) | Where the game's progress bar's parts lie: `left` and `right`, from the view's left edge. |
 | `cars` (`CarState`) | One record for each car of the race (up to 8), with the parts asked for. |
-| `course` | With the `course` input: the timed places and each car's way along them. |
+| `course` | With the `Course` input: the timed places and each car's way along them. |
+| `map` | With the `Map` input: the route and the cars on the map. `None` when the stage has no map. |
 
 `screen.left` and `screen.top` are zero or less, measured from the view's left and top edge (whatever the `Anchor`: with
 a centre anchor, take half the view's width off); `width` and `height` reach at least over the view.
 
-`hud_inputs` decides what the car records hold; a part not asked for is empty or zero.
+The game copies the race into the program's memory for every call, so a piece asks for the parts it draws from and gets
+those alone. The view, `viewed`, `screen`, `bar` and each car's `slot` are always given. A field whose input was not
+asked for is 0, empty or `None`. Ask for what the piece draws and no more.
 
-| Input | In `CarState` |
-| --- | --- |
-| `speed` | `speed` (the digits the game's own HUD shows), `rpm`, `gear`, `steering`, `throttle`, `brake` |
-| `damage` | `damage`: the 51 gauges as whole numbers (`rc2k_program::hud::gauge` names the parts) |
-| `times` | `stage_ms`, `penalty_ms`, `splits` (milliseconds, 0 before the start) |
-| `position` | `position`, `lap`, `checkpoint` (`course` tells `checkpoint` too) |
-| `course` | `CourseIn`: the places (stage, role, checkpoint, metres along) and each car's `along` and `figures` |
+| Input | Fills in | Changes |
+| --- | --- | --- |
+| `Speed` | `CarState`: `speed` (the figure the game's own HUD shows, whole miles or kilometres an hour by `view.metric`), `rpm` (revolutions a minute), `gear` (-1 reverse, 0 neutral, 1 to 7), `steering` (-1 left to 1 right), `throttle` and `brake` (0 to 1) | every frame while the car moves |
+| `Engine` | `CarState::engine`: `rpm` (revolutions a minute, never below `idle_rpm`), `gear`, `idle_rpm`, `red_line_rpm` (where the game's gearbox changes up), `max_rpm` (1000 and up), `gears` (3 to 7), `car` (the car's number, 0 to 255, counting the cars the mods add) | the revs every frame; the rest when the view shows another car |
+| `Times` | `stage_ms` (milliseconds, 0 before the start), `penalty_ms` (always 0: the game adds penalties to the stage time), `splits` (the stage time at each timed place passed, milliseconds, at most 64), `ahead` and `behind` (the rival at the last timed place: `number`, its place in the field, and `gap_ms`, the time between it and the car in milliseconds, positive when the rival was there first; `None` when there is none) | the clock every frame of the stage; the rest at a timed place |
+| `Position` | `position` (1 for the first, 0 when the race has no places), `lap` (always 0, a stage has no laps), `checkpoint` (from 0 at the start line) | when the car passes a checkpoint or a rival |
+| `Damage` | `damage`: the 51 gauges as whole numbers, 0 (whole) towards 100 (gone); `rc2k_program::hud::gauge` names the places | when a part wears or is hit |
+| `Course` | `course` (`CourseIn`: the places and each car's `along` and `figures`), and each car's `checkpoint` | when a car passes a checkpoint |
+| `Map` | `map` (`RaceMap`): `pixels_per_metre` (0.096 on the game's maps), `width` and `height` (map pixels, 2048 on the game's), `window` (the part of the map the game's picture `Map` holds now, 128 by 128 map pixels round the viewed car, north up), `route` (the middle of the road in map pixels, at most 512 points, thinned evenly when longer) and `cars` (each with `slot`, `x` and `y` in map pixels from the map's top left corner, and `heading` in radians, 0 up the map, growing clockwise) | the cars every frame; the route never during a race |
+| `PaceNotes` | `notes`: the signs of the notes the co-driver has called, the nearest first, at most 4, each 0 to 15 (the number of the game's picture `PaceNote`) | when the co-driver calls a note or one is passed |
+| `StartLights` | `start_lights`: the lights lit in the countdown, 0 to 5; `None` before the countdown, after the start and after a false start | during the countdown |
+| `Messages` | `message`: the message the game shows the car's driver now, in the game's language, at most 128 characters; `None` when there is none | when the game shows or takes away a message |
 
 A `CoursePlace` role is start (1), split (2) or finish (3). A car's `figures` are the figure it made at each place it
 crossed after the first (the place in the field, as the game's split colours are made). None of it depends on a mod: a
 course a program built, a stage of the game and a course of sections give the same. A list that is `UntilChange` of
-`INPUT_COURSE` is called again when a car passes a checkpoint.
+`Course` is called again when a car passes a checkpoint.
+
+An engine's `car`, `idle_rpm`, `red_line_rpm`, `max_rpm` and `gears` stay the same while the view shows that car. A piece
+that prepares something for the car (a dial with its scale) does it again when `car` or `max_rpm` changes: when a race
+starts, and when a replay's view goes to another car.
 
 ### Where things are
 
@@ -941,13 +977,13 @@ A list says how long it is good for with `Meta`:
 | `Valid` | The game calls again |
 | --- | --- |
 | `Static` | never, until the view's size, the player's choices or the mods change |
-| `UntilChange(mask)` | when a figure of the parts in the mask changes |
+| `UntilChange(HudInputs::of(&[..]))` | when one of the inputs named changes, for any car (the table above says when each does) |
 | `Frames(n)` | after `n` frames (1 to 3600) |
 | `Every` | every frame |
 
-The mask is an or of `INPUT_DAMAGE`, `INPUT_SPEED`, `INPUT_TIMES`, `INPUT_POSITION` and `INPUT_COURSE`, and only of
-the inputs the manifest asks for with `hud_inputs`: a bit of another input refuses the drawing ("an input its piece did
-not ask for"), and the frame is skipped ([What stops a program](#what-stops-a-program)).
+`UntilChange` names inputs the piece asked for in `hud_frame` and no others: an input it was not told of never changes
+for it. A drawing that waits for one it did not ask for, or for none (`HudInputs::NONE`), is refused ("which its piece
+did not ask for"), and the frame is skipped ([What stops a program](#what-stops-a-program)).
 `rate_divisor` (1 to 8) asks to be called every that many frames. The game keeps the average time of a mod's HUD calls
 over 60 frames. Past 1.5 ms it halves the rate the mod is called at (down to every 8th frame) and shows a notice once.
 
@@ -966,12 +1002,184 @@ render is what it was.
 
 ### Replacing a piece of the game's HUD
 
-`replaces = "progress_bar"` is the one piece there is. Where the piece is on for the player, its program has not
-stopped and the mods' HUD is shown, the game does not draw the progress bar (the strip, its parts and the markers on
-it) and the mod's piece is drawn in its place. It applies only on a race of a course a program builds, of the mod
-itself or of a mod that `depends` on it, never on the game's own stages. A piece with `replaces` should read `bar` to
-draw between the same two places as the game's bar; the game's bar keeps its end caps at their size and stretches its
-middle. An id that is none of the game's is refused with the list.
+`replaces = "<id>"` makes the piece be drawn instead of one of the game's own. The game has eleven that a mod may
+replace.
+
+| `replaces` | Place (x, y) | Size | Kept to | Shows | Input that carries it |
+| --- | --- | --- | --- | --- | --- |
+| `progress_bar` | 0, 0 | the view's width by 32 | top, full width | the stage as a bar, the cars' markers | `Course`; `bar` |
+| `splits` | 8, 1 and 696, 1 | 96 by 30 each | top left, top right | the rival behind (left cap) and ahead (right cap), with the gap | `Times` |
+| `driver_panel` | 14, 51 | 150 by 42 | top left | the car's picture and its place | `Position`, `Engine` (`car`) |
+| `stage_clock` | 15, 88 | 170 by 34 | top left | the stopwatch and the stage time | `Times` |
+| `pace_notes` | 272, 54 | 256 by 58 | top centre | up to four signs of the co-driver's notes | `PaceNotes` |
+| `start_lights` | 336, 200 | 128 by 64 | centre | the lights of the countdown | `StartLights` |
+| `messages` | 220, 132 | 360 by 25 | centre | the message for the driver | `Messages` |
+| `rev_counter` | 33, 440 | 128 by 128 | bottom left | the dial and its needle | `Engine` |
+| `gear` | 9, 533 | 46 by 60 | bottom left | the gear in its frame | `Engine` |
+| `speed` | 67, 575 | 60 by 15 | bottom left | the speed in figures | `Speed` |
+| `minimap` | 642, 440 | 126 by 128 | bottom right | the map round the car, turning with it, and the other players' cars | `Map` |
+
+The places are those of the game's piece with one player on the screen, in the units a drawing is made in (a view 600
+units high and 800 wide at 4:3), measured from the view's top left corner. The game keeps the pieces of the left to the
+view's left edge, those of the right to its right edge and the bar to its top, so in a wider view (`view.width` is more
+than 800) add `view.width - 800` to the `x` of the pieces kept to the right, and half of it to those kept to the centre;
+an `Anchor` at that edge does it without arithmetic. With the progress bar switched off ("flat"), the pieces at the top
+sit 32 units higher. `splits` is two pieces in one: the clock on each end cap of the bar. The game has no damage diagram
+of its own: damage is shown as messages. The rear mirror is a view of the scene, not a piece of the HUD, and cannot be
+replaced.
+
+With two players the game draws each piece once for each player, smaller and in that player's half; with three or four,
+in that player's part. A piece of the mod that replaces one should be `per_player = true`, so that it is drawn for each
+player in the player's own view, whose units are again 600 high.
+
+The rules:
+
+- **Where it is drawn.** Where the piece is on for the player, its program has not stopped and the mods' HUD is shown,
+  the game does not draw its own piece (the bar: the strip, its parts and the markers on it) and the mod's piece is
+  drawn in its place. With `races = "all"` that is every race and replay; with `races = "own"` only a race on a course
+  a program builds, of the mod itself or of a mod that `depends` on it, never on the game's own stages.
+- **The player's own switch.** The game's HUD options (the player's choice of the progress bar, the rev counter, the car
+  info, the driver info, the map, the messages, the pace notes) go on working: a piece the player has switched off there
+  is not drawn, and neither is the piece that stands in for it. One switch covers more than one piece: the progress bar's
+  covers `progress_bar` and `splits`, the car info's `gear` and `speed`, the driver info's `stage_clock` and
+  `driver_panel`. The start lights have no switch.
+- **Two mods.** Only one mod can replace a piece of the game's in every race: of two mods in force that replace the same
+  piece with `races = "all"`, the later is refused on the Mods page ([Why a mod is refused](Mod-refusals)). A piece with
+  `races = "own"` takes the place on its own course: there it is drawn, and another mod's piece for the same game piece
+  is not.
+- **The bar.** A piece that replaces `progress_bar` should read `bar` to draw between the same two places as the game's
+  bar; the game's bar keeps its end caps at their size and stretches its middle.
+- An id that is none of the eleven is refused with the list.
+
+A piece that replaces one of the game's pictures a piece uses (the dial, the gear frame, the digits) can draw the game's
+own picture ([Pictures](#pictures)), so that only what changes is the mod's.
+
+## Pictures
+
+A piece draws a picture with `DrawCmd::Picture`:
+
+| Field | Meaning |
+| --- | --- |
+| `picture` | Which picture: a `PictureRef`, below. |
+| `rect` | Where it goes before it is turned, in units from the anchor: the picture is stretched to fill the rectangle. |
+| `part` | The part of the picture to show, in the picture's own pixels from its top left corner (a `RectF`), or `None` for the whole picture. For a sheet of several small pictures in one file. A part that is not inside the picture refuses the drawing. |
+| `turn` | How far it is turned about `pivot`, in radians, clockwise on the screen; 0 for a picture that is not turned. |
+| `pivot` | The point it is turned about, in units from the anchor (not from the picture's corner). It may lie outside `rect`. Not used when `turn` is 0. |
+| `color` | The colour the picture's pixels are multiplied by: `[255, 255, 255, 255]` draws it as it is, a lower alpha makes it see-through, a colour tints it (a white picture takes the colour whole). |
+
+A picture costs 4 vertices. A needle on a dial is a picture of a needle lying to the right of its pivot, turned about the
+dial's centre:
+
+```rust
+DrawCmd::Picture {
+    picture: PictureRef::File("programs/needle.png".into()),
+    // 60 units long and 8 thick, from the centre to the right, as it lies before it is turned.
+    rect: RectF { x: 100.0, y: 496.0, w: 60.0, h: 8.0 },
+    part: None,
+    // Half a turn about the dial's centre: it now points left.
+    turn: core::f32::consts::PI,
+    pivot: Point { x: 100.0, y: 500.0 },
+    color: [255, 255, 255, 255],
+}
+```
+
+### The three kinds of picture
+
+| `PictureRef` | Is |
+| --- | --- |
+| `File(path)` | A PNG in the mod's `programs/` folder, by its path in the mod (`programs/dial.png`; lower-case letters, digits and `_ - .`, with `/` between folders). The game reads it the first time a drawing names it and keeps it: a file is read once, not once a frame. A file that is not there or is no picture refuses the drawing, with the reason in `rc2k.log`. |
+| `Game(picture)` | One of the game's own HUD pictures, below. |
+| `Made(id)` | A picture the program made: pixels it handed the game, for a picture that depends on the race (a dial with the scale of the car in use). A drawing that names an id the program does not hold (never made, or dropped) is refused. |
+
+The game's own pictures (`GamePicture`). The sizes are the pictures' own, in pixels of the game's HUD sheets; a `Picture`
+whose `rect` has the same numbers as units draws the picture at the size the game draws it with one player on the screen.
+
+| `GamePicture` | Pixels (w by h) | Is |
+| --- | --- | --- |
+| `RevDial` | 128 by 128 | the face of the rev counter |
+| `RevDialLow` | 128 by 128 | the face the game gives a car whose engine tops at 7000 revs a minute or less |
+| `MapFrame` | 126 by 128 | the ring round the map |
+| `MapMarker` | 14 by 14 | the round marker of another car on the map (white: tint it with `color`) |
+| `Map` | 128 by 128 | the map round the viewed car, north up (`map.window` says which part of the map it is; ask for the `Map` input; only in a piece that is `per_player` or drawn for one player; nothing is drawn when the view has no map) |
+| `GearFrame` | 46 by 60 | the frame the gear sits in |
+| `Gear(n)` | 30 by 44 | the red digit or letter of a gear: -1 is `R`, 0 is `N`, 1 to 7 the digits |
+| `Stopwatch` | 24 by 34 | the stopwatch beside the stage time |
+| `Digit(n)` | 19 by 15 | a digit 0 to 9 of the stage time and the speed |
+| `DigitColon`, `DigitPoint` | 8 by 15 | the `:` and the `.` of the stage time |
+| `PaceNote(n)` | 32 to 56 by 58 | the sign of a pace note, 0 to 15 as `notes` gives it (8 to 15 are the mirror images of 0 to 7: the same bend the other way) |
+
+A number outside the ones given (a gear past 7, a digit past 9, a note past 15) refuses the drawing. The game's needle is
+not a picture: the game draws it as a white shape. A piece that wants one draws a `Poly` or a turned picture of its own.
+
+### Pictures a program makes
+
+A made picture is `Pixels`: a width, a height and four bytes for each pixel (red, green, blue, alpha; rows from the top,
+colours not multiplied by their alpha), so `rgba` is `width * height * 4` bytes long and the pixel at (x, y) begins at
+`(y * width + x) * 4`. A program builds one from nothing (`Pixels::new`, all clear) or starts from a PNG of the mod, paints
+on it and hands it over:
+
+| Function | Does |
+| --- | --- |
+| `guest::read_picture("programs/dial.png")` | The PNG as `Pixels`. The game decodes it, with the checks it makes on every picture it reads; the work costs the handler none of its instructions, but the pixels are copied into the program's memory, so read a picture once and keep it. |
+| `Pixels::new(w, h)`, `pixel`, `set_pixel`, `blend_pixel`, `draw` | Paint on the pixels in the program: `blend_pixel` puts a colour over a pixel as paint goes over paper, `draw(&other, x, y, tint)` paints another picture over this one with its top left corner at (x, y), its colour and alpha first multiplied by `tint`. Outside the picture nothing happens. |
+| `guest::text_pixels("programs/digits.ttf", "8", 26)` | One line of text in a font file of the mod as `Pixels`: `height` pixels high (4 to 256), as wide as the words, white with the letters' cover as alpha, so `Pixels::draw` paints it in any colour. At most 64 characters, no control character. A text that is only drawn needs no pixels: a `Text` command names the font file itself. |
+| `guest::make_picture(&pixels)` | Hands the game a copy of the pixels and gives the picture's `PictureId`. Draw it with `PictureRef::Made(id)`. |
+| `guest::replace_picture(id, &pixels)` | New pixels for the picture; the id stays, so the drawings that name it show the new picture, and the size may change. Handing the same pixels again costs only the copy: the game sees they did not change. |
+| `guest::drop_picture(id)` | Lets go of the picture. Its room is free at once, and a drawing that still names it is refused. |
+
+```rust
+// The mod's own dial, as pixels, with a red dot in its middle.
+let mut dial = guest::read_picture("programs/dial.png")?;
+dial.set_pixel(dial.width as i32 / 2, dial.height as i32 / 2, [255, 0, 0, 255]);
+// The game keeps a copy and gives the id.
+let id = guest::make_picture(&dial)?;
+// A drawing names it like any other picture.
+let picture = PictureRef::Made(id);
+```
+
+A program may make, replace and drop pictures in any handler, a HUD handler during a race too. An id
+means nothing after its picture is dropped or when the program is started anew (its `init` runs again: it makes its
+pictures again). The bounds below are on what is held at once, so a program may make and drop as many as it likes over
+time.
+
+**The time painting takes.** The instructions a program spends painting count as the handler's own. A HUD call has
+`HUD_FUEL_PER_CALL` instructions and, on top, a reserve of `HUD_FUEL_RESERVE`: a call that runs longer takes the rest
+from the reserve, and a call that runs shorter puts back what it left (never above the reserve, which is full when the
+program starts). So a piece may do a larger job once in a while (painting a dial when the car changes) while its calls
+average no more than the allowance. A call that needs more than the allowance and the reserve together ran too long.
+
+**What reaches the screen.** The game brings at most 1 MB of new pixels of a mod's made pictures to the screen's memory
+in one frame. A picture past that waits for the next frame (one picture always goes, however large): until then a
+replaced picture shows as it was and a new one is not drawn.
+
+**The errors** of the functions are `Error::BadPath` (not a `.png` path of the `programs/` folder, or not a `.ttf` or
+`.otf` one for a font), `NotFound` (no such file in the mod), `TooBig`, `BadArgument` (a file the game cannot decode, a
+height or a text outside the limits, pixels that are not valid), `QuotaUsed` (too many pictures held or font files
+used), `NotKept` (an id the program does not hold) and `NotAllowed` (called by a course builder). The
+game's log (`rc2k.log`) says in words why: `the game refused a picture: ...` ([the messages](Mod-refusals#pictures-and-fonts-of-a-hud-program)).
+
+A file of a mod is only data to the game. It is read with the checks of every picture the game reads.
+
+### The limits of pictures
+
+| Limit | Value |
+| --- | --- |
+| A picture's side, read or made | 1 to 1024 pixels |
+| A PNG file | 4 MB (4 194 304 bytes) |
+| Different PNG files the drawings of a mod name | 16 |
+| Made pictures held at once | 32 |
+| Bytes of pixels of the made pictures held at once | 16 MB (16 777 216 bytes) |
+| New pixels brought to the screen's memory in a frame | 1 MB (1 048 576 bytes) |
+| A font file | 2 MB (2 097 152 bytes) |
+| Different font files the drawings and text pictures of a mod name | 4 |
+| A `text_pixels` line | 4 to 256 pixels high, 1 to 64 characters |
+| The game's fonts, `Font::Game(n)` | 0 and 1 |
+| Reserve of instructions for a HUD call | 8 000 000 |
+| Route points, pace notes, message characters a HUD call is told of | 512, 4, 128 |
+
+The sample `dash_hud` (the mod in `mods/dash_hud`, its README, and the program's source in `tools/programs/dash_hud`) is
+the piece to read for all of this: three pieces that replace the game's rev counter, gear
+and map, with a PNG, a font of the mod, a dial the program paints for the car in use and the game's own pictures.
 
 ## The debug window's section
 
@@ -994,7 +1202,7 @@ makes the race a teleported one: it does not count and its replay is not saved b
 | --- | --- | --- | --- |
 | Start-up (`rc2k_init`) | 200 million | 5 s | 256 KB |
 | A menu, page or debug call, a race's news | 20 million | 0.5 s | 256 KB |
-| A HUD frame | 400 000 | 0.1 s | 16 KB |
+| A HUD frame | 400 000, and a reserve of 8 million (see [Pictures](#pictures-a-program-makes)) | 0.1 s | 16 KB |
 
 The instance may grow to 64 MB. A program reads these numbers, and the store's, from `rc2k_program::limits`
 (`INIT_FUEL`, `INTERFACE_FUEL_PER_CALL`, `HUD_FUEL_PER_CALL`, `INTERFACE_MEMORY_BYTES`, `MAX_STORE_VALUE_BYTES`, ...). Queries: 8 and 256 KB a call; 64 and 4 MB at start-up.
@@ -1005,7 +1213,7 @@ The instance may grow to 64 MB. A program reads these numbers, and the store's, 
   refused and counted, see [Program editor modes](Program-editor-modes); and not a HUD handler, below), a start-up
   that fails, or a reply the checks refuse (in any call but a HUD frame) stops the program at once.
 - A HUD frame that runs over its allowance, draws wrongly (a drawing the checks refuse, `Valid::UntilChange` of an input
-  the manifest did not ask for) or whose handler returns `Err` is skipped: nothing is drawn for it, and the earlier list
+  the piece did not ask for, a picture or font file that is not there) or whose handler returns `Err` is skipped: nothing is drawn for it, and the earlier list
   is not shown in its place. The third such frame among the last 120 HUD calls stops the program. A trap or a memory
   fault in a HUD handler still stops the program at once.
 - A call that is abandoned in the middle of a function (it ran out of instructions or of time) leaves the program's
@@ -1063,6 +1271,7 @@ cap of 1.5 ms.
 | Draw commands, vertices a view | 256, 512 |
 | Polygon points, clip depth | 3 to 16, 4 |
 | Drawn text | 64 characters, 6 to 200 units high |
+| Pictures, fonts, the reserve | [The limits of pictures](#the-limits-of-pictures) |
 | Coordinate | within 4096 either way |
 | `Frames`, rate divisor | 1 to 3600, 1 to 8 |
 | Cars a HUD call is told of | 8 |
@@ -1132,11 +1341,11 @@ targets = ["wasm32-unknown-unknown"]
 #![deny(unsafe_code)]
 
 use rc2k_program::draw::{
-    Anchor, DrawCmd, HAnchor, Point, RectF, Rgba, TextAlign, VAnchor, Valid,
+    Anchor, DrawCmd, Font, HAnchor, Point, RectF, Rgba, TextAlign, VAnchor, Valid,
 };
 use rc2k_program::guest::Failure;
 use rc2k_program::handlers::Handlers;
-use rc2k_program::hud::{HudFrameIn, INPUT_SPEED};
+use rc2k_program::hud::{HudFrameIn, HudInput, HudInputs};
 use rc2k_program::registration::InitIn;
 
 /// The piece's id: the one `[[hud_pieces]]` entry of the manifest.
@@ -1149,8 +1358,9 @@ const WHITE: Rgba = [235, 235, 235, 255];
 /// Called once, when the game starts the program.
 fn init(_game: InitIn) -> Result<Handlers, Failure> {
     let mut handlers = Handlers::new();
-    // "Call `draw_speed` to draw the HUD piece the manifest names `speed`."
-    handlers.hud_frame(PIECE, draw_speed);
+    // "Call `draw_speed` to draw the HUD piece the manifest names `speed`, and tell it each
+    // car's speed."
+    handlers.hud_frame(PIECE, &[HudInput::Speed], draw_speed);
     Ok(handlers)
 }
 
@@ -1160,7 +1370,7 @@ fn draw_speed(frame: HudFrameIn) -> Result<Vec<DrawCmd>, Failure> {
     let mut list = vec![
         // The list stays good until the speed digits change: the game calls again only then.
         DrawCmd::Meta {
-            valid: Valid::UntilChange(INPUT_SPEED),
+            valid: Valid::UntilChange(HudInputs::of(&[HudInput::Speed])),
             rate_divisor: 1,
         },
         DrawCmd::Anchor(Anchor {
@@ -1179,7 +1389,7 @@ fn draw_speed(frame: HudFrameIn) -> Result<Vec<DrawCmd>, Failure> {
             color: PLATE,
         });
         list.push(DrawCmd::Text {
-            font: FONT,
+            font: Font::Game(FONT),
             text: "SPEED".into(),
             at: Point { x: -162.0, y: -38.0 },
             size: 14.0,
@@ -1187,7 +1397,7 @@ fn draw_speed(frame: HudFrameIn) -> Result<Vec<DrawCmd>, Failure> {
             color: WHITE,
         });
         list.push(DrawCmd::Text {
-            font: FONT,
+            font: Font::Game(FONT),
             text: format!("{}", car.speed.max(0.0) as u32),
             at: Point { x: -18.0, y: -54.0 },
             size: 40.0,
@@ -1217,7 +1427,6 @@ game = ">= 0.1"
 file = "programs/speed_hud.wasm"
 api = 1
 kind = "interface"
-hud_inputs = ["speed"]
 
 [[hud_pieces]]
 id = "speed"
@@ -1241,8 +1450,9 @@ changes it on the mod's page of the Mods list, row "HUD pieces".
 What the code does:
 
 - `init` gives the function `draw_speed` for the piece `speed`, the id of the manifest's `[[hud_pieces]]`: the registration and the function are connected by the name `PIECE`.
-- `hud_inputs = ["speed"]` makes `car.speed` carry the digits of the game's speedometer; without it the field is 0.
-- `Valid::UntilChange(INPUT_SPEED)` asks the game to call again only when the digits change.
+- For a piece that replaces one of the game's, with pictures, a made picture and a font of the mod, read the sample `dash_hud` (`mods/dash_hud`, `tools/programs/dash_hud`).
+- `&[HudInput::Speed]` makes `car.speed` carry the digits of the game's speedometer; without it the field is 0.
+- `Valid::UntilChange(HudInputs::of(&[HudInput::Speed]))` asks the game to call again only when the digits change.
 - Coordinates are from the bottom right corner (`Anchor`), so the piece keeps to its corner at any aspect.
 
 ## Example 2: a menu entry

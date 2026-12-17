@@ -62,14 +62,24 @@ pub(super) static LAYOUT_2: IconStyle = IconStyle {
     ],
 };
 
-/// Draws `style`'s icons.
-pub fn icons(frame: &Frame, hud: &mut Hud, pen: Pen, style: &IconStyle) -> Result<(), Refused> {
+/// Draws `style`'s icons, but those of the views `replaced` says a mod's piece stands in for (by
+/// the view the style names).
+pub fn icons(
+    frame: &Frame,
+    hud: &mut Hud,
+    pen: Pen,
+    style: &IconStyle,
+    replaced: impl Fn(usize) -> bool,
+) -> Result<(), Refused> {
     hud.block.icon_scale = hud.block.icon_scales[style.scale];
     for (n, d) in style.draws.iter().enumerate() {
         if n > 0 {
             hud.block.texture = hud.block.texture.wrapping_add(1);
         }
         hud.block.icon_shift = d.shift;
+        if replaced(d.view) {
+            continue;
+        }
         let lights = frame.panel.borrow().lights[d.view];
         draw_icon(frame, hud, pen, lights, d.row)?;
     }

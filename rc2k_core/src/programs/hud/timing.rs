@@ -4,10 +4,8 @@
 //! caller measures and says how long a frame's calls took.
 
 use rc2k_program::draw::Valid;
-use rc2k_program::hud::{
-    CarState, INPUT_COURSE, INPUT_DAMAGE, INPUT_POSITION, INPUT_SPEED, INPUT_TIMES,
-};
-use rc2k_program::limits::MAX_RATE_DIVISOR;
+use rc2k_program::hud::{CarState, HudInput, HudInputs, RaceMap};
+use rc2k_program::limits::{HUD_FUEL_PER_CALL, HUD_FUEL_RESERVE, MAX_RATE_DIVISOR};
 use std::collections::VecDeque;
 
 /// The most a mod's HUD calls take per frame, on average over `WINDOW_FRAMES`, before the game calls
@@ -80,35 +78,122 @@ impl Mix {
     }
 }
 
-/// What the parts of the snapshot in `mask` (`rc2k_program::hud::INPUT_*`) hold, as one number: two
-/// frames with the same number have the same figures in those parts, for every car.
-pub fn change_digest(mask: u32, cars: &[CarState]) -> u64 {
+/// A program's reserve of instructions for its HUD calls (`HUD_FUEL_RESERVE`): a call may run its
+/// own allowance and what the reserve holds, and gives back what it leaves of its allowance. So
+/// the program's HUD calls average no more than `HUD_FUEL_PER_CALL` instructions, and one of them
+/// may do a larger job once in a while.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FuelReserve {
+    left: u64,
+}
+
+impl Default for FuelReserve {
+    fn default() -> Self {
+        Self::full()
+    }
+}
+
+impl FuelReserve {
+    /// The reserve of a program that starts: full.
+    pub const fn full() -> Self {
+        Self {
+            left: HUD_FUEL_RESERVE,
+        }
+    }
+
+    /// The instructions the next HUD call may run.
+    pub const fn allowance(&self) -> u64 {
+        HUD_FUEL_PER_CALL + self.left
+    }
+
+    /// A HUD call ran `used` instructions. Whether it took from the reserve (it ran more than a
+    /// call's own allowance).
+    pub fn spent(&mut self, used: u64) -> bool {
+        if used > HUD_FUEL_PER_CALL {
+            self.left = self.left.saturating_sub(used - HUD_FUEL_PER_CALL);
+            true
+        } else {
+            self.left = (self.left + (HUD_FUEL_PER_CALL - used)).min(HUD_FUEL_RESERVE);
+            false
+        }
+    }
+}
+
+/// What the inputs in `inputs` hold in this frame, as one number: two frames with the same number
+/// have the same figures in those inputs, for every car. `map` is the frame's map, when the piece
+/// is told of one.
+pub fn change_digest(inputs: HudInputs, cars: &[CarState], map: Option<&RaceMap>) -> u64 {
     let mut mix = Mix(0xCBF2_9CE4_8422_2325);
     mix.word(cars.len() as u32);
     for car in cars {
         mix.word(u32::from(car.slot));
-        if mask & INPUT_DAMAGE != 0 {
+        if inputs.has(HudInput::Damage) {
             car.damage.iter().for_each(|g| mix.word(*g));
         }
-        if mask & INPUT_SPEED != 0 {
+        if inputs.has(HudInput::Speed) {
             for f in [car.speed, car.rpm, car.steering, car.throttle, car.brake] {
                 mix.word(f.to_bits());
             }
             mix.word(car.gear as u32);
         }
-        if mask & INPUT_TIMES != 0 {
+        if inputs.has(HudInput::Times) {
             mix.word(car.stage_ms);
             mix.word(car.penalty_ms);
             car.splits.iter().for_each(|t| mix.word(*t));
+            for rival in [car.ahead, car.behind] {
+                mix.word(rival.map_or(u32::MAX, |r| u32::from(r.number)));
+                mix.word(rival.map_or(0, |r| r.gap_ms as u32));
+            }
         }
-        if mask & INPUT_POSITION != 0 {
+        if inputs.has(HudInput::Position) {
             mix.word(u32::from(car.position));
             mix.word(u32::from(car.lap));
             mix.word(u32::from(car.checkpoint));
         }
-        if mask & INPUT_COURSE != 0 {
+        if inputs.has(HudInput::Course) {
             // A car's way along the course and what it made of the places are the checkpoint's.
             mix.word(u32::from(car.checkpoint));
+        }
+        if inputs.has(HudInput::Engine)
+            && let Some(engine) = &car.engine
+        {
+            for f in [
+                engine.rpm,
+                engine.idle_rpm,
+                engine.red_line_rpm,
+                engine.max_rpm,
+            ] {
+                mix.word(f.to_bits());
+            }
+            mix.word(engine.gear as u32);
+            mix.word(u32::from(engine.gears) << 8 | u32::from(engine.car));
+        }
+        if inputs.has(HudInput::PaceNotes) {
+            mix.word(car.notes.len() as u32);
+            car.notes.iter().for_each(|n| mix.word(u32::from(*n)));
+        }
+        if inputs.has(HudInput::StartLights) {
+            mix.word(car.start_lights.map_or(u32::MAX, u32::from));
+        }
+        if inputs.has(HudInput::Messages) {
+            match &car.message {
+                None => mix.word(u32::MAX),
+                Some(text) => text.bytes().for_each(|b| mix.word(u32::from(b))),
+            }
+        }
+    }
+    if inputs.has(HudInput::Map)
+        && let Some(map) = map
+    {
+        // The route is the race's; the cars and the map picture's part move.
+        for f in [map.window.x, map.window.y] {
+            mix.word(f.to_bits());
+        }
+        for car in &map.cars {
+            mix.word(u32::from(car.slot));
+            for f in [car.x, car.y, car.heading] {
+                mix.word(f.to_bits());
+            }
         }
     }
     mix.0
@@ -137,9 +222,10 @@ impl<T> Cached<T> {
         valid: Valid,
         rate_divisor: u8,
         cars: &[CarState],
+        map: Option<&RaceMap>,
     ) -> Self {
         let digest = match valid {
-            Valid::UntilChange(mask) => change_digest(mask, cars),
+            Valid::UntilChange(inputs) => change_digest(inputs, cars, map),
             _ => 0,
         };
         Cached {
@@ -155,13 +241,14 @@ impl<T> Cached<T> {
 
 /// Whether the piece is called on `frame`: there is no answer, it was made for another `key`, or
 /// its time is up (with `engine_divisor`, the rate the game holds the mod to, and the list's own
-/// divisor as a least number of frames between calls). `cars` are this frame's.
+/// divisor as a least number of frames between calls). `cars` and `map` are this frame's.
 pub fn due<T>(
     cached: Option<&Cached<T>>,
     frame: u64,
     key: u64,
     engine_divisor: u8,
     cars: &[CarState],
+    map: Option<&RaceMap>,
 ) -> bool {
     let Some(last) = cached else {
         return true;
@@ -176,7 +263,9 @@ pub fn due<T>(
         Valid::Static => false,
         Valid::Frames(n) => since >= u64::from(n).max(slowest),
         Valid::Every => since >= slowest,
-        Valid::UntilChange(mask) => since >= slowest && change_digest(mask, cars) != last.digest,
+        Valid::UntilChange(inputs) => {
+            since >= slowest && change_digest(inputs, cars, map) != last.digest
+        }
     }
 }
 
@@ -186,20 +275,11 @@ mod tests {
 
     fn car(speed: f32, damage: u32) -> CarState {
         CarState {
-            slot: 0,
             position: 1,
-            lap: 0,
-            checkpoint: 0,
             speed,
-            rpm: 0.0,
             gear: 1,
-            steering: 0.0,
-            throttle: 0.0,
-            brake: 0.0,
-            stage_ms: 0,
-            penalty_ms: 0,
-            splits: Vec::new(),
             damage: vec![damage; 51],
+            ..CarState::new(0)
         }
     }
 
@@ -239,52 +319,120 @@ mod tests {
     #[test]
     fn the_digest_follows_the_masked_parts_only() {
         let (a, b) = (car(10.0, 0), car(20.0, 0));
-        let one = |mask, car: &CarState| change_digest(mask, std::slice::from_ref(car));
-        assert_eq!(one(INPUT_DAMAGE, &a), one(INPUT_DAMAGE, &b));
-        assert_ne!(one(INPUT_SPEED, &a), one(INPUT_SPEED, &b));
-        assert_ne!(one(INPUT_DAMAGE, &a), one(INPUT_DAMAGE, &car(10.0, 3)));
+        let one = |input, car: &CarState| {
+            change_digest(HudInputs::of(&[input]), std::slice::from_ref(car), None)
+        };
+        assert_eq!(one(HudInput::Damage, &a), one(HudInput::Damage, &b));
+        assert_ne!(one(HudInput::Speed, &a), one(HudInput::Speed, &b));
         assert_ne!(
-            one(INPUT_DAMAGE, &a),
-            change_digest(INPUT_DAMAGE, &[a.clone(), a.clone()])
+            one(HudInput::Damage, &a),
+            one(HudInput::Damage, &car(10.0, 3))
         );
+        assert_ne!(
+            one(HudInput::Damage, &a),
+            change_digest(DAMAGE, &[a.clone(), a.clone()], None)
+        );
+        // The engine's figures, a message and a car that moved on the map each count for their
+        // own input alone.
+        let mut revved = a.clone();
+        revved.engine = Some(rc2k_program::hud::Engine {
+            rpm: 3000.0,
+            gear: 2,
+            idle_rpm: 900.0,
+            red_line_rpm: 7000.0,
+            max_rpm: 8000.0,
+            gears: 6,
+            car: 1,
+        });
+        let mut faster = revved.clone();
+        faster.engine.as_mut().unwrap().rpm = 3100.0;
+        assert_ne!(
+            one(HudInput::Engine, &revved),
+            one(HudInput::Engine, &faster)
+        );
+        assert_eq!(one(HudInput::Speed, &revved), one(HudInput::Speed, &faster));
+        let mut told = a.clone();
+        told.message = Some("GO!".into());
+        assert_ne!(one(HudInput::Messages, &a), one(HudInput::Messages, &told));
+        assert_eq!(one(HudInput::Times, &a), one(HudInput::Times, &told));
+        let mut map = RaceMap::new(0.096, 2048.0, 2048.0);
+        let on_map = |map: &RaceMap| {
+            change_digest(
+                HudInputs::of(&[HudInput::Map]),
+                std::slice::from_ref(&a),
+                Some(map),
+            )
+        };
+        let before = on_map(&map);
+        map.cars.push(rc2k_program::hud::MapCar {
+            slot: 0,
+            x: 5.0,
+            y: 6.0,
+            heading: 0.0,
+        });
+        assert_ne!(before, on_map(&map));
     }
 
+    #[test]
+    fn a_long_call_takes_from_the_reserve_and_short_ones_fill_it_again() {
+        let mut reserve = FuelReserve::full();
+        assert_eq!(reserve.allowance(), HUD_FUEL_PER_CALL + HUD_FUEL_RESERVE);
+        // A short call leaves a full reserve full.
+        assert!(!reserve.spent(1000));
+        assert_eq!(reserve, FuelReserve::full());
+        // A call of the whole allowance empties it: the next has a call's own alone.
+        assert!(reserve.spent(HUD_FUEL_PER_CALL + HUD_FUEL_RESERVE));
+        assert_eq!(reserve.allowance(), HUD_FUEL_PER_CALL);
+        // What a call leaves comes back, never above the cap.
+        assert!(!reserve.spent(HUD_FUEL_PER_CALL - 300));
+        assert_eq!(reserve.allowance(), HUD_FUEL_PER_CALL + 300);
+        for _ in 0..(HUD_FUEL_RESERVE / HUD_FUEL_PER_CALL + 2) {
+            reserve.spent(0);
+        }
+        assert_eq!(reserve, FuelReserve::full());
+        // More than there is (a call cut off past its allowance) leaves nothing, not less.
+        assert!(reserve.spent(u64::MAX));
+        assert_eq!(reserve.allowance(), HUD_FUEL_PER_CALL);
+    }
+
+    const DAMAGE: HudInputs = HudInputs::of(&[HudInput::Damage]);
+
     fn made(valid: Valid, rate: u8, frame: u64, cars: &[CarState]) -> Cached<()> {
-        Cached::made((), frame, 7, valid, rate, cars)
+        Cached::made((), frame, 7, valid, rate, cars, None)
     }
 
     #[test]
     fn what_is_asked_for_is_called_when_its_time_is_up() {
         let cars = [car(10.0, 0)];
-        assert!(due::<()>(None, 5, 7, 1, &cars));
+        assert!(due::<()>(None, 5, 7, 1, &cars, None));
         // Every frame, every second frame by the game's rate, by the program's own.
         let every = made(Valid::Every, 1, 10, &cars);
-        assert!(due(Some(&every), 11, 7, 1, &cars));
-        assert!(!due(Some(&every), 11, 7, 2, &cars));
-        assert!(due(Some(&every), 12, 7, 2, &cars));
+        assert!(due(Some(&every), 11, 7, 1, &cars, None));
+        assert!(!due(Some(&every), 11, 7, 2, &cars, None));
+        assert!(due(Some(&every), 12, 7, 2, &cars, None));
         let slow = made(Valid::Every, 4, 10, &cars);
-        assert!(!due(Some(&slow), 13, 7, 1, &cars));
-        assert!(due(Some(&slow), 14, 7, 1, &cars));
+        assert!(!due(Some(&slow), 13, 7, 1, &cars, None));
+        assert!(due(Some(&slow), 14, 7, 1, &cars, None));
         // Static: never, until the key changes (view size, style, mods) or a new race starts.
         let fixed = made(Valid::Static, 1, 10, &cars);
-        assert!(!due(Some(&fixed), 5000, 7, 8, &cars));
-        assert!(due(Some(&fixed), 5000, 8, 1, &cars));
-        assert!(due(Some(&fixed), 3, 7, 1, &cars));
+        assert!(!due(Some(&fixed), 5000, 7, 8, &cars, None));
+        assert!(due(Some(&fixed), 5000, 8, 1, &cars, None));
+        assert!(due(Some(&fixed), 3, 7, 1, &cars, None));
         // Frames(n).
         let some = made(Valid::Frames(30), 1, 10, &cars);
-        assert!(!due(Some(&some), 39, 7, 1, &cars));
-        assert!(due(Some(&some), 40, 7, 1, &cars));
+        assert!(!due(Some(&some), 39, 7, 1, &cars, None));
+        assert!(due(Some(&some), 40, 7, 1, &cars, None));
     }
 
     #[test]
     fn until_change_calls_only_when_a_masked_figure_changed() {
         let cars = [car(10.0, 0)];
-        let list = made(Valid::UntilChange(INPUT_DAMAGE), 1, 10, &cars);
+        let list = made(Valid::UntilChange(DAMAGE), 1, 10, &cars);
         // The speed changes every frame: no call.
-        assert!(!due(Some(&list), 11, 7, 1, &[car(99.0, 0)]));
+        assert!(!due(Some(&list), 11, 7, 1, &[car(99.0, 0)], None));
         // A gauge moved: a call, at the game's rate.
-        assert!(due(Some(&list), 11, 7, 1, &[car(10.0, 5)]));
-        assert!(!due(Some(&list), 11, 7, 2, &[car(10.0, 5)]));
-        assert!(due(Some(&list), 12, 7, 2, &[car(10.0, 5)]));
+        assert!(due(Some(&list), 11, 7, 1, &[car(10.0, 5)], None));
+        assert!(!due(Some(&list), 11, 7, 2, &[car(10.0, 5)], None));
+        assert!(due(Some(&list), 12, 7, 2, &[car(10.0, 5)], None));
     }
 }

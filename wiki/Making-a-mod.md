@@ -266,6 +266,8 @@ each section, and the log names each section a car finishes.
 
 - **`damage_hud`**: a HUD piece made by a program (WebAssembly, source `tools/programs/damage_hud`; its notes,
   `NOTES.md` there, say how the program is built; its labels are keys of the mod's `lang/` files, in six languages, see [Mod texts](Mod-texts)). See [Interface programs](Program-interface).
+- **`dash_hud`**: pieces that replace the game's rev counter, gear and map (source `tools/programs/dash_hud`): a PNG and a
+  font of the mod, a dial the program paints for the car in use, the game's own pictures. See [Interface programs](Program-interface#pictures).
 - **`connected`**: the connected rally, a course builder and a stage-editor mode, both programs
   (`tools/programs/connected_builder`, `tools/programs/connected_editor`): [Course builders](Program-course-builders),
   [Editor modes](Program-editor-modes).

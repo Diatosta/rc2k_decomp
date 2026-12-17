@@ -1,7 +1,12 @@
-//! A checked draw list as filled shapes and texts in screen pixels: every command put where its
-//! anchor, the view and the player's style say, cut to its clips and to the view's part of the
-//! screen. Each shape is one convex polygon with one colour; the game turns them into triangles.
-//! A text is kept whole, with the area it is cut to (`text::TextRun`).
+//! A checked draw list as filled shapes, pictures and texts in screen pixels: every command put
+//! where its anchor, the view and the player's style say, cut to its clips and to the view's part
+//! of the screen. Each shape is one convex polygon with one colour; the game turns them into
+//! triangles. A picture is a polygon too, each corner with its place in the picture. A text is
+//! kept whole, with the area it is cut to (`text::TextRun` in a font of the game, `Words` in a
+//! font file of the mod).
+//!
+//! The fills and the pictures are drawn in the list's order: a picture says how many of the
+//! fills come before it (`Picture::after_fills`, `Words::after_fills`).
 //!
 //! Angles are in radians, 0 along +x and growing towards +y (clockwise on the screen).
 
@@ -11,6 +16,8 @@ use crate::math::portable;
 use rc2k_program::draw::{
     Anchor, Blend, DrawCmd, HAnchor, Point, RectF, Rgba, VAnchor, arc_vertices,
 };
+use rc2k_program::draw::{Font, TextAlign};
+use rc2k_program::picture::PictureRef;
 
 /// The most points a shape has: a polygon's 16, plus one for each side a clip can add.
 pub const MOST_POINTS: usize = 16 + 4;
@@ -24,11 +31,72 @@ pub struct Fill {
     pub points: Vec<[f32; 2]>,
 }
 
+/// The most corners a picture has once it is cut to a clip: its four, and one for each side.
+pub const MOST_PICTURE_CORNERS: usize = 4 + 4;
+
+/// A picture on the screen: a convex polygon (the picture's rectangle, turned and cut to the
+/// clips), each corner with the place in the picture it shows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Picture {
+    /// How many of the list's fills are drawn before it.
+    pub after_fills: usize,
+    pub picture: PictureRef,
+    /// The part of the picture shown, in its pixels; none for all of it.
+    pub part: Option<RectF>,
+    pub blend: Blend,
+    /// What the picture's pixels are multiplied by.
+    pub colour: Rgba,
+    /// The corners in order: the screen's pixel (x, y), then the place in the part shown, as
+    /// shares of its width and height (0 at its left and top, 1 at its right and bottom).
+    pub corners: Vec<[f32; 4]>,
+}
+
+/// A line of text in a font file of the mod, where it goes on the screen: the game makes a
+/// picture of the words and lays it there.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Words {
+    /// How many of the list's fills are drawn before it.
+    pub after_fills: usize,
+    /// The font file's key in the mod.
+    pub font: String,
+    pub text: String,
+    /// The point of the line's top the text is aligned to, in screen pixels.
+    pub at: [f32; 2],
+    /// The line's height in screen pixels.
+    pub height: f32,
+    pub align: TextAlign,
+    pub blend: Blend,
+    pub colour: Rgba,
+    /// The area the words are cut to.
+    pub clip: PxRect,
+}
+
+/// A picture or words of a list, in the list's order.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Laid {
+    Picture(Picture),
+    Words(Words),
+}
+
+impl Laid {
+    /// How many of the list's fills are drawn before it.
+    pub fn after_fills(&self) -> usize {
+        match self {
+            Laid::Picture(picture) => picture.after_fills,
+            Laid::Words(words) => words.after_fills,
+        }
+    }
+}
+
 /// A list as shapes.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Shapes {
     pub fills: Vec<Fill>,
-    /// The texts, in the order of the list; the game draws them over the fills.
+    /// The pictures and the words in the mod's fonts, in the order of the list; each is drawn
+    /// after the fills that came before it in the list.
+    pub laid: Vec<Laid>,
+    /// The texts in the game's fonts, in the order of the list; the game draws them over the
+    /// fills and the pictures.
     pub texts: Vec<TextRun>,
 }
 
@@ -100,6 +168,46 @@ pub fn clip_to(points: &[[f32; 2]], clip: &PxRect) -> Vec<[f32; 2]> {
                     from[0] + (to[0] - from[0]) * t,
                     from[1] + (to[1] - from[1]) * t,
                 ];
+                cut[axis] = limit;
+                next.push(cut);
+            }
+        }
+        shape = next;
+        if shape.len() < 3 {
+            return Vec::new();
+        }
+    }
+    shape
+}
+
+/// A picture's corners cut to `clip`, as `clip_to` cuts a shape: a cut corner shows the place of
+/// the picture that lies there.
+pub fn clip_picture(corners: &[[f32; 4]], clip: &PxRect) -> Vec<[f32; 4]> {
+    let edges: [(usize, f32, bool); 4] = [
+        (0, clip.x, true),
+        (0, clip.right(), false),
+        (1, clip.y, true),
+        (1, clip.bottom(), false),
+    ];
+    let mut shape = corners.to_vec();
+    for (axis, limit, minimum) in edges {
+        let inside = |p: &[f32; 4]| {
+            if minimum {
+                p[axis] >= limit
+            } else {
+                p[axis] <= limit
+            }
+        };
+        let mut next = Vec::with_capacity(shape.len() + 2);
+        for (i, from) in shape.iter().enumerate() {
+            let to = &shape[(i + 1) % shape.len()];
+            let (a, b) = (inside(from), inside(to));
+            if a {
+                next.push(*from);
+            }
+            if a != b {
+                let t = (limit - from[axis]) / (to[axis] - from[axis]);
+                let mut cut: [f32; 4] = std::array::from_fn(|k| from[k] + (to[k] - from[k]) * t);
                 cut[axis] = limit;
                 next.push(cut);
             }
@@ -199,7 +307,18 @@ impl Builder<'_> {
                 size,
                 align,
                 color,
-            } => self.text(*font, text, *at, *size, *align, *color),
+            } => match font {
+                Font::Game(number) => self.text(*number, text, *at, *size, *align, *color),
+                Font::File(file) => self.words(file, text, *at, *size, *align, *color),
+            },
+            DrawCmd::Picture {
+                picture,
+                rect,
+                part,
+                turn,
+                pivot,
+                color,
+            } => self.picture(picture, rect, *part, *turn, *pivot, *color),
             DrawCmd::Clip(rect) => {
                 let corners = rect_points(rect).map(|p| self.px(p));
                 let (mut low, mut high) = (corners[0], corners[0]);
@@ -227,15 +346,7 @@ impl Builder<'_> {
         }
     }
 
-    fn text(
-        &mut self,
-        font: u8,
-        text: &str,
-        at: Point,
-        size: f32,
-        align: rc2k_program::draw::TextAlign,
-        colour: Rgba,
-    ) {
+    fn text(&mut self, font: u8, text: &str, at: Point, size: f32, align: TextAlign, colour: Rgba) {
         let (Some(font), Some(clip)) = (GameFont::of_number(font), self.clip()) else {
             return;
         };
@@ -257,6 +368,84 @@ impl Builder<'_> {
             colour,
             clip,
         });
+    }
+
+    fn words(
+        &mut self,
+        font: &str,
+        text: &str,
+        at: Point,
+        size: f32,
+        align: TextAlign,
+        colour: Rgba,
+    ) {
+        let Some(clip) = self.clip() else {
+            return;
+        };
+        let height = self.view.length(self.style, size);
+        if colour[3] == 0 || text.is_empty() || height <= 0.0 {
+            return;
+        }
+        self.out.laid.push(Laid::Words(Words {
+            after_fills: self.out.fills.len(),
+            font: font.to_owned(),
+            text: text.to_owned(),
+            at: self.px(at),
+            height,
+            align,
+            blend: self.blend,
+            colour,
+            clip,
+        }));
+    }
+
+    fn picture(
+        &mut self,
+        picture: &PictureRef,
+        rect: &RectF,
+        part: Option<RectF>,
+        turn: f32,
+        pivot: Point,
+        colour: Rgba,
+    ) {
+        let Some(clip) = self.clip() else {
+            return;
+        };
+        if colour[3] == 0 {
+            return;
+        }
+        // The rectangle's corners turned about the pivot, in units: the units are as long both
+        // ways on the screen, so the turn is the same in pixels.
+        let (sin, cos) = portable::sin_cos(f64::from(turn));
+        let (sin, cos) = (sin as f32, cos as f32);
+        let turned = |p: Point| {
+            let (dx, dy) = (p.x - pivot.x, p.y - pivot.y);
+            Point {
+                x: pivot.x + dx * cos - dy * sin,
+                y: pivot.y + dx * sin + dy * cos,
+            }
+        };
+        const SHARES: [[f32; 2]; 4] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+        let corners: Vec<[f32; 4]> = rect_points(rect)
+            .into_iter()
+            .zip(SHARES)
+            .map(|(corner, share)| {
+                let at = self.px(if turn == 0.0 { corner } else { turned(corner) });
+                [at[0], at[1], share[0], share[1]]
+            })
+            .collect();
+        let corners = clip_picture(&corners, &clip);
+        let outline: Vec<[f32; 2]> = corners.iter().map(|c| [c[0], c[1]]).collect();
+        if corners.len() >= 3 && area(&outline) > MIN_AREA {
+            self.out.laid.push(Laid::Picture(Picture {
+                after_fills: self.out.fills.len(),
+                picture: picture.clone(),
+                part,
+                blend: self.blend,
+                colour,
+                corners,
+            }));
+        }
     }
 
     fn arc(&mut self, centre: Point, r0: f32, r1: f32, a0: f32, a1: f32, colour: Rgba) {
@@ -294,7 +483,7 @@ impl Builder<'_> {
     }
 }
 
-/// The shapes of `commands` on `view`, put by `style`. Sprites are counted, not drawn.
+/// The shapes of `commands` on `view`, put by `style`.
 pub fn shapes_of(commands: &[DrawCmd], view: &ViewBox, style: &Style) -> Shapes {
     let mut builder = Builder {
         view,
@@ -476,7 +665,7 @@ mod tests {
                 color: [1, 1, 1, 255],
             },
             DrawCmd::Text {
-                font: 0,
+                font: rc2k_program::draw::Font::Game(0),
                 text: "x".into(),
                 at: Point { x: 0.0, y: 0.0 },
                 size: 10.0,
@@ -496,7 +685,7 @@ mod tests {
     #[test]
     fn a_text_is_put_by_its_anchor_style_and_clips() {
         let text = |at_x: f32| DrawCmd::Text {
-            font: 1,
+            font: rc2k_program::draw::Font::Game(1),
             text: "Hi 5".into(),
             at: Point { x: at_x, y: 10.0 },
             size: 20.0,

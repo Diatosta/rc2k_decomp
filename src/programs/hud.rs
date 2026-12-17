@@ -8,10 +8,13 @@
 //! game's. The program never learns the real resolution. With no mod that has a piece, nothing
 //! here runs and the frame is the game's alone.
 //!
-//! A list's texts are drawn in the game's fonts over the frame once the 3D scene is done
-//! (`draw_texts`, from the frame's end), so over the shapes of every piece. Its sprites are checked
-//! and counted but not drawn yet (they need texture slots of their own); the log says so once for
-//! each piece.
+//! A list's shapes and pictures are drawn in its order (`programs::pictures` brings the pictures
+//! to textures). Its texts in the game's fonts are drawn over the frame once the 3D scene is done
+//! (`draw_texts`, from the frame's end), so over the shapes of every piece.
+//!
+//! A piece may stand in for one of the game's own (`replaces`): what is replaced in which view is
+//! worked out once a frame, before the game's HUD is drawn (`begin_frame`), and the game's HUD
+//! leaves those pieces out (`hud::replaced`).
 
 use super::interface::{CallResult, EventCall};
 use crate::errors::Refused;
@@ -20,17 +23,19 @@ use crate::hud::pen::Pen;
 use crate::mods::HudPiece;
 use crate::owners::Owners;
 use crate::race::owner::Race;
+use rc2k_core::mods::manifest::PieceRaces;
 use rc2k_core::programs::hud::geometry::{Shapes, shapes_of};
 use rc2k_core::programs::hud::options::{PieceOptions, Row, Saved};
-use rc2k_core::programs::hud::replace::Replaceable;
+use rc2k_core::programs::hud::replace::{ReplacedSet, VIEWS, option_bit};
 use rc2k_core::programs::hud::timing::{Cached, Governor, due};
 use rc2k_core::programs::hud::view::ViewBox;
 use rc2k_core::programs::interface::draw::DrawContext;
 use rc2k_core::programs::interface::reply::{Decoded, ReplyContext};
+use rc2k_core::programs::pictures::UploadBudget;
 use rc2k_core::race::view::{PlayerPart, Split};
 use rc2k_program::course::{CarCourse, CourseIn, CoursePlace};
 use rc2k_program::event::Event;
-use rc2k_program::hud::{HudBar, HudFrameIn, HudScreen, HudView, INPUT_COURSE, ViewMode};
+use rc2k_program::hud::{HudBar, HudFrameIn, HudInput, HudScreen, HudView, ViewMode};
 use rc2k_program::limits::MAX_COURSE_PLACES;
 use rc2k_program::registration::Param;
 use std::collections::{HashMap, HashSet};
@@ -55,15 +60,32 @@ pub fn set_in_renders(on: bool) {
 /// A piece in a view.
 type Slot = (String, String, usize);
 
+/// A piece's drawing shown in this frame: whose it is and the view it is in.
+struct Shown {
+    shapes: Arc<Shapes>,
+    mod_id: String,
+    player: usize,
+}
+
 struct Entry {
     cached: Cached<Arc<Shapes>>,
     /// When the program was last called for it.
     called: Instant,
 }
 
+/// What a frame draws of the mods' pieces: for each piece of `mods::hud_pieces` (by its place in
+/// that list), the views it is drawn in; and the game's pieces replaced in each view.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Plan {
+    drawn: Vec<[bool; VIEWS]>,
+    replaced: ReplacedSet,
+}
+
 #[derive(Default)]
 struct Engine {
     frame: u64,
+    /// This frame's plan (`begin_frame`).
+    plan: Plan,
     entries: HashMap<Slot, Entry>,
     governors: HashMap<String, Governor>,
     /// What was said in the log already (once for each piece).
@@ -75,6 +97,11 @@ static ENGINE: Mutex<Option<Engine>> = Mutex::new(None);
 
 /// The texts of this frame's pieces, for the frame's end.
 static TEXTS: Mutex<Vec<Arc<Shapes>>> = Mutex::new(Vec::new());
+
+/// The game's pieces the mods replace in this frame, by view, as plain numbers the game's HUD
+/// reads while it draws (`replaced_now`).
+static REPLACED: [std::sync::atomic::AtomicU32; VIEWS] =
+    [const { std::sync::atomic::AtomicU32::new(0) }; VIEWS];
 
 fn engine() -> MutexGuard<'static, Option<Engine>> {
     ENGINE
@@ -222,7 +249,7 @@ fn snapshot_of(
     player: usize,
     said: &mut HashSet<String>,
 ) -> Option<rc2k_core::race::snapshot::RaceSnapshot> {
-    match crate::race::snapshot::take(race, o.race.effects.get(), player) {
+    match crate::race::snapshot::take(race, o.race.effects.get(), player, Some(o.string_owners())) {
         Ok(snapshot) => Some(snapshot),
         Err(e) => {
             if said.insert(format!("snapshot {player}")) {
@@ -270,34 +297,128 @@ pub(crate) fn course_of(cars: &[rc2k_program::hud::CarState]) -> CourseIn {
     }
 }
 
-/// Whether the piece's mod has a say on the course of this race: a piece that replaces one of the
-/// game's draws only on a course a program builds, of its own mod or of a mod that needs it.
-fn applies_here(piece: &HudPiece) -> bool {
+/// Whether the race is one on a course the piece's mod has a say on: a course a program builds, of
+/// the piece's own mod or of a mod that needs it.
+fn on_own_course(piece: &HudPiece) -> bool {
     crate::race::program_course::chosen_mod()
         .is_some_and(|builder| crate::mods::course_of_mod_or_dependant(&builder, &piece.mod_id))
 }
 
-/// Whether a piece of a mod in force replaces the game's piece `replaced`: the piece is switched on
-/// for the player, its mod's program has not stopped, and the mods' HUD is shown at all (a render
-/// of a replay leaves it out, and then keeps the game's own).
-pub(crate) fn replaces(replaced: Replaceable) -> bool {
-    if crate::video::active() && !IN_RENDERS.load(Ordering::Relaxed) {
-        return false;
+/// What the frame's rules need of each piece: found by the caller, so the rule itself reads
+/// nothing.
+struct PieceFacts<'a> {
+    piece: &'a HudPiece,
+    /// The player's choices for the piece.
+    options: PieceOptions,
+    /// Whether the race is one the piece is drawn in (`PieceRaces`).
+    in_this_race: bool,
+    /// Whether the piece's program has stopped.
+    stopped: bool,
+}
+
+/// The frame's plan for `pieces` in a race of `views` views whose players' HUD options are
+/// `flags`: the views each piece is drawn in, and what that replaces of the game's HUD.
+///
+/// A piece is drawn where the player has it on and its program runs. One that replaces a piece of
+/// the game's is drawn only where the player has the game's own piece switched on (the game's
+/// switch goes on working for what stands in its place), and it gives way, in a view, to a piece
+/// of another mod that replaces the same on that mod's own course.
+fn plan_of(pieces: &[PieceFacts<'_>], views: usize, flags: [u32; VIEWS]) -> Plan {
+    let views = views.clamp(1, VIEWS);
+    let wanted = |facts: &PieceFacts<'_>| -> [bool; VIEWS] {
+        let mut drawn = [false; VIEWS];
+        if !facts.options.is_on() || !facts.in_this_race || facts.stopped {
+            return drawn;
+        }
+        let def = &facts.piece.def;
+        let game_on = |view: usize| {
+            def.replaces
+                .and_then(option_bit)
+                .is_none_or(|bit| flags[view] & bit != 0)
+        };
+        if def.per_player {
+            for (view, slot) in drawn.iter_mut().enumerate().take(views) {
+                *slot = facts.options.shown_for(view) && game_on(view);
+            }
+        } else {
+            // Drawn once, over the whole screen: the first view stands for it.
+            drawn[0] = game_on(0);
+        }
+        drawn
+    };
+    let mut drawn: Vec<[bool; VIEWS]> = pieces.iter().map(wanted).collect();
+    // On a mod's own course its piece is the one that stands in the game's place.
+    for n in 0..pieces.len() {
+        let def = &pieces[n].piece.def;
+        let (Some(replaced), PieceRaces::All) = (def.replaces, def.races) else {
+            continue;
+        };
+        for view in 0..VIEWS {
+            let own_there = (0..pieces.len()).any(|other| {
+                let theirs = &pieces[other].piece.def;
+                other != n
+                    && theirs.replaces == Some(replaced)
+                    && theirs.races == PieceRaces::Own
+                    && (drawn[other][view] || (!theirs.per_player && drawn[other][0]))
+            });
+            if own_there {
+                drawn[n][view] = false;
+            }
+        }
     }
-    let pieces = crate::mods::hud_pieces();
-    if pieces.iter().all(|p| p.def.replaces != Some(replaced)) {
-        return false;
+    let mut replaced = ReplacedSet::NONE;
+    for (facts, views_drawn) in pieces.iter().zip(&drawn) {
+        let Some(game) = facts.piece.def.replaces else {
+            continue;
+        };
+        if facts.piece.def.per_player {
+            for (view, _) in views_drawn.iter().enumerate().filter(|(_, on)| **on) {
+                replaced.set(game, view);
+            }
+        } else if views_drawn[0] {
+            replaced.set_all(game);
+        }
     }
+    Plan { drawn, replaced }
+}
+
+/// Works out what the mods' pieces draw and replace in the frame about to be drawn: before the
+/// game's own HUD, which leaves out what is replaced (`replaced_now`).
+pub(crate) fn begin_frame(race: &Race) {
+    let pieces = if crate::video::active() && !IN_RENDERS.load(Ordering::Relaxed) {
+        // A render of a replay leaves the mods' HUD out, and then keeps the game's own.
+        Vec::new()
+    } else {
+        crate::mods::hud_pieces()
+    };
     let mut guard = engine();
     let engine = guard.get_or_insert_with(Engine::default);
-    pieces.iter().any(|piece| {
-        piece.def.replaces == Some(replaced)
-            && applies_here(piece)
-            && options_of(engine)
-                .get(&piece.mod_id, &piece.def.id, piece.def.default_on)
-                .is_on()
-            && !super::session::is_stopped(&piece.mod_id)
-    })
+    let plan = if pieces.is_empty() {
+        Plan::default()
+    } else {
+        let facts: Vec<PieceFacts<'_>> = pieces
+            .iter()
+            .map(|piece| PieceFacts {
+                piece,
+                options: options_of(engine).get(&piece.mod_id, &piece.def.id, piece.def.default_on),
+                in_this_race: piece.def.races == PieceRaces::All || on_own_course(piece),
+                stopped: super::session::is_stopped(&piece.mod_id),
+            })
+            .collect();
+        let flags = race.frame.panel.borrow().hud_flags;
+        plan_of(&facts, race.shared.view().views as usize, flags)
+    };
+    for (kept, bits) in REPLACED.iter().zip(plan.replaced.bits()) {
+        kept.store(bits, Ordering::Relaxed);
+    }
+    engine.plan = plan;
+}
+
+/// The game's pieces the mods replace in the frame being drawn (`begin_frame`).
+pub(crate) fn replaced_now() -> ReplacedSet {
+    ReplacedSet::from_bits(std::array::from_fn(|view| {
+        REPLACED[view].load(Ordering::Relaxed)
+    }))
 }
 
 /// Draws the mods' HUD pieces on the frame the game's HUD has just drawn.
@@ -327,20 +448,25 @@ pub(crate) fn draw(
         ViewMode::Race
     };
     let mut snapshots = HashMap::new();
+    let mut maps: HashMap<usize, Option<rc2k_program::hud::RaceMap>> = HashMap::new();
     let mut spent: HashMap<String, u64> = HashMap::new();
-    let mut shown: Vec<Arc<Shapes>> = Vec::new();
-    for piece in &pieces {
-        let options = options_of(engine).get(&piece.mod_id, &piece.def.id, piece.def.default_on);
-        if !options.is_on() || (piece.def.replaces.is_some() && !applies_here(piece)) {
+    let mut shown: Vec<Shown> = Vec::new();
+    // The plan is the frame's (`begin_frame`); one made for another list of pieces is not used.
+    let plan = if engine.plan.drawn.len() == pieces.len() {
+        engine.plan.clone()
+    } else {
+        Plan::default()
+    };
+    for (piece, drawn_in) in pieces.iter().zip(&plan.drawn) {
+        if !drawn_in.contains(&true) {
             continue;
         }
-        let players: Vec<usize> = if piece.def.per_player {
-            (0..views as usize)
-                .filter(|p| options.shown_for(*p))
-                .collect()
-        } else {
-            vec![0]
+        let options = options_of(engine).get(&piece.mod_id, &piece.def.id, piece.def.default_on);
+        // What the piece's handler asked to be told of; none while its program does not run.
+        let Some(inputs) = super::session::piece_inputs(o, &piece.mod_id, &piece.def.id) else {
+            continue;
         };
+        let players = (0..VIEWS).filter(|view| drawn_in[*view]);
         for player in players {
             let part = piece
                 .def
@@ -373,7 +499,14 @@ pub(crate) fn draw(
                 engine.entries.remove(&slot);
                 continue;
             };
-            let cars = snapshot.states(piece.inputs);
+            let cars = snapshot.states(inputs);
+            let map = if inputs.has(HudInput::Map) {
+                maps.entry(player)
+                    .or_insert_with(|| crate::race::hud_map::take(race, player))
+                    .clone()
+            } else {
+                None
+            };
             let key = key_of(&view, &options, player);
             let divisor = engine
                 .governors
@@ -385,6 +518,7 @@ pub(crate) fn draw(
                 key,
                 divisor,
                 &cars,
+                map.as_ref(),
             );
             if wanted {
                 let delta_ms = engine
@@ -407,6 +541,7 @@ pub(crate) fn draw(
                         mode,
                         camera: snapshot.view.camera,
                         weather: weather_code(snapshot.view.weather),
+                        metric: snapshot.view.metric,
                     },
                     viewed: snapshot.view.car,
                     screen: {
@@ -422,12 +557,13 @@ pub(crate) fn draw(
                         let (left, right) = view.bar_units(views < 2);
                         HudBar { left, right }
                     },
-                    course: if piece.inputs & INPUT_COURSE != 0 {
+                    course: if inputs.has(HudInput::Course) {
                         course_of(&cars)
                     } else {
                         CourseIn::default()
                     },
                     cars: cars.clone(),
+                    map: map.clone(),
                 };
                 let input = match input.block() {
                     Ok(input) => input,
@@ -464,14 +600,18 @@ pub(crate) fn draw(
                         context: ReplyContext {
                             draw: DrawContext {
                                 fonts: FONTS,
-                                inputs: piece.inputs,
+                                inputs,
                             },
                         },
                         menu_state: None,
                     },
                 );
-                *spent.entry(piece.mod_id.clone()).or_default() +=
-                    started.elapsed().as_micros() as u64;
+                // A call that ran on the program's reserve is a larger job done once in a while:
+                // the reserve bounds it, and the average of the mod's HUD time does not count it.
+                if !super::session::hud_call_was_long(&piece.mod_id) {
+                    *spent.entry(piece.mod_id.clone()).or_default() +=
+                        started.elapsed().as_micros() as u64;
+                }
                 match result {
                     CallResult::Reply(Decoded::Draw(list)) => {
                         let shapes = shapes_of(&list.commands, &view, &options.style());
@@ -485,6 +625,7 @@ pub(crate) fn draw(
                                     list.valid,
                                     list.rate_divisor,
                                     &cars,
+                                    map.as_ref(),
                                 ),
                                 called: started,
                             },
@@ -498,7 +639,11 @@ pub(crate) fn draw(
                 }
             }
             if let Some(entry) = engine.entries.get(&slot) {
-                shown.push(entry.cached.value.clone());
+                shown.push(Shown {
+                    shapes: entry.cached.value.clone(),
+                    mod_id: piece.mod_id.clone(),
+                    player,
+                });
             }
         }
     }
@@ -521,13 +666,51 @@ pub(crate) fn draw(
             ));
         }
     }
+    let now = engine.frame;
     drop(guard);
-    for shapes in &shown {
-        crate::hud::mod_batch::draw_fills(&race.frame, hud, pen, &shapes.fills)?;
+    // The frame's allowance of new pixels and the made pictures, for each mod that draws.
+    let mut budgets: HashMap<&str, UploadBudget> = HashMap::new();
+    let mut made: HashMap<&str, Option<rc2k_core::programs::pictures::SharedPictures>> =
+        HashMap::new();
+    for piece in &shown {
+        let mod_id = piece.mod_id.as_str();
+        let shapes = &piece.shapes;
+        // The fills and the pictures in the list's order: each picture after the fills before it.
+        let mut filled = 0;
+        for laid in &shapes.laid {
+            let upto = laid.after_fills().min(shapes.fills.len());
+            crate::hud::mod_batch::draw_fills(&race.frame, hud, pen, &shapes.fills[filled..upto])?;
+            filled = upto;
+            let pictures = made
+                .entry(mod_id)
+                .or_insert_with(|| super::session::pictures(mod_id));
+            if let Some(pictures) = pictures {
+                let mut drawing = super::pictures::Drawing {
+                    mod_id,
+                    made: pictures,
+                    player: piece.player,
+                    now,
+                    budget: budgets.entry(mod_id).or_default(),
+                };
+                super::pictures::draw(&mut drawing, laid, &race.frame, hud, pen)?;
+            }
+        }
+        crate::hud::mod_batch::draw_fills(&race.frame, hud, pen, &shapes.fills[filled..])?;
     }
+    for (mod_id, pictures) in &made {
+        if let Some(pictures) = pictures {
+            super::pictures::end_frame(mod_id, pictures);
+        }
+    }
+    let running: Vec<&str> = pieces.iter().map(|p| p.mod_id.as_str()).collect();
+    super::pictures::keep_only(&running);
     // A frame that is not shown leaves its texts to be replaced by the next one's.
-    shown.retain(|shapes| !shapes.texts.is_empty());
-    *TEXTS.lock().unwrap_or_else(PoisonError::into_inner) = shown;
+    let texts: Vec<Arc<Shapes>> = shown
+        .into_iter()
+        .map(|piece| piece.shapes)
+        .filter(|shapes| !shapes.texts.is_empty())
+        .collect();
+    *TEXTS.lock().unwrap_or_else(PoisonError::into_inner) = texts;
     Ok(())
 }
 
@@ -546,6 +729,86 @@ pub(crate) fn draw_texts(o: Owners<'static>) {
 mod tests {
     use super::*;
     use rc2k_core::hud::anchor::BoxRatio;
+
+    fn piece(
+        mod_id: &str,
+        replaces: Option<Replaceable>,
+        races: PieceRaces,
+        per_player: bool,
+    ) -> HudPiece {
+        HudPiece {
+            mod_id: mod_id.to_owned(),
+            mod_name: mod_id.to_owned(),
+            def: rc2k_core::mods::manifest::HudPieceDef {
+                id: "p".to_owned(),
+                name: "P".to_owned(),
+                per_player,
+                default_on: true,
+                replaces,
+                races,
+                options: vec![Row::Players],
+            },
+        }
+    }
+
+    fn facts(piece: &HudPiece, in_this_race: bool) -> PieceFacts<'_> {
+        PieceFacts {
+            piece,
+            options: PieceOptions::default_for(true),
+            in_this_race,
+            stopped: false,
+        }
+    }
+
+    use rc2k_core::hud::pieces::{MAP_AREA, REV_COUNTER};
+    use rc2k_core::programs::hud::replace::Replaceable;
+
+    #[test]
+    fn a_piece_replaces_the_games_where_it_is_drawn_and_the_games_switch_holds_for_it() {
+        let dial = piece("a", Some(Replaceable::RevCounter), PieceRaces::All, true);
+        let plain = piece("b", None, PieceRaces::All, true);
+        // Two views; the second player has the game's rev counter switched off.
+        let plan = plan_of(
+            &[facts(&dial, true), facts(&plain, true)],
+            2,
+            [REV_COUNTER | MAP_AREA, MAP_AREA, 0, 0],
+        );
+        assert_eq!(plan.drawn[0], [true, false, false, false]);
+        assert_eq!(plan.drawn[1], [true, true, false, false]);
+        assert!(plan.replaced.has(Replaceable::RevCounter, 0));
+        assert!(!plan.replaced.has(Replaceable::RevCounter, 1));
+        assert!(!plan.replaced.has(Replaceable::Minimap, 0));
+        // A program that stopped, or a race that is not the piece's, draws and replaces nothing.
+        let stopped = PieceFacts {
+            stopped: true,
+            ..facts(&dial, true)
+        };
+        for off in [stopped, facts(&dial, false)] {
+            let plan = plan_of(&[off], 1, [REV_COUNTER; VIEWS]);
+            assert_eq!(plan.drawn[0], [false; VIEWS]);
+            assert_eq!(plan.replaced, ReplacedSet::NONE);
+        }
+    }
+
+    #[test]
+    fn on_a_mods_own_course_its_piece_stands_in_and_the_other_mods_gives_way() {
+        let everywhere = piece("a", Some(Replaceable::ProgressBar), PieceRaces::All, true);
+        let own = piece("b", Some(Replaceable::ProgressBar), PieceRaces::Own, true);
+        let flags = [rc2k_core::hud::pieces::PROGRESS_BAR; VIEWS];
+        // On the second mod's own course: its piece alone.
+        let plan = plan_of(&[facts(&everywhere, true), facts(&own, true)], 1, flags);
+        assert!(!plan.drawn[0][0]);
+        assert!(plan.drawn[1][0]);
+        assert!(plan.replaced.has(Replaceable::ProgressBar, 0));
+        // On any other course: the first mod's.
+        let plan = plan_of(&[facts(&everywhere, true), facts(&own, false)], 1, flags);
+        assert_eq!((plan.drawn[0][0], plan.drawn[1][0]), (true, false));
+        // A piece drawn once for the whole screen replaces the game's in every view.
+        let whole = piece("c", Some(Replaceable::Minimap), PieceRaces::All, false);
+        let plan = plan_of(&[facts(&whole, true)], 2, [MAP_AREA; VIEWS]);
+        assert_eq!(plan.drawn[0], [true, false, false, false]);
+        assert!((0..VIEWS).all(|view| plan.replaced.has(Replaceable::Minimap, view)));
+    }
 
     #[test]
     fn a_list_kept_for_one_size_of_screen_is_old_on_another_of_the_same_shape() {

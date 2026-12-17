@@ -47,6 +47,9 @@ pub fn overlay_pass(
         panel.players = players;
         panel.many_split = many_split;
     }
+    // What the mods' pieces replace of the game's HUD in this frame, by the players' own switches
+    // as they stand before a covered view's are put aside below.
+    crate::programs::hud::begin_frame(race);
     let part = scene.scratch.game_scratch();
     depth_buffer(part, false);
     crate::hud::overlay_states::overlay_states(part);

@@ -65,12 +65,55 @@ pub const STORE_DELETE: &str = "store_delete";
 /// interface program's handler, [`HostError::TooBig`] for a block larger than an answer may be.
 pub const SET_HANDLERS: &str = "set_handlers";
 
+/// `picture_read(path_ptr, path_len, dst_ptr, dst_len) -> the bytes of the answer or a
+/// [`HostError`]`: a PNG file of the mod's `programs/` folder decoded into the module's memory
+/// as its pixels, four bytes each (red, green, blue, alpha), rows from the top, followed by the
+/// picture's width and height (two little-endian u32). The answer is `width * height * 4 + 8`
+/// bytes; when `dst_len` is less, nothing is written and the count says how much room to give
+/// (a call with `dst_len` 0 asks the size). [`HostError::NotFound`] for no such file,
+/// [`HostError::BadPath`] for a path that is not a `.png` of `programs/`,
+/// [`HostError::TooBig`] for a file or picture over the limits, [`HostError::BadArgument`] for a
+/// file that does not decode, [`HostError::NotAllowed`] outside an interface program.
+pub const PICTURE_READ: &str = "picture_read";
+/// `text_pixels(font_ptr, font_len, text_ptr, text_len, height, dst_ptr, dst_len) -> the bytes
+/// of the answer or a [`HostError`]`: one line of text drawn in a font file of the mod's
+/// `programs/` folder (TrueType or OpenType), `height` pixels to the line, as a picture in the
+/// form of `picture_read`: white pixels whose alpha is the letters' cover. Sized and refused as
+/// `picture_read`; [`HostError::BadArgument`] also for a height outside the limits, a text too
+/// long or one that would make a picture wider than a picture may be.
+pub const TEXT_PIXELS: &str = "text_pixels";
+/// `picture_put(id, width, height, ptr, len) -> the picture's id or a [`HostError`]`: hands the
+/// game a picture of the program's making, `width * height * 4` bytes of pixels (red, green,
+/// blue, alpha; rows from the top) at `ptr`. `id` -1 makes a new picture and answers its id (0
+/// or more); the id of a picture the program holds replaces that picture's pixels and answers
+/// the same id. [`HostError::BadArgument`] for a size outside the limits or a `len` that is not
+/// the picture's, [`HostError::NotKept`] for an id the program does not hold,
+/// [`HostError::Quota`] when the program holds as many pictures as it may,
+/// [`HostError::TooBig`] when their pixels together would pass the limit,
+/// [`HostError::NotAllowed`] outside an interface program.
+pub const PICTURE_PUT: &str = "picture_put";
+/// `picture_drop(id) -> 0 or a [`HostError`]`: the game lets go of a picture the program made;
+/// its room is free at once. [`HostError::NotKept`] for an id the program does not hold.
+pub const PICTURE_DROP: &str = "picture_drop";
+
 const READ_PARAMS: &[Value] = &[Value::I32, Value::I32, Value::I64, Value::I32, Value::I32];
 const PATH_PARAMS: &[Value] = &[Value::I32, Value::I32];
 const LOG_PARAMS: &[Value] = &[Value::I32, Value::I32, Value::I32];
 const PROGRESS_PARAMS: &[Value] = &[Value::I32, Value::I32];
 const STORE_GET_PARAMS: &[Value] = &[Value::I32, Value::I32, Value::I32, Value::I32];
 const STORE_PUT_PARAMS: &[Value] = &[Value::I32, Value::I32, Value::I32, Value::I32];
+const PICTURE_READ_PARAMS: &[Value] = &[Value::I32, Value::I32, Value::I32, Value::I32];
+const TEXT_PIXELS_PARAMS: &[Value] = &[
+    Value::I32,
+    Value::I32,
+    Value::I32,
+    Value::I32,
+    Value::I32,
+    Value::I32,
+    Value::I32,
+];
+const PICTURE_PUT_PARAMS: &[Value] = &[Value::I32, Value::I32, Value::I32, Value::I32, Value::I32];
+const PICTURE_DROP_PARAMS: &[Value] = &[Value::I32];
 const QUERY_PARAMS: &[Value] = &[
     Value::I32,
     Value::I32,
@@ -80,7 +123,8 @@ const QUERY_PARAMS: &[Value] = &[
     Value::I32,
 ];
 
-/// The functions the game gives a module: `read`, `size`, `log`, `progress`, `fail`, `query` and the store's three.
+/// The functions the game gives a module: `read`, `size`, `log`, `progress`, `fail`, `query`, the
+/// store's three, `set_handlers` and the pictures' four.
 pub const IMPORTS: &[Import] = &[
     Import {
         name: READ,
@@ -130,6 +174,26 @@ pub const IMPORTS: &[Import] = &[
     Import {
         name: SET_HANDLERS,
         params: PATH_PARAMS,
+        result: Value::I32,
+    },
+    Import {
+        name: PICTURE_READ,
+        params: PICTURE_READ_PARAMS,
+        result: Value::I32,
+    },
+    Import {
+        name: TEXT_PIXELS,
+        params: TEXT_PIXELS_PARAMS,
+        result: Value::I32,
+    },
+    Import {
+        name: PICTURE_PUT,
+        params: PICTURE_PUT_PARAMS,
+        result: Value::I32,
+    },
+    Import {
+        name: PICTURE_DROP,
+        params: PICTURE_DROP_PARAMS,
         result: Value::I32,
     },
 ];
@@ -257,7 +321,7 @@ mod tests {
     }
 
     #[test]
-    fn the_imports_are_the_ten_functions() {
+    fn the_imports_are_the_fourteen_functions() {
         let names: alloc::vec::Vec<_> = IMPORTS.iter().map(|i| i.name).collect();
         assert_eq!(
             names,
@@ -271,7 +335,11 @@ mod tests {
                 "store_get",
                 "store_put",
                 "store_delete",
-                "set_handlers"
+                "set_handlers",
+                "picture_read",
+                "text_pixels",
+                "picture_put",
+                "picture_drop"
             ]
         );
         assert_eq!(import_named("read").unwrap().params.len(), 5);

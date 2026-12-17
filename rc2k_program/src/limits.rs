@@ -106,6 +106,52 @@ pub const MAX_RATE_DIVISOR: u8 = 8;
 /// but a stalled call is.
 pub const HUD_FUEL_PER_CALL: u64 = 400_000;
 pub const HUD_MILLIS_PER_CALL: u32 = 100;
+/// The instructions a mod's HUD calls may run beyond [`HUD_FUEL_PER_CALL`], kept as a reserve.
+///
+/// Each HUD call of a program may run [`HUD_FUEL_PER_CALL`] instructions and, on top, what the
+/// program's reserve holds. The reserve is full when the program starts; a call that runs
+/// longer than [`HUD_FUEL_PER_CALL`] takes the rest from it, and a call that runs shorter puts
+/// back what it left (never above this). So a piece may do a larger job once in a while
+/// (painting a dial for the car when the car changes) while its calls average no more than
+/// [`HUD_FUEL_PER_CALL`]. A call that needs more than the allowance and the reserve together is
+/// a call that ran too long.
+pub const HUD_FUEL_RESERVE: u64 = 8_000_000;
+/// The fonts of the game a drawn text may name ([`Font::Game`](crate::draw::Font::Game)): the
+/// numbers 0 to this less one.
+pub const GAME_FONTS: u8 = 2;
+
+/// The most pixels along a side of a picture a HUD drawing uses: a PNG of the mod, or a picture
+/// the program made.
+pub const MAX_PICTURE_SIDE: u32 = 1024;
+/// The most bytes of a PNG file a HUD drawing names.
+pub const MAX_PICTURE_FILE_BYTES: u64 = 4 << 20;
+/// The most different PNG files the HUD drawings of one mod name while its program runs.
+pub const MAX_PICTURE_FILES: usize = 16;
+/// The most pictures a program holds at once of those it made
+/// ([`guest::make_picture`](crate::guest::make_picture)). A dropped picture no longer counts.
+pub const MAX_PICTURES_HELD: usize = 32;
+/// The most bytes of pixels (four a pixel) of the pictures a program holds at once of those it
+/// made. A dropped picture no longer counts.
+pub const MAX_PICTURE_BYTES_HELD: usize = 16 << 20;
+/// The most bytes of new pixels of a mod's made pictures the game brings to the screen's
+/// memory in one frame; a picture past it waits for the next frame (the first of a frame always
+/// goes, however large).
+pub const MAX_PICTURE_UPLOAD_BYTES_PER_FRAME: usize = 1 << 20;
+/// The most bytes of a font file a drawing names ([`Font::File`](crate::draw::Font::File)).
+pub const MAX_FONT_FILE_BYTES: u64 = 2 << 20;
+/// The most different font files the drawings and the text pictures of one mod name while its
+/// program runs.
+pub const MAX_FONT_FILES: usize = 4;
+/// The tallest line [`guest::text_pixels`](crate::guest::text_pixels) makes, in pixels, and the
+/// shortest.
+pub const MAX_TEXT_PIXELS_HEIGHT: u32 = 256;
+pub const MIN_TEXT_PIXELS_HEIGHT: u32 = 4;
+/// The most points of the route a HUD call is told of ([`RaceMap::route`](crate::hud::RaceMap::route)).
+pub const MAX_MAP_ROUTE_POINTS: usize = 512;
+/// The most pace notes a HUD call is told of for a car.
+pub const MAX_PACE_NOTES: usize = 4;
+/// The most characters of the game's message a HUD call is told of for a car.
+pub const MAX_HUD_MESSAGE_CHARS: usize = 128;
 
 /// The most cars a HUD call is told about.
 pub const MAX_HUD_CARS: usize = 8;

@@ -1,5 +1,6 @@
 //! The game's answers to a program's calls (`rc2k_program::api`): `read`, `size`, `log`, `progress`,
-//! `fail`, `query`, the store's `store_get`, `store_put` and `store_delete`, and `set_handlers`. The program's memory is a byte slice the runtime lends; every pointer and length the
+//! `fail`, `query`, the store's `store_get`, `store_put` and `store_delete`, `set_handlers`, and the pictures'
+//! `picture_read`, `text_pixels`, `picture_put` and `picture_drop`. The program's memory is a byte slice the runtime lends; every pointer and length the
 //! program gives is checked against it (no sum wraps), every path against the overlay's rules and the
 //! kind of job's folders, every count against the limits. A call never panics and never
 //! touches anything but the slice it is lent, the files by the allow-list, and these counters; what
@@ -9,17 +10,22 @@
 //! (`begin_call`); the host's small cache of files lasts as long as the instance does.
 
 use super::control::Control;
+use super::interface::draw::{FONT_ENDINGS, PICTURE_ENDINGS, is_own_file};
 use super::key::{Digest, ReadFile};
 use super::limits::{
     MAX_FILE_BYTES, MAX_HELD_FILE_BYTES, MAX_LOG_LINE_BYTES, MAX_LOG_LINES, MAX_PATH_BYTES,
     MAX_READ_BYTES, MAX_READ_CALLS, MAX_TOTAL_READ_BYTES,
 };
+use super::pictures::{self, PictureFailure, SharedPictures};
 use super::reads::may_read;
 use super::store::SharedStore;
+use crate::gfx::mod_font::ModFont;
 use crate::mods::overlay::checked_key;
 use rc2k_program::api::{HostError, log_level};
 use rc2k_program::kind::Kind;
-use rc2k_program::limits::MAX_INTERFACE_OUTPUT_BYTES;
+use rc2k_program::limits::{
+    MAX_FONT_FILE_BYTES, MAX_FONT_FILES, MAX_INTERFACE_OUTPUT_BYTES, MAX_PICTURE_FILE_BYTES,
+};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
@@ -96,7 +102,26 @@ pub struct Host {
     /// The list of registrations the program gave in this call with `set_handlers` (the last
     /// one, if it gave several), for the game to check when the call has returned.
     handlers: Option<Vec<u8>>,
+    /// The pictures the program made (interface programs only; without the store the pictures'
+    /// calls are not allowed).
+    made: Option<SharedPictures>,
+    /// The fonts of the mod the program has asked text pictures in, by their keys.
+    fonts: HashMap<String, Arc<ModFont>>,
+    /// The last picture answered (a file read or a text drawn) and what it was asked by: a program
+    /// asks twice, for the size and then for the bytes.
+    last_picture: Option<(PictureAsked, Arc<[u8]>)>,
 }
+
+/// What a picture answer was asked by: a picture file's key, or a font's key with the text and
+/// the line's height.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum PictureAsked {
+    File(String),
+    Text(String, String, u32),
+}
+
+/// The number a program gives `picture_put` in place of an id for a picture that is new.
+const NEW_PICTURE: i32 = -1;
 
 /// The place `range` names in a memory of `memory_len` bytes: the start and the length are checked
 /// as 64-bit numbers, so their sum cannot wrap.
@@ -140,6 +165,9 @@ impl Host {
             unreadable: None,
             reads: Vec::new(),
             handlers: None,
+            made: None,
+            fonts: HashMap::new(),
+            last_picture: None,
         }
     }
 
@@ -155,6 +183,12 @@ impl Host {
     /// The store the program's `store_*` calls reach.
     pub fn set_store(&mut self, store: SharedStore) {
         self.store = Some(store);
+    }
+
+    /// The store of the pictures the program makes (`picture_put`, `picture_drop`); with it the
+    /// program may also read its mod's pictures and draw text in its fonts.
+    pub fn set_pictures(&mut self, made: SharedPictures) {
+        self.made = Some(made);
     }
 
     /// A call of the program starts, for the job `kind` (none for the program's set-up): the counts
@@ -487,6 +521,220 @@ impl Host {
         answer.map_or_else(HostError::code, |()| 0)
     }
 
+    /// The key of the mod's own file at `path` of the memory, when it is one with one of
+    /// `endings` and the program is one that has pictures.
+    fn own_key(
+        &self,
+        memory: &[u8],
+        path: (u32, u32),
+        endings: &[&str],
+    ) -> Result<String, HostError> {
+        let range = guest_range(memory.len(), path.0, path.1)?;
+        if self.made.is_none() {
+            return Err(HostError::NotAllowed);
+        }
+        if range.len() > MAX_PATH_BYTES {
+            return Err(HostError::BadPath);
+        }
+        let text = std::str::from_utf8(&memory[range]).map_err(|_| HostError::BadPath)?;
+        if !is_own_file(text, endings) {
+            return Err(HostError::BadPath);
+        }
+        Ok(text.to_owned())
+    }
+
+    /// The mod's own file `key`, at most `most` bytes; not kept (what is made of it is).
+    fn own_file(&mut self, key: &str, most: u64) -> Result<Vec<u8>, HostError> {
+        match self.files.load(key, most) {
+            Ok(loaded) if loaded.len() as u64 > most => Err(HostError::TooBig),
+            Ok(loaded) => Ok(loaded),
+            Err(FileError::NotFound) => Err(HostError::NotFound),
+            Err(FileError::TooBig) => Err(HostError::TooBig),
+            Err(FileError::Failed(why)) => {
+                self.unreadable
+                    .get_or_insert_with(|| format!("{key} could not be read: {why}"));
+                Err(HostError::NotFound)
+            }
+        }
+    }
+
+    /// Says in the log why a picture was refused, and gives the code.
+    fn refuse_picture(&mut self, failure: PictureFailure) -> HostError {
+        self.note(
+            log_level::WARN,
+            format!("the game refused a picture: {}", failure.why),
+        );
+        failure.error
+    }
+
+    /// Says in the log that a file of the mod could not be had, and gives the code.
+    fn refuse_file(&mut self, key: &str, error: HostError, most: u64) -> HostError {
+        let why = match error {
+            HostError::TooBig => format!("{key} is more than {most} bytes"),
+            _ => format!("{key} is not in the mod"),
+        };
+        self.note(
+            log_level::WARN,
+            format!("the game refused a picture: {why}"),
+        );
+        error
+    }
+
+    /// Copies a picture answer to `dst` when it fits, and says how many bytes it is: a program
+    /// asks with no room for the size.
+    fn give_picture(
+        &mut self,
+        memory: &mut [u8],
+        dst: Range<usize>,
+        answer: &[u8],
+    ) -> Result<usize, HostError> {
+        if answer.len() <= dst.len() {
+            if self.copied + answer.len() as u64 > MAX_TOTAL_READ_BYTES {
+                return Err(HostError::TooBig);
+            }
+            memory[dst.start..dst.start + answer.len()].copy_from_slice(answer);
+            self.copied += answer.len() as u64;
+        }
+        Ok(answer.len())
+    }
+
+    /// `picture_read(path_ptr, path_len, dst_ptr, dst_len)`: the bytes of the answer (the
+    /// picture's pixels, then its width and height), copied to `dst` when it has the room, or an error's
+    /// code.
+    pub fn picture_read(&mut self, memory: &mut [u8], path: (u32, u32), dst: (u32, u32)) -> i32 {
+        let answer = (|| {
+            let dst = guest_range(memory.len(), dst.0, dst.1)?;
+            let key = self.own_key(memory, path, PICTURE_ENDINGS)?;
+            self.count_call()?;
+            let asked = PictureAsked::File(key.clone());
+            let bytes = match &self.last_picture {
+                Some((last, bytes)) if *last == asked => bytes.clone(),
+                _ => {
+                    let file = self
+                        .own_file(&key, MAX_PICTURE_FILE_BYTES)
+                        .map_err(|e| self.refuse_file(&key, e, MAX_PICTURE_FILE_BYTES))?;
+                    let picture = pictures::read_png(&key, &file)
+                        .map_err(|failure| self.refuse_picture(failure))?;
+                    let bytes: Arc<[u8]> = pictures::answer_bytes(&picture).into();
+                    self.last_picture = Some((asked, bytes.clone()));
+                    bytes
+                }
+            };
+            self.give_picture(memory, dst, &bytes)
+        })();
+        match answer {
+            Ok(n) => i32::try_from(n).unwrap_or(HostError::TooBig.code()),
+            Err(e) => e.code(),
+        }
+    }
+
+    /// The mod's font `key`, read and checked the first time it is asked for.
+    fn font(&mut self, key: &str) -> Result<Arc<ModFont>, HostError> {
+        if let Some(font) = self.fonts.get(key) {
+            return Ok(font.clone());
+        }
+        if self.fonts.len() >= MAX_FONT_FILES {
+            return Err(self.refuse_picture(PictureFailure {
+                error: HostError::Quota,
+                why: format!(
+                    "the font {key}: the program uses {MAX_FONT_FILES} font files already"
+                ),
+            }));
+        }
+        let file = self
+            .own_file(key, MAX_FONT_FILE_BYTES)
+            .map_err(|e| self.refuse_file(key, e, MAX_FONT_FILE_BYTES))?;
+        let font =
+            pictures::read_font(key, file).map_err(|failure| self.refuse_picture(failure))?;
+        let font = Arc::new(font);
+        self.fonts.insert(key.to_owned(), font.clone());
+        Ok(font)
+    }
+
+    /// `text_pixels(font_ptr, font_len, text_ptr, text_len, height, dst_ptr, dst_len)`: the bytes
+    /// of the answer (the picture of the line of text: its pixels, then its width and height), copied to
+    /// `dst` when it has the room, or an error's code.
+    pub fn text_pixels(
+        &mut self,
+        memory: &mut [u8],
+        font: (u32, u32),
+        text: (u32, u32),
+        height: u32,
+        dst: (u32, u32),
+    ) -> i32 {
+        let answer = (|| {
+            let dst = guest_range(memory.len(), dst.0, dst.1)?;
+            let text = guest_range(memory.len(), text.0, text.1)?;
+            let key = self.own_key(memory, font, FONT_ENDINGS)?;
+            self.count_call()?;
+            // Only the start of a long text is looked at: it is refused by its length.
+            let shown = &memory[text.start..text.end.min(text.start + MAX_LOG_LINE_BYTES)];
+            let Ok(text) = std::str::from_utf8(shown) else {
+                return Err(HostError::BadArgument);
+            };
+            let asked = PictureAsked::Text(key.clone(), text.to_owned(), height);
+            let bytes = match &self.last_picture {
+                Some((last, bytes)) if *last == asked => bytes.clone(),
+                _ => {
+                    pictures::check_text_picture(text, height)
+                        .map_err(|failure| self.refuse_picture(failure))?;
+                    let font = self.font(&key)?;
+                    let picture = pictures::text_picture(&key, &font, text, height)
+                        .map_err(|failure| self.refuse_picture(failure))?;
+                    let bytes: Arc<[u8]> = pictures::answer_bytes(&picture).into();
+                    self.last_picture = Some((asked, bytes.clone()));
+                    bytes
+                }
+            };
+            self.give_picture(memory, dst, &bytes)
+        })();
+        match answer {
+            Ok(n) => i32::try_from(n).unwrap_or(HostError::TooBig.code()),
+            Err(e) => e.code(),
+        }
+    }
+
+    /// `picture_put(id, width, height, ptr, len)`: the picture's id, or an error's code.
+    pub fn picture_put(
+        &mut self,
+        memory: &[u8],
+        id: i32,
+        size: (u32, u32),
+        pixels: (u32, u32),
+    ) -> i32 {
+        let answer = (|| {
+            let pixels = guest_range(memory.len(), pixels.0, pixels.1)?;
+            let made = self.made.clone().ok_or(HostError::NotAllowed)?;
+            let id = match id {
+                NEW_PICTURE => None,
+                id => Some(u32::try_from(id).map_err(|_| HostError::BadArgument)?),
+            };
+            let put = made
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .put(id, size.0, size.1, &memory[pixels]);
+            put.map_err(|failure| self.refuse_picture(failure))
+        })();
+        match answer {
+            Ok(id) => i32::try_from(id).unwrap_or(HostError::BadArgument.code()),
+            Err(e) => e.code(),
+        }
+    }
+
+    /// `picture_drop(id)`: 0, or an error's code.
+    pub fn picture_drop(&mut self, id: i32) -> i32 {
+        let answer = (|| {
+            let made = self.made.clone().ok_or(HostError::NotAllowed)?;
+            let id = u32::try_from(id).map_err(|_| HostError::NotKept)?;
+            let dropped = made
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .drop_picture(id);
+            dropped.map_err(|failure| self.refuse_picture(failure))
+        })();
+        answer.map_or_else(HostError::code, |()| 0)
+    }
+
     /// `progress(done, total)`: 1 when the player cancelled, else 0, or an error's code.
     pub fn progress(&mut self, done: u32, total: u32) -> i32 {
         if done > total {
@@ -581,6 +829,166 @@ mod tests {
 
     fn read(h: &mut Host, m: &mut [u8], path_len: usize, offset: u64, dst_len: u32) -> i32 {
         h.read(m, (0, path_len as u32), offset, (1024, dst_len))
+    }
+
+    /// A host of an interface program whose mod holds a picture of 2 by 1 pixels, a file that
+    /// is no picture and one that is no font.
+    fn picture_host() -> (Host, SharedPictures) {
+        let png = crate::gfx::png_write::encode_rgba(2, 1, &[1, 2, 3, 4, 5, 6, 7, 255]).unwrap();
+        let files = Table(
+            vec![
+                ("programs/dial.png", png),
+                ("programs/bad.png", b"not a picture".to_vec()),
+                ("programs/bad.ttf", b"not a font".to_vec()),
+            ],
+            0,
+        );
+        let mut host = Host::new(Box::new(files), Arc::new(Control::new()));
+        let made = SharedPictures::default();
+        host.set_pictures(made.clone());
+        host.begin_call(Some(Kind::Interface));
+        (host, made)
+    }
+
+    #[test]
+    fn a_picture_of_the_mod_is_asked_for_its_size_and_then_read_as_pixels() {
+        let (mut h, _) = picture_host();
+        let path = "programs/dial.png";
+        let mut m = memory_with(path);
+        let len = path.len() as u32;
+        // With no room the answer is only its size: 8 bytes of pixels, 8 of width and height.
+        assert_eq!(h.picture_read(&mut m, (0, len), (1024, 0)), 16);
+        assert_eq!(m[1024..1040], [0; 16]);
+        assert_eq!(h.picture_read(&mut m, (0, len), (1024, 16)), 16);
+        assert_eq!(m[1024..1032], [1, 2, 3, 4, 5, 6, 7, 255]);
+        assert_eq!(m[1032..1040], [2, 0, 0, 0, 1, 0, 0, 0]);
+        // The file was read and decoded once for the two calls.
+        assert!(h.take_log().is_empty());
+    }
+
+    #[test]
+    fn a_file_that_is_no_picture_is_refused_with_a_code_and_words_in_the_log() {
+        let (mut h, _) = picture_host();
+        let ask = |h: &mut Host, path: &str| {
+            let mut m = memory_with(path);
+            h.picture_read(&mut m, (0, path.len() as u32), (1024, 64))
+        };
+        assert_eq!(
+            ask(&mut h, "programs/bad.png"),
+            HostError::BadArgument.code()
+        );
+        assert_eq!(ask(&mut h, "programs/none.png"), HostError::NotFound.code());
+        for path in [
+            "dial.png",
+            "programs/../dial.png",
+            "programs/dial.jpg",
+            "files/a/x.png",
+        ] {
+            assert_eq!(ask(&mut h, path), HostError::BadPath.code(), "{path}");
+        }
+        let log = h.take_log();
+        assert!(log[0].text.contains("programs/bad.png") && log[0].text.contains("not a PNG"));
+        assert!(log[1].text.contains("programs/none.png is not in the mod"));
+        // A range outside the memory, and a program with no pictures (a course builder).
+        let mut m = memory_with("programs/dial.png");
+        assert_eq!(
+            h.picture_read(&mut m, (0, 17), (4090, 64)),
+            HostError::BadRange.code()
+        );
+        let mut plain = host(Some(Kind::CourseBuilder));
+        assert_eq!(
+            plain.picture_read(&mut m, (0, 17), (1024, 64)),
+            HostError::NotAllowed.code()
+        );
+        assert_eq!(
+            plain.picture_put(&m, -1, (1, 1), (0, 4)),
+            HostError::NotAllowed.code()
+        );
+        assert_eq!(plain.picture_drop(0), HostError::NotAllowed.code());
+    }
+
+    #[test]
+    fn a_text_picture_needs_a_font_of_the_mod_that_reads() {
+        let (mut h, _) = picture_host();
+        let ask = |h: &mut Host, font: &str, text: &str, height: u32| {
+            let mut m = memory_with(font);
+            m[512..512 + text.len()].copy_from_slice(text.as_bytes());
+            h.text_pixels(
+                &mut m,
+                (0, font.len() as u32),
+                (512, text.len() as u32),
+                height,
+                (1024, 0),
+            )
+        };
+        assert_eq!(
+            ask(&mut h, "programs/bad.ttf", "8", 24),
+            HostError::BadArgument.code()
+        );
+        assert_eq!(
+            ask(&mut h, "programs/none.otf", "8", 24),
+            HostError::NotFound.code()
+        );
+        assert_eq!(
+            ask(&mut h, "programs/dial.png", "8", 24),
+            HostError::BadPath.code()
+        );
+        // The text and the height are checked before any file is read.
+        assert_eq!(
+            ask(&mut h, "programs/none.ttf", "", 24),
+            HostError::BadArgument.code()
+        );
+        assert_eq!(
+            ask(&mut h, "programs/none.ttf", "8", 9000),
+            HostError::BadArgument.code()
+        );
+        let log = h.take_log();
+        assert!(
+            log.iter()
+                .any(|l| l.text.contains("the font programs/bad.ttf")),
+            "{log:?}"
+        );
+    }
+
+    #[test]
+    fn a_made_picture_is_put_replaced_and_dropped_by_its_id() {
+        let (mut h, made) = picture_host();
+        let mut m = vec![9u8; 4096];
+        let id = h.picture_put(&m, -1, (2, 2), (0, 16));
+        assert!(id >= 0);
+        assert_eq!(made.lock().unwrap().held(), (1, 16));
+        // New pixels under the same id.
+        m[0] = 1;
+        assert_eq!(h.picture_put(&m, id, (2, 2), (0, 16)), id);
+        assert_eq!(
+            made.lock().unwrap().get(id as u32).unwrap().picture.bytes[0],
+            1
+        );
+        // Refused: a length that is not the picture's, an id not held, a range past the memory.
+        assert_eq!(
+            h.picture_put(&m, -1, (2, 2), (0, 15)),
+            HostError::BadArgument.code()
+        );
+        assert_eq!(
+            h.picture_put(&m, id + 7, (2, 2), (0, 16)),
+            HostError::NotKept.code()
+        );
+        assert_eq!(
+            h.picture_put(&m, -2, (2, 2), (0, 16)),
+            HostError::BadArgument.code()
+        );
+        assert_eq!(
+            h.picture_put(&m, -1, (2, 2), (4090, 16)),
+            HostError::BadRange.code()
+        );
+        assert_eq!(h.picture_drop(id), 0);
+        assert_eq!(h.picture_drop(id), HostError::NotKept.code());
+        assert_eq!(made.lock().unwrap().held(), (0, 0));
+        assert!(
+            h.take_log()
+                .iter()
+                .all(|l| l.text.contains("refused a picture"))
+        );
     }
 
     #[test]

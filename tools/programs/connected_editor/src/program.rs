@@ -29,6 +29,7 @@ use rc2k_program::editor::query::{
 use rc2k_program::event::Event;
 use rc2k_program::guest::{Failure, editor_query};
 use rc2k_program::handlers::Handlers;
+use rc2k_program::hud::HudInput;
 use rc2k_program::limits::MAX_EDITOR_QUERIES_PER_CALL;
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry as MenuEntry, PickIn, Place};
 use rc2k_program::page::{Page, Widget};
@@ -146,11 +147,7 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
     );
     handlers.on(Event::MenuPick, Param::None, entry_picked);
     // The HUD piece the manifest names ROUTE_BAR_PIECE.
-    handlers.on(
-        Event::HudFrame,
-        Param::Piece(ROUTE_BAR_PIECE.into()),
-        route_bar,
-    );
+    handlers.hud_frame_raw(ROUTE_BAR_PIECE, &[HudInput::Course], route_bar);
     // The mod's section of the debug window.
     handlers.on(Event::DebugSection, Param::None, debug_section);
     // The join editor, as a mode of the stage editor.

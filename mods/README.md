@@ -12,6 +12,7 @@ wiki's pages [Making a mod](../wiki/Making-a-mod.md), [Mods](../wiki/Mods.md) an
 | [`sample_rally`](sample_rally/README.md) | A rally of the sample track's stage and five of the game's. Needs `sample_track`. | none |
 | [`sample_car`](sample_car/README.md) | A new car (a quicker clone of car 3) and a stronger engine for car 7. | none |
 | [`damage_hud`](damage_hud/README.md) | A small top-down car above the rev dial, its parts green, yellow and red as they are damaged. | `tools/programs/damage_hud` |
+| [`dash_hud`](dash_hud/README.md) | Its own rev counter (a dial painted for the car in use, a turning needle), gear and map in place of the game's: pictures, a made picture and a font in a HUD drawing. | `tools/programs/dash_hud` |
 | [`connected`](connected/README.md) | The connected rally: its road builder (a course builder program) and its join editor (a mode of the stage editor). | `tools/programs/connected_builder`, `tools/programs/connected_editor` |
 | [`hires_sample`](hires_sample/README.md) | One 2048 x 2048 test card replacing a texture seen at a stage's start, to see what a high-resolution texture is. | `tools/hires_sample/make_picture.py` (the picture is kept in the mod) |
 | [`rc2k_test_pack`](rc2k_test_pack/README.md) | An asset pack: three models (a crate, a traffic cone, a sign board on a post) a car hits, and three pictures (a checker, stripes, an arrow), for the stage editor's New object list and texture browser. | `tools/test_assets/make_pack.py` (Blender; the made files are kept in the mod) |

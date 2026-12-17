@@ -29,11 +29,16 @@ pub fn draw_view_strips(overlay: &Overlay) -> Result<(), Refused> {
     if shown_layout(&race.shared) > 2 {
         return Ok(());
     }
-    if flashing(&race.shared, race.shared.view().view_blocks[0])? {
+    // A mod's piece may stand in for a view's notice strip.
+    let replaced =
+        |view| crate::hud::replaced::is(crate::hud::replaced::Replaceable::Messages, view);
+    if !replaced(0) && flashing(&race.shared, race.shared.view().view_blocks[0])? {
         scratch.polygon.scalars.borrow_mut().polygon_textures[0] = TEXTURES[0];
         draw_view_strip(overlay, shown_layout(&race.shared))?;
     }
-    if shown_layout(&race.shared) != 0 && flashing(&race.shared, race.shared.view().view_blocks[1])?
+    if shown_layout(&race.shared) != 0
+        && !replaced(1)
+        && flashing(&race.shared, race.shared.view().view_blocks[1])?
     {
         scratch.polygon.scalars.borrow_mut().polygon_textures[0] = TEXTURES[1];
         draw_view_strip(

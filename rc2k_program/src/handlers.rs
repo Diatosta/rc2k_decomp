@@ -106,7 +106,7 @@ use crate::editor::ops::{Op, ops_reply};
 use crate::editor::overlay3::{Overlay3Cmd, OverlayIn, overlay_reply};
 use crate::event::Event;
 use crate::guest::Failure;
-use crate::hud::HudFrameIn;
+use crate::hud::{HudFrameIn, HudInput, HudInputs};
 use crate::menu::{EntriesIn, EntriesOut, PickIn, Place};
 use crate::page::{Page, PageBuildIn, PageEventIn};
 use crate::picker::CarPickedIn;
@@ -436,6 +436,8 @@ enum Purpose {
 struct Handler {
     number: u32,
     purpose: Purpose,
+    /// The inputs a HUD piece's handler asked for (none for every other handler).
+    inputs: HudInputs,
     function: Function,
 }
 
@@ -485,15 +487,23 @@ impl Handlers {
     /// Sets the function of `event` for `param`: in the place of the one it has, or as a new
     /// handler with the next number.
     fn set(&mut self, event: Event, param: Param, function: Function) {
+        self.set_with(event, param, HudInputs::NONE, function);
+    }
+
+    /// As `set`, for a handler that is told of `inputs` (a HUD piece's).
+    fn set_with(&mut self, event: Event, param: Param, inputs: HudInputs, function: Function) {
         let found = self.handlers.iter_mut().find(|handler| {
             matches!(&handler.purpose, Purpose::Event(e, p) if *e == event && same_purpose(p, &param))
         });
         match found {
             Some(handler) => {
                 handler.function = function;
-                // The same races as before: the game has nothing new to hear.
-                if !matches!(&handler.purpose, Purpose::Event(_, p) if *p == param) {
+                // The same races and inputs as before: the game has nothing new to hear.
+                if !matches!(&handler.purpose, Purpose::Event(_, p) if *p == param)
+                    || handler.inputs != inputs
+                {
                     handler.purpose = Purpose::Event(event, param);
+                    handler.inputs = inputs;
                     self.events_changed = true;
                 }
             }
@@ -502,6 +512,7 @@ impl Handlers {
                 self.handlers.push(Handler {
                     number: self.last_number,
                     purpose: Purpose::Event(event, param),
+                    inputs,
                     function,
                 });
                 self.events_changed = true;
@@ -542,16 +553,36 @@ impl Handlers {
     }
 
     /// The function that draws the HUD piece `piece` during a race: it returns the list of
-    /// what to draw ([`Event::HudFrame`]). `piece` is the piece's `id` in the `[[hud_pieces]]`
-    /// of the mod's manifest; every piece of the manifest needs a function.
+    /// what to draw ([`Event::HudFrame`]).
+    ///
+    /// `piece` is the piece's `id` in the `[[hud_pieces]]` of the mod's manifest; every piece
+    /// of the manifest needs a function. `inputs` lists the parts of the race the function
+    /// draws from ([`HudInput`]): the game fills in those parts of the [`HudFrameIn`] it calls
+    /// the function with and leaves the others empty. An empty list is a piece that draws from
+    /// the view alone.
+    ///
+    /// ```
+    /// # use rc2k_program::draw::DrawCmd;
+    /// # use rc2k_program::guest::Failure;
+    /// # use rc2k_program::hud::HudFrameIn;
+    /// use rc2k_program::handlers::Handlers;
+    /// use rc2k_program::hud::HudInput;
+    ///
+    /// # fn draw_speed_line(_frame: HudFrameIn) -> Result<Vec<DrawCmd>, Failure> { Ok(Vec::new()) }
+    /// let mut handlers = Handlers::new();
+    /// // "Call `draw_speed_line` to draw the piece `speed_line`, and tell it each car's speed."
+    /// handlers.hud_frame("speed_line", &[HudInput::Speed], draw_speed_line);
+    /// ```
     pub fn hud_frame(
         &mut self,
         piece: &str,
+        inputs: &[HudInput],
         function: fn(HudFrameIn) -> Result<Vec<DrawCmd>, Failure>,
     ) {
-        self.set(
+        self.set_with(
             Event::HudFrame,
             Param::Piece(String::from(piece)),
+            HudInputs::of(inputs),
             Function::HudFrame(function),
         );
     }
@@ -658,6 +689,7 @@ impl Handlers {
         self.handlers.push(Handler {
             number: self.last_number,
             purpose: Purpose::Mode(Box::new(spec)),
+            inputs: HudInputs::NONE,
             function: Function::Editor(mode.functions),
         });
         self.modes_changed = true;
@@ -685,6 +717,17 @@ impl Handlers {
         self.set(event, param, Function::Raw(function));
     }
 
+    /// The handler of the HUD piece `piece` in the raw form, told of `inputs`.
+    #[doc(hidden)]
+    pub fn hud_frame_raw(&mut self, piece: &str, inputs: &[HudInput], function: RawHandler) {
+        self.set_with(
+            Event::HudFrame,
+            Param::Piece(String::from(piece)),
+            HudInputs::of(inputs),
+            Function::Raw(function),
+        );
+    }
+
     /// An editor mode in the raw form: one function given every editor event's input block.
     #[doc(hidden)]
     pub fn editor_mode_raw(&mut self, spec: ModeSpec, function: RawHandler) {
@@ -694,6 +737,7 @@ impl Handlers {
         self.handlers.push(Handler {
             number: self.last_number,
             purpose: Purpose::Mode(Box::new(spec)),
+            inputs: HudInputs::NONE,
             function: Function::Raw(function),
         });
         self.modes_changed = true;
@@ -706,7 +750,9 @@ impl Handlers {
             .iter()
             .filter_map(|handler| match &handler.purpose {
                 Purpose::Event(event, param) => {
-                    Some(Registration::new(*event, handler.number, param.clone()))
+                    let mut registration = Registration::new(*event, handler.number, param.clone());
+                    registration.inputs = handler.inputs;
+                    Some(registration)
                 }
                 Purpose::Mode(_) => None,
             })

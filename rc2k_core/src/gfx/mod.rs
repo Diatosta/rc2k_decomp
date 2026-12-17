@@ -11,6 +11,7 @@ pub mod gpu_choice;
 pub mod gpu_extent;
 pub mod loading;
 pub mod mirror_picture;
+pub mod mod_font;
 pub mod mode_choices;
 pub mod nv12;
 pub mod paint_layer;

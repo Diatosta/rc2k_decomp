@@ -32,7 +32,7 @@ a part that varies, the part is written between `<` and `>`.
 | Message | Cause and fix |
 | --- | --- |
 | `mod.toml cannot be read: <reason>` | There is no `mod.toml` at the top of the folder (the reason is the system's, for example `No such file or directory (os error 2)`), or at the top of the zip (`<zip path> holds no such file`: a zip made of a folder holds the folder, not the files; zip the folder's content), or it is not UTF-8 text (`it is not UTF-8 text`). |
-| `mod.toml: <TOML message>` | The file is not valid TOML, a key is missing, or a key is not one the game knows. The words are the TOML reader's, for example `unknown field` with the key's name, or `missing field` with it. `id`, `name`, `version` and `author` are needed. An unknown key refuses the whole mod, so a mod written for a later game is never half read. Remove or correct the key. |
+| `mod.toml: <TOML message>` | The file is not valid TOML, a key is missing, or a key is not one the game knows. The words are the TOML reader's, for example `unknown field` with the key's name, or `missing field` with it. `id`, `name`, `version` and `author` are needed. An unknown key refuses the whole mod, so a mod written for a later game is never half read. Remove or correct the key. `hud_inputs` in a `[[programs]]` table is one: the inputs of a HUD piece are the program's to say, not the manifest's ([Interface programs](Program-interface#hud-pieces)). |
 | `mod.toml: id `<id>`: an id cannot be empty` | The `id` is empty. |
 | `mod.toml: id `<id>`: an id is at most 32 characters` | The `id` is longer than 32. |
 | `` mod.toml: id `<id>`: ids and names hold only lower-case letters, digits, `_` and `-` `` | The `id` has a capital, a space or another character. Use `my-mod`, not `My Mod`. |
@@ -50,9 +50,9 @@ a part that varies, the part is written between `<` and `>`.
 | `` mod.toml: programs: `<file>`: api <n> is newer than this game runs (it runs 1): the mod needs a newer game `` | The `api` is more than 1: the mod was made for a later game. Update the game. See [Program API](Program-API). |
 | `` mod.toml: programs: `<file>`: api <n> is not the one this game runs (it runs 1) `` | The `api` is 0. |
 | `` mod.toml: programs: `<file>`: `kind` is `<kind>`, which is none of course_builder or interface `` | The `kind` is not one of the two. Left out, it is `course_builder`. |
-| `` mod.toml: programs: `<file>`: `hud_inputs` has `<name>`, which is none of damage, speed, times, position or course `` | A name in `hud_inputs` is not one of these five. |
-| `` mod.toml: programs: `<file>`: only an interface program has `hud_inputs` `` | `hud_inputs` on a course builder. |
-| `` mod.toml: hud_pieces: `<id>`: <reason> `` | A `[[hud_pieces]]` entry is wrong: the id is not 1 to 32 lower-case letters, digits and `_ . : / -`, the name is empty or too long, `replaces` is not one of the game's pieces (the message lists them), `options` names something other than players, scale, x or y (`options: <name> is none of players, scale, x or y`), twice (`options: <name> is listed twice`) or nothing (`options: the list is empty (the piece needs a row)`). See [Program interface](Program-interface). |
+| `` mod.toml: hud_pieces: `<id>`: <reason> `` | A `[[hud_pieces]]` entry is wrong: the id is not 1 to 32 lower-case letters, digits and `_ . : / -`, the name is empty or too long, `replaces` is not one of the game's eleven pieces (the message lists them), `races` is neither `all` nor `own`, `options` names something other than players, scale, x or y (`options: <name> is none of players, scale, x or y`), twice (`options: <name> is listed twice`) or nothing (`options: the list is empty (the piece needs a row)`). See [Program interface](Program-interface). |
+| `` mod.toml: hud_pieces: `<id>`: `races` is `<text>`, which is neither all nor own `` | `races` of a `[[hud_pieces]]` entry is written some other way. Left out it is `all`. |
+| `` mod.toml: hud_pieces: `<id>`: `replaces` is `<text>`, which is none of the game's pieces (progress_bar, rev_counter, gear, speed, stage_clock, splits, minimap, driver_panel, messages, pace_notes, start_lights) `` | `replaces` is not one of the eleven ids ([mod.toml](Mod-manifest#the-games-pieces-a-piece-may-replace)). |
 | `` mod.toml: hud_pieces: `<id>` is listed twice `` | Two pieces have one id. |
 | `` mod.toml: hud_pieces: two pieces replace `<id>` `` | Two pieces replace the same piece of the game's HUD. |
 | `mod.toml: hud_pieces: the pieces are drawn by an interface program, which the mod has none of` | `[[hud_pieces]]` without an interface program in `[[programs]]`. |
@@ -379,6 +379,7 @@ reasons:
 | `it did not start: it <reason>` | `rc2k_init` trapped or failed. |
 | `it registered what the game does not take: it <reason>` | The program's list of handlers is one the game does not take: a handler the game does not have, one twice, or more than 256. The same message stops a program whose handler changed the list while it ran (`guest::change_handlers`) into one the game refuses ([Interface programs](Program-interface#changing-the-handlers-while-the-program-runs)). |
 | `added a menu entry but registered no menu.pick handler` | The program added entries to a menu and gave no function for `menu.pick`; it is stopped when the player picks one of its entries. Give `handlers.menu_pick(f)`. |
+| `` it registered what the game does not take: it registers <event> with HUD inputs (<names>), which only a HUD piece's handler (hud.frame) is told of `` | A handler of an event other than `hud.frame` was registered with inputs (`Registration::inputs`; `Handlers::hud_frame` is the one call that sets them). |
 | `` it registered a HUD handler for the piece `<id>`, which the mod's manifest does not list `` | The program and `[[hud_pieces]]` disagree. |
 | `` the mod's manifest lists the HUD piece `<id>`, which the program has no handler for `` | Same, the other way. |
 
@@ -394,11 +395,64 @@ call's name, for example `hud.frame`):
 | `gave up (<status>): <reason>` | The program returned an error status of its own. |
 | `gave up (<status>) without a reason` | The same, with no text. |
 
-A HUD frame that runs over, draws wrongly (a drawing the checks refuse, including a `Valid::UntilChange` of an input the
-manifest's `hud_inputs` did not ask for: "an input its piece did not ask for") or whose handler returns `Err` is only
-skipped (nothing is drawn for it); the third such frame among the last 120 HUD calls stops the program. A trap or a memory
-fault in a HUD handler still stops it at once. A stopped program stays off until the mods are read again.
+A HUD frame that runs over, draws wrongly (a drawing the checks refuse, including a `Valid::UntilChange` of an input
+the piece did not ask for: "which its piece did not ask for", or a picture or font file that is not there) or whose
+handler returns `Err` is only skipped (nothing is drawn for it); the third such frame among the last 120 HUD calls stops
+the program, with `its hud.frame 3 of its last 120 HUD calls were refused, the last because it <reason>`. A trap or a
+memory fault in a HUD handler still stops it at once. A stopped program stays off until the mods are read again.
 
+### Pictures and fonts of a HUD program
+
+A drawing the game refuses is skipped, as above, and the reason is `returned a reply that <why>` (in the stopping message:
+`... the last because it returned a reply that <why>`). The `<why>` of a drawing with pictures and fonts:
+
+| `<why>` | Cause and fix |
+| --- | --- |
+| `draws in font <n>, of the 2 there are` | `Font::Game(n)` is 0 or 1. |
+| `` draws the character U+<code>, which the game's fonts have not (ASCII and Latin-1 letters, digits, punctuation and spaces, each accented letter as one character) `` | A text in a game font has a character those fonts cannot draw. Use a font file of the mod (`Font::File`) for it. |
+| `` draws a font "<file>", which is not a .ttf or .otf file of its programs/ folder (a path of lower-case letters, digits and _ - . with / between folders) `` | `Font::File` names something other than a `.ttf` or `.otf` in the mod's `programs/` folder. |
+| `` draws a picture "<file>", which is not a .png file of its programs/ folder (a path of lower-case letters, digits and _ - . with / between folders) `` | A `PictureRef::File` that is not a `.png` in `programs/`. |
+| `draws the picture <file>, which is not in the mod` (or `draws text in the font <file>, ...`) | No such file in the mod. |
+| `draws the picture <file>, which is more than <n> bytes` | A PNG over 4194304 bytes (a font over 2097152). |
+| `draws the picture <file>, which could not be read: <why>` | The file is there and could not be read. |
+| `draws the picture <file>: <why>` | The file is not a picture the game reads: `a file that is not a PNG`, or the PNG reader's own words (`a PNG without its header first`, an interlaced PNG, a damaged one), or a size past 1024 pixels a side (`the picture <file> is <w> by <h> pixels (a picture is 1 to 1024 pixels a side)`). |
+| `draws text in the font <file> is not a TrueType or OpenType font the game can read (<why>)` | A font file the game cannot read. Also `is a font without glyphs`, `is a font without a line height`, `is <n> bytes (a font file is at most 2097152)`. |
+| `draws the picture <file>: its drawings name 16 picture files already` | A mod's drawings name 16 different PNG files at most. |
+| `draws text in the font <file>: its drawings name 4 font files already` | A mod's drawings and text pictures name 4 different font files at most. |
+| `` draws the game's picture <name>, which the game has none of `` | A `GamePicture` whose number there is no picture for (a gear past 7, a digit past 9, a pace note past 15). |
+| `draws the made picture <id>, which the program does not hold (never made, or dropped)` | A `PictureRef::Made` of an id the program did not make or has dropped. |
+| `draws the part <x>, <y> of <w> by <h> pixels of <picture>, which is <w> by <h> pixels` | A `part` that is not inside the picture: it begins at 0 or more and ends within the picture's width and height. |
+| `is valid until a change of <names>, which its piece did not ask for (it would never be drawn again)` | `Valid::UntilChange` names an input the piece's `hud_frame` did not list. |
+| `is valid until a change of no input (it would never be drawn again)` | `Valid::UntilChange` of an empty set of inputs. |
+| `has a drawn text of <n> characters, more than the 64 allowed` | A `Text` over 64 characters. Also `has an empty drawn text` and `has a drawn text with the character U+<code>, which may not be shown` (a control character). |
+| `draws text <n> units high, not 6 to 200` | A `Text`'s `size`. |
+
+The functions that make and read pictures answer an error to the program (`Error::BadPath`, `NotFound`, `TooBig`,
+`BadArgument`, `QuotaUsed`, `NotKept`, `NotAllowed`; the codes -2, -3, -5, -7, -6, -8 and -4 of [Program API](Program-API))
+and the game writes why in `rc2k.log`, as `program of <id> [warn]: the game refused a picture: <reason>`:
+
+| Reason | Function and code | Cause and fix |
+| --- | --- | --- |
+| `<file> is not in the mod` | `read_picture`, `text_pixels`: `NotFound` | No such file in the mod's `programs/` folder. |
+| `<file> is more than <n> bytes` | `read_picture`: `TooBig` (4194304); `text_pixels`: `TooBig` (2097152) | The file is too large. |
+| `the picture <file> is <n> bytes (a picture file is at most 4194304)` | `read_picture`: `TooBig` | The same, found after reading. |
+| `the picture <file>: a file that is not a PNG` | `read_picture`: `BadArgument` | The file's first bytes are not a PNG's. Other words after the colon are the PNG reader's own (a PNG without its header first, an interlaced PNG, a damaged one). |
+| `the picture <file> is <w> by <h> pixels (a picture is 1 to 1024 pixels a side)` | `read_picture`: `TooBig`; `BadArgument` when a side is 0 | A picture side past 1024. |
+| `the font <file> <why>` | `text_pixels`: `TooBig` for a font file over 2097152 bytes, else `BadArgument` | The file is not a font the game reads, as `is not a TrueType or OpenType font the game can read (<why>)`. |
+| `the font <file>: the program uses 4 font files already` | `text_pixels`: `QuotaUsed` | At most 4 font files in use. |
+| `the font <file> cannot draw "<text>": <why>` | `text_pixels`: `TooBig` when the words would be wider than 1024 pixels (`pixels wide`), else `BadArgument` | The font cannot make this text at this height. |
+| `a text picture <n> pixels high (a line is 4 to 256 pixels)` | `text_pixels`: `BadArgument` | `height` outside 4 to 256. |
+| `a text picture of <n> characters (1 to 64)` | `text_pixels`: `BadArgument` | An empty text, or one over 64 characters. |
+| `a text picture with a control character` | `text_pixels`: `BadArgument` | A line break, a tab or another control character. |
+| `a text picture is <w> by <h> pixels (a picture is 1 to 1024 pixels a side)` | `text_pixels`: `TooBig` | The words are wider than a picture may be. |
+| `a made picture is <w> by <h> pixels (a picture is 1 to 1024 pixels a side)` | `make_picture`, `replace_picture`: `TooBig`; `BadArgument` when a side is 0 | A made picture is 1 to 1024 pixels a side. |
+| `a made picture of <w> by <h> pixels came with <n> bytes, not the <m> it has` | `make_picture`: `BadArgument` | `rgba` is not `width * height * 4` bytes. |
+| `the program holds 32 made pictures already (it may drop one)` | `make_picture`: `QuotaUsed` | Drop a picture first. |
+| `a made picture of <n> bytes: with the <m> the program holds that is more than the 16777216 it may (it may drop one)` | `make_picture`, `replace_picture`: `TooBig` | The pictures held together would pass 16 MB of pixels. Drop one. |
+| `the program holds no made picture <id>` | `replace_picture`, `drop_picture`: `NotKept` | The id was never made, or is dropped. |
+
+A font that cannot draw a text a drawing names (`Font::File`) is written once in the log as `mods: hud: the font <file>
+cannot draw "<text>": <why>`, and the text is not drawn.
 A course builder is read again from its file each time it builds, and the file must be the one the mod was accepted
 with: if it changed, the build fails with `the file <file> of the mod <id> changed since the mod was accepted`. Choose
 "look in the mods folder again".
@@ -467,6 +521,7 @@ count first.
 | `its <n> rallies do not fit: the mods before it add <m> and the game has room for 256 in all` | The mods in force add at most 256 rallies together. |
 | `its <n> new cars do not fit: the mods before it add <m> and the game has room for 14 in all` | At most 14 new cars together. |
 | `its edit list of stage <n> and the mod <other>'s <overlap>: two mods cannot change the same thing, so the later one is refused` | Two edit lists change the same face or point. |
+| `` its HUD piece `<id>` replaces the game's `<piece>`, which the mod <other> replaces already: only one mod can replace a piece of the game's HUD, so the later mod is refused (switch one of the two off) `` | Two mods in force have a HUD piece that replaces the same piece of the game's HUD with `races = "all"`. The later mod is refused: switch one of the two off, or give the piece of one of them `races = "own"`. |
 | `its sections of stage <n> and the mod <other>'s: a stage has one set of sections, so the later mod is refused` | Two mods give sections to one stage of the game. |
 | `rallies/<id>.toml: stage <n>: the stage <mod>:<name> is not in a mod in force` | A rally names a stage no mod in force has. |
 | `adds <models|pictures> past the <room> ...` | See the assets rows. |

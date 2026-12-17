@@ -35,7 +35,7 @@ file format is written down.
 - Hold a file under `var/` or `savedata/`. Those are the player's own; a mod that holds one is refused.
 - Add a language. The game finds its language files by a list of its own folder, so a mod replaces a
   language file of the game's name and cannot add one.
-- Run code outside the sandbox. A program is WebAssembly with ten functions of the game's and nothing else:
+- Run code outside the sandbox. A program is WebAssembly with fourteen functions of the game's and nothing else:
   no files of the system, no network, no clock ([Mod programs](Mod-programs#the-sandbox)).
 - Change the championship's list of rallies. A mod's rallies are in the single rally, the time trial and the
   arcade.
@@ -71,6 +71,7 @@ the original game.
 | `hires_sample` | one 2048 x 2048 picture in place of a texture | `tools/hires_sample/make_picture.py` |
 | `rc2k_test_pack` | an asset pack: three models a car hits, three pictures | `tools/test_assets/make_pack.py` (Blender) |
 | `damage_hud` | a piece of HUD drawn by an interface program | `tools/programs/damage_hud` |
+| `dash_hud` | pieces that replace the game's rev counter, gear and map, with pictures and a font | `tools/programs/dash_hud` |
 | `connected` | a course builder that joins a rally's stages, and an editor mode | `tools/programs/connected_builder`, `tools/programs/connected_editor` |
 | `widgets_gallery` | one page of every widget a program's page can draw | `tools/programs/widgets_gallery` |
 | `career_test` | a small career: a store, pages, races with upgrades and prizes | `tools/programs/career_test` |
@@ -84,6 +85,7 @@ The source of the programs, and of smaller ones made to be read, is in `tools/pr
 | --- | --- |
 | `flat_report` | a course builder in the raw form: reads a file, logs, answers a report |
 | `damage_hud` | a HUD piece |
+| `dash_hud` | HUD pieces that replace the game's, with pictures |
 | `markers` | a small editor mode with a document of marks (its mod folder is `tools/programs/markers/mod`) |
 | `rebuild_test` | an editor mode on a course a program builds, with a second phase |
 | `connected_builder`, `connected_editor` | the connected rally |
@@ -120,7 +122,7 @@ The files, each with a whole example:
 The programs:
 
 - [Mod programs](Mod-programs): what a program is, the sandbox, a first program built outside the repository.
-- [The API](Program-API): the ten functions, the exports, the blocks, every limit.
+- [The API](Program-API): the fourteen functions, the exports, the blocks, every limit.
 - [Course builders](Program-course-builders): a rally whose course a program builds from stages' files.
 - [Interface programs](Program-interface): HUD pieces, menu entries, the debug window's section.
 - [Editor modes](Program-editor-modes): a mode of the stage editor with its own document.

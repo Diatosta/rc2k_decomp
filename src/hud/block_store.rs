@@ -89,6 +89,8 @@ pub mod texture {
     pub const DIAL_FOURTH: u32 = rc2k_core::scene::texture_levels::FURTHER_MAP_TEXTURES[1];
     /// The icons.
     pub const ICONS: u32 = 0xDC;
+    /// The sheet of the rev counter's other dial face (`rc2k_core::hud::panels::needle_sign`).
+    pub const DIAL_FACE_LOW: u32 = 0xC2;
 }
 
 pub struct Rect {
@@ -222,6 +224,12 @@ const RECT_ROWS: [[u32; 4]; 0x61] = [
     [0x82, 0x7f, 0x7e, 0x80],
     [0x0, 0x0, 0x80, 0x80],
 ];
+
+/// Rectangle `number` of the table as the game starts with it (left, top, width, height); none
+/// past the table.
+pub(crate) fn rect_row(number: usize) -> Option<[u32; 4]> {
+    RECT_ROWS.get(number).copied()
+}
 
 /// A batch vertex (Direct3D's transformed and lit vertex, 0x20 bytes).
 pub struct Vertex {
