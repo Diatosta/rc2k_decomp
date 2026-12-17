@@ -46,7 +46,12 @@ pub const MAX_MESSAGE_CHARS: usize = 512;
 /// ([`Action::SetOwnSetting`](crate::action::Action::SetOwnSetting)), a game option's, a key
 /// action's. An answer over it is refused, and the program is stopped ([When a handler
 /// fails](crate::event::Event#when-a-handler-fails)).
-pub const MAX_NAME_BYTES: usize = 32;
+pub const MAX_NAME_BYTES: usize = 48;
+/// The most bytes of a HUD piece's id (1 or more of lower-case letters, digits and
+/// `_ . : / -`), as the manifest's `[[hud_pieces]]` and the program's registration give it. A
+/// manifest with a longer one is refused; a registration with one stops the program at its
+/// start.
+pub const MAX_PIECE_ID_BYTES: usize = 32;
 
 /// The most characters of the name a saved game or a replay is given
 /// ([`Action::SaveSlot`](crate::action::Action::SaveSlot)): the game's slot names are 32 bytes with

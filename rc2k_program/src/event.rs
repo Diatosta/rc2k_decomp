@@ -762,7 +762,8 @@ pub enum Event {
     /// list of the inputs the piece draws from ([`HudInput`]). One function
     /// for each piece. The program and the manifest must agree: a program that gives a function for a
     /// piece its manifest does not list, or leaves a piece of the manifest without a function, is
-    /// stopped when it starts. A piece's id is 1 to 32 lower-case letters, digits and `_ . : / -`,
+    /// stopped when it starts. A piece's id is 1 to
+    /// [`MAX_PIECE_ID_BYTES`](crate::limits::MAX_PIECE_ID_BYTES) lower-case letters, digits and `_ . : / -`,
     /// in the manifest and in the program alike.
     ///
     /// # What the handler receives
@@ -2003,6 +2004,7 @@ impl Event {
 
     /// Whether a program of `kind` handles the event. When the game starts a program it refuses
     /// one that registers an event of another kind, and the program is stopped.
+    #[doc(hidden)]
     pub const fn belongs_to(self, kind: Kind) -> bool {
         self.kind() as u32 == kind as u32
     }
