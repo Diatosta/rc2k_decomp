@@ -356,7 +356,8 @@ At the scan, with the mod:
 
 | Message | Cause and fix |
 | --- | --- |
-| `the program <file> is not there (not built yet?)` | `[[programs]]` names a file the mod does not hold. A new mod with a program is like this until its project's build script has run once. |
+| `the program <file> is not there (not built yet?)` | `[[programs]]` names a file the mod does not hold. |
+| `the program <file> is not there: run build.sh or build.cmd in its project` | The same, for a mod made on this machine with a program's project: the mod is like this until the project's build script (`build.sh`, or `build.cmd` on Windows) has run once. |
 | `the program <file> is <n> bytes, more than the 67108864 the game loads` | A module over 64 MB. |
 
 When the program is started (the mod is refused, or its interface program is stopped). A stopped interface program

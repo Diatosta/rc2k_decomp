@@ -2,25 +2,16 @@
 //! making one (the program's `--new-mod`, the Mods page's "new mod" row and the stage editor).
 //!
 //! A mod is made of text files written from the templates of the repository's `templates/`
-//! folder. A data mod is its folder alone: the manifest, the notes (`README.md`) and the mark that
-//! says the mod was made on this machine (`OWN_MARK`). A program mod has the same folder, with the
-//! program and a piece of HUD listed in its manifest, and a Rust project in a folder of its own
-//! (beside the mods folder unless another place is chosen) that builds the program into it.
+//! folder. A data mod is its folder alone: the manifest and the notes (`README.md`). A program mod has the same
+//! folder, with the program and a piece of HUD listed in its manifest, and a Rust project in a
+//! folder of its own (beside the mods folder unless another place is chosen) that builds the
+//! program into it.
 //!
-//! Nothing is written here: the files come back as data, and the program writes them.
+//! Nothing is written here: the files come back as data, and the program writes them. That the
+//! mod was made on this machine is kept by the game, outside the mod (`super::own_list`).
 
 use super::id::ModId;
 use super::manifest::Manifest;
-
-/// The file in a mod's folder that says the mod was made on this machine. Its name begins with a
-/// dot, so it is litter to everything that reads, packs, copies or sends a mod
-/// (`assess::is_clutter`): it never leaves the machine and never refuses a mod.
-pub const OWN_MARK: &str = ".rc2k-own";
-
-/// What the mark holds, for whoever opens it.
-const OWN_MARK_TEXT: &str = "This mod was made on this machine (by the game's new-mod command or page, or by its stage\n\
-     editor). The game does not read this file as a file of the mod, and never packs, copies or\n\
-     sends it.\n";
 
 /// The folder, beside the mods folder, the projects of program mods are made in.
 pub const SOURCES_FOLDER: &str = "mod_sources";
@@ -37,10 +28,6 @@ pub const DEFAULT_AUTHOR: &str = "Unknown";
 
 /// The description of a mod made with none given: a line for its author to replace.
 pub const DEFAULT_DESCRIPTION: &str = "A new mod.";
-
-/// The author line of the mods the stage editor made before the mark was written: such a mod is
-/// taken as made on this machine too.
-const OLD_EDITOR_AUTHOR: &str = "the stage editor";
 
 /// The piece of HUD a new program mod's program draws.
 pub const FIRST_PIECE: &str = "speed_line";
@@ -242,7 +229,7 @@ impl NewMod {
         with_line_ends(&self.filled(template, true), false)
     }
 
-    /// The files of the mod's folder: the manifest, the notes and the mark.
+    /// The files of the mod's folder: the manifest and the notes.
     pub fn mod_files(&self) -> Vec<File> {
         let notes = if self.program {
             program::NOTES
@@ -260,7 +247,6 @@ impl NewMod {
                 "README.md",
                 with_line_ends(&self.filled(notes, false), false),
             ),
-            file(OWN_MARK, OWN_MARK_TEXT.to_owned()),
         ]
     }
 
@@ -317,12 +303,6 @@ impl NewMod {
     }
 }
 
-/// Whether a mod was made on this machine: its folder has the mark (`has_mark`), or its manifest
-/// (`manifest_text`) has the author line of a stage editor mod with no mark.
-pub fn is_own(has_mark: bool, manifest_text: &str) -> bool {
-    has_mark || Manifest::parse(manifest_text).is_ok_and(|m| m.author == OLD_EDITOR_AUTHOR)
-}
-
 /// Which of the two folders a new mod writes could not be written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Place {
@@ -368,7 +348,7 @@ pub fn cannot_write_text(place: Place, folder: &str, error: &str, denied: bool) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mods::assess::{is_clutter, is_notes};
+    use crate::mods::assess::is_notes;
 
     fn data(id: &str) -> NewMod {
         NewMod::checked(&Request {
@@ -398,11 +378,11 @@ mod tests {
     }
 
     #[test]
-    fn a_data_mod_is_its_manifest_its_notes_and_the_mark() {
+    fn a_data_mod_is_its_manifest_and_its_notes() {
         let new = data("my-mod");
         let files = new.mod_files();
         let paths: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
-        assert_eq!(paths, ["mod.toml", "README.md", OWN_MARK]);
+        assert_eq!(paths, ["mod.toml", "README.md"]);
         assert!(new.project_files("/game/mods").is_empty());
         assert_eq!(new.program_file(), None);
         let manifest = Manifest::parse(text_of(&files, "mod.toml")).unwrap();
@@ -418,15 +398,14 @@ mod tests {
 
     #[test]
     fn the_scan_sees_only_the_manifest_of_a_new_mod() {
-        // The notes and the mark are not files of the mod: the new mod holds none.
+        // The notes are not a file of the mod: the new mod holds none.
         for file in data("my-mod").mod_files() {
             assert!(
-                file.path == "mod.toml" || is_notes(&file.path) || is_clutter(&file.path),
+                file.path == "mod.toml" || is_notes(&file.path),
                 "{}",
                 file.path
             );
         }
-        assert!(is_clutter(OWN_MARK));
     }
 
     #[test]
@@ -600,20 +579,6 @@ mod tests {
         .unwrap();
         let manifest = Manifest::parse(&new.manifest_text()).unwrap();
         assert_eq!(manifest.name, "C:\\mods \"x\"");
-    }
-
-    #[test]
-    fn a_mod_is_the_makers_own_by_the_mark_or_the_old_author_line() {
-        let new = data("my-edits");
-        // A new mod's manifest does not say whose it is: the mark does.
-        assert!(!is_own(false, &new.manifest_text()));
-        assert!(is_own(true, &new.manifest_text()));
-        assert!(is_own(true, "not a manifest"));
-        let old = "id = \"e\"\nname = \"e\"\nversion = \"0.1.0\"\nauthor = \"the stage editor\"\n";
-        assert!(is_own(false, old));
-        let other = "id = \"e\"\nname = \"e\"\nversion = \"0.1.0\"\nauthor = \"someone\"\n";
-        assert!(!is_own(false, other));
-        assert!(!is_own(false, "not a manifest"));
     }
 
     #[test]

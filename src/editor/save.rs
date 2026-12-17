@@ -149,7 +149,7 @@ fn new_mod_request(id: &str) -> rc2k_core::mods::new_mod::Request<'_> {
 pub(super) fn make_mod(
     request: &rc2k_core::mods::new_mod::Request<'_>,
 ) -> Result<crate::mods::new_mod::Made, String> {
-    let made = crate::mods::new_mod::make(request, &mods_root()?, None)?;
+    let made = crate::mods::new_mod::make(request, &crate::mods::new_mod::places()?, None)?;
     switch_on_when_read(made.new.id.as_str());
     Ok(made)
 }
@@ -175,7 +175,11 @@ pub(super) fn open_mod(mod_id: &str) -> Result<Opened, String> {
             ));
         }
     } else {
-        crate::mods::new_mod::make(&new_mod_request(id.as_str()), &root, None)?;
+        let at = crate::mods::new_mod::Places {
+            mods_root: root.clone(),
+            own_list: crate::mods::own_list::file(),
+        };
+        crate::mods::new_mod::make(&new_mod_request(id.as_str()), &at, None)?;
         made = true;
         switch_on_when_read(id.as_str());
     }

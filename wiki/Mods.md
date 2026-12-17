@@ -109,7 +109,8 @@ of the list).
 - **remove a mod** makes the next mod chosen with Enter the one to remove (Escape, the row again, or the
   page's button stops it). The page asks, naming the mod and the mods that need it, which are **switched
   off** with it. On yes the mod is switched off, its folder or archive is deleted from `mods` and it
-  leaves the page.
+  leaves the page (and, for a mod made on this machine, the game's list of those:
+  [The mod folder](Mod-folder)).
 
 What "add" does:
 
