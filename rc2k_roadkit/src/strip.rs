@@ -13,6 +13,10 @@ use super::profile::{
 };
 use std::collections::BTreeMap;
 
+/// How far, in metres, a face of a stage's row may begin before the road's edge strip's far
+/// side, or end beyond the level ground's, and still be the face of the level ground beyond
+/// the strip (`Strip::has_verge_face`).
+const VERGE_FACE_OFF: f64 = 1.0;
 /// How far beyond the road's edge, in metres, the face beside the road is looked for in the
 /// end's last row (`Strip::end_edge`).
 const END_EDGE_IN: f64 = 0.5;
@@ -675,6 +679,26 @@ impl Strip {
             .filter(|c| holds(c, at) && !holds(c, 0.0))
             .map(|c| c.across.0.abs().max(c.across.1.abs()))
             .reduce(f64::max)
+    }
+
+    /// Whether the stage's rows have a face of their own over the level ground beyond the
+    /// road's edge strip on a side: in half the rows or more, a face that begins no more than
+    /// `VERGE_FACE_OFF` metres before `edge` metres from the route and ends no more than that
+    /// far beyond `ground`. Where they have none (the face beyond the edge strip runs on up a
+    /// bank, in one picture), a road's land beyond its edge strip is not cut in two at the end
+    /// of its level ground: the stage's picture would lie there twice across. True for a strip
+    /// with no rows.
+    pub fn has_verge_face(&self, left: bool, edge: f64, ground: f64) -> bool {
+        let sign = if left { 1.0 } else { -1.0 };
+        let over_verge = |c: &Cell| {
+            let (near, far) = (sign * c.across.0, sign * c.across.1);
+            let (near, far) = (near.min(far), near.max(far));
+            near >= edge - VERGE_FACE_OFF && far > edge && far <= ground + VERGE_FACE_OFF
+        };
+        let with = (self.rows.iter())
+            .filter(|row| row.iter().any(over_verge))
+            .count();
+        2 * with >= self.rows.len()
     }
 
     /// Stands `layer` (a stage's dense layer of trees, its faces from the foot up) behind every

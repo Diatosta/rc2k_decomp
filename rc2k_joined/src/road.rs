@@ -1511,12 +1511,23 @@ impl<'a> Terrain<'a> {
         // beside the road, or end at a barrier), and widens from there.
         let level = side_land.level_to(JOIN_LEVEL);
         let (widen, lower) = self.fixes.land(self.total, along, left);
+        // The level ground beyond the road's edge strip is a face of its own only where the
+        // stages' rows have one there: where the stage's face beyond its edge runs on (up a
+        // bank, to its wall), the land begins at the edge strip, one face in that face's
+        // picture (cut in two at the level ground's end it showed the picture twice across,
+        // the far side of the one meeting the near side of the other in a straight seam).
+        let verge_of =
+            |p: &Profile| f64::from(p.strip.has_verge_face(left, p.edge_half, p.ground_half));
+        let level_ground = lerp(
+            widths.edge,
+            widths.ground,
+            lerp(verge_of(self.from), verge_of(self.to), later),
+        );
         // A copied wall stands where the stage's does, and the level ground ends before it.
         let own_ground = if copied.is_empty() {
-            widths.ground
+            level_ground
         } else {
-            widths
-                .ground
+            level_ground
                 .min(own_wall - EDGE_GAP)
                 .max(widths.road + EDGE_GAP)
         };
