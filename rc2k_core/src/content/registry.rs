@@ -28,7 +28,7 @@ pub const GAME_SOURCE: &str = "game";
 /// registry's ids and rows. It changes only when what the topics answer does.
 pub const CONTENT_VERSION: u32 = 1;
 /// The place of the first stage of a mod; the game's courses are below it.
-pub const MOD_STAGE_FIRST: u32 = 1000;
+pub const MOD_STAGE_FIRST: u32 = rc2k_program::limits::FIRST_MOD_STAGE_PLACE;
 /// How many stages the game has, and how many rallies they make.
 pub const GAME_STAGES: usize = 36;
 pub const GAME_RALLIES: usize = GAME_STAGES / STAGES;

@@ -428,8 +428,9 @@ pub struct RallyRecord {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct StageRecord {
-    /// The stage's number: what a [`StageRef`] names. The game's own stages are below 1000, a
-    /// mod's stages 1000 and above.
+    /// The stage's number: what a [`StageRef`] names. The game's own stages are below
+    /// [`FIRST_MOD_STAGE_PLACE`](crate::limits::FIRST_MOD_STAGE_PLACE), a mod's stages from it
+    /// up.
     pub place: u32,
     /// The stage's name, as the game's menus show it.
     pub name: String,

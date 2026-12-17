@@ -14,7 +14,10 @@ use rc2k_program::limits::MAX_OPEN_PAGES;
 use rc2k_program::page::{ColumnColour, ColumnKind, Page, PageValue, PictureSource, Widget};
 
 /// How many rows a page of the screen shows. A longer page has more screens, turned by a button.
-pub const ROWS_PER_SCREEN: usize = crate::options::advanced::MODS_PER_PAGE;
+pub const ROWS_PER_SCREEN: usize = rc2k_program::limits::PAGE_ROWS_PER_SCREEN;
+
+// A program's page is laid out as the Mods page is: the same rows to a screen.
+const _: () = assert!(ROWS_PER_SCREEN == crate::options::advanced::MODS_PER_PAGE);
 
 /// The pages of a program that are open, the one shown last. A program opens one with
 /// `OpenPage`, which puts it on the trail and shows it, and closes the one shown with `ClosePage`
@@ -427,7 +430,7 @@ pub fn header_rows(page: &Page, room: i32, width: &dyn Fn(&str) -> i32) -> usize
 }
 
 /// The fewest rows of the page's body a screen keeps beside the header.
-const MIN_BODY_ROWS: usize = 3;
+const MIN_BODY_ROWS: usize = rc2k_program::limits::MIN_PAGE_BODY_ROWS;
 
 fn widget_rows(widgets: &[Widget], room: i32, width: &dyn Fn(&str) -> i32) -> Vec<Row> {
     let mut rows = Vec::new();

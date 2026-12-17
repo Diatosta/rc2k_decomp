@@ -1811,7 +1811,13 @@ pub enum Event {
     /// A build has far more room than a call of an interface program: it runs on a thread of
     /// its own behind a loading bar, for minutes if it must, and the player can cancel it
     /// ([`guest::progress`] then answers [`Error::Cancelled`](crate::error::Error::Cancelled),
-    /// and the handler should return).
+    /// and the handler should return). Its limits are
+    /// [`BUILDER_FUEL`](crate::limits::BUILDER_FUEL) instructions,
+    /// [`BUILDER_SECONDS`](crate::limits::BUILDER_SECONDS) seconds and
+    /// [`BUILDER_MEMORY_BYTES`](crate::limits::BUILDER_MEMORY_BYTES) of memory; what it reads is
+    /// held to [`MAX_FILE_BYTES`](crate::limits::MAX_FILE_BYTES) and the read limits beside it,
+    /// and the course to [`MAX_BUILDER_OUTPUT_BYTES`](crate::limits::MAX_BUILDER_OUTPUT_BYTES) and
+    /// the course limits after it.
     ///
     /// When the handler fails or the game refuses the course, the race is not started and the
     /// player reads: "The course of *rally* could not be built: *reason*". The program is not

@@ -180,7 +180,7 @@ pub struct CarPicker {
     /// [`MAX_PICKER_TITLE_CHARS`](crate::limits::MAX_PICKER_TITLE_CHARS) characters. Empty: none.
     /// It may be written `text:<key>` for the words that the mod's language files give for
     /// `<key>` in the player's language (a key they lack stops the program); a key may be up to
-    /// 64 characters long, and the words it becomes are cut to fit the place.
+    /// [`MAX_PICKER_TEXT_KEY_CHARS`](crate::limits::MAX_PICKER_TEXT_KEY_CHARS) characters long, and the words it becomes are cut to fit the place.
     /// The same goes for the notes and the reasons of the cars.
     pub title: String,
     /// The id of the car the screen starts on. Empty: the first of `offers`. Otherwise it must

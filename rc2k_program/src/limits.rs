@@ -23,8 +23,6 @@ pub const MAX_REGISTRATIONS: usize = 256;
 
 /// The most entries one `menu.entries` call adds.
 pub const MAX_ENTRIES_PER_CALL: usize = 64;
-/// The most entries a place holds from one mod.
-pub const MAX_ENTRIES_PER_PLACE: usize = 512;
 /// The most documents of drives a menu call is given (a rally of drives has two for each of its
 /// six drives).
 pub const MAX_DRIVE_DOCUMENTS: usize = 512;
@@ -293,6 +291,112 @@ pub const MAX_OVERLAY_MARKER_PX: u8 = 32;
 /// course's own range: its 16.16 numbers run to 32 768 m).
 pub const MAX_OVERLAY_METRES: f64 = 32_768.0;
 
+// ---- Every program: the module the game loads, and what each call may read and write. ----
+
+/// The most bytes of a program's module (its `.wasm` file). A mod with a larger program is
+/// refused, and the Mods page says why.
+pub const MAX_MODULE_BYTES: usize = 64 << 20;
+/// The most functions a module may define. A module with more is not started.
+pub const MAX_FUNCTIONS: u32 = 10_000;
+/// The most memories a module may have. A module with more is not started.
+pub const MAX_MEMORIES: usize = 1;
+/// The most tables a module may have. A module with more is not started.
+pub const MAX_TABLES: usize = 4;
+/// The most elements of a module's tables. A module whose tables start with more is not started,
+/// and a table does not grow past it (`table.grow` answers -1).
+pub const MAX_TABLE_ELEMENTS: u32 = 10_000;
+/// The most bytes of memory a module may declare as its maximum (1 GiB). A module that declares
+/// more is not started. What it may really use is less: [`BUILDER_MEMORY_BYTES`]
+/// for a course builder, [`INTERFACE_MEMORY_BYTES`] for an interface program.
+pub const MAX_DECLARED_MEMORY: u64 = 1 << 30;
+/// How deep a program's calls may nest. A call deeper than this (a recursion that does not end)
+/// traps, and the program's call fails.
+pub const MAX_CALL_DEPTH: usize = 4096;
+/// The most bytes the program's value stack may take. A call that needs more traps, and the
+/// program's call fails.
+pub const MAX_VALUE_STACK_BYTES: usize = 8 << 20;
+
+/// The most bytes of a game path a program names (to read a file, ask its size, read a
+/// picture). A longer path is answered [`Error::BadPath`](crate::error::Error::BadPath).
+pub const MAX_PATH_BYTES: usize = 260;
+/// The most bytes of a game file a program may read: a larger file is answered
+/// [`Error::TooBig`](crate::error::Error::TooBig), whatever part of it is asked for.
+pub const MAX_FILE_BYTES: u64 = 256 << 20;
+/// The most bytes one read copies ([`guest::read_at`](crate::guest::read_at)): a read into
+/// more room than this is answered [`Error::TooBig`](crate::error::Error::TooBig).
+pub const MAX_READ_BYTES: u64 = 64 << 20;
+/// The most bytes all the reads of one call copy together. The read that would pass it is
+/// answered [`Error::TooBig`](crate::error::Error::TooBig).
+pub const MAX_TOTAL_READ_BYTES: u64 = 512 << 20;
+/// The most reads and size questions one call makes together
+/// ([`guest::read_at`](crate::guest::read_at), [`guest::size`](crate::guest::size); a
+/// [`guest::read_file`](crate::guest::read_file) is one of each). The next is answered
+/// [`Error::QuotaUsed`](crate::error::Error::QuotaUsed).
+pub const MAX_READ_CALLS: u32 = 4096;
+/// The most lines one call writes to the game's log ([`guest::log`](crate::guest::log)). The
+/// lines past it are dropped.
+pub const MAX_LOG_LINES: u32 = 1000;
+/// The most bytes of a line of the log, and of the reason a failed call gives: a longer one is
+/// cut (at a whole character).
+pub const MAX_LOG_LINE_BYTES: usize = 512;
+
+// ---- A course builder (`Kind::CourseBuilder`): its call and the course it makes. ----
+
+/// The memory a course builder's instance may grow to (768 MiB). The memory does not grow past
+/// it (`memory.grow` answers -1): a Rust program then stops with an allocation failure, and the
+/// build fails ([`Event::CourseBuild`](crate::event::Event::CourseBuild) says what the player
+/// sees).
+pub const BUILDER_MEMORY_BYTES: u64 = 768 << 20;
+/// The most instructions a course builder's call runs. Past it the build is stopped and fails.
+/// The clock ([`BUILDER_SECONDS`]) is met long before it on any machine;
+/// the count keeps a build the same everywhere.
+pub const BUILDER_FUEL: u64 = 2_000_000_000_000;
+/// The most seconds a course builder's call may take. Past it the build is stopped and fails.
+/// The player may cancel it before then.
+pub const BUILDER_SECONDS: u64 = 300;
+/// The most bytes of the course file of a course ([`Course::course_file`](crate::builder::Course::course_file)).
+/// A larger one refuses the course.
+pub const MAX_COURSE_BYTES: usize = 64 << 20;
+/// The most bytes of the whole answer of a course builder: the course file, the report and the
+/// rest of the course's parts. A larger answer refuses the course.
+pub const MAX_BUILDER_OUTPUT_BYTES: usize = MAX_COURSE_BYTES + MAX_COURSE_REPORT_BYTES + (16 << 20);
+/// The most banks of a course ([`Course::banks`](crate::builder::Course::banks)); a course has at
+/// least one. More, or none, refuses the course.
+pub const MAX_COURSE_BANKS: usize = 64;
+/// The most sections of a course ([`Course::sections`](crate::builder::Course::sections)). More
+/// refuses the course.
+pub const MAX_COURSE_SECTIONS: usize = 4096;
+/// The most timed lines of a course ([`Course::lines`](crate::builder::Course::lines)): the start,
+/// the splits and the finish. More refuses the course.
+pub const MAX_COURSE_LINES: usize = 256;
+
+// ---- Pages and menus: the numbers the game holds a page, a picker and a menu's pictures to. ----
+
+/// The rows a screen of a page shows. A page of more rows has several screens, turned by a
+/// button of the page.
+pub const PAGE_ROWS_PER_SCREEN: usize = 10;
+/// The fewest rows of a page's body a screen shows beside the page's header (the widgets before
+/// a [`Widget::Divider`](crate::page::Widget::Divider)). A header longer than
+/// `PAGE_ROWS_PER_SCREEN - MIN_PAGE_BODY_ROWS` rows is not kept on every screen: it scrolls with
+/// the body.
+pub const MIN_PAGE_BODY_ROWS: usize = 3;
+/// The most bytes of a PNG file a page or a menu entry shows (8 MiB). A larger file stops the
+/// program when the page or the menu is opened.
+pub const MAX_MENU_PICTURE_FILE_BYTES: u64 = 8 << 20;
+/// The most pixels along a side of a picture a page or a menu entry shows. A larger picture
+/// stops the program when the page or the menu is opened.
+pub const MAX_MENU_PICTURE_SIDE: u32 = 2048;
+/// The place of the first stage of the mods, as the game numbers stages: the game's own stages
+/// are numbered by their course numbers (below this), the mods' stages from this up, in the
+/// order of the mods in force.
+pub const FIRST_MOD_STAGE_PLACE: u32 = 1000;
+/// The most stage places a picture of a page may name past [`FIRST_MOD_STAGE_PLACE`]: a mod's
+/// stage is `FIRST_MOD_STAGE_PLACE` to `FIRST_MOD_STAGE_PLACE + MOD_STAGE_PLACES - 1`.
+pub const MOD_STAGE_PLACES: u32 = 10_000;
+/// The most characters of a `text:<key>` a car choice screen's title, note or reason may be (the
+/// key's own length; the words it becomes are cut to fit their place).
+pub const MAX_PICKER_TEXT_KEY_CHARS: usize = 64;
+
 const _: () = {
     assert!(MAX_HUD_CARS <= 8);
     assert!(MAX_OPPONENTS < MAX_HUD_CARS);
@@ -303,4 +407,9 @@ const _: () = {
     assert!(HUD_FUEL_PER_CALL < INTERFACE_FUEL_PER_CALL);
     assert!(INTERFACE_FUEL_PER_CALL < INIT_FUEL);
     assert!(MAX_STORE_VALUE_BYTES <= MAX_STORE_TOTAL_BYTES);
+    assert!(BUILDER_MEMORY_BYTES <= MAX_DECLARED_MEMORY);
+    assert!(INTERFACE_MEMORY_BYTES <= MAX_DECLARED_MEMORY);
+    assert!(MAX_READ_BYTES <= MAX_TOTAL_READ_BYTES);
+    assert!(MAX_COURSE_BYTES < MAX_BUILDER_OUTPUT_BYTES);
+    assert!(MIN_PAGE_BODY_ROWS < PAGE_ROWS_PER_SCREEN);
 };
