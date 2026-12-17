@@ -171,7 +171,7 @@ mod tests {
     fn map_places_and_headings_are_plain_numbers() {
         assert_eq!(pixels(0x0003_8000), 3.5);
         assert_eq!(pixels(0xFFFF_0000), -1.0);
-        assert!((PIXELS_PER_METRE - 0.096).abs() < 1e-6);
+        assert_eq!(PIXELS_PER_METRE, 0.096);
         assert_eq!(heading_radians(0), 0.0);
         assert!((heading_radians(0x4000_0000) - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
         assert!(heading_radians(u32::MAX) < std::f32::consts::TAU + 1e-6);

@@ -270,7 +270,7 @@ impl From<&[HudInput]> for HudInputs {
 /// | Piece | `id` | x, y | Size | Kept to | Shows | Input |
 /// | --- | --- | --- | --- | --- | --- | --- |
 /// | [`ProgressBar`](GamePiece::ProgressBar) | `progress_bar` | 0, 0 | view's width by 32 | top, full width | the stage as a bar, the cars' markers | [`HudInput::Course`], [`HudBar`] |
-/// | [`Splits`](GamePiece::Splits) | `splits` | 8, 1 and 696, 1 | 96 by 30 each | top left, top *right* | the rival behind (left cap) and ahead (right cap), with the gap | [`HudInput::Times`] |
+/// | [`Splits`](GamePiece::Splits) | `splits` | 20, 1 and 700, 1 | 96 by 30 each | top left, top *right* | the rival behind (left cap) and ahead (right cap), with the gap | [`HudInput::Times`] |
 /// | [`DriverPanel`](GamePiece::DriverPanel) | `driver_panel` | 14, 51 | 150 by 42 | top left | the car's picture and its place | [`HudInput::Position`], [`HudInput::Engine`] (`car`) |
 /// | [`StageClock`](GamePiece::StageClock) | `stage_clock` | 15, 88 | 170 by 34 | top left | the stopwatch and the stage time | [`HudInput::Times`] |
 /// | [`PaceNotes`](GamePiece::PaceNotes) | `pace_notes` | 272, 54 | 256 by 58 | top *centre* | up to four signs of the co-driver's notes | [`HudInput::PaceNotes`] |

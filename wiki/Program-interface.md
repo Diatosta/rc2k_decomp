@@ -1013,7 +1013,7 @@ replace.
 | `replaces` | Place (x, y) | Size | Kept to | Shows | Input that carries it |
 | --- | --- | --- | --- | --- | --- |
 | `progress_bar` | 0, 0 | the view's width by 32 | top, full width | the stage as a bar, the cars' markers | `Course`; `bar` |
-| `splits` | 8, 1 and 696, 1 | 96 by 30 each | top left, top right | the rival behind (left cap) and ahead (right cap), with the gap | `Times` |
+| `splits` | 20, 1 and 700, 1 | 96 by 30 each | top left, top right | the rival behind (left cap) and ahead (right cap), with the gap | `Times` |
 | `driver_panel` | 14, 51 | 150 by 42 | top left | the car's picture and its place | `Position`, `Engine` (`car`) |
 | `stage_clock` | 15, 88 | 170 by 34 | top left | the stopwatch and the stage time | `Times` |
 | `pace_notes` | 272, 54 | 256 by 58 | top centre | up to four signs of the co-driver's notes | `PaceNotes` |

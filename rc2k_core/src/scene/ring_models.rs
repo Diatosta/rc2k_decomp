@@ -223,7 +223,7 @@ mod tests {
     #[test]
     fn the_slots_follow_the_cars_own_and_stay_in_the_tables() {
         assert_eq!(slot(0), FIRST_MODEL_SLOT);
-        assert!(SLOTS.end <= super::super::objects::SLOTS);
+        const { assert!(SLOTS.end <= super::super::objects::SLOTS) };
         assert_eq!(SLOTS.len(), MODEL_ROOM);
     }
 
