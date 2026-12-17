@@ -145,10 +145,12 @@ fn entry(n: u32, shift: f64) -> DocEntry {
             corners: (0..8).map(|k| corner_ref(at + k, 1)).collect(),
             to: Some(40),
             step: None,
+            runs: Vec::new(),
         }),
         8 => Entry::FacesOver(FacesOverText {
             faces: (0..12).map(|k| stage_face(at + k)).collect(),
             texture: Some(3),
+            runs: Vec::new(),
         }),
         9 => Entry::Quad(QuadText {
             like: stage_face(at),

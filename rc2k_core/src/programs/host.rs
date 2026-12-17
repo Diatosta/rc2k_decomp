@@ -1,6 +1,6 @@
 //! The game's answers to a program's calls (`rc2k_program::api`): `read`, `size`, `log`, `progress`,
 //! `fail`, `query`, the store's `store_get`, `store_put` and `store_delete`, `set_handlers`, and the pictures'
-//! `picture_read`, `text_pixels`, `picture_put` and `picture_drop`. The program's memory is a byte slice the runtime lends; every pointer and length the
+//! `picture_read`, `text_pixels`, `text_box`, `picture_put` and `picture_drop`. The program's memory is a byte slice the runtime lends; every pointer and length the
 //! program gives is checked against it (no sum wraps), every path against the overlay's rules and the
 //! kind of job's folders, every count against the limits. A call never panics and never
 //! touches anything but the slice it is lent, the files by the allow-list, and these counters; what
@@ -694,6 +694,42 @@ impl Host {
         }
     }
 
+    /// `text_box(font_ptr, font_len, text_ptr, text_len, dst_ptr, dst_len)`: the bytes of the
+    /// answer (where the line of text lies and what its letters cover: `TextBox::BYTES` bytes),
+    /// copied to `dst` when it has the room, or an error's code.
+    pub fn text_box(
+        &mut self,
+        memory: &mut [u8],
+        font: (u32, u32),
+        text: (u32, u32),
+        dst: (u32, u32),
+    ) -> i32 {
+        let answer = (|| {
+            let dst = guest_range(memory.len(), dst.0, dst.1)?;
+            let text = guest_range(memory.len(), text.0, text.1)?;
+            let key = self.own_key(memory, font, FONT_ENDINGS)?;
+            self.count_call()?;
+            // Only the start of a long text is looked at: it is refused by its length.
+            let shown = &memory[text.start..text.end.min(text.start + MAX_LOG_LINE_BYTES)];
+            let Ok(text) = std::str::from_utf8(shown) else {
+                return Err(HostError::BadArgument);
+            };
+            pictures::check_measured_text(text).map_err(|failure| self.refuse_picture(failure))?;
+            let font = self.font(&key)?;
+            let measured = pictures::text_box(&key, &font, text)
+                .map_err(|failure| self.refuse_picture(failure))?;
+            let bytes = measured.to_bytes();
+            if bytes.len() <= dst.len() {
+                memory[dst.start..dst.start + bytes.len()].copy_from_slice(&bytes);
+            }
+            Ok(bytes.len())
+        })();
+        match answer {
+            Ok(n) => i32::try_from(n).unwrap_or(HostError::TooBig.code()),
+            Err(e) => e.code(),
+        }
+    }
+
     /// `picture_put(id, width, height, ptr, len)`: the picture's id, or an error's code.
     pub fn picture_put(
         &mut self,
@@ -832,14 +868,20 @@ mod tests {
     }
 
     /// A host of an interface program whose mod holds a picture of 2 by 1 pixels, a file that
-    /// is no picture and one that is no font.
+    /// is no picture, one that is no font and a font (the sample mod Dash HUD's, which the
+    /// repository makes itself: a line 12 parts high, each glyph 8 parts wide).
     fn picture_host() -> (Host, SharedPictures) {
+        let font = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../mods/dash_hud/programs/digits.ttf"
+        ));
         let png = crate::gfx::png_write::encode_rgba(2, 1, &[1, 2, 3, 4, 5, 6, 7, 255]).unwrap();
         let files = Table(
             vec![
                 ("programs/dial.png", png),
                 ("programs/bad.png", b"not a picture".to_vec()),
                 ("programs/bad.ttf", b"not a font".to_vec()),
+                ("programs/digits.ttf", font.to_vec()),
             ],
             0,
         );
@@ -947,6 +989,64 @@ mod tests {
             log.iter()
                 .any(|l| l.text.contains("the font programs/bad.ttf")),
             "{log:?}"
+        );
+    }
+
+    #[test]
+    fn a_text_is_measured_in_a_font_of_the_mod_and_refused_as_a_text_picture_is() {
+        use rc2k_program::draw::TextBox;
+        let (mut h, _) = picture_host();
+        let ask = |h: &mut Host, font: &str, text: &str, room: u32| {
+            let mut m = memory_with(font);
+            m[512..512 + text.len()].copy_from_slice(text.as_bytes());
+            let answer = h.text_box(
+                &mut m,
+                (0, font.len() as u32),
+                (512, text.len() as u32),
+                (1024, room),
+            );
+            (answer, m[1024..1024 + TextBox::BYTES].to_vec())
+        };
+        // The answer is the box's bytes: the line of "88" is two glyphs wide, and the ink
+        // starts inside the first and ends inside the second.
+        let (answer, bytes) = ask(&mut h, "programs/digits.ttf", "88", TextBox::BYTES as u32);
+        assert_eq!(answer, TextBox::BYTES as i32);
+        let measured = TextBox::from_bytes(&bytes).unwrap();
+        assert!((measured.width - 16.0 / 12.0).abs() < 1e-4, "{measured:?}");
+        assert!(measured.left > 0.0 && measured.right < measured.width);
+        assert!(measured.top > 0.0 && measured.bottom < 1.0);
+        // With too little room nothing is written, and the count says what is needed.
+        let (answer, bytes) = ask(&mut h, "programs/digits.ttf", "88", 8);
+        assert_eq!(answer, TextBox::BYTES as i32);
+        assert!(bytes.iter().all(|&b| b == 0));
+        // Refused as a text picture is.
+        let code = |h: &mut Host, font: &str, text: &str| ask(h, font, text, 20).0;
+        assert_eq!(
+            code(&mut h, "programs/bad.ttf", "8"),
+            HostError::BadArgument.code()
+        );
+        assert_eq!(
+            code(&mut h, "programs/none.otf", "8"),
+            HostError::NotFound.code()
+        );
+        assert_eq!(
+            code(&mut h, "programs/dial.png", "8"),
+            HostError::BadPath.code()
+        );
+        assert_eq!(
+            code(&mut h, "programs/digits.ttf", ""),
+            HostError::BadArgument.code()
+        );
+        assert_eq!(
+            code(&mut h, "programs/digits.ttf", "a\nb"),
+            HostError::BadArgument.code()
+        );
+        // A course builder has no pictures and no fonts.
+        let mut plain = host(Some(Kind::CourseBuilder));
+        let mut m = memory_with("programs/digits.ttf");
+        assert_eq!(
+            plain.text_box(&mut m, (0, 19), (512, 1), (1024, 20)),
+            HostError::NotAllowed.code()
         );
     }
 

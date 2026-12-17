@@ -1,16 +1,15 @@
-use crate::cheap_hash::CheapMap;
+use crate::cheap_hash::{CheapMap, CheapSet};
 use crate::merge::{CornerAt, Meet, merge_steps};
-use crate::ranges::{runs, runs_near};
 use crate::route;
 use rc2k_joined::Direction;
 use rc2k_joined::course_joins;
-use rc2k_joined::doc_entries::{self, DocEntry, JoinTo, MODE};
+use rc2k_joined::doc_entries::{self, DocEntry, JoinTo, MODE, corner_lists, face_lists};
 use rc2k_joined::editor_mode;
 use rc2k_joined::join_doc::Entry;
 use rc2k_joined::join_edit::{
     ANY_KIND, CornerLightText, CornerRefText, CornerText, FaceRef, FacesOverText,
-    FacesSwitchesText, FacesTextureText, LayText, LightBy, MOST_FACES as MOST_ENTRY_FACES, MergeAt,
-    MergeText, OBJECT_KIND, SculptText,
+    FacesSwitchesText, FacesTextureText, HideFacesText, LayText, LightBy,
+    MOST_FACES as MOST_ENTRY_FACES, MergeAt, MergeText, MoveCornersText, OBJECT_KIND, SculptText,
 };
 use rc2k_joined::joins::ObjectText;
 use rc2k_joined::sculpt_edit::{self, SculptMove};
@@ -18,24 +17,26 @@ use rc2k_joined::stage_names::StageNames;
 use rc2k_program::action::Action;
 use rc2k_program::block::BlockWriter;
 use rc2k_program::editor::calls::{EditorCallIn, HostEditIn, OpenIn, SculptedPlace, TranslateIn};
-use rc2k_program::editor::circle::round;
 use rc2k_program::editor::fade;
 use rc2k_program::editor::ops::{Op, ops_reply};
 use rc2k_program::editor::overlay3::{MarkerShape, Overlay3Cmd, overlay_reply};
 use rc2k_program::editor::query::{
-    EditorQuery, EditorTopic, EntryRecord, FaceRecord, Info, NO_CORNER, PointRecord,
-    SelectionRecord, read_answer,
+    EditorAnswer, EditorItem, EditorQuery, EntryRecord, FaceRecord, Info, NO_CORNER, PointRecord,
+    SelectionRecord,
 };
+use rc2k_program::error::Error;
 use rc2k_program::guest::{Failure, editor_query};
 use rc2k_program::handlers::Handlers;
 use rc2k_program::hud::HudInput;
-use rc2k_program::limits::MAX_EDITOR_QUERIES_PER_CALL;
+use rc2k_program::limits::{
+    MAX_EDITOR_QUERIES_PER_CALL, MAX_EDITOR_QUERY_BYTES_PER_CALL, MAX_EDITOR_QUERY_NUMBERS,
+    MAX_EDITOR_QUERY_PLACES, MAX_EDITOR_SELECTION,
+};
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry as MenuEntry, PickIn, Place};
 use rc2k_program::page::{Page, Widget};
 use rc2k_program::pairing;
 use rc2k_program::registration::InitIn;
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 /// The piece's id in the mod's manifest.
@@ -45,69 +46,66 @@ const ROUTE_BAR_PIECE: &str = "route_bar";
 const ROOM: usize = 192 << 10;
 /// Room for the answer to the questions that give a few records (counts, the selection).
 const SMALL_ROOM: usize = 16 << 10;
-/// Room for each record of a run of faces or points an answer may have (with its header besides).
-const FACE_ROOM: usize = 64;
-const POINT_ROOM: usize = 24;
-/// The most faces one command works on.
-const MOST_FACES: usize = 12;
-/// The most faces of a strip one collapse works on (its places are asked for in as many
-/// questions as the call allows).
-const MOST_STRIP_FACES: usize = 48;
-/// The most faces one of the editor's own edits (a texture from the list, the switches) is made
-/// entries of: the faces are asked for in a few questions, and each entry names a dozen of them.
-const MOST_TRANSLATED: usize = 96;
+/// Room for the faces round a place: a place of a course of quads has four, and a place the road
+/// is cut up fine at a few more.
+const ROOM_A_PLACE: usize = 12 * rc2k_program::editor::query::ANSWER_FACE_BYTES;
 /// How near, in thousandths of a metre, a face's corner is to a place that it is at it.
 const NEAR_MM: i64 = 40;
-/// The widest circle (its radius, in thousandths of a metre) of faces one question asks for.
-const MOST_ROUND_MM: i64 = 200_000;
-/// The most points one question asks for (the game's limit of one answer is 4096).
-const POINT_SPAN: u32 = 2048;
-/// The most faces one question asks for.
-const FACE_SPAN: u32 = 64;
-/// The questions kept for the corners of the faces whose centres a drawing asks (a range for the
-/// corners of each face, which are close together).
-const MOST_POINT_QUESTIONS: usize = 3 * 4;
-/// The most points between two a question asks for that it also asks for.
-const POINT_GAP: u32 = 8;
-/// The most places one command works on: each takes a question of the call's few (a merge entry
-/// holds a corner of each).
-const MOST_PLACES: usize = doc_entries::MOST_MERGED;
-/// The questions a merge of places leaves for the rest of its call: the course's counts, the
-/// points of the faces round the places, and the selection.
-const RUNG_RESERVE: usize = 5;
+/// The questions a drawing keeps for the corners of the faces whose centres it asks: one, of
+/// all the corners.
+const POINT_QUESTIONS: usize = 1;
+/// The most places one merge brings together: a merge entry holds a corner of a face at each.
+const MOST_MERGE_PLACES: usize = doc_entries::MOST_MERGED;
 /// Course units in a metre.
 const UNITS: f64 = 65536.0;
 
 thread_local! {
     /// How many questions the call being answered has asked the game.
     static ASKED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// The course as the call being answered was told it is: asked for once a call.
+    static COURSE: RefCell<Option<Rc<Course>>> = const { RefCell::new(None) };
 }
 
 /// A call begins: it has asked nothing yet.
 fn begin_call() {
     ASKED.with(|a| a.set(0));
+    COURSE.with(|c| *c.borrow_mut() = None);
 }
 
-/// How many more questions the call may ask the game (the game allows a few to one call).
+/// How many more questions the call may ask the game (the game allows a few to one call; a
+/// command asks about all its faces in one, so only a drawing's many small ones count them).
 fn questions_left() -> usize {
     (MAX_EDITOR_QUERIES_PER_CALL - ASKED.with(std::cell::Cell::get)) as usize
 }
 
 /// Asks the game `query`, counted against the call's questions; refused, in words, once they are
 /// used.
-fn ask(query: &EditorQuery) -> Result<Vec<u8>, String> {
+fn ask<T: EditorItem>(query: &EditorQuery) -> Result<EditorAnswer<T>, String> {
+    ask_why(query).map_err(|why| match why {
+        Some(e) => e.to_string(),
+        None => "the command needs more questions than the game allows a call".into(),
+    })
+}
+
+/// `ask`, the game's refusal kept as it is (`None`: the call's questions are used).
+fn ask_why<T: EditorItem>(query: &EditorQuery) -> Result<EditorAnswer<T>, Option<Error>> {
     if questions_left() == 0 {
-        return Err("the command needs more questions than the game allows a call".into());
+        return Err(None);
     }
     ASKED.with(|a| a.set(a.get() + 1));
     let room = match query {
         EditorQuery::Document { .. } => ROOM,
-        EditorQuery::Faces { count, .. } => SMALL_ROOM + *count as usize * FACE_ROOM,
-        EditorQuery::Points { count, .. } => SMALL_ROOM + *count as usize * POINT_ROOM,
-        // These give the faces within a few millimetres of a place: a handful.
+        EditorQuery::FacesByNumber { .. } | EditorQuery::PointsByNumber { .. } => {
+            query.answer_room()
+        }
+        EditorQuery::FacesNearPlaces { places_mm, .. } => (query.answer_room()
+            + places_mm.len() * ROOM_A_PLACE)
+            .min(MAX_EDITOR_QUERY_BYTES_PER_CALL),
+        // The selection is thousands of numbers at most; the rest are a few records.
+        EditorQuery::Selection => ROOM,
         _ => SMALL_ROOM * 4,
     };
-    editor_query(query, room).map_err(|e| e.to_string())
+    editor_query(query, room).map_err(Some)
 }
 
 /// The marks read from the entries of one kind, by the entries' payload.
@@ -124,7 +122,7 @@ thread_local! {
     /// The sources (the stages) of the course the centres are of.
     static SOURCES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     /// The marks the entries' texts give, by the entries' kind and payload.
-    static READ: RefCell<HashMap<u16, ReadByPayload>> = RefCell::new(HashMap::new());
+    static READ: RefCell<CheapMap<u16, ReadByPayload>> = RefCell::new(CheapMap::default());
     /// How many times the centres were dropped (the entries' records are made again after).
     static EPOCH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
@@ -192,52 +190,81 @@ fn join_editor(input: &[u8]) -> Result<Vec<u8>, Failure> {
 
 // ---- what the game says about the course -----------------------------------------------------
 
-fn info() -> Result<Info, String> {
-    let bytes = ask(&EditorQuery::Info).map_err(|e| format!("the course: {e}"))?;
-    let (_, mut items) = read_answer(&bytes, EditorTopic::Info, Info::read)
-        .ok_or("the course's counts do not read")?;
+/// The course of a call: the game's counts and sources, and the joins its stages make.
+struct Course {
+    info: Info,
+    /// The stages in the order driven: their tags, their own numbers and their ways.
+    tags: Vec<u32>,
+    ids: Vec<u32>,
+    ways: Vec<Direction>,
+    /// The course takes a stage more than once or turns round: an entry names its join in full.
+    extended: bool,
+}
+
+/// The course, asked of the game the first time a call needs it.
+fn course() -> Result<Rc<Course>, String> {
+    if let Some(known) = COURSE.with(|c| c.borrow().clone()) {
+        return Ok(known);
+    }
+    let answer: EditorAnswer<Info> =
+        ask(&EditorQuery::Info).map_err(|e| format!("the course: {e}"))?;
+    let mut items = answer.items;
     let info = items
         .pop()
         .ok_or_else(|| "the course has no counts".to_owned())?;
     // The document names a mod's stages by their ids: the course says which numbers they have now.
     StageNames::of_labels(info.sources.iter().map(String::as_str))?.put_in_force();
-    Ok(info)
+    let places = course_places(&info.sources);
+    let tags: Vec<u32> = places.iter().map(|p| p.0).collect();
+    let ids: Vec<u32> = tags.iter().map(|&t| course_joins::identity_of(t)).collect();
+    let ways: Vec<Direction> = places.iter().map(|p| p.1).collect();
+    let extended = course_joins::is_extended(&ids, &ways);
+    let course = Rc::new(Course {
+        info,
+        tags,
+        ids,
+        ways,
+        extended,
+    });
+    COURSE.with(|c| *c.borrow_mut() = Some(Rc::clone(&course)));
+    Ok(course)
+}
+
+fn info() -> Result<Info, String> {
+    Ok(course()?.info.clone())
 }
 
 fn selection() -> Result<SelectionRecord, String> {
-    let bytes = ask(&EditorQuery::Selection).map_err(|e| format!("the selection: {e}"))?;
-    let (_, mut items) = read_answer(&bytes, EditorTopic::Selection, SelectionRecord::read)
-        .ok_or("the selection does not read")?;
+    let answer: EditorAnswer<SelectionRecord> =
+        ask_why(&EditorQuery::Selection).map_err(|why| match why {
+            // The game tells a mode no more of a selection than this.
+            Some(Error::TooBig) => format!(
+                "the selection is more than the {MAX_EDITOR_SELECTION} faces a command of the mode takes: select fewer"
+            ),
+            Some(e) => format!("the selection: {e}"),
+            None => {
+                "the selection: the command needs more questions than the game allows a call".into()
+            }
+        })?;
+    let mut items = answer.items;
     items.pop().ok_or_else(|| "no selection".to_owned())
 }
 
-/// The faces numbered `numbers`, in that order: each question asks for a run of faces close
-/// together in the course.
+/// The faces numbered `numbers`, in that order, however many they are and wherever they lie: one
+/// question (one for each of the game's longest lists).
 fn faces(numbers: &[u32]) -> Result<Vec<FaceRecord>, String> {
-    let ranges = runs(numbers, FACE_SPAN);
-    if ranges.len() > questions_left() {
-        return Err("the faces are spread over too much of the course to look at".into());
-    }
-    let mut found: HashMap<u32, FaceRecord> = HashMap::new();
-    for (first, last) in ranges {
-        let bytes = ask(&EditorQuery::Faces {
-            start: first,
-            count: last - first + 1,
+    let mut found = Vec::with_capacity(numbers.len());
+    for part in numbers.chunks(MAX_EDITOR_QUERY_NUMBERS) {
+        let answer: EditorAnswer<FaceRecord> = ask(&EditorQuery::FacesByNumber {
+            numbers: part.to_vec(),
         })
-        .map_err(|e| format!("faces {first} to {last}: {e}"))?;
-        let (_, items) = read_answer(&bytes, EditorTopic::Faces, FaceRecord::read)
-            .ok_or("a face does not read")?;
-        found.extend(items.into_iter().map(|f| (f.number, f)));
+        .map_err(|e| format!("the faces: {e}"))?;
+        found.extend(answer.items);
     }
-    numbers
-        .iter()
-        .map(|n| {
-            found
-                .get(n)
-                .copied()
-                .ok_or_else(|| format!("face {n} is not there"))
-        })
-        .collect()
+    if found.len() != numbers.len() {
+        return Err("the game answered other faces than were asked for".into());
+    }
+    Ok(found)
 }
 
 /// The corner points of a drawn face, in the engine's order (a triangle has three).
@@ -254,42 +281,76 @@ fn corners_of(f: &FaceRecord) -> Vec<u32> {
     out
 }
 
-/// The faces with a corner near `place`.
-fn faces_near(place: [i32; 3]) -> Result<Vec<FaceRecord>, String> {
+/// The faces with a corner at any of `places`, each once: one question for all the places (one
+/// for each of the game's longest lists).
+fn faces_at(places: &[[i32; 3]]) -> Result<Vec<FaceRecord>, String> {
     let mm = |u: i32| (i64::from(u) * 1000 + 32768).div_euclid(65536);
-    let bytes = ask(&EditorQuery::FacesNear {
-        x_mm: mm(place[0]),
-        z_mm: mm(place[2]),
-        radius_mm: NEAR_MM,
-    })
-    .map_err(|e| format!("the faces near a place: {e} (pick a place with fewer faces round it)"))?;
-    let (_, faces) = read_answer(&bytes, EditorTopic::FacesNear, FaceRecord::read)
-        .ok_or("the faces near a place do not read")?;
-    Ok(faces)
+    let mut asked: Vec<[i64; 2]> = places.iter().map(|p| [mm(p[0]), mm(p[2])]).collect();
+    asked.sort_unstable();
+    asked.dedup();
+    let mut found: Vec<FaceRecord> = Vec::new();
+    let mut seen = CheapSet::default();
+    for part in asked.chunks(MAX_EDITOR_QUERY_PLACES) {
+        let answer: EditorAnswer<FaceRecord> = ask(&EditorQuery::FacesNearPlaces {
+            radius_mm: NEAR_MM,
+            places_mm: part.to_vec(),
+        })
+        .map_err(|e| format!("the faces at the picked places: {e}"))?;
+        found.extend(answer.items.into_iter().filter(|f| seen.insert(f.number)));
+    }
+    Ok(found)
 }
 
-/// Of `faces` (near `place`), their corners at it, as the game numbers them (a face whose corners
-/// were brought together has two or more at one place); the points of the corners are in `points`.
-fn corners_at(
-    place: [i32; 3],
+/// The corners of `faces` by the place each is at (the points of the corners are in `points`), as
+/// the game numbers them (a face whose corners were brought together has two or more at one
+/// place).
+struct CornersByPlace {
     faces: Vec<FaceRecord>,
-    points: &Points,
-) -> Vec<(FaceRecord, usize)> {
-    let mut found = Vec::new();
-    for f in faces {
-        for (k, c) in corners_of(&f).iter().enumerate() {
-            if points.get(*c) == Some(place) {
-                found.push((f, k));
+    at: CheapMap<[i32; 3], Vec<(usize, usize)>>,
+}
+
+impl CornersByPlace {
+    fn new(faces: Vec<FaceRecord>, points: &Points) -> Self {
+        let mut at: CheapMap<[i32; 3], Vec<(usize, usize)>> = CheapMap::default();
+        for (n, f) in faces.iter().enumerate() {
+            for (k, c) in corners_of(f).iter().enumerate() {
+                if let Some(place) = points.get(*c) {
+                    at.entry(place).or_default().push((n, k));
+                }
             }
         }
+        Self { faces, at }
     }
-    found
+
+    /// The corners at `place`: each with its face.
+    fn at(&self, place: [i32; 3]) -> Vec<(FaceRecord, usize)> {
+        self.at
+            .get(&place)
+            .map(|here| here.iter().map(|&(n, k)| (self.faces[n], k)).collect())
+            .unwrap_or_default()
+    }
+}
+
+/// Every one of `places` with the corners of the faces that have one there: two questions for
+/// all of them (the faces, then the points of their corners).
+fn corners_at_places(
+    places: &[[i32; 3]],
+    points: &mut Points,
+) -> Result<Vec<PlaceCorners>, String> {
+    let near = faces_at(places)?;
+    let numbers: Vec<u32> = near.iter().flat_map(corners_of).collect();
+    points.fetch(&numbers)?;
+    let by_place = CornersByPlace::new(near, points);
+    Ok(places
+        .iter()
+        .map(|&place| (by_place.at(place), place))
+        .collect())
 }
 
 /// Points of the course the command has asked for.
 #[derive(Default)]
 struct Points {
-    places: HashMap<u32, [i32; 3]>,
+    places: CheapMap<u32, [i32; 3]>,
 }
 
 impl Points {
@@ -297,41 +358,22 @@ impl Points {
         self.places.get(&n).copied()
     }
 
-    /// Asks for the points `numbers` name, in as few questions as can be (the calls' few are
-    /// shared with the other questions): refused when the points are too spread to ask for.
+    /// Asks for the points `numbers` name that are not known yet: one question (one for each of
+    /// the game's longest lists).
     fn fetch(&mut self, numbers: &[u32]) -> Result<(), String> {
-        self.fetch_ranges(numbers, |wanted| runs(wanted, POINT_SPAN))
-    }
-
-    /// The same, in ranges that hold few points not asked for (each question's answer costs the
-    /// program what it reads): for the few corners of a drawing, which are close in small groups.
-    fn fetch_near(&mut self, numbers: &[u32]) -> Result<(), String> {
-        self.fetch_ranges(numbers, |wanted| runs_near(wanted, POINT_SPAN, POINT_GAP))
-    }
-
-    fn fetch_ranges(
-        &mut self,
-        numbers: &[u32],
-        ranges_of: impl FnOnce(&[u32]) -> Vec<(u32, u32)>,
-    ) -> Result<(), String> {
-        let wanted: Vec<u32> = numbers
+        let mut wanted: Vec<u32> = numbers
             .iter()
             .copied()
             .filter(|n| !self.places.contains_key(n))
             .collect();
-        let ranges = ranges_of(&wanted);
-        if ranges.len() > questions_left() {
-            return Err("the faces there are spread over too much of the course to look at".into());
-        }
-        for (first, last) in ranges {
-            let bytes = ask(&EditorQuery::Points {
-                start: first,
-                count: last - first + 1,
+        wanted.sort_unstable();
+        wanted.dedup();
+        for part in wanted.chunks(MAX_EDITOR_QUERY_NUMBERS) {
+            let answer: EditorAnswer<PointRecord> = ask(&EditorQuery::PointsByNumber {
+                numbers: part.to_vec(),
             })
-            .map_err(|e| format!("points {first} to {last}: {e}"))?;
-            let (_, items) = read_answer(&bytes, EditorTopic::Points, PointRecord::read)
-                .ok_or("the points do not read")?;
-            for p in items {
+            .map_err(|e| format!("the points: {e}"))?;
+            for p in answer.items {
                 self.places.insert(p.number, p.place);
             }
         }
@@ -397,6 +439,27 @@ fn name_of(f: &FaceRecord, sources: &[String], points: &Points) -> Result<FaceRe
     Ok(name_at(f, sources, &corners))
 }
 
+/// The names of faces as the course is now, each worked out once however many of its corners a
+/// command is about.
+#[derive(Default)]
+struct Names(CheapMap<u32, FaceRef>);
+
+impl Names {
+    fn of(
+        &mut self,
+        f: &FaceRecord,
+        sources: &[String],
+        points: &Points,
+    ) -> Result<FaceRef, String> {
+        if let Some(known) = self.0.get(&f.number) {
+            return Ok(known.clone());
+        }
+        let name = name_of(f, sources, points)?;
+        self.0.insert(f.number, name.clone());
+        Ok(name)
+    }
+}
+
 /// The stages of the course in the order driven: the builder lists them first among the sources
 /// (`stage 41`), whether a face of theirs is left or not.
 fn course_places(sources: &[String]) -> Vec<(u32, Direction)> {
@@ -412,14 +475,12 @@ fn course_places(sources: &[String]) -> Vec<(u32, Direction)> {
 /// face is a stage's). A course that takes each stage once and goes one way names it by its first
 /// stage alone; any other names both stages and the ends it joins, so that the entry holds
 /// wherever the course has that join.
-fn join_of(names: &[&FaceRef]) -> Result<(u32, Option<JoinTo>), String> {
-    let places = course_places(&info()?.sources);
-    if places.len() < 2 {
+fn join_of(names: &[&FaceRef]) -> Result<Filed, String> {
+    let course = course()?;
+    let (tags, ids, ways) = (&course.tags, &course.ids, &course.ways);
+    if tags.len() < 2 {
         return Err("the course names no stage of its own".into());
     }
-    let tags: Vec<u32> = places.iter().map(|p| p.0).collect();
-    let ids: Vec<u32> = tags.iter().map(|&t| course_joins::identity_of(t)).collect();
-    let ways: Vec<Direction> = places.iter().map(|p| p.1).collect();
     let stage = names.iter().find_map(|n| n.stage);
     let at = stage.and_then(|s| tags.iter().position(|&t| t == s));
     let first = match at {
@@ -427,7 +488,7 @@ fn join_of(names: &[&FaceRef]) -> Result<(u32, Option<JoinTo>), String> {
         Some(p) => p,
         None => 0,
     };
-    if !course_joins::is_extended(&ids, &ways) {
+    if !course.extended {
         return Ok((ids[first], None));
     }
     Ok((
@@ -439,39 +500,102 @@ fn join_of(names: &[&FaceRef]) -> Result<(u32, Option<JoinTo>), String> {
     ))
 }
 
-fn entry_op(entry: Entry, names: &[&FaceRef]) -> Result<Op, String> {
-    let (join, to) = join_of(names)?;
+/// The join an entry is filed under: its first stage and, for a course that names its joins in
+/// full, the second with the ends.
+type Filed = (u32, Option<JoinTo>);
+
+fn filed_op(entry: Entry, (join, to): Filed) -> Result<Op, String> {
     let doc = DocEntry { join, to, entry };
     let (kind, payload) = doc_entries::encode(&doc)?;
     Ok(Op::Add { kind, payload })
 }
 
+fn entry_op(entry: Entry, names: &[&FaceRef]) -> Result<Op, String> {
+    filed_op(entry, join_of(names)?)
+}
+
+/// `items` (each about the face `name` gives) by the join their entries are filed under, the
+/// joins in the order they first come: a stage's face under the join its stage says, a face the
+/// builder made with the first stage's face of them all (`join_of`). A command over a selection
+/// that reaches across joins makes entries for each.
+fn by_join<T>(
+    items: Vec<T>,
+    name: impl Fn(&T) -> &FaceRef,
+) -> Result<Vec<(Filed, Vec<T>)>, String> {
+    let made = {
+        let first: Vec<&FaceRef> = items
+            .iter()
+            .map(&name)
+            .filter(|n| n.stage.is_some())
+            .take(1)
+            .collect();
+        join_of(&first)?
+    };
+    let mut of_stage: CheapMap<u32, Filed> = CheapMap::default();
+    let mut groups: Vec<(Filed, Vec<T>)> = Vec::new();
+    for item in items {
+        let face = name(&item);
+        let filed = match face.stage {
+            None => made,
+            Some(stage) => match of_stage.get(&stage) {
+                Some(filed) => *filed,
+                None => {
+                    let filed = join_of(&[face])?;
+                    of_stage.insert(stage, filed);
+                    filed
+                }
+            },
+        };
+        match groups.iter_mut().find(|(f, _)| *f == filed) {
+            Some((_, group)) => group.push(item),
+            None => groups.push((filed, vec![item])),
+        }
+    }
+    Ok(groups)
+}
+
+/// The entries `make` gives of `faces`: those of each join in as few entries as hold them (a few
+/// faces each named on its own, a selection in runs).
+fn face_ops(
+    faces: Vec<FaceRef>,
+    make: impl Fn(Vec<FaceRef>, Vec<String>) -> Entry,
+) -> Result<Vec<Op>, String> {
+    let mut ops = Vec::new();
+    for (filed, faces) in by_join(faces, |f| f)? {
+        for (named, runs) in face_lists(faces)? {
+            ops.push(filed_op(make(named, runs), filed)?);
+        }
+    }
+    Ok(ops)
+}
+
+/// The entries `make` gives of `corners` (a face and its corner), as `face_ops` does faces.
+fn corner_ops(
+    corners: Vec<(FaceRef, usize)>,
+    make: impl Fn(Vec<CornerRefText>, Vec<String>) -> Entry,
+) -> Result<Vec<Op>, String> {
+    let mut ops = Vec::new();
+    for (filed, corners) in by_join(corners, |c| &c.0)? {
+        for (named, runs) in corner_lists(corners)? {
+            ops.push(filed_op(make(named, runs), filed)?);
+        }
+    }
+    Ok(ops)
+}
+
 // ---- the commands ----------------------------------------------------------------------------------
 
-/// The faces picked, with their names.
-fn picked_faces(points: &mut Points) -> Result<Vec<(u32, FaceRecord, FaceRef)>, String> {
+/// The drawn faces picked (the markers among them left out), the points of their corners asked
+/// for.
+fn picked_faces(points: &mut Points) -> Result<Vec<FaceRecord>, String> {
     let picked = selection()?;
     if picked.faces.is_empty() {
         return Err("pick a face first".into());
     }
-    if picked.faces.len() > MOST_FACES {
-        return Err(format!("pick {MOST_FACES} faces at most"));
-    }
-    let sources = info()?.sources;
-    let records = faces(&picked.faces)?;
+    let records = drawn_only(faces(&picked.faces)?)?;
     let numbers: Vec<u32> = records.iter().flat_map(corners_of).collect();
     points.fetch(&numbers)?;
-    let mut out = Vec::new();
-    for (n, f) in picked.faces.iter().zip(records) {
-        if f.kind >= 0x10 {
-            return Err(format!(
-                "face {n} is a marker: only drawn faces take entries"
-            ));
-        }
-        let name = name_of(&f, &sources, points)?;
-        out.push((*n, f, name));
-    }
-    Ok(out)
+    Ok(records)
 }
 
 /// The faces numbered `numbers`, drawn ones, with their names (the places of a stage's face's
@@ -480,16 +604,14 @@ fn named_faces(numbers: &[u32]) -> Result<Vec<FaceRef>, String> {
     named_records(numbers).map(|(names, _)| names)
 }
 
-/// The faces numbered `numbers` as `named_faces` has them, with their records.
+/// The faces numbered `numbers` as `named_faces` has them, with their records (the markers among
+/// them left out).
 fn named_records(numbers: &[u32]) -> Result<(Vec<FaceRef>, Vec<FaceRecord>), String> {
     if numbers.is_empty() {
         return Err("pick a face first".into());
     }
-    if numbers.len() > MOST_TRANSLATED {
-        return Err(format!("pick {MOST_TRANSLATED} faces at most"));
-    }
     let sources = info()?.sources;
-    let records = faces(numbers)?;
+    let records = drawn_only(faces(numbers)?)?;
     let mut points = Points::default();
     let corners: Vec<u32> = records
         .iter()
@@ -497,19 +619,21 @@ fn named_records(numbers: &[u32]) -> Result<(Vec<FaceRef>, Vec<FaceRecord>), Str
         .flat_map(corners_of)
         .collect();
     points.fetch(&corners)?;
-    let names = numbers
+    let names = records
         .iter()
-        .zip(&records)
-        .map(|(n, f)| {
-            if f.kind >= 0x10 {
-                return Err(format!(
-                    "face {n} is a marker: only drawn faces take entries"
-                ));
-            }
-            name_of_known(f, &sources, &points)
-        })
+        .map(|f| name_of_known(f, &sources, &points))
         .collect::<Result<Vec<_>, _>>()?;
     Ok((names, records))
+}
+
+/// `records` without the markers: a box over a stretch of the course takes the markers in it
+/// too (the route's, the lights'), and entries are of drawn faces. Refused: markers alone.
+fn drawn_only(records: Vec<FaceRecord>) -> Result<Vec<FaceRecord>, String> {
+    let drawn: Vec<FaceRecord> = records.into_iter().filter(|f| f.kind < 0x10).collect();
+    if drawn.is_empty() {
+        return Err("only markers are picked: only drawn faces take entries".into());
+    }
+    Ok(drawn)
 }
 
 /// A face's name, the places of its corners being known when it needs them.
@@ -521,13 +645,15 @@ fn name_of_known(f: &FaceRecord, sources: &[String], points: &Points) -> Result<
 }
 
 /// One of the editor's own edits made entries of the document: a texture of the course's
-/// table (named by its kind), switch bits put on and taken off, or the corners' light set or stepped. A dozen faces to an entry; one
-/// undo step for all.
+/// table (named by its kind), switch bits put on and taken off, the corners' light set or
+/// stepped, and the rest. An edit is of the whole selection, however many faces that is: up to a
+/// dozen faces are named each on its own, more are packed in runs, a few entries for thousands;
+/// one undo step for all.
 fn translate(call: &TranslateIn) -> Vec<Op> {
     let made = match &call.edit {
         HostEditIn::Texture { kind, faces, .. } => faces_entries(
             faces,
-            |names| {
+            |names, runs| {
                 Entry::FacesTexture(FacesTextureText {
                     faces: names,
                     texture: *kind,
@@ -537,6 +663,7 @@ fn translate(call: &TranslateIn) -> Vec<Op> {
                     order: None,
                     second_order: None,
                     record: None,
+                    runs,
                 })
             },
             format!("faces given the texture of kind {kind}"),
@@ -549,11 +676,12 @@ fn translate(call: &TranslateIn) -> Vec<Op> {
         HostEditIn::TextureAdd { kind, record } => texture_add(*kind, record.as_deref()),
         HostEditIn::Switches { set, clear, faces } => faces_entries(
             faces,
-            |names| {
+            |names, runs| {
                 Entry::FacesSwitches(FacesSwitchesText {
                     faces: names,
                     set: *set,
                     clear: *clear,
+                    runs,
                 })
             },
             format!(
@@ -567,20 +695,22 @@ fn translate(call: &TranslateIn) -> Vec<Op> {
         ),
         HostEditIn::OverTexture { kind, faces, .. } => faces_entries(
             faces,
-            |names| {
+            |names, runs| {
                 Entry::FacesOver(FacesOverText {
                     faces: names,
                     texture: Some(*kind),
+                    runs,
                 })
             },
             format!("faces given the picture over of kind {kind}"),
         ),
         HostEditIn::OverRemove { faces } => faces_entries(
             faces,
-            |names| {
+            |names, runs| {
                 Entry::FacesOver(FacesOverText {
                     faces: names,
                     texture: None,
+                    runs,
                 })
             },
             "picture over taken off faces".to_owned(),
@@ -611,8 +741,8 @@ fn translate(call: &TranslateIn) -> Vec<Op> {
     made.unwrap_or_else(|why| vec![status(why, true)])
 }
 
-/// Faces given a texture of the course's table with its picture laid another way: one entry for
-/// each dozen faces that are laid with the same corner orders, all one step.
+/// Faces given a texture of the course's table with its picture laid another way: entries for
+/// the faces that are laid with the same corner orders, all one step.
 fn placed(
     kind: u32,
     record: Option<&str>,
@@ -632,21 +762,17 @@ fn placed(
     }
     let mut ops = Vec::new();
     for ((order, second_order), numbers) in &groups {
-        let names = named_faces(numbers)?;
-        for chunk in names.chunks(MOST_ENTRY_FACES) {
-            let refs: Vec<&FaceRef> = chunk.iter().collect();
-            ops.push(entry_op(
-                Entry::FacesTexture(FacesTextureText {
-                    faces: chunk.to_vec(),
-                    texture: kind,
-                    first_only: true,
-                    order: *order,
-                    second_order: *second_order,
-                    record: record.map(str::to_owned),
-                }),
-                &refs,
-            )?);
-        }
+        ops.extend(face_ops(named_faces(numbers)?, |faces, runs| {
+            Entry::FacesTexture(FacesTextureText {
+                faces,
+                texture: kind,
+                first_only: true,
+                order: *order,
+                second_order: *second_order,
+                record: record.map(str::to_owned),
+                runs,
+            })
+        })?);
     }
     let label = format!(
         "{} face(s) with their picture laid another way",
@@ -679,19 +805,15 @@ fn texture_add(kind: u32, record: Option<&str>) -> Result<Vec<Op>, String> {
     ])
 }
 
-/// The entries `make` gives for the faces `numbers`, a dozen to an entry, as one step.
+/// The entries `make` gives for the faces `numbers` (`face_ops`), as one step.
 fn faces_entries(
     numbers: &[u32],
-    make: impl Fn(Vec<FaceRef>) -> Entry,
+    make: impl Fn(Vec<FaceRef>, Vec<String>) -> Entry,
     label: String,
 ) -> Result<Vec<Op>, String> {
     let names = named_faces(numbers)?;
-    let mut ops = Vec::new();
-    for chunk in names.chunks(MOST_ENTRY_FACES) {
-        let refs: Vec<&FaceRef> = chunk.iter().collect();
-        ops.push(entry_op(make(chunk.to_vec()), &refs)?);
-    }
     let n = names.len();
+    let ops = face_ops(names, make)?;
     Ok(vec![
         Op::Group {
             label: label.clone(),
@@ -785,7 +907,7 @@ fn objects_moved(at: &[[i32; 3]], by: [i32; 3], turn: Option<i32>) -> Result<Vec
 /// The ground a Sculpt stroke moved: entries of the places moved and how far, as many as the text
 /// of each holds, told as one step.
 fn sculpted(moves: &[SculptedPlace]) -> Result<Vec<Op>, String> {
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = CheapSet::default();
     let mut list: Vec<SculptMove> = moves
         .iter()
         .map(|m| SculptMove {
@@ -849,11 +971,12 @@ fn laid(
     for change in switches {
         let made = faces_entries(
             &change.faces,
-            |names| {
+            |names, runs| {
                 Entry::FacesSwitches(FacesSwitchesText {
                     faces: names,
                     set: change.set,
                     clear: change.clear,
+                    runs,
                 })
             },
             "switches of faces".to_owned(),
@@ -893,13 +1016,12 @@ fn laid(
     ])
 }
 
-/// The faces `numbers` left out of the build.
+/// The faces `numbers` left out of the build: a few each by an entry of its own (one of them
+/// can be taken back), a selection by entries of many faces.
 fn hide(numbers: &[u32]) -> Result<Vec<Op>, String> {
-    let mut ops = Vec::new();
-    for name in &named_faces(numbers)? {
-        ops.push(entry_op(Entry::Hide(name.clone()), &[name])?);
-    }
-    let n = ops.len();
+    let names = named_faces(numbers)?;
+    let n = names.len();
+    let ops = hide_ops(names)?;
     Ok(vec![
         Op::Group {
             label: "delete faces".into(),
@@ -909,30 +1031,30 @@ fn hide(numbers: &[u32]) -> Result<Vec<Op>, String> {
     ])
 }
 
+/// The entries that leave the faces `names` out of the build.
+fn hide_ops(names: Vec<FaceRef>) -> Result<Vec<Op>, String> {
+    if names.len() <= MOST_ENTRY_FACES {
+        return names
+            .iter()
+            .map(|name| entry_op(Entry::Hide(name.clone()), &[name]))
+            .collect();
+    }
+    face_ops(names, |faces, runs| {
+        Entry::HideFaces(HideFacesText { faces, runs })
+    })
+}
+
 /// Every picked place with the corners of the faces that have one there.
 fn picked_places(points: &mut Points) -> Result<Vec<PlaceCorners>, String> {
     let picked = selection()?;
     if picked.places.is_empty() {
         return Err("pick a corner place first".into());
     }
-    if picked.places.len() > MOST_PLACES {
-        return Err(format!("pick {MOST_PLACES} places at most"));
+    let found = corners_at_places(&picked.places, points)?;
+    if found.iter().any(|(here, _)| here.is_empty()) {
+        return Err("no face has a corner at a picked place".into());
     }
-    let mut near = Vec::new();
-    for &place in &picked.places {
-        near.push(faces_near(place)?);
-    }
-    let numbers: Vec<u32> = near.iter().flatten().flat_map(corners_of).collect();
-    points.fetch(&numbers)?;
-    let mut out = Vec::new();
-    for (&place, faces) in picked.places.iter().zip(near) {
-        let here = corners_at(place, faces, points);
-        if here.is_empty() {
-            return Err("no face has a corner at a picked place".into());
-        }
-        out.push((here, place));
-    }
-    Ok(out)
+    Ok(found)
 }
 
 /// The place `token` names (0 at the first, 1 at the last, 2 at the middle).
@@ -958,8 +1080,8 @@ enum Merged {
 fn geometry_of(
     places: &[PlaceCorners],
     points: &Points,
-) -> Result<HashMap<usize, Vec<[i32; 3]>>, String> {
-    let mut geometry: HashMap<usize, Vec<[i32; 3]>> = HashMap::new();
+) -> Result<CheapMap<usize, Vec<[i32; 3]>>, String> {
+    let mut geometry: CheapMap<usize, Vec<[i32; 3]>> = CheapMap::default();
     for (here, _) in places {
         for (f, _) in here {
             if let std::collections::hash_map::Entry::Vacant(slot) =
@@ -982,7 +1104,7 @@ fn merge_entries(
     places: &[PlaceCorners],
     place: MergeAt,
     sources: &[String],
-    geometry: &mut HashMap<usize, Vec<[i32; 3]>>,
+    geometry: &mut CheapMap<usize, Vec<[i32; 3]>>,
 ) -> Result<Merged, String> {
     let numbered: Vec<Vec<CornerAt>> = places
         .iter()
@@ -1068,6 +1190,13 @@ fn merge(token: u32) -> Result<Vec<Op>, String> {
     if places.len() < 2 {
         return Err("pick two places first".into());
     }
+    // The places all meet at one, and a merge entry brings a corner of a face from each.
+    if places.len() > MOST_MERGE_PLACES {
+        return Err(format!(
+            "{} places cannot meet at one: {MOST_MERGE_PLACES} at most (rows of places merge in pairs)",
+            places.len()
+        ));
+    }
     let mut geometry = geometry_of(&places, &points)?;
     let ops = match merge_entries(&places, place, &sources, &mut geometry)? {
         Merged::Entries(ops) => ops,
@@ -1110,9 +1239,6 @@ fn collapse(token: u32, numbers: &[u32]) -> Result<Vec<Op>, String> {
     if numbers.is_empty() {
         return Err("pick a face first".into());
     }
-    if numbers.len() > MOST_STRIP_FACES {
-        return Err(format!("pick {MOST_STRIP_FACES} faces at most"));
-    }
     let records = faces(numbers)?;
     let mut points = Points::default();
     points.fetch(&records.iter().flat_map(corners_of).collect::<Vec<_>>())?;
@@ -1139,33 +1265,10 @@ fn collapse(token: u32, numbers: &[u32]) -> Result<Vec<Op>, String> {
 /// step.
 fn merge_rungs(token: u32, rungs: &[[[i32; 3]; 2]], label: &str) -> Result<Vec<Op>, String> {
     let place = merge_at(token)?;
-    // Each place takes a question of the few a call has, besides the course's counts and the
-    // points of the faces there.
-    let room = (questions_left().saturating_sub(RUNG_RESERVE)) / 2;
-    if rungs.len() > room {
-        return Err(format!(
-            "{} places are too many for one step: {room} pairs at most",
-            rungs.len() * 2
-        ));
-    }
     let sources = info()?.sources;
     let mut points = Points::default();
-    let mut near = Vec::new();
-    for rung in rungs {
-        for place in rung {
-            near.push(faces_near(*place)?);
-        }
-    }
-    let numbers: Vec<u32> = near.iter().flatten().flat_map(corners_of).collect();
-    points.fetch(&numbers)?;
-    let mut here = near.into_iter();
-    let mut found: Vec<PlaceCorners> = Vec::new();
-    for rung in rungs {
-        for place in rung {
-            let faces = here.next().unwrap_or_default();
-            found.push((corners_at(*place, faces, &points), *place));
-        }
-    }
+    let ends: Vec<[i32; 3]> = rungs.iter().flatten().copied().collect();
+    let found: Vec<PlaceCorners> = corners_at_places(&ends, &mut points)?;
     // The faces that have no area once the places meet.
     let moves: Vec<([i32; 3], [i32; 3])> = rungs
         .iter()
@@ -1174,7 +1277,7 @@ fn merge_rungs(token: u32, rungs: &[[[i32; 3]; 2]], label: &str) -> Result<Vec<O
             [(rung[0], to), (rung[1], to)]
         })
         .collect();
-    let mut flat: HashMap<usize, FaceRef> = HashMap::new();
+    let mut flat: CheapMap<usize, FaceRef> = CheapMap::default();
     for (corners, _) in &found {
         for (f, _) in corners {
             let current: Vec<[i32; 3]> = corners_of(f)
@@ -1193,9 +1296,9 @@ fn merge_rungs(token: u32, rungs: &[[[i32; 3]; 2]], label: &str) -> Result<Vec<O
     let mut ops = Vec::new();
     let mut away: Vec<(usize, FaceRef)> = flat.iter().map(|(n, name)| (*n, name.clone())).collect();
     away.sort_by_key(|(n, _)| *n);
-    for (_, name) in &away {
-        ops.push(entry_op(Entry::Hide(name.clone()), &[name])?);
-    }
+    ops.extend(hide_ops(
+        away.iter().map(|(_, name)| name.clone()).collect(),
+    )?);
     // The faces beyond the strip, each place's corners without those that went.
     let kept: Vec<PlaceCorners> = found
         .into_iter()
@@ -1249,112 +1352,108 @@ fn move_places(units: [i32; 3]) -> Result<Vec<Op>, String> {
     } else {
         picked_places(&mut points)?
     };
-    // The faces' corners as they are while the entries are applied one after the other: an entry
-    // moves a corner, so the face a later entry names (by its centre) is named as it will then be.
-    let mut geometry: HashMap<usize, Vec<[i32; 3]>> = HashMap::new();
-    for (here, _) in &places {
-        for (f, _) in here {
-            if let std::collections::hash_map::Entry::Vacant(slot) =
-                geometry.entry(f.number as usize)
-            {
-                slot.insert(
-                    corners_of(f)
-                        .iter()
-                        .map(|c| points.get(*c).ok_or("a corner's point is not known"))
-                        .collect::<Result<Vec<_>, _>>()?,
-                );
+    let moved: usize = places.iter().map(|(here, _)| here.len()).sum();
+    let mut ops = Vec::new();
+    if moved > doc_entries::MOST_MERGED {
+        // A selection: every corner named as the course is now (the builder finds them all
+        // before it moves any), in entries of many corners.
+        let mut corners = Vec::with_capacity(moved);
+        let mut names = Names::default();
+        for (here, _) in &places {
+            for (f, corner) in here {
+                corners.push((names.of(f, &sources, &points)?, *corner));
             }
         }
-    }
-    let mut ops = Vec::new();
-    for (here, _) in &places {
-        for (f, corner) in here {
-            let current = geometry
-                .get_mut(&(f.number as usize))
-                .ok_or("a face of a place is not known")?;
-            let name = name_at(f, &sources, current);
-            ops.push(entry_op(
-                Entry::Corner(CornerText {
-                    face: name.clone(),
-                    corner: *corner,
-                    by,
-                    turn: None,
-                }),
-                &[&name],
-            )?);
-            if let Some(slot) = current.get_mut(*corner) {
-                for k in 0..3 {
-                    slot[k] = slot[k].saturating_add(units[k]);
+        ops = corner_ops(corners, |corners, runs| {
+            Entry::MoveCorners(MoveCornersText { corners, runs, by })
+        })?;
+    } else {
+        // The faces' corners as they are while the entries are applied one after the other: an entry
+        // moves a corner, so the face a later entry names (by its centre) is named as it will then be.
+        let mut geometry: CheapMap<usize, Vec<[i32; 3]>> = CheapMap::default();
+        for (here, _) in &places {
+            for (f, _) in here {
+                if let std::collections::hash_map::Entry::Vacant(slot) =
+                    geometry.entry(f.number as usize)
+                {
+                    slot.insert(
+                        corners_of(f)
+                            .iter()
+                            .map(|c| points.get(*c).ok_or("a corner's point is not known"))
+                            .collect::<Result<Vec<_>, _>>()?,
+                    );
+                }
+            }
+        }
+        for (here, _) in &places {
+            for (f, corner) in here {
+                let current = geometry
+                    .get_mut(&(f.number as usize))
+                    .ok_or("a face of a place is not known")?;
+                let name = name_at(f, &sources, current);
+                ops.push(entry_op(
+                    Entry::Corner(CornerText {
+                        face: name.clone(),
+                        corner: *corner,
+                        by,
+                        turn: None,
+                    }),
+                    &[&name],
+                )?);
+                if let Some(slot) = current.get_mut(*corner) {
+                    for k in 0..3 {
+                        slot[k] = slot[k].saturating_add(units[k]);
+                    }
                 }
             }
         }
     }
-    let n = ops.len();
     Ok(vec![
         Op::Group {
             label: "move corners".into(),
             ops,
         },
         status(
-            format!("{n} corner(s) moved by ({}, {}, {}) m", by[0], by[1], by[2]),
+            format!(
+                "{moved} corner(s) moved by ({}, {}, {}) m",
+                by[0], by[1], by[2]
+            ),
             false,
         ),
     ])
 }
 
 /// The places of the picked faces' corners, each with the corners of the faces that have one there
-/// (one question finds the faces round all the places).
+/// (one question finds the faces at all the places).
 fn places_of_picked_faces(points: &mut Points) -> Result<Vec<PlaceCorners>, String> {
     let picked = picked_faces(points)
-        .map_err(|_| "pick a corner place (Tab for corners) or faces first".to_owned())?;
+        .map_err(|why| format!("pick a corner place (Tab for corners) or faces first ({why})"))?;
     let mut places: Vec<[i32; 3]> = Vec::new();
-    for (_, f, _) in &picked {
+    let mut seen = CheapSet::default();
+    for f in &picked {
         for c in corners_of(f) {
             let place = points.get(c).ok_or("a corner's point is not known")?;
-            if !places.contains(&place) {
+            if seen.insert(place) {
                 places.push(place);
             }
         }
     }
-    let near = faces_round(&places)?;
-    let numbers: Vec<u32> = near.iter().flat_map(corners_of).collect();
-    points.fetch(&numbers)?;
-    let mut out = Vec::new();
-    for place in places {
-        let here = corners_at(place, near.clone(), points);
-        if !here.is_empty() {
-            out.push((here, place));
-        }
-    }
-    Ok(out)
+    let mut found = corners_at_places(&places, points)?;
+    found.retain(|(here, _)| !here.is_empty());
+    Ok(found)
 }
 
-/// The faces with a corner near any of `places`, in one question: a circle round them all.
-fn faces_round(places: &[[i32; 3]]) -> Result<Vec<FaceRecord>, String> {
-    let circle = round(places, NEAR_MM, MOST_ROUND_MM)
-        .ok_or("the picked faces are too far apart to move together")?;
-    let bytes = ask(&EditorQuery::FacesNear {
-        x_mm: circle.x_mm,
-        z_mm: circle.z_mm,
-        radius_mm: circle.radius_mm,
-    })
-    .map_err(|e| format!("the faces round the picked faces: {e} (pick fewer faces)"))?;
-    let (_, faces) = read_answer(&bytes, EditorTopic::FacesNear, FaceRecord::read)
-        .ok_or("the faces round the picked faces do not read")?;
-    Ok(faces)
-}
-
-/// The picked places' corners lit: one entry for each place, of the corners of the faces that have
-/// one there (a place has more than a merge's twelve only where the road is cut up very fine).
+/// The picked places' corners lit; with no place picked, every corner of the picked faces. A few
+/// places or faces make an entry each (of the corners there), a selection entries of many corners.
 fn light_places(light: LightBy) -> Result<Vec<Op>, String> {
     let mut points = Points::default();
     let sources = info()?.sources;
     // The corners at the picked places; with no place picked, every corner of the picked faces.
     let places: Vec<Vec<(FaceRecord, usize)>> = if selection()?.places.is_empty() {
         let mut groups = Vec::new();
-        for (_, f, _) in picked_faces(&mut points)
-            .map_err(|_| "pick a corner place (Tab for corners) or faces first".to_owned())?
-        {
+        for f in picked_faces(&mut points).map_err(|why| {
+            format!("pick a corner place (Tab for corners) or faces first ({why})")
+        })? {
             let here: Vec<(FaceRecord, usize)> = f
                 .corners
                 .iter()
@@ -1371,31 +1470,33 @@ fn light_places(light: LightBy) -> Result<Vec<Op>, String> {
             .map(|(here, _)| here)
             .collect()
     };
+    let (to, step) = match light {
+        LightBy::To(v) => (Some(v), None),
+        LightBy::Step(v) => (None, Some(v)),
+    };
+    let make = |corners, runs| {
+        Entry::CornerLight(CornerLightText {
+            corners,
+            to,
+            step,
+            runs,
+        })
+    };
+    let mut names = Names::default();
+    let mut named = |here: &[(FaceRecord, usize)]| {
+        here.iter()
+            .map(|(f, corner)| Ok((names.of(f, &sources, &points)?, *corner)))
+            .collect::<Result<Vec<_>, String>>()
+    };
+    let corners_lit: usize = places.iter().map(Vec::len).sum();
     let mut ops = Vec::new();
-    let mut corners_lit = 0;
-    for here in &places {
-        for chunk in here.chunks(doc_entries::MOST_MERGED) {
-            let mut corners = Vec::new();
-            let mut names = Vec::new();
-            for (f, corner) in chunk {
-                let name = name_of(f, &sources, &points)?;
-                corners.push(CornerRefText {
-                    face: name.clone(),
-                    corner: *corner,
-                });
-                names.push(name);
-            }
-            corners_lit += corners.len();
-            let refs: Vec<&FaceRef> = names.iter().collect();
-            let (to, step) = match light {
-                LightBy::To(v) => (Some(v), None),
-                LightBy::Step(v) => (None, Some(v)),
-            };
-            ops.push(entry_op(
-                Entry::CornerLight(CornerLightText { corners, to, step }),
-                &refs,
-            )?);
+    if places.len() <= MOST_ENTRY_FACES {
+        for here in &places {
+            ops.extend(corner_ops(named(here)?, make)?);
         }
+    } else {
+        let all: Vec<(FaceRecord, usize)> = places.into_iter().flatten().collect();
+        ops = corner_ops(named(&all)?, make)?;
     }
     let words = match light {
         LightBy::To(v) => format!("set to {v}"),
@@ -1414,48 +1515,43 @@ fn light_places(light: LightBy) -> Result<Vec<Op>, String> {
     ])
 }
 
-/// The corners of the faces numbered `numbers` given the light each has in `lights` (a taken look's):
-/// the entries each give one light to up to a dozen corners.
+/// The corners of the faces numbered `numbers` given the light each has in `lights` (a taken
+/// look's): the corners that get one light go together, each light its own entries.
 fn light_corners(lights: [u8; 4], numbers: &[u32]) -> Result<Vec<Op>, String> {
     let (names, records) = named_records(numbers)?;
-    let mut wanted = Vec::new();
-    for (n, f) in records.iter().enumerate() {
+    // The corners by the light they get, the lights in the order they first come.
+    let mut by_light: Vec<(u8, Vec<(FaceRef, usize)>)> = Vec::new();
+    let mut lit = 0;
+    for (name, f) in names.iter().zip(&records) {
         for (k, &c) in f.corners.iter().enumerate() {
             // A triangle's fourth corner is its third.
-            if c != NO_CORNER && !(k == 3 && f.corners[..3].contains(&c)) {
-                wanted.push((n, k, lights[k]));
+            if c == NO_CORNER || (k == 3 && f.corners[..3].contains(&c)) {
+                continue;
+            }
+            lit += 1;
+            match by_light.iter_mut().find(|(light, _)| *light == lights[k]) {
+                Some((_, corners)) => corners.push((name.clone(), k)),
+                None => by_light.push((lights[k], vec![(name.clone(), k)])),
             }
         }
     }
     let mut ops = Vec::new();
-    for (light, group) in doc_entries::corner_light_groups(&wanted) {
-        let mut corners = Vec::new();
-        let mut refs: Vec<&FaceRef> = Vec::new();
-        for (n, corner) in group {
-            corners.push(CornerRefText {
-                face: names[n].clone(),
-                corner,
-            });
-            refs.push(&names[n]);
-        }
-        ops.push(entry_op(
+    for (light, corners) in by_light {
+        ops.extend(corner_ops(corners, |corners, runs| {
             Entry::CornerLight(CornerLightText {
                 corners,
                 to: Some(light),
                 step: None,
-            }),
-            &refs,
-        )?);
+                runs,
+            })
+        })?);
     }
     Ok(vec![
         Op::Group {
             label: "light corners".into(),
             ops,
         },
-        status(
-            format!("the light of {} corner(s) set as taken", wanted.len()),
-            false,
-        ),
+        status(format!("the light of {lit} corner(s) set as taken"), false),
     ])
 }
 
@@ -1469,12 +1565,12 @@ enum Opacity {
 }
 
 /// The picked places' corners given the opacity of the picture over their faces' own: entries
-/// (twelve corners to an entry) for the corners that are to have one value, each value its own.
+/// for the corners that are to have one value, each value its own.
 fn opacity_places(opacity: Opacity) -> Result<Vec<Op>, String> {
     let mut points = Points::default();
     let sources = info()?.sources;
     let places = picked_places(&mut points)
-        .map_err(|_| "pick corner places first (Tab for corners)".to_owned())?;
+        .map_err(|why| format!("pick corner places first (Tab for corners) ({why})"))?;
     let values: Vec<u8> = match opacity {
         Opacity::To(v) => vec![v; places.len()],
         Opacity::Fade => {
@@ -1492,29 +1588,21 @@ fn opacity_places(opacity: Opacity) -> Result<Vec<Op>, String> {
     }
     let mut ops = Vec::new();
     let mut corners_set = 0;
-    for (value, corners) in &by_value {
-        for chunk in corners.chunks(doc_entries::MOST_MERGED) {
-            let mut refs = Vec::new();
-            let mut names = Vec::new();
-            for (f, corner) in chunk {
-                let name = name_of(f, &sources, &points)?;
-                refs.push(CornerRefText {
-                    face: name.clone(),
-                    corner: *corner,
-                });
-                names.push(name);
-            }
-            corners_set += refs.len();
-            let names: Vec<&FaceRef> = names.iter().collect();
-            ops.push(entry_op(
-                Entry::CornerOpacity(CornerLightText {
-                    corners: refs,
-                    to: Some(*value),
-                    step: None,
-                }),
-                &names,
-            )?);
-        }
+    let mut names = Names::default();
+    for (value, corners) in by_value {
+        corners_set += corners.len();
+        let named = corners
+            .iter()
+            .map(|(f, corner)| Ok((names.of(f, &sources, &points)?, *corner)))
+            .collect::<Result<Vec<_>, String>>()?;
+        ops.extend(corner_ops(named, |corners, runs| {
+            Entry::CornerOpacity(CornerLightText {
+                corners,
+                to: Some(value),
+                step: None,
+                runs,
+            })
+        })?);
     }
     let words = match opacity {
         Opacity::To(v) => format!("set to {v}"),
@@ -1536,16 +1624,13 @@ fn opacity_places(opacity: Opacity) -> Result<Vec<Op>, String> {
 /// keys' (the face and corner edits become entries).
 fn panel() -> Result<Page, String> {
     let total = {
-        let bytes = ask(&EditorQuery::Document {
+        let answer: EditorAnswer<EntryRecord> = ask(&EditorQuery::Document {
             name: doc_entries::DOCUMENT.into(),
             start: 0,
             count: 1,
         })
         .map_err(|e| format!("the document: {e}"))?;
-        read_answer(&bytes, EditorTopic::Document, EntryRecord::read)
-            .ok_or("the document does not read")?
-            .0
-            .total
+        answer.header.total
     };
     let target = TARGET.with(|t| t.borrow().clone());
     Ok(Page::new("Joins", vec![
@@ -1716,8 +1801,8 @@ fn to_ask(name: &FaceRef) -> Option<(u32, u32)> {
 /// Finds the centres of the stage faces `wanted` (as many as the game's questions allow), keeping
 /// what is found for the next drawings.
 fn find_centres(wanted: &[(u32, u32)], course: &Info) {
-    // Each face takes a question, and the corners of all of them a few more together.
-    let faces_at_most = questions_left().saturating_sub(MOST_POINT_QUESTIONS);
+    // Each face takes a question, and the corners of all of them one more together.
+    let faces_at_most = questions_left().saturating_sub(POINT_QUESTIONS);
     let mut asked: Vec<((u32, u32), Option<FaceRecord>)> = Vec::new();
     for &(stage, number) in wanted.iter().take(faces_at_most) {
         let source = course
@@ -1726,9 +1811,9 @@ fn find_centres(wanted: &[(u32, u32)], course: &Info) {
             .position(|s| course_joins::parse_label(s).map(|(t, _)| t) == Some(stage))
             .and_then(|k| u16::try_from(k).ok());
         let face = source.and_then(|source| {
-            let bytes = ask(&EditorQuery::FacesOfOrigin { source, number }).ok()?;
-            let (_, faces) = read_answer(&bytes, EditorTopic::FacesOfOrigin, FaceRecord::read)?;
-            faces.first().copied()
+            let answer: EditorAnswer<FaceRecord> =
+                ask(&EditorQuery::FacesOfOrigin { source, number }).ok()?;
+            answer.items.first().copied()
         });
         asked.push(((stage, number), face));
     }
@@ -1738,8 +1823,8 @@ fn find_centres(wanted: &[(u32, u32)], course: &Info) {
         .filter_map(|(_, f)| f.as_ref())
         .flat_map(corners_of)
         .collect();
-    // Corners too far apart to ask for leave the faces unfound for now: they are asked again.
-    if points.fetch_near(&corners).is_err() {
+    // Corners the game does not answer leave the faces unfound for now: they are asked again.
+    if points.fetch(&corners).is_err() {
         return;
     }
     CENTRES.with(|c| {
@@ -1795,24 +1880,21 @@ fn drawing() -> Result<Vec<u8>, String> {
     // With no document to name faces from (the mode is not open) there is nothing to draw: the
     // overlay is empty, not an error that stops the program.
     let document = |start: u32, count: u32| {
-        ask(&EditorQuery::Document {
+        ask::<EntryRecord>(&EditorQuery::Document {
             name: doc_entries::DOCUMENT.into(),
             start,
             count,
         })
     };
-    let Ok(bytes) = document(0, 1) else {
+    let Ok(EditorAnswer { header, .. }) = document(0, 1) else {
         return overlay_reply(&[]).map_err(|e| format!("the drawing does not fit: {e:?}"));
     };
-    let (header, _) = read_answer(&bytes, EditorTopic::Document, EntryRecord::read)
-        .ok_or("the document does not read")?;
     // Only the newest entries are read and marked (the call may run only so many instructions: a
     // handler that runs past them too often is switched off, the editor's own keys with it).
     let first = header.total.saturating_sub(MOST_ENTRIES_MARKED as u32);
-    let bytes =
-        document(first, MOST_ENTRIES_MARKED as u32).map_err(|e| format!("the document: {e}"))?;
-    let (_, records) = read_answer(&bytes, EditorTopic::Document, EntryRecord::read)
-        .ok_or("the document does not read")?;
+    let records = document(first, MOST_ENTRIES_MARKED as u32)
+        .map_err(|e| format!("the document: {e}"))?
+        .items;
     let first = first as usize;
     let course = info()?;
     // The centres are of the stages the course has now: a face is the same one however the

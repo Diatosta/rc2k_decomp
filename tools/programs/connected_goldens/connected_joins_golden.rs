@@ -257,11 +257,13 @@ fn after_entries(
             corners: vec![corner(&pieces[7], 0), corner(&pieces[8], 1)],
             to: Some(77),
             step: None,
+            runs: Vec::new(),
         })),
         e(Entry::CornerLight(CornerLightText {
             corners: vec![corner(&pieces[7], 3), corner(&stage_faces[0], 3)],
             to: None,
             step: Some(-35),
+            runs: Vec::new(),
         })),
         // Stage faces, which a changed picture does not rename: a texture of the course's table
         // (named by its kind) and switch bits on two of them.
@@ -272,21 +274,25 @@ fn after_entries(
             order: None,
             second_order: None,
             record: None,
+            runs: Vec::new(),
         })),
         // The picture over a stage face's own, and its opacity at corners of other faces.
         e(Entry::FacesOver(FacesOverText {
             faces: vec![any_picture(&stage_faces[2])],
             texture: Some(*textures.get(3).expect("the course's table has textures")),
+            runs: Vec::new(),
         })),
         e(Entry::CornerOpacity(CornerLightText {
             corners: vec![corner(&stage_faces[3], 1), corner(&stage_faces[3], 2)],
             to: Some(120),
             step: None,
+            runs: Vec::new(),
         })),
         e(Entry::FacesSwitches(FacesSwitchesText {
             faces: vec![any_picture(&stage_faces[1])],
             set: 0xC00,
             clear: 0x80,
+            runs: Vec::new(),
         })),
     ]
 }
@@ -548,7 +554,7 @@ fn in_two_phases(source: &mut Mod, stages: &[StageInput]) -> Vec<u8> {
         .unwrap()
         .expect("the target has a document");
     let entry = |e: &rc2k_program::editor::build_in::EntryIn<'_>| EntryInput {
-        phase: e.phase,
+        phase: e.phase.code(),
         kind: e.kind,
         id: e.id,
         payload: e.payload.to_vec(),
@@ -556,19 +562,18 @@ fn in_two_phases(source: &mut Mod, stages: &[StageInput]) -> Vec<u8> {
     let before: Vec<EntryInput> = plan
         .entries
         .iter()
-        .filter(|e| e.phase == 0)
+        .filter(|e| e.phase == rc2k_program::editor::entry::Phase::BeforeBuild)
         .map(entry)
         .collect();
     let after: Vec<EntryInput> = plan
         .entries
         .iter()
-        .filter(|e| e.phase == 1)
+        .filter(|e| e.phase == rc2k_program::editor::entry::Phase::AfterBuild)
         .map(entry)
         .collect();
     let make = |base: Option<&[u8]>, entries: &[EntryInput]| {
         let editor = EditorInput {
             target: plan.target,
-            handler: 0,
             base,
             pack: base.is_some(),
             entries,
@@ -587,7 +592,7 @@ fn the_join_editors_mode_is_one_the_game_takes() {
     let mode = rc2k_joined::editor_mode::mode();
     rc2k_core::programs::editor::registration::check_mode(&mode, "connected")
         .unwrap_or_else(|e| panic!("the mode is refused: {e}"));
-    assert_eq!(mode.kinds.len(), 18);
+    assert_eq!(mode.kinds.len(), 20);
 }
 
 /// The second phase in the interpreter, on a target (`RC2K_TARGET`, `kielder_fwd` by default: the
@@ -639,7 +644,6 @@ fn the_second_phase_in_the_interpreter_is_the_native_one_and_is_timed() {
         .collect();
     let editor = EditorInput {
         target: &target,
-        handler: rc2k_joined::editor_mode::EDIT,
         base: Some(&first),
         pack: false,
         entries: &inputs,
@@ -720,7 +724,6 @@ fn the_second_phase_in_the_interpreter_is_timed_by_the_kind_of_entry() {
             .collect();
         let editor = EditorInput {
             target: &target,
-            handler: rc2k_joined::editor_mode::EDIT,
             base: Some(&first),
             pack: false,
             entries: &inputs,

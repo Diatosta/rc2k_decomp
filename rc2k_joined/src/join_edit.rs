@@ -196,6 +196,14 @@ pub struct Anchor {
 pub enum Edit {
     /// The face taken away.
     Hide(FaceKey),
+    /// The faces taken away: a whole selection in one edit.
+    HideFaces(Vec<FaceKey>),
+    /// A corner of each of many faces moved by the same metres, as `Corner` moves one (the names
+    /// are all found before any corner moves, so each is of the course as the edit finds it).
+    MoveCorners {
+        corners: Vec<CornerKey>,
+        by: [f64; 3],
+    },
     /// A corner of the face moved by metres (the face gets a point of its own there; the faces it
     /// shared the corner with stay).
     Corner {
@@ -292,9 +300,11 @@ impl Edit {
                 .collect(),
             Edit::Texture { face, from } => vec![face, from],
             Edit::Merge { corners, .. }
+            | Edit::MoveCorners { corners, .. }
             | Edit::CornerLight { corners, .. }
             | Edit::CornerOpacity { corners, .. } => corners.iter().map(|c| &c.face).collect(),
-            Edit::FacesTexture { faces, .. }
+            Edit::HideFaces(faces)
+            | Edit::FacesTexture { faces, .. }
             | Edit::FacesSwitches { faces, .. }
             | Edit::FacesOver { faces, .. } => faces.iter().collect(),
         }
@@ -333,11 +343,13 @@ impl Edit {
                 key(from);
             }
             Edit::Merge { corners, .. }
+            | Edit::MoveCorners { corners, .. }
             | Edit::CornerLight { corners, .. }
             | Edit::CornerOpacity { corners, .. } => {
                 corners.iter_mut().for_each(|c| key(&mut c.face));
             }
-            Edit::FacesTexture { faces, .. }
+            Edit::HideFaces(faces)
+            | Edit::FacesTexture { faces, .. }
             | Edit::FacesSwitches { faces, .. }
             | Edit::FacesOver { faces, .. } => faces.iter_mut().for_each(key),
             Edit::Lay { corners, .. } => {
@@ -452,6 +464,117 @@ pub struct PlanEdit {
 /// A `hide` entry is a name alone.
 pub type HideText = FaceRef;
 
+/// The most runs (`face_runs`) an entry holds: the documents' kinds have that many fields for
+/// them.
+pub const MOST_RUNS: usize = 12;
+
+/// The faces `faces` (each named on its own) and `runs` hold together. Refused: none at all, more
+/// than `MOST_FACES` named on their own or `MOST_RUNS` runs, a name or a run that does not read.
+fn face_keys(faces: &[FaceRef], runs: &[String], what: &str) -> Result<Vec<FaceKey>, String> {
+    if faces.is_empty() && runs.is_empty() {
+        return Err(format!("{what} names a face at least"));
+    }
+    if faces.len() > MOST_FACES {
+        return Err(format!(
+            "{what} names {MOST_FACES} faces at most on their own (more go in `runs`)"
+        ));
+    }
+    if runs.len() > MOST_RUNS {
+        return Err(format!("{what} has {MOST_RUNS} runs at most"));
+    }
+    let mut keys = faces
+        .iter()
+        .map(FaceRef::key)
+        .collect::<Result<Vec<_>, _>>()?;
+    for run in runs {
+        keys.extend(crate::face_runs::unpack_faces(run)?);
+    }
+    Ok(keys)
+}
+
+/// The corners `corners` (each named on its own) and `runs` hold together, as `face_keys` reads
+/// faces; a corner is 0 to 3.
+fn corner_keys(
+    corners: &[CornerRefText],
+    runs: &[String],
+    what: &str,
+) -> Result<Vec<CornerKey>, String> {
+    if corners.is_empty() && runs.is_empty() {
+        return Err(format!("{what} names a corner at least"));
+    }
+    if runs.len() > MOST_RUNS {
+        return Err(format!("{what} has {MOST_RUNS} runs at most"));
+    }
+    let mut keys = corners
+        .iter()
+        .map(|c| {
+            if c.corner > 3 {
+                return Err(format!("corner {} is not 0 to 3", c.corner));
+            }
+            Ok(CornerKey {
+                face: c.face.key()?,
+                corner: c.corner,
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    for run in runs {
+        keys.extend(crate::face_runs::unpack_corners(run)?);
+    }
+    Ok(keys)
+}
+
+/// A `hide_faces` entry: many faces taken away, each named on its own (a list of `face` tables)
+/// or in `runs` (`face_runs`: a whole selection in a few texts).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HideFacesText {
+    #[serde(rename = "face", default, skip_serializing_if = "Vec::is_empty")]
+    pub faces: Vec<FaceRef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<String>,
+}
+
+impl HideFacesText {
+    pub fn edit(&self) -> Result<Edit, String> {
+        Ok(Edit::HideFaces(face_keys(
+            &self.faces,
+            &self.runs,
+            "a hide of faces",
+        )?))
+    }
+}
+
+/// A `move_corners` entry: corners of many faces (a list of `corner` tables, or `runs` of
+/// corners) all moved by the same metres.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MoveCornersText {
+    #[serde(rename = "corner", default, skip_serializing_if = "Vec::is_empty")]
+    pub corners: Vec<CornerRefText>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<String>,
+    pub by: [f64; 3],
+}
+
+impl MoveCornersText {
+    pub fn edit(&self) -> Result<Edit, String> {
+        if self
+            .by
+            .iter()
+            .any(|v| !v.is_finite() || v.abs() > MOST_MOVE)
+        {
+            return Err(format!("a corner moves {MOST_MOVE} m at most"));
+        }
+        if self.by == [0.0; 3] {
+            return Err("a move of corners moves them by something".to_owned());
+        }
+        Ok(Edit::MoveCorners {
+            corners: corner_keys(&self.corners, &self.runs, "a move of corners")?,
+            by: self.by,
+        })
+    }
+}
+
 /// A `corner` entry: the face's name, the corner (0 to 3) and the move in metres.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CornerText {
@@ -516,8 +639,11 @@ pub struct MergeText {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CornerLightText {
-    #[serde(rename = "corner")]
+    #[serde(rename = "corner", default, skip_serializing_if = "Vec::is_empty")]
     pub corners: Vec<CornerRefText>,
+    /// More corners, in runs (`face_runs`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -538,19 +664,7 @@ impl CornerLightText {
     }
 
     pub fn edit(&self) -> Result<Edit, String> {
-        if self.corners.is_empty() {
-            return Err("a corner light names a corner at least".to_owned());
-        }
-        let corners = self
-            .corners
-            .iter()
-            .map(|c| {
-                Ok(CornerKey {
-                    face: c.face.key()?,
-                    corner: c.corner,
-                })
-            })
-            .collect::<Result<Vec<_>, String>>()?;
+        let corners = corner_keys(&self.corners, &self.runs, "a corner light")?;
         Ok(Edit::CornerLight {
             corners,
             light: self.light()?,
@@ -558,7 +672,8 @@ impl CornerLightText {
     }
 }
 
-/// The most faces a `faces_texture`, `faces_switches` or `faces_over` entry names.
+/// The most faces a `faces_texture`, `faces_switches`, `faces_over` or `hide_faces` entry names
+/// each on its own (its `runs` hold many more).
 pub const MOST_FACES: usize = 12;
 
 /// A `faces_texture` entry: the faces (a list of `face` tables) and the kind of the texture they
@@ -567,8 +682,11 @@ pub const MOST_FACES: usize = 12;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FacesTextureText {
-    #[serde(rename = "face")]
+    #[serde(rename = "face", default, skip_serializing_if = "Vec::is_empty")]
     pub faces: Vec<FaceRef>,
+    /// More faces, in runs (`face_runs`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<String>,
     pub texture: u32,
     /// Only the faces' own picture is given it: a picture over it stays (without this, a face with
     /// a second picture of its own gets the texture on both, as entries always did).
@@ -619,8 +737,11 @@ pub fn record_text(record: &[u8; RECORD_BYTES]) -> String {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FacesSwitchesText {
-    #[serde(rename = "face")]
+    #[serde(rename = "face", default, skip_serializing_if = "Vec::is_empty")]
     pub faces: Vec<FaceRef>,
+    /// More faces, in runs (`face_runs`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<String>,
     #[serde(default)]
     pub set: u16,
     #[serde(default)]
@@ -632,20 +753,13 @@ pub struct FacesSwitchesText {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FacesOverText {
-    #[serde(rename = "face")]
+    #[serde(rename = "face", default, skip_serializing_if = "Vec::is_empty")]
     pub faces: Vec<FaceRef>,
+    /// More faces, in runs (`face_runs`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub texture: Option<u32>,
-}
-
-fn face_keys(faces: &[FaceRef], what: &str) -> Result<Vec<FaceKey>, String> {
-    if faces.is_empty() {
-        return Err(format!("{what} names a face at least"));
-    }
-    if faces.len() > MOST_FACES {
-        return Err(format!("{what} names {MOST_FACES} faces at most"));
-    }
-    faces.iter().map(FaceRef::key).collect()
 }
 
 impl FacesTextureText {
@@ -654,7 +768,7 @@ impl FacesTextureText {
             return Err("a corner order is 0 to 7".to_owned());
         }
         Ok(Edit::FacesTexture {
-            faces: face_keys(&self.faces, "a faces texture")?,
+            faces: face_keys(&self.faces, &self.runs, "a faces texture")?,
             kind: self.texture,
             first_only: self.first_only,
             orders: [self.order, self.second_order],
@@ -747,7 +861,7 @@ impl TextureTable {
 impl FacesOverText {
     pub fn edit(&self) -> Result<Edit, String> {
         Ok(Edit::FacesOver {
-            faces: face_keys(&self.faces, "a faces over entry")?,
+            faces: face_keys(&self.faces, &self.runs, "a faces over entry")?,
             kind: self.texture,
         })
     }
@@ -773,7 +887,7 @@ impl FacesSwitchesText {
             return Err("a faces switches entry sets or clears a bit".to_owned());
         }
         Ok(Edit::FacesSwitches {
-            faces: face_keys(&self.faces, "a faces switches entry")?,
+            faces: face_keys(&self.faces, &self.runs, "a faces switches entry")?,
             set: self.set,
             clear: self.clear,
         })
@@ -1524,9 +1638,10 @@ fn find_all(
     find: &dyn Fn(&CourseImage, &Finder, &FaceKey) -> Result<usize, String>,
 ) -> Result<Vec<usize>, String> {
     let mut found = Vec::with_capacity(keys.len());
+    let mut seen = std::collections::HashSet::with_capacity(keys.len());
     for key in keys {
         let n = find(image, finder, key)?;
-        if !found.contains(&n) {
+        if seen.insert(n) {
             found.push(n);
         }
     }
@@ -1585,6 +1700,28 @@ fn apply_one(
                 finder.took_away(n);
             }
             hidden.push(n);
+        }
+        Edit::HideFaces(keys) => {
+            // Found all before any is taken away: one that is not there refuses the entry whole.
+            let found = find_all(image, finder, keys, &find_or_object)?;
+            for n in found {
+                if is_object(&image.faces[n]) {
+                    finder.took_away(n);
+                }
+                hidden.push(n);
+            }
+        }
+        Edit::MoveCorners { corners, by } => {
+            // Found all, and where each goes, before any moves: a face named by its centre is
+            // elsewhere once a corner of it has moved.
+            let mut moves = Vec::with_capacity(corners.len());
+            for c in corners {
+                let n = find(image, finder, &c.face)?;
+                moves.push((n, c.corner, corner(image, n, c.corner, *by)?));
+            }
+            for (n, k, to) in moves {
+                move_corner(image, finder, n, k, to);
+            }
         }
         Edit::Corner {
             face,
@@ -2159,6 +2296,136 @@ mod tests {
         );
         // The route is still one chain.
         assert!(image.chain().is_ok());
+    }
+
+    #[test]
+    fn many_faces_are_hidden_by_one_edit_or_none_of_them_is() {
+        let mut image = tagged(8);
+        let frame = frame(8);
+        let before = image.faces.len();
+        // A face named twice goes once.
+        let keys = vec![stage_face(1), stage_face(5), stage_face(2), stage_face(5)];
+        let n = applied(&mut image, &[edit(Edit::HideFaces(keys))], &frame);
+        assert_eq!(n, 1);
+        assert_eq!(image.faces.len(), before - 3);
+        for gone in [1, 2, 5] {
+            assert!(image.face_from(41, gone).is_none(), "{gone}");
+        }
+        assert!(image.face_from(41, 3).is_some());
+        assert!(image.chain().is_ok());
+        // One that is not there refuses the whole entry: the others stay.
+        let left = image.faces.len();
+        let (why, _) = refused(
+            &mut image,
+            edit(Edit::HideFaces(vec![stage_face(3), stage_face(99)])),
+            &frame,
+        );
+        assert!(!why.is_empty());
+        assert_eq!(image.faces.len(), left);
+        assert!(image.face_from(41, 3).is_some());
+    }
+
+    #[test]
+    fn the_corners_of_many_faces_move_together_as_they_were_named_before_any_moved() {
+        let frame = frame(8);
+        let mut image = tagged(8);
+        let corners_of = |image: &CourseImage, face: u32| {
+            face_corners(image, &image.faces[image.face_from(41, face).unwrap()])
+        };
+        let before = [corners_of(&image, 2), corners_of(&image, 3)];
+        let corner = |face, corner| CornerKey {
+            face: stage_face(face),
+            corner,
+        };
+        let by = [0.0, 1.5, 0.0];
+        // Two corners of one face and one of its neighbour, by the same edit.
+        let moved = Edit::MoveCorners {
+            corners: vec![corner(2, 1), corner(2, 3), corner(3, 0)],
+            by,
+        };
+        applied(&mut image, &[edit(moved)], &frame);
+        for (face, was, lifted) in [(2, &before[0], vec![1, 3]), (3, &before[1], vec![0])] {
+            let now = corners_of(&image, face);
+            for k in 0..4 {
+                let mut want = was[k];
+                if lifted.contains(&k) {
+                    want[1] += 1.5;
+                }
+                assert_eq!(now[k], want, "face {face} corner {k}");
+            }
+        }
+        // A corner of a face that is not there refuses the entry, and nothing moves.
+        let four = corners_of(&image, 4);
+        let (_, _) = refused(
+            &mut image,
+            edit(Edit::MoveCorners {
+                corners: vec![corner(4, 0), corner(99, 0)],
+                by,
+            }),
+            &frame,
+        );
+        assert_eq!(corners_of(&image, 4), four);
+    }
+
+    #[test]
+    fn an_entry_of_many_faces_reads_those_named_on_their_own_and_those_of_its_runs() {
+        let names: Vec<FaceRef> = (0..300).map(|n| FaceRef::of(&stage_face(n))).collect();
+        let runs = crate::face_runs::pack_faces(&names[1..], 250).unwrap();
+        assert!(runs.len() <= MOST_RUNS);
+        let hide = HideFacesText {
+            faces: vec![names[0].clone()],
+            runs: runs.clone(),
+        };
+        let Ok(Edit::HideFaces(keys)) = hide.edit() else {
+            panic!("the entry does not read");
+        };
+        assert_eq!(keys.len(), 300);
+        assert_eq!(keys[0], stage_face(0));
+        // The text of the joins file holds the runs as they are.
+        let text = toml::to_string(&hide).unwrap();
+        assert_eq!(toml::from_str::<HideFacesText>(&text).unwrap(), hide);
+        assert!(HideFacesText::default().edit().is_err());
+        let too_many = HideFacesText {
+            faces: names[..MOST_FACES + 1].to_vec(),
+            runs: Vec::new(),
+        };
+        assert!(too_many.edit().is_err());
+        let bad = HideFacesText {
+            faces: Vec::new(),
+            runs: vec!["made faces !".to_owned()],
+        };
+        assert!(bad.edit().is_err());
+        // Corners: a run of them, and the move they are given.
+        let corners: Vec<(FaceRef, usize)> = names
+            .iter()
+            .take(40)
+            .flat_map(|n| [(n.clone(), 0), (n.clone(), 2)])
+            .collect();
+        let moved = MoveCornersText {
+            corners: Vec::new(),
+            runs: crate::face_runs::pack_corners(&corners, 250).unwrap(),
+            by: [0.0, -2.0, 0.5],
+        };
+        let Ok(Edit::MoveCorners { corners: keys, by }) = moved.edit() else {
+            panic!("the move does not read");
+        };
+        assert_eq!((keys.len(), by), (80, [0.0, -2.0, 0.5]));
+        assert!(
+            MoveCornersText {
+                by: [0.0; 3],
+                ..moved.clone()
+            }
+            .edit()
+            .is_err()
+        );
+        assert!(
+            MoveCornersText {
+                by: [0.0, MOST_MOVE + 1.0, 0.0],
+                ..moved
+            }
+            .edit()
+            .is_err()
+        );
     }
 
     #[test]

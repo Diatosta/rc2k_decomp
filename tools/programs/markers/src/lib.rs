@@ -26,14 +26,12 @@ use rc2k_program::editor::entry::{
 };
 use rc2k_program::editor::keys::{CTRL, Key, KeyCode};
 use rc2k_program::editor::mode::{
-    CHANGE_DOCUMENT, CommandSpec, DocumentSpec, ModeSpec, OverlaySpec, OverlayValidity, PanelSpec,
-    PanelWhen, PickMode, SelectionRule, ToolSpec,
+    CHANGE_DOCUMENT, CommandSpec, DocumentSpec, ModeCourse, ModeSpec, OverlaySpec, OverlayValidity,
+    PanelSpec, PanelWhen, PickMode, SelectionRule, ToolSpec,
 };
 use rc2k_program::editor::ops::{Op, PopupItem, Selection};
 use rc2k_program::editor::overlay3::{MarkerShape, Overlay3Cmd, OverlayIn};
-use rc2k_program::editor::query::{
-    EditorQuery, EditorTopic, EntryRecord, SelectionRecord, read_answer,
-};
+use rc2k_program::editor::query::{EditorAnswer, EditorQuery, EntryRecord, SelectionRecord};
 use rc2k_program::guest::{self, Failure, Level};
 use rc2k_program::handlers::{EditorMode, Handlers};
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, PickIn, Place};
@@ -42,18 +40,11 @@ use rc2k_program::registration::InitIn;
 use std::cell::Cell;
 
 /// The ids of the two modes: the mod's id, a colon, a name. `markers:place` is offered in the
-/// stage editor on any stage; `markers:course` is opened from the mod's entry on the mods page,
-/// on a course the mod's course builder makes.
+/// stage editor on a stage of the mod itself; `markers:course` is opened from the mod's entry on
+/// the mods page, on the course of the mod's rally (`rallies/sample.toml`), which the mod's
+/// course builder makes.
 const PLACE_MODE: &str = "markers:place";
 const COURSE_MODE: &str = "markers:course";
-/// The target the entry opens the course mode on: a key of the mod's choice, which the document's
-/// file is named after.
-const COURSE_TARGET: &str = "course";
-/// The numbers the game tells the mod's course builder when the editor asks it for the course
-/// (`COURSE`) and for the quick second phase after an edit (`EDIT`). The mod chooses them; they
-/// are not 0 and not the same.
-const COURSE: u32 = 4;
-const EDIT: u32 = 5;
 
 /// The document the markers are kept in, and the most bytes of its file.
 const DOCUMENT: &str = "markers";
@@ -108,7 +99,7 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
     // "When the player picks my entry, call `entry_picked`."
     handlers.menu_pick(entry_picked);
 
-    // The mode on a stage of the game: what the editor shows for it.
+    // The mode on a stage of the mod: what the editor shows for it.
     let mut place_mode = ModeSpec::new(PLACE_MODE, "Markers");
     place_mode.help = "Put named markers on the stage. J is the Put tool: click a face. P puts one at the picked corner, \
                Ctrl+K renames the chosen marker, the panel lists them and sets the height and colour of new ones."
@@ -121,12 +112,10 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
         DOCUMENT_BYTES,
     )];
     place_mode.kinds = vec![marker_kind()];
-    // The tool on the editor's shelf: key J, a click picks a face, and the tool stays in hand
-    // after a click.
+    // The tool on the editor's shelf: key J, a click picks a face.
     let mut put_tool = ToolSpec::new("put", "Put a marker", PickMode::Face);
     put_tool.key = Some(Key::plain(b'J'));
     put_tool.hint = "Click a face to put a marker there".into();
-    put_tool.multi = true;
     place_mode.tools = vec![put_tool];
     // The commands: an id (what `command_run` is told), the words in the editor's menu, a key,
     // and what must be picked for the command to be offered.
@@ -151,14 +140,14 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
     pins.default_on = true;
     place_mode.overlays = vec![pins];
 
-    // The same mode on a course the mod's course builder makes (`rebuild_builder.wasm`, the
-    // second program of `mod.toml`: the course of a stage of the game). The builder's second
-    // phase changes nothing for a marker; the markers are only drawn over the course.
+    // The same mode on the course of the mod's rally, which the mod's course builder makes
+    // (`rebuild_builder.wasm`, the second program of `mod.toml`: the course of a stage of the
+    // game). The builder's second phase changes nothing for a marker; the markers are only
+    // drawn over the course.
     let mut course_mode = place_mode.clone();
     course_mode.id = COURSE_MODE.into();
     course_mode.label = "Markers (built course)".into();
-    course_mode.course_handler = COURSE;
-    course_mode.edit_handler = Some(EDIT);
+    course_mode.course = ModeCourse::BuiltInTwoPhases;
     course_mode.documents[0].template = "markers/course-{target}.toml".into();
 
     // Both modes have the same handlers: the function the editor calls for each thing the
@@ -236,22 +225,28 @@ fn marker_kind() -> EntryKind {
     kind
 }
 
-/// The handler of `Event::MenuEntries` for the mods page: one entry, "Edit markers on a built
-/// course".
-fn mods_page_entries(_menu: EntriesIn) -> Result<EntriesOut, Failure> {
+/// The handler of `Event::MenuEntries` for the mods page: one entry for each course the mod's
+/// course builder makes for a rally. The game lists them in `menu.drive_documents`: a rally whose
+/// `[course]` names this mod's builder is one drive, and a drive has one document, the file the
+/// markers put on its course are kept in. This mod's rally gives one: "Markers sample, forwards".
+fn mods_page_entries(menu: EntriesIn) -> Result<EntriesOut, Failure> {
     let mut entries = EntriesOut::new();
-    entries
-        .add
-        .push(Entry::new("edit_course", "Edit markers on a built course"));
+    for document in menu.drive_documents {
+        // The entry's key is the document's target: `entry_picked` is told it.
+        let label = format!("Markers on: {}", document.title);
+        entries.add.push(Entry::new(document.target, label));
+    }
     Ok(entries)
 }
 
-/// The handler of `Event::MenuPick`: the player picked the entry (the program has only one).
-/// The game opens the stage editor in the course mode.
-fn entry_picked(_picked: PickIn) -> Result<Action, Failure> {
+/// The handler of `Event::MenuPick`: the player picked the entry of a document. The game builds
+/// that drive's course and opens the stage editor on it in the course mode. A target is the
+/// document's key; the game opens a mode with a course builder only on a target that is the
+/// document of a rally's drive.
+fn entry_picked(picked: PickIn) -> Result<Action, Failure> {
     Ok(Action::OpenEditor {
         mode: COURSE_MODE.into(),
-        target: COURSE_TARGET.into(),
+        target: picked.pick.key,
     })
 }
 
@@ -294,11 +289,13 @@ fn command_run(run: CommandIn) -> Result<Vec<Op>, Failure> {
         // P: a marker at the first picked corner.
         "at_corner" => {
             // Ask the editor what is picked: the faces, and the places of the picked corners.
-            let answer = guest::editor_query(&EditorQuery::Selection, ANSWER_BYTES)?;
-            let (_, mut selections) =
-                read_answer(&answer, EditorTopic::Selection, SelectionRecord::read)
-                    .ok_or("the selection does not read")?;
-            let picked = selections.pop().ok_or("the editor told no selection")?;
+            let answer: EditorAnswer<SelectionRecord> =
+                guest::editor_query(&EditorQuery::Selection, ANSWER_BYTES)?;
+            let picked = answer
+                .items
+                .into_iter()
+                .next()
+                .ok_or("the editor told no selection")?;
             match picked.places.first() {
                 Some(place) => add_marker(*place),
                 None => Ok(vec![Op::Status {
@@ -525,11 +522,10 @@ fn read_markers() -> Result<(Vec<Marker>, u32), Failure> {
         start: 0,
         count: 512,
     };
-    let answer = guest::editor_query(&query, ANSWER_BYTES)?;
     // The answer is a header (with the count of all entries) and a record for each entry: its
     // id, its kind and its payload.
-    let (header, entries) = read_answer(&answer, EditorTopic::Document, EntryRecord::read)
-        .ok_or("the document's entries do not read")?;
+    let answer: EditorAnswer<EntryRecord> = guest::editor_query(&query, ANSWER_BYTES)?;
+    let (header, entries) = (answer.header, answer.items);
     let kind = marker_kind();
     let mut markers = Vec::new();
     for entry in entries {

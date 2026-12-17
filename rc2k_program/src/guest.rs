@@ -54,10 +54,44 @@
 //! these examples compile and run there. No game runs them: [`log`] writes to the standard error
 //! stream and every other function of the game answers [`Error::NoGame`]. The macros export
 //! nothing there; they only check the function's signature.
+//!
+//! A handler is a plain function, so a test calls it with an input of its own making: each
+//! record a handler is given has a `new` constructor for that, whose docs say what it leaves
+//! empty.
+//!
+//! ```
+//! use rc2k_program::action::{Action, MessageKind};
+//! use rc2k_program::guest::Failure;
+//! use rc2k_program::menu::{Pick, PickIn, Place};
+//!
+//! /// The handler of `Event::MenuPick`: the entry "hello" shows a message.
+//! fn entry_picked(picked: PickIn) -> Result<Action, Failure> {
+//!     if picked.pick.key == "hello" {
+//!         Ok(Action::ShowMessage {
+//!             text: "Hello from a mod.".into(),
+//!             kind: MessageKind::Info,
+//!         })
+//!     } else {
+//!         Err(Failure(format!("no entry {}", picked.pick.key)))
+//!     }
+//! }
+//!
+//! // The test: the player picks "hello" on the rally modes menu.
+//! let picked = PickIn::new(Pick::new(Place::RallyModes, "hello"));
+//! let answer = entry_picked(picked);
+//! assert_eq!(
+//!     answer,
+//!     Ok(Action::ShowMessage {
+//!         text: "Hello from a mod.".into(),
+//!         kind: MessageKind::Info,
+//!     })
+//! );
+//! ```
 
 use crate::api::log_level;
 use crate::block::BlockError;
 use crate::builder::{BuildIn, Course};
+use crate::draw::TextBox;
 use crate::error::Error;
 use crate::handlers::Handlers;
 use crate::kind::Kind;
@@ -122,6 +156,15 @@ mod raw {
         pub fn picture_put(id: i32, width: u32, height: u32, pixels: *const u8, len: usize) -> i32;
         #[link_name = "picture_drop"]
         pub fn picture_drop(id: i32) -> i32;
+        #[link_name = "text_box"]
+        pub fn text_box(
+            font: *const u8,
+            font_len: usize,
+            text: *const u8,
+            text_len: usize,
+            dst: *mut u8,
+            dst_len: usize,
+        ) -> i32;
     }
 }
 
@@ -186,6 +229,16 @@ mod raw {
     pub unsafe fn picture_drop(_: i32) -> i32 {
         NO_GAME_CODE
     }
+    pub unsafe fn text_box(
+        _: *const u8,
+        _: usize,
+        _: *const u8,
+        _: usize,
+        _: *mut u8,
+        _: usize,
+    ) -> i32 {
+        NO_GAME_CODE
+    }
 }
 
 thread_local! {
@@ -237,6 +290,12 @@ impl From<BlockError> for Failure {
     }
 }
 
+impl From<crate::editor::entry::PayloadError> for Failure {
+    fn from(e: crate::editor::entry::PayloadError) -> Self {
+        Failure(std::format!("an entry's payload {e}"))
+    }
+}
+
 impl From<&str> for Failure {
     fn from(text: &str) -> Self {
         Failure(text.into())
@@ -249,7 +308,38 @@ impl From<String> for Failure {
     }
 }
 
-/// Reads up to `into.len()` bytes of a game file from `offset`; gives how many.
+/// Reads bytes of a game file into `into`, from the file's byte `offset`: as many as `into` has
+/// room for, or fewer at the file's end. Gives how many it read (0 for an `offset` at or past
+/// the end).
+///
+/// `path` is a game path, as the game names its files: `files/levels/level41/localdat`, with
+/// `/` or `\` between the parts and letters in any case. The file read is the one the game
+/// would open: a mod's file in force before the game's own. A path that begins `programs/`
+/// is a file of the program's own mod, in its `programs/` folder.
+///
+/// What a program may read depends on its kind:
+///
+/// - a course builder: its `programs/` folder, and the files a build needs (the stages'
+///   courses, preferences and maps, of the game's stages and the mods', the object models
+///   and the texture info);
+/// - an interface program: its `programs/` folder only.
+///
+/// Neither may read during `init`. A file that is there but cannot be read (a damaged archive,
+/// a disk error) ends the handler's call at once: the call fails with the reason, whatever the
+/// handler does next.
+///
+/// # Errors
+///
+/// - [`Error::BadPath`]: not a game path, or longer than
+///   [`MAX_PATH_BYTES`](crate::limits::MAX_PATH_BYTES).
+/// - [`Error::NotAllowed`]: a file this program may not read, or any file during `init`.
+/// - [`Error::NotFound`]: no file answers to the path.
+/// - [`Error::TooBig`]: a file of more than [`MAX_FILE_BYTES`](crate::limits::MAX_FILE_BYTES),
+///   `into` of more than [`MAX_READ_BYTES`](crate::limits::MAX_READ_BYTES), or a read that
+///   would take the call past [`MAX_TOTAL_READ_BYTES`](crate::limits::MAX_TOTAL_READ_BYTES).
+/// - [`Error::QuotaUsed`]: the call has made [`MAX_READ_CALLS`](crate::limits::MAX_READ_CALLS)
+///   reads and size questions.
+/// - [`Error::NoGame`]: on the developer's machine, where no game runs.
 #[allow(
     unsafe_code,
     reason = "a call across the module's boundary, with a slice's own range"
@@ -268,7 +358,9 @@ pub fn read_at(path: &str, offset: u64, into: &mut [u8]) -> Result<usize, Error>
     Error::count(answer)
 }
 
-/// A game file's size in bytes.
+/// A game file's size in bytes. The path, what may be asked and the errors are as for
+/// [`read_at`] (but the read limits); it counts as one of the call's
+/// [`MAX_READ_CALLS`](crate::limits::MAX_READ_CALLS).
 #[allow(
     unsafe_code,
     reason = "a call across the module's boundary, with a slice's own range"
@@ -278,7 +370,26 @@ pub fn size(path: &str) -> Result<u64, Error> {
     Error::size(unsafe { raw::size(path.as_ptr(), path.len()) })
 }
 
-/// A whole game file.
+/// A whole game file: its size ([`size`]) and then its bytes ([`read_at`]), two of the call's
+/// [`MAX_READ_CALLS`](crate::limits::MAX_READ_CALLS). The path, what may be asked and the errors
+/// are as for [`read_at`]; a file of more than [`MAX_READ_BYTES`](crate::limits::MAX_READ_BYTES)
+/// is answered [`Error::TooBig`] (read a larger one in parts, with [`read_at`]).
+///
+/// # Example
+///
+/// A course builder reads a stage's preferences, the file of the game's stage 41:
+///
+/// ```
+/// use rc2k_program::error::Error;
+/// use rc2k_program::guest;
+///
+/// fn preferences_of_stage_41() -> Result<Vec<u8>, Error> {
+///     guest::read_file("files/levels/level41/localdat")
+/// }
+///
+/// // No game runs the documentation's examples.
+/// assert_eq!(preferences_of_stage_41(), Err(Error::NoGame));
+/// ```
 pub fn read_file(path: &str) -> Result<Vec<u8>, Error> {
     let len = usize::try_from(size(path)?).map_err(|_| Error::TooBig)?;
     let mut bytes = std::vec![0u8; len];
@@ -329,9 +440,7 @@ fn query_bytes(
 ///
 /// # Errors
 ///
-/// - [`Error::NotAllowed`]: the topic is not for this handler (a play handler may ask only the
-///   topics that are [`Availability::Static`](crate::query::Availability::Static)), or the
-///   program is one that has no queries.
+/// - [`Error::NotAllowed`]: the program is one that has no queries (a course builder).
 /// - [`Error::BadArgument`]: arguments the topic does not take.
 /// - [`Error::NotFound`]: an id the game has none of.
 /// - [`Error::NotKept`]: the game does not keep the topic now (the championship's standings when
@@ -379,10 +488,21 @@ pub fn query<T: crate::query::Answer>(
     crate::query::read_answer_of(&bytes).ok_or(Error::Unexpected)
 }
 
-/// How wide each of `texts` is when drawn in game font `font` (as a draw list names it), as the
-/// shares of the line's height the game measures (`TextWidthRecord::units` turns one into a width
-/// for a size): in the same order. Handlers of presentation events only. Asks for
-/// a few texts at once: a call may make few queries.
+/// How wide each of `texts` is when drawn in the game's font `font` (0 to
+/// [`GAME_FONTS`](crate::limits::GAME_FONTS) less one, as [`Font::Game`](crate::draw::Font::Game)
+/// names it): one record for each text, in the same order. A record holds the width as a share
+/// of the line's height; [`TextWidthRecord::units`](crate::query::TextWidthRecord::units) turns
+/// it into a width for a text size.
+///
+/// It is one query ([`Topic::TextWidth`](crate::query::Topic::TextWidth)) for all the texts, so
+/// ask for the texts of a drawing together: a call may make only
+/// [`MAX_QUERIES_PER_CALL`](crate::limits::MAX_QUERIES_PER_CALL) queries, and a text may be
+/// at most [`MAX_DRAW_TEXT_CHARS`](crate::limits::MAX_DRAW_TEXT_CHARS) characters.
+///
+/// # Errors
+///
+/// As [`query`]: [`Error::NotAllowed`] for a program that has no queries (a course builder),
+/// [`Error::BadArgument`] for a font the game has not, too many texts or a text too long.
 pub fn text_widths(font: u8, texts: &[&str]) -> Result<Vec<crate::query::TextWidthRecord>, Error> {
     use crate::query::{QueryArgs, TextWidthRecord};
     let mut args = QueryArgs::ids(texts);
@@ -397,9 +517,65 @@ pub fn text_widths(font: u8, texts: &[&str]) -> Result<Vec<crate::query::TextWid
     }
 }
 
-/// The value of a key of the mod's own store: `None` when
-/// there is no such key. `room` bounds the value's length; the game's most is
-/// `limits::MAX_STORE_VALUE_BYTES`.
+/// The value of a key of the mod's own store, or `None` when the store has no such key. `room`
+/// is the most bytes the program takes; [`MAX_STORE_VALUE_BYTES`](crate::limits::MAX_STORE_VALUE_BYTES)
+/// is room for any value.
+///
+/// # The store
+///
+/// Each mod with an interface program has a store: keys, each with a value of bytes, which the
+/// game keeps on disk for the mod (in `var/mods/<mod id>/store.rc2m`) from one game to the next.
+/// It is what a program has to remember things across sessions: a career's progress, the
+/// player's choices on its pages. The program sees its own store only.
+///
+/// - A key is 1 to [`MAX_STORE_KEY_BYTES`](crate::limits::MAX_STORE_KEY_BYTES) of lower-case
+///   letters, digits and `_ . -`. The store holds at most
+///   [`MAX_STORE_KEYS`](crate::limits::MAX_STORE_KEYS) keys and
+///   [`MAX_STORE_TOTAL_BYTES`](crate::limits::MAX_STORE_TOTAL_BYTES) bytes of keys and values.
+/// - A value is any bytes: the program chooses how it writes a number or a text in them.
+/// - The writes of a call ([`store_put`], [`store_delete`]) are kept only when the call ends
+///   well. When the handler fails (or the game refuses its answer), they are undone.
+/// - The game writes the store to disk at most every five seconds while it changes, and when
+///   the game ends or the mods are read again.
+///
+/// # Errors
+///
+/// - [`Error::BadArgument`]: a key that is not one.
+/// - [`Error::TooBig`]: the value is more than `room` bytes.
+/// - [`Error::NotAllowed`]: called by a course builder, which has no store.
+/// - [`Error::NoGame`]: on the developer's machine, where no game runs.
+///
+/// # Example
+///
+/// A count of the races the player has won, kept as a little-endian `u32` under the key `wins`:
+///
+/// ```
+/// use rc2k_program::error::Error;
+/// use rc2k_program::guest;
+///
+/// /// The store's key of the count.
+/// const WINS: &str = "wins";
+///
+/// /// The count, 0 before the first win.
+/// fn wins() -> Result<u32, Error> {
+///     match guest::store_get(WINS, 4)? {
+///         Some(bytes) if bytes.len() == 4 => {
+///             Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+///         }
+///         // No value yet, or one this program did not write.
+///         _ => Ok(0),
+///     }
+/// }
+///
+/// /// One more win.
+/// fn count_a_win() -> Result<(), Error> {
+///     let now = wins()? + 1;
+///     guest::store_put(WINS, &now.to_le_bytes())
+/// }
+///
+/// // No game runs the documentation's examples.
+/// assert_eq!(count_a_win(), Err(Error::NoGame));
+/// ```
 #[allow(
     unsafe_code,
     reason = "a call across the module's boundary, with slices' own ranges"
@@ -418,8 +594,20 @@ pub fn store_get(key: &str, room: usize) -> Result<Option<Vec<u8>>, Error> {
     }
 }
 
-/// Sets a key of the mod's own store. The write stays only if
-/// the handler it is made in ends well.
+/// Sets a key of the mod's own store to `value`, which replaces any value the key had. The
+/// write is kept only if the call it is made in ends well; [`store_get`] says what the store
+/// is, with an example.
+///
+/// # Errors
+///
+/// - [`Error::BadArgument`]: a key that is not one.
+/// - [`Error::TooBig`]: a value of more than
+///   [`MAX_STORE_VALUE_BYTES`](crate::limits::MAX_STORE_VALUE_BYTES), a new key when the store
+///   holds [`MAX_STORE_KEYS`](crate::limits::MAX_STORE_KEYS) already, or a store that would
+///   hold more than [`MAX_STORE_TOTAL_BYTES`](crate::limits::MAX_STORE_TOTAL_BYTES).
+/// - [`Error::QuotaUsed`]: the call has made
+///   [`MAX_STORE_WRITES_PER_CALL`](crate::limits::MAX_STORE_WRITES_PER_CALL) writes.
+/// - [`Error::NotAllowed`]: called by a course builder, which has no store.
 #[allow(
     unsafe_code,
     reason = "a call across the module's boundary, with slices' own ranges"
@@ -430,7 +618,14 @@ pub fn store_put(key: &str, value: &[u8]) -> Result<(), Error> {
     Error::count(answer).map(|_| ())
 }
 
-/// Takes a key out of the mod's own store.
+/// Takes a key and its value out of the mod's own store; a key the store does not have is no
+/// error. It counts as a write: kept only if the call ends well, one of the call's
+/// [`MAX_STORE_WRITES_PER_CALL`](crate::limits::MAX_STORE_WRITES_PER_CALL).
+///
+/// # Errors
+///
+/// [`Error::BadArgument`] for a key that is not one, [`Error::QuotaUsed`] past the call's
+/// writes, [`Error::NotAllowed`] for a course builder.
 #[allow(
     unsafe_code,
     reason = "a call across the module's boundary, with a slice's own range"
@@ -512,8 +707,13 @@ pub fn read_picture(file: &str) -> Result<Pixels, Error> {
 /// the mod's `programs/` folder. `height` is the height of the line in pixels, from
 /// [`MIN_TEXT_PIXELS_HEIGHT`](crate::limits::MIN_TEXT_PIXELS_HEIGHT) to
 /// [`MAX_TEXT_PIXELS_HEIGHT`](crate::limits::MAX_TEXT_PIXELS_HEIGHT): the answer is that high
-/// and as wide as the words. Its pixels are white, and their alpha is how much of the pixel the
-/// letters cover; [`Pixels::draw`] paints it onto another picture in any colour.
+/// and as wide as the line (the letters' advance widths together, rounded up to a whole
+/// pixel). Its pixels are white, and their alpha is how much of the pixel the letters cover;
+/// [`Pixels::draw`] paints it onto another picture in any colour.
+///
+/// The picture is the line's box. The letters do not fill it, and what a letter draws outside
+/// it is cut off; [`text_box`] tells where in the picture the letters are
+/// (`text_box(font, text)?.at_size(height as f32)` is in the picture's pixels).
 ///
 /// A text that is only drawn, and not painted into a picture, needs none of this: a
 /// [`DrawCmd::Text`](crate::draw::DrawCmd::Text) names the font file itself
@@ -552,6 +752,92 @@ pub fn text_pixels(font: &str, text: &str, height: u32) -> Result<Pixels, Error>
             )
         }
     })
+}
+
+/// Measures one line of text in a font file of the mod: how wide the line is and which part of
+/// it the letters cover ([`TextBox`]). For a program that places a text by what is seen of it:
+/// a letter centred in a frame, a number that ends at a mark.
+///
+/// `font` is the font file's path in the mod, as [`Font::File`](crate::draw::Font::File) and
+/// [`text_pixels`] take it. `text` is the line, 1 to
+/// [`MAX_DRAW_TEXT_CHARS`](crate::limits::MAX_DRAW_TEXT_CHARS) characters. The answer is in
+/// line heights, so one measure holds for every size; [`TextBox::at_size`] gives it for a size.
+/// A text of spaces only has an empty ink box at the line's start (all four edges 0).
+///
+/// For a handler of an interface program, a HUD piece's too. The measuring is the game's work
+/// and costs the handler none of its instructions.
+///
+/// The gear's letter centred in a frame's window, whatever room the font leaves round its
+/// letters:
+///
+/// ```no_run
+/// use rc2k_program::draw::{DrawCmd, Font, Point, RectF, TextAlign};
+/// use rc2k_program::guest;
+///
+/// # fn main() -> Result<(), rc2k_program::error::Error> {
+/// // The window to centre in, in units, and the height of the line.
+/// let window = RectF { x: 20.0, y: 500.0, w: 30.0, h: 44.0 };
+/// let size = 38.0;
+/// // The letter's box at that size, in units from the line's left end and top edge.
+/// let letter = guest::text_box("programs/digits.ttf", "3")?.at_size(size);
+/// // The middle of what the letter covers.
+/// let ink_middle_x = (letter.left + letter.right) / 2.0;
+/// let ink_middle_y = (letter.top + letter.bottom) / 2.0;
+/// let text = DrawCmd::Text {
+///     font: Font::File("programs/digits.ttf".into()),
+///     text: "3".into(),
+///     // The line's left end and top edge, placed so that the ink's middle is the window's.
+///     at: Point {
+///         x: window.x + window.w / 2.0 - ink_middle_x,
+///         y: window.y + window.h / 2.0 - ink_middle_y,
+///     },
+///     size,
+///     align: TextAlign::Left,
+///     color: [255, 70, 50, 255],
+/// };
+/// # let _ = text;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// The texts of the game's own fonts ([`Font::Game`](crate::draw::Font::Game)) are measured
+/// by [`text_widths`].
+///
+/// # Errors
+///
+/// - [`Error::BadPath`]: not a `.ttf` or `.otf` path of the `programs/` folder.
+/// - [`Error::NotFound`]: no such file in the mod.
+/// - [`Error::TooBig`]: a font file of more than
+///   [`MAX_FONT_FILE_BYTES`](crate::limits::MAX_FONT_FILE_BYTES) bytes.
+/// - [`Error::BadArgument`]: a file the game cannot read as a font, an empty text, a text of
+///   more than [`MAX_DRAW_TEXT_CHARS`](crate::limits::MAX_DRAW_TEXT_CHARS) characters or with
+///   a control character in it.
+/// - [`Error::QuotaUsed`]: the mod already uses
+///   [`MAX_FONT_FILES`](crate::limits::MAX_FONT_FILES) other font files.
+/// - [`Error::NotAllowed`]: called by a course builder.
+///
+/// The game's log (`rc2k.log`) says in words why a font or a text was refused.
+#[allow(
+    unsafe_code,
+    reason = "a call across the module's boundary, with slices' own ranges"
+)]
+pub fn text_box(font: &str, text: &str) -> Result<TextBox, Error> {
+    let mut answer = [0u8; TextBox::BYTES];
+    // SAFETY: the ranges are of live slices; the game checks them against the memory again.
+    let written = unsafe {
+        raw::text_box(
+            font.as_ptr(),
+            font.len(),
+            text.as_ptr(),
+            text.len(),
+            answer.as_mut_ptr(),
+            answer.len(),
+        )
+    };
+    if Error::count(written)? != TextBox::BYTES {
+        return Err(Error::Unexpected);
+    }
+    TextBox::from_bytes(&answer).ok_or(Error::Unexpected)
 }
 
 /// The number the game takes in place of an id for a picture that is new.
@@ -630,17 +916,53 @@ pub fn drop_picture(id: PictureId) -> Result<(), Error> {
     Error::count(answer).map(|_| ())
 }
 
-/// Asks one of the editor's questions (an editor handler's call only): the answer's block, which
-/// `editor::query::read_answer` reads, at most `room` bytes.
-pub fn editor_query(
+/// Asks the stage editor a question about the open course, its selection, its camera or the
+/// mode's document, and reads the answer as records of the type `T`.
+///
+/// Only a handler of an editor mode ([`EditorMode`](crate::handlers::EditorMode)) may ask, while
+/// the game calls it; anywhere else the game answers [`Error::NotAllowed`]. `T` is the record
+/// type of the query's answer ([`EditorItem`](crate::editor::query::EditorItem) lists them); a
+/// type that is not the query's is [`Error::BadArgument`], and the game is not asked. `room` is
+/// the most bytes of the answer the program takes: a larger answer is [`Error::TooBig`]. The
+/// queries a call may ask, and the most items an answer holds, are in [`limits`](crate::limits)
+/// (`MAX_EDITOR_QUERIES_PER_CALL` and the `MAX_EDITOR_*` items).
+///
+/// ```
+/// use rc2k_program::editor::query::{EditorAnswer, EditorQuery, SelectionRecord};
+/// use rc2k_program::error::Error;
+/// use rc2k_program::guest;
+///
+/// /// The faces the player has picked in the editor.
+/// fn picked_faces() -> Result<Vec<u32>, Error> {
+///     let answer: EditorAnswer<SelectionRecord> =
+///         guest::editor_query(&EditorQuery::Selection, 64 * 1024)?;
+///     // The selection is one record.
+///     Ok(answer.items.into_iter().flat_map(|selection| selection.faces).collect())
+/// }
+///
+/// // No game runs the documentation's examples.
+/// assert_eq!(picked_faces(), Err(Error::NoGame));
+/// ```
+pub fn editor_query<T: crate::editor::query::EditorItem>(
     query: &crate::editor::query::EditorQuery,
     room: usize,
-) -> Result<Vec<u8>, Error> {
+) -> Result<crate::editor::query::EditorAnswer<T>, Error> {
     let topic = query.topic();
-    query_bytes(topic.code(), topic.latest_version(), &query.args(), room)
+    if !T::TOPICS.contains(&topic) {
+        return Err(Error::BadArgument);
+    }
+    let bytes = query_bytes(topic.code(), topic.latest_version(), &query.args(), room)?;
+    crate::editor::query::read_answer_of(&bytes, topic).ok_or(Error::Unexpected)
 }
 
-/// A line for the game's log.
+/// Writes a line to the game's log (`rc2k.log`), after the mod's id and the level's name.
+///
+/// The line is kept as text: bytes that are not UTF-8 are replaced, control characters become
+/// `?`, and a line is cut at [`MAX_LOG_LINE_BYTES`](crate::limits::MAX_LOG_LINE_BYTES). A call
+/// writes at most [`MAX_LOG_LINES`](crate::limits::MAX_LOG_LINES) lines, and so does an
+/// interface program in its whole session (the log then says that the program's later lines
+/// are dropped); the lines after them are dropped. On the developer's machine the line goes to
+/// the standard error stream.
 #[allow(
     unsafe_code,
     reason = "a call across the module's boundary, with a slice's own range"
@@ -656,7 +978,15 @@ pub fn log(level: Level, text: &str) {
     let _ = unsafe { raw::log(level, text.as_ptr(), text.len()) };
 }
 
-/// Tells the loading bar how far the work is; `Err(Cancelled)` when the player cancelled (return).
+/// Tells the loading bar of a course build how far the build is: `done` steps of `total`, in
+/// steps of the program's own choosing.
+///
+/// # Errors
+///
+/// - [`Error::Cancelled`]: the player has cancelled the build. The builder should return at
+///   once with an `Err` (the `?` of the call does it); nothing it returns is used.
+/// - [`Error::BadArgument`]: `done` is greater than `total`.
+/// - [`Error::NoGame`]: on the developer's machine, where no game runs.
 #[allow(unsafe_code, reason = "a call across the module's boundary")]
 pub fn progress(done: u32, total: u32) -> Result<(), Error> {
     // SAFETY: plain numbers.
@@ -701,6 +1031,9 @@ pub fn run_course_build(build: CourseBuild, input: &[u8]) -> Result<Vec<u8>, Fai
 #[doc(hidden)]
 pub fn run_interface_init(init: InterfaceInit, game: InitIn) -> Result<Vec<u8>, Failure> {
     let mut registered = init(game)?;
+    if let Some(missing) = registered.mode_missing() {
+        return Err(Failure(missing));
+    }
     let block = registered
         .init_block()
         .map_err(|e| Failure(std::format!("the handlers do not fit a block: {e}")))?;
@@ -1311,6 +1644,61 @@ mod tests {
             assert_eq!(modes.len(), 1);
             assert_eq!((modes[0].id.as_str(), modes[0].handler), ("m:first", 2));
         });
+    }
+
+    fn a_menu(
+        _run: crate::editor::calls::CommandIn,
+    ) -> Result<Vec<crate::editor::ops::Op>, Failure> {
+        Ok(std::vec![crate::editor::ops::Op::Popup {
+            items: std::vec![crate::editor::ops::PopupItem::new("One", 1)],
+        }])
+    }
+
+    /// A mode with a tool and no function for it.
+    fn init_with_a_lone_tool(_game: InitIn) -> Result<Handlers, Failure> {
+        let mut spec = crate::editor::mode::ModeSpec::new("m:tool", "Tool");
+        spec.tools.push(crate::editor::mode::ToolSpec::new(
+            "put",
+            "Put",
+            crate::editor::mode::PickMode::Face,
+        ));
+        let mut handlers = Handlers::new();
+        handlers.editor_mode(crate::handlers::EditorMode::new(spec));
+        Ok(handlers)
+    }
+
+    /// A mode with a command whose answer shows a menu, and no function for its pick.
+    fn init_with_a_menu(_game: InitIn) -> Result<Handlers, Failure> {
+        let mut spec = crate::editor::mode::ModeSpec::new("m:menu", "Menu");
+        spec.commands
+            .push(crate::editor::mode::CommandSpec::new("ask", "Ask"));
+        let mut mode = crate::handlers::EditorMode::new(spec);
+        mode.command(a_menu);
+        let mut handlers = Handlers::new();
+        handlers.editor_mode(mode);
+        Ok(handlers)
+    }
+
+    #[test]
+    fn what_a_mode_made_needs_its_function() {
+        let Err(Failure(why)) = run_interface_init(init_with_a_lone_tool, InitIn::new(1, 1)) else {
+            panic!("a tool with no function was taken");
+        };
+        assert!(why.contains("EditorMode::tool"), "{why}");
+
+        run_interface_init(init_with_a_menu, InitIn::new(1, 1)).unwrap();
+        let command =
+            crate::editor::calls::EditorCallIn::Command(crate::editor::calls::CommandIn {
+                command: "ask".into(),
+                modifiers: 0,
+                entries: Vec::new(),
+            })
+            .block()
+            .unwrap();
+        let Some(Err(Failure(why))) = run_interface_call(1, &command).answer else {
+            panic!("a menu with no function for its pick was shown");
+        };
+        assert!(why.contains("EditorMode::menu_pick"), "{why}");
     }
 
     fn one_stage(job: BuildIn<'_>) -> Result<Course, Failure> {

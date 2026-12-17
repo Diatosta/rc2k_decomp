@@ -60,8 +60,8 @@
 //!
 //! # Tag
 //!
-//! The number that says what a record of a block is ([`tags`](crate::tags)). A program that
-//! uses this crate's types seldom sees one.
+//! The number that says what a record of a block is ([`block`](crate::block) has the format).
+//! A program that uses this crate's types never sees one.
 //!
 //! # Verb
 //!

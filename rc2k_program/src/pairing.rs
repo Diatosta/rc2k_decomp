@@ -1,19 +1,34 @@
-//! Merging corner places two by two and collapsing a strip of faces: the pure geometry the stage
-//! editor and a mod's editor program share. A place is a point of the course in its fixed point;
-//! nothing here knows the course, so each side applies the result to its own course.
+//! The geometry of the stage editor's merges, for a mode that takes them over
+//! ([`HostEdits::MOVE_CORNERS`](crate::editor::mode::HostEdits::MOVE_CORNERS)): so that the
+//! mode's entries merge the same corners the editor would.
 //!
-//! * `pair_rows`: places picked in two rows (in any order) are paired along the rows, each place of
-//!   the row picked first with the nearest one of the other row.
-//! * `strip_rungs`: the shorter edges ("rungs") of a strip of faces, the pairs of places that
-//!   collapsing the strip merges.
-//! * `flat`: whether corners have no area.
+//! - [`pair_rows`]: corner places picked in two rows, paired along the rows
+//!   ([`HostEditIn::MergePairs`](crate::editor::calls::HostEditIn::MergePairs)).
+//! - [`strip_rungs`]: the shorter edges of a strip of faces, which collapsing the strip merges
+//!   ([`HostEditIn::Collapse`](crate::editor::calls::HostEditIn::Collapse)).
+//! - [`moved`] and [`flat`]: a face's corners after a merge, and whether the face is left with no
+//!   area (the editor takes such faces away).
+//!
+//! Places are in course units (x, y up, z; 65 536 to a metre). Nothing here reads the course: a
+//! mode asks for the places it needs ([`EditorQuery`](crate::editor::query::EditorQuery)).
+//!
+//! ```
+//! use rc2k_program::pairing::pair_rows;
+//!
+//! // Two rows of two corners, 4 m apart; picked as one row, then the other.
+//! let metre = 65_536;
+//! let places = [[0, 0, 0], [0, 0, 10 * metre], [4 * metre, 0, 0], [4 * metre, 0, 10 * metre]];
+//! let pairs = pair_rows(&places).expect("two rows of two");
+//! // Each corner of the row picked first, with its partner across.
+//! assert_eq!(pairs, vec![(0, 2), (1, 3)]);
+//! ```
 
 use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
-/// A place of the course.
+/// A place on the course: x, y (up) and z in course units.
 pub type Point = [i32; 3];
 
 /// The fewest places that make two rows (two places are merged with the plain merge).

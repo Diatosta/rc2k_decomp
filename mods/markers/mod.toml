@@ -1,0 +1,20 @@
+id = "markers"
+name = "Markers"
+version = "1.0.0"
+author = "Sample"
+description = "A sample editor mod: named markers put on a course in the stage editor, with a tool, commands, a panel section and an overlay. Its rally, Markers sample, is the course."
+game = ">= 0.1"
+
+[[programs]]
+file = "programs/markers.wasm"
+api = 1
+kind = "interface"
+
+# The course builder of the mod's rally (rallies/sample.toml), whose course the editor mode
+# "markers:course" opens on. It is the builder of the sample rebuild_test
+# (tools/programs/rebuild_test/builder): the course of a stage of the game. Its second phase leaves
+# a course alone that has no entries of its kinds.
+[[programs]]
+file = "programs/rebuild_builder.wasm"
+api = 1
+kind = "course_builder"

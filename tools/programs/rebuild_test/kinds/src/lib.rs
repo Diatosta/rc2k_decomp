@@ -1,4 +1,4 @@
-//! What the two programs of the test mod `rebuild_test` share: the kinds of entry of its edit
+//! What the two programs of the sample mod `rebuild_test` share: the kinds of entry of its edit
 //! document.
 //!
 //! An entry is one edit the player made in the stage editor ("hide this face"). The game keeps
@@ -42,8 +42,6 @@ pub fn kinds() -> Vec<EntryKind> {
         DOCUMENT,
         MOST_ENTRIES,
     );
-    // The entry names one face: the editor shows which when the entry is chosen in its list.
-    hide.face_refs = 1;
     // A field: its tag, its key in the saved file, its words in the editor, what it holds, and
     // whether an entry must have it.
     hide.fields = vec![Field::new(F_FACE, "face", "Face", FieldType::FaceRef, true)];
@@ -56,7 +54,6 @@ pub fn kinds() -> Vec<EntryKind> {
         DOCUMENT,
         MOST_ENTRIES,
     );
-    texture.face_refs = 1;
     texture.fields = vec![
         Field::new(F_FACE, "face", "Face", FieldType::FaceRef, true),
         Field::new(
@@ -77,7 +74,6 @@ pub fn kinds() -> Vec<EntryKind> {
         DOCUMENT,
         MOST_ENTRIES,
     );
-    lift.face_refs = 1;
     lift.fields = vec![
         Field::new(F_FACE, "face", "Face", FieldType::FaceRef, true),
         Field::new(

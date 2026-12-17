@@ -89,8 +89,8 @@ impl Default for Rules {
 
 impl Rules {
     /// The least and the most each distance may be, in metres (a mod's own rules are held to them).
-    pub const LEAST: f64 = 0.02;
-    pub const MOST: f64 = 8.0;
+    pub const LEAST: f64 = rc2k_program::limits::MIN_EDITOR_GAP_RULE_MM as f64 / 1000.0;
+    pub const MOST: f64 = rc2k_program::limits::MAX_EDITOR_GAP_RULE_MM as f64 / 1000.0;
 
     /// The rules, refused when a distance is not a number within `LEAST ..= MOST`.
     pub fn checked(self) -> Result<Self, String> {
@@ -163,6 +163,46 @@ pub fn faces_near(
                         dx * dx + dz * dz <= radius * radius
                     })
                 })
+        })
+        .collect()
+}
+
+/// The drawn faces with a corner within `radius` metres of any of `centres` on the plan, in the
+/// order of their numbers: `faces_near` for many places at once, in one pass over the course
+/// (the places are kept by the square of the plan they lie in, so a point looks at the few places
+/// round it, not at all of them).
+pub fn faces_near_any(image: &CourseImage, centres: &[(f64, f64)], radius: f64) -> Vec<u32> {
+    // A square as wide as the radius (a metre at least, so that a radius of nothing still
+    // makes squares): a point within the radius of a place lies in the place's square or one
+    // of the eight round it.
+    let side = radius.max(1.0);
+    let square = |x: f64, z: f64| ((x / side).floor() as i64, (z / side).floor() as i64);
+    let mut by_square: HashMap<(i64, i64), Vec<(f64, f64)>> = HashMap::new();
+    for &(x, z) in centres {
+        by_square.entry(square(x, z)).or_default().push((x, z));
+    }
+    let near: Vec<bool> = image
+        .points
+        .iter()
+        .map(|p| {
+            let (x, z) = (metres(p[0]), metres(p[2]));
+            let (sx, sz) = square(x, z);
+            (-1..=1).any(|dx| {
+                (-1..=1).any(|dz| {
+                    by_square.get(&(sx + dx, sz + dz)).is_some_and(|here| {
+                        here.iter().any(|&(cx, cz)| {
+                            let (dx, dz) = (x - cx, z - cz);
+                            dx * dx + dz * dz <= radius * radius
+                        })
+                    })
+                })
+            })
+        })
+        .collect();
+    (0..image.faces.len() as u32)
+        .filter(|&n| {
+            let face = &image.faces[n as usize];
+            is_drawn(face) && image.corner_numbers_iter(face).any(|p| near[p as usize])
         })
         .collect()
 }
@@ -535,6 +575,33 @@ fn push_gap(out: &mut Vec<Gap>, face: u32, from: Metres, to: Metres) {
 mod tests {
     use super::super::image::{set_dword_for_tests as set_dword, tests::straight};
     use super::*;
+
+    #[test]
+    fn the_faces_near_many_places_are_those_near_any_of_them_each_once() {
+        // Sixty quads in a row along x, 8 m each and 4 m to either side of z = 0: places at
+        // corners far apart, two at one corner, one beside the course, and radii from a point
+        // to several faces wide.
+        let image = straight(60, 0, 0);
+        let centres = [
+            (16.0, 4.0),
+            (16.0, 4.0),
+            (16.02, -3.99),
+            (200.0, 4.0),
+            (479.99, 0.0),
+            (-50.0, 0.0),
+        ];
+        for radius in [0.0, 0.04, 1.0, 8.0, 30.0, 400.0] {
+            let mut each: Vec<u32> = centres
+                .iter()
+                .flat_map(|&c| faces_near(&image, c, radius, |_| true))
+                .collect();
+            each.sort_unstable();
+            each.dedup();
+            assert_eq!(faces_near_any(&image, &centres, radius), each, "{radius}");
+        }
+        assert_eq!(faces_near_any(&image, &[(16.0, 4.0)], 0.04), [1, 2]);
+        assert!(faces_near_any(&image, &[], 400.0).is_empty());
+    }
 
     #[test]
     fn an_edge_touching_another_face_is_covered_and_a_free_one_is_a_gap() {

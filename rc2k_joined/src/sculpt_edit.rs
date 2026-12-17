@@ -41,7 +41,7 @@ pub fn key_of(point: [i32; 3]) -> Key {
 
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
-fn push_number(bytes: &mut Vec<u8>, v: i32) {
+pub(crate) fn push_number(bytes: &mut Vec<u8>, v: i32) {
     // Zigzag: small numbers of either sign are short.
     let mut n = ((v << 1) ^ (v >> 31)) as u32;
     loop {
@@ -55,7 +55,7 @@ fn push_number(bytes: &mut Vec<u8>, v: i32) {
     }
 }
 
-fn read_number(bytes: &mut impl Iterator<Item = u8>) -> Result<i32, String> {
+pub(crate) fn read_number(bytes: &mut impl Iterator<Item = u8>) -> Result<i32, String> {
     let mut n: u32 = 0;
     for shift in (0..35).step_by(7) {
         let byte = bytes.next().ok_or("the text ends inside a number")?;
@@ -71,7 +71,7 @@ fn read_number(bytes: &mut impl Iterator<Item = u8>) -> Result<i32, String> {
     Err("a number is longer than 32 bits".to_owned())
 }
 
-fn base64(bytes: &[u8]) -> String {
+pub(crate) fn base64(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
         let word = chunk
@@ -85,7 +85,7 @@ fn base64(bytes: &[u8]) -> String {
     out
 }
 
-fn unbase64(text: &str) -> Result<Vec<u8>, String> {
+pub(crate) fn unbase64(text: &str) -> Result<Vec<u8>, String> {
     let mut out = Vec::with_capacity(text.len() * 3 / 4);
     let mut word = 0u32;
     let mut bits = 0;

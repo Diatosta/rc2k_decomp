@@ -1,15 +1,17 @@
-//! The course builder of the test mod `rebuild_test`: the course the stage editor shows in the
-//! mod's mode, made in two phases.
+//! The course builder of the sample mod `rebuild_test`: the course of the mod's rally
+//! (`rallies/sample.toml`), for a race and for the stage editor.
 //!
-//! - **First phase**: the course of one stage of the game, as the stage's files hold it. The
-//!   editor asks for it when the mode opens.
-//! - **Second phase**: the first phase's course with the entries of the mode's document applied
-//!   (a face hidden, a face's texture changed, a face lifted, a quad added). The editor asks
-//!   for it after each edit, and hands the first phase's course back, so that the stage's
-//!   files are not read again.
+//! - **A race** asks for the course once: the course of the rally's first stage, as the stage's
+//!   files hold it, with its road turned round when the rally is driven the other way.
+//! - **The stage editor** asks in two phases. The **first phase** is the same course as a
+//!   race's; the editor asks for it when the mod's mode opens. The **second phase** is the first
+//!   phase's course with the entries of the mode's document applied (a face hidden, a face's
+//!   texture changed, a face lifted, a quad added). The editor asks for it after each edit, and
+//!   hands the first phase's course back, so that the stage's files are not read again.
 //!
-//! The game calls [`build_course`] for both; the `editor` part of what it is given says which.
-//! The entries' kinds and fields are in `../kinds`, shared with the mode's program (`../modes`).
+//! The game calls [`build_course`] for all three; the `editor` part of what it is given says
+//! which. The entries' kinds and fields are in `../kinds`, shared with the mode's program
+//! (`../modes`).
 //!
 //! A course file is a header, then cell records, then faces, then points (the wiki's page
 //! "Course files" has the format). The second phase changes bytes of faces and points in place
@@ -19,7 +21,7 @@
 use rc2k_program::builder::{Bank, BuildIn, Course, Line, LineRole, Section};
 use rc2k_program::built::Origins;
 use rc2k_program::editor::build_in::EntryIn;
-use rc2k_program::editor::entry::{Value, decode_payload};
+use rc2k_program::editor::entry::{Phase, Value, decode_payload};
 use rc2k_program::guest::{self, Failure, Level};
 use rebuild_kinds::{KIND_HIDE, KIND_LIFT, KIND_QUAD, KIND_TEXTURE};
 
@@ -41,6 +43,18 @@ const POINT_HEIGHT_AT: usize = 4;
 /// A face whose type is below `DRAWN_BELOW` is drawn; the type `HIDDEN` is drawn by nothing.
 const DRAWN_BELOW: u8 = 0x10;
 const HIDDEN: u8 = 0x80;
+/// A face of the type `MARKER` is a marker, of the kind in its second byte. A forwards checkpoint
+/// is one kind of marker; it keeps the number of the next checkpoint's face and its role: the
+/// first checkpoint of the road, a timed one (the start line, a split, the finish line), or
+/// neither.
+const MARKER: u8 = 0xFF;
+const MARKER_KIND_AT: usize = 1;
+const CHECKPOINT_FORWARDS: u8 = 0x3E;
+const CHECKPOINT_BACKWARDS: u8 = 0x3D;
+const CHECKPOINT_NEXT_AT: usize = 0x0C;
+const CHECKPOINT_ROLE_AT: usize = 0x26;
+const ROLE_FIRST: u8 = 1;
+const ROLE_TIMED: u8 = 2;
 
 /// The size of a stage's preferences file, in bytes.
 const PREFERENCES_BYTES: usize = 0x206C;
@@ -56,26 +70,37 @@ const MOST_LIFT: i64 = 10_000;
 /// The name of where the faces the entries add come from, in the editor's face information.
 const ADDED_SOURCE: &str = "added by an entry";
 
-/// Called by the game when the stage editor needs the course: the first phase's when
-/// `job.editor.base` is empty, the second phase's when it holds the first phase's course.
+/// Called by the game when it needs the course: for a race, and for the stage editor (the first
+/// phase when `job.editor.base` is empty, the second phase when it holds the first phase's
+/// course).
 fn build_course(job: BuildIn) -> Result<Course, Failure> {
-    // The editor's part of the job. A race has none: this builder is for the editor only.
-    let Some(editor) = &job.editor else {
-        return Err("this builder makes the editor's courses only".into());
-    };
-    match editor.base {
-        None => first_phase(&job),
-        Some(first_phase_course) => second_phase(first_phase_course, &editor.entries),
+    match &job.editor {
+        // A race: the editor has no part in the job.
+        None => stage_course(&job),
+        Some(editor) => match editor.base {
+            // The editor's first phase: the same course as a race's.
+            None => stage_course(&job),
+            // The editor's second phase: the first phase's course, with the entries applied.
+            Some(first_phase_course) => second_phase(first_phase_course, &editor.entries),
+        },
     }
 }
 
-/// The first phase: the course of the job's first stage, as its files hold it.
-fn first_phase(job: &BuildIn) -> Result<Course, Failure> {
+/// A race's course and the editor's first phase: the course of the job's first stage, as its
+/// files hold it. The rally lists a second stage because a rally with a `[course]` has at least
+/// two; this builder leaves it alone.
+fn stage_course(job: &BuildIn) -> Result<Course, Failure> {
     let stage = job.stages.first().ok_or("the job names no stage")?;
 
     // The stage's course file (its faces, objects and checkpoints).
-    let course_file = guest::read_file(&stage.course_file())?;
+    let mut course_file = guest::read_file(&stage.course_file())?;
     let faces = read_number(&course_file, FACES_AT)?;
+    // The second stage set and the arcade drive a rally's stages the other way round.
+    if stage.backwards {
+        turn_round(&mut course_file)?;
+    }
+    // The checkpoints along the road, and which of them are timed.
+    let route = route_of(&course_file)?;
 
     // The stage's preferences (its light, its fog, its sounds), in a block of the size the
     // game wants whatever the file's length.
@@ -85,13 +110,23 @@ fn first_phase(job: &BuildIn) -> Result<Course, Failure> {
     preferences[..length].copy_from_slice(&stage_preferences[..length]);
 
     let mut course = Course::new(course_file);
-    // One look for the whole course: the stage's own sky and preferences.
+    // One look for the whole course: the stage's own sky and preferences...
     course.banks.push(Bank::new(STAGE_SKY, &preferences));
-    // A course needs a section and a start and finish line. The editor drives no race, so
-    // the road's first two checkpoints do for all three.
-    course.sections.push(Section::new(0, 1, 0));
-    course.lines.push(Line::new(LineRole::Start, 0));
-    course.lines.push(Line::new(LineRole::Finish, 1));
+    // ...from the first checkpoint to the last.
+    course
+        .sections
+        .push(Section::new(0, route.checkpoints - 1, 0));
+    // The first timed checkpoint is the start line, the last the finish, the others splits.
+    for (index, checkpoint) in route.timed.iter().enumerate() {
+        let role = if index == 0 {
+            LineRole::Start
+        } else if index + 1 == route.timed.len() {
+            LineRole::Finish
+        } else {
+            LineRole::Split
+        };
+        course.lines.push(Line::new(role, *checkpoint));
+    }
     // Where each face comes from: face n of the stage. The editor shows it, and finds a
     // picked face again by it after a rebuild.
     course.parts.origins = Some(Origins::new(
@@ -99,12 +134,97 @@ fn first_phase(job: &BuildIn) -> Result<Course, Failure> {
         (0..faces as u32).map(|face| (0, face)).collect(),
     ));
     // A line for the game's log.
-    course.report = format!("the course of stage {}, {faces} faces\n", stage.number);
+    course.report = format!(
+        "the course of stage {}, {faces} faces, {} checkpoints\n",
+        stage.number, route.checkpoints
+    );
     guest::log(
         Level::Info,
-        &format!("first phase: stage {}, {faces} faces", stage.number),
+        &format!(
+            "stage {}: {faces} faces, {} checkpoints, {} of them timed",
+            stage.number,
+            route.checkpoints,
+            route.timed.len()
+        ),
     );
     Ok(course)
+}
+
+/// Turns a course file's road round. A stage has two chains of checkpoints, one for each way
+/// it is driven, and a course a builder answers is driven along its forwards chain: every
+/// backwards checkpoint becomes a forwards one, and the other way.
+fn turn_round(course_file: &mut [u8]) -> Result<(), Failure> {
+    let cells = read_number(course_file, CELLS_AT)?;
+    let faces = read_number(course_file, FACES_AT)?;
+    let faces_start = HEADER_BYTES + cells * CELL_BYTES;
+    if course_file.len() < faces_start + faces * FACE_BYTES {
+        return Err("the course file is shorter than its header says".into());
+    }
+    for face in 0..faces {
+        let face_start = faces_start + face * FACE_BYTES;
+        if course_file[face_start + FACE_TYPE_AT] != MARKER {
+            continue;
+        }
+        let kind = &mut course_file[face_start + MARKER_KIND_AT];
+        *kind = match *kind {
+            CHECKPOINT_FORWARDS => CHECKPOINT_BACKWARDS,
+            CHECKPOINT_BACKWARDS => CHECKPOINT_FORWARDS,
+            other => other,
+        };
+    }
+    Ok(())
+}
+
+/// What `stage_course` needs to know of a course file's road.
+struct Route {
+    /// How many checkpoints the road has.
+    checkpoints: u32,
+    /// The timed ones (the start line, the splits, the finish line), counted along the road
+    /// from 0.
+    timed: Vec<u32>,
+}
+
+/// Walks the chain of a course file's forwards checkpoints: each checkpoint is a marker face
+/// that names the next one.
+fn route_of(course_file: &[u8]) -> Result<Route, Failure> {
+    let cells = read_number(course_file, CELLS_AT)?;
+    let faces = read_number(course_file, FACES_AT)?;
+    let faces_start = HEADER_BYTES + cells * CELL_BYTES;
+    if course_file.len() < faces_start + faces * FACE_BYTES {
+        return Err("the course file is shorter than its header says".into());
+    }
+    // The bytes of face `face`, and whether it is a forwards checkpoint.
+    let face_bytes = |face: usize| &course_file[faces_start + face * FACE_BYTES..][..FACE_BYTES];
+    let is_checkpoint = |face: usize| {
+        face_bytes(face)[FACE_TYPE_AT] == MARKER
+            && face_bytes(face)[MARKER_KIND_AT] == CHECKPOINT_FORWARDS
+    };
+
+    // The road's first checkpoint is the one whose role says so.
+    let mut at = (0..faces)
+        .find(|&face| is_checkpoint(face) && face_bytes(face)[CHECKPOINT_ROLE_AT] == ROLE_FIRST)
+        .ok_or("the course has no first checkpoint")?;
+    let mut route = Route {
+        checkpoints: 0,
+        timed: Vec::new(),
+    };
+    // Follow the chain until it ends, or comes back to a checkpoint already passed.
+    let mut passed = vec![false; faces];
+    while at < faces && is_checkpoint(at) && !passed[at] {
+        passed[at] = true;
+        if face_bytes(at)[CHECKPOINT_ROLE_AT] == ROLE_TIMED {
+            route.timed.push(route.checkpoints);
+        }
+        route.checkpoints += 1;
+        at = read_number(
+            course_file,
+            faces_start + at * FACE_BYTES + CHECKPOINT_NEXT_AT,
+        )?;
+    }
+    if route.timed.len() < 2 {
+        return Err("the stage has no start and finish line".into());
+    }
+    Ok(route)
 }
 
 /// The second phase: the first phase's course with the document's entries applied, in the
@@ -120,8 +240,8 @@ fn second_phase(first_phase_course: &[u8], entries: &[EntryIn<'_>]) -> Result<Co
     let mut added = 0u32;
 
     for entry in entries {
-        // Phase 1 entries are the ones applied after the build; this mod has no others.
-        if entry.phase != 1 {
+        // The entries applied after the build: this mod has no others.
+        if entry.phase != Phase::AfterBuild {
             continue;
         }
         // An entry of a kind this builder does not know (another mode's) is left alone.
@@ -178,7 +298,7 @@ fn second_phase(first_phase_course: &[u8], entries: &[EntryIn<'_>]) -> Result<Co
                 };
                 if total > MOST_LIFT {
                     return Err(Failure(format!(
-                        "face {face} would be lifted {total} mm, past the {MOST_LIFT} mm this test mod allows"
+                        "face {face} would be lifted {total} mm, past the {MOST_LIFT} mm this sample allows"
                     )));
                 }
                 // Thousandths of a metre into the course's units.

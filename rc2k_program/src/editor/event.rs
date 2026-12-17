@@ -1,43 +1,79 @@
-//! The events the game calls a mod's editor handler for. All of them are of the presentation class:
-//! the handler cannot change a race, and the only way it changes data is the op list of the events
-//! that may return one (`may_return_ops`).
+//! The events of the stage editor: when the game calls a mode's handler, and what each call may
+//! spend.
+//!
+//! A program does not register these events one by one: it gives an
+//! [`EditorMode`](crate::handlers::EditorMode) a function for each, and the crate calls the
+//! right one. This list says when each event happens; [`EditorEvent::limits`] says what a call of
+//! it is allowed.
+//!
+//! # Failures
+//!
+//! A call fails when its handler returns `Err`, panics, runs past its allowance
+//! ([`EditorLimits`]) or answers what the game refuses (an op list that does not hold, a page or a
+//! drawing that does not). A failed call changes nothing, and the editor's status bar says why.
+//! A mode's handler that fails [`EDITOR_FAILURES_TO_STOP`] of its last [`EDITOR_FAILURE_WINDOW`]
+//! calls is switched off until the mods are read again, with a notice that names the mod. A trap
+//! (a panic) or memory that runs out stops the whole program at once, as in any other call.
+//!
+//! An [`EditorEvent::Overlay`] call that runs out of time is not held against the handler: that
+//! frame's drawing is skipped (the one before stays on the screen) and the next frame asks again.
 
 use crate::limits::*;
 use alloc::vec::Vec;
 
-/// An editor event. The codes are part of the API and never change or come back.
+/// An event of the stage editor: something the player did in a mode, or something the editor
+/// needs from it.
+///
+/// Each is handled by the [`EditorMode`](crate::handlers::EditorMode) method of the same name.
+/// The codes are fixed and a code is never given to another event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[repr(u32)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum EditorEvent {
-    /// The mode opens on a target.
+    /// The player opened the mode, once, after its documents were read
+    /// ([`OpenIn`](super::calls::OpenIn)). Answers ops.
     Open = 32,
-    /// The active tool gets a click, a key, a confirm or a cancel.
+    /// The player chose one of the mode's tools, clicked with it, pressed Enter or Escape while
+    /// it was active, or put it away ([`ToolIn`](super::calls::ToolIn)). Answers ops.
     Tool = 35,
-    /// A command runs.
+    /// The player ran one of the mode's commands, by its key, its button or a menu
+    /// ([`CommandIn`](super::calls::CommandIn)). Answers ops.
     Command = 36,
-    /// A popup's item is picked.
+    /// The player picked an item of a popup menu the mode showed with
+    /// [`Op::Popup`](super::ops::Op::Popup) ([`MenuPickIn`](super::calls::MenuPickIn)). Answers
+    /// ops.
     MenuPick = 37,
-    /// One of the editor's own edits is translated into entries.
+    /// The player edited with one of the editor's own tools, and the mode takes that edit over
+    /// ([`HostEdits`](super::mode::HostEdits)): the mode turns it into entries of its document
+    /// ([`TranslateIn`](super::calls::TranslateIn)). Answers ops.
     Translate = 38,
-    /// A panel section's widgets are asked for.
+    /// The editor shows one of the mode's panel sections and asks for its widgets
+    /// ([`PanelIn`](super::calls::PanelIn)). Answers a [`Page`](crate::page::Page).
     Panel = 39,
-    /// A widget of a panel section changes.
+    /// The player used a widget of one of the mode's panel sections
+    /// ([`PanelEventIn`](super::calls::PanelEventIn)). Answers ops.
     PanelEvent = 40,
-    /// An overlay's world-space drawing is asked for.
+    /// One of the mode's overlays is on and its drawing is out of date
+    /// ([`OverlayIn`](super::overlay3::OverlayIn)). Answers a drawing
+    /// ([`Overlay3Cmd`](super::overlay3::Overlay3Cmd)).
     Overlay = 41,
 }
 
-/// What an event is allowed: instructions, milliseconds and bytes of output.
+/// What one call of an editor event may spend. Past any of it the call fails.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct EditorLimits {
+    /// The most WebAssembly instructions the call may run.
     pub fuel: u64,
+    /// The most milliseconds the call may take, by the clock.
     pub millis: u32,
+    /// The most bytes of the call's answer.
     pub output_bytes: usize,
 }
 
 impl EditorEvent {
+    /// Every editor event.
+    #[doc(hidden)]
     pub const ALL: [EditorEvent; 8] = [
         EditorEvent::Open,
         EditorEvent::Tool,
@@ -49,14 +85,19 @@ impl EditorEvent {
         EditorEvent::Overlay,
     ];
 
+    /// The event's code.
+    #[doc(hidden)]
     pub const fn code(self) -> u32 {
         self as u32
     }
 
+    /// The event of a code.
+    #[doc(hidden)]
     pub fn from_code(code: u32) -> Option<EditorEvent> {
         Self::ALL.into_iter().find(|e| e.code() == code)
     }
 
+    /// The event's name, as the game's notices and log write it (`editor.tool`).
     pub const fn name(self) -> &'static str {
         match self {
             EditorEvent::Open => "editor.open",
@@ -71,6 +112,7 @@ impl EditorEvent {
     }
 
     /// Whether the reply may hold ops. The panel's widgets and the overlays' drawings cannot: ops only answer what the player did.
+    #[doc(hidden)]
     pub const fn may_return_ops(self) -> bool {
         matches!(
             self,
@@ -83,7 +125,15 @@ impl EditorEvent {
         )
     }
 
-    /// What a call of the event is held to.
+    /// What a call of the event may spend:
+    ///
+    /// | Event | Instructions | Milliseconds |
+    /// | --- | --- | --- |
+    /// | [`EditorEvent::Translate`] | [`EDITOR_FUEL_CODEC`] | [`EDITOR_MILLIS_CODEC`] |
+    /// | [`EditorEvent::Overlay`] | [`EDITOR_FUEL_OVERLAY`] | [`EDITOR_MILLIS_OVERLAY`] |
+    /// | the others | [`EDITOR_FUEL_UI`] | [`EDITOR_MILLIS_UI`] |
+    ///
+    /// The answer of every event is at most [`MAX_EDITOR_OUTPUT_BYTES`].
     pub const fn limits(self) -> EditorLimits {
         let output_bytes = MAX_EDITOR_OUTPUT_BYTES;
         match self {
@@ -108,6 +158,7 @@ impl EditorEvent {
     }
 
     /// Every editor event's name, for the log and the manifest.
+    #[doc(hidden)]
     pub fn names() -> Vec<&'static str> {
         Self::ALL.iter().map(|e| e.name()).collect()
     }

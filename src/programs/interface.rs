@@ -42,7 +42,7 @@ use rc2k_program::editor::calls::EditorCallIn;
 use rc2k_program::editor::event::EditorEvent;
 use rc2k_program::editor::mode::ModeSpec;
 use rc2k_program::editor::overlay3::OverlayIn;
-use rc2k_program::event::{Class, Event};
+use rc2k_program::event::Event;
 use rc2k_program::hud::HudInputs;
 use rc2k_program::kind::Kind;
 use rc2k_program::limits::HUD_FUEL_PER_CALL;
@@ -588,12 +588,10 @@ impl InterfaceHost {
         host.set_pictures(pictures.clone());
         let editor = EditorQueryHandle::default();
         host.set_queries(Box::new(EditorQueries::new(
-            Box::new(
-                QueryService::new(sources.clone(), Class::Presentation).with_texts(Box::new({
-                    let (texts, language) = (spec.texts.clone(), spec.language.clone());
-                    move |text: &str| texts.resolve(&language, text)
-                })),
-            ),
+            Box::new(QueryService::new(sources.clone()).with_texts(Box::new({
+                let (texts, language) = (spec.texts.clone(), spec.language.clone());
+                move |text: &str| texts.resolve(&language, text)
+            }))),
             editor.clone(),
         )));
         let limits = Limits {
@@ -806,6 +804,24 @@ impl InterfaceHost {
                 #[cfg(test)]
                 {
                     live.last_editor_fuel = output.stats.fuel;
+                }
+                // What the player did is told in the log with what it took (a command over a
+                // whole selection is the program's heaviest call); a tool's events, the panels
+                // and the drawings, which come with the mouse or every frame, are not.
+                if matches!(
+                    event,
+                    EditorEvent::Open
+                        | EditorEvent::Command
+                        | EditorEvent::MenuPick
+                        | EditorEvent::Translate
+                        | EditorEvent::PanelEvent
+                ) {
+                    crate::program_log::log(&format!(
+                        "program of {mod_id} ran {}: {} instructions, {} ms",
+                        event.name(),
+                        output.stats.fuel,
+                        output.stats.millis
+                    ));
                 }
                 (decode(&output.bytes), output.log)
             }

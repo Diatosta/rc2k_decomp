@@ -789,11 +789,11 @@ skipped).
 
 A stage may not come straight after itself: the entries of a join name the stages, not the ends of one stage.
 
-A document is a rally driven one way, of the sixteen kinds of entries a rally's joins have:
+A document is a rally driven one way, of the kinds of entries a rally's joins have:
 
 | Kind | Phase | What it does |
 | --- | --- | --- |
-| Delete a face (the `[[join.hide]]` table of old files), Move a corner, Lay a face, Take a picture, Merge corners, Light of corners, Texture of faces, Switches of faces, Picture over faces, Opacity of the picture over corners, Face laid by a tool (`[[join.lay]]`), Object put on the course (`[[join.object]]`), Ground sculpted (`[[join.sculpt]]`) | after the build | change the finished course's faces and objects (the second phase) |
+| Delete a face (the `[[join.hide]]` table of old files), Delete faces (`[[join.hide_faces]]`), Move a corner, Move corners (`[[join.move_corners]]`), Lay a face, Take a picture, Merge corners, Light of corners, Texture of faces, Switches of faces, Picture over faces, Opacity of the picture over corners, Face laid by a tool (`[[join.lay]]`), Object put on the course (`[[join.object]]`), Ground sculpted (`[[join.sculpt]]`) | after the build | change the finished course's faces and objects (the second phase) |
 | Barrier run, Road's land, Wall of trees, Light of the land | before the build | shape the road and what stands beside it (the first phase; a change takes effect when the editor is opened again) |
 
 **An object put on the course** (`[[join.object]]`: `kind`, `at` x, y, z in metres of the finished course, `turn` in
@@ -861,9 +861,9 @@ merge is made; a popup asks At first, At last or At middle; every corner of ever
 one point: at the middle, one entry of a corner from each place works the point out (the middle of the places) and
 the entries after it bring the other corners, of different faces in each entry, to a corner that is there already
 (`place = "first"`, that corner first), and at the first or the last place every entry is of that second sort
-(`connected_editor::merge::merge_steps`); up to 12 places at once, since an entry holds 12 corners at most (fields
-`corner1` .. `corner12`; documents written when it held four read as they were); more picks are refused with that
-reason), **Ctrl+T** (the editor's own key: the face picked last gives its picture to the other selected faces) and the
+(`connected_editor::merge::merge_steps`); up to 12 places at once, since the places all meet at one and an entry
+brings a corner of a face from each, 12 at most (fields `corner1` .. `corner12`; documents written when it held four
+read as they were); more picks are refused with that reason, and rows of places merge in pairs instead), **Ctrl+T** (the editor's own key: the face picked last gives its picture to the other selected faces) and the
 editor's own **Del** (take away: the picked faces are deleted from the built course, a *Delete a face* entry), the
 Item panel's coordinates and the arrow keys (move the picked places by a *Move a corner* entry) are the stage editor's
 own and the mode takes them over (host edit bits `HIDE` and `MOVE_CORNERS`, calls `Hide`, `Merge`, `MergePairs`,
@@ -876,7 +876,8 @@ The mode has no commands or panel buttons of its own. The editor's Light section
 makes a *Light of corners* entry for the corners of the faces at each picked place (a face's own corner: the light 0
 dark to 255 full that the corner is drawn with, set `to` a value, or `step`ped by an amount, kept within 0 to 255; the
 entry is the table `[[join.corner_light]]` with `to` or `step` and a `[[join.corner_light.corner]]` for each corner,
-up to 12 to an entry); the faces the entry names are marked "lit". In this mode the stage editor's own Light section
+up to 12 each named on its own; a selection goes in runs, see below); the faces the entry names on their own are
+marked "lit". In this mode the stage editor's own Light section
 (Set, Darken and Lighten, with the step labelled "Step for Darken / Lighten") makes the same entries for the picked
 places, or, with faces picked and no place, for every corner of the faces (the mode takes it over: host edit bit
 `LIGHT`, calls `LightTo` and `LightStep` of `editor.translate`), and its texture list and the switches of the Item
@@ -890,7 +891,7 @@ the stage editor does), and a switch makes *Switches of faces* entries (`[[join.
 `clear`, the switch bits put on and taken off, and the faces). The same *Texture of faces* entry may also carry
 `order` and `second_order` (0 to 7: the corner orders of the face's own picture and of the picture over it, the type
 bytes' low three bits) and a `record` (256 hexadecimal digits: the texture's info record laid another way); the Item
-panel's Picture section makes them (call `Placed` of `editor.translate`, one entry for each dozen faces laid alike). A
+panel's Picture section makes them (call `Placed` of `editor.translate`, entries for the faces laid alike). A
 texture of the game's list that the course's table lacks makes a *Texture added to the course's table* entry
 (`[[join.texture_add]]` with `texture`, the kind, and optional `record`; call `TextureAdd`): the builder puts such
 textures, and those a `record` makes, in the table after the stage's own 256 (the course's output then has them in its
@@ -901,13 +902,32 @@ faces; with no `texture` the picture over the faces' own is taken off): the face
 (the second picture's type byte is the face's own turn), showing whole where it showed none. The Item panel's opacity
 controls (**Set**, **Fade along the picked corners**) make *Opacity of the picture over corners* entries
 (`[[join.corner_opacity]]`, the fields of a corner light: `to` or `step`, 0 clear to 255 full, and a
-`[[join.corner_opacity.corner]]` for each face's own corner; a fade makes one entry for each opacity it gives, 12
-corners to an entry): the opacity is where the game keeps a face's second picture's opacity at its four corners, as
+`[[join.corner_opacity.corner]]` for each face's own corner; a fade makes entries for each opacity it gives): the opacity is where the game keeps a face's second picture's opacity at its four corners, as
 the builder's own fades set it (the fourth corner's byte also holds the face's direction flags, which stay, so its
 opacity is within a few of what is asked). The fade runs from 0 at the first place picked to full at the last
 (`rc2k_program::editor::fade::along`, the rule the stage editor uses too). The faces the entries name are marked
-"picture over" and "faded". An entry names 12 faces at most, a change of up to 96 faces makes up to eight entries, all
-one step of undo. The edits are applied in the file's
+"picture over" and "faded". Every edit is of the whole selection, however many faces that is, and one step of undo.
+
+**A selection in few entries.** A command is not held to a number of faces: the mode asks the game about all of them
+in a handful of questions (the list queries of [Program editor modes](Program-editor-modes)) and keeps them in few
+entries. Up to 12 faces (or corners) are named each on its own, as above, so a small edit reads plainly and a
+*Delete a face* entry can be taken back alone. More are packed in **runs**: a text that lists faces named the same
+way, each as its distance from the one before, as URL-safe base64 (the packing of a sculpt entry). `stage 41 faces
+<base64>` lists faces of one stage by their numbers and kinds (two bytes a face that follows another); `made faces
+<base64>` lists faces the builder made by their centres in hundredths of a metre and their kinds (about seven bytes
+a face of land); `stage 41 corners ..` and `made corners ..` add a byte a face, the corners meant (bit 0 for corner
+0 to bit 3 for corner 3). A run is 250 characters at most and an entry holds 12 (its face or corner fields each
+hold a name or a run; in the joins text they are the entry's `runs = [".."]` line), so one entry holds some three
+hundred faces of land or a thousand of a stage, and four thousand faces of land are about a dozen entries. The
+entries that take runs: *Delete faces* (`[[join.hide_faces]]`: what **Del** makes of more than 12 faces),
+*Texture of faces*, *Switches of faces*, *Picture over faces*, *Light of corners*, *Opacity of the picture over
+corners* and *Move corners* (`[[join.move_corners]]` with `by` and the corners: what a move of more than 12 corners
+makes; the builder finds every corner before it moves any, so each is named as the course is before the entry). An
+entry of many faces is applied whole or not at all: a face that is no longer there refuses it, with the face in the
+reason. The overlay marks the faces named on their own, not those of runs. The faces of a selection that reaches
+across joins make entries for each join (a stage's face is filed under its stage's join). What stays one entry a
+place is the merge (and so *Merge in pairs* and *Collapse the faces*, two merges a pair of places): a call may add
+2048 entries, about a thousand pairs. The edits are applied in the file's
 order, so that an entry made after a texture changed names the face by its new picture. The mode asks for this through
 the mode's `host_edits` bits (`TEXTURE`, `SWITCHES`, `LIGHT`, `OVER`) and the `editor.translate` call, which gives the
 program the faces (and the texture's kind or the bits) and takes back ops like any command. A pole and a word mark the

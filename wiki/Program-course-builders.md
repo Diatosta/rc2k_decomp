@@ -150,7 +150,7 @@ program in another language and for reading the crate's own source. The input bl
 | `IN_REVISION` | `0x0101` | once | `u32`: the build revision the game asks for. |
 | `IN_STAGE` | `0x0102` | once for each stage, in order (2 to 64) | `u32` the stage's number (the game's course number; for a stage of a mod, the game's stage it is driven as), `u8` the way (0 forwards, 1 backwards), and for a stage of a mod `u8` the length of its folder's name and the name: the builder reads its files as `stages/<name>/cdat00c`, `localdat` and `map.sq`. |
 | `IN_SETTING` | `0x0103` | once for each argument | `u8` the name's length, the name, `u8` the kind (0 switch, 1 number, 2 choice), `i64` the value. |
-| `IN_TARGET`, `IN_HANDLER`, `IN_ENTRY`, `IN_EDIT_BASE`, `IN_EDIT_PACK`, `IN_RACE_PLAN` | `0x0104` .. `0x0109` | | The editor's records: [Editor modes](Program-editor-modes). A builder with no editor mode never sees them. |
+| `IN_TARGET`, `IN_ENTRY`, `IN_EDIT_BASE`, `IN_EDIT_PACK`, `IN_RACE_PLAN` | `0x0104`, `0x0106` .. `0x0109` | | The editor's records: [Editor modes](Program-editor-modes). A builder with no editor mode never sees them. |
 | `IN_DOCUMENT` | `0x010A` | once, in a race's input, when the drive has one | The key (`a-z 0-9 _ -`, up to 48) of the document the rally keeps the drive's hand work in, the way included (`wales_fwd`): the rally file names it (`document`) or the game makes it from the mod, rally and drive ([Rallies and cars](Mod-rallies-and-cars#course-a-course-a-program-builds)). The editor's records of a build opened on a target carry the target as before; the stages are in `IN_STAGE` there too. |
 
 The rally's `[course.args]` arrive as `IN_SETTING` records: at most 16, each a name of `a-z`, `0-9` and
@@ -182,8 +182,8 @@ bank a section names; the rest are for a course that goes beyond one stage's tab
 | `OUT_REPORT` | `0x0185` | The report: UTF-8 text, lines ended by a newline, no other control character, up to 64 KB. |
 | `OUT_PREFS` | `0x0186` | The preferences the race loads, in place of the stage's `localdat`. |
 | `OUT_TEXTURES` | `0x0187` | The course's one texture table, up to 1024 entries. The pictures of its kinds past the first 256 are loaded with the stage, so the stage's picture lists must have room for them; the pictures the result loads itself as `OUT_PICTURES` (kinds from `EXTRA_FIRST_KIND`) need no place there. A course the lists cannot hold is refused (see [Mod refusals](Mod-refusals#programs)). |
-| `OUT_SLOTS`, `OUT_PICTURES` | `0x0188`, `0x0189` | Object slots and pictures beyond the stage's lists. |
-| `OUT_SHEET` | `0x018A` | A fade sheet, once for each. |
+| `OUT_SLOTS`, `OUT_PICTURES` | `0x0188`, `0x0189` | Object slots (up to 256) and pictures beyond the stage's lists (up to 192, `built::MOST_PICTURES`). |
+| `OUT_SHEET` | `0x018A` | A fade sheet, once for each: up to 48, one for each picture 2000 to 2047 (`built::SHEET_PICTURES`). |
 | `OUT_INFO`, `OUT_TEXTURE_RECORDS` | `0x018B`, `0x0192` | Texture info records the game's own info has none of. |
 | `OUT_MAP` | `0x018C` | The route's map, as tiles. |
 | `OUT_TIMED` | `0x018D` | The timed places with the stage each belongs to. |
@@ -468,6 +468,6 @@ clock and no random numbers, and nothing stays in its memory from one build to t
 
 | Source | What it is |
 | --- | --- |
-| `tools/programs/rebuild_test` | A small builder in two phases (`builder/`), with the editor mode whose entries it applies (`modes/`); its `README.md` walks through both. |
+| `tools/programs/rebuild_test` | A small builder in two phases (`builder/`), with the editor mode whose entries it applies (`modes/`). Its mod, `mods/rebuild_test`, has a rally that names the builder, so the course is raced and edited: the mod's `README.md` says how to try it, the source's walks through the code. |
 | `tools/programs/flat_report` | The game's test program, in the raw form: reads a file, reports, builds nothing, with the blocks written by hand. |
 | `tools/programs/connected_builder` | The connected rally's builder, which joins six stages by road it makes ([internals](Connected-rally-internals)). |

@@ -332,7 +332,7 @@ fn program_opening(o: Owners<'static>, request: &ProgramRequest) -> Option<Openi
     else {
         return refuse("the mod's mode is not there (is the mod on?)");
     };
-    if spec.course_handler == 0 {
+    if !spec.course.is_built() {
         return refuse("the mode has no course of its own to open");
     }
     // The drive the target is a document of: the rally files in force decide, and the course is
@@ -374,8 +374,7 @@ fn program_opening(o: Owners<'static>, request: &ProgramRequest) -> Option<Openi
         },
         editor: Some(crate::race::program_course::EditorBuild {
             target: request.target.clone(),
-            course_handler: spec.course_handler,
-            edit_handler: spec.edit_handler,
+            two_phases: spec.course == rc2k_program::editor::mode::ModeCourse::BuiltInTwoPhases,
             entries: entries.before,
             after_entries: entries.after,
         }),

@@ -363,7 +363,7 @@ Rights: an event with `ActionRights::None` may return `Nothing` only; `stage.fin
 of a menu entry. `mode` must be the id of a mode the mod's own program registered (`modid:name`); `target` is 1 to 48
 of `a-z 0-9 _ -`. Anything else stops the program ("asked to open the editor on ..., which is not a mode of its
 own"). A build without the stage editor shows "this build has no stage editor". A mode without a course builder
-(`course_handler` 0) gives the notice "The editor does not open: the mode has no course of its own to open"; the other
+(`ModeCourse::OwnStage`) gives the notice "The editor does not open: the mode has no course of its own to open"; the other
 modes open after their course is built. See [Program editor modes](Program-editor-modes#opening-a-mode).
 
 A `StartRace` description (`StartSpec`) has room for much: the mode, the course (a whole rally by its id, one stage of a rally by its id and number, a stage by its course number, a list of
@@ -818,7 +818,7 @@ appends fields. The topics:
 Rallies, stages, cars and modes are the game's own with the mods' after them, in the order the menus show them. A
 game row is `game:N` (its place in the game's table, from 0); a mod's is `modid:name`. Lengths are metres, power
 bhp, mass kilograms; a car's class is `class0` to `class3`. A topic the game has no data for is refused with -8,
-never answered empty. Play handlers (the course builder) may ask only topics 1 to 5. Topic 6 and topics 17 and up do not exist. The tables of topics 9 to 16 are copied by the game before it calls a program (never for a HUD frame), so every query of a call sees the same tables; names are the Latin-1 letters of the game's fonts, a car is `game:N` (a mod's car by its own id), and a driver's nationality is the number a `Flag` cell takes.
+never answered empty. A course builder has no queries: each answers `NotAllowed` (-4). Topic 6 and topics 17 and up do not exist. The tables of topics 9 to 16 are copied by the game before it calls a program (never for a HUD frame), so every query of a call sees the same tables; names are the Latin-1 letters of the game's fonts, a car is `game:N` (a mod's car by its own id), and a driver's nationality is the number a `Flag` cell takes.
 
 `TextWidth` tells how wide texts are when the game draws them, so a program can size what lies behind a text (a
 panel, a button) to the text: the fonts are not monospaced (an "I" is narrower than a "W"), and a label in another
@@ -836,7 +836,7 @@ A refused query gives the program a negative code and a line in the log; it neve
 | Code | Meaning |
 | --- | --- |
 | -3 | An id that does not exist |
-| -4 | Not allowed (a topic the class may not ask) |
+| -4 | Not allowed (a program that has no queries, such as a course builder) |
 | -5 | An answer too big for the room given or the limits |
 | -6 | Over the quota of the call |
 | -7 | Arguments that are not valid |
@@ -858,6 +858,7 @@ drawn over an earlier one). The whole list is checked before anything is drawn.
 | `Text` | A line of text: font (`Font::Game(n)` or `Font::File(path)`), text, point, height, alignment, colour. |
 | `Picture` | A picture, or a part of one, stretched over a rectangle and turned ([Pictures](#pictures)). |
 | `Clip`, `EndClip` | Cut what is between them to a rectangle. Clips nest 4 deep. |
+| `ClipCircle`, `EndClip` | Cut what is between them to a circle: a centre and a radius in units. A shape, a line, a picture or a text in a font file of the mod that crosses the circle is cut at it ([Round clips](#round-clips)). Counts towards the same depth of 4. |
 | `Meta` | How long the list is good for and the rate; at most one. |
 
 Limits of a list:
@@ -891,6 +892,89 @@ Limits of a list:
 - Shapes are drawn as flat colour with alpha, in order, cut to the player's part of the view.
 - A text that starts with `text:` is a key of the mod's `lang/` files and is shown in the player's language
   ([Texts of a program](#texts-of-a-program)).
+
+### Measuring a text
+
+A `Text` command puts a **line**: a box as high as the command's `size` and as wide as the letters' advance widths
+together. `align` places that box: `at` is its left end, its middle or its right end, and always its top edge. The
+letters cover less than the line (a font leaves room above and below its digits, and beside them), so a letter
+centred by its line may not look centred.
+
+`guest::text_box(font_file, text)` measures a line in a font file of the mod and answers a `TextBox`:
+
+| Field | Is |
+| --- | --- |
+| `width` | The line's width: what `TextAlign::Centre` and `TextAlign::Right` align by, and the width of a `text_pixels` picture. |
+| `left`, `top`, `right`, `bottom` | The **ink box**: the smallest box round what the letters cover, measured from the line's left end and top edge (x to the right, y downwards). `left` is negative when the first letter reaches left of the line's start. |
+
+The numbers are in line heights (1.0 is the height of the line), so one measure holds for every size.
+`TextBox::at_size(size)` multiplies them: by a `Text` command's `size` for units, by a `text_pixels` `height` for pixels
+of that picture. A text of spaces has an empty ink box at the line's start. The text is 1 to 64 characters with no
+control character, and the font file is checked as a `Text` command's is.
+
+A letter centred in a window by its ink:
+
+```rust
+use rc2k_program::draw::{DrawCmd, Font, Point, RectF, TextAlign};
+use rc2k_program::guest;
+
+// The window to centre in, in units, and the height of the line.
+let window = RectF { x: 17.0, y: 541.0, w: 30.0, h: 44.0 };
+let size = 36.0;
+// The letter's box at that size, in units from the line's left end and top edge.
+let ink = guest::text_box("programs/digits.ttf", "3")?.at_size(size);
+let text = DrawCmd::Text {
+    font: Font::File("programs/digits.ttf".into()),
+    text: "3".into(),
+    // The line's left end and top edge, placed so that the ink's middle is the window's middle.
+    at: Point {
+        x: window.x + window.w / 2.0 - (ink.left + ink.right) / 2.0,
+        y: window.y + window.h / 2.0 - (ink.top + ink.bottom) / 2.0,
+    },
+    size,
+    align: TextAlign::Left,
+    color: [255, 70, 50, 255],
+};
+```
+
+What a letter draws outside its line's box (left of the line's start, right of its end, above or below it) is not
+drawn, in a `Text` command and in a `text_pixels` picture alike: a font whose letters overhang needs a space before or
+after the text. The texts of the game's own fonts are measured by `guest::text_widths(font, &texts)` (the width only).
+
+### Round clips
+
+`ClipCircle { centre, radius }` cuts everything up to its `EndClip` to a circle, for a round map or a round gauge whose
+contents move under its rim:
+
+```rust
+use rc2k_program::draw::{Anchor, DrawCmd, HAnchor, Point, VAnchor};
+
+// The middle of a round map, in units from the bottom right corner of the view.
+let centre = Point { x: -95.0, y: -96.0 };
+let drawing = vec![
+    DrawCmd::Anchor(Anchor { h: HAnchor::Right, v: VAnchor::Bottom }),
+    // From here on, only what is within 61 units of the centre is drawn.
+    DrawCmd::ClipCircle { centre, radius: 61.0 },
+    // A road that runs off the map: it is cut where it meets the circle.
+    DrawCmd::Line {
+        from: centre,
+        to: Point { x: -95.0, y: -300.0 },
+        width: 3.0,
+        color: [235, 235, 235, 255],
+    },
+    DrawCmd::EndClip,
+    // After the clip: a ring over the map's edge, drawn whole.
+];
+```
+
+- It nests with `Clip` and with itself, 4 deep together; what is inside two clips shows only where both allow.
+- A radius of 0 hides everything inside the clip. The player's scale and shift for the piece move the circle with the
+  rest of the drawing.
+- The cut edge is as sharp as a shape's own edge: draw a ring over it (an `Arc`, or a picture) for a clean rim.
+- A text in one of the game's own fonts (`Font::Game`) inside a round clip refuses the drawing: those texts are drawn
+  last, by the game's own text code, which cuts to rectangles only. Put such a text after the `EndClip`, or write it
+  in a font file of the mod, which is cut like a picture.
+- It costs no vertices.
 
 ## HUD pieces
 
@@ -1145,7 +1229,8 @@ on it and hands it over:
 | --- | --- |
 | `guest::read_picture("programs/dial.png")` | The PNG as `Pixels`. The game decodes it, with the checks it makes on every picture it reads; the work costs the handler none of its instructions, but the pixels are copied into the program's memory, so read a picture once and keep it. |
 | `Pixels::new(w, h)`, `pixel`, `set_pixel`, `blend_pixel`, `draw` | Paint on the pixels in the program: `blend_pixel` puts a colour over a pixel as paint goes over paper, `draw(&other, x, y, tint)` paints another picture over this one with its top left corner at (x, y), its colour and alpha first multiplied by `tint`. Outside the picture nothing happens. |
-| `guest::text_pixels("programs/digits.ttf", "8", 26)` | One line of text in a font file of the mod as `Pixels`: `height` pixels high (4 to 256), as wide as the words, white with the letters' cover as alpha, so `Pixels::draw` paints it in any colour. At most 64 characters, no control character. A text that is only drawn needs no pixels: a `Text` command names the font file itself. |
+| `guest::text_pixels("programs/digits.ttf", "8", 26)` | One line of text in a font file of the mod as `Pixels`: `height` pixels high (4 to 256), as wide as the line, white with the letters' cover as alpha, so `Pixels::draw` paints it in any colour. At most 64 characters, no control character. A text that is only drawn needs no pixels: a `Text` command names the font file itself. |
+| `guest::text_box("programs/digits.ttf", "8")` | Where the letters are in that line ([Measuring a text](#measuring-a-text)): `.at_size(26.0)` gives the ink box in the pixels of the 26 pixel picture, to place the picture by what is seen of it. |
 | `guest::make_picture(&pixels)` | Hands the game a copy of the pixels and gives the picture's `PictureId`. Draw it with `PictureRef::Made(id)`. |
 | `guest::replace_picture(id, &pixels)` | New pixels for the picture; the id stays, so the drawings that name it show the new picture, and the size may change. Handing the same pixels again costs only the copy: the game sees they did not change. |
 | `guest::drop_picture(id)` | Lets go of the picture. Its room is free at once, and a drawing that still names it is refused. |
@@ -1200,9 +1285,10 @@ A file of a mod is only data to the game. It is read with the checks of every pi
 | Reserve of instructions for a HUD call | 8 000 000 |
 | Route points, pace notes, message characters a HUD call is told of | 512, 4, 128 |
 
-The sample `dash_hud` (the mod in `mods/dash_hud`, its README, and the program's source in `tools/programs/dash_hud`) is
-the piece to read for all of this: three pieces that replace the game's rev counter, gear
-and map, with a PNG, a font of the mod, a dial the program paints for the car in use and the game's own pictures.
+The sample `dash_hud` (the mod in `mods/dash_hud`, and the program's source in `tools/programs/dash_hud` with a README
+that walks through it) is the piece to read for all of this: three pieces that replace the game's rev counter, gear
+and map, with a PNG, a font of the mod, a dial the program paints for the car in use, a letter centred by its
+measure, a map cut to a circle and the game's own pictures.
 
 ## The debug window's section
 

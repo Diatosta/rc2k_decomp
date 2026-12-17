@@ -1,33 +1,55 @@
-//! The keys a mod's tools and commands may take, and the ones the editor keeps for itself.
+//! The keys a mode's tools and commands may take, and the ones the editor keeps for itself.
+//!
+//! A [`Key`] is a letter, a digit or a function key, with Shift, Ctrl and Alt as it needs. A key
+//! the editor keeps ([`reserved_by`] says which and why) stops the program at its start, as does
+//! one key on two tools or commands of a mode.
+//!
+//! ```
+//! use rc2k_program::editor::keys::{CTRL, Key, KeyCode, reserved_by};
+//!
+//! // J alone, and Ctrl+K.
+//! let put = Key::plain(b'J');
+//! let rename = Key::with(KeyCode::Char(b'K'), CTRL);
+//! assert_eq!(rename.name(), "Ctrl+K");
+//! assert_eq!(reserved_by(&put), None);
+//! // S alone is one of the editor's camera keys.
+//! assert!(reserved_by(&Key::plain(b'S')).is_some());
+//! ```
 
 use crate::block::Fields;
 use crate::wire::Out;
 
-/// A key: a letter or digit, or a function key.
+/// A key without its modifiers: a letter or a digit, or a function key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum KeyCode {
-    /// An upper-case ASCII letter or a digit.
+    /// A letter, as its upper-case ASCII byte (`b'J'`), or a digit (`b'7'`).
     Char(u8),
     /// F1 to F12.
     Function(u8),
 }
 
-/// The modifier bits of a `Key`.
+/// The modifier bit of Shift, in [`Key::modifiers`] and in what a click or a command is told
+/// ([`ClickIn::modifiers`](super::calls::ClickIn::modifiers)).
 pub const SHIFT: u8 = 1;
+/// The modifier bit of Ctrl.
 pub const CTRL: u8 = 2;
+/// The modifier bit of Alt.
 pub const ALT: u8 = 4;
 const ALL_MODIFIERS: u8 = SHIFT | CTRL | ALT;
 
-/// A key with its modifiers.
+/// A key with its modifiers: what a tool or a command is taken by. The key is pressed with exactly
+/// these modifiers held.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Key {
+    /// The key.
     pub code: KeyCode,
-    /// `SHIFT | CTRL | ALT` bits.
+    /// The modifiers held: [`SHIFT`], [`CTRL`] and [`ALT`], or-ed together; 0 for none.
     pub modifiers: u8,
 }
 
 impl Key {
+    /// The letter or digit `c` (`b'J'`, `b'7'`) with no modifier.
     pub const fn plain(c: u8) -> Key {
         Key {
             code: KeyCode::Char(c),
@@ -35,11 +57,13 @@ impl Key {
         }
     }
 
+    /// The key `code` with the `modifiers` bits.
     pub const fn with(code: KeyCode, modifiers: u8) -> Key {
         Key { code, modifiers }
     }
 
-    /// Whether the key is a letter, a digit or F1 to F12.
+    /// Whether the key is one a tool or a command may name: an upper-case letter, a digit or F1
+    /// to F12, with no modifier bits but the three. Another key stops the program at its start.
     pub const fn is_valid(&self) -> bool {
         let code = match self.code {
             KeyCode::Char(c) => c.is_ascii_uppercase() || c.is_ascii_digit(),
@@ -92,27 +116,32 @@ impl Key {
     }
 }
 
-/// The function keys the game's own windows use, F2, which the editor puts the cursor in the
-/// chosen road point's box with, F3, which shows the editor's second view (Shift+F3 swaps it with
-/// the main view), and F4, which opens the editor's outliner.
+// The function keys the game's own windows use, F2, which the editor puts the cursor in the
+// chosen road point's box with, F3, which shows the editor's second view (Shift+F3 swaps it with
+// the main view), and F4, which opens the editor's outliner.
 const RESERVED_FUNCTION_KEYS: [u8; 8] = [1, 2, 3, 4, 9, 10, 11, 12];
-/// The function keys the editor's workspaces take (`rc2k_core::stage_edit::workspaces::KEYS`).
+// The function keys the editor's workspaces take.
 const WORKSPACE_FUNCTION_KEYS: [u8; 4] = [5, 6, 7, 8];
-/// The letters the editor's own keys are (select, move, camera, grab and its axes, hide, the
+/// The letters the editor keeps when pressed alone or with Shift: its own keys (select, move, camera, grab and its axes, hide, the
 /// gaps, the overlaps and the overlays shown, ...), with no modifier but Shift. L lays the
 /// reference picture from above, F frames the picked faces (the camera goes in front of them) and
 /// K opens the texture browser.
 pub const RESERVED_LETTERS: &[u8] = b"WASDQECMRTNGHXYZVBOILFK";
-/// The digits of the editor's own tool keys (Move, Face, Object, Lines, Sculpt).
+/// The digits the editor keeps when pressed alone or with Shift: its own tool keys (Move, Face,
+/// Object, Lines, Sculpt).
 pub const RESERVED_DIGITS: &[u8] = b"12345";
-/// The Ctrl combinations the editor keeps (save, undo, redo, close, find, copy a picture).
+/// The letters the editor keeps with Ctrl (save, undo, redo, close, find, copy a picture).
 /// Ctrl+0 (the interface at its usual size) is kept too: the other interface keys (Ctrl and plus or
 /// minus) are not keys a mod can name. Nor can a mod name the command palette's key (Ctrl+Space):
 /// `KeyCode` has letters, digits and function keys only.
 /// Ctrl+J (merge) is not one: like P, the editor gives it to a mode that has a command on it.
 pub const RESERVED_CTRL_LETTERS: &[u8] = b"SZYWFT";
 
-/// Who keeps the key, if the editor does: a mod's tool or command may not take it.
+/// What in the game keeps the key, in words ("the editor's own keys"), or `None` when a tool or a
+/// command of a mode may take it. Besides the letters and digits above, the editor keeps every
+/// function key (F1 to F4 and F9 to F12 for its windows, F5 to F8 for its workspaces), Ctrl+0,
+/// Alt+H and Alt+A. P and Ctrl+J are the editor's too, but a mode that puts a command on one of
+/// them has it while the mode is open.
 pub fn reserved_by(key: &Key) -> Option<&'static str> {
     match key.code {
         KeyCode::Function(n) if WORKSPACE_FUNCTION_KEYS.contains(&n) => {

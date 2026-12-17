@@ -43,7 +43,7 @@ pub struct ModeTarget {
 pub fn mode_targets(o: Owners<'static>) -> Vec<ModeTarget> {
     let mut found = Vec::new();
     for (mod_id, spec) in crate::programs::session::editor_modes(o) {
-        if spec.course_handler == 0 {
+        if !spec.course.is_built() {
             continue;
         }
         for drive in crate::mods::drive_documents(&mod_id) {

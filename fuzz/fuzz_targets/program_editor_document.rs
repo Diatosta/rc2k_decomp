@@ -3,7 +3,7 @@
 use rc2k_core::stage_edit::document::{Document, Home, Schema};
 use rc2k_program::block::Fields;
 use rc2k_program::editor::entry::{EntryKind, Field, FieldType, Phase, Value, encode_payload};
-use rc2k_program::editor::mode::{DocumentFormat, DocumentSpec, HostEdits, ModeSpec};
+use rc2k_program::editor::mode::{DocumentSpec, HostEdits, ModeSpec};
 use rc2k_program::editor::ops::Op;
 use rc2k_program::limits::*;
 
@@ -21,21 +21,18 @@ fn mode() -> ModeSpec {
         phase,
         document: document.into(),
         fields,
-        face_refs: 0,
         max_entries: 40,
     };
     let doc = |name: &str| DocumentSpec {
         name: name.into(),
         template: format!("{name}/{{target}}.toml"),
-        format: DocumentFormat::Text,
         max_bytes: 1000,
     };
     ModeSpec {
         id: "m:x".into(),
         label: "m".into(),
         help: String::new(),
-        course_handler: 1,
-        edit_handler: None,
+        course: rc2k_program::editor::mode::ModeCourse::BuiltInTwoPhases,
         handler: 2,
         documents: vec![doc("a"), doc("b")],
         kinds: vec![

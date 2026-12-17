@@ -1,12 +1,24 @@
-//! A fade along picked corners: the one rule the host's own editor and a mod's mode share, so that
-//! a fade made by hand is the same wherever it is made.
+//! A fade of the picture over faces along picked corners: the rule the editor's own Fade uses, so
+//! a mode that takes [`HostEditIn::OverFade`](super::calls::HostEditIn::OverFade) over makes the
+//! same fade the editor makes.
+//!
+//! ```
+//! use rc2k_program::editor::fade;
+//!
+//! // Three corners in a row, 10 m apart (65 536 course units to a metre).
+//! let metre = 65_536;
+//! let corners = [[0, 0, 0], [10 * metre, 0, 0], [20 * metre, 0, 0]];
+//! assert_eq!(fade::along(&corners), Some(vec![0, 128, 255]));
+//! ```
 
 use alloc::vec::Vec;
 
-/// The opacity (0 clear .. 255 full) at each of `places` for a fade that is clear at the first place
-/// and full at the last: a place takes the share of the way from the first to the last that its
-/// foot is at (the way is a straight line in space; a place beyond an end takes that end's).
-/// `None` where there are fewer than two places or the first and the last are at one place.
+/// The opacity, 0 (clear) to 255 (full), at each of `places` (in course units, in the order
+/// picked) for a fade that is clear at the first place and full at the last.
+///
+/// A place takes the share of the straight way from the first place to the last that it lies
+/// along (measured square to the way); a place beyond an end takes that end's opacity. `None`
+/// for fewer than two places, or a first and last place that are one place.
 pub fn along(places: &[[i32; 3]]) -> Option<Vec<u8>> {
     let (first, last) = (*places.first()?, *places.last()?);
     if places.len() < 2 {

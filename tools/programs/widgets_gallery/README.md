@@ -1,0 +1,198 @@
+# widgets_gallery: the program
+
+The source of the sample mod [widgets_gallery](../../../mods/widgets_gallery/README.md): a page with every widget a
+program's page can show. That page says what the player sees and how to try it; this one walks through the mod's
+files and the program's code.
+
+## The files
+
+```
+mods/widgets_gallery/               the mod: what the game loads
+  mod.toml                          the manifest: the mod's name and its one program
+  lang/en.toml                      every text of the pages, by key
+  programs/gallery.png              a picture of the mod's own, shown in the carousel
+tools/programs/widgets_gallery/     the program's source
+  Cargo.toml                        the crate: its name and its one dependency, the API crate rc2k_program
+  src/lib.rs                        the whole program
+```
+
+## How it works
+
+### The manifest
+
+`mod.toml` names the program. The mod's name and description are keys of `lang/en.toml`:
+
+```toml
+id = "widgets_gallery"
+name = "text:name"
+description = "text:description"
+default_language = "en"
+
+[[programs]]
+file = "programs/widgets_gallery.wasm"
+api = 1
+kind = "interface"
+```
+
+`kind = "interface"` is a program that adds to the game's menus, pages and HUD. `api = 1` is the version of the
+API it was written for.
+
+### The program, top to bottom
+
+`src/lib.rs` is read from the top. It has five functions the game calls, and one for each page. A **page** is a
+screen the program describes as a title and a list of widgets; the game lays it out in its own style, and it works
+with keys, pads and the mouse as the game's own pages do. A **token** is a number the program chooses for a
+widget; the game gives it back when the player changes that widget.
+
+The file begins with the pages' numbers (`WIDGETS_PAGE` to `PICTURES_PAGE`), which the program chooses:
+`Action::OpenPage` names one and `build_page` is asked for it by the same number. Then come the widgets' tokens
+(`TOGGLE`, `CHOICE`, ...). Then a `thread_local!` block holds what the widgets show (`ON`, `CHOSEN`, `LAPS`,
+`DAMAGE`, `DRIVER`, `PRESSES`, `SHOWN`). The program is started once and stays in memory while the mod is on, so
+these keep their values between the game's calls. They start again each time the game starts; what must be there
+the next day goes in the program's store ([career_test](../career_test/README.md)).
+
+**1. `init`: which function the game calls for what.** The game calls `init` once, when it starts the program.
+The answer is a `Handlers`, with one line for each event the program handles:
+
+```rust
+fn init(_game: InitIn) -> Result<Handlers, Failure> {
+    let mut handlers = Handlers::new();
+    // "When the rally modes menu opens, call `rally_modes_entries`: I add an entry to it."
+    handlers.menu_entries(Place::RallyModes, rally_modes_entries);
+    // "When the player picks my entry, call `entry_picked`."
+    handlers.menu_pick(entry_picked);
+    // "When one of my pages is to be shown, call `build_page` for its widgets."
+    handlers.page_build(build_page);
+    // "When the player changes a widget of one of my pages, call `page_changed`."
+    handlers.page_event(page_changed);
+    Ok(handlers)
+}
+```
+
+The last line of the file, `rc2k_program::interface_program!(init);`, connects `init` to the game.
+
+**2. `rally_modes_entries`: the menu entry.** The game calls it each time it builds the rally modes menu. The
+answer adds one entry: its key (`gallery`, the program's own name for it) and its label (`text:entry`, a key of
+`lang/en.toml`).
+
+```rust
+fn rally_modes_entries(_menu: EntriesIn) -> Result<EntriesOut, Failure> {
+    let mut entries = EntriesOut::new();
+    entries.add.push(Entry::new("gallery", "text:entry"));
+    Ok(entries)
+}
+```
+
+**3. `entry_picked`: the pick.** The game calls it when the player picks an entry of this program. The answer is
+an `Action`, what the game does next: here, open the program's page number 1.
+
+```rust
+fn entry_picked(_picked: PickIn) -> Result<Action, Failure> {
+    Ok(Action::OpenPage(WIDGETS_PAGE))
+}
+```
+
+**4. `build_page`: the page.** The game calls it each time it is about to show a page of the program, with the
+page's number (the one `OpenPage` named). The answer is a `Page`: a title and a list of `Widget`s from the top of
+the screen down. `build_page` only picks the function of the page asked for and gives a `Failure` for any other
+number.
+
+**5. `page_changed`: a change.** The game calls it when the player changes a widget or presses a button, with
+the widget's token and its new value (`PageValue`). The program keeps the value and answers what happens next:
+
+```rust
+match (change.token, change.value) {
+    // A switch tells its new state, a choice the place of its option, a number and a
+    // slider their value, a text entry the text.
+    (TOGGLE, PageValue::Bool(on)) => ON.set(on),
+    (CHOICE, PageValue::Index(option)) => CHOSEN.set(option),
+    (NUMBER, PageValue::Int(laps)) => LAPS.set(laps),
+    (SLIDER, PageValue::Int(damage)) => DAMAGE.set(damage),
+    (NAME, PageValue::Text(text)) => DRIVER.set(text),
+    // A button tells nothing but that it was pressed.
+    (BUTTON, PageValue::None) => PRESSES.set(PRESSES.get() + 1),
+    // A question tells the answer: `true` is yes.
+    (RESET, PageValue::Bool(true)) => LAPS.set(3),
+    // A carousel tells the place of the picture now in front.
+    (CAROUSEL, PageValue::Index(picture)) => SHOWN.set(picture),
+    // The three buttons that open the other pages.
+    (OPEN_RESULTS, PageValue::None) => return Ok(Action::OpenPage(RESULTS_PAGE)),
+    (OPEN_COLUMNS, PageValue::None) => return Ok(Action::OpenPage(COLUMNS_PAGE)),
+    (OPEN_PICTURES, PageValue::None) => return Ok(Action::OpenPage(PICTURES_PAGE)),
+    // Anything else (a list or table row picked, a question answered no) changes nothing.
+    _ => {}
+}
+Ok(Action::Nothing)
+```
+
+After `Action::Nothing` the game calls `build_page` again for the same page, which reads the new value back:
+that is how the page follows the change.
+
+**6. `widgets_page`** is page 1: one widget of each kind, each with a comment in the source. It builds the
+table's `Column`s (a kind of cell, a head and a `weight`, the share of the width) and `TableRow`s (a cell for each
+column; a row with a token can be picked; `highlight` draws it in the colour of the player's own row) and two
+`ListItem`s (a label, a value, and `enabled = false` for a row that cannot be picked). The page is:
+
+| Widget | What it is |
+| --- | --- |
+| `Heading` | a line of text that titles the widgets under it |
+| `Toggle` | a switch: Enter turns it on and off |
+| `Choice` | one of a few options: Enter goes to the next |
+| `Number` | a whole number from 1 to 9: left and right change it by 1 |
+| `Entry` | a text of at most 12 characters the player types |
+| `Ask` | a row that asks a yes or no question when it is picked |
+| `Slider` | a number from 0 to 100 shown as a bar: left and right change it by 10 |
+| `Table` | the columns and rows above |
+| `List` | the two rows above |
+| `Button` | a button that counts its presses |
+| `Fact` | a label and a value the player cannot change (the count of presses) |
+| `State` | not a row: it changes how the row with its token is shown (a tick or cross for the switch, a colour for a list row, a line of help under the rows) |
+
+The page ends with three buttons that open the other pages.
+
+**7. `results_page`** is page 2: a table laid out as the game's results pages lay theirs. Its first widget is
+`Widget::Layout(PageLayout::Results)`, which is not a row: it says how the page's rows are laid on the screen.
+The columns are text, a flag, a name, a car and two of `ColumnKind::Figures`, which end at the column's right
+edge. One row is made for each of nine drivers in a loop, and the row named "Player" is highlighted.
+
+**8. `columns_page`** is page 3: `Widget::Layout(PageLayout::Columns)` puts the first half of the rows down the
+left column and the rest down the right. It uses the same choice, switch, number and slider as page 1, with the
+same tokens and the same statics, so a change here is seen there, and adds a `Gauge`, a bar the player cannot
+change.
+
+**9. `pictures_page`** is page 4: a `Widget::Carousel` with one picture of each kind a page can show, as a
+`PictureSource`: `Own` (a PNG file of the mod's own `programs/` folder), `Slide` (a picture of the game's
+slideshow of a car), `Car` (the 3D model of a car, turning) and `Stage` (the route of a stage, with the map of
+its country or without). Left and right go from one to the next; the caption of the one in front is on the button
+at the foot of the screen.
+
+### The texts
+
+Every label is a key: `"text:toggle"` is shown as the words `toggle = "..."` has in `lang/en.toml`, or in the
+file of the player's language when the mod has one. Add `lang/pt.toml` with the same keys to translate the
+page.
+
+## Building this sample
+
+`tools/programs/build_mods.sh` builds the program with the other samples and copies it to
+`mods/widgets_gallery/programs/widgets_gallery.wasm`. Its `Cargo.toml` names the API crate by its path, as every
+sample of the repository does.
+
+## Make your own
+
+1. In the game's folder run `rc2k --new-mod my_page --mod-name "My page" --program`. It makes the mod
+   (`mods/my_page/`) and a Rust project for its program (`mod_sources/my_page/`).
+2. Build with the project's script: `./build.sh` (Linux, macOS, Steam Deck) or `build.cmd` (Windows). Do not use
+   `cargo build`: cargo only compiles. The script also copies the program into the mod and has the game check it.
+3. The new program draws a line of HUD. To make it a page instead, replace the handler in its `init` with the
+   four of this sample (`menu_entries`, `menu_pick`, `page_build`, `page_event`) and copy the four functions
+   with one widget, the `Button`. Take the `[[hud_pieces]]` table out of the mod's `mod.toml`.
+4. Run the build script again. A page the game does not take stops the program with the reason, on the mods
+   page and in `rc2k.log`.
+
+## Wiki
+
+- [Interface programs](../../../wiki/Program-interface.md): menus, pages and every widget
+- [Mod programs](../../../wiki/Mod-programs.md)
+- [The API](../../../wiki/Program-API.md)
+- [Mod texts](../../../wiki/Mod-texts.md)

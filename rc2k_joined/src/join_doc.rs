@@ -11,9 +11,9 @@ use serde::Serialize;
 use super::BuildError;
 use super::course_joins::{Ends, ends_word};
 use super::join_edit::{
-    AnchorText, CornerLightText, CornerText, FaceKey, FaceRef, FacesOverText, FacesSwitchesText,
-    FacesTextureText, LayText, MergeAt, MergeText, QuadText, SculptText, TextureAddText,
-    TextureText,
+    AnchorText, CornerLightText, CornerRefText, CornerText, FaceKey, FaceRef, FacesOverText,
+    FacesSwitchesText, FacesTextureText, HideFacesText, LayText, MergeAt, MergeText,
+    MoveCornersText, QuadText, SculptText, TextureAddText, TextureText,
 };
 use super::joins::{GroundText, LightText, ObjectText, RunText, TreeWallText};
 
@@ -47,6 +47,8 @@ pub enum Entry {
     Lay(LayText),
     Sculpt(SculptText),
     TextureAdd(TextureAddText),
+    HideFaces(HideFacesText),
+    MoveCorners(MoveCornersText),
 }
 
 impl Entry {
@@ -69,12 +71,46 @@ impl Entry {
             }
             Err(_) => "an unnamed face".to_owned(),
         };
+        // The faces and corners of an entry: those named on their own, and how many its runs
+        // hold besides.
+        let in_runs = |runs: &[String]| match super::face_runs::count(runs) {
+            0 => String::new(),
+            n => format!("{n} face(s) in lists"),
+        };
+        let faces = |faces: &[FaceRef], runs: &[String]| {
+            faces
+                .iter()
+                .map(name)
+                .chain(Some(in_runs(runs)).filter(|more| !more.is_empty()))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let corners = |corners: &[CornerRefText], runs: &[String]| {
+            corners
+                .iter()
+                .map(|k| format!("corner {} of {}", k.corner, name(&k.face)))
+                .chain(
+                    Some(in_runs(runs))
+                        .filter(|more| !more.is_empty())
+                        .map(|more| format!("corners of {more}")),
+                )
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
         let side = |s: super::joins::SideText| match s {
             super::joins::SideText::Left => "left",
             super::joins::SideText::Right => "right",
         };
         match self {
             Entry::Hide(f) => format!("delete {}", name(f)),
+            Entry::HideFaces(h) => format!("delete {}", faces(&h.faces, &h.runs)),
+            Entry::MoveCorners(m) => format!(
+                "move by {:.2}, {:.2}, {:.2}: {}",
+                m.by[0],
+                m.by[1],
+                m.by[2],
+                corners(&m.corners, &m.runs)
+            ),
             Entry::Corner(c) => format!(
                 "move corner {} of {} by {:.2}, {:.2}, {:.2}",
                 c.corner,
@@ -114,23 +150,19 @@ impl Entry {
                     (None, Some(step)) => format!("lightened by {step}"),
                     (None, None) => "unchanged".to_owned(),
                 },
-                c.corners
-                    .iter()
-                    .map(|k| format!("corner {} of {}", k.corner, name(&k.face)))
-                    .collect::<Vec<_>>()
-                    .join(", ")
+                corners(&c.corners, &c.runs)
             ),
             Entry::FacesTexture(t) => format!(
                 "texture {}{} on {}",
                 t.texture,
                 if t.first_only { " (own picture)" } else { "" },
-                t.faces.iter().map(name).collect::<Vec<_>>().join(", ")
+                faces(&t.faces, &t.runs)
             ),
             Entry::FacesOver(o) => format!(
                 "picture over {} on {}",
                 o.texture
                     .map_or("taken off".to_owned(), |t| format!("texture {t}")),
-                o.faces.iter().map(name).collect::<Vec<_>>().join(", ")
+                faces(&o.faces, &o.runs)
             ),
             Entry::CornerOpacity(c) => format!(
                 "opacity {} of {}",
@@ -140,11 +172,7 @@ impl Entry {
                     (None, Some(step)) => format!("raised by {step}"),
                     (None, None) => "unchanged".to_owned(),
                 },
-                c.corners
-                    .iter()
-                    .map(|k| format!("corner {} of {}", k.corner, name(&k.face)))
-                    .collect::<Vec<_>>()
-                    .join(", ")
+                corners(&c.corners, &c.runs)
             ),
             Entry::FacesSwitches(f) => format!(
                 "switches {} on {}",
@@ -153,7 +181,7 @@ impl Entry {
                     (0, clear) => format!("{clear:#x} taken off"),
                     (set, clear) => format!("{set:#x} put on, {clear:#x} taken off"),
                 },
-                f.faces.iter().map(name).collect::<Vec<_>>().join(", ")
+                faces(&f.faces, &f.runs)
             ),
             Entry::Run(r) => format!(
                 "run, stage {} end, {}, {:.1} to {:.1} m",
@@ -226,8 +254,39 @@ impl Entry {
         fn array(by: [f64; 3]) -> String {
             format!("[{:?}, {:?}, {:?}]", by[0], by[1], by[2])
         }
+        // An entry's runs, when it has any: a line of the entry's own table, so before the
+        // tables of the faces named on their own.
+        fn runs(runs: &[String]) -> String {
+            if runs.is_empty() {
+                return String::new();
+            }
+            let texts: Vec<String> = runs.iter().map(|run| format!("{run:?}")).collect();
+            format!("runs = [{}]\n", texts.join(", "))
+        }
         match self {
             Entry::Hide(f) => format!("[[join.hide]]\n{}", body(f)),
+            Entry::HideFaces(h) => {
+                let mut out = format!("[[join.hide_faces]]\n{}", runs(&h.runs));
+                for face in &h.faces {
+                    out.push_str(&format!("[[join.hide_faces.face]]\n{}", body(face)));
+                }
+                out
+            }
+            Entry::MoveCorners(m) => {
+                let mut out = format!(
+                    "[[join.move_corners]]\nby = {}\n{}",
+                    array(m.by),
+                    runs(&m.runs)
+                );
+                for c in &m.corners {
+                    out.push_str(&format!(
+                        "[[join.move_corners.corner]]\n{}corner = {}\n",
+                        body(&c.face),
+                        c.corner
+                    ));
+                }
+                out
+            }
             Entry::Corner(c) => format!(
                 "[[join.corner]]\n{}corner = {}\nby = {}\n{}",
                 body(&c.face),
@@ -290,6 +349,7 @@ impl Entry {
                 if let Some(step) = c.step {
                     out.push_str(&format!("step = {step}\n"));
                 }
+                out.push_str(&runs(&c.runs));
                 for k in &c.corners {
                     out.push_str(&format!(
                         "[[join.{table}.corner]]\n{}corner = {}\n",
@@ -313,6 +373,7 @@ impl Entry {
                 if let Some(record) = &t.record {
                     out.push_str(&format!("record = \"{record}\"\n"));
                 }
+                out.push_str(&runs(&t.runs));
                 for face in &t.faces {
                     out.push_str(&format!("[[join.faces_texture.face]]\n{}", body(face)));
                 }
@@ -323,6 +384,7 @@ impl Entry {
                 if let Some(texture) = o.texture {
                     out.push_str(&format!("texture = {texture}\n"));
                 }
+                out.push_str(&runs(&o.runs));
                 for face in &o.faces {
                     out.push_str(&format!("[[join.faces_over.face]]\n{}", body(face)));
                 }
@@ -336,6 +398,7 @@ impl Entry {
                 if f.clear != 0 {
                     out.push_str(&format!("clear = {}\n", f.clear));
                 }
+                out.push_str(&runs(&f.runs));
                 for face in &f.faces {
                     out.push_str(&format!("[[join.faces_switches.face]]\n{}", body(face)));
                 }
@@ -732,6 +795,7 @@ mod tests {
                 ],
                 to: None,
                 step: Some(25),
+                runs: Vec::new(),
             }),
             Entry::FacesTexture(FacesTextureText {
                 faces: vec![key(5), key(6)],
@@ -740,6 +804,7 @@ mod tests {
                 order: None,
                 second_order: None,
                 record: None,
+                runs: Vec::new(),
             }),
             Entry::FacesTexture(FacesTextureText {
                 faces: vec![key(5)],
@@ -748,19 +813,23 @@ mod tests {
                 order: None,
                 second_order: None,
                 record: None,
+                runs: Vec::new(),
             }),
             Entry::FacesSwitches(FacesSwitchesText {
                 faces: vec![key(5)],
                 set: 0xC00,
                 clear: 0x1000,
+                runs: Vec::new(),
             }),
             Entry::FacesOver(FacesOverText {
                 faces: vec![key(5), key(6)],
                 texture: Some(32193),
+                runs: Vec::new(),
             }),
             Entry::FacesOver(FacesOverText {
                 faces: vec![key(6)],
                 texture: None,
+                runs: Vec::new(),
             }),
             Entry::CornerOpacity(CornerLightText {
                 corners: vec![CornerRefText {
@@ -769,6 +838,7 @@ mod tests {
                 }],
                 to: Some(90),
                 step: None,
+                runs: Vec::new(),
             }),
             Entry::Run(RunText {
                 stage: 41,

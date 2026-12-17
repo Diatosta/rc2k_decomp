@@ -58,17 +58,27 @@ pub(super) fn is_object_face(editor: &Editor, n: u32) -> bool {
     editor.image.faces.get(n as usize).is_some_and(is_object)
 }
 
+/// Whether the objects among `faces` are more than one step of a mode takes: then the step is
+/// refused, with what it would have done (`done`, "taken away").
+pub(super) fn objects_refused(editor: &mut Editor, faces: &[u32], done: &str) -> bool {
+    let objects = faces.iter().filter(|&&n| is_object_face(editor, n)).count();
+    if objects <= MOST_OBJECTS {
+        return false;
+    }
+    editor.refuse(format!(
+        "not {done}: {objects} objects are picked, {MOST_OBJECTS} at most in one step"
+    ));
+    true
+}
+
 /// The objects among `faces` taken away. The drawn faces among them are the caller's. Returns
-/// whether the mode was asked.
+/// whether the mode was asked (or refused it).
 pub(super) fn take_away_objects(editor: &mut Editor, faces: &[u32]) -> bool {
     let at = object_places(editor, faces);
     if at.is_empty() {
         return false;
     }
-    if at.len() > MOST_OBJECTS {
-        editor.refuse(format!(
-            "not taken away: {MOST_OBJECTS} objects at most in one step"
-        ));
+    if objects_refused(editor, faces, "taken away") {
         return true;
     }
     editor.ask_mode(HostEditIn::ObjectsAway { at });
@@ -83,10 +93,7 @@ pub(super) fn move_objects(editor: &mut Editor, by: Point, turn: Option<i32>) ->
     if at.is_empty() {
         return false;
     }
-    if at.len() > MOST_OBJECTS {
-        editor.refuse(format!(
-            "not moved: {MOST_OBJECTS} objects at most in one step"
-        ));
+    if objects_refused(editor, &faces, "moved") {
         return true;
     }
     let to: Vec<Point> = at
