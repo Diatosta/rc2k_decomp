@@ -9,6 +9,7 @@
 use crate::gfx::big_picture::{decode_png_unkeyed, size_of};
 use crate::gfx::mod_font::ModFont;
 use rc2k_program::api::HostError;
+use rc2k_program::draw::TextBox;
 use rc2k_program::limits::{
     MAX_DRAW_TEXT_CHARS, MAX_PICTURE_BYTES_HELD, MAX_PICTURE_FILE_BYTES, MAX_PICTURE_SIDE,
     MAX_PICTURE_UPLOAD_BYTES_PER_FRAME, MAX_PICTURES_HELD, MAX_TEXT_PIXELS_HEIGHT,
@@ -115,16 +116,49 @@ pub fn check_text_picture(text: &str, height: u32) -> Result<(), PictureFailure>
             "a text picture {height} pixels high (a line is {MIN_TEXT_PIXELS_HEIGHT} to {MAX_TEXT_PIXELS_HEIGHT} pixels)"
         ));
     }
+    check_words("a text picture", text)
+}
+
+/// Checks the words of a line a program asks a picture or the measure of (`what` names which in
+/// the reasons): 1 to `MAX_DRAW_TEXT_CHARS` characters, none a control character.
+fn check_words(what: &str, text: &str) -> Result<(), PictureFailure> {
+    let bad = |why: String| Err(PictureFailure::new(HostError::BadArgument, why));
     let chars = text.chars().count();
     if chars == 0 || chars > MAX_DRAW_TEXT_CHARS {
         return bad(format!(
-            "a text picture of {chars} characters (1 to {MAX_DRAW_TEXT_CHARS})"
+            "{what} of {chars} characters (1 to {MAX_DRAW_TEXT_CHARS})"
         ));
     }
     if text.chars().any(char::is_control) {
-        return bad("a text picture with a control character".to_owned());
+        return bad(format!("{what} with a control character"));
     }
     Ok(())
+}
+
+/// Checks the text a program asks the measure of, as the words of a text picture are checked.
+pub fn check_measured_text(text: &str) -> Result<(), PictureFailure> {
+    check_words("a measured text", text)
+}
+
+/// Where one line of `text` in `font` (named `name` in the reasons) lies and what its letters
+/// cover, as a program is answered.
+pub fn text_box(name: &str, font: &ModFont, text: &str) -> Result<TextBox, PictureFailure> {
+    check_measured_text(text)?;
+    let line = font.measure(text).map_err(|why| {
+        PictureFailure::new(
+            HostError::BadArgument,
+            format!("the font {name} cannot measure \"{text}\": {why}"),
+        )
+    })?;
+    // A line with nothing drawn has an empty box at its start.
+    let [left, top, right, bottom] = line.ink.unwrap_or([0.0; 4]);
+    Ok(TextBox {
+        width: line.width,
+        left,
+        top,
+        right,
+        bottom,
+    })
 }
 
 /// One line of `text` in `font` (named `name` in the reasons), `height` pixels high, as white
@@ -490,6 +524,17 @@ mod tests {
             );
         }
         assert!(check_text_picture(&"x".repeat(MAX_DRAW_TEXT_CHARS + 1), 24).is_err());
+        // A measured text has the same bounds on its words.
+        assert!(check_measured_text("8000").is_ok());
+        for text in ["", "a\nb", &"x".repeat(MAX_DRAW_TEXT_CHARS + 1)] {
+            let refused = check_measured_text(text).unwrap_err();
+            assert_eq!(refused.error, HostError::BadArgument, "{text:?}");
+            assert!(
+                refused.why.starts_with("a measured text"),
+                "{}",
+                refused.why
+            );
+        }
         assert_eq!(
             read_font("f.ttf", b"nope".to_vec()).unwrap_err().error,
             HostError::BadArgument

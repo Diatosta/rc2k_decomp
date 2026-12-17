@@ -22,7 +22,7 @@ use crate::race::owner_frame::Frame;
 use crate::render::TextureId;
 use rc2k_core::gfx::mod_font::ModFont;
 use rc2k_core::programs::host::{FileError, Files};
-use rc2k_core::programs::hud::geometry::{Laid, Picture, Words, clip_picture};
+use rc2k_core::programs::hud::geometry::{Laid, Picture, Words};
 use rc2k_core::programs::interface::draw::DrawList;
 use rc2k_core::programs::pictures::{
     self as rules, MadePictures, Rgba, SharedPictures, UploadBudget,
@@ -548,7 +548,7 @@ fn draw_words(kept: &mut ModPictures, words: &Words, now: u64, hud: &mut Hud, pe
         [right, bottom, 1.0, 1.0],
         [left, bottom, 0.0, 1.0],
     ];
-    let corners = clip_picture(&corners, &words.clip);
+    let corners = words.clip.cut_picture(&corners);
     if corners.len() >= 3 {
         fan(hud, pen, texture, &corners, words.colour, words.blend);
     }

@@ -82,6 +82,14 @@ pub const PICTURE_READ: &str = "picture_read";
 /// `picture_read`; [`HostError::BadArgument`] also for a height outside the limits, a text too
 /// long or one that would make a picture wider than a picture may be.
 pub const TEXT_PIXELS: &str = "text_pixels";
+/// `text_box(font_ptr, font_len, text_ptr, text_len, dst_ptr, dst_len) -> the bytes of the
+/// answer or a [`HostError`]`: where one line of text in a font file of the mod's `programs/`
+/// folder lies and what its letters cover, as five little-endian f32 (20 bytes): the line's
+/// width, then the left, top, right and bottom of the box round the letters' ink, all in line
+/// heights from the line's left end and top edge ([`TextBox`](crate::draw::TextBox)). When
+/// `dst_len` is less than 20 nothing is written. Refused as `text_pixels` refuses a font and a
+/// text.
+pub const TEXT_BOX: &str = "text_box";
 /// `picture_put(id, width, height, ptr, len) -> the picture's id or a [`HostError`]`: hands the
 /// game a picture of the program's making, `width * height * 4` bytes of pixels (red, green,
 /// blue, alpha; rows from the top) at `ptr`. `id` -1 makes a new picture and answers its id (0
@@ -112,6 +120,14 @@ const TEXT_PIXELS_PARAMS: &[Value] = &[
     Value::I32,
     Value::I32,
 ];
+const TEXT_BOX_PARAMS: &[Value] = &[
+    Value::I32,
+    Value::I32,
+    Value::I32,
+    Value::I32,
+    Value::I32,
+    Value::I32,
+];
 const PICTURE_PUT_PARAMS: &[Value] = &[Value::I32, Value::I32, Value::I32, Value::I32, Value::I32];
 const PICTURE_DROP_PARAMS: &[Value] = &[Value::I32];
 const QUERY_PARAMS: &[Value] = &[
@@ -124,7 +140,7 @@ const QUERY_PARAMS: &[Value] = &[
 ];
 
 /// The functions the game gives a module: `read`, `size`, `log`, `progress`, `fail`, `query`, the
-/// store's three, `set_handlers` and the pictures' four.
+/// store's three, `set_handlers`, the pictures' four and `text_box`.
 pub const IMPORTS: &[Import] = &[
     Import {
         name: READ,
@@ -194,6 +210,11 @@ pub const IMPORTS: &[Import] = &[
     Import {
         name: PICTURE_DROP,
         params: PICTURE_DROP_PARAMS,
+        result: Value::I32,
+    },
+    Import {
+        name: TEXT_BOX,
+        params: TEXT_BOX_PARAMS,
         result: Value::I32,
     },
 ];
@@ -321,7 +342,7 @@ mod tests {
     }
 
     #[test]
-    fn the_imports_are_the_fourteen_functions() {
+    fn the_imports_are_the_fifteen_functions() {
         let names: alloc::vec::Vec<_> = IMPORTS.iter().map(|i| i.name).collect();
         assert_eq!(
             names,
@@ -339,7 +360,8 @@ mod tests {
                 "picture_read",
                 "text_pixels",
                 "picture_put",
-                "picture_drop"
+                "picture_drop",
+                "text_box"
             ]
         );
         assert_eq!(import_named("read").unwrap().params.len(), 5);

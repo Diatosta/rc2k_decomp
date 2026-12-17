@@ -2,7 +2,7 @@
 //!
 //! Two pictures are drawn, one over the other:
 //!
-//! - the **dial** is a picture the program made ([`crate::dial::paint`]) and handed to the game.
+//! - the **dial** is a picture the program made ([`crate::dial::paint_dial`]) and handed to the game.
 //!   The game keeps it and gives an id; a drawing names the id. The dial is made once for a
 //!   car and made again only when the view shows a car with another scale;
 //! - the **needle** is `programs/needle.png`, a file of the mod. The drawing asks the game to
@@ -79,7 +79,7 @@ fn dial_for(player: usize, scale: Scale) -> Result<PictureId, Failure> {
         BLANK_DIAL.with(|blank| *blank.borrow_mut() = Some(pixels));
     }
     let painted = BLANK_DIAL.with(|blank| match blank.borrow().as_ref() {
-        Some(blank) => dial::paint(blank, &scale),
+        Some(blank) => dial::paint_dial(blank, &scale),
         None => Err(rc2k_program::error::Error::Unexpected),
     })?;
 

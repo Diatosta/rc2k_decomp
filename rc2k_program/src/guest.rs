@@ -58,6 +58,7 @@
 use crate::api::log_level;
 use crate::block::BlockError;
 use crate::builder::{BuildIn, Course};
+use crate::draw::TextBox;
 use crate::error::Error;
 use crate::handlers::Handlers;
 use crate::kind::Kind;
@@ -122,6 +123,15 @@ mod raw {
         pub fn picture_put(id: i32, width: u32, height: u32, pixels: *const u8, len: usize) -> i32;
         #[link_name = "picture_drop"]
         pub fn picture_drop(id: i32) -> i32;
+        #[link_name = "text_box"]
+        pub fn text_box(
+            font: *const u8,
+            font_len: usize,
+            text: *const u8,
+            text_len: usize,
+            dst: *mut u8,
+            dst_len: usize,
+        ) -> i32;
     }
 }
 
@@ -184,6 +194,16 @@ mod raw {
         NO_GAME_CODE
     }
     pub unsafe fn picture_drop(_: i32) -> i32 {
+        NO_GAME_CODE
+    }
+    pub unsafe fn text_box(
+        _: *const u8,
+        _: usize,
+        _: *const u8,
+        _: usize,
+        _: *mut u8,
+        _: usize,
+    ) -> i32 {
         NO_GAME_CODE
     }
 }
@@ -512,8 +532,13 @@ pub fn read_picture(file: &str) -> Result<Pixels, Error> {
 /// the mod's `programs/` folder. `height` is the height of the line in pixels, from
 /// [`MIN_TEXT_PIXELS_HEIGHT`](crate::limits::MIN_TEXT_PIXELS_HEIGHT) to
 /// [`MAX_TEXT_PIXELS_HEIGHT`](crate::limits::MAX_TEXT_PIXELS_HEIGHT): the answer is that high
-/// and as wide as the words. Its pixels are white, and their alpha is how much of the pixel the
-/// letters cover; [`Pixels::draw`] paints it onto another picture in any colour.
+/// and as wide as the line (the letters' advance widths together, rounded up to a whole
+/// pixel). Its pixels are white, and their alpha is how much of the pixel the letters cover;
+/// [`Pixels::draw`] paints it onto another picture in any colour.
+///
+/// The picture is the line's box. The letters do not fill it, and what a letter draws outside
+/// it is cut off; [`text_box`] tells where in the picture the letters are
+/// (`text_box(font, text)?.at_size(height as f32)` is in the picture's pixels).
 ///
 /// A text that is only drawn, and not painted into a picture, needs none of this: a
 /// [`DrawCmd::Text`](crate::draw::DrawCmd::Text) names the font file itself
@@ -552,6 +577,92 @@ pub fn text_pixels(font: &str, text: &str, height: u32) -> Result<Pixels, Error>
             )
         }
     })
+}
+
+/// Measures one line of text in a font file of the mod: how wide the line is and which part of
+/// it the letters cover ([`TextBox`]). For a program that places a text by what is seen of it:
+/// a letter centred in a frame, a number that ends at a mark.
+///
+/// `font` is the font file's path in the mod, as [`Font::File`](crate::draw::Font::File) and
+/// [`text_pixels`] take it. `text` is the line, 1 to
+/// [`MAX_DRAW_TEXT_CHARS`](crate::limits::MAX_DRAW_TEXT_CHARS) characters. The answer is in
+/// line heights, so one measure holds for every size; [`TextBox::at_size`] gives it for a size.
+/// A text of spaces only has an empty ink box at the line's start (all four edges 0).
+///
+/// For a handler of an interface program, a HUD piece's too. The measuring is the game's work
+/// and costs the handler none of its instructions.
+///
+/// The gear's letter centred in a frame's window, whatever room the font leaves round its
+/// letters:
+///
+/// ```no_run
+/// use rc2k_program::draw::{DrawCmd, Font, Point, RectF, TextAlign};
+/// use rc2k_program::guest;
+///
+/// # fn main() -> Result<(), rc2k_program::error::Error> {
+/// // The window to centre in, in units, and the height of the line.
+/// let window = RectF { x: 20.0, y: 500.0, w: 30.0, h: 44.0 };
+/// let size = 38.0;
+/// // The letter's box at that size, in units from the line's left end and top edge.
+/// let letter = guest::text_box("programs/digits.ttf", "3")?.at_size(size);
+/// // The middle of what the letter covers.
+/// let ink_middle_x = (letter.left + letter.right) / 2.0;
+/// let ink_middle_y = (letter.top + letter.bottom) / 2.0;
+/// let text = DrawCmd::Text {
+///     font: Font::File("programs/digits.ttf".into()),
+///     text: "3".into(),
+///     // The line's left end and top edge, placed so that the ink's middle is the window's.
+///     at: Point {
+///         x: window.x + window.w / 2.0 - ink_middle_x,
+///         y: window.y + window.h / 2.0 - ink_middle_y,
+///     },
+///     size,
+///     align: TextAlign::Left,
+///     color: [255, 70, 50, 255],
+/// };
+/// # let _ = text;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// The texts of the game's own fonts ([`Font::Game`](crate::draw::Font::Game)) are measured
+/// by [`text_widths`].
+///
+/// # Errors
+///
+/// - [`Error::BadPath`]: not a `.ttf` or `.otf` path of the `programs/` folder.
+/// - [`Error::NotFound`]: no such file in the mod.
+/// - [`Error::TooBig`]: a font file of more than
+///   [`MAX_FONT_FILE_BYTES`](crate::limits::MAX_FONT_FILE_BYTES) bytes.
+/// - [`Error::BadArgument`]: a file the game cannot read as a font, an empty text, a text of
+///   more than [`MAX_DRAW_TEXT_CHARS`](crate::limits::MAX_DRAW_TEXT_CHARS) characters or with
+///   a control character in it.
+/// - [`Error::QuotaUsed`]: the mod already uses
+///   [`MAX_FONT_FILES`](crate::limits::MAX_FONT_FILES) other font files.
+/// - [`Error::NotAllowed`]: called by a course builder.
+///
+/// The game's log (`rc2k.log`) says in words why a font or a text was refused.
+#[allow(
+    unsafe_code,
+    reason = "a call across the module's boundary, with slices' own ranges"
+)]
+pub fn text_box(font: &str, text: &str) -> Result<TextBox, Error> {
+    let mut answer = [0u8; TextBox::BYTES];
+    // SAFETY: the ranges are of live slices; the game checks them against the memory again.
+    let written = unsafe {
+        raw::text_box(
+            font.as_ptr(),
+            font.len(),
+            text.as_ptr(),
+            text.len(),
+            answer.as_mut_ptr(),
+            answer.len(),
+        )
+    };
+    if Error::count(written)? != TextBox::BYTES {
+        return Err(Error::Unexpected);
+    }
+    TextBox::from_bytes(&answer).ok_or(Error::Unexpected)
 }
 
 /// The number the game takes in place of an id for a picture that is new.
