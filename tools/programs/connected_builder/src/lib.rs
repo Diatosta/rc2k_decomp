@@ -2,6 +2,10 @@
 //! stages, the program reads their files through the game's `read` (only the files the game lets a
 //! course builder read), builds the one course and answers with it. All of the work is
 //! `rc2k_joined::program`; this crate gives it the game's file service and the exports.
+//!
+//! The builder is in the raw form (a block in, a block out): `rc2k_joined` reads the game's input
+//! and writes the course itself, as it does in its own tests outside the game. A builder written
+//! from scratch uses `rc2k_program::course_builder!`.
 #![deny(unsafe_code)]
 
 use rc2k_joined::program::{self, ReadError, Source};

@@ -28,18 +28,24 @@ tools/programs/career_test/
 
 ## How it works
 
-**Registrations.** The program asks for eight events:
+**Handlers.** The program gives a function for eight events:
 
 ```rust
-InitOut::new()
-    .on(Event::MenuEntries, ENTRIES, Param::Place(Place::RallyModes))
-    .on(Event::MenuPick, PICK, Param::None)
-    .on(Event::PageBuild, BUILD, Param::None)
-    .on(Event::PageEvent, EVENT, Param::None)
-    .on(Event::RaceStarted, STARTED, Param::None)
-    .on(Event::RallyFinished, FINISHED, Param::None)
-    .on(Event::RallyService, SERVICE, Param::None)
-    .on(Event::CarPicked, CAR_PICKED, Param::None)
+fn init(_game: InitIn) -> Result<Handlers, Failure> {
+    let mut handlers = Handlers::new();
+    handlers.menu_entries(Place::RallyModes, rally_modes_entries);
+    handlers.menu_pick(entry_picked);
+    handlers.page_build(build_page);
+    handlers.page_event(page_changed);
+    // The races the career started: `race_started` charges the entry fee, `rally_finished`
+    // pays the prize, `rally_service` shows the career's own repair page.
+    handlers.race_started(Races::Own, race_started);
+    handlers.rally_finished(Races::Own, rally_finished);
+    handlers.rally_service(Races::Own, rally_service);
+    // The car choice screen the career opened was left: `car_picked` is told which car.
+    handlers.car_picked(car_picked);
+    Ok(handlers)
+}
 ```
 
 **The store.** `career.rs` keeps the player's money, car, upgrade levels, damage and last result with
@@ -71,7 +77,7 @@ for each part. They are tested with `cargo test` on the host. To change a price,
 1. Set up the toolchain: `rustup toolchain install 1.100.0 --target wasm32-unknown-unknown`.
 2. Start from a page ([widgets_gallery](../widgets_gallery/README.md)): one entry in the rally modes menu, one page.
 3. Add a store key and show it as a `Fact` on the page. Change it with a `Button` and write it with `store_put`.
-4. Add `Action::StartRace` for one rally. Register `Event::RallyFinished` and read the result.
+4. Add `Action::StartRace` for one rally. Give `handlers.rally_finished(Races::Own, f)` a function and read the result.
 5. Put your arithmetic in a module with no game in it, with `#[test]`s.
 6. Build: `tools/programs/career_test/build.sh` (for this mod), or `tools/programs/build_mods.sh` for all.
    Test the rules with `cd tools/programs/career_test && cargo test`.

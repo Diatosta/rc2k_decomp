@@ -7,12 +7,14 @@
 //!
 //! # How a program works
 //!
-//! A program never runs on its own. It has two functions, and the game calls them:
+//! A program never runs on its own. The game calls it:
 //!
-//! 1. `init`, once, when the game starts the program. It answers with the program's
-//!    **registrations**: which events the program wants to be called for.
-//! 2. `call`, each time one of those events happens. It is given the event's input and returns
-//!    the event's answer.
+//! 1. Its `init` function, once, when the game starts the program. It makes the program's
+//!    [`Handlers`](handlers::Handlers): which function of the program the game calls for which
+//!    event.
+//! 2. Those functions, each time their event happens. A function is given the event's record
+//!    and returns the event's answer. The crate does the rest: it numbers the handlers, finds
+//!    the function for each call, reads the game's input and writes the answer.
 //!
 //! An **event** is a moment in the game: a menu opens, the player picks an entry, a frame of
 //! the race is drawn, a race ends. [`event::Event`] lists them all and says, for each, when it
@@ -26,52 +28,39 @@
 //! ```
 //! # #[cfg(feature = "guest")] {
 //! use rc2k_program::action::{Action, MessageKind};
-//! use rc2k_program::event::Event;
 //! use rc2k_program::guest::Failure;
-//! use rc2k_program::menu::{EntriesOut, Entry, Place};
-//! use rc2k_program::registration::{InitIn, InitOut, Param};
+//! use rc2k_program::handlers::Handlers;
+//! use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, PickIn, Place};
+//! use rc2k_program::registration::InitIn;
 //!
-//! // The program's own numbers for its two handlers. The game passes one back in each call.
-//! const RALLY_MODES_ENTRIES: u32 = 1;
-//! const ENTRY_PICKED: u32 = 2;
-//!
-//! /// Called once, when the game starts the program: what the program registers.
-//! fn init(_game: InitIn) -> Result<InitOut, Failure> {
-//!     Ok(InitOut::new()
-//!         // "Call handler 1 each time the rally modes menu opens: I add entries to it."
-//!         .on(Event::MenuEntries, RALLY_MODES_ENTRIES, Param::Place(Place::RallyModes))
-//!         // "Call handler 2 when the player picks one of my entries."
-//!         .on(Event::MenuPick, ENTRY_PICKED, Param::None))
-//! }
-//!
-//! /// Called for each event: `handler` is the number the event was registered with.
-//! fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {
-//!     match handler {
-//!         RALLY_MODES_ENTRIES => rally_modes_entries(input),
-//!         ENTRY_PICKED => entry_picked(input),
-//!         other => Err(Failure(format!("handler {other} was not registered"))),
-//!     }
+//! /// Called once, when the game starts the program: which functions it wants called.
+//! fn init(_game: InitIn) -> Result<Handlers, Failure> {
+//!     let mut handlers = Handlers::new();
+//!     // "Call `rally_modes_entries` each time the rally modes menu opens: I add entries to it."
+//!     handlers.menu_entries(Place::RallyModes, rally_modes_entries);
+//!     // "Call `entry_picked` when the player picks one of my entries."
+//!     handlers.menu_pick(entry_picked);
+//!     Ok(handlers)
 //! }
 //!
 //! /// The handler of `Event::MenuEntries`: the entries this mod adds to the menu.
-//! fn rally_modes_entries(_input: &[u8]) -> Result<Vec<u8>, Failure> {
+//! fn rally_modes_entries(_menu: EntriesIn) -> Result<EntriesOut, Failure> {
 //!     let mut answer = EntriesOut::new();
 //!     // The key "hello" is the program's name for the entry; the player reads "Hello".
 //!     answer.add.push(Entry::new("hello", "Hello"));
-//!     Ok(answer.block()?)
+//!     Ok(answer)
 //! }
 //!
 //! /// The handler of `Event::MenuPick`: what the entry does.
-//! fn entry_picked(_input: &[u8]) -> Result<Vec<u8>, Failure> {
-//!     let answer = Action::ShowMessage {
+//! fn entry_picked(_picked: PickIn) -> Result<Action, Failure> {
+//!     Ok(Action::ShowMessage {
 //!         text: "Hello from a mod.".into(),
 //!         kind: MessageKind::Info,
-//!     };
-//!     Ok(answer.block()?)
+//!     })
 //! }
 //!
-//! // Makes the two functions what the game calls.
-//! rc2k_program::interface_program!(init, call);
+//! // Connects `init` to the game.
+//! rc2k_program::interface_program!(init);
 //! # }
 //! ```
 //!
@@ -87,20 +76,23 @@
 //! # The program's crate
 //!
 //! A program is a library crate of the type `cdylib`, built for the target
-//! `wasm32-unknown-unknown` with `panic = "abort"`. It uses this crate with the feature
-//! `guest`, which adds the module [`guest`]: the game's functions a program may call, and the
-//! two macros that make a program of `init` and `call`.
+//! `wasm32-unknown-unknown` with `panic = "abort"`. It uses this crate with its default
+//! features, which add the modules [`guest`] (the game's functions a program may call, and the
+//! macros that make a program of its functions) and [`handlers`] (the program's handlers).
 //!
 //! ```toml
 //! [lib]
 //! crate-type = ["cdylib"]
 //!
 //! [dependencies]
-//! rc2k_program = { version = "0.1", features = ["guest"] }
+//! rc2k_program = "0.1"
 //!
 //! [profile.release]
 //! panic = "abort"
 //! ```
+//!
+//! The game itself uses the crate with `default-features = false, features = ["host"]`. That is
+//! not for programs.
 //!
 //! The crate builds for the developer's own machine too, so a program's `cargo test` runs
 //! there. No game answers then: see [`guest`].
@@ -110,23 +102,26 @@
 //! | Kind | Made with | Does |
 //! | --- | --- | --- |
 //! | Interface program ([`kind::Kind::Interface`]) | [`interface_program!`] | menu entries, pages, HUD pieces, races, modes of the stage editor |
-//! | Course builder ([`kind::Kind::CourseBuilder`]) | [`program!`] | builds a course that is raced ([`event::Event::CourseBuild`]) |
+//! | Course builder ([`kind::Kind::CourseBuilder`]) | [`course_builder!`] | builds the course a race is driven on, from stages' files ([`event::Event::CourseBuild`]) |
 //!
 //! # Where to read next
 //!
 //! 1. [`docs::glossary`]: the words used everywhere here (handler, block, verb, place, page,
 //!    token, ...), each explained once.
-//! 2. [`event::Event`]: every event, with an example of its registration and its handler.
-//! 3. [`registration`]: what `init` answers, and what the game refuses in it.
-//! 4. [`guest`]: what a handler may ask of the game while it runs (queries, the mod's store,
+//! 2. [`handlers`]: the program's handlers, one method for each event, and how they are changed
+//!    while the program runs.
+//! 3. [`event::Event`]: every event, with an example of its handler.
+//! 4. [`builder`]: a whole course builder.
+//! 5. [`registration`]: what the game is told of the handlers, and what it refuses in it.
+//! 6. [`guest`]: what a handler may ask of the game while it runs (queries, the mod's store,
 //!    files, the log).
 //!
 //! # The modules
 //!
 //! | Module | Holds |
 //! | --- | --- |
-//! | [`event`], [`registration`] | the events and how a program asks for them |
-//! | [`guest`] | the game's functions and the two macros (with the feature `guest`) |
+//! | [`event`], [`handlers`], [`registration`] | the events, the functions a program gives for them, and what the game is told of them |
+//! | [`guest`] | the game's functions and the macros that make a program |
 //! | [`menu`] | menu entries and picks |
 //! | [`page`] | pages and their widgets |
 //! | [`action`] | the verbs: what a program asks the game to do, a race's description |
@@ -136,7 +131,7 @@
 //! | [`query`] | the topics a program may ask the game about, and their records |
 //! | [`debug`] | a mod's section of the debug window |
 //! | [`editor`] | modes of the stage editor |
-//! | [`built`], [`course`], [`pairing`] | what a course builder is given and makes |
+//! | [`builder`], [`built`], [`course`], [`pairing`] | what a course builder is given and makes |
 //! | [`limits`] | every limit, as a constant |
 //! | [`error`] | why a call to the game failed |
 //! | [`kind`], [`api`], [`block`], [`tags`] | the kinds of program and the format of what passes between a program and the game |
@@ -165,6 +160,7 @@ pub mod action;
 pub mod api;
 #[allow(missing_docs, reason = "its items are not documented one by one yet")]
 pub mod block;
+pub mod builder;
 #[allow(missing_docs, reason = "its items are not documented one by one yet")]
 pub mod built;
 #[allow(missing_docs, reason = "its items are not documented one by one yet")]
@@ -180,6 +176,8 @@ pub mod error;
 pub mod event;
 #[cfg(feature = "guest")]
 pub mod guest;
+#[cfg(feature = "guest")]
+pub mod handlers;
 #[doc(hidden)]
 pub mod hex;
 #[allow(missing_docs, reason = "its items are not documented one by one yet")]

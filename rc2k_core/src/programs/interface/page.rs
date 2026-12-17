@@ -355,21 +355,25 @@ fn check_widget(
 /// The most mod stages a page may name a picture of.
 const MOST_MOD_STAGES: u32 = 10_000;
 
+/// Checks the path of a picture of the mod's own: a `.png` file of its `programs/` folder.
+pub(super) fn check_own_picture(file: &str) -> Result<(), Refusal> {
+    let lower = file.to_ascii_lowercase();
+    if !lower.starts_with("programs/")
+        || !lower.ends_with(".png")
+        || crate::mods::overlay::key(file.as_bytes()).is_none()
+    {
+        return Err(Refusal::new(format!(
+            "has a picture \"{file}\", which is not a .png file of its programs/ folder"
+        )));
+    }
+    Ok(())
+}
+
 fn check_picture(source: &PictureSource) -> Result<(), Refusal> {
     match source {
         // Any car number is one; the game finds the car in force when the page is built.
         PictureSource::Car(_) => {}
-        PictureSource::Own(file) => {
-            let lower = file.to_ascii_lowercase();
-            if !lower.starts_with("programs/")
-                || !lower.ends_with(".png")
-                || crate::mods::overlay::key(file.as_bytes()).is_none()
-            {
-                return Err(Refusal::new(format!(
-                    "has a picture \"{file}\", which is not a .png file of its programs/ folder"
-                )));
-            }
-        }
+        PictureSource::Own(file) => check_own_picture(file)?,
         PictureSource::Stage { place, .. } => {
             let mods = MOD_STAGE_FIRST..MOD_STAGE_FIRST + MOST_MOD_STAGES;
             if crate::mods::rally::track_of_course(*place).is_none() && !mods.contains(place) {

@@ -70,8 +70,8 @@ pub(super) fn event(o: Owners<'static>, token: u32, value: &PageValue) -> Result
     let Some(asked) = form().clone() else {
         return Ok(Done::Shown);
     };
-    let made = crate::mods::new_mod::mods_root()
-        .and_then(|root| crate::mods::new_mod::make(&asked.request(PROGRAMS), &root, None));
+    let made = crate::mods::new_mod::places()
+        .and_then(|at| crate::mods::new_mod::make(&asked.request(PROGRAMS), &at, None));
     match made {
         Ok(made) => {
             let mut text =

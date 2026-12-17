@@ -15,6 +15,7 @@ pub mod check;
 pub mod install;
 pub mod new_mod;
 pub mod online;
+pub mod own_list;
 pub mod pick;
 mod reload;
 pub mod road_surfaces;
@@ -824,7 +825,21 @@ fn scan_folders() -> Result<Vec<scan::Folder>, String> {
         crate::files::resolve_path::resolve_unmodded(b"").map_err(|e| known("game's folder", e))?;
     let root = crate::files::resolve_path::resolve_unmodded(FOLDER.as_bytes())
         .map_err(|e| known("mods folder", e))?;
-    scan::scan(&crate::files::host_path(&root), base.len())
+    let mut folders = scan::scan(&crate::files::host_path(&root), base.len())?;
+    tell_build_steps(&mut folders, &own_list::current());
+    Ok(folders)
+}
+
+/// The refusal of each mod of `folders` that `own` lists as made on this machine with a
+/// program's project says what makes the program, when the program is what is missing.
+fn tell_build_steps(folders: &mut [scan::Folder], own: &rc2k_core::mods::own_list::OwnMods) {
+    for folder in folders {
+        if own.has_project(&folder.name)
+            && let Err(why) = &mut folder.result
+        {
+            *why = rc2k_core::mods::assess::with_build_step(std::mem::take(why));
+        }
+    }
 }
 
 /// A line in the log for each program an accepted mod holds: its file, the start of its hash, its

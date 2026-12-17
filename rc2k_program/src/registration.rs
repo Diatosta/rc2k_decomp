@@ -1,63 +1,61 @@
 //! What a program says when the game starts it: which events it wants to be called for.
 //!
 //! The game starts an interface program by calling its `init` function once. `init` is given an
-//! [`InitIn`] (what the game says of itself) and answers with an [`InitOut`]: the program's
-//! registrations. A [`Registration`] is one line of that answer: "for this event, call my
-//! handler number N". From then on the game calls the program's `call` function with N each
-//! time the event happens.
+//! [`InitIn`] (what the game says of itself) and returns the program's
+//! [`Handlers`](crate::handlers::Handlers). The game is told them as an [`InitOut`]: a list of
+//! [`Registration`]s, each one line saying "for this event, call my handler number N", and the
+//! program's editor modes.
+//!
+//! A program does not write these records itself. [`Handlers`](crate::handlers::Handlers) makes
+//! them: each of its methods takes the function for one event, and the crate gives the function
+//! a number, finds it again when the game calls, reads the input and writes the answer. This
+//! module describes what the game is told, and what it refuses in it.
 //!
 //! [`Event`] lists the events and says, for each, what its handler is given and must answer.
 //!
-//! # A program with two registrations
+//! # A program with two handlers
 //!
-//! The registrations are in `init`, and the handlers they name are in `call`. The numbers tie
-//! the two together.
+//! The handlers are plain functions, and `init` gives them to the game by their names:
 //!
 //! ```
 //! # #[cfg(feature = "guest")] {
 //! use rc2k_program::action::{Action, MessageKind};
-//! use rc2k_program::event::Event;
 //! use rc2k_program::guest::Failure;
-//! use rc2k_program::menu::{EntriesOut, Entry, Place};
-//! use rc2k_program::registration::{InitIn, InitOut, Param};
-//!
-//! // The program's own numbers for its two handlers.
-//! const RALLY_MODES_ENTRIES: u32 = 1;
-//! const ENTRY_PICKED: u32 = 2;
+//! use rc2k_program::handlers::Handlers;
+//! use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, PickIn, Place};
+//! use rc2k_program::registration::InitIn;
 //!
 //! /// Called once, when the game starts the program.
-//! fn init(_game: InitIn) -> Result<InitOut, Failure> {
-//!     Ok(InitOut::new()
-//!         // "Call handler 1 each time the rally modes menu opens: I add entries to it."
-//!         .on(Event::MenuEntries, RALLY_MODES_ENTRIES, Param::Place(Place::RallyModes))
-//!         // "Call handler 2 when the player picks one of my entries."
-//!         .on(Event::MenuPick, ENTRY_PICKED, Param::None))
+//! fn init(_game: InitIn) -> Result<Handlers, Failure> {
+//!     let mut handlers = Handlers::new();
+//!     // "Call `rally_modes_entries` each time the rally modes menu opens: I add entries to it."
+//!     handlers.menu_entries(Place::RallyModes, rally_modes_entries);
+//!     // "Call `entry_picked` when the player picks one of my entries."
+//!     handlers.menu_pick(entry_picked);
+//!     Ok(handlers)
 //! }
 //!
-//! /// Called for each event, with the number its registration gave.
-//! fn call(handler: u32, _input: &[u8]) -> Result<Vec<u8>, Failure> {
-//!     match handler {
-//!         // The answer to `Event::MenuEntries`: one entry, "Hello".
-//!         RALLY_MODES_ENTRIES => {
-//!             let mut answer = EntriesOut::new();
-//!             answer.add.push(Entry::new("hello", "Hello"));
-//!             Ok(answer.block()?)
-//!         }
-//!         // The answer to `Event::MenuPick`: a message for the player.
-//!         ENTRY_PICKED => {
-//!             let answer = Action::ShowMessage {
-//!                 text: "Hello from a mod.".into(),
-//!                 kind: MessageKind::Info,
-//!             };
-//!             Ok(answer.block()?)
-//!         }
-//!         other => Err(Failure(format!("handler {other} was not registered"))),
-//!     }
+//! /// The handler of `Event::MenuEntries`: one entry, "Hello".
+//! fn rally_modes_entries(_menu: EntriesIn) -> Result<EntriesOut, Failure> {
+//!     let mut answer = EntriesOut::new();
+//!     answer.add.push(Entry::new("hello", "Hello"));
+//!     Ok(answer)
 //! }
 //!
-//! rc2k_program::interface_program!(init, call);
+//! /// The handler of `Event::MenuPick`: a message for the player.
+//! fn entry_picked(_picked: PickIn) -> Result<Action, Failure> {
+//!     Ok(Action::ShowMessage {
+//!         text: "Hello from a mod.".into(),
+//!         kind: MessageKind::Info,
+//!     })
+//! }
+//!
+//! rc2k_program::interface_program!(init);
 //! # }
 //! ```
+//!
+//! [`handlers`](crate::handlers) has the whole list of methods, and says how a program changes
+//! its handlers while it runs.
 //!
 //! # When `init` is called
 //!
@@ -75,7 +73,8 @@
 //!
 //! # What the game refuses
 //!
-//! The game checks the registrations before it calls any handler. It refuses:
+//! The game checks the registrations ([`Handlers`](crate::handlers::Handlers) made) before it
+//! calls any handler. It refuses:
 //!
 //! - more than [`MAX_REGISTRATIONS`](crate::limits::MAX_REGISTRATIONS) registrations;
 //! - an event of the other kind of program ([`Event::CourseBuild`] in an interface program);
@@ -83,9 +82,13 @@
 //! - a handler number used in two registrations;
 //! - the same event registered twice for the same purpose (twice for one place, twice for one
 //!   HUD piece; for a race event, once with [`Param::None`] and once with [`Param::AllRaces`]);
-//! - a HUD piece whose id is not 1 to [`MAX_NAME_BYTES`](crate::limits::MAX_NAME_BYTES) letters,
-//!   digits, `_` and `-`, a piece the mod's manifest does not list, and a piece of the manifest
+//! - a HUD piece whose id is not 1 to 32 lower-case letters, digits and `_ . : / -` (the
+//!   manifest's own rule for it), a piece the mod's manifest does not list, and a piece of the manifest
 //!   with no registration.
+//!
+//! The same checks are made on the list a program gives after changing its handlers at run
+//! time ([`guest::change_handlers`](crate::guest::change_handlers)). A HUD piece of the
+//! manifest may never be left without a handler.
 //!
 //! A program whose registrations are refused, or whose `init` fails, is stopped as a handler
 //! that fails is ([When a handler fails](Event#when-a-handler-fails)): the player reads why,
@@ -179,15 +182,15 @@ impl Param {
 
 /// One registration: "for `event`, call my handler number `handler`".
 ///
-/// A program seldom makes one itself: [`InitOut::on`] adds a registration to the answer of
-/// `init`.
+/// A program does not make one itself: [`Handlers`](crate::handlers::Handlers) does, and the
+/// game is told it as an [`InitOut`]. This is the record as the game reads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Registration {
     /// The event the handler is for.
     pub event: Event,
-    /// The handler: a number of the program's own choice. The game gives it no meaning and
-    /// passes it to the program's `call` function each time the event happens. Any number, used
+    /// The handler: a number that names the handler. The game gives it no meaning and passes it
+    /// back each time the event happens; [`Handlers`](crate::handlers::Handlers) chooses it. Used
     /// in one registration only.
     pub handler: u32,
     /// What narrows the event to the thing the handler is for: the menu, the HUD piece. It must
@@ -235,10 +238,13 @@ impl Registration {
     }
 }
 
-/// The answer of an interface program's `init` function: everything the program registers.
+/// What the game is told when it starts an interface program: everything the program
+/// registers.
 ///
-/// Start with [`InitOut::new`] and add one registration for each event with [`InitOut::on`].
-/// The example is at the top of [this module](self).
+/// A program does not write this itself: its `init` returns
+/// [`Handlers`](crate::handlers::Handlers), which makes it. It is the wire-level form, for the
+/// game and for tests of how it reads a program. The example of a program is at the top of
+/// [this module](self).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct InitOut {
@@ -256,8 +262,9 @@ impl InitOut {
         InitOut::default()
     }
 
-    /// Adds a registration: from now on the game calls the program's `call` function with the
-    /// number `handler` each time `event` happens.
+    /// Adds a registration: from now on the game calls the handler with the number `handler`
+    /// each time `event` happens. This is the wire-level form: a program gives its functions
+    /// to [`Handlers`](crate::handlers::Handlers), which numbers them.
     ///
     /// `param` is the parameter the event takes: [`Param::Place`] for [`Event::MenuEntries`],
     /// [`Param::Piece`] for [`Event::HudFrame`], [`Param::None`] for the others (or
@@ -267,7 +274,7 @@ impl InitOut {
     /// use rc2k_program::event::Event;
     /// use rc2k_program::registration::{InitOut, Param};
     ///
-    /// /// This program's number for the handler that builds its pages.
+    /// /// The number of the handler that builds the program's pages.
     /// const BUILD_PAGE: u32 = 3;
     ///
     /// let answer = InitOut::new().on(Event::PageBuild, BUILD_PAGE, Param::None);

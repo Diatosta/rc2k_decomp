@@ -1,50 +1,48 @@
 //! The program's side: typed wrappers over the game's functions, and the macros that export what
-//! the game calls ([`program!`](crate::program) for a course builder,
-//! [`interface_program!`](crate::interface_program) for menus, pages and the HUD). With the
-//! `guest` feature.
+//! the game calls ([`course_builder!`](crate::course_builder) for a course builder,
+//! [`interface_program!`](crate::interface_program) for menus, pages and the HUD). The `guest`
+//! feature, which is on unless a `Cargo.toml` switches the default features off.
 //!
-//! A course builder says which jobs it does and does them:
+//! A course builder is one function, which is given the rally's stages and returns the course
+//! ([`builder`](crate::builder) has a whole one):
 //!
 //! ```
+//! use rc2k_program::builder::{BuildIn, Course};
 //! use rc2k_program::guest::{self, Failure};
-//! use rc2k_program::kind::Kind;
 //!
-//! fn init() -> Result<Vec<Kind>, Failure> {
-//!     Ok(vec![Kind::CourseBuilder])
-//! }
-//!
-//! fn call(kind: Kind, input: &[u8]) -> Result<Vec<u8>, Failure> {
-//!     let stage = guest::read_file("files/levels/level41/localdat")?;
+//! fn build_course(job: BuildIn) -> Result<Course, Failure> {
+//!     let first_stage = job.stages.first().ok_or("the rally has no stage")?;
+//!     let course_file = guest::read_file(&first_stage.course_file())?;
 //!     guest::progress(1, 2)?;
-//!     Ok(stage)
+//!     Ok(Course::new(course_file))
 //! }
 //!
-//! rc2k_program::program!(init, call);
+//! rc2k_program::course_builder!(build_course);
 //! ```
 //!
-//! An interface program registers handlers by number, and is called with the number:
+//! An interface program has an `init` function, which says which of its functions the game
+//! calls for which event ([`handlers`](crate::handlers) has a whole one):
 //!
 //! ```
-//! use rc2k_program::event::Event;
-//! use rc2k_program::guest::Failure;
-//! use rc2k_program::registration::{InitIn, InitOut, Param};
+//! use rc2k_program::guest::{self, Failure, Level};
+//! use rc2k_program::handlers::{Handlers, Races};
+//! use rc2k_program::registration::InitIn;
+//! use rc2k_program::results::StartedIn;
 //!
-//! const RACE_STARTED: u32 = 1;
-//!
-//! fn init(_game: InitIn) -> Result<InitOut, Failure> {
-//!     // The game calls handler 1 when a race this program started has started.
-//!     Ok(InitOut::new().on(Event::RaceStarted, RACE_STARTED, Param::None))
+//! fn init(_game: InitIn) -> Result<Handlers, Failure> {
+//!     let mut handlers = Handlers::new();
+//!     // "Call `race_started` when a race this program started has started."
+//!     handlers.race_started(Races::Own, race_started);
+//!     Ok(handlers)
 //! }
 //!
-//! fn call(handler: u32, _input: &[u8]) -> Result<Vec<u8>, Failure> {
-//!     match handler {
-//!         // `race.started` takes no reply: no bytes.
-//!         RACE_STARTED => Ok(Vec::new()),
-//!         other => Err(Failure(format!("handler {other} was not registered"))),
-//!     }
+//! /// The handler of `Event::RaceStarted`.
+//! fn race_started(race: StartedIn) -> Result<(), Failure> {
+//!     guest::log(Level::Info, &format!("race {} has started", race.token));
+//!     Ok(())
 //! }
 //!
-//! rc2k_program::interface_program!(init, call);
+//! rc2k_program::interface_program!(init);
 //! ```
 //!
 //! The program's crate is a `cdylib` for the target `wasm32-unknown-unknown`, built with
@@ -55,13 +53,15 @@
 //! The crate builds for the machine it is written on too, so a program's own `cargo test` and
 //! these examples compile and run there. No game runs them: [`log`] writes to the standard error
 //! stream and every other function of the game answers [`Error::NoGame`]. The macros export
-//! nothing there; they only check the two functions' signatures.
+//! nothing there; they only check the function's signature.
 
 use crate::api::log_level;
 use crate::block::BlockError;
+use crate::builder::{BuildIn, Course};
 use crate::error::Error;
+use crate::handlers::Handlers;
 use crate::kind::Kind;
-use crate::registration::{InitIn, InitOut};
+use crate::registration::InitIn;
 use std::string::String;
 use std::vec::Vec;
 
@@ -103,6 +103,8 @@ mod raw {
             dst: *mut u8,
             dst_len: usize,
         ) -> i32;
+        #[link_name = "set_handlers"]
+        pub fn set_handlers(block: *const u8, block_len: usize) -> i32;
     }
 }
 
@@ -143,6 +145,25 @@ mod raw {
     pub unsafe fn query(_: u32, _: u32, _: *const u8, _: usize, _: *mut u8, _: usize) -> i32 {
         NO_GAME_CODE
     }
+}
+
+thread_local! {
+    /// The program's handlers: what `init` returned, as the handlers have changed it since.
+    static HANDLERS: core::cell::RefCell<Handlers> = core::cell::RefCell::new(Handlers::new());
+}
+
+/// Changes the program's handlers while it runs: `change` is given the list as it is now, and
+/// adds, takes away or replaces handlers in it. For a handler: `init` returns its list instead,
+/// and a change made here during `init` is lost when that list takes its place.
+///
+/// When the handler that called this returns, the game is told the new list, checks it as it
+/// checked the one `init` returned and calls only what is in it from then on; a list the game
+/// refuses stops the program. [`handlers`](crate::handlers) has an example and says what
+/// cannot change.
+///
+/// Do not call it from inside `change` itself.
+pub fn change_handlers(change: impl FnOnce(&mut Handlers)) {
+    HANDLERS.with(|handlers| change(&mut handlers.borrow_mut()));
 }
 
 /// How serious a log line is.
@@ -415,30 +436,94 @@ pub fn progress(done: u32, total: u32) -> Result<(), Error> {
     }
 }
 
-/// The body of a course builder's `init`: the jobs it does.
+/// The body of a raw course builder's `init`: the jobs it does.
 #[doc(hidden)]
 pub type BuilderInit = fn() -> Result<Vec<Kind>, Failure>;
-/// The body of a course builder's `call`: the job, the input block in, the output block out.
+/// The body of a raw course builder's `call`: the job, the input block in, the output block out.
 #[doc(hidden)]
 pub type BuilderCall = fn(Kind, &[u8]) -> Result<Vec<u8>, Failure>;
-/// The body of an interface program's `init`: what the game says in, what it registers out.
+/// The function of a course builder: what the game tells in, the course out.
 #[doc(hidden)]
-pub type InterfaceInit = fn(InitIn) -> Result<InitOut, Failure>;
-/// The body of an interface program's `call`: the handler's number, the input block in, the
-/// output block out.
+pub type CourseBuild = for<'a> fn(BuildIn<'a>) -> Result<Course, Failure>;
+/// The body of an interface program's `init`: what the game says in, the program's handlers out.
 #[doc(hidden)]
-pub type InterfaceCall = fn(u32, &[u8]) -> Result<Vec<u8>, Failure>;
+pub type InterfaceInit = fn(InitIn) -> Result<Handlers, Failure>;
+
+/// Runs a course builder's function on the game's input block: the block is read as a
+/// [`BuildIn`], and the [`Course`] is written as the block the game reads.
+#[doc(hidden)]
+pub fn run_course_build(build: CourseBuild, input: &[u8]) -> Result<Vec<u8>, Failure> {
+    let job = BuildIn::parse(input).map_err(|why| {
+        Failure(std::format!(
+            "what the game sent for the course cannot be read: {why}"
+        ))
+    })?;
+    build(job)?.block().map_err(|e| {
+        Failure(std::format!(
+            "the course does not fit what the game reads: {e}"
+        ))
+    })
+}
+
+/// Runs an interface program's `init` and keeps the handlers it returns: the answer of
+/// `rc2k_init`, the registrations and the editor modes as a block.
+#[doc(hidden)]
+pub fn run_interface_init(init: InterfaceInit, game: InitIn) -> Result<Vec<u8>, Failure> {
+    let mut registered = init(game)?;
+    let block = registered
+        .init_block()
+        .map_err(|e| Failure(std::format!("the handlers do not fit a block: {e}")))?;
+    HANDLERS.with(|handlers| *handlers.borrow_mut() = registered);
+    Ok(block)
+}
+
+/// What a call of a handler came to.
+#[doc(hidden)]
+pub struct Called {
+    /// The handler's answer, or why it failed. `None`: the program has no handler of the number.
+    pub answer: Option<Result<Vec<u8>, Failure>>,
+    /// The new list of registrations for the game, when the handler changed the handlers.
+    pub handlers: Option<Vec<u8>>,
+}
+
+/// Runs the handler the game names by `number` on the game's input block.
+#[doc(hidden)]
+pub fn run_interface_call(number: u32, input: &[u8]) -> Called {
+    // The function is copied out and the list let go of: the handler may change the list.
+    let function = HANDLERS.with(|handlers| handlers.borrow().function_of(number));
+    let Some(function) = function else {
+        return Called {
+            answer: None,
+            handlers: None,
+        };
+    };
+    let answer = function.call(input);
+    match HANDLERS.with(|handlers| handlers.borrow_mut().changes()) {
+        Ok(handlers) => Called {
+            answer: Some(answer),
+            handlers,
+        },
+        // A change the crate itself refuses fails the call, whatever the handler answered.
+        Err(why) => Called {
+            answer: Some(Err(why)),
+            handlers: None,
+        },
+    }
+}
 
 #[cfg(target_arch = "wasm32")]
 pub use exports::{
-    export_alloc, export_call, export_call_interface, export_free, export_init,
-    export_init_interface,
+    export_alloc, export_build, export_build_init, export_call, export_call_interface, export_free,
+    export_init, export_init_interface,
 };
 
 /// What the macros' exports do: the game's side of a call, in the module's memory.
 #[cfg(target_arch = "wasm32")]
 mod exports {
-    use super::{BuilderCall, BuilderInit, Failure, InterfaceCall, InterfaceInit, Level, log, raw};
+    use super::{
+        BuilderCall, BuilderInit, CourseBuild, Failure, InterfaceInit, Level, log, raw,
+        run_course_build, run_interface_call, run_interface_init,
+    };
     use crate::block::BlockWriter;
     use crate::kind::Kind;
     use crate::registration::InitIn;
@@ -504,6 +589,17 @@ mod exports {
         0
     }
 
+    /// The end of a call: the answer goes to the game, a failure's reason too.
+    fn export_result(answer: Result<Vec<u8>, Failure>, out: *mut u8) -> i32 {
+        match answer {
+            Ok(bytes) => export_answer(bytes, out),
+            Err(Failure(text)) => {
+                fail(&text);
+                STATUS_FAILED
+            }
+        }
+    }
+
     #[allow(
         unsafe_code,
         reason = "reads the game's input from the memory it was put in"
@@ -516,30 +612,36 @@ mod exports {
         unsafe { core::slice::from_raw_parts(ptr, len) }
     }
 
-    fn set_panic_hook() {
-        std::panic::set_hook(Box::new(|info| log(Level::Error, &info.to_string())));
+    std::thread_local! {
+        /// Whether a panic's words already go to the game's log.
+        static PANICS_ARE_LOGGED: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
     }
 
-    /// `rc2k_init`: the handlers `init` registers, as the output block.
-    #[doc(hidden)]
-    pub fn export_init(init: BuilderInit, out: *mut u8) -> i32 {
-        set_panic_hook();
-        match init() {
-            Ok(kinds) => {
-                let mut block = BlockWriter::new();
-                for kind in kinds {
-                    block.record_u32(OUT_HANDLER, kind.code());
-                }
-                export_answer(block.finish(), out)
-            }
-            Err(Failure(text)) => {
-                fail(&text);
-                STATUS_FAILED
-            }
+    /// Sends a panic's words to the game's log. Every export does it first, so none relies on
+    /// another having been called before it.
+    fn log_panics() {
+        if !PANICS_ARE_LOGGED.replace(true) {
+            std::panic::set_hook(Box::new(|info| log(Level::Error, &info.to_string())));
         }
     }
 
-    /// `rc2k_call`: one handler.
+    /// The answer of a course builder's `rc2k_init`: the jobs it does.
+    fn kinds_block(kinds: Vec<Kind>) -> Vec<u8> {
+        let mut block = BlockWriter::new();
+        for kind in kinds {
+            block.record_u32(OUT_HANDLER, kind.code());
+        }
+        block.finish()
+    }
+
+    /// `rc2k_init` of a raw course builder: the jobs `init` names, as the output block.
+    #[doc(hidden)]
+    pub fn export_init(init: BuilderInit, out: *mut u8) -> i32 {
+        log_panics();
+        export_result(init().map(kinds_block), out)
+    }
+
+    /// `rc2k_call` of a raw course builder: one job.
     #[doc(hidden)]
     pub fn export_call(
         call: BuilderCall,
@@ -548,16 +650,34 @@ mod exports {
         len: usize,
         out: *mut u8,
     ) -> i32 {
+        log_panics();
         let Some(kind) = Kind::from_code(handler) else {
             return STATUS_NO_HANDLER;
         };
-        match call(kind, input_of(input, len)) {
-            Ok(bytes) => export_answer(bytes, out),
-            Err(Failure(text)) => {
-                fail(&text);
-                STATUS_FAILED
-            }
+        export_result(call(kind, input_of(input, len)), out)
+    }
+
+    /// `rc2k_init` of a course builder: its one job.
+    #[doc(hidden)]
+    pub fn export_build_init(out: *mut u8) -> i32 {
+        log_panics();
+        export_answer(kinds_block(std::vec![Kind::CourseBuilder]), out)
+    }
+
+    /// `rc2k_call` of a course builder: the course.
+    #[doc(hidden)]
+    pub fn export_build(
+        build: CourseBuild,
+        handler: u32,
+        input: *const u8,
+        len: usize,
+        out: *mut u8,
+    ) -> i32 {
+        log_panics();
+        if Kind::from_code(handler) != Some(Kind::CourseBuilder) {
+            return STATUS_NO_HANDLER;
         }
+        export_result(run_course_build(build, input_of(input, len)), out)
     }
 
     /// `rc2k_init` of an interface program: it is told what the game says of itself, and its
@@ -569,23 +689,10 @@ mod exports {
         len: usize,
         out: *mut u8,
     ) -> i32 {
-        set_panic_hook();
-        let answer = told_at_init(input_of(input, len))
-            .and_then(init)
-            .and_then(|registrations| {
-                let mut block = BlockWriter::new();
-                registrations.write(&mut block).map_err(|e| {
-                    Failure(std::format!("the registrations do not fit a block: {e}"))
-                })?;
-                Ok(block.finish())
-            });
-        match answer {
-            Ok(bytes) => export_answer(bytes, out),
-            Err(Failure(text)) => {
-                fail(&text);
-                STATUS_FAILED
-            }
-        }
+        log_panics();
+        let answer =
+            told_at_init(input_of(input, len)).and_then(|game| run_interface_init(init, game));
+        export_result(answer, out)
     }
 
     /// What the game says when it starts an interface program: the one record of `rc2k_init`'s input.
@@ -595,22 +702,36 @@ mod exports {
             .ok_or_else(|| Failure("what the game says at start-up cannot be read".into()))
     }
 
-    /// `rc2k_call` of an interface program: the handler is the number it registered.
-    #[doc(hidden)]
-    pub fn export_call_interface(
-        call: InterfaceCall,
-        handler: u32,
-        input: *const u8,
-        len: usize,
-        out: *mut u8,
-    ) -> i32 {
-        match call(handler, input_of(input, len)) {
-            Ok(bytes) => export_answer(bytes, out),
-            Err(Failure(text)) => {
-                fail(&text);
-                STATUS_FAILED
-            }
+    /// Gives the game the program's new list of registrations.
+    #[allow(
+        unsafe_code,
+        reason = "a call across the module's boundary, with a slice's own range"
+    )]
+    fn tell_handlers(block: &[u8]) -> Result<(), Failure> {
+        // SAFETY: the range is a live slice's.
+        match unsafe { raw::set_handlers(block.as_ptr(), block.len()) } {
+            0 => Ok(()),
+            code => Err(Failure(std::format!(
+                "the game did not take the new list of handlers: {}",
+                crate::error::Error::from_code(code)
+            ))),
         }
+    }
+
+    /// `rc2k_call` of an interface program: the handler is the number the crate gave it. A
+    /// change of the handlers made during the call is told to the game before the call ends.
+    #[doc(hidden)]
+    pub fn export_call_interface(handler: u32, input: *const u8, len: usize, out: *mut u8) -> i32 {
+        log_panics();
+        let called = run_interface_call(handler, input_of(input, len));
+        let Some(answer) = called.answer else {
+            return STATUS_NO_HANDLER;
+        };
+        let told = match &called.handlers {
+            Some(block) => tell_handlers(block),
+            None => Ok(()),
+        };
+        export_result(told.and(answer), out)
     }
 }
 
@@ -670,16 +791,37 @@ macro_rules! __program_exports {
     };
 }
 
-/// Makes a course builder of two functions: exports what the game calls (`rc2k_api`,
+/// Makes a course builder of one function: exports what the game calls (`rc2k_api`,
 /// `rc2k_alloc`, `rc2k_free`, `rc2k_init` and `rc2k_call`).
 ///
-/// - `$init` is `fn() -> Result<Vec<Kind>, Failure>`: the jobs the program does.
-/// - `$call` is `fn(Kind, &[u8]) -> Result<Vec<u8>, Failure>`: one job, its input block in, its
-///   output block out.
+/// `$build` is `fn(BuildIn) -> Result<Course, Failure>`: the rally's stages and arguments in
+/// ([`BuildIn`](crate::builder::BuildIn)), the course out ([`Course`](crate::builder::Course)).
+/// The crate reads the game's input into the one and writes the other as the game reads it.
 ///
 /// The game starts a new copy of the program for each course it builds: nothing stays in the
-/// program's memory from one build to the next. The example is in [`guest`](crate::guest), and
-/// [`Event::CourseBuild`](crate::event::Event::CourseBuild) says what the job is.
+/// program's memory from one build to the next, and the function it calls is always this one.
+/// [`builder`](crate::builder) has a whole builder with its mod's files, and says what the game
+/// does with the course.
+#[macro_export]
+macro_rules! course_builder {
+    ($build:path) => {
+        // The function, held to its signature on every target.
+        const _: $crate::guest::CourseBuild = $build;
+
+        $crate::__program_exports!(
+            $crate::api::API_VERSION,
+            |_input, _len, out| $crate::guest::export_build_init(out),
+            |handler, input, len, out| {
+                $crate::guest::export_build($build, handler, input, len, out)
+            }
+        );
+    };
+}
+
+/// A course builder in the raw form: `$init` names the jobs the program does, `$call` is given
+/// a job and its input block and returns the output block.
+/// [`course_builder!`](crate::course_builder) is this with the reading and the writing done.
+#[doc(hidden)]
 #[macro_export]
 macro_rules! program {
     ($init:path, $call:path) => {
@@ -694,30 +836,31 @@ macro_rules! program {
     };
 }
 
-/// Makes an interface program (menus, pages, the HUD, editor modes) of two functions: exports
-/// what the game calls, as [`program!`](crate::program) does.
+/// Makes an interface program (menus, pages, the HUD, editor modes) of its `init` function:
+/// exports what the game calls (`rc2k_api`, `rc2k_alloc`, `rc2k_free`, `rc2k_init` and
+/// `rc2k_call`).
 ///
-/// - `$init` is `fn(InitIn) -> Result<InitOut, Failure>`: what the game says of itself in, what
-///   the program registers out.
-/// - `$call` is `fn(u32, &[u8]) -> Result<Vec<u8>, Failure>`: the number of a handler the program
-///   registered and the call's input block in, the output block out. A handler with nothing to
-///   answer returns `Ok(Vec::new())`.
+/// `$init` is `fn(InitIn) -> Result<Handlers, Failure>`: what the game says of itself in
+/// ([`InitIn`]), the program's handlers out ([`Handlers`]). The game calls it once, when it
+/// starts the program; from then on it calls the functions the handlers name, and the crate
+/// finds the function for each call, reads the game's input into the event's record and writes
+/// the function's answer as the game reads it.
 ///
 /// The program's memory stays from one call to the next for as long as its session lasts (see
 /// *session* in the [glossary](crate::docs::glossary)): a `static` keeps what the program wants
-/// to remember. The example is in [`guest`](crate::guest), and
+/// to remember. The example is in [`handlers`](crate::handlers), and
 /// [`Event`](crate::event::Event) lists what a handler is called for.
 #[macro_export]
 macro_rules! interface_program {
-    ($init:path, $call:path) => {
-        // The two functions, held to their signatures on every target.
-        const _: ($crate::guest::InterfaceInit, $crate::guest::InterfaceCall) = ($init, $call);
+    ($init:path) => {
+        // The function, held to its signature on every target.
+        const _: $crate::guest::InterfaceInit = $init;
 
         $crate::__program_exports!(
             $crate::api::API_VERSION,
             |input, len, out| $crate::guest::export_init_interface($init, input, len, out),
             |handler, input, len, out| {
-                $crate::guest::export_call_interface($call, handler, input, len, out)
+                $crate::guest::export_call_interface(handler, input, len, out)
             }
         );
     };
@@ -726,6 +869,15 @@ macro_rules! interface_program {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
+    use crate::action::Action;
+    use crate::block::Block;
+    use crate::event::Event;
+    use crate::handlers::Races;
+    use crate::menu::{EntriesIn, EntriesOut, Entry, Pick, PickIn, Place};
+    use crate::query::MenuState;
+    use crate::registration::{Param, Registration};
+    use crate::results::ResultsIn;
+    use crate::tags::interface as tag;
 
     #[test]
     fn with_no_game_every_question_is_answered_no_game() {
@@ -753,5 +905,216 @@ mod tests {
             Failure("a record too long for its length".into())
         );
         assert_eq!(Failure::from("why"), Failure("why".into()));
+    }
+
+    fn entries(menu: EntriesIn) -> Result<EntriesOut, Failure> {
+        let mut answer = EntriesOut::new();
+        answer.add.push(Entry::new(
+            "hello",
+            std::format!("In {}", menu.place.name()),
+        ));
+        Ok(answer)
+    }
+
+    /// Picking "watch" starts the watching of every race, "fail" changes the handlers and
+    /// fails, anything else stops the watching.
+    fn picked(picked: PickIn) -> Result<Action, Failure> {
+        match picked.pick.key.as_str() {
+            "watch" => change_handlers(|handlers| handlers.race_finished(Races::All, finished)),
+            "fail" => {
+                change_handlers(|handlers| handlers.race_finished(Races::Own, finished));
+                return Err("the pick failed".into());
+            }
+            "same" => change_handlers(|handlers| handlers.menu_pick(picked_again)),
+            _ => change_handlers(|handlers| {
+                handlers.remove(Event::RaceFinished, &Param::None);
+            }),
+        }
+        Ok(Action::Nothing)
+    }
+
+    fn picked_again(_picked: PickIn) -> Result<Action, Failure> {
+        Ok(Action::ClosePage)
+    }
+
+    fn finished(_race: ResultsIn) -> Result<Action, Failure> {
+        Ok(Action::Nothing)
+    }
+
+    fn init(_game: InitIn) -> Result<Handlers, Failure> {
+        let mut handlers = Handlers::new();
+        handlers.menu_entries(Place::RallyModes, entries);
+        handlers.menu_pick(picked);
+        Ok(handlers)
+    }
+
+    fn menus() -> MenuState {
+        MenuState {
+            page: 0,
+            entry: String::new(),
+            players: 1,
+            cars: Vec::new(),
+        }
+    }
+
+    fn pick_of(key: &str) -> Vec<u8> {
+        PickIn {
+            pick: Pick {
+                place: Place::RallyModes,
+                key: key.into(),
+                player: 0,
+                page: 0,
+            },
+            state: menus(),
+        }
+        .block()
+        .unwrap()
+    }
+
+    /// The registrations a block of `set_handlers` (or of `rc2k_init`) holds.
+    fn registrations_of(block: &[u8]) -> Vec<Registration> {
+        Block::parse(block)
+            .unwrap()
+            .all(tag::OUT_REGISTER)
+            .map(|data| {
+                Registration::read(&mut crate::wire::Rec::open(data).unwrap().fields).unwrap()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_program_is_called_by_the_numbers_the_crate_gave_and_tells_the_game_its_changes() {
+        let told = run_interface_init(init, InitIn::new(1, 1)).unwrap();
+        let entries_handler =
+            Registration::new(Event::MenuEntries, 1, Param::Place(Place::RallyModes));
+        let pick_handler = Registration::new(Event::MenuPick, 2, Param::None);
+        assert_eq!(
+            registrations_of(&told),
+            [entries_handler.clone(), pick_handler.clone()]
+        );
+
+        // The typed function is given the record and its answer is the block the game reads.
+        let input = EntriesIn {
+            place: Place::RallyModes,
+            base: Vec::new(),
+            state: menus(),
+            drive_documents: Vec::new(),
+        }
+        .block()
+        .unwrap();
+        let called = run_interface_call(1, &input);
+        let mut expected = EntriesOut::new();
+        expected.add.push(Entry::new("hello", "In rally.modes"));
+        assert_eq!(called.answer, Some(Ok(expected.block().unwrap())));
+        assert_eq!(called.handlers, None);
+        assert!(run_interface_call(9, &input).answer.is_none());
+        // An input that is not the event's record is the handler's failure, with a reason.
+        let Some(Err(Failure(why))) = run_interface_call(2, &input).answer else {
+            panic!("an entries input was read as a pick");
+        };
+        assert!(why.contains("menu.pick"), "{why}");
+
+        // A handler added inside a handler: the game is told the whole new list.
+        let called = run_interface_call(2, &pick_of("watch"));
+        assert_eq!(
+            called.answer,
+            Some(Action::Nothing.block().map_err(Into::into))
+        );
+        let watching = Registration::new(Event::RaceFinished, 3, Param::AllRaces);
+        assert_eq!(
+            registrations_of(&called.handlers.unwrap()),
+            [entries_handler.clone(), pick_handler.clone(), watching]
+        );
+        assert!(run_interface_call(3, &[]).answer.is_some());
+
+        // A handler taken away: told again, and its number is no longer answered.
+        let called = run_interface_call(2, &pick_of("stop"));
+        assert_eq!(
+            registrations_of(&called.handlers.unwrap()),
+            [entries_handler.clone(), pick_handler.clone()]
+        );
+        assert!(run_interface_call(3, &[]).answer.is_none());
+        // Nothing changed: nothing is told.
+        assert_eq!(run_interface_call(2, &pick_of("stop")).handlers, None);
+
+        // The change of a handler that fails holds too, and the game is told.
+        let called = run_interface_call(2, &pick_of("fail"));
+        assert_eq!(called.answer, Some(Err(Failure("the pick failed".into()))));
+        assert_eq!(
+            registrations_of(&called.handlers.unwrap()).last(),
+            Some(&Registration::new(Event::RaceFinished, 4, Param::None))
+        );
+
+        // Another function for the same event keeps its number: the game has nothing to hear.
+        let called = run_interface_call(2, &pick_of("same"));
+        assert_eq!(called.handlers, None);
+        assert_eq!(
+            run_interface_call(2, &pick_of("any")).answer,
+            Some(Action::ClosePage.block().map_err(Into::into))
+        );
+    }
+
+    fn adds_a_mode(_picked: PickIn) -> Result<Action, Failure> {
+        change_handlers(|handlers| {
+            handlers.editor_mode(crate::handlers::EditorMode::new(
+                crate::editor::mode::ModeSpec::new("m:late", "Late"),
+            ));
+        });
+        Ok(Action::Nothing)
+    }
+
+    fn init_with_a_mode(_game: InitIn) -> Result<Handlers, Failure> {
+        let mut handlers = Handlers::new();
+        handlers.menu_pick(adds_a_mode);
+        handlers.editor_mode(crate::handlers::EditorMode::new(
+            crate::editor::mode::ModeSpec::new("m:first", "First"),
+        ));
+        Ok(handlers)
+    }
+
+    #[test]
+    fn an_editor_mode_added_after_init_fails_the_call_and_is_not_kept() {
+        let told = run_interface_init(init_with_a_mode, InitIn::new(1, 1)).unwrap();
+        assert_eq!(
+            Block::parse(&told)
+                .unwrap()
+                .all(tag::OUT_EDITOR_MODE)
+                .count(),
+            1
+        );
+        let called = run_interface_call(1, &pick_of("any"));
+        let Some(Err(Failure(why))) = called.answer else {
+            panic!("a mode was added after init");
+        };
+        assert!(why.contains("in init only"), "{why}");
+        assert_eq!(called.handlers, None);
+        HANDLERS.with(|handlers| {
+            let modes = handlers.borrow().modes();
+            assert_eq!(modes.len(), 1);
+            assert_eq!((modes[0].id.as_str(), modes[0].handler), ("m:first", 2));
+        });
+    }
+
+    fn one_stage(job: BuildIn<'_>) -> Result<Course, Failure> {
+        let stage = job.stages.first().ok_or("no stage")?;
+        let mut course = Course::new(std::vec![stage.number as u8]);
+        course.report = std::format!("arg {:?}\n", job.arg("stage"));
+        Ok(course)
+    }
+
+    #[test]
+    fn a_course_builders_function_is_given_the_input_read_and_its_course_is_written() {
+        use crate::tags::course_builder as tag;
+        let mut input = crate::block::BlockWriter::new();
+        input.record_u32(tag::IN_REVISION, 1);
+        input.record(tag::IN_STAGE, &[41, 0, 0, 0, 0]).unwrap();
+        let built = run_course_build(one_stage, &input.finish()).unwrap();
+        let course = Course::parse(&built).unwrap();
+        assert_eq!(course.course_file, [41]);
+        assert_eq!(course.report, "arg None\n");
+        let Err(Failure(why)) = run_course_build(one_stage, &[1, 2, 3]) else {
+            panic!("three bytes were read as an input");
+        };
+        assert!(why.contains("cannot be read"), "{why}");
     }
 }

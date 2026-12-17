@@ -4,7 +4,7 @@
 
 An interface program is a WebAssembly module that adds to the game's screens: entries in the Mods list, pieces of
 HUD in a race, entries in the rally modes menu, pages of its own, buttons in the debug window, and (in the stage editor) modes. This page is the reference for the
-events it registers, the answers it gives, the limits the game holds it to, and two complete examples. The sandbox,
+events it handles, the answers it gives, the limits the game holds it to, and two complete examples. The sandbox,
 the imports and the block format are on [Program API](Program-API); the first program is on
 [Mod programs](Mod-programs). The editor modes have their own page, [Program editor modes](Program-editor-modes).
 
@@ -36,7 +36,7 @@ the fingerprint are on [Mod manifest](Mod-manifest) and [Mod folder](Mod-folder)
 | Key | Meaning |
 | --- | --- |
 | `file` | The module, a file of the mod ending in `.wasm`. |
-| `api` | `2` for an interface program (`1` is the course builder's). A higher number is refused. |
+| `api` | `1`, the one version of the API there is. A higher number is refused. |
 | `kind` | `"interface"` or `"course_builder"` (the default). |
 | `hud_inputs` | What the HUD pieces are told of the race, from `damage`, `speed`, `times`, `position`, `course`. |
 
@@ -49,49 +49,156 @@ together. A `course_builder` program is play data and is hashed.
 
 ## Writing one
 
-The crate depends on `rc2k_program` with the `guest` feature and ends with one macro:
+The crate depends on `rc2k_program` and ends with one macro:
 
 ```rust
-rc2k_program::interface_program!(init, call);
+rc2k_program::interface_program!(init);
 ```
 
-- `init: fn(InitIn) -> Result<InitOut, Failure>` is called once when the instance is made. `InitIn` is what the game
+- `init: fn(InitIn) -> Result<Handlers, Failure>` is called once when the instance is made. `InitIn` is what the game
   says of itself: `api_version`, the newest API version it has, and `content_version`, the version of the content the
-  queries answer from. It may ask queries and log. It returns what the program registers.
-- `call: fn(u32, &[u8]) -> Result<Vec<u8>, Failure>` is called for every event. The first argument is the handler
-  number the program registered; the second is the call's input block; the result is the output block. A handler with
-  nothing to answer returns `Ok(Vec::new())`: no bytes are an empty block. `Err(Failure)` stops the program (the text
-  goes to the log and the notice). `?` turns the errors a handler meets (`Error` of a game function, `BlockError`, a
-  text) into a `Failure`.
+  queries answer from. It may ask queries and log. It returns the program's **handlers**: the list that says which
+  function of the program the game calls for which event.
+- A **handler** is one function of the program for one event. It is given the event's record and returns the event's
+  answer: `fn(EntriesIn) -> Result<EntriesOut, Failure>` for `menu.entries`, `fn(PickIn) -> Result<Action, Failure>`
+  for `menu.pick`, and so on (the table below). The crate gives each handler its number, reads what the game sends into
+  the record and writes the answer as the game reads it, so a program has no handler number, no input block and no
+  output block of its own. `Err(Failure)` stops the program (the text goes to the log and the notice), except for a HUD
+  frame ([What stops a program](#what-stops-a-program)). `?` turns the errors a handler meets (`Error` of a game
+  function, `BlockError`, a text) into a `Failure`.
 - The instance lives for the whole session. A `static` or a `thread_local!` keeps state between calls.
   The state is lost when the instance is made again (see [What stops a program](#what-stops-a-program)).
 
-`InitOut` has two lists, filled one line at a time:
+`Handlers::new()` is an empty list; a program that returns it from `init` is never called. Each method of `Handlers`
+gives the function for one event. This is a whole program: one entry in the rally modes menu and the message its pick
+shows.
 
 ```rust
-Ok(InitOut::new()
-    .on(Event::MenuEntries, ENTRIES, Param::Place(Place::ModsPages))
-    .on(Event::MenuPick, PICK, Param::None))
+use rc2k_program::action::{Action, MessageKind};
+use rc2k_program::guest::Failure;
+use rc2k_program::handlers::Handlers;
+use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, PickIn, Place};
+use rc2k_program::registration::InitIn;
+
+/// Called once, when the game starts the program.
+fn init(_game: InitIn) -> Result<Handlers, Failure> {
+    let mut handlers = Handlers::new();
+    // "Call `rally_modes_entries` each time the rally modes menu opens: I add entries to it."
+    handlers.menu_entries(Place::RallyModes, rally_modes_entries);
+    // "Call `entry_picked` when the player picks one of my entries."
+    handlers.menu_pick(entry_picked);
+    Ok(handlers)
+}
+
+/// The handler of `menu.entries` for the rally modes menu: one entry, "Hello".
+fn rally_modes_entries(_menu: EntriesIn) -> Result<EntriesOut, Failure> {
+    let mut answer = EntriesOut::new();
+    answer.add.push(Entry::new("hello", "Hello"));
+    Ok(answer)
+}
+
+/// The handler of `menu.pick`: a message with the key of the entry picked.
+fn entry_picked(picked: PickIn) -> Result<Action, Failure> {
+    Ok(Action::ShowMessage {
+        text: format!("You picked {}", picked.pick.key),
+        kind: MessageKind::Info,
+    })
+}
+
+// Connects `init` to the game.
+rc2k_program::interface_program!(init);
 ```
 
-| Field | Filled by | Holds |
+The registration and the function are connected by the name of the function, in the place the program says it: the
+game never sees a number. The methods:
+
+| Method | Event | The function |
 | --- | --- | --- |
-| `registrations` | `.on(event, handler, param)` | `Registration { event, handler, param }`: the game calls `handler` for `event`. |
-| `modes` | `.mode(spec)` | Editor modes ([Program editor modes](Program-editor-modes)). |
+| `menu_entries(place, f)` | `menu.entries` | `fn(EntriesIn) -> Result<EntriesOut, Failure>` |
+| `menu_pick(f)` | `menu.pick` | `fn(PickIn) -> Result<Action, Failure>` |
+| `page_build(f)` | `page.build` | `fn(PageBuildIn) -> Result<Page, Failure>` |
+| `page_event(f)` | `page.event` | `fn(PageEventIn) -> Result<Action, Failure>` |
+| `hud_frame("piece", f)` | `hud.frame` | `fn(HudFrameIn) -> Result<Vec<DrawCmd>, Failure>` |
+| `debug_section(f)` | `debug.section` | `fn(CourseIn) -> Result<DebugSection, Failure>` |
+| `race_started(races, f)` | `race.started` | `fn(StartedIn) -> Result<(), Failure>` |
+| `stage_finished(races, f)`, `race_finished(races, f)`, `rally_finished(races, f)` | the same names | `fn(ResultsIn) -> Result<Action, Failure>` |
+| `rally_service(races, f)` | `rally.service` | `fn(ServiceIn) -> Result<Action, Failure>` |
+| `car_picked(f)` | `car.picked` | `fn(CarPickedIn) -> Result<Action, Failure>` |
+| `race_refused(f)` | `race.refused` | `fn(RaceRefusedIn) -> Result<Action, Failure>` |
+| `editor_mode(mode)` | the editor's events | an `EditorMode` ([Editor modes](Program-editor-modes)) |
 
-`param` is `Param::None`, `Param::Place(place)` for `menu.entries`, `Param::Piece("id")` for `hud.frame`, or
-`Param::AllRaces` for a race event (below). A race event registered with `Param::None` is told only of the races the
-program started; with `Param::AllRaces` it is told of every race. A race event registered both ways is refused (the
-same event with the same purpose twice), and so is `Param::AllRaces` for any other event.
-A registration is refused (the program does not start) for: an event of the other kind of program, a parameter the
-event does not take, a handler number twice, the same event with the same place or piece twice, or more than 256
-registrations. The refusal of a parameter names the event and what it wants, for example
-`registers menu.entries with no parameter, but it wants the place its entries go to (Param::Place)`.
+- `place` is a `Place` of the menu the entries go to (`Place::ModsPages`, `Place::RallyModes`), and `"piece"` is a HUD
+  piece's `id` in the manifest.
+- `races` is `Races::Own` or `Races::All`. A race event with `Races::Own` is told only of the races the program started;
+  with `Races::All` it is told of every race ([Race events](#race-events)). A race event has one handler, for the
+  program's own races or for all of them, not one for each: giving it again with the other value puts the new function
+  in the old one's place.
+- A method called again for the same menu, the same piece or the same event puts the new function in the old one's
+  place; a method for another menu or piece adds a handler.
+- A program is never told of an event it gave no function for.
 
-The output of a handler is a block built by the helpers of `rc2k_program`: `EntriesOut::block()` and
-`Action::block()` give the bytes, `write_draw_list` fills a `BlockWriter`, `Page::block()` and `DebugSection::block()`
-give the bytes of a page and of the debug section. Texts are plain: control characters, direction overrides, invisible
-separators and private-use characters are refused, not cleaned.
+The game checks the list: it refuses it (the program does not start) for more than 256 handlers, for a HUD piece the
+manifest does not list, and for a piece of the manifest that has no handler. The refusal names what is wrong, for
+example `it registered what the game does not take: it ...`. The raw form of a list, with a number for each handler, is
+what the crate writes for the program; it is on [Program API](Program-API#what-a-module-gives-the-exports).
+
+The answer of a handler is checked as a file from the internet would be: every text is plain (control characters,
+direction overrides, invisible separators and private-use characters are refused, not cleaned), and every list and
+number is held to its limit (below).
+
+## Changing the handlers while the program runs
+
+The handlers `init` returns are where the program starts, not where it must stay. Any handler may add one, take one
+away or put another function in one's place with `guest::change_handlers`, which is given a function that changes the
+list:
+
+```rust
+use rc2k_program::action::Action;
+use rc2k_program::event::Event;
+use rc2k_program::guest::{self, Failure};
+use rc2k_program::handlers::Races;
+use rc2k_program::menu::PickIn;
+use rc2k_program::registration::Param;
+use rc2k_program::results::ResultsIn;
+
+/// The handler of `menu.pick`: the entry "watch" switches the race watching on, any other
+/// entry switches it off.
+fn entry_picked(picked: PickIn) -> Result<Action, Failure> {
+    if picked.pick.key == "watch" {
+        // From now on `race_finished` is called at the end of every race.
+        guest::change_handlers(|handlers| handlers.race_finished(Races::All, race_finished));
+    } else {
+        // From now on no function is called at the end of a race.
+        guest::change_handlers(|handlers| {
+            handlers.remove(Event::RaceFinished, &Param::AllRaces);
+        });
+    }
+    Ok(Action::Nothing)
+}
+
+/// The handler of `race.finished`.
+fn race_finished(_race: ResultsIn) -> Result<Action, Failure> {
+    Ok(Action::Nothing)
+}
+```
+
+- **Adding and replacing** use the same methods as `init`. **Taking away** is `handlers.remove(event, &param)`: the
+  param is the place of `menu.entries` (`Param::Place(place)`), the piece of `hud.frame` (`Param::Piece("id".into())`)
+  or `Param::None` for the other events; for a race event either `Param::None` or `Param::AllRaces` takes away the one
+  handler it has. It answers whether there was one.
+- **When it takes hold.** When the handler that made the change returns, the game is told the new list (through the
+  game function `set_handlers`, [Program API](Program-API#what-the-game-gives-the-imports)), checks it exactly as it
+  checked the list of `init`, and calls only what is in it from then on. The change holds whatever the handler returns,
+  `Err` too. A handler that changes the list twice gives the game the last list.
+- **A refused list** stops the program with the same plain message a refused `init` has: `it registered what the game
+  does not take: it ...`, with the reason.
+- **Two things stay as `init` gave them.** Every HUD piece of the manifest must always have a handler: another function
+  may take a piece over (`hud_frame` again for the same piece), but a piece may not be left with none. And editor modes
+  are added in `init` only: a handler that adds one stops the program.
+- A course builder has no list to change: it is one function.
+
+The program's memory stays between calls, so a handler can decide from a `static` what to add or take away; what the
+program changed is lost when the instance is made again, and `init` runs again with its first list.
 
 ## Events
 
@@ -99,22 +206,22 @@ Class `presentation` runs on the one instance of the session, may keep state and
 Class `play` runs on a fresh instance each time and is the one thing a replay depends on. A tag of the other class
 in an output is refused.
 
-| Event | Code | Class | Registration | Called today |
+| Event | Code | Class | Given a function by | Called today |
 | --- | --- | --- | --- | --- |
-| `menu.entries` | 1 | presentation | `Param::Place` | `mods.pages`, `rally.modes` |
-| `menu.pick` | 2 | presentation | none | `mods.pages`, `rally.modes` |
-| `page.build` | 3 | presentation | none | when a page of the program is shown, and again after each change on it |
-| `page.event` | 4 | presentation | none | when the player works a widget of a page |
-| `hud.frame` | 5 | presentation | `Param::Piece` | every frame, for each piece |
-| `debug.section` | 6 | presentation | none | the Teleport tab |
-| `race.started` | 18 | presentation | none or `Param::AllRaces` | before each race loads (any mode) |
-| `stage.finished` | 19 | presentation | none or `Param::AllRaces` | after every race, each stage of a championship or of a program's whole rally included |
-| `race.finished` | 20 | presentation | none or `Param::AllRaces` | after a race that is the whole event (single stage, time trial, arcade level) |
-| `rally.finished` | 21 | presentation | none or `Param::AllRaces` | when a championship's finish is run, and when a whole rally a program started is over (finished, left or retired from) |
-| `rally.service` | 23 | presentation | none | at the service between two stages of a whole rally the program started, after the game has worked out the repair times; only the program of that rally is asked ([A whole rally](#a-whole-rally)) |
-| `car.picked` | 24 | presentation | none | when the car choice screen a program opened with `PickCar` is left ([The car choice](#the-car-choice)) |
-| `race.refused` | 25 | presentation | none | when a `StartRace` the program gave cannot be started: it is told why and answers with one verb ([A refused start](#a-refused-start)) |
-| `course.build` | 64 | play | none | when a race or the editor builds a course |
+| `menu.entries` | 1 | presentation | `menu_entries(place, f)` | `mods.pages`, `rally.modes` |
+| `menu.pick` | 2 | presentation | `menu_pick(f)` | `mods.pages`, `rally.modes` |
+| `page.build` | 3 | presentation | `page_build(f)` | when a page of the program is shown, and again after each change on it |
+| `page.event` | 4 | presentation | `page_event(f)` | when the player works a widget of a page |
+| `hud.frame` | 5 | presentation | `hud_frame("piece", f)` | every frame, for each piece |
+| `debug.section` | 6 | presentation | `debug_section(f)` | the Teleport tab |
+| `race.started` | 18 | presentation | `race_started(races, f)` | before each race loads (any mode) |
+| `stage.finished` | 19 | presentation | `stage_finished(races, f)` | after every race, each stage of a championship or of a program's whole rally included |
+| `race.finished` | 20 | presentation | `race_finished(races, f)` | after a race that is the whole event (single stage, time trial, arcade level) |
+| `rally.finished` | 21 | presentation | `rally_finished(races, f)` | when a championship's finish is run, and when a whole rally a program started is over (finished, left or retired from) |
+| `rally.service` | 23 | presentation | `rally_service(races, f)` | at the service between two stages of a whole rally, after the game has worked out the repair times; the program of that rally is asked, and so are programs given the event with `Races::All` (their answer is a notice at most) ([A whole rally](#a-whole-rally)) |
+| `car.picked` | 24 | presentation | `car_picked(f)` | when the car choice screen a program opened with `PickCar` is left ([The car choice](#the-car-choice)) |
+| `race.refused` | 25 | presentation | `race_refused(f)` | when a `StartRace` the program gave cannot be started: it is told why and answers with one verb ([A refused start](#a-refused-start)) |
+| `course.build` | 64 | play | `course_builder!` (the other kind of program) | when a race or the editor builds a course |
 
 What each is given and what it answers:
 
@@ -128,13 +235,13 @@ What each is given and what it answers:
 | `debug.section` | `CourseIn` (the timed places, no cars) | a `DebugSection` |
 | `stage.finished`, `race.finished`, `rally.finished` | `ResultsIn`: the race's `RaceResults` (below) | an optional verb (notices) |
 | `race.started` | `StartedIn { token, stage, stages }` | nothing |
-| `rally.service` | `ServiceIn { token, stage, stages, seconds_available, parts, setups, flat_seconds }`: the 14 parts' `ServicePart { damage, seconds }`, the car's six setups and the four flat times | `OpenPage(n)` for the service page, or `Nothing` for no service (notices) |
+| `rally.service` | `ServiceIn { token, stage, stages, seconds_available, parts, setups, flat_seconds }`: the 14 parts' `ServicePart { damage, seconds }`, the car's six setups and the four flat times | `OpenPage(n)` for the service page, or `Nothing` for no service (a program given the event with `Races::All` answers a notice at most) |
 | `car.picked` | `CarPickedIn { token, car }`: the picker's token and the id of the car chosen, `None` when the player left with Escape | one verb, required (`Nothing` is a verb) |
 | `race.refused` | `RaceRefusedIn { token, reason }`: the refused start's token and why, as text | one verb, required (not `StartRace`) |
 | `course.build` | the build's input | a course |
 
 `course.build` belongs to the other kind of program, the course builder
-([Program course builders](Program-course-builders)); an interface program cannot register it. The event codes never
+([Program course builders](Program-course-builders)); an interface program cannot give a function for it. The event codes never
 change. The editor's events (32 to 41) are in [Program editor modes](Program-editor-modes#events).
 
 ## Places and menu entries
@@ -159,19 +266,53 @@ as its value. Enter opens the entries, ten to a page; the button under the rows 
 back. A locked entry shows its reason in the value column and cannot be picked. A mod with entries, settings or HUD
 pieces opens its own page; a mod with none of them is switched on and off by Enter.
 
-`EntriesOut` has one list, `add`: new `Entry { key, label, order, enabled, visibility }`, at most 64 entries a call (at most 512 entries from one mod in one place).
+`EntriesOut` has one list, `add`: new `Entry { key, label, order, enabled, visibility, object }`, at most 64 entries a call (at most 512 entries from one mod in one place).
 
 - `key`: lower-case letters, digits and `_ . : / -`, at most 48 bytes. The game's id of the entry is `modid:key`.
 - `label`: at most 64 characters, not empty.
 - `order`: `Order::Last`, `Order::Before(key)` or `Order::After(key)` (a key of the game's rows or of the same program;
   not the entry's own).
-- `visibility`: `Shown`, `Hidden` or `Locked(reason)` (the reason at most 128 characters).
+- `visibility`: `Shown`, `Hidden` or `Locked(reason)` (the reason at most 128 characters). The reason may be a `text:<key>` of the mod's texts, in the player's language, as the label may ([Texts of a program](#texts-of-a-program)).
 - `enabled: false` shows the entry greyed.
+- `object`: the object that turns for the entry on the rally modes menu's ring, a `MenuObject`; `None` (what
+  `Entry::new` sets) is the object the game gives every program's entry, the one of its own time trial entry.
+
+### The object of an entry
+
+An entry of the rally modes menu may choose what stands for it on the ring:
+
+```rust
+// A car of the game, standing and turning as on the car choice.
+let mut cup = Entry::new("cup", "The cup");
+cup.object = Some(MenuObject::Car(3));
+
+// A picture of the mod's own: a PNG file of its programs/ folder.
+let mut league = Entry::new("league", "The league");
+league.object = Some(MenuObject::Picture("programs/league.png".into()));
+
+// One of the game's own menu objects, by its number.
+let mut levels = Entry::new("levels", "Levels");
+levels.object = Some(MenuObject::Game(2));
+```
+
+| Object | What is shown | Refused when |
+| --- | --- | --- |
+| `MenuObject::Game(n)` | The game's menu object `n` (0 to 39), turning as on the game's own menus. 0 to 5 are the numbers 1 to 6 of the arcade's levels; 18 is the time trial's. | `n` is 40 or more; the objects of the menu's entries together need more pictures than the menu holds (8, of which the game's own objects take 5). |
+| `MenuObject::Car(n)` | Car `n` (the cars the mods in force add count) as its 3D model, at the size and tilt of the car choice. | The car is not one of the cars in force. |
+| `MenuObject::Picture(file)` | The picture, flat and facing the player, fitted into a square the size of an object. It does not turn. | The file is not a `.png` of the mod's `programs/` folder, is not there, does not read as a picture, or is more than 2048 pixels a side or 8 MB. |
+
+The checks are those of a page's carousel items ([Pages](#pages)): the answer is refused and the program stopped with
+the reason (`its entry ring_demo:cup shows car 80, and the cars in force are 0 to 33`), and the menu shows no entry of
+that program. An entry of `mods.pages`, which is a list, takes no object: one there refuses the answer.
 
 The game's rows come with the call (`EntriesIn::base`: key and label). The final list is the game's rows with every
 mod's answer put on, in the mods' order. The game's rows are never hidden or replaced. An answer the game cannot put on the list (an order key that is not
 there, the same entry key twice) is refused whole: the program is stopped with a
 notice.
+
+A program that adds an entry must have a function for `menu.pick` too. When the player picks an entry of a program that
+gave none, the program is stopped with the reason "added a menu entry but registered no menu.pick handler", as a page
+with no `page.build` is.
 
 ## Verbs
 
@@ -239,7 +380,7 @@ is the race the program described; anything else is refused with its reason, nev
 
 ### A refused start
 
-A `StartRace` the game cannot start as described (an id that is not there, a mode the rally does not list, a field outside the limits, a stage with no record) is **not misbehaviour**: the reason is written to the log (`asked for a race the game cannot start: ...`), and the program is told in `race.refused` (`RaceRefusedIn { token, reason }`), which it answers with a verb of a pick (a notice, a page). The program goes on running and keeps its menu entries. A program that registers no `race.refused` handler gets the reason as a notice. The one answer not allowed is another `StartRace` (it would be refused without end): the program is stopped for it. The program is stopped, as before, for what only a program that breaks the rules does: a verb outside its rights, a malformed reply, an id of its own page or entry that is not there.
+A `StartRace` the game cannot start as described (an id that is not there, a mode the rally does not list, a field outside the limits, a stage with no record) is **not misbehaviour**: the reason is written to the log (`asked for a race the game cannot start: ...`), and the program is told in `race.refused` (`RaceRefusedIn { token, reason }`), which it answers with a verb of a pick (a notice, a page). The program goes on running and keeps its menu entries. A program that gave no function for `race.refused` gets the reason as a notice. The one answer not allowed is another `StartRace` (it would be refused without end): the program is stopped for it. The program is stopped, as before, for what only a program that breaks the rules does: a verb outside its rights, a malformed reply, an id of its own page or entry that is not there.
 
 ### A whole rally
 
@@ -266,7 +407,7 @@ not finished, `Quit`, `Retired` or `CrashedOut` with no place and no total (the 
 were finished). `race.finished` is not sent for a whole rally. The `damage` the last event tells is the car's state
 after the last stage run, to be handed on as the next start state.
 
-**The service by the program.** A program that registers `rally.service` has the service between the stages in its own
+**The service by the program.** A program that gave a function for `rally.service` has the service between the stages in its own
 hands: where the championship's service screen would be, the game calls the handler with `ServiceIn` (the rally's `token`,
 the stage just run from 1 and the rally's `stages`, `seconds_available`: the seconds of repair the game's service allows, the
 figure its own service area calls the time available, the 14 `parts`, each with its `damage` 0 to 100 and the `seconds`
@@ -282,8 +423,10 @@ work past the time allowed **plus 900 seconds** is refused (the program is stopp
 over the time allowed is permitted as in the game's service area: the stage after starts with **10 seconds added for each
 minute begun over** (`rc2k_program::service::penalty_seconds`; the area's own rule), which shows in that stage's time and so in
 the rally's. Anything the work is charged is the program's. The page's last `ClosePage` (or Escape) ends the service
-and the rally goes on with the car as it was left. `Nothing` is no service at all. A program with no `rally.service`
-handler gets the game's own service area as before. [Sample: career test](Sample-career-test) is the example.
+and the rally goes on with the car as it was left. `Nothing` is no service at all. When the rally's own program answers with a message (`ShowMessage`) in place of a page,
+the message is shown and there is no service. Programs given the event with `Races::All` are told of every service too;
+what they answer is a notice at most (`ShowMessage` or `Nothing`), never a page or a repair. A program with no
+`rally.service` function gets the game's own service area as before. [Sample: career test](Sample-career-test) is the example.
 
 **Gauges and parts.** A rally's results tell the 51 damage gauges; the service works on 14 parts.
 `rc2k_program::service::part_gauges(part)` says which gauges are a part's (engine 7, body 23 to 28, exhaust 8, electrics 29,
@@ -323,7 +466,7 @@ left with Escape. The program answers with any verb (a purchase is a `Nothing` a
 network game is as it was: a screen with no picker open draws no note and Enter takes the car.
 
 ```rust
-// In page.event: the picker button was pressed.
+// In a page.event handler: the picker button was pressed.
 // A car the player may take, with its price beside it.
 let mut cheap = CarOffer::new("game:3");
 cheap.note = "9000".into();
@@ -336,9 +479,18 @@ dear.reason = "text:dealer_no_money".into();
 let mut picker = CarPicker::new(PICKER_TOKEN, vec![cheap, dear]);
 picker.title = "text:dealer_title".into();
 Action::PickCar(Box::new(picker))
-// In car.picked (registered as Event::CarPicked):
-let given = CarPickedIn::parse(input).ok_or(...)?;
-if given.token == PICKER_TOKEN && let Some(id) = given.car { /* use the car */ }
+```
+
+and the function given to `handlers.car_picked(car_chosen)` is told the outcome:
+
+```rust
+/// The handler of `car.picked`: the picker's token and the car chosen (None for Escape).
+fn car_chosen(given: CarPickedIn) -> Result<Action, Failure> {
+    if given.token == PICKER_TOKEN && let Some(id) = given.car {
+        /* use the car */
+    }
+    Ok(Action::Nothing)
+}
 ```
 
 [Sample: career test](Sample-career-test) uses it: its "Car dealer" button opens the screen with a note beside each car and
@@ -405,9 +557,9 @@ and `--car` start one: its records and its replay come out as any race's.
 the program gave `StartRace`, 0 for a race the player started in the menus; `stage` and `stages` are 0 for a race that is not a stage of a whole rally and the stage's number from 1 and the rally's stages for one that is. **A program is told only of the races it
 started** (the game remembers which mod's program asked for the race): a race of the menus, of a championship, of another mod's program
 or a replay is not told to it, so it cannot be fed another mod's results by a token that happens to be the same. A
-program that wants every race registers its race events with `Param::AllRaces`;
-it then checks the `token` (0 for the menus' races) to tell the races apart. A program registers for all or for
-its own races, not both.
+program that wants every race gives its race events `Races::All` (the other value is `Races::Own`);
+it then checks the `token` (0 for the menus' races) to tell the races apart. A program is given the events of all races
+or of its own races, not both.
 `stage.finished` follows every race (told to the programs above) when it is over, `race.finished` too for a race that is the whole event (a
 single stage, a time trial, an arcade level), `rally.finished` when a championship's finish is run or a whole rally of the program's is over. The three take
 `ResultsIn { results }`:
@@ -538,7 +690,7 @@ editor's panel sections ([Program editor modes](Program-editor-modes#tools-comma
 
 A program's texts may be keys of the mod's own texts ([Mod texts](Mod-texts)): a text that begins with `text:` is replaced by
 the host, in the player's language, before the game uses it. This holds for a page's title and the labels, values,
-options and paragraphs of its widgets, for a menu entry's label and for the text of `show_message`; the program learns
+options and paragraphs of its widgets, for a menu entry's label and the reason of a locked entry and for the text of `show_message`; the program learns
 nothing of the language and reads no file. A key no language of the mod has makes the reply refused (the program is told
 nothing, and counts it as a failed reply). A key is a whole text; a text that holds figures follows its key with the figures
 after `|`s, `text:over|30|0:20`, and the text's `{0}`, `{1}` ... are replaced by them in order (`"{0} s (over {1})"` in
@@ -724,12 +876,12 @@ Limits of a list:
 
 ## HUD pieces
 
-A mod lists its pieces in `mod.toml` and registers one `hud.frame` handler for each. A piece without a handler, or a
+A mod lists its pieces in `mod.toml` and gives one `hud_frame` function for each. A piece without a handler, or a
 handler for a piece the manifest does not list, stops the program at its start.
 
 | Key of `[[hud_pieces]]` | Meaning |
 | --- | --- |
-| `id` | The piece's id: lower-case letters, digits and `_ . : / -`, at most 32 bytes. |
+| `id` | The piece's id: 1 to 32 lower-case letters, digits and `_ . : / -`. The same rule holds for the id the program gives `hud_frame`. |
 | `name` | The name on the HUD page. |
 | `per_player` | `true`: called for each view the piece is on for; `false` (the default): once, over the whole screen. |
 | `default_on` | Whether the piece is on until the player says otherwise (default `true`). |
@@ -742,7 +894,7 @@ page has 12 rows, 4 for each), and no two pieces of one mod replace the same pie
 ### What a frame is told
 
 Each frame of a race or a replay, after the game's own HUD and before the cars' notice strips, the game calls each
-piece, on the game's thread. The input (`HudFrameIn::parse`) holds:
+piece, on the game's thread. The function is given a `HudFrameIn`, which holds:
 
 | Part | Holds |
 | --- | --- |
@@ -793,7 +945,9 @@ A list says how long it is good for with `Meta`:
 | `Frames(n)` | after `n` frames (1 to 3600) |
 | `Every` | every frame |
 
-The mask is an or of `INPUT_DAMAGE`, `INPUT_SPEED`, `INPUT_TIMES`, `INPUT_POSITION` and `INPUT_COURSE`.
+The mask is an or of `INPUT_DAMAGE`, `INPUT_SPEED`, `INPUT_TIMES`, `INPUT_POSITION` and `INPUT_COURSE`, and only of
+the inputs the manifest asks for with `hud_inputs`: a bit of another input refuses the drawing ("an input its piece did
+not ask for"), and the frame is skipped ([What stops a program](#what-stops-a-program)).
 `rate_divisor` (1 to 8) asks to be called every that many frames. The game keeps the average time of a mod's HUD calls
 over 60 frames. Past 1.5 ms it halves the rate the mod is called at (down to every 8th frame) and shows a notice once.
 
@@ -821,10 +975,10 @@ middle. An id that is none of the game's is refused with the list.
 
 ## The debug window's section
 
-In a build with the debug window, a program may register `debug.section` (no parameter). The Teleport tab asks for it,
+In a build with the debug window, a program may give a function for `debug.section` (`handlers.debug_section(f)`). The Teleport tab asks for it,
 once for each race and when the mods change, for every mod in force whose program reaches the race's course (its own
 course, or the course of a mod that depends on it), telling it the timed places (`CourseIn`, without cars). The answer
-(`rc2k_program::debug::DebugSection::block()`) is:
+(a `DebugSection`) is:
 
 - a title of at most 32 bytes;
 - at most 128 buttons, each a label (at most 40 bytes of plain text) and a checkpoint: the button puts the first
@@ -847,10 +1001,13 @@ The instance may grow to 64 MB. A program reads these numbers, and the store's, 
 
 ### What stops a program
 
-- A trap, memory that runs out, a handler that returns `Err(Failure)` (not an editor handler: its failed call is only refused and counted, see [Program editor modes](Program-editor-modes)), a start-up that fails, or a reply the checks
-  refuse (in any call but a HUD frame) stops the program at once.
-- A HUD frame that runs over its allowance or draws wrongly is skipped: nothing is drawn for it, and the earlier list is
-  not shown in its place. The third such frame in 120 stops the program.
+- A trap, memory that runs out, a handler that returns `Err(Failure)` (not an editor handler: its failed call is only
+  refused and counted, see [Program editor modes](Program-editor-modes); and not a HUD handler, below), a start-up
+  that fails, or a reply the checks refuse (in any call but a HUD frame) stops the program at once.
+- A HUD frame that runs over its allowance, draws wrongly (a drawing the checks refuse, `Valid::UntilChange` of an input
+  the manifest did not ask for) or whose handler returns `Err` is skipped: nothing is drawn for it, and the earlier list
+  is not shown in its place. The third such frame among the last 120 HUD calls stops the program. A trap or a memory
+  fault in a HUD handler still stops the program at once.
 - A call that is abandoned in the middle of a function (it ran out of instructions or of time) leaves the program's
   memory half changed, so the instance is thrown away: a fresh instance of the same program is made for the next call
   and what the program held in memory is lost (its `init` runs again). The player is told once per program per run
@@ -947,7 +1104,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-rc2k_program = { path = "../rc2k_decomp/rc2k_program", features = ["guest"] }
+rc2k_program = { path = "../rc2k_decomp/rc2k_program" }
 
 [profile.release]
 opt-level = "s"
@@ -974,17 +1131,14 @@ targets = ["wasm32-unknown-unknown"]
 //! player's view, on a dim plate with a small label.
 #![deny(unsafe_code)]
 
-use rc2k_program::block::BlockWriter;
 use rc2k_program::draw::{
-    Anchor, DrawCmd, HAnchor, Point, RectF, Rgba, TextAlign, VAnchor, Valid, write_draw_list,
+    Anchor, DrawCmd, HAnchor, Point, RectF, Rgba, TextAlign, VAnchor, Valid,
 };
-use rc2k_program::event::Event;
 use rc2k_program::guest::Failure;
+use rc2k_program::handlers::Handlers;
 use rc2k_program::hud::{HudFrameIn, INPUT_SPEED};
-use rc2k_program::registration::{InitIn, InitOut, Param};
+use rc2k_program::registration::InitIn;
 
-/// The handler number the program chose; the game passes it back in every call.
-const HANDLER: u32 = 1;
 /// The piece's id: the one `[[hud_pieces]]` entry of the manifest.
 const PIECE: &str = "speed";
 /// The game's second font: the race's notice letters in their brighter palette.
@@ -992,15 +1146,17 @@ const FONT: u8 = 1;
 const PLATE: Rgba = [0, 0, 0, 120];
 const WHITE: Rgba = [235, 235, 235, 255];
 
-fn init(_game: InitIn) -> Result<InitOut, Failure> {
-    // The game calls HANDLER to draw the HUD piece the manifest names PIECE.
-    Ok(InitOut::new().on(Event::HudFrame, HANDLER, Param::Piece(PIECE.into())))
+/// Called once, when the game starts the program.
+fn init(_game: InitIn) -> Result<Handlers, Failure> {
+    let mut handlers = Handlers::new();
+    // "Call `draw_speed` to draw the HUD piece the manifest names `speed`."
+    handlers.hud_frame(PIECE, draw_speed);
+    Ok(handlers)
 }
 
-/// One list for the car the view follows. Coordinates are in HUD units from the view's bottom
-/// right corner, so negative numbers lie inside the view.
-fn frame(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    let input = HudFrameIn::parse(input).ok_or("the frame's input is not a frame")?;
+/// The handler of `hud.frame` for the piece: one list for the car the view follows. Coordinates
+/// are in HUD units from the view's bottom right corner, so negative numbers lie inside the view.
+fn draw_speed(frame: HudFrameIn) -> Result<Vec<DrawCmd>, Failure> {
     let mut list = vec![
         // The list stays good until the speed digits change: the game calls again only then.
         DrawCmd::Meta {
@@ -1012,7 +1168,7 @@ fn frame(input: &[u8]) -> Result<Vec<u8>, Failure> {
             v: VAnchor::Bottom,
         }),
     ];
-    if let Some(car) = input.cars.iter().find(|car| car.slot == input.viewed) {
+    if let Some(car) = frame.cars.iter().find(|car| car.slot == frame.viewed) {
         list.push(DrawCmd::Rect {
             rect: RectF {
                 x: -170.0,
@@ -1039,19 +1195,11 @@ fn frame(input: &[u8]) -> Result<Vec<u8>, Failure> {
             color: WHITE,
         });
     }
-    let mut block = BlockWriter::new();
-    write_draw_list(&list, &mut block)?;
-    Ok(block.finish())
+    Ok(list)
 }
 
-fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {
-    match handler {
-        HANDLER => frame(input),
-        other => Err(Failure(format!("no handler {other}"))),
-    }
-}
-
-rc2k_program::interface_program!(init, call);
+// Connects `init` to the game.
+rc2k_program::interface_program!(init);
 ```
 
 `mod/mod.toml`:
@@ -1092,7 +1240,7 @@ changes it on the mod's page of the Mods list, row "HUD pieces".
 
 What the code does:
 
-- `init` registers one `hud.frame` handler for the piece `speed`, the id of the manifest's `[[hud_pieces]]`.
+- `init` gives the function `draw_speed` for the piece `speed`, the id of the manifest's `[[hud_pieces]]`: the registration and the function are connected by the name `PIECE`.
 - `hud_inputs = ["speed"]` makes `car.speed` carry the digits of the game's speedometer; without it the field is 0.
 - `Valid::UntilChange(INPUT_SPEED)` asks the game to call again only when the digits change.
 - Coordinates are from the bottom right corner (`Anchor`), so the piece keeps to its corner at any aspect.
@@ -1116,7 +1264,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-rc2k_program = { path = "../rc2k_decomp/rc2k_program", features = ["guest"] }
+rc2k_program = { path = "../rc2k_decomp/rc2k_program" }
 
 [profile.release]
 opt-level = "s"
@@ -1137,56 +1285,47 @@ panic = "abort"
 #![deny(unsafe_code)]
 
 use rc2k_program::action::{Action, MessageKind};
-use rc2k_program::event::Event;
 use rc2k_program::guest::Failure;
-use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, Order, PickIn, Place, Visibility};
-use rc2k_program::registration::{InitIn, InitOut, Param};
+use rc2k_program::handlers::Handlers;
+use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, PickIn, Place};
+use rc2k_program::registration::InitIn;
 
-/// The handler numbers the program chose; the game passes them back in every call.
-const ENTRIES: u32 = 1;
-const PICK: u32 = 2;
 /// The entry's key: lower-case letters, digits and `_ . : / -`, at most 48 bytes.
 const HELLO: &str = "hello";
 
-fn init(_game: InitIn) -> Result<InitOut, Failure> {
-    Ok(InitOut::new()
-        // The mod's page asks ENTRIES for the entries this mod adds to it...
-        .on(Event::MenuEntries, ENTRIES, Param::Place(Place::ModsPages))
-        // ...and the player's pick of one goes to PICK.
-        .on(Event::MenuPick, PICK, Param::None))
+/// Called once, when the game starts the program.
+fn init(_game: InitIn) -> Result<Handlers, Failure> {
+    let mut handlers = Handlers::new();
+    // "When the mod's page opens, call `mods_page_entries` for the entries I add to it..."
+    handlers.menu_entries(Place::ModsPages, mods_page_entries);
+    // "...and call `entry_picked` when the player picks one of them."
+    handlers.menu_pick(entry_picked);
+    Ok(handlers)
 }
 
-/// The game asks for the entries when the mod's page opens.
-fn entries(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    EntriesIn::parse(input).ok_or("the entries' input is not a menu call")?;
+/// The handler of `menu.entries`: the game asks for the entries when the mod's page opens.
+fn mods_page_entries(_menu: EntriesIn) -> Result<EntriesOut, Failure> {
     // One entry, last in its place, shown and pickable.
     let mut entries = EntriesOut::new();
     entries.add.push(Entry::new(HELLO, "Say hello"));
-    Ok(entries.block()?)
+    Ok(entries)
 }
 
-/// The player picked an entry the program added: it answers with one verb.
-fn pick(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    let pick = PickIn::parse(input).ok_or("the pick's input is not a menu call")?;
-    let action = match pick.pick.key.as_str() {
+/// The handler of `menu.pick`: the player picked an entry the program added. It answers with
+/// one verb.
+fn entry_picked(picked: PickIn) -> Result<Action, Failure> {
+    let action = match picked.pick.key.as_str() {
         HELLO => Action::ShowMessage {
             text: "Hello from the menu entry.".into(),
             kind: MessageKind::Info,
         },
         _ => Action::Nothing,
     };
-    Ok(action.block()?)
+    Ok(action)
 }
 
-fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {
-    match handler {
-        ENTRIES => entries(input),
-        PICK => pick(input),
-        other => Err(Failure(format!("no handler {other}"))),
-    }
-}
-
-rc2k_program::interface_program!(init, call);
+// Connects `init` to the game.
+rc2k_program::interface_program!(init);
 ```
 
 `mod/mod.toml`:
@@ -1212,7 +1351,7 @@ menu: Hello from the menu entry.".
 
 What the code does:
 
-- `menu.entries` is registered for `mods.pages`, the one place the game shows; `menu.pick` takes any pick of the
+- `menu_entries` is given for `Place::ModsPages` (`mods.pages`), the one place the game shows; `menu_pick` takes any pick of the
   program's entries.
 - The entry's `key` comes back in `PickIn.pick.key`; the answer is one verb. A key the program does not know answers
   `Nothing`.

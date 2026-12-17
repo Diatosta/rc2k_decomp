@@ -52,8 +52,11 @@ makes
 mods/night_hud/
   mod.toml        id, name, version 0.1.0, author, description
   README.md       your notes on the mod; the game does not look at it
-  .rc2k-own       marks the mod as made on this machine
 ```
+
+The game also notes, in its own `var/rc2k_own_mods.toml`, that the mod was made on this machine, so the stage
+editor saves into it without asking. Nothing in the mod's folder says so: a copy you give away is not the
+other player's own.
 
 The mod is taken as it is (`on: no files` on the mods page): put its files in, then choose "look in the mods folder
 again". The id is lower-case letters, digits, `_` and `-`, and nothing that is there is written over.
@@ -73,7 +76,7 @@ mods/night_hud/
   README.md
 mod_sources/night_hud/      the project (--project-dir <folder> puts it elsewhere)
   src/lib.rs                the program: a line with the car's speed at the top of the screen
-  Cargo.toml                one dependency, the game's API crate rc2k_program
+  Cargo.toml                one dependency, the game's API crate (`rc2k_program = "0.1"`, nothing to switch on)
   rust-toolchain.toml       the Rust version and the WebAssembly target; rustup installs them
   .cargo/config.toml        builds for WebAssembly by default
   build.cmd, build.sh       the build script
@@ -86,7 +89,7 @@ mod_sources/night_hud/      the project (--project-dir <folder> puts it elsewher
 2. In the project's folder run `build.cmd` (Windows) or `./build.sh`. It builds the program, copies it to
    `mods/night_hud/programs/night_hud.wasm` and runs `rc2k --check-mod night_hud`, which says whether the game
    takes the mod ([Testing a mod](Testing-a-mod#check-a-mod-from-the-command-line)). Until the first build the mod
-   reads `refused`: its program is not there yet.
+   reads `refused`: its program is not there, and the mods page says to run the build script.
 3. Start the game, switch the mod on at options, mods, and start a race.
 
 The project can be moved anywhere and kept under git: the script finds the game through the one line of

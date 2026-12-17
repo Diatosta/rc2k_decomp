@@ -8,13 +8,11 @@
 use crate::{
     F_AT, F_FACE, F_HEIGHT, F_TEXTURE, KIND_HIDE, KIND_LIFT, KIND_QUAD, KIND_TEXTURE, kinds,
 };
-use rc2k_program::block::{Block, BlockWriter, Fields};
-use rc2k_program::built::{Origins, Parts};
-use rc2k_program::editor::build_in::{EditorBuildIn, EntryIn};
+use rc2k_program::builder::{Bank, BuildIn, Course, Line, LineRole, Section};
+use rc2k_program::built::Origins;
+use rc2k_program::editor::build_in::EntryIn;
 use rc2k_program::editor::entry::{Value, decode_payload};
 use rc2k_program::guest::{Failure, Level, log, read_file};
-use rc2k_program::kind::Kind;
-use rc2k_program::tags::course_builder as tag;
 
 /// The layout of a course file (a header, cell records, faces, points).
 const HEADER: usize = 0x100;
@@ -35,19 +33,18 @@ const DRAWN_BELOW: u8 = 0x10;
 const UNIT: i32 = 1 << 16;
 const QUAD_HALF: i32 = 2 * UNIT;
 
-pub fn init() -> Result<Vec<Kind>, Failure> {
-    Ok(vec![Kind::CourseBuilder])
-}
-
-pub fn call(_handler: Kind, input: &[u8]) -> Result<Vec<u8>, Failure> {
-    let editor = EditorBuildIn::parse(input)
-        .map_err(Failure)?
+/// Makes the course the editor asks for: in its first phase the course of the stage, in its second
+/// the first phase's course with the document's entries applied.
+pub fn build_course(job: BuildIn) -> Result<Course, Failure> {
+    let editor = job
+        .editor
+        .as_ref()
         .ok_or_else(|| Failure("this builder makes the editor's courses only".into()))?;
-    let output = match editor.base {
+    let course = match editor.base {
         Some(base) => second(base, &editor.entries),
-        None => first(input),
+        None => first(&job),
     };
-    output.map_err(Failure)
+    Ok(course?)
 }
 
 fn dword(bytes: &[u8], at: usize) -> u32 {
@@ -94,58 +91,35 @@ fn game_file(key: &str) -> Result<Vec<u8>, String> {
 }
 
 /// The first phase: the course of the first stage of the input, as its file holds it.
-fn first(input: &[u8]) -> Result<Vec<u8>, String> {
-    let block = Block::parse(input).map_err(|e| format!("the input: {e}"))?;
-    let stage = block
-        .all(tag::IN_STAGE)
-        .next()
-        .and_then(|data| Fields::new(data).u32())
-        .ok_or("the input names no stage")?;
-    let course = game_file(&format!("srclvls/level{stage:02}/cdat00c"))?;
-    let faces = layout(&course)?.faces;
+fn first(job: &BuildIn) -> Result<Course, String> {
+    let stage = job.stages.first().ok_or("the input names no stage")?;
+    let number = stage.number;
+    let course_file = game_file(&stage.course_file())?;
+    let faces = layout(&course_file)?.faces;
     let mut prefs = vec![0u8; PREFS_SIZE];
-    let own = game_file(&format!("files/levels/level{stage:02}/localdat"))?;
+    let own = game_file(&stage.preferences_file())?;
     let n = own.len().min(PREFS_SIZE);
     prefs[..n].copy_from_slice(&own[..n]);
-    if let Ok(over) = read_file(&format!("srclvls/level{stage:02}/localdat")) {
+    if let Ok(over) = read_file(&format!("srclvls/level{number:02}/localdat")) {
         let n = over.len().min(PREFS_SIZE);
         prefs[..n].copy_from_slice(&over[..n]);
     }
-    let origins = Origins::new(
-        vec![format!("stage {stage}")],
-        (0..faces as u32).map(|n| (0, n)).collect(),
-    );
-    let too_long = |e| format!("the result does not fit: {e:?}");
-    let mut out = BlockWriter::new();
-    out.record(tag::OUT_COURSE, &course).map_err(too_long)?;
-    let mut bank = SKY_SLOT.to_le_bytes().to_vec();
-    bank.extend_from_slice(&prefs);
-    out.record(tag::OUT_BANK, &bank).map_err(too_long)?;
+    let mut course = Course::new(course_file);
+    course.banks.push(Bank::new(SKY_SLOT, &prefs));
     // One look over the first two checkpoints: the build is for the editor, not for a race.
-    let mut sections = 1u32.to_le_bytes().to_vec();
-    for v in [0u32, 1, 0] {
-        sections.extend_from_slice(&v.to_le_bytes());
-    }
-    out.record(tag::OUT_SECTIONS, &sections).map_err(too_long)?;
-    let mut places = 2u32.to_le_bytes().to_vec();
-    for (role, checkpoint) in [(tag::ROLE_START, 0u32), (tag::ROLE_FINISH, 1)] {
-        places.push(role);
-        places.extend_from_slice(&checkpoint.to_le_bytes());
-    }
-    out.record(tag::OUT_PLACES, &places).map_err(too_long)?;
-    out.record(
-        tag::OUT_REPORT,
-        format!("the course of stage {stage}, {faces} faces\n").as_bytes(),
-    )
-    .map_err(too_long)?;
-    let mut parts = Parts::new();
-    parts.origins = Some(origins);
-    parts.write(&mut out).map_err(too_long)?;
+    course.sections.push(Section::new(0, 1, 0));
+    course.lines.push(Line::new(LineRole::Start, 0));
+    course.lines.push(Line::new(LineRole::Finish, 1));
+    course.report = format!("the course of stage {number}, {faces} faces\n");
+    course.parts.origins = Some(Origins::new(
+        vec![format!("stage {number}")],
+        (0..faces as u32).map(|n| (0, n)).collect(),
+    ));
     log(
         Level::Info,
-        &format!("first phase: stage {stage}, {faces} faces"),
+        &format!("first phase: stage {number}, {faces} faces"),
     );
-    Ok(out.finish())
+    Ok(course)
 }
 
 /// A face's own bytes, if it is there.
@@ -168,15 +142,12 @@ fn face_of(values: &[(u16, Value)], tag: u16) -> Result<u32, String> {
 }
 
 /// The second phase: the entries applied to the first phase's output.
-fn second(base: &[u8], entries: &[EntryIn<'_>]) -> Result<Vec<u8>, String> {
-    let block = Block::parse(base).map_err(|e| format!("the first phase's output: {e}"))?;
-    let mut course = block
-        .required(tag::OUT_COURSE)
-        .map_err(|e| format!("the first phase's course: {e}"))?
-        .to_vec();
-    let mut origins = Parts::read(&block)
-        .map_err(|e| format!("the first phase's parts: {e}"))?
-        .origins;
+fn second(base: &[u8], entries: &[EntryIn<'_>]) -> Result<Course, String> {
+    let first_phase = Course::parse(base).map_err(|e| format!("the first phase's output: {e}"))?;
+    // The course file is changed entry by entry; everything else of the first phase's course
+    // (its bank, sections, lines and report) stays as it was.
+    let mut course = first_phase.course_file.clone();
+    let mut origins = first_phase.parts.origins.clone();
     let known = kinds();
     let mut added = 0u32;
     // How far each face has been lifted, in thousandths of a metre: a face is lifted only so far.
@@ -304,26 +275,10 @@ fn second(base: &[u8], entries: &[EntryIn<'_>]) -> Result<Vec<u8>, String> {
             _ => {}
         }
     }
-    let too_long = |e| format!("the result does not fit: {e:?}");
-    let mut made_origins = BlockWriter::new();
-    let mut parts = Parts::new();
-    parts.origins = origins;
-    parts.write(&mut made_origins).map_err(too_long)?;
-    let made_origins = made_origins.finish();
-    let made_origins = Block::parse(&made_origins).map_err(|e| format!("origins: {e}"))?;
-    let mut out = BlockWriter::new();
-    for record in block.records() {
-        let data = match record.tag {
-            tag::OUT_COURSE => &course[..],
-            tag::OUT_ORIGINS => made_origins
-                .optional(tag::OUT_ORIGINS)
-                .map_err(|e| format!("origins: {e}"))?
-                .unwrap_or(record.data),
-            _ => record.data,
-        };
-        out.record(record.tag, data).map_err(too_long)?;
-    }
-    Ok(out.finish())
+    let mut made = first_phase;
+    made.course_file = course;
+    made.parts.origins = origins;
+    Ok(made)
 }
 
 /// The source of the faces an entry adds.

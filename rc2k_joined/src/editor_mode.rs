@@ -17,7 +17,9 @@ pub const EDIT: u32 = 5;
 pub const SECTION: &str = "join";
 
 pub fn mode() -> ModeSpec {
-    let mut mode = ModeSpec::new(MODE, "Connected rally joins", COURSE, EDITOR);
+    let mut mode = ModeSpec::new(MODE, "Connected rally joins");
+    mode.course_handler = COURSE;
+    mode.handler = EDITOR;
     mode.help = "Pick faces and corner places (Tab switches), then use the editor's own keys and panels; each becomes an entry of the rally's joins:\n\
                Del deletes the picked faces from the built course (no drawing, no collision).\n\
                Ctrl+J merges the picked places (at the first, the last or the middle).\n\

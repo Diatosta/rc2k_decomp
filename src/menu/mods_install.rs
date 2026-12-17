@@ -107,7 +107,8 @@ fn add_picked(path: &Path, folder: bool, moved: bool) -> Result<Option<String>, 
 }
 
 /// The mod at `place` of the list removed after the player says yes: the mods that need it are
-/// switched off, its files deleted, and it leaves the list.
+/// switched off, its files deleted, and it leaves the list (and the list of the mods made on this
+/// machine).
 pub fn remove(o: Owners<'static>, place: usize) -> Result<(), Refused> {
     if crate::mods::changes_wait() {
         notice(id::MODS_BUSY, "");
@@ -136,6 +137,11 @@ pub fn remove(o: Owners<'static>, place: usize) -> Result<(), Refused> {
     if let Err(why) = install::remove(&row.id) {
         notice(id::MODS_REMOVE_FAILED, &why);
         return crate::menu::advanced_items::background_again(o);
+    }
+    // A mod made here is no longer one of this machine's: another of its id, put there later, is
+    // not the player's own. The mod is gone whether or not the list could be changed.
+    if let Err(why) = crate::mods::own_list::remove(&crate::mods::own_list::file(), &row.id) {
+        crate::program_log::log(&format!("mods: {} was removed, but {why}", row.id));
     }
     crate::mods::forget(o, &row.id)?;
     let shown = place.min(crate::mods::rows().len().saturating_sub(1));

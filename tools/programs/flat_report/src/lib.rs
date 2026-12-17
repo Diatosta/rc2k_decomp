@@ -1,8 +1,12 @@
 //! A course builder that builds nothing: it reads one of the stage's files, tells the loading bar,
-//! writes to the log and answers with a report of what it read. The shape of every program: `init`
-//! says which handlers it has, `call` is one handler (an input block in, an output block out), and
-//! `program!` exports what the game calls. The instance lives for the session, so a static keeps
-//! what the program wants to remember between calls.
+//! writes to the log and answers with a report of what it read, and nothing else.
+//!
+//! This is the raw form: a block in, a block out; real builders use `course_builder!`. It is raw
+//! because a course builder answers a whole course (course file, banks, sections, timed lines) and
+//! this program answers only a report, which the game's tests check byte for byte. `init` says
+//! which job the program does, `call` does it, and `program!` exports what the game calls. The
+//! instance lives for the session, so a static keeps what the program wants to remember between
+//! calls.
 #![deny(unsafe_code)]
 
 use rc2k_program::block::BlockWriter;

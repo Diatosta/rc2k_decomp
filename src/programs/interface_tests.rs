@@ -149,6 +149,7 @@ fn module_with(
   (import "rc2k" "store_get" (func $store_get (param i32 i32 i32 i32) (result i32)))
   (import "rc2k" "store_put" (func $store_put (param i32 i32 i32 i32) (result i32)))
   (import "rc2k" "store_delete" (func $store_delete (param i32 i32) (result i32)))
+  (import "rc2k" "set_handlers" (func $set_handlers (param i32 i32) (result i32)))
   (memory (export "memory") {pages})
   (data (i32.const 100) "nabs")
   (data (i32.const {INIT_AT}) "{init_data}")
@@ -235,7 +236,10 @@ fn hud_call() -> EventCall<'static> {
         param: Param::Piece("damage".into()),
         input: &[],
         context: ReplyContext {
-            draw: DrawContext { fonts: 1 },
+            draw: DrawContext {
+                fonts: 1,
+                inputs: rc2k_program::hud::INPUT_ALL,
+            },
         },
         menu_state: None,
     }
@@ -416,6 +420,184 @@ fn a_set_up_that_traps_or_gives_no_block_stops_the_program() {
     }
 }
 
+/// A program that registers `first` and whose every call gives the game the list `second`
+/// (kept at `SECOND_REPLY_AT`) before it answers `reply`.
+fn changing_program(first: &[u8], second: &[u8], reply: &[u8]) -> Vec<u8> {
+    let call = format!(
+        "(if (call $set_handlers (i32.const {SECOND_REPLY_AT}) (i32.const {})) (then unreachable))
+         {}",
+        second.len(),
+        gives(reply)
+    );
+    module_with(first, reply, Some(second), "", &call)
+}
+
+/// The end of a race, which may be answered with a verb as a pick is.
+fn finished_call() -> EventCall<'static> {
+    EventCall {
+        event: Event::RaceFinished,
+        param: Param::None,
+        ..hud_call()
+    }
+}
+
+fn pick_call(input: &[u8]) -> EventCall<'_> {
+    EventCall {
+        event: Event::MenuPick,
+        param: Param::None,
+        input,
+        ..hud_call()
+    }
+}
+
+#[test]
+fn a_program_changes_its_handlers_in_a_call_and_is_called_by_the_new_list_from_then_on() {
+    let first = registrations(&[(Event::MenuPick, 1, Param::None)]);
+    let second = registrations(&[
+        (Event::MenuPick, 1, Param::None),
+        (Event::RaceFinished, 2, Param::None),
+    ]);
+    let nothing = Action::Nothing.block().unwrap();
+    let mut host = host("grow", changing_program(&first, &second, &nothing));
+    // Before the change the program has no handler for a race's end.
+    assert_eq!(
+        host.call("grow", &finished_call(), &mut sources),
+        CallResult::NoHandler
+    );
+    assert_eq!(
+        host.call("grow", &pick_call(&[]), &mut sources),
+        CallResult::Reply(Decoded::Action(Action::Nothing))
+    );
+    // The list given during the pick is in force when the pick has returned.
+    assert!(matches!(
+        host.call("grow", &finished_call(), &mut sources),
+        CallResult::Reply(_)
+    ));
+    assert_eq!(host.status("grow"), Some(Status::Running));
+
+    // A handler taken away is not called again.
+    let only_started = registrations(&[(Event::RaceFinished, 2, Param::None)]);
+    let both = registrations(&[
+        (Event::MenuPick, 1, Param::None),
+        (Event::RaceFinished, 2, Param::None),
+    ]);
+    let mut shrinking = self::host("shrink", changing_program(&both, &only_started, &nothing));
+    assert!(matches!(
+        shrinking.call("shrink", &pick_call(&[]), &mut sources),
+        CallResult::Reply(_)
+    ));
+    assert_eq!(
+        shrinking.call("shrink", &pick_call(&[]), &mut sources),
+        CallResult::NoHandler
+    );
+}
+
+#[test]
+fn a_changed_list_the_game_does_not_take_stops_the_program_with_the_starts_words() {
+    let first = registrations(&[(Event::MenuPick, 1, Param::None)]);
+    let nothing = Action::Nothing.block().unwrap();
+    for (name, second, expect) in [
+        (
+            "one number twice",
+            registrations(&[
+                (Event::MenuPick, 1, Param::None),
+                (Event::RaceStarted, 1, Param::None),
+            ]),
+            "registers handler 1 twice",
+        ),
+        (
+            "a parameter that does not fit",
+            registrations(&[(Event::MenuEntries, 1, Param::None)]),
+            "wants the place its entries go to",
+        ),
+        (
+            "a piece the manifest does not list",
+            registrations(&[(Event::HudFrame, 1, Param::Piece("clock".into()))]),
+            "which the mod's manifest does not list",
+        ),
+        ("no block at all", vec![1, 2, 3], "it registered what"),
+    ] {
+        let mut host = host("bad", changing_program(&first, &second, &nothing));
+        assert_eq!(
+            host.call("bad", &pick_call(&[]), &mut sources),
+            CallResult::Off,
+            "{name}"
+        );
+        let why = stopped(&host, "bad");
+        assert!(
+            why.starts_with("it registered what the game does not take")
+                || why.contains("manifest"),
+            "{name}: {why}"
+        );
+        assert!(why.contains(expect), "{name}: {why}");
+        assert_eq!(host.take_notices().len(), 1, "{name}");
+    }
+}
+
+#[test]
+fn a_hud_piece_of_the_manifest_may_change_hands_but_not_be_left_without_a_handler() {
+    let first = registrations(&[
+        (Event::HudFrame, 7, Param::Piece("damage".into())),
+        (Event::MenuPick, 1, Param::None),
+    ]);
+    let nothing = Action::Nothing.block().unwrap();
+    // Another handler number for the same piece is a good list.
+    let moved = registrations(&[
+        (Event::HudFrame, 8, Param::Piece("damage".into())),
+        (Event::MenuPick, 1, Param::None),
+    ]);
+    let mut host = host("moved", changing_program(&first, &moved, &nothing));
+    assert!(matches!(
+        host.call("moved", &pick_call(&[]), &mut sources),
+        CallResult::Reply(_)
+    ));
+    assert_eq!(host.status("moved"), Some(Status::Running));
+    // The piece dropped: the manifest still lists it.
+    let dropped = registrations(&[(Event::MenuPick, 1, Param::None)]);
+    let mut left = self::host("dropped", changing_program(&first, &dropped, &nothing));
+    assert_eq!(
+        left.call("dropped", &pick_call(&[]), &mut sources),
+        CallResult::Off
+    );
+    let why = stopped(&left, "dropped");
+    assert!(
+        why.contains("which the program has no handler for"),
+        "{why}"
+    );
+}
+
+#[test]
+fn a_hud_handler_that_gives_up_on_a_frame_is_forgiven_as_a_frame_over_its_allowance_is() {
+    // The handler answers the status of a failure, as a handler that returns its error does.
+    let wasm = module(&hud_registered(), &draw_list(), "", "(i32.const -1)");
+    let mut host = host("gives_up", wasm);
+    for _ in 0..2 {
+        assert_eq!(
+            host.call("gives_up", &hud_call(), &mut sources),
+            CallResult::Skipped
+        );
+        assert_eq!(host.status("gives_up"), Some(Status::Running));
+    }
+    assert_eq!(
+        host.call("gives_up", &hud_call(), &mut sources),
+        CallResult::Off
+    );
+    let why = stopped(&host, "gives_up");
+    assert!(why.contains("3 of its last 120 HUD calls"), "{why}");
+    // Any other event's handler that gives up stops the program at once.
+    let wasm = module(
+        &registrations(&[(Event::MenuPick, 1, Param::None)]),
+        &empty_block(),
+        "",
+        "(i32.const -1)",
+    );
+    let mut failing = self::host("pick_fails", wasm);
+    assert_eq!(
+        failing.call("pick_fails", &pick_call(&[]), &mut sources),
+        CallResult::Off
+    );
+}
+
 #[test]
 fn a_trap_stops_even_a_hud_piece_at_once() {
     let wasm = module(&hud_registered(), &draw_list(), "", "unreachable");
@@ -452,7 +634,7 @@ fn a_hud_frame_over_its_allowance_is_skipped_and_the_third_in_a_window_stops_the
         CallResult::Off
     );
     let why = stopped(&host, "slow");
-    assert!(why.contains("3 of its last 120"), "{why}");
+    assert!(why.contains("3 of its last 120 HUD calls"), "{why}");
     // The restart after the first abandoned call (told once) and the stop.
     let notices = host.take_notices();
     assert_eq!(notices.len(), 2, "{notices:?}");
@@ -884,7 +1066,10 @@ fn menu_call(event: Event, param: Param, input: &[u8]) -> EventCall<'_> {
         param,
         input,
         context: ReplyContext {
-            draw: DrawContext { fonts: 1 },
+            draw: DrawContext {
+                fonts: 1,
+                inputs: rc2k_program::hud::INPUT_ALL,
+            },
         },
         menu_state: None,
     }
@@ -917,6 +1102,7 @@ fn one_entry(key: &str) -> EntriesOut {
             order: Order::Last,
             enabled: true,
             visibility: Visibility::Shown,
+            object: None,
         }],
     }
 }

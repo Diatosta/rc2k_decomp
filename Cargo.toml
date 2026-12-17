@@ -37,7 +37,7 @@ rc2k_derive = { path = "rc2k_derive" }
 rc2k_base = { path = "rc2k_base" }
 rc2k_platform = { path = "rc2k_platform" }
 rc2k_core = { path = "rc2k_core" }
-rc2k_program = { path = "rc2k_program", features = ["host"] }
+rc2k_program = { path = "rc2k_program", default-features = false, features = ["host"] }
 miniz_oxide = "0.8"
 # The standalone's rasteriser: a big triangle's rows over the processor's threads.
 rayon = "1.10"

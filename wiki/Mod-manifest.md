@@ -57,7 +57,7 @@ setting = "moon"
 value = true
 folder = "variants/moon"
 
-[[programs]]                        # a program that builds courses
+[[programs]]                        # a program that builds the course a race is driven on
 file = "programs/builder.wasm"
 api = 1
 kind = "course_builder"

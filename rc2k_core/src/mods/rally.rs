@@ -35,7 +35,7 @@
 //! ```toml
 //! [course]
 //! program = "joined:course_builder"   # `<mod>:<kind>`: a program of a mod in force
-//! [course.args]                       # the numbers (or switches) the program is given, if it has any
+//! [course.args]                       # the numbers (or switches, or "@setting"s) the program is given, if it has any
 //! steps = 4
 //! [course.rules]                      # how the race plays on such a course; each rule is fixed here
 //! damage = "@damage"                  # or bound to a setting of the mod (`@id`)
@@ -310,6 +310,21 @@ impl<T> Rule<T> {
     }
 }
 
+/// An argument of a course program as the rally's file gives it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Arg {
+    /// A number, or a switch as 0 or 1.
+    Fixed(i64),
+    /// `"@id"`: the value of a setting of the rally's mod when the course is chosen.
+    Setting {
+        id: String,
+        /// For a setting that is a choice, the ids of its choices in their order (the argument
+        /// is the number of the chosen one, from 0); filled when the rally is checked against
+        /// its mod's settings (`CourseProgram::bind_args`).
+        choices: Vec<String>,
+    },
+}
+
 /// A course program a rally names, and what it is given beside the stages.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CourseProgram {
@@ -317,14 +332,65 @@ pub struct CourseProgram {
     pub mod_id: ModId,
     /// The kind of program (only a course builder builds a course).
     pub kind: Kind,
-    /// The arguments, by name: a number, or a switch as 0 or 1.
-    pub args: Vec<(String, i64)>,
+    /// The arguments, by name.
+    pub args: Vec<(String, Arg)>,
     /// The rules of play on the course.
     pub rules: CourseRules,
     /// The name the program keeps this course's hand work under (a base name; the way is added by
     /// `super::drive_documents`), when the file gives one. None: a name made of the mod, the rally
     /// and the drive.
     pub document: Option<String>,
+}
+
+impl CourseProgram {
+    /// Checks the settings the arguments are bound to against the mod's, and keeps what reading
+    /// them needs (a choice's ids). Refused, in words: a setting the mod does not declare.
+    pub fn bind_args(&mut self, defs: &[Def]) -> Result<(), String> {
+        for (name, arg) in &mut self.args {
+            let Arg::Setting { id, choices } = arg else {
+                continue;
+            };
+            let def = defs.iter().find(|d| d.id == *id).ok_or_else(|| {
+                format!("`course.args.{name}` is bound to `@{id}`, which the mod does not declare")
+            })?;
+            *choices = match &def.kind {
+                SettingKind::Choice(of) => of.iter().map(|(id, _)| id.clone()).collect(),
+                SettingKind::Switch | SettingKind::Slider { .. } => Vec::new(),
+            };
+        }
+        Ok(())
+    }
+
+    /// The arguments as the program is given them: a bound one is its setting's value now
+    /// (`value_of`): a switch 0 or 1, a slider its number, a choice the number of the chosen one
+    /// from 0. These are the numbers a replay and the kept build hold. Refused, in words: a bound
+    /// setting that has no value (`bind_args` says it cannot happen for a mod that was checked).
+    pub fn resolve_args<'a>(
+        &self,
+        value_of: impl Fn(&str) -> Option<&'a Value>,
+    ) -> Result<Vec<(String, i64)>, String> {
+        self.args
+            .iter()
+            .map(|(name, arg)| {
+                let number = match arg {
+                    Arg::Fixed(number) => *number,
+                    Arg::Setting { id, choices } => match value_of(id) {
+                        Some(Value::Switch(on)) => i64::from(*on),
+                        Some(Value::Number(number)) => *number,
+                        Some(Value::Choice(chosen)) => choices
+                            .iter()
+                            .position(|choice| choice == chosen)
+                            .map(|at| at as i64)
+                            .ok_or_else(|| {
+                                format!("the setting `{id}` has the value `{chosen}`")
+                            })?,
+                        None => return Err(format!("the setting `{id}` has no value")),
+                    },
+                };
+                Ok((name.clone(), number))
+            })
+            .collect()
+    }
 }
 
 /// One stage of a rally of drives: a course a program builds from six of the game's stages, which go
@@ -645,16 +711,27 @@ fn course_program(raw: &RawCourse) -> Result<CourseProgram, String> {
                     "`course.args` name {name:?} is not a short name of lower-case letters, digits and `_`"
                 ));
             }
-            let number = match value {
-                toml::Value::Boolean(on) => i64::from(*on),
-                toml::Value::Integer(n) => *n,
-                _ => {
-                    return Err(format!(
-                        "`course.args` {name:?} is neither a number nor a switch (true / false)"
-                    ));
-                }
+            let neither = || {
+                format!(
+                    "`course.args` {name:?} is neither a number nor a switch (true / false) nor `@setting`"
+                )
             };
-            Ok((name.clone(), number))
+            let arg = match value {
+                toml::Value::Boolean(on) => Arg::Fixed(i64::from(*on)),
+                toml::Value::Integer(n) => Arg::Fixed(*n),
+                toml::Value::String(text) => {
+                    let id = text.strip_prefix('@').ok_or_else(neither)?;
+                    super::id::check_name(id).map_err(|e| {
+                        format!("`course.args` {name:?} names the setting {id:?}: {e}")
+                    })?;
+                    Arg::Setting {
+                        id: id.to_owned(),
+                        choices: Vec::new(),
+                    }
+                }
+                _ => return Err(neither()),
+            };
+            Ok((name.clone(), arg))
         })
         .collect::<Result<_, String>>()?;
     let rules = course_rules(&raw.rules)?;
@@ -1302,9 +1379,86 @@ mod tests {
         assert_eq!(course.kind, Kind::CourseBuilder);
         assert_eq!(
             course.args,
-            [("smooth".to_owned(), 1), ("steps".to_owned(), 4)]
+            [
+                ("smooth".to_owned(), Arg::Fixed(1)),
+                ("steps".to_owned(), Arg::Fixed(4))
+            ]
         );
         assert_eq!(Rally::parse(&modid(), "grand", GOOD).unwrap().course, None);
+    }
+
+    #[test]
+    fn an_argument_bound_to_a_setting_is_the_settings_value_when_the_course_is_chosen() {
+        let text = format!(
+            "name = \"Joined\"\n[course]\nprogram = \"joined:course_builder\"\n[course.args]\nsteps = \"@steps\"\nwet = \"@wet\"\nlook = \"@look\"\nfixed = 7\n{}",
+            GOOD.split_once('\n')
+                .unwrap()
+                .1
+                .replace("direction = \"reverse\"\n", "")
+        );
+        let mut course = Rally::parse(&modid(), "grand", &text)
+            .unwrap()
+            .course
+            .unwrap();
+        let def = |id: &str, kind: SettingKind, default: Value| Def {
+            id: id.into(),
+            label: id.into(),
+            kind,
+            default,
+            changes_play: true,
+        };
+        let defs = [
+            def(
+                "steps",
+                SettingKind::Slider {
+                    min: 1,
+                    max: 9,
+                    step: 1,
+                },
+                Value::Number(4),
+            ),
+            def("wet", SettingKind::Switch, Value::Switch(false)),
+            def(
+                "look",
+                SettingKind::Choice(vec![
+                    ("day".into(), "Day".into()),
+                    ("dusk".into(), "Dusk".into()),
+                ]),
+                Value::Choice("day".into()),
+            ),
+        ];
+        // A setting the mod does not declare is refused by name.
+        let why = course.clone().bind_args(&defs[..2]).unwrap_err();
+        assert!(
+            why.contains("`course.args.look` is bound to `@look`"),
+            "{why}"
+        );
+        course.bind_args(&defs).unwrap();
+        let values = [
+            ("steps".to_owned(), Value::Number(6)),
+            ("wet".to_owned(), Value::Switch(true)),
+            ("look".to_owned(), Value::Choice("dusk".into())),
+        ];
+        let value_of = |id: &str| values.iter().find(|(k, _)| k == id).map(|(_, v)| v);
+        // In the names' order: a fixed number, a choice's place, a slider's number, a switch.
+        assert_eq!(
+            course.resolve_args(value_of).unwrap(),
+            [
+                ("fixed".to_owned(), 7),
+                ("look".to_owned(), 1),
+                ("steps".to_owned(), 6),
+                ("wet".to_owned(), 1)
+            ]
+        );
+        assert!(course.resolve_args(|_| None).is_err());
+        // Text that is no `@setting`, and a setting's name that is none, are refused.
+        for bad in ["x = \"text\"", "x = \"@Bad Name\""] {
+            let text = format!(
+                "name = \"J\"\n[course]\nprogram = \"joined:course_builder\"\n[course.args]\n{bad}\n{}",
+                GOOD.split_once('\n').unwrap().1
+            );
+            assert!(Rally::parse(&modid(), "grand", &text).is_err(), "{bad}");
+        }
     }
 
     fn program_rally(rules: &str) -> String {
@@ -1625,7 +1779,7 @@ mod tests {
         assert!(drive.follows_set);
         assert_eq!(drive.name, Some("Drive 2"));
         assert_eq!(drive.description, Some("Six stages."));
-        assert_eq!(drive.course.args, [("steps".to_owned(), 4)]);
+        assert_eq!(drive.course.args, [("steps".to_owned(), Arg::Fixed(4))]);
         assert!(matches!(
             drive.stages[5].place,
             Place::Game { course: 46, .. }

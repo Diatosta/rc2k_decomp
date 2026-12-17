@@ -1,20 +1,16 @@
 //! The gallery's entry in the rally modes menu and its page: every widget kind once.
 
 use rc2k_program::action::Action;
-use rc2k_program::event::Event;
 use rc2k_program::guest::Failure;
-use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, Place};
+use rc2k_program::handlers::Handlers;
+use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, PickIn, Place};
 use rc2k_program::page::{
     CarouselItem, Column, ColumnKind, ListItem, Page, PageBuildIn, PageEventIn, PageLayout,
     PageValue, PictureSource, TableRow, Widget,
 };
-use rc2k_program::registration::{InitIn, InitOut, Param};
+use rc2k_program::registration::InitIn;
 use std::cell::{Cell, RefCell};
 
-const ENTRIES: u32 = 1;
-const PICK: u32 = 2;
-const BUILD: u32 = 3;
-const EVENT: u32 = 4;
 const RESULTS_PAGE: u32 = 4;
 const COLUMNS_PAGE: u32 = 5;
 const PICTURES_PAGE: u32 = 6;
@@ -44,28 +40,30 @@ thread_local! {
     static PRESSES: Cell<u32> = const { Cell::new(0) };
 }
 
-pub fn init(_game: InitIn) -> Result<InitOut, Failure> {
-    Ok(InitOut::new()
-        // The rally modes menu asks ENTRIES for this mod's entry...
-        .on(Event::MenuEntries, ENTRIES, Param::Place(Place::RallyModes))
-        // ...and the player's pick of it goes to PICK, which opens the gallery's page.
-        .on(Event::MenuPick, PICK, Param::None)
-        // BUILD gives a page's widgets each time the game shows it...
-        .on(Event::PageBuild, BUILD, Param::None)
-        // ...and EVENT is told when the player changes one.
-        .on(Event::PageEvent, EVENT, Param::None))
+/// Called once, when the game starts the program.
+fn init(_game: InitIn) -> Result<Handlers, Failure> {
+    let mut handlers = Handlers::new();
+    // The rally modes menu asks `rally_modes_entries` for this mod's entry...
+    handlers.menu_entries(Place::RallyModes, rally_modes_entries);
+    // ...and the player's pick of it goes to `entry_picked`, which opens the gallery's page.
+    handlers.menu_pick(entry_picked);
+    // `build_page` gives a page's widgets each time the game shows it...
+    handlers.page_build(build_page);
+    // ...and `page_changed` is told when the player changes one.
+    handlers.page_event(page_changed);
+    Ok(handlers)
 }
 
-fn entries(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    EntriesIn::parse(input).ok_or_else(|| Failure("the entries' input does not read".into()))?;
-    // One entry, last in its place, shown and pickable.
+/// The rally modes menu's entries: one, last in its place, shown and pickable.
+fn rally_modes_entries(_menu: EntriesIn) -> Result<EntriesOut, Failure> {
     let mut entries = EntriesOut::new();
     entries.add.push(Entry::new(ENTRY_KEY, "text:entry"));
-    Ok(entries.block()?)
+    Ok(entries)
 }
 
-fn pick(_input: &[u8]) -> Result<Vec<u8>, Failure> {
-    Ok(Action::OpenPage(1).block()?)
+/// The player picked the gallery's entry: its first page opens.
+fn entry_picked(_picked: PickIn) -> Result<Action, Failure> {
+    Ok(Action::OpenPage(1))
 }
 
 fn column(head: &str, weight: u8, right: bool, kind: ColumnKind) -> Column {
@@ -343,21 +341,21 @@ fn carousel_page() -> Page {
     )
 }
 
-fn build(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    let asked = PageBuildIn::parse(input)
-        .ok_or_else(|| Failure("the page.build input does not read".into()))?;
+/// The page the game is about to show: the widgets of the gallery's page, or of one of its
+/// side pages.
+fn build_page(asked: PageBuildIn) -> Result<Page, Failure> {
     let shown = match asked.page {
         RESULTS_PAGE => results_page(),
         COLUMNS_PAGE => columns_page(),
         PICTURES_PAGE => carousel_page(),
         _ => page(),
     };
-    Ok(shown.block()?)
+    Ok(shown)
 }
 
-fn event(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    let change = PageEventIn::parse(input)
-        .ok_or_else(|| Failure("the page.event input does not read".into()))?;
+/// The player changed a widget (or pressed a button): the gallery remembers it, and the buttons
+/// to the side pages open them.
+fn page_changed(change: PageEventIn) -> Result<Action, Failure> {
     match (change.token, change.value) {
         (TOGGLE, PageValue::Bool(on)) => ON.set(on),
         (CHOICE, PageValue::Index(n)) => CHOSEN.set(n),
@@ -367,28 +365,18 @@ fn event(input: &[u8]) -> Result<Vec<u8>, Failure> {
         (RESET, PageValue::Bool(true)) => LAPS.set(3),
         (NAME, PageValue::Text(text)) => DRIVER.with_borrow_mut(|name| *name = text),
         (RESULTS, PageValue::None) => {
-            return Ok(Action::OpenPage(RESULTS_PAGE).block()?);
+            return Ok(Action::OpenPage(RESULTS_PAGE));
         }
         (COLUMNS, PageValue::None) => {
-            return Ok(Action::OpenPage(COLUMNS_PAGE).block()?);
+            return Ok(Action::OpenPage(COLUMNS_PAGE));
         }
         (PICTURES_BUTTON, PageValue::None) => {
-            return Ok(Action::OpenPage(PICTURES_PAGE).block()?);
+            return Ok(Action::OpenPage(PICTURES_PAGE));
         }
         (CAROUSEL, PageValue::Index(n)) => SHOWN.set(n),
         _ => {}
     }
-    Ok(Action::Nothing.block()?)
+    Ok(Action::Nothing)
 }
 
-pub fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {
-    match handler {
-        ENTRIES => entries(input),
-        PICK => pick(input),
-        BUILD => build(input),
-        EVENT => event(input),
-        other => Err(Failure(format!("no handler {other}"))),
-    }
-}
-
-rc2k_program::interface_program!(init, call);
+rc2k_program::interface_program!(init);

@@ -10,7 +10,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 rc2k_core = { path = "../rc2k_core" }
-rc2k_program = { path = "../rc2k_program" }
+rc2k_program = { path = "../rc2k_program", default-features = false, features = ["host"] }
 
 [workspace]
 

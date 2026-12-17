@@ -1,6 +1,6 @@
 //! The answer to `rc2k_init`: the handlers a program registers.
 
-use super::text::check_name;
+use super::text::check_piece_id;
 use super::{open_block, read_record, too_many};
 use crate::programs::Refusal;
 use rc2k_program::event::{Event, ParamKind};
@@ -39,7 +39,7 @@ pub fn decode_registrations(bytes: &[u8], kind: Kind) -> Result<Registered, Refu
             )));
         }
         if let Param::Piece(piece) = &registration.param {
-            check_name("a HUD piece", piece)?;
+            check_piece_id("a HUD piece", piece)?;
         }
         if !event.takes(registration.param.kind()) {
             return Err(Refusal::new(format!(
@@ -70,6 +70,20 @@ pub fn decode_registrations(bytes: &[u8], kind: Kind) -> Result<Registered, Refu
         registrations.push(registration);
     }
     Ok(Registered { registrations })
+}
+
+/// Checks the list of registrations an interface program gave while it runs (`set_handlers`): as
+/// `decode_registrations` checks the answer to `rc2k_init`, and refused as well when it holds an
+/// editor mode (a program's modes are those of its start).
+pub fn decode_changed_registrations(bytes: &[u8]) -> Result<Registered, Refusal> {
+    let registered = decode_registrations(bytes, Kind::Interface)?;
+    let block = open_block(bytes, MAX_INTERFACE_OUTPUT_BYTES, tag::REGISTRATION_TAGS)?;
+    if block.all(tag::OUT_EDITOR_MODE).next().is_some() {
+        return Err(Refusal::new(
+            "registers an editor mode after its start (a program's editor modes are the ones it registers when it starts)",
+        ));
+    }
+    Ok(registered)
 }
 
 /// How a registration that carries a parameter of `kind` is said.
@@ -210,6 +224,25 @@ mod tests {
     }
 
     #[test]
+    fn a_hud_piece_is_registered_by_any_id_the_manifest_may_give_it() {
+        // The manifest's rule for a piece's id is the registration's: every id a manifest may
+        // list can be registered, and no other.
+        for id in ["damage", "speed_line", "hud.speed", "a:b/c-2"] {
+            let manifest = crate::programs::interface::text::check_piece_id("piece id", id);
+            let init = InitOut::new().on(Event::HudFrame, 1, Param::Piece(id.into()));
+            let registered = decode_registrations(&bytes(&init), Kind::Interface);
+            assert!(manifest.is_ok() && registered.is_ok(), "{id}");
+        }
+        let long = "p".repeat(crate::programs::interface::text::MOST_PIECE_ID_BYTES + 1);
+        for id in ["", "Damage", "bad name", long.as_str()] {
+            let manifest = crate::programs::interface::text::check_piece_id("piece id", id);
+            let init = InitOut::new().on(Event::HudFrame, 1, Param::Piece(id.into()));
+            let registered = decode_registrations(&bytes(&init), Kind::Interface);
+            assert!(manifest.is_err() && registered.is_err(), "{id:?}");
+        }
+    }
+
+    #[test]
     fn a_parameter_the_event_does_not_take_is_refused_by_name() {
         let refusal = |event, param| {
             let init = InitOut::new().on(event, 1, param);
@@ -273,5 +306,47 @@ mod tests {
                 registrations: vec![]
             }
         );
+    }
+
+    #[test]
+    fn a_list_given_while_the_program_runs_is_checked_as_the_first_and_takes_no_editor_mode() {
+        let init = good();
+        let got = decode_changed_registrations(&bytes(&init)).unwrap();
+        assert_eq!(got.registrations, init.registrations);
+        // No registration at all is a list too: the program is called for nothing.
+        let none = InitOut {
+            registrations: Vec::new(),
+            modes: Vec::new(),
+        };
+        assert!(
+            decode_changed_registrations(&bytes(&none))
+                .unwrap()
+                .registrations
+                .is_empty()
+        );
+        // The checks of the first list hold.
+        let mut twice = good();
+        twice
+            .registrations
+            .push(reg(Event::PageBuild, 1, Param::None));
+        let why = decode_changed_registrations(&bytes(&twice)).unwrap_err();
+        assert!(why.0.contains("handler 1 twice"), "{why}");
+        let mut unfit = good();
+        unfit
+            .registrations
+            .push(reg(Event::MenuEntries, 9, Param::None));
+        let why = decode_changed_registrations(&bytes(&unfit)).unwrap_err();
+        assert!(why.0.contains("Param::Place"), "{why}");
+        // An editor mode comes only with the first list.
+        let mut with_mode = good();
+        with_mode
+            .modes
+            .push(rc2k_program::editor::mode::ModeSpec::new(
+                "joins:late",
+                "Late",
+            ));
+        let why = decode_changed_registrations(&bytes(&with_mode)).unwrap_err();
+        assert!(why.0.contains("editor mode after its start"), "{why}");
+        assert!(decode_changed_registrations(&[1, 2, 3]).is_err());
     }
 }

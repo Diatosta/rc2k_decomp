@@ -21,6 +21,10 @@ use rc2k_program::tags::interface as tag;
 pub struct DrawContext {
     /// How many fonts the game has for it (a font number is below this).
     pub fonts: u8,
+    /// The inputs the drawing is told of (`rc2k_program::hud::INPUT_*`): the ones the piece's
+    /// manifest asked for. A drawing may wait for a change of these and of no other, since an
+    /// input it is not told of never changes for it.
+    pub inputs: u32,
 }
 
 /// A checked draw list.
@@ -128,7 +132,7 @@ pub fn decode_draw_list(bytes: &[u8], context: &DrawContext) -> Result<DrawList,
                 return Err(Refusal::new("has two Meta commands"));
             }
             meta = true;
-            check_meta(valid, *rate_divisor)?;
+            check_meta(valid, *rate_divisor, context.inputs)?;
             list.valid = *valid;
             list.rate_divisor = *rate_divisor;
         }
@@ -146,8 +150,14 @@ pub fn decode_draw_list(bytes: &[u8], context: &DrawContext) -> Result<DrawList,
     Ok(list)
 }
 
-fn check_meta(valid: &Valid, rate_divisor: u8) -> Result<(), Refusal> {
+fn check_meta(valid: &Valid, rate_divisor: u8, inputs: u32) -> Result<(), Refusal> {
     match valid {
+        Valid::UntilChange(mask) if *mask != 0 && mask & !INPUT_ALL == 0 && mask & !inputs != 0 => {
+            return Err(Refusal::new(format!(
+                "is valid until a change of {:#x}, an input its piece did not ask for (it would never be drawn again)",
+                mask & !inputs
+            )));
+        }
         Valid::UntilChange(mask) if *mask == 0 || mask & !INPUT_ALL != 0 => {
             return Err(Refusal::new(format!(
                 "is valid until a change of {mask:#x}, which is no part of the snapshot"
@@ -276,7 +286,10 @@ mod tests {
     use rc2k_program::block::BlockWriter;
     use rc2k_program::draw::{Anchor, Blend, HAnchor, TextAlign, VAnchor, write_draw_list};
 
-    const CONTEXT: DrawContext = DrawContext { fonts: 3 };
+    const CONTEXT: DrawContext = DrawContext {
+        fonts: 3,
+        inputs: rc2k_program::hud::INPUT_ALL,
+    };
 
     fn bytes(commands: &[DrawCmd]) -> Vec<u8> {
         let mut block = BlockWriter::new();
@@ -572,5 +585,28 @@ mod tests {
         let mut block = BlockWriter::new();
         block.record(tag::OUT_DRAW_END_CLIP, &[1, 0, 9]).unwrap();
         assert!(decode_draw_list(&block.finish(), &CONTEXT).is_err());
+    }
+
+    #[test]
+    fn a_drawing_may_wait_only_for_a_change_of_an_input_its_piece_asked_for() {
+        use rc2k_program::hud::{INPUT_DAMAGE, INPUT_SPEED, INPUT_TIMES};
+        let asked = DrawContext {
+            fonts: 3,
+            inputs: INPUT_SPEED | INPUT_DAMAGE,
+        };
+        let waits = |mask| {
+            decode_draw_list(
+                &bytes(&[DrawCmd::Meta {
+                    valid: Valid::UntilChange(mask),
+                    rate_divisor: 1,
+                }]),
+                &asked,
+            )
+        };
+        assert!(waits(INPUT_SPEED).is_ok());
+        assert!(waits(INPUT_SPEED | INPUT_DAMAGE).is_ok());
+        let why = waits(INPUT_SPEED | INPUT_TIMES).unwrap_err();
+        assert!(why.0.contains("did not ask for"), "{why}");
+        assert!(why.0.contains("0x4"), "{why}");
     }
 }

@@ -137,7 +137,11 @@ fn the_new_mods_project_builds_and_the_game_starts_its_program() {
         program: true,
         ..Request::default()
     };
-    let made = crate::mods::new_mod::make(&request, &mods, Some(&project)).unwrap();
+    let at = crate::mods::new_mod::Places {
+        mods_root: mods.clone(),
+        own_list: work.join("var").join("rc2k_own_mods.toml"),
+    };
+    let made = crate::mods::new_mod::make(&request, &at, Some(&project)).unwrap();
     let wasm_in_mod = made.folder.join(
         made.new
             .program_file()
@@ -214,7 +218,10 @@ fn the_new_mods_project_builds_and_the_game_starts_its_program() {
         param: Param::Piece(FIRST_PIECE.into()),
         input: &input,
         context: ReplyContext {
-            draw: DrawContext { fonts: 2 },
+            draw: DrawContext {
+                fonts: 2,
+                inputs: rc2k_program::hud::INPUT_ALL,
+            },
         },
         menu_state: None,
     };
