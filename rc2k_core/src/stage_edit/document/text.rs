@@ -371,7 +371,7 @@ mod tests {
     use super::super::schema::tests::{hide, mode, note};
     use super::*;
     use rc2k_program::editor::entry::Phase;
-    use rc2k_program::editor::mode::{DocumentFormat, DocumentSpec};
+    use rc2k_program::editor::mode::DocumentSpec;
 
     /// A mode whose one kind has a field of every type.
     fn every_type() -> Schema {
@@ -386,7 +386,6 @@ mod tests {
         m.documents = vec![DocumentSpec {
             name: "a".into(),
             template: "a/{target}.toml".into(),
-            format: DocumentFormat::Text,
             max_bytes: 1000,
         }];
         m.kinds = vec![EntryKind {
@@ -418,7 +417,6 @@ mod tests {
                 field(7, "corner", FieldType::CornerRef),
                 field(8, "at", FieldType::Place),
             ],
-            face_refs: 2,
             max_entries: 10,
         }];
         Schema::from_mode(&m).unwrap()

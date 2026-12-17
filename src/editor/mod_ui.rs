@@ -302,24 +302,33 @@ pub(super) fn snapshot(
     }
 }
 
-/// Whether the mode works on the course the editor has: a mode is a mod's, and the mod's courses are
-/// the ones its program built (the mode of that program) and the stages of the mod itself.
+/// Why the mode cannot work on the course the editor has, or `None` when it can: a mode on a stage
+/// of its own works on the mod's stages, a mode on a built course on the course built for it.
+fn blocked_here(editor: &Editor, available: &Available) -> Option<&'static str> {
+    use rc2k_core::programs::editor::ui::{OpenCourse, mode_blocked};
+    let open = match (&editor.target, &editor.program) {
+        (super::state::Target::Program, Some(program)) => OpenCourse::Built {
+            mod_id: &program.mod_id,
+            mode: &program.mode,
+        },
+        (super::state::Target::Stage(_), _) => OpenCourse::ModStage {
+            mod_id: &editor.mod_id,
+        },
+        _ => OpenCourse::GameEdits,
+    };
+    mode_blocked(&available.mod_id, &available.spec, open)
+}
+
+/// Whether the mode works on the course the editor has.
 pub(super) fn applies(editor: &Editor, available: &Available) -> bool {
-    match &editor.target {
-        super::state::Target::Program => editor
-            .program
-            .as_ref()
-            .is_some_and(|p| p.mod_id == available.mod_id),
-        super::state::Target::Stage(_) => editor.mod_id == available.mod_id,
-        super::state::Target::Edits => false,
-    }
+    blocked_here(editor, available).is_none()
 }
 
 /// Why the mode `available` cannot be opened now, when it cannot (the shelf greys it out with it).
 fn open_blocked(editor: &Editor, available: &Available) -> Option<String> {
-    if !applies(editor, available) {
+    if let Some(why) = blocked_here(editor, available) {
         return Some(format!(
-            "{}: {} works on courses of its mod only",
+            "{}: {} {why}",
             available.mod_name, available.spec.label
         ));
     }
@@ -593,7 +602,7 @@ fn click_in(
     match pick_mode {
         PickMode::None => {}
         PickMode::GroundPoint => click.place = Some(at),
-        PickMode::Face | PickMode::Edge => {
+        PickMode::Face => {
             click.face = Some(hit.face);
             click.place = Some(at);
         }
@@ -857,9 +866,9 @@ fn open_mode(o: &Owners<'static>, screen: &Screen, editor: &mut Editor, n: usize
     let Some(available) = editor.modes.available.get(n).cloned() else {
         return;
     };
-    if !applies(editor, &available) {
+    if let Some(why) = blocked_here(editor, &available) {
         editor.refuse(format!(
-            "{}: {} works on courses of its mod only",
+            "{}: {} {why}",
             available.mod_name, available.spec.label
         ));
         return;
@@ -1207,7 +1216,7 @@ mod tests {
     use super::*;
     use crate::editor::mode::{Available, OpenMode};
     use rc2k_program::editor::mode::{
-        CommandSpec, DocumentFormat, DocumentSpec, HostEdits, ModeSpec, SelectionRule, ToolSpec,
+        CommandSpec, DocumentSpec, HostEdits, ModeSpec, SelectionRule, ToolSpec,
     };
 
     fn open() -> OpenMode {
@@ -1215,13 +1224,11 @@ mod tests {
             id: "m:place".into(),
             label: "Place".into(),
             help: String::new(),
-            course_handler: 0,
-            edit_handler: None,
+            course: rc2k_program::editor::mode::ModeCourse::OwnStage,
             handler: 1,
             documents: vec![DocumentSpec {
                 name: "doc".into(),
                 template: "doc/{target}.toml".into(),
-                format: DocumentFormat::Text,
                 max_bytes: 1000,
             }],
             kinds: vec![],
@@ -1231,7 +1238,6 @@ mod tests {
                 key: Some(Key::plain(b'J')),
                 pick: PickMode::Face,
                 hint: String::new(),
-                multi: false,
             }],
             commands: vec![
                 CommandSpec {

@@ -67,8 +67,8 @@ only the builder's quick second phase.
 ### `modes/src/lib.rs`: the mode
 
 **1. `init`** names the functions for the menu entry, then describes the mode in a `ModeSpec`: its id
-(`rebuild_test:course`), its help, the two numbers its course builder is told (`course_handler`,
-`edit_handler`), its document (`edits`, the file `edits/<target>.toml` of the mod's store), the kinds, and the
+(`rebuild_test:course`), its help, its course (`ModeCourse::BuiltInTwoPhases`: the mod's course builder makes it in two
+phases), its document (`edits`, the file `edits/<target>.toml` of the mod's store), the kinds, and the
 four commands (`CommandSpec`: an id, the words, a key, what must be picked). The mode's own handlers are set on
 an `EditorMode`:
 

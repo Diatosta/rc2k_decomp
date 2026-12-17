@@ -57,14 +57,13 @@ pub struct Chosen {
     pub editor: Option<EditorBuild>,
 }
 
-/// What the editor adds to the course builder's job: the mode's target, the handlers of its two
-/// phases and the document's entries the first phase takes.
+/// What the editor adds to the course builder's job: the mode's target, whether the builder has a
+/// second phase and the document's entries the first phase takes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EditorBuild {
     pub target: String,
-    pub course_handler: u32,
-    /// The second phase's handler, when the mode has one.
-    pub edit_handler: Option<u32>,
+    /// Whether the mode's course is built in two phases.
+    pub two_phases: bool,
     /// The entries that take part before the build.
     pub entries: Vec<EntryInput>,
     /// The entries of the second phase as the document has them when the editor opens: the course
@@ -497,7 +496,7 @@ pub fn build(
     // course the race loads is the one the document makes. A second phase that fails leaves the
     // first phase's course as it is: the editor asks for it again once open and tells the reason.
     let (result, first_phase) = match &chosen.editor {
-        Some(e) if !e.after_entries.is_empty() && e.edit_handler.is_some() => {
+        Some(e) if !e.after_entries.is_empty() && e.two_phases => {
             match run_second_phase(&chosen, &output, &e.after_entries) {
                 Ok(second) => {
                     let first =
@@ -740,7 +739,6 @@ fn first_phase_input(
         &[],
         Some(&EditorInput {
             target,
-            handler: 0,
             base: None,
             pack: false,
             entries: &entries,
@@ -804,12 +802,12 @@ fn split_of(chosen: &Chosen) -> Result<Option<Split>, String> {
     let (mut before, mut after) = (Vec::new(), Vec::new());
     for e in &plan.entries {
         let entry = EntryInput {
-            phase: e.phase,
+            phase: e.phase.code(),
             kind: e.kind,
             id: e.id,
             payload: e.payload.to_vec(),
         };
-        if e.phase == 0 {
+        if e.phase == rc2k_program::editor::entry::Phase::BeforeBuild {
             before.push(entry);
         } else {
             after.push(entry);
@@ -918,7 +916,6 @@ fn build_in_phases(
         &settings_of(chosen),
         Some(&EditorInput {
             target: &split.target,
-            handler: 0,
             base: Some(&first.output),
             pack: true,
             entries: &split.after,
@@ -961,7 +958,9 @@ fn second_phase_job(
         .editor
         .as_ref()
         .ok_or("the course is not the editor's")?;
-    let handler = editor.edit_handler.ok_or("the mode has no second phase")?;
+    if !editor.two_phases {
+        return Err("the mode has no second phase".to_owned());
+    }
     let settings = settings_of(chosen);
     let input = course_builder_input_for(
         HOST_REVISION,
@@ -969,7 +968,6 @@ fn second_phase_job(
         &settings,
         Some(&EditorInput {
             target: &editor.target,
-            handler,
             base: Some(base),
             pack: false,
             entries,

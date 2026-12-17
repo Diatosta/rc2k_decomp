@@ -481,6 +481,18 @@ pub const MAX_EDITOR_PICK_HITS: usize = 16;
 pub const MAX_EDITOR_QUERY_GAPS: usize = 4096;
 /// The widest circle the editor's gaps query looks in, in millimetres (200 metres).
 pub const MAX_EDITOR_GAP_RADIUS_MM: i64 = 200_000;
+/// The widest circle an [`EditorQuery::FacesNear`](crate::editor::query::EditorQuery::FacesNear)
+/// looks in: its radius in millimetres. A larger radius is answered
+/// [`Error::BadArgument`](crate::error::Error::BadArgument).
+pub const MAX_EDITOR_NEAR_RADIUS_MM: i64 = 400_000;
+/// The least each distance an [`EditorQuery::Gaps`](crate::editor::query::EditorQuery::Gaps)
+/// gives may be, in millimetres. A smaller one is answered
+/// [`Error::BadArgument`](crate::error::Error::BadArgument).
+pub const MIN_EDITOR_GAP_RULE_MM: i64 = 20;
+/// The most each distance an [`EditorQuery::Gaps`](crate::editor::query::EditorQuery::Gaps) gives
+/// may be, in millimetres. A larger one is answered
+/// [`Error::BadArgument`](crate::error::Error::BadArgument).
+pub const MAX_EDITOR_GAP_RULE_MM: i64 = 8000;
 /// The most entries one query of a document answers: a document is read in chunks of at most this
 /// many.
 pub const MAX_EDITOR_QUERY_ENTRIES: usize = 512;
