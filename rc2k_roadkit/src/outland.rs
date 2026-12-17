@@ -397,7 +397,7 @@ mod tests {
         // No land is laid from the edges at the line or at the stretch's far end, nor from
         // the edges two of the stage's faces share.
         let zs: Vec<f64> = (image.faces[stage..].iter())
-            .flat_map(|f| corners(f))
+            .flat_map(corners)
             .map(|p| p[2])
             .collect();
         assert!(zs.iter().all(|z| (0.0..=16.0).contains(z)));
