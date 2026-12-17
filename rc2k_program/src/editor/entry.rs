@@ -1,10 +1,39 @@
-//! The entries of a mod's editor document: their kinds (what fields an entry has) and their
-//! payloads (the values of the fields, as a block).
+//! The entries of a mode's documents: their kinds, their fields, and the values an entry holds.
 //!
-//! An entry's payload is a block whose records are named by the kind's field tags; each record is
-//! one value (`Value`), written as the field's type says. There are no floats: a length in metres
-//! is a count of thousandths. The game checks every payload against its kind (`decode_payload`)
-//! and keeps the canonical form (`encode_payload`: records in the order of the kind's fields).
+//! An **entry** is one item of a document: a marker, a face taken away, a join of two stages. Its
+//! **kind** ([`EntryKind`]) says what fields it has, as a mode declares them; its **payload** holds
+//! the values of those fields. A program makes a payload with [`encode_payload`] when it adds or
+//! changes an entry ([`Op::Add`](super::ops::Op::Add), [`Op::Replace`](super::ops::Op::Replace)),
+//! and reads one with [`decode_payload`] when it asks for the document's entries
+//! ([`EditorQuery::Document`](super::query::EditorQuery::Document)).
+//!
+//! A payload holds each value under its field's tag. There are no floats in it: a length is a whole
+//! number of thousandths of a metre, a place is three coordinates in course units (65 536 to a
+//! metre). The game checks every payload a program gives against its kind, and refuses an op list
+//! with one that does not fit.
+//!
+//! ```
+//! use rc2k_program::editor::entry::{
+//!     EntryKind, Field, FieldType, Phase, Value, decode_payload, encode_payload,
+//! };
+//!
+//! /// The tags of the fields of a marker: the mod's own numbers.
+//! const NAME: u16 = 1;
+//! const HEIGHT: u16 = 2;
+//!
+//! // A marker: a name, and a height from 0.5 m to 20 m shown with one decimal.
+//! let mut marker = EntryKind::new(1, "Marker", Phase::AfterBuild, "markers", 500);
+//! marker.fields = vec![
+//!     Field::new(NAME, "name", "Name", FieldType::Text { max_chars: 32 }, true),
+//!     Field::new(HEIGHT, "height", "Height", FieldType::Metres { min: 500, max: 20_000, decimals: 1 }, false),
+//! ];
+//!
+//! // A marker named "Start", 3 m tall.
+//! let payload = encode_payload(&[(NAME, Value::Text("Start".into())), (HEIGHT, Value::Milli(3000))])
+//!     .expect("a short name fits a payload");
+//! let values = decode_payload(&marker, &payload).expect("the payload is a marker's");
+//! assert_eq!(values[1], (HEIGHT, Value::Milli(3000)));
+//! ```
 
 use crate::block::{Block, BlockError, BlockWriter, Fields};
 use crate::wire::{Out, Rec};
@@ -12,17 +41,25 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
-/// When an entry takes part in building the course.
+/// When the entries of a kind take part in building a mode's course, on a course a builder makes
+/// ([`ModeCourse`](super::mode::ModeCourse)). On a stage of the mod's own the phase changes
+/// nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Phase {
-    /// An input of the heavy build: a change builds it again.
+    /// An input of the whole build, the first phase: a change of such an entry shows the next
+    /// time the editor opens the course.
     BeforeBuild,
-    /// Applied to the finished course: a change runs only the second phase.
+    /// Applied to the finished course by the builder's second phase: a change shows at once.
+    /// Only a mode whose course is built in two phases
+    /// ([`ModeCourse::BuiltInTwoPhases`](super::mode::ModeCourse::BuiltInTwoPhases)) may have
+    /// such kinds.
     AfterBuild,
 }
 
 impl Phase {
+    /// The phase's code.
+    #[doc(hidden)]
     pub const fn code(self) -> u8 {
         match self {
             Phase::BeforeBuild => 0,
@@ -30,6 +67,8 @@ impl Phase {
         }
     }
 
+    /// The phase of a code.
+    #[doc(hidden)]
     pub const fn from_code(code: u8) -> Option<Phase> {
         match code {
             0 => Some(Phase::BeforeBuild),
@@ -39,47 +78,66 @@ impl Phase {
     }
 }
 
-/// What a field holds.
+/// What a field holds, and the [`Value`] that holds it in a payload.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum FieldType {
-    /// A length in thousandths of a metre, within `min ..= max`, shown with `decimals` decimals.
+    /// A length in thousandths of a metre, from `min` to `max` (both in), shown with `decimals`
+    /// decimals (0 to [`MAX_EDITOR_DECIMALS`](crate::limits::MAX_EDITOR_DECIMALS)).
+    /// [`Value::Milli`].
     Metres {
+        /// The least value, in thousandths of a metre.
         min: i32,
+        /// The greatest value, in thousandths of a metre; not less than `min`.
         max: i32,
+        /// How many decimals the editor shows.
         decimals: u8,
     },
-    /// A whole number within `min ..= max`.
+    /// A whole number from `min` to `max` (both in). [`Value::Int`].
     Int {
+        /// The least value.
         min: i32,
+        /// The greatest value; not less than `min`.
         max: i32,
     },
+    /// Yes or no. [`Value::Bool`].
     Bool,
-    /// Text of at most `max_chars` characters.
+    /// Plain text of at most `max_chars` characters. [`Value::Text`].
     Text {
+        /// The most characters, 1 to
+        /// [`MAX_EDITOR_TEXT_FIELD_CHARS`](crate::limits::MAX_EDITOR_TEXT_FIELD_CHARS).
         max_chars: u16,
     },
-    /// One of the options, by its number.
+    /// One of a list of options, by its place in the list from 0. [`Value::Choice`]. The file
+    /// keeps the option's words.
     Enum {
+        /// The options' words: 1 to [`MAX_EDITOR_ENUM_OPTIONS`](crate::limits::MAX_EDITOR_ENUM_OPTIONS)
+        /// different ones, each 1 to [`MAX_LABEL_CHARS`](crate::limits::MAX_LABEL_CHARS)
+        /// characters.
         options: Vec<String>,
     },
-    /// A face of the course, by its number.
+    /// A face of the course, by its number. [`Value::Face`].
     FaceRef,
-    /// A corner (0 to 3) of a face of the course.
+    /// A corner of a face of the course: the face's number and the corner, 0 to 3.
+    /// [`Value::Corner`].
     CornerRef,
-    /// A place in the course: three coordinates in course units.
+    /// A place on the course: x, y (up) and z in course units, each within
+    /// [`MAX_EDITOR_COORDINATE`](crate::limits::MAX_EDITOR_COORDINATE) either way.
+    /// [`Value::Place`].
     Place,
-    /// An object kind (a model): a whole number 1 to `MOST_MODEL_KIND`. A model a mod adds has a
-    /// number that depends on the mods in force; the game writes it into a file as the model's id.
+    /// An object kind (a model): a whole number from 1 to [`MOST_MODEL_KIND`]. [`Value::Int`]. A
+    /// model a mod adds has a number that depends on the mods in force; the file keeps the
+    /// model's id.
     Model,
-    /// Text of at most `MOST_PICTURES_CHARS` characters of words that name pictures by number
-    /// (`3000`, `18:3001`: any number may follow a colon). A picture a mod adds has a number that
-    /// depends on the mods in force; the game writes it into a file as the picture's id.
+    /// Plain text of at most [`MOST_PICTURES_CHARS`] characters: words that name pictures by
+    /// number (`3000`, `18:3001`: any number may follow a colon). [`Value::Text`]. A picture a mod
+    /// adds has a number that depends on the mods in force; the file keeps the picture's id.
     Pictures,
 }
 
-/// The highest object kind a `FieldType::Model` holds, and the longest `FieldType::Pictures` text.
+/// The highest object kind a [`FieldType::Model`] holds.
 pub const MOST_MODEL_KIND: i32 = 9999;
+/// The most characters of a [`FieldType::Pictures`] text.
 pub const MOST_PICTURES_CHARS: u16 = 256;
 
 impl FieldType {
@@ -159,22 +217,29 @@ impl FieldType {
     }
 }
 
-/// One field of an entry kind.
+/// One field of an entry kind: a value each entry of the kind may hold.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Field {
-    /// The record tag of the field's value in a payload (not 0, not twice in a kind).
+    /// The number the field's value is kept under in a payload: the mod's choice, not 0, once in
+    /// the kind.
     pub tag: u16,
+    /// The field's name in the document's file: 1 to [`MAX_NAME_BYTES`](crate::limits::MAX_NAME_BYTES)
+    /// letters, digits, `_` and `-`, once in the kind.
     pub key: String,
+    /// The field's name in the editor, 1 to [`MAX_LABEL_CHARS`](crate::limits::MAX_LABEL_CHARS)
+    /// characters.
     pub label: String,
+    /// What the field holds.
     pub ty: FieldType,
-    /// Whether a payload must have the field.
+    /// Whether every entry of the kind must have a value for the field. A payload without a
+    /// required field is refused.
     pub required: bool,
 }
 
 impl Field {
-    /// A field with its record tag, its key, the words `label` and its type; `required` says
-    /// whether a payload must have it.
+    /// The field `tag`, named `key` in the file and `label` in the editor, holding `ty`;
+    /// `required` says whether every entry must have it.
     pub fn new(
         tag: u16,
         key: impl Into<String>,
@@ -210,25 +275,32 @@ impl Field {
     }
 }
 
-/// A kind of entry a mode's documents hold.
+/// A kind of entry a mode's documents hold: what its entries are called, where they are kept and
+/// what fields they have.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct EntryKind {
-    /// The kind's number: the mod's choice, never reused for another meaning.
+    /// The kind's number: the mod's choice, once in the mode. The document's file keeps it with
+    /// each entry, so a number is never given to another kind once files hold it.
     pub id: u16,
+    /// The kind's name in the editor, 1 to [`MAX_LABEL_CHARS`](crate::limits::MAX_LABEL_CHARS)
+    /// characters.
     pub name: String,
+    /// When the kind's entries take part in building the course.
     pub phase: Phase,
-    /// The name of the document (of the mode's) that keeps the kind's entries.
+    /// The name of the mode's document ([`DocumentSpec::name`](super::mode::DocumentSpec::name))
+    /// that keeps the kind's entries.
     pub document: String,
+    /// The kind's fields, at most [`MAX_EDITOR_FIELDS`](crate::limits::MAX_EDITOR_FIELDS).
     pub fields: Vec<Field>,
-    /// The most entries of the kind a document has.
+    /// The most entries of the kind a document holds, 1 to
+    /// [`MAX_DOCUMENT_ENTRIES`](crate::limits::MAX_DOCUMENT_ENTRIES).
     pub max_entries: u32,
 }
 
 impl EntryKind {
-    /// A kind with the number `id` and the name `name`, applied in `phase`, whose entries the
-    /// document `document` keeps, at most `max_entries` of them, with no field yet. Set the
-    /// fields to change it.
+    /// The kind `id`, named `name` in the editor, taking part in `phase`, kept in the document
+    /// `document`, at most `max_entries` of them; no field yet. Set the fields to change them.
     pub fn new(
         id: u16,
         name: impl Into<String>,
@@ -287,32 +359,40 @@ impl EntryKind {
         })
     }
 
-    /// The field with this record tag.
+    /// The kind's field whose tag is `tag`.
     pub fn field(&self, tag: u16) -> Option<&Field> {
         self.fields.iter().find(|f| f.tag == tag)
     }
 }
 
-/// A field's value.
+/// The value of one field in a payload. Which one a field holds is its [`FieldType`]'s.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Value {
-    /// Thousandths of a metre.
+    /// A length in thousandths of a metre ([`FieldType::Metres`]).
     Milli(i32),
+    /// A whole number ([`FieldType::Int`], [`FieldType::Model`]).
     Int(i32),
+    /// Yes or no ([`FieldType::Bool`]).
     Bool(bool),
+    /// Text ([`FieldType::Text`], [`FieldType::Pictures`]).
     Text(String),
-    /// The number of an option.
+    /// An option, by its place in the field's list from 0 ([`FieldType::Enum`]).
     Choice(u8),
+    /// A face's number ([`FieldType::FaceRef`]).
     Face(u32),
+    /// A corner of a face ([`FieldType::CornerRef`]).
     Corner {
+        /// The face's number.
         face: u32,
+        /// The corner, 0 to 3.
         corner: u8,
     },
+    /// A place in course units, x, y (up) and z ([`FieldType::Place`]).
     Place([i32; 3]),
 }
 
-/// Why a value is not what its field holds.
+/// Why a value is not what its field holds ([`PayloadError::BadValue`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum ValueError {
@@ -443,19 +523,22 @@ fn in_range(v: i32, min: i32, max: i32) -> Result<(), ValueError> {
     }
 }
 
-/// Why a payload is not an entry of its kind.
+impl core::error::Error for ValueError {}
+
+/// Why a payload is not an entry of its kind: what [`decode_payload`] refuses. Each names the
+/// field by its tag.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum PayloadError {
-    /// Not a block, or a value that did not fit a record.
+    /// The bytes are not a payload at all.
     Block(BlockError),
-    /// A record the kind has no field for.
+    /// A value under this tag, which is no field of the kind.
     UnknownField(u16),
-    /// A field given twice.
+    /// Two values for this field.
     Duplicate(u16),
-    /// A required field that is not there.
+    /// No value for this required field.
     Missing(u16),
-    /// A field's value that is refused.
+    /// The value of this field is not what the field holds.
     BadValue(u16, ValueError),
 }
 
@@ -473,9 +556,14 @@ impl fmt::Display for PayloadError {
     }
 }
 
-/// Reads a payload as the values of `kind`'s fields, in the order of the kind's fields. Refused: a
-/// record that is no field of the kind, a field twice, a required field missing, a value outside
-/// its field's range.
+impl core::error::Error for PayloadError {}
+
+/// The values of a payload, each with its field's tag, in the order of `kind`'s fields (a field the
+/// payload has no value for is left out).
+///
+/// Refused: bytes that are not a payload, a value under a tag that is no field of the kind, a field
+/// twice, a required field missing, a value that is not its field's type or is outside its range.
+/// What the game checks beyond this: that a text is plain text and that a face is on the course.
 pub fn decode_payload(kind: &EntryKind, bytes: &[u8]) -> Result<Vec<(u16, Value)>, PayloadError> {
     let block = Block::parse(bytes).map_err(PayloadError::Block)?;
     for record in block.records() {
@@ -506,8 +594,10 @@ pub fn decode_payload(kind: &EntryKind, bytes: &[u8]) -> Result<Vec<(u16, Value)
     Ok(values)
 }
 
-/// A payload from values: one record each, in the order given. Refused: a value too long for a
-/// record.
+/// The payload of `values`, each kept under its field's tag, in the order given.
+///
+/// Nothing is checked against a kind here; the game checks the payload when the op that carries it
+/// comes back. Refused: a text too long to be kept.
 pub fn encode_payload(values: &[(u16, Value)]) -> Result<Vec<u8>, BlockError> {
     let mut block = BlockWriter::new();
     for (tag, value) in values {

@@ -19,6 +19,7 @@ use rc2k_program::built::{
     self, ExtraPicture, Map, MapPlace, Origins, Parts, TextureEntry, TimedPlace,
 };
 use rc2k_program::editor::build_in::{EditorBuildIn, EntryIn, RacePlan, plan_asked};
+use rc2k_program::editor::entry::Phase;
 use rc2k_program::limits::MAX_COURSE_REPORT_BYTES;
 use rc2k_program::tags::course_builder as tag;
 
@@ -679,7 +680,11 @@ fn run_in_force(source: &mut dyn Source, input: &[u8]) -> Result<Vec<u8>, String
             let request = Request::parse(input)?;
             let backward = request.document_way() == Direction::Backward;
             let ids = request.ids();
-            let phase = u8::from(editor.base.is_some());
+            let phase = if editor.base.is_some() {
+                Phase::AfterBuild
+            } else {
+                Phase::BeforeBuild
+            };
             let mut entries = Vec::new();
             let mut numbers = Vec::new();
             for e in editor.entries.iter().filter(|e| e.phase == phase) {
@@ -732,7 +737,11 @@ fn plan_of(target: Option<&str>, entries: &[DocEntry]) -> Result<Vec<u8>, String
         .enumerate()
         .map(|(n, (kind, payload))| {
             EntryIn::new(
-                u8::from(doc_entries::is_after_build(*kind)),
+                if doc_entries::is_after_build(*kind) {
+                    Phase::AfterBuild
+                } else {
+                    Phase::BeforeBuild
+                },
                 *kind,
                 n as u32,
                 payload,

@@ -13,8 +13,8 @@ use rc2k_program::limits::*;
 use rc2k_program::tags::interface as tag;
 use std::collections::HashSet;
 
-/// The extensions a document's file may have.
-const EXTENSIONS: [&str; 3] = [".toml", ".txt", ".json"];
+/// The extension of a document's file: the game writes every document as TOML.
+const EXTENSION: &str = ".toml";
 /// Every change an overlay's drawing may wait for.
 const CHANGE_ALL: u8 = CHANGE_DOCUMENT | CHANGE_SELECTION | CHANGE_COURSE;
 /// The place in a template the target's key goes.
@@ -72,6 +72,13 @@ pub fn check_mode(mode: &ModeSpec, mod_id: &str) -> Result<(), Refusal> {
         "help",
         check_text("help text", &mode.help, MAX_EDITOR_HELP_BYTES, true, true),
     )?;
+    // On a stage of the mod's own the editor's tools change the stage itself: nothing is taken
+    // over there.
+    if mode.course == ModeCourse::OwnStage && mode.host_edits.0 != 0 {
+        return Err(Refusal::new(format!(
+            "has an editor mode {id} on a stage of its own (ModeCourse::OwnStage) that takes over the editor's own edits, which only a course a builder makes has"
+        )));
+    }
     check_documents(mode, id)?;
     check_kinds(mode, id)?;
     check_tools_and_commands(mode, id)?;
@@ -322,8 +329,8 @@ pub fn check_template(template: &str) -> Result<(), Refusal> {
     if !template.chars().all(plain) {
         return Err(bad("has more than lower-case letters, digits and _ - . /"));
     }
-    if !EXTENSIONS.iter().any(|e| template.ends_with(e)) {
-        return Err(bad("does not end in .toml, .txt or .json"));
+    if !template.ends_with(EXTENSION) {
+        return Err(bad("does not end in .toml"));
     }
     if template
         .split('/')
@@ -371,7 +378,6 @@ mod tests {
             documents: vec![DocumentSpec {
                 name: "joins".into(),
                 template: "joins/{target}.toml".into(),
-                format: DocumentFormat::Text,
                 max_bytes: 1 << 20,
             }],
             kinds: vec![EntryKind {
@@ -496,6 +502,21 @@ mod tests {
         before.course = ModeCourse::Built;
         before.kinds[0].phase = Phase::BeforeBuild;
         assert!(decode_modes(&bytes(&[before]), "joins").is_ok());
+    }
+
+    #[test]
+    fn only_a_mode_on_a_built_course_takes_the_editors_edits_over() {
+        let mut built = mode();
+        built.host_edits = HostEdits(HostEdits::HIDE);
+        assert!(decode_modes(&bytes(&[built]), "joins").is_ok());
+        let why = refused(mode(), |m| {
+            m.course = ModeCourse::OwnStage;
+            m.host_edits = HostEdits(HostEdits::HIDE);
+        });
+        assert!(why.contains("OwnStage"), "{why}");
+        let mut plain = mode();
+        plain.course = ModeCourse::OwnStage;
+        assert!(decode_modes(&bytes(&[plain]), "joins").is_ok());
     }
 
     #[test]
@@ -652,7 +673,12 @@ mod tests {
         assert!(document_path("joins//{target}.toml", "a").is_err());
         assert!(document_path(".hidden/{target}.toml", "a").is_err());
         assert!(document_path("C:/{target}.toml", "a").is_err());
-        assert!(document_path("a/{target}.json", "a").is_ok());
-        assert!(document_path("a/b.json", "a").is_err());
+        assert!(document_path("a/{target}.toml", "a").is_ok());
+        assert!(document_path("a/b.toml", "a").is_err());
+        // The game writes every document as TOML: a file of another kind would not be what its
+        // name says.
+        for other in ["a/{target}.json", "a/{target}.txt"] {
+            assert!(document_path(other, "a").is_err(), "{other}");
+        }
     }
 }

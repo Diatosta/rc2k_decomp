@@ -256,18 +256,20 @@ pub struct BuildIn<'a> {
     pub revision: u32,
     /// The rally's stages, in the order of its file: 2 to 64.
     pub stages: Vec<StageIn<'a>>,
-    /// The rally's arguments (`[course.args]`), at most 16.
+    /// The rally's arguments (`[course.args]`), at most 16. None in the first phase of a stage
+    /// editor mode's course ([`EditorBuildIn`]).
     pub args: Vec<ArgIn<'a>>,
     /// In a race: the key of the document the rally keeps this drive's hand work in, when it
     /// has one (see the stage editor's modes, [`editor`](crate::editor)).
     pub document: Option<&'a str>,
     /// In a race: the game asks which document the build reads and what it holds, in place of
-    /// the course. Only a builder with an editor mode answers a plan; a builder that returns
-    /// its course whatever this says is built in one call.
+    /// the course. A builder made with [`course_builder!`](crate::course_builder) answers its
+    /// course, which the game takes as the course built in one call.
+    #[doc(hidden)]
     pub plan_asked: bool,
-    /// When the stage editor asks for the course: what the editor adds (the target the mode was
-    /// opened on, the document's entries, the first phase's course for the second phase).
-    /// `None` in a race.
+    /// When the course is a stage editor mode's: the target the mode was opened on, the
+    /// document's entries, and in the second phase the first phase's course
+    /// ([`EditorBuildIn`], whose page says what each phase is). `None` for a race's course.
     pub editor: Option<EditorBuildIn<'a>>,
 }
 
@@ -282,6 +284,7 @@ impl<'a> BuildIn<'a> {
 
     /// Reads a course builder's input block. [`course_builder!`](crate::course_builder) does it
     /// for the program; the error says what in the block could not be read.
+    #[doc(hidden)]
     pub fn parse(input: &'a [u8]) -> Result<BuildIn<'a>, String> {
         let block = Block::parse(input).map_err(|e| format!("the input is not a block: {e}"))?;
         let revision = block
@@ -495,6 +498,7 @@ impl Course {
 
     /// The course as a builder's output block. [`course_builder!`](crate::course_builder)
     /// writes it for the program.
+    #[doc(hidden)]
     pub fn block(&self) -> Result<Vec<u8>, BlockError> {
         let mut block = BlockWriter::new();
         block.record(tag::OUT_COURSE, &self.course_file)?;

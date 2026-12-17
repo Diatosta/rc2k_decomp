@@ -182,8 +182,8 @@ bank a section names; the rest are for a course that goes beyond one stage's tab
 | `OUT_REPORT` | `0x0185` | The report: UTF-8 text, lines ended by a newline, no other control character, up to 64 KB. |
 | `OUT_PREFS` | `0x0186` | The preferences the race loads, in place of the stage's `localdat`. |
 | `OUT_TEXTURES` | `0x0187` | The course's one texture table, up to 1024 entries. The pictures of its kinds past the first 256 are loaded with the stage, so the stage's picture lists must have room for them; the pictures the result loads itself as `OUT_PICTURES` (kinds from `EXTRA_FIRST_KIND`) need no place there. A course the lists cannot hold is refused (see [Mod refusals](Mod-refusals#programs)). |
-| `OUT_SLOTS`, `OUT_PICTURES` | `0x0188`, `0x0189` | Object slots and pictures beyond the stage's lists. |
-| `OUT_SHEET` | `0x018A` | A fade sheet, once for each. |
+| `OUT_SLOTS`, `OUT_PICTURES` | `0x0188`, `0x0189` | Object slots (up to 256) and pictures beyond the stage's lists (up to 192, `built::MOST_PICTURES`). |
+| `OUT_SHEET` | `0x018A` | A fade sheet, once for each: up to 48, one for each picture 2000 to 2047 (`built::SHEET_PICTURES`). |
 | `OUT_INFO`, `OUT_TEXTURE_RECORDS` | `0x018B`, `0x0192` | Texture info records the game's own info has none of. |
 | `OUT_MAP` | `0x018C` | The route's map, as tiles. |
 | `OUT_TIMED` | `0x018D` | The timed places with the stage each belongs to. |

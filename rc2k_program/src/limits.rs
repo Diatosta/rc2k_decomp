@@ -271,6 +271,11 @@ pub const MAX_EDITOR_PICK_HITS: usize = 16;
 /// The most gap stretches one `EditorGaps` answer has, and the widest circle (metres) it looks in.
 pub const MAX_EDITOR_QUERY_GAPS: usize = 4096;
 pub const MAX_EDITOR_GAP_RADIUS_MM: i64 = 200_000;
+/// The widest circle an `EditorQuery::FacesNear` looks in, in millimetres.
+pub const MAX_EDITOR_NEAR_RADIUS_MM: i64 = 400_000;
+/// The least and the most each distance an `EditorQuery::Gaps` gives may be, in millimetres.
+pub const MIN_EDITOR_GAP_RULE_MM: i64 = 20;
+pub const MAX_EDITOR_GAP_RULE_MM: i64 = 8000;
 /// The most entries one `EditorDocument` answer has (a document is read in chunks).
 pub const MAX_EDITOR_QUERY_ENTRIES: usize = 512;
 /// The most sources (labels of where faces come from) the course names: the builder's own, a course

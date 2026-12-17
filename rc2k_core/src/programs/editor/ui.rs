@@ -1,7 +1,38 @@
 //! Rules of how a mode's tools, commands and panel sections show in the editor, from what is
 //! selected: pure, so they are tested without a window.
 
-use rc2k_program::editor::mode::{PanelWhen, SelectionRule};
+use rc2k_program::editor::mode::{ModeSpec, PanelWhen, SelectionRule};
+
+/// The course the editor has open, as a mod's modes see it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OpenCourse<'a> {
+    /// A stage of the mod `mod_id`.
+    ModStage { mod_id: &'a str },
+    /// The course the builder of the mod `mod_id` made for its mode `mode`.
+    Built { mod_id: &'a str, mode: &'a str },
+    /// The edits of the game's own stages.
+    GameEdits,
+}
+
+/// Why the mode `mode` of the mod `mod_id` cannot be opened on `open`, or `None` when it can: a
+/// mode on a stage of its own opens on a stage of its mod, a mode on a built course only on the
+/// course built for it.
+pub fn mode_blocked(mod_id: &str, mode: &ModeSpec, open: OpenCourse<'_>) -> Option<&'static str> {
+    const OTHER_MOD: &str = "works on courses of its mod only";
+    match open {
+        OpenCourse::GameEdits => Some(OTHER_MOD),
+        OpenCourse::ModStage { mod_id: owner } if owner != mod_id => Some(OTHER_MOD),
+        OpenCourse::ModStage { .. } => mode
+            .course
+            .is_built()
+            .then_some("works on the course its mod's builder makes: open it from the mod's entry"),
+        OpenCourse::Built { mod_id: owner, .. } if owner != mod_id => Some(OTHER_MOD),
+        OpenCourse::Built {
+            mode: built_for, ..
+        } => (built_for != mode.id)
+            .then_some("works on another course of its mod: close the editor to leave this one"),
+    }
+}
 
 /// What the editor has selected.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -52,6 +83,28 @@ pub fn section_header(mod_name: &str, title: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mode_opens_only_on_the_course_it_works_on() {
+        use rc2k_program::editor::mode::ModeCourse;
+        let mut own = ModeSpec::new("m:own", "Own");
+        own.course = ModeCourse::OwnStage;
+        let mut built = ModeSpec::new("m:built", "Built");
+        built.course = ModeCourse::BuiltInTwoPhases;
+        let stage = OpenCourse::ModStage { mod_id: "m" };
+        let course = OpenCourse::Built {
+            mod_id: "m",
+            mode: "m:built",
+        };
+        assert_eq!(mode_blocked("m", &own, stage), None);
+        assert_eq!(mode_blocked("m", &built, course), None);
+        // A built mode is not opened on a stage, nor a stage's mode on a built course.
+        assert!(mode_blocked("m", &built, stage).is_some());
+        assert!(mode_blocked("m", &own, course).is_some());
+        // Another mod's courses, and the game's own stages, take no mod's mode.
+        assert!(mode_blocked("other", &own, OpenCourse::ModStage { mod_id: "m" }).is_some());
+        assert!(mode_blocked("m", &own, OpenCourse::GameEdits).is_some());
+    }
 
     #[test]
     fn commands_need_what_their_rule_says() {

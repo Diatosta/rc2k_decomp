@@ -1,40 +1,61 @@
-//! What a mod's program registers to extend the stage editor: a mode (a course source and its
-//! documents) with its entry kinds, tools, commands, panel sections and overlays. Registration is
-//! data returned by `rc2k_init`; the game checks all of it (`rc2k_core::programs::editor`).
+//! What a mode is: [`ModeSpec`], with its documents, kinds of entry, tools, commands, panel
+//! sections and overlays.
+//!
+//! A program describes each of its modes once, in `init`, and gives the description to
+//! [`EditorMode::new`](crate::handlers::EditorMode::new). The game checks the whole description
+//! when it starts the program; anything it refuses stops the program at its start, with a reason
+//! that names the mode and what is wrong (for example "has the tool put of my_mod:pins on K, which
+//! is kept by the editor's own keys"). Every limit is a constant of [`limits`](crate::limits).
+//!
+//! The ids a mode gives its tools, commands, panel sections and overlays are the program's own
+//! names for them: the game passes them back in the calls ([`ToolIn::tool`](super::calls::ToolIn::tool),
+//! [`CommandIn::command`](super::calls::CommandIn::command), ...). Each is a name of 1 to
+//! [`MAX_NAME_BYTES`] letters, digits, `_` and `-`, used once in its list. The words the player reads
+//! (labels, titles, hints) are plain text: no control characters and no characters that change the
+//! direction of text.
 
 use super::entry::EntryKind;
 use super::keys::Key;
 use crate::block::Fields;
+#[cfg(doc)]
+use crate::limits::*;
 use crate::wire::Out;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-/// How a document's file is kept.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(not(feature = "host"), non_exhaustive)]
-pub enum DocumentFormat {
-    /// UTF-8 text (no NUL): `.toml`, `.txt`, `.json`.
-    Text,
-}
-
-/// A document of a mode: a file the mode's entries are kept in. The file's format is the mod's:
-/// its parse and write handlers turn the text into entries and back.
+/// A document of a mode: a file of the mod that keeps the mode's entries.
+///
+/// The game reads and writes the file itself, as TOML, one `[[entry]]` table for each entry (the
+/// kind's number, then a key for each of its fields). A program never reads or writes the file:
+/// it asks for the entries with [`EditorQuery::Document`](super::query::EditorQuery::Document) and
+/// changes them with [`Op`](super::ops::Op)s.
+///
+/// The file is read when the mode opens and written when the player saves the editor (Ctrl+S).
+/// On a mod in a folder it is written into the mod's folder; on a mod in an archive into the
+/// player's own copy of the mod's files. The old file is kept beside it as `<name>.bak`. A file
+/// that is not there is a document with no entries. On a stage of the mod's own
+/// ([`ModeCourse::OwnStage`]) the document is not read from or written to a file: its entries stay
+/// in the session, and saving says so.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct DocumentSpec {
-    /// The name entry kinds refer to.
+    /// The document's name, which [`EntryKind::document`] and
+    /// [`EditorQuery::Document`](super::query::EditorQuery::Document) use: 1 to
+    /// [`MAX_NAME_BYTES`] letters, digits, `_` and `-`, once in the mode.
     pub name: String,
-    /// The file's path inside the mod's data area, with `{target}` for the target's key
-    /// (`joins/{target}.toml`).
+    /// The file's path in the mod, with `{target}` once where the target's key goes:
+    /// `markers/{target}.toml` is `markers/wales_fwd.toml` for the target `wales_fwd`. 1 to
+    /// [`MAX_EDITOR_TEMPLATE_BYTES`] bytes of lower-case letters, digits and `_ - . /`, ending in
+    /// `.toml`, with no empty part and no part that starts with a dot. Two documents of a mode may
+    /// not have the same file.
     pub template: String,
-    pub format: DocumentFormat,
-    /// The most bytes of the file.
+    /// The most bytes of the file, 1 to [`MAX_EDITOR_DOCUMENT_BYTES`]. A save that would write
+    /// more is refused.
     pub max_bytes: u32,
 }
 
 impl DocumentSpec {
-    /// A text document named `name`, kept in a file made from `template`, of at most `max_bytes`
-    /// bytes.
+    /// The document `name`, kept in the file made from `template`, of at most `max_bytes` bytes.
     pub fn new(
         name: impl Into<String>,
         template: impl Into<String>,
@@ -43,23 +64,29 @@ impl DocumentSpec {
         DocumentSpec {
             name: name.into(),
             template: template.into(),
-            format: DocumentFormat::Text,
             max_bytes,
         }
     }
 }
 
-/// What a tool picks with a click.
+/// What a click with a tool picks on the course, which [`ClickIn`](super::calls::ClickIn) then
+/// holds. A face that is hidden in the editor, or taken away from the course, is never picked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum PickMode {
+    /// Nothing of the course: the click holds only where on the screen it was.
     None,
+    /// The face under the cursor, and the point of it the click met.
     Face,
+    /// The face under the cursor, and the place of its corner nearest the click.
     CornerPlace,
+    /// The point of the course the click met, with no face.
     GroundPoint,
 }
 
 impl PickMode {
+    /// The pick's code.
+    #[doc(hidden)]
     pub const fn code(self) -> u8 {
         match self {
             PickMode::None => 0,
@@ -69,6 +96,8 @@ impl PickMode {
         }
     }
 
+    /// The pick of a code.
+    #[doc(hidden)]
     pub const fn from_code(code: u8) -> Option<PickMode> {
         match code {
             0 => Some(PickMode::None),
@@ -80,21 +109,33 @@ impl PickMode {
     }
 }
 
-/// A tool the shelf shows; one is active at a time.
+/// A tool of the mode, on the editor's shelf.
+///
+/// One tool is in the player's hand at a time. While it is, each click on the course is told to
+/// [`EditorMode::tool`](crate::handlers::EditorMode::tool) as a
+/// [`ToolEvent::Click`](super::calls::ToolEvent::Click), and the tool stays in hand. A mode with
+/// tools must give [`EditorMode::tool`](crate::handlers::EditorMode::tool) a function. At most
+/// [`MAX_EDITOR_TOOLS`] a mode.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct ToolSpec {
+    /// The program's name for the tool ([`ToolIn::tool`](super::calls::ToolIn::tool)).
     pub id: String,
+    /// The tool's name on the shelf, 1 to [`MAX_LABEL_CHARS`] characters.
     pub label: String,
+    /// The key that takes the tool in hand, if any. It may not be one the editor keeps
+    /// ([`keys`](super::keys)), nor the key of another tool or command of the mode.
     pub key: Option<Key>,
+    /// What a click picks.
     pub pick: PickMode,
-    /// The status bar's line while the tool is active.
+    /// The status bar's line when the tool is taken in hand, at most [`MAX_EDITOR_HINT_CHARS`]
+    /// characters; may be empty.
     pub hint: String,
 }
 
 impl ToolSpec {
-    /// A tool with the id `id` and the words `label` that picks what `pick` says: no key, no
-    /// hint, one pick at a time. Set the fields to change it.
+    /// The tool `id`, named `label` on the shelf, whose clicks pick what `pick` says: no key and
+    /// no hint. Set the fields to change them.
     pub fn new(id: impl Into<String>, label: impl Into<String>, pick: PickMode) -> ToolSpec {
         ToolSpec {
             id: id.into(),
@@ -106,16 +147,18 @@ impl ToolSpec {
     }
 }
 
-/// What a command needs selected to be enabled.
+/// What must be selected for a command to run. Until it is, the command is greyed out and its
+/// tooltip says what to pick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum SelectionRule {
+    /// Nothing: the command can always run.
     Anything,
-    /// At least this many faces.
+    /// At least this many faces picked.
     Faces(u16),
-    /// At least this many corner places.
+    /// At least this many corner places picked.
     Places(u16),
-    /// An entry.
+    /// At least one entry of the document chosen (in the panel's list of entries).
     Entry,
 }
 
@@ -142,19 +185,28 @@ impl SelectionRule {
     }
 }
 
-/// A one-shot action with a label and, perhaps, a key.
+/// A command of the mode: something done at once, by its key, from the editor's menu, its
+/// command palette (Ctrl+Space) or its right-click menu.
+///
+/// Running it calls [`EditorMode::command`](crate::handlers::EditorMode::command), which a mode
+/// with commands must give a function. At most [`MAX_EDITOR_COMMANDS`] a mode.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct CommandSpec {
+    /// The program's name for the command ([`CommandIn::command`](super::calls::CommandIn::command)).
     pub id: String,
+    /// The command's name in the menus, 1 to [`MAX_LABEL_CHARS`] characters.
     pub label: String,
+    /// The key that runs the command, if any. It may not be one the editor keeps
+    /// ([`keys`](super::keys)), nor the key of another tool or command of the mode.
     pub key: Option<Key>,
+    /// What must be selected for the command to run.
     pub enabled_when: SelectionRule,
 }
 
 impl CommandSpec {
-    /// A command with the id `id` and the words `label`: no key, and enabled whatever is
-    /// selected. Set the fields to change it.
+    /// The command `id`, named `label` in the menus: no key, and it can always run. Set the
+    /// fields to change them.
     pub fn new(id: impl Into<String>, label: impl Into<String>) -> CommandSpec {
         CommandSpec {
             id: id.into(),
@@ -165,13 +217,17 @@ impl CommandSpec {
     }
 }
 
-/// When a panel section shows.
+/// When a panel section of the mode shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum PanelWhen {
+    /// Whenever the mode is open.
     Always,
+    /// While at least one face is picked.
     Faces,
+    /// While at least one corner place is picked.
     Places,
+    /// While at least one entry of the document is chosen.
     Entry,
 }
 
@@ -196,20 +252,31 @@ impl PanelWhen {
     }
 }
 
-/// A section of the item panel the mod fills.
+/// A section of the editor's item panel that the mode fills with widgets.
+///
+/// While the section shows, the game asks [`EditorMode::panel`](crate::handlers::EditorMode::panel)
+/// for its widgets (a [`Page`](crate::page::Page)) whenever the document, the selection or the
+/// chosen entries changed since it last asked, and after each use of one of its widgets, which
+/// [`EditorMode::panel_event`](crate::handlers::EditorMode::panel_event) is told. A mode with
+/// panel sections must give [`EditorMode::panel`](crate::handlers::EditorMode::panel) a function.
+/// At most [`MAX_EDITOR_PANELS`] a mode.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct PanelSpec {
+    /// The program's name for the section ([`PanelIn::section`](super::calls::PanelIn::section)).
     pub id: String,
+    /// The section's title, 1 to [`MAX_LABEL_CHARS`] characters. The panel shows it after the
+    /// mod's name: "Mod *name* - *title*".
     pub title: String,
+    /// When the section shows.
     pub when: PanelWhen,
-    /// Smaller first.
+    /// Where the section is among the mode's sections: smaller first.
     pub order: u8,
 }
 
 impl PanelSpec {
-    /// A panel section with the id `id` and the title `title`, shown when `when` says, first in
-    /// the order (0). Set the fields to change it.
+    /// The section `id`, titled `title`, shown when `when` says, first in the order (0). Set the
+    /// fields to change them.
     pub fn new(id: impl Into<String>, title: impl Into<String>, when: PanelWhen) -> PanelSpec {
         PanelSpec {
             id: id.into(),
@@ -220,38 +287,56 @@ impl PanelSpec {
     }
 }
 
-/// How long an overlay's drawing stays good.
+/// How long an overlay's drawing stays good: until then the game keeps drawing it each frame
+/// without asking the program again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum OverlayValidity {
     /// Until the course or the document changes.
     Static,
-    /// Until one of these changes: bit 0 the document, bit 1 the selection, bit 2 the course.
+    /// Until one of the changes the bits name: [`CHANGE_DOCUMENT`], [`CHANGE_SELECTION`],
+    /// [`CHANGE_COURSE`], or-ed together. Another bit stops the program at its start. With no bit
+    /// the drawing is kept whatever changes.
     UntilChange(u8),
-    /// While the camera is within this many metres of where it was.
+    /// Until the course or the document changes, or the editor's camera is more than this many
+    /// metres from where it was when the drawing was made.
     Camera(u16),
-    /// Asked again every frame.
+    /// Asked for again every frame.
     Every,
 }
 
-/// The bits of `OverlayValidity::UntilChange`.
+/// A bit of [`OverlayValidity::UntilChange`]: an entry of the document added, changed or taken
+/// away.
 pub const CHANGE_DOCUMENT: u8 = 1;
+/// A bit of [`OverlayValidity::UntilChange`]: the faces or corner places picked changed.
 pub const CHANGE_SELECTION: u8 = 2;
+/// A bit of [`OverlayValidity::UntilChange`]: the course changed (a build, an edit of its faces).
 pub const CHANGE_COURSE: u8 = 4;
 
-/// A world-space drawing the player may switch on and off.
+/// An overlay of the mode: a drawing over the course in the editor's view, which the player
+/// switches on and off in the editor's list of overlays.
+///
+/// While it is on, the game asks [`EditorMode::overlay`](crate::handlers::EditorMode::overlay)
+/// for the drawing when it has none that is still good ([`OverlayValidity`]). A mode with overlays
+/// must give [`EditorMode::overlay`](crate::handlers::EditorMode::overlay) a function. At most
+/// [`MAX_EDITOR_OVERLAYS`] a mode.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct OverlaySpec {
+    /// The program's name for the overlay ([`OverlayIn::id`](super::overlay3::OverlayIn::id)).
     pub id: String,
+    /// The overlay's name in the editor's list, 1 to [`MAX_LABEL_CHARS`] characters.
     pub label: String,
+    /// Whether the overlay is on when the mode opens the first time; after that the player's
+    /// choice is kept.
     pub default_on: bool,
+    /// How long a drawing stays good.
     pub valid_for: OverlayValidity,
 }
 
 impl OverlaySpec {
-    /// An overlay with the id `id` and the words `label`, good for as long as `valid_for` says,
-    /// switched off until the player switches it on. Set the fields to change it.
+    /// The overlay `id`, named `label` in the list, whose drawing is good for as long as
+    /// `valid_for` says; off until the player switches it on. Set the fields to change them.
     pub fn new(
         id: impl Into<String>,
         label: impl Into<String>,
@@ -266,32 +351,54 @@ impl OverlaySpec {
     }
 }
 
-/// The edits of the editor's own tools a mode takes over (the mode's `translate` handler gives
-/// entries for them): a bit set.
+/// The edits of the editor's own tools that the mode takes over, on a course a builder makes: a
+/// set of the bits below, or-ed together.
+///
+/// On a course a builder makes ([`ModeCourse::Built`], [`ModeCourse::BuiltInTwoPhases`]) the
+/// editor's own tools cannot change the course itself: the course is what the builder makes of
+/// the document. For each edit the mode takes over, the game calls
+/// [`EditorMode::translate`](crate::handlers::EditorMode::translate) with what the player did
+/// ([`HostEditIn`](super::calls::HostEditIn)), and the program answers with the entries that make
+/// it. An edit the mode does not take over is refused with "not changed: this course is built by
+/// a mod's program". A mode that takes any edit over must give
+/// [`EditorMode::translate`](crate::handlers::EditorMode::translate) a function, and a mode on a
+/// stage of its own ([`ModeCourse::OwnStage`]) takes none (the editor's tools change the stage
+/// itself there).
+///
+/// ```
+/// use rc2k_program::editor::mode::HostEdits;
+///
+/// // The mode makes entries of the faces the player takes away and of the textures put on.
+/// let edits = HostEdits(HostEdits::HIDE | HostEdits::TEXTURE);
+/// assert!(edits.takes(HostEdits::HIDE));
+/// assert!(!edits.takes(HostEdits::LIGHT));
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HostEdits(pub u8);
 
 impl HostEdits {
-    /// Moving corners (the Item panel's coordinates, the arrows) and merging them (Ctrl+J), and
-    /// the Sculpt tool's strokes (`HostEditIn::Sculpted`: ground raised and lowered).
+    /// Moving corners (the item panel's coordinates, the arrow keys, G) and merging them
+    /// (Ctrl+J), and the Sculpt tool's strokes (ground raised and lowered).
     pub const MOVE_CORNERS: u8 = 1;
     /// Taking faces away (Del).
     pub const HIDE: u8 = 2;
+    /// Putting a texture of the course's table on faces.
     pub const TEXTURE: u8 = 4;
-    /// The faces the editor's tools lay (New face, New wall, a mod's tool that builds lines and
-    /// walls), with the switches those tools change on the faces beside them.
+    /// The faces the editor's tools lay (New face, New wall, the line tools), with the switches
+    /// those tools change on the faces beside them.
     pub const ADD_FACES: u8 = 8;
     /// Objects: put, moved, turned and taken away.
     pub const OBJECTS: u8 = 16;
     /// The switches of faces (solid wall, no driving, wet surface).
     pub const SWITCHES: u8 = 32;
-    /// The light of corners (the Item panel's Set, Darken and Lighten).
+    /// The light of corners (the item panel's Set, Darken and Lighten).
     pub const LIGHT: u8 = 64;
     /// The picture over a face's own: its texture and its opacity at the corners.
     pub const OVER: u8 = 128;
-    /// Every bit is a named edit (a byte's eight).
+    /// Every edit above.
     pub const ALL: u8 = 255;
 
+    /// Whether the set holds the edit `edit` (one of the bits above).
     pub const fn takes(self, edit: u8) -> bool {
         self.0 & edit != 0
     }
@@ -302,14 +409,22 @@ impl HostEdits {
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum ModeCourse {
     /// A stage of the mod's own (a folder `stages/<name>/` of the mod), opened in the stage
-    /// editor. The mode is offered on the mod's own stages only.
+    /// editor: the mode is on the editor's shelf there. The document's entries stay in the
+    /// session ([`DocumentSpec`]).
     OwnStage,
     /// The course the mod's course builder builds for a drive of one of the mod's rallies. The
-    /// editor asks the builder for the whole course once, when the mode opens.
+    /// mode is opened on a target (the drive's document) by
+    /// [`Action::OpenEditor`](crate::action::Action::OpenEditor) or from the editor's list of
+    /// courses. The game asks the builder for the whole course once, with the document's entries
+    /// ([`EditorBuildIn`](super::build_in::EditorBuildIn)); a change of an entry
+    /// that takes part in the build ([`Phase::BeforeBuild`](super::entry::Phase::BeforeBuild))
+    /// shows the next time the editor opens. The mode may not have kinds of
+    /// [`Phase::AfterBuild`](super::entry::Phase::AfterBuild).
     Built,
-    /// The course the mod's course builder builds, in two phases: the whole course once, when the
-    /// mode opens, and then a quick second phase after each change of an entry that the second
-    /// phase applies.
+    /// As [`ModeCourse::Built`], and the builder has a quick second phase: after each change of an
+    /// entry of [`Phase::AfterBuild`](super::entry::Phase::AfterBuild), the game asks the
+    /// builder again with the first phase's course and those entries, and shows the course it
+    /// answers.
     BuiltInTwoPhases,
 }
 
@@ -337,33 +452,50 @@ impl ModeCourse {
     }
 }
 
-/// A mode: a course source, its documents and what the editor shows for it.
+/// A mode of the stage editor: what it works on, what it keeps and what the editor shows for it.
+///
+/// Make one with [`ModeSpec::new`], set the fields it needs, and give it to
+/// [`EditorMode::new`](crate::handlers::EditorMode::new). The [module's page](self) says what the
+/// game checks; [the editor's page](super) has a whole mode.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct ModeSpec {
-    /// `modid:name`.
+    /// The mode's id: the mod's id, a colon and a name (`my_mod:pins`), at most [`MAX_ID_BYTES`]
+    /// bytes of lower-case letters, digits and `_ . : / -`, once among the program's modes.
+    /// [`Action::OpenEditor`](crate::action::Action::OpenEditor) names a mode by it.
     pub id: String,
+    /// The mode's name on the editor's shelf, 1 to [`MAX_LABEL_CHARS`] characters.
     pub label: String,
+    /// What the editor's help shows for the mode: at most [`MAX_EDITOR_HELP_BYTES`] bytes, new
+    /// lines allowed; may be empty.
     pub help: String,
     /// The course the mode works on.
     pub course: ModeCourse,
-    /// The number the game calls the interface program by for the mode's editor events. A
-    /// program that gives its mode to `Handlers::editor_mode` leaves it alone: the number is
-    /// set there.
+    /// The number the game calls the mode's handler by: [`Handlers::editor_mode`](crate::handlers::Handlers::editor_mode)
+    /// sets it.
+    #[doc(hidden)]
     pub handler: u32,
+    /// The mode's documents, at most [`MAX_EDITOR_DOCUMENTS`].
     pub documents: Vec<DocumentSpec>,
+    /// The kinds of entry the documents hold, at most [`MAX_EDITOR_KINDS`], each kind's number
+    /// once.
     pub kinds: Vec<EntryKind>,
+    /// The mode's tools.
     pub tools: Vec<ToolSpec>,
+    /// The mode's commands.
     pub commands: Vec<CommandSpec>,
+    /// The mode's sections of the item panel.
     pub panels: Vec<PanelSpec>,
+    /// The mode's overlays.
     pub overlays: Vec<OverlaySpec>,
+    /// The edits of the editor's own tools the mode takes over.
     pub host_edits: HostEdits,
 }
 
 impl ModeSpec {
-    /// A mode with the id `id` (`modid:name`) and the words `label`, on a stage of the game: no
-    /// help text, no built course, no documents, kinds, tools, commands, panels or overlays,
-    /// and none of the editor's own edits taken over. Set the fields to change it.
+    /// The mode `id` (`modid:name`), named `label` on the shelf, on a stage of the mod's own
+    /// ([`ModeCourse::OwnStage`]): no help, documents, kinds, tools, commands, panel sections or
+    /// overlays, and none of the editor's own edits taken over. Set the fields to change them.
     pub fn new(id: impl Into<String>, label: impl Into<String>) -> ModeSpec {
         ModeSpec {
             id: id.into(),
@@ -420,7 +552,7 @@ impl ModeSpec {
             .u8(self.host_edits.0);
         out.count(self.documents.len());
         for d in &self.documents {
-            out.text(&d.name).text(&d.template).u8(0).u32(d.max_bytes);
+            out.text(&d.name).text(&d.template).u32(d.max_bytes);
         }
         out.count(self.kinds.len());
         for kind in &self.kinds {
@@ -463,16 +595,10 @@ impl ModeSpec {
         let handler = f.u32()?;
         let host_edits = HostEdits(f.u8()?);
         let mut documents = Vec::new();
-        for _ in 0..count(f, 11)? {
-            let name = String::from(f.text()?);
-            let template = String::from(f.text()?);
-            if f.u8()? != 0 {
-                return None;
-            }
+        for _ in 0..count(f, 10)? {
             documents.push(DocumentSpec {
-                name,
-                template,
-                format: DocumentFormat::Text,
+                name: String::from(f.text()?),
+                template: String::from(f.text()?),
                 max_bytes: f.u32()?,
             });
         }
@@ -563,7 +689,6 @@ pub(crate) mod tests {
             documents: vec![DocumentSpec {
                 name: "joins".into(),
                 template: "joins/{target}.toml".into(),
-                format: DocumentFormat::Text,
                 max_bytes: 1 << 20,
             }],
             kinds: vec![crate::editor::entry::tests::sample_kind()],

@@ -65,9 +65,11 @@ rc2k_program::interface_program!(init);
 
 The functions of an `EditorMode`, one for each of the editor's events ([Events](#events)): `open`, `tool`, `command`,
 `menu_pick`, `translate`, `panel`, `panel_event` and `overlay`. Each is given the event's record and returns the event's
-answer. An event that changes the document answers a list of ops (`Result<Vec<Op>, Failure>`); with no function for it
-nothing changes. A mode that has panel sections needs a `panel` function, and one that has overlays needs an `overlay`
-function: without it the call fails. A program has at most 4 modes, and adds them in `init` only
+answer. An event that changes the document answers a list of ops (`Result<Vec<Op>, Failure>`). What the mode makes
+needs its function: tools a `tool` function, commands a `command` function, edits taken over (`host_edits`) a
+`translate` function, panel sections a `panel` function and overlays an `overlay` function; without it `init` fails and
+the program does not start ("the editor mode my_mod:pins has tools and no EditorMode::tool"). A mode whose answer shows
+a popup menu (`Op::Popup`) needs a `menu_pick` function, or that call fails. A program has at most 4 modes, and adds them in `init` only
 ([Program interface](Program-interface#changing-the-handlers-while-the-program-runs)).
 
 `ModeSpec` has:
@@ -94,13 +96,12 @@ not have, or a kind applied after the build (`Phase::AfterBuild`) in a mode whos
 
 ### Documents
 
-`DocumentSpec { name, template, format, max_bytes }`:
+`DocumentSpec { name, template, max_bytes }`:
 
 - `name`: letters, digits, `_` and `-`, at most 32 bytes. Entry kinds name the document they live in.
 - `template`: the file's path in the mod, with `{target}` once, for example `markers/{target}.toml`. At most 96 bytes of
-  lower-case letters, digits and `_ - . /`, ending in `.toml`, `.txt` or `.json`, with no empty part and no part that
+  lower-case letters, digits and `_ - . /`, ending in `.toml` (the game writes every document as TOML), with no empty part and no part that
   begins with a dot. Two documents may not share a file.
-- `format`: `DocumentFormat::Text` (UTF-8, no NUL).
 - `max_bytes`: 1 to 1 048 576, the most the file may be.
 
 ### Entry kinds and fields
@@ -179,7 +180,11 @@ does not take is refused with "not changed: this course is built by a mod's prog
 | `LIGHT` | The light of corners |
 | `OVER` | The picture over a face's own and its opacity |
 
-`HostEdits(0)` takes none; `HostEdits::ALL` takes all.
+`HostEdits(0)` takes none; `HostEdits::ALL` takes all. A mode on a stage of its own (`ModeCourse::OwnStage`) takes
+none: the editor's tools change the stage itself there, and a mode that names any refuses the program at its start.
+
+A mode is offered on the course it works on: a mode on a stage of its own on the stages of its mod, a mode on a built
+course only on the course built for it ("works on the course its mod's builder makes: open it from the mod's entry").
 
 ## Events
 
@@ -261,9 +266,9 @@ Outside a call of an editor event of the mode a query is refused with `Error::No
 
 - Each answer starts with a header record: how many times the course, the document and the selection changed, and how
   many items there are in all.
-- `Gaps` uses the editor's own distances unless `rules_mm` gives four (flat reach, wall drop, tolerance, sample step),
-  each between 0.02 and 8 m. (A flat face's edge is closed only by a neighbour touching it, within 5 cm: the flat
-  reach no longer changes what is found.)
+- `Gaps` uses the editor's own distances unless `rules_mm` gives three: how far a wall must go down from a flat face's
+  edge to close it, how near a face must lie to cover a point, and how far apart the points looked at lie (each 20 to
+  8000 mm). A flat face's edge is closed only by a neighbour touching it, within 5 cm.
 - A document that the mode does not have is refused with -3.
 - A refused query gives the program a code and a line in the log: -4 outside an editor call, -6 over the quota, -7 for
   arguments that are not valid, -8 for what the editor has none of, -5 for an answer past a limit.

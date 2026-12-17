@@ -802,12 +802,12 @@ fn split_of(chosen: &Chosen) -> Result<Option<Split>, String> {
     let (mut before, mut after) = (Vec::new(), Vec::new());
     for e in &plan.entries {
         let entry = EntryInput {
-            phase: e.phase,
+            phase: e.phase.code(),
             kind: e.kind,
             id: e.id,
             payload: e.payload.to_vec(),
         };
-        if e.phase == 0 {
+        if e.phase == rc2k_program::editor::entry::Phase::BeforeBuild {
             before.push(entry);
         } else {
             after.push(entry);

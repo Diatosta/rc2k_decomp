@@ -237,6 +237,12 @@ impl From<BlockError> for Failure {
     }
 }
 
+impl From<crate::editor::entry::PayloadError> for Failure {
+    fn from(e: crate::editor::entry::PayloadError) -> Self {
+        Failure(std::format!("an entry's payload {e}"))
+    }
+}
+
 impl From<&str> for Failure {
     fn from(text: &str) -> Self {
         Failure(text.into())
@@ -730,6 +736,9 @@ pub fn run_course_build(build: CourseBuild, input: &[u8]) -> Result<Vec<u8>, Fai
 #[doc(hidden)]
 pub fn run_interface_init(init: InterfaceInit, game: InitIn) -> Result<Vec<u8>, Failure> {
     let mut registered = init(game)?;
+    if let Some(missing) = registered.mode_missing() {
+        return Err(Failure(missing));
+    }
     let block = registered
         .init_block()
         .map_err(|e| Failure(std::format!("the handlers do not fit a block: {e}")))?;
@@ -1340,6 +1349,61 @@ mod tests {
             assert_eq!(modes.len(), 1);
             assert_eq!((modes[0].id.as_str(), modes[0].handler), ("m:first", 2));
         });
+    }
+
+    fn a_menu(
+        _run: crate::editor::calls::CommandIn,
+    ) -> Result<Vec<crate::editor::ops::Op>, Failure> {
+        Ok(std::vec![crate::editor::ops::Op::Popup {
+            items: std::vec![crate::editor::ops::PopupItem::new("One", 1)],
+        }])
+    }
+
+    /// A mode with a tool and no function for it.
+    fn init_with_a_lone_tool(_game: InitIn) -> Result<Handlers, Failure> {
+        let mut spec = crate::editor::mode::ModeSpec::new("m:tool", "Tool");
+        spec.tools.push(crate::editor::mode::ToolSpec::new(
+            "put",
+            "Put",
+            crate::editor::mode::PickMode::Face,
+        ));
+        let mut handlers = Handlers::new();
+        handlers.editor_mode(crate::handlers::EditorMode::new(spec));
+        Ok(handlers)
+    }
+
+    /// A mode with a command whose answer shows a menu, and no function for its pick.
+    fn init_with_a_menu(_game: InitIn) -> Result<Handlers, Failure> {
+        let mut spec = crate::editor::mode::ModeSpec::new("m:menu", "Menu");
+        spec.commands
+            .push(crate::editor::mode::CommandSpec::new("ask", "Ask"));
+        let mut mode = crate::handlers::EditorMode::new(spec);
+        mode.command(a_menu);
+        let mut handlers = Handlers::new();
+        handlers.editor_mode(mode);
+        Ok(handlers)
+    }
+
+    #[test]
+    fn what_a_mode_made_needs_its_function() {
+        let Err(Failure(why)) = run_interface_init(init_with_a_lone_tool, InitIn::new(1, 1)) else {
+            panic!("a tool with no function was taken");
+        };
+        assert!(why.contains("EditorMode::tool"), "{why}");
+
+        run_interface_init(init_with_a_menu, InitIn::new(1, 1)).unwrap();
+        let command =
+            crate::editor::calls::EditorCallIn::Command(crate::editor::calls::CommandIn {
+                command: "ask".into(),
+                modifiers: 0,
+                entries: Vec::new(),
+            })
+            .block()
+            .unwrap();
+        let Some(Err(Failure(why))) = run_interface_call(1, &command).answer else {
+            panic!("a menu with no function for its pick was shown");
+        };
+        assert!(why.contains("EditorMode::menu_pick"), "{why}");
     }
 
     fn one_stage(job: BuildIn<'_>) -> Result<Course, Failure> {

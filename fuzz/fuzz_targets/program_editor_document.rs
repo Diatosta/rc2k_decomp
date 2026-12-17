@@ -3,7 +3,7 @@
 use rc2k_core::stage_edit::document::{Document, Home, Schema};
 use rc2k_program::block::Fields;
 use rc2k_program::editor::entry::{EntryKind, Field, FieldType, Phase, Value, encode_payload};
-use rc2k_program::editor::mode::{DocumentFormat, DocumentSpec, HostEdits, ModeSpec};
+use rc2k_program::editor::mode::{DocumentSpec, HostEdits, ModeSpec};
 use rc2k_program::editor::ops::Op;
 use rc2k_program::limits::*;
 
@@ -26,7 +26,6 @@ fn mode() -> ModeSpec {
     let doc = |name: &str| DocumentSpec {
         name: name.into(),
         template: format!("{name}/{{target}}.toml"),
-        format: DocumentFormat::Text,
         max_bytes: 1000,
     };
     ModeSpec {

@@ -4,7 +4,7 @@ use rc2k_core::stage_edit::document::Schema;
 use rc2k_program::editor::entry::{
     EntryKind, Field, FieldType, Phase, decode_payload, encode_payload,
 };
-use rc2k_program::editor::mode::{DocumentFormat, DocumentSpec, HostEdits, ModeSpec};
+use rc2k_program::editor::mode::{DocumentSpec, HostEdits, ModeSpec};
 
 fn schema() -> Schema {
     let types = [
@@ -43,7 +43,6 @@ fn schema() -> Schema {
         documents: vec![DocumentSpec {
             name: "d".into(),
             template: "d/{target}.toml".into(),
-            format: DocumentFormat::Text,
             max_bytes: 1000,
         }],
         kinds: vec![EntryKind {

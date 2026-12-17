@@ -23,12 +23,12 @@ use rc2k_program::tags::course_builder as tag;
 const BANK_SKY_SLOTS: std::ops::RangeInclusive<u32> = 1..=0xFF;
 
 /// The most pictures a course loads beyond the stage's lists (the game's extra picture kinds).
-const MOST_EXTRA_PICTURES: usize = 0xC0;
+const MOST_EXTRA_PICTURES: usize = built::MOST_PICTURES;
 /// The pictures the game makes fade sheets in, the texture kinds a picture holds, and the pixels
 /// along a sheet's side.
-const SHEET_PICTURES: std::ops::Range<u32> = 2000..2048;
-const KINDS_PER_PICTURE: u32 = 16;
-const SHEET_SIDE: usize = 256;
+const SHEET_PICTURES: std::ops::Range<u32> = built::SHEET_PICTURES;
+const KINDS_PER_PICTURE: u32 = built::KINDS_PER_PICTURE;
+const SHEET_SIDE: usize = built::SHEET_SIDE;
 
 /// The pixels a sheet row takes along one side for a texture's step `d` (65536ths of the picture
 /// space): the extent in pixels rounded up to an even number, at least 2 and at most the sheet.
@@ -38,9 +38,16 @@ fn sheet_extent(d: i32) -> usize {
 }
 
 /// The object slots a course may name: the stage table's 256.
-const MOST_OBJECT_SLOTS: u32 = 256;
+const MOST_OBJECT_SLOTS: u32 = built::MOST_SLOTS as u32;
 /// The highest object kind a model file's name can hold (four digits).
-const MOST_OBJECT_KIND: u32 = 9999;
+const MOST_OBJECT_KIND: u32 = rc2k_program::editor::entry::MOST_MODEL_KIND as u32;
+
+// The course container's own numbers are the ones the crate tells programs.
+const _: () = {
+    assert!(extended_course::LAST_PICTURE == built::LAST_PICTURE);
+    assert!(extended_course::MOST_SPEED == built::MOST_TEXTURE_SPEED);
+    assert!(BYTE_TEXTURES == built::BYTE_TEXTURES);
+};
 
 /// A stage of the rally the program is asked to build.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -937,7 +944,7 @@ mod tests {
         assert_eq!(
             read.entries,
             [EntryIn {
-                phase: 1,
+                phase: rc2k_program::editor::entry::Phase::AfterBuild,
                 kind: 3,
                 id: 12,
                 payload: &[9, 8, 7]

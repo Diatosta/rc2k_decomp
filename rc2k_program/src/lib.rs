@@ -160,14 +160,11 @@ pub mod api;
 #[allow(missing_docs, reason = "its items are not documented one by one yet")]
 pub mod block;
 pub mod builder;
-#[allow(missing_docs, reason = "its items are not documented one by one yet")]
 pub mod built;
-#[allow(missing_docs, reason = "its items are not documented one by one yet")]
 pub mod course;
 pub mod debug;
 pub mod docs;
 pub mod draw;
-#[allow(missing_docs, reason = "its items are not documented one by one yet")]
 pub mod editor;
 pub mod error;
 pub mod event;
@@ -183,7 +180,6 @@ pub mod kind;
 pub mod limits;
 pub mod menu;
 pub mod page;
-#[allow(missing_docs, reason = "its items are not documented one by one yet")]
 pub mod pairing;
 pub mod picker;
 pub mod picture;

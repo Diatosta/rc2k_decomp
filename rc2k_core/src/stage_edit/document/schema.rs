@@ -148,7 +148,7 @@ impl Schema {
 pub(crate) mod tests {
     use super::*;
     use rc2k_program::editor::entry::Field;
-    use rc2k_program::editor::mode::{DocumentFormat, DocumentSpec, HostEdits};
+    use rc2k_program::editor::mode::{DocumentSpec, HostEdits};
 
     /// A mode with two documents: `a` (kind 1: a face and a length, kind 2: free text, limited to
     /// three entries) and `b` (kind 3, before the build: a number).
@@ -171,7 +171,6 @@ pub(crate) mod tests {
         let doc = |name: &str| DocumentSpec {
             name: name.into(),
             template: format!("{name}/{{target}}.toml"),
-            format: DocumentFormat::Text,
             max_bytes: 1000,
         };
         ModeSpec {
