@@ -475,7 +475,7 @@ pub fn query<T: crate::query::Answer>(
 ///
 /// # Errors
 ///
-/// As [`query`]: [`Error::NotAllowed`] for a handler that may not ask the topic,
+/// As [`query`]: [`Error::NotAllowed`] for a program that has no queries (a course builder),
 /// [`Error::BadArgument`] for a font the game has not, too many texts or a text too long.
 pub fn text_widths(font: u8, texts: &[&str]) -> Result<Vec<crate::query::TextWidthRecord>, Error> {
     use crate::query::{QueryArgs, TextWidthRecord};
