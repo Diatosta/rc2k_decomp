@@ -211,7 +211,7 @@ pub enum EditorQuery {
     /// - **Failures:** a number the course has no face of, or a list that is too long, is
     ///   [`Error::BadArgument`](crate::error::Error::BadArgument) (nothing is answered for the
     ///   others); answers past the call's bytes are
-    ///   [`Error::Quota`](crate::error::Error::Quota). The game's log says which and why.
+    ///   [`Error::QuotaUsed`](crate::error::Error::QuotaUsed). The game's log says which and why.
     FacesByNumber {
         numbers: Vec<u32>,
     },
@@ -251,7 +251,7 @@ pub enum EditorQuery {
     ///   does not fit the room given is [`Error::TooBig`](crate::error::Error::TooBig).
     /// - **Failures:** a radius out of its range, a place outside the course or a list that is
     ///   too long is [`Error::BadArgument`](crate::error::Error::BadArgument); answers past the
-    ///   call's bytes are [`Error::Quota`](crate::error::Error::Quota).
+    ///   call's bytes are [`Error::QuotaUsed`](crate::error::Error::QuotaUsed).
     FacesNearPlaces {
         radius_mm: i64,
         places_mm: Vec<[i64; 2]>,
