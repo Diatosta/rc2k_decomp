@@ -164,7 +164,6 @@ mod tests {
                     false,
                 ),
             ],
-            face_refs: 0,
             max_entries: 10,
         }
     }

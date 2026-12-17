@@ -1,6 +1,13 @@
-//! What the game tells a mod's editor handler: one record per call, whose tag says which event it
-//! is (`EditorCallIn::parse` reads any of them). The handler asks for the rest (faces, selection,
-//! camera, the document's entries) with queries.
+//! What each editor event's handler is given: the input records of the
+//! [`EditorMode`](crate::handlers::EditorMode) functions.
+//!
+//! A record holds what the event is about (which tool, which command, which widget). The rest of
+//! what a handler needs (the faces, the selection, the camera, the document's entries) it asks
+//! for with [`guest::editor_query`](crate::guest::editor_query).
+//!
+//! Places on the course are in **course units**: x, y (up) and z, 65 536 to a metre. Faces and
+//! points are named by their numbers in the course as the editor has it now. Entries of a document
+//! are named by their ids, the numbers the game gives them in the session.
 
 use super::keys::{ALT, CTRL, SHIFT};
 use super::overlay3::OverlayIn;
@@ -11,262 +18,394 @@ use crate::wire::{Out, Rec};
 use alloc::string::String;
 use alloc::vec::Vec;
 
-/// The modifier bits a click or a command carries: `SHIFT | CTRL | ALT`.
+/// Every modifier bit a click or a command may carry: [`SHIFT`], [`CTRL`] and [`ALT`].
 pub const MODIFIERS: u8 = SHIFT | CTRL | ALT;
 
-/// `editor.open`: the mode opens on a target.
+/// What [`EditorMode::open`](crate::handlers::EditorMode::open) is given: the mode has opened,
+/// once, after its documents were read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct OpenIn {
+    /// The mode's id ([`ModeSpec::id`](super::mode::ModeSpec::id)).
     pub mode: String,
-    /// The target's key (`a-z 0-9 _ -`): what the document's file name is made with.
+    /// The target's key: 1 to [`MAX_EDITOR_TARGET_BYTES`](crate::limits::MAX_EDITOR_TARGET_BYTES)
+    /// of `a-z 0-9 _ -`, what the documents' file names are made with. On a course a builder
+    /// makes, the target the mode was opened on; on a stage of the mod's own, the stage's name in
+    /// lower case.
     pub target: String,
     /// How many faces the course has.
     pub faces: u32,
 }
 
-/// What a click in the scene met, as far as the tool's pick says (`PickMode`).
+/// A click with a mode's tool: what it met on the course, as far as the tool's
+/// [`PickMode`](super::mode::PickMode) says.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct ClickIn {
-    /// The face under the cursor (hidden faces are not picked).
+    /// The face under the cursor, for [`PickMode::Face`](super::mode::PickMode::Face) and
+    /// [`PickMode::CornerPlace`](super::mode::PickMode::CornerPlace). `None` when the click met
+    /// no face, or the tool picks no face. Faces hidden in the editor are not picked.
     pub face: Option<u32>,
-    /// A place in course units: the point of the face the click met, or the ground point; for a
-    /// corner pick the place of the face's corner nearest the click.
+    /// A place in course units: the point the click met ([`PickMode::Face`](super::mode::PickMode::Face),
+    /// [`PickMode::GroundPoint`](super::mode::PickMode::GroundPoint)), or the place of the face's
+    /// corner nearest the click ([`PickMode::CornerPlace`](super::mode::PickMode::CornerPlace)).
+    /// `None` when the click met nothing, or the tool picks nothing.
     pub place: Option<[i32; 3]>,
-    /// Where the click was on the game's screen, in pixels (for `EditorPick`).
+    /// Where the click was on the game's screen, in its pixels: what
+    /// [`EditorQuery::Pick`](super::query::EditorQuery::Pick) takes.
     pub screen: [i32; 2],
-    /// `SHIFT | CTRL | ALT` bits.
+    /// The modifiers held: [`SHIFT`], [`CTRL`] and [`ALT`] bits.
     pub modifiers: u8,
 }
 
-/// What happens to the active tool.
+/// What happened with a mode's tool.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum ToolEvent {
-    /// The tool was chosen.
+    /// The player took the tool in hand (its key, or its button on the shelf).
     Activate,
-    /// Another tool was chosen, or the mode ended.
+    /// The player put the tool away: took another tool, pressed Escape, or closed the mode.
     Deactivate,
+    /// The player clicked on the course with the tool.
     Click(ClickIn),
-    /// Enter was pressed.
+    /// The player pressed Enter with the tool in hand.
     Confirm,
-    /// Escape was pressed.
+    /// The player pressed Escape with the tool in hand. [`ToolEvent::Deactivate`] follows.
     Cancel,
 }
 
-/// `editor.tool`.
+/// What [`EditorMode::tool`](crate::handlers::EditorMode::tool) is given.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct ToolIn {
+    /// The tool's id ([`ToolSpec::id`](super::mode::ToolSpec::id)).
     pub tool: String,
+    /// What happened with it.
     pub event: ToolEvent,
 }
 
-/// `editor.command`: a command runs (from its key, its button or the menu).
+/// What [`EditorMode::command`](crate::handlers::EditorMode::command) is given: the player ran a
+/// command of the mode, and what it needs selected was selected
+/// ([`SelectionRule`](super::mode::SelectionRule)).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct CommandIn {
+    /// The command's id ([`CommandSpec::id`](super::mode::CommandSpec::id)).
     pub command: String,
+    /// The modifiers held: [`SHIFT`], [`CTRL`] and [`ALT`] bits.
     pub modifiers: u8,
-    /// The entries chosen in the document (by id).
+    /// The entries chosen in the editor's list of the document's entries, by id; may be empty.
     pub entries: Vec<u32>,
 }
 
-/// `editor.menu_pick`: an item of the popup a command asked for was picked.
+/// What [`EditorMode::menu_pick`](crate::handlers::EditorMode::menu_pick) is given: the player
+/// picked an item of the popup menu a command's answer showed
+/// ([`Op::Popup`](super::ops::Op::Popup)).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct MenuPickIn {
-    /// The command whose popup it was.
+    /// The id of the command whose answer showed the menu.
     pub command: String,
+    /// The token of the item picked ([`PopupItem::token`](super::ops::PopupItem::token)).
     pub token: u32,
-    /// The entries chosen in the document (by id).
+    /// The entries chosen in the editor's list of the document's entries, by id; may be empty.
     pub entries: Vec<u32>,
 }
 
-/// `editor.panel`: the widgets of a section are asked for.
+/// What [`EditorMode::panel`](crate::handlers::EditorMode::panel) is given: the editor shows a
+/// panel section of the mode and asks for its widgets.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct PanelIn {
+    /// The section's id ([`PanelSpec::id`](super::mode::PanelSpec::id)).
     pub section: String,
+    /// The document's revision: a number that changes with each change of the document (an
+    /// undo too). [`Header::document_revision`](super::query::Header::document_revision) of a
+    /// query's answer is the same number.
     pub document_revision: u32,
+    /// The selection's revision: a number that changes with each change of the faces and corner
+    /// places picked.
     pub selection_revision: u32,
-    /// The entries chosen in the document (by id).
+    /// The entries chosen in the editor's list of the document's entries, by id; may be empty.
     pub entries: Vec<u32>,
 }
 
-/// `editor.panel_event`: a widget of a section changed.
+/// What [`EditorMode::panel_event`](crate::handlers::EditorMode::panel_event) is given: the player
+/// used a widget of a panel section of the mode. The section is asked for again after the call.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct PanelEventIn {
+    /// The section's id ([`PanelSpec::id`](super::mode::PanelSpec::id)).
     pub section: String,
+    /// The token of the widget the page gave it.
     pub token: u32,
+    /// The widget's new value.
     pub value: PageValue,
 }
 
-/// One of the editor's own edits of faces a mode takes over (`HostEdits`): what the player did with
-/// the editor's own panel, to be made entries of the mode's document instead.
+/// An edit the player made with one of the editor's own tools, which the mode takes over
+/// ([`HostEdits`](super::mode::HostEdits)): what [`TranslateIn`] holds. The mode answers it
+/// with the entries that make it. The bit of [`HostEdits`](super::mode::HostEdits) each edit
+/// comes under is named on it.
+///
+/// "The picked corners" are the corner places picked in the editor when the edit was made; ask
+/// for them with [`EditorQuery::Selection`](super::query::EditorQuery::Selection).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum HostEditIn {
-    /// A texture of the course's table put on faces: the table's entry and its kind (the entry's
-    /// number changes when the course is built again; the kind does not).
+    /// [`TEXTURE`](super::mode::HostEdits::TEXTURE): a texture of the course's table put on the
+    /// faces.
     Texture {
+        /// The texture's place in the course's table. It may change when the course is built
+        /// again: keep `kind`.
         texture: u16,
+        /// The texture's kind: its number in the game's table of textures, which does not change.
         kind: u32,
+        /// The faces, by number.
         faces: Vec<u32>,
     },
-    /// Switch bits of faces: `set` put on, `clear` taken off (a bit in both is set).
+    /// [`SWITCHES`](super::mode::HostEdits::SWITCHES): switch bits of the faces put on and taken
+    /// off (solid wall, no driving, wet surface).
     Switches {
+        /// The bits put on.
         set: u16,
+        /// The bits taken off. A bit in both is put on.
         clear: u16,
+        /// The faces, by number.
         faces: Vec<u32>,
     },
-    /// A texture of the course's table (and its kind, as for `Texture`) put on the picture over the
-    /// faces' own.
+    /// [`OVER`](super::mode::HostEdits::OVER): a texture of the course's table put on the picture
+    /// over the faces' own.
     OverTexture {
+        /// The texture's place in the course's table, as [`HostEditIn::Texture`]'s.
         texture: u16,
+        /// The texture's kind, as [`HostEditIn::Texture`]'s.
         kind: u32,
+        /// The faces, by number.
         faces: Vec<u32>,
     },
-    /// The picture over the faces' own taken away (with its opacity).
-    OverRemove { faces: Vec<u32> },
-    /// The opacity of the picture over a face's own set to a value at the picked corners.
+    /// [`OVER`](super::mode::HostEdits::OVER): the picture over the faces' own taken away, with
+    /// its opacity.
+    OverRemove {
+        /// The faces, by number.
+        faces: Vec<u32>,
+    },
+    /// [`OVER`](super::mode::HostEdits::OVER): the opacity of the picture over the faces' own set
+    /// at the picked corners, 0 (clear) to 255 (full).
     OverOpacity(u8),
-    /// The opacity of the picture over a face's own faded along the picked corners
-    /// (`fade::along`: clear at the first picked, full at the last).
+    /// [`OVER`](super::mode::HostEdits::OVER): the opacity of the picture over the faces' own
+    /// faded along the picked corners, clear at the first picked and full at the last
+    /// ([`fade::along`](super::fade::along) works the opacities out).
     OverFade,
-    /// The light of the picked corners set to a value (0 dark, 255 full).
+    /// [`LIGHT`](super::mode::HostEdits::LIGHT): the light of the picked corners set, 0 (dark) to
+    /// 255 (full).
     LightTo(u8),
-    /// The light of the picked corners stepped up (positive) or down (negative).
+    /// [`LIGHT`](super::mode::HostEdits::LIGHT): the light of the picked corners stepped up (a
+    /// positive step) or down (a negative one), on the same 0 to 255 scale.
     LightStep(i16),
-    /// The faces' corners given the light each of the four has (the corner order of a face): a
-    /// taken look's light.
-    LightCorners { lights: [u8; 4], faces: Vec<u32> },
-    /// The faces taken away (hidden from the built course).
-    Hide { faces: Vec<u32> },
-    /// The picked corner places merged: `place` is the menu's choice (0 at the first, 1 at the
-    /// last, 2 at the middle).
-    Merge { place: u8 },
-    /// The picked corner places (two rows of them) merged in pairs along the rows, as `Merge`'s
-    /// `place` says (0 at the row picked first, 1 at the other, 2 at the middle); the faces left
-    /// with no area are taken away.
-    MergePairs { place: u8 },
-    /// The strip of `faces` collapsed along its shorter edges, onto the top (0), the bottom (1)
-    /// or the middle (2) of each; the faces left with no area are taken away.
-    Collapse { place: u8, faces: Vec<u32> },
-    /// The picked corner places moved by `by`, in the course's units.
-    Move { by: [i32; 3] },
-    /// What a tool that adds faces made (New face, New wall, the Lines tool): faces laid, faces of
-    /// the course taken away (the ground a fence cuts), objects put (the poles of a line) and
-    /// switches put on or taken off faces of the course (the ground made solid beside a wall). All
-    /// of it is one step; a plan of more than `MOST_LAID` of each is told in several, one after the
-    /// other.
+    /// [`LIGHT`](super::mode::HostEdits::LIGHT): the faces' corners given these lights, one for
+    /// each of a face's four corners in the face's order: a light taken from another face and
+    /// given to these.
+    LightCorners {
+        /// The lights, 0 (dark) to 255 (full), for the corners 0 to 3.
+        lights: [u8; 4],
+        /// The faces, by number.
+        faces: Vec<u32>,
+    },
+    /// [`HIDE`](super::mode::HostEdits::HIDE): the faces taken away from the course (Del): not
+    /// drawn and not driven on.
+    Hide {
+        /// The faces, by number.
+        faces: Vec<u32>,
+    },
+    /// [`MOVE_CORNERS`](super::mode::HostEdits::MOVE_CORNERS): the picked corner places merged
+    /// into one (Ctrl+J).
+    Merge {
+        /// Where they meet, as the player chose: 0 at the place picked first, 1 at the one picked
+        /// last, 2 at their middle.
+        place: u8,
+    },
+    /// [`MOVE_CORNERS`](super::mode::HostEdits::MOVE_CORNERS): the picked corner places, two rows
+    /// of them, merged in pairs along the rows (the pairs are
+    /// [`pairing::pair_rows`](crate::pairing::pair_rows)'s); the faces left with no area are
+    /// taken away.
+    MergePairs {
+        /// Where each pair meets: 0 at the row picked first, 1 at the other row, 2 at their
+        /// middle.
+        place: u8,
+    },
+    /// [`MOVE_CORNERS`](super::mode::HostEdits::MOVE_CORNERS): a strip of faces collapsed along
+    /// its shorter edges (the edges are [`pairing::strip_rungs`](crate::pairing::strip_rungs)'s);
+    /// the faces left with no area are taken away.
+    Collapse {
+        /// Where each short edge's two ends meet: 0 at the top end, 1 at the bottom, 2 at the
+        /// middle.
+        place: u8,
+        /// The strip's faces, by number.
+        faces: Vec<u32>,
+    },
+    /// [`MOVE_CORNERS`](super::mode::HostEdits::MOVE_CORNERS): the picked corner places moved by
+    /// `by`, in course units (x, y up, z).
+    Move {
+        /// How far, in course units.
+        by: [i32; 3],
+    },
+    /// [`ADD_FACES`](super::mode::HostEdits::ADD_FACES): what one of the editor's tools that lay
+    /// faces made (New face, New wall, the line tools), all as one step of undo: faces laid, faces
+    /// of the course taken away (the ground a fence cuts), objects put (the poles of a line) and
+    /// switches changed on faces of the course (the ground made solid beside a wall). A step of
+    /// more than [`MOST_LAID`] faces (or objects, or changes) is told in several calls, one after
+    /// the other, which the game joins into one step.
     Laid {
+        /// The faces laid, at most [`MOST_LAID`].
         faces: Vec<LaidFace>,
+        /// The switches changed on faces of the course, at most [`MOST_LAID`].
         switches: Vec<SwitchChange>,
+        /// The faces of the course taken away, by number, at most [`MOST_LAID`].
         hides: Vec<u32>,
+        /// The objects put, at most [`MOST_LAID`].
         objects: Vec<PutObject>,
     },
-    /// An object put on the course.
+    /// [`OBJECTS`](super::mode::HostEdits::OBJECTS): an object put on the course.
     PutObject(PutObject),
-    /// The objects standing at these places (course units) taken away.
-    ObjectsAway { at: Vec<[i32; 3]> },
-    /// The objects standing at these places moved by `by` (course units), and turned to `turn`
-    /// degrees when it is given.
-    ObjectsMoved {
+    /// [`OBJECTS`](super::mode::HostEdits::OBJECTS): the objects standing at these places taken
+    /// away.
+    ObjectsAway {
+        /// The objects' places, in course units, at most [`MOST_OBJECTS`].
         at: Vec<[i32; 3]>,
+    },
+    /// [`OBJECTS`](super::mode::HostEdits::OBJECTS): the objects standing at these places moved,
+    /// and turned when `turn` is given.
+    ObjectsMoved {
+        /// The objects' places before the move, in course units, at most [`MOST_OBJECTS`].
+        at: Vec<[i32; 3]>,
+        /// How far they moved, in course units.
         by: [i32; 3],
+        /// The way each now faces, in degrees, when the edit turned them.
         turn: Option<i32>,
     },
-    /// Faces given a texture of the course's table by its kind with the picture laid another way:
-    /// `record` is the kind's info record changed (hexadecimal), none for the kind's own; each face
-    /// has the corner orders of its own picture and of the picture over it (`NO_ORDER`: unchanged).
+    /// [`TEXTURE`](super::mode::HostEdits::TEXTURE): the faces given a texture, with its picture
+    /// laid another way (turned, flipped, laid along the face).
     Placed {
+        /// The texture's kind (its number in the game's table of textures).
         kind: u32,
+        /// The texture's info record as changed to lay the picture, in hexadecimal; `None` keeps
+        /// the kind's own record.
         record: Option<String>,
+        /// The faces, each with the corner orders it is laid with.
         faces: Vec<PlacedFace>,
     },
-    /// A texture of the game's table (by its kind) added to the course's table, with a record of its
-    /// own or not.
-    TextureAdd { kind: u32, record: Option<String> },
-    /// Ground a Sculpt stroke raised or lowered: every point of the course at each place goes up
-    /// (down: negative) by its distance, in course units.
-    Sculpted { moves: Vec<SculptedPlace> },
+    /// [`TEXTURE`](super::mode::HostEdits::TEXTURE): a texture of the game's table added to the
+    /// course's table.
+    TextureAdd {
+        /// The texture's kind (its number in the game's table of textures).
+        kind: u32,
+        /// Its info record, in hexadecimal, when it has one of its own; `None` keeps the kind's.
+        record: Option<String>,
+    },
+    /// [`MOVE_CORNERS`](super::mode::HostEdits::MOVE_CORNERS): ground a Sculpt stroke raised or
+    /// lowered: every point of the course at each place goes up by its distance.
+    Sculpted {
+        /// The places and how far each went up, at most [`MOST_SCULPTED`].
+        moves: Vec<SculptedPlace>,
+    },
 }
 
-/// The corner order that leaves a face's order as it is.
+/// The corner order of [`PlacedFace`] that leaves a face's order as it is.
 pub const NO_ORDER: u8 = 255;
 
-/// A face a `Placed` edit acts on and the corner orders it is laid with.
+/// A face a [`HostEditIn::Placed`] edit lays a picture on, and the corner orders it is laid with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct PlacedFace {
+    /// The face, by number.
     pub face: u32,
+    /// The corner order of the face's own picture, 0 to 7 (which corner of the picture is at the
+    /// face's first corner, and which way round), or [`NO_ORDER`].
     pub order: u8,
+    /// The corner order of the picture over the face's own, as `order`, or [`NO_ORDER`].
     pub second_order: u8,
 }
 
-/// A place a Sculpt stroke moved ground at (course units) and how far up it moved it.
+/// A place a Sculpt stroke moved ground at, and how far up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct SculptedPlace {
+    /// The place, in course units.
     pub at: [i32; 3],
+    /// How far up the points there went, in course units (down: negative).
     pub dy: i32,
 }
 
-/// The most faces one `Laid` edit holds of each of its lists (a plan of more is told in several).
+/// The most faces laid, faces taken away, switch changes and objects one [`HostEditIn::Laid`]
+/// call holds, each (a plan of more is told in several).
 pub const MOST_LAID: usize = 64;
-/// The most objects one `ObjectsAway` or `ObjectsMoved` edit holds: an object is named by where it
-/// stands, so a mode makes an entry for each, and a call may make
-/// [`MAX_EDITOR_OPS`](crate::limits::MAX_EDITOR_OPS) ops (a group counting its ops); half of
-/// them leaves the call room for the rest. The editor refuses a step of more objects.
+/// The most objects one [`HostEditIn::ObjectsAway`] or [`HostEditIn::ObjectsMoved`] holds: an
+/// object is named by where it stands, so a mode makes an entry for each, and a call may make
+/// [`MAX_EDITOR_OPS`](crate::limits::MAX_EDITOR_OPS) ops (a group counting its ops); half of them
+/// leaves the call room for the rest. The editor refuses a step of more objects.
 pub const MOST_OBJECTS: usize = crate::limits::MAX_EDITOR_OPS / 2;
-/// The most places one `Sculpted` edit holds.
+/// The most places one [`HostEditIn::Sculpted`] holds.
 pub const MOST_SCULPTED: usize = 4096;
-/// The most corners of a face and the bytes of a record.
+// The most corners of a face and the bytes of a record.
 const LAID_CORNERS: usize = 4;
 const RECORD_BYTES: usize = 64;
 
-/// A face laid in the course by a tool: its corners in the engine's order (three for a triangle) in
-/// course units, its record (the pictures' numbers put as kinds in the two fields below) and the
-/// kinds of its two pictures (0 none).
+/// A face one of the editor's tools laid ([`HostEditIn::Laid`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct LaidFace {
+    /// The face's corners in course units, in the order a course file keeps them: four, or
+    /// three for a triangle.
     pub corners: Vec<[i32; 3]>,
+    /// The face's 64-byte record as a course file keeps it, with the four corners' point numbers
+    /// (bytes 4 to 19) set to 0: `corners` gives the places.
     pub record: Vec<u8>,
+    /// The kind of the face's own picture (its number in the game's table of textures); 0 for
+    /// none.
     pub texture: u32,
+    /// The kind of the picture over the face's own; 0 for none.
     pub over: u32,
 }
 
-/// Switch bits put on (`set`) and taken off (`clear`) faces of the course.
+/// Switch bits put on and taken off faces of the course ([`HostEditIn::Laid`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct SwitchChange {
+    /// The bits put on.
     pub set: u16,
+    /// The bits taken off. A bit in both is put on.
     pub clear: u16,
+    /// The faces, by number.
     pub faces: Vec<u32>,
 }
 
-/// An object put on the course: its kind (which model), its place in course units, the way it is
-/// turned (degrees), the record of an object of its kind (64 bytes), the pictures it is drawn with as
-/// (texture kind, picture) and the pictures its model names.
+/// An object put on the course ([`HostEditIn::PutObject`], [`HostEditIn::Laid`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct PutObject {
+    /// The object's kind: which model.
     pub kind: u32,
+    /// Where it stands, in course units.
     pub at: [i32; 3],
+    /// The way it faces, in degrees.
     pub turn: i32,
+    /// The 64-byte record of an object of its kind, as a course file keeps it.
     pub record: Vec<u8>,
+    /// The pictures the model is drawn with on a stage that has none of its own in their places:
+    /// each a texture kind and a picture number.
     pub skins: Vec<[u32; 2]>,
+    /// The pictures the model names outright, by number.
     pub pictures: Vec<u32>,
 }
 
-/// `editor.translate`: an edit of the editor's own is to be turned into ops.
+/// What [`EditorMode::translate`](crate::handlers::EditorMode::translate) is given: an edit of the
+/// editor's own tools that the mode takes over, for the mode to turn into entries of its
+/// document. An answer with no op leaves the edit undone.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct TranslateIn {
+    /// The edit.
     pub edit: HostEditIn,
 }
 
@@ -556,9 +695,14 @@ impl TranslateIn {
     }
 }
 
-/// Any of the editor events a handler is told about.
+/// Any of the editor events' inputs, as one handler of a raw mode is given them.
+#[doc(hidden)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
+#[allow(
+    missing_docs,
+    reason = "hidden: the crate's dispatch and the game's side"
+)]
 pub enum EditorCallIn {
     Open(OpenIn),
     Tool(ToolIn),
@@ -705,6 +849,7 @@ impl ToolIn {
 
 impl EditorCallIn {
     /// The record tag the call is told under.
+    #[doc(hidden)]
     pub fn tag(&self) -> u16 {
         match self {
             EditorCallIn::Open(_) => tag::IN_EDITOR_OPEN,
@@ -759,6 +904,7 @@ impl EditorCallIn {
     }
 
     /// Reads the block a handler was called with: `None` if it is not one of the editor's.
+    #[doc(hidden)]
     pub fn parse(input: &[u8]) -> Option<EditorCallIn> {
         let block = Block::parse(input).ok()?;
         for record in block.records() {

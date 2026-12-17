@@ -1,12 +1,44 @@
-//! The `query` topics of the stage editor (32 and up): what the open course, the selection, the
-//! camera and the document are, asked from an editor handler. Read-only snapshots, bounded in the
-//! size of what they answer (`limits`), answered by the game from its own state
-//! (`rc2k_core::programs::editor::queries`).
+//! The questions an editor mode's handler may ask the game: what the course, the selection, the
+//! camera and the mode's documents are now.
 //!
-//! Every answer is a block that starts with one `Header` record (the revisions the answer is of and
-//! how many items there are in all), then a record per item. Places are course units (16.16)
-//! unless a field says otherwise; lengths in arguments are whole millimetres, so nothing on the
-//! wire is a float but what the camera and the picking are.
+//! A handler asks with [`guest::editor_query`](crate::guest::editor_query), naming an
+//! [`EditorQuery`] and the record type of its answer ([`EditorItem`]). The answer is an
+//! [`EditorAnswer`]: a [`Header`] (the revisions the answer is of, and how many items there are in
+//! all) and the items asked for. A question that asks for a run of items (faces, points, a
+//! document's entries) is answered with at most a part of them: ask again from where the answer
+//! ended, up to [`Header::total`].
+//!
+//! Only a handler of a mode's event may ask, while the game calls it. One call may ask at most
+//! [`MAX_EDITOR_QUERIES_PER_CALL`] questions, with at most [`MAX_EDITOR_QUERY_BYTES_PER_CALL`] of
+//! answers in all; past them the game answers [`Error::QuotaUsed`](crate::error::Error::QuotaUsed).
+//! An answer is of the editor as it was when the call began: what the call's own ops change is not
+//! in it.
+//!
+//! Places in answers are in **course units** (x, y up, z; [`Info::units_per_metre`] to a metre).
+//! Places and lengths in a question are whole **millimetres**.
+//!
+//! ```
+//! # #[cfg(feature = "guest")] {
+//! use rc2k_program::editor::query::{EditorAnswer, EditorQuery, FaceRecord};
+//! use rc2k_program::error::Error;
+//! use rc2k_program::guest;
+//!
+//! /// Every face of the course, asked for in runs.
+//! fn all_faces() -> Result<Vec<FaceRecord>, Error> {
+//!     let mut faces = Vec::new();
+//!     loop {
+//!         let run = EditorQuery::Faces { start: faces.len() as u32, count: 1024 };
+//!         let answer: EditorAnswer<FaceRecord> = guest::editor_query(&run, 128 * 1024)?;
+//!         let done = answer.items.is_empty() || faces.len() + answer.items.len() >= answer.header.total as usize;
+//!         faces.extend(answer.items);
+//!         if done {
+//!             return Ok(faces);
+//!         }
+//!     }
+//! }
+//! # assert_eq!(all_faces(), Err(Error::NoGame));
+//! # }
+//! ```
 //!
 //! # Asking about many faces at once
 //!
@@ -26,34 +58,35 @@
 //! numbers or [`MAX_EDITOR_QUERY_PLACES`] places (a longer list is asked in parts). The largest
 //! selection, its points and the faces round it fit in one call several times over.
 //!
-//! ```no_run
+//! ```
 //! # #[cfg(feature = "guest")] {
 //! use rc2k_program::editor::query::{
-//!     EditorQuery, EditorTopic, FaceRecord, NO_CORNER, PointRecord, SelectionRecord, read_answer,
+//!     EditorAnswer, EditorQuery, FaceRecord, NO_CORNER, PointRecord, SelectionRecord,
 //! };
-//! use rc2k_program::guest::editor_query;
+//! use rc2k_program::error::Error;
+//! use rc2k_program::guest;
 //!
 //! /// In an editor handler: every selected face and the places of its corners, in three
 //! /// questions.
-//! fn selected() -> Option<(Vec<FaceRecord>, Vec<PointRecord>)> {
-//!     let bytes = editor_query(&EditorQuery::Selection, 64 << 10).ok()?;
-//!     let (_, picked) = read_answer(&bytes, EditorTopic::Selection, SelectionRecord::read)?;
-//!     let numbers = picked.first()?.faces.clone();
+//! fn selected() -> Result<(Vec<FaceRecord>, Vec<PointRecord>), Error> {
+//!     let picked: EditorAnswer<SelectionRecord> =
+//!         guest::editor_query(&EditorQuery::Selection, 64 << 10)?;
+//!     let numbers = picked.items.first().map(|s| s.faces.clone()).unwrap_or_default();
 //!
 //!     let query = EditorQuery::FacesByNumber { numbers };
-//!     let bytes = editor_query(&query, query.answer_room()).ok()?;
-//!     let (_, faces) = read_answer(&bytes, EditorTopic::FacesByNumber, FaceRecord::read)?;
+//!     let faces: EditorAnswer<FaceRecord> = guest::editor_query(&query, query.answer_room())?;
 //!
 //!     let corners: Vec<u32> = faces
+//!         .items
 //!         .iter()
 //!         .flat_map(|face| face.corners)
 //!         .filter(|&corner| corner != NO_CORNER)
 //!         .collect();
 //!     let query = EditorQuery::PointsByNumber { numbers: corners };
-//!     let bytes = editor_query(&query, query.answer_room()).ok()?;
-//!     let (_, points) = read_answer(&bytes, EditorTopic::PointsByNumber, PointRecord::read)?;
-//!     Some((faces, points))
+//!     let points: EditorAnswer<PointRecord> = guest::editor_query(&query, query.answer_room())?;
+//!     Ok((faces.items, points.items))
 //! }
+//! # assert_eq!(selected(), Err(Error::NoGame));
 //! # }
 //! ```
 
@@ -66,7 +99,8 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
-/// An editor topic. The codes are part of the API and never change or come back.
+/// The topic of an editor query, as the game is asked it.
+#[doc(hidden)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u32)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
@@ -101,6 +135,7 @@ pub enum EditorTopic {
 }
 
 impl EditorTopic {
+    /// Every topic.
     pub const ALL: [EditorTopic; 13] = [
         EditorTopic::Info,
         EditorTopic::Faces,
@@ -117,10 +152,12 @@ impl EditorTopic {
         EditorTopic::FacesNearPlaces,
     ];
 
+    /// The topic's code.
     pub const fn code(self) -> u32 {
         self as u32
     }
 
+    /// The topic of a code.
     pub fn from_code(code: u32) -> Option<EditorTopic> {
         Self::ALL.into_iter().find(|t| t.code() == code)
     }
@@ -150,48 +187,93 @@ impl EditorTopic {
     }
 }
 
-/// An editor query with its arguments, as the program asks it and the game reads it.
+/// A question an editor mode's handler asks the game, with its arguments. Each says the record type
+/// its answer is read as.
+///
+/// A question the game cannot take (arguments out of their range) is answered
+/// [`Error::BadArgument`](crate::error::Error::BadArgument); an answer of more items than one
+/// answer may hold, [`Error::TooBig`](crate::error::Error::TooBig).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum EditorQuery {
+    /// The course's counts of faces and points, the box its points lie in, and the sources its
+    /// faces came from. One [`Info`].
     Info,
+    /// A run of the course's faces by number: `start`, `start + 1`, ... ([`FaceRecord`]). The run
+    /// ends at the course's last face. [`Header::total`] is the course's count of faces.
     Faces {
+        /// The first face's number.
         start: u32,
+        /// How many, at most [`MAX_EDITOR_QUERY_FACES`].
         count: u32,
     },
+    /// A run of the course's points by number ([`PointRecord`]), as [`EditorQuery::Faces`].
+    /// [`Header::total`] is the course's count of points.
     Points {
+        /// The first point's number.
         start: u32,
+        /// How many, at most [`MAX_EDITOR_QUERY_POINTS`].
         count: u32,
     },
-    /// The faces with a corner within `radius_mm` of the place (`x_mm`, `z_mm`) on the plan.
+    /// The faces with a corner within a circle on the plan (heights are not looked at)
+    /// ([`FaceRecord`]). More than [`MAX_EDITOR_QUERY_FACES`] faces is
+    /// [`Error::TooBig`](crate::error::Error::TooBig): ask for a smaller circle.
     FacesNear {
+        /// The circle's middle, x, in millimetres.
         x_mm: i64,
+        /// The circle's middle, z, in millimetres.
         z_mm: i64,
+        /// Its radius in millimetres, 0 to [`MAX_EDITOR_NEAR_RADIUS_MM`].
         radius_mm: i64,
     },
+    /// The faces that came from one face of a source ([`FaceRecord`]): the faces a course builder
+    /// made of a stage's face, found again after the course was built again.
     FacesOfOrigin {
+        /// The source, as its place in [`Info::sources`].
         source: u16,
+        /// The face's number in the source.
         number: u32,
     },
+    /// What the player has picked: faces, corner places, the face under the cursor and the tool in
+    /// hand. One [`SelectionRecord`].
     Selection,
+    /// The editor's camera and how it turns the course into the screen. One [`CameraRecord`].
+    /// [`Error::NotKept`](crate::error::Error::NotKept) before the editor has drawn a frame.
     Camera,
-    /// A place of the game's screen, in pixels.
+    /// The faces met by the line of sight through a place of the screen, nearest first
+    /// ([`HitRecord`]), at most [`MAX_EDITOR_PICK_HITS`]; [`Header::total`] counts them all.
+    /// Faces hidden in the editor are not met.
     Pick {
+        /// The place's x, in the game screen's pixels ([`CameraRecord::screen`]), from the left.
         x: i64,
+        /// The place's y, from the top.
         y: i64,
     },
-    /// The gaps within `radius_mm` of the place; the distances (flat reach, wall drop, tolerance,
-    /// sample step, in millimetres) are the game's own unless given.
+    /// The stretches of faces' edges within a circle on the plan that no other face covers: the
+    /// holes and slits of the course ([`GapRecord`]). At most [`MAX_EDITOR_QUERY_GAPS`].
     Gaps {
+        /// The circle's middle, x, in millimetres.
         x_mm: i64,
+        /// The circle's middle, z, in millimetres.
         z_mm: i64,
+        /// Its radius in millimetres, 0 to [`MAX_EDITOR_GAP_RADIUS_MM`].
         radius_mm: i64,
-        rules_mm: Option<[i64; 4]>,
+        /// The distances the gaps are found with, in millimetres, each
+        /// [`MIN_EDITOR_GAP_RULE_MM`] to [`MAX_EDITOR_GAP_RULE_MM`]; `None` for the editor's own
+        /// (300, 250 and 500). In order: how far a wall must go down from a flat face's edge to
+        /// close it, how near a face must lie to a point of an edge to cover it, and how far apart
+        /// the points of an edge that are looked at lie.
+        rules_mm: Option<[i64; 3]>,
     },
-    /// Entries `start ..` of the document `name`, at most `count`.
+    /// A run of the entries of one of the mode's documents, in the document's order
+    /// ([`EntryRecord`]). [`Header::total`] is the document's count of entries. A document the
+    /// mode does not have is [`Error::NotFound`](crate::error::Error::NotFound).
     Document {
+        /// The document's name ([`DocumentSpec::name`](super::mode::DocumentSpec::name)).
         name: String,
+        /// The first entry's place in the document, from 0.
         start: u32,
+        /// How many, at most [`MAX_EDITOR_QUERY_ENTRIES`].
         count: u32,
     },
     /// The faces with these numbers: what a command asks first about the faces the player
@@ -200,8 +282,7 @@ pub enum EditorQuery {
     ///
     /// - **Who asks:** an editor handler of a mode, as every editor query (outside an editor call
     ///   the game answers [`Error::NotAllowed`](crate::error::Error::NotAllowed)).
-    /// - **The answer** ([`read_answer`] with [`EditorTopic::FacesByNumber`] and
-    ///   [`FaceRecord::read`]): one [`FaceRecord`] for each number, in the order of the list (a
+    /// - **The answer** (an [`EditorAnswer`] of [`FaceRecord`]): one record for each number, in the order of the list (a
     ///   number listed twice is answered twice). [`Header::total`] is how many faces the course
     ///   has.
     /// - **Limits:** at most [`MAX_EDITOR_QUERY_NUMBERS`] numbers in one question (a longer list
@@ -213,14 +294,14 @@ pub enum EditorQuery {
     ///   others); answers past the call's bytes are
     ///   [`Error::QuotaUsed`](crate::error::Error::QuotaUsed). The game's log says which and why.
     FacesByNumber {
+        /// The faces' numbers, in the order the answer gives them.
         numbers: Vec<u32>,
     },
     /// The points with these numbers: the places of faces' corners
     /// ([`FaceRecord::corners`] are such numbers).
     ///
     /// - **Who asks:** an editor handler of a mode.
-    /// - **The answer** ([`read_answer`] with [`EditorTopic::PointsByNumber`] and
-    ///   [`PointRecord::read`]): one [`PointRecord`] for each number, in the order of the list.
+    /// - **The answer** (an [`EditorAnswer`] of [`PointRecord`]): one record for each number, in the order of the list.
     ///   [`Header::total`] is how many points the course has.
     /// - **Limits:** at most [`MAX_EDITOR_QUERY_NUMBERS`] numbers in one question; the answer is
     ///   12 bytes and 24 for each point, counted in the call's
@@ -228,6 +309,7 @@ pub enum EditorQuery {
     /// - **Failures:** as [`EditorQuery::FacesByNumber`]'s; [`NO_CORNER`] is not a point's number
     ///   (leave it out of the list).
     PointsByNumber {
+        /// The points' numbers, in the order the answer gives them.
         numbers: Vec<u32>,
     },
     /// The drawn faces with a corner within `radius_mm` of any of the places, on the plan (the
@@ -235,12 +317,11 @@ pub enum EditorQuery {
     /// all the corners at once.
     ///
     /// `places_mm` are places' x and z in millimetres (a course unit is 1/65 536 of a metre: a
-    /// place `p` of a [`PointRecord`] is `p * 1000 / 65 536` millimetres). `radius_mm` is 0 to
-    /// 400 000 (400 m); a few millimetres finds the faces with a corner at the place itself.
+    /// place `p` of a [`PointRecord`] is `p * 1000 / 65 536` millimetres). A radius of a few
+    /// millimetres finds the faces with a corner at the place itself.
     ///
     /// - **Who asks:** an editor handler of a mode.
-    /// - **The answer** ([`read_answer`] with [`EditorTopic::FacesNearPlaces`] and
-    ///   [`FaceRecord::read`]): each face found once, in the order of the faces' numbers, whatever
+    /// - **The answer** (an [`EditorAnswer`] of [`FaceRecord`]): each face found once, in the order of the faces' numbers, whatever
     ///   number of the places it is near; which place a face's corner is at is for the program to
     ///   tell from the corners' points. [`Header::total`] is how many faces were found.
     /// - **Limits:** at most [`MAX_EDITOR_QUERY_PLACES`] places in one question; the answer is
@@ -253,18 +334,24 @@ pub enum EditorQuery {
     ///   too long is [`Error::BadArgument`](crate::error::Error::BadArgument); answers past the
     ///   call's bytes are [`Error::QuotaUsed`](crate::error::Error::QuotaUsed).
     FacesNearPlaces {
+        /// How far from a place a corner may be, in millimetres, 0 to
+        /// [`MAX_EDITOR_NEAR_RADIUS_MM`].
         radius_mm: i64,
+        /// The places' x and z, in millimetres.
         places_mm: Vec<[i64; 2]>,
     },
 }
 
 /// The bytes of an answer besides its items: the block's and the [`Header`] record's.
 pub const ANSWER_HEAD_BYTES: usize = 64;
-/// The bytes one [`FaceRecord`] and one [`PointRecord`] take in an answer.
+/// The bytes one [`FaceRecord`] takes in an answer.
 pub const ANSWER_FACE_BYTES: usize = 46;
+/// The bytes one [`PointRecord`] takes in an answer.
 pub const ANSWER_POINT_BYTES: usize = 24;
 
 impl EditorQuery {
+    /// The topic the game is asked.
+    #[doc(hidden)]
     pub fn topic(&self) -> EditorTopic {
         match self {
             EditorQuery::Info => EditorTopic::Info,
@@ -300,6 +387,7 @@ impl EditorQuery {
     }
 
     /// The arguments as the `query` import takes them.
+    #[doc(hidden)]
     pub fn args(&self) -> QueryArgs {
         let ints = |v: &[i64]| QueryArgs {
             ids: Vec::new(),
@@ -431,14 +519,14 @@ impl EditorQuery {
                         radius_mm,
                         rules_mm: None,
                     }),
-                    [x_mm, z_mm, radius_mm, a, b, c, d] => Ok(EditorQuery::Gaps {
+                    [x_mm, z_mm, radius_mm, a, b, c] => Ok(EditorQuery::Gaps {
                         x_mm,
                         z_mm,
                         radius_mm,
-                        rules_mm: Some([a, b, c, d]),
+                        rules_mm: Some([a, b, c]),
                     }),
                     _ => Err(
-                        "are not three numbers (a place and a radius) or seven (and the four distances)",
+                        "are not three numbers (a place and a radius) or six (and the three distances)",
                     ),
                 }
             }
@@ -490,16 +578,22 @@ impl EditorQuery {
     }
 }
 
-/// The first record of every answer.
+/// What every answer starts with: the state it is of, and how many items there are in all.
+///
+/// The revisions are the same numbers [`OverlayIn`](super::overlay3::OverlayIn) and
+/// [`PanelIn`](super::calls::PanelIn) carry: an answer and a drawing made of the same revisions
+/// are of the same state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Header {
-    /// How many times the course, the document and the selection changed since the editor opened:
-    /// an answer is of these.
+    /// The course's revision: a number that changes with each change of the course.
     pub course_revision: u32,
+    /// The document's revision: a number that changes with each change of the mode's documents.
     pub document_revision: u32,
+    /// The selection's revision: a number that changes with each change of what is picked.
     pub selection_revision: u32,
-    /// How many items the asked-for thing has in all (the answer may hold a part of them).
+    /// How many items the question has in all; the answer may hold a part of them. 1 for the
+    /// questions answered with one record.
     pub total: u32,
 }
 
@@ -526,8 +620,91 @@ impl Header {
     }
 }
 
+/// The answer of an editor query: the state the answer is of, and the items asked for.
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub struct EditorAnswer<T> {
+    /// The revisions the answer is of, and how many items there are in all.
+    pub header: Header,
+    /// The items, in the order the query names them.
+    pub items: Vec<T>,
+}
+
+mod sealed {
+    /// Only this crate's records answer editor queries.
+    pub trait Sealed {}
+}
+
+/// A record an editor query answers with; [`guest::editor_query`](crate::guest::editor_query)
+/// reads the answer as records of this type.
+///
+/// | Record | Answers |
+/// | --- | --- |
+/// | [`Info`] | [`EditorQuery::Info`] |
+/// | [`FaceRecord`] | [`EditorQuery::Faces`], [`EditorQuery::FacesNear`], [`EditorQuery::FacesOfOrigin`] |
+/// | [`PointRecord`] | [`EditorQuery::Points`] |
+/// | [`SelectionRecord`] | [`EditorQuery::Selection`] |
+/// | [`CameraRecord`] | [`EditorQuery::Camera`] |
+/// | [`HitRecord`] | [`EditorQuery::Pick`] |
+/// | [`GapRecord`] | [`EditorQuery::Gaps`] |
+/// | [`EntryRecord`] | [`EditorQuery::Document`] |
+///
+/// The list is the crate's: a program cannot add a record type of its own.
+pub trait EditorItem: Sized + sealed::Sealed {
+    /// The topics whose answers are made of these records.
+    #[doc(hidden)]
+    const TOPICS: &'static [EditorTopic];
+
+    /// One record of an answer, from its fields.
+    #[doc(hidden)]
+    fn read_item(fields: &mut Fields<'_>) -> Option<Self>;
+}
+
+/// Makes a record type the answer of its topics.
+macro_rules! item_of {
+    ($record:ty, $($topic:expr),+) => {
+        impl sealed::Sealed for $record {}
+
+        impl EditorItem for $record {
+            const TOPICS: &'static [EditorTopic] = &[$($topic),+];
+
+            fn read_item(fields: &mut Fields<'_>) -> Option<Self> {
+                <$record>::read(fields)
+            }
+        }
+    };
+}
+
+item_of!(Info, EditorTopic::Info);
+item_of!(
+    FaceRecord,
+    EditorTopic::Faces,
+    EditorTopic::FacesNear,
+    EditorTopic::FacesOfOrigin,
+    EditorTopic::FacesByNumber,
+    EditorTopic::FacesNearPlaces
+);
+item_of!(
+    PointRecord,
+    EditorTopic::Points,
+    EditorTopic::PointsByNumber
+);
+item_of!(SelectionRecord, EditorTopic::Selection);
+item_of!(CameraRecord, EditorTopic::Camera);
+item_of!(HitRecord, EditorTopic::Pick);
+item_of!(GapRecord, EditorTopic::Gaps);
+item_of!(EntryRecord, EditorTopic::Document);
+
+/// The answer of `topic` in `bytes`, its items read as `T`. `None`: not an answer of the topic.
+#[doc(hidden)]
+pub fn read_answer_of<T: EditorItem>(bytes: &[u8], topic: EditorTopic) -> Option<EditorAnswer<T>> {
+    let (header, items) = read_answer(bytes, topic, T::read_item)?;
+    Some(EditorAnswer { header, items })
+}
+
 /// Reads the answer of an editor topic: its header and its items, each read with `read`. `None`:
 /// not an answer of the topic (a record that is cut, or not the topic's).
+#[doc(hidden)]
 pub fn read_answer<T>(
     bytes: &[u8],
     topic: EditorTopic,
@@ -564,18 +741,24 @@ fn count(f: &mut Fields<'_>, least: usize) -> Option<usize> {
     (n * least <= f.left()).then_some(n)
 }
 
-/// `Info`'s item.
+/// The answer of [`EditorQuery::Info`]: the course as a whole.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Info {
+    /// How many faces the course has: they are numbered from 0.
     pub faces: u32,
+    /// How many points the course has: they are numbered from 0.
     pub points: u32,
-    /// Course units in a metre (65 536).
+    /// Course units in a metre: 65 536.
     pub units_per_metre: u32,
-    /// The box the points lie in; zeros for a course with none.
+    /// The least x, y and z of the course's points, in course units; zeros for a course with no
+    /// point.
     pub min: [i32; 3],
+    /// The greatest x, y and z of the course's points.
     pub max: [i32; 3],
-    /// Where faces come from: the labels a face's origin's source indexes.
+    /// Where the course's faces came from, as the course builder named its sources
+    /// ([`Origins`](crate::built::Origins)): [`FaceRecord::origin_source`] is a place in this list.
+    /// Empty for a course with no such names.
     pub sources: Vec<String>,
 }
 
@@ -593,6 +776,7 @@ impl Info {
         }
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<Info> {
         let faces = f.u32()?;
         let points = f.u32()?;
@@ -615,27 +799,36 @@ impl Info {
     }
 }
 
-/// The corner number of a face that has no such corner (a triangle's fourth).
+/// The point number of a corner a face does not have (a triangle's fourth) in
+/// [`FaceRecord::corners`].
 pub const NO_CORNER: u32 = u32::MAX;
 
-/// A face: its record's fields as the course file has them, and where it came from.
+/// A face of the course: its record's fields as the course file has them, and where it came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct FaceRecord {
+    /// The face's number.
     pub number: u32,
-    /// The record's first byte: below 16 a drawn face, 0xFF a marker.
+    /// The record's first byte: below 16 a drawn face (the low three bits are its picture's
+    /// corner order), 0xFF a marker (a checkpoint, an object's place).
     pub kind: u8,
-    /// The first and second textures' numbers (a marker's second byte, and 0).
+    /// The face's texture, as its place in the course's table; for a marker, the marker's kind
+    /// (its record's second byte).
     pub texture: u16,
+    /// The texture of the picture over the face's own; 0 for none (and for a marker).
     pub second_texture: u16,
+    /// The face's switch bits (solid wall, no driving, wet surface, ...).
     pub switches: u16,
-    /// The corner points' numbers, `NO_CORNER` for the corners a triangle or a marker lacks.
+    /// The point numbers of the face's corners in its order, [`NO_CORNER`] for a corner the face
+    /// does not have.
     pub corners: [u32; 4],
+    /// The light of each corner, 0 (dark) to 255 (full).
     pub lights: [u8; 4],
-    /// Where the face came from: an index of `Info::sources` and the face's number there.
+    /// Where the face came from: a place in [`Info::sources`]. With no sources, 0.
     pub origin_source: u16,
+    /// The face's number in its source. With no sources, the face's own number.
     pub origin_number: u32,
-    /// The face is hidden in the editor's view now.
+    /// Whether the face is hidden in the editor's view now.
     pub hidden: bool,
 }
 
@@ -658,6 +851,7 @@ impl FaceRecord {
             .bool(self.hidden);
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<FaceRecord> {
         Some(FaceRecord {
             number: f.u32()?,
@@ -674,11 +868,13 @@ impl FaceRecord {
     }
 }
 
-/// A point: its number and place.
+/// A point of the course ([`EditorQuery::Points`]): the corners of faces are points.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct PointRecord {
+    /// The point's number.
     pub number: u32,
+    /// Its place, in course units.
     pub place: [i32; 3],
 }
 
@@ -689,6 +885,7 @@ impl PointRecord {
         write_place(out, &self.place);
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<PointRecord> {
         Some(PointRecord {
             number: f.u32()?,
@@ -697,15 +894,18 @@ impl PointRecord {
     }
 }
 
-/// `Selection`'s item.
+/// The answer of [`EditorQuery::Selection`]: what the player has picked.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct SelectionRecord {
+    /// The faces picked, by number, at most [`MAX_EDITOR_SELECTION`].
     pub faces: Vec<u32>,
+    /// The corner places picked, in course units, in the order they were picked, at most
+    /// [`MAX_EDITOR_SELECTION`].
     pub places: Vec<[i32; 3]>,
-    /// The face under the cursor, if the cursor is over one.
+    /// The face under the cursor, if it is over one.
     pub hover: Option<u32>,
-    /// The tool that is active (a mod's tool's id, or the editor's own name for its tool).
+    /// The tool in hand: one of the mode's tools by its id, or the editor's own name for its tool.
     pub tool: String,
 }
 
@@ -724,6 +924,7 @@ impl SelectionRecord {
         out.text(&self.tool);
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<SelectionRecord> {
         let n = f.u32()? as usize;
         if n > MAX_EDITOR_SELECTION || n * 4 > f.left() {
@@ -752,21 +953,26 @@ impl SelectionRecord {
     }
 }
 
-/// `Camera`'s item: where the editor looks from and how the course is turned into the screen.
+/// The answer of [`EditorQuery::Camera`]: where the editor looks from, and how the last frame
+/// turned the course into the screen.
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct CameraRecord {
+    /// The camera's place, in course units.
     pub place: [i32; 3],
-    /// Radians.
+    /// Which way it looks across the ground, in radians.
     pub yaw: f32,
+    /// How far it looks up or down, in radians.
     pub pitch: f32,
-    /// The fly speed in metres a second.
+    /// How fast it flies, in metres a second.
     pub speed: f32,
-    /// The view of the last frame: the matrix as the frame has it, its scale and its centre.
+    /// The last frame's view: its 4 x 4 matrix, as the frame has it.
     pub matrix: [f32; 16],
+    /// The last frame's scale from the matrix's space to screen pixels.
     pub scale: f32,
+    /// The last frame's centre on the screen, in pixels.
     pub centre: [f32; 2],
-    /// The game screen's size in pixels.
+    /// The game screen's width and height, in pixels.
     pub screen: [u32; 2],
 }
 
@@ -782,6 +988,7 @@ impl CameraRecord {
         out.u32(self.screen[0]).u32(self.screen[1]);
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<CameraRecord> {
         let place = read_place(f)?;
         let (yaw, pitch, speed) = (f.f32()?, f.f32()?, f.f32()?);
@@ -802,16 +1009,17 @@ impl CameraRecord {
     }
 }
 
-/// A face a line of sight meets.
+/// A face the line of sight of [`EditorQuery::Pick`] meets.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct HitRecord {
+    /// The face's number.
     pub face: u32,
-    /// From the eye, in metres.
+    /// How far from the camera, in metres.
     pub distance: f32,
-    /// Where the line meets the face.
+    /// Where the line meets the face, in course units.
     pub place: [i32; 3],
-    /// The face's unit normal (zeros for a marker).
+    /// The face's normal, one unit long, from its first three corners; zeros for a marker.
     pub normal: [f32; 3],
 }
 
@@ -825,6 +1033,7 @@ impl HitRecord {
             .f32(self.normal[2]);
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<HitRecord> {
         Some(HitRecord {
             face: f.u32()?,
@@ -835,12 +1044,15 @@ impl HitRecord {
     }
 }
 
-/// A stretch of a face's edge that no other face covers.
+/// A stretch of a face's edge that no other face covers ([`EditorQuery::Gaps`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct GapRecord {
+    /// The face whose edge it is.
     pub face: u32,
+    /// Where the stretch begins, in course units.
     pub from: [i32; 3],
+    /// Where it ends.
     pub to: [i32; 3],
 }
 
@@ -852,6 +1064,7 @@ impl GapRecord {
         write_place(out, &self.to);
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<GapRecord> {
         Some(GapRecord {
             face: f.u32()?,
@@ -861,12 +1074,16 @@ impl GapRecord {
     }
 }
 
-/// An entry of a document, as the game keeps it.
+/// An entry of a document ([`EditorQuery::Document`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct EntryRecord {
+    /// The entry's id: what [`Op::Replace`](super::ops::Op::Replace),
+    /// [`Op::Remove`](super::ops::Op::Remove) and [`Op::Move`](super::ops::Op::Move) name it by.
     pub id: u32,
+    /// Its kind ([`EntryKind::id`](super::entry::EntryKind::id)).
     pub kind: u16,
+    /// The values of its fields: [`decode_payload`](super::entry::decode_payload) reads them.
     pub payload: Vec<u8>,
 }
 
@@ -876,6 +1093,7 @@ impl EntryRecord {
         out.u32(self.id).u16(self.kind).blob(&self.payload);
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<EntryRecord> {
         Some(EntryRecord {
             id: f.u32()?,
@@ -950,7 +1168,7 @@ mod tests {
                 x_mm: 1,
                 z_mm: 2,
                 radius_mm: 3000,
-                rules_mm: Some([300, 300, 250, 500]),
+                rules_mm: Some([300, 250, 500]),
             },
             EditorQuery::Document {
                 name: String::from("joins"),
@@ -1129,6 +1347,38 @@ mod tests {
             EntryRecord::write,
             EntryRecord::read,
         );
+    }
+
+    #[test]
+    fn an_answer_is_read_as_the_records_of_its_topic_and_no_other() {
+        let header = Header {
+            course_revision: 1,
+            document_revision: 2,
+            selection_revision: 3,
+            total: 1,
+        };
+        let point = PointRecord {
+            number: 7,
+            place: [1, 2, 3],
+        };
+        let mut block = crate::block::BlockWriter::new();
+        let mut out = Out::new(1);
+        header.write(&mut out);
+        block.record_out(Header::TAG, out).unwrap();
+        let mut out = Out::new(1);
+        point.write(&mut out);
+        block
+            .record_out(EditorTopic::Points.item_tag(), out)
+            .unwrap();
+        let bytes = block.finish();
+        let answer = read_answer_of::<PointRecord>(&bytes, EditorTopic::Points).unwrap();
+        assert_eq!((answer.header, answer.items), (header, vec![point]));
+        assert_eq!(
+            read_answer_of::<FaceRecord>(&bytes, EditorTopic::Faces),
+            None
+        );
+        assert!(PointRecord::TOPICS.contains(&EditorQuery::Points { start: 0, count: 1 }.topic()));
+        assert!(!FaceRecord::TOPICS.contains(&EditorTopic::Points));
     }
 
     #[test]

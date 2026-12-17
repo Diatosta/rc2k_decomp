@@ -51,7 +51,8 @@ part:
 | `panels` (`PanelSpec`) | the section of the panel |
 | `overlays` (`OverlaySpec`) | the overlay, and that its drawing stays good until the document changes |
 
-The second mode is a copy of the first with a course builder's two numbers (`course_handler`, `edit_handler`).
+The second mode is a copy of the first on the course the mod's course builder makes, in two phases
+(`course = ModeCourse::BuiltInTwoPhases`).
 Then the mode's handlers, the same for both:
 
 ```rust

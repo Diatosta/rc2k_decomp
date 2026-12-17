@@ -34,8 +34,6 @@ use std::sync::{Arc, Mutex};
 
 /// How far past the circle a gap query looks for the neighbours of the faces in it, in metres.
 const GAP_NEIGHBOURS: f64 = 8.0;
-/// The widest circle a face query looks in, in millimetres.
-const MOST_NEAR_MM: i64 = 400_000;
 
 /// How many times each part of the editor's state changed since it was opened.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -410,7 +408,8 @@ pub fn answer(
             z_mm,
             radius_mm,
         } => {
-            let (centre, radius) = circle_of(topic, *x_mm, *z_mm, *radius_mm, MOST_NEAR_MM)?;
+            let (centre, radius) =
+                circle_of(topic, *x_mm, *z_mm, *radius_mm, MAX_EDITOR_NEAR_RADIUS_MM)?;
             let found = gaps::faces_near(image, centre, radius, |_| true);
             if found.len() > MAX_EDITOR_QUERY_FACES {
                 return Err(EditorAnswerError::TooMany(
@@ -522,8 +521,7 @@ pub fn answer(
                 circle_of(topic, *x_mm, *z_mm, *radius_mm, MAX_EDITOR_GAP_RADIUS_MM)?;
             let rules = match rules_mm {
                 None => Rules::default(),
-                Some([flat_reach, wall_drop, tolerance, sample_step]) => Rules {
-                    flat_reach: mm_to_m(*flat_reach),
+                Some([wall_drop, tolerance, sample_step]) => Rules {
                     wall_drop: mm_to_m(*wall_drop),
                     tolerance: mm_to_m(*tolerance),
                     sample_step: mm_to_m(*sample_step),
@@ -644,13 +642,14 @@ pub fn answer(
             let mut radius = 0.0;
             let mut centres = Vec::with_capacity(places_mm.len());
             for &[x_mm, z_mm] in places_mm {
-                let (centre, r) = circle_of(topic, x_mm, z_mm, *radius_mm, MOST_NEAR_MM)?;
+                let (centre, r) =
+                    circle_of(topic, x_mm, z_mm, *radius_mm, MAX_EDITOR_NEAR_RADIUS_MM)?;
                 radius = r;
                 centres.push(centre);
             }
             if centres.is_empty() {
                 // No place: the radius is checked all the same.
-                circle_of(topic, 0, 0, *radius_mm, MOST_NEAR_MM)?;
+                circle_of(topic, 0, 0, *radius_mm, MAX_EDITOR_NEAR_RADIUS_MM)?;
             }
             let faces: Vec<FaceRecord> = gaps::faces_near_any(image, &centres, radius)
                 .into_iter()
@@ -981,7 +980,7 @@ mod tests {
         assert_eq!(header.total, 2);
         assert!(ask(&s, &near(400_000_000, 8000)).unwrap().1.is_empty());
         assert!(ask(&s, &near(0, -1)).is_err());
-        assert!(ask(&s, &near(0, MOST_NEAR_MM + 1)).is_err());
+        assert!(ask(&s, &near(0, MAX_EDITOR_NEAR_RADIUS_MM + 1)).is_err());
         // More faces than one answer may have: refused with the way to ask less.
         let mut many = straight(1, 0, 0);
         let face = many.faces[0];
@@ -1137,8 +1136,8 @@ mod tests {
             radius_mm: 40_000,
             rules_mm: Some(rules_mm),
         };
-        assert!(ask(&s, &with([0, 300, 250, 500])).is_err());
-        assert!(ask(&s, &with([300, 300, 250, 500])).is_ok());
+        assert!(ask(&s, &with([0, 250, 500])).is_err());
+        assert!(ask(&s, &with([300, 250, 500])).is_ok());
         assert!(
             ask(
                 &s,
@@ -1353,7 +1352,7 @@ mod tests {
         assert!(none.is_empty());
         assert_eq!(header.total, 0);
         assert!(near(-1, &[[0, 0]]).is_err());
-        assert!(near(MOST_NEAR_MM + 1, &[]).is_err());
+        assert!(near(MAX_EDITOR_NEAR_RADIUS_MM + 1, &[]).is_err());
         assert!(near(40, &[[0, 0], [i64::MAX, 0]]).is_err());
     }
 
