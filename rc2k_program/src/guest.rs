@@ -334,7 +334,8 @@ fn query_bytes(
 ///   program is one that has no queries.
 /// - [`Error::BadArgument`]: arguments the topic does not take.
 /// - [`Error::NotFound`]: an id the game has none of.
-/// - [`Error::NotKept`]: the game does not keep the topic now (the menus' state during a race).
+/// - [`Error::NotKept`]: the game does not keep the topic now (the championship's standings when
+///   the game has none to read).
 /// - [`Error::TooBig`]: the answer is more than `room` bytes.
 /// - [`Error::QuotaUsed`]: the call has made its
 ///   [`MAX_QUERIES_PER_CALL`](crate::limits::MAX_QUERIES_PER_CALL) queries, or its answers are
@@ -1104,7 +1105,6 @@ mod tests {
     use crate::event::Event;
     use crate::handlers::Races;
     use crate::menu::{EntriesIn, EntriesOut, Entry, Pick, PickIn, Place};
-    use crate::query::MenuState;
     use crate::registration::{Param, Registration};
     use crate::results::ResultsIn;
     use crate::tags::interface as tag;
@@ -1178,24 +1178,13 @@ mod tests {
         Ok(handlers)
     }
 
-    fn menus() -> MenuState {
-        MenuState {
-            page: 0,
-            entry: String::new(),
-            players: 1,
-            cars: Vec::new(),
-        }
-    }
-
     fn pick_of(key: &str) -> Vec<u8> {
         PickIn {
             pick: Pick {
                 place: Place::RallyModes,
                 key: key.into(),
-                player: 0,
                 page: 0,
             },
-            state: menus(),
         }
         .block()
         .unwrap()
@@ -1227,7 +1216,6 @@ mod tests {
         let input = EntriesIn {
             place: Place::RallyModes,
             base: Vec::new(),
-            state: menus(),
             drive_documents: Vec::new(),
         }
         .block()

@@ -15,7 +15,7 @@ use rc2k_program::block::BlockWriter;
 use rc2k_program::draw::{DrawCmd, RectF, write_draw_list};
 use rc2k_program::event::Event;
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, Order, Pick, PickIn, Place, Visibility};
-use rc2k_program::query::{MenuState, QueryArgs};
+use rc2k_program::query::QueryArgs;
 use rc2k_program::registration::{InitOut, Param, Registration};
 use rc2k_program::wire::Out;
 use std::sync::Arc;
@@ -241,7 +241,6 @@ fn hud_call() -> EventCall<'static> {
                 inputs: rc2k_program::hud::HudInputs::ALL,
             },
         },
-        menu_state: None,
     }
 }
 
@@ -326,9 +325,10 @@ fn the_query_import_answers_from_the_game_and_counts_a_calls_queries() {
 
 #[test]
 fn a_query_the_game_refuses_gives_the_program_a_code_not_a_trap() {
-    // The menus' place is not kept outside the menus: the code is -8; an unknown topic is -7.
+    // A text's width is not kept while the game has not set its fonts: the code is -8; an unknown
+    // topic is -7.
     let init = format!(
-        "(if (i32.ne (call $query (i32.const 6) (i32.const 1) (i32.const {ARGS_AT}) (i32.const {}) (i32.const {ANSWER_AT}) (i32.const 64)) (i32.const -8)) (then unreachable))
+        "(if (i32.ne (call $query (i32.const 7) (i32.const 1) (i32.const {ARGS_AT}) (i32.const {}) (i32.const {ANSWER_AT}) (i32.const 64)) (i32.const -8)) (then unreachable))
          (if (i32.ne (call $query (i32.const 999) (i32.const 1) (i32.const {ARGS_AT}) (i32.const {}) (i32.const {ANSWER_AT}) (i32.const 64)) (i32.const -7)) (then unreachable))
          (if (i32.ne (call $query (i32.const 1) (i32.const 1) (i32.const {ARGS_AT}) (i32.const {}) (i32.const {ANSWER_AT}) (i32.const 4)) (i32.const -5)) (then unreachable))
          (if (i32.ne (call $query (i32.const 1) (i32.const 1) (i32.const 131000) (i32.const 400) (i32.const {ANSWER_AT}) (i32.const 64)) (i32.const -1)) (then unreachable))",
@@ -1071,7 +1071,6 @@ fn menu_call(event: Event, param: Param, input: &[u8]) -> EventCall<'_> {
                 inputs: rc2k_program::hud::HudInputs::ALL,
             },
         },
-        menu_state: None,
     }
 }
 
@@ -1118,12 +1117,6 @@ fn a_menu_program_is_told_the_place_and_answers_entries_and_a_pick_with_a_verb()
         place: Place::ModsPages,
         base: Vec::new(),
         drive_documents: Vec::new(),
-        state: MenuState {
-            page: 0,
-            entry: String::new(),
-            players: 1,
-            cars: Vec::new(),
-        },
     }
     .block()
     .unwrap();
@@ -1142,14 +1135,7 @@ fn a_menu_program_is_told_the_place_and_answers_entries_and_a_pick_with_a_verb()
         pick: Pick {
             place: Place::ModsPages,
             key: "hello".into(),
-            player: 0,
             page: 0,
-        },
-        state: MenuState {
-            page: 0,
-            entry: "menu:hello".into(),
-            players: 1,
-            cars: Vec::new(),
         },
     }
     .block()
@@ -1177,12 +1163,6 @@ fn a_handler_that_answers_no_bytes_has_answered_an_empty_block() {
         place: Place::ModsPages,
         base: Vec::new(),
         drive_documents: Vec::new(),
-        state: MenuState {
-            page: 0,
-            entry: String::new(),
-            players: 1,
-            cars: Vec::new(),
-        },
     }
     .block()
     .unwrap();
@@ -2490,14 +2470,7 @@ mod race_probe {
             pick: Pick {
                 place: Place::ModsPages,
                 key: "probe_race".into(),
-                player: 0,
                 page: 0,
-            },
-            state: MenuState {
-                page: 0,
-                entry: String::new(),
-                players: 1,
-                cars: Vec::new(),
             },
         }
         .block()
@@ -2552,12 +2525,27 @@ mod race_probe {
         )
         .unwrap();
         let input = ResultsIn { results }.block().unwrap();
-        for (event, name) in [
-            (Event::StageFinished, "stage.finished"),
-            (Event::RaceFinished, "race.finished"),
-            (Event::RallyFinished, "rally.finished"),
+        // A whole rally's end has its own record: the same figures, of the rally.
+        let rally = rc2k_core::programs::race_events::rally_results_of(
+            4242,
+            rc2k_core::programs::race_events::RallyEnd {
+                finished: 6,
+                stages: 6,
+                last: (rc2k_program::results::Outcome::Finished, 0),
+                total: 6150,
+                gauges: cars[0].gauges,
+            },
+            &[],
+        );
+        let rally_input = rc2k_program::results::RallyFinishedIn::Rally(rally)
+            .block()
+            .unwrap();
+        for (event, name, input) in [
+            (Event::StageFinished, "stage.finished", &input),
+            (Event::RaceFinished, "race.finished", &input),
+            (Event::RallyFinished, "rally.finished", &rally_input),
         ] {
-            let text = message(host.call("probe", &call(event, &input), &mut sources));
+            let text = message(host.call("probe", &call(event, input), &mut sources));
             assert!(text.starts_with(name), "{text}");
             assert!(text.contains("outcome=Finished token=4242"), "{text}");
             assert!(

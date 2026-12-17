@@ -1,23 +1,59 @@
-//! The service of a car as a program that runs it sees it: the 14 parts, the setups, the time the
-//! service allows and what going over it costs, and how the 51 damage gauges of a race's results
-//! stand for the 14 parts. The game's service area and the programs both use these rules.
+//! The rules of a car's service, for a program that runs one of its own.
+//!
+//! Between two stages of a whole rally the game shows its service area, where the player
+//! repairs the car's fourteen parts and changes its set-up, against a time the service allows.
+//! A program that started the rally may show a page of its own in its place
+//! ([`Event::RallyService`](crate::event::Event::RallyService)). This module holds the service
+//! area's own rules, so that such a page counts as the game does:
+//!
+//! - how the 51 damage gauges of a race's results stand for the fourteen parts
+//!   ([`part_damages`], [`part_gauges`], [`clear_parts`]);
+//! - how long a repair takes ([`repair_seconds`], [`ServiceTable`]);
+//! - what going over the service's time costs ([`penalty_seconds`], [`most_seconds`]);
+//! - the count of the work done at one service ([`Account`]).
+//!
+//! The fourteen parts, in their order everywhere here: 0 engine, 1 body, 2 exhaust,
+//! 3 electrics, 4 turbo, 5 lights, 6 cooling, 7 steering, 8 clutch, 9 suspension,
+//! 10 differential, 11 brakes, 12 gearbox, 13 tyres.
+//!
+//! ```
+//! use rc2k_program::service::{Account, SETUPS, TIMES, penalty_seconds};
+//!
+//! // A service that allows 20 minutes; the engine (item 0) takes 15 minutes to repair and
+//! // the body (item 1) takes 10.
+//! let mut times = [0; TIMES];
+//! times[0] = 900;
+//! times[1] = 600;
+//! let mut account = Account::new(times, 1200, [0; SETUPS]);
+//!
+//! // The player repairs both: bit 0 and bit 1.
+//! account.repair(0b11).unwrap();
+//! assert_eq!(account.used(), 1500);
+//! // 300 seconds over the time: the sixth minute over has begun, at 10 seconds a minute.
+//! assert_eq!(account.penalty(), penalty_seconds(1200, 1500));
+//! assert_eq!(account.penalty(), 60);
+//! ```
 
 use crate::limits::{DAMAGE_GAUGES, SERVICE_PARTS};
 use core::ops::Range;
 
-/// The seconds a service may run over the time it allows (the service area's free time).
+/// The seconds of work a service may run over the time it allows
+/// ([`ServiceIn::seconds_available`](crate::results::ServiceIn::seconds_available)), at the
+/// cost of a penalty ([`penalty_seconds`]). More work than that is not allowed.
 pub const OVERRUN_LIMIT: u32 = 900;
 
-/// The setups a service offers, in the order the program is told them: gear ratio, tyre, ride
-/// height, suspension stiffness, brake balance, steering sensitivity.
+/// How many set-up values a car has at a service. Their order everywhere: 0 gear ratio, 1 tyre,
+/// 2 ride height, 3 suspension stiffness, 4 brake balance, 5 steering sensitivity.
 pub const SETUPS: usize = 6;
-/// The most each setup's value goes to (the least is 0).
+/// The most each set-up value goes to, in the order of [`SETUPS`]; the least is 0.
 pub const SETUP_MOST: [u32; SETUPS] = [4, 5, 100, 100, 100, 100];
-/// The place of each setup's service time among the 16 repair times (the gear ratio's is the
-/// gearbox's, the tyre's the tyres'); none: the setup costs no time.
+/// Where the time of a change of each set-up value is among the [`TIMES`] times of a service,
+/// in the order of [`SETUPS`]. The gear ratio's is the gearbox's (item 12) and the tyre's is the
+/// tyres' (item 13). `None`: the change takes no time (brake balance, steering sensitivity).
 pub const SETUP_TIME: [Option<usize>; SETUPS] =
     [Some(12), Some(13), Some(14), Some(15), None, None];
-/// The repair times the service area has: the 14 parts' and the ride height's and stiffness's.
+/// How many timed items a service has: the fourteen parts (items 0 to 13), then the change of
+/// the ride height (14) and of the suspension stiffness (15).
 pub const TIMES: usize = 16;
 
 /// The seconds a service adds to the next stage's time for `used` seconds of work when it
@@ -35,9 +71,12 @@ pub fn most_seconds(available: u32) -> u32 {
     available.saturating_add(OVERRUN_LIMIT)
 }
 
-/// The gauges of each part among the 51 (`rc2k_core::race::snapshot::GAUGES`): the gauges the
-/// game keeps from one race to the next. The heats, the brake fade, the dampers' wear and the
-/// failure flag (the first seven) belong to no part and are the race's own.
+/// Which of the 51 damage gauges ([`hud::gauge`](crate::hud::gauge)) belong to part `part` (0
+/// to 13), as a range of their places. Empty for a number that is no part.
+///
+/// The first seven gauges (the heats, the brake fade, the dampers' wear and the failure flag)
+/// belong to no part: they are a race's own, and the game does not carry them to the next
+/// race.
 pub fn part_gauges(part: usize) -> Range<usize> {
     match part {
         0 => 7..8,
@@ -77,9 +116,12 @@ const OVERALL: [Option<usize>; SERVICE_PARTS] = [
     Some(50),
 ];
 
-/// How worn each of the 14 parts is (0 to 100) by the 51 gauges, as the game's service area
-/// shows it: a part's overall gauge, and for the body a tenth of its four wheels' hits and six
-/// tenths of the body's hit gauge. All 0 when the gauges are not the 51.
+/// How worn each of the fourteen parts is, 0 (whole) to 100 (gone), from a car's 51 damage
+/// gauges ([`CarResult::damage`](crate::results::CarResult::damage)), as the game's service
+/// area shows it. All 0 when `gauges` is not 51 long.
+///
+/// A part's figure is its overall gauge. The body has none: its figure is a tenth of the sum
+/// of the four wheels' hit gauges, and six tenths of the body's hit gauge.
 pub fn part_damages(gauges: &[u32]) -> [u32; SERVICE_PARTS] {
     if gauges.len() != DAMAGE_GAUGES {
         return [0; SERVICE_PARTS];
@@ -96,8 +138,9 @@ pub fn part_damages(gauges: &[u32]) -> [u32; SERVICE_PARTS] {
     })
 }
 
-/// `gauges` with the parts in `mask` (bit `n` is part `n`) repaired: every gauge of each of them
-/// is 0.
+/// Repairs the parts of `mask` in a car's 51 damage gauges: every gauge of each of them is set
+/// to 0. Bit `n` of `mask` is part `n`, as in
+/// [`Action::RepairParts`](crate::action::Action::RepairParts).
 pub fn clear_parts(gauges: &mut [u32], mask: u16) {
     for part in (0..SERVICE_PARTS).filter(|part| mask >> part & 1 == 1) {
         for gauge in part_gauges(part) {
@@ -108,9 +151,10 @@ pub fn clear_parts(gauges: &mut [u32], mask: u16) {
     }
 }
 
-/// The seconds the game's service area takes to repair a part of `damage` when its car's table
-/// gives the part `low` and `high` seconds: none when there is no damage, else `low` and the
-/// span to `high` in 99 steps of damage (rounded to the nearest second).
+/// The seconds the game's service area takes to repair a part that is `damage` worn (0 to
+/// 100), when the car's table gives the part `low` and `high` seconds
+/// ([`ServiceTable::pairs`]): 0 with no damage, `low` at a damage of 1, `high` at 100, and in
+/// between in 99 even steps, rounded to the nearest second.
 pub fn repair_seconds(low: u32, high: u32, damage: u32) -> u32 {
     if damage == 0 {
         return 0;
@@ -123,19 +167,24 @@ pub fn repair_seconds(low: u32, high: u32, damage: u32) -> u32 {
     low + ((u64::from(span) * step + 49) / 99) as u32
 }
 
-/// A car's service table: for each of the 14 parts the seconds of repair at the least damage and
-/// at the most, and the four flat times (the gear ratio's, the tyre's, the ride height's and the
-/// stiffness's).
+/// A car's repair times: the one record of the answer to a query of
+/// [`Topic::ServiceTable`](crate::query::Topic::ServiceTable) for the car.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct ServiceTable {
+    /// For each of the fourteen parts, the seconds its repair takes at the least damage and at
+    /// the most ([`repair_seconds`]).
     pub pairs: [(u32, u32); SERVICE_PARTS],
+    /// The seconds of the four changes that take the same time whatever the damage: gear
+    /// ratio, tyre, ride height, suspension stiffness.
     pub flat: [u32; 4],
 }
 
 impl ServiceTable {
-    /// The 16 repair times of a car with `damages` (the part's figure; the gearbox's and the
-    /// tyres' are their flat times, as in the service area, whatever the damage).
+    /// The [`TIMES`] times of a service for a car whose parts are worn as `damages` says
+    /// ([`part_damages`]): what [`Account::new`] takes. The gearbox's and the tyres' times
+    /// (items 12 and 13) are their flat times whatever the damage, as in the game's service
+    /// area.
     pub fn times(&self, damages: &[u32; SERVICE_PARTS]) -> [u32; TIMES] {
         let mut times = [0; TIMES];
         for part in 0..SERVICE_PARTS {
@@ -146,6 +195,7 @@ impl ServiceTable {
         times
     }
 
+    #[doc(hidden)]
     pub fn write(&self, out: &mut crate::wire::Out) {
         for &(low, high) in &self.pairs {
             out.u32(low).u32(high);
@@ -155,6 +205,7 @@ impl ServiceTable {
         }
     }
 
+    #[doc(hidden)]
     pub fn read(f: &mut crate::block::Fields<'_>) -> Option<ServiceTable> {
         let mut pairs = [(0, 0); SERVICE_PARTS];
         for pair in &mut pairs {
@@ -170,7 +221,13 @@ impl ServiceTable {
 
 // ---- the account of a service ----
 
-/// The work done so far at one service.
+/// The count of the work done so far at one service: which parts are repaired and which
+/// set-up values are changed, and so how much of the service's time is used.
+///
+/// The game keeps one for a program's service page and checks every
+/// [`Action::RepairParts`](crate::action::Action::RepairParts) and
+/// [`Action::SetSetup`](crate::action::Action::SetSetup) against it. A program that keeps the
+/// same count knows what the game will allow, and what the penalty will be, before it asks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Account {
     /// The repair time of each of the 16 items, as the service area figured them.
@@ -185,6 +242,11 @@ pub struct Account {
 }
 
 impl Account {
+    /// A service with no work done yet. `times`: the seconds each of the [`TIMES`] items takes
+    /// (the parts' are [`ServicePart::seconds`](crate::results::ServicePart::seconds), the last
+    /// four are [`ServiceIn::flat_seconds`](crate::results::ServiceIn::flat_seconds)).
+    /// `available`: the seconds the service allows with no penalty. `start`: the car's set-up
+    /// values as the service begins.
     pub fn new(times: [u32; TIMES], available: u32, start: [u32; SETUPS]) -> Account {
         Account {
             times,

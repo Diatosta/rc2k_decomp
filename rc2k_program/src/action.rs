@@ -1,8 +1,61 @@
-//! The verbs: what a program may ask the game to do, once, in answer to a player's pick.
+//! The verbs: what a program asks the game to do.
 //!
-//! The list is closed. Starting a race is the one verb with consequences for play: the game turns
-//! the description (`StartSpec`) into a race itself, looking every id up again at that moment and
-//! checking every field against the mode's allowed set, and records it as the race's description.
+//! A program never does anything to the game by itself. The handler of an event returns one
+//! [`Action`], a **verb** with what it needs, and the game does it once the handler has
+//! returned: show a message, open a page of the program's, start a race. To do nothing, the
+//! handler returns [`Action::Nothing`].
+//!
+//! # Which event may answer which verb
+//!
+//! Each event allows some verbs only ([`Event::rights`](crate::event::Event::rights)). An
+//! answer with a verb its event does not allow is refused, and the program stopped
+//! ([When a handler fails](crate::event::Event#when-a-handler-fails)).
+//!
+//! | Rights of the event | Events | Verbs |
+//! | --- | --- | --- |
+//! | [`ActionRights::None`] | [`MenuEntries`], [`PageBuild`], [`HudFrame`], [`RaceStarted`] and the others that answer no verb | none |
+//! | [`ActionRights::Notices`] | [`StageFinished`], [`RaceFinished`], [`RallyFinished`], [`RallyService`] | [`Action::Nothing`], [`Action::ShowMessage`], [`Action::OpenPage`] |
+//! | [`ActionRights::Pick`] | [`MenuPick`], [`CarPicked`], [`RaceRefused`] | every verb but the five of the next row |
+//! | [`ActionRights::Page`] | [`PageEvent`] | every verb, with [`Action::SetGameOption`], [`Action::CaptureKey`], [`Action::LoadSlot`], [`Action::SaveSlot`] and [`Action::PlayReplay`] |
+//!
+//! The five verbs of the last row change what belongs to the player (options, keys, saved
+//! games), so only a widget the player worked on a page may ask for them.
+//!
+//! # Starting a race
+//!
+//! [`Action::StartRace`] takes a [`StartSpec`]: the mode, the course, the players' cars, and
+//! optionally a field of opponents. The game looks every id of it up again when it starts the
+//! race. A race the game cannot start as described is not a failure of the program: the game
+//! starts nothing and tells the program why ([`Event::RaceRefused`](crate::event::Event::RaceRefused)).
+//!
+//! ```
+//! use rc2k_program::action::{Action, CourseRef, Mode, PlayerSpec, StartSpec};
+//!
+//! // The third stage of the game's first rally, as a race of its own, in the game's car 4.
+//! let course = CourseRef::RallyStage { rally: "game:0".into(), stage: 3 };
+//! let mut race = StartSpec::new(Mode::SingleRally, course, PlayerSpec::new("game:4"));
+//! // The program's own number for this race: it comes back in the race's events.
+//! race.token = 7;
+//! let answer = Action::StartRace(Box::new(race));
+//! # let _ = answer;
+//! ```
+//!
+//! The ids of the rallies and cars come from queries
+//! ([`RallyRecord::id`](crate::query::RallyRecord::id),
+//! [`CarRecord::id`](crate::query::CarRecord::id)).
+//!
+//! [`MenuEntries`]: crate::event::Event::MenuEntries
+//! [`MenuPick`]: crate::event::Event::MenuPick
+//! [`PageBuild`]: crate::event::Event::PageBuild
+//! [`PageEvent`]: crate::event::Event::PageEvent
+//! [`HudFrame`]: crate::event::Event::HudFrame
+//! [`RaceStarted`]: crate::event::Event::RaceStarted
+//! [`StageFinished`]: crate::event::Event::StageFinished
+//! [`RaceFinished`]: crate::event::Event::RaceFinished
+//! [`RallyFinished`]: crate::event::Event::RallyFinished
+//! [`RallyService`]: crate::event::Event::RallyService
+//! [`CarPicked`]: crate::event::Event::CarPicked
+//! [`RaceRefused`]: crate::event::Event::RaceRefused
 
 use crate::block::Fields;
 use crate::event::ActionRights;
@@ -13,16 +66,21 @@ use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-/// A message box's look.
+/// The kind of a message ([`Action::ShowMessage`]). The game shows both kinds the same way
+/// today.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum MessageKind {
+    /// Something the player may like to know.
     Info = 0,
+    /// Something that went wrong.
     Warning = 1,
 }
 
 impl MessageKind {
+    /// The kind of a code. `None` for a code no kind has.
+    #[doc(hidden)]
     pub fn from_code(code: u8) -> Option<MessageKind> {
         match code {
             0 => Some(MessageKind::Info),
@@ -32,39 +90,53 @@ impl MessageKind {
     }
 }
 
-/// The modes a race may be started in. The codes are part of the API.
+/// The mode of the game a race is started in ([`StartSpec::mode`]). The numbers are the modes'
+/// codes in what passes between the game and a program.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u32)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Mode {
+    /// The single rally: one stage as a race of its own ([`CourseRef::RallyStage`]) for 1 to 4
+    /// players, or a whole rally ([`CourseRef::Rally`]) for one player.
     SingleRally = 1,
+    /// The time trial: one stage ([`CourseRef::RallyStage`]) for 1 or 2 players.
     TimeTrial = 2,
+    /// The arcade, from one of its levels ([`CourseRef::ArcadeLevel`]), for one player.
     Arcade = 3,
 }
 
 impl Mode {
+    /// Every mode, in the order of the codes.
     pub const ALL: [Mode; 3] = [Mode::SingleRally, Mode::TimeTrial, Mode::Arcade];
 
+    /// The mode's code: its number in what passes between the game and a program.
     pub const fn code(self) -> u32 {
         self as u32
     }
 
+    /// The mode of a code. `None` for a code no mode has.
+    #[doc(hidden)]
     pub fn from_code(code: u32) -> Option<Mode> {
         Self::ALL.into_iter().find(|m| m.code() == code)
     }
 
-    /// The mode's bit in a mask of modes (`1 << (code - 1)`).
+    /// The mode's bit in a mask of modes, as
+    /// [`RallyRecord::playable_in`](crate::query::RallyRecord::playable_in) is one: the rally
+    /// can be raced in the mode when `playable_in & mode.bit() != 0`.
     pub const fn bit(self) -> u32 {
         1 << (self as u32 - 1)
     }
 }
 
-/// A stage of a stage list.
+/// A stage by its number, driven forwards or backwards: an item of [`CourseRef::Stage`] and
+/// [`CourseRef::Stages`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct StageRef {
-    /// The game's course number or a mod stage's number.
+    /// The stage's number, as [`StageRecord::place`](crate::query::StageRecord::place) gives
+    /// it.
     pub place: u32,
+    /// `true`: the stage is driven from its finish to its start.
     pub backwards: bool,
 }
 
@@ -91,44 +163,82 @@ impl StageRef {
     }
 }
 
-/// Where a race's course comes from.
+/// What a race is driven on ([`StartSpec::course`]).
+///
+/// The game starts a race on [`CourseRef::Rally`], [`CourseRef::RallyStage`] and
+/// [`CourseRef::ArcadeLevel`]. It does not start one on [`CourseRef::Stage`],
+/// [`CourseRef::Stages`] or [`CourseRef::Source`] yet: such a race is refused
+/// ([`Event::RaceRefused`](crate::event::Event::RaceRefused)).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum CourseRef {
-    /// A whole rally the game has (by id): its stages in order with the service between them, the
-    /// field (`opponents`) ranked over the rally after each stage, as the championship runs a
-    /// rally. The program is told of each stage (`stage.finished`) and of the rally's end
-    /// (`rally.finished`).
+    /// A whole rally, by its id ([`RallyRecord::id`](crate::query::RallyRecord::id)): its
+    /// stages in order, with the service between them, as the game's championship runs a rally.
+    /// The player is ranked against the field of [`StartSpec::opponents`] over the whole rally.
+    ///
+    /// Only in [`Mode::SingleRally`], for one player, with opponents, and for a rally of 1 to 6
+    /// stages. The program is told of each stage's start
+    /// ([`Event::RaceStarted`](crate::event::Event::RaceStarted)) and end
+    /// ([`Event::StageFinished`](crate::event::Event::StageFinished)), of each service
+    /// ([`Event::RallyService`](crate::event::Event::RallyService)) and of the rally's end
+    /// ([`Event::RallyFinished`](crate::event::Event::RallyFinished)).
     Rally(String),
-    /// One stage of a rally the game has (by id and number, 1 for the first): a race of its
-    /// own, the whole event (`race.finished`).
-    RallyStage { rally: String, stage: u32 },
-    /// One stage.
+    /// One stage of a rally, as a race of its own. Its end is told as
+    /// [`Event::StageFinished`](crate::event::Event::StageFinished) and then
+    /// [`Event::RaceFinished`](crate::event::Event::RaceFinished).
+    RallyStage {
+        /// The rally's id ([`RallyRecord::id`](crate::query::RallyRecord::id)).
+        rally: String,
+        /// Which stage of the rally, counted from 1; at most the number of stages the rally
+        /// has.
+        stage: u32,
+    },
+    /// One stage by its number. Not started yet (see [`CourseRef`]).
     Stage(StageRef),
-    /// A rally made of these stages.
+    /// A rally made of these stages, 1 to
+    /// [`MAX_STAGE_LIST`](crate::limits::MAX_STAGE_LIST). Not started yet (see [`CourseRef`]).
     Stages(Vec<StageRef>),
-    /// A play handler of the program builds it, from these arguments.
-    Source { handler: u32, args: Vec<u8> },
-    /// A level of the arcade, numbered as the arcade's level choice counts them (1 for its first
-    /// item, 2 to 6 for the game's other levels, 7 on for the mods' levels; the `ArcadeLevels` query
-    /// lists them). Only with `Mode::Arcade`, and `Mode::Arcade` takes no other course: the game's
-    /// own arcade flow runs from that level.
+    /// A course that a handler of the program builds. Not started yet (see [`CourseRef`]).
+    Source {
+        /// The program's number for the handler.
+        handler: u32,
+        /// What the handler is given, at most
+        /// [`MAX_SOURCE_ARGS_BYTES`](crate::limits::MAX_SOURCE_ARGS_BYTES) bytes.
+        args: Vec<u8>,
+    },
+    /// A level of the arcade, by its number in the arcade's level choice: 1 for its first item,
+    /// 2 to 6 for the game's other levels, 7 on for the levels the mods add
+    /// ([`ArcadeLevelRecord::level`](crate::query::ArcadeLevelRecord::level) of a query lists
+    /// them). The game's own arcade runs from that level. Only with [`Mode::Arcade`], which
+    /// takes no other course; a level the player has not opened yet is refused
+    /// ([`Event::RaceRefused`](crate::event::Event::RaceRefused)).
     ArcadeLevel(u32),
 }
 
-/// Bounded multipliers on a car's figures, in thousandths (1000 leaves it as it is).
+/// Multipliers on a car's figures for one race ([`PlayerSpec::modifiers`]), in thousandths:
+/// [`MODIFIER_NEUTRAL`] (1000) leaves the figure as the car has it, 500 halves it, 2000 doubles
+/// it. Each may be [`MODIFIER_MIN`](crate::limits::MODIFIER_MIN) to
+/// [`MODIFIER_MAX`](crate::limits::MODIFIER_MAX).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Modifiers {
+    /// The engine's torque.
     pub power: u16,
+    /// The tyres' grip, driving and sideways.
     pub grip: u16,
+    /// The force of the brakes and of the handbrake.
     pub brakes: u16,
+    /// The car's mass. The game does not change it yet: any value but [`MODIFIER_NEUTRAL`] is
+    /// refused ([`Event::RaceRefused`](crate::event::Event::RaceRefused)).
     pub mass: u16,
+    /// How well the car stands damage. The game does not change it yet: any value but
+    /// [`MODIFIER_NEUTRAL`] is refused
+    /// ([`Event::RaceRefused`](crate::event::Event::RaceRefused)).
     pub durability: u16,
 }
 
 impl Modifiers {
-    /// The car as it is.
+    /// The car as it is: every modifier at [`MODIFIER_NEUTRAL`].
     pub const NEUTRAL: Modifiers = Modifiers {
         power: MODIFIER_NEUTRAL,
         grip: MODIFIER_NEUTRAL,
@@ -137,6 +247,7 @@ impl Modifiers {
         durability: MODIFIER_NEUTRAL,
     };
 
+    /// The five modifiers in the order of the fields: power, grip, brakes, mass, durability.
     pub fn all(&self) -> [u16; 5] {
         [
             self.power,
@@ -164,13 +275,19 @@ impl Modifiers {
     }
 }
 
-/// What a car starts the race with.
+/// The damage and tyre wear a car starts a race with ([`PlayerSpec::start_state`]): how a
+/// program carries a car's state from one race to the next.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct StartState {
-    /// The damage gauges, in the game's own terms: none, or all of them.
+    /// The car's damage gauges: empty (the car starts whole), or all
+    /// [`DAMAGE_GAUGES`] of them, each 0 (whole) to 100 (gone), in the order
+    /// [`hud::gauge`](crate::hud::gauge) names. [`CarResult::damage`](crate::results::CarResult::damage)
+    /// of an earlier race can be given as it is.
     pub damage: Vec<u32>,
-    /// The wear of each tyre (0 to 100), or none.
+    /// How worn each tyre is, 0 (new) to 100: front left, front right, rear left, rear right.
+    /// `None` leaves the tyres as `damage` has them. When both are given, the wear here must
+    /// be the same as the tyres' gauges of `damage`.
     pub tyre_wear: Option<[u8; WHEELS]>,
 }
 
@@ -190,15 +307,23 @@ impl Default for StartState {
     }
 }
 
-/// A player's car and what is done to it.
+/// One player of a race ([`StartSpec::players`]): the car, and what is changed of it for this
+/// race.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct PlayerSpec {
-    /// The car's id.
+    /// The car's id ([`CarRecord::id`](crate::query::CarRecord::id)), such as `game:4`. Empty:
+    /// the player's own car, the one chosen in the game.
     pub car: String,
-    /// Setup items: (the game's item number, the value). The game's limits apply.
+    /// Set-up items of the car, each an item's number and its value. The game does not apply
+    /// them yet: a race with any is refused
+    /// ([`Event::RaceRefused`](crate::event::Event::RaceRefused)). Leave it empty.
     pub setup: Vec<(u8, i32)>,
+    /// Multipliers on the car's power, grip and brakes. [`PlayerSpec::new`] sets
+    /// [`Modifiers::NEUTRAL`].
     pub modifiers: Modifiers,
+    /// The damage and tyre wear the car starts with. `None`, which [`PlayerSpec::new`] sets:
+    /// the car starts whole, on new tyres.
     pub start_state: Option<StartState>,
 }
 
@@ -215,56 +340,117 @@ impl PlayerSpec {
     }
 }
 
-/// The conditions of the race, the ones the game has; `None` leaves the mode's own.
+/// The conditions of a race ([`StartSpec::environment`]). `None` leaves a condition as the
+/// stage has it.
+///
+/// The game does not apply any of them yet: a race with one set is refused
+/// ([`Event::RaceRefused`](crate::event::Event::RaceRefused)). Leave them all `None`, which
+/// [`StartSpec::new`] does.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Environment {
+    /// The weather.
     pub weather: Option<u8>,
+    /// The time of day.
     pub time_of_day: Option<u8>,
+    /// The road's surface.
     pub surface: Option<u8>,
+    /// The number of laps.
     pub laps: Option<u8>,
 }
 
-/// The other cars.
+/// The field of a race ([`StartSpec::opponents`]): the drivers of the game that the player is
+/// ranked against. Each opponent has a time for the stage, and the player's place
+/// ([`CarResult::position`](crate::results::CarResult::position)) and a whole rally's standings
+/// are worked out against those times.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Opponents {
-    /// The cars' ids, one per opponent.
+    /// The car of each opponent, by its id: 1 to
+    /// [`MAX_OPPONENTS`](crate::limits::MAX_OPPONENTS) of the game's own cars. A car a mod adds
+    /// is refused ([`Event::RaceRefused`](crate::event::Event::RaceRefused)).
     pub cars: Vec<String>,
-    /// 0 to `MAX_SKILL`.
+    /// How fast the field is, 0 to [`MAX_SKILL`](crate::limits::MAX_SKILL). The first
+    /// opponent's time on a stage is the game's time for its slowest class of cars at 0 and for
+    /// its fastest class at [`MAX_SKILL`](crate::limits::MAX_SKILL); each next opponent is a
+    /// twelfth of that time slower.
     pub skill: u8,
 }
 
 impl Opponents {
-    /// One opponent for each id of `cars`, all of skill `skill` (0 to `MAX_SKILL`).
+    /// One opponent for each id of `cars`, a field of skill `skill` (0 to
+    /// [`MAX_SKILL`](crate::limits::MAX_SKILL)).
     pub fn new(cars: Vec<String>, skill: u8) -> Opponents {
         Opponents { cars, skill }
     }
 }
 
-/// The rules; `None` leaves the mode's own.
+/// The rules of a race ([`StartSpec::rules`]). `None` leaves a rule as the player's options
+/// have it.
+///
+/// The game does not apply any of them yet: a race with one set is refused
+/// ([`Event::RaceRefused`](crate::event::Event::RaceRefused)). Leave them all `None`, which
+/// [`StartSpec::new`] does.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Rules {
+    /// How much damage the cars take.
     pub damage_level: Option<u8>,
+    /// The driving aids.
     pub assists: Option<u8>,
+    /// The difficulty.
     pub difficulty: Option<u8>,
+    /// Whether leaving the race counts as a retirement.
     pub retire_on_quit: Option<bool>,
 }
 
-/// The whole description of a race a program asks for.
+/// The description of a race a program asks the game to start ([`Action::StartRace`]).
+///
+/// Make it with [`StartSpec::new`] and set the fields that differ. The game checks it twice:
+///
+/// - When it takes the answer: the counts and the numbers against their limits (1 to
+///   [`MAX_PLAYERS`](crate::limits::MAX_PLAYERS) players, the opponents, the modifiers, the
+///   lengths of the ids). An answer outside them is refused and the program stopped
+///   ([When a handler fails](crate::event::Event#when-a-handler-fails)).
+/// - When it starts the race: every id is looked up, and the description must be a race the
+///   mode has. A race it cannot start is told to the program with the reason
+///   ([`Event::RaceRefused`](crate::event::Event::RaceRefused)), and nothing is started.
+///
+/// The race's times are entered in the game's own records only when the race is one the
+/// game's menus could have started: no opponents, not a whole rally, every modifier neutral
+/// and no start state. The times of any other race are told to the program alone
+/// ([`RaceResults`](crate::results::RaceResults)).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct StartSpec {
+    /// The mode of the game the race is run in.
     pub mode: Mode,
+    /// What the race is driven on. The rally of the course must be one that can be raced in
+    /// the mode ([`RallyRecord::playable_in`](crate::query::RallyRecord::playable_in)).
     pub course: CourseRef,
+    /// The players, the first player first: as many as the mode has ([`Mode`]), and one for a
+    /// whole rally.
     pub players: Vec<PlayerSpec>,
+    /// The conditions. Not applied yet: leave it as [`StartSpec::new`] sets it.
     pub environment: Environment,
+    /// The field the player is ranked against. `None`: no field. A whole rally
+    /// ([`CourseRef::Rally`]) needs one; the arcade ([`Mode::Arcade`]) has its own and takes
+    /// none.
     pub opponents: Option<Opponents>,
+    /// The rules. Not applied yet: leave it as [`StartSpec::new`] sets it.
     pub rules: Rules,
-    /// The key the race's times are kept under.
+    /// The key of the records the race's times belong to. Empty, which [`StartSpec::new`]
+    /// sets: the course's own records. The only other value the game takes is that same key,
+    /// written out: the rally's [`RallyRecord::records_key`](crate::query::RallyRecord::records_key),
+    /// or the arcade level's
+    /// [`ArcadeLevelRecord::records_key`](crate::query::ArcadeLevelRecord::records_key). At
+    /// most [`MAX_RECORDS_KEY_BYTES`](crate::limits::MAX_RECORDS_KEY_BYTES) bytes.
     pub records_key: String,
-    /// Echoed back in the race's events.
+    /// The program's own number for the race. The game gives it no meaning and passes it back
+    /// in every event of the race ([`StartedIn::token`](crate::results::StartedIn::token),
+    /// [`RaceResults::token`](crate::results::RaceResults::token), ...). 0 is also the token
+    /// of the races the player starts from the game's own menus, so a program that tells its
+    /// races apart uses other numbers.
     pub token: u64,
 }
 
@@ -492,70 +678,161 @@ impl StartSpec {
     }
 }
 
-/// The closed list of verbs.
+/// A verb and what it needs: the answer of a handler that is asked what the game should do.
+///
+/// The [module's table](self#which-event-may-answer-which-verb) says which events may answer
+/// which verb.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Action {
-    /// Nothing happens.
+    /// The game does nothing.
     Nothing,
-    /// The game's message box, titled with the mod's name.
-    ShowMessage { text: String, kind: MessageKind },
-    /// A page of the program's (`page.build` is called for it).
+    /// The game shows the player a notice: the mod's name, a colon and the text.
+    ShowMessage {
+        /// The words, 1 to [`MAX_MESSAGE_CHARS`](crate::limits::MAX_MESSAGE_CHARS) characters;
+        /// a line break (`\n`) is allowed. Write `text:<key>` to have the words of the mod's
+        /// language files in the player's language.
+        text: String,
+        /// The kind of message.
+        kind: MessageKind,
+    },
+    /// The game opens a page of the program's, by the program's own number for it, and asks
+    /// [`Event::PageBuild`](crate::event::Event::PageBuild) for what is on it. In the answer
+    /// to a race event ([`ActionRights::Notices`]) the page is shown when the player is back
+    /// on the program's pages; in the answer to
+    /// [`Event::RallyService`](crate::event::Event::RallyService) it is the rally's service.
     OpenPage(u32),
-    /// The page on top closes.
+    /// The game closes the page of the program's that is open, and shows what was under it.
+    /// With no page open, nothing happens.
     ClosePage,
-    /// The mod's own settings page.
+    /// The game opens the mod's own settings: the page of the settings the mod's manifest
+    /// lists. Only in the answer to a pick on the mod's page of the Mods list
+    /// ([`Place::ModsPages`](crate::menu::Place::ModsPages)), by a mod that has settings;
+    /// anywhere else the program is stopped.
     OpenModSettings,
-    /// One of the mod's own settings.
-    SetOwnSetting { name: String, value: i64 },
-    /// A race.
+    /// The game sets one of the mod's own settings, as the player would on the mod's settings
+    /// page. A name the mod has no setting of, or a value the setting does not take, stops the
+    /// program.
+    SetOwnSetting {
+        /// The setting's name in the mod's manifest: 1 to
+        /// [`MAX_NAME_BYTES`](crate::limits::MAX_NAME_BYTES) letters, digits, `_` and `-`.
+        name: String,
+        /// The value: 0 or 1 for a switch, the number for a slider, the place of the choice
+        /// from 0 for a list of choices.
+        value: i64,
+    },
+    /// The game starts a race as the [`StartSpec`] describes it, or tells the program why it
+    /// cannot ([`Event::RaceRefused`](crate::event::Event::RaceRefused)). Not in the answer to
+    /// [`Event::RaceRefused`](crate::event::Event::RaceRefused) itself: the program is stopped
+    /// for that.
     StartRace(Box<StartSpec>),
-    /// The stage editor opened on one of the mod's editor modes and a target its program builds the
-    /// course of. Only from the pick of a menu entry, only in the menus.
-    OpenEditor { mode: String, target: String },
-    /// Repairs parts of the car at the service of a program's rally: bit `n` of the mask is the
-    /// part `n` of `limits::SERVICE_PARTS`, whose damage and wear are gone. Only from a page
-    /// opened by `rally.service`.
+    /// The game opens the stage editor in one of the mod's own editor modes
+    /// ([`editor`](crate::editor)). A mode that is not one the program registered stops the
+    /// program. When the editor cannot be opened on the target, the player reads why and the
+    /// program goes on.
+    OpenEditor {
+        /// The mode's whole id: the mod's id, a colon and the mode's own id (`mymod:place`).
+        mode: String,
+        /// What the mode is opened on: the name of a document, 1 to
+        /// [`MAX_EDITOR_TARGET_BYTES`](crate::limits::MAX_EDITOR_TARGET_BYTES) lower-case
+        /// letters, digits, `_` and `-`
+        /// ([`DriveDocument::target`](crate::menu::DriveDocument::target) gives the ones the
+        /// game knows).
+        target: String,
+    },
+    /// The game repairs parts of the player's car, at the service of a whole rally the program
+    /// started: bit `n` of the number is part `n` of
+    /// [`ServiceIn::parts`](crate::results::ServiceIn::parts) (bit 0 the engine, bit 13 the
+    /// tyres). A repaired part has no damage left, and its repair time counts towards the
+    /// service's time.
+    ///
+    /// Only in the answer to [`Event::PageEvent`](crate::event::Event::PageEvent) of a page
+    /// that is the service ([`Event::RallyService`](crate::event::Event::RallyService)).
+    /// Anywhere else, with a bit past the fourteenth, or for more work than the service allows
+    /// with its overrun ([`service::most_seconds`](crate::service::most_seconds)), the program
+    /// is stopped.
     RepairParts(u16),
-    /// Sets one of the car's setups at the service of a program's rally: its place in
-    /// `service::SETUPS` and the value (0 to the setup's most). Only from a page opened by
-    /// `rally.service`.
-    SetSetup { setup: u8, value: u32 },
-    /// The game's car choice screen, with these cars; the program is then told what the player
-    /// chose (`car.picked`). Only from a pick or a page's event.
+    /// The game sets one of the set-up values of the player's car, at the service of a whole
+    /// rally the program started. The same rules as [`Action::RepairParts`]: only from the
+    /// service's page, and within the time the service allows.
+    SetSetup {
+        /// Which value, by its place in [`ServiceIn::setups`](crate::results::ServiceIn::setups):
+        /// 0 gear ratio, 1 tyre, 2 ride height, 3 suspension stiffness, 4 brake balance,
+        /// 5 steering sensitivity.
+        setup: u8,
+        /// The value, 0 to the most of [`service::SETUP_MOST`](crate::service::SETUP_MOST).
+        value: u32,
+    },
+    /// The game shows its car choice screen with the cars of the [`CarPicker`], and then tells
+    /// the program which car the player chose
+    /// ([`Event::CarPicked`](crate::event::Event::CarPicked)).
     PickCar(Box<CarPicker>),
-    /// Sets one of the game's options (`GameOptions` lists them) as the player would on the
-    /// game's options pages: the choice is the player's own and stays after the program. Only
-    /// from a page's event.
-    SetGameOption { name: String, value: i64 },
-    /// The player presses the key the action is to be bound to, and the game's own redefining
-    /// takes it (`Bindings` lists the actions); the program never sees the key. Only from a page's
-    /// event.
-    CaptureKey { action: String },
-    /// Loads the saved game in the slot and plays on from where it stands, as the game's load
-    /// screen does. Only from a page's event.
-    LoadSlot { slot: u32 },
-    /// Saves into the slot, under the name, as the game's save screens do. Only from a page's
-    /// event.
-    SaveSlot {
-        kind: SlotKind,
+    /// The game sets one of its own options, as the player would on the game's options pages.
+    /// The change is the player's from then on: it stays when the program is gone.
+    SetGameOption {
+        /// The option's name, as [`GameOptionRecord::name`](crate::query::GameOptionRecord::name)
+        /// of a query gives it.
+        name: String,
+        /// The value, within the option's range
+        /// ([`GameOptionRecord`](crate::query::GameOptionRecord)).
+        value: i64,
+    },
+    /// The game asks the player to press the key for one of the driving actions, and binds it,
+    /// as the game's own keys page does. The program never sees the key; a query of
+    /// [`Topic::Bindings`](crate::query::Topic::Bindings) tells its name afterwards.
+    CaptureKey {
+        /// The action's name, as [`BindingRecord::action`](crate::query::BindingRecord::action)
+        /// of a query gives it.
+        action: String,
+    },
+    /// The game loads a saved game and plays on from where it stands, as the game's load
+    /// screen does. A slot that holds no saved game stops the program.
+    LoadSlot {
+        /// The slot, as [`SlotRecord::slot`](crate::query::SlotRecord::slot) of a query of the
+        /// saved games gives it.
         slot: u32,
+    },
+    /// The game saves into a slot, as its save screens do.
+    ///
+    /// - [`SlotKind::Replay`]: the replay of the last race. With no race driven yet, nothing
+    ///   is saved and the player reads why.
+    /// - [`SlotKind::SavedGame`]: nothing is saved today, and the player reads why. The game
+    ///   saves a game only from the screens of its own championship, and a program's page is
+    ///   never shown there.
+    SaveSlot {
+        /// What is saved.
+        kind: SlotKind,
+        /// The slot, 0 to 99: the slots the player saves into. The slots after them are the
+        /// game's automatic saves, which a program cannot write.
+        slot: u32,
+        /// The name the player reads in the list, 1 to
+        /// [`MAX_SLOT_NAME_CHARS`](crate::limits::MAX_SLOT_NAME_CHARS) characters.
         name: String,
     },
-    /// Plays the replay in the slot with the game's replay viewer. Only from a page's event.
-    PlayReplay { slot: u32 },
+    /// The game plays a replay with its replay viewer. A slot that holds no replay stops the
+    /// program.
+    PlayReplay {
+        /// The slot, as [`SlotRecord::slot`](crate::query::SlotRecord::slot) of a query of the
+        /// replays gives it.
+        slot: u32,
+    },
 }
 
-/// What a slot of the game's lists holds.
+/// The two lists of slots the game has: what [`Action::SaveSlot`] saves, and what a query of
+/// [`Topic::Slots`](crate::query::Topic::Slots) lists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum SlotKind {
+    /// A saved game.
     SavedGame = 0,
+    /// The replay of a race.
     Replay = 1,
 }
 
 impl SlotKind {
+    /// The kind of a code. `None` for a code no kind has.
+    #[doc(hidden)]
     pub fn from_code(code: u8) -> Option<SlotKind> {
         match code {
             0 => Some(SlotKind::SavedGame),
@@ -565,30 +842,48 @@ impl SlotKind {
     }
 }
 
-/// An action's verb.
+/// The name of a verb, without what it needs: one for each variant of [`Action`]
+/// ([`Action::verb`]). The game writes it in the reason it gives when it refuses an answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Verb {
+    /// The verb of [`Action::Nothing`].
     Nothing = 0,
+    /// The verb of [`Action::ShowMessage`].
     ShowMessage = 1,
+    /// The verb of [`Action::OpenPage`].
     OpenPage = 2,
+    /// The verb of [`Action::ClosePage`].
     ClosePage = 3,
+    /// The verb of [`Action::OpenModSettings`].
     OpenModSettings = 4,
+    /// The verb of [`Action::SetOwnSetting`].
     SetOwnSetting = 5,
+    /// The verb of [`Action::StartRace`].
     StartRace = 6,
+    /// The verb of [`Action::OpenEditor`].
     OpenEditor = 7,
+    /// The verb of [`Action::RepairParts`].
     RepairParts = 8,
+    /// The verb of [`Action::SetSetup`].
     SetSetup = 9,
+    /// The verb of [`Action::PickCar`].
     PickCar = 10,
+    /// The verb of [`Action::SetGameOption`].
     SetGameOption = 11,
+    /// The verb of [`Action::CaptureKey`].
     CaptureKey = 12,
+    /// The verb of [`Action::LoadSlot`].
     LoadSlot = 13,
+    /// The verb of [`Action::SaveSlot`].
     SaveSlot = 14,
+    /// The verb of [`Action::PlayReplay`].
     PlayReplay = 15,
 }
 
 impl Verb {
+    /// Every verb, in the order of the codes.
     pub const ALL: [Verb; 16] = [
         Verb::Nothing,
         Verb::ShowMessage,
@@ -608,11 +903,14 @@ impl Verb {
         Verb::PlayReplay,
     ];
 
+    /// The verb of a code. `None` for a code no verb has.
+    #[doc(hidden)]
     pub fn from_code(code: u8) -> Option<Verb> {
         Self::ALL.into_iter().find(|v| *v as u8 == code)
     }
 
-    /// Whether an event with these `rights` may return the verb.
+    /// Whether an event with these `rights` ([`Event::rights`](crate::event::Event::rights))
+    /// may answer the verb.
     pub const fn allowed(self, rights: ActionRights) -> bool {
         match rights {
             ActionRights::None => matches!(self, Verb::Nothing),
@@ -624,8 +922,9 @@ impl Verb {
         }
     }
 
-    /// Whether only the event of a page's widget may ask for the verb: it changes what the player
-    /// owns (options, keys, saves), so it follows a widget the player worked.
+    /// Whether only [`Event::PageEvent`](crate::event::Event::PageEvent) may answer the verb
+    /// ([`ActionRights::Page`]): it changes what belongs to the player (options, keys, saved
+    /// games), so it follows a widget the player worked.
     pub const fn page_only(self) -> bool {
         matches!(
             self,
@@ -639,6 +938,7 @@ impl Verb {
 }
 
 impl Action {
+    /// The action's verb: its name without what it needs.
     pub fn verb(&self) -> Verb {
         match self {
             Action::Nothing => Verb::Nothing,
@@ -660,7 +960,10 @@ impl Action {
         }
     }
 
-    /// The output block of a call that answers with an action (a program's side).
+    /// The action as the bytes the game reads. A handler given to
+    /// [`Handlers`](crate::handlers::Handlers) returns the `Action` itself and has no need of
+    /// this. `Err`: a text of the action is longer than a block's text may be (65 535 bytes).
+    #[doc(hidden)]
     pub fn block(&self) -> Result<Vec<u8>, crate::block::BlockError> {
         let mut block = crate::block::BlockWriter::new();
         let mut out = Out::new(1);

@@ -154,7 +154,6 @@
 
 extern crate alloc;
 
-#[allow(missing_docs, reason = "its items are not documented one by one yet")]
 pub mod action;
 #[allow(missing_docs, reason = "its items are not documented one by one yet")]
 pub mod api;
@@ -165,7 +164,6 @@ pub mod builder;
 pub mod built;
 #[allow(missing_docs, reason = "its items are not documented one by one yet")]
 pub mod course;
-#[allow(missing_docs, reason = "its items are not documented one by one yet")]
 pub mod debug;
 pub mod docs;
 pub mod draw;
@@ -183,21 +181,15 @@ pub mod hud;
 pub mod kind;
 #[allow(missing_docs, reason = "its items are not documented one by one yet")]
 pub mod limits;
-#[allow(missing_docs, reason = "its items are not documented one by one yet")]
 pub mod menu;
-#[allow(missing_docs, reason = "its items are not documented one by one yet")]
 pub mod page;
 #[allow(missing_docs, reason = "its items are not documented one by one yet")]
 pub mod pairing;
-#[allow(missing_docs, reason = "its items are not documented one by one yet")]
 pub mod picker;
 pub mod picture;
-#[allow(missing_docs, reason = "its items are not documented one by one yet")]
 pub mod query;
 pub mod registration;
-#[allow(missing_docs, reason = "its items are not documented one by one yet")]
 pub mod results;
-#[allow(missing_docs, reason = "its items are not documented one by one yet")]
 pub mod service;
 #[allow(missing_docs, reason = "its items are not documented one by one yet")]
 pub mod tags;

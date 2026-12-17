@@ -1,7 +1,25 @@
-//! The debug window's section of a mod (debug builds): what the program is told (the course, as
-//! `course::CourseIn`) and what it answers: a title, buttons that ask the host to put the first
-//! player's car on a checkpoint, and marks on the Teleport tab's plan. The host checks every
-//! number, and a car put on the line makes the race a teleported one, which does not count.
+//! A mod's section of the game's debug window: buttons that put the car at places of the
+//! course, and marks on the window's plan of the course.
+//!
+//! The debug window is a tool of the game's debug builds, for the mod's author. While its
+//! Teleport tab is shown in a race on a course that the mod builds, the game asks the mod's
+//! program for its section ([`Event::DebugSection`](crate::event::Event::DebugSection)): the
+//! handler is given the course ([`CourseIn`](crate::course::CourseIn)) and answers a
+//! [`DebugSection`]. The game keeps the answer for the race.
+//!
+//! A button or a mark names a **checkpoint** of the course by its number, from 0. One at a
+//! checkpoint the race does not have is left out, and the game's log says so. A race in which
+//! the car was put somewhere by a button does not count: its time enters no records.
+//!
+//! ```
+//! use rc2k_program::debug::{DebugButton, DebugMark, DebugSection};
+//!
+//! let mut section = DebugSection::new("Joins");
+//! // A button "Join 1" that puts the first player's car on checkpoint 12.
+//! section.buttons.push(DebugButton::new("Join 1", 12));
+//! // A red mark there on the plan.
+//! section.marks.push(DebugMark::new("Join 1", 12, [255, 0, 0, 255]));
+//! ```
 
 use crate::block::{Block, BlockError, BlockWriter};
 use crate::limits::{
@@ -12,11 +30,15 @@ use crate::wire::{Out, Rec};
 use alloc::string::String;
 use alloc::vec::Vec;
 
-/// A button that asks for the car to be put on a checkpoint.
+/// A button of a mod's section of the debug window ([`DebugSection::buttons`]): when it is
+/// pressed, the game puts the first player's car on a checkpoint of the course.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct DebugButton {
+    /// The words on the button: 1 to
+    /// [`MAX_DEBUG_LABEL_BYTES`] bytes, no control characters.
     pub label: String,
+    /// The checkpoint the car is put on, by its number from 0.
     pub checkpoint: u32,
 }
 
@@ -30,12 +52,17 @@ impl DebugButton {
     }
 }
 
-/// A mark on the plan at a checkpoint, in a colour (red, green, blue, alpha).
+/// A mark of a mod's section of the debug window ([`DebugSection::marks`]): a coloured mark
+/// with a label on the Teleport tab's plan of the course, at a checkpoint.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct DebugMark {
+    /// The words beside the mark: 1 to
+    /// [`MAX_DEBUG_LABEL_BYTES`] bytes, no control characters.
     pub label: String,
+    /// The checkpoint the mark is at, by its number from 0.
     pub checkpoint: u32,
+    /// The mark's colour: red, green, blue and alpha, each 0 to 255 (alpha 255 is opaque).
     pub color: [u8; 4],
 }
 
@@ -50,12 +77,20 @@ impl DebugMark {
     }
 }
 
-/// The section.
+/// A mod's section of the debug window: the answer to
+/// [`Event::DebugSection`](crate::event::Event::DebugSection).
+///
+/// The game refuses an answer past one of the limits below, and stops the program
+/// ([When a handler fails](crate::event::Event#when-a-handler-fails)).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct DebugSection {
+    /// The section's title: 1 to [`MAX_DEBUG_TITLE_BYTES`] bytes, no control characters. An
+    /// empty title is refused: make the section with [`DebugSection::new`].
     pub title: String,
+    /// The section's buttons, in the order they are shown: at most [`MAX_DEBUG_BUTTONS`].
     pub buttons: Vec<DebugButton>,
+    /// The marks on the plan: at most [`MAX_DEBUG_MARKS`].
     pub marks: Vec<DebugMark>,
 }
 
@@ -72,7 +107,11 @@ impl DebugSection {
 }
 
 impl DebugSection {
-    /// The reply block. Refused: past a limit.
+    /// The section as the bytes the game reads. A handler given to
+    /// [`Handlers`](crate::handlers::Handlers) returns the `DebugSection` itself and has no
+    /// need of this. `Err`: more buttons or marks than the limits, or a text longer than a
+    /// block's text may be (65 535 bytes).
+    #[doc(hidden)]
     pub fn block(&self) -> Result<Vec<u8>, BlockError> {
         if self.buttons.len() > MAX_DEBUG_BUTTONS || self.marks.len() > MAX_DEBUG_MARKS {
             return Err(BlockError::TooLong);

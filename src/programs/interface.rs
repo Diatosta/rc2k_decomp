@@ -46,7 +46,6 @@ use rc2k_program::event::{Class, Event};
 use rc2k_program::hud::HudInputs;
 use rc2k_program::kind::Kind;
 use rc2k_program::limits::HUD_FUEL_PER_CALL;
-use rc2k_program::query::MenuState;
 use rc2k_program::registration::{InitIn, Param};
 use rc2k_program::wire::Out;
 use std::collections::{HashSet, VecDeque};
@@ -108,7 +107,6 @@ pub(crate) struct Spec {
 /// A program that runs.
 struct Live {
     instance: Box<dyn ProgramInstance>,
-    sources: Arc<Sources>,
     /// The program's own store (what its `store_*` calls reach).
     store: Option<SharedStore>,
     registered: Registered,
@@ -207,8 +205,6 @@ pub(crate) struct EventCall<'a> {
     /// The input block the game made for the event.
     pub input: &'a [u8],
     pub context: ReplyContext,
-    /// Where the menus are, for the `menu_state` topic.
-    pub menu_state: Option<MenuState>,
 }
 
 /// What a call of an editor overlay came to.
@@ -655,7 +651,6 @@ impl InterfaceHost {
         ));
         Ok(Live {
             instance,
-            sources,
             store,
             registered,
             health: Health::new(),
@@ -958,7 +953,6 @@ impl InterfaceHost {
             memory: MEMORY_BYTES,
             output: allowance.output,
         });
-        live.sources.set_menu_state(call.menu_state.clone());
         live.calls += 1;
         let run = live.instance.call_raw(Kind::Interface, handler, call.input);
         let mut abandoned = None;

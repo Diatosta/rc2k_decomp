@@ -69,6 +69,23 @@ fn standing_of(o: Owners<'static>, ids: &mut Option<Vec<String>>, e: &HistoryEnt
     }
 }
 
+/// The players' rows of the championship's standings as the game holds them now, in the
+/// standings' order, at most as many as a race has players; none when the standings cannot be
+/// walked.
+pub(crate) fn player_standings(o: Owners<'static>) -> Option<Vec<StandingRow>> {
+    let mut ids = None;
+    let walked = crate::menu::standings::walked_entries_b(&o.saves.best_tables).ok()?;
+    Some(
+        walked
+            .iter()
+            .take_while(|e| e.first != rc2k_core::saves::rankings::END)
+            .filter(|e| e.player != 0)
+            .take(rc2k_program::limits::MAX_PLAYERS)
+            .map(|e| standing_of(o, &mut ids, e))
+            .collect(),
+    )
+}
+
 /// The arcade's levels as the level choice counts them: its first item and the five after it (the
 /// game's six rallies from the last to the first), then the levels the mods make.
 fn arcade_levels(o: Owners<'static>) -> Vec<ArcadeLevelRecord> {

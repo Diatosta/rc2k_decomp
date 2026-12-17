@@ -1,31 +1,67 @@
-//! A race's results, as the program that started it (or any program) is told: the outcome and,
-//! for each car, the figures and the state it ended in.
+//! How races end: what the game tells a program when a race starts, when a stage, a race or a
+//! rally is over, when a race the program asked for cannot be started, and at the service
+//! between two stages of a rally.
+//!
+//! | Event | The handler is given |
+//! | --- | --- |
+//! | [`Event::RaceStarted`] | [`StartedIn`] |
+//! | [`Event::StageFinished`], [`Event::RaceFinished`] | [`ResultsIn`], which holds the [`RaceResults`] |
+//! | [`Event::RallyFinished`] | [`RallyFinishedIn`]: the [`RallyResults`] of a rally a program started, or the [`ChampionshipResults`] of the game's own championship |
+//! | [`Event::RallyService`] | [`ServiceIn`] |
+//! | [`Event::RaceRefused`] | [`RaceRefusedIn`] |
+//!
+//! A program is told of the races it started itself
+//! ([`Action::StartRace`](crate::action::Action::StartRace)), or of every race
+//! ([`Races`](crate::handlers::Races)). A race is known by its **token**: the number the
+//! program chose in the race's [`StartSpec::token`](crate::action::StartSpec::token), which the
+//! game passes back unchanged in every event of that race. The token is 0 for a race the
+//! player started from the game's own menus.
+//!
+//! Every time here is in milliseconds. The game counts hundredths of a second, so a time is
+//! always a multiple of 10.
+//!
+//! [`Event::RaceStarted`]: crate::event::Event::RaceStarted
+//! [`Event::StageFinished`]: crate::event::Event::StageFinished
+//! [`Event::RaceFinished`]: crate::event::Event::RaceFinished
+//! [`Event::RallyFinished`]: crate::event::Event::RallyFinished
+//! [`Event::RallyService`]: crate::event::Event::RallyService
+//! [`Event::RaceRefused`]: crate::event::Event::RaceRefused
 
 use crate::block::{Block, BlockError, BlockWriter, Fields};
-use crate::limits::{DAMAGE_GAUGES, MAX_HUD_CARS, MAX_SPLITS, SERVICE_PARTS, WHEELS};
+use crate::limits::{DAMAGE_GAUGES, MAX_HUD_CARS, MAX_PLAYERS, MAX_SPLITS, SERVICE_PARTS, WHEELS};
+use crate::query::StandingRow;
 use crate::service::SETUPS;
 use crate::tags::interface as tag;
 use crate::wire::{Out, Rec};
 use alloc::vec::Vec;
 
-/// A car's `retirement` when it stood still too long (no time, not broken).
+/// The [`CarResult::retirement`] of a car that stood still too long, or was still on the stage
+/// when the race was over: it has no time, and it is not broken. Its outcome is
+/// [`Outcome::Retired`].
 pub const RETIRED_STOPPED: u8 = 1;
-/// A car's `retirement` when a drive train gauge reached its top: the car is broken.
+/// The [`CarResult::retirement`] of a car that is broken: one of its drive train's damage
+/// gauges reached its top. Its outcome is [`Outcome::CrashedOut`].
 pub const RETIRED_BROKEN: u8 = 2;
 
-/// How a race ended for the player.
+/// How a race, or a whole rally, ended for the player.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Outcome {
+    /// The car crossed the finish line and has a time.
     Finished = 0,
+    /// The car has no time and is not broken: it stood still too long, or the race was over
+    /// before it finished ([`RETIRED_STOPPED`]).
     Retired = 1,
-    /// The player left for the menu.
+    /// The player left the race for the menu.
     Quit = 2,
+    /// The car is broken and has no time ([`RETIRED_BROKEN`]).
     CrashedOut = 3,
 }
 
 impl Outcome {
+    /// The outcome of a code. `None` for a code no outcome has.
+    #[doc(hidden)]
     pub fn from_code(code: u8) -> Option<Outcome> {
         match code {
             0 => Some(Outcome::Finished),
@@ -37,32 +73,51 @@ impl Outcome {
     }
 }
 
-/// One car's results.
+/// How a race ended for one player's car ([`RaceResults::cars`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct CarResult {
+    /// The car's place in the race, from 1: one more than the number of cars with a shorter
+    /// time, among the players that finished and the opponents of the race's field
+    /// ([`StartSpec::opponents`](crate::action::StartSpec::opponents)). Two cars with the same
+    /// time have the same place. 0 for a car that did not finish.
     pub position: u8,
+    /// The car's time over the stage, in milliseconds. 0 for a car that did not finish.
     pub total_ms: u32,
+    /// The car's time at each split it passed, in milliseconds from the start, in the order of
+    /// the splits: at most [`MAX_SPLITS`] (a stage of the game has at most 16).
     pub splits: Vec<u32>,
-    /// Why the car retired (the game's own cause number), 0 for none.
+    /// Why the car has no time: 0 for a car that finished and for one whose player left,
+    /// else [`RETIRED_STOPPED`] or [`RETIRED_BROKEN`].
     pub retirement: u8,
-    /// The damage gauges it ended with.
+    /// The car's [`DAMAGE_GAUGES`] damage gauges as the race left them, each from 0 (whole)
+    /// towards 100 (gone). [`hud::gauge`](crate::hud::gauge) names their places, and
+    /// [`service::part_damages`](crate::service::part_damages) makes the fourteen parts of the
+    /// service of them.
     pub damage: Vec<u32>,
+    /// How worn each tyre is, 0 (new) to 100: front left, front right, rear left, rear right.
     pub tyre_wear: [u8; WHEELS],
 }
 
-/// The results of a race.
+/// How a race ended: what [`ResultsIn`] holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct RaceResults {
+    /// How the race ended for the first player (the car `cars[0]`).
     pub outcome: Outcome,
-    /// The token the program gave the race (0 for a race it did not start).
+    /// The race's token: the one the program gave in its
+    /// [`StartSpec`](crate::action::StartSpec), or 0 for a race the player started from the
+    /// game's own menus.
     pub token: u64,
-    /// The stage of a rally the race is, counted from 1 (`stage.finished`), or the number of
-    /// stages the player ran (`rally.finished`); 0 for a race that is no part of a whole rally.
+    /// For a stage of a whole rally a program started: which stage it was, counted from 1.
+    /// 0 for any other race.
     pub stage: u8,
-    /// The stages the whole rally has, 0 for a race that is no part of one.
+    /// For a stage of a whole rally a program started: how many stages the rally has. 0 for
+    /// any other race.
     pub stages: u8,
+    /// One result for each player of the race, 1 to [`MAX_PLAYERS`], the first player first.
+    /// The opponents the game drives have no result here: they count only in
+    /// [`CarResult::position`].
     pub cars: Vec<CarResult>,
 }
 
@@ -81,13 +136,8 @@ impl RaceResults {
             for split in &car.splits {
                 out.u32(*split);
             }
-            out.u8(car.retirement).count(car.damage.len());
-            for gauge in &car.damage {
-                out.u32(*gauge);
-            }
-            for wear in car.tyre_wear {
-                out.u8(wear);
-            }
+            out.u8(car.retirement);
+            write_wear(out, &car.damage, car.tyre_wear);
         }
     }
 
@@ -115,18 +165,7 @@ impl RaceResults {
                 splits.push(f.u32()?);
             }
             let retirement = f.u8()?;
-            let n = usize::from(f.u16()?);
-            if n != 0 && n != DAMAGE_GAUGES {
-                return None;
-            }
-            let mut damage = Vec::new();
-            for _ in 0..n {
-                damage.push(f.u32()?);
-            }
-            let mut tyre_wear = [0; WHEELS];
-            for w in &mut tyre_wear {
-                *w = f.u8()?;
-            }
+            let (damage, tyre_wear) = read_wear(f)?;
             cars.push(CarResult {
                 position,
                 total_ms,
@@ -146,15 +185,48 @@ impl RaceResults {
     }
 }
 
-/// The input of `race.started`: the token the program gave the race (0 for a race the player
-/// started from the game's own menus), and, for a stage of a whole rally, which stage it is and
-/// how many the rally has (both 0 otherwise). A whole rally calls it before each of its stages:
-/// the program that charges an entry fee does so at stage 1.
+/// Writes a car's damage gauges (a count, then each) and its four tyres' wear.
+fn write_wear(out: &mut Out, damage: &[u32], tyre_wear: [u8; WHEELS]) {
+    out.count(damage.len());
+    for gauge in damage {
+        out.u32(*gauge);
+    }
+    for wear in tyre_wear {
+        out.u8(wear);
+    }
+}
+
+/// Reads what `write_wear` wrote: no gauges or all of them, then the tyres' wear.
+fn read_wear(f: &mut Fields<'_>) -> Option<(Vec<u32>, [u8; WHEELS])> {
+    let n = usize::from(f.u16()?);
+    if n != 0 && n != DAMAGE_GAUGES {
+        return None;
+    }
+    let mut damage = Vec::new();
+    for _ in 0..n {
+        damage.push(f.u32()?);
+    }
+    let mut tyre_wear = [0; WHEELS];
+    for wear in &mut tyre_wear {
+        *wear = f.u8()?;
+    }
+    Some((damage, tyre_wear))
+}
+
+/// What the handler of [`Event::RaceStarted`](crate::event::Event::RaceStarted) is given: which
+/// race is about to start. A whole rally calls the handler before each of its stages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct StartedIn {
+    /// The race's token: the one the program gave in its
+    /// [`StartSpec`](crate::action::StartSpec), or 0 for a race the player started from the
+    /// game's own menus.
     pub token: u64,
+    /// For a stage of a whole rally a program started: which stage is starting, counted from
+    /// 1. 0 for any other race.
     pub stage: u8,
+    /// For a stage of a whole rally a program started: how many stages the rally has. 0 for
+    /// any other race.
     pub stages: u8,
 }
 
@@ -168,7 +240,10 @@ impl StartedIn {
         Ok(block.finish())
     }
 
-    /// The input a `race.started` call got, read back (a program's side).
+    /// Reads the input of an [`Event::RaceStarted`](crate::event::Event::RaceStarted) call from
+    /// its bytes. A handler given to [`Handlers`](crate::handlers::Handlers) is given the
+    /// `StartedIn` itself and has no need of this. `None`: the bytes are not such an input.
+    #[doc(hidden)]
     pub fn parse(bytes: &[u8]) -> Option<StartedIn> {
         let block = Block::parse(bytes).ok()?;
         let mut rec = Rec::open(block.required(tag::IN_TOKEN).ok()?)?;
@@ -180,12 +255,16 @@ impl StartedIn {
     }
 }
 
-/// The input of `race.refused`: the token of the `StartRace` the game could not carry out, and
-/// the reason, as text to show the player.
+/// What the handler of [`Event::RaceRefused`](crate::event::Event::RaceRefused) is given: the
+/// race the program asked for with [`Action::StartRace`](crate::action::Action::StartRace) that
+/// the game could not start.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct RaceRefusedIn {
+    /// The token of the race that was not started.
     pub token: u64,
+    /// Why the game could not start it, in English, as a sentence's end ("the rally mymod:cup
+    /// is not there"). It is written for the mod's author more than for the player.
     pub reason: alloc::string::String,
 }
 
@@ -199,7 +278,10 @@ impl RaceRefusedIn {
         Ok(block.finish())
     }
 
-    /// The input a `race.refused` call got, read back (a program's side).
+    /// Reads the input of an [`Event::RaceRefused`](crate::event::Event::RaceRefused) call from
+    /// its bytes. A handler given to [`Handlers`](crate::handlers::Handlers) is given the
+    /// `RaceRefusedIn` itself and has no need of this. `None`: the bytes are not such an input.
+    #[doc(hidden)]
     pub fn parse(bytes: &[u8]) -> Option<RaceRefusedIn> {
         let block = Block::parse(bytes).ok()?;
         let mut rec = Rec::open(block.required(tag::IN_RACE_REFUSED).ok()?)?;
@@ -210,29 +292,47 @@ impl RaceRefusedIn {
     }
 }
 
-/// A part of the car at the service: how worn it is (0 to 100) and the time the game's service
-/// area would take to repair it, in seconds (0 for a part that needs nothing).
+/// One of the car's fourteen parts at a service ([`ServiceIn::parts`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct ServicePart {
+    /// How worn the part is, from 0 (whole) to 100 (gone).
     pub damage: u32,
+    /// The seconds the game's own service area takes to repair the part as it is. 0 for a part
+    /// with no damage.
     pub seconds: u32,
 }
 
-/// The input of `rally.service`: the rally's token, the stage just run (from 1) and how many the
-/// rally has, the seconds of repair the service allows (the game's own figure for it), and the
-/// car's parts in the order of `SERVICE_PARTS`, the car's setups now (in the order of
-/// `service::SETUPS`) and the four flat times of the changes of the gear ratio, the tyre, the ride
-/// height and the stiffness.
+/// What the handler of [`Event::RallyService`](crate::event::Event::RallyService) is given: the
+/// state of the player's car at the service between two stages of a whole rally, and the time
+/// the service allows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct ServiceIn {
+    /// The rally's token: the one the program gave in its
+    /// [`StartSpec`](crate::action::StartSpec).
     pub token: u64,
+    /// The stage just run, counted from 1: the number of stages finished so far.
     pub stage: u8,
+    /// How many stages the rally has.
     pub stages: u8,
+    /// The seconds of work the service allows with no penalty. Work may run over it by
+    /// [`service::OVERRUN_LIMIT`](crate::service::OVERRUN_LIMIT) seconds, at the cost of
+    /// [`service::penalty_seconds`](crate::service::penalty_seconds).
     pub seconds_available: u32,
+    /// The car's fourteen parts, in the order of
+    /// [`SERVICE_PARTS`]: engine, body, exhaust, electrics, turbo, lights, cooling, steering,
+    /// clutch, suspension, differential, brakes, gearbox, tyres. Bit `n` of
+    /// [`Action::RepairParts`](crate::action::Action::RepairParts) repairs `parts[n]`.
     pub parts: [ServicePart; SERVICE_PARTS],
+    /// The car's set-up values as they are, in the order
+    /// [`Action::SetSetup`](crate::action::Action::SetSetup) numbers them: gear ratio, tyre,
+    /// ride height, suspension stiffness, brake balance, steering sensitivity. Each goes from 0
+    /// to its [`service::SETUP_MOST`](crate::service::SETUP_MOST).
     pub setups: [u32; SETUPS],
+    /// The seconds a change of each of the first four set-up values takes: gear ratio, tyre,
+    /// ride height, suspension stiffness. A change of the brake balance or of the steering
+    /// sensitivity takes no time.
     pub flat_seconds: [u32; 4],
 }
 
@@ -258,7 +358,10 @@ impl ServiceIn {
         Ok(block.finish())
     }
 
-    /// The input a `rally.service` call got, read back (a program's side).
+    /// Reads the input of an [`Event::RallyService`](crate::event::Event::RallyService) call
+    /// from its bytes. A handler given to [`Handlers`](crate::handlers::Handlers) is given the
+    /// `ServiceIn` itself and has no need of this. `None`: the bytes are not such an input.
+    #[doc(hidden)]
     pub fn parse(bytes: &[u8]) -> Option<ServiceIn> {
         let block = Block::parse(bytes).ok()?;
         let mut rec = Rec::open(block.required(tag::IN_SERVICE).ok()?)?;
@@ -294,10 +397,12 @@ impl ServiceIn {
     }
 }
 
-/// The input of `stage.finished`, `race.finished` and `rally.finished`: the results.
+/// What the handlers of [`Event::StageFinished`](crate::event::Event::StageFinished) and
+/// [`Event::RaceFinished`](crate::event::Event::RaceFinished) are given: how the race ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct ResultsIn {
+    /// The race's token, how it ended, and the result of each player's car.
     pub results: RaceResults,
 }
 
@@ -311,13 +416,197 @@ impl ResultsIn {
         Ok(block.finish())
     }
 
-    /// The input a race event got, read back (a program's side).
+    /// Reads the input of an [`Event::StageFinished`](crate::event::Event::StageFinished) or
+    /// [`Event::RaceFinished`](crate::event::Event::RaceFinished) call from its bytes. A
+    /// handler given to [`Handlers`](crate::handlers::Handlers) is given the `ResultsIn` itself
+    /// and has no need of this. `None`: the bytes are not such an input.
+    #[doc(hidden)]
     pub fn parse(bytes: &[u8]) -> Option<ResultsIn> {
         let block = Block::parse(bytes).ok()?;
         let mut rec = Rec::open(block.required(tag::IN_RESULTS).ok()?)?;
         Some(ResultsIn {
             results: RaceResults::read(&mut rec.fields)?,
         })
+    }
+}
+
+/// How a whole rally that a program started ended for the player
+/// ([`RallyFinishedIn::Rally`]).
+///
+/// A whole rally is a race of several stages, started with one
+/// [`Action::StartRace`](crate::action::Action::StartRace). It has one player.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub struct RallyResults {
+    /// The rally's token: the one the program gave in its
+    /// [`StartSpec`](crate::action::StartSpec).
+    pub token: u64,
+    /// [`Outcome::Finished`] when the player finished every stage. Else how the last stage
+    /// driven ended ([`Outcome::Retired`], [`Outcome::CrashedOut`], [`Outcome::Quit`]), or
+    /// [`Outcome::Quit`] when the player left the rally between two stages.
+    pub outcome: Outcome,
+    /// How many stages the player finished, 0 to `stages`.
+    pub stages_finished: u8,
+    /// How many stages the rally has.
+    pub stages: u8,
+    /// The player's place among the rally's field by the time of the whole rally, from 1: one
+    /// more than the number of opponents with a shorter time. 0 unless `outcome` is
+    /// [`Outcome::Finished`].
+    pub position: u8,
+    /// The player's time over all the stages, with the penalties of the services, in
+    /// milliseconds. 0 unless `outcome` is [`Outcome::Finished`].
+    pub total_ms: u32,
+    /// Why the last stage driven gave no time: 0, [`RETIRED_STOPPED`] or [`RETIRED_BROKEN`],
+    /// as in [`CarResult::retirement`]. 0 when `outcome` is [`Outcome::Finished`].
+    pub retirement: u8,
+    /// The car's [`DAMAGE_GAUGES`] damage gauges as the last stage driven left them, each from
+    /// 0 (whole) towards 100 (gone); all 0 when no stage was driven to its end or its
+    /// retirement. [`hud::gauge`](crate::hud::gauge) names their places, and
+    /// [`service::part_damages`](crate::service::part_damages) makes the fourteen parts of the
+    /// service of them.
+    pub damage: Vec<u32>,
+    /// How worn each tyre is after the last stage driven, 0 (new) to 100: front left, front
+    /// right, rear left, rear right.
+    pub tyre_wear: [u8; WHEELS],
+}
+
+impl RallyResults {
+    #[doc(hidden)]
+    pub fn write(&self, out: &mut Out) {
+        out.u64(self.token)
+            .u8(self.outcome as u8)
+            .u8(self.stages_finished)
+            .u8(self.stages)
+            .u8(self.position)
+            .u32(self.total_ms)
+            .u8(self.retirement);
+        write_wear(out, &self.damage, self.tyre_wear);
+    }
+
+    #[doc(hidden)]
+    pub fn read(f: &mut Fields<'_>) -> Option<RallyResults> {
+        let token = f.u64()?;
+        let outcome = Outcome::from_code(f.u8()?)?;
+        let (stages_finished, stages, position) = (f.u8()?, f.u8()?, f.u8()?);
+        let total_ms = f.u32()?;
+        let retirement = f.u8()?;
+        let (damage, tyre_wear) = read_wear(f)?;
+        Some(RallyResults {
+            token,
+            outcome,
+            stages_finished,
+            stages,
+            position,
+            total_ms,
+            retirement,
+            damage,
+            tyre_wear,
+        })
+    }
+}
+
+/// How the game's own championship ended ([`RallyFinishedIn::Championship`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub struct ChampionshipResults {
+    /// The players' rows of the championship's final standings, in the standings' order: one
+    /// for each player that took part, at most [`MAX_PLAYERS`]. A row has the player's place in
+    /// its class and its points ([`StandingRow`]). The whole table, with the drivers the game
+    /// drives, is the answer to a query of
+    /// [`Topic::Standings`](crate::query::Topic::Standings).
+    pub players: Vec<StandingRow>,
+}
+
+/// What the handler of [`Event::RallyFinished`](crate::event::Event::RallyFinished) is given.
+/// The event is told for two things, and each has its own results:
+///
+/// ```
+/// # #[cfg(feature = "guest")] {
+/// use rc2k_program::action::{Action, MessageKind};
+/// use rc2k_program::guest::Failure;
+/// use rc2k_program::results::RallyFinishedIn;
+///
+/// /// The handler of `Event::RallyFinished`.
+/// fn rally_finished(finished: RallyFinishedIn) -> Result<Action, Failure> {
+///     let text = match finished {
+///         // A rally this program (or, with `Races::All`, another mod's) started.
+///         RallyFinishedIn::Rally(rally) => format!(
+///             "{} of {} stages finished, place {}",
+///             rally.stages_finished, rally.stages, rally.position
+///         ),
+///         // The game's own championship: told only to a handler given with `Races::All`.
+///         RallyFinishedIn::Championship(championship) => {
+///             format!("{} players ended the championship", championship.players.len())
+///         }
+///         // What a later version of the game may add.
+///         _ => return Ok(Action::Nothing),
+///     };
+///     Ok(Action::ShowMessage { text, kind: MessageKind::Info })
+/// }
+/// # }
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub enum RallyFinishedIn {
+    /// A whole rally that a program started is over: finished, retired from or left.
+    Rally(RallyResults),
+    /// The game's own championship is over.
+    Championship(ChampionshipResults),
+}
+
+impl RallyFinishedIn {
+    #[doc(hidden)]
+    pub fn block(&self) -> Result<Vec<u8>, BlockError> {
+        let mut out = Out::new(1);
+        let mut block = BlockWriter::new();
+        match self {
+            RallyFinishedIn::Rally(rally) => {
+                rally.write(&mut out);
+                block.record(tag::IN_RALLY_RESULTS, &out.finish()?)?;
+            }
+            RallyFinishedIn::Championship(championship) => {
+                if championship.players.len() > MAX_PLAYERS {
+                    return Err(BlockError::TooLong);
+                }
+                out.count(championship.players.len());
+                for player in &championship.players {
+                    player.write(&mut out);
+                }
+                block.record(tag::IN_CHAMPIONSHIP_RESULTS, &out.finish()?)?;
+            }
+        }
+        Ok(block.finish())
+    }
+
+    /// Reads the input of an [`Event::RallyFinished`](crate::event::Event::RallyFinished) call
+    /// from its bytes. A handler given to [`Handlers`](crate::handlers::Handlers) is given the
+    /// `RallyFinishedIn` itself and has no need of this. `None`: the bytes are not such an
+    /// input.
+    #[doc(hidden)]
+    pub fn parse(bytes: &[u8]) -> Option<RallyFinishedIn> {
+        let block = Block::parse(bytes).ok()?;
+        let rally = block.optional(tag::IN_RALLY_RESULTS).ok()?;
+        let championship = block.optional(tag::IN_CHAMPIONSHIP_RESULTS).ok()?;
+        match (rally, championship) {
+            (Some(data), None) => Some(RallyFinishedIn::Rally(RallyResults::read(
+                &mut Rec::open(data)?.fields,
+            )?)),
+            (None, Some(data)) => {
+                let mut rec = Rec::open(data)?;
+                let n = usize::from(rec.fields.u16()?);
+                if n > MAX_PLAYERS {
+                    return None;
+                }
+                let mut players = Vec::new();
+                for _ in 0..n {
+                    players.push(StandingRow::read(&mut rec.fields)?);
+                }
+                Some(RallyFinishedIn::Championship(ChampionshipResults {
+                    players,
+                }))
+            }
+            _ => None,
+        }
     }
 }
 
@@ -430,5 +719,63 @@ mod tests {
             None
         );
         assert_eq!(Outcome::from_code(4), None);
+    }
+
+    fn rally() -> RallyResults {
+        RallyResults {
+            token: 42,
+            outcome: Outcome::CrashedOut,
+            stages_finished: 2,
+            stages: 6,
+            position: 0,
+            total_ms: 0,
+            retirement: RETIRED_BROKEN,
+            damage: alloc::vec![7; DAMAGE_GAUGES],
+            tyre_wear: [10, 20, 30, 40],
+        }
+    }
+
+    fn standing(position: u32) -> StandingRow {
+        StandingRow {
+            position,
+            name: "A driver".into(),
+            nation: 3,
+            car: "game:4".into(),
+            class: 1,
+            own: true,
+            overall: [10, 8, 6, 4, 3, 2, 33],
+            stages: [1, 2, 3, 4, 5, 6, 21],
+        }
+    }
+
+    #[test]
+    fn a_rally_s_end_is_a_program_s_rally_or_the_championship_and_reads_back_as_which() {
+        let own = RallyFinishedIn::Rally(rally());
+        let bytes = own.block().unwrap();
+        assert_eq!(RallyFinishedIn::parse(&bytes), Some(own.clone()));
+        let game = RallyFinishedIn::Championship(ChampionshipResults {
+            players: alloc::vec![standing(1), standing(4)],
+        });
+        let bytes = game.block().unwrap();
+        assert_eq!(RallyFinishedIn::parse(&bytes), Some(game));
+        // A race's results are not a rally's, nor a rally's a race's.
+        let race = ResultsIn { results: sample() }.block().unwrap();
+        assert_eq!(RallyFinishedIn::parse(&race), None);
+        assert_eq!(ResultsIn::parse(&own.block().unwrap()), None);
+        assert_eq!(RallyFinishedIn::parse(&[]), None);
+        // More players than a race has are not written, and a cut record is not read.
+        let many = RallyFinishedIn::Championship(ChampionshipResults {
+            players: alloc::vec![standing(1); MAX_PLAYERS + 1],
+        });
+        assert!(many.block().is_err());
+        let mut out = Out::new(1);
+        rally().write(&mut out);
+        let bytes = out.finish().unwrap();
+        for cut in 2..bytes.len() {
+            assert_eq!(
+                RallyResults::read(&mut Rec::open(&bytes[..cut]).unwrap().fields),
+                None
+            );
+        }
     }
 }

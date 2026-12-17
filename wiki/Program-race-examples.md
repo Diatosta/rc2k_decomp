@@ -115,8 +115,9 @@ A start the game cannot run exactly as described is refused with its reason, and
 
 ## After the race: the results
 
-A program that gives a function for `stage_finished` (and `race_finished`, `rally_finished`) is told how a race it
-started ended. The function is given the `ResultsIn` and answers with `Nothing`, a `ShowMessage` or an `OpenPage` to
+A program that gives a function for `stage_finished` (and `race_finished`) is told how a race it
+started ended (`rally_finished` is given a `RallyFinishedIn`: the `RallyResults` of a whole rally, or the game's
+championship's `ChampionshipResults`). The function is given the `ResultsIn` and answers with `Nothing`, a `ShowMessage` or an `OpenPage` to
 show when the player is back on its pages:
 
 ```rust

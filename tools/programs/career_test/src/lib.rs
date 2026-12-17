@@ -41,7 +41,7 @@ use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, PickIn, Place};
 use rc2k_program::page::{Page, PageBuildIn, PageEventIn, PageValue};
 use rc2k_program::picker::{CarOffer, CarPickedIn, CarPicker};
 use rc2k_program::registration::InitIn;
-use rc2k_program::results::{Outcome, ResultsIn, ServiceIn, StartedIn};
+use rc2k_program::results::{Outcome, RallyFinishedIn, ServiceIn, StartedIn};
 use rc2k_program::service::part_damages;
 use std::cell::RefCell;
 
@@ -404,9 +404,13 @@ fn rally_service(told: ServiceIn) -> Result<Action, Failure> {
 
 /// The handler of `Event::RallyFinished`: the career's rally is over, driven to its end or
 /// left. The damage is kept, the prize paid by the place, and the results page opens.
-fn rally_finished(finished: ResultsIn) -> Result<Action, Failure> {
-    let results = finished.results;
-    let (Some(number), Some(mut career)) = (event_of(results.token), career::load()?) else {
+fn rally_finished(finished: RallyFinishedIn) -> Result<Action, Failure> {
+    // A rally a program started has `RallyResults`: the player's place, time and car. (The
+    // game's own championship ends with other results, which the career has no use for.)
+    let RallyFinishedIn::Rally(rally) = finished else {
+        return Ok(Action::Nothing);
+    };
+    let (Some(number), Some(mut career)) = (event_of(rally.token), career::load()?) else {
         return Ok(Action::Nothing);
     };
     let catalog = catalog::get()?;
@@ -414,12 +418,10 @@ fn rally_finished(finished: ResultsIn) -> Result<Action, Failure> {
         .events
         .get(number)
         .ok_or("the rally's event is not on the calendar")?;
-    // The first car of the results is the player's.
-    let car = results.cars.first().ok_or("the results have no car")?;
 
     // The car's damage gauges as the rally left them: the next rally starts with them.
-    if car.damage.len() == rules::GAUGES {
-        career.damage = car.damage.clone();
+    if rally.damage.len() == rules::GAUGES {
+        career.damage = rally.damage.clone();
     }
     career.races += 1;
     // What repairing all of it would cost.
@@ -429,11 +431,11 @@ fn rally_finished(finished: ResultsIn) -> Result<Action, Failure> {
     // home page's "Last race".
     let result;
     let mut prize = 0;
-    match results.outcome {
+    match rally.outcome {
         Outcome::Finished => {
             // The place the game ranked the player at among the rivals, and the rally's time.
-            let place = usize::from(car.position);
-            let time = rules::clock(car.total_ms);
+            let place = usize::from(rally.position);
+            let time = rules::clock(rally.total_ms);
             prize = rules::prize(place, event.terms.fee);
             career.money = rules::paid(career.money, prize);
             if place == 1 {
@@ -450,8 +452,8 @@ fn rally_finished(finished: ResultsIn) -> Result<Action, Failure> {
                 _ => "crashed_out",
             };
             // The stage it ended on, of how many.
-            let stage = (results.stage + 1).min(results.stages);
-            result = format!("text:race_{how}|{stage}|{}", results.stages);
+            let stage = (rally.stages_finished + 1).min(rally.stages);
+            result = format!("text:race_{how}|{stage}|{}", rally.stages);
             career.last = format!("text:last_{how}");
         }
     }

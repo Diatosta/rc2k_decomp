@@ -81,7 +81,6 @@ fn make(o: Owners<'static>, checkpoints: u32) -> Vec<Section> {
                         inputs: rc2k_program::hud::HudInputs::ALL,
                     },
                 },
-                menu_state: None,
             },
         );
         if let CallResult::Reply(Decoded::Debug(mut section)) = result {

@@ -638,13 +638,8 @@ fn pick_entry(o: Owners<'static>, row: u8) -> Result<(), Refused> {
     let Some(entry) = rows.get(first + usize::from(row)) else {
         return Ok(());
     };
-    let picked = crate::programs::menus::pick(
-        o,
-        rc2k_program::menu::Place::ModsPages,
-        entry,
-        0,
-        page as u32,
-    )?;
+    let picked =
+        crate::programs::menus::pick(o, rc2k_program::menu::Place::ModsPages, entry, page as u32)?;
     match picked {
         Picked::OpenSettings => {
             close_menu(o);

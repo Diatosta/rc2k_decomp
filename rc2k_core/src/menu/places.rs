@@ -25,7 +25,7 @@ pub const RALLY_MODES: [&str; 5] = [
 
 /// How many entries the programs may add to the rally modes menu in all: the menu has room for
 /// this many objects after the game's own.
-pub const MOST_RALLY_MODE_ENTRIES: usize = 3;
+pub const MOST_RALLY_MODE_ENTRIES: usize = rc2k_program::menu::RALLY_MODES_ROOM;
 
 /// The rows of the mods' page that are the page's own: add a mod, add a folder, look again, remove.
 pub const MODS_PAGES: [&str; 4] = ["mods.add", "mods.add_folder", "mods.rescan", "mods.remove"];

@@ -1,40 +1,119 @@
-//! Menu places and the entries a program puts in them (`menu.entries`, `menu.pick`).
+//! Menu entries: the rows a program adds to the game's menus, and what the game tells the
+//! program when the player picks one.
 //!
-//! A place is a list the game fills: the base game's own rows, then what the programs add. A
-//! program only adds entries; the game's own rows stay as they are.
+//! A [`Place`] is a menu of the game that programs may add rows to. The game asks a program
+//! for its rows each time the menu opens ([`Event::MenuEntries`]): the program is given an
+//! [`EntriesIn`] and answers an [`EntriesOut`], a list of [`Entry`]. When the player picks one of
+//! those rows the game asks the program what the row does ([`Event::MenuPick`]): the program is
+//! given a [`PickIn`] and answers one verb ([`Action`](crate::action::Action)).
+//!
+//! A program only adds rows. It cannot change or remove the game's own rows, nor the rows of
+//! another mod.
+//!
+//! # Example
+//!
+//! A program that adds the row "Cup" after the game's time trial in the rally modes menu, and
+//! opens its page 1 when the player picks it:
+//!
+//! ```
+//! # #[cfg(feature = "guest")] {
+//! use rc2k_program::action::Action;
+//! use rc2k_program::guest::Failure;
+//! use rc2k_program::handlers::Handlers;
+//! use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, Order, PickIn, Place};
+//! use rc2k_program::registration::InitIn;
+//!
+//! fn init(_game: InitIn) -> Result<Handlers, Failure> {
+//!     let mut handlers = Handlers::new();
+//!     // "Call `rally_modes_entries` each time the rally modes menu opens."
+//!     handlers.menu_entries(Place::RallyModes, rally_modes_entries);
+//!     // "Call `entry_picked` when the player picks one of my entries."
+//!     handlers.menu_pick(entry_picked);
+//!     Ok(handlers)
+//! }
+//!
+//! /// The handler of `Event::MenuEntries` for `Place::RallyModes`.
+//! fn rally_modes_entries(_menu: EntriesIn) -> Result<EntriesOut, Failure> {
+//!     // "cup" is the program's own name for the row; the player reads "Cup".
+//!     let mut cup = Entry::new("cup", "Cup");
+//!     // The game's own row of the time trial has the key "rally.time_trial".
+//!     cup.order = Order::After("rally.time_trial".into());
+//!
+//!     let mut answer = EntriesOut::new();
+//!     answer.add.push(cup);
+//!     Ok(answer)
+//! }
+//!
+//! /// The handler of `Event::MenuPick`.
+//! fn entry_picked(picked: PickIn) -> Result<Action, Failure> {
+//!     if picked.pick.key == "cup" {
+//!         // The game then asks `Event::PageBuild` for the program's page 1.
+//!         return Ok(Action::OpenPage(1));
+//!     }
+//!     Ok(Action::Nothing)
+//! }
+//!
+//! rc2k_program::interface_program!(init);
+//! # }
+//! ```
+//!
+//! [`Event::MenuEntries`]: crate::event::Event::MenuEntries
+//! [`Event::MenuPick`]: crate::event::Event::MenuPick
 
 use crate::block::{Block, BlockError, BlockWriter, Fields};
 use crate::limits::{MAX_DRIVE_DOCUMENTS, MAX_ENTRIES_PER_PLACE};
-use crate::query::MenuState;
 use crate::tags::interface as tag;
 use crate::wire::{Out, Rec};
 use alloc::string::String;
 use alloc::vec::Vec;
 
-/// A named list the game fills. The codes are part of the API.
+/// A menu of the game that programs may add entries to.
+///
+/// A program names the place when it gives its handler
+/// ([`Handlers::menu_entries`](crate::handlers::Handlers::menu_entries)), one handler for each
+/// place it adds to. The numbers are the places' codes in what passes between the game and a
+/// program; a code is never given to another place, which is why they have gaps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u32)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Place {
-    /// The Mods page's own list.
+    /// The mod's own page of the Mods list: the page the player opens on the mod's row of the
+    /// game's Mods page. It lists the entries of this mod's program and nothing else, ten to a
+    /// screen. The game asks for the entries when the player opens the page, and again after
+    /// each pick of one of them.
     ModsPages = 6,
-    /// The rally modes' menu, the one that lists a single rally, the simulation, the arcade and
-    /// the time trial: a program's entries go after the game's own and open its pages.
+    /// The rally modes menu: the menu that lists the single rally, the two simulations, the
+    /// arcade and the time trial. A program's entries stand after the game's own on the menu's
+    /// ring, each with an object that turns ([`MenuObject`]). All the mods together may have
+    /// [`RALLY_MODES_ROOM`] entries there. The game asks for the entries each time the menu
+    /// opens.
     RallyModes = 7,
 }
 
+/// How many entries the programs of all the mods together may have in the rally modes menu
+/// ([`Place::RallyModes`]). An answer to [`Event::MenuEntries`](crate::event::Event::MenuEntries)
+/// that would make more is refused, and its program stopped
+/// ([When a handler fails](crate::event::Event#when-a-handler-fails)); the entries of the mods
+/// that come earlier in the mods' order stay.
+pub const RALLY_MODES_ROOM: usize = 3;
+
 impl Place {
+    /// Every place, in the order of the codes.
     pub const ALL: [Place; 2] = [Place::ModsPages, Place::RallyModes];
 
+    /// The place's code: its number in what passes between the game and a program.
     pub const fn code(self) -> u32 {
         self as u32
     }
 
+    /// The place of a code. `None` for a code no place has.
+    #[doc(hidden)]
     pub fn from_code(code: u32) -> Option<Place> {
         Self::ALL.into_iter().find(|p| p.code() == code)
     }
 
-    /// The name of the place in a manifest and in logs.
+    /// The place's name in the game's log and in the reason the player reads when a program
+    /// is stopped: `mods.pages` or `rally.modes`.
     pub const fn name(self) -> &'static str {
         match self {
             Place::ModsPages => "mods.pages",
@@ -42,31 +121,51 @@ impl Place {
         }
     }
 
+    /// The place of a name ([`Place::name`]). `None` for a name no place has.
+    #[doc(hidden)]
     pub fn from_name(name: &str) -> Option<Place> {
         Self::ALL.into_iter().find(|p| p.name() == name)
     }
 }
 
-/// Where an entry goes among the place's.
+/// Where an entry goes among the rows of its place ([`Entry::order`]).
+///
+/// The game puts the entries of an answer on the menu one by one, in the answer's order. The
+/// key of [`Order::Before`] and [`Order::After`] names a row that is on the menu by then:
+///
+/// - one of the game's own rows, by its key ([`BaseEntry::key`]);
+/// - an entry of the program's own, earlier in the same answer, by its key ([`Entry::key`]);
+/// - an entry of another mod that comes earlier in the mods' order, as `modid:key`.
+///
+/// The key is 1 to [`MAX_ID_BYTES`](crate::limits::MAX_ID_BYTES) bytes of lower-case letters,
+/// digits and `_ . : / -`. An answer whose key names no row of the menu, or names the entry
+/// itself, is refused and the program stopped
+/// ([When a handler fails](crate::event::Event#when-a-handler-fails)). An entry that is
+/// [`Visibility::Hidden`] is not on the menu, so no other entry can be ordered against it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Order {
-    /// After everything that was already there.
+    /// After every row that is on the menu by then. [`Entry::new`] sets this.
     Last,
-    /// Before the entry with this key (the base game's, or another of the program's).
+    /// Just before the row with this key.
     Before(String),
-    /// After it.
+    /// Just after the row with this key.
     After(String),
 }
 
-/// Whether the player sees an entry and can pick it.
+/// Whether the player sees an entry and can pick it ([`Entry::visibility`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Visibility {
+    /// The entry is on the menu. [`Entry::new`] sets this.
     Shown,
-    /// Not in the list.
+    /// The entry is not on the menu at all, and takes none of the menu's room.
     Hidden,
-    /// In the list, greyed, with the reason (a text).
+    /// The entry is on the menu and cannot be picked. The player reads the text beside the
+    /// entry's label: the reason why, one line of 1 to
+    /// [`MAX_REASON_CHARS`](crate::limits::MAX_REASON_CHARS) characters. Write `text:<key>` to
+    /// have the words of the mod's language files in the player's language, as for
+    /// [`Entry::label`].
     Locked(String),
 }
 
@@ -126,7 +225,7 @@ pub enum MenuObject {
 
 /// How many different [`MenuObject::Model`] models the rally modes menu holds at once: one for each
 /// entry the programs may have there.
-pub const MODEL_ROOM: usize = 3;
+pub const MODEL_ROOM: usize = RALLY_MODES_ROOM;
 
 /// The most pictures a [`MenuObject::Model`] may list: as many as a car's model has.
 pub const MODEL_PICTURES: usize = 8;
@@ -163,15 +262,46 @@ impl MenuObject {
     }
 }
 
-/// An entry a program gives a place.
+/// A row a program adds to a [`Place`]: one item of the answer to
+/// [`Event::MenuEntries`](crate::event::Event::MenuEntries) ([`EntriesOut::add`]).
+///
+/// Make it with [`Entry::new`] and set the fields that differ:
+///
+/// ```
+/// use rc2k_program::menu::{Entry, Order, Visibility};
+///
+/// // The row "Cup", listed after the game's time trial.
+/// let mut cup = Entry::new("cup", "Cup");
+/// cup.order = Order::After("rally.time_trial".into());
+///
+/// // The row "Final", which the player sees and cannot pick yet.
+/// let mut last_round = Entry::new("final", "Final");
+/// last_round.visibility = Visibility::Locked("Win the cup first".into());
+/// ```
+///
+/// The game refuses an answer with an entry that breaks one of the rules below, and stops the
+/// program ([When a handler fails](crate::event::Event#when-a-handler-fails)).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Entry {
-    /// The program's name for it; the game's id is `modid:key`.
+    /// The program's own name for the entry: 1 to
+    /// [`MAX_KEY_BYTES`](crate::limits::MAX_KEY_BYTES) bytes of lower-case letters, digits and
+    /// `_ . : / -`, used once in an answer. The player never reads it. It comes back in
+    /// [`Pick::key`] when the player picks the entry, and other entries are ordered against it
+    /// ([`Order`]). To the game and to other mods the entry is `modid:key`, with the mod's id
+    /// before it.
     pub key: String,
+    /// What the player reads: one line of 1 to
+    /// [`MAX_LABEL_CHARS`](crate::limits::MAX_LABEL_CHARS) characters. Write `text:<key>` to
+    /// have the words of the mod's language files in the player's language.
     pub label: String,
+    /// Where the entry goes among the rows of the place. [`Entry::new`] sets [`Order::Last`].
     pub order: Order,
+    /// `false`: the entry is on the menu and cannot be picked, with no reason given (to give
+    /// one, use [`Visibility::Locked`]). [`Entry::new`] sets `true`.
     pub enabled: bool,
+    /// Whether the entry is on the menu, and whether it is locked. [`Entry::new`] sets
+    /// [`Visibility::Shown`].
     pub visibility: Visibility,
     /// The object that turns for the entry on the menu's ring ([`MenuObject`]). `None`, which
     /// [`Entry::new`] sets, is the object the game gives every program's entry: the stopwatch
@@ -249,23 +379,30 @@ impl Entry {
     }
 }
 
-/// What a `menu.entries` call returns.
+/// The answer to [`Event::MenuEntries`](crate::event::Event::MenuEntries): the entries the
+/// program adds to the place it was asked about.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct EntriesOut {
+    /// The entries, in the order the game puts them on the menu: at most
+    /// [`MAX_ENTRIES_PER_CALL`](crate::limits::MAX_ENTRIES_PER_CALL), each key once. Empty adds
+    /// nothing. An answer with more, or with a key twice, is refused and the program stopped
+    /// ([When a handler fails](crate::event::Event#when-a-handler-fails)).
     pub add: Vec<Entry>,
 }
 
 impl EntriesOut {
-    /// A reply that adds no entry yet: push the entries to `add`.
+    /// An answer that adds no entry yet: push the entries to `add`.
     pub fn new() -> EntriesOut {
         EntriesOut::default()
     }
 }
 
 impl EntriesOut {
-    /// The output block of a `menu.entries` call (a program's side). Refused: more than a block
-    /// holds.
+    /// The answer as the bytes the game reads. A handler given to
+    /// [`Handlers`](crate::handlers::Handlers) returns the `EntriesOut` itself and has no need
+    /// of this. `Err`: a text of an entry is longer than a block's text may be (65 535 bytes).
+    #[doc(hidden)]
     pub fn block(&self) -> Result<Vec<u8>, BlockError> {
         let mut block = BlockWriter::new();
         for entry in &self.add {
@@ -277,11 +414,15 @@ impl EntriesOut {
     }
 }
 
-/// A row the place already has, as `menu.entries` is told of it.
+/// One of the game's own rows of a place, as [`EntriesIn::base`] lists them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct BaseEntry {
+    /// The game's name for the row, which never changes: what [`Order::Before`] and
+    /// [`Order::After`] take. The rows of [`Place::RallyModes`] are `rally.simple`,
+    /// `rally.simulation`, `rally.simulation_next`, `rally.arcade` and `rally.time_trial`.
     pub key: String,
+    /// What the player reads on the row, in the player's language.
     pub label: String,
 }
 
@@ -300,26 +441,24 @@ impl BaseEntry {
     }
 }
 
-/// Which entry the player picked, for `menu.pick`.
+/// Which entry the player picked ([`PickIn::pick`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Pick {
+    /// The menu the entry is in.
     pub place: Place,
-    /// The key of the entry (the program's own key).
+    /// The entry's key, as the program wrote it in [`Entry::key`] (without the mod's id).
     pub key: String,
-    /// The player who picked (0 to 3).
-    pub player: u8,
-    /// The page of the place's list that was showing.
+    /// Which screen of the menu's rows was showing, counted from 0. The mod's page of the Mods
+    /// list ([`Place::ModsPages`]) shows ten entries to a screen, so the eleventh entry is
+    /// picked on screen 1. Always 0 for [`Place::RallyModes`], which has one screen.
     pub page: u32,
 }
 
 impl Pick {
     #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
-        out.u32(self.place.code())
-            .text(&self.key)
-            .u8(self.player)
-            .u32(self.page);
+        out.u32(self.place.code()).text(&self.key).u32(self.page);
     }
 
     #[doc(hidden)]
@@ -327,20 +466,26 @@ impl Pick {
         Some(Pick {
             place: Place::from_code(f.u32()?)?,
             key: String::from(f.text()?),
-            player: f.u8()?,
             page: f.u32()?,
         })
     }
 }
 
-/// A document of a drive of a rally in force whose course the program's mod builds: what an editor
-/// mode of the mod can be opened on.
+/// A document the stage editor can be opened on, for a course that the program's mod builds.
+///
+/// A rally of a mod may name a course builder for the course of each of its drives, and such a
+/// course has a document: what the editor's modes of the mod change of it. The game lists the
+/// documents of the rallies in force whose course builder is in the program's mod
+/// ([`EntriesIn::drive_documents`]), so the program can make an entry for each and answer its
+/// pick with [`Action::OpenEditor`](crate::action::Action::OpenEditor).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct DriveDocument {
-    /// The document's key, which is the editor target (`a-z 0-9 _ -`).
+    /// The document's name, which is the `target` of
+    /// [`Action::OpenEditor`](crate::action::Action::OpenEditor): lower-case letters, digits,
+    /// `_` and `-`.
     pub target: String,
-    /// What a list calls it.
+    /// What to call the document in a list the player reads.
     pub title: String,
 }
 
@@ -359,15 +504,19 @@ impl DriveDocument {
     }
 }
 
-/// What `menu.entries` is called with: the place, the rows it already has (the game's own, with
-/// the labels the player sees), where the menus are and the documents of the drives the mod's
-/// course builder builds.
+/// What the handler of [`Event::MenuEntries`](crate::event::Event::MenuEntries) is given: the
+/// menu the game is filling, and what the program may need to choose its entries.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct EntriesIn {
+    /// The menu being filled: the place the handler was given for.
     pub place: Place,
+    /// The game's own rows of the menu, in the menu's order, for [`Order`] to name. Five rows
+    /// for [`Place::RallyModes`] ([`BaseEntry::key`] lists them). Empty for
+    /// [`Place::ModsPages`], which holds only the program's entries.
     pub base: Vec<BaseEntry>,
-    pub state: MenuState,
+    /// The documents the stage editor can be opened on for the courses this mod builds, at most
+    /// [`MAX_DRIVE_DOCUMENTS`]. Empty for a mod that builds no course of a rally in force.
     pub drive_documents: Vec<DriveDocument>,
 }
 
@@ -387,9 +536,6 @@ impl EntriesIn {
             base.write(&mut out);
             block.record(tag::IN_BASE_ENTRY, &out.finish()?)?;
         }
-        let mut state = Out::new(1);
-        self.state.write(&mut state);
-        block.record(tag::IN_MENU_STATE, &state.finish()?)?;
         if self.drive_documents.len() > MAX_DRIVE_DOCUMENTS {
             return Err(BlockError::TooLong);
         }
@@ -401,8 +547,10 @@ impl EntriesIn {
         Ok(block.finish())
     }
 
-    /// The input a `menu.entries` call got, read back (a program's side). `None` for a block that
-    /// is not one.
+    /// Reads the input of an [`Event::MenuEntries`](crate::event::Event::MenuEntries) call from
+    /// its bytes. A handler given to [`Handlers`](crate::handlers::Handlers) is given the
+    /// `EntriesIn` itself and has no need of this. `None`: the bytes are not such an input.
+    #[doc(hidden)]
     pub fn parse(bytes: &[u8]) -> Option<EntriesIn> {
         let block = Block::parse(bytes).ok()?;
         let mut rec = Rec::open(block.required(tag::IN_PLACE).ok()?)?;
@@ -414,8 +562,6 @@ impl EntriesIn {
             }
             base.push(BaseEntry::read(&mut Rec::open(record)?.fields)?);
         }
-        let state =
-            MenuState::read(&mut Rec::open(block.required(tag::IN_MENU_STATE).ok()?)?.fields)?;
         let mut drive_documents = Vec::new();
         for record in block.all(tag::IN_DRIVE_DOCUMENT) {
             if drive_documents.len() == MAX_DRIVE_DOCUMENTS {
@@ -426,18 +572,18 @@ impl EntriesIn {
         Some(EntriesIn {
             place,
             base,
-            state,
             drive_documents,
         })
     }
 }
 
-/// What `menu.pick` is called with: the entry picked and where the menus are.
+/// What the handler of [`Event::MenuPick`](crate::event::Event::MenuPick) is given: the entry
+/// of the program's that the player picked.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct PickIn {
+    /// The entry picked and the menu it is in.
     pub pick: Pick,
-    pub state: MenuState,
 }
 
 impl PickIn {
@@ -447,19 +593,17 @@ impl PickIn {
         let mut pick = Out::new(1);
         self.pick.write(&mut pick);
         block.record(tag::IN_PICK, &pick.finish()?)?;
-        let mut state = Out::new(1);
-        self.state.write(&mut state);
-        block.record(tag::IN_MENU_STATE, &state.finish()?)?;
         Ok(block.finish())
     }
 
-    /// The input a `menu.pick` call got, read back (a program's side).
+    /// Reads the input of an [`Event::MenuPick`](crate::event::Event::MenuPick) call from its
+    /// bytes. A handler given to [`Handlers`](crate::handlers::Handlers) is given the `PickIn`
+    /// itself and has no need of this. `None`: the bytes are not such an input.
+    #[doc(hidden)]
     pub fn parse(bytes: &[u8]) -> Option<PickIn> {
         let block = Block::parse(bytes).ok()?;
         let pick = Pick::read(&mut Rec::open(block.required(tag::IN_PICK).ok()?)?.fields)?;
-        let state =
-            MenuState::read(&mut Rec::open(block.required(tag::IN_MENU_STATE).ok()?)?.fields)?;
-        Some(PickIn { pick, state })
+        Some(PickIn { pick })
     }
 }
 
@@ -548,15 +692,6 @@ mod tests {
         }
     }
 
-    fn state() -> MenuState {
-        MenuState {
-            page: 0,
-            entry: "game:1".into(),
-            players: 2,
-            cars: alloc::vec!["game:car:3".into()],
-        }
-    }
-
     #[test]
     fn the_inputs_of_a_menu_call_round_trip_and_a_cut_block_is_not_one() {
         let entries = EntriesIn {
@@ -565,7 +700,6 @@ mod tests {
                 key: "a".into(),
                 label: "A".into()
             }],
-            state: state(),
             drive_documents: alloc::vec![DriveDocument {
                 target: "wales_fwd".into(),
                 title: "Wales, forwards".into(),
@@ -579,10 +713,8 @@ mod tests {
             pick: Pick {
                 place: Place::ModsPages,
                 key: "k".into(),
-                player: 0,
                 page: 1,
             },
-            state: state(),
         };
         let bytes = pick.block().unwrap();
         assert_eq!(PickIn::parse(&bytes), Some(pick));
@@ -599,7 +731,6 @@ mod tests {
         let pick = Pick {
             place: Place::RallyModes,
             key: "joined:game:3".into(),
-            player: 1,
             page: 2,
         };
         let mut out = Out::new(1);

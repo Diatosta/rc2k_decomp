@@ -6,7 +6,9 @@ use crate::programs::race_setup::place_in_field;
 use crate::race::outcome::RaceOutcome;
 use crate::race::snapshot::TYRE_GAUGES;
 use rc2k_program::limits::{DAMAGE_GAUGES, MAX_HUD_CARS, MAX_SPLITS, WHEELS};
-use rc2k_program::results::{CarResult, Outcome, RETIRED_BROKEN, RETIRED_STOPPED, RaceResults};
+use rc2k_program::results::{
+    CarResult, Outcome, RETIRED_BROKEN, RETIRED_STOPPED, RaceResults, RallyResults,
+};
 
 /// A stage time and a split are kept in hundredths of a second; a program is told milliseconds.
 const MS_PER_TICK: u32 = 10;
@@ -115,9 +117,8 @@ pub struct RallyEnd {
 
 /// The results `rally.finished` tells: finished when every stage was, the player's place by its
 /// total among the field's `rival_totals`; else how the stage that ended it ended (a rally left
-/// before its end, a car that retired), with no total and no place. The stage figure is the
-/// stages the player finished.
-pub fn rally_results_of(token: u64, end: RallyEnd, rival_totals: &[u32]) -> RaceResults {
+/// before its end, a car that retired), with no total and no place.
+pub fn rally_results_of(token: u64, end: RallyEnd, rival_totals: &[u32]) -> RallyResults {
     let whole = end.finished == end.stages && end.stages > 0;
     let (outcome, retirement) = if whole {
         (Outcome::Finished, 0)
@@ -129,7 +130,11 @@ pub fn rally_results_of(token: u64, end: RallyEnd, rival_totals: &[u32]) -> Race
             other => other,
         }
     };
-    let car = CarResult {
+    RallyResults {
+        token,
+        outcome,
+        stages_finished: end.finished,
+        stages: end.stages,
         position: if whole {
             u8::try_from(place_in_field(end.total, rival_totals)).unwrap_or(u8::MAX)
         } else {
@@ -140,17 +145,9 @@ pub fn rally_results_of(token: u64, end: RallyEnd, rival_totals: &[u32]) -> Race
         } else {
             0
         },
-        splits: Vec::new(),
         retirement,
         damage: end.gauges.to_vec(),
         tyre_wear: tyre_wear(&end.gauges),
-    };
-    RaceResults {
-        outcome,
-        token,
-        stage: end.finished,
-        stages: end.stages,
-        cars: vec![car],
     }
 }
 
@@ -245,16 +242,17 @@ mod tests {
         };
         let whole = rally_results_of(9, end(6, (Outcome::Finished, 0)), &[29_000, 31_000, 30_000]);
         assert_eq!(whole.outcome, Outcome::Finished);
+        assert_eq!((whole.position, whole.total_ms), (2, 300_000));
         assert_eq!(
-            (whole.cars[0].position, whole.cars[0].total_ms),
-            (2, 300_000)
+            (whole.stages_finished, whole.stages, whole.token),
+            (6, 6, 9)
         );
-        assert_eq!((whole.stage, whole.stages, whole.token), (6, 6, 9));
+        assert_eq!(whole.damage, [3; DAMAGE_GAUGES]);
         let retired = rally_results_of(9, end(2, (Outcome::CrashedOut, RETIRED_BROKEN)), &[1]);
         assert_eq!(retired.outcome, Outcome::CrashedOut);
-        assert_eq!((retired.cars[0].position, retired.cars[0].total_ms), (0, 0));
+        assert_eq!((retired.position, retired.total_ms), (0, 0));
         assert_eq!(
-            (retired.cars[0].retirement, retired.stage),
+            (retired.retirement, retired.stages_finished),
             (RETIRED_BROKEN, 2)
         );
         // The player left at a screen between two stages.

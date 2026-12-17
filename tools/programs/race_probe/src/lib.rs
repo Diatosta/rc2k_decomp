@@ -11,7 +11,7 @@ use rc2k_program::guest::{Failure, Level, log};
 use rc2k_program::handlers::{Handlers, Races};
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, PickIn, Place};
 use rc2k_program::registration::InitIn;
-use rc2k_program::results::{ResultsIn, StartedIn};
+use rc2k_program::results::{RallyFinishedIn, ResultsIn, StartedIn};
 use std::cell::Cell;
 
 /// The token the probe's race carries, echoed back in its events.
@@ -96,12 +96,31 @@ fn race_finished(results: ResultsIn) -> Result<Action, Failure> {
     show_results("race.finished", results)
 }
 
-/// The handler of `Event::RallyFinished`: the probe's rally is over.
-fn rally_finished(results: ResultsIn) -> Result<Action, Failure> {
-    show_results("rally.finished", results)
+/// The handler of `Event::RallyFinished`: the probe's rally is over. A rally has results of its
+/// own (`RallyResults`): the same line is made of them.
+fn rally_finished(finished: RallyFinishedIn) -> Result<Action, Failure> {
+    // The game's own championship ends with other results; the probe started none.
+    let RallyFinishedIn::Rally(rally) = finished else {
+        return Ok(Action::Nothing);
+    };
+    let seen = STARTED_TOKEN.with(|t| t.take());
+    let text = format!(
+        "rally.finished: outcome={:?} token={} started_token={seen:?} ms={} place={} tyres={:?} gauges={}",
+        rally.outcome,
+        rally.token,
+        rally.total_ms,
+        rally.position,
+        rally.tyre_wear,
+        rally.damage.len()
+    );
+    log(Level::Info, &text);
+    Ok(Action::ShowMessage {
+        text,
+        kind: MessageKind::Info,
+    })
 }
 
-/// What the three handlers above answer: a message with the event's name and what its results
+/// What the two handlers of a race's end answer: a message with the event's name and what its results
 /// hold (the outcome, the token, and the first car's time, place, tyres and damage gauges). The
 /// same line goes to the log.
 fn show_results(event: &str, results: ResultsIn) -> Result<Action, Failure> {

@@ -16,7 +16,7 @@ use crate::mods::stage::StageDef;
 use crate::race::car_def::{CARS, ModCar};
 use rc2k_program::action::{Mode, StageRef};
 use rc2k_program::limits::{
-    MAX_ID_BYTES, MAX_OPPONENTS, MAX_PLAYERS, MAX_RECORDS_KEY_BYTES, MODIFIER_MAX, MODIFIER_MIN,
+    MAX_ID_BYTES, MAX_OPPONENTS, MAX_RECORDS_KEY_BYTES, MODIFIER_MAX, MODIFIER_MIN,
 };
 use rc2k_program::query::{CarRecord, ModeRecord, RallyRecord, StageRecord};
 use std::fmt;
@@ -156,25 +156,36 @@ fn game_id(n: usize) -> String {
     format!("{GAME_SOURCE}:{n}")
 }
 
-/// The modes, with what a start may set in each. The bounds are the interface's outer ones
-/// (`rc2k_program::limits`); the start of a race by a program narrows them per mode.
+/// The most players a race of `mode` has when a program starts it: the single rally's split
+/// screen, the time trial's two, the arcade's one.
+pub fn most_players(mode: Mode) -> u32 {
+    match mode {
+        Mode::SingleRally => crate::menu::launch::MOST_PLAYERS,
+        Mode::TimeTrial => 2,
+        Mode::Arcade => 1,
+    }
+}
+
+/// The modes, with what a start may set in each: the modifiers' bounds are the interface's
+/// (`rc2k_program::limits`), the players and the opponents the mode's own (the arcade has its
+/// own field), and no mode starts a list of stages yet.
 fn modes() -> Vec<ModeRecord> {
     Mode::ALL
         .into_iter()
         .map(|mode| {
-            let (name, stage_lists) = match mode {
-                Mode::SingleRally => ("Single rally", true),
-                Mode::TimeTrial => ("Time trial", false),
-                Mode::Arcade => ("Arcade", false),
+            let (name, opponents) = match mode {
+                Mode::SingleRally => ("Single rally", MAX_OPPONENTS),
+                Mode::TimeTrial => ("Time trial", MAX_OPPONENTS),
+                Mode::Arcade => ("Arcade", 0),
             };
             ModeRecord {
                 mode,
                 name: name.to_owned(),
                 modifier_min: MODIFIER_MIN,
                 modifier_max: MODIFIER_MAX,
-                max_players: MAX_PLAYERS as u8,
-                max_opponents: MAX_OPPONENTS as u8,
-                allows_stage_lists: stage_lists,
+                max_players: most_players(mode) as u8,
+                max_opponents: opponents as u8,
+                allows_stage_lists: false,
             }
         })
         .collect()
@@ -418,6 +429,23 @@ mod tests {
     use super::*;
     use crate::mods::rally::COURSES;
     use crate::race::car_def::{CarFile, NewCar};
+
+    /// A mode's record tells what a race of that mode may have, not the widest of all modes.
+    #[test]
+    fn each_mode_is_told_with_its_own_players_and_opponents() {
+        let told: Vec<(Mode, u8, u8, bool)> = modes()
+            .iter()
+            .map(|m| (m.mode, m.max_players, m.max_opponents, m.allows_stage_lists))
+            .collect();
+        assert_eq!(
+            told,
+            [
+                (Mode::SingleRally, 4, MAX_OPPONENTS as u8, false),
+                (Mode::TimeTrial, 2, MAX_OPPONENTS as u8, false),
+                (Mode::Arcade, 1, 0, false),
+            ]
+        );
+    }
 
     fn game() -> GameContent {
         GameContent {
