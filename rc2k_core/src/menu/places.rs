@@ -8,7 +8,7 @@
 //! answer that cannot be put on the list is left out whole, with the reason: nothing is guessed in
 //! its place.
 
-use rc2k_program::limits::MAX_ENTRIES_PER_PLACE;
+use rc2k_program::limits::MAX_ENTRIES_PER_CALL;
 use rc2k_program::menu::{BaseEntry, EntriesOut, Entry, Order, Place, Visibility};
 use std::ops::Range;
 
@@ -149,9 +149,9 @@ fn mod_row(c: &Contribution, entry: &Entry) -> Option<Row> {
 /// on a refusal.
 fn apply(place: Place, rows: &mut Vec<Row>, c: &Contribution) -> Result<(), String> {
     let out = &c.out;
-    if out.add.len() > MAX_ENTRIES_PER_PLACE {
+    if out.add.len() > MAX_ENTRIES_PER_CALL {
         return Err(format!(
-            "gives {} entries to one place, more than the {MAX_ENTRIES_PER_PLACE} allowed",
+            "gives {} entries to one place, more than the {MAX_ENTRIES_PER_CALL} allowed",
             out.add.len()
         ));
     }
@@ -389,7 +389,7 @@ mod tests {
         let many = from(
             "m",
             EntriesOut {
-                add: (0..=MAX_ENTRIES_PER_PLACE)
+                add: (0..=MAX_ENTRIES_PER_CALL)
                     .map(|n| entry(&format!("e{n}"), Order::Last))
                     .collect(),
             },

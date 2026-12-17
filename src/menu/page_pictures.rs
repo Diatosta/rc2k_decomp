@@ -10,8 +10,8 @@ use rc2k_program::page::{PictureSource, slide_file};
 use std::sync::{Arc, Mutex};
 
 /// The most bytes a picture file may have, and the most pixels along a side.
-const MOST_BYTES: u64 = 8 << 20;
-const MOST_SIDE: u32 = 2048;
+const MOST_BYTES: u64 = rc2k_program::limits::MAX_MENU_PICTURE_FILE_BYTES;
+const MOST_SIDE: u32 = rc2k_program::limits::MAX_MENU_PICTURE_SIDE;
 /// The most pictures kept for a page that is open (it holds two pictures or carousels, a carousel
 /// has up to twelve items; pages opened by turns add more).
 const MOST_KEPT: usize = 16;
