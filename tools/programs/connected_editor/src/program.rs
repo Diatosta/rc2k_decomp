@@ -27,22 +27,17 @@ use rc2k_program::editor::query::{
     SelectionRecord, read_answer,
 };
 use rc2k_program::event::Event;
-use rc2k_program::guest::{Failure, Level, editor_query, log};
+use rc2k_program::guest::{Failure, editor_query};
+use rc2k_program::handlers::Handlers;
 use rc2k_program::limits::MAX_EDITOR_QUERIES_PER_CALL;
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry as MenuEntry, PickIn, Place};
 use rc2k_program::page::{Page, Widget};
 use rc2k_program::pairing;
-use rc2k_program::registration::{InitIn, InitOut, Param};
+use rc2k_program::registration::{InitIn, Param};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-/// The handlers of the menu's entries and picks (the mode's own are `editor_mode`'s).
-const ENTRIES: u32 = 2;
-const PICK: u32 = 3;
-/// The handlers of the rolling progress bar's HUD piece and of the debug window's section.
-const ROUTE_BAR: u32 = 6;
-const DEBUG: u32 = 7;
 /// The piece's id in the mod's manifest.
 const ROUTE_BAR_PIECE: &str = "route_bar";
 
@@ -138,21 +133,54 @@ fn status(text: impl Into<String>, refused: bool) -> Op {
     }
 }
 
-fn init(_game: InitIn) -> Result<InitOut, Failure> {
-    Ok(InitOut::new()
-        // The mods page asks ENTRIES for this mod's entries, and a pick of one goes to PICK.
-        .on(Event::MenuEntries, ENTRIES, Param::Place(Place::ModsPages))
-        .on(Event::MenuPick, PICK, Param::None)
-        // ROUTE_BAR draws the HUD piece the manifest names ROUTE_BAR_PIECE.
-        .on(
-            Event::HudFrame,
-            ROUTE_BAR,
-            Param::Piece(ROUTE_BAR_PIECE.into()),
-        )
-        // DEBUG gives the mod's section of the debug window.
-        .on(Event::DebugSection, DEBUG, Param::None)
-        // The join editor, as a mode of the stage editor.
-        .mode(editor_mode::mode()))
+/// The program's handlers. Each is given the game's own record of its event and answers with the
+/// record the game reads (the raw form of `rc2k_program::handlers`): the drawing of the join
+/// editor is put together from several lists, which the typed form has no place for.
+fn init(_game: InitIn) -> Result<Handlers, Failure> {
+    let mut handlers = Handlers::new();
+    // The mods page asks for this mod's entries, and a pick of one comes back.
+    handlers.on(
+        Event::MenuEntries,
+        Param::Place(Place::ModsPages),
+        mods_page_entries,
+    );
+    handlers.on(Event::MenuPick, Param::None, entry_picked);
+    // The HUD piece the manifest names ROUTE_BAR_PIECE.
+    handlers.on(
+        Event::HudFrame,
+        Param::Piece(ROUTE_BAR_PIECE.into()),
+        route_bar,
+    );
+    // The mod's section of the debug window.
+    handlers.on(Event::DebugSection, Param::None, debug_section);
+    // The join editor, as a mode of the stage editor.
+    handlers.editor_mode_raw(editor_mode::mode(), join_editor);
+    Ok(handlers)
+}
+
+fn mods_page_entries(input: &[u8]) -> Result<Vec<u8>, Failure> {
+    begin_call();
+    entries(input)
+}
+
+fn entry_picked(input: &[u8]) -> Result<Vec<u8>, Failure> {
+    begin_call();
+    pick(input)
+}
+
+fn route_bar(input: &[u8]) -> Result<Vec<u8>, Failure> {
+    begin_call();
+    route::hud_piece(input)
+}
+
+fn debug_section(input: &[u8]) -> Result<Vec<u8>, Failure> {
+    begin_call();
+    route::debug_section(input)
+}
+
+fn join_editor(input: &[u8]) -> Result<Vec<u8>, Failure> {
+    begin_call();
+    answer(input).map_err(Failure)
 }
 
 /// The mod's page lists the documents of the drives whose course the mod builds (the game gives
@@ -1949,19 +1977,4 @@ fn answer(input: &[u8]) -> Result<Vec<u8>, String> {
     ops_reply(&ops).map_err(|e| format!("the ops do not fit: {e:?}"))
 }
 
-fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {
-    begin_call();
-    match handler {
-        editor_mode::EDITOR => answer(input).map_err(Failure),
-        ENTRIES => entries(input),
-        PICK => pick(input),
-        ROUTE_BAR => route::hud_piece(input),
-        DEBUG => route::debug_section(input),
-        other => {
-            log(Level::Warn, &format!("no handler {other}"));
-            Err(Failure(format!("no handler {other}")))
-        }
-    }
-}
-
-rc2k_program::interface_program!(init, call);
+rc2k_program::interface_program!(init);
