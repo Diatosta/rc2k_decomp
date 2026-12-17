@@ -149,7 +149,9 @@ fn main() {
                 }
                 let ys = info.corners.iter().map(|c| c[1]);
                 println!(
-                    "PIC {target} at {:.0} {:.0} tall {:.1} {:?} kind {:02x} sw {:04x} light {:?}/{:?} {}",
+                    "PIC {target} #{index} {} at {:.0} {:.0} tall {:.1} {:?} kind {:02x} sw {:04x} light {:?}/{:?} {}",
+                    info.origin
+                        .map_or("made".to_owned(), |o| format!("stage{}", o.stage)),
                     info.centre[0],
                     info.centre[2],
                     ys.clone().fold(f64::MIN, f64::max) - ys.fold(f64::MAX, f64::min),

@@ -667,4 +667,34 @@ mod tests {
         // The road's own last row is not moved.
         assert!((heights(&image, stage)[3][1] - 2.0).abs() < 1e-3);
     }
+
+    #[test]
+    fn land_behind_the_line_sinks_into_a_hollow_of_the_stages_between_its_corners() {
+        // The stage's land falls from 1 at z = 0 to 0 at z = 4 and is level from there (the
+        // foot of a bank); the builder's falls evenly from 1 at z = 0 to 0 at z = 8 and runs
+        // 6 m on behind the line: its corners there lie on the stage's land, its middle half
+        // a metre over the hollow.
+        let (mut image, stage) = scene(-1.0, -1.0, 6.0);
+        let (from, inward) = line();
+        assert!(sink_behind(&mut image, &from, &inward, |n| n >= stage) > 0);
+        let far = heights(&image, stage + 1);
+        let stage_up = |z: f64| (1.0 - z / 4.0).max(0.0);
+        // The corners on the line stay; the middles of the face's two triangles lie under
+        // the stage's land, as its corners behind the line do.
+        assert!(
+            (far[0][1] - 1.0).abs() < 1e-3 && far[2][1].abs() < 1e-3,
+            "{far:?}"
+        );
+        for corner in [far[1], far[3]] {
+            assert!(corner[1] <= stage_up(corner[2]) - UNDER + 1e-3, "{far:?}");
+        }
+        for tri in [[0, 1, 2], [3, 2, 1]] {
+            let up = tri.iter().map(|&k| far[k][1]).sum::<f64>() / 3.0;
+            let z = tri.iter().map(|&k| far[k][2]).sum::<f64>() / 3.0;
+            assert!(
+                up <= stage_up(z) - UNDER + MET,
+                "{tri:?}: {up} at {z} {far:?}"
+            );
+        }
+    }
 }

@@ -1642,7 +1642,10 @@ impl<'a> Terrain<'a> {
         // at the wall's foot; each is as high as the stage's land is there.
         let faces = ((shoulder_to / (LAND_FACE * SHOULDER_FACES_WIDE)).ceil() as usize).max(1);
         // One more station lies between the last of those that are not at the foot and the foot,
-        // so that the wall's shade ends where the stages' does (`FOOT_SHADE_REACH`).
+        // so that the wall's shade ends where the stages' does (`FOOT_SHADE_REACH`): only where
+        // the last face is wider than a face of the stages' (else it lies at the foot: the
+        // stages lay such land in one face, lit from the open land's light to the foot's shade
+        // across it, and two narrow faces showed the picture twice over a bank a face wide).
         let mut offsets: Vec<f64> = (1..=self.shoulder_stations)
             .map(|k| shoulder_to * (k.min(faces) as f64 / faces as f64))
             .collect();
@@ -1652,7 +1655,11 @@ impl<'a> Terrain<'a> {
         } else {
             0.0
         };
-        let shade_at = shoulder_to - FOOT_SHADE_REACH.min((shoulder_to - apart) / 2.0);
+        let shade_at = if shoulder_to - apart > LAND_FACE {
+            shoulder_to - FOOT_SHADE_REACH
+        } else {
+            shoulder_to
+        };
         offsets.insert(before_foot, shade_at);
         for (k, &offset) in offsets.iter().enumerate() {
             let up = if offset >= shoulder_to - LAND_LEAST / 2.0 {
@@ -1754,7 +1761,11 @@ impl<'a> Terrain<'a> {
         // The backdrop stands behind the road's end from the first metre, so that what lies beyond
         // is not seen through the stage's one layer of wall: as tall as the wall there, or as tall
         // as the least a backdrop is where a fence stands. It then grows to the road's own.
-        let join_back_tall = if fence.is_some() {
+        // (An end whose wall is no wall of trees has none there either: a hedge's picture as
+        // tall as a backdrop stood as a sheet behind the hedge.)
+        let join_back_tall = if !end.tree_wall() {
+            0.0
+        } else if fence.is_some() {
             BACK_LEAST
         } else {
             wall_tall
@@ -1788,6 +1799,14 @@ impl<'a> Terrain<'a> {
             None => (own_back, foot, lerp(join_back_tall, own_back_tall, ease)),
         };
         let behind_fence = stage_far.is_some() && fence_stack == Some(true);
+        // Where the stage's usual wall is none of trees (a hedge, a low wall), the tall wall it
+        // has behind its fence at the join is another kind of wall: it goes on behind the road's
+        // fence as itself, in its own picture and as tall as its own faces stand, and ends
+        // upright where the fence closes on the road's wall. (Laid in the road's wall's picture
+        // and eased to its height it was a hedge's picture stretched as tall as a wood.)
+        let far_alone = stage_far
+            .filter(|far| behind_fence && !second && !end.tree_wall() && far.height > FENCE_HEIGHT);
+        let back_tall = far_alone.map_or(back_tall, |far| far.face);
         let back_tall = if second || behind_fence {
             back_tall
         } else {
@@ -1815,7 +1834,11 @@ impl<'a> Terrain<'a> {
         };
         // Behind a copied wall stands the stage's second wall, where its rows have one, as far
         // behind it as the stage's (eased between the two stages), on the wall's own foot.
-        let (back_left, back_foot, back_rises) = if copied.is_empty() {
+        let (back_left, back_foot, back_rises) = if far_alone.is_some() {
+            let mut rises = vec![0.0; back_rows.len().max(1)];
+            rises[0] = back_tall;
+            (back_left, back_foot, rises)
+        } else if copied.is_empty() {
             (back_left, back_foot, row_rises(&back_rows, back_tall))
         } else {
             let behind = |k: usize| match placed[k] {
@@ -1880,7 +1903,7 @@ impl<'a> Terrain<'a> {
                 up,
                 inward: Band::Back,
                 row: k,
-                fence: None,
+                fence: far_alone.map(|far| far.style),
                 covered: true,
             });
         }
@@ -2401,7 +2424,7 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
     let mut lights = land_lights(
         image,
         &grid,
-        &grid_sections[0],
+        &grid_sections,
         centre_band,
         &terrain,
         row_length,
@@ -4215,11 +4238,14 @@ const ROW_CLIP_LEAST: f64 = 0.02;
 fn land_lights(
     image: &CourseImage,
     grid: &[Vec<usize>],
-    stations: &[Station],
+    sections: &[Vec<Station>],
     centre_band: usize,
     terrain: &Terrain,
     row_length: f64,
 ) -> Vec<Vec<Option<u8>>> {
+    // (Every row line has the same stations; where they stand differs from line to line: a
+    // wall stands further out at a join, the land before it is wider there.)
+    let stations = &sections[0];
     let width = stations.len();
     let is_land: Vec<bool> = (0..width)
         .map(|s| {
@@ -4257,40 +4283,52 @@ fn land_lights(
                     let curvature = height(r, s) - around.iter().sum::<f64>() / around.len() as f64;
                     let at = unit(&[terrain.seed, LIGHT, r as u64, s as u64]);
                     let own = drawn_light(terrain, curvature, at, later)
-                        .map(|own| beside_road(terrain, stations, s, later, own));
-                    eased_light(terrain, stations, s, r as f64 * row_length, own)
+                        .map(|own| beside_road(terrain, &sections[r], s, later, own));
+                    eased_light(terrain, &sections[r], s, r as f64 * row_length, own)
                 })
                 .collect()
         })
         .collect();
     // Twice over, so that the dark and the bright of the stages' light lie in patches a few faces wide.
     let mut lit = smoothed(&smoothed(&lit));
-    // The corners at the foot of the walls take the stages' baked shade, vertex by vertex as the
-    // stages' do (smoothed they would lose the dark and the bright of it), eased from the stage's
-    // own light beside a join.
-    // (The stations that meet at the foot where the land is narrow are the foot's too.)
-    let at_foot: Vec<bool> = (0..width)
-        .map(|s| {
-            let side = stations[s].left;
-            let wall = stations
-                .iter()
-                .find(|o| o.inward == Band::Wall && o.left * side > 0.0);
-            stations[s].inward == Band::Verge
-                && wall.is_some_and(|w| (w.left - side).abs() < LAND_LEAST)
-        })
-        .collect();
+    // The land at the foot of a wall takes the stages' baked shade there, vertex by vertex as
+    // the stages' do (smoothed it would lose the dark and the bright of it), eased from the
+    // stage's own light beside a join; the shade fades out over `FOOT_SHADE_REACH` from the
+    // foot, so the land a little way before the wall is as dark as the foot it nearly touches
+    // (a narrow strip of it lit bright at one corner showed as a wedge at the wall's foot) and
+    // the open land further from the trees is lit as open land is.
+    let from_foot = |stations: &[Station], s: usize| {
+        let side = stations[s].left;
+        let wall = stations
+            .iter()
+            .find(|o| o.inward == Band::Wall && o.left * side > 0.0)?;
+        // (Only the land before the wall: what lies behind it has its own light.)
+        (side.abs() <= wall.left.abs() + LAND_LEAST).then(|| (wall.left - side).abs())
+    };
     for (r, row) in lit.iter_mut().enumerate() {
         let along = r as f64 * row_length;
+        let stations = &sections[r];
         for (s, light) in row.iter_mut().enumerate() {
-            if !at_foot[s] || light.is_none() {
+            let (Some(open), Some(apart)) = (*light, from_foot(stations, s)) else {
+                continue;
+            };
+            if apart >= FOOT_SHADE_REACH {
                 continue;
             }
-            if let Some(shade) = drawn_foot(terrain, stations[s].left > 0.0, terrain.later(along)) {
-                *light = eased_light(terrain, stations, s, along, Some(shade));
+            let shade = drawn_foot(terrain, stations[s].left > 0.0, terrain.later(along))
+                .and_then(|shade| eased_light(terrain, stations, s, along, Some(shade)));
+            if let Some(shade) = shade {
+                *light = Some(foot_shade(shade, open, apart));
             }
         }
     }
     lit
+}
+
+/// The light of the land `apart` metres before the foot of a wall, where the foot's is `shade`
+/// and the open land's `open`: the foot's shade fading out over `FOOT_SHADE_REACH`.
+fn foot_shade(shade: u8, open: u8, apart: f64) -> u8 {
+    light_between(shade, open, smooth(apart / FOOT_SHADE_REACH))
 }
 
 /// The light a vertex of `curvature` has in the stages' land at `unit` of the way through its
@@ -4691,6 +4729,7 @@ mod tests {
                 wall: Some(Barrier {
                     distance: 20.0,
                     height: 6.0,
+                    face: 6.0,
                     foot: 0.0,
                     style: p.terrain,
                     kept: 0.0,
@@ -4824,6 +4863,7 @@ mod tests {
         fenced.meeting.sides[0].wall = Some(Barrier {
             distance: 6.0,
             height: 1.5,
+            face: 1.5,
             foot: 0.0,
             style,
             kept: 0.0,
@@ -4887,6 +4927,7 @@ mod tests {
             side.wall = Some(Barrier {
                 distance: 7.0,
                 height: 2.5,
+                face: 2.5,
                 foot: 0.0,
                 style: fence,
                 kept: 0.0,
@@ -4952,6 +4993,7 @@ mod tests {
             side.wall = Some(Barrier {
                 distance: 7.0,
                 height: 2.5,
+                face: 2.5,
                 foot: 0.0,
                 style: fence,
                 kept: 0.0,
@@ -4992,6 +5034,7 @@ mod tests {
             side.wall = Some(Barrier {
                 distance: 7.0,
                 height: 2.5,
+                face: 2.5,
                 foot: 0.0,
                 style: fence,
                 kept: 0.0,
@@ -5000,6 +5043,7 @@ mod tests {
             side.far = Some(Barrier {
                 distance: 30.0,
                 height: 14.0,
+                face: 14.0,
                 foot: 0.0,
                 style: tall,
                 kept: 0.0,
@@ -5092,13 +5136,17 @@ mod tests {
         let narrow = lefts(1900.0);
         assert_eq!(narrow.len(), wide.len());
         assert!(narrow.last() < wide.last(), "{narrow:?} {wide:?}");
-        // A narrow shoulder is one face across, or two where the shade's station splits it.
+        // A shoulder no wider than a face of the stages' is one face across: the shade's
+        // station lies at the foot.
         let single: Vec<f64> = narrow.windows(2).map(|w| w[1] - w[0]).collect();
         assert_eq!(
             single.iter().filter(|&&w| w > LAND_LEAST).count(),
-            2,
+            1,
             "{narrow:?}"
         );
+        // The last face of a wide shoulder ends in the stretch the wall's shade reaches.
+        let last = faces.iter().rev().find(|&&w| w > LAND_LEAST).unwrap();
+        assert!((last - FOOT_SHADE_REACH).abs() < 1e-9, "{wide:?}");
     }
 
     #[test]
@@ -6004,6 +6052,7 @@ mod tests {
         let measured = Barrier {
             distance: 42.0,
             height: 14.0,
+            face: 14.0,
             foot: 0.0,
             style: tier(90, 14.0).style,
             kept: 0.0,
@@ -6061,6 +6110,112 @@ mod tests {
         wanted.extend(middle - 3..middle + 3);
         wanted.extend(rows - 3..rows);
         assert_eq!(seen, wanted);
+    }
+
+    #[test]
+    fn a_copied_wall_begins_on_the_end_of_the_stages_tall_wall_and_comes_to_its_own_place() {
+        // The stage's rows have a wood 12 m tall 10 m from the road; beside the last of its
+        // road its own wall stands 6 m tall, 14 m out: the copy would come up out of the
+        // ground beside that wall's end.
+        let wood = vec![Stack {
+            distance: 10.0,
+            tiers: vec![tier(90, 12.0)],
+            cap: None,
+        }];
+        let own = vec![Stack {
+            distance: 14.0,
+            tiers: vec![tier(91, 6.0)],
+            cap: None,
+        }];
+        let mut from = stripped(wood.clone(), 75, 75);
+        from.strip = from.strip.clone().with_end_walls([own, Vec::new()]);
+        let to = stripped(wood, 75, 75);
+        let terrain = Terrain::new(&from, &to, 1000.0, 7, [None; 2], &NO_FIXES);
+        let row_length = 1000.0 / rows_of(1000.0) as f64;
+        let risen = terrain.risen(row_length);
+        let sunk = (risen.iter())
+            .find(|s| s.left && s.first)
+            .expect("the left wall at the first stage's join");
+        // It begins on that wall's end at its full height, and takes three metres along the
+        // road for each metre across to its own place.
+        let joined = sunk.joined.expect("the wall begins on the stage's own");
+        assert!((joined.distance - 14.0).abs() < 1e-9);
+        assert!(
+            (joined.ease - 4.0 * JOINED_RUN).abs() < 1e-9,
+            "{}",
+            joined.ease
+        );
+        assert_eq!(sunk.deep[0], 0.0);
+        assert!(sunk.rows.len() as f64 * row_length >= joined.ease);
+        // The other side has no wall of the stage's at the join: its copy comes up out of
+        // the ground there.
+        let right = (risen.iter()).find(|s| !s.left && s.first).unwrap();
+        assert!(right.joined.is_none() && right.deep[0] > 0.0);
+        // Built, the wood's faces on the left stand whole from the line on, 14 m out there.
+        let (image, first) = built(&from, &to, false);
+        let trees: Vec<Vec<[f64; 3]>> = image.faces[first..]
+            .iter()
+            .filter(|f| f[1] == 90)
+            .map(|f| corners_of(&image, f))
+            .filter(|c| c.iter().all(|p| p[2] > 0.0))
+            .collect();
+        let begins = (trees.iter().flatten())
+            .map(|p| p[0])
+            .fold(f64::MAX, f64::min);
+        let across_at = |along: f64| {
+            (trees.iter().flatten())
+                .filter(|p| (p[0] - begins - along).abs() < 0.01)
+                .map(|p| p[2])
+                .fold(f64::MIN, f64::max)
+        };
+        // (Within the half metre the road's ground eases across at a join.)
+        assert!((across_at(0.0) - 14.0).abs() < 0.5, "{}", across_at(0.0));
+        let tall_at_line = (trees.iter().flatten())
+            .filter(|p| (p[0] - begins).abs() < 0.01)
+            .fold((f64::MAX, f64::MIN), |(l, h), p| (l.min(p[1]), h.max(p[1])));
+        assert!(tall_at_line.1 - tall_at_line.0 > 11.9, "{tall_at_line:?}");
+        // From there it draws nearer the road row by row.
+        let seen: Vec<f64> = (0..6)
+            .map(|k| across_at(f64::from(k) * row_length))
+            .collect();
+        assert!(seen.windows(2).all(|w| w[1] < w[0]), "{seen:?}");
+    }
+
+    #[test]
+    fn the_land_behind_a_wood_is_left_out_only_within_a_stretch_of_rows_that_hide_it() {
+        // A wood 12 m tall, drawn from one side; in every third row of the stage's it is a
+        // line of trees seen through instead.
+        let wood = |seen_through: bool| {
+            let mut face = tier(90, 12.0);
+            if seen_through {
+                face.style.kind |= TWO_SIDED;
+            } else {
+                face.style.kind &= !TWO_SIDED;
+            }
+            vec![Stack {
+                distance: 10.0,
+                tiers: vec![face],
+                cap: None,
+            }]
+        };
+        let with_rows = |rows: [bool; 3]| {
+            let mut profile = stripped(wood(false), 75, 75);
+            let walls: Vec<Vec<Stack>> = rows.map(wood).to_vec();
+            profile.strip = (profile.strip.clone()).with_walls([walls.clone(), walls]);
+            profile
+        };
+        let whole = with_rows([false; 3]);
+        let terrain = Terrain::new(&whole, &whole, 1000.0, 7, [None; 2], &NO_FIXES);
+        assert!(terrain.hides(9, true, false) && terrain.hides_about(9, true, false));
+        // Where the kinds change from row to row, a row between two of the wood's faces hides
+        // what is behind it, but no stretch of rows does: the land behind is laid all along.
+        let mixed = with_rows([false, false, true]);
+        let terrain = Terrain::new(&mixed, &mixed, 1000.0, 7, [None; 2], &NO_FIXES);
+        assert!(terrain.hides(9, true, false));
+        assert!(!terrain.hides(10, true, false) && !terrain.hides(11, true, false));
+        for row in 6..14 {
+            assert!(!terrain.hides_about(row, true, false), "row {row}");
+        }
     }
 
     #[test]
@@ -6646,6 +6801,19 @@ mod tests {
     }
 
     #[test]
+    fn a_walls_shade_fades_out_over_the_land_before_its_foot() {
+        // At the foot the land has the foot's shade, and a hand's width before it nearly so:
+        // a narrow strip of land at a wall has no bright corner.
+        assert_eq!(foot_shade(30, 240, 0.0), 30);
+        assert!(foot_shade(30, 240, 0.3) < 40);
+        // The shade thins evenly, and the open land beyond its reach is lit as open land.
+        let half = foot_shade(30, 240, FOOT_SHADE_REACH / 2.0);
+        assert!((130..=140).contains(&half), "{half}");
+        assert_eq!(foot_shade(30, 240, FOOT_SHADE_REACH), 240);
+        assert_eq!(foot_shade(30, 240, 3.0 * FOOT_SHADE_REACH), 240);
+    }
+
+    #[test]
     fn the_roads_edge_strip_borders_the_road_with_its_own_picture_on_each_side() {
         let p = walled(31);
         let (image, from) = built(&p, &p, false);
@@ -6753,7 +6921,9 @@ mod tests {
                 .iter()
                 .map(|f| from_join(along(f)))
                 .collect();
-            assert!(alone.iter().filter(|&&d| d < hold).count() > 5, "{stage}");
+            let held = alone.iter().filter(|&&d| d < hold).count();
+            // (The land of each side, one face across, in the rows of the hold.)
+            assert!(held >= 4, "{stage}: {held} {alone:?}");
             assert!(
                 alone.iter().all(|&d| d < hold + ROW + 2.0),
                 "{stage} {alone:?}"
@@ -7120,6 +7290,68 @@ mod tests {
     }
 
     #[test]
+    fn a_wood_behind_the_fence_of_a_stage_of_hedges_goes_on_as_itself() {
+        // The stage's usual wall is a hedge 2 m tall; where it ends a wood stands 30 m out
+        // behind its fence, 14 m tall in faces of 10 m (a crown over them).
+        let mut hedged = shaped(2.0);
+        hedged.walls = 1;
+        hedged.meeting.sides[0].wall = Some(Barrier {
+            distance: 7.0,
+            height: 1.5,
+            face: 1.5,
+            foot: 0.0,
+            style: hedged.terrain,
+            kept: 0.0,
+            short: 0.0,
+        });
+        let mut wood = hedged.terrain;
+        wood.texture = 99;
+        hedged.meeting.sides[0].far = Some(Barrier {
+            distance: 30.0,
+            height: 14.0,
+            face: 10.0,
+            foot: 0.0,
+            style: wood,
+            kept: 0.0,
+            short: 0.0,
+        });
+        let terrain = Terrain::new(&hedged, &hedged, 2000.0, 7, [None; 2], &NO_FIXES);
+        let back = |along: f64| -> Vec<Station> {
+            (terrain.side(&widths(), along, 0, true).into_iter())
+                .filter(|s| s.inward == Band::Back)
+                .collect()
+        };
+        // Behind the fence the wood stands in its own picture, one face of its own height:
+        // not the hedge's picture as tall as the wood.
+        for along in [0.0, 8.0] {
+            let rows = back(along);
+            assert!(
+                rows.iter()
+                    .all(|s| s.fence.is_some_and(|f| f.texture == 99))
+            );
+            assert!(
+                (stack_tall(&terrain, along, Band::Back) - 10.0).abs() < 1e-6,
+                "at {along} m: {}",
+                stack_tall(&terrain, along, Band::Back)
+            );
+        }
+        // Once the fence has closed nothing stands behind the hedge.
+        assert_eq!(stack_tall(&terrain, 300.0, Band::Back), 0.0);
+        // The other side has no fence and no wood: no backdrop stands at the join, where one
+        // in the hedge's picture would be a sheet behind the hedge.
+        let right = |along: f64| -> f64 {
+            let side = terrain.side(&widths(), along, 0, false);
+            let foot = (side.iter().find(|s| s.inward == Band::Gap)).map_or(0.0, |s| s.up);
+            (side.iter().filter(|s| s.inward == Band::Back))
+                .map(|s| s.up - foot)
+                .fold(0.0, f64::max)
+        };
+        for along in [0.0, 8.0, 40.0] {
+            assert!(right(along).abs() < 1e-6, "at {along} m: {}", right(along));
+        }
+    }
+
+    #[test]
     fn the_one_tree_wall_behind_a_stages_fence_runs_on_to_where_the_fence_closes() {
         // The stage ends in a fence 7 m out with its one tree wall 30 m out.
         let mut fenced = shaped(8.0);
@@ -7127,6 +7359,7 @@ mod tests {
         fenced.meeting.sides[0].wall = Some(Barrier {
             distance: 7.0,
             height: 1.5,
+            face: 1.5,
             foot: 0.0,
             style: fenced.terrain,
             kept: 0.0,
@@ -7135,6 +7368,7 @@ mod tests {
         fenced.meeting.sides[0].far = Some(Barrier {
             distance: 30.0,
             height: 14.0,
+            face: 14.0,
             foot: 0.0,
             style: fenced.terrain,
             kept: 0.0,
@@ -7302,6 +7536,7 @@ mod tests {
         fenced.meeting.sides[0].wall = Some(Barrier {
             distance: 7.0,
             height: 1.5,
+            face: 1.5,
             foot: 0.0,
             style: fenced.terrain,
             kept: 0.0,
@@ -7310,6 +7545,7 @@ mod tests {
         fenced.meeting.sides[0].far = Some(Barrier {
             distance: 30.0,
             height: 14.0,
+            face: 14.0,
             foot: 0.0,
             style: fenced.terrain,
             kept: 0.0,
@@ -7363,6 +7599,7 @@ mod tests {
             side.wall = Some(Barrier {
                 distance: p.wall_left,
                 height: 14.0,
+                face: 14.0,
                 foot: 0.0,
                 style: tall,
                 kept: 20.0,
