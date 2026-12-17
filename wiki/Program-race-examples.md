@@ -81,6 +81,26 @@ start(
 )
 ```
 
+**A stage by its number, with a set-up and a gearbox**: the same single-stage race without naming a rally. The
+stage's number is `StageRecord::place` of the `Stages` query; the game finds the rally the stage is in
+([A stage by its number](Program-interface#a-stage-by-its-number)). The car is set up and given a gearbox for the
+race ([Set-up and gearbox](Program-interface#set-up-and-gearbox)):
+
+```rust
+// The game's car 4, on wet gravel tyres (place 1 is the tyre, 4 is wet gravel), with its brakes
+// balanced to the front (place 4 is the brake balance, 0 to 100) and an automatic gearbox.
+let mut player = PlayerSpec::new("game:4");
+player.setup = vec![(1, 4), (4, 65)];
+player.gearbox = Some(Gearbox::Automatic);
+// The stage whose number is 41, driven backwards, as a time trial.
+let course = CourseRef::Stage(StageRef::new(41, true));
+let mut race = StartSpec::new(Mode::TimeTrial, course, player);
+race.token = RACE;
+Action::StartRace(Box::new(race))
+```
+
+The sample `tools/programs/race_probe` starts this race from its entry "Probe stage".
+
 **A whole rally** (the championship's flow on one rally): all its stages in order, with the field you give, the
 service area between the stages where the championship has one, and after each stage the stage's results of the
 player and the field and the standings over the rally so far. It needs the opponents, and one player:

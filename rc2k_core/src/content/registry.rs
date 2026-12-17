@@ -103,10 +103,36 @@ pub struct CarRow {
 /// A rally with its id (the record holds it too).
 pub type RallyRow = RallyRecord;
 
+/// What the stage choice shows of a rally.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shown {
+    /// The stages the rally lists, each a race of its own.
+    Stages,
+    /// One drive: the course a program builds from the stages the rally lists.
+    Course,
+    /// A drive for each stage listed, each a course a program builds.
+    Drives,
+}
+
+/// Where the stage choice has a stage driven one way: what a race of that stage alone is
+/// started from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StagePlace {
+    /// The rally's place among `Registry::rallies`, from 0.
+    pub rally: usize,
+    /// The stage's number in the rally, from 1.
+    pub stage: u32,
+    /// The stage choice's set the stage is driven that way in: 0 the first (each stage the way
+    /// its rally lists it), 1 the second (each the other way).
+    pub set: u32,
+}
+
 /// The game's rallies, stages, cars and modes, and the mods'.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Registry {
     rallies: Vec<RallyRow>,
+    /// What the stage choice shows of each rally, in the rallies' order.
+    shown: Vec<Shown>,
     stages: Vec<StageRow>,
     cars: Vec<CarRow>,
     modes: Vec<ModeRecord>,
@@ -214,6 +240,7 @@ impl Registry {
         }
         let mut registry = Registry {
             rallies: Vec::new(),
+            shown: Vec::new(),
             stages: Vec::new(),
             cars: Vec::new(),
             modes: modes(),
@@ -257,6 +284,7 @@ impl Registry {
                 source: GAME_SOURCE.to_owned(),
                 playable_in: Mode::ALL.iter().fold(0, |mask, m| mask | m.bit()),
             });
+            self.shown.push(Shown::Stages);
         }
         for (n, car) in game.cars.iter().enumerate() {
             self.cars.push(CarRow {
@@ -341,6 +369,13 @@ impl Registry {
                 source: mod_id.to_string(),
                 playable_in: Mode::ALL.iter().fold(0, |mask, m| mask | m.bit()),
             });
+            self.shown.push(if rally.follows_set() {
+                Shown::Drives
+            } else if rally.course.is_some() {
+                Shown::Course
+            } else {
+                Shown::Stages
+            });
         }
         Ok(())
     }
@@ -409,6 +444,41 @@ impl Registry {
 
     pub fn mode(&self, mode: Mode) -> Option<&ModeRecord> {
         self.modes.iter().find(|m| m.mode == mode)
+    }
+
+    /// How many stages the stage choice shows of the rally at `rally` (its place among
+    /// `rallies`): the stages it lists, or the one drive of a rally whose course a program builds
+    /// from them. 0 for a place past the rallies.
+    pub fn shown_stages(&self, rally: usize) -> usize {
+        match (self.shown.get(rally), self.rallies.get(rally)) {
+            (Some(Shown::Course), Some(_)) => crate::mods::rally::COURSE_STAGES,
+            (Some(_), Some(row)) => row.stages.len(),
+            _ => 0,
+        }
+    }
+
+    /// Where the stage choice has `stage` driven the way it names: in the first rally that
+    /// lists the stage, among those that can be raced in `mode`, and in the set that drives it
+    /// that way (the first set drives each stage as its rally lists it, the second the other way
+    /// round). So a stage of the game is always found in the game's own rally, whatever rallies
+    /// the mods add. A rally whose stages are parts of courses a program builds is not looked
+    /// in: none of its stages is driven alone. None: no such rally lists the stage.
+    pub fn stage_place(&self, stage: StageRef, mode: Mode) -> Option<StagePlace> {
+        self.rallies
+            .iter()
+            .zip(&self.shown)
+            .enumerate()
+            .filter(|(_, (row, shown))| {
+                **shown == Shown::Stages && row.playable_in & mode.bit() != 0
+            })
+            .find_map(|(rally, (row, _))| {
+                let at = row.stages.iter().position(|l| l.place == stage.place)?;
+                Some(StagePlace {
+                    rally,
+                    stage: at as u32 + 1,
+                    set: u32::from(row.stages[at].backwards != stage.backwards),
+                })
+            })
     }
 }
 
@@ -579,6 +649,62 @@ mod tests {
         assert_eq!(registry.cars().len(), 35);
         // A new car of the mod is the 35th.
         let _: &NewCar = &rows.cars[0].car;
+    }
+
+    /// A rally whose one drive is a course a program builds from six of the game's stages.
+    fn course_rally_text() -> String {
+        let mut text = String::from("name = \"Loop\"\n");
+        for course in &COURSES[..STAGES] {
+            text += &format!("[[stage]]\ncourse = {course}\n");
+        }
+        text + "[course]\nprogram = \"pack:course_builder\"\n"
+    }
+
+    #[test]
+    fn a_stage_is_found_in_the_first_rally_that_lists_it_and_the_set_that_drives_it_that_way() {
+        let rows = ModRows {
+            stages: vec![
+                (mod_id("pack"), stage_def("flat", 2)),
+                (mod_id("pack"), stage_def("lone", 3)),
+            ],
+            rallies: vec![
+                (
+                    mod_id("pack"),
+                    Rally::parse(&mod_id("pack"), "loop", &course_rally_text()).unwrap(),
+                ),
+                (
+                    mod_id("pack"),
+                    Rally::parse(&mod_id("pack"), "tour", &rally_text("flat")).unwrap(),
+                ),
+            ],
+            cars: Vec::new(),
+        };
+        let registry = Registry::build(&game(), &rows).unwrap();
+        let place = |place: u32, backwards: bool| {
+            registry.stage_place(StageRef { place, backwards }, Mode::SingleRally)
+        };
+        let found = |rally, stage, set| Some(StagePlace { rally, stage, set });
+        // A stage of the game: its own rally, forwards in the first set and backwards in the
+        // second.
+        assert_eq!(place(COURSES[8], false), found(1, 3, 0));
+        assert_eq!(place(COURSES[8], true), found(1, 3, 1));
+        // The game's rally comes before a mod's that lists the stage, even the way the mod's
+        // rally has it in its first set: what a stage of the game is found as does not change
+        // with the mods in force.
+        assert_eq!(place(COURSES[1], false), found(0, 2, 0));
+        assert_eq!(place(COURSES[1], true), found(0, 2, 1));
+        // A mod's stage is in the mod's rally alone: as listed in the first set, the other
+        // way in the second.
+        assert_eq!(place(MOD_STAGE_FIRST, false), found(7, 1, 0));
+        assert_eq!(place(MOD_STAGE_FIRST, true), found(7, 1, 1));
+        // A stage no rally lists, and a number no stage has, are found nowhere; the rally whose
+        // course a program builds (place 6) is never looked in.
+        assert_eq!(place(MOD_STAGE_FIRST + 1, false), None);
+        assert_eq!(place(7, false), None);
+        assert_eq!(registry.shown_stages(6), 1);
+        assert_eq!(registry.shown_stages(7), STAGES);
+        assert_eq!(registry.shown_stages(0), STAGES);
+        assert_eq!(registry.shown_stages(8), 0);
     }
 
     #[test]

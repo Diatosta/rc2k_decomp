@@ -5,15 +5,18 @@
 use super::text::{check_id, check_name, check_text};
 use super::{open_block, read_record};
 use crate::programs::Refusal;
-use rc2k_program::action::{Action, CourseRef, Mode, PlayerSpec, StartSpec};
+use rc2k_program::action::{Action, CourseRef, Environment, Look, Mode, PlayerSpec, StartSpec};
 use rc2k_program::event::{Event, Reply};
 use rc2k_program::limits::{
     DAMAGE_GAUGES, MAX_ID_BYTES, MAX_INTERFACE_OUTPUT_BYTES, MAX_MESSAGE_CHARS, MAX_OPPONENTS,
-    MAX_PLAYERS, MAX_RECORDS_KEY_BYTES, MAX_SETUP_ITEMS, MAX_SKILL, MAX_SOURCE_ARGS_BYTES,
-    MAX_STAGE_LIST, MODIFIER_MAX, MODIFIER_MIN,
+    MAX_PLAYERS, MAX_RECORDS_KEY_BYTES, MAX_SKILL, MAX_SOURCE_ARG_NAME_BYTES, MAX_SOURCE_ARGS,
+    MAX_SOURCE_STAGES, MAX_STAGE_LIST, MODIFIER_MAX, MODIFIER_MIN,
 };
 use rc2k_program::tags::interface as tag;
 use std::collections::HashSet;
+
+/// The ending of a look's file.
+const LOOK_ENDING: &str = ".look";
 
 /// The highest tyre wear (percent).
 const MAX_WEAR: u8 = 100;
@@ -129,9 +132,9 @@ pub fn is_target_key(key: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
 }
 
-/// Checks a race's description: the counts, the ids, the numbers against the outer bounds. The
-/// ranges that depend on the mode (what each weather or rule number is) are the game's to check at
-/// the start.
+/// Checks a race's description: the counts, the ids, the numbers against the outer bounds. What
+/// depends on the game's content now (whether an id is there, what the mode takes) is the game's
+/// to check at the start.
 pub fn check_spec(spec: &StartSpec) -> Result<(), Refusal> {
     match &spec.course {
         CourseRef::Rally(id) => check_id("a rally id", id, MAX_ID_BYTES)?,
@@ -160,12 +163,41 @@ pub fn check_spec(spec: &StartSpec) -> Result<(), Refusal> {
                 )));
             }
         }
-        CourseRef::Source { args, .. } => {
-            if args.len() > MAX_SOURCE_ARGS_BYTES {
+        CourseRef::Source {
+            program,
+            stages,
+            args,
+        } => {
+            check_id("a course program", program, MAX_ID_BYTES)?;
+            if stages.is_empty() || stages.len() > MAX_SOURCE_STAGES {
                 return Err(Refusal::new(format!(
-                    "gives a course source {} bytes of arguments, more than the {MAX_SOURCE_ARGS_BYTES} allowed",
+                    "builds a course from {} stages, not 1 to {MAX_SOURCE_STAGES}",
+                    stages.len()
+                )));
+            }
+            if args.len() > MAX_SOURCE_ARGS {
+                return Err(Refusal::new(format!(
+                    "gives a course program {} numbers, more than the {MAX_SOURCE_ARGS} allowed",
                     args.len()
                 )));
+            }
+            let mut names = HashSet::new();
+            for (name, _) in args {
+                let plain = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_';
+                if name.is_empty()
+                    || name.len() > MAX_SOURCE_ARG_NAME_BYTES
+                    || !name.bytes().all(plain)
+                {
+                    return Err(Refusal::new(format!(
+                        "names a course program's number {:?}, which is not a name of 1 to {MAX_SOURCE_ARG_NAME_BYTES} lower-case letters, digits and _",
+                        crate::mods::clip(name)
+                    )));
+                }
+                if !names.insert(name.as_str()) {
+                    return Err(Refusal::new(format!(
+                        "gives a course program the number {name:?} twice"
+                    )));
+                }
             }
         }
     }
@@ -183,6 +215,7 @@ pub fn check_spec(spec: &StartSpec) -> Result<(), Refusal> {
     for player in &spec.players {
         check_player(player)?;
     }
+    check_environment(&spec.environment)?;
     if let Some(opponents) = &spec.opponents {
         if opponents.cars.is_empty() || opponents.cars.len() > MAX_OPPONENTS {
             return Err(Refusal::new(format!(
@@ -207,22 +240,27 @@ pub fn check_spec(spec: &StartSpec) -> Result<(), Refusal> {
     check_id("a records key", &spec.records_key, MAX_RECORDS_KEY_BYTES)
 }
 
+/// Checks the conditions: a look's file is a `.look` file of the mod's own programs folder.
+fn check_environment(environment: &Environment) -> Result<(), Refusal> {
+    match &environment.look {
+        Some(Look::File(file)) if !super::draw::is_own_file(file, &[LOOK_ENDING]) => {
+            Err(Refusal::new(format!(
+                "names the look \"{}\", which is not a {LOOK_ENDING} file of its programs/ folder (a path of lower-case letters, digits and _ - . with / between folders)",
+                crate::mods::clip(file)
+            )))
+        }
+        _ => Ok(()),
+    }
+}
+
 fn check_player(player: &PlayerSpec) -> Result<(), Refusal> {
     // No car is the player's own car.
     if !player.car.is_empty() {
         check_id("a car id", &player.car, MAX_ID_BYTES)?;
     }
-    if player.setup.len() > MAX_SETUP_ITEMS {
-        return Err(Refusal::new(format!(
-            "sets up {} items of a car, more than the {MAX_SETUP_ITEMS} allowed",
-            player.setup.len()
-        )));
-    }
-    let mut items = HashSet::new();
-    if !player.setup.iter().all(|(item, _)| items.insert(*item)) {
-        return Err(Refusal::new("sets up the same item of a car twice"));
-    }
-    for (name, value) in ["power", "grip", "brakes", "mass", "durability"]
+    crate::programs::race_setup::setup_values(&player.setup)
+        .map_err(|why| Refusal::new(format!("sets a car up with {why}")))?;
+    for (name, value) in ["power", "grip", "brakes", "durability"]
         .into_iter()
         .zip(player.modifiers.all())
     {
@@ -255,7 +293,7 @@ fn check_player(player: &PlayerSpec) -> Result<(), Refusal> {
 mod tests {
     use super::*;
     use rc2k_program::action::{
-        Environment, MessageKind, Mode, Modifiers, Opponents, Rules, StageRef, StartState,
+        Fall, FallKind, Gearbox, MessageKind, Mode, Modifiers, Opponents, StageRef, StartState,
     };
     use rc2k_program::block::BlockWriter;
     use rc2k_program::picker::{CarOffer, CarPicker};
@@ -268,6 +306,7 @@ mod tests {
             players: vec![PlayerSpec {
                 car: "game:1".into(),
                 setup: vec![(1, 5)],
+                gearbox: Some(Gearbox::Automatic),
                 modifiers: Modifiers::NEUTRAL,
                 start_state: Some(StartState {
                     damage: vec![0; DAMAGE_GAUGES],
@@ -279,7 +318,6 @@ mod tests {
                 cars: vec!["game:2".into()],
                 skill: 100,
             }),
-            rules: Rules::default(),
             records_key: "mod/key".into(),
             token: 1,
         }
@@ -514,14 +552,45 @@ mod tests {
                 MAX_STAGE_LIST + 1
             ]);
         });
+        let source = |program: &str, stages: usize, args: Vec<(String, i64)>| CourseRef::Source {
+            program: program.into(),
+            stages: vec![StageRef::new(41, false); stages],
+            args,
+        };
+        let numbers = |n: usize| (0..n).map(|k| (format!("n{k}"), k as i64)).collect();
+        refuses(|s| s.course = source("Bad Program", 2, vec![]));
+        refuses(|s| s.course = source("roads:course_builder", 0, vec![]));
+        refuses(|s| s.course = source("roads:course_builder", MAX_SOURCE_STAGES + 1, vec![]));
+        refuses(|s| s.course = source("course_builder", 2, numbers(MAX_SOURCE_ARGS + 1)));
+        for name in [
+            "",
+            "Laps",
+            "two words",
+            &"n".repeat(MAX_SOURCE_ARG_NAME_BYTES + 1),
+        ] {
+            refuses(|s| s.course = source("course_builder", 2, vec![(name.into(), 1)]));
+        }
         refuses(|s| {
-            s.course = CourseRef::Source {
-                handler: 1,
-                args: vec![0; MAX_SOURCE_ARGS_BYTES + 1],
-            }
+            s.course = source(
+                "course_builder",
+                2,
+                vec![("laps".into(), 1), ("laps".into(), 2)],
+            );
         });
-        refuses(|s| s.players[0].setup = (0..=MAX_SETUP_ITEMS as u8).map(|i| (i, 0)).collect());
+        // A set-up is a service's values: a place of the six, once, up to its most.
+        refuses(|s| s.players[0].setup = vec![(6, 0)]);
         refuses(|s| s.players[0].setup = vec![(1, 1), (1, 2)]);
+        refuses(|s| s.players[0].setup = vec![(1, 6)]);
+        refuses(|s| s.players[0].setup = vec![(0, 5)]);
+        // A look's file is a .look file of the mod's own programs folder.
+        for file in [
+            "dusk.look",
+            "programs/dusk.png",
+            "programs/../dusk.look",
+            "",
+        ] {
+            refuses(|s| s.environment.look = Some(Look::File(file.into())));
+        }
         refuses(|s| s.players[0].start_state.as_mut().unwrap().damage = vec![0; 5]);
         refuses(|s| s.players[0].start_state.as_mut().unwrap().tyre_wear = Some([0, 0, 0, 101]));
         refuses(|s| s.opponents.as_mut().unwrap().skill = MAX_SKILL + 1);
@@ -544,10 +613,14 @@ mod tests {
         arcade.course = CourseRef::ArcadeLevel(crate::menu::launch::LAUNCH_LEVELS);
         assert!(check_spec(&arcade).is_ok());
         let mut ok = spec();
-        ok.course = CourseRef::Source {
-            handler: 4,
-            args: vec![0; MAX_SOURCE_ARGS_BYTES],
-        };
+        ok.course = source(
+            "roads:course_builder",
+            MAX_SOURCE_STAGES,
+            numbers(MAX_SOURCE_ARGS),
+        );
+        ok.players[0].setup = (0..6).zip(rc2k_program::service::SETUP_MOST).collect();
+        ok.environment.look = Some(Look::File("programs/looks/dusk.look".into()));
+        ok.environment.fall = Some(Fall::new(FallKind::Snow, 255));
         ok.opponents = None;
         ok.players[0].start_state = None;
         assert!(check_spec(&ok).is_ok());

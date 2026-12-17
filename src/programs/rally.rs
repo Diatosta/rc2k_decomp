@@ -9,12 +9,11 @@ use crate::menu::owner::Screens;
 use crate::menu::standings::player;
 use crate::owners::Owners;
 use crate::system::owner::System;
-use rc2k_core::menu::player::SetupField;
-use rc2k_core::programs::race_setup::rival_times;
+use rc2k_core::programs::race_setup::{SETUP_FIELDS, rival_times};
 use rc2k_core::service::repairs::seconds_available;
 use rc2k_program::limits::SERVICE_PARTS;
 use rc2k_program::results::{ServiceIn, ServicePart};
-use rc2k_program::service::{Account, SETUPS};
+use rc2k_program::service::Account;
 use std::sync::Mutex;
 
 /// The rally's field made the championship's drivers: the first of them, one for each rival, in
@@ -133,16 +132,6 @@ fn servicing() -> std::sync::MutexGuard<'static, Option<Servicing>> {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
-
-/// The setups of a car, in the order of `rc2k_program::service::SETUPS`.
-const SETUP_FIELDS: [SetupField; SETUPS] = [
-    SetupField::GearRatio,
-    SetupField::Tyre,
-    SetupField::RideHeight,
-    SetupField::Stiffness,
-    SetupField::BrakeBalance,
-    SetupField::SteeringSensitivity,
-];
 
 /// The service between two stages of a program's rally, after the game has worked out what each
 /// part would take (`driver_stats`): a program that has a `rally.service` handler is given the

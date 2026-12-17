@@ -175,11 +175,13 @@ pub const MAX_DEBUG_LABEL_BYTES: usize = 40;
 /// The most players a race has from one start, and the most opponents it may add.
 pub const MAX_PLAYERS: usize = 4;
 pub const MAX_OPPONENTS: usize = 7;
-/// The most stages of a stage list, the most bytes of a course source's arguments, the most setup
-/// items of a player.
-pub const MAX_STAGE_LIST: usize = 32;
-pub const MAX_SOURCE_ARGS_BYTES: usize = 4096;
-pub const MAX_SETUP_ITEMS: usize = 16;
+/// The most stages of a stage list (`CourseRef::Stages`): what one rally of the game holds.
+pub const MAX_STAGE_LIST: usize = 6;
+/// A course a program builds (`CourseRef::Source`): the most stages it is built from, the most
+/// named numbers it is given, and the most bytes of a number's name.
+pub const MAX_SOURCE_STAGES: usize = 64;
+pub const MAX_SOURCE_ARGS: usize = 16;
+pub const MAX_SOURCE_ARG_NAME_BYTES: usize = 64;
 /// A modifier's bounds, in thousandths (1000 is the car as it is): every figure a modifier can
 /// hold, from none of the car's figure to about 65 times it. The game's physics was measured
 /// sound (finite, no panic, replays identical) over the whole span; how wild a race gets is the
