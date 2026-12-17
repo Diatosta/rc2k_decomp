@@ -116,6 +116,10 @@ struct JoinText {
     #[serde(default)]
     hide: Vec<Spanned<join_edit::HideText>>,
     #[serde(default)]
+    hide_faces: Vec<Spanned<join_edit::HideFacesText>>,
+    #[serde(default)]
+    move_corners: Vec<Spanned<join_edit::MoveCornersText>>,
+    #[serde(default)]
     corner: Vec<Spanned<join_edit::CornerText>>,
     #[serde(default)]
     quad: Vec<Spanned<join_edit::QuadText>>,
@@ -626,6 +630,16 @@ pub(super) fn read_entries(block: &str) -> Result<Vec<JoinEntries>, BuildError> 
             h.get_ref().key().map_err(|w| bad("a hide", w))?;
             entries.push(Entry::Hide(h.get_ref().clone()));
         }
+        for h in &join.hide_faces {
+            h.get_ref().edit().map_err(|w| bad("a hide of faces", w))?;
+            entries.push(Entry::HideFaces(h.get_ref().clone()));
+        }
+        for m in &join.move_corners {
+            m.get_ref()
+                .edit()
+                .map_err(|w| bad("a move of corners", w))?;
+            entries.push(Entry::MoveCorners(m.get_ref().clone()));
+        }
         for c in &join.corner {
             c.get_ref().edit().map_err(|w| bad("a corner", w))?;
             entries.push(Entry::Corner(c.get_ref().clone()));
@@ -1053,6 +1067,14 @@ pub fn plan(source: &str, images: &[CourseImage], course: &Course) -> Result<Pla
                 let l = line_of(source, h.span().start);
                 out.edits
                     .push(edit(l, h.get_ref().key().map(join_edit::Edit::Hide))?);
+            }
+            for h in &join.hide_faces {
+                let l = line_of(source, h.span().start);
+                out.edits.push(edit(l, h.get_ref().edit())?);
+            }
+            for m in &join.move_corners {
+                let l = line_of(source, m.span().start);
+                out.edits.push(edit(l, m.get_ref().edit())?);
             }
             for c in &join.corner {
                 let l = line_of(source, c.span().start);

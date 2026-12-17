@@ -28,7 +28,6 @@ tools/programs/connected_editor/    the program's source
   src/program.rs                    `init`, the mods page's entries, the join editor's mode
   src/route.rs                      the HUD piece (the route bar) and the debug window's section
   src/merge.rs                      which corners a merge of places joins
-  src/ranges.rs                     numbers grouped into the fewest ranges to ask for
   src/cheap_hash.rs                 a fast hash table for the overlay
 ```
 
@@ -131,18 +130,19 @@ document's target and its label is "Joins: " and the document's title. **`entry_
 - `info` asks `EditorQuery::Info` (the course's counts and its sources, the stages it is made of) and tells
   `StageNames` which numbers the mod's stages have now, because the document names a mod's stages by their ids.
 - `selection` asks what is picked (faces, places).
-- `faces(numbers)` asks for the faces with these numbers, as few questions as the ranges allow, and answers them
-  in the order asked; it refuses faces spread too far apart.
+- `faces(numbers)` asks for the faces with these numbers, however many they are and wherever they lie, in one
+  question (`EditorQuery::FacesByNumber`; one more for each of the game's longest lists), and answers them in the
+  order asked.
 - `corners_of(face)` is a drawn face's corner points in the engine's order (a triangle has three); a marker face
   has none.
-- `faces_near(place)` asks for the faces with a corner within `NEAR_MM` of a place.
-- `corners_at(place, faces, points)` keeps of those faces the corners that lie at the place: a face whose corners
-  were brought together has two or more there.
+- `faces_at(places)` asks for the faces with a corner at any of the places, each once, in one question
+  (`EditorQuery::FacesNearPlaces`).
+- `corners_at_places(places, points)` gives each place with the corners of the faces that have one there, in two
+  questions for all of them (the faces, then the points of their corners): a face whose corners were brought
+  together has two or more there.
 - `one_of_each_face` keeps one corner of each face of a place's corners: what a merge joins.
 - `Points` is the points of the course the command has asked for. `Points::get` finds one; `fetch` asks for the
-  points `numbers` name in as few questions as can be and refuses points too spread to ask for; `fetch_near` does
-  the same in ranges that hold few points not asked for, for the corners of a drawing; `fetch_ranges` is what
-  both use.
+  points `numbers` name that are not known yet, in one question (`EditorQuery::PointsByNumber`).
 
 **How a face is named in the document.** An entry names its faces. A face of one of the stages is named by its
 stage and its number in that stage's file; a face the builder made is named by where its centre is, to the
@@ -267,22 +267,18 @@ stripes first.
   start of each stage and for the middle of each join (a finish line and the start line after it); the button
   puts the car there.
 
-### `merge.rs`, `ranges.rs`, `cheap_hash.rs`
+### `merge.rs`, `cheap_hash.rs`
 
 - `merge::merge_places(places)` takes the corners of each chosen place (each a face and the corner's number in it)
   and returns the groups of corners to merge: each group has corners of different faces, at most one from each
   place, in the places' order; a group of one corner is never made, so places of one face only give none; and a
   group is made once. `CornerAt` is a corner's face and number. Tests cover pairs, single corners, twelve places,
   repeated groups and places with nothing to meet.
-- `ranges::runs(numbers, span)` groups numbers (any order, repeats allowed) into the fewest ranges `(first,
-  last)`, each within `span` of its first, so that one query can ask for a run. `runs_near(numbers, span, gap)` also
-  ends a range where the next number is more than `gap` past the last, so a range holds few numbers nobody asked
-  for. Tests cover both.
 - `cheap_hash::Cheap` is a hasher (FNV-1a, the 64-bit form) and `CheapMap` a `HashMap` that uses it. The overlay's
   tables are asked for every entry of every drawing, and the standard hash costs the program many instructions
   per key; the keys are the program's own, so nothing needs the standard hash's guard against colliding keys.
 
-The tests of `merge`, `ranges` and `cheap_hash` run on your machine: `cargo test -p connected_editor --target
+The tests of `merge` and `cheap_hash` run on your machine: `cargo test -p connected_editor --target
 <your machine's target>` in `tools/programs` (`rustc -vV` prints the target as `host`).
 
 ## Building this sample

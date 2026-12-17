@@ -18,6 +18,7 @@ pub mod course_joins;
 pub mod doc_entries;
 pub mod editor_mode;
 pub mod entries;
+pub mod face_runs;
 pub mod floating;
 pub mod game;
 pub mod join_doc;

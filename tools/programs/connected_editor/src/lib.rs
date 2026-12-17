@@ -12,5 +12,4 @@
 mod cheap_hash;
 mod merge;
 mod program;
-mod ranges;
 mod route;
