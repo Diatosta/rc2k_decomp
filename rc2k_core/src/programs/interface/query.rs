@@ -4,7 +4,6 @@ use super::read_record;
 use super::text::{check_id, check_text};
 use crate::programs::Refusal;
 use crate::programs::hud::text::first_unsupported;
-use rc2k_program::event::Class;
 use rc2k_program::limits::{
     MAX_DRAW_TEXT_CHARS, MAX_EDITOR_QUERY_ARG_BYTES, MAX_EDITOR_QUERY_ARGS, MAX_ID_BYTES,
     MAX_QUERY_ARG_BYTES, MAX_QUERY_ARGS,
@@ -19,8 +18,6 @@ pub enum QueryRefusal {
     UnknownTopic(u32),
     /// Version 0 (there is none).
     NoVersion,
-    /// The topic is not for this class of handler.
-    WrongClass(Topic),
     /// Arguments that are not what a query takes.
     BadArguments(Refusal),
 }
@@ -30,12 +27,6 @@ impl fmt::Display for QueryRefusal {
         match self {
             QueryRefusal::UnknownTopic(code) => write!(f, "asks for topic {code}, which is none"),
             QueryRefusal::NoVersion => f.write_str("asks for version 0 of a topic's records"),
-            QueryRefusal::WrongClass(topic) => {
-                write!(
-                    f,
-                    "asks for topic {topic:?}, which a handler of this class may not"
-                )
-            }
             QueryRefusal::BadArguments(why) => write!(f, "has arguments that {why}"),
         }
     }
@@ -51,19 +42,11 @@ pub struct Query {
     pub args: QueryArgs,
 }
 
-/// Checks a query from a handler of `class`. `version` is the newest version the program knows.
-pub fn check_query(
-    topic: u32,
-    version: u32,
-    args: &[u8],
-    class: Class,
-) -> Result<Query, QueryRefusal> {
+/// Checks a query. `version` is the newest version the program knows.
+pub fn check_query(topic: u32, version: u32, args: &[u8]) -> Result<Query, QueryRefusal> {
     let topic = Topic::from_code(topic).ok_or(QueryRefusal::UnknownTopic(topic))?;
     if version == 0 {
         return Err(QueryRefusal::NoVersion);
-    }
-    if !topic.allowed_in(class) {
-        return Err(QueryRefusal::WrongClass(topic));
     }
     let args = if topic == Topic::TextWidth {
         decode_text_args(args)
@@ -171,12 +154,12 @@ mod tests {
     #[test]
     fn a_text_query_takes_texts_where_the_others_take_ids() {
         let a = args(&["BODY 100", "Eng 0"], &[1]);
-        let q = check_query(Topic::TextWidth.code(), 1, &a, Class::Presentation).unwrap();
+        let q = check_query(Topic::TextWidth.code(), 1, &a).unwrap();
         assert_eq!(q.args.ids, ["BODY 100", "Eng 0"]);
         assert_eq!(q.args.ints, [1]);
         let accented = args(&["caf\u{e9} \u{fc}\u{f1}\u{e7}\u{e3}"], &[1]);
-        assert!(check_query(Topic::TextWidth.code(), 1, &accented, Class::Presentation).is_ok());
-        assert!(check_query(Topic::Cars.code(), 1, &a, Class::Presentation).is_err());
+        assert!(check_query(Topic::TextWidth.code(), 1, &accented).is_ok());
+        assert!(check_query(Topic::Cars.code(), 1, &a).is_err());
         for bad in [
             "",
             "\u{20ac}",
@@ -185,57 +168,35 @@ mod tests {
             &"x".repeat(MAX_DRAW_TEXT_CHARS + 1),
         ] {
             assert!(
-                check_query(
-                    Topic::TextWidth.code(),
-                    1,
-                    &args(&[bad], &[1]),
-                    Class::Presentation
-                )
-                .is_err(),
+                check_query(Topic::TextWidth.code(), 1, &args(&[bad], &[1])).is_err(),
                 "{bad:?}"
             );
         }
-        assert_eq!(
-            check_query(Topic::TextWidth.code(), 1, &a, Class::Play),
-            Err(QueryRefusal::WrongClass(Topic::TextWidth))
-        );
     }
 
     #[test]
-    fn a_query_is_checked_by_topic_version_class_and_arguments() {
+    fn a_query_is_checked_by_topic_version_and_arguments() {
         let a = args(&["game:3"], &[1, 2]);
-        let q = check_query(Topic::Rallies.code(), 1, &a, Class::Play).unwrap();
+        let q = check_query(Topic::Rallies.code(), 1, &a).unwrap();
         assert_eq!(q.topic, Topic::Rallies);
         assert_eq!(q.version, 1);
         assert_eq!(q.args.ints, [1, 2]);
         assert_eq!(
-            check_query(Topic::Cars.code(), 7, &a, Class::Presentation)
-                .unwrap()
-                .version,
+            check_query(Topic::Cars.code(), 7, &a).unwrap().version,
             1,
             "a newer version than the game has is answered with the game's newest"
         );
         assert_eq!(
-            check_query(Topic::Cars.code(), u32::MAX, &a, Class::Presentation)
+            check_query(Topic::Cars.code(), u32::MAX, &a)
                 .unwrap()
                 .version,
             1
         );
-        assert_eq!(
-            check_query(99, 1, &a, Class::Play),
-            Err(QueryRefusal::UnknownTopic(99))
-        );
-        assert_eq!(
-            check_query(1, 0, &a, Class::Play),
-            Err(QueryRefusal::NoVersion)
-        );
-        assert_eq!(
-            check_query(Topic::Mods.code(), 1, &a, Class::Play),
-            Err(QueryRefusal::WrongClass(Topic::Mods))
-        );
-        assert!(check_query(Topic::Mods.code(), 1, &a, Class::Presentation).is_ok());
+        assert_eq!(check_query(99, 1, &a), Err(QueryRefusal::UnknownTopic(99)));
+        assert_eq!(check_query(1, 0, &a), Err(QueryRefusal::NoVersion));
+        assert!(check_query(Topic::Mods.code(), 1, &a).is_ok());
         assert!(matches!(
-            check_query(1, 1, &[1, 0, 9], Class::Play),
+            check_query(1, 1, &[1, 0, 9]),
             Err(QueryRefusal::BadArguments(_))
         ));
     }

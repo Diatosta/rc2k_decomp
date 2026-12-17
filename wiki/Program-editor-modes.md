@@ -354,12 +354,12 @@ a list of `Overlay3Cmd`:
 | --- | --- | --- |
 | `editor.overlay` | 40 000 000 | 20 ms |
 | The other events (tools, commands, menus, panels) | 100 000 000 | 1000 ms |
-| `editor.translate` | 400 000 000 | 2000 ms |
+| `editor.translate` (an edit of the whole selection is translated at once) | 2 000 000 000 | 5000 ms |
 
 A call that runs out of time (the game says so in milliseconds) is a failure. An overlay that runs out of *time* is
 not held against its handler: that frame's drawing is skipped (the one before stays) and the next frame asks again.
 Running out of instructions or any other failure counts toward the switch-off of 3 in 20. The output of a call is at
-most 256 KB.
+most 1 MB.
 
 ## Documents on disk
 
