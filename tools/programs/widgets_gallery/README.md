@@ -192,7 +192,7 @@ sample of the repository does.
 
 ## Wiki
 
-- [Interface programs](../../../wiki/Program-interface.md): menus, pages and every widget
-- [Mod programs](../../../wiki/Mod-programs.md)
-- [The API](../../../wiki/Program-API.md)
-- [Mod texts](../../../wiki/Mod-texts.md)
+- [Interface programs](../../../wiki/modding/Program-interface.md): menus, pages and every widget
+- [Mod programs](../../../wiki/modding/Mod-programs.md)
+- [The API](../../../wiki/modding/Program-API.md)
+- [Mod texts](../../../wiki/modding/Mod-texts.md)

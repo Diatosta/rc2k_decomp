@@ -9,10 +9,13 @@ iPad, and experimentally in a browser.
 Players: [what is different from the 1999 game](Differences-from-the-original) is the list of
 everything new, with the highlights at its top.
 
-This wiki is for people who want to play it, build it, find their way around its source, or
-read and write the game's files.
+| You want to | Start at | The sidebar's part |
+| --- | --- | --- |
+| Install and play the game | [Getting started](Getting-started) | Playing |
+| Make a mod: pictures, stages, rallies, cars, programs | [Modding](Modding) | Modding |
+| Build the game, change its code, read and write its files | [Building and running](Building-and-running) | Contributing |
 
-## Getting started
+## Playing
 
 [Getting started](Getting-started) is the index. Its pages:
 
@@ -39,14 +42,16 @@ ten minutes, and every file a mod can hold with an example of each.
   [Replacing the game's files](Replacing-the-games-files), [Settings and variants](Mod-settings).
 - [Stages of a mod](Mod-stages), [Course sections](Course-sections), [Rallies and cars](Mod-rallies-and-cars),
   [Car files](Car-files), [Asset packs](Adding-models-and-pictures), [Replacement textures](Replacement-textures).
-- [Stage editor](Stage-editor): open a stage with a free camera, change it, make new stages, save into a mod; its other pages are [windows and keys](Stage-editor-windows), [lines, roads and streams](Stage-editor-lines) and [saving, maps, new stages and sections](Stage-editor-stages).
+- [Stage editor](Stage-editor): open a stage with a free camera, change it, make new stages, save into a mod; its other pages are [windows and keys](Stage-editor-windows), [lines, roads and streams](Stage-editor-lines) and [saving, maps, new stages and sections](Stage-editor-stages); [Editor changes](Editor-changes) lists what the editor and the connected rally's builder add.
 - [Mod programs](Mod-programs): sandboxed WebAssembly programs that build courses, draw HUD and add editor
   modes; [the API](Program-API), [course builders](Program-course-builders),
   [interface programs](Program-interface), [editor modes](Program-editor-modes).
 - [Packaging and sharing](Packaging-a-mod), [Testing a mod](Testing-a-mod),
   [Why a mod is refused](Mod-refusals), [Mods in play](Mods-in-play).
 
-## Building and running from source
+## Contributing
+
+### Building and running from source
 
 [Building and running](Building-and-running) is the index. Its pages:
 
@@ -55,7 +60,7 @@ ten minutes, and every file a mod can hold with an example of each.
 - [Porting to a new platform](Porting-to-a-new-platform): what a new system must provide.
 - [Code conventions](Code-conventions): how the code is laid out and written.
 
-## Game flow: a guide to the code
+### Game flow: a guide to the code
 
 [Game flow](Game-flow) is the index. Start with
 [How the game runs](How-the-game-runs): from start-up through the menus to a race and back,
@@ -67,13 +72,13 @@ the threads, and where each part lives in `src/`. Then:
 - [Threads and shared state](Threads-and-shared-state), [State and memory](State-and-memory)
 - [The installer](The-installer), [Network internals](Network-internals)
 
-## Module reference
+### Module reference
 
 [Modules](Modules): one line per folder of `src/`, with a short page for each.
 
 [Code layers](Code-layers): which modules may use which, and the script that checks it.
 
-## Data formats
+### Data formats
 
 [Data formats](Data-formats) lists every file the game reads or writes, with a page for each
 format: [replays](Replay-files), [saved games](Saved-games), [options](Options-files),
@@ -91,7 +96,6 @@ Changing the game starts at [Modding](Modding): those pages say which of these f
   did in the game, and how it was fixed.
 - [Differences from the original](Differences-from-the-original): what was changed on
   purpose.
-- [Editor changes](Editor-changes): what the stage editor and the connected rally's builder add.
 - [Project history](Project-history): how the port was made and checked.
 - [Performance](Performance): measured frame rates and times.
 - [Glossary](Glossary): the words these pages and the code use.

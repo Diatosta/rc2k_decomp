@@ -33,7 +33,7 @@ part of the body):
 
 The wheels turn about their axles and steer, so a wheel mesh is centred on its axle (the game's wheel is a short
 cylinder along X). The add-on measures the axles from the four wheel meshes: the left ones at -X, the front ones at -Y.
-A part that is missing is simply not on the car, and so cannot fall off.
+A part that is missing is not on the car, and so cannot fall off.
 
 - **Pictures**: UV-unwrap and give each face a material whose Image Texture node feeds Base Color. The car may use up
   to 8 different images (scaled to 256 x 256, PCX).

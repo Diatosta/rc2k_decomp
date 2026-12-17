@@ -76,9 +76,9 @@ stage, so the switch changes how the game plays. A race and its replay keep the 
 
 ## Wiki
 
-- [Making a mod](../../wiki/Making-a-mod.md), part 1
-- [Stages of a mod](../../wiki/Mod-stages.md)
-- [Settings and variants](../../wiki/Mod-settings.md)
-- [Mod manifest](../../wiki/Mod-manifest.md)
-- [Stage editor, new stages](../../wiki/Stage-editor-stages.md)
-- [Packaging and sharing](../../wiki/Packaging-a-mod.md), [Testing a mod](../../wiki/Testing-a-mod.md)
+- [Making a mod](../../wiki/modding/Making-a-mod.md), part 1
+- [Stages of a mod](../../wiki/modding/Mod-stages.md)
+- [Settings and variants](../../wiki/modding/Mod-settings.md)
+- [Mod manifest](../../wiki/modding/Mod-manifest.md)
+- [Stage editor, new stages](../../wiki/modding/Stage-editor-stages.md)
+- [Packaging and sharing](../../wiki/modding/Packaging-a-mod.md), [Testing a mod](../../wiki/modding/Testing-a-mod.md)

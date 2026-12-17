@@ -92,7 +92,7 @@ these steps, each under its comment:
 - A `DrawCmd::Text` for each of the three labels and its part's figure. `Font::Game(1)` is one of the game's own
   HUD fonts, which has capital letters, digits and punctuation.
 
-A view may cost 512 vertices and 256 commands ([Interface programs](../../../wiki/Program-interface.md) has the
+A view may cost 512 vertices and 256 commands ([Interface programs](../../../wiki/modding/Program-interface.md) has the
 limits).
 
 **3. `damage_colour`** turns a gauge (0 to 100) into a colour: green at 0, yellow at 50, red at 100.
@@ -141,8 +141,8 @@ the repository does.
 
 ## Wiki
 
-- [Interface programs](../../../wiki/Program-interface.md): HUD pieces, the draw commands, the limits
-- [Mod programs](../../../wiki/Mod-programs.md)
-- [The API](../../../wiki/Program-API.md)
-- [Mod texts](../../../wiki/Mod-texts.md)
-- [Testing a mod](../../../wiki/Testing-a-mod.md)
+- [Interface programs](../../../wiki/modding/Program-interface.md): HUD pieces, the draw commands, the limits
+- [Mod programs](../../../wiki/modding/Mod-programs.md)
+- [The API](../../../wiki/modding/Program-API.md)
+- [Mod texts](../../../wiki/modding/Mod-texts.md)
+- [Testing a mod](../../../wiki/modding/Testing-a-mod.md)

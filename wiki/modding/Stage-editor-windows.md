@@ -209,9 +209,9 @@ hides or shows everything in the group at once. An eye shows a thing hidden by b
 faces are hidden. Hiding is of the view only (it edits nothing, and is the same as H on the faces); **Alt+H** shows everything hidden.
 An entry the build left out is red.
 
-The rows are drawn through a clipper, so a document with hundreds of entries (the Wales joins have over 300) or a stage with
-thousands of faces taken away is as quick as a short one. The window replaces three lists: the Lines tool's list of lines, the Entries list of a mode's
-Item panel, and the "Taken away (n)" list under the Tools panel; each is now one button that opens the outliner on its group. The chosen
+A document with hundreds of entries (the Wales joins have over 300) or a stage with thousands of faces taken away is as
+quick as a short one. The Lines tool, the Entries section of a mode's Item panel and the Tools panel each have one button
+("Taken away (n)" under the Tools panel) that opens the outliner on its group. The chosen
 entry's fields, Go to and Delete stay in the Entries section. F4 is a key the editor keeps: a mod's tool or command may not take it.
 
 ### Rallies

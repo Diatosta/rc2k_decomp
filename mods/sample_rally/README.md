@@ -54,7 +54,7 @@ A stage of another mod is named by the mod's id, a colon and the stage's name. A
 
 ## Wiki
 
-- [Making a mod](../../wiki/Making-a-mod.md), part 3
-- [Rallies and cars](../../wiki/Mod-rallies-and-cars.md)
-- [Mod manifest, depends](../../wiki/Mod-manifest.md)
-- [Why a mod is refused](../../wiki/Mod-refusals.md)
+- [Making a mod](../../wiki/modding/Making-a-mod.md), part 3
+- [Rallies and cars](../../wiki/modding/Mod-rallies-and-cars.md)
+- [Mod manifest, depends](../../wiki/modding/Mod-manifest.md)
+- [Why a mod is refused](../../wiki/modding/Mod-refusals.md)

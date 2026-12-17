@@ -216,12 +216,3 @@ reason names the file, the field and the range. Messages, quoted:
 A key or a section the reader does not know (a section other than `[spec]` and `[flags]` in a patch, other than `[car]`,
 `[spec]` and `[flags]` in a new car, any other key in `[car]`) is refused with the first line of the TOML reader's
 message, after the file's name. A new car without `[car]` is refused: ``missing field `car` ``.
-
-## In the program
-
-`rc2k_core::race::car_def` holds a car as data (`CarDef`: its spec record and its row of the kind tables) and the
-patch's rules; the game's 34 cars are `car_data` there, bit for bit what the game's tables held (tests compare their
-checksums). `src/race/active_cars.rs` keeps the cars in force as the tables the race reads and says each car's model
-(`model_of`): the tables are read by a car's number, what is the model's (pictures, sounds, lights, the Clio's special
-cases, the parts that fall off) by its model. A replay in the program's own format keeps a new car by its model in the
-car's entry and its content id in the `CARX` section.

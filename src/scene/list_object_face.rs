@@ -234,7 +234,7 @@ pub fn list_object_face(
         &points,
     )?;
     // The list has room for all 0x1000 entries the check allows (fixed: "An object with many
-    // faces writes over the object tables" in `wiki/Fixed-bugs.md`).
+    // faces writes over the object tables" in `wiki/playing/Fixed-bugs.md`).
     let key = listed_key(bytes, ctx.view.polygon.scalars.borrow().face_sort_key);
     let all = ctx.view.object.borrow().all_see_through;
     if all != 0 {

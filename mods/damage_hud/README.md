@@ -36,8 +36,8 @@ like it.
 
 ## Wiki
 
-- [Interface programs](../../wiki/Program-interface.md): HUD pieces, the draw commands, the limits
-- [Mod programs](../../wiki/Mod-programs.md)
-- [The API](../../wiki/Program-API.md)
-- [Mod texts](../../wiki/Mod-texts.md)
-- [Testing a mod](../../wiki/Testing-a-mod.md)
+- [Interface programs](../../wiki/modding/Program-interface.md): HUD pieces, the draw commands, the limits
+- [Mod programs](../../wiki/modding/Mod-programs.md)
+- [The API](../../wiki/modding/Program-API.md)
+- [Mod texts](../../wiki/modding/Mod-texts.md)
+- [Testing a mod](../../wiki/modding/Testing-a-mod.md)

@@ -42,7 +42,7 @@ font are made and how to start a mod like it.
 
 ## Wiki
 
-- [Interface programs, HUD pieces](../../wiki/Program-interface.md): the inputs, the drawing commands, the
+- [Interface programs, HUD pieces](../../wiki/modding/Program-interface.md): the inputs, the drawing commands, the
   pictures, the pieces of the game's HUD
-- [The manifest](../../wiki/Mod-manifest.md): `[[hud_pieces]]`
+- [The manifest](../../wiki/modding/Mod-manifest.md): `[[hud_pieces]]`
 - [`damage_hud`](../damage_hud/README.md): a piece that adds to the HUD instead of replacing

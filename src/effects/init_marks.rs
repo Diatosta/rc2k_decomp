@@ -3,7 +3,7 @@
 //!
 //! Refuses a kind (the settings' `mark_car_file_number`, which step 1 makes the effects kind) of
 //! 0x22 or more (the kinds' tables); both before anything. Kinds 0x17 .. 0x21 are past the kind
-//! float table's 0x17 entries: they get 18240.0 (wiki/Fixed-bugs.md: "Some cars' marks lose their
+//! float table's 0x17 entries: they get 18240.0 (wiki/playing/Fixed-bugs.md: "Some cars' marks lose their
 //! depth bias").
 
 use crate::effects::owner::Effects;
@@ -83,7 +83,7 @@ pub fn init_marks(
             clip.edges[2 * n + 1] = x87::int_less(half as i32, less);
         }
         let kind: u32 = effects.kinds.marks_kind.get();
-        // Kinds 0x17 .. 0x21 are past the table and get `KIND_FLOAT_PAST` (wiki/Fixed-bugs.md:
+        // Kinds 0x17 .. 0x21 are past the table and get `KIND_FLOAT_PAST` (wiki/playing/Fixed-bugs.md:
         // "Some cars' marks lose their depth bias").
         let float = if kind < KIND_FLOATS {
             effects.setup.kind_floats.borrow().kind_floats[kind as usize]
