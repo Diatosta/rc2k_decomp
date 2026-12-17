@@ -1,5 +1,5 @@
 //! The mods made on this machine (by the program's `--new-mod`, the Mods page's "new mod" row or
-//! the stage editor), kept in the game's own file (`var\rc2k_own_mods.toml`):
+//! the stage editor), kept in the game's own file (`var\mods\own.toml`):
 //!
 //! ```toml
 //! format = 1
@@ -21,10 +21,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// The file, as a path from the game's folder.
-pub const FILE: &str = "var\\rc2k_own_mods.toml";
+pub const FILE: &str = super::var_files::OWN_LIST;
 
 /// The file as messages name it.
-pub const FILE_NAME: &str = "var/rc2k_own_mods.toml";
+pub const FILE_NAME: &str = super::var_files::OWN_LIST_NAME;
 
 /// The format this program writes and reads.
 const FORMAT: u32 = 1;

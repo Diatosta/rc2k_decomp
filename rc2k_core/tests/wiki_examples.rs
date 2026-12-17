@@ -22,7 +22,7 @@ use rc2k_core::mods::manifest::Manifest;
 use rc2k_core::mods::rally::Rally;
 use rc2k_core::mods::rally_records::RecordsFile;
 use rc2k_core::mods::sections::SectionsDef;
-use rc2k_core::mods::setting_values::Saved;
+use rc2k_core::mods::setting_values::ModValues;
 use rc2k_core::mods::stage::StageDef;
 use rc2k_core::race::car_def::CarFile;
 use rc2k_core::stage_edit::edits::EditList;
@@ -51,9 +51,16 @@ const KINDS: &[(&str, &str)] = &[
         "car",
         "a mod's `cars/<name>.toml` (`name=` the file's name without `.toml`)",
     ),
-    ("values", "the players' `var/rc2k_mod_settings.toml`"),
-    ("own_mods", "the game's `var/rc2k_own_mods.toml`"),
-    ("records", "the mods' records file, `var/rc2k_mods.toml`"),
+    (
+        "values",
+        "a mod's settings as the player has them, `var/mods/<id>/settings.toml`",
+    ),
+    (
+        "hud_choices",
+        "a mod's HUD pieces as the player has them, `var/mods/<id>/hud.toml`",
+    ),
+    ("own_mods", "the game's `var/mods/own.toml`"),
+    ("records", "the mods' records file, `var/mods/records.toml`"),
     (
         "wall_presets",
         "the stage editor's own wall presets, `var/rc2k_wall_presets.toml`",
@@ -194,7 +201,8 @@ fn check(example: &Example, assets_of_page: &BTreeMap<String, Assets>) -> Result
         }
         "assets" => assets_example(example).map(drop),
         "car" => CarFile::parse(example.arg("name")?, text).map(drop),
-        "values" => Saved::parse(text).map(drop),
+        "values" => ModValues::parse(text).map(drop),
+        "hud_choices" => rc2k_core::programs::hud::options::ModPieces::parse(text).map(drop),
         "own_mods" => rc2k_core::mods::own_list::OwnMods::parse(text).map(drop),
         "records" => RecordsFile::parse(text).map(drop),
         "wall_presets" => PresetFile::parse(text).map(drop).map_err(|e| e.to_string()),

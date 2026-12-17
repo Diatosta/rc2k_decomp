@@ -600,12 +600,12 @@ store, with pages of its own opened from an entry in the rally modes menu.
 
 An interface program keeps what must outlive the session (a player's progress, a count, a choice) in its own store:
 keys and values it writes with `store_put` and reads with `store_get` ([The API](Program-API)). The game keeps the
-store in a file of its own, `var/mods/<mod id>/program.rc2m`, one for each mod id; a program never sees a path and
+store in a file of its own, `var/mods/<mod id>/store.rc2m`, one for each mod id; a program never sees a path and
 sees no other mod's store. The file names the mod (its name in `mod.toml`) that wrote it. A mod keeps its data when it
 is updated, so a store belongs to the id, not to one copy of the mod; but if a mod of another name but the same id
 opens a store, the game uses it and tells the player in a notice (naming both mods) once, and writes the new name, so
 two mods that clash show it and one of them can take another id. A file written by an older game has no name and
-belongs to the first mod that opens it. The file stays when the mod is taken away.
+belongs to the first mod that opens it. The file stays when the mod's files are taken out of `mods` by hand; "remove a mod" on the mods page deletes it with the rest of what the game keeps for the mod ([Mods](Mods#what-the-game-keeps-for-a-mod)).
 
 | Rule | Value |
 | --- | --- |
@@ -998,8 +998,24 @@ over 60 frames. Past 1.5 ms it halves the rate the mod is called at (down to eve
 
 The player's choices are on the mod's page in the Mods list (Enter on a mod with pieces, then the row "HUD pieces"): who sees
 the piece (off, all players, or one player), its size (50 to 200 percent) and how far it is moved across and down (up
-to 400 units either way). They are kept in `var/rc2k_mod_hud.toml`, a table for each `mod:piece`; nothing of them is
-in a replay.
+to 400 units either way). They are kept in the mod's own `var/mods/<mod id>/hud.toml`, a table for each piece the
+player changed; nothing of them is in a replay. This is `var/mods/night/hud.toml` with the piece `damage` drawn for the
+second player only, larger and moved:
+
+<!-- example: hud_choices -->
+```toml
+format = 1
+
+[piece.damage]
+players = "2"     # "off", "all", or "1" to "4": the one player it is drawn for
+scale = 150       # percent, 50 to 200
+x = -20           # across and down, in HUD units, up to 400 either way
+y = 30
+```
+
+A file that is not choices (a value outside its range, a key the game does not know, another `format`) is kept beside
+it as `hud.toml.bad` and every piece of that mod has its defaults; a mod whose pieces all have their defaults has no
+file.
 
 ### Replays
 

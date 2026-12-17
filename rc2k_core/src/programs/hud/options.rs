@@ -1,9 +1,12 @@
 //! What the player chose for each HUD piece of a mod: which players it is drawn for, its scale and
-//! where it lies against its anchor. Kept in the game's own file for them (`var\rc2k_mod_hud.toml`),
-//! a table for each `mod-id:piece-id`; nothing of it is in a replay (the HUD is presentation only).
+//! where it lies against its anchor. Kept in the game's own file of the mod
+//! (`var\mods\<mod id>\hud.toml`), a table for each piece; nothing of it is in a replay (the HUD
+//! is presentation only).
 //!
 //! ```toml
-//! ["night:damage"]
+//! format = 1
+//!
+//! [piece.damage]
 //! players = "all"   # "off", "all", or "1" to "4": the one player it is drawn for
 //! scale = 100       # percent
 //! x = 0             # shifts, in HUD units
@@ -11,11 +14,9 @@
 //! ```
 
 use super::view::Style;
+use crate::mods::var_files::FORMAT;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-
-/// The file, as a path from the game's folder.
-pub const FILE: &str = "var\\rc2k_mod_hud.toml";
 
 /// The least and most scale, in percent, and how far a step moves it.
 pub const SCALE_RANGE: (i32, i32) = (50, 200);
@@ -198,11 +199,6 @@ impl PieceOptions {
     }
 }
 
-/// The key a piece's choices are kept under.
-pub fn key(mod_id: &str, piece: &str) -> String {
-    format!("{mod_id}:{piece}")
-}
-
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Entry {
@@ -212,25 +208,40 @@ struct Entry {
     y: i32,
 }
 
-/// The file's content: the choices of the pieces the player has changed.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Saved {
-    entries: BTreeMap<String, PieceOptions>,
+/// The file's text as it is written.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileText {
+    format: u32,
+    #[serde(default, rename = "piece")]
+    pieces: BTreeMap<String, Entry>,
 }
 
-impl Saved {
-    /// The choices `text` holds, or why it is not a file of them. A value outside its range is a
-    /// refusal naming the piece, not a clamp.
-    pub fn parse(text: &str) -> Result<Saved, String> {
-        let raw: BTreeMap<String, Entry> =
+/// One mod's file: the choices of its pieces the player has changed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ModPieces {
+    pieces: BTreeMap<String, PieceOptions>,
+}
+
+impl ModPieces {
+    /// The choices `text` holds, or why it is not a file of them. A format this program does not
+    /// read is refused; a value outside its range is a refusal naming the piece, not a clamp.
+    pub fn parse(text: &str) -> Result<ModPieces, String> {
+        let file: FileText =
             toml::from_str(text).map_err(|e| crate::mods::toml_error::first_line(&e))?;
-        let mut entries = BTreeMap::new();
-        for (key, e) in raw {
-            let bad = |what: &str| format!("`{key}`: {what}");
+        if file.format != FORMAT {
+            return Err(format!(
+                "format {} is not one this program reads (it reads {FORMAT})",
+                file.format
+            ));
+        }
+        let mut pieces = BTreeMap::new();
+        for (piece, e) in file.pieces {
+            let bad = |what: &str| format!("`{}`: {what}", crate::mods::clip(&piece));
             let players = Players::of(&e.players).ok_or_else(|| {
                 bad(&format!(
                     "players is `{}`, not off, all or 1 to {PLAYERS}",
-                    e.players
+                    crate::mods::clip(&e.players)
                 ))
             })?;
             if !(SCALE_RANGE.0..=SCALE_RANGE.1).contains(&e.scale) {
@@ -239,11 +250,13 @@ impl Saved {
                     e.scale, SCALE_RANGE.0, SCALE_RANGE.1
                 )));
             }
-            if e.x.abs() > SHIFT_MOST || e.y.abs() > SHIFT_MOST {
+            if !(-SHIFT_MOST..=SHIFT_MOST).contains(&e.x)
+                || !(-SHIFT_MOST..=SHIFT_MOST).contains(&e.y)
+            {
                 return Err(bad(&format!("x and y are within {SHIFT_MOST} either way")));
             }
-            entries.insert(
-                key,
+            pieces.insert(
+                piece,
                 PieceOptions {
                     players,
                     scale_percent: e.scale,
@@ -252,45 +265,91 @@ impl Saved {
                 },
             );
         }
-        Ok(Saved { entries })
+        Ok(ModPieces { pieces })
     }
 
     /// The file's text.
     pub fn to_text(&self) -> String {
-        let raw: BTreeMap<&String, Entry> = self
-            .entries
-            .iter()
-            .map(|(k, o)| {
-                (
-                    k,
-                    Entry {
-                        players: o.players.name(),
-                        scale: o.scale_percent,
-                        x: o.x,
-                        y: o.y,
-                    },
-                )
-            })
-            .collect();
+        let file = FileText {
+            format: FORMAT,
+            pieces: self
+                .pieces
+                .iter()
+                .map(|(piece, o)| {
+                    (
+                        piece.clone(),
+                        Entry {
+                            players: o.players.name(),
+                            scale: o.scale_percent,
+                            x: o.x,
+                            y: o.y,
+                        },
+                    )
+                })
+                .collect(),
+        };
         // Tables of plain values always serialize.
-        toml::to_string(&raw).expect("tables of plain values are written")
+        toml::to_string(&file).expect("tables of plain values are written")
+    }
+
+    /// Whether nothing is kept (no file is needed).
+    pub fn is_empty(&self) -> bool {
+        self.pieces.is_empty()
+    }
+}
+
+/// What the files hold: for each mod, the choices of its pieces the player has changed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Saved {
+    mods: BTreeMap<String, ModPieces>,
+}
+
+impl Saved {
+    /// The choices the file of the mod `mod_id` holds, in the place of any kept for it.
+    pub fn put(&mut self, mod_id: &str, pieces: ModPieces) {
+        if pieces.is_empty() {
+            self.mods.remove(mod_id);
+        } else {
+            self.mods.insert(mod_id.to_owned(), pieces);
+        }
+    }
+
+    /// What is kept for the mod `mod_id`, as its file holds it: none when nothing is (no file
+    /// is needed).
+    pub fn of(&self, mod_id: &str) -> Option<&ModPieces> {
+        self.mods.get(mod_id)
     }
 
     /// The choices for a piece: the player's, or the defaults.
     pub fn get(&self, mod_id: &str, piece: &str, default_on: bool) -> PieceOptions {
-        self.entries
-            .get(&key(mod_id, piece))
+        self.mods
+            .get(mod_id)
+            .and_then(|m| m.pieces.get(piece))
             .copied()
             .unwrap_or_else(|| PieceOptions::default_for(default_on))
     }
 
     /// The piece's choices dropped: it has its defaults again.
     pub fn clear(&mut self, mod_id: &str, piece: &str) {
-        self.entries.remove(&key(mod_id, piece));
+        if let Some(m) = self.mods.get_mut(mod_id) {
+            m.pieces.remove(piece);
+            if m.is_empty() {
+                self.mods.remove(mod_id);
+            }
+        }
+    }
+
+    /// Every choice kept for the mod `mod_id` dropped.
+    pub fn clear_mod(&mut self, mod_id: &str) {
+        self.mods.remove(mod_id);
     }
 
     pub fn set(&mut self, mod_id: &str, piece: &str, options: PieceOptions) {
-        self.entries.insert(key(mod_id, piece), options);
+        self.mods
+            .entry(mod_id.to_owned())
+            .or_default()
+            .pieces
+            .insert(piece.to_owned(), options);
     }
 }
 
@@ -312,8 +371,14 @@ mod tests {
             (kept.players, kept.scale_percent, kept.x, kept.y),
             (Players::Only(1), 100, 20, 0)
         );
+        saved.set("other", "p", moved);
         saved.clear("m", "p");
         assert_eq!(saved.get("m", "p", true), PieceOptions::default_for(true));
+        // A mod with no choice left needs no file; the other mod's are as they were.
+        assert!(saved.of("m").is_none());
+        assert_eq!(saved.get("other", "p", true), moved);
+        saved.clear_mod("other");
+        assert_eq!(saved, Saved::default());
     }
 
     use super::*;
@@ -331,31 +396,68 @@ mod tests {
         };
         saved.set("night", "damage", chosen);
         assert_eq!(saved.get("night", "damage", false), chosen);
-        assert_eq!(Saved::parse(&saved.to_text()), Ok(saved));
+        saved.set("day", "damage", PieceOptions::default_for(false));
+        let text = saved.of("night").unwrap().to_text();
+        assert_eq!(
+            text,
+            "format = 1\n\n[piece.damage]\nplayers = \"2\"\nscale = 150\nx = -20\ny = 30\n"
+        );
+        let mut back = Saved::default();
+        back.put("night", ModPieces::parse(&text).unwrap());
+        back.put(
+            "day",
+            ModPieces::parse(&saved.of("day").unwrap().to_text()).unwrap(),
+        );
+        assert_eq!(back, saved);
+        back.put("day", ModPieces::default());
+        assert!(back.of("day").is_none());
         assert!(chosen.shown_for(1) && !chosen.shown_for(0));
     }
 
     #[test]
     fn the_file_is_read_whole_or_refused_naming_the_piece() {
-        let text = "[\"a:b\"]\nplayers = \"3\"\nscale = 80\nx = 5\ny = -5\n";
-        let saved = Saved::parse(text).unwrap();
+        let head = "format = 1\n[piece.b]\n";
+        let pieces = ModPieces::parse(&format!(
+            "{head}players = \"3\"\nscale = 80\nx = 5\ny = -5\n"
+        ))
+        .unwrap();
+        let mut saved = Saved::default();
+        saved.put("a", pieces);
         assert_eq!(saved.get("a", "b", true).players, Players::Only(2));
         for bad in [
-            "[\"a:b\"]\nplayers = \"5\"\nscale = 80\nx = 0\ny = 0\n",
-            "[\"a:b\"]\nplayers = \"all\"\nscale = 20\nx = 0\ny = 0\n",
-            "[\"a:b\"]\nplayers = \"all\"\nscale = 100\nx = 900\ny = 0\n",
-            "[\"a:b\"]\nplayers = \"all\"\nscale = 100\nx = 0\n",
-            "[\"a:b\"]\nplayers = \"all\"\nscale = 100\nx = 0\ny = 0\ncolour = 1\n",
-            "not toml at all [",
+            "players = \"5\"\nscale = 80\nx = 0\ny = 0\n",
+            "players = \"all\"\nscale = 20\nx = 0\ny = 0\n",
+            "players = \"all\"\nscale = 100\nx = 900\ny = 0\n",
+            "players = \"all\"\nscale = 100\nx = 0\ny = -2147483648\n",
+            "players = \"all\"\nscale = 100\nx = 0\n",
+            "players = \"all\"\nscale = 100\nx = 0\ny = 0\ncolour = 1\n",
         ] {
-            assert!(Saved::parse(bad).is_err(), "{bad}");
+            assert!(ModPieces::parse(&format!("{head}{bad}")).is_err(), "{bad}");
+        }
+        for bad in [
+            "",
+            "not toml at all [",
+            "[piece.b]\nplayers = \"all\"\nscale = 100\nx = 0\ny = 0\n",
+            "format = 1\n[b]\nplayers = \"all\"\nscale = 100\nx = 0\ny = 0\n",
+        ] {
+            assert!(ModPieces::parse(bad).is_err(), "{bad}");
         }
         assert!(
-            Saved::parse("[\"a:b\"]\nplayers = \"x\"\nscale = 100\nx = 0\ny = 0\n")
-                .unwrap_err()
-                .contains("a:b")
+            ModPieces::parse(&format!(
+                "{head}players = \"x\"\nscale = 100\nx = 0\ny = 0\n"
+            ))
+            .unwrap_err()
+            .contains("`b`")
         );
-        assert_eq!(Saved::parse(""), Ok(Saved::default()));
+        assert_eq!(ModPieces::parse("format = 1\n"), Ok(ModPieces::default()));
+    }
+
+    #[test]
+    fn a_file_of_another_format_is_not_read() {
+        for other in [0, 2] {
+            let why = ModPieces::parse(&format!("format = {other}\n")).unwrap_err();
+            assert!(why.contains(&format!("format {other}")), "{why}");
+        }
     }
 
     #[test]
@@ -405,7 +507,6 @@ mod tests {
         assert_eq!(o.shown(Row::Players, false), "On");
         assert_eq!(o.shown(Row::Scale, true), "120%");
         assert_eq!(o.shown(Row::X, true), "-10");
-        assert_eq!(key("night", "damage"), "night:damage");
         assert_eq!(o.style().scale, 1.2);
         assert_eq!(o.style().dx, -10.0);
     }

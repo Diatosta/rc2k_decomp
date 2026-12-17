@@ -41,6 +41,7 @@ pub mod stage_timing;
 pub mod switch;
 pub mod texts;
 pub mod toml_error;
+pub mod var_files;
 pub mod zip;
 
 /// The most bytes of a mod's `mod.toml`.

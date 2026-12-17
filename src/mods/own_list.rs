@@ -1,4 +1,4 @@
-//! The list of the mods made on this machine, on the disk: `var/rc2k_own_mods.toml`
+//! The list of the mods made on this machine, on the disk: `var/mods/own.toml`
 //! (`rc2k_core::mods::own_list`). Every way of making a mod puts the mod in it, the stage editor
 //! puts in a mod the player chose to save into, and removing a mod takes it out.
 //!
@@ -32,13 +32,8 @@ pub fn read(file: &Path) -> Result<OwnMods, String> {
 
 /// `list` written as `file`, whole or not at all; the folder it is in is made when it is missing.
 fn write(file: &Path, list: &OwnMods) -> Result<(), String> {
-    let written = file
-        .parent()
-        .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|()| {
-            crate::files::write_file::write_whole_atomic(file, list.to_text().as_bytes())
-        });
-    written.map_err(|e| format!("{FILE_NAME} cannot be written: {e}"))
+    super::var_files::write_whole(file, list.to_text().as_bytes())
+        .map_err(|e| format!("{FILE_NAME} cannot be written: {e}"))
 }
 
 /// The mod `id` put in the list of `file` (`project`: it was made with a program's project).
@@ -91,7 +86,7 @@ mod tests {
     fn mods_are_added_to_the_file_and_taken_out_of_it() {
         let dir = folder("add");
         // The folder the file is in is made with it.
-        let file = dir.join("var").join("rc2k_own_mods.toml");
+        let file = dir.join("var").join("mods").join("own.toml");
         assert_eq!(read(&file), Ok(OwnMods::default()));
         // Taking a mod out of no file makes no file.
         remove(&file, "night").unwrap();
@@ -105,18 +100,18 @@ mod tests {
         let list = read(&file).unwrap();
         assert!(!list.contains("night") && list.contains("my-edits"));
         // Nothing but the list is left beside it.
-        let names: Vec<_> = std::fs::read_dir(dir.join("var"))
+        let names: Vec<_> = std::fs::read_dir(file.parent().unwrap())
             .unwrap()
             .map(|e| e.unwrap().file_name())
             .collect();
-        assert_eq!(names, ["rc2k_own_mods.toml"]);
+        assert_eq!(names, ["own.toml"]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn a_file_that_is_not_a_list_is_refused_and_left_as_it_is() {
         let dir = folder("bad");
-        let file = dir.join("rc2k_own_mods.toml");
+        let file = dir.join("own.toml");
         std::fs::write(&file, "format = 7\n").unwrap();
         for why in [
             read(&file).unwrap_err(),
@@ -124,7 +119,7 @@ mod tests {
             remove(&file, "night").unwrap_err(),
         ] {
             assert!(
-                why.contains("var/rc2k_own_mods.toml is not a list of mods (format 7"),
+                why.contains("var/mods/own.toml is not a list of mods (format 7"),
                 "{why}"
             );
             assert!(why.contains("correct it or delete it"), "{why}");

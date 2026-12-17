@@ -146,7 +146,7 @@ from scratch uses `EditorMode`, with a function for each event: [markers](../mar
 
 **The corrections file.** The hand work of a drive is a document, a TOML file named by the drive's `document` and
 its way: `programs/joins/wales_fwd.toml`. In a mod in a folder it is saved there. In a zip it goes to the player's
-store (`var/mods/connected/`). Here the twelve files hold only their header; the format of an entry is described
+store (`var/mods/connected/documents/`). Here the twelve files hold only their header; the format of an entry is described
 in the wiki. `programs/joins.toml` is the older single file of hand-fixed joins, which the builder still reads: its
 format is in its comments.
 

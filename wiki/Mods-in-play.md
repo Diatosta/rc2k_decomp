@@ -121,7 +121,7 @@ A rally of six `[[drive]]`s is listed as a rally of the game's is: six stages, e
 
 ### A mod's rallies
 
-`var/rc2k_mods.toml` keeps, for each rally of a mod, under its content id and the mod's fingerprint:
+`var/mods/records.toml` keeps, for each rally of a mod, under its content id and the mod's fingerprint:
 
 - the ten best times of each stage, in the four tables the stage pages and races use;
 - each stage's two record holders;
@@ -176,7 +176,7 @@ While such a mod is in force:
 - Nothing is written into the game's own record files (`var/hst.dat` and the record tables of the
   options).
 - The best times, scores, championship rally times and record holders are the **set's own**, kept in
-  `var/rc2k_mods.toml`: one `[[game]]` table for each set, a set being the mods in force that change play,
+  `var/mods/records.toml`: one `[[game]]` table for each set, a set being the mods in force that change play,
   in order, with their fingerprints.
 - A set that was never played starts with made-up records. A mod whose behaviour files changed is another
   set. The log says so: `mods: no records of the game's own stages for the mods sample_car as they are
@@ -189,7 +189,7 @@ The table of a time keeps the car that set it, a new car included.
 
 ### The file
 
-`var/rc2k_mods.toml` is text. Its tables of bytes are `z:` and the base 64 of the deflated bytes, or `b:`
+`var/mods/records.toml` is text; it begins with `version = 1`, and a file of another version is refused, never read. Its tables of bytes are `z:` and the base 64 of the deflated bytes, or `b:`
 and the base 64 of the bytes when deflating would not make them shorter. One set of the game's records is
 some 260 KB before packing. The file is written whole in one go, and kept with the web build's saves.
 

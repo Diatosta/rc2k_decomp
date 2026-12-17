@@ -532,7 +532,7 @@ depends = { connected = ">= 1.0", hills_pack = ">= 1.0" }
 
 The mod's page on the mods list (and the stage editor's list of modes) then offers "Joins: Three lands, forwards" and
 "Joins: Lands and hills, forwards": the join editor opens on the built course of that drive, and what the player
-changes is saved under `var/mods/connected/` in the document named above. With no hand joins yet the builder lays its
+changes is saved under `var/mods/connected/documents/` in the document named above. With no hand joins yet the builder lays its
 own, as it does for the connected rally.
 
 **Six drives, 36 stages.** Mod `my_rallies`, file `rallies/six_drives.toml`. Each drive builds a course from the six

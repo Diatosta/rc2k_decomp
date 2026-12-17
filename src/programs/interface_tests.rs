@@ -2653,7 +2653,7 @@ mod store {
     #[test]
     fn a_program_writes_its_store_which_is_kept_and_read_at_its_next_start() {
         let dir = folder("keep");
-        let file = dir.join("program.rc2m");
+        let file = dir.join("store.rc2m");
         let mut host = host_with(&file);
         assert_eq!(
             host.call("stored", &closing_call(), &mut sources),
@@ -2683,7 +2683,7 @@ mod store {
     )]
     fn writes_are_saved_at_most_every_few_seconds_and_at_the_end() {
         let dir = folder("pace");
-        let file = dir.join("program.rc2m");
+        let file = dir.join("store.rc2m");
         let mut host = host_with(&file);
         host.call("stored", &closing_call(), &mut sources);
         let n_of = || {
@@ -2706,7 +2706,7 @@ mod store {
     #[test]
     fn the_writes_of_a_call_that_traps_are_undone() {
         let dir = folder("trap");
-        let file = dir.join("program.rc2m");
+        let file = dir.join("store.rc2m");
         let mut host = host_with(&file);
         host.call("stored", &closing_call(), &mut sources);
         assert_eq!(
@@ -2723,7 +2723,7 @@ mod store {
     fn a_damaged_store_file_stops_the_program_with_the_reason_and_is_left_alone() {
         let dir = folder("damaged");
         std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("program.rc2m");
+        let file = dir.join("store.rc2m");
         std::fs::write(
             &file,
             b"RC2M this is not a store, but long enough to be looked at 1234567890",

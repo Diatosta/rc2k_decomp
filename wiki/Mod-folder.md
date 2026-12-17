@@ -60,7 +60,7 @@ whose name begins with a dot, which is not looked at. The one exception is `READ
 file like any other.
 
 Nothing in a mod's folder says who made it. The game keeps the ids of the mods made on this machine (with
-the mods page's "new mod", `--new-mod` or the stage editor) in a file of its own, `var/rc2k_own_mods.toml`:
+the mods page's "new mod", `--new-mod` or the stage editor) in a file of its own, `var/mods/own.toml`:
 
 <!-- example: own_mods -->
 ```toml
@@ -221,7 +221,7 @@ it is asked for; nothing is unpacked to the disk.
 A film in a zip is played like any other: the player reads a film whole into memory.
 
 A mod in a zip cannot be written to. The stage editor saves into mods in folders, and an editor mode's
-document of a zipped mod is kept in the player's own store, `var/mods/<id>/`
+document of a zipped mod is kept in the player's own store, `var/mods/<id>/documents/`
 ([Editor modes](Program-editor-modes)).
 
 ## Sizes

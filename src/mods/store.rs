@@ -1,15 +1,11 @@
-//! The player's store of a mod's documents (`var/mods/<mod id>/<file>`): where the editor saves
+//! The player's store of a mod's documents (`var/mods/<mod id>/documents/<file>`): where the editor saves
 //! the documents of a mod that is an archive (a mod in a folder is saved into its folder, which is
 //! its author's), and what a build of that mod reads first, before the mod's own file of the same
 //! name. A mod only names a file of its own data area, never a path: the game puts it in the store
 //! under the mod's id, after checking the name and the size, and a store file is written whole or not
 //! at all.
 
-use rc2k_core::mods::id::ModId;
 use std::path::PathBuf;
-
-/// The folder of the store, as the game's path to it.
-const FOLDER: &str = "var\\mods";
 
 /// The largest file the store holds.
 pub const MOST_BYTES: u64 = 1 << 20;
@@ -37,10 +33,8 @@ fn check_relative(relative: &str) -> Result<(), String> {
 
 /// The store file of the mod `mod_id` named `relative` (`/` between its parts).
 pub fn path(mod_id: &str, relative: &str) -> Result<PathBuf, String> {
-    let id = ModId::new(mod_id).map_err(|e| format!("the mod's name: {e}"))?;
     check_relative(relative)?;
-    let mut path = crate::files::host_path(FOLDER.as_bytes());
-    path.push(id.to_string());
+    let mut path = super::var_files::documents_of(mod_id)?;
     path.extend(relative.split('/'));
     Ok(path)
 }

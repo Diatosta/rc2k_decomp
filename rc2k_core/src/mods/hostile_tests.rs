@@ -42,10 +42,10 @@ fn parsers() -> Vec<Parser> {
         ("a car's file", |t| CarFile::parse("01", t).err()),
         ("a new car", |t| NewCar::parse("fast", t).err()),
         ("a mod's saved settings", |t| {
-            super::setting_values::Saved::parse(t).err()
+            super::setting_values::ModValues::parse(t).err()
         }),
         ("the saved HUD options", |t| {
-            crate::programs::hud::options::Saved::parse(t).err()
+            crate::programs::hud::options::ModPieces::parse(t).err()
         }),
         ("an edit list", |t| EditList::parse(t).err().map(|e| e.0)),
         ("reference pictures", |t| {

@@ -1,16 +1,15 @@
 //! The file of a mod program's own store (`rc2k_core::programs::store`): `var\mods\<mod id>\
-//! program.rc2m`, written whole or not at all, and never named by the program. A file that does
+//! store.rc2m`, written whole or not at all, and never named by the program. A file that does
 //! not read back is refused with its reason and left as it is: the program is not started on an
 //! empty store in its place.
 
-use rc2k_core::mods::id::ModId;
+use rc2k_core::mods::var_files::ModFile;
 use rc2k_core::programs::store::{Claim, MAX_FILE_BYTES, ModStore, SharedStore};
 use std::path::PathBuf;
 
-/// The folder of the mods' own data, as the game's path to it.
-const FOLDER: &str = "var\\mods";
 /// The store's file name.
-const FILE: &str = "program.rc2m";
+#[cfg(test)]
+const FILE: &str = ModFile::Store.name();
 
 /// Where the store of one mod is kept.
 pub(crate) struct StoreFile {
@@ -23,12 +22,8 @@ pub(crate) struct StoreFile {
 impl StoreFile {
     /// The store file of the mod `mod_id` in the game's folders.
     pub(crate) fn of(mod_id: &str) -> Result<Self, String> {
-        let id = ModId::new(mod_id).map_err(|e| format!("the mod's name: {e}"))?;
-        let mut path = crate::files::host_path(FOLDER.as_bytes());
-        path.push(id.to_string());
-        path.push(FILE);
         Ok(Self {
-            path,
+            path: crate::mods::var_files::file_of(mod_id, ModFile::Store)?,
             written: true,
         })
     }
@@ -84,9 +79,8 @@ impl StoreFile {
             .path
             .parent()
             .ok_or_else(|| "the store file has no folder".to_owned())
-            .and_then(|folder| {
-                std::fs::create_dir_all(folder)
-                    .and_then(|()| crate::files::write_file::write_whole_atomic(&self.path, &bytes))
+            .and_then(|_| {
+                crate::mods::var_files::write_whole(&self.path, &bytes)
                     .map_err(|e| format!("{}: {e}", self.path.display()))
             });
         if written.is_err() {

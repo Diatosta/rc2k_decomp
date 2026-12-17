@@ -261,7 +261,7 @@ mod tests {
     fn places_of(game: &Path) -> Places {
         Places {
             mods_root: game.join("mods"),
-            own_list: game.join("var").join("rc2k_own_mods.toml"),
+            own_list: game.join("var").join("mods").join("own.toml"),
         }
     }
 
@@ -513,7 +513,7 @@ mod tests {
         let before = files_under(&game);
         let why = make(&request("night", true), &at, None).unwrap_err();
         assert!(
-            why.contains("var/rc2k_own_mods.toml is not a list of mods"),
+            why.contains("var/mods/own.toml is not a list of mods"),
             "{why}"
         );
         assert_eq!(files_under(&game), before);
