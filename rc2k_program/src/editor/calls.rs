@@ -215,10 +215,13 @@ pub struct SculptedPlace {
     pub dy: i32,
 }
 
-/// The most faces, and the most objects, one host edit holds (a call may make
-/// `limits::MAX_EDITOR_OPS` ops, a group counting its ops).
+/// The most faces one `Laid` edit holds of each of its lists (a plan of more is told in several).
 pub const MOST_LAID: usize = 64;
-pub const MOST_OBJECTS: usize = 64;
+/// The most objects one `ObjectsAway` or `ObjectsMoved` edit holds: an object is named by where it
+/// stands, so a mode makes an entry for each, and a call may make
+/// [`MAX_EDITOR_OPS`](crate::limits::MAX_EDITOR_OPS) ops (a group counting its ops); half of
+/// them leaves the call room for the rest. The editor refuses a step of more objects.
+pub const MOST_OBJECTS: usize = crate::limits::MAX_EDITOR_OPS / 2;
 /// The most places one `Sculpted` edit holds.
 pub const MOST_SCULPTED: usize = 4096;
 /// The most corners of a face and the bytes of a record.

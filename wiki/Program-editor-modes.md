@@ -207,6 +207,9 @@ mode's `EditorMode` was given for the event (the method of the same name, in the
 - `editor.translate` is called only for the bits of `host_edits` the mode takes (the edits: `Texture`, `Switches`,
   `OverTexture`, `OverRemove`, `OverOpacity`, `OverFade`, `LightTo`, `LightStep`, `Hide`, `Merge`, `MergePairs`,
   `Collapse`, `Move`, `Laid`, `PutObject`, `ObjectsAway`, `ObjectsMoved`, `Placed`, `TextureAdd`, `Sculpted`).
+  An `ObjectsAway` or `ObjectsMoved` edit names up to 1024 objects (`MOST_OBJECTS`: an entry for each object fits half
+  a call's 2048 ops), and the editor refuses a step of more; a `Laid` edit holds 64 faces of each of its lists, and a
+  plan of more comes in several edits, one after the other.
 - A handler that fails 3 of its last 20 calls is switched off until the mods are read again, with a notice that names
   the mod. Any failure counts: a trap, an answer the checks refuse, running out of instructions or time, and a call the program ends with an error (`Err(Failure)`): the call is
   refused and the program stays on; only a trap, memory that runs out or a host fault stops it.
@@ -272,7 +275,8 @@ room)` and reads the answer with `read_answer`. Outside a call of an editor even
 
 ### A command over the whole selection
 
-A command works on what the player selected, and that may be thousands of faces (8192 at most). Ask about them with
+A command works on what the player selected, and that may be thousands of faces (8192 at most: the `Selection` query
+of a larger selection is refused with -5, and the command can tell the player to select fewer). Ask about them with
 the three list queries, which answer a whole list in one question: the count of questions never bounds a command.
 What bounds it is the bytes of the call's answers, 8 MiB together. A face's record takes 46 bytes of an answer and a
 point's 24 (and each answer 64 bytes or less besides: `EditorQuery::answer_room` is the room to give a by-number
