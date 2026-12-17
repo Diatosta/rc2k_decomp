@@ -4,12 +4,17 @@
 //! the token the events carry. A replay brings its boosts with it (`replay_opened`), so a replay
 //! plays as the race did whether or not any program is there.
 //!
-//! The start states are applied by `race::single_rally` as the player's record is taken into the
-//! race; the boosts here, as the car's figures are loaded each step (`boost_car`).
+//! The set-ups are written on the players' records once the event has set its own
+//! (`install_race_setups` just before a single race, `event_begun` each time a rally's event is
+//! begun before its first stage, so before its first service); the start states are applied by `race::single_rally` as the player's record is taken
+//! into the race; the boosts here, as the car's figures are loaded each step (`boost_car`).
 
+use crate::game_data::players_store::PlayerSlots;
 use crate::physics::tables_store::PhysicsTables;
 use rc2k_core::programs::race_events::InRally;
-use rc2k_core::programs::race_setup::{Boosts, Field, PlayRecord, RaceSetup, rival_times};
+use rc2k_core::programs::race_setup::{
+    Boosts, Field, PlayRecord, RaceSetup, SETUP_FIELDS, rival_times,
+};
 use rc2k_core::race::replay_v2::Rival;
 use rc2k_program::limits::DAMAGE_GAUGES;
 use rc2k_program::results::Outcome;
@@ -182,6 +187,12 @@ impl State {
         record.changes_play().then_some(record)
     }
 
+    fn event_begun(&self, slots: &PlayerSlots) {
+        if let Some(rally) = self.rally.as_ref().filter(|rally| rally.stage == 0) {
+            install_setups(&rally.setup, slots);
+        }
+    }
+
     fn any_boost(&self) -> bool {
         self.active
             .as_ref()
@@ -195,6 +206,43 @@ pub(crate) fn wait_for_start(setup: RaceSetup, owner: &str) {
         setup,
         owner: owner.to_string(),
     });
+}
+
+/// The set-up values `setup` gives its cars, written over what the event set on the players'
+/// records (the first car is the first player's). A value not given is left as the event has it.
+fn install_setups(setup: &RaceSetup, slots: &PlayerSlots) {
+    for (n, car) in setup.cars.iter().enumerate() {
+        let Some(record) = crate::game_data::player::player(slots, n as u32) else {
+            continue;
+        };
+        if !car.setup.is_given() {
+            continue;
+        }
+        record.update(|p| car.setup.install(p));
+        crate::program_log::log(&format!(
+            "mods: race {}: player {}'s set-up given {:?}, now {:?} (gear ratio, tyre, ride height, stiffness, brake balance, steering)",
+            setup.token,
+            n + 1,
+            car.setup.0,
+            SETUP_FIELDS.map(|field| field.get(record.get()))
+        ));
+    }
+}
+
+/// The set-up of the cars of the race that waits, if a program's does: written on the players'
+/// records just before the race, after the event has set its own.
+pub(crate) fn install_race_setups(slots: &PlayerSlots) {
+    if let Some(pending) = state().pending.as_ref() {
+        install_setups(&pending.setup, slots);
+    }
+}
+
+/// An event has just been begun, which sets every player's car up (`menu::begin_event`): while a
+/// program's whole rally has not started a stage, the set-up its description gives is written
+/// over the event's own, so the rally's first service shows it and may change it. Once a stage
+/// has started the car's set-up is the service's to change, and nothing is written.
+pub(crate) fn event_begun(slots: &PlayerSlots) {
+    state().event_begun(slots);
 }
 
 /// A whole rally waits for the championship's flow to run it: its stages are the races that
@@ -402,17 +450,19 @@ fn boost_tables(boost: Boosts, tables: &mut PhysicsTables) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rc2k_core::programs::race_setup::{CarSetup, RallyPlan};
+    use rc2k_core::programs::race_setup::{CarSetup, RallyPlan, SetupValues};
 
     fn setup(boost: Boosts, token: u64) -> RaceSetup {
         RaceSetup {
             token,
             cars: vec![CarSetup {
+                setup: SetupValues::default(),
                 boosts: boost,
                 start: Vec::new(),
             }],
             field: None,
             rally: None,
+            time_trial: false,
         }
     }
 
@@ -588,6 +638,64 @@ mod tests {
         assert_eq!((rows[0].car, rows[0].time), (4, 5000));
         assert_eq!((rows[1].car, rows[1].time), (5, 5416));
         assert!(rows[2..].iter().all(|r| r.time == 8_640_000));
+    }
+
+    #[test]
+    fn a_set_up_is_written_before_a_single_race_and_a_rallys_until_its_first_stage_starts() {
+        use rc2k_core::programs::race_setup::setup_values;
+        let tuned = |token: u64| {
+            let mut setup = setup(Boosts::NEUTRAL, token);
+            setup.cars[0].setup = setup_values(&[(1, 4), (4, 65)]).unwrap();
+            setup
+        };
+        let values = |slots: &PlayerSlots| {
+            let player = crate::game_data::player::player(slots, 0).unwrap().get();
+            (player.tyre, player.brake_balance, player.ride_height)
+        };
+        let begun = |slots: &PlayerSlots| {
+            crate::game_data::player::player(slots, 0)
+                .unwrap()
+                .update(Player::default_setup);
+        };
+        use rc2k_core::menu::player::Player;
+        let slots = PlayerSlots::new();
+        // A single race: the values given, over the event's own; the others as the event has
+        // them.
+        begun(&slots);
+        install_setups(&tuned(1), &slots);
+        assert_eq!(values(&slots), (4, 65, 0x46));
+        // A rally: each time its event is begun before its first stage, and never after.
+        let mut state = State {
+            rally: Some(Rally {
+                setup: RaceSetup {
+                    rally: Some(RallyPlan {
+                        section: 0,
+                        stages: 2,
+                        mod_rally: None,
+                    }),
+                    ..tuned(2)
+                },
+                owner: "prog_a".into(),
+                stage: 0,
+                finished: 0,
+                last: None,
+                kept: None,
+            }),
+            ..State::default()
+        };
+        begun(&slots);
+        assert_eq!(values(&slots), (3, 0x32, 0x46));
+        state.event_begun(&slots);
+        assert_eq!(values(&slots), (4, 65, 0x46));
+        state
+            .race_starting(|_| Err("a rally's stage makes no table".into()))
+            .unwrap();
+        // The service has changed the tyres; an event begun now leaves them.
+        crate::game_data::player::player(&slots, 0)
+            .unwrap()
+            .update(|p| p.tyre = 1);
+        state.event_begun(&slots);
+        assert_eq!(values(&slots).0, 1);
     }
 
     fn fielded(rally: Option<RallyPlan>) -> RaceSetup {

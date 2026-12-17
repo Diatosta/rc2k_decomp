@@ -1,11 +1,14 @@
-//! Race probe: a test mod that does what a mode that runs races needs from the engine. An entry on the
-//! mods page starts a race of the game with a start state (worn tyres), upgrade modifiers (more
-//! power, grip and brakes) and a field of rivals; the race events tell the program how the race
-//! began and ended, and it shows the end as a message.
+//! Race probe: a test mod that does what a mode that runs races needs from the engine. Two entries
+//! on the mods page each start a race of the game: "Probe race" a stage of a rally with a start
+//! state (worn tyres), upgrade modifiers (more power, grip and brakes) and a field of rivals;
+//! "Probe stage" a stage by its number alone, driven backwards as a time trial, with a set-up and
+//! a gearbox. The race events tell the program how the race began and ended, and it shows the end
+//! as a message.
 #![deny(unsafe_code)]
 
 use rc2k_program::action::{
-    Action, CourseRef, MessageKind, Mode, Opponents, PlayerSpec, StartSpec, StartState,
+    Action, CourseRef, Gearbox, MessageKind, Mode, Opponents, PlayerSpec, StageRef, StartSpec,
+    StartState,
 };
 use rc2k_program::guest::{Failure, Level, log};
 use rc2k_program::handlers::{Handlers, Races};
@@ -16,6 +19,20 @@ use std::cell::Cell;
 
 /// The token the probe's race carries, echoed back in its events.
 const TOKEN: u64 = 4242;
+/// The token of the probe's single stage.
+const STAGE_TOKEN: u64 = 4243;
+
+/// The keys of the two entries: what the game tells the program when the player picks one.
+const RACE_KEY: &str = "probe_race";
+const STAGE_KEY: &str = "probe_stage";
+
+/// The places of two of a car's six set-up values (`rc2k_program::service::SETUPS` lists all
+/// six): the tyre and the brake balance.
+const SETUP_TYRE: u8 = 1;
+const SETUP_BRAKE_BALANCE: u8 = 4;
+/// The tyres, counted from 0 as the service area lists them: slicks, intermediate, wets, dry
+/// gravel, wet gravel, snow.
+const TYRE_WET_GRAVEL: u32 = 4;
 
 thread_local! {
     /// The token the last `race.started` brought.
@@ -37,18 +54,50 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
     Ok(handlers)
 }
 
-/// The handler of `Event::MenuEntries` for the mods page: one entry, "Probe race", with the key
-/// `probe_race`.
+/// The handler of `Event::MenuEntries` for the mods page: two entries, "Probe race" and "Probe
+/// stage", each with its key.
 fn mods_page_entries(_menu: EntriesIn) -> Result<EntriesOut, Failure> {
     let mut entries = EntriesOut::new();
-    entries.add.push(Entry::new("probe_race", "Probe race"));
+    entries.add.push(Entry::new(RACE_KEY, "Probe race"));
+    entries.add.push(Entry::new(STAGE_KEY, "Probe stage"));
     Ok(entries)
 }
 
-/// The handler of `Event::MenuPick`: the player picked the entry "Probe race", this program's only
-/// one. The answer starts a race: the first stage of the game's first rally, in a car with worn
-/// tyres and more power, grip and brakes than it has, against two rivals.
-fn entry_picked(_picked: PickIn) -> Result<Action, Failure> {
+/// The handler of `Event::MenuPick`: the player picked one of the two entries, told by its key.
+/// The answer starts that entry's race.
+fn entry_picked(picked: PickIn) -> Result<Action, Failure> {
+    let race = match picked.pick.key.as_str() {
+        RACE_KEY => rally_stage_race(),
+        STAGE_KEY => single_stage_race(),
+        other => return Err(Failure(format!("the entry {other:?} is not the probe's"))),
+    };
+    Ok(Action::StartRace(Box::new(race)))
+}
+
+/// The race of "Probe stage": the game's stage 41 by its number alone, driven backwards, as a
+/// time trial, in a car on wet gravel tyres with its brakes balanced to the front and an
+/// automatic gearbox.
+fn single_stage_race() -> StartSpec {
+    // The player's car: the game's car 4.
+    let mut player = PlayerSpec::new("game:4");
+    // The set-up: each value by its place and what it is set to. The values not named stay as
+    // the time trial has them (as the player's car last was).
+    player.setup = vec![(SETUP_TYRE, TYRE_WET_GRAVEL), (SETUP_BRAKE_BALANCE, 65)];
+    // The gearbox changes gear by itself.
+    player.gearbox = Some(Gearbox::Automatic);
+
+    // Where the race is driven: the stage whose number is 41 (`StageRecord::place` of a query
+    // of the stages gives the numbers), from its finish to its start. The game finds the rally
+    // the stage is in.
+    let course = CourseRef::Stage(StageRef::new(41, true));
+    let mut race = StartSpec::new(Mode::TimeTrial, course, player);
+    race.token = STAGE_TOKEN;
+    race
+}
+
+/// The race of "Probe race": the first stage of the game's first rally, in a car with worn tyres
+/// and more power, grip and brakes than it has, against two rivals.
+fn rally_stage_race() -> StartSpec {
     // The player's car: the game's car 4.
     let mut player = PlayerSpec::new("game:4");
     // Upgrades, in thousandths of the car's own: 10 % more power, 5 % more grip, 20 % more brakes.
@@ -72,7 +121,7 @@ fn entry_picked(_picked: PickIn) -> Result<Action, Failure> {
     race.records_key = "game:1".into();
     // The game hands the token back in every event of this race.
     race.token = TOKEN;
-    Ok(Action::StartRace(Box::new(race)))
+    race
 }
 
 /// The handler of `Event::RaceStarted`: the probe's race is on the start line. The log says with

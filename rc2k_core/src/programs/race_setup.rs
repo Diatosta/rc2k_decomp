@@ -1,7 +1,7 @@
 //! What a program-started race (`Action::StartRace`) asks of its cars beyond a rally and a car:
-//! a start state (damage gauges and tyre wear the car begins with), upgrade modifiers (bounded
-//! multipliers on a closed list of the car's figures) and the field of rivals the race ranks the
-//! player against. Pure rules: the limits, the validation with its reasons, the figures the game
+//! a set-up (the service area's six values, set after the event's own), a start state (damage
+//! gauges and tyre wear the car begins with), upgrade modifiers (bounded multipliers on a closed
+//! list of the car's figures) and the field of rivals the race ranks the player against. Pure rules: the limits, the validation with its reasons, the figures the game
 //! applies, and the record a replay keeps of what changes the play.
 //!
 //! The limits are what keeps the game sound, not what keeps a race like the game's: a gauge runs 0
@@ -10,11 +10,13 @@
 //! is up to `MAX_OPPONENTS` of the game's own cars. What cannot be applied is refused with the
 //! reason.
 
+use crate::menu::player::{Player, SetupField};
 use crate::race::snapshot::{GAUGES, TYRE_GAUGES};
 use rc2k_program::action::{Modifiers, Opponents, StartState};
 use rc2k_program::limits::{
     DAMAGE_GAUGES, MAX_OPPONENTS, MAX_SKILL, MODIFIER_MAX, MODIFIER_MIN, MODIFIER_NEUTRAL, WHEELS,
 };
+use rc2k_program::service::{SETUP_MOST, SETUPS};
 use std::ops::RangeInclusive;
 
 /// The highest a damage gauge or a tyre's wear runs (the damage model's `gauge_top`).
@@ -70,8 +72,8 @@ impl Boosts {
 }
 
 /// The boosts the modifiers ask for. Refused: a figure outside `MODIFIER_RANGE` (none today: the
-/// range is every figure a modifier can hold, so the check is the place a future bound goes), and the two the
-/// game has no figure for (the car's mass is not one of its spec's; damage is not scaled per car).
+/// range is every figure a modifier can hold, so the check is the place a future bound goes), and
+/// a durability other than the car's own (a car's damage is not scaled yet).
 pub fn boosts_of(m: &Modifiers) -> Result<Boosts, String> {
     for (name, value) in [("power", m.power), ("grip", m.grip), ("brakes", m.brakes)] {
         if !MODIFIER_RANGE.contains(&value) {
@@ -82,18 +84,82 @@ pub fn boosts_of(m: &Modifiers) -> Result<Boosts, String> {
             ));
         }
     }
-    for (name, value) in [("mass", m.mass), ("durability", m.durability)] {
-        if value != MODIFIER_NEUTRAL {
-            return Err(format!(
-                "a {name} modifier of {value}: the game has no {name} figure to change yet, leave it at {MODIFIER_NEUTRAL}"
-            ));
-        }
+    if m.durability != MODIFIER_NEUTRAL {
+        return Err(format!(
+            "a durability modifier of {}: the game does not scale a car's damage yet, leave it at {MODIFIER_NEUTRAL}",
+            m.durability
+        ));
     }
     Ok(Boosts {
         power: m.power,
         grip: m.grip,
         brakes: m.brakes,
     })
+}
+
+/// The record's field of each set-up value, in the order of `rc2k_program::service::SETUPS`.
+pub const SETUP_FIELDS: [SetupField; SETUPS] = [
+    SetupField::GearRatio,
+    SetupField::Tyre,
+    SetupField::RideHeight,
+    SetupField::Stiffness,
+    SetupField::BrakeBalance,
+    SetupField::SteeringSensitivity,
+];
+
+/// What each set-up value is called where one is refused, in the order of `SETUPS`.
+const SETUP_NAMES: [&str; SETUPS] = [
+    "gear ratio",
+    "tyre",
+    "ride height",
+    "suspension stiffness",
+    "brake balance",
+    "steering sensitivity",
+];
+
+/// The set-up values a race gives one car, by their place among `SETUPS`; none: the value stays
+/// as the event set it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SetupValues(pub [Option<u32>; SETUPS]);
+
+impl SetupValues {
+    /// Whether any value is given.
+    pub fn is_given(&self) -> bool {
+        self.0.iter().any(Option::is_some)
+    }
+
+    /// The values given written on a player's record, the others left as they are.
+    pub fn install(&self, player: &mut Player) {
+        for (field, value) in SETUP_FIELDS.into_iter().zip(self.0) {
+            if let Some(value) = value {
+                *field.of(player) = value;
+            }
+        }
+    }
+}
+
+/// The set-up values a description lists, each as (its place among `SETUPS`, the value). Refused:
+/// a place past the last, a place given twice, a value past its most (`SETUP_MOST`).
+pub fn setup_values(items: &[(u8, u32)]) -> Result<SetupValues, String> {
+    let mut values = SetupValues::default();
+    for &(place, value) in items {
+        let at = usize::from(place);
+        let Some(most) = SETUP_MOST.get(at) else {
+            return Err(format!(
+                "the set-up value {place}: a car has {SETUPS}, counted from 0"
+            ));
+        };
+        if value > *most {
+            return Err(format!(
+                "a {} of {value}: it runs 0 to {most}",
+                SETUP_NAMES[at]
+            ));
+        }
+        if values.0[at].replace(value).is_some() {
+            return Err(format!("the {} given twice: say it once", SETUP_NAMES[at]));
+        }
+    }
+    Ok(values)
 }
 
 /// The gauges a start state sets, as (the gauge's place among the 51, its value). Refused: a
@@ -210,6 +276,8 @@ pub fn rival_times(field: &Field, classes: [u32; 4]) -> Vec<u32> {
 /// What one player's car is given.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CarSetup {
+    /// The set-up values the car is given once the event has set its own.
+    pub setup: SetupValues,
     pub boosts: Boosts,
     /// The gauges the car starts with, by their place among the 51 (none: as the game has them).
     pub start: Vec<(usize, u32)>,
@@ -225,6 +293,9 @@ pub struct RaceSetup {
     pub field: Option<Field>,
     /// Set for a whole rally: the championship's flow runs it, the field being its drivers.
     pub rally: Option<RallyPlan>,
+    /// Whether the race is a time trial, whose cars' set-up is the player's to choose in its
+    /// service area (every other event's menus give each car the standard set-up).
+    pub time_trial: bool,
 }
 
 /// A whole rally a program asked for: which of the championship's sections is its rally.
@@ -335,16 +406,18 @@ pub fn place_in_field(time: u32, rivals: &[u32]) -> u32 {
 }
 
 impl RaceSetup {
-    /// Whether the race is the game's own race of its rally: nothing about the cars or the field
-    /// is changed, so its times are the game's records' times. Any other race's are not kept
-    /// there (the program has them in the results).
+    /// Whether the race is one the game's own menus could have started: nothing about the cars
+    /// or the field is changed that the menus do not let the player change, so its times are the
+    /// game's records' times. Any other race's are not kept there (the program has them in the
+    /// results). A set-up is the menus' in a time trial alone.
     pub fn is_plain(&self) -> bool {
         self.field.is_none()
             && self.rally.is_none()
-            && self
-                .cars
-                .iter()
-                .all(|c| c.boosts.is_neutral() && c.start.is_empty())
+            && self.cars.iter().all(|c| {
+                c.boosts.is_neutral()
+                    && c.start.is_empty()
+                    && (self.time_trial || !c.setup.is_given())
+            })
     }
 
     /// What a replay of the race keeps.
@@ -448,7 +521,7 @@ mod tests {
     }
 
     #[test]
-    fn modifiers_may_be_any_figure_and_the_unsupported_two_stay_neutral() {
+    fn modifiers_may_be_any_figure_and_the_durability_stays_neutral() {
         for (power, grip, brakes) in [
             (1250, 800, 1100),
             (0, 0, 0),
@@ -471,25 +544,71 @@ mod tests {
             );
         }
         assert!(boosts_of(&modifiers()).unwrap().is_neutral());
-        for (what, m) in [
-            (
-                "mass",
-                Modifiers {
-                    mass: 900,
-                    ..modifiers()
-                },
-            ),
-            (
-                "durability",
-                Modifiers {
-                    durability: 1100,
-                    ..modifiers()
-                },
-            ),
-        ] {
-            let why = boosts_of(&m).unwrap_err();
-            assert!(why.contains(what), "{why}");
+        let why = boosts_of(&Modifiers {
+            durability: 1100,
+            ..modifiers()
+        })
+        .unwrap_err();
+        assert!(why.contains("durability") && why.contains("1100"), "{why}");
+    }
+
+    #[test]
+    fn a_set_up_is_the_values_given_by_place_and_a_bad_one_is_refused_by_name() {
+        let values = setup_values(&[(1, 5), (0, 4), (5, 0)]).unwrap();
+        assert_eq!(values.0, [Some(4), Some(5), None, None, None, Some(0)]);
+        assert!(values.is_given());
+        assert!(!setup_values(&[]).unwrap().is_given());
+        // Every value at its most is taken; one past it is refused, named.
+        for (place, most) in SETUP_MOST.into_iter().enumerate() {
+            let place = place as u8;
+            assert!(setup_values(&[(place, most)]).is_ok());
+            let why = setup_values(&[(place, most + 1)]).unwrap_err();
+            assert!(why.contains(&format!("0 to {most}")), "{why}");
         }
+        assert!(setup_values(&[(1, 6)]).unwrap_err().contains("tyre"));
+        assert!(setup_values(&[(6, 0)]).unwrap_err().contains("counted"));
+        assert!(
+            setup_values(&[(2, 10), (2, 10)])
+                .unwrap_err()
+                .contains("ride height given twice")
+        );
+    }
+
+    #[test]
+    fn a_set_up_is_written_over_the_events_own_and_leaves_what_it_does_not_name() {
+        let mut player = Player::from_le_bytes([0; 0x28c]);
+        player.controller_sensitivity = 64;
+        player.default_setup();
+        setup_values(&[(1, 0), (4, 80)])
+            .unwrap()
+            .install(&mut player);
+        assert_eq!(
+            SETUP_FIELDS.map(|field| field.get(player)),
+            [2, 0, 0x46, 0x1E, 80, 64]
+        );
+        // No value given: the record as the event has it.
+        let before = player.to_le_bytes();
+        SetupValues::default().install(&mut player);
+        assert_eq!(player.to_le_bytes(), before);
+    }
+
+    #[test]
+    fn a_set_up_keeps_a_time_trial_in_the_records_and_any_other_race_out_of_them() {
+        let race = |time_trial: bool, items: &[(u8, u32)]| RaceSetup {
+            token: 0,
+            cars: vec![CarSetup {
+                setup: setup_values(items).unwrap(),
+                boosts: Boosts::NEUTRAL,
+                start: Vec::new(),
+            }],
+            field: None,
+            rally: None,
+            time_trial,
+        };
+        assert!(race(false, &[]).is_plain());
+        assert!(race(true, &[]).is_plain());
+        assert!(race(true, &[(1, 2)]).is_plain());
+        assert!(!race(false, &[(1, 2)]).is_plain());
     }
 
     #[test]

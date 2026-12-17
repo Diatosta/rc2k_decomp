@@ -2493,6 +2493,58 @@ mod race_probe {
     }
 
     #[test]
+    fn the_second_pick_starts_a_stage_by_its_number_with_a_set_up_and_a_gearbox() {
+        use rc2k_core::menu::launch::{Choice, Mode, Stage};
+        let mut host = probe();
+        let input = rc2k_program::menu::PickIn {
+            pick: Pick {
+                place: Place::ModsPages,
+                key: "probe_stage".into(),
+                page: 0,
+            },
+        }
+        .block()
+        .unwrap();
+        let result = host.call("probe", &call(Event::MenuPick, &input), &mut sources);
+        let CallResult::Reply(Decoded::Action(Action::StartRace(spec))) = result else {
+            panic!("no race: {result:?} {:?}", host.status("probe"));
+        };
+        assert_eq!(spec.token, 4243);
+        // The game's stage 41 is the first of its first rally; backwards is the second set.
+        let (launch, setup) =
+            rc2k_core::programs::interface::start::launch_of(&spec, &registry()).unwrap();
+        assert_eq!(launch.mode, Mode::TimeTrial);
+        assert_eq!(launch.stage, Some(Stage::Place { rally: 1, stage: 1 }));
+        assert_eq!(launch.stage_set, Some(Choice::Number(2)));
+        // The automatic gearbox is the car choice's third.
+        assert_eq!(launch.gearboxes[0], Some(Choice::Number(3)));
+        // The tyre and the brake balance, and no other value.
+        assert_eq!(
+            setup.cars[0].setup.0,
+            [None, Some(4), None, None, Some(65), None]
+        );
+        // A time trial's set-up is the player's to choose: the race is the game's own.
+        assert!(setup.is_plain());
+    }
+
+    #[test]
+    fn a_pick_of_an_entry_that_is_not_the_probes_stops_the_program() {
+        let mut host = probe();
+        let input = rc2k_program::menu::PickIn {
+            pick: Pick {
+                place: Place::ModsPages,
+                key: "another".into(),
+                page: 0,
+            },
+        }
+        .block()
+        .unwrap();
+        let result = host.call("probe", &call(Event::MenuPick, &input), &mut sources);
+        assert_eq!(result, CallResult::Off);
+        assert!(stopped(&host, "probe").contains("not the probe's"));
+    }
+
+    #[test]
     fn the_race_events_reach_the_program_with_the_token_and_the_results() {
         let mut host = probe();
         let started = StartedIn {

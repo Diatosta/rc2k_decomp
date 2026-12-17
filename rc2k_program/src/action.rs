@@ -44,6 +44,40 @@
 //! ([`RallyRecord::id`](crate::query::RallyRecord::id),
 //! [`CarRecord::id`](crate::query::CarRecord::id)).
 //!
+//! A stage can also be named by its number alone
+//! ([`StageRecord::place`](crate::query::StageRecord::place)), each player's car set up and
+//! given a gearbox:
+//!
+//! ```
+//! use rc2k_program::action::{CourseRef, Gearbox, Mode, PlayerSpec, StageRef, StartSpec};
+//!
+//! // The game's stage 34, driven backwards, as a time trial.
+//! let course = CourseRef::Stage(StageRef::new(34, true));
+//! let mut player = PlayerSpec::new("game:4");
+//! // Set-up values by their place: 1 is the tyre (0 slicks), 4 the brake balance (0 to 100).
+//! player.setup = vec![(1, 0), (4, 60)];
+//! player.gearbox = Some(Gearbox::Automatic);
+//! let race = StartSpec::new(Mode::TimeTrial, course, player);
+//! # let _ = race;
+//! ```
+//!
+//! # What the game starts today
+//!
+//! | Part of the description | Today |
+//! | --- | --- |
+//! | [`CourseRef::Rally`], [`CourseRef::RallyStage`], [`CourseRef::Stage`], [`CourseRef::ArcadeLevel`] | started |
+//! | [`CourseRef::Stages`], [`CourseRef::Source`] | not started yet: refused |
+//! | [`PlayerSpec::car`], [`PlayerSpec::gearbox`], [`PlayerSpec::start_state`] | applied |
+//! | [`PlayerSpec::setup`] | applied; refused in [`Mode::Arcade`], which sets its cars up itself |
+//! | [`Modifiers::power`], [`Modifiers::grip`], [`Modifiers::brakes`] | applied |
+//! | [`Modifiers::durability`] | not applied yet: any value but [`MODIFIER_NEUTRAL`] is refused |
+//! | [`StartSpec::opponents`] | applied |
+//! | [`StartSpec::environment`] ([`Environment::look`], [`Environment::fall`]) | not applied yet: refused when set |
+//!
+//! "Refused" is [`Event::RaceRefused`](crate::event::Event::RaceRefused): the game starts
+//! nothing, tells the program the reason in words, and the program goes on. The game never
+//! starts a race that leaves a part of the description out.
+//!
 //! [`MenuEntries`]: crate::event::Event::MenuEntries
 //! [`MenuPick`]: crate::event::Event::MenuPick
 //! [`PageBuild`]: crate::event::Event::PageBuild
@@ -165,10 +199,10 @@ impl StageRef {
 
 /// What a race is driven on ([`StartSpec::course`]).
 ///
-/// The game starts a race on [`CourseRef::Rally`], [`CourseRef::RallyStage`] and
-/// [`CourseRef::ArcadeLevel`]. It does not start one on [`CourseRef::Stage`],
+/// The game starts a race on [`CourseRef::Rally`], [`CourseRef::RallyStage`],
+/// [`CourseRef::Stage`] and [`CourseRef::ArcadeLevel`]. It does not start one on
 /// [`CourseRef::Stages`] or [`CourseRef::Source`] yet: such a race is refused
-/// ([`Event::RaceRefused`](crate::event::Event::RaceRefused)).
+/// ([`Event::RaceRefused`](crate::event::Event::RaceRefused)), and the program goes on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum CourseRef {
@@ -189,22 +223,46 @@ pub enum CourseRef {
     RallyStage {
         /// The rally's id ([`RallyRecord::id`](crate::query::RallyRecord::id)).
         rally: String,
-        /// Which stage of the rally, counted from 1; at most the number of stages the rally
-        /// has.
+        /// Which stage of the rally, counted from 1; at most the number of stages the game's
+        /// stage choice shows of the rally (a rally whose course a program builds shows one).
         stage: u32,
     },
-    /// One stage by its number. Not started yet (see [`CourseRef`]).
+    /// One stage by its number and the way it is driven, as a race of its own: the race
+    /// [`CourseRef::RallyStage`] starts, without the program having to know which rally the
+    /// stage is in. In [`Mode::SingleRally`] and [`Mode::TimeTrial`].
+    ///
+    /// The game looks for the stage in the rallies of its stage choice, the game's own first
+    /// and then the mods' in their order, and starts it in the first rally that lists it
+    /// ([`RallyRecord::stages`](crate::query::RallyRecord::stages)); a stage of the game is
+    /// always found in the game's own rally. Every stage of a rally can be driven both ways:
+    /// the way the rally lists it in the stage choice's first set, and the other way in its
+    /// second set. The race's records are those of that rally and set
+    /// ([`StartSpec::records_key`] may name that rally's key, or be empty).
+    ///
+    /// Refused ([`Event::RaceRefused`](crate::event::Event::RaceRefused)): a number no stage
+    /// has, and a stage that is in no rally of the stage choice (a mod's stage that no rally
+    /// lists, or one that is only a part of a course a program builds).
     Stage(StageRef),
     /// A rally made of these stages, 1 to
-    /// [`MAX_STAGE_LIST`](crate::limits::MAX_STAGE_LIST). Not started yet (see [`CourseRef`]).
+    /// [`MAX_STAGE_LIST`](crate::limits::MAX_STAGE_LIST) of them. Not started yet: a race on
+    /// it is refused ([`Event::RaceRefused`](crate::event::Event::RaceRefused)).
     Stages(Vec<StageRef>),
-    /// A course that a handler of the program builds. Not started yet (see [`CourseRef`]).
+    /// A course that a course builder program of a mod builds from stages (the program kind
+    /// [`Kind::CourseBuilder`](crate::kind::Kind::CourseBuilder)). Not started yet: a race on
+    /// it is refused ([`Event::RaceRefused`](crate::event::Event::RaceRefused)).
     Source {
-        /// The program's number for the handler.
-        handler: u32,
-        /// What the handler is given, at most
-        /// [`MAX_SOURCE_ARGS_BYTES`](crate::limits::MAX_SOURCE_ARGS_BYTES) bytes.
-        args: Vec<u8>,
+        /// The course builder, as a rally's file names one: `modid:course_builder` (the mod's
+        /// id, then the program's kind), or the kind alone for the program's own mod. At most
+        /// [`MAX_ID_BYTES`](crate::limits::MAX_ID_BYTES) bytes.
+        program: String,
+        /// The stages the course is built from, in order: 1 to
+        /// [`MAX_SOURCE_STAGES`](crate::limits::MAX_SOURCE_STAGES).
+        stages: Vec<StageRef>,
+        /// What the builder is given besides the stages: named whole numbers, at most
+        /// [`MAX_SOURCE_ARGS`](crate::limits::MAX_SOURCE_ARGS) of them, each name 1 to
+        /// [`MAX_SOURCE_ARG_NAME_BYTES`](crate::limits::MAX_SOURCE_ARG_NAME_BYTES) lower-case
+        /// letters, digits and `_`, and given once.
+        args: Vec<(String, i64)>,
     },
     /// A level of the arcade, by its number in the arcade's level choice: 1 for its first item,
     /// 2 to 6 for the game's other levels, 7 on for the levels the mods add
@@ -219,6 +277,9 @@ pub enum CourseRef {
 /// [`MODIFIER_NEUTRAL`] (1000) leaves the figure as the car has it, 500 halves it, 2000 doubles
 /// it. Each may be [`MODIFIER_MIN`](crate::limits::MODIFIER_MIN) to
 /// [`MODIFIER_MAX`](crate::limits::MODIFIER_MAX).
+///
+/// The game's cars have no mass to change: what a lighter car would do is what more
+/// [`power`](Modifiers::power) and stronger [`brakes`](Modifiers::brakes) do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Modifiers {
@@ -228,11 +289,8 @@ pub struct Modifiers {
     pub grip: u16,
     /// The force of the brakes and of the handbrake.
     pub brakes: u16,
-    /// The car's mass. The game does not change it yet: any value but [`MODIFIER_NEUTRAL`] is
-    /// refused ([`Event::RaceRefused`](crate::event::Event::RaceRefused)).
-    pub mass: u16,
-    /// How well the car stands damage. The game does not change it yet: any value but
-    /// [`MODIFIER_NEUTRAL`] is refused
+    /// How well the car stands damage and wear. The game does not change it yet: any value
+    /// but [`MODIFIER_NEUTRAL`] is refused
     /// ([`Event::RaceRefused`](crate::event::Event::RaceRefused)).
     pub durability: u16,
 }
@@ -243,19 +301,12 @@ impl Modifiers {
         power: MODIFIER_NEUTRAL,
         grip: MODIFIER_NEUTRAL,
         brakes: MODIFIER_NEUTRAL,
-        mass: MODIFIER_NEUTRAL,
         durability: MODIFIER_NEUTRAL,
     };
 
-    /// The five modifiers in the order of the fields: power, grip, brakes, mass, durability.
-    pub fn all(&self) -> [u16; 5] {
-        [
-            self.power,
-            self.grip,
-            self.brakes,
-            self.mass,
-            self.durability,
-        ]
+    /// The four modifiers in the order of the fields: power, grip, brakes, durability.
+    pub fn all(&self) -> [u16; 4] {
+        [self.power, self.grip, self.brakes, self.durability]
     }
 
     fn write(&self, out: &mut Out) {
@@ -269,7 +320,6 @@ impl Modifiers {
             power: f.u16()?,
             grip: f.u16()?,
             brakes: f.u16()?,
-            mass: f.u16()?,
             durability: f.u16()?,
         })
     }
@@ -307,6 +357,38 @@ impl Default for StartState {
     }
 }
 
+/// The gearbox of a player's car ([`PlayerSpec::gearbox`]): the three choices of the game's
+/// car choice screen. It is the only driving aid a race has; the steering's options are the
+/// player's own ([`Action::SetGameOption`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(u8)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub enum Gearbox {
+    /// The player changes gear, and nothing is done for them.
+    Manual = 0,
+    /// The player changes gear; the gearbox helps at the start line and when the engine's
+    /// speed runs out of the gear's range.
+    SemiAutomatic = 1,
+    /// The gearbox changes gear; the player's two gear controls choose forwards and reverse.
+    Automatic = 2,
+}
+
+impl Gearbox {
+    /// Every gearbox, in the order of the codes and of the car choice screen.
+    pub const ALL: [Gearbox; 3] = [Gearbox::Manual, Gearbox::SemiAutomatic, Gearbox::Automatic];
+
+    /// The gearbox's code: its number in what passes between the game and a program.
+    pub const fn code(self) -> u8 {
+        self as u8
+    }
+
+    /// The gearbox of a code. `None` for a code no gearbox has.
+    #[doc(hidden)]
+    pub fn from_code(code: u8) -> Option<Gearbox> {
+        Self::ALL.into_iter().find(|g| g.code() == code)
+    }
+}
+
 /// One player of a race ([`StartSpec::players`]): the car, and what is changed of it for this
 /// race.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -315,10 +397,30 @@ pub struct PlayerSpec {
     /// The car's id ([`CarRecord::id`](crate::query::CarRecord::id)), such as `game:4`. Empty:
     /// the player's own car, the one chosen in the game.
     pub car: String,
-    /// Set-up items of the car, each an item's number and its value. The game does not apply
-    /// them yet: a race with any is refused
-    /// ([`Event::RaceRefused`](crate::event::Event::RaceRefused)). Leave it empty.
-    pub setup: Vec<(u8, i32)>,
+    /// Set-up values of the car, each a value's place and the value: the places and the most
+    /// of each are those of a service ([`service::SETUPS`](crate::service::SETUPS): 0 gear
+    /// ratio, 1 tyre, 2 ride height, 3 suspension stiffness, 4 brake balance, 5 steering
+    /// sensitivity; [`service::SETUP_MOST`](crate::service::SETUP_MOST)). Empty, which
+    /// [`PlayerSpec::new`] sets: the car is set up as the event sets it.
+    ///
+    /// The game first sets the car up as the event does, then sets the values given here; a
+    /// value not given stays as the event has it. A single rally and a whole rally begin with
+    /// the game's standard set-up (gear ratio 2, tyre 3, ride height 70, suspension stiffness
+    /// 30, brake balance 50, and the steering sensitivity of the player's controller); a time
+    /// trial does not set the car up, and leaves it as the player's car last was. In a whole rally
+    /// ([`CourseRef::Rally`]) the values are in force from before the first service, and
+    /// [`Action::SetSetup`] changes them at the services.
+    ///
+    /// A place given twice, a place past the last or a value past its most is refused when
+    /// the game takes the answer, and the program stopped
+    /// ([When a handler fails](crate::event::Event#when-a-handler-fails)). In
+    /// [`Mode::Arcade`], which sets every car up itself, a race with any is refused
+    /// ([`Event::RaceRefused`](crate::event::Event::RaceRefused)).
+    pub setup: Vec<(u8, u32)>,
+    /// The car's gearbox. `None`, which [`PlayerSpec::new`] sets: the one the player chose in
+    /// the game. A gearbox given here becomes the player's choice, as if set on the game's car
+    /// choice screen: it stays after the race.
+    pub gearbox: Option<Gearbox>,
     /// Multipliers on the car's power, grip and brakes. [`PlayerSpec::new`] sets
     /// [`Modifiers::NEUTRAL`].
     pub modifiers: Modifiers,
@@ -328,35 +430,96 @@ pub struct PlayerSpec {
 }
 
 impl PlayerSpec {
-    /// A player in the car `car` (the car's id) as the game has it: no setup item changed,
-    /// [`Modifiers::NEUTRAL`], and the car as new. Set the fields to change it.
+    /// A player in the car `car` (the car's id) as the game has it: no set-up value changed,
+    /// the player's own gearbox, [`Modifiers::NEUTRAL`], and the car as new. Set the fields to
+    /// change it.
     pub fn new(car: impl Into<String>) -> PlayerSpec {
         PlayerSpec {
             car: car.into(),
             setup: Vec::new(),
+            gearbox: None,
             modifiers: Modifiers::NEUTRAL,
             start_state: None,
         }
     }
 }
 
+/// Where a race's look comes from ([`Environment::look`]).
+///
+/// A **look** is what a stage's own conditions file holds: the light, the fog, the sun, the
+/// lamps, the rain or snow and the turn of the sky. The game has no list of weathers or hours
+/// to choose from: night, rain and snow are the figures of a look.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub enum Look {
+    /// The look of another stage, by the stage's number
+    /// ([`StageRecord::place`](crate::query::StageRecord::place)).
+    OfStage(u32),
+    /// A look file (a `.look` file, as a mod stage's sections name them) of the mod's
+    /// `programs/` folder, by its path in the mod (`programs/dusk.look`; lower-case letters,
+    /// digits and `_ - .`, with `/` between folders).
+    File(String),
+}
+
+/// Rain or snow ([`Fall::kind`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(u8)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub enum FallKind {
+    /// Rain.
+    Rain = 0,
+    /// Snow.
+    Snow = 1,
+}
+
+impl FallKind {
+    /// The kind of a code. `None` for a code no kind has.
+    #[doc(hidden)]
+    pub fn from_code(code: u8) -> Option<FallKind> {
+        match code {
+            0 => Some(FallKind::Rain),
+            1 => Some(FallKind::Snow),
+            _ => None,
+        }
+    }
+}
+
+/// The rain or snow of a race ([`Environment::fall`]), in place of the look's own. It is the
+/// one part of a look that changes how a car drives: the wheels grip less where it falls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub struct Fall {
+    /// Rain or snow.
+    pub kind: FallKind,
+    /// How much falls at most along the stage: 0 (none) to 255 (the heaviest the game tells
+    /// apart).
+    pub amount: u8,
+}
+
+impl Fall {
+    /// A fall of `kind`, up to `amount` (0 none to 255 the heaviest).
+    pub fn new(kind: FallKind, amount: u8) -> Fall {
+        Fall { kind, amount }
+    }
+}
+
 /// The conditions of a race ([`StartSpec::environment`]). `None` leaves a condition as the
 /// stage has it.
 ///
-/// The game does not apply any of them yet: a race with one set is refused
-/// ([`Event::RaceRefused`](crate::event::Event::RaceRefused)). Leave them all `None`, which
+/// The game does not apply either of them yet: a race with one set is refused
+/// ([`Event::RaceRefused`](crate::event::Event::RaceRefused)). Leave both `None`, which
 /// [`StartSpec::new`] does.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+///
+/// A stage has no surface or number of laps to set: the surface belongs to each piece of the
+/// road (the tyres for it are a set-up value, [`PlayerSpec::setup`]), and every stage runs
+/// once from its start to its finish.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Environment {
-    /// The weather.
-    pub weather: Option<u8>,
-    /// The time of day.
-    pub time_of_day: Option<u8>,
-    /// The road's surface.
-    pub surface: Option<u8>,
-    /// The number of laps.
-    pub laps: Option<u8>,
+    /// The look the race is run in, in place of the stage's own. Not applied yet.
+    pub look: Option<Look>,
+    /// The rain or snow, in place of the look's. Not applied yet.
+    pub fall: Option<Fall>,
 }
 
 /// The field of a race ([`StartSpec::opponents`]): the drivers of the game that the player is
@@ -385,25 +548,6 @@ impl Opponents {
     }
 }
 
-/// The rules of a race ([`StartSpec::rules`]). `None` leaves a rule as the player's options
-/// have it.
-///
-/// The game does not apply any of them yet: a race with one set is refused
-/// ([`Event::RaceRefused`](crate::event::Event::RaceRefused)). Leave them all `None`, which
-/// [`StartSpec::new`] does.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[cfg_attr(not(feature = "host"), non_exhaustive)]
-pub struct Rules {
-    /// How much damage the cars take.
-    pub damage_level: Option<u8>,
-    /// The driving aids.
-    pub assists: Option<u8>,
-    /// The difficulty.
-    pub difficulty: Option<u8>,
-    /// Whether leaving the race counts as a retirement.
-    pub retire_on_quit: Option<bool>,
-}
-
 /// The description of a race a program asks the game to start ([`Action::StartRace`]).
 ///
 /// Make it with [`StartSpec::new`] and set the fields that differ. The game checks it twice:
@@ -417,9 +561,11 @@ pub struct Rules {
 ///   ([`Event::RaceRefused`](crate::event::Event::RaceRefused)), and nothing is started.
 ///
 /// The race's times are entered in the game's own records only when the race is one the
-/// game's menus could have started: no opponents, not a whole rally, every modifier neutral
-/// and no start state. The times of any other race are told to the program alone
-/// ([`RaceResults`](crate::results::RaceResults)).
+/// game's menus could have started: no opponents, not a whole rally, every modifier neutral,
+/// no start state, and no set-up value given in a single rally (whose cars the menus always
+/// give the standard set-up; a time trial's set-up is the player's to choose, so one given
+/// there keeps the race in the records, and so does a gearbox in any mode). The times of any
+/// other race are told to the program alone ([`RaceResults`](crate::results::RaceResults)).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct StartSpec {
@@ -431,18 +577,17 @@ pub struct StartSpec {
     /// The players, the first player first: as many as the mode has ([`Mode`]), and one for a
     /// whole rally.
     pub players: Vec<PlayerSpec>,
-    /// The conditions. Not applied yet: leave it as [`StartSpec::new`] sets it.
+    /// The conditions: the look and the rain or snow. Not applied yet: leave it as
+    /// [`StartSpec::new`] sets it.
     pub environment: Environment,
     /// The field the player is ranked against. `None`: no field. A whole rally
     /// ([`CourseRef::Rally`]) needs one; the arcade ([`Mode::Arcade`]) has its own and takes
     /// none.
     pub opponents: Option<Opponents>,
-    /// The rules. Not applied yet: leave it as [`StartSpec::new`] sets it.
-    pub rules: Rules,
     /// The key of the records the race's times belong to. Empty, which [`StartSpec::new`]
     /// sets: the course's own records. The only other value the game takes is that same key,
-    /// written out: the rally's [`RallyRecord::records_key`](crate::query::RallyRecord::records_key),
-    /// or the arcade level's
+    /// written out: the rally's [`RallyRecord::records_key`](crate::query::RallyRecord::records_key)
+    /// (for [`CourseRef::Stage`], of the rally the stage is found in), or the arcade level's
     /// [`ArcadeLevelRecord::records_key`](crate::query::ArcadeLevelRecord::records_key). At
     /// most [`MAX_RECORDS_KEY_BYTES`](crate::limits::MAX_RECORDS_KEY_BYTES) bytes.
     pub records_key: String,
@@ -455,9 +600,9 @@ pub struct StartSpec {
 }
 
 impl StartSpec {
-    /// A race of `mode` on `course` for the one player `player`, with the mode's own conditions,
-    /// opponents and rules, the course's own records key (an empty one) and the token 0. Set the
-    /// fields to change it.
+    /// A race of `mode` on `course` for the one player `player`, with the stage's own conditions,
+    /// no opponents, the course's own records key (an empty one) and the token 0. Set the fields
+    /// to change it.
     pub fn new(mode: Mode, course: CourseRef, player: PlayerSpec) -> StartSpec {
         StartSpec {
             mode,
@@ -465,7 +610,6 @@ impl StartSpec {
             players: alloc::vec![player],
             environment: Environment::default(),
             opponents: None,
-            rules: Rules::default(),
             records_key: String::new(),
             token: 0,
         }
@@ -498,8 +642,19 @@ impl CourseRef {
                     stage.write(out);
                 }
             }
-            CourseRef::Source { handler, args } => {
-                out.u8(COURSE_SOURCE).u32(*handler).blob(args);
+            CourseRef::Source {
+                program,
+                stages,
+                args,
+            } => {
+                out.u8(COURSE_SOURCE).text(program).count(stages.len());
+                for stage in stages {
+                    stage.write(out);
+                }
+                out.count(args.len());
+                for (name, value) in args {
+                    out.text(name).i64(*value);
+                }
             }
             CourseRef::ArcadeLevel(level) => {
                 out.u8(COURSE_ARCADE_LEVEL).u32(*level);
@@ -515,30 +670,44 @@ impl CourseRef {
                 stage: f.u32()?,
             },
             COURSE_STAGE => CourseRef::Stage(StageRef::read(f)?),
-            COURSE_STAGES => {
+            COURSE_STAGES => CourseRef::Stages(read_stages(f)?),
+            COURSE_SOURCE => {
+                let program = String::from(f.text()?);
+                let stages = read_stages(f)?;
                 let n = usize::from(f.u16()?);
-                let mut stages = Vec::new();
+                let mut args = Vec::new();
                 for _ in 0..n {
-                    stages.push(StageRef::read(f)?);
+                    args.push((String::from(f.text()?), f.i64()?));
                 }
-                CourseRef::Stages(stages)
+                CourseRef::Source {
+                    program,
+                    stages,
+                    args,
+                }
             }
-            COURSE_SOURCE => CourseRef::Source {
-                handler: f.u32()?,
-                args: f.blob()?.to_vec(),
-            },
             COURSE_ARCADE_LEVEL => CourseRef::ArcadeLevel(f.u32()?),
             _ => return None,
         })
     }
 }
 
+/// A counted list of stages.
+fn read_stages(f: &mut Fields<'_>) -> Option<Vec<StageRef>> {
+    let n = usize::from(f.u16()?);
+    let mut stages = Vec::new();
+    for _ in 0..n {
+        stages.push(StageRef::read(f)?);
+    }
+    Some(stages)
+}
+
 impl PlayerSpec {
     fn write(&self, out: &mut Out) {
         out.text(&self.car).count(self.setup.len());
-        for (item, value) in &self.setup {
-            out.u8(*item).i32(*value);
+        for (place, value) in &self.setup {
+            out.u8(*place).u32(*value);
         }
+        out.option_u8(self.gearbox.map(Gearbox::code));
         self.modifiers.write(out);
         match &self.start_state {
             None => {
@@ -562,8 +731,12 @@ impl PlayerSpec {
         let n = usize::from(f.u16()?);
         let mut setup = Vec::new();
         for _ in 0..n {
-            setup.push((f.u8()?, f.i32()?));
+            setup.push((f.u8()?, f.u32()?));
         }
+        let gearbox = match f.option_u8()? {
+            None => None,
+            Some(code) => Some(Gearbox::from_code(code)?),
+        };
         let modifiers = Modifiers::read(f)?;
         let start_state = if f.bool()? {
             let n = usize::from(f.u16()?);
@@ -589,9 +762,56 @@ impl PlayerSpec {
         Some(PlayerSpec {
             car,
             setup,
+            gearbox,
             modifiers,
             start_state,
         })
+    }
+}
+
+const LOOK_NONE: u8 = 0;
+const LOOK_OF_STAGE: u8 = 1;
+const LOOK_FILE: u8 = 2;
+
+impl Environment {
+    fn write(&self, out: &mut Out) {
+        match &self.look {
+            None => {
+                out.u8(LOOK_NONE);
+            }
+            Some(Look::OfStage(place)) => {
+                out.u8(LOOK_OF_STAGE).u32(*place);
+            }
+            Some(Look::File(name)) => {
+                out.u8(LOOK_FILE).text(name);
+            }
+        }
+        match self.fall {
+            None => {
+                out.bool(false);
+            }
+            Some(fall) => {
+                out.bool(true).u8(fall.kind as u8).u8(fall.amount);
+            }
+        }
+    }
+
+    fn read(f: &mut Fields<'_>) -> Option<Environment> {
+        let look = match f.u8()? {
+            LOOK_NONE => None,
+            LOOK_OF_STAGE => Some(Look::OfStage(f.u32()?)),
+            LOOK_FILE => Some(Look::File(String::from(f.text()?))),
+            _ => return None,
+        };
+        let fall = if f.bool()? {
+            Some(Fall {
+                kind: FallKind::from_code(f.u8()?)?,
+                amount: f.u8()?,
+            })
+        } else {
+            None
+        };
+        Some(Environment { look, fall })
     }
 }
 
@@ -604,11 +824,7 @@ impl StartSpec {
         for player in &self.players {
             player.write(out);
         }
-        let e = &self.environment;
-        out.option_u8(e.weather)
-            .option_u8(e.time_of_day)
-            .option_u8(e.surface)
-            .option_u8(e.laps);
+        self.environment.write(out);
         match &self.opponents {
             None => {
                 out.bool(false);
@@ -620,11 +836,6 @@ impl StartSpec {
                 }
             }
         }
-        let r = &self.rules;
-        out.option_u8(r.damage_level)
-            .option_u8(r.assists)
-            .option_u8(r.difficulty)
-            .option_u8(r.retire_on_quit.map(u8::from));
         out.text(&self.records_key).u64(self.token);
     }
 
@@ -637,12 +848,7 @@ impl StartSpec {
         for _ in 0..n {
             players.push(PlayerSpec::read(f)?);
         }
-        let environment = Environment {
-            weather: f.option_u8()?,
-            time_of_day: f.option_u8()?,
-            surface: f.option_u8()?,
-            laps: f.option_u8()?,
-        };
+        let environment = Environment::read(f)?;
         let opponents = if f.bool()? {
             let skill = f.u8()?;
             let n = usize::from(f.u16()?);
@@ -654,24 +860,12 @@ impl StartSpec {
         } else {
             None
         };
-        let rules = Rules {
-            damage_level: f.option_u8()?,
-            assists: f.option_u8()?,
-            difficulty: f.option_u8()?,
-            retire_on_quit: match f.option_u8()? {
-                None => None,
-                Some(0) => Some(false),
-                Some(1) => Some(true),
-                Some(_) => return None,
-            },
-        };
         Some(StartSpec {
             mode,
             course,
             players,
             environment,
             opponents,
-            rules,
             records_key: String::from(f.text()?),
             token: f.u64()?,
         })
@@ -1070,12 +1264,14 @@ pub(crate) mod tests {
         StartSpec {
             mode: Mode::Arcade,
             course: CourseRef::Source {
-                handler: 9,
-                args: alloc::vec![1, 2, 3],
+                program: "roads:course_builder".into(),
+                stages: alloc::vec![StageRef::new(41, false), StageRef::new(1000, true)],
+                args: alloc::vec![("laps".into(), 3), ("shift".into(), -40)],
             },
             players: alloc::vec![PlayerSpec {
                 car: "game:4".into(),
-                setup: alloc::vec![(2, -5), (7, 40)],
+                setup: alloc::vec![(2, 5), (5, 40)],
+                gearbox: Some(Gearbox::SemiAutomatic),
                 modifiers: Modifiers {
                     power: 1100,
                     ..Modifiers::NEUTRAL
@@ -1086,21 +1282,13 @@ pub(crate) mod tests {
                 }),
             }],
             environment: Environment {
-                weather: Some(2),
-                time_of_day: None,
-                surface: Some(1),
-                laps: None,
+                look: Some(Look::File("looks/dusk.look".into())),
+                fall: Some(Fall::new(FallKind::Snow, 200)),
             },
             opponents: Some(Opponents {
                 cars: alloc::vec!["game:1".into(), "game:2".into()],
                 skill: 80,
             }),
-            rules: Rules {
-                damage_level: Some(2),
-                assists: None,
-                difficulty: Some(1),
-                retire_on_quit: Some(true),
-            },
             records_key: "connected/finland".into(),
             token: 0xDEAD_BEEF_0000_0001,
         }
@@ -1200,6 +1388,70 @@ pub(crate) mod tests {
         }
         for verb in Verb::ALL {
             assert_eq!(Verb::from_code(verb as u8), Some(verb));
+        }
+    }
+
+    #[test]
+    fn a_race_round_trips_with_each_gearbox_look_and_fall_and_an_unknown_one_is_refused() {
+        let looks = [
+            None,
+            Some(Look::OfStage(1000)),
+            Some(Look::File("programs/dusk.look".into())),
+        ];
+        let falls = [
+            None,
+            Some(Fall::new(FallKind::Rain, 0)),
+            Some(Fall::new(FallKind::Snow, 255)),
+        ];
+        let gearboxes = [None].into_iter().chain(Gearbox::ALL.into_iter().map(Some));
+        for gearbox in gearboxes {
+            for look in &looks {
+                for fall in falls {
+                    let mut spec = sample_spec();
+                    spec.players[0].gearbox = gearbox;
+                    spec.environment = Environment {
+                        look: look.clone(),
+                        fall,
+                    };
+                    let action = Action::StartRace(Box::new(spec));
+                    assert_eq!(round(&action).as_ref(), Some(&action));
+                }
+            }
+        }
+        assert_eq!(Gearbox::ALL.map(Gearbox::code), [0, 1, 2]);
+        assert_eq!(Gearbox::from_code(3), None);
+        assert_eq!(FallKind::from_code(2), None);
+        // A gearbox, a look or a kind of fall the game does not know is not read as another.
+        let written = |spec: StartSpec| {
+            let mut out = Out::new(1);
+            Action::StartRace(Box::new(spec)).write(&mut out);
+            out.finish().unwrap()
+        };
+        let reads = |bytes: &[u8]| {
+            let mut rec = Rec::open(bytes).unwrap();
+            Action::read(&mut rec.fields).is_some()
+        };
+        let mut spec = sample_spec();
+        spec.players[0].gearbox = Some(Gearbox::Automatic);
+        spec.environment = Environment {
+            look: Some(Look::OfStage(0x0605_0403)),
+            fall: Some(Fall::new(FallKind::Snow, 0x77)),
+        };
+        let good = written(spec);
+        assert!(reads(&good));
+        let at = |pattern: &[u8]| {
+            good.windows(pattern.len())
+                .position(|w| w == pattern)
+                .unwrap()
+        };
+        // The look's kind is the byte before the stage's number; the fall's kind the byte
+        // before its amount.
+        let look_kind = at(&[3, 4, 5, 6]) - 1;
+        let fall_kind = at(&[FallKind::Snow as u8, 0x77]);
+        for (place, value) in [(look_kind, 9), (fall_kind, 2)] {
+            let mut bad = good.clone();
+            bad[place] = value;
+            assert!(!reads(&bad), "byte {place} as {value}");
         }
     }
 

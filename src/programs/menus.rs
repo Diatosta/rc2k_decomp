@@ -596,7 +596,7 @@ mod pick_tests {
 #[cfg(test)]
 mod refusal_tests {
     use super::*;
-    use rc2k_program::action::{MessageKind, Rules, StartSpec};
+    use rc2k_program::action::{MessageKind, StartSpec};
 
     fn start() -> Action {
         Action::StartRace(Box::new(StartSpec {
@@ -605,7 +605,6 @@ mod refusal_tests {
             players: Vec::new(),
             environment: Default::default(),
             opponents: None,
-            rules: Rules::default(),
             records_key: String::new(),
             token: 1,
         }))

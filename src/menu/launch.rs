@@ -162,14 +162,19 @@ pub(crate) fn play_asked_replay(o: Owners<'static>, slot: u32) -> Result<(), Str
 
 /// Why the race `launch` asks for could not make its field at its start, if it could not: the
 /// stage's record and its class times are read here, as the race reads them, so a program that
-/// asks for a stage whose record is not there is refused at its pick.
+/// asks for a stage whose record is not there is refused at its pick. The record is the one of
+/// the stage set the launch names by number (the first unless it names one).
 pub(crate) fn stage_record_problem(o: Owners<'static>, launch: &Launch) -> Option<String> {
     let Some(Stage::Place { rally, stage }) = &launch.stage else {
         return None;
     };
+    let group = match &launch.stage_set {
+        Some(Choice::Number(set)) if (1..=SETS).contains(set) => set - 1,
+        _ => 0,
+    };
     let stages = o.system.records().stage_tables();
     let read = || -> Result<[u32; 4], BadInput> {
-        let table = stages.group_event_table(0, rally.saturating_sub(1))?;
+        let table = stages.group_event_table(group, rally.saturating_sub(1))?;
         let record = crate::records::stages_store::row(&stages, table, *stage)?;
         Ok(record.record(&stages)?.class_times())
     };
@@ -753,7 +758,7 @@ impl GameAnswers<'_> {
         };
         menus.screens.carousel.write().front = shown;
         menus.screens.event.write().shown.car = shown;
-        if let Some(choice) = &self.launch.gearbox {
+        if let Some(choice) = &self.launch.gearboxes[seat] {
             let gearing = self.gearbox(choice)?;
             record.update(|p| p.gearing = gearing);
         }
@@ -897,6 +902,9 @@ impl Answers<Game<'static>> for GameAnswers<'_> {
         if let Some(seed) = self.launch.seed {
             seed_next_stage(seed);
         }
+        // The event has set the cars up (and a time trial's service is done): a program's race
+        // gives its own set-up values now.
+        crate::programs::race_setup::install_race_setups(&self.o.data.slots);
         Ok(())
     }
 

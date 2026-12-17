@@ -308,16 +308,21 @@ pub const MAX_PLAYERS: usize = 4;
 /// The most opponents a race a program starts may add. An answer over it is refused, and the
 /// program is stopped ([When a handler fails](crate::event::Event#when-a-handler-fails)).
 pub const MAX_OPPONENTS: usize = 7;
-/// The most stages of a race's stage list. An answer over it is refused, and the program is stopped
+/// The most stages of a race's stage list ([`CourseRef::Stages`](crate::action::CourseRef::Stages)):
+/// what one rally of the game holds. An answer over it is refused, and the program is stopped
 /// ([When a handler fails](crate::event::Event#when-a-handler-fails)).
-pub const MAX_STAGE_LIST: usize = 32;
-/// The most bytes of the arguments of a course a program builds for a race. An answer over it is
-/// refused, and the program is stopped ([When a handler
-/// fails](crate::event::Event#when-a-handler-fails)).
-pub const MAX_SOURCE_ARGS_BYTES: usize = 4096;
-/// The most items of a player's set-up in a race a program starts. An answer over it is refused,
-/// and the program is stopped ([When a handler fails](crate::event::Event#when-a-handler-fails)).
-pub const MAX_SETUP_ITEMS: usize = 16;
+pub const MAX_STAGE_LIST: usize = 6;
+/// The most stages a course a program builds for a race is built from
+/// ([`CourseRef::Source`](crate::action::CourseRef::Source)). An answer over it is refused, and the program is stopped
+/// ([When a handler fails](crate::event::Event#when-a-handler-fails)).
+pub const MAX_SOURCE_STAGES: usize = 64;
+/// The most named numbers a course a program builds for a race is given
+/// ([`CourseRef::Source`](crate::action::CourseRef::Source)). An answer over it is refused, and the program is stopped
+/// ([When a handler fails](crate::event::Event#when-a-handler-fails)).
+pub const MAX_SOURCE_ARGS: usize = 16;
+/// The most bytes of the name of such a number. An answer over it is refused, and the program is stopped
+/// ([When a handler fails](crate::event::Event#when-a-handler-fails)).
+pub const MAX_SOURCE_ARG_NAME_BYTES: usize = 64;
 /// A modifier of a car's figure, in thousandths: 1000 is the car as it is, 500 half, 2000 twice.
 pub const MODIFIER_NEUTRAL: u16 = 1000;
 /// The smallest modifier: 0, none of the car's figure.

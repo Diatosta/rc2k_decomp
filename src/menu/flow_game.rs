@@ -295,6 +295,8 @@ impl flow::Game for Game<'_> {
         match c {
             C::BeginEvent => {
                 m::begin_event::begin_event(self.owners.data, &menus.play, &menus.screens)?;
+                // The cars are set up: a program's rally gives its own set-up values now.
+                crate::programs::race_setup::event_begun(&self.owners.data.slots);
             }
             C::ShuffleDrivers => {
                 m::shuffle_drivers::shuffle_drivers(

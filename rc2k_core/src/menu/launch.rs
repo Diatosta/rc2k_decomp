@@ -397,7 +397,8 @@ pub struct Launch {
     pub stage_set: Option<Choice>,
     /// Per player.
     pub cars: [Option<Choice>; MOST_PLAYERS as usize],
-    pub gearbox: Option<Choice>,
+    /// Each player's gearbox (`--gearbox` gives every player the one).
+    pub gearboxes: [Option<Choice>; MOST_PLAYERS as usize],
     pub players: u32,
     pub seed: Option<u32>,
     pub then: Then,
@@ -602,7 +603,8 @@ pub struct NetLaunch {
 /// What the command line and the launch file asked for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Asked {
-    Race(Launch),
+    /// Boxed: a launch is several times the size of the others.
+    Race(Box<Launch>),
     Replay(ReplayLaunch),
     Net(NetLaunch),
 }
@@ -797,7 +799,7 @@ impl Asked {
             ));
         }
         let Some(named) = rendering.or(all.last("replay")) else {
-            return Launch::from_given(&all).map(|l| Some(Asked::Race(l)));
+            return Launch::from_given(&all).map(|l| Some(Asked::Race(Box::new(l))));
         };
         if let Some(other) = RACE_ONLY.iter().find(|key| all.last(key).is_some()) {
             return Err(LaunchError(format!(
@@ -846,6 +848,7 @@ impl Launch {
         let car = all.last("car").map(Choice::read);
         let other = |key| all.last(key).map(Choice::read).or_else(|| car.clone());
         let cars = [car.clone(), other("car2"), other("car3"), other("car4")];
+        let gearbox = all.last("gearbox").map(Choice::read);
         let launch = Launch {
             mode,
             stage,
@@ -853,7 +856,7 @@ impl Launch {
             tune: Tune::read(all)?,
             stage_set: all.last("stage-set").map(Choice::read),
             cars,
-            gearbox: all.last("gearbox").map(Choice::read),
+            gearboxes: std::array::from_fn(|_| gearbox.clone()),
             players,
             seed: all.last("seed").map(|v| number("seed", v)).transpose()?,
             then: then(all)?,
@@ -1083,7 +1086,7 @@ mod tests {
     fn race(asked: Result<Option<Asked>, LaunchError>) -> Result<Option<Launch>, LaunchError> {
         asked.map(|a| {
             a.map(|a| match a {
-                Asked::Race(launch) => launch,
+                Asked::Race(launch) => *launch,
                 Asked::Replay(replay) => panic!("a replay: {replay:?}"),
                 Asked::Net(net) => panic!("a lobby: {net:?}"),
             })

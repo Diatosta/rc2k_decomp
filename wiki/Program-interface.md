@@ -366,23 +366,25 @@ own"). A build without the stage editor shows "this build has no stage editor". 
 (`ModeCourse::OwnStage`) gives the notice "The editor does not open: the mode has no course of its own to open"; the other
 modes open after their course is built. See [Program editor modes](Program-editor-modes#opening-a-mode).
 
-A `StartRace` description (`StartSpec`) has room for much: the mode, the course (a whole rally by its id, one stage of a rally by its id and number, a stage by its course number, a list of
-stages, or a course source of the program's own), 1 to 4 players (car id, set-up items, modifiers, a start state), the
-conditions (weather, time of day, surface, laps), opponents, the rules, a records key and a token. The game looks
+A `StartRace` description (`StartSpec`) holds the mode, the course (a whole rally by its id, one stage of a rally by its
+id and number, a stage by its number alone, a list of stages, or a course a course builder program builds), 1 to 4
+players (car id, set-up values, a gearbox, modifiers, a start state), the conditions (a look, a rain or snow),
+opponents, a records key and a token. The game looks
 every id up again when the race starts, and starts **only what it can run exactly as described**. A race that starts
 is the race the program described; anything else is refused with its reason, never left out:
 
 | Part | What starts | What is refused, and the reason |
 | --- | --- | --- |
 | Mode | `SingleRally`, `TimeTrial`, `Arcade` (with `CourseRef::ArcadeLevel`, below) | |
-| Course | `CourseRef::ArcadeLevel(n)`, with `Mode::Arcade` and with nothing else (the one mode takes the one course): the game's own arcade flow runs from level `n`, counted as the arcade's level choice counts them (1 its first item, 2 to 6 the game's other levels, 7 on the mods' levels; the `ArcadeLevels` query lists them with whether each is open); `CourseRef::Rally(id)`: the **whole rally** of the game (`game:N`) or of a mod, run as the championship runs a rally ([below](#a-whole-rally)); `CourseRef::RallyStage { rally, stage }`: one stage of a rally of the game (`game:N`) or of a mod (`modid:name`), a race of its own | a stage by its course number, a list of stages, a course source: "only a rally or one of its stages can be started by its id so far ..."; an id that is not there; a rally the mode does not list; a whole rally in another mode than the rally mode, with two players or more, or with no opponents; a stage past the rally's last |
+| Course | `CourseRef::ArcadeLevel(n)`, with `Mode::Arcade` and with nothing else (the one mode takes the one course): the game's own arcade flow runs from level `n`, counted as the arcade's level choice counts them (1 its first item, 2 to 6 the game's other levels, 7 on the mods' levels; the `ArcadeLevels` query lists them with whether each is open); `CourseRef::Rally(id)`: the **whole rally** of the game (`game:N`) or of a mod, run as the championship runs a rally ([below](#a-whole-rally)); `CourseRef::RallyStage { rally, stage }`: one stage of a rally of the game (`game:N`) or of a mod (`modid:name`), a race of its own; `CourseRef::Stage(StageRef)`: one stage by its number and its way, a race of its own ([below](#a-stage-by-its-number)) | `CourseRef::Stages` and `CourseRef::Source`, which are not started yet: "a rally made of a list of stages is not started yet", "a course a program builds is not started yet"; an id that is not there; "the stage N is not there"; "the stage N (id) is a stage of no rally of the stage choice: ..."; a rally the mode does not list; a whole rally in another mode than the rally mode, with two players or more, or with no opponents; a stage past what the stage choice shows of the rally |
 | Players | 1 to 4 in the single rally, 1 or 2 in the time trial | "N players: the mode has 1 to M" |
-| A player's car | a car id (not empty: a program names the car; the car screen's `PickCar` lets the player choose) | "the car ... is not there" |
-| Set-up | left empty | "a car's set-up is not applied yet" |
-| Modifiers | `power`, `grip`, `brakes`: any figure from 0 to 65535 (thousandths of the car's own figure, 1000 is as it is; [behaviour at each end](#what-the-modifiers-do-from-low-to-high)); `mass` and `durability` stay 1000 | "player 1 gives a car a mass modifier of N, not 0 to 65535" (a figure that does not fit), "a mass modifier of N: the game has no mass figure to change yet ..." |
+| A player's car | a car id, or none (empty): the player's own car, the one chosen in the game (the car screen's `PickCar` lets the player choose) | "the car ... is not there" |
+| Set-up | `setup`: any of the car's six set-up values, set after the event's own ([below](#set-up-and-gearbox)); not in the arcade | "the arcade sets every car up itself: it takes no set-up"; a place past 5, a place twice or a value past its most stops the program when the answer is taken ("sets a car up with a tyre of 6: it runs 0 to 5") |
+| Gearbox | `gearbox`: `Manual`, `SemiAutomatic` or `Automatic`, or none (the player's own choice) | |
+| Modifiers | `power`, `grip`, `brakes`: any figure from 0 to 65535 (thousandths of the car's own figure, 1000 is as it is; [behaviour at each end](#what-the-modifiers-do-from-low-to-high)); `durability` stays 1000 | "player 1: a durability modifier of N: the game does not scale a car's damage yet, leave it at 1000" |
 | Start state | the gauges and the tyres' wear the car starts with (below) | "the gauge G at N: a gauge runs 0 to 100", "tyre 1 is 5 in the damage list and 6 in the tyre wear: say it once" |
 | Opponents | 1 to 7 of the game's own cars and a skill 0 to 100 (below) | "N opponents, not 1 to 7", "an opponents' skill of N", "the opponent's car ... is a mod's: ..." |
-| Conditions, rules | left at their defaults | "the weather, time of day, surface and laps are not applied yet", "the rules are not applied yet" |
+| Conditions | `environment` left as `StartSpec::new` sets it (no look, no rain or snow: the stage's own) | a `look` or a `fall`: "a look and a rain or snow of the race's own are not applied yet: a stage is run in its own" |
 | Records key | empty (the course's own records), or the rally's own key written out (`RallyRecord::records_key`) | "the records key ... is not the rally's own (...)" |
 
 ### A refused start
@@ -446,6 +448,62 @@ the game does not keep them from one race to the next, and a repair leaves them 
 `CourseRef::RallyStage { rally, stage }` is the single-stage event: one race, the stage from 1, with or without
 opponents; with them, its `position` (in `stage.finished` and `race.finished`) is the player's place among the
 field on that stage, and the splits rank against them. It has no service, results of the championship or standings.
+The stage is at most the number of stages the stage choice shows of the rally: a rally whose course a program builds
+shows one drive, whatever number of stages it lists.
+
+### A stage by its number
+
+`CourseRef::Stage(StageRef::new(place, backwards))` starts the same single-stage event without naming a rally: the
+stage's number is `StageRecord::place` of the `Stages` query (the game's own stages are 21 to 76, a mod's 1000 and
+up), and `backwards` says which way it is driven. In `Mode::SingleRally` and `Mode::TimeTrial`.
+
+The game finds the stage in the rallies of its stage choice, the game's own first and then the mods' in their order,
+and starts it in the first rally that lists it. A stage of the game is therefore always found in the game's own rally,
+whatever rallies the mods add. Every stage of a rally can be driven both ways, as the stage choice's two sets show
+them: the first set drives each stage the way its rally lists it (`RallyRecord::stages`; forwards for the game's own),
+the second set the other way. The race is that rally's stage in that set, and its times belong to that rally's
+records in that set; `records_key` is empty or that rally's key.
+
+| Asked for | Started as |
+| --- | --- |
+| `StageRef::new(41, false)` | stage 1 of `game:0`, first set |
+| `StageRef::new(41, true)` | stage 1 of `game:0`, second set (backwards) |
+| a mod's stage 1000 that its rally `pack:tour` lists backwards, asked backwards | that stage of `pack:tour`, first set |
+| the same stage, asked forwards | that stage of `pack:tour`, second set |
+
+Refused: a number no stage has ("the stage 7 is not there"), and a stage that is a stage of no rally of the stage
+choice: a mod's stage that no rally lists, or one that is only a part of a course a program builds ("the stage 1001
+(pack:lone) is a stage of no rally of the stage choice: a stage that is in none is not started alone yet").
+
+### Set-up and gearbox
+
+`PlayerSpec::setup` gives a car set-up values, each as `(place, value)`. The places and the most of each are those of
+a service (`rc2k_program::service::SETUPS`, `SETUP_MOST`):
+
+| Place | Value | Range | What an event sets by itself |
+| --- | --- | --- | --- |
+| 0 | gear ratio | 0 to 4 | 2 |
+| 1 | tyre | 0 slicks, 1 intermediate, 2 wets, 3 dry gravel, 4 wet gravel, 5 snow | 3 |
+| 2 | ride height | 0 to 100 | 70 |
+| 3 | suspension stiffness | 0 to 100 | 30 |
+| 4 | brake balance | 0 to 100 | 50 |
+| 5 | steering sensitivity | 0 to 100 | the sensitivity of the player's controller |
+
+The game sets the car up as the event does, then writes the values given; a value not given stays as the event has
+it. A single rally and a whole rally begin with the standard set-up of the last column. A time trial does not set
+the car up: it leaves the set-up the player's car last had, which the player changes in its service area (the service
+area is not shown for a race a program starts). In a
+whole rally the values are in force before the first service, so `ServiceIn::setups` shows them, and `SetSetup`
+changes them from there. The arcade sets its cars up itself: a set-up there is refused.
+
+`PlayerSpec::gearbox` is the car choice screen's gearbox for that player: `Gearbox::Manual`, `SemiAutomatic` or
+`Automatic`; `None` leaves the one the player chose. It works in every mode, the arcade included. A gearbox given is
+the player's choice from then on, as if set on the car choice screen.
+
+What this means for the records: a gearbox is a choice the game's menus offer, so it leaves the race one of the
+game's own. A set-up is the menus' in a time trial alone (its service area): a time trial with a set-up still enters
+the game's best times, while a single rally with one does not (the menus always give its cars the standard set-up),
+and its times are told to the program alone.
 
 ### The car choice
 
@@ -515,8 +573,9 @@ set after the game's own repair, so a start state is what the car begins with wh
 
 **Modifiers.** Each of `power` (the engine's torque), `grip` (driving and sideways grip) and `brakes` (the brakes'
 force and the handbrake's) is a multiplier in thousandths, 0 to 65535 (nothing to about 65 times the car's figure), applied to the car's figures every physics
-step of that player's car; `mass` and `durability` have no figure in the game's car spec to change, so anything but
-1000 is refused. The multipliers are kept in the race's replay (a `PLAY` section; a file that has one has the
+step of that player's car. `durability` (how well the car stands damage and wear) is not applied yet: anything but
+1000 is refused. The game's cars have no mass to change: what a lighter car would do is what more `power` and
+stronger `brakes` do. The multipliers are kept in the race's replay (a `PLAY` section; a file that has one has the
 modded version number, so a program that does not know it refuses it) and a replay plays with them whether or not
 the program is there.
 
@@ -592,8 +651,9 @@ did not start is not shown, and a new race forgets one still waiting. Events are
 input to a race or a replay: what a program says here cannot change a race, and a replay never calls one. A program
 that returns something the checks refuse is stopped as for any event.
 
-`tools/programs/race_probe` is a small program that starts a race with a start state, modifiers and two rivals
-from an entry on the mods page and shows the results message. [Sample: career test](Sample-career-test) uses all of it, with the
+`tools/programs/race_probe` is a small program with two entries on the mods page: one starts a race with a start
+state, modifiers and two rivals, the other a stage by its number with a set-up and a gearbox; each shows the results
+message. [Sample: career test](Sample-career-test) uses all of it, with the
 store, with pages of its own opened from an entry in the rally modes menu.
 
 ## The program's own store
