@@ -255,15 +255,31 @@ pub const EDITOR_FUEL_OVERLAY: u64 = 40_000_000;
 pub const EDITOR_MILLIS_OVERLAY: u32 = 20;
 pub const EDITOR_FUEL_CODEC: u64 = 400_000_000;
 pub const EDITOR_MILLIS_CODEC: u32 = 2000;
-/// The most queries and bytes of answers one editor call may have (the allowance starts again with
-/// every call; there is none over a whole session).
+/// The most queries one editor call may make (the allowance starts again with every call; there
+/// is none over a whole session).
 pub const MAX_EDITOR_QUERIES_PER_CALL: u32 = 64;
-pub const MAX_EDITOR_QUERY_BYTES_PER_CALL: usize = 1 << 20;
+/// The most bytes of answers the queries of one editor call may have together: 8 MiB. It is what
+/// bounds a command over many faces: a query that takes a list
+/// (`MAX_EDITOR_QUERY_NUMBERS`, `MAX_EDITOR_QUERY_PLACES`) answers all of it in one question, and
+/// a face's record is 46 bytes of an answer, a point's 24. The whole of the largest selection
+/// (`MAX_EDITOR_SELECTION` faces, about 0.4 MiB), their points (four a face, about 0.8 MiB) and
+/// several times as many faces round them with their points fit in one call.
+pub const MAX_EDITOR_QUERY_BYTES_PER_CALL: usize = 8 << 20;
+/// The most numbers one list query names (faces or points by their numbers): the corners of the
+/// largest selection's faces.
+pub const MAX_EDITOR_QUERY_NUMBERS: usize = 4 * MAX_EDITOR_SELECTION;
+/// The most places one query of the faces near places names.
+pub const MAX_EDITOR_QUERY_PLACES: usize = MAX_EDITOR_QUERY_NUMBERS / 2;
+/// The most numbers the arguments of an editor query hold (the places' two each and the radius),
+/// and the most bytes they are.
+pub const MAX_EDITOR_QUERY_ARGS: usize = MAX_EDITOR_QUERY_NUMBERS + 1;
+pub const MAX_EDITOR_QUERY_ARG_BYTES: usize = 8 * MAX_EDITOR_QUERY_ARGS + 1024;
 /// A handler that fails this many of its last `EDITOR_FAILURE_WINDOW` calls is switched off.
 pub const EDITOR_FAILURES_TO_STOP: u32 = 3;
 pub const EDITOR_FAILURE_WINDOW: u32 = 20;
 
-/// The most faces and points one query of the editor's course returns.
+/// The most faces and points one query of a run of numbers, of a circle or of an origin returns
+/// (the list queries are held to the call's bytes instead).
 pub const MAX_EDITOR_QUERY_FACES: usize = 2048;
 pub const MAX_EDITOR_QUERY_POINTS: usize = 4096;
 /// The most hits of an `EditorPick` answer.

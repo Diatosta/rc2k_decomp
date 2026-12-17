@@ -7,6 +7,55 @@
 //! how many items there are in all), then a record per item. Places are course units (16.16)
 //! unless a field says otherwise; lengths in arguments are whole millimetres, so nothing on the
 //! wire is a float but what the camera and the picking are.
+//!
+//! # Asking about many faces at once
+//!
+//! A command of a mode works on what the player selected, and a selection may be thousands of
+//! faces ([`MAX_EDITOR_SELECTION`] at most). Three questions take a list and answer all of it at
+//! once, so that such a command needs a handful of questions however many faces it is about:
+//!
+//! - [`EditorQuery::FacesByNumber`]: the records of the faces with the numbers listed;
+//! - [`EditorQuery::PointsByNumber`]: the places of the points with the numbers listed (the faces'
+//!   corners);
+//! - [`EditorQuery::FacesNearPlaces`]: the faces with a corner at (or near) any of the places
+//!   listed, which is how a command finds the faces that share the corners it moves.
+//!
+//! What bounds them is the size of their answers, not a count of faces: the answers of one call
+//! may be [`MAX_EDITOR_QUERY_BYTES_PER_CALL`] bytes together (8 MiB; a face's record takes 46
+//! bytes of an answer, a point's 24), and one list holds at most [`MAX_EDITOR_QUERY_NUMBERS`]
+//! numbers or [`MAX_EDITOR_QUERY_PLACES`] places (a longer list is asked in parts). The largest
+//! selection, its points and the faces round it fit in one call several times over.
+//!
+//! ```no_run
+//! # #[cfg(feature = "guest")] {
+//! use rc2k_program::editor::query::{
+//!     EditorQuery, EditorTopic, FaceRecord, NO_CORNER, PointRecord, SelectionRecord, read_answer,
+//! };
+//! use rc2k_program::guest::editor_query;
+//!
+//! /// In an editor handler: every selected face and the places of its corners, in three
+//! /// questions.
+//! fn selected() -> Option<(Vec<FaceRecord>, Vec<PointRecord>)> {
+//!     let bytes = editor_query(&EditorQuery::Selection, 64 << 10).ok()?;
+//!     let (_, picked) = read_answer(&bytes, EditorTopic::Selection, SelectionRecord::read)?;
+//!     let numbers = picked.first()?.faces.clone();
+//!
+//!     let query = EditorQuery::FacesByNumber { numbers };
+//!     let bytes = editor_query(&query, query.answer_room()).ok()?;
+//!     let (_, faces) = read_answer(&bytes, EditorTopic::FacesByNumber, FaceRecord::read)?;
+//!
+//!     let corners: Vec<u32> = faces
+//!         .iter()
+//!         .flat_map(|face| face.corners)
+//!         .filter(|&corner| corner != NO_CORNER)
+//!         .collect();
+//!     let query = EditorQuery::PointsByNumber { numbers: corners };
+//!     let bytes = editor_query(&query, query.answer_room()).ok()?;
+//!     let (_, points) = read_answer(&bytes, EditorTopic::PointsByNumber, PointRecord::read)?;
+//!     Some((faces, points))
+//! }
+//! # }
+//! ```
 
 use crate::block::Fields;
 use crate::limits::*;
@@ -42,10 +91,17 @@ pub enum EditorTopic {
     Gaps = 40,
     /// A run of the entries of a document.
     Document = 41,
+    /// The faces with the numbers listed: [`EditorQuery::FacesByNumber`].
+    FacesByNumber = 42,
+    /// The points with the numbers listed: [`EditorQuery::PointsByNumber`].
+    PointsByNumber = 43,
+    /// The faces with a corner near any of the places listed:
+    /// [`EditorQuery::FacesNearPlaces`].
+    FacesNearPlaces = 44,
 }
 
 impl EditorTopic {
-    pub const ALL: [EditorTopic; 10] = [
+    pub const ALL: [EditorTopic; 13] = [
         EditorTopic::Info,
         EditorTopic::Faces,
         EditorTopic::Points,
@@ -56,6 +112,9 @@ impl EditorTopic {
         EditorTopic::Pick,
         EditorTopic::Gaps,
         EditorTopic::Document,
+        EditorTopic::FacesByNumber,
+        EditorTopic::PointsByNumber,
+        EditorTopic::FacesNearPlaces,
     ];
 
     pub const fn code(self) -> u32 {
@@ -76,10 +135,12 @@ impl EditorTopic {
     pub const fn item_tag(self) -> u16 {
         match self {
             EditorTopic::Info => tag::ANSWER_EDITOR_INFO,
-            EditorTopic::Faces | EditorTopic::FacesNear | EditorTopic::FacesOfOrigin => {
-                tag::ANSWER_EDITOR_FACE
-            }
-            EditorTopic::Points => tag::ANSWER_EDITOR_POINT,
+            EditorTopic::Faces
+            | EditorTopic::FacesNear
+            | EditorTopic::FacesOfOrigin
+            | EditorTopic::FacesByNumber
+            | EditorTopic::FacesNearPlaces => tag::ANSWER_EDITOR_FACE,
+            EditorTopic::Points | EditorTopic::PointsByNumber => tag::ANSWER_EDITOR_POINT,
             EditorTopic::Selection => tag::ANSWER_EDITOR_SELECTION,
             EditorTopic::Camera => tag::ANSWER_EDITOR_CAMERA,
             EditorTopic::Pick => tag::ANSWER_EDITOR_HIT,
@@ -133,7 +194,75 @@ pub enum EditorQuery {
         start: u32,
         count: u32,
     },
+    /// The faces with these numbers: what a command asks first about the faces the player
+    /// selected ([`SelectionRecord::faces`] are such numbers), however many they are and wherever
+    /// in the course they lie.
+    ///
+    /// - **Who asks:** an editor handler of a mode, as every editor query (outside an editor call
+    ///   the game answers [`Error::NotAllowed`](crate::error::Error::NotAllowed)).
+    /// - **The answer** ([`read_answer`] with [`EditorTopic::FacesByNumber`] and
+    ///   [`FaceRecord::read`]): one [`FaceRecord`] for each number, in the order of the list (a
+    ///   number listed twice is answered twice). [`Header::total`] is how many faces the course
+    ///   has.
+    /// - **Limits:** at most [`MAX_EDITOR_QUERY_NUMBERS`] numbers in one question (a longer list
+    ///   is asked in parts); the answer is 12 bytes and 46 for each face
+    ///   ([`EditorQuery::answer_room`] is the room to give it), counted in the call's
+    ///   [`MAX_EDITOR_QUERY_BYTES_PER_CALL`]. No number of faces is too many but by those two.
+    /// - **Failures:** a number the course has no face of, or a list that is too long, is
+    ///   [`Error::BadArgument`](crate::error::Error::BadArgument) (nothing is answered for the
+    ///   others); answers past the call's bytes are
+    ///   [`Error::Quota`](crate::error::Error::Quota). The game's log says which and why.
+    FacesByNumber {
+        numbers: Vec<u32>,
+    },
+    /// The points with these numbers: the places of faces' corners
+    /// ([`FaceRecord::corners`] are such numbers).
+    ///
+    /// - **Who asks:** an editor handler of a mode.
+    /// - **The answer** ([`read_answer`] with [`EditorTopic::PointsByNumber`] and
+    ///   [`PointRecord::read`]): one [`PointRecord`] for each number, in the order of the list.
+    ///   [`Header::total`] is how many points the course has.
+    /// - **Limits:** at most [`MAX_EDITOR_QUERY_NUMBERS`] numbers in one question; the answer is
+    ///   12 bytes and 24 for each point, counted in the call's
+    ///   [`MAX_EDITOR_QUERY_BYTES_PER_CALL`].
+    /// - **Failures:** as [`EditorQuery::FacesByNumber`]'s; [`NO_CORNER`] is not a point's number
+    ///   (leave it out of the list).
+    PointsByNumber {
+        numbers: Vec<u32>,
+    },
+    /// The drawn faces with a corner within `radius_mm` of any of the places, on the plan (the
+    /// height is not looked at): the faces that meet at the corners a command works on, found for
+    /// all the corners at once.
+    ///
+    /// `places_mm` are places' x and z in millimetres (a course unit is 1/65 536 of a metre: a
+    /// place `p` of a [`PointRecord`] is `p * 1000 / 65 536` millimetres). `radius_mm` is 0 to
+    /// 400 000 (400 m); a few millimetres finds the faces with a corner at the place itself.
+    ///
+    /// - **Who asks:** an editor handler of a mode.
+    /// - **The answer** ([`read_answer`] with [`EditorTopic::FacesNearPlaces`] and
+    ///   [`FaceRecord::read`]): each face found once, in the order of the faces' numbers, whatever
+    ///   number of the places it is near; which place a face's corner is at is for the program to
+    ///   tell from the corners' points. [`Header::total`] is how many faces were found.
+    /// - **Limits:** at most [`MAX_EDITOR_QUERY_PLACES`] places in one question; the answer is
+    ///   12 bytes and 46 for each face found, counted in the call's
+    ///   [`MAX_EDITOR_QUERY_BYTES_PER_CALL`]. How many faces lie round the places is the
+    ///   course's to say, so the program cannot work the answer's size out: give it room
+    ///   generously (a dozen faces a place is more than a course of quads has). An answer that
+    ///   does not fit the room given is [`Error::TooBig`](crate::error::Error::TooBig).
+    /// - **Failures:** a radius out of its range, a place outside the course or a list that is
+    ///   too long is [`Error::BadArgument`](crate::error::Error::BadArgument); answers past the
+    ///   call's bytes are [`Error::Quota`](crate::error::Error::Quota).
+    FacesNearPlaces {
+        radius_mm: i64,
+        places_mm: Vec<[i64; 2]>,
+    },
 }
+
+/// The bytes of an answer besides its items: the block's and the [`Header`] record's.
+pub const ANSWER_HEAD_BYTES: usize = 64;
+/// The bytes one [`FaceRecord`] and one [`PointRecord`] take in an answer.
+pub const ANSWER_FACE_BYTES: usize = 46;
+pub const ANSWER_POINT_BYTES: usize = 24;
 
 impl EditorQuery {
     pub fn topic(&self) -> EditorTopic {
@@ -148,7 +277,26 @@ impl EditorQuery {
             EditorQuery::Pick { .. } => EditorTopic::Pick,
             EditorQuery::Gaps { .. } => EditorTopic::Gaps,
             EditorQuery::Document { .. } => EditorTopic::Document,
+            EditorQuery::FacesByNumber { .. } => EditorTopic::FacesByNumber,
+            EditorQuery::PointsByNumber { .. } => EditorTopic::PointsByNumber,
+            EditorQuery::FacesNearPlaces { .. } => EditorTopic::FacesNearPlaces,
         }
+    }
+
+    /// The room, in bytes, that holds the whole answer of a query whose answer's size its
+    /// arguments say: the two by-number lists and the runs of faces and points (what
+    /// `guest::editor_query` takes as `room`). For every other query it is the room of the
+    /// answer's head alone: how much such an answer holds is the course's to say, and the
+    /// program chooses the room.
+    pub fn answer_room(&self) -> usize {
+        let items = match self {
+            EditorQuery::FacesByNumber { numbers } => numbers.len() * ANSWER_FACE_BYTES,
+            EditorQuery::PointsByNumber { numbers } => numbers.len() * ANSWER_POINT_BYTES,
+            EditorQuery::Faces { count, .. } => *count as usize * ANSWER_FACE_BYTES,
+            EditorQuery::Points { count, .. } => *count as usize * ANSWER_POINT_BYTES,
+            _ => 0,
+        };
+        ANSWER_HEAD_BYTES + items
     }
 
     /// The arguments as the `query` import takes them.
@@ -189,6 +337,21 @@ impl EditorQuery {
                 ids: vec![name.clone()],
                 ints: vec![i64::from(*start), i64::from(*count)],
             },
+            EditorQuery::FacesByNumber { numbers } | EditorQuery::PointsByNumber { numbers } => {
+                QueryArgs {
+                    ids: Vec::new(),
+                    ints: numbers.iter().map(|&n| i64::from(n)).collect(),
+                }
+            }
+            EditorQuery::FacesNearPlaces {
+                radius_mm,
+                places_mm,
+            } => {
+                let mut v = Vec::with_capacity(1 + 2 * places_mm.len());
+                v.push(*radius_mm);
+                v.extend(places_mm.iter().flatten());
+                ints(&v)
+            }
         }
     }
 
@@ -290,6 +453,37 @@ impl EditorQuery {
                     name: name.clone(),
                     start: number(start)?,
                     count: number(count)?,
+                })
+            }
+            EditorTopic::FacesByNumber | EditorTopic::PointsByNumber => {
+                none_of_ids()?;
+                if ints.len() > MAX_EDITOR_QUERY_NUMBERS {
+                    return Err("list more numbers than one question may (ask in parts)");
+                }
+                let numbers = ints
+                    .iter()
+                    .map(|&n| number(n))
+                    .collect::<Result<Vec<u32>, _>>()?;
+                Ok(if topic == EditorTopic::FacesByNumber {
+                    EditorQuery::FacesByNumber { numbers }
+                } else {
+                    EditorQuery::PointsByNumber { numbers }
+                })
+            }
+            EditorTopic::FacesNearPlaces => {
+                none_of_ids()?;
+                let Some((&radius_mm, rest)) = ints.split_first() else {
+                    return Err("are not a radius and then the places' x and z, in millimetres");
+                };
+                if rest.len() % 2 != 0 {
+                    return Err("end with half a place: each place is its x and its z");
+                }
+                if rest.len() / 2 > MAX_EDITOR_QUERY_PLACES {
+                    return Err("list more places than one question may (ask in parts)");
+                }
+                Ok(EditorQuery::FacesNearPlaces {
+                    radius_mm,
+                    places_mm: rest.chunks_exact(2).map(|p| [p[0], p[1]]).collect(),
                 })
             }
         }
@@ -722,7 +916,7 @@ mod tests {
             assert_eq!(t.item_tag() >> 8, 3);
         }
         assert_eq!(EditorTopic::from_code(31), None);
-        assert_eq!(EditorTopic::from_code(42), None);
+        assert_eq!(EditorTopic::from_code(45), None);
     }
 
     #[test]
@@ -763,6 +957,23 @@ mod tests {
                 start: 0,
                 count: 100,
             },
+            EditorQuery::FacesByNumber {
+                numbers: vec![9, 3, 3, 70_000],
+            },
+            EditorQuery::FacesByNumber {
+                numbers: Vec::new(),
+            },
+            EditorQuery::PointsByNumber {
+                numbers: (0..MAX_EDITOR_QUERY_NUMBERS as u32).collect(),
+            },
+            EditorQuery::FacesNearPlaces {
+                radius_mm: 40,
+                places_mm: vec![[-4000, 12_500], [1, 2]],
+            },
+            EditorQuery::FacesNearPlaces {
+                radius_mm: 0,
+                places_mm: vec![[7, 8]; MAX_EDITOR_QUERY_PLACES],
+            },
         ];
         for q in all {
             assert_eq!(
@@ -790,6 +1001,30 @@ mod tests {
             ints: vec![1, 2],
         };
         assert!(EditorQuery::from_args(EditorTopic::Faces, &named).is_err());
+        assert!(EditorQuery::from_args(EditorTopic::FacesByNumber, &named).is_err());
+        assert!(EditorQuery::from_args(EditorTopic::PointsByNumber, &ints(&[3, -1])).is_err());
+        // No radius, and half a place.
+        assert!(EditorQuery::from_args(EditorTopic::FacesNearPlaces, &ints(&[])).is_err());
+        assert!(EditorQuery::from_args(EditorTopic::FacesNearPlaces, &ints(&[40, 1])).is_err());
+    }
+
+    #[test]
+    fn a_list_longer_than_one_question_may_have_is_refused() {
+        let numbers = QueryArgs {
+            ids: Vec::new(),
+            ints: vec![0; MAX_EDITOR_QUERY_NUMBERS + 1],
+        };
+        for topic in [EditorTopic::FacesByNumber, EditorTopic::PointsByNumber] {
+            assert!(EditorQuery::from_args(topic, &numbers).is_err());
+        }
+        let places = QueryArgs {
+            ids: Vec::new(),
+            ints: vec![0; 1 + 2 * (MAX_EDITOR_QUERY_PLACES + 1)],
+        };
+        assert!(EditorQuery::from_args(EditorTopic::FacesNearPlaces, &places).is_err());
+        // The longest lists are the most numbers an editor query's arguments hold.
+        assert_eq!(1 + 2 * MAX_EDITOR_QUERY_PLACES, MAX_EDITOR_QUERY_ARGS);
+        assert!(MAX_EDITOR_QUERY_NUMBERS < MAX_EDITOR_QUERY_ARGS);
     }
 
     #[test]

@@ -6,10 +6,15 @@
 //! of the call is answered from it, so a handler never sees the course change under it. Nothing is
 //! invented: a thing the editor has none of now (no frame drawn yet, no such document) is refused,
 //! not answered empty; an answer that would be more than a query may take is refused with the
-//! way to ask less. Calls and bytes are counted per call and per time the editor was opened.
+//! way to ask less. Queries and the bytes of their answers are counted per call.
+//!
+//! A query of a run, a circle or an origin answers a bounded number of items. The list queries
+//! (faces and points by their numbers, the faces near any of many places) answer all that was
+//! asked for in one, held only to the bytes a call's answers may be: a command over the whole
+//! selection asks a handful of questions however many faces it is about.
 
 use super::super::host::{Queries, QueryFailure};
-use super::super::interface::query::decode_query_args;
+use super::super::interface::query::decode_editor_query_args;
 use crate::stage_edit::document::{Document, Entry};
 use crate::stage_edit::gaps::{self, Rules};
 use crate::stage_edit::image::{CourseImage, FaceBytes, UNIT, is_drawn};
@@ -580,6 +585,86 @@ pub fn answer(
                 },
             )?
         }
+        EditorQuery::FacesByNumber { numbers } => {
+            let faces = numbers
+                .iter()
+                .map(|&n| {
+                    snapshot.face_record(n).ok_or_else(|| {
+                        EditorAnswerError::BadArguments(
+                            topic,
+                            format!(
+                                "name the face {n}, and the course has {} faces",
+                                image.faces.len()
+                            ),
+                        )
+                    })
+                })
+                .collect::<Result<Vec<FaceRecord>, _>>()?;
+            block(
+                topic,
+                snapshot.header(image.faces.len()),
+                faces.len(),
+                |n, out| {
+                    faces[n].write(out);
+                },
+            )?
+        }
+        EditorQuery::PointsByNumber { numbers } => {
+            let points = numbers
+                .iter()
+                .map(|&number| {
+                    image
+                        .points
+                        .get(number as usize)
+                        .map(|&place| PointRecord { number, place })
+                        .ok_or_else(|| {
+                            EditorAnswerError::BadArguments(
+                                topic,
+                                format!(
+                                    "name the point {number}, and the course has {} points",
+                                    image.points.len()
+                                ),
+                            )
+                        })
+                })
+                .collect::<Result<Vec<PointRecord>, _>>()?;
+            block(
+                topic,
+                snapshot.header(image.points.len()),
+                points.len(),
+                |n, out| {
+                    points[n].write(out);
+                },
+            )?
+        }
+        EditorQuery::FacesNearPlaces {
+            radius_mm,
+            places_mm,
+        } => {
+            let mut radius = 0.0;
+            let mut centres = Vec::with_capacity(places_mm.len());
+            for &[x_mm, z_mm] in places_mm {
+                let (centre, r) = circle_of(topic, x_mm, z_mm, *radius_mm, MOST_NEAR_MM)?;
+                radius = r;
+                centres.push(centre);
+            }
+            if centres.is_empty() {
+                // No place: the radius is checked all the same.
+                circle_of(topic, 0, 0, *radius_mm, MOST_NEAR_MM)?;
+            }
+            let faces: Vec<FaceRecord> = gaps::faces_near_any(image, &centres, radius)
+                .into_iter()
+                .filter_map(|n| snapshot.face_record(n))
+                .collect();
+            block(
+                topic,
+                snapshot.header(faces.len()),
+                faces.len(),
+                |n, out| {
+                    faces[n].write(out);
+                },
+            )?
+        }
     };
     budget.take(bytes.len())?;
     Ok(bytes)
@@ -686,7 +771,7 @@ impl EditorQueries {
                 "ask for version 0 of the records, which there is none of".to_owned(),
             ));
         }
-        let args = decode_query_args(args)
+        let args = decode_editor_query_args(args)
             .map_err(|why| EditorAnswerError::BadArguments(topic, why.to_string()))?;
         let query = EditorQuery::from_args(topic, &args)
             .map_err(|why| EditorAnswerError::BadArguments(topic, why.to_owned()))?;
@@ -727,8 +812,10 @@ pub fn corners_of(face: &FaceRecord) -> Vec<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stage_edit::image::set_dword_for_tests as set_dword;
     use crate::stage_edit::image::tests::straight;
     use rc2k_program::block::Block;
+    use rc2k_program::editor::query::read_answer;
     use rc2k_program::wire::Rec;
 
     fn snapshot(image: CourseImage) -> EditorSnapshot {
@@ -1110,34 +1197,241 @@ mod tests {
         }
     }
 
+    fn points_of(items: &[Vec<u8>]) -> Vec<PointRecord> {
+        items
+            .iter()
+            .map(|d| {
+                let mut rec = Rec::open(d).unwrap();
+                let point = PointRecord::read(&mut rec.fields).unwrap();
+                assert!(rec.ends(1));
+                point
+            })
+            .collect()
+    }
+
+    /// `rows` rows of `columns` ground quads, 8 m each, side by side: a field of land, its faces
+    /// numbered row after row.
+    fn field(rows: usize, columns: usize) -> CourseImage {
+        let mut image = straight(0, 0, 0);
+        image.faces.clear();
+        image.points.clear();
+        for row in 0..rows {
+            let part = straight(columns, 0, 8 * row as i32);
+            let base = image.points.len() as u32;
+            image.points.extend_from_slice(&part.points[..4 * columns]);
+            for face in &part.faces[..columns] {
+                let mut face = *face;
+                for (k, point) in part.corner_numbers(&face).into_iter().enumerate() {
+                    set_dword(&mut face, 4 + 4 * k, base + point);
+                }
+                image.faces.push(face);
+            }
+        }
+        image
+    }
+
     #[test]
-    fn the_bytes_of_answers_are_capped_per_call() {
-        // Faces answers of 2048 faces are about 30 bytes each; a call holds 1 MB, so some
-        // fifteen of them go and then one is refused.
-        let mut image = straight(1, 0, 0);
-        let face = image.faces[0];
-        image.faces.resize(MAX_EDITOR_QUERY_FACES * 2, face);
-        let s = snapshot(image);
+    fn faces_and_points_by_number_answer_the_list_in_its_order_in_one_question() {
+        let s = snapshot(straight(40, 0, 0));
+        let numbers = vec![39, 0, 17, 17, 3];
+        let (header, items) = ask(
+            &s,
+            &EditorQuery::FacesByNumber {
+                numbers: numbers.clone(),
+            },
+        )
+        .unwrap();
+        // The quads, a marker over each and a tree.
+        assert_eq!(header.total, 81);
+        assert_eq!(header.course_revision, 3);
+        let faces = faces_of(&items);
+        assert_eq!(faces.iter().map(|f| f.number).collect::<Vec<_>>(), numbers);
+        // Each is the record a run gives for the face.
+        let (_, run) = ask(
+            &s,
+            &EditorQuery::Faces {
+                start: 0,
+                count: 40,
+            },
+        )
+        .unwrap();
+        let run = faces_of(&run);
+        for face in &faces {
+            assert_eq!(*face, run[face.number as usize]);
+        }
+        let corners: Vec<u32> = faces.iter().flat_map(corners_of).collect();
+        let (header, items) = ask(
+            &s,
+            &EditorQuery::PointsByNumber {
+                numbers: corners.clone(),
+            },
+        )
+        .unwrap();
+        assert_eq!(header.total as usize, s.image.points.len());
+        let points = points_of(&items);
+        assert_eq!(points.len(), corners.len());
+        for (point, number) in points.iter().zip(&corners) {
+            assert_eq!(point.number, *number);
+            assert_eq!(point.place, s.image.points[*number as usize]);
+        }
+        // An empty list is answered with no item.
+        let (_, none) = ask(
+            &s,
+            &EditorQuery::FacesByNumber {
+                numbers: Vec::new(),
+            },
+        )
+        .unwrap();
+        assert!(none.is_empty());
+    }
+
+    #[test]
+    fn a_number_the_course_has_none_of_refuses_the_whole_list_by_name() {
+        let s = snapshot(straight(4, 0, 0));
+        let faces = s.image.faces.len() as u32;
+        let err = ask(
+            &s,
+            &EditorQuery::FacesByNumber {
+                numbers: vec![1, faces],
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), HostError::BadArgument);
+        assert!(
+            err.to_string().contains(&format!("the face {faces}")),
+            "{err}"
+        );
+        let points = s.image.points.len() as u32;
+        let err = ask(
+            &s,
+            &EditorQuery::PointsByNumber {
+                numbers: vec![0, points, NO_CORNER],
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), HostError::BadArgument);
+        assert!(err.to_string().contains(&format!("the point {points}")));
+    }
+
+    #[test]
+    fn the_faces_near_places_are_found_for_all_the_places_at_once_each_face_once() {
+        // Quads of 8 m in a row, 4 m to either side of z = 0: the corners at x = 16 m are of
+        // faces 1 and 2, those at 80 m of faces 9 and 10; a place named twice changes nothing.
+        let s = snapshot(straight(40, 0, 0));
+        let near = |radius_mm: i64, places_mm: &[[i64; 2]]| {
+            ask(
+                &s,
+                &EditorQuery::FacesNearPlaces {
+                    radius_mm,
+                    places_mm: places_mm.to_vec(),
+                },
+            )
+        };
+        let (header, items) =
+            near(40, &[[80_000, 4000], [16_000, -4000], [16_000, -4000]]).unwrap();
+        let found: Vec<u32> = faces_of(&items).iter().map(|f| f.number).collect();
+        assert_eq!(found, [1, 2, 9, 10]);
+        assert_eq!(header.total, 4);
+        // What one circle finds, for each place.
+        for (x_mm, z_mm) in [(16_000, -4000), (80_000, 4000)] {
+            let (_, one) = ask(
+                &s,
+                &EditorQuery::FacesNear {
+                    x_mm,
+                    z_mm,
+                    radius_mm: 40,
+                },
+            )
+            .unwrap();
+            let one = faces_of(&one);
+            assert_eq!(one.len(), 2);
+            for face in one {
+                assert!(found.contains(&face.number));
+            }
+        }
+        let (header, none) = near(40, &[]).unwrap();
+        assert!(none.is_empty());
+        assert_eq!(header.total, 0);
+        assert!(near(-1, &[[0, 0]]).is_err());
+        assert!(near(MOST_NEAR_MM + 1, &[]).is_err());
+        assert!(near(40, &[[0, 0], [i64::MAX, 0]]).is_err());
+    }
+
+    #[test]
+    fn a_whole_selection_its_points_and_the_faces_round_it_fit_one_call() {
+        // The largest selection: every face of it, the four points of each, and the faces at
+        // their corners, asked in three questions. A record takes what the API says it does.
+        let s = snapshot(field(64, MAX_EDITOR_SELECTION / 64));
+        let numbers: Vec<u32> = (0..MAX_EDITOR_SELECTION as u32).collect();
+        let mut budget = Budget::default();
+        let faces = EditorQuery::FacesByNumber {
+            numbers: numbers.clone(),
+        };
+        let bytes = answer(&faces, &s, &mut budget).unwrap();
+        assert!(bytes.len() <= faces.answer_room(), "{}", bytes.len());
+        let (_, records) = read_answer(&bytes, EditorTopic::FacesByNumber, FaceRecord::read)
+            .expect("the faces read");
+        let corners: Vec<u32> = records.iter().flat_map(corners_of).collect();
+        assert_eq!(corners.len(), MAX_EDITOR_QUERY_NUMBERS);
+        let points = EditorQuery::PointsByNumber { numbers: corners };
+        let bytes = answer(&points, &s, &mut budget).unwrap();
+        assert!(bytes.len() <= points.answer_room(), "{}", bytes.len());
+        let (_, places) = read_answer(&bytes, EditorTopic::PointsByNumber, PointRecord::read)
+            .expect("the points read");
+        let mm = |units: i32| i64::from(units) * 1000 / i64::from(UNIT);
+        let mut places_mm: Vec<[i64; 2]> = places
+            .iter()
+            .map(|p| [mm(p.place[0]), mm(p.place[2])])
+            .collect();
+        places_mm.sort_unstable();
+        places_mm.dedup();
+        assert!(places_mm.len() <= MAX_EDITOR_QUERY_PLACES);
+        let near = EditorQuery::FacesNearPlaces {
+            radius_mm: 40,
+            places_mm,
+        };
+        let bytes = answer(&near, &s, &mut budget).unwrap();
+        let (header, _) = read_answer(&bytes, EditorTopic::FacesNearPlaces, FaceRecord::read)
+            .expect("the faces round them read");
+        assert_eq!(header.total as usize, MAX_EDITOR_SELECTION);
+        // All of it is a quarter of what a call may take, at most.
+        assert!(
+            budget.call_bytes <= MAX_EDITOR_QUERY_BYTES_PER_CALL / 4,
+            "{}",
+            budget.call_bytes
+        );
+        assert_eq!(budget.call_queries, 3);
+    }
+
+    #[test]
+    fn a_list_is_held_to_the_calls_bytes_and_not_to_a_count_of_faces() {
+        // One list of more faces than any run or circle answers is answered whole; lists are
+        // refused once the call's answers would be more than its bytes.
+        let s = snapshot(field(64, MAX_EDITOR_QUERY_FACES * 4 / 64));
+        let list = EditorQuery::FacesByNumber {
+            numbers: (0..MAX_EDITOR_QUERY_FACES as u32 * 4).collect(),
+        };
         let mut budget = Budget::default();
         let mut taken = 0;
+        let mut answered = 0;
         let err = loop {
-            match answer(
-                &EditorQuery::Faces {
-                    start: 0,
-                    count: 2048,
-                },
-                &s,
-                &mut budget,
-            ) {
-                Ok(bytes) => taken += bytes.len(),
+            match answer(&list, &s, &mut budget) {
+                Ok(bytes) => {
+                    taken += bytes.len();
+                    answered += 1;
+                }
                 Err(e) => break e,
             }
         };
+        assert!(answered >= 2, "{answered}");
         assert!(taken <= MAX_EDITOR_QUERY_BYTES_PER_CALL, "{taken}");
-        assert!(
-            matches!(err, EditorAnswerError::TooManyBytes { .. }),
-            "{err}"
+        assert_eq!(
+            err,
+            EditorAnswerError::TooManyBytes {
+                most: MAX_EDITOR_QUERY_BYTES_PER_CALL
+            }
         );
+        assert_eq!(err.code(), HostError::Quota);
     }
 
     struct Ordinary;
