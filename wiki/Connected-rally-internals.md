@@ -844,8 +844,8 @@ earlier entry): *Delete a face* with such a name takes the object away, and *Mov
 set on a point of its own, standing on the ground under its new place, so the editor shows the move in the scene as it
 is, without making the scene again. A model or a picture a mod adds is written in the document file as its id (a
 `Model` or `Pictures` field of the entry kind), not as the number the game gives it while the mods in force are these.
-The entries are applied in the order they were made once one of them names an object or lays a face, so that an entry
-made after another that moved an object names it where it stood then.
+The entries are applied in the order they were made, whatever their kinds and joins, so that an entry made after
+another that moved an object names it where it stood then.
 
 A face is named in one text: a stage's face by its stage and number (`stage 41 face 40764`, the picture optional), a
 face the builder made
@@ -904,7 +904,7 @@ the builder's own fades set it (the fourth corner's byte also holds the face's d
 opacity is within a few of what is asked). The fade runs from 0 at the first place picked to full at the last
 (`rc2k_program::editor::fade::along`, the rule the stage editor uses too). The faces the entries name are marked
 "picture over" and "faded". An entry names 12 faces at most, a change of up to 96 faces makes up to eight entries, all
-one step of undo. An old document reads as it did; a file that has such entries applies all its edits in the file's
+one step of undo. The edits are applied in the file's
 order, so that an entry made after a texture changed names the face by its new picture. The mode asks for this through
 the mode's `host_edits` bits (`TEXTURE`, `SWITCHES`, `LIGHT`, `OVER`) and the `editor.translate` call, which gives the
 program the faces (and the texture's kind or the bits) and takes back ops like any command. A pole and a word mark the
@@ -945,5 +945,8 @@ corners are at (the
 report says which corners were found so: `entry N: corner1 of the merge found by the corners' places`). The entries
 are applied in the order of the document, each finding its faces in the course the entries before it left: a face a
 later entry names by its centre is named as the editor shows it after the earlier merges and moves, so a second merge
-on faces an earlier one moved still finds them.
+on faces an earlier one moved still finds them, and so does a move or a delete of a face that a merge or a move
+before it shifted (a face moved twice, moved then deleted, merged then moved). The order is the document's alone: the
+tables the builder reads are written entry by entry (a join's `[[join]]` table begun again each time the entries come
+back to it) and applied by their lines, not kind by kind.
 
