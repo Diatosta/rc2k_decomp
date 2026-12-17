@@ -6,7 +6,7 @@
 use super::objects::Entry;
 use super::state::{Editor, Tool};
 use crate::platform::ffi::imgui::ui::{Condition, MouseButton, Ui, WindowFlags};
-use rc2k_core::stage_edit::object_groups::{self, Shape};
+use rc2k_core::stage_edit::object_groups;
 
 /// The colours of the chosen object's frame, a hovered one's and a picture not yet made.
 const CHOSEN: [f32; 4] = [1.0, 0.8, 0.2, 1.0];
@@ -199,16 +199,13 @@ fn group_of(entry: &Entry) -> String {
         return object_groups::Group::named(name)
             .map_or_else(|| name.clone(), |g| g.label().to_owned());
     }
-    object_groups::group_of_game_object(
-        entry.choice.kind,
-        Shape {
-            across: entry.size.0,
-            high: entry.size.1,
-            faces: entry.thumb.model.faces.len(),
-        },
-    )
-    .label()
-    .to_owned()
+    if entry.from_mod.is_some() {
+        // A mod's model that names no group: the table is of the game's objects only.
+        return object_groups::Group::Others.label().to_owned();
+    }
+    object_groups::group_of_game_object(entry.choice.kind)
+        .label()
+        .to_owned()
 }
 
 /// Whether the filter text `text` (lower case; empty matches all) is in the object's name, its group,

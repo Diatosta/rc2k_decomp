@@ -53,7 +53,7 @@ pub struct Entry {
     pub thumb: Arc<ThumbSource>,
     /// For a model a mod adds: its id and title (a game object has none).
     pub from_mod: Option<(String, String)>,
-    /// The group the mod that adds it puts it in (a game's object: none, the table and shape say).
+    /// The group the mod that adds it puts it in (a game's object: none, the hand-sorted table says; a mod's model that names none is in Others).
     pub group: Option<String>,
 }
 

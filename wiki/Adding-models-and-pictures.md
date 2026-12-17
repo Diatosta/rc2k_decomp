@@ -60,8 +60,8 @@ surface = "gravel"             # optional: what a car drives on where the pictur
   A game group's name (Trees, Buildings, Vehicles, Signs, People, Animals, Others, in any case) puts it in that tab;
   any other name makes a new tab after the game's, one tab for a name however it is written (the first spelling
   met is shown) however many mods use it. The name is 1 to 24 characters: letters, digits, spaces, `-`, `_` and `'`,
-  starting and ending with a letter or a digit; another is refused with the mod. Without `group` the model is put
-  in a group by its shape as the game's objects are.
+  starting and ending with a letter or a digit; another is refused with the mod. Without `group` the model is in
+  Others.
 - A model's faces name their pictures **by place in the model's `pictures` list**: a face's texture word (the
   face's second dword in the `.ro3`) is `0x18000 + place` (`0x10000`, the game's "this word is a picture's number", plus
   `0x8000`, "a place in the list, not a game picture"). When the game reads the model it puts the picture's number
