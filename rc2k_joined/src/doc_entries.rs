@@ -9,11 +9,12 @@
 
 use crate::Direction;
 use crate::course_joins::{self, ALL_ENDS, Ends, REPEAT_STEP, ends_word};
+use crate::face_runs;
 use crate::join_doc::{Entry, JoinEntries};
 use crate::join_edit::{
     ANY_KIND, AnchorText, CornerLightText, CornerRefText, CornerText, FaceRef, FacesOverText,
-    FacesSwitchesText, FacesTextureText, LayText, MOST_FACES, MergeAt, MergeText, QuadText,
-    SculptText, Side, TextureAddText, TextureText,
+    FacesSwitchesText, FacesTextureText, HideFacesText, LayText, MOST_FACES, MOST_RUNS, MergeAt,
+    MergeText, MoveCornersText, QuadText, SculptText, Side, TextureAddText, TextureText,
 };
 use crate::joins::{
     GroundText, LightText, ObjectText, PictureText, RunText, SideText, TreeWallText,
@@ -48,6 +49,8 @@ pub const KIND_OBJECT: u16 = 15;
 pub const KIND_LAY: u16 = 16;
 pub const KIND_SCULPT: u16 = 17;
 pub const KIND_TEXTURE_ADD: u16 = 18;
+pub const KIND_HIDE_FACES: u16 = 19;
+pub const KIND_MOVE_CORNERS: u16 = 20;
 
 /// The fields' record tags (a kind uses the ones it needs).
 pub const F_JOIN: u16 = 1;
@@ -133,6 +136,10 @@ const MOST_TEXTURE_KIND: i32 = 1 << 24;
 /// The most characters of a face's name and of a corner with its move (the game allows a text 256).
 const FACE_CHARS: u16 = 160;
 const CORNER_CHARS: u16 = 250;
+/// The most characters of a run of faces or corners (`face_runs`): what a field of a list of
+/// faces or corners holds, which is one name or one run.
+pub const RUN_CHARS: u16 = 250;
+const _: () = assert!(MOST_RUNS == MOST_MERGED && CORNER_CHARS == RUN_CHARS);
 /// A sculpt entry's text is cut into fields of this many characters: up to `MOST_SCULPT_FIELDS`
 /// of them (`sculpt_edit::MOST_CHARS` characters all told).
 const SCULPT_FIELD_CHARS: u16 = 250;
@@ -162,6 +169,43 @@ pub fn corner_light_groups(corners: &[(usize, usize, u8)]) -> Vec<(u8, Vec<(usiz
         }
     }
     groups
+}
+
+/// The faces of one entry: those named each on its own, and the runs.
+pub type FaceList = (Vec<FaceRef>, Vec<String>);
+/// The corners of one entry: those named each on their own, and the runs.
+pub type CornerList = (Vec<CornerRefText>, Vec<String>);
+
+/// `faces` as the lists of as few entries as hold them: up to `MOST_FACES` are one entry's, each
+/// named on its own (as a document shows a small edit); more are packed in runs (`face_runs`),
+/// `MOST_RUNS` to an entry, so that a whole selection is a few entries. Refused: a face a run
+/// cannot hold.
+pub fn face_lists(faces: Vec<FaceRef>) -> Result<Vec<FaceList>, String> {
+    if faces.len() <= MOST_FACES {
+        return Ok(vec![(faces, Vec::new())]);
+    }
+    let runs = face_runs::pack_faces(&faces, usize::from(RUN_CHARS))?;
+    Ok(runs
+        .chunks(MOST_RUNS)
+        .map(|chunk| (Vec::new(), chunk.to_vec()))
+        .collect())
+}
+
+/// `corners` (a face and its corner) as the lists of as few entries as hold them, as `face_lists`
+/// does faces: up to `MOST_MERGED` each on its own, more in runs.
+pub fn corner_lists(corners: Vec<(FaceRef, usize)>) -> Result<Vec<CornerList>, String> {
+    if corners.len() <= MOST_MERGED {
+        let named = corners
+            .into_iter()
+            .map(|(face, corner)| CornerRefText { face, corner })
+            .collect();
+        return Ok(vec![(named, Vec::new())]);
+    }
+    let runs = face_runs::pack_corners(&corners, usize::from(RUN_CHARS))?;
+    Ok(runs
+        .chunks(MOST_RUNS)
+        .map(|chunk| (Vec::new(), chunk.to_vec()))
+        .collect())
 }
 
 /// The longest entry list a kind holds.
@@ -212,7 +256,7 @@ fn corner_fields(count: usize, needed: usize) -> Vec<Field> {
 }
 
 /// The fields of `count` faces, named face1 ..; the first is required (they use the corner fields'
-/// tags: a kind has either).
+/// tags: a kind has either). Each holds one face's name or a run of faces.
 fn face_fields(count: usize) -> Vec<Field> {
     F_CORNERS
         .iter()
@@ -223,7 +267,7 @@ fn face_fields(count: usize) -> Vec<Field> {
                 *tag,
                 &format!("face{}", i + 1),
                 &format!("Face {}", i + 1),
-                text(FACE_CHARS),
+                text(RUN_CHARS),
                 i == 0,
             )
         })
@@ -323,7 +367,7 @@ fn stretch() -> Vec<Field> {
     ]
 }
 
-/// The twelve kinds, in the order of their numbers.
+/// The kinds of the document's entries.
 pub fn kinds() -> Vec<EntryKind> {
     known_kinds().to_vec()
 }
@@ -816,6 +860,23 @@ fn build_kinds() -> Vec<EntryKind> {
             .chain(corner_fields(MOST_MERGED, 1))
             .collect(),
         ),
+        kind(
+            KIND_HIDE_FACES,
+            "Delete faces",
+            after,
+            MOST_FACES as u8,
+            face_fields(MOST_FACES),
+        ),
+        kind(
+            KIND_MOVE_CORNERS,
+            "Move corners",
+            after,
+            MOST_MERGED as u8,
+            by(F_DX, F_DY, F_DZ)
+                .into_iter()
+                .chain(corner_fields(MOST_MERGED, 1))
+                .collect(),
+        ),
     ]
 }
 
@@ -863,6 +924,8 @@ pub fn kind_id(entry: &Entry) -> u16 {
         Entry::Lay(_) => KIND_LAY,
         Entry::Sculpt(_) => KIND_SCULPT,
         Entry::TextureAdd(_) => KIND_TEXTURE_ADD,
+        Entry::HideFaces(_) => KIND_HIDE_FACES,
+        Entry::MoveCorners(_) => KIND_MOVE_CORNERS,
     }
 }
 
@@ -884,6 +947,8 @@ pub fn is_after_build(kind: u16) -> bool {
             | KIND_LAY
             | KIND_SCULPT
             | KIND_TEXTURE_ADD
+            | KIND_HIDE_FACES
+            | KIND_MOVE_CORNERS
     )
 }
 
@@ -1125,22 +1190,68 @@ fn record_text_of(v: &[(u16, Value)]) -> Result<Option<String>, String> {
     }
 }
 
-fn faces_of(v: &[(u16, Value)]) -> Result<Vec<FaceRef>, String> {
-    corner_texts(v, MOST_FACES)
+/// The texts of the entry's list fields apart: the names that stand on their own, and the runs
+/// (`face_runs`).
+fn list_texts(v: &[(u16, Value)]) -> (Vec<&str>, Vec<String>) {
+    let (runs, names): (Vec<&str>, Vec<&str>) = corner_texts(v, MOST_MERGED)
         .into_iter()
-        .map(parse_face)
-        .collect()
+        .partition(|text| face_runs::is_run(text));
+    (names, runs.into_iter().map(str::to_owned).collect())
 }
 
-/// The faces' names as the entry's face fields.
-fn push_faces(v: &mut Vec<(u16, Value)>, faces: &[FaceRef]) -> Result<(), String> {
-    if faces.len() > MOST_FACES {
-        return Err(format!("an entry names {MOST_FACES} faces at most"));
+/// The faces of the entry's face fields: those named on their own, and the runs.
+fn faces_of(v: &[(u16, Value)]) -> Result<(Vec<FaceRef>, Vec<String>), String> {
+    let (names, runs) = list_texts(v);
+    let faces = names
+        .into_iter()
+        .map(parse_face)
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((faces, runs))
+}
+
+/// The corners of the entry's corner fields: those named on their own, and the runs.
+fn corners_of(v: &[(u16, Value)]) -> Result<(Vec<CornerRefText>, Vec<String>), String> {
+    let (names, runs) = list_texts(v);
+    let corners = names
+        .into_iter()
+        .map(merged_of)
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((corners, runs))
+}
+
+/// An entry's list as its fields: each name on its own in one (`names`, already as text), then
+/// each run in one. Refused: more of them than the fields, a run longer than a field.
+fn push_list(v: &mut Values, names: Vec<String>, runs: &[String]) -> Result<(), String> {
+    if names.len() + runs.len() > MOST_MERGED {
+        return Err(format!(
+            "an entry has {MOST_MERGED} fields for its faces or corners: more go in runs"
+        ));
     }
-    for (tag, face) in F_CORNERS.iter().zip(faces) {
-        v.push((*tag, Value::Text(face_text(face)?)));
+    if runs.iter().any(|run| run.len() > usize::from(RUN_CHARS)) {
+        return Err(format!("a run is {RUN_CHARS} characters at most"));
+    }
+    for (tag, text) in F_CORNERS
+        .iter()
+        .zip(names.into_iter().chain(runs.iter().cloned()))
+    {
+        v.push((*tag, Value::Text(text)));
     }
     Ok(())
+}
+
+/// The faces' names and runs as the entry's face fields.
+fn push_faces(v: &mut Values, faces: &[FaceRef], runs: &[String]) -> Result<(), String> {
+    let names = faces.iter().map(face_text).collect::<Result<Vec<_>, _>>()?;
+    push_list(v, names, runs)
+}
+
+/// The corners' names and runs as the entry's corner fields.
+fn push_corners(v: &mut Values, corners: &[CornerRefText], runs: &[String]) -> Result<(), String> {
+    let names = corners
+        .iter()
+        .map(corner_text)
+        .collect::<Result<Vec<_>, _>>()?;
+    push_list(v, names, runs)
 }
 
 // ---- entries <-> values ------------------------------------------------------------------------
@@ -1213,6 +1324,13 @@ pub fn values_of(doc: &DocEntry) -> Result<Values, String> {
     };
     match &doc.entry {
         Entry::Hide(f) => v.push((F_FACE, Value::Text(face_text(f)?))),
+        Entry::HideFaces(h) => push_faces(&mut v, &h.faces, &h.runs)?,
+        Entry::MoveCorners(c) => {
+            v.push(m(F_DX, c.by[0])?);
+            v.push(m(F_DY, c.by[1])?);
+            v.push(m(F_DZ, c.by[2])?);
+            push_corners(&mut v, &c.corners, &c.runs)?;
+        }
         Entry::Corner(c) => {
             v.push((F_FACE, Value::Text(face_text(&c.face)?)));
             v.push((F_CORNER, Value::Int(c.corner as i32)));
@@ -1265,14 +1383,7 @@ pub fn values_of(doc: &DocEntry) -> Result<Values, String> {
             if let Some(step) = c.step {
                 v.push((F_CORNER_STEP, Value::Int(i32::from(step))));
             }
-            if c.corners.len() > MOST_MERGED {
-                return Err(format!(
-                    "a corner light names {MOST_MERGED} corners at most"
-                ));
-            }
-            for (tag, k) in F_CORNERS.iter().zip(&c.corners) {
-                v.push((*tag, Value::Text(corner_text(k)?)));
-            }
+            push_corners(&mut v, &c.corners, &c.runs)?;
         }
         Entry::FacesTexture(t) => {
             v.push((
@@ -1291,7 +1402,7 @@ pub fn values_of(doc: &DocEntry) -> Result<Values, String> {
             if let Some(record) = &t.record {
                 v.push((F_TEXTURE_RECORD, Value::Text(record.clone())));
             }
-            push_faces(&mut v, &t.faces)?;
+            push_faces(&mut v, &t.faces, &t.runs)?;
         }
         Entry::TextureAdd(t) => {
             v.push((
@@ -1309,7 +1420,7 @@ pub fn values_of(doc: &DocEntry) -> Result<Values, String> {
                     Value::Int(i32::try_from(texture).map_err(|_| "the texture's kind")?),
                 ));
             }
-            push_faces(&mut v, &o.faces)?;
+            push_faces(&mut v, &o.faces, &o.runs)?;
         }
         Entry::FacesSwitches(f) => {
             if f.set != 0 {
@@ -1318,7 +1429,7 @@ pub fn values_of(doc: &DocEntry) -> Result<Values, String> {
             if f.clear != 0 {
                 v.push((F_SWITCHES_CLEAR, Value::Int(i32::from(f.clear))));
             }
-            push_faces(&mut v, &f.faces)?;
+            push_faces(&mut v, &f.faces, &f.runs)?;
         }
         Entry::Run(r) => {
             push_stage(&mut v, F_STAGE, F_STAGE_ID, r.stage)?;
@@ -1520,6 +1631,26 @@ pub fn from_values(id: u16, v: &[(u16, Value)]) -> Result<DocEntry, String> {
     let stage = |v: &[(u16, Value)]| stage_in(v, F_STAGE, F_STAGE_ID, "the stage");
     let entry = match id {
         KIND_HIDE => Entry::Hide(parse_face(text_of(v, F_FACE, "the face")?)?),
+        KIND_HIDE_FACES => {
+            let (faces, runs) = faces_of(v)?;
+            let entry = HideFacesText { faces, runs };
+            entry.edit()?;
+            Entry::HideFaces(entry)
+        }
+        KIND_MOVE_CORNERS => {
+            let (corners, runs) = corners_of(v)?;
+            let entry = MoveCornersText {
+                corners,
+                runs,
+                by: [
+                    len_of(v, F_DX, "the move in x")?,
+                    len_of(v, F_DY, "the move up")?,
+                    len_of(v, F_DZ, "the move in z")?,
+                ],
+            };
+            entry.edit()?;
+            Entry::MoveCorners(entry)
+        }
         KIND_CORNER => Entry::Corner(CornerText {
             face: parse_face(text_of(v, F_FACE, "the face")?)?,
             corner: usize::try_from(int_of(v, F_CORNER, "the corner")?)
@@ -1575,16 +1706,14 @@ pub fn from_values(id: u16, v: &[(u16, Value)]) -> Result<DocEntry, String> {
             })
         }
         KIND_CORNER_LIGHT | KIND_CORNER_OPACITY => {
-            let corners = corner_texts(v, MOST_MERGED)
-                .into_iter()
-                .map(merged_of)
-                .collect::<Result<Vec<_>, _>>()?;
+            let (corners, runs) = corners_of(v)?;
             let number = |tag| match get(v, tag) {
                 Some(Value::Int(n)) => Some(*n),
                 _ => None,
             };
             let entry = CornerLightText {
                 corners,
+                runs,
                 to: number(F_CORNER_TO)
                     .map(|n| u8::try_from(n).map_err(|_| "the light is 0 to 255"))
                     .transpose()?,
@@ -1601,8 +1730,10 @@ pub fn from_values(id: u16, v: &[(u16, Value)]) -> Result<DocEntry, String> {
             }
         }
         KIND_FACES_TEXTURE => {
+            let (faces, runs) = faces_of(v)?;
             let entry = FacesTextureText {
-                faces: faces_of(v)?,
+                faces,
+                runs,
                 texture: u32::try_from(int_of(v, F_TEXTURE_KIND, "the texture's kind")?)
                     .map_err(|_| "the texture's kind")?,
                 first_only: matches!(get(v, F_FIRST_ONLY), Some(Value::Bool(true))),
@@ -1614,8 +1745,10 @@ pub fn from_values(id: u16, v: &[(u16, Value)]) -> Result<DocEntry, String> {
             Entry::FacesTexture(entry)
         }
         KIND_FACES_OVER => {
+            let (faces, runs) = faces_of(v)?;
             let entry = FacesOverText {
-                faces: faces_of(v)?,
+                faces,
+                runs,
                 texture: match get(v, F_TEXTURE_KIND) {
                     Some(Value::Int(n)) => {
                         Some(u32::try_from(*n).map_err(|_| "the texture's kind")?)
@@ -1633,8 +1766,10 @@ pub fn from_values(id: u16, v: &[(u16, Value)]) -> Result<DocEntry, String> {
                 }
                 _ => Ok(0),
             };
+            let (faces, runs) = faces_of(v)?;
             let entry = FacesSwitchesText {
-                faces: faces_of(v)?,
+                faces,
+                runs,
                 set: bits(F_SWITCHES_SET)?,
                 clear: bits(F_SWITCHES_CLEAR)?,
             };
@@ -2172,6 +2307,7 @@ mod tests {
                 ],
                 to: None,
                 step: Some(-40),
+                runs: Vec::new(),
             })),
             e(Entry::CornerLight(CornerLightText {
                 corners: vec![CornerRefText {
@@ -2180,6 +2316,7 @@ mod tests {
                 }],
                 to: Some(90),
                 step: None,
+                runs: Vec::new(),
             })),
             e(Entry::FacesTexture(FacesTextureText {
                 faces: vec![a.clone(), b.clone()],
@@ -2188,6 +2325,7 @@ mod tests {
                 order: None,
                 second_order: None,
                 record: None,
+                runs: Vec::new(),
             })),
             e(Entry::FacesTexture(FacesTextureText {
                 faces: vec![a.clone()],
@@ -2196,19 +2334,23 @@ mod tests {
                 order: None,
                 second_order: None,
                 record: None,
+                runs: Vec::new(),
             })),
             e(Entry::FacesSwitches(FacesSwitchesText {
                 faces: vec![b.clone()],
                 set: 0xC00,
                 clear: 0x80,
+                runs: Vec::new(),
             })),
             e(Entry::FacesOver(FacesOverText {
                 faces: vec![a.clone(), b.clone()],
                 texture: Some(32193),
+                runs: Vec::new(),
             })),
             e(Entry::FacesOver(FacesOverText {
                 faces: vec![b.clone()],
                 texture: None,
+                runs: Vec::new(),
             })),
             e(Entry::CornerOpacity(CornerLightText {
                 corners: vec![CornerRefText {
@@ -2217,6 +2359,7 @@ mod tests {
                 }],
                 to: Some(120),
                 step: None,
+                runs: Vec::new(),
             })),
             e(Entry::Corner(CornerText {
                 face: FaceRef {
@@ -2300,7 +2443,161 @@ mod tests {
                 skins: vec![[18, 311], [128, 211]],
                 pictures: vec![129],
             })),
+            e(Entry::HideFaces(HideFacesText {
+                faces: vec![a.clone(), b.clone()],
+                runs: many_faces(),
+            })),
+            e(Entry::HideFaces(HideFacesText {
+                faces: Vec::new(),
+                runs: many_faces(),
+            })),
+            e(Entry::FacesSwitches(FacesSwitchesText {
+                faces: Vec::new(),
+                set: 0x80,
+                clear: 0,
+                runs: many_faces(),
+            })),
+            e(Entry::CornerLight(CornerLightText {
+                corners: vec![CornerRefText {
+                    face: a.clone(),
+                    corner: 3,
+                }],
+                to: None,
+                step: Some(16),
+                runs: many_corners(),
+            })),
+            e(Entry::MoveCorners(MoveCornersText {
+                corners: vec![CornerRefText {
+                    face: b.clone(),
+                    corner: 1,
+                }],
+                runs: many_corners(),
+                by: [0.0, -1.25, 3.0],
+            })),
         ]
+    }
+
+    /// Runs of 400 faces: a stage's and the builder's.
+    fn many_faces() -> Vec<String> {
+        let faces: Vec<FaceRef> = (0..200)
+            .map(|n| stage_face(42, 900 + n, ANY_KIND))
+            .chain((0..200).map(|n| FaceRef {
+                centre: Some([-500.25 + 4.0 * f64::from(n), 12.5, 77.0]),
+                kind: 9,
+                ..FaceRef::default()
+            }))
+            .collect();
+        let runs = face_runs::pack_faces(&faces, usize::from(RUN_CHARS)).unwrap();
+        assert!(runs.len() <= MOST_RUNS - 2, "{}", runs.len());
+        runs
+    }
+
+    /// Runs of every corner of 200 faces.
+    fn many_corners() -> Vec<String> {
+        let corners: Vec<(FaceRef, usize)> = (0..200)
+            .flat_map(|n| (0..4).map(move |k| (stage_face(42, 900 + n, ANY_KIND), k)))
+            .collect();
+        let runs = face_runs::pack_corners(&corners, usize::from(RUN_CHARS)).unwrap();
+        assert!(runs.len() <= MOST_RUNS - 1, "{}", runs.len());
+        runs
+    }
+
+    #[test]
+    fn a_few_faces_are_named_on_their_own_and_a_selection_is_a_few_entries_of_runs() {
+        let faces = |n: u32| -> Vec<FaceRef> {
+            (0..n)
+                .map(|i| FaceRef {
+                    centre: Some([f64::from(i % 80) * 4.0, 20.5, f64::from(i / 80) * 4.0]),
+                    kind: 7,
+                    ..FaceRef::default()
+                })
+                .collect()
+        };
+        let few = face_lists(faces(12)).unwrap();
+        assert_eq!(few.len(), 1);
+        assert_eq!((few[0].0.len(), few[0].1.len()), (12, 0));
+        // Four thousand faces of the builder's land: a dozen entries or so, each of which the
+        // document takes, and every face in one of them.
+        let lists = face_lists(faces(4000)).unwrap();
+        assert!(lists.len() <= 16, "{}", lists.len());
+        let mut held = 0;
+        for (named, runs) in lists {
+            assert!(named.is_empty());
+            held += face_runs::count(&runs);
+            let entry = DocEntry {
+                join: 41,
+                to: None,
+                entry: Entry::HideFaces(HideFacesText { faces: named, runs }),
+            };
+            let (id, payload) = encode(&entry).unwrap();
+            assert_eq!(decode(id, &payload).unwrap(), entry);
+        }
+        assert_eq!(held, 4000);
+        // Corners: every corner of the faces, a mask a face.
+        let corners = |n: u32| -> Vec<(FaceRef, usize)> {
+            faces(n)
+                .into_iter()
+                .flat_map(|f| (0..4).map(move |k| (f.clone(), k)))
+                .collect()
+        };
+        let few = corner_lists(corners(3)).unwrap();
+        assert_eq!((few[0].0.len(), few[0].1.len()), (12, 0));
+        let lists = corner_lists(corners(4000)).unwrap();
+        assert!(lists.len() <= 20, "{}", lists.len());
+        assert_eq!(
+            lists.iter().map(|l| face_runs::count(&l.1)).sum::<usize>(),
+            4000
+        );
+    }
+
+    #[test]
+    fn an_entry_of_many_faces_is_a_few_fields_and_its_joins_table_holds_the_runs() {
+        let hide = DocEntry {
+            join: 41,
+            to: None,
+            entry: Entry::HideFaces(HideFacesText {
+                faces: Vec::new(),
+                runs: many_faces(),
+            }),
+        };
+        let (id, payload) = encode(&hide).unwrap();
+        assert_eq!(id, KIND_HIDE_FACES);
+        assert!(payload.len() < 4096, "{}", payload.len());
+        // The builder reads the table as the editor wrote it: one entry, 400 faces.
+        let text = joins_text(&[hide.clone()], &PLACES, false, is_after_build);
+        assert!(text.contains("[[join.hide_faces]]\nruns = [\""), "{text}");
+        let read = crate::joins::read_entries(&text).unwrap();
+        assert_eq!(read.len(), 1);
+        assert_eq!(read[0].entries, [hide.entry.clone()]);
+        let Entry::HideFaces(h) = &hide.entry else {
+            unreachable!()
+        };
+        let Ok(crate::join_edit::Edit::HideFaces(keys)) = h.edit() else {
+            panic!("the entry does not read");
+        };
+        assert_eq!(keys.len(), 400);
+        // More names and runs than the fields, and a run longer than a field, are refused.
+        let crowded = DocEntry {
+            entry: Entry::HideFaces(HideFacesText {
+                faces: vec![stage_face(41, 1, 3); MOST_FACES],
+                runs: many_faces(),
+            }),
+            ..hide.clone()
+        };
+        assert!(encode(&crowded).is_err());
+        let long = face_runs::pack_faces(
+            &(0..400).map(|n| stage_face(41, n, 3)).collect::<Vec<_>>(),
+            1000,
+        )
+        .unwrap();
+        let long = DocEntry {
+            entry: Entry::HideFaces(HideFacesText {
+                faces: Vec::new(),
+                runs: long,
+            }),
+            ..hide
+        };
+        assert!(encode(&long).is_err());
     }
 
     #[test]
@@ -2370,9 +2667,9 @@ mod tests {
     }
 
     #[test]
-    fn the_kinds_are_eighteen_with_unique_numbers_and_tags() {
+    fn the_kinds_are_twenty_with_unique_numbers_and_tags() {
         let kinds = kinds();
-        assert_eq!(kinds.len(), 18);
+        assert_eq!(kinds.len(), 20);
         for k in &kinds {
             let mut tags: Vec<u16> = k.fields.iter().map(|f| f.tag).collect();
             tags.sort_unstable();
@@ -2381,8 +2678,9 @@ mod tests {
             assert_eq!(k.phase == Phase::AfterBuild, is_after_build(k.id));
         }
         let mut ids: Vec<u16> = kinds.iter().map(|k| k.id).collect();
+        ids.sort_unstable();
         ids.dedup();
-        assert_eq!(ids.len(), 18);
+        assert_eq!(ids.len(), 20);
     }
 
     #[test]
