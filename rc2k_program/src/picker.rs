@@ -180,7 +180,7 @@ pub struct CarPicker {
     /// [`MAX_PICKER_TITLE_CHARS`](crate::limits::MAX_PICKER_TITLE_CHARS) characters. Empty: none.
     /// It may be written `text:<key>` for the words that the mod's language files give for
     /// `<key>` in the player's language (a key they lack stops the program); a key may be up to
-    /// 64 characters long, and the words it becomes are cut to fit the place.
+    /// [`MAX_PICKER_TEXT_KEY_CHARS`](crate::limits::MAX_PICKER_TEXT_KEY_CHARS) characters long, and the words it becomes are cut to fit the place.
     /// The same goes for the notes and the reasons of the cars.
     pub title: String,
     /// The id of the car the screen starts on. Empty: the first of `offers`. Otherwise it must
@@ -248,6 +248,15 @@ pub struct CarPickedIn {
     /// the player left the screen with Esc and chose none. Never a car that was offered as not
     /// choosable.
     pub car: Option<String>,
+}
+
+impl CarPickedIn {
+    /// The input of the end of the car choice `token`: the car chosen, or `None` when the player
+    /// left. For a program's own tests, which call its handlers with inputs of their making: the
+    /// game makes the ones a handler is given.
+    pub fn new(token: u64, car: Option<String>) -> CarPickedIn {
+        CarPickedIn { token, car }
+    }
 }
 
 impl CarPickedIn {

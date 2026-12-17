@@ -82,7 +82,8 @@
 //! - a handler number used in two registrations;
 //! - the same event registered twice for the same purpose (twice for one place, twice for one
 //!   HUD piece; for a race event, once with [`Param::None`] and once with [`Param::AllRaces`]);
-//! - a HUD piece whose id is not 1 to 32 lower-case letters, digits and `_ . : / -` (the
+//! - a HUD piece whose id is not 1 to [`MAX_PIECE_ID_BYTES`](crate::limits::MAX_PIECE_ID_BYTES)
+//!   lower-case letters, digits and `_ . : / -` (the
 //!   manifest's own rule for it), a piece the mod's manifest does not list, and a piece of the manifest
 //!   with no registration;
 //! - inputs ([`Registration::inputs`]) on an event other than [`Event::HudFrame`].

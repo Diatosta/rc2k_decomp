@@ -8,7 +8,9 @@ use super::runtime::{Limits, ProgramError, Stats};
 use super::worker::{Finished, Job, Running};
 use rc2k_core::programs::course::CourseContext;
 use rc2k_core::programs::host::Files;
-use rc2k_core::programs::output::{CourseResult, ResultContext, decode_course_result};
+use rc2k_core::programs::output::{
+    CourseResult, ResultContext, builder_jobs_problem, decode_course_result,
+};
 use rc2k_program::kind::Kind;
 use std::sync::Arc;
 
@@ -92,13 +94,12 @@ pub fn load(module: &[u8], api: u32, files: Box<dyn Files>) -> Result<(), Progra
     );
     let mut instance = Interpreter::new().instantiate(module, api, host, limits_of_a_load())?;
     let handlers = instance.init()?;
-    if !handlers.contains(&Kind::CourseBuilder) {
-        return Err(ProgramError::Misbehaved(format!(
-            "did not register the handler {} a course builder has",
-            Kind::CourseBuilder.name()
-        )));
+    match builder_jobs_problem(&handlers) {
+        Some(why) => Err(ProgramError::Misbehaved(format!(
+            "registered handlers {why}"
+        ))),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 /// What a load may use: what any call of a course builder may.

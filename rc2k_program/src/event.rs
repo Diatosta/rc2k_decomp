@@ -112,7 +112,7 @@ pub enum Reply {
     /// A section of the debug window: a [`DebugSection`](crate::debug::DebugSection), written
     /// with [`DebugSection::block`](crate::debug::DebugSection::block).
     Debug,
-    /// A whole course: the records of [`tags::course_builder`](crate::tags::course_builder) and
+    /// A whole course: a [`Course`](crate::builder::Course), with the parts of
     /// [`built`](crate::built).
     Course,
     /// Nothing: the handler returns `Ok(())`. The game refuses an answer that holds a record.
@@ -762,7 +762,8 @@ pub enum Event {
     /// list of the inputs the piece draws from ([`HudInput`]). One function
     /// for each piece. The program and the manifest must agree: a program that gives a function for a
     /// piece its manifest does not list, or leaves a piece of the manifest without a function, is
-    /// stopped when it starts. A piece's id is 1 to 32 lower-case letters, digits and `_ . : / -`,
+    /// stopped when it starts. A piece's id is 1 to
+    /// [`MAX_PIECE_ID_BYTES`](crate::limits::MAX_PIECE_ID_BYTES) lower-case letters, digits and `_ . : / -`,
     /// in the manifest and in the program alike.
     ///
     /// # What the handler receives
@@ -1811,7 +1812,13 @@ pub enum Event {
     /// A build has far more room than a call of an interface program: it runs on a thread of
     /// its own behind a loading bar, for minutes if it must, and the player can cancel it
     /// ([`guest::progress`] then answers [`Error::Cancelled`](crate::error::Error::Cancelled),
-    /// and the handler should return).
+    /// and the handler should return). Its limits are
+    /// [`BUILDER_FUEL`](crate::limits::BUILDER_FUEL) instructions,
+    /// [`BUILDER_SECONDS`](crate::limits::BUILDER_SECONDS) seconds and
+    /// [`BUILDER_MEMORY_BYTES`](crate::limits::BUILDER_MEMORY_BYTES) of memory; what it reads is
+    /// held to [`MAX_FILE_BYTES`](crate::limits::MAX_FILE_BYTES) and the read limits beside it,
+    /// and the course to [`MAX_BUILDER_OUTPUT_BYTES`](crate::limits::MAX_BUILDER_OUTPUT_BYTES) and
+    /// the course limits after it.
     ///
     /// When the handler fails or the game refuses the course, the race is not started and the
     /// player reads: "The course of *rally* could not be built: *reason*". The program is not
@@ -1997,6 +2004,7 @@ impl Event {
 
     /// Whether a program of `kind` handles the event. When the game starts a program it refuses
     /// one that registers an event of another kind, and the program is stopped.
+    #[doc(hidden)]
     pub const fn belongs_to(self, kind: Kind) -> bool {
         self.kind() as u32 == kind as u32
     }

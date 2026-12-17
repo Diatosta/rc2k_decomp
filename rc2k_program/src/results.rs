@@ -99,6 +99,28 @@ pub struct CarResult {
     pub tyre_wear: [u8; WHEELS],
 }
 
+impl Default for CarResult {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl CarResult {
+    /// A car's result with every field empty: no position, no time, no splits, no damage. For a
+    /// program's own tests, which call its handlers with inputs of their making: the game makes the
+    /// ones a handler is given.
+    pub fn new() -> CarResult {
+        CarResult {
+            position: 0,
+            total_ms: 0,
+            splits: Vec::new(),
+            retirement: 0,
+            damage: Vec::new(),
+            tyre_wear: [0; WHEELS],
+        }
+    }
+}
+
 /// How a race ended: what [`ResultsIn`] holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
@@ -119,6 +141,21 @@ pub struct RaceResults {
     /// The opponents the game drives have no result here: they count only in
     /// [`CarResult::position`].
     pub cars: Vec<CarResult>,
+}
+
+impl RaceResults {
+    /// The results of the race `token` that ended with `outcome`, a single race (stage 1 of 1) with
+    /// no cars. For a program's own tests, which call its handlers with inputs of their making: the
+    /// game makes the ones a handler is given.
+    pub fn new(token: u64, outcome: Outcome) -> RaceResults {
+        RaceResults {
+            outcome,
+            token,
+            stage: 1,
+            stages: 1,
+            cars: Vec::new(),
+        }
+    }
 }
 
 impl RaceResults {
@@ -231,6 +268,19 @@ pub struct StartedIn {
 }
 
 impl StartedIn {
+    /// The input of the start of the race `token`, a single race (stage 1 of 1). For a program's
+    /// own tests, which call its handlers with inputs of their making: the game makes the ones a
+    /// handler is given.
+    pub fn new(token: u64) -> StartedIn {
+        StartedIn {
+            token,
+            stage: 1,
+            stages: 1,
+        }
+    }
+}
+
+impl StartedIn {
     #[doc(hidden)]
     pub fn block(&self) -> Result<Vec<u8>, BlockError> {
         let mut out = Out::new(1);
@@ -269,6 +319,18 @@ pub struct RaceRefusedIn {
 }
 
 impl RaceRefusedIn {
+    /// The input of the refusal of the start `token`, for `reason`. For a program's own tests,
+    /// which call its handlers with inputs of their making: the game makes the ones a handler is
+    /// given.
+    pub fn new(token: u64, reason: impl Into<alloc::string::String>) -> RaceRefusedIn {
+        RaceRefusedIn {
+            token,
+            reason: reason.into(),
+        }
+    }
+}
+
+impl RaceRefusedIn {
     #[doc(hidden)]
     pub fn block(&self) -> Result<Vec<u8>, BlockError> {
         let mut out = Out::new(1);
@@ -303,6 +365,14 @@ pub struct ServicePart {
     pub seconds: u32,
 }
 
+impl ServicePart {
+    /// A part with `damage` to repair in `seconds`. For a program's own tests, which call its
+    /// handlers with inputs of their making: the game makes the ones a handler is given.
+    pub fn new(damage: u32, seconds: u32) -> ServicePart {
+        ServicePart { damage, seconds }
+    }
+}
+
 /// What the handler of [`Event::RallyService`](crate::event::Event::RallyService) is given: the
 /// state of the player's car at the service between two stages of a whole rally, and the time
 /// the service allows.
@@ -334,6 +404,23 @@ pub struct ServiceIn {
     /// ride height, suspension stiffness. A change of the brake balance or of the steering
     /// sensitivity takes no time.
     pub flat_seconds: [u32; 4],
+}
+
+impl ServiceIn {
+    /// The input of a service of the rally `token` after its first stage of one, with no time, no
+    /// damage and the set-ups and flats at 0. For a program's own tests, which call its handlers
+    /// with inputs of their making: the game makes the ones a handler is given.
+    pub fn new(token: u64) -> ServiceIn {
+        ServiceIn {
+            token,
+            stage: 1,
+            stages: 1,
+            seconds_available: 0,
+            parts: [ServicePart::new(0, 0); SERVICE_PARTS],
+            setups: [0; SETUPS],
+            flat_seconds: [0; 4],
+        }
+    }
 }
 
 impl ServiceIn {
@@ -407,6 +494,14 @@ pub struct ResultsIn {
 }
 
 impl ResultsIn {
+    /// The input of a race's end: its `results`. For a program's own tests, which call its handlers
+    /// with inputs of their making: the game makes the ones a handler is given.
+    pub fn new(results: RaceResults) -> ResultsIn {
+        ResultsIn { results }
+    }
+}
+
+impl ResultsIn {
     #[doc(hidden)]
     pub fn block(&self) -> Result<Vec<u8>, BlockError> {
         let mut out = Out::new(1);
@@ -471,6 +566,25 @@ pub struct RallyResults {
 }
 
 impl RallyResults {
+    /// The results of the rally `token` that ended with `outcome`, with every other field empty.
+    /// For a program's own tests, which call its handlers with inputs of their making: the game
+    /// makes the ones a handler is given.
+    pub fn new(token: u64, outcome: Outcome) -> RallyResults {
+        RallyResults {
+            token,
+            outcome,
+            stages_finished: 0,
+            stages: 0,
+            position: 0,
+            total_ms: 0,
+            retirement: 0,
+            damage: Vec::new(),
+            tyre_wear: [0; WHEELS],
+        }
+    }
+}
+
+impl RallyResults {
     #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.u64(self.token)
@@ -515,6 +629,15 @@ pub struct ChampionshipResults {
     /// drives, is the answer to a query of
     /// [`Topic::Standings`](crate::query::Topic::Standings).
     pub players: Vec<StandingRow>,
+}
+
+impl ChampionshipResults {
+    /// The end of a championship whose players' rows are `players`. For a program's own tests,
+    /// which call its handlers with inputs of their making: the game makes the ones a handler is
+    /// given.
+    pub fn new(players: Vec<StandingRow>) -> ChampionshipResults {
+        ChampionshipResults { players }
+    }
 }
 
 /// What the handler of [`Event::RallyFinished`](crate::event::Event::RallyFinished) is given.
