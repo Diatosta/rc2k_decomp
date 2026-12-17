@@ -32,6 +32,8 @@ use std::sync::Arc;
 /// the player has chosen (`values`, in the order of `defs`). Refused: a name longer than the
 /// interface allows, or a value that is not one the setting can have.
 pub fn own_setting_records(defs: &[Def], values: &Resolved) -> Result<Vec<SettingRecord>, String> {
+    // Every name a manifest may give a setting is one a program is told of and may set.
+    const _: () = assert!(crate::mods::id::MOST_NAME_LEN <= MAX_NAME_BYTES);
     defs.iter()
         .zip(values)
         .map(|(def, (_, value))| {
@@ -687,6 +689,23 @@ mod tests {
             Err(AnswerError::TooManyBytes(10))
         );
         assert!(Budget::per_init().queries_left() > Budget::per_call().queries_left());
+    }
+
+    #[test]
+    fn a_setting_of_the_longest_name_a_manifest_takes_is_told_and_may_be_set() {
+        let name = "s".repeat(crate::mods::id::MOST_NAME_LEN);
+        assert!(crate::mods::id::check_name(&name).is_ok());
+        let defs = vec![Def {
+            id: name.clone(),
+            label: "Long".into(),
+            kind: Kind::Switch,
+            default: Value::Switch(false),
+            changes_play: false,
+        }];
+        let values: Resolved = vec![(name.clone(), Value::Switch(true))];
+        let told = own_setting_records(&defs, &values).unwrap();
+        assert_eq!(told[0].name, name);
+        assert!(crate::programs::interface::text::check_name("a setting name", &name).is_ok());
     }
 
     #[test]

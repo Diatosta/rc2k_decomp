@@ -134,7 +134,7 @@
 //! | [`builder`], [`built`], [`course`], [`pairing`] | what a course builder is given and makes |
 //! | [`limits`] | every limit, as a constant |
 //! | [`error`] | why a call to the game failed |
-//! | [`kind`], [`api`], [`block`], [`tags`] | the kinds of program and the format of what passes between a program and the game |
+//! | [`kind`], [`api`], [`block`] | the kinds of program, the functions a module imports and exports, and the format of what passes between a program and the game |
 //!
 //! # What may change
 //!
@@ -155,9 +155,7 @@
 extern crate alloc;
 
 pub mod action;
-#[allow(missing_docs, reason = "its items are not documented one by one yet")]
 pub mod api;
-#[allow(missing_docs, reason = "its items are not documented one by one yet")]
 pub mod block;
 pub mod builder;
 #[allow(missing_docs, reason = "its items are not documented one by one yet")]
@@ -179,7 +177,6 @@ pub mod handlers;
 pub mod hex;
 pub mod hud;
 pub mod kind;
-#[allow(missing_docs, reason = "its items are not documented one by one yet")]
 pub mod limits;
 pub mod menu;
 pub mod page;
@@ -191,7 +188,7 @@ pub mod query;
 pub mod registration;
 pub mod results;
 pub mod service;
-#[allow(missing_docs, reason = "its items are not documented one by one yet")]
+#[doc(hidden)]
 pub mod tags;
 #[doc(hidden)]
 pub mod wire;

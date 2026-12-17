@@ -350,10 +350,8 @@ fn check_widget(
     Ok(())
 }
 
-/// A picture's source: a PNG of the mod's own `programs/` folder under a path the overlay takes,
-/// or a car and a picture number the slideshow has.
 /// The most mod stages a page may name a picture of.
-const MOST_MOD_STAGES: u32 = 10_000;
+const MOST_MOD_STAGES: u32 = rc2k_program::limits::MOD_STAGE_PLACES;
 
 /// Checks the path of a picture of the mod's own: a `.png` file of its `programs/` folder.
 pub(super) fn check_own_picture(file: &str) -> Result<(), Refusal> {
@@ -369,6 +367,8 @@ pub(super) fn check_own_picture(file: &str) -> Result<(), Refusal> {
     Ok(())
 }
 
+/// A picture's source: a PNG of the mod's own `programs/` folder under a path the overlay takes,
+/// or a car and a picture number the slideshow has.
 fn check_picture(source: &PictureSource) -> Result<(), Refusal> {
     match source {
         // Any car number is one; the game finds the car in force when the page is built.

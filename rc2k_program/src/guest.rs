@@ -54,6 +54,39 @@
 //! these examples compile and run there. No game runs them: [`log`] writes to the standard error
 //! stream and every other function of the game answers [`Error::NoGame`]. The macros export
 //! nothing there; they only check the function's signature.
+//!
+//! A handler is a plain function, so a test calls it with an input of its own making: each
+//! record a handler is given has a `new` constructor for that, whose docs say what it leaves
+//! empty.
+//!
+//! ```
+//! use rc2k_program::action::{Action, MessageKind};
+//! use rc2k_program::guest::Failure;
+//! use rc2k_program::menu::{Pick, PickIn, Place};
+//!
+//! /// The handler of `Event::MenuPick`: the entry "hello" shows a message.
+//! fn entry_picked(picked: PickIn) -> Result<Action, Failure> {
+//!     if picked.pick.key == "hello" {
+//!         Ok(Action::ShowMessage {
+//!             text: "Hello from a mod.".into(),
+//!             kind: MessageKind::Info,
+//!         })
+//!     } else {
+//!         Err(Failure(format!("no entry {}", picked.pick.key)))
+//!     }
+//! }
+//!
+//! // The test: the player picks "hello" on the rally modes menu.
+//! let picked = PickIn::new(Pick::new(Place::RallyModes, "hello"));
+//! let answer = entry_picked(picked);
+//! assert_eq!(
+//!     answer,
+//!     Ok(Action::ShowMessage {
+//!         text: "Hello from a mod.".into(),
+//!         kind: MessageKind::Info,
+//!     })
+//! );
+//! ```
 
 use crate::api::log_level;
 use crate::block::BlockError;
@@ -249,7 +282,38 @@ impl From<String> for Failure {
     }
 }
 
-/// Reads up to `into.len()` bytes of a game file from `offset`; gives how many.
+/// Reads bytes of a game file into `into`, from the file's byte `offset`: as many as `into` has
+/// room for, or fewer at the file's end. Gives how many it read (0 for an `offset` at or past
+/// the end).
+///
+/// `path` is a game path, as the game names its files: `files/levels/level41/localdat`, with
+/// `/` or `\` between the parts and letters in any case. The file read is the one the game
+/// would open: a mod's file in force before the game's own. A path that begins `programs/`
+/// is a file of the program's own mod, in its `programs/` folder.
+///
+/// What a program may read depends on its kind:
+///
+/// - a course builder: its `programs/` folder, and the files a build needs (the stages'
+///   courses, preferences and maps, of the game's stages and the mods', the object models
+///   and the texture info);
+/// - an interface program: its `programs/` folder only.
+///
+/// Neither may read during `init`. A file that is there but cannot be read (a damaged archive,
+/// a disk error) ends the handler's call at once: the call fails with the reason, whatever the
+/// handler does next.
+///
+/// # Errors
+///
+/// - [`Error::BadPath`]: not a game path, or longer than
+///   [`MAX_PATH_BYTES`](crate::limits::MAX_PATH_BYTES).
+/// - [`Error::NotAllowed`]: a file this program may not read, or any file during `init`.
+/// - [`Error::NotFound`]: no file answers to the path.
+/// - [`Error::TooBig`]: a file of more than [`MAX_FILE_BYTES`](crate::limits::MAX_FILE_BYTES),
+///   `into` of more than [`MAX_READ_BYTES`](crate::limits::MAX_READ_BYTES), or a read that
+///   would take the call past [`MAX_TOTAL_READ_BYTES`](crate::limits::MAX_TOTAL_READ_BYTES).
+/// - [`Error::QuotaUsed`]: the call has made [`MAX_READ_CALLS`](crate::limits::MAX_READ_CALLS)
+///   reads and size questions.
+/// - [`Error::NoGame`]: on the developer's machine, where no game runs.
 #[allow(
     unsafe_code,
     reason = "a call across the module's boundary, with a slice's own range"
@@ -268,7 +332,9 @@ pub fn read_at(path: &str, offset: u64, into: &mut [u8]) -> Result<usize, Error>
     Error::count(answer)
 }
 
-/// A game file's size in bytes.
+/// A game file's size in bytes. The path, what may be asked and the errors are as for
+/// [`read_at`] (but the read limits); it counts as one of the call's
+/// [`MAX_READ_CALLS`](crate::limits::MAX_READ_CALLS).
 #[allow(
     unsafe_code,
     reason = "a call across the module's boundary, with a slice's own range"
@@ -278,7 +344,26 @@ pub fn size(path: &str) -> Result<u64, Error> {
     Error::size(unsafe { raw::size(path.as_ptr(), path.len()) })
 }
 
-/// A whole game file.
+/// A whole game file: its size ([`size`]) and then its bytes ([`read_at`]), two of the call's
+/// [`MAX_READ_CALLS`](crate::limits::MAX_READ_CALLS). The path, what may be asked and the errors
+/// are as for [`read_at`]; a file of more than [`MAX_READ_BYTES`](crate::limits::MAX_READ_BYTES)
+/// is answered [`Error::TooBig`] (read a larger one in parts, with [`read_at`]).
+///
+/// # Example
+///
+/// A course builder reads a stage's preferences, the file of the game's stage 41:
+///
+/// ```
+/// use rc2k_program::error::Error;
+/// use rc2k_program::guest;
+///
+/// fn preferences_of_stage_41() -> Result<Vec<u8>, Error> {
+///     guest::read_file("files/levels/level41/localdat")
+/// }
+///
+/// // No game runs the documentation's examples.
+/// assert_eq!(preferences_of_stage_41(), Err(Error::NoGame));
+/// ```
 pub fn read_file(path: &str) -> Result<Vec<u8>, Error> {
     let len = usize::try_from(size(path)?).map_err(|_| Error::TooBig)?;
     let mut bytes = std::vec![0u8; len];
@@ -379,10 +464,21 @@ pub fn query<T: crate::query::Answer>(
     crate::query::read_answer_of(&bytes).ok_or(Error::Unexpected)
 }
 
-/// How wide each of `texts` is when drawn in game font `font` (as a draw list names it), as the
-/// shares of the line's height the game measures (`TextWidthRecord::units` turns one into a width
-/// for a size): in the same order. Handlers of presentation events only. Asks for
-/// a few texts at once: a call may make few queries.
+/// How wide each of `texts` is when drawn in the game's font `font` (0 to
+/// [`GAME_FONTS`](crate::limits::GAME_FONTS) less one, as [`Font::Game`](crate::draw::Font::Game)
+/// names it): one record for each text, in the same order. A record holds the width as a share
+/// of the line's height; [`TextWidthRecord::units`](crate::query::TextWidthRecord::units) turns
+/// it into a width for a text size.
+///
+/// It is one query ([`Topic::TextWidth`](crate::query::Topic::TextWidth)) for all the texts, so
+/// ask for the texts of a drawing together: a call may make only
+/// [`MAX_QUERIES_PER_CALL`](crate::limits::MAX_QUERIES_PER_CALL) queries, and a text may be
+/// at most [`MAX_DRAW_TEXT_CHARS`](crate::limits::MAX_DRAW_TEXT_CHARS) characters.
+///
+/// # Errors
+///
+/// As [`query`]: [`Error::NotAllowed`] for a handler that may not ask the topic,
+/// [`Error::BadArgument`] for a font the game has not, too many texts or a text too long.
 pub fn text_widths(font: u8, texts: &[&str]) -> Result<Vec<crate::query::TextWidthRecord>, Error> {
     use crate::query::{QueryArgs, TextWidthRecord};
     let mut args = QueryArgs::ids(texts);
@@ -397,9 +493,65 @@ pub fn text_widths(font: u8, texts: &[&str]) -> Result<Vec<crate::query::TextWid
     }
 }
 
-/// The value of a key of the mod's own store: `None` when
-/// there is no such key. `room` bounds the value's length; the game's most is
-/// `limits::MAX_STORE_VALUE_BYTES`.
+/// The value of a key of the mod's own store, or `None` when the store has no such key. `room`
+/// is the most bytes the program takes; [`MAX_STORE_VALUE_BYTES`](crate::limits::MAX_STORE_VALUE_BYTES)
+/// is room for any value.
+///
+/// # The store
+///
+/// Each mod with an interface program has a store: keys, each with a value of bytes, which the
+/// game keeps on disk for the mod (in `var/mods/<mod id>/store.rc2m`) from one game to the next.
+/// It is what a program has to remember things across sessions: a career's progress, the
+/// player's choices on its pages. The program sees its own store only.
+///
+/// - A key is 1 to [`MAX_STORE_KEY_BYTES`](crate::limits::MAX_STORE_KEY_BYTES) of lower-case
+///   letters, digits and `_ . -`. The store holds at most
+///   [`MAX_STORE_KEYS`](crate::limits::MAX_STORE_KEYS) keys and
+///   [`MAX_STORE_TOTAL_BYTES`](crate::limits::MAX_STORE_TOTAL_BYTES) bytes of keys and values.
+/// - A value is any bytes: the program chooses how it writes a number or a text in them.
+/// - The writes of a call ([`store_put`], [`store_delete`]) are kept only when the call ends
+///   well. When the handler fails (or the game refuses its answer), they are undone.
+/// - The game writes the store to disk at most every five seconds while it changes, and when
+///   the game ends or the mods are read again.
+///
+/// # Errors
+///
+/// - [`Error::BadArgument`]: a key that is not one.
+/// - [`Error::TooBig`]: the value is more than `room` bytes.
+/// - [`Error::NotAllowed`]: called by a course builder, which has no store.
+/// - [`Error::NoGame`]: on the developer's machine, where no game runs.
+///
+/// # Example
+///
+/// A count of the races the player has won, kept as a little-endian `u32` under the key `wins`:
+///
+/// ```
+/// use rc2k_program::error::Error;
+/// use rc2k_program::guest;
+///
+/// /// The store's key of the count.
+/// const WINS: &str = "wins";
+///
+/// /// The count, 0 before the first win.
+/// fn wins() -> Result<u32, Error> {
+///     match guest::store_get(WINS, 4)? {
+///         Some(bytes) if bytes.len() == 4 => {
+///             Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+///         }
+///         // No value yet, or one this program did not write.
+///         _ => Ok(0),
+///     }
+/// }
+///
+/// /// One more win.
+/// fn count_a_win() -> Result<(), Error> {
+///     let now = wins()? + 1;
+///     guest::store_put(WINS, &now.to_le_bytes())
+/// }
+///
+/// // No game runs the documentation's examples.
+/// assert_eq!(count_a_win(), Err(Error::NoGame));
+/// ```
 #[allow(
     unsafe_code,
     reason = "a call across the module's boundary, with slices' own ranges"
@@ -418,8 +570,20 @@ pub fn store_get(key: &str, room: usize) -> Result<Option<Vec<u8>>, Error> {
     }
 }
 
-/// Sets a key of the mod's own store. The write stays only if
-/// the handler it is made in ends well.
+/// Sets a key of the mod's own store to `value`, which replaces any value the key had. The
+/// write is kept only if the call it is made in ends well; [`store_get`] says what the store
+/// is, with an example.
+///
+/// # Errors
+///
+/// - [`Error::BadArgument`]: a key that is not one.
+/// - [`Error::TooBig`]: a value of more than
+///   [`MAX_STORE_VALUE_BYTES`](crate::limits::MAX_STORE_VALUE_BYTES), a new key when the store
+///   holds [`MAX_STORE_KEYS`](crate::limits::MAX_STORE_KEYS) already, or a store that would
+///   hold more than [`MAX_STORE_TOTAL_BYTES`](crate::limits::MAX_STORE_TOTAL_BYTES).
+/// - [`Error::QuotaUsed`]: the call has made
+///   [`MAX_STORE_WRITES_PER_CALL`](crate::limits::MAX_STORE_WRITES_PER_CALL) writes.
+/// - [`Error::NotAllowed`]: called by a course builder, which has no store.
 #[allow(
     unsafe_code,
     reason = "a call across the module's boundary, with slices' own ranges"
@@ -430,7 +594,14 @@ pub fn store_put(key: &str, value: &[u8]) -> Result<(), Error> {
     Error::count(answer).map(|_| ())
 }
 
-/// Takes a key out of the mod's own store.
+/// Takes a key and its value out of the mod's own store; a key the store does not have is no
+/// error. It counts as a write: kept only if the call ends well, one of the call's
+/// [`MAX_STORE_WRITES_PER_CALL`](crate::limits::MAX_STORE_WRITES_PER_CALL).
+///
+/// # Errors
+///
+/// [`Error::BadArgument`] for a key that is not one, [`Error::QuotaUsed`] past the call's
+/// writes, [`Error::NotAllowed`] for a course builder.
 #[allow(
     unsafe_code,
     reason = "a call across the module's boundary, with a slice's own range"
@@ -640,7 +811,14 @@ pub fn editor_query(
     query_bytes(topic.code(), topic.latest_version(), &query.args(), room)
 }
 
-/// A line for the game's log.
+/// Writes a line to the game's log (`rc2k.log`), after the mod's id and the level's name.
+///
+/// The line is kept as text: bytes that are not UTF-8 are replaced, control characters become
+/// `?`, and a line is cut at [`MAX_LOG_LINE_BYTES`](crate::limits::MAX_LOG_LINE_BYTES). A call
+/// writes at most [`MAX_LOG_LINES`](crate::limits::MAX_LOG_LINES) lines, and so does an
+/// interface program in its whole session (the log then says that the program's later lines
+/// are dropped); the lines after them are dropped. On the developer's machine the line goes to
+/// the standard error stream.
 #[allow(
     unsafe_code,
     reason = "a call across the module's boundary, with a slice's own range"
@@ -656,7 +834,15 @@ pub fn log(level: Level, text: &str) {
     let _ = unsafe { raw::log(level, text.as_ptr(), text.len()) };
 }
 
-/// Tells the loading bar how far the work is; `Err(Cancelled)` when the player cancelled (return).
+/// Tells the loading bar of a course build how far the build is: `done` steps of `total`, in
+/// steps of the program's own choosing.
+///
+/// # Errors
+///
+/// - [`Error::Cancelled`]: the player has cancelled the build. The builder should return at
+///   once with an `Err` (the `?` of the call does it); nothing it returns is used.
+/// - [`Error::BadArgument`]: `done` is greater than `total`.
+/// - [`Error::NoGame`]: on the developer's machine, where no game runs.
 #[allow(unsafe_code, reason = "a call across the module's boundary")]
 pub fn progress(done: u32, total: u32) -> Result<(), Error> {
     // SAFETY: plain numbers.

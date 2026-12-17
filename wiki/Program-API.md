@@ -104,6 +104,8 @@ looks up a file: a mod's file first, then the game's own.
 | Course builder | `srclvls/levelNN/cdat00c` and `localdat` (the game's packed course is unpacked for it when no raw one is there); `files/levels/levelNN/localdat`; `files/maps/mapNN.sq`; the texture info files `files/a/textinfo`, `files/b/textinfo`, `files/m/markinfo`; the models `objNNNN.ro3` in `files/a`, `files/b`, `files/g/frnt`, `files/s/extr`; the stages of mods, `stages/<name>/cdat00c` and `localdat`. |
 | Interface program | nothing else. |
 
+Nothing may be read during `rc2k_init`: a read or a size there answers `NotAllowed`.
+
 Not the options, not saves, not sounds, music or films. The game keeps the files a program reads in a small
 cache, so reading one file again is cheap.
 
@@ -118,12 +120,13 @@ cache, so reading one file again is cheap.
 | `rc2k_init(in_ptr: i32, in_len: i32, out_ptr_ptr: i32) -> i32` | Called once, when the instance is made. Answers what the program registers. |
 | `rc2k_call(handler: i32, in_ptr: i32, in_len: i32, out_ptr_ptr: i32) -> i32` | Runs one handler. |
 
-- `rc2k_init` and `rc2k_call` answer a **status**: 0 is success; a negative number is a failure, shown
+- `rc2k_init` and `rc2k_call` answer a **status**: 0 is success; any other number is a failure, shown
   with the reason the module gave by `fail`.
 - Both write the output's pointer and length, two little-endian `u32`, where `out_ptr_ptr` says. The game
   copies the output at once and frees it with `rc2k_free`.
-- A course builder's `rc2k_init` answers one `OUT_HANDLER` record (tag `0x0081`, a `u32`) for each kind it
-  has; the handler number of the course builder is 1. An interface program answers its registrations: each is an
+- A course builder's `rc2k_init` answers one `OUT_HANDLER` record (tag `0x0081`, a `u32`): its one job, the
+  course builder's, whose number is 1. An answer without it, or with any other job in it, refuses the program.
+  No bytes at all are an empty block. An interface program answers its registrations: each is an
   event, a handler number and a parameter ([Interface programs](Program-interface)). In Rust the numbers are the
   crate's: it gives each handler the next number and finds the function when the game calls `rc2k_call` with it.
 - The macros `rc2k_program::course_builder!(build_course)` and `rc2k_program::interface_program!(init)` make all six
@@ -158,12 +161,13 @@ Every input and every output is a block.
 - A block holds at most 1 048 576 records.
 
 In Rust, `rc2k_program::block::BlockWriter` writes one and `Block` reads one; the typed records
-(`rc2k_program::draw`, `menu`, `hud`, `built`, `editor`) are built on them, and the tags are in
-`rc2k_program::tags`.
+(`rc2k_program::draw`, `menu`, `hud`, `built`, `editor`) are built on them. A program written with the
+crate's handlers never handles a block or a tag itself.
 
 ## Limits
 
-The game counts and enforces every limit; a program cannot ask for more.
+The game counts and enforces every limit; a program cannot ask for more. Each number is a constant of
+`rc2k_program::limits`, whose docs say for each what happens when it is passed.
 
 ### The module
 
@@ -203,10 +207,10 @@ has run away. Between a course build's slices the game looks at the clock and at
 | `read` and `size` calls of a call | 4096 |
 | A file read at all | 256 MB |
 | A game path | 260 bytes |
-| Log lines of a call, and bytes of one | 1000, and 512 (control characters become `?`) |
+| Log lines of a call, and bytes of one | 1000, and 512 (control characters become `?`); an interface program writes 1000 lines in its whole session |
 | Queries of a call, and bytes of their answers | 8, and 256 KB |
 | Queries of `rc2k_init` | 64, and 4 MB |
-| A query's arguments | 8, of 1024 bytes each |
+| A query's arguments | 8 ids and 8 numbers, 1024 bytes in all |
 | An input block | 1 MB (an editor's second phase: with the first phase's output) |
 
 ### A course result

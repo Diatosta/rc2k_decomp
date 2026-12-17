@@ -1,32 +1,57 @@
-//! The error a program sees when a game function does not do what it asked: one enum, so a
-//! program's author reads names and never codes.
+//! Why a call to one of the game's functions failed.
+//!
+//! Every function of [`guest`](crate::guest) that asks the game something answers
+//! `Result<_, Error>`. Each function's own docs list the errors it gives and when; the variants
+//! here say the same from the other side. A handler usually passes an error on with `?`: an
+//! [`Error`] becomes the handler's [`Failure`](crate::guest::Failure), whose text the player
+//! and the game's log read.
 
 use crate::api::HostError;
 use core::fmt;
 
-/// Why a call to the game failed.
+/// Why a call to the game failed. Its text (by `Display`) is a short phrase in plain words,
+/// `no such game file` for [`Error::NotFound`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Error {
-    /// Not a game path (empty, absolute, `..`, too long, not text).
+    /// A path the function does not take: for [`read_file`](crate::guest::read_file) and the
+    /// other reads, not a game path (empty, absolute, with `..`, a character a game path cannot
+    /// hold, longer than [`MAX_PATH_BYTES`](crate::limits::MAX_PATH_BYTES)); for
+    /// [`read_picture`](crate::guest::read_picture) and
+    /// [`text_pixels`](crate::guest::text_pixels), not a picture or font file of the mod's
+    /// `programs/` folder.
     BadPath,
-    /// No game file answers to the path.
+    /// No file answers to the path (the reads, the pictures, the fonts), or a query names an
+    /// item the game has none of ([`query`](crate::guest::query)).
     NotFound,
-    /// A file this kind of program may not read.
+    /// The function is not for this program or this moment: a file the program may not read
+    /// (or any file, in `init`), a query its handler may not ask, the store or the pictures
+    /// asked by a course builder.
     NotAllowed,
-    /// More than one call or the run may take.
+    /// More than the function may take or give: a file larger than
+    /// [`MAX_FILE_BYTES`](crate::limits::MAX_FILE_BYTES), a read past the read limits, an
+    /// answer larger than the room the program gave, a value or a store larger than the
+    /// store's limits, a picture or font file over its limits.
     TooBig,
-    /// More calls than the run may make.
+    /// One call of the program has used up what a call may do of this function (reads, queries,
+    /// writes to the store), or the program holds as many of a thing as it may (pictures, font
+    /// files). The count of a call starts again at the next call.
     QuotaUsed,
-    /// The player cancelled: the program should return.
+    /// The player cancelled the course build ([`progress`](crate::guest::progress)): the
+    /// builder should return at once, with any `Err`.
     Cancelled,
-    /// An argument the function does not take.
+    /// An argument the function does not take: a store key with a character a key may not
+    /// have, a query's arguments its topic does not take, a picture of a size outside the
+    /// limits, a `done` larger than the `total` of [`progress`](crate::guest::progress).
     BadArgument,
-    /// A pointer and length outside the program's memory (a wrapper never makes one).
+    /// A pointer and length outside the program's memory. The crate's functions never give
+    /// one; it is here for the code it stands for ([`HostError::BadRange`]).
     BadRange,
-    /// Something the game does not keep now.
+    /// Something the game does not have now: the championship's standings when the game has none
+    /// to read, a picture id the program does not hold.
     NotKept,
-    /// An answer this version of the game does not define.
+    /// An answer this crate does not understand: a code the game's functions do not give, or
+    /// an answer that does not read as what was asked. A game newer than the crate may give it.
     Unexpected,
     /// No game runs the program: it was built for the developer's machine (a test, an example),
     /// where the game's functions have nothing to answer with.
