@@ -135,8 +135,7 @@ A table for each WebAssembly module of the mod ([Mod programs](Mod-programs)).
 - A mod has at most **one** interface program, and any number of course builders.
 - One file may be listed once for each kind, so one module can be both.
 - What a HUD piece is told of the race is not in the manifest: the program says it where it gives the piece's function
-  ([Interface programs](Program-interface#what-a-frame-is-told)). A `hud_inputs` key is an unknown key, and the mod is
-  refused.
+  ([Interface programs](Program-interface#what-a-frame-is-told)).
 
 ## `[[hud_pieces]]`
 

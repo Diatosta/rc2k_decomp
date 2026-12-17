@@ -2,9 +2,7 @@
 
 *Category: [Modding](Modding)*
 
-A folder is the way to make a mod and a `.zip` the way to give one away. This page says how to make the
-zip, what a new version means to those who have the old one, and what to check before a mod leaves your
-disk.
+A folder is the way to make a mod and a `.zip` the way to give one away.
 
 ## Before zipping
 

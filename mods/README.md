@@ -1,6 +1,6 @@
 # Sample mods
 
-Each mod has a `README.md`: what the mod does and how to try it. The game does not look at it. A mod with a program has a second one beside the program's source (`tools/programs/<name>/README.md`), which walks through the code function by function. These mods show what a mod can be, and they come with the game's builds (`dist/<target>/mods/`). To use one,
+Each mod has a `README.md`: what the mod does and how to try it. The game does not look at it. A mod with a program has a second one beside the program's source (`tools/programs/<name>/README.md`), which walks through the code function by function. They come with the game's builds (`dist/<target>/mods/`). To use one,
 copy its folder into the game's `mods` folder (next to `files` and `var`; a built game's `mods` folder is already
 filled), start the game and switch it on at options, mods. None of them holds anything of the original game. The
 wiki's pages [Making a mod](../wiki/modding/Making-a-mod.md), [Mods](../wiki/modding/Mods.md) and

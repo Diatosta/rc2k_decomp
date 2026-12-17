@@ -137,16 +137,5 @@ The stage's lighting switch (`0x668`) is not read: a race is always lit with the
 ## For a program that builds a course
 
 A mod's program that builds a course (`course_builder`) hands the game its sections in its result; the game builds the
-same table from them (`rc2k_core::race::sections`) and the race follows it as above. The table's rules are the file's:
+same table from them and the race follows it as above. The table's rules are the file's:
 the first section at checkpoint 0, increasing starts, blends in order.
-
-## Where it is in the code
-
-`rc2k_core/src/race/sections.rs` (the table, the look at a checkpoint, the ledger of crossings),
-`rc2k_core/src/race/look.rs` (the look and how two looks mix), `rc2k_core/src/mods/sections.rs` (the file),
-`src/race/sections.rs` (the race: the look written before each tick, the table's set-up).
-For a course of several stages: `rc2k_core/src/race/course_rules.rs` and `src/race/course_rules.rs` (the wear share,
-the stand-still rule, the tyres by stage), `src/race/course_splits.rs` (the places past the car's own room, the
-record of what each car crossed, the highest split), `rc2k_core/src/race/route_reference.rs` and
-`src/race/route_made_runs.rs` (the made drives the time trial compares with), `src/race/game_map.rs`
-(`loaded_from_built`: the program's map), `rc2k_core/src/mods/rally.rs` (`CourseRules`, `[course.rules]`).

@@ -3,8 +3,8 @@
 *Category: [Modding](Modding)*
 
 A mod can bring a program: a WebAssembly module the game runs in a sandbox, to make what the mod's files
-alone cannot. This page says what a program can be, what the sandbox allows, and how to write, build and
-run a first one **outside the game's repository**. The other pages of the section are the reference:
+alone cannot. The API is the crate [`rc2k_program`](https://docs.rs/rc2k_program) (`cargo doc --open` in a program's
+project shows the same pages offline). The other pages of the section are the reference:
 
 | Page | Holds |
 | --- | --- |
@@ -50,38 +50,71 @@ The numbers are on [The API](Program-API#limits).
 
 ## A first program
 
-The quickest start is to let the game make the mod and its project: `rc2k --new-mod <id> --program`, or the mods
-page's "new mod" row ([Making a mod](Making-a-mod#a-mod-with-a-program)). The project has a build script and a
-first program that draws the car's speed. The rest of this section builds the same kind of program by hand.
-
-A piece of HUD that writes a line of text at the top of the screen. It is the smallest program whose
-result can be seen.
+A piece of HUD that writes the car's speed at the top of the screen. The game makes it, with the project that
+builds it.
 
 ### What you need
 
-- Rust, by `rustup`, with the toolchain the game is built with and its WebAssembly target:
-  ```
-  rustup toolchain install 1.100.0 --target wasm32-unknown-unknown
-  ```
-- A clone of the game's repository, for the crate `rc2k_program`: the types and the functions a program
-  uses. It is not published elsewhere; a program names it by its path.
+Rust, installed with [rustup](https://rustup.rs). Nothing else: the first build installs the Rust version and the
+WebAssembly target the project names. A program needs no C compiler and no Visual Studio Build Tools.
 
-Put your program beside the clone:
+### Making the mod
+
+In the game's folder:
+
+```text
+rc2k --new-mod speed_line --mod-name "Speed line" --program
+```
+
+The mods page's "new mod" row (with "with a program") and the stage editor's **New mod...** button make the same
+([Making a mod](Making-a-mod#a-mod-with-a-program)):
 
 ```
-work/
-  rc2k_decomp/            the clone (its folder rc2k_program is the crate)
-  hello_hud/              your program
-    Cargo.toml
-    src/lib.rs
+mods/speed_line/
+  mod.toml                  the manifest: the program and its piece of HUD
+  README.md                 your notes on the mod
+mod_sources/speed_line/     the project (--project-dir <folder> puts it elsewhere)
+  src/lib.rs                the program
+  Cargo.toml                one dependency, the game's API crate rc2k_program
+  rust-toolchain.toml       the Rust version and the WebAssembly target
+  .cargo/config.toml        builds for WebAssembly by default
+  build.sh, build.cmd       the build script
+  rc2k_mods_folder.txt      the path of this machine's mods folder
+  README.md, .gitignore
 ```
+
+### `mod.toml`
+
+<!-- example: manifest -->
+```toml
+id = "speed_line"
+name = "Speed line"
+version = "0.1.0"
+author = "Unknown"
+description = "A new mod."
+
+[[programs]]
+file = "programs/speed_line.wasm"   # the module, in the mod; the build script puts it there
+api = 1                             # the API version the module is built for
+kind = "interface"
+
+[[hud_pieces]]
+id = "speed_line"                   # the name the program registers its handler for
+name = "Speed line"                 # what the mod's HUD page calls the piece
+per_player = true                   # drawn in each player's view
+default_on = true                   # on until the player switches it off
+```
+
+The piece's `id` and the name the program gives `hud_frame` must be the same word: 1 to 32 lower-case letters, digits and
+`_ . : / -`, one rule for the manifest and the program. A piece with no handler, or a handler for a piece the manifest
+does not list, stops the program at its start. Every key is on [mod.toml](Mod-manifest).
 
 ### `Cargo.toml`
 
 <!-- example: toml -->
 ```toml
 [package]
-name = "hello_hud"
+name = "speed_line"
 version = "0.1.0"
 edition = "2024"
 publish = false
@@ -90,156 +123,137 @@ publish = false
 crate-type = ["cdylib"]             # a WebAssembly module, not a Rust library
 
 [dependencies]
-# The game's crate for programs, from a clone of the game's repository beside this folder.
-rc2k_program = { path = "../rc2k_decomp/rc2k_program" }
+rc2k_program = "0.1.0"              # the game's API for programs
 
 [profile.release]
 opt-level = "s"
 lto = true
 panic = "abort"                     # a panic ends the call; there is nothing to unwind into
 
-[workspace]                         # this crate is its own workspace
+[workspace]                         # the project is its own workspace, wherever its folder is
 ```
 
-Every line is needed:
-
 - `cdylib` makes the `.wasm` file.
-- The crate's program side (`guest::log`, `guest::read_file`, the macros) is on by default: the dependency line needs
-  nothing else. The game itself uses the same crate with `default-features = false, features = ["host"]`, which is its
-  own side of the boundary and not for programs.
+- [`rc2k_program`](https://docs.rs/rc2k_program) is the program's side by default: the dependency line needs nothing
+  else. A crate added here must build for `wasm32-unknown-unknown`.
 - `panic = "abort"` keeps the module small and free of imports the game would refuse.
-- The empty `[workspace]` keeps cargo from looking for a workspace above your folder.
+- The empty `[workspace]` keeps cargo from looking for a workspace above the folder.
 
 ### `src/lib.rs`
 
 ```rust
-//! A piece of HUD that writes a line of text at the top of each player's view.
 #![deny(unsafe_code)]
 
 use rc2k_program::draw::{
-    Anchor, DrawCmd, Font, HAnchor, Point, RectF, TextAlign, VAnchor, Valid,
+    Anchor, DrawCmd, Font, HAnchor, Point, Rgba, TextAlign, VAnchor, Valid,
 };
 use rc2k_program::guest::{self, Failure, Level};
 use rc2k_program::handlers::Handlers;
-use rc2k_program::hud::HudFrameIn;
+use rc2k_program::hud::{HudFrameIn, HudInput, HudInputs};
 use rc2k_program::registration::InitIn;
 
-/// The piece this program draws: the `id` under `[[hud_pieces]]` in `mod.toml`.
-const HELLO_PIECE: &str = "hello";
+/// The piece of HUD this program draws: the `id` under `[[hud_pieces]]` in `mod.toml`.
+const SPEED_LINE_PIECE: &str = "speed_line";
 
-/// Called once, when the game starts the program: says which function the game calls for what.
+/// Called once by the game when the mod is switched on. The answer is the list of what the
+/// program handles.
 fn init(_game: InitIn) -> Result<Handlers, Failure> {
-    guest::log(Level::Info, "hello from the program");
+    // A line in the game's log (rc2k.log in the game's folder): the way to see what a program does.
+    guest::log(Level::Info, "the speed line is ready");
+
     let mut handlers = Handlers::new();
-    // "While a race is on the screen, call `draw_hello` to draw the piece named `hello`."
-    // The piece draws from the view alone, so it asks for no part of the race.
-    handlers.hud_frame(HELLO_PIECE, &[], draw_hello);
+    // "While a race is on the screen, call `draw_speed_line` to draw the piece speed_line, and
+    // tell it the speed of each car." A piece is told only the inputs it lists here.
+    handlers.hud_frame(SPEED_LINE_PIECE, &[HudInput::Speed], draw_speed_line);
     Ok(handlers)
 }
 
-/// The handler of the piece: it is given what the game tells of the frame (the view and the
-/// cars), and answers the list of drawing commands.
-fn draw_hello(_frame: HudFrameIn) -> Result<Vec<DrawCmd>, Failure> {
-    Ok(vec![
-        // The list is good until the view's size, the player's choices or the mods change.
+/// The colour of the line: red, green, blue and how solid it is, each 0 to 255.
+const WHITE: Rgba = [235, 235, 235, 255];
+
+/// The handler of `Event::HudFrame` for the piece `speed_line`. `frame` is what the game tells
+/// about the frame (the view on the screen and the cars of the race); the answer is the list of
+/// what to draw.
+fn draw_speed_line(frame: HudFrameIn) -> Result<Vec<DrawCmd>, Failure> {
+    let mut drawing = vec![
+        // The drawing stays good until a car's speed changes: the game asks again only then.
         DrawCmd::Meta {
-            valid: Valid::Static,
+            valid: Valid::UntilChange(HudInputs::of(&[HudInput::Speed])),
             rate_divisor: 1,
         },
-        // What follows is measured from the middle of the view's top edge, in HUD units.
+        // What follows is measured from the middle of the view's top edge. A view is 600 units
+        // high whatever the screen's size.
         DrawCmd::Anchor(Anchor {
             h: HAnchor::Centre,
             v: VAnchor::Top,
         }),
-        DrawCmd::Rect {
-            rect: RectF {
-                x: -110.0,
-                y: 40.0,
-                w: 220.0,
-                h: 30.0,
-            },
-            color: [0, 0, 0, 140],
-        },
-        DrawCmd::Text {
+    ];
+
+    // The car the view follows (in a replay or a split screen it is not always car 0).
+    if let Some(car) = frame.viewed_car() {
+        // The game's HUD fonts have capital letters, digits and punctuation.
+        let speed = car.speed.max(0.0) as u32;
+        drawing.push(DrawCmd::Text {
             font: Font::Game(1),
-            text: "HELLO, RALLY".into(),
-            at: Point { x: 0.0, y: 45.0 },
-            size: 20.0,
+            text: format!("SPEED {speed}"),
+            at: Point { x: 0.0, y: 90.0 },
+            size: 24.0,
             align: TextAlign::Centre,
-            color: [255, 220, 60, 255],
-        },
-    ])
+            color: WHITE,
+        });
+    }
+
+    Ok(drawing)
 }
 
-// Connects `init` to the game: exports what the game calls.
+// Connects `init` to the game.
 rc2k_program::interface_program!(init);
 ```
 
-The shape is every interface program's: `init` says which function handles which event, each handler is one function
-that is given the event's record and answers the event's answer, and the macro makes the exports. The crate numbers the
-handlers and reads and writes the game's blocks, so the program never sees them. The registration and the function are
-connected by name: the piece `hello` of `mod.toml` and `hud_frame(HELLO_PIECE, ...)`. The empty list `&[]` says the piece is told nothing of the race; a piece that draws the speed or the engine names those parts instead ([Interface programs](Program-interface#what-a-frame-is-told)). A handler may also change the list
-while the program runs ([Interface programs](Program-interface#changing-the-handlers-while-the-program-runs)). The
-instance lives for the session, so a `static` keeps what the program wants to remember between calls.
+(The made file starts with a few lines of comment on how the game and the program work together.)
+
+Every interface program has this shape:
+
+- [`init`](https://docs.rs/rc2k_program/latest/rc2k_program/macro.interface_program.html) is called once and answers
+  the program's [`Handlers`](https://docs.rs/rc2k_program/latest/rc2k_program/handlers/struct.Handlers.html): which
+  function the game calls for which event.
+- Each handler is one function. It is given the event's record and answers the event's answer: here
+  [`HudFrameIn`](https://docs.rs/rc2k_program/latest/rc2k_program/hud/struct.HudFrameIn.html) in, a list of
+  [`DrawCmd`](https://docs.rs/rc2k_program/latest/rc2k_program/draw/enum.DrawCmd.html) out.
+- `interface_program!` makes the exports the game calls. The crate numbers the handlers and reads and writes the
+  game's blocks, so the program never sees them.
+
+The registration and the function are connected by name: the piece `speed_line` of `mod.toml` and
+`hud_frame(SPEED_LINE_PIECE, ...)`. `&[HudInput::Speed]` says the piece is told the cars' speeds and nothing else of
+the race ([Interface programs](Program-interface#what-a-frame-is-told)). A handler may also change the list while the
+program runs ([Interface programs](Program-interface#changing-the-handlers-while-the-program-runs)). The instance lives
+for the session, so a `static` keeps what the program wants to remember between calls.
 
 The macro's exports are `unsafe` code, so a program says `#![deny(unsafe_code)]` and not `forbid`.
 
 ### Building
 
-In `hello_hud/`:
+In the project's folder:
 
-```
-cargo +1.100.0 build --release --target wasm32-unknown-unknown
-```
+| System | Command |
+| --- | --- |
+| Windows | `build.cmd` |
+| Linux, macOS, Steam Deck | `./build.sh` |
 
-The module is `target/wasm32-unknown-unknown/release/hello_hud.wasm`, some 30 KB.
+Build with the script, not with `cargo build`: cargo only compiles. The script
 
-The crate also builds for the machine it is written on, so the program can have tests of its own, run with plain
-`cargo test`. No game runs there: `guest::log` writes to the standard error stream and every other function of the game
-answers `Error::NoGame`, so a test is for the program's own rules, not for what the game answers.
+1. runs `cargo build --release`, which makes `target/wasm32-unknown-unknown/release/speed_line.wasm`;
+2. copies it to `mods/speed_line/programs/speed_line.wasm`, in the mods folder `rc2k_mods_folder.txt` names (or the
+   variable `RC2K_MOD_DIR`, when it is set);
+3. runs `rc2k --check-mod speed_line`, which reads the mod as the game does and says whether the game takes it
+   ([Testing a mod](Testing-a-mod#check-a-mod-from-the-command-line)):
 
-### The mod
-
-```
-mods/hello_hud/
-  mod.toml
-  programs/hello_hud.wasm         the built module, copied here
-```
-
-<!-- example: manifest -->
-```toml
-id = "hello_hud"
-name = "Hello HUD"
-version = "1.0.0"
-author = "Your name"
-description = "A line of text at the top of the screen, drawn by a program."
-game = ">= 0.1"
-
-[[programs]]
-file = "programs/hello_hud.wasm"    # the module, in the mod
-api = 1                             # the API version the module was built for
-kind = "interface"
-
-[[hud_pieces]]
-id = "hello"                        # the name the program registers its handler for
-name = "Hello"                      # what the mod's HUD page calls the piece
-per_player = true                   # drawn in each player's view
-```
-
-The piece's `id` and the name the program gives `hud_frame` must be the same word: 1 to 32 lower-case letters, digits and
-`_ . : / -`, one rule for the manifest and the program. A piece with no handler, or a handler for a piece the manifest
-does not list, stops the program at its start.
-
-### Running it
-
-Switch the mod on at the options' **mods** page and start any race. The text is at the top of the view.
-The program's log, `rc2k.log` in the game's folder, tells the story:
-
-```
-mods: hello_hud 1.0.0 on: 1 interface programs; fingerprint cbf29ce484222325
-mods: hello_hud program programs/hello_hud.wasm e099dccc (33 KB, api 1, interface)
-program of hello_hud [info]: hello from the program
-mods: hello_hud: interface program programs/hello_hud.wasm e099dccc registered 1 handlers, 0 pictures (21619 instructions, 1152 KB)
+```text
+mods: speed_line 0.1.0 on: 1 interface programs; fingerprint cbf29ce484222325
+mods: speed_line program programs/speed_line.wasm fc246fbc (50 KB, api 1, interface)
+program of speed_line [info]: the speed line is ready
+mods: speed_line: interface program programs/speed_line.wasm fc246fbc registered 1 handlers (22488 instructions, 1152 KB)
+The game takes the mod speed_line.
 ```
 
 - The first line is the mod as it was found: an interface program gives it no fingerprint.
@@ -247,27 +261,43 @@ mods: hello_hud: interface program programs/hello_hud.wasm e099dccc registered 1
 - The third is the program's own `guest::log` line, with the mod's name in front.
 - The fourth is the start: what it registered and what `init` cost.
 
-On the mod's page of the mods list, the row "HUD pieces" opens the page where the player chooses who sees
-the piece, its size and its place.
+Words after the script's name go on to cargo (`./build.sh --offline`). In an editor, make the script the project's build
+action: the editor's own "Build" runs `cargo build`, which leaves the mod as it was.
+
+Until the first build the mod is `refused` on the mods page: its program is not there.
+
+### Running it
+
+Switch the mod on at the options' **mods** page and start any race: `SPEED` and a number are at the top of the view.
+The same lines as above are in `rc2k.log`, in the game's folder. On the mod's page of the mods list, the row
+"HUD pieces" opens the page where the player chooses who sees the piece, its size and its place.
 
 ### When it goes wrong
 
 | What is seen | Why |
 | --- | --- |
-| The mod is `refused` on the mods page | The manifest or the module is wrong: the reason is under the rows ([Why a mod is refused](Mod-refusals)). |
+| `build.sh: the game's mods folder is not known`, or `there is no mod speed_line in ...` | The game or the project was moved. Write the path of the game's `mods` folder as the one line of `rc2k_mods_folder.txt`, or set `RC2K_MOD_DIR` to it. |
+| `the game's program was not found in ..., so the mod was not checked` | The program was built and copied; the script did not find `rc2k` beside the mods folder. Start the game and look at the mods page. |
+| A line with `refused` | The manifest or the module is wrong: the line says why ([Why a mod is refused](Mod-refusals)). |
 | The mod is on and nothing is drawn | The program was stopped. A notice names the mod, and `rc2k.log` has the reason: a trap, a call over its budget, an answer the checks refused. |
-| A build error about `workspace.lints` | `rc2k_program` is not inside a clone of the whole repository: it takes its lint settings from the repository's own `Cargo.toml`. |
-| `can't find crate for core` (or `std`) | The WebAssembly target is not installed for the toolchain 1.100.0. |
 
 A stopped program stays off until the mods are read again: "look in the mods folder again" on the mods
 page, or a change of the mods in force.
 
+### Tests of your own
+
+`cargo test` in the project would build for WebAssembly, which cannot run tests. To test your own rules on your
+computer, run `cargo test --target <your machine's target>` (`rustc -vV` prints it as `host`); that needs a C linker
+(`gcc`, or the Visual Studio Build Tools on Windows). No game runs there: `guest::log` writes to the standard error
+stream and every other function of the game answers `Error::NoGame`, so a test is for the program's own rules, not
+for what the game answers.
+
 ### Working faster: `--mod-dev`
 
-Start the game with `--mod-dev`. It watches the `.wasm` files of the interface programs of the mods in
-folders, about once a second. One that changes is read again: its instance is dropped and made again from
-the new file at the next call, in a menu or in a race. Copy the new build over the old file and look at the
-game.
+Start the game with `--mod-dev --only-mod speed_line` (that mod, and only it, in force for the run, whatever the mods
+page says) and leave it running. It watches the `.wasm` files of the interface programs of the mods in folders, about
+once a second. One that changes is read again: its instance is dropped and made again from the new file at the next
+call, in a menu or in a race. After a change, run the build script again and look at the game.
 
 - Only interface programs are watched. A changed course builder, `mod.toml`, picture or rally needs "look
   in the mods folder again": a course builder's file must be the one the mod was accepted with, or its
@@ -279,7 +309,7 @@ game.
 
 ## The samples to read
 
-| Source | What it shows |
+| Source | What it is |
 | --- | --- |
 | `tools/programs/widgets_gallery` | pages: every widget once |
 | `tools/programs/damage_hud` | a HUD piece that reads the cars' damage and is called only when it changes |
@@ -294,13 +324,24 @@ game.
 Each of these folders has a `README.md` that walks through the program's files and its code, function by function.
 The mod's own `README.md` (`mods/<id>/`) says what the mod does and how to try it.
 
-`tools/programs/` is one cargo workspace. `tools/programs/build_mods.sh` builds every program in it and copies each into
-its mod (`mods/<id>/programs/`, and `tools/programs/race_probe/mod/programs/` for the one kept with its source);
-`./build.sh <target>` runs it before it copies `mods/` into the build. Open `tools/programs` in an editor to read the
-samples with the API crate beside them: its `.cargo/config.toml` builds for WebAssembly, so the editor checks the code as
-the game runs it. The samples name `rc2k_program` by its path because they live in the repository; a mod of your own
-starts from `rc2k --new-mod` and is built with its project's `build.sh` or `build.cmd`, not with `cargo build` (cargo
-only compiles; the script also copies the program into the mod and has the game check it).
+## Working against the game's source
+
+The samples live in the game's repository and name `rc2k_program` by its path. To read them with the crate beside
+them, or to try a change of the crate itself:
+
+- Rust by rustup; the repository's `rust-toolchain.toml` names the version and the WebAssembly target, and rustup
+  installs them the first time cargo runs there.
+- `tools/programs/` is one cargo workspace. `tools/programs/build_mods.sh` builds every program in it and copies each
+  into its mod (`mods/<id>/programs/`, and `tools/programs/race_probe/mod/programs/` for the one kept with its source);
+  `tools/programs/build_mods.sh -p <name>` builds one. `./build.sh <target>` runs it before it copies `mods/` into the
+  build.
+- Open `tools/programs` in an editor: its `.cargo/config.toml` builds for WebAssembly, so the editor checks the code as
+  the game runs it.
+- A project of your own can take the crate from a clone instead of by its version:
+  `rc2k_program = { path = "<the clone>/rc2k_program" }`. The crate takes its lint settings from the repository's own
+  `Cargo.toml`, so the path must be inside a whole clone; a build error about `workspace.lints` means it is not.
+  The game's own side of the crate is the feature `host` (`default-features = false, features = ["host"]`), which is
+  not for programs.
 
 ## A course builder's skeleton
 
