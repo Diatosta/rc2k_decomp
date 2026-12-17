@@ -112,7 +112,7 @@ pub enum Reply {
     /// A section of the debug window: a [`DebugSection`](crate::debug::DebugSection), written
     /// with [`DebugSection::block`](crate::debug::DebugSection::block).
     Debug,
-    /// A whole course: the records of [`tags::course_builder`](crate::tags::course_builder) and
+    /// A whole course: a [`Course`](crate::builder::Course), with the parts of
     /// [`built`](crate::built).
     Course,
     /// Nothing: the handler returns `Ok(())`. The game refuses an answer that holds a record.
