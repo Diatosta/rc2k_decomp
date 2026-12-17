@@ -12,12 +12,19 @@ C compiler and no Visual Studio Build Tools.
 
 ## Build
 
+**Build with the script, not with `cargo build`.** Cargo only compiles; the script also copies the
+program into the mod and has the game check it.
+
 | System | Command, in this folder |
 | --- | --- |
 | Windows | `build.cmd` |
 | Linux, macOS, Steam Deck | `./build.sh` |
 
-The script does three things, which you can also do by hand or from your editor:
+In an editor (RustRover, VS Code), make the script the project's build action: a run configuration
+of the kind "Shell Script" for `build.sh`, or a task whose command is `build.cmd`. The editor's own
+"Build" runs `cargo build`, which leaves the mod as it was.
+
+The script does three things:
 
 1. `cargo build --release` makes `target/wasm32-unknown-unknown/release/{{program}}.wasm`.
 2. It copies that file to `mods/{{id}}/programs/{{program}}.wasm` in the game's folder.

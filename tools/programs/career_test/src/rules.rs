@@ -186,9 +186,13 @@ pub const SETUP_PRICE: [i64; SETUPS] = [150, 200, 100, 100, 0, 0];
 /// time a stage's penalty would be added to is not there between rallies.
 pub const GARAGE_SECONDS: u32 = 2400;
 
-/// What repairing every damaged part costs.
-pub fn repair_total(parts: &[Part; PARTS]) -> i64 {
-    (0..PARTS).map(|k| part_price(k, parts[k].damage)).sum()
+/// What repairing every part costs, from each part's damage (0 to 100).
+pub fn repair_total(damages: &[u32; PARTS]) -> i64 {
+    let mut total = 0;
+    for (part, damage) in damages.iter().enumerate() {
+        total += part_price(part, *damage);
+    }
+    total
 }
 
 /// The seconds of work a service allows: with the overrun the game's service has, `available` and
@@ -353,8 +357,10 @@ mod tests {
         assert_eq!(setup_money(0, 0, 50, 50, 60), Some(0));
         assert_eq!(work_limit(true, 900), 1800);
         assert_eq!(work_limit(false, 900), 900);
-        let p = parts(&[(0, 40, 300), (3, 10, 100)]);
-        assert_eq!(repair_total(&p), 270);
+        let mut damages = [0; PARTS];
+        damages[0] = 40;
+        damages[3] = 10;
+        assert_eq!(repair_total(&damages), 270);
     }
 
     #[test]

@@ -1,33 +1,36 @@
 # widgets_gallery
 
-An interface program with one page that shows every widget a program's page can draw. It is the reference to
-look at beside the game's own pages.
+A mod with one program: an entry in the rally modes menu that opens a page with every widget a program's page
+can show. Look at it beside the game's own pages to see what each widget is.
 
 ## What the player sees
 
-A menu entry "Widgets" in the rally modes menu (main menu, start rally). It opens a page of switches, choices,
-numbers, sliders, buttons, a text entry, a question, a table, a list, a gauge and pictures. Each widget is labelled
-with what it is. Three more pages hold the results layout, the two-column layout and a picture carousel.
+An entry "Widgets" in the rally modes menu (main menu, start rally). It opens a page with a switch, a choice, a
+number, a text entry, a question, a slider, a table, a list and buttons, each labelled with what it is. Three
+buttons open three more pages: a table laid out as the game's results, rows in two columns, and a carousel of
+pictures.
 
-## Structure
+## The files
 
 ```
-widgets_gallery/
-  mod.toml                          the manifest: one interface program
-  lang/en.toml                      every text of the page, as keys
-  programs/gallery.png              a picture of the mod's own, shown on the pictures page
-  programs/widgets_gallery.wasm     the program (built, not kept in git)
-tools/programs/widgets_gallery/
-  Cargo.toml, build.sh              the crate and its build
-  src/lib.rs                        the crate's root
-  src/program.rs                    the entry, the pick and the pages (WebAssembly only)
+mods/widgets_gallery/               the mod: what the game loads
+  mod.toml                          the manifest: the mod's name and its one program
+  lang/en.toml                      every text of the pages, by key
+  programs/gallery.png              a picture of the mod's own, shown in the carousel
+  programs/widgets_gallery.wasm     the program (built; not kept in git)
+tools/programs/widgets_gallery/     the program's source
+  Cargo.toml                        the crate: its name and its one dependency, the API crate rc2k_program
+  src/lib.rs                        the whole program
 ```
 
 ## How it works
 
-The manifest has the program and nothing else. Its name and description are keys of the mod's texts:
+### The manifest
+
+`mod.toml` names the program. The mod's name and description are keys of `lang/en.toml`:
 
 ```toml
+id = "widgets_gallery"
 name = "text:name"
 description = "text:description"
 default_language = "en"
@@ -38,57 +41,122 @@ api = 1
 kind = "interface"
 ```
 
-`init` gives the game four handlers, one function for each event:
+`kind = "interface"` is a program that adds to the game's menus, pages and HUD. `api = 1` is the version of the
+API it was written for.
+
+### The program, top to bottom
+
+`src/lib.rs` is read from the top. It has five functions the game calls, and one for each page.
+
+**1. `init`: which function the game calls for what.** The game calls `init` once, when it starts the program.
+The answer is a `Handlers`, with one line for each event the program handles:
 
 ```rust
 fn init(_game: InitIn) -> Result<Handlers, Failure> {
     let mut handlers = Handlers::new();
-    // The rally modes menu asks `rally_modes_entries` for this mod's entry...
+    // "When the rally modes menu opens, call `rally_modes_entries`: I add an entry to it."
     handlers.menu_entries(Place::RallyModes, rally_modes_entries);
-    // ...and the player's pick of it goes to `entry_picked`, which opens the gallery's page.
+    // "When the player picks my entry, call `entry_picked`."
     handlers.menu_pick(entry_picked);
-    // `build_page` gives a page's widgets each time the game shows it...
+    // "When one of my pages is to be shown, call `build_page` for its widgets."
     handlers.page_build(build_page);
-    // ...and `page_changed` is told when the player changes one.
+    // "When the player changes a widget of one of my pages, call `page_changed`."
     handlers.page_event(page_changed);
     Ok(handlers)
 }
 ```
 
-Each function is given its event's record and returns its answer; the crate does the rest.
+Each of the four functions is right below `init`, in the same order. The last line of the file,
+`rc2k_program::interface_program!(init);`, connects `init` to the game.
 
-1. `menu.entries` adds the entry "Widgets" to the rally modes menu (the label is `text:entry`).
-2. `menu.pick` answers the player's pick with `Action::OpenPage(1)`.
-3. `page.build` is asked for a page by its number and returns a `Page`: a title and a list of `Widget`s.
-4. `page.event` is told what the player did (a toggle, a number, a button) with the widget's `token`, and the
-   program changes its state. The game asks for the page again after each change, so the page follows the state.
+**2. `rally_modes_entries`: the menu entry.** The game calls it each time it builds the rally modes menu. The
+answer adds one entry: its key (`gallery`, the program's own name for it) and its label (`text:entry`, a key of
+`lang/en.toml`).
 
-A page is data, not drawing. The game lays it out in its own style under the mod's name. The program holds its
-state in `thread_local` cells (the toggle, the laps, the slider and so on).
+```rust
+fn rally_modes_entries(_menu: EntriesIn) -> Result<EntriesOut, Failure> {
+    let mut entries = EntriesOut::new();
+    entries.add.push(Entry::new("gallery", "text:entry"));
+    Ok(entries)
+}
+```
 
-## What it teaches
+**3. `entry_picked`: the pick.** The game calls it when the player picks an entry of this program. The answer is
+an `Action`, what the game does next: here, open the program's page number 1.
 
-- The menu entry, page build and page event are the three calls a page needs.
-- Every widget has a `token`; the event says which token changed.
-- A page is described, not drawn, so it looks like the rest of the game and works with keys and pads.
-- A picture can come from the mod's own `programs/` folder, from a car's slideshow, a car's model or a stage's map.
-- All the texts are keys, so the page can be translated by adding a `lang/` file.
+```rust
+fn entry_picked(_picked: PickIn) -> Result<Action, Failure> {
+    Ok(Action::OpenPage(WIDGETS_PAGE))
+}
+```
+
+**4. `build_page`: the page.** The game calls it each time it is about to show a page of the program, with the
+page's number (the one `OpenPage` named). The answer is a `Page`: a title and a list of `Widget`s from the top
+of the screen down. `build_page` only picks the function of the page asked for; `widgets_page`, `results_page`,
+`columns_page` and `pictures_page` are further down, each a plain list of widgets with a comment on each.
+
+A page is described, not drawn: the game lays it out in its own style, and it works with keys, pads and the
+mouse as the game's own pages do. A widget the player can change has a `token`, a number the program chooses:
+
+```rust
+Widget::Toggle {
+    token: TOGGLE,
+    label: "text:toggle".into(),
+    on: ON.get(),
+},
+```
+
+**5. `page_changed`: a change.** The game calls it when the player changes a widget or presses a button, with
+the widget's token and its new value. The program keeps the value and answers what happens next:
+
+```rust
+match (change.token, change.value) {
+    (TOGGLE, PageValue::Bool(on)) => ON.set(on),
+    ...
+    (OPEN_RESULTS, PageValue::None) => return Ok(Action::OpenPage(RESULTS_PAGE)),
+    ...
+}
+Ok(Action::Nothing)
+```
+
+After `Action::Nothing` the game calls `build_page` again for the same page, which reads the new value back:
+that is how the page follows the change.
+
+### Where the values are kept
+
+The program is started once and stays in memory while the mod is on, so its statics keep their values between
+the game's calls. The gallery keeps what its widgets show in `thread_local!` cells near the top of the file
+(`ON`, `CHOSEN`, `LAPS`, ...). They start again each time the game starts; what must be there the next day goes
+in the program's store ([career_test](../career_test/README.md)).
+
+### The texts
+
+Every label is a key: `"text:toggle"` is shown as the words `toggle = "..."` has in `lang/en.toml`, or in the
+file of the player's language when the mod has one. Add `lang/pt.toml` with the same keys to translate the
+page.
+
+## Building this sample
+
+The sample is part of the game's repository: its `Cargo.toml` names the API crate by its path, and
+`tools/programs/build_mods.sh` builds it with the other samples and copies it to
+`mods/widgets_gallery/programs/widgets_gallery.wasm`. Then copy `mods/widgets_gallery` into the game's `mods`
+folder (a built game has it already), switch it on at options, mods, and open the rally modes.
 
 ## Make your own
 
-1. Set up the toolchain as in [damage_hud](../damage_hud/README.md): `rustup toolchain install 1.100.0 --target wasm32-unknown-unknown`.
-2. Copy `tools/programs/widgets_gallery/` to `tools/programs/my_page/` and rename the crate. Keep one widget,
-   the `Button`, and its handler.
-3. Make `mods/my_page/mod.toml` with a `[[programs]]` table. The path must be `programs/my_page.wasm`; the
-   source folder's name and the file's name must be the same, since `build_mods.sh` looks for
-   `tools/programs/<file name>/build.sh`.
-4. Build: `tools/programs/my_page/build.sh`. For this mod: `tools/programs/widgets_gallery/build.sh`.
-5. Switch the mod on and open Rally modes. A page with a mistake stops the program with the reason (the
-   mods page and `rc2k.log` show it).
+1. In the game's folder run `rc2k --new-mod my_page --mod-name "My page" --program`. It makes the mod
+   (`mods/my_page/`) and a Rust project for its program (`mod_sources/my_page/`).
+2. Build with the project's script: `./build.sh` (Linux, macOS, Steam Deck) or `build.cmd` (Windows). Do not use
+   `cargo build`: cargo only compiles. The script also copies the program into the mod and has the game check it.
+3. The new program draws a line of HUD. To make it a page instead, replace the handler in its `init` with the
+   four of this sample (`menu_entries`, `menu_pick`, `page_build`, `page_event`) and copy the four functions
+   with one widget, the `Button`. Take the `[[hud_pieces]]` table out of the mod's `mod.toml`.
+4. Run the build script again. A page the game does not take stops the program with the reason, on the mods
+   page and in `rc2k.log`.
 
 ## Wiki
 
-- [Interface programs, pages](../../wiki/Program-interface.md)
+- [Interface programs](../../wiki/Program-interface.md): menus, pages and every widget
 - [Mod programs](../../wiki/Mod-programs.md)
 - [The API](../../wiki/Program-API.md)
 - [Mod texts](../../wiki/Mod-texts.md)

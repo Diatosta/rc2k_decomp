@@ -1,25 +1,15 @@
 [package]
 name = "connected_builder"
-version = "0.1.0"
-edition = "2024"
-publish = false
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
 
-# The connected rally's road builder as a course builder program (`rc2k_joined::program`): the
-# stages of a rally in, the one joined course out. Build it with `build.sh` (the game's pinned
-# toolchain, `wasm32-unknown-unknown`); the mod ships the `.wasm`.
+# The course builder of the mod `mods/connected`: the stages of a rally in, one joined course
+# out. The work is the crate `rc2k_joined`; this crate is the program around it.
 
 [lib]
 crate-type = ["cdylib"]
 
 [dependencies]
-rc2k_program = { path = "../../../rc2k_program" }
-rc2k_joined = { path = "../../../rc2k_joined" }
-
-[profile.release]
-opt-level = 3
-lto = true
-codegen-units = 1
-panic = "abort"
-
-# Not a member of the game's workspace.
-[workspace]
+rc2k_program.workspace = true
+rc2k_joined.workspace = true

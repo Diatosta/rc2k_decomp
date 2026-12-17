@@ -37,46 +37,46 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
     Ok(handlers)
 }
 
-/// The mods page's entries: one, "Probe race", last in its place, shown and pickable.
+/// The handler of `Event::MenuEntries` for the mods page: one entry, "Probe race", with the key
+/// `probe_race`.
 fn mods_page_entries(_menu: EntriesIn) -> Result<EntriesOut, Failure> {
     let mut entries = EntriesOut::new();
     entries.add.push(Entry::new("probe_race", "Probe race"));
     Ok(entries)
 }
 
-/// The race the entry starts: the first stage of the first rally, a car with worn tyres and better power, grip and
-/// brakes, and two rivals.
-fn race() -> StartSpec {
-    // The player's car: more power, grip and brakes than the car has, and worn tyres.
+/// The handler of `Event::MenuPick`: the player picked the entry "Probe race", this program's only
+/// one. The answer starts a race: the first stage of the game's first rally, in a car with worn
+/// tyres and more power, grip and brakes than it has, against two rivals.
+fn entry_picked(_picked: PickIn) -> Result<Action, Failure> {
+    // The player's car: the game's car 4.
     let mut player = PlayerSpec::new("game:4");
+    // Upgrades, in thousandths of the car's own: 10 % more power, 5 % more grip, 20 % more brakes.
     player.modifiers.power = 1100;
     player.modifiers.grip = 1050;
     player.modifiers.brakes = 1200;
+    // The state the car starts in: its four tyres worn by 10, 20, 30 and 40 %.
     let mut start_state = StartState::new();
     start_state.tyre_wear = Some([10, 20, 30, 40]);
     player.start_state = Some(start_state);
 
+    // Where the race is driven: stage 1 of the game's rally 1.
     let course = CourseRef::RallyStage {
         rally: "game:1".into(),
         stage: 1,
     };
     let mut race = StartSpec::new(Mode::SingleRally, course, player);
+    // The rivals: the game's cars 3 and 7, at 60 % of the game's best driving.
     race.opponents = Some(Opponents::new(vec!["game:3".into(), "game:7".into()], 60));
+    // The times are kept with the game's records of rally 1.
     race.records_key = "game:1".into();
+    // The game hands the token back in every event of this race.
     race.token = TOKEN;
-    race
+    Ok(Action::StartRace(Box::new(race)))
 }
 
-/// The player picked an entry: the probe's entry starts the race, any other does nothing.
-fn entry_picked(picked: PickIn) -> Result<Action, Failure> {
-    let action = match picked.pick.key.as_str() {
-        "probe_race" => Action::StartRace(Box::new(race())),
-        _ => Action::Nothing,
-    };
-    Ok(action)
-}
-
-/// The probe's race has started: the log says with which token, and the program remembers it.
+/// The handler of `Event::RaceStarted`: the probe's race is on the start line. The log says with
+/// which token, and the program remembers it for the race's end.
 fn race_started(started: StartedIn) -> Result<(), Failure> {
     log(
         Level::Info,
@@ -86,9 +86,44 @@ fn race_started(started: StartedIn) -> Result<(), Failure> {
     Ok(())
 }
 
-/// What a finished race says, as one line: the event, the outcome, the token, and the first car's
-/// time, place and tyres. The player sees it as a message.
-fn finished(event: &str, results: ResultsIn) -> Result<Action, Failure> {
+/// The handler of `Event::StageFinished`: a stage of the probe's race is over.
+fn stage_finished(results: ResultsIn) -> Result<Action, Failure> {
+    show_results("stage.finished", results)
+}
+
+/// The handler of `Event::RaceFinished`: the probe's race is over.
+fn race_finished(results: ResultsIn) -> Result<Action, Failure> {
+    show_results("race.finished", results)
+}
+
+/// The handler of `Event::RallyFinished`: the probe's rally is over. A rally has results of its
+/// own (`RallyResults`): the same line is made of them.
+fn rally_finished(finished: RallyFinishedIn) -> Result<Action, Failure> {
+    // The game's own championship ends with other results; the probe started none.
+    let RallyFinishedIn::Rally(rally) = finished else {
+        return Ok(Action::Nothing);
+    };
+    let seen = STARTED_TOKEN.with(|t| t.take());
+    let text = format!(
+        "rally.finished: outcome={:?} token={} started_token={seen:?} ms={} place={} tyres={:?} gauges={}",
+        rally.outcome,
+        rally.token,
+        rally.total_ms,
+        rally.position,
+        rally.tyre_wear,
+        rally.damage.len()
+    );
+    log(Level::Info, &text);
+    Ok(Action::ShowMessage {
+        text,
+        kind: MessageKind::Info,
+    })
+}
+
+/// What the two handlers of a race's end answer: a message with the event's name and what its results
+/// hold (the outcome, the token, and the first car's time, place, tyres and damage gauges). The
+/// same line goes to the log.
+fn show_results(event: &str, results: ResultsIn) -> Result<Action, Failure> {
     let results = results.results;
     let car = results
         .cars
@@ -111,37 +146,5 @@ fn finished(event: &str, results: ResultsIn) -> Result<Action, Failure> {
     })
 }
 
-/// A stage of the probe's race is finished.
-fn stage_finished(results: ResultsIn) -> Result<Action, Failure> {
-    finished("stage.finished", results)
-}
-
-/// The probe's race is finished.
-fn race_finished(results: ResultsIn) -> Result<Action, Failure> {
-    finished("race.finished", results)
-}
-
-/// The probe's rally is finished: the same line, of the rally's own results. The game's
-/// championship, which the probe did not start, says nothing.
-fn rally_finished(finished: RallyFinishedIn) -> Result<Action, Failure> {
-    let RallyFinishedIn::Rally(rally) = finished else {
-        return Ok(Action::Nothing);
-    };
-    let seen = STARTED_TOKEN.with(|t| t.take());
-    let text = format!(
-        "rally.finished: outcome={:?} token={} started_token={seen:?} ms={} place={} tyres={:?} gauges={}",
-        rally.outcome,
-        rally.token,
-        rally.total_ms,
-        rally.position,
-        rally.tyre_wear,
-        rally.damage.len()
-    );
-    log(Level::Info, &text);
-    Ok(Action::ShowMessage {
-        text,
-        kind: MessageKind::Info,
-    })
-}
-
+// Connects `init` to the game.
 rc2k_program::interface_program!(init);

@@ -53,17 +53,10 @@ gets_mud = false
 A new car keeps the figures, flags and sounds of the car it borrows. Its own `[spec]` and `[flags]` write over
 them, so only the changes are written.
 
-## What it teaches
-
-- Cars are text files. `[spec]` has the numbers of the car, `[flags]` the switches, `[car]` the name and the
-  borrowed model.
-- A new car can be made with no art at all, by borrowing a model.
-- A change to a game car is a file named by its number.
-- Anything that changes a car changes play, so records are kept apart.
-
 ## Make your own
 
-1. Make `mods/my_car/` with a `mod.toml`.
+1. In the game's folder run `rc2k --new-mod my_car --mod-name "My car"`. It makes `mods/my_car/` with its `mod.toml`
+   and a `README.md` that lists what a mod can hold.
 2. Add `cars/my_car.toml` with a `[car]` table (`name`, `model` = the number of a game car) and the `[spec]`
    values you want to change. See [Car files](../../wiki/Car-files.md) for the fields.
 3. Switch the mod on and look for the car in the car choice.

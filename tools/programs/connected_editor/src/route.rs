@@ -14,12 +14,9 @@
 //! centre. The bar's parts lie where the game's own bar puts them (`HudBar`: its left and right
 //! ends in the view, which a wide view stretches), the end caps outside with the clocks.
 
-use rc2k_program::block::BlockWriter;
 use rc2k_program::course::{CarCourse, CourseIn, CoursePlace, ROLE_FINISH, ROLE_START};
 use rc2k_program::debug::{DebugButton, DebugMark, DebugSection};
-use rc2k_program::draw::{
-    Anchor, DrawCmd, HAnchor, Point, RectF, Rgba, VAnchor, Valid, write_draw_list,
-};
+use rc2k_program::draw::{Anchor, DrawCmd, HAnchor, Point, RectF, Rgba, VAnchor, Valid};
 use rc2k_program::guest::Failure;
 use rc2k_program::hud::{HudFrameIn, HudInput, HudInputs};
 
@@ -386,10 +383,10 @@ fn car_of(input: &HudFrameIn) -> Option<&CarCourse> {
         .or_else(|| input.course.cars.first())
 }
 
-/// The reply of the `hud.frame` call of the piece.
-pub fn hud_piece(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    let input = HudFrameIn::parse(input)
-        .ok_or_else(|| Failure("the frame's input does not read".into()))?;
+/// The handler of `Event::HudFrame` for the piece `route_bar`. `input` is the view on the screen,
+/// the course's timed places and each car's way along the course; the answer is the list of
+/// what to draw.
+pub fn draw_route_bar(input: HudFrameIn) -> Result<Vec<DrawCmd>, Failure> {
     let mut commands = vec![DrawCmd::Meta {
         valid: Valid::UntilChange(HudInputs::of(&[HudInput::Course])),
         rate_divisor: 1,
@@ -435,19 +432,13 @@ pub fn hud_piece(input: &[u8]) -> Result<Vec<u8>, Failure> {
             });
         }
     }
-    let mut block = BlockWriter::new();
-    write_draw_list(&commands, &mut block)
-        .map_err(|e| Failure(format!("the draw list does not fit: {e:?}")))?;
-    Ok(block.finish())
+    Ok(commands)
 }
 
-/// The reply of `debug.section`: a button for the start of each stage and the middle of each join
-/// (a finish line and the start line after it), and a mark at each.
-pub fn debug_section(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    let block = rc2k_program::block::Block::parse(input)
-        .map_err(|e| Failure(format!("the input does not read: {e:?}")))?;
-    let course =
-        CourseIn::read(&block, 0).ok_or_else(|| Failure("the course does not read".into()))?;
+/// The handler of `Event::DebugSection`: the mod's section of the debug window, for the course
+/// `course` of the race. A button for the start of each stage and the middle of each join (a
+/// finish line and the start line after it), which puts the car there, and a mark at each.
+pub fn debug_section(course: CourseIn) -> Result<DebugSection, Failure> {
     let mut section = DebugSection::new("Stages and joins");
     for (i, place) in course.places.iter().enumerate() {
         if place.role != ROLE_START {
@@ -479,7 +470,5 @@ pub fn debug_section(input: &[u8]) -> Result<Vec<u8>, Failure> {
                 .push(DebugMark::new(label, middle, [255, 200, 40, 255]));
         }
     }
-    section
-        .block()
-        .map_err(|e| Failure(format!("the section does not fit: {e:?}")))
+    Ok(section)
 }

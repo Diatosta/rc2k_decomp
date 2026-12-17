@@ -784,7 +784,7 @@ ranked times, the records).
 
 ### The widgets gallery
 
-`mods/widgets_gallery` (program: `tools/programs/widgets_gallery`, built with its `build.sh`) is a sample mod whose one
+`mods/widgets_gallery` (program: `tools/programs/widgets_gallery`) is a sample mod whose one
 page, picked as "Widgets" in the rally modes menu, shows every widget once, each labelled with what it is, with pages
 for the results layout, the two-column layout and a picture carousel, to be looked at beside the game's own pages.
 

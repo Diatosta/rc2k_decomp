@@ -58,19 +58,13 @@ While `blue` is on, the files under `variants/blue/` stand in the place of the m
 So `variants/blue/stages/flat/tx0902.pcx` replaces `stages/flat/tx0902.pcx`. A stage's pictures are part of the
 stage, so the switch changes how the game plays. A race and its replay keep the value they were made with.
 
-## What it teaches
-
-- A stage of a mod is a folder with a course and a small manifest. It borrows its look and its texts from a
-  stage of the game (`base`).
-- The stage editor writes the course. You do not write `cdat00c` by hand.
-- A stage's own pictures are numbered files in the stage's folder.
-- A setting can switch files: `[[settings]]` makes the row, `[[files_if]]` says which folder it turns on.
-
 ## Make your own
 
-1. Make a folder `mods/my_track/` in the game's folder, or in a checkout of the repository.
+1. In the game's folder run `rc2k --new-mod my_track --mod-name "My track"`. It makes `mods/my_track/` with its `mod.toml`
+   and a `README.md` that lists what a mod can hold. The stage editor's "New mod..." button
+   does the same.
 2. Start the game and open the stage editor. Choose "new stage". Name the mod (`my_track`), the stage, and the
-   game stage it is shown as. The editor writes `mod.toml` and `stages/<name>/` for you, with the mod off.
+   game stage it is shown as. The editor writes `stages/<name>/` into the mod.
 3. Open the textures. Add a 64 x 64 PNG or PCX with "Add it as a texture". The editor writes it as
    `tx09NN.pcx` in the stage's folder. Put it on some faces and save.
 4. For a switch, copy the `[[settings]]` and `[[files_if]]` tables above into `mod.toml`. Put the second

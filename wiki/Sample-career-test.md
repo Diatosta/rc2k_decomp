@@ -78,11 +78,13 @@ sessions; the results page is only for the session's last rally.
 | `mods/career_test/lang/en.toml`, `pt.toml` | the program's words in English and Portuguese: the program sends `text:<key>` and the game puts the player's language in ([Mod texts](Mod-texts)) |
 | `tools/programs/career_test/src/rules.rs` | the arithmetic (prices, modifiers, prizes, places, repair costs, the service's prices per part and what a repair or "repair all" does with the money and time), pure, with tests |
 | `tools/programs/career_test/src/career.rs` | the career in the store: one key for each part (`career`, `money`, `car`, `ups`, `damage`, `last`, `races`, `wins`) |
-| `tools/programs/career_test/src/program.rs` | the entry, the pages, what a change on a page does, `StartRace` of a rally, the race events |
-| `tools/programs/career_test/build.sh` | builds `mods/career_test/programs/career_test.wasm` (the game's pinned toolchain) |
+| `tools/programs/career_test/src/lib.rs` | `init` and the eight functions the game calls: the entry, the pick, `build_page`, `page_changed` (a purchase, `StartRace` of a rally), the dealer's answer, the race events |
+| `tools/programs/career_test/src/pages.rs` | the pages: one function for each, a list of widgets |
+| `tools/programs/career_test/src/service.rs` | the repair page's state: the service between stages and the garage's |
+| `tools/programs/career_test/src/catalog.rs` | the game's cars and rallies, asked of the game once |
 
 It comes with the game's builds, in `mods/career_test` (`./build.sh` builds its program). To try it from the source:
-`tools/programs/career_test/build.sh`, copy `mods/career_test` (with its `programs/`) to the game's `mods` folder, and
+`tools/programs/build_mods.sh`, copy `mods/career_test` (with its `programs/`) to the game's `mods` folder, and
 switch it on at options, mods, then pick Career in the rally modes menu. The career is saved in `var/mods/career_test/program.rc2m`; take that file away to
 start from nothing.
 
