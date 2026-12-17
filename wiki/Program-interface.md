@@ -836,7 +836,7 @@ A refused query gives the program a negative code and a line in the log; it neve
 | Code | Meaning |
 | --- | --- |
 | -3 | An id that does not exist |
-| -4 | Not allowed (a topic the class may not ask) |
+| -4 | Not allowed (a program that has no queries, such as a course builder) |
 | -5 | An answer too big for the room given or the limits |
 | -6 | Over the quota of the call |
 | -7 | Arguments that are not valid |

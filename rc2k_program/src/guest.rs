@@ -414,9 +414,7 @@ fn query_bytes(
 ///
 /// # Errors
 ///
-/// - [`Error::NotAllowed`]: the topic is not for this handler (a play handler may ask only the
-///   topics that are [`Availability::Static`](crate::query::Availability::Static)), or the
-///   program is one that has no queries.
+/// - [`Error::NotAllowed`]: the program is one that has no queries (a course builder).
 /// - [`Error::BadArgument`]: arguments the topic does not take.
 /// - [`Error::NotFound`]: an id the game has none of.
 /// - [`Error::NotKept`]: the game does not keep the topic now (the championship's standings when
@@ -477,7 +475,7 @@ pub fn query<T: crate::query::Answer>(
 ///
 /// # Errors
 ///
-/// As [`query`]: [`Error::NotAllowed`] for a handler that may not ask the topic,
+/// As [`query`]: [`Error::NotAllowed`] for a program that has no queries (a course builder),
 /// [`Error::BadArgument`] for a font the game has not, too many texts or a text too long.
 pub fn text_widths(font: u8, texts: &[&str]) -> Result<Vec<crate::query::TextWidthRecord>, Error> {
     use crate::query::{QueryArgs, TextWidthRecord};

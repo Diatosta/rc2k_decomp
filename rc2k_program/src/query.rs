@@ -69,7 +69,6 @@
 
 use crate::action::{Mode, StageRef};
 use crate::block::Fields;
-use crate::event::Class;
 use crate::tags::query as tag;
 use crate::wire::{Out, Rec};
 use alloc::string::String;
@@ -145,18 +144,6 @@ pub enum Topic {
     Slots = 16,
 }
 
-/// Which programs may ask a topic ([`Topic::availability`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(not(feature = "host"), non_exhaustive)]
-pub enum Availability {
-    /// Every program, a course builder too: the answer depends only on the mods in force and
-    /// on the mod's settings, so a replay of the race the course is for gets the same answer.
-    Static,
-    /// Interface programs only. A course builder that asks fails with
-    /// [`Error::NotAllowed`](crate::error::Error::NotAllowed).
-    PresentationOnly,
-}
-
 impl Topic {
     /// Every topic, in the order of the codes.
     pub const ALL: [Topic; 15] = [
@@ -186,28 +173,6 @@ impl Topic {
     #[doc(hidden)]
     pub fn from_code(code: u32) -> Option<Topic> {
         Self::ALL.into_iter().find(|t| t.code() == code)
-    }
-
-    /// Which programs may ask the topic: [`Topic::Rallies`], [`Topic::Stages`],
-    /// [`Topic::Cars`], [`Topic::Modes`] and [`Topic::Settings`] are for every program
-    /// ([`Availability::Static`]), the others for interface programs only.
-    pub const fn availability(self) -> Availability {
-        match self {
-            Topic::Rallies | Topic::Stages | Topic::Cars | Topic::Modes | Topic::Settings => {
-                Availability::Static
-            }
-            _ => Availability::PresentationOnly,
-        }
-    }
-
-    /// Whether a handler of `class` ([`Event::class`](crate::event::Event::class)) may ask the
-    /// topic.
-    pub const fn allowed_in(self, class: Class) -> bool {
-        match (self.availability(), class) {
-            (Availability::Static, _) => true,
-            (Availability::PresentationOnly, Class::Presentation) => true,
-            (Availability::PresentationOnly, Class::Play) => false,
-        }
     }
 
     /// The tag of the topic's answer records.
@@ -1166,22 +1131,15 @@ mod tests {
     }
 
     #[test]
-    fn topics_have_codes_tags_and_classes() {
+    fn topics_have_codes_and_tags() {
         for (n, t) in Topic::ALL.into_iter().enumerate() {
             assert_eq!(Topic::from_code(t.code()), Some(t));
             for u in &Topic::ALL[..n] {
                 assert_ne!(u.answer_tag(), t.answer_tag());
             }
-            assert!(t.allowed_in(Class::Presentation));
-            assert_eq!(
-                t.allowed_in(Class::Play),
-                t.availability() == Availability::Static
-            );
             assert_eq!(t.latest_version(), 1);
         }
         assert_eq!(Topic::from_code(0), None);
-        assert!(!Topic::Mods.allowed_in(Class::Play));
-        assert!(Topic::Rallies.allowed_in(Class::Play));
     }
 
     #[test]
