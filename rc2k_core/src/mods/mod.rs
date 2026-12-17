@@ -23,6 +23,7 @@ pub mod manifest;
 pub mod new_mod;
 pub mod new_mod_form;
 pub mod overlay;
+pub mod own_list;
 pub mod picture_surface;
 pub mod play_set;
 pub mod rally;

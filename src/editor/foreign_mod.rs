@@ -35,12 +35,26 @@ fn foreign_name(mod_id: &str) -> Option<String> {
         rc2k_core::mods::MOST_MANIFEST_BYTES as u64,
     )
     .ok()?;
-    if crate::mods::new_mod::is_own(&folder, &text) {
+    if crate::mods::own_list::current().contains(mod_id) {
         return None;
     }
     let name = rc2k_core::mods::manifest::Manifest::parse(&text)
         .map_or_else(|_| mod_id.to_owned(), |m| m.name);
     Some(name)
+}
+
+/// The mod `mod_id`, which the player chose to save into, put in the list of the mods made on
+/// this machine, so the question is not asked of it again. A list that cannot be written is told
+/// in the program's log: the answer then holds for this session only.
+fn make_own(mod_id: &str) {
+    let added = ModId::new(mod_id)
+        .map_err(|e| e.to_string())
+        .and_then(|id| crate::mods::own_list::add(&crate::mods::own_list::file(), &id, false));
+    if let Err(why) = added {
+        crate::program_log::log(&format!(
+            "editor: mods/{mod_id} is saved into, but is asked about again: {why}"
+        ));
+    }
 }
 
 /// Whether the save about to be made is held back to ask: the mod named in the panel is one the
@@ -114,6 +128,7 @@ pub(super) fn question(ui: &Ui, editor: &mut Editor) {
     editor.escape_eaten = !matches!(answer, Answer::Anyway);
     match answer {
         Answer::Anyway => {
+            make_own(&ask.mod_id);
             editor.foreign_allowed.push(ask.mod_id);
             match ask.resume {
                 Resume::Save => {

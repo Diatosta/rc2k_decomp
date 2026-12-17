@@ -175,6 +175,7 @@ fn installed_mods() -> Vec<ModEntry> {
     let Ok(folders) = std::fs::read_dir(&root) else {
         return Vec::new();
     };
+    let own = crate::mods::own_list::current();
     let found = folders
         .filter_map(Result::ok)
         .filter(|f| f.path().is_dir())
@@ -188,9 +189,9 @@ fn installed_mods() -> Vec<ModEntry> {
             .ok()?;
             let manifest = Manifest::parse(&text).ok()?;
             Some(ModEntry {
+                by_editor: own.contains(&id),
                 id,
                 name: manifest.name,
-                by_editor: crate::mods::new_mod::is_own(&f.path(), &text),
             })
         })
         .collect();

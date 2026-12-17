@@ -86,6 +86,23 @@ impl Program {
     }
 }
 
+/// How the refusal of a mod whose program's file is missing ends.
+const NOT_BUILT: &str = " is not there (not built yet?)";
+
+/// The refusal of such a mod when it was made on this machine with a program's project: what
+/// makes the file. Short, so that the mods page's one line shows it whole after the mod's id.
+pub const BUILD_IT: &str = "its program is not built: run build.sh or build.cmd in its project";
+
+/// The refusal `why` of a mod made on this machine with a program's project: when it is that the
+/// program's file is missing, it says what makes the file. Any other refusal is as it was.
+pub fn with_build_step(why: String) -> String {
+    if why.ends_with(NOT_BUILT) {
+        BUILD_IT.to_owned()
+    } else {
+        why
+    }
+}
+
 /// The programs `manifest` lists, with the module's hash from `behaviour` (the files that decide
 /// play): each must be a file of the mod and no larger than the game loads.
 fn programs_of(
@@ -99,7 +116,7 @@ fn programs_of(
             let (_, bytes) = behaviour
                 .iter()
                 .find(|(key, _)| *key == def.file)
-                .ok_or_else(|| format!("the program {} is not there (not built yet?)", def.file))?;
+                .ok_or_else(|| format!("the program {}{NOT_BUILT}", def.file))?;
             if bytes.len() > MAX_MODULE_BYTES {
                 return Err(format!(
                     "the program {} is {} bytes, more than the {MAX_MODULE_BYTES} the game loads",
@@ -1764,6 +1781,10 @@ mod tests {
             e.contains("the program programs/ui.wasm is not there (not built yet?)"),
             "{e}"
         );
+        // The maker of the mod, who has its project, is told what makes the file.
+        assert_eq!(with_build_step(e), BUILD_IT);
+        let other = "the folder is named night but mod.toml says day";
+        assert_eq!(with_build_step(other.to_owned()), other);
     }
 
     #[test]
