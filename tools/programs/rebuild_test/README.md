@@ -1,27 +1,16 @@
-# rebuild_test
+# rebuild_test: the programs
 
-A test mod with two programs that work together: a mode of the stage editor whose commands make edits, and a
-course builder that applies the edits to the course. It is the small sample of the editor's two-phase build.
-The game's test `src/programs/rebuild_test.rs` runs the builder.
-
-## What the player sees
-
-On the mods page, under "Rebuild test", an entry "Edit the test course" for the mode "Rebuild test" of the stage
-editor. In the mode, with faces picked, key 6 hides them, 7 gives them another texture and 8 lifts them by
-1.5 m; with a corner picked, 9 adds a quad there. Each is an entry of the mode's document, with undo, redo and
-saving.
-
-The game opens a mode on a built course on the document of a rally's drive whose course the mod's builder makes
-([connected](../../../mods/connected/README.md) has such a rally). This test mod has no rally, so in the game
-the entry is answered with the notice "no drive of a rally in force has that document"; the game's tests give
-the builder a stage and entries themselves. Read it for the code of the two phases.
+The source of the sample mod [rebuild_test](../../../mods/rebuild_test/README.md): a course builder in two phases and
+the mode of the stage editor whose entries it applies. That page says what the player sees and how to try it; this
+one walks through the mod's files and the programs' code.
 
 ## The files
 
 ```
-tools/programs/rebuild_test/
-  mod/mod.toml                the manifest: the two programs
-  mod/programs/*.wasm         the programs (built; not kept in git)
+mods/rebuild_test/            the mod: what the game loads
+  mod.toml                    the manifest: the two programs
+  rallies/sample.toml         the rally: one drive, on a course the course builder makes
+tools/programs/rebuild_test/  the programs' source
   kinds/                      a library both programs use: the kinds of entry of the document
     src/lib.rs
   modes/                      the interface program, rebuild_modes.wasm: the mode and its commands
@@ -49,6 +38,30 @@ api = 1
 kind = "course_builder"
 ```
 
+### `rallies/sample.toml`: the rally
+
+```toml
+name = "Rebuild test"
+
+[course]
+program = "rebuild_test:course_builder"
+
+[[stage]]
+course = 34
+
+[[stage]]
+course = 71
+```
+
+`[course]` names the mod's course builder: the mod's id, a colon, the kind of the program. A rally with a
+`[course]` is one drive: the menus show it as one stage, and the builder makes its course. The file lists at
+least two stages, as a builder is meant to join stages. This builder makes its course of the first and leaves
+the other alone, though the stage page's length and time are still those of both.
+
+The drive is also what the editor mode opens on. The game opens a mode with a course builder only on the
+document of a rally's drive whose course the mod's builder makes, and names that document after the mod, the
+rally and the way it is driven: `rebuild_test__sample_fwd`.
+
 ### `kinds/src/lib.rs`: what an entry holds
 
 An entry is one edit ("hide this face"). `kinds()` answers the four kinds of entry as `EntryKind`s: a number, a
@@ -67,8 +80,8 @@ only the builder's quick second phase.
 ### `modes/src/lib.rs`: the mode
 
 **1. `init`** names the functions for the menu entry, then describes the mode in a `ModeSpec`: its id
-(`rebuild_test:course`), its help, its course (`ModeCourse::BuiltInTwoPhases`: the mod's course builder makes it in two
-phases), its document (`edits`, the file `edits/<target>.toml` of the mod's store), the kinds, and the
+(`rebuild_test:course`), its help, its course (`ModeCourse::BuiltInTwoPhases`: the mod's course builder makes it in
+two phases), its document (`edits`, the file `edits/<target>.toml` of the mod), the kinds, and the
 four commands (`CommandSpec`: an id, the words, a key, what must be picked). The mode's own handlers are set on
 an `EditorMode`:
 
@@ -81,8 +94,29 @@ mode.command(command_run);
 handlers.editor_mode(mode);
 ```
 
-**2. `mods_page_entries` and `entry_picked`** add the entry and answer its pick with `Action::OpenEditor`: the
-mode's id and a target (`plain`), a key the document's file is named after.
+**2. `mods_page_entries` and `entry_picked`.** The first is given `menu.drive_documents`, the documents of the
+drives whose course this mod's builder makes, and adds an entry for each: the entry's key is the document's
+target (`rebuild_test__sample_fwd`), its label the document's title. The second answers a pick with
+`Action::OpenEditor`: the mode's id and the picked entry's key as the target, which the document's file is
+named after.
+
+```rust
+fn mods_page_entries(menu: EntriesIn) -> Result<EntriesOut, Failure> {
+    let mut entries = EntriesOut::new();
+    for document in menu.drive_documents {
+        let label = format!("Edit: {}", document.title);
+        entries.add.push(Entry::new(document.target, label));
+    }
+    Ok(entries)
+}
+
+fn entry_picked(picked: PickIn) -> Result<Action, Failure> {
+    Ok(Action::OpenEditor {
+        mode: MODE.into(),
+        target: picked.pick.key,
+    })
+}
+```
 
 **3. `mode_opened`** answers one op, `Op::Status`: a line in the editor's status bar.
 
@@ -94,18 +128,35 @@ them one step of undo. The program never holds the document; the game applies th
 ### `builder/src/lib.rs`: the course
 
 **1. `build_course`** is the function the game calls (`rc2k_program::course_builder!(build_course);` at the end
-of the file connects it). `job.editor` is the editor's part of the job; its `base` says which phase is asked:
+of the file connects it), for a race and for the editor. `job.editor` is the editor's part of the job, which a
+race has not; its `base` says which phase the editor asks for:
 
 ```rust
-match editor.base {
-    None => first_phase(&job),
-    Some(first_phase_course) => second_phase(first_phase_course, &editor.entries),
+fn build_course(job: BuildIn) -> Result<Course, Failure> {
+    match &job.editor {
+        // A race: the editor has no part in the job.
+        None => stage_course(&job),
+        Some(editor) => match editor.base {
+            // The editor's first phase: the same course as a race's.
+            None => stage_course(&job),
+            // The editor's second phase: the first phase's course, with the entries applied.
+            Some(first_phase_course) => second_phase(first_phase_course, &editor.entries),
+        },
+    }
 }
 ```
 
-**2. `first_phase`** reads the stage's course file and preferences from the game (`guest::read_file`) and
-answers them as a `Course`: one `Bank` (the stage's look), one `Section`, a start and a finish `Line`, and the
-`Origins` of its faces (where each came from, which the editor shows and finds picked faces by).
+**2. `stage_course`** is a race's course and the editor's first phase. It reads the first stage's course file
+and preferences from the game (`guest::read_file`) and answers them as a `Course`: one `Bank` (the stage's
+look), one `Section` from the road's first checkpoint to its last, the timed `Line`s (the start, the splits,
+the finish) and the `Origins` of its faces (where each came from, which the editor shows and finds picked
+faces by). `route_of` finds the checkpoints: it walks the chain of the course file's checkpoint markers, each
+of which names the next.
+
+The second stage set and the arcade drive a rally the other way: the job's stage then says `backwards`. A
+stage's course file has two chains of checkpoints, one for each way, and the game drives a builder's course
+along its forwards chain. So `turn_round` makes every backwards checkpoint a forwards one and the other way,
+before `route_of` walks the road.
 
 **3. `second_phase`** is given the first phase's course back (`Course::parse`) and the document's entries. For
 each entry it reads the values (`decode_payload`) and changes the course file's bytes: a face's type, its
@@ -115,8 +166,8 @@ which the editor shows.
 
 ## Building this sample
 
-`tools/programs/build_mods.sh` builds both programs with the other samples and copies them to `mod/programs/`.
-Copy `mod/` into the game's `mods` folder as `rebuild_test` and switch it on at options, mods.
+`tools/programs/build_mods.sh` builds both programs with the other samples and copies them to
+`mods/rebuild_test/programs/`.
 
 ## Make your own
 

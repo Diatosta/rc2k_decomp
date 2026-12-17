@@ -1,40 +1,60 @@
-# markers
+# markers: the program
 
-A sample mod with one program: a mode of the stage editor that puts named markers on a stage. It is the small
-sample of everything a mode can have: a document of entries, a tool, commands, a popup menu, a section of the
-panel and an overlay drawn in the world. The game's tests run it (`src/programs/interface_tests.rs`).
-
-## What the player sees
-
-In the stage editor, a mode "Markers" in the list of modes. In it:
-
-- key J takes the tool "Put a marker": a click on a face puts a marker there;
-- key P puts a marker at the picked corner;
-- Ctrl+K opens a popup of names for the marker chosen in the list of entries;
-- the panel has a section "Markers": how many there are, the height and colour of new ones, a button that
-  takes all away, and a row for each marker that chooses it and turns the camera to it;
-- each marker is drawn as a pole with a diamond and its name.
-
-The markers are kept in a file of the mod's store for each stage, with undo and redo. The stage is not changed.
-
-The mod has a second mode, "Markers (built course)", the same on a course that a course builder makes, and an
-entry on the mods page for it. The game opens a mode of that kind on the document of a rally's drive whose
-course the mod's builder makes ([connected](../../../mods/connected/README.md) has such a rally). This sample
-has no rally, so in the game the entry is answered with the notice "no drive of a rally in force has that
-document"; the game's tests open the mode themselves.
+The source of the sample mod [markers](../../../mods/markers/README.md): a mode of the stage editor that puts named
+markers on a course. That page says what the player sees and how to try it; this one walks through the mod's files
+and the program's code.
 
 ## The files
 
 ```
-tools/programs/markers/
-  mod/mod.toml                      the manifest: the program, and the course builder of the second mode
-  mod/programs/markers.wasm         the program (built; not kept in git)
-  mod/programs/rebuild_builder.wasm the course builder of the sample rebuild_test (built; not kept in git)
+mods/markers/                       the mod: what the game loads
+  mod.toml                          the manifest: the program, and the course builder
+  rallies/sample.toml               the rally: one drive, on a course the course builder makes
+tools/programs/markers/             the program's source
   Cargo.toml                        the crate: its name and its one dependency, the API crate rc2k_program
   src/lib.rs                        the whole program
 ```
 
 ## How it works
+
+### The rally and the course builder
+
+A mode of the stage editor works either on a stage as its files hold it, or on a course a program builds. The
+game opens a mode of the second kind only on a course that a rally drives: the mode's target is the document
+of a rally's drive whose course the mod's builder makes. So a mod with such a mode has three more parts.
+
+The manifest has a course builder beside the program. This mod borrows the builder of the sample
+[rebuild_test](../rebuild_test/README.md), which answers a stage of the game as the course:
+
+```toml
+[[programs]]
+file = "programs/rebuild_builder.wasm"
+api = 1
+kind = "course_builder"
+```
+
+`rallies/sample.toml` is a rally whose `[course]` names that builder. Such a rally is one drive. Its file
+lists at least two stages, as a builder is meant to join stages; this one makes its course of the first (the
+stage page's length and time are still those of both):
+
+```toml
+name = "Markers sample"
+
+[course]
+program = "markers:course_builder"
+
+[[stage]]
+course = 71
+
+[[stage]]
+course = 34
+```
+
+The drive has one document, which the game names after the mod, the rally and the way it is driven:
+`markers__sample_fwd`. The game tells the program its drives' documents when it asks for the mods page's
+entries (step 3 below), and the program opens the editor on one.
+
+### The program
 
 `src/lib.rs`, top to bottom. The program never holds the markers: the game keeps the document. A handler asks
 the game what it needs to know (a query) and answers with ops, which the game checks and applies.
@@ -44,16 +64,16 @@ part:
 
 | Part | What it gives the editor |
 | --- | --- |
-| `documents` (`DocumentSpec`) | the document `markers`, kept in `markers/<stage>.toml` of the mod's store |
+| `documents` (`DocumentSpec`) | the document `markers` and its file's name, `markers/{target}.toml`: the game saves it in the mod's folder (for a mod in an archive, in the player's `var/mods/markers/documents/`) |
 | `kinds` (`EntryKind`, from `marker_kind`) | what a marker holds: a name, a place, a height, a colour |
 | `tools` (`ToolSpec`) | the tool on the shelf: its key, and that a click picks a face |
 | `commands` (`CommandSpec`) | the three commands: an id, the words, a key, what must be picked |
 | `panels` (`PanelSpec`) | the section of the panel |
 | `overlays` (`OverlaySpec`) | the overlay, and that its drawing stays good until the document changes |
 
-The second mode is a copy of the first on the course the mod's course builder makes, in two phases
-(`course = ModeCourse::BuiltInTwoPhases`).
-Then the mode's handlers, the same for both:
+The mode on a built course is a copy of the first with the course `ModeCourse::BuiltInTwoPhases` (the mod's course
+builder makes it, in two phases) and a file name of its own for the document. Then the mode's handlers, the same for
+both:
 
 ```rust
 let mut mode = EditorMode::new(spec);
@@ -79,8 +99,28 @@ The functions follow in the file in this order.
 **2. `marker_kind`** is the kind of entry: its number, its name, its document and its four `Field`s (a tag, a
 key in the saved file, the words in the editor, the type of the value, whether an entry must have it).
 
-**3. `mods_page_entries` and `entry_picked`** add the mods page's entry and answer its pick with
-`Action::OpenEditor`.
+**3. `mods_page_entries` and `entry_picked`.** The first is given `menu.drive_documents`, the documents of the
+drives whose course this mod's builder makes, and adds an entry for each: the entry's key is the document's
+target (`markers__sample_fwd`), its label the document's title. The second answers a pick with
+`Action::OpenEditor`: the mode's id and the picked entry's key as the target.
+
+```rust
+fn mods_page_entries(menu: EntriesIn) -> Result<EntriesOut, Failure> {
+    let mut entries = EntriesOut::new();
+    for document in menu.drive_documents {
+        let label = format!("Markers on: {}", document.title);
+        entries.add.push(Entry::new(document.target, label));
+    }
+    Ok(entries)
+}
+
+fn entry_picked(picked: PickIn) -> Result<Action, Failure> {
+    Ok(Action::OpenEditor {
+        mode: COURSE_MODE.into(),
+        target: picked.pick.key,
+    })
+}
+```
 
 **4. `mode_opened`** answers one op: `Op::Status`, a line in the editor's status bar.
 
@@ -109,8 +149,7 @@ the new marker's values (`encode_payload`). `remove_all_markers` answers an `Op:
 ## Building this sample
 
 `tools/programs/build_mods.sh` builds the program and the course builder with the other samples and copies both
-to `mod/programs/`. Copy `mod/` into the game's `mods` folder as `markers`, switch it on at options, mods, and
-open the stage editor.
+to `mods/markers/programs/`.
 
 ## Make your own
 

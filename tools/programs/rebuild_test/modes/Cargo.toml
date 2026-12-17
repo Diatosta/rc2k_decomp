@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
-# The interface program of the test mod `rebuild_test/mod`: the mode of the stage editor that
+# The interface program of the sample mod `mods/rebuild_test`: the mode of the stage editor that
 # offers the entries the course builder applies.
 
 [lib]

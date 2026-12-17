@@ -1,0 +1,16 @@
+# The rally the editor mode "rebuild_test:course" opens on: one drive, on a course the mod's course
+# builder makes. The player races it from the single rally and the time trial.
+name = "Rebuild test"
+description = "A stage of the game as a course the mod's builder makes. The mods page opens the stage editor on it, to hide, retexture and lift its faces."
+
+# The mod's own course builder: the mod's id, a colon, the kind of the program.
+[course]
+program = "rebuild_test:course_builder"
+
+# A rally with a `[course]` lists 2 to 64 stages. This builder makes its course of the first one
+# and leaves the others alone.
+[[stage]]
+course = 34
+
+[[stage]]
+course = 71

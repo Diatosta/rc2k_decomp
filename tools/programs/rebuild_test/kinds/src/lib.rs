@@ -1,4 +1,4 @@
-//! What the two programs of the test mod `rebuild_test` share: the kinds of entry of its edit
+//! What the two programs of the sample mod `rebuild_test` share: the kinds of entry of its edit
 //! document.
 //!
 //! An entry is one edit the player made in the stage editor ("hide this face"). The game keeps
