@@ -22,7 +22,7 @@ pub fn set_mode(
     sd::log_text(SAM_TEXT, false);
     sd::log_hex(mode.bits(), true);
     // Fixed: the streams are always stopped here ("Changing the sound mode leaves the music
-    // playing", `wiki/Fixed-bugs.md`).
+    // playing", `wiki/playing/Fixed-bugs.md`).
     crate::audio::stop_streams::stop_streams(audio)?;
     crate::audio::free_voices::free_voices(audio)?;
     close_way(audio, audio.state.facts.sound_mode.get())?;

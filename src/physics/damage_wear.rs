@@ -105,7 +105,7 @@ pub fn steps(car: &mut Car, damage: &mut DamageModel) -> Result<(), BadInput> {
     // surface's pair of `DamageModel.wear_columns`: the first column, then the second. The 1999
     // code read the second at the first column's pair instead of the surface's (fixed: "Tyre
     // wear on snow, ice, water, dust and grass taken from the wrong surface" in
-    // wiki/Fixed-bugs.md); its weight, `surface_blend`, is 0 on every shipped stage.
+    // wiki/playing/Fixed-bugs.md); its weight, `surface_blend`, is 0 on every shipped stage.
     let tyre_kind = optional_from_word(damage.tyre_kind);
     let pair = damage.wear_columns[(damage.surface & 0xF) as usize];
     let first = damage.wear_figure_entry(tyre_kind, pair[0])?;

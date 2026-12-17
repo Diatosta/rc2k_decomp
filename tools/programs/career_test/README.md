@@ -249,12 +249,12 @@ the repository does.
    change it with `guest::store_put` when the button's token comes to `page_changed`.
 5. Start a race from another button: answer `Action::StartRace` as the `EVENT_AT` arm does here, with a token,
    and add `handlers.rally_finished(Races::Own, rally_finished)` to `init` to hear how it ended.
-6. Go through [Testing a mod](../../../wiki/Testing-a-mod.md).
+6. Go through [Testing a mod](../../../wiki/modding/Testing-a-mod.md).
 
 ## Wiki
 
-- [Sample: career test](../../../wiki/Sample-career-test.md)
-- [Interface programs](../../../wiki/Program-interface.md): the store, pages, races, the service
-- [Starting races, pages after them](../../../wiki/Program-race-examples.md)
-- [Mod programs](../../../wiki/Mod-programs.md), [The API](../../../wiki/Program-API.md)
-- [Mod texts](../../../wiki/Mod-texts.md)
+- [Sample: career test](../../../wiki/modding/Sample-career-test.md)
+- [Interface programs](../../../wiki/modding/Program-interface.md): the store, pages, races, the service
+- [Starting races, pages after them](../../../wiki/modding/Program-race-examples.md)
+- [Mod programs](../../../wiki/modding/Mod-programs.md), [The API](../../../wiki/modding/Program-API.md)
+- [Mod texts](../../../wiki/modding/Mod-texts.md)

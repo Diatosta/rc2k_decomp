@@ -130,6 +130,34 @@ fn wiki_folder() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../wiki")
 }
 
+/// Every page of the wiki: the `.md` files of its folder and of the folders under it (the pages
+/// are sorted into folders by reader), in name order.
+fn wiki_pages() -> Vec<PathBuf> {
+    let (mut pages, mut folders) = (Vec::new(), vec![wiki_folder()]);
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(&folder).expect("the wiki's folder is beside the crate") {
+            let path = entry.expect("a folder entry").path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|e| e == "md") {
+                pages.push(path);
+            }
+        }
+    }
+    pages.sort();
+    pages
+}
+
+/// The page named `name` (`Stage-editor.md`), in whichever folder of the wiki it is.
+fn wiki_page(name: &str) -> PathBuf {
+    let found: Vec<PathBuf> = wiki_pages()
+        .into_iter()
+        .filter(|path| path.file_name().is_some_and(|n| n == name))
+        .collect();
+    assert_eq!(found.len(), 1, "the wiki has one page {name}: {found:?}");
+    found.into_iter().next().unwrap()
+}
+
 /// The marked examples of `text`, the page `page`, and the lines of the `toml` fences that have no
 /// mark.
 fn examples_of(page: &str, text: &str) -> (Vec<Example>, Vec<usize>) {
@@ -255,12 +283,7 @@ fn assets_by_mod(examples: &[Example]) -> BTreeMap<String, Assets> {
 
 #[test]
 fn every_example_of_the_wiki_is_read_by_its_reader() {
-    let mut pages: Vec<PathBuf> = fs::read_dir(wiki_folder())
-        .expect("the wiki's folder is beside the crate")
-        .map(|entry| entry.expect("a folder entry").path())
-        .filter(|path| path.extension().is_some_and(|e| e == "md"))
-        .collect();
-    pages.sort();
+    let pages = wiki_pages();
 
     let (mut problems, mut read, mut by_kind) = (Vec::new(), 0usize, BTreeMap::new());
     for path in &pages {
@@ -325,9 +348,23 @@ fn an_example_the_reader_refuses_is_reported_with_its_reason() {
 #[test]
 fn every_command_of_the_editors_table_is_in_the_wiki_with_its_key() {
     use rc2k_core::stage_edit::commands::Cmd;
-    let text = fs::read_to_string(wiki_folder().join("Stage-editor.md")).expect("the page");
+    let text = fs::read_to_string(wiki_page("Stage-editor.md")).expect("the page");
     for cmd in Cmd::all() {
         let row = format!("| {} | {} |", cmd.label(), cmd.key_name());
         assert!(text.contains(&row), "Stage-editor.md lacks the row {row:?}");
     }
+}
+
+/// The published wiki is one flat set of pages and links name a page without its folder, so a name
+/// may be in only one folder.
+#[test]
+fn every_page_name_of_the_wiki_is_in_one_folder() {
+    let mut seen: BTreeMap<String, PathBuf> = BTreeMap::new();
+    for path in wiki_pages() {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if let Some(first) = seen.insert(name.clone(), path.clone()) {
+            panic!("the page {name} is in two folders: {first:?} and {path:?}");
+        }
+    }
+    assert!(seen.len() >= 100, "only {} pages were found", seen.len());
 }

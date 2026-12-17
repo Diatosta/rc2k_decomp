@@ -105,7 +105,7 @@ pub(super) fn take_messages(
             Message::Chat(_) if !own_state.is_host() => {}
             Message::Chat(mut text) => {
                 // A message that fills the buffer gives up its last byte to the NUL (fixed: "A
-                // full-length chat message writes past its buffer" in `wiki/Fixed-bugs.md`).
+                // full-length chat message writes past its buffer" in `wiki/playing/Fixed-bugs.md`).
                 text.truncate((ROOM as usize - 2).min(CHAT_TEXT_MOST));
                 text.push(0);
                 // Added to the chat by the game's thread (`net::drain_chat`), which owns the fonts.

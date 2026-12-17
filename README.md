@@ -49,8 +49,8 @@ Platforms:
 | macOS, Intel and Apple silicon | Builds as `Rally Championship.app`. Tested less than the others. |
 | Anbernic RG34XXSP (handheld, 64-bit ARM Linux) | Built and run on Knulli and on the stock system. |
 | Steam Deck (and other x86-64 Linux with glibc 2.35 or later) | Built in a container of Ubuntu 22.04, for the Deck's processor. Run on a Steam Deck in gaming mode. |
-| Android (64-bit ARM; x86-64 for the emulator) | Built and run on phones, with touch controls. See [wiki: Android](wiki/Android.md). |
-| iPhone and iPad (iOS 13 or later) | Built and run on an iPhone, with touch controls. The app is not signed: the player sideloads it. See [wiki: iOS](wiki/iOS.md). |
+| Android (64-bit ARM; x86-64 for the emulator) | Built and run on phones, with touch controls. See [wiki: Android](wiki/playing/Android.md). |
+| iPhone and iPad (iOS 13 or later) | Built and run on an iPhone, with touch controls. The app is not signed: the player sideloads it. See [wiki: iOS](wiki/playing/iOS.md). |
 | Web (WebAssembly) | Experimental: menus and races play in a desktop browser (WebGL 2, gamepads, sound); no network play. |
 
 How to install each one is under [Installing](#installing).
@@ -104,7 +104,7 @@ The program is only the engine. You need your own copy of the game: the files of
 a folder where the game is already installed (it holds `files` and `var`).
 
 Builds are on this repository's releases page, one zip per platform, or you build one
-yourself (below). The wiki's [Installing the game](wiki/Installing-the-game.md) page has
+yourself (below). The wiki's [Installing the game](wiki/playing/Installing-the-game.md) page has
 every platform's steps in full; in short:
 
 | Platform | Download | Steps |
@@ -182,7 +182,7 @@ from gaming mode, add `rally.sh` from the installed folder
 (`~/.local/share/rally-championship` by default) to Steam with "Add a Non-Steam Game".
 The installer does not copy `rally.sh`: copy it into the installed folder yourself.
 More:
-[Installing the game](wiki/Installing-the-game.md#steam-deck).
+[Installing the game](wiki/playing/Installing-the-game.md#steam-deck).
 
 ### Anbernic RG34XXSP (Knulli)
 
@@ -201,7 +201,7 @@ scp Rally.sh root@address:/userdata/roms/ports/
 `rally-image.png`, the entry's picture in the menu, is optional (the wiki says where it goes).
 
 The game then appears under Ports as "Rally"; MENU + START leaves it. More:
-[Installing the game](wiki/Installing-the-game.md#anbernic-rg34xxsp-knulli) and
+[Installing the game](wiki/playing/Installing-the-game.md#anbernic-rg34xxsp-knulli) and
 [tools/anbernic/README.md](tools/anbernic/README.md).
 
 ### Android
@@ -210,7 +210,7 @@ Install `rc2k-arm64.apk` from the zip (the phone asks to allow installing from t
 source). The app holds no game data and has no installer: at its first start it shows a
 page with a "Pick a zip file" button; pick a zip of the game's folder and the app unpacks
 it into its own storage. A computer with `adb` and a build you make yourself is the other
-way. Both: [wiki: Android](wiki/Android.md#installing).
+way. Both: [wiki: Android](wiki/playing/Android.md#installing).
 
 ### iPhone and iPad
 
@@ -224,7 +224,7 @@ The `.ipa` is not signed and is not in the App Store. Sideload it with
    under On My iPhone, Rally Championship, and open the app again.
 
 With a free Apple ID the app has to be refreshed every 7 days (AltStore does it). The
-steps in full, and installing from Linux without AltStore: [wiki: iOS](wiki/iOS.md#installing).
+steps in full, and installing from Linux without AltStore: [wiki: iOS](wiki/playing/iOS.md#installing).
 
 ### Web
 
@@ -233,7 +233,7 @@ Experimental. Unzip `rc2k-web.zip`, run `python3 serve.py` in its folder and ope
 zip and keeps a copy in the browser's storage: the CD's files run the installer there, an
 installed folder is played as it is. Nothing is uploaded. The saves live in the browser's
 storage, which a browser may clear: the page's "export or import" link saves them as a
-zip. More: [Installing the game](wiki/Installing-the-game.md#web).
+zip. More: [Installing the game](wiki/playing/Installing-the-game.md#web).
 
 ### Starting straight into a race
 
@@ -249,7 +249,7 @@ rc2k --replay 0
 
 Stages and cars go by their English names, and a part of a name is enough when only one name
 holds it. Every switch, the launch files and the rest of the command line are in the wiki's
-[Running and options](wiki/Running-and-options.md) page.
+[Running and options](wiki/playing/Running-and-options.md) page.
 
 ## Building
 
@@ -311,7 +311,7 @@ What each target needs:
 - **Steam Deck**: Docker. The build runs in a container of Ubuntu 22.04
   (`tools/deck/Dockerfile`) and is compiled for the Deck's Zen 2 processor (it needs AVX2).
 - **Android**: the Android SDK and NDK, a JDK, CMake and Python 3 with Pillow; see
-  [wiki: Android](wiki/Android.md#building) and [tools/android/README.md](tools/android/README.md).
+  [wiki: Android](wiki/playing/Android.md#building) and [tools/android/README.md](tools/android/README.md).
 - **iPhone / iPad**: on Linux, clang, lld, cmake and Apple's iOS SDK taken from an Xcode
   download; on a Mac, Xcode. See [tools/ios/README.md](tools/ios/README.md).
 - **Handheld**: Docker. The build runs in a container of the handheld's stock system
@@ -335,7 +335,7 @@ ANBERNIC_HOST=root@192.0.2.20                 # the handheld, over SSH
 MAC_HOST=sam@192.0.2.30                       # a Mac to build on, over SSH
 ```
 
-The wiki's [Building from source](wiki/Building-from-source.md) page lists every line.
+The wiki's [Building from source](wiki/contributing/Building-from-source.md) page lists every line.
 `deploy_standalone.sh` is the older name of the same thing and still works.
 
 The GitHub workflow `.github/workflows/build.yml` builds every target but 32-bit Windows
@@ -406,7 +406,7 @@ They have been fixed since. Some that a player could meet:
   records.
 
 The full list, with what each bug was and how it was fixed, is in
-[wiki/Fixed-bugs.md](wiki/Fixed-bugs.md).
+[wiki/playing/Fixed-bugs.md](wiki/playing/Fixed-bugs.md).
 
 ## Credits
 

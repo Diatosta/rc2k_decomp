@@ -4,7 +4,7 @@
 //! `sound::apply_settings`, `gfx::load_jade`, `menu::build_notice`, `menu::run_front_end`,
 //! `sound::stop_music`, `saves::save_game_data` and, unless quitting, `saves::free_best_times`. Log
 //! lines "Entering main loop..." and "Leaving main loop...". The save is made when quitting too
-//! (fixed: `wiki/Fixed-bugs.md`, "Options lost when the game is closed by its window"). There are
+//! (fixed: `wiki/playing/Fixed-bugs.md`, "Options lost when the game is closed by its window"). There are
 //! no lobbies (the network protocol is our own), so the "launched from a lobby" flag stays 0.
 
 use crate::errors::Refused;
@@ -72,7 +72,7 @@ fn run(o: Owners<'static>) -> Result<(), Refused> {
     crate::menu::run_front_end::run_front_end(o)?;
     crate::sound::stop_music::stop_music(o);
     if session.flags.quitting.is_set() {
-        // Saved on this way out too (fixed: `wiki/Fixed-bugs.md`, "Options lost when the game
+        // Saved on this way out too (fixed: `wiki/playing/Fixed-bugs.md`, "Options lost when the game
         // is closed by its window").
         crate::saves::save_game_data::save_game_data_to_files(o)?;
         log_line(c"Leaving main loop...");

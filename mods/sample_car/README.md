@@ -58,13 +58,13 @@ them, so only the changes are written.
 1. In the game's folder run `rc2k --new-mod my_car --mod-name "My car"`. It makes `mods/my_car/` with its `mod.toml`
    and a `README.md` that lists what a mod can hold.
 2. Add `cars/my_car.toml` with a `[car]` table (`name`, `model` = the number of a game car) and the `[spec]`
-   values you want to change. See [Car files](../../wiki/Car-files.md) for the fields.
+   values you want to change. See [Car files](../../wiki/modding/Car-files.md) for the fields.
 3. Switch the mod on and look for the car in the car choice.
 4. For a car with its own model and pictures, see [rc2k_test_car](../rc2k_test_car/README.md).
 
 ## Wiki
 
-- [Making a mod](../../wiki/Making-a-mod.md), part 2
-- [Car files](../../wiki/Car-files.md)
-- [Rallies and cars](../../wiki/Mod-rallies-and-cars.md)
-- [Making a car](../../wiki/Making-a-car.md)
+- [Making a mod](../../wiki/modding/Making-a-mod.md), part 2
+- [Car files](../../wiki/modding/Car-files.md)
+- [Rallies and cars](../../wiki/modding/Mod-rallies-and-cars.md)
+- [Making a car](../../wiki/modding/Making-a-car.md)

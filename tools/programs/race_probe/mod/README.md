@@ -31,5 +31,5 @@ the code, function by function, and says how to build it and how to start a mod 
 
 ## Wiki
 
-- [Starting races, pages after them](../../../../wiki/Program-race-examples.md)
-- [Interface programs](../../../../wiki/Program-interface.md)
+- [Starting races, pages after them](../../../../wiki/modding/Program-race-examples.md)
+- [Interface programs](../../../../wiki/modding/Program-interface.md)

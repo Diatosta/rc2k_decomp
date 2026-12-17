@@ -3,7 +3,7 @@
 The connected rally: six drives, each of six of the game's stages joined into one long road with generated road
 between them. It is the largest sample mod. It has a course builder program, an interface program, a rally of
 "drives" and a mode of the stage editor that work together. This page says what the player sees and how to try
-it. How the mod works is in [Connected rally, internals](../../wiki/Connected-rally-internals.md).
+it. How the mod works is in [Connected rally, internals](../../wiki/contributing/Connected-rally-internals.md).
 
 ## What the player sees
 
@@ -54,8 +54,8 @@ programs use is the crate `rc2k_joined` at the root of the repository.
 
 ## Wiki
 
-- [Connected rally, internals](../../wiki/Connected-rally-internals.md): the builder, the join editor, the documents
-- [Course builders](../../wiki/Program-course-builders.md)
-- [Editor modes](../../wiki/Program-editor-modes.md)
-- [Rallies and cars](../../wiki/Mod-rallies-and-cars.md): the drives
-- [Mod programs](../../wiki/Mod-programs.md), [The API](../../wiki/Program-API.md), [Settings and variants](../../wiki/Mod-settings.md)
+- [Connected rally, internals](../../wiki/contributing/Connected-rally-internals.md): the builder, the join editor, the documents
+- [Course builders](../../wiki/modding/Program-course-builders.md)
+- [Editor modes](../../wiki/modding/Program-editor-modes.md)
+- [Rallies and cars](../../wiki/modding/Mod-rallies-and-cars.md): the drives
+- [Mod programs](../../wiki/modding/Mod-programs.md), [The API](../../wiki/modding/Program-API.md), [Settings and variants](../../wiki/modding/Mod-settings.md)

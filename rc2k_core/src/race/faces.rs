@@ -391,7 +391,7 @@ pub fn depth_test_off(animation: u32, mode: u32) -> bool {
 }
 
 /// Whether depth writing goes back on after a face: when it was turned off (a fixed bug: see
-/// "Course faces drawn with the last face's depth setting" in `wiki/Fixed-bugs.md`).
+/// "Course faces drawn with the last face's depth setting" in `wiki/playing/Fixed-bugs.md`).
 pub fn depth_test_on(turned_off: bool) -> bool {
     turned_off
 }
