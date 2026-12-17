@@ -255,8 +255,8 @@ pub const EDITOR_FUEL_UI: u64 = 100_000_000;
 pub const EDITOR_MILLIS_UI: u32 = 1000;
 pub const EDITOR_FUEL_OVERLAY: u64 = 40_000_000;
 pub const EDITOR_MILLIS_OVERLAY: u32 = 20;
-pub const EDITOR_FUEL_CODEC: u64 = 400_000_000;
-pub const EDITOR_MILLIS_CODEC: u32 = 2000;
+pub const EDITOR_FUEL_CODEC: u64 = 2_000_000_000;
+pub const EDITOR_MILLIS_CODEC: u32 = 5000;
 /// The most queries one editor call may make (the allowance starts again with every call; there
 /// is none over a whole session).
 pub const MAX_EDITOR_QUERIES_PER_CALL: u32 = 64;
