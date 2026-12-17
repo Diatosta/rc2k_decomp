@@ -1,18 +1,14 @@
 [package]
 name = "dash_hud"
-version = "0.1.0"
-edition = "2024"
-publish = false
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+# The program of the sample mod `mods/dash_hud`: three pieces of HUD that replace the game's rev
+# counter, gear and minimap, with pictures and a font of the mod. An interface program.
 
 [lib]
 crate-type = ["cdylib"]
 
 [dependencies]
-rc2k_program = { path = "../../../rc2k_program" }
-
-[profile.release]
-opt-level = "s"
-lto = true
-panic = "abort"
-
-[workspace]
+rc2k_program.workspace = true

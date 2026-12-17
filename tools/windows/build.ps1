@@ -126,34 +126,28 @@ function Get-Sdl {
     } finally { Remove-Item -Recurse -Force $work }
 }
 
-# The sample mods' programs (WebAssembly, `mods\<id>\mod.toml` names the files, the source of
-# <name>.wasm is tools\programs\<name>): built with the game's pinned toolchain into each mod's
-# programs folder, as tools/programs/build_mods.sh does on the other systems. Stops when the
-# toolchain's WebAssembly target is missing.
+# The sample mods' programs (WebAssembly): one cargo build of the workspace tools\programs, then
+# each program a `mods\<id>\mod.toml` names (`file = "programs/<name>.wasm"`, <name> a package of
+# the workspace) is copied into that mod's programs folder, as tools/programs/build_mods.sh does
+# on the other systems. The toolchain and its WebAssembly target are those of rust-toolchain.toml.
 function Build-Mods {
-    $toolchain = '1.100.0'
-    $wasm = 'wasm32-unknown-unknown'
-    if (-not ((rustup toolchain list) -match "^$toolchain")) {
-        Fail "the toolchain $toolchain the mods' programs are built with is missing: rustup toolchain install $toolchain --target $wasm"
-    }
-    if (-not ((rustup "+$toolchain" target list --installed) -contains $wasm)) {
-        Fail "the WebAssembly target is missing for ${toolchain}: rustup +$toolchain target add $wasm"
-    }
+    $target = Join-Path $Repo 'target\programs'
+    $env:CARGO_TARGET_DIR = $target
+    Push-Location (Join-Path $Repo 'tools\programs')
+    try { cargo build --release } finally { Pop-Location; Remove-Item Env:CARGO_TARGET_DIR }
+    if ($LASTEXITCODE -ne 0) { Fail "the mods' programs failed to build" }
+    $built = Join-Path $target 'wasm32-unknown-unknown\release'
     foreach ($manifest in Get-ChildItem (Join-Path $Repo 'mods\*\mod.toml')) {
         $modDir = $manifest.Directory.FullName
         foreach ($line in Get-Content $manifest.FullName) {
             if ($line -notmatch '^file\s*=\s*"(programs/([^"/]+)\.wasm)"') { continue }
             $name = $Matches[2]
-            $source = Join-Path $Repo "tools\programs\$name"
-            if (-not (Test-Path (Join-Path $source 'Cargo.toml'))) { Fail "$($manifest.FullName) names $name.wasm, but $source has no Cargo.toml" }
+            $from = Join-Path $built "$name.wasm"
+            if (-not (Test-Path $from)) { Fail "$($manifest.FullName) names $name.wasm, but the workspace tools\programs has no package $name" }
             Write-Host "== $($manifest.Directory.Name): programs/$name.wasm"
-            $env:CARGO_TARGET_DIR = Join-Path $Repo "target\mods_wasm\$name"
-            Push-Location $source
-            try { cargo "+$toolchain" build --release --target $wasm } finally { Pop-Location; Remove-Item Env:CARGO_TARGET_DIR }
-            if ($LASTEXITCODE -ne 0) { Fail "the program $name failed to build" }
             $out = Join-Path $modDir "programs\$name.wasm"
             New-Item -ItemType Directory -Force (Split-Path $out) | Out-Null
-            Copy-Item -Force (Join-Path $Repo "target\mods_wasm\$name\$wasm\release\$name.wasm") $out
+            Copy-Item -Force $from $out
         }
     }
 }

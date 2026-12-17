@@ -31,16 +31,12 @@ files/a/TX0740.png   replaces   a/TX0740.PCX
 The game reads a PNG of any size where it asked for the texture. A texture is a "look": it is only drawn, so
 it does not change how the game plays, and the game's records and replays stay in use.
 
-## What it teaches
-
-- Replacing a file of the game is putting a file at the same path under `files/`.
-- A replacement picture can be a PNG, and much larger than the original.
-- The game's files are never touched. Switch the mod off and the game's own picture is back.
-
 ## Make your own
 
 1. Find the name of the game's file you want to replace (see [Textures and pictures (PCX)](../../wiki/Textures-PCX.md)).
-2. Make `mods/my_look/mod.toml` as in [Your first mod](../../wiki/Your-first-mod.md).
+2. In the game's folder run `rc2k --new-mod my_look --mod-name "My look"`. It makes `mods/my_look/` with its `mod.toml`
+   and a `README.md` that lists what a mod can hold.
+   [Your first mod](../../wiki/Your-first-mod.md) walks through the same mod by hand.
 3. Put your picture at `mods/my_look/files/<folder>/<NAME>.png`, the same folder and name as the game's file.
 4. To make the test card: `python3 tools/hires_sample/make_picture.py OUT.png [LABEL]` (needs Pillow).
 5. Switch the mod on and look at the place the picture is used. See

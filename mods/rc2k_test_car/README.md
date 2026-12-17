@@ -67,17 +67,12 @@ height = 0.3
 `[model] pictures` lists exactly 8 pictures (the file has the paint once and the tyre seven times). `[pictures]`
 names the car choice's pages, the service background and the results picture.
 
-## What it teaches
-
-- A car with its own model is a few files and one car file. The game checks every number (wheel ranges, hull size,
-  faces and groups) when the mod is found, and refuses with the reason.
-- Parts of a model are meshes named by their role in Blender (`body`, `wheel_fl`, `bonnet`, ...).
-- The sounds and pictures are optional. Without them the car keeps its base car's.
-
 ## Make your own
 
-1. Install Blender and the car exporter add-on (see [Making a car](../../wiki/Making-a-car.md)).
-2. Model the car, with the parts named by role. Export it with the add-on into `mods/my_car/`.
+1. In the game's folder run `rc2k --new-mod my_car --mod-name "My car"`. It makes `mods/my_car/` with its `mod.toml`
+   and a `README.md` that lists what a mod can hold.
+2. Install Blender and the car exporter add-on (see [Making a car](../../wiki/Making-a-car.md)). Model the car,
+   with the parts named by role, and export it with the add-on into `mods/my_car/`.
 3. To see the whole route in one script, run `blender -b --python tools/test_assets/make_car.py -- <folder>/rc2k_test_car`.
    It also runs `make_car_icon.py` and `make_car_media.py` for the icon, sounds and pictures.
 4. Check `cars/<id>.toml` against [Car files](../../wiki/Car-files.md), switch the mod on and find the car in the car choice.

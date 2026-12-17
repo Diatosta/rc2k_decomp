@@ -1,0 +1,6 @@
+# The programs are built for the game's sandbox (WebAssembly), not for this machine. Editors read
+# this file too, so they check the code as the game will run it. The built files go beside the
+# game's own, in the repository's `target/programs`.
+[build]
+target = "wasm32-unknown-unknown"
+target-dir = "../../target/programs"

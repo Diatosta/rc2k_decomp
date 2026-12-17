@@ -3,7 +3,8 @@
 *Category: [Modding](Modding)*
 
 The repository's `mods/` folder holds mods to read and to copy from. Each has a `README.md` at the root of its
-folder. It says what the mod does, how its files fit together, which ideas it shows and how to make a mod like it.
+folder. It says what the mod does, walks through its files and, for a mod with a program, through the program's code,
+and says how to make a mod like it.
 This wiki may be read apart from the repository, so each README's path in the repository is given here. A built game
 carries the same folders in its own `mods` folder, all switched off. None holds anything of the original game.
 
@@ -44,5 +45,12 @@ The folder `mods/` has a `README.md` of its own, `mods/README.md`, with the list
 ## The programs' source
 
 A program mod's source is in `tools/programs/<name>/`: `damage_hud`, `dash_hud`, `widgets_gallery`, `career_test`,
-`connected_builder` and `connected_editor`. Its README lists the files. `tools/programs/build_mods.sh` builds every
-mod's programs; each program also has a `build.sh`. See [Mod programs](Mod-programs).
+`connected_builder` and `connected_editor`. The mod's README walks through it. Three smaller mods are kept whole beside
+their source, each with a README there: `tools/programs/markers` (an editor mode), `tools/programs/rebuild_test` (a
+course builder in two phases, with its editor mode) and `tools/programs/race_probe` (a race started by a program).
+
+`tools/programs/` is one cargo workspace, and `tools/programs/build_mods.sh` builds every program in it and copies each
+into its mod. The samples name the API crate by its path, because they live in the repository. A mod of your own starts
+from `rc2k --new-mod <id> --program` ([Making a mod](Making-a-mod#a-mod-with-a-program)) and is built with its project's
+`build.sh` or `build.cmd`, not with `cargo build`: cargo only compiles, and the script also copies the program into the
+mod and has the game check it. See [Mod programs](Mod-programs).

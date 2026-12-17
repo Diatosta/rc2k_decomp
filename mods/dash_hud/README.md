@@ -19,15 +19,14 @@ mod, and pieces that stand in for the game's.
 ## Structure
 
 ```
-dash_hud/
+mods/dash_hud/              the mod: what the game loads
   mod.toml                  the manifest: the program and the three HUD pieces
   programs/dial.png         the dial's face with no scale on it, 256 by 256 pixels
   programs/needle.png       the needle, lying to the right of its pivot, 120 by 16 pixels
   programs/digits.ttf       a small font: the digits and a few letters
-  programs/dash_hud.wasm    the program (built, not kept in git)
-tools/programs/dash_hud/
-  Cargo.toml                a crate that builds a WebAssembly module (cdylib)
-  build.sh                  builds it into mods/dash_hud/programs/dash_hud.wasm
+  programs/dash_hud.wasm    the program (built; not kept in git)
+tools/programs/dash_hud/    the program's source
+  Cargo.toml                the crate: its name and its one dependency, the API crate rc2k_program
   assets/make_assets.py     draws dial.png and needle.png and makes digits.ttf
   src/lib.rs                `init`: which function draws which piece
   src/rev_counter.rs        the rev counter: the made dial and the turned needle
@@ -115,16 +114,31 @@ out. The route is drawn as `DrawCmd::Line`s between the points that are near, ov
 `DrawCmd::Arc` from the centre all the way round), and the game's own ring (`GamePicture::MapFrame`) is drawn
 over it. A drawing may cost 512 vertices and a line costs 4, so the function counts its lines.
 
+## Building this sample
+
+The sample is part of the game's repository: its `Cargo.toml` names the API crate by its path, and
+`tools/programs/build_mods.sh` builds it with the other samples and copies it to
+`mods/dash_hud/programs/dash_hud.wasm`. Then copy `mods/dash_hud` into the game's `mods` folder (a built game
+has it already), switch it on at options, mods, and start a race.
+
+To change a picture, edit `tools/programs/dash_hud/assets/make_assets.py` and run it
+(`python3 make_assets.py ../../../mods/dash_hud/programs`; it needs Pillow and fontTools). The program's own
+tests run on your machine: `cargo test -p dash_hud --target <your machine's target>` in `tools/programs`
+(`rustc -vV` prints the target as `host`).
+
 ## Make your own
 
-1. One-time setup: `rustup toolchain install 1.100.0 --target wasm32-unknown-unknown`.
-2. Build this mod's program: `tools/programs/dash_hud/build.sh`. Copy `mods/dash_hud` into the game's `mods`
-   folder, switch the mod on at options, mods, and start a race.
-3. Change a picture: edit `tools/programs/dash_hud/assets/make_assets.py` and run it
-   (`python3 make_assets.py ../../../mods/dash_hud/programs`; it needs Pillow and fontTools), or put any PNG
-   of 8 bits a channel, not interlaced, in `programs/`. A picture is at most 1024 pixels a side.
-4. Watch `rc2k.log` in the game's folder: a picture or a font the game refuses is named there with the reason.
-5. The program's own tests run on your machine: `cargo test` in `tools/programs/dash_hud`.
+1. In the game's folder run `rc2k --new-mod my_dash --mod-name "My dash" --program`. It makes the mod
+   (`mods/my_dash/`, with a piece of HUD in its `mod.toml`) and a Rust project for its program
+   (`mod_sources/my_dash/`), which draws one line of text.
+2. Build with the project's script: `./build.sh` (Linux, macOS, Steam Deck) or `build.cmd` (Windows). Do not use
+   `cargo build`: cargo only compiles. The script also copies the program into the mod and has the game check it.
+3. To replace a piece of the game's HUD, add `replaces = "gear"` (or another piece) to the `[[hud_pieces]]`
+   table of the mod's `mod.toml`, and ask for the inputs the piece needs in the project's `init`, as `init`
+   does here.
+4. Put pictures and fonts in the mod's `programs/` folder: any PNG of 8 bits a channel, not interlaced, at most
+   1024 pixels a side; a TrueType font of at most 2 MiB. A picture or a font the game refuses is named in
+   `rc2k.log`, in the game's folder, with the reason.
 
 ## Wiki
 
