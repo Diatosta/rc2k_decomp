@@ -446,6 +446,10 @@ pub struct StageRecord {
     pub forwards: bool,
     /// Whether the stage can be driven from its finish to its start. Always `true` today.
     pub backwards: bool,
+    /// The stage's id: `game:0` to `game:35` for the game's own stages, in the order of its
+    /// rallies, and `modid:name` for a mod's. What a query of [`Topic::Stages`] takes to ask
+    /// for some stages only.
+    pub id: String,
 }
 
 /// A car: one record of the answer to a query of [`Topic::Cars`].
@@ -816,7 +820,8 @@ impl StageRecord {
             .text(&self.country)
             .text(&self.map_picture)
             .bool(self.forwards)
-            .bool(self.backwards);
+            .bool(self.backwards)
+            .text(&self.id);
     }
 
     #[doc(hidden)]
@@ -829,6 +834,7 @@ impl StageRecord {
             map_picture: String::from(f.text()?),
             forwards: f.bool()?,
             backwards: f.bool()?,
+            id: String::from(f.text()?),
         })
     }
 }
@@ -1212,6 +1218,7 @@ mod tests {
                 map_picture: "maps\\w1.pcx".into(),
                 forwards: true,
                 backwards: false,
+                id: "game:4".into(),
             },
             StageRecord::write,
             StageRecord::read,
