@@ -519,7 +519,6 @@ mod tests {
     use super::*;
     use crate::content::registry::{GameCar, GameContent, GameStage, ModRows};
     use rc2k_program::block::Block;
-    use rc2k_program::event::Class;
     use rc2k_program::query::{CarRecord, RallyRecord, StageRecord};
     use rc2k_program::wire::Rec;
 
