@@ -403,6 +403,8 @@ What the game does with the second phase's result:
   leaves it out, applies the rest and lists it in a `Skipped` part: up to 64 entries, each the entry's number and a
   reason of one printable line of at most 240 bytes, an entry once. The editor shows such an entry in red in the
   outliner (F4) and Entries section, with the reason beside it, and its status line says how many did not apply.
+  The Entries section's **Remove the entries that did not apply** deletes the listed ones from the document in one
+  step of undo; the editor never removes them by itself.
 - The course is shown again at once after each change. Undo and redo take the document's steps and the stage editor's
   own, in the order they were made.
 - The editor's own tools are refused on such a course unless the mode takes the edit over (`HostEdits`).

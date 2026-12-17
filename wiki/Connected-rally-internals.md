@@ -857,8 +857,11 @@ Each entry names the join it is filed under by the first stage (`join = 41`: the
 
 The commands: **Ctrl+J** merges the picked places (click the first corner in corner mode and Shift+click the second,
 or drag a box over the corners, Shift adding to the picks; a place is picked once and the picks are dropped when the
-merge is made; a popup asks At first, At last or At middle; one
-entry for each group of corners that meet; up to 12 places at once, since an entry holds 12 corners at most (fields
+merge is made; a popup asks At first, At last or At middle; every corner of every face at the picked places ends at
+one point: at the middle, one entry of a corner from each place works the point out (the middle of the places) and
+the entries after it bring the other corners, of different faces in each entry, to a corner that is there already
+(`place = "first"`, that corner first), and at the first or the last place every entry is of that second sort
+(`connected_editor::merge::merge_steps`); up to 12 places at once, since an entry holds 12 corners at most (fields
 `corner1` .. `corner12`; documents written when it held four read as they were); more picks are refused with that
 reason), **Ctrl+T** (the editor's own key: the face picked last gives its picture to the other selected faces) and the
 editor's own **Del** (take away: the picked faces are deleted from the built course, a *Delete a face* entry), the
@@ -938,7 +941,9 @@ fail the build: it is left out, the rest apply, the result lists it (`OUT_SKIPPE
 red in the outliner
 (F4: the entries grouped by their kind) with the reason on hover and in the entry's fields, and says in the status line how many entries did not apply;
 the player can
-delete or edit them. A merge whose face (named by its centre) is no longer made, or finds a face another corner
+delete or edit them, or press **Remove the entries that did not apply** in the Entries section, which deletes them
+all from the document in one step of undo (nothing is removed without it: an entry left out today may apply again
+when the builder's rules change back). A merge whose face (named by its centre) is no longer made, or finds a face another corner
 already named, takes
 the corner of a face the builder made, of the same picture, that lies within 0.3 m of the place the merge's other
 corners are at (the
