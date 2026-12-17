@@ -84,8 +84,9 @@ a call may run only so many instructions, and `MOST_READ` limits how many entrie
 `thread_local!` cells keep what must outlast a call.
 
 **1. `begin_call`** sets the count of queries asked in this call to 0. **`questions_left`** says how many more
-the call may ask. **`ask`** sends one `EditorQuery` to the game, counted against the call, and answers its bytes
-or a reason in words once the questions are used; the room it gives the answer depends on the kind of query.
+the call may ask. **`ask`** sends one `EditorQuery` to the game, counted against the call, and answers the game's
+records of the type asked for (an `EditorAnswer<T>`: the answer's header and its items), or a reason in words once
+the questions are used; the room it gives the answer depends on the kind of query.
 
 **2. `status`** makes an `Op::Status`: a line in the editor's status bar, `refused` for a message that says why
 a command did nothing.
