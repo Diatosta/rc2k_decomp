@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
-# The program of the sample mod `markers/mod`: a mode of the stage editor that puts named markers
+# The program of the sample mod `mods/markers`: a mode of the stage editor that puts named markers
 # on a stage (a tool, commands, a panel section, an overlay). An interface program.
 
 [lib]

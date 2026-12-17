@@ -18,6 +18,8 @@ wiki's pages [Making a mod](../wiki/Making-a-mod.md), [Mods](../wiki/Mods.md) an
 | [`rc2k_test_pack`](rc2k_test_pack/README.md) | An asset pack: three models (a crate, a traffic cone, a sign board on a post) a car hits, and three pictures (a checker, stripes, an arrow), for the stage editor's New object list and texture browser. | `tools/test_assets/make_pack.py` (Blender; the made files are kept in the mod) |
 | [`widgets_gallery`](widgets_gallery/README.md) | One page with every widget a program's page can draw. | [`tools/programs/widgets_gallery`](../tools/programs/widgets_gallery/README.md), with the walk through the code |
 | [`rc2k_test_car`](rc2k_test_car/README.md) | A made-up car with a model, pictures and sounds of its own. | `tools/test_assets/make_car.py` (Blender; the made files are kept in the mod) |
+| [`markers`](markers/README.md) | A mode of the stage editor: named markers on a course, with a tool, commands, a panel section and an overlay. Its rally "Markers sample" is the course the mode opens on. | [`tools/programs/markers`](../tools/programs/markers/README.md), with the walk through the code (and the builder of `rebuild_test`) |
+| [`rebuild_test`](rebuild_test/README.md) | A course builder in two phases and the editor mode whose entries it applies: two programs that share a crate. Its rally "Rebuild test" is raced on the builder's course, and the mode edits it. | [`tools/programs/rebuild_test`](../tools/programs/rebuild_test/README.md), with the walk through the code |
 | [`career_test`](career_test/README.md) | A small career on the programs' API: a Career entry in the rally modes, money, a car and upgrades kept in the program's store, events with prizes, repair costs from the damage carried over. | [`tools/programs/career_test`](../tools/programs/career_test/README.md), with the walk through the code |
 
 ## The programs
@@ -47,15 +49,13 @@ that takes the crate by its version. Build that project with its `build.sh` or `
 `cargo build`: cargo only compiles, and the script also copies the program into the mod and has the game check
 it ([Making a mod](../wiki/Making-a-mod.md)).
 
-## More samples beside the programs' source
+## One more sample beside its program's source
 
-Three smaller mods are kept with their source, for the game's tests. `build_mods.sh` builds them too; copy a
-`mod/` folder into the game's `mods` folder under the mod's id to try it.
+One smaller mod is kept with its source, for the game's tests. `build_mods.sh` builds it too; copy its `mod/`
+folder into the game's `mods` folder under the mod's id to try it.
 
 | Folder | What it is |
 | --- | --- |
-| [`tools/programs/markers`](../tools/programs/markers/README.md) | A mode of the stage editor: named markers on a stage, with a tool, commands, a panel section and an overlay. |
-| [`tools/programs/rebuild_test`](../tools/programs/rebuild_test/README.md) | A course builder in two phases and the editor mode whose entries it applies: two programs that share a crate. |
 | [`tools/programs/race_probe`](../tools/programs/race_probe/README.md) | An entry that starts a race with a start state, modifiers and rivals, and the race events. |
 
 Three more folders of `tools/programs/` hold test code and no mod to play, each with a short `README.md`:

@@ -295,7 +295,7 @@ Each of these folders has a `README.md` that walks through the program's files a
 The mod's own `README.md` (`mods/<id>/`) says what the mod does and how to try it.
 
 `tools/programs/` is one cargo workspace. `tools/programs/build_mods.sh` builds every program in it and copies each into
-its mod (`mods/<id>/programs/`, and `tools/programs/<name>/mod/programs/` for the three kept with their source);
+its mod (`mods/<id>/programs/`, and `tools/programs/race_probe/mod/programs/` for the one kept with its source);
 `./build.sh <target>` runs it before it copies `mods/` into the build. Open `tools/programs` in an editor to read the
 samples with the API crate beside them: its `.cargo/config.toml` builds for WebAssembly, so the editor checks the code as
 the game runs it. The samples name `rc2k_program` by its path because they live in the repository; a mod of your own
