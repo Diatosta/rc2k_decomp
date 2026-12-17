@@ -292,10 +292,10 @@ game.
 | `tools/programs/flat_report` | the game's test program, in the raw form: `read_file`, `progress`, `log`, a report, with the blocks written by hand |
 
 Each sample's `README.md` walks through its files and its code, function by function: in `mods/<id>/` for the mods the
-game ships, beside the source for `markers`, `rebuild_test` and `race_probe`.
+game ships, beside the source for `race_probe`.
 
 `tools/programs/` is one cargo workspace. `tools/programs/build_mods.sh` builds every program in it and copies each into
-its mod (`mods/<id>/programs/`, and `tools/programs/<name>/mod/programs/` for the three kept with their source);
+its mod (`mods/<id>/programs/`, and `tools/programs/race_probe/mod/programs/` for the one kept with its source);
 `./build.sh <target>` runs it before it copies `mods/` into the build. Open `tools/programs` in an editor to read the
 samples with the API crate beside them: its `.cargo/config.toml` builds for WebAssembly, so the editor checks the code as
 the game runs it. The samples name `rc2k_program` by its path because they live in the repository; a mod of your own

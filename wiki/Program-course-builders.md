@@ -468,6 +468,6 @@ clock and no random numbers, and nothing stays in its memory from one build to t
 
 | Source | What it is |
 | --- | --- |
-| `tools/programs/rebuild_test` | A small builder in two phases (`builder/`), with the editor mode whose entries it applies (`modes/`); its `README.md` walks through both. |
+| `tools/programs/rebuild_test` | A small builder in two phases (`builder/`), with the editor mode whose entries it applies (`modes/`). Its mod, `mods/rebuild_test`, has a rally that names the builder, so the course is raced and edited; the mod's `README.md` walks through all of it. |
 | `tools/programs/flat_report` | The game's test program, in the raw form: reads a file, reports, builds nothing, with the blocks written by hand. |
 | `tools/programs/connected_builder` | The connected rally's builder, which joins six stages by road it makes ([internals](Connected-rally-internals)). |

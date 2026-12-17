@@ -23,6 +23,8 @@ fingerprint ([What goes in a mod folder](Mod-folder#the-tree)). Keep one in your
 | `dash_hud` | Pieces that replace the game's rev counter, gear and map: pictures, a picture the program paints, a font of the mod. | `mods/dash_hud/README.md` |
 | `widgets_gallery` | One page with every widget a program's page can draw. | `mods/widgets_gallery/README.md` |
 | `career_test` | A small career on the programs' API: a store, pages, races with upgrades, prizes. | `mods/career_test/README.md` |
+| `markers` | A small mode of the stage editor (a tool, commands, a panel section, an overlay), and a rally whose course it opens on. | `mods/markers/README.md` |
+| `rebuild_test` | A small course builder in two phases, its rally, and the editor mode whose entries it applies. | `mods/rebuild_test/README.md` |
 | `connected` | A course builder that joins stages into one course, a join editor mode, a HUD piece. | `mods/connected/README.md` |
 | `rc2k_test_car` | A test fixture: a made-up car with a model, pictures and sounds of its own. | `mods/rc2k_test_car/README.md` |
 | `rc2k_test_pack` | A test fixture: an asset pack of three models and three pictures. | `mods/rc2k_test_pack/README.md` |
@@ -40,14 +42,13 @@ The folder `mods/` has a `README.md` of its own, `mods/README.md`, with the list
 | Draw on the HUD | `damage_hud` |
 | Replace a piece of the game's HUD, draw pictures | `dash_hud` |
 | Make a page of your own | `widgets_gallery`, then `career_test` |
-| Build a course by program, or add an editor mode | `connected` |
+| Build a course by program, or add an editor mode | `rebuild_test` and `markers`, then `connected` |
 
 ## The programs' source
 
 A program mod's source is in `tools/programs/<name>/`: `damage_hud`, `dash_hud`, `widgets_gallery`, `career_test`,
-`connected_builder` and `connected_editor`. The mod's README walks through it. Three smaller mods are kept whole beside
-their source, each with a README there: `tools/programs/markers` (an editor mode), `tools/programs/rebuild_test` (a
-course builder in two phases, with its editor mode) and `tools/programs/race_probe` (a race started by a program).
+`markers`, `rebuild_test`, `connected_builder` and `connected_editor`. The mod's README walks through it. One smaller
+mod is kept whole beside its source, with a README there: `tools/programs/race_probe` (a race started by a program).
 
 `tools/programs/` is one cargo workspace, and `tools/programs/build_mods.sh` builds every program in it and copies each
 into its mod. The samples name the API crate by its path, because they live in the repository. A mod of your own starts

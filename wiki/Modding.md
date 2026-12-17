@@ -75,6 +75,8 @@ the original game.
 | `connected` | a course builder that joins a rally's stages, and an editor mode | `tools/programs/connected_builder`, `tools/programs/connected_editor` |
 | `widgets_gallery` | one page of every widget a program's page can draw | `tools/programs/widgets_gallery` |
 | `career_test` | a small career: a store, pages, races with upgrades and prizes | `tools/programs/career_test` |
+| `markers` | a small editor mode with a document of marks, and a rally whose course it opens on | `tools/programs/markers` |
+| `rebuild_test` | a course builder in two phases, its rally, and the editor mode whose entries it applies | `tools/programs/rebuild_test` |
 | `rc2k_test_car` | a car with a model, pictures and sounds of its own | `tools/test_assets/make_car.py` (Blender) |
 
 Each has a `README.md` in its folder that walks through it and says how to make one like it. [Sample mods](Sample-mods) lists them with the READMEs' paths.
@@ -85,8 +87,8 @@ The source of the programs, and of smaller ones made to be read, is in `tools/pr
 | --- | --- |
 | `damage_hud` | a HUD piece |
 | `dash_hud` | HUD pieces that replace the game's, with pictures |
-| `markers` | a small editor mode with a document of marks (its mod folder is `tools/programs/markers/mod`) |
-| `rebuild_test` | a course builder in two phases and the editor mode whose entries it applies (its mod folder is `tools/programs/rebuild_test/mod`) |
+| `markers` | a small editor mode with a document of marks |
+| `rebuild_test` | a course builder in two phases and the editor mode whose entries it applies |
 | `race_probe` | an entry that starts a race and shows how it ended (its mod folder is `tools/programs/race_probe/mod`) |
 | `widgets_gallery`, `career_test` | pages; a store, races and the service between stages |
 | `connected_builder`, `connected_editor` | the connected rally |
