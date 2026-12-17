@@ -47,8 +47,10 @@ The folder `mods/` has a `README.md` of its own, `mods/README.md`, with the list
 ## The programs' source
 
 A program mod's source is in `tools/programs/<name>/`: `damage_hud`, `dash_hud`, `widgets_gallery`, `career_test`,
-`markers`, `rebuild_test`, `connected_builder` and `connected_editor`. The mod's README walks through it. One smaller
-mod is kept whole beside its source, with a README there: `tools/programs/race_probe` (a race started by a program).
+`markers`, `rebuild_test`, `connected_builder` and `connected_editor`. The mod's README walks through it; for
+`markers` and `rebuild_test` the mod's README says what it does and how to try it, and the walk through the code is
+`tools/programs/<name>/README.md`. One smaller mod is kept whole beside its source, with a README there:
+`tools/programs/race_probe` (a race started by a program).
 
 `tools/programs/` is one cargo workspace, and `tools/programs/build_mods.sh` builds every program in it and copies each
 into its mod. The samples name the API crate by its path, because they live in the repository. A mod of your own starts

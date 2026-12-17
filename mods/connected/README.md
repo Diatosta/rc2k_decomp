@@ -142,7 +142,7 @@ keeps it, with undo and redo, and saves it. The builder applies the entries the 
 is given to the game in the raw form (`editor_mode_raw`: one function, `join_editor`, for every editor event,
 the game's bytes in and out), because its overlay keeps each entry's marks as written bytes between calls and
 puts them together, which keeps a document of hundreds of entries within what a call may run. A mode written
-from scratch uses `EditorMode`, with a function for each event: [markers](../markers/README.md).
+from scratch uses `EditorMode`, with a function for each event: [markers](../../tools/programs/markers/README.md).
 
 **The corrections file.** The hand work of a drive is a document, a TOML file named by the drive's `document` and
 its way: `programs/joins/wales_fwd.toml`. In a mod in a folder it is saved there. In a zip it goes to the player's
@@ -162,7 +162,7 @@ runs the road builder's own tests without the game.
 ## Make your own
 
 1. Read the smaller samples first: the course builder on
-   [Course builders](../../wiki/Program-course-builders.md) and the editor mode [markers](../markers/README.md)
+   [Course builders](../../wiki/Program-course-builders.md) and the editor mode [markers](../../tools/programs/markers/README.md)
    ([Editor modes](../../wiki/Program-editor-modes.md)). They make the same calls in a few lines.
 2. In the game's folder run `rc2k --new-mod my_rally --mod-name "My rally" --program`. It makes the mod
    (`mods/my_rally/`) and a Rust project for its program (`mod_sources/my_rally/`).

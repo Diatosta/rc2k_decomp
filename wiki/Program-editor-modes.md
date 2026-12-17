@@ -449,10 +449,11 @@ modders and comes with the game's builds. Its parts:
 
 ```text
 mods/markers/
-  README.md             a walk through the mod and its program, function by function
+  README.md             what the mod does and how to try it
   mod.toml              the mod's manifest
   rallies/sample.toml   the rally whose course the mode opens on
 tools/programs/markers/
+  README.md             a walk through the mod's files and the program, function by function
   Cargo.toml            the crate (cdylib, depends on rc2k_program)
   src/lib.rs            the program (about 600 lines)
 ```
@@ -634,7 +635,8 @@ To build it, run `tools/programs/build_mods.sh`: it builds every sample program 
 `tools/programs/`) and copies `markers.wasm` and the course builder `rebuild_builder.wasm` into
 `mods/markers/programs/`. The course builder is the one of the second sample, `tools/programs/rebuild_test/`. The
 `.wasm` files are ignored by git. Copy `mods/markers` into the game's `mods` folder to try it (a built game has it
-already). `mods/markers/README.md` walks through the program function by function and says how to try it.
+already). `mods/markers/README.md` says how to try it; `tools/programs/markers/README.md` walks through the program
+function by function.
 
 ### The rebuild test
 
@@ -642,8 +644,8 @@ already). `mods/markers/README.md` walks through the program function by functio
 `tools/programs/rebuild_test/` named as its `.wasm` file: `builder/` is the course builder `rebuild_builder` (the
 course of a stage of the game, for a race and as the editor's first phase; the second phase applies the document's
 entries) and `modes/` is the interface program `rebuild_modes`, the mode that offers the entries. What both need, the
-kinds of entry, is a third crate, the library `kinds/`. The mod's `README.md` walks through the three and says how to
-try it. Its rally, `rallies/sample.toml`, names the builder, so the course is raced ("Rebuild test" in the stage
+kinds of entry, is a third crate, the library `kinds/`. `tools/programs/rebuild_test/README.md` walks through the three;
+the mod's `README.md` says how to try it. Its rally, `rallies/sample.toml`, names the builder, so the course is raced ("Rebuild test" in the stage
 choice) and the mode has a drive's document to open on, as the markers' has. The mode `rebuild_test:course` has the
 document `edits` (`edits/{target}.toml`) and four kinds, all of phase `AfterBuild`:
 

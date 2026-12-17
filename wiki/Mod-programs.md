@@ -292,7 +292,8 @@ game.
 | `tools/programs/flat_report` | the game's test program, in the raw form: `read_file`, `progress`, `log`, a report, with the blocks written by hand |
 
 Each sample's `README.md` walks through its files and its code, function by function: in `mods/<id>/` for the mods the
-game ships, beside the source for `race_probe`.
+game ships, beside the source for `race_probe`, and for `markers` and `rebuild_test` (whose `mods/<id>/README.md` says
+what the mod does and how to try it).
 
 `tools/programs/` is one cargo workspace. `tools/programs/build_mods.sh` builds every program in it and copies each into
 its mod (`mods/<id>/programs/`, and `tools/programs/race_probe/mod/programs/` for the one kept with its source);
