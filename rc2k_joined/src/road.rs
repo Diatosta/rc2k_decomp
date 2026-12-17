@@ -4388,13 +4388,23 @@ fn land_lights(
     // foot, so the land a little way before the wall is as dark as the foot it nearly touches
     // (a narrow strip of it lit bright at one corner showed as a wedge at the wall's foot) and
     // the open land further from the trees is lit as open land is.
+    // (The shade is a wall of trees': measured from the foot of the side's first wall taller
+    // than a fence, the wall or the one behind it. A fence or a hedge alone throws none: the
+    // one face of land before a fence carried the shade as a grey band along its foot.)
     let from_foot = |stations: &[Station], s: usize| {
         let side = stations[s].left;
         let wall = stations
             .iter()
             .find(|o| o.inward == Band::Wall && o.left * side > 0.0)?;
         // (Only the land before the wall: what lies behind it has its own light.)
-        (side.abs() <= wall.left.abs() + LAND_LEAST).then(|| (wall.left - side).abs())
+        if side.abs() > wall.left.abs() + LAND_LEAST {
+            return None;
+        }
+        let trees = [Band::Wall, Band::Back].into_iter().find_map(|band| {
+            let (foot, top) = stack_span(stations, side > 0.0, band)?;
+            (stations[top].up - stations[foot].up > FENCE_HEIGHT).then_some(stations[foot].left)
+        })?;
+        Some((trees - side).abs())
     };
     for (r, row) in lit.iter_mut().enumerate() {
         let along = r as f64 * row_length;
@@ -7012,6 +7022,39 @@ mod tests {
         );
         assert!(right.iter().all(|&l| l > 200), "{:?}", &right[..20]);
         assert!(elsewhere.iter().all(|&l| l > 200), "{:?}", &elsewhere[..20]);
+    }
+
+    #[test]
+    fn the_land_before_a_wall_no_taller_than_a_fence_takes_no_shade_at_its_foot() {
+        // The stages shade the feet of their walls of trees; the road's wall is a low one.
+        let mut p = walled(31);
+        p.land.light = Some(crate::sides::LandLight::even(250));
+        for edge in &mut p.edge {
+            edge.light = 250;
+        }
+        p.wall_total = 2.0;
+        p.wall_height = 2.0;
+        p.crown.clear();
+        p.dense = None;
+        p.wander = Default::default();
+        let feet: Vec<u8> = (0..80).map(|k| if k < 56 { 20 + k } else { 250 }).collect();
+        p.land.foot = [crate::sides::measure_foot(&feet), None];
+        let (image, from) = built(&p, &p, false);
+        let lights: Vec<u8> = image.faces[from..]
+            .iter()
+            .filter(|f| crate::course::is_geometry(f) && f[1] == 23)
+            .filter(|f| (1000 * UNIT..1800 * UNIT).contains(&image.corner(f, 0)[0]))
+            // (The land before the wall on the left: the floor behind it has its own light.)
+            .filter(|f| {
+                (0..4).all(|k| {
+                    let z = f64::from(image.corner(f, k)[2]) / f64::from(UNIT);
+                    z > 0.0 && z < p.wall_left + 0.5
+                })
+            })
+            .flat_map(|f| f[0x14..0x18].to_vec())
+            .collect();
+        assert!(lights.len() > 200, "{}", lights.len());
+        assert!(lights.iter().all(|&l| l > 200), "{:?}", &lights[..20]);
     }
 
     #[test]

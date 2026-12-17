@@ -419,7 +419,9 @@ stands, how wide the land before it is and how far a station lies from the road 
 stands further out at a join). The land before a wall takes the stages' shade at the walls' feet only near the
 foot: the foot's light at the foot itself, fading into the open land's over 4 m from it (`foot_shade`,
 `FOOT_SHADE_REACH`), so a strip of land a hand wide at a wall's foot is as dark as the foot at all its corners
-and the land further from the trees is lit as the stage's open land.
+and the land further from the trees is lit as the stage's open land. The shade is a wall of trees': it is
+measured from the foot of the side's first wall taller than a fence (the wall, or the one behind it), and the land
+before a fence or a hedge alone takes none.
 
 The road's **edge strip** takes the stage's face that lies at its place, driven on or not (a stage may keep the car
 off its verge), and where none lies there the nearest one driven on that is not the road's alone: an edge strip in
